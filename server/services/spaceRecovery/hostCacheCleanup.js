@@ -10,10 +10,13 @@ import { join, relative, sep } from 'node:path';
 import { lstat, readdir } from 'node:fs/promises';
 import { dirSize, rmGuarded } from '../../lib/fileCore.js';
 import { isHostCacheBusy, resolveHostCaches } from '../../lib/hostCaches.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { snapshotProcesses } from '../../lib/processSnapshot.js';
 
 // Below this a cache is not worth a row or a rebuild.
 const MIN_CACHE_BYTES = 50 * 1024 * 1024;
+// Each measurement walks a whole cache folder in its own process.
+const MEASURE_CONCURRENCY = 3;
 
 /** Every running command line, or `null` when the list could not be read (always on Windows). */
 const listRunningCommands = () => snapshotProcesses().then((rows) => rows.map((row) => row.command)).catch(() => null);
@@ -33,10 +36,11 @@ async function inspectCacheFolder(path, home) {
   return 'ready';
 }
 
-/** The caches worth clearing. `estimatedBytes: null` means the folder could not be measured in time. */
-export async function listHostCaches({ home = homedir(), listCommands = listRunningCommands, minBytes = MIN_CACHE_BYTES } = {}) {
+/** The caches worth clearing, or only `id`. `estimatedBytes: null` means the folder could not be measured in time. */
+export async function listHostCaches({ home = homedir(), listCommands = listRunningCommands, minBytes = MIN_CACHE_BYTES, id } = {}) {
   const commands = await listCommands();
-  const rows = await Promise.all(resolveHostCaches({ home }).map(async (cache) => {
+  const caches = resolveHostCaches({ home }).filter((cache) => id === undefined || cache.id === id);
+  const rows = await mapWithConcurrency(caches, MEASURE_CONCURRENCY, async (cache) => {
     if (await inspectCacheFolder(cache.path, home).catch(() => 'missing') !== 'ready') return null;
     const estimatedBytes = await dirSize(cache.path, { strict: true }).catch(() => null);
     if (estimatedBytes !== null && estimatedBytes < minBytes) return null;
@@ -44,7 +48,7 @@ export async function listHostCaches({ home = homedir(), listCommands = listRunn
       id: cache.id, label: cache.label, kind: 'cache', risk: 'low', reason: cache.reason,
       estimatedBytes, busy: isHostCacheBusy(cache, commands), action: { type: 'space-recovery', id: cache.id },
     };
-  }));
+  });
   return rows.filter(Boolean).sort((a, b) => (b.estimatedBytes ?? 0) - (a.estimatedBytes ?? 0));
 }
 

@@ -70,6 +70,10 @@ export async function listHfModelStorage({ strict = false } = {}) {
     ? (await readdir(hubDir)).filter((name) => name.startsWith('models--'))
     : [];
 
+  // Scanned first: without a shared store no model can link into one, and the
+  // per-model symlink walk is skipped.
+  const store = hubPresent ? await scanSharedBlobStore(hubDir) : { bytes: 0, files: new Map() };
+  const mayLink = store.files.size > 0 || store.unreadable;
   const linkedBlobs = new Set();
   const models = await mapWithConcurrency(entries, 4, async (dirName) => {
     const modelKey = dirName.replace('models--', '');
@@ -79,7 +83,9 @@ export async function listHfModelStorage({ strict = false } = {}) {
     // bytes so the row reflects what deleting it frees (or at least what it uses).
     const [ownSize, linked] = await Promise.all([
       strict ? dirSize(join(hubDir, dirName), { strict }) : measuredBytes(join(hubDir, dirName)),
-      listLinkedSharedBlobs(hubDir, dirName),
+      mayLink
+        ? listLinkedSharedBlobs(hubDir, dirName, { sharedRoot: store.sharedRoot, sharedFiles: store.files })
+        : new Map(),
     ]);
     let sharedSize = 0;
     for (const bytes of linked.values()) sharedSize += bytes;
@@ -99,7 +105,6 @@ export async function listHfModelStorage({ strict = false } = {}) {
 
   // Shared blobs can back several models, so the total counts each blob once:
   // the per-model own bytes plus the whole shared store (referenced or leaked).
-  const store = hubPresent ? await scanSharedBlobStore(hubDir) : { bytes: 0, files: new Map() };
   let unreferencedBytes = 0;
   for (const [target, bytes] of store.files) if (!linkedBlobs.has(target)) unreferencedBytes += bytes;
 

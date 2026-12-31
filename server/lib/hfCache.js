@@ -574,13 +574,21 @@ async function walkSymlinks(dir, onLink) {
   }
 }
 
+const sharedRootOf = async (hubDir) => join(await fs.realpath(hubDir).catch(() => hubDir), SHARED_BLOBS_DIR) + sep;
+
 // Real paths (with sizes) of shared-store blobs one model directory links to.
-export async function listLinkedSharedBlobs(hubDir, dirName) {
-  const sharedRoot = join(await fs.realpath(hubDir).catch(() => hubDir), SHARED_BLOBS_DIR) + sep;
+// A caller that already ran `scanSharedBlobStore` passes its `sharedRoot` and
+// `files` to skip re-resolving them; a target missing from the map is stat'ed.
+export async function listLinkedSharedBlobs(hubDir, dirName, { sharedRoot: knownRoot, sharedFiles } = {}) {
+  const sharedRoot = knownRoot ?? await sharedRootOf(hubDir);
   const found = new Map();
   await walkSymlinks(join(hubDir, dirName), async (link) => {
     const target = await fs.realpath(link).catch(() => null);
     if (!target || !target.startsWith(sharedRoot) || found.has(target)) return;
+    if (sharedFiles?.has(target)) {
+      found.set(target, sharedFiles.get(target));
+      return;
+    }
     const info = await fs.stat(target).catch(() => null);
     if (info?.isFile()) found.set(target, info.size);
   });
@@ -600,12 +608,18 @@ async function referencedSharedBlobs(hubDir) {
   return referenced;
 }
 
-// Size of the shared store: `{ bytes, files: Map<realPath,size> }`. The `.refs`
-// sidecars and marker file are metadata, not weights.
+// Size of the shared store: `{ bytes, files: Map<realPath,size>, sharedRoot, unreadable }`.
+// The `.refs` sidecars and marker file are metadata, not weights. `unreadable`
+// means a folder exists but could not be listed, so an empty `files` does not
+// prove that no model links into the store.
 export async function scanSharedBlobStore(hubDir) {
   const files = new Map();
+  let unreadable = false;
   const walk = async (dir) => {
-    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+    const entries = await fs.readdir(dir, { withFileTypes: true }).catch((err) => {
+      if (err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') unreadable = true;
+      return [];
+    });
     for (const entry of entries) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) await walk(path);
@@ -618,7 +632,7 @@ export async function scanSharedBlobStore(hubDir) {
   await walk(join(hubDir, SHARED_BLOBS_DIR));
   let bytes = 0;
   for (const size of files.values()) bytes += size;
-  return { bytes, files };
+  return { bytes, files, sharedRoot: await sharedRootOf(hubDir), unreadable };
 }
 
 // After a model directory is removed, delete the given shared blobs that no

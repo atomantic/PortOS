@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { join, basename, resolve, relative, isAbsolute, sep } from 'node:path'
 import { readdir, stat, copyFile, link, rm, rmdir } from 'node:fs/promises'
 import { dirSize, ensureDir } from '../../lib/fileUtils.js'
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js'
 import { assertDriveConnected } from '../../lib/mediaModels/driveConnection.js'
 import {
   dirIsMlx, selectPrimaryGguf, selectProjectorGguf, isShardedGguf, lmStudioPublisherRepo, quantFromGgufFilename
@@ -59,21 +60,20 @@ export async function listStoredModels() {
 
   const publishers = (await readdir(modelsDir, { withFileTypes: true }))
     .filter((entry) => entry.isDirectory())
-  const nested = await Promise.all(publishers.map(async (publisher) => {
+  const targets = (await mapWithConcurrency(publishers, 4, async (publisher) => {
     const publisherDir = join(modelsDir, publisher.name)
-    const repos = (await readdir(publisherDir, { withFileTypes: true }))
+    return (await readdir(publisherDir, { withFileTypes: true }))
       .filter((entry) => entry.isDirectory())
-    return Promise.all(repos.map(async (repo) => {
-      const id = `${publisher.name}/${repo.name}`
-      return {
-        id,
-        publisher: publisher.name,
-        name: repo.name,
-        size: await dirSize(join(publisherDir, repo.name), { strict: true }),
-      }
-    }))
+      .map((repo) => ({ publisher: publisher.name, name: repo.name, dir: join(publisherDir, repo.name) }))
+  })).flat()
+  // Each dirSize spawns a `du` or PowerShell process, so the fan-out is capped.
+  const models = await mapWithConcurrency(targets, 4, async ({ publisher, name, dir }) => ({
+    id: `${publisher}/${name}`,
+    publisher,
+    name,
+    size: await dirSize(dir, { strict: true }),
   }))
-  return nested.flat().sort((a, b) => b.size - a.size)
+  return models.sort((a, b) => b.size - a.size)
 }
 
 const normalizeRepoKey = (s) => String(s || '')

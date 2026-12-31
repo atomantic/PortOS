@@ -2,9 +2,23 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pinPlatform } from '../lib/testHelper.js';
 import { HUB_MIN_BYTES, scanModelDuplicates, rectifyModelDuplicates } from './modelDeduplication.js';
 
-const spawnState = vi.hoisted(() => ({ failCp: false, missingCompiler: null }));
+const spawnState = vi.hoisted(() => ({ failCp: false, missingCompiler: null, fakeClone: false, extents: null }));
+const hashState = vi.hoisted(() => ({ paths: [], after: null }));
+vi.mock('../lib/fileCore.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    async sha256File(path, options) {
+      hashState.paths.push(path);
+      const digest = await actual.sha256File(path, options);
+      await hashState.after?.(path);
+      return digest;
+    },
+  };
+});
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal();
   const { EventEmitter } = await import('node:events');
@@ -14,6 +28,21 @@ vi.mock('node:child_process', async (importOriginal) => {
       if (spawnState.missingCompiler && command === 'cc') {
         return actual.spawn(spawnState.missingCompiler(), args, options);
       }
+      // Stand in for the APFS extent helper (and its compile step) on any host.
+      if (spawnState.extents && (command === 'cc' || command.includes('portos-apfs-extent-'))) {
+        const child = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        child.stdin = { on() {}, write: () => true, end() {} };
+        child.kill = () => {};
+        process.nextTick(() => {
+          if (command !== 'cc') child.stdout.emit('data', `${args.map(spawnState.extents).join('\n')}\n`);
+          child.emit('close', 0);
+        });
+        return child;
+      }
+      // A plain copy makes any filesystem look clone-capable.
+      if (spawnState.fakeClone && command === 'cp') return actual.spawn(command, args.slice(-2), options);
       if (spawnState.failCp && command === 'cp') {
         const child = new EventEmitter();
         child.stdout = new EventEmitter();
@@ -50,6 +79,10 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   spawnState.failCp = false;
   spawnState.missingCompiler = null;
+  spawnState.fakeClone = false;
+  spawnState.extents = null;
+  hashState.paths = [];
+  hashState.after = null;
   await fs.rm(root, { recursive: true, force: true });
 });
 
@@ -202,8 +235,10 @@ it('reports and clones identical hub blobs without Pinokio, and leaves snapshots
   expect((await fs.lstat(distilled.link)).isSymbolicLink()).toBe(true);
   expect(await fs.readlink(distilled.link)).toBe(linkBefore);
   if (result.results.every((item) => item.sharedStorage === true)) {
+    hashState.paths = [];
     const again = await scanModelDuplicates({ roots: null, hubRoot: hub, minHubBytes: 1024 });
     expect(again.hub.totalReclaimableBytes).toBe(0);
+    if (process.platform === 'darwin') expect(hashState.paths).toEqual([]);
   } else if (process.platform === 'darwin') {
     expect(result.results[0].sharedStorage).toBe(true);
   }
@@ -307,4 +342,152 @@ it('does not mistake rounded inode identifiers for already-linked files', async 
   await expect(rectifyModelDuplicates([{ sourcePath, targetPath }], { roots })).rejects.toThrow('rename failed');
   expect(await fs.readdir(roots.external[0])).toEqual(['example.safetensors']);
   expect((await fs.readFile(targetPath)).equals(bytes)).toBe(true);
+});
+
+// cloneArgs() has no Windows command, so clone support cannot exist there.
+const noClones = process.platform === 'win32';
+const hubScan = async (hub) => (await scanModelDuplicates({ roots: null, hubRoot: hub, minHubBytes: 1024 })).hub;
+
+it.skipIf(noClones)('hashes only the hub sets whose extents do not already settle the answer', async () => {
+  // A fresh module, so an extent helper path cached by an earlier test is not reused.
+  vi.resetModules();
+  const { scanModelDuplicates: scan } = await import('./modelDeduplication.js');
+  // The mocked extent helper is only consulted on darwin.
+  const restore = pinPlatform('darwin');
+  try {
+    const hub = join(root, 'extent-hub');
+    const data = Buffer.alloc(4096, 3);
+    const add = async (digit) => [
+      (await hubFixture(hub, `models--example--a${digit}`, digit.repeat(64), data)).path,
+      (await hubFixture(hub, `models--example--b${digit}`, digit.repeat(64), data)).path,
+    ];
+    const family = await add('1');
+    const linked = await add('2');
+    await fs.unlink(linked[1]);
+    await fs.link(linked[0], linked[1]);
+    const mixed = await add('3');
+    const unknown = await add('4');
+    const partial = await add('5');
+    const lines = new Map([
+      ...family.map((path) => [path, '4096 11 2']),
+      ...linked.map((path) => [path, 'na']),
+      [mixed[0], '4096 31 1'], [mixed[1], '4096 32 1'],
+      ...unknown.map((path) => [path, 'na']),
+      [partial[0], '0 51 2'], [partial[1], 'na'],
+    ]);
+    spawnState.extents = (path) => lines.get(path);
+    spawnState.fakeClone = true;
+    const run = async () => (await scan({ roots: null, hubRoot: hub, minHubBytes: 1024 })).hub;
+
+    const report = await run();
+    expect(hashState.paths.sort()).toEqual([...mixed, ...unknown, ...partial].sort());
+    expect(report.groups.map((group) => group.blobName[0])).toEqual(['3', '4', '5']);
+    expect(report.totalReclaimableBytes).toBe(3 * 4096);
+
+    // Without clone support every set is still reported, so every set is read.
+    spawnState.fakeClone = false;
+    spawnState.failCp = true;
+    hashState.paths = [];
+    const informational = await run();
+    expect(informational.groups.map((group) => group.blobName[0])).toEqual(['1', '2', '3', '4', '5']);
+    expect(hashState.paths.sort()).toEqual([...family, linked[1]].sort());
+  } finally {
+    restore();
+  }
+});
+
+it('reuses hub digests until a file revision changes', async () => {
+  const hub = join(root, 'cache-hub');
+  const data = Buffer.alloc(64 * 1024, 6);
+  const first = await hubFixture(hub, 'models--example--a', blobName, data);
+  const second = await hubFixture(hub, 'models--example--b', blobName, data);
+  spawnState.failCp = true;
+  const report = await hubScan(hub);
+  expect(hashState.paths.sort()).toEqual([first.path, second.path]);
+  const rescan = async () => {
+    hashState.paths = [];
+    return hubScan(hub);
+  };
+  expect(await rescan()).toEqual(report);
+  expect(hashState.paths).toEqual([]);
+
+  await fs.utimes(second.path, new Date(), new Date(Date.now() - 60_000));
+  await rescan();
+  expect(hashState.paths).toEqual([second.path]);
+
+  // Same bytes under a new inode.
+  await fs.writeFile(`${first.path}.next`, data);
+  await fs.rename(`${first.path}.next`, first.path);
+  await rescan();
+  expect(hashState.paths).toEqual([first.path]);
+
+  // Same inode, different contents.
+  await fs.writeFile(second.path, Buffer.alloc(data.length, 7));
+  expect((await rescan()).groups).toEqual([]);
+  expect(hashState.paths).toEqual([second.path]);
+});
+
+it('does not remember a digest for a file that changed while being read, or a failed read', async () => {
+  const hub = join(root, 'racy-hub');
+  const data = Buffer.alloc(64 * 1024, 6);
+  await hubFixture(hub, 'models--example--a', blobName, data);
+  const second = await hubFixture(hub, 'models--example--b', blobName, data);
+  spawnState.failCp = true;
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  hashState.after = async (path) => {
+    if (path === second.path) throw Object.assign(new Error('read failed'), { code: 'EIO' });
+  };
+  expect((await hubScan(hub)).error).toBe('Hugging Face blob scan failed');
+
+  hashState.paths = [];
+  hashState.after = async (path) => {
+    if (path === second.path) await fs.utimes(path, new Date(), new Date(Date.now() - 60_000));
+  };
+  expect((await hubScan(hub)).groups).toHaveLength(1);
+  expect(hashState.paths).toContain(second.path);
+
+  hashState.paths = [];
+  hashState.after = null;
+  await hubScan(hub);
+  expect(hashState.paths).toEqual([second.path]);
+  hashState.paths = [];
+  await hubScan(hub);
+  expect(hashState.paths).toEqual([]);
+});
+
+it.for(['clone', 'hardlink'])('%s repair re-reads both files and rejects a target modified after the scan', async (mode, { skip }) => {
+  skip(mode === 'clone' && noClones);
+  spawnState.fakeClone = true;
+  let source;
+  let target;
+  let options;
+  let scan;
+  if (mode === 'clone') {
+    const hub = join(root, 'stale-hub');
+    const data = Buffer.alloc(64 * 1024, 6);
+    source = (await hubFixture(hub, 'models--example--a', blobName, data)).path;
+    target = (await hubFixture(hub, 'models--example--b', blobName, data)).path;
+    options = { mode, hubRoot: hub, minBytes: 1024 };
+    scan = () => hubScan(hub);
+  } else {
+    source = await weight(roots.local[0]);
+    target = await weight(roots.external[0]);
+    options = { roots };
+    scan = () => scanModelDuplicates({ roots });
+  }
+  await scan();
+  hashState.paths = [];
+  await scan();
+  expect(hashState.paths).toEqual([]);
+
+  const changed = await fs.readFile(target);
+  changed[0] ^= 1;
+  const { atime, mtime, ino } = await fs.stat(target);
+  await fs.writeFile(target, changed);
+  await fs.utimes(target, atime, mtime);
+  await expect(rectifyModelDuplicates([{ sourcePath: source, targetPath: target }], options)).rejects.toThrow('contents differ');
+  expect(hashState.paths).toEqual([source, target]);
+  expect((await fs.stat(target)).ino).toBe(ino);
+  expect((await fs.readFile(target)).equals(changed)).toBe(true);
 });

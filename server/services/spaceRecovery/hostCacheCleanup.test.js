@@ -2,8 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { dirSize } from '../../lib/fileCore.js';
 import { resolveHostCaches } from '../../lib/hostCaches.js';
 import { clearHostCache, listHostCaches } from './hostCacheCleanup.js';
+
+vi.mock('../../lib/fileCore.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, dirSize: vi.fn(actual.dirSize) };
+});
 
 const idle = async () => ['/sbin/launchd'];
 let root;
@@ -76,5 +82,32 @@ describe('listing caches', () => {
     expect(rest).toEqual([]);
     expect(row).toMatchObject({ id: 'cache:uv', busy: true, action: { type: 'space-recovery', id: 'cache:uv' } });
     expect(row.estimatedBytes).toBeGreaterThan(0);
+  });
+
+  it('measures only the cache asked for', async () => {
+    for (const cache of resolveHostCaches({ home })) mkdirSync(cache.path, { recursive: true });
+    dirSize.mockClear();
+    const rows = await listHostCaches({ home, listCommands: idle, minBytes: 1, id: 'cache:uv' });
+    expect(rows.map((row) => row.id)).toEqual(['cache:uv']);
+    expect(dirSize).toHaveBeenCalledExactlyOnceWith(uvCache, { strict: true });
+  });
+
+  it('measures at most three folders at once', async () => {
+    const caches = resolveHostCaches({ home });
+    for (const cache of caches) mkdirSync(cache.path, { recursive: true });
+    let running = 0;
+    let peak = 0;
+    const measure = dirSize.getMockImplementation();
+    dirSize.mockImplementation(async () => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      return 4096;
+    });
+    const rows = await listHostCaches({ home, listCommands: idle, minBytes: 1 });
+    dirSize.mockImplementation(measure);
+    expect(rows).toHaveLength(caches.length);
+    expect(peak).toBe(3);
   });
 });

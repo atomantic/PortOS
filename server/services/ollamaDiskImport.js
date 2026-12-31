@@ -11,6 +11,7 @@ import { fetchWithTimeout } from '../lib/fetchWithTimeout.js'
 import { describeFetchError } from '../lib/fetchErrorChain.js'
 import { readJSONFile, sha256File, ensureDir } from '../lib/fileUtils.js'
 import { assertDriveConnected } from '../lib/mediaModels/driveConnection.js'
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js'
 import { parseOllamaManifest, parseOllamaModelRef, digestToBlobFilename, buildModelfile, manifestBlobRefs } from '../lib/localLlmDisk.js'
 import {
   bustInstalledModelsCache, checkOllamaAvailable, getBaseUrl, getModelsDir, manifestPathFor, streamNdjson
@@ -35,7 +36,7 @@ export async function listStoredModels() {
 
   const registries = (await readdir(manifestsDir, { withFileTypes: true }))
     .filter((entry) => entry.isDirectory())
-  const models = []
+  const manifests = []
   for (const registry of registries) {
     const registryDir = join(manifestsDir, registry.name)
     const namespaces = (await readdir(registryDir, { withFileTypes: true }))
@@ -49,25 +50,28 @@ export async function listStoredModels() {
         const tags = (await readdir(nameDir, { withFileTypes: true }))
           .filter((entry) => entry.isFile())
         for (const tag of tags) {
-          const manifest = await readJSONFile(join(nameDir, tag.name), null, { logError: false, strict: true })
-          if (!manifest) throw new Error(`Ollama manifest disappeared during inventory: ${tag.name}`)
-          const sizes = manifestBlobRefs(manifest).map((blob) => blob.size)
-          const size = sizes.length > 0 && sizes.every(Number.isFinite)
-            ? sizes.reduce((sum, value) => sum + value, 0)
-            : null
-          const localRegistry = registry.name === 'registry.ollama.ai'
-          const localNamespace = namespace.name === 'library'
-          const base = localRegistry && localNamespace
-            ? name.name
-            : localRegistry
-              ? `${namespace.name}/${name.name}`
-              : `${registry.name}/${namespace.name}/${name.name}`
-          const id = `${base}:${tag.name}`
-          models.push({ id, name: id, size })
+          manifests.push({ registry: registry.name, namespace: namespace.name, name: name.name, tag: tag.name, path: join(nameDir, tag.name) })
         }
       }
     }
   }
+  const models = await mapWithConcurrency(manifests, 16, async ({ registry, namespace, name, tag, path }) => {
+    const manifest = await readJSONFile(path, null, { logError: false, strict: true })
+    if (!manifest) throw new Error(`Ollama manifest disappeared during inventory: ${tag}`)
+    const sizes = manifestBlobRefs(manifest).map((blob) => blob.size)
+    const size = sizes.length > 0 && sizes.every(Number.isFinite)
+      ? sizes.reduce((sum, value) => sum + value, 0)
+      : null
+    const localRegistry = registry === 'registry.ollama.ai'
+    const localNamespace = namespace === 'library'
+    const base = localRegistry && localNamespace
+      ? name
+      : localRegistry
+        ? `${namespace}/${name}`
+        : `${registry}/${namespace}/${name}`
+    const id = `${base}:${tag}`
+    return { id, name: id, size }
+  })
   return models.sort((a, b) => (b.size || 0) - (a.size || 0))
 }
 

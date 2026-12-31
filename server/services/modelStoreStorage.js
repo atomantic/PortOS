@@ -23,6 +23,7 @@
 import { lstat, readFile, readdir, readlink, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, isAbsolute, resolve } from 'node:path';
 import { dirSize, rmGuarded } from '../lib/fileUtils.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { MODEL_STORE_BACKENDS } from '../lib/modelInventory.js';
 import { assertDriveConnected } from '../lib/mediaModels/driveConnection.js';
@@ -30,6 +31,8 @@ import { recordModelUninstall } from './modelManifest.js';
 
 const XET_LOG_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const XET_SEARCH_DEPTH = 3;
+// Sizing a directory spawns a `du` or PowerShell process, so the fan-out is capped.
+const SIZE_CONCURRENCY = 4;
 const SESSION_BANK = 'session-bank';
 const UNMANAGED_WEIGHT_MIN_BYTES = 1024 ** 3;
 const WEIGHT_FILE = /\.(safetensors|gguf|bin|pt)$/i;
@@ -170,30 +173,30 @@ async function largeWeights(path, depth = WEIGHT_WALK_DEPTH) {
  */
 async function scanRootEntries(backend, { detail, files = false, ownedNames = null }) {
   const { path: root, managed } = await rootFor(backend);
-  const items = [];
-  if (!await isRealDirectory(root)) return items;
+  if (!await isRealDirectory(root)) return [];
   const owned = ownedNames ? await ownedNames() : new Set();
-  for (const entry of await readEntries(root)) {
-    if (entry.name.startsWith('.')) continue;
-    const isDir = entry.isDirectory();
-    if (!isDir && !(files && entry.isFile() && WEIGHT_FILE.test(entry.name))) continue;
+  const entries = (await readEntries(root)).filter((entry) => !entry.name.startsWith('.')
+    && (entry.isDirectory() || (files && entry.isFile() && WEIGHT_FILE.test(entry.name))));
+  return mapWithConcurrency(entries, SIZE_CONCURRENCY, async (entry) => {
     const path = join(root, entry.name);
     const presetOwned = owned.has(entry.name);
-    const weights = managed || presetOwned ? NO_WEIGHTS : await largeWeights(path);
+    const [weights, size] = await Promise.all([
+      managed || presetOwned ? NO_WEIGHTS : largeWeights(path),
+      entry.isDirectory() ? dirSize(path, { strict: true }) : stat(path).then((info) => info.size),
+    ]);
     const unmanaged = weights.count > 0;
-    items.push(item({
+    return item({
       key: entry.name,
       name: entry.name,
       detail: presetOwned ? 'llama-server preset weights' : unmanaged
         ? `${detail} · ${weights.count} weight file${weights.count === 1 ? '' : 's'} of 1 GiB or more outside the Hugging Face cache`
         : detail,
-      size: isDir ? await dirSize(path, { strict: true }) : (await stat(path)).size,
+      size,
       root,
       removePaths: [path],
       unmanaged,
-    }));
-  }
-  return items;
+    });
+  });
 }
 
 // Models → Runtimes downloads a preset's weights to `models/<file>` relative to the
@@ -229,21 +232,21 @@ async function scanLegacyRuntime() {
 async function scanMtplx() {
   const root = await rootPath('mtplx');
   const modelsDir = join(root, 'models');
-  const items = [];
-  for (const dirName of await isRealDirectory(modelsDir) ? await subdirs(modelsDir) : []) {
-    // Checkpoints are `<org>--<name>`; the key space is shared with the session
-    // bank, so a directory that would collide with it is not a checkpoint.
-    if (dirName === SESSION_BANK) continue;
+  // Checkpoints are `<org>--<name>`; the key space is shared with the session
+  // bank, so a directory that would collide with it is not a checkpoint.
+  const checkpoints = (await isRealDirectory(modelsDir) ? await subdirs(modelsDir) : [])
+    .filter((dirName) => dirName !== SESSION_BANK);
+  const items = await mapWithConcurrency(checkpoints, SIZE_CONCURRENCY, async (dirName) => {
     const path = join(modelsDir, dirName);
-    items.push(item({
+    return item({
       key: dirName,
       name: dirName.replace('--', '/'),
       detail: 'MTPLX checkpoint',
       size: await dirSize(path, { strict: true }),
       root,
       removePaths: [path],
-    }));
-  }
+    });
+  });
   const bankDir = join(root, SESSION_BANK);
   const bankSize = await isRealDirectory(bankDir) ? await dirSize(bankDir, { strict: true }) : 0;
   if (bankSize > 0) {
@@ -263,19 +266,17 @@ async function scanMtplx() {
 
 async function scanHy3dgen() {
   const root = await rootPath('hy3dgen');
-  const items = [];
-  for (const dirName of await subdirs(root)) {
+  return mapWithConcurrency(await subdirs(root), SIZE_CONCURRENCY, async (dirName) => {
     const path = join(root, dirName);
-    items.push(item({
+    return item({
       key: dirName,
       name: dirName,
       detail: 'Hunyuan3D weights',
       size: await dirSize(path, { strict: true }),
       root,
       removePaths: [path],
-    }));
-  }
-  return items;
+    });
+  });
 }
 
 /** Every xet chunk-cache directory under the xet root, to a bounded depth. */
@@ -322,20 +323,19 @@ async function scanXetCache({ now = Date.now() } = {}) {
 
 async function scanPixieForge() {
   const root = join(await rootPath('pixie-forge'), 'loras');
-  const items = [];
-  for (const entry of await isRealDirectory(root) ? await readEntries(root) : []) {
-    if (!entry.isFile() || !entry.name.endsWith('.safetensors')) continue;
+  const entries = (await isRealDirectory(root) ? await readEntries(root) : [])
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.safetensors'));
+  return mapWithConcurrency(entries, SIZE_CONCURRENCY, async (entry) => {
     const path = join(root, entry.name);
-    items.push(item({
+    return item({
       key: entry.name,
       name: entry.name.replace(/^lora-/, '').replace(/\.safetensors$/, ''),
       detail: 'Pixie Forge LoRA adapter',
       size: (await stat(path)).size,
       root,
       removePaths: [path],
-    }));
-  }
-  return items;
+    });
+  });
 }
 
 const SCANNERS = {
