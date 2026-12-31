@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
+import { MemoryRouter } from '../lib/router/index.js';
 
 const getDatabaseStatus = vi.hoisted(() => vi.fn());
 const invalidateReads = vi.hoisted(() => vi.fn());
@@ -17,6 +18,14 @@ import {
   resetDatabaseStatus,
 } from '../services/databaseStatus.js';
 
+function renderBanner() {
+  return render(
+    <MemoryRouter initialEntries={['/cos/dashboard']}>
+      <DatabaseStatusBanner />
+    </MemoryRouter>,
+  );
+}
+
 beforeEach(() => {
   resetDatabaseStatus();
   getDatabaseStatus.mockReset();
@@ -30,17 +39,18 @@ afterEach(() => {
 
 describe('DatabaseStatusBanner', () => {
   it('renders nothing while the database is available', () => {
-    render(<DatabaseStatusBanner />);
+    renderBanner();
     expect(screen.queryByTestId('database-status-banner')).toBeNull();
   });
 
-  it('shows inline guidance with npm run setup:db, Retry, and Dismiss when unavailable', () => {
+  it('points to Database settings instead of a terminal command when unavailable', () => {
     reportDatabaseUnavailable('PostgreSQL is not reachable');
-    render(<DatabaseStatusBanner />);
+    renderBanner();
 
     const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('PostgreSQL is unreachable');
-    expect(alert).toHaveTextContent('npm run setup:db');
+    expect(alert).toHaveTextContent('PostgreSQL is unreachable. Database features are paused. Open Database settings to start or repair it.');
+    expect(alert.textContent).not.toContain('npm run setup:db');
+    expect(screen.getByRole('link', { name: 'Database settings' })).toHaveAttribute('href', '/settings/database');
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Dismiss database status banner' })).toBeVisible();
   });
@@ -49,7 +59,7 @@ describe('DatabaseStatusBanner', () => {
     reportDatabaseUnavailable('PostgreSQL is not reachable');
     getDatabaseStatus.mockResolvedValueOnce({ mode: 'native', connected: true });
 
-    render(<DatabaseStatusBanner />);
+    renderBanner();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     await waitFor(() => {
@@ -67,7 +77,7 @@ describe('DatabaseStatusBanner', () => {
     reportDatabaseUnavailable('PostgreSQL is not reachable');
     getDatabaseStatus.mockResolvedValueOnce({ mode: 'native', connected: false });
 
-    render(<DatabaseStatusBanner />);
+    renderBanner();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     await waitFor(() => {
@@ -79,7 +89,7 @@ describe('DatabaseStatusBanner', () => {
 
   it('dismisses the banner without clearing outage suppression for background requests', () => {
     reportDatabaseUnavailable('PostgreSQL is not reachable');
-    render(<DatabaseStatusBanner />);
+    renderBanner();
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss database status banner' }));
     expect(screen.queryByTestId('database-status-banner')).toBeNull();
@@ -97,7 +107,7 @@ describe('DatabaseStatusBanner', () => {
       .mockResolvedValueOnce({ mode: 'native', connected: true });
 
     reportDatabaseUnavailable('PostgreSQL is not reachable');
-    render(<DatabaseStatusBanner />);
+    renderBanner();
     expect(screen.getByTestId('database-status-banner')).toBeVisible();
 
     // 1st poll after initial delay (5s): still disconnected -> backs off to 10s
@@ -142,7 +152,7 @@ describe('DatabaseStatusBanner', () => {
     getDatabaseStatus.mockResolvedValueOnce({ mode: 'native', connected: true });
 
     reportDatabaseUnavailable('PostgreSQL is not reachable');
-    render(<DatabaseStatusBanner />);
+    renderBanner();
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss database status banner' }));
     expect(screen.queryByTestId('database-status-banner')).toBeNull();
