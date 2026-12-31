@@ -76,6 +76,18 @@ describe('publishing a Film or Timeline render', () => {
     expect((await request(app).get(`${releases}/mp-original`)).body.publishKit.skippedTargets).toBeUndefined();
   });
 
+  it.each([
+    [960, 720, '4:3'], [1104, 816, '4:3'], [1280, 720, '16:9'], [720, 1280, '9:16'], [720, 720, '1:1'], [undefined, undefined, '16:9'],
+  ])('describes a %s x %s render as %s before and after saving options', async (width, height, aspectRatio) => {
+    state.history = [{ ...master, width, height }];
+    // The timeline's canvas changed after the export; the file's own shape still wins.
+    state.timelines = [{ ...cut, finishing: { frame: { aspect: '9:16', height: 1920 } } }];
+    expect((await request(app).get(`${releases}/mp-original`)).body.treatment.brief.aspectRatio).toBe(aspectRatio);
+    const saved = await request(app).patch(copy).send({ youtube: { title: 'Episode one' } });
+    expect(saved.body.project.treatment.brief.aspectRatio).toBe(aspectRatio);
+    expect((await request(app).get(`${releases}/mp-original`)).body.treatment.brief.aspectRatio).toBe(aspectRatio);
+  });
+
   it('queues Paint the title from a film release using the actual artwork admission policy', async () => {
     const { __setYoutubeThumbnailDepsForTests } = await import('../services/musicVideo/youtubeThumbnail.js');
     const { assertMusicVideoJobPolicy } = await import('../services/mediaJobQueue/execution.js');
