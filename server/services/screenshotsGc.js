@@ -1,20 +1,27 @@
 /**
- * Retention sweep for `data/screenshots` (issue #8461).
+ * Retention sweep for task uploads: `data/screenshots` (issue #8461) and
+ * `data/cos/attachments` (issue #28074).
  *
- * The bucket is the hand-off point for images an AI reads from disk: shell
- * image drops (`shell-<id>-<name>`, pasted into a PTY once and never read
+ * `data/screenshots` is the hand-off point for images an AI reads from disk:
+ * shell image drops (`shell-<id>-<name>`, pasted into a PTY once and never read
  * again), CoS task screenshots (`POST /api/screenshots`, referenced from a
  * task's `metadata.screenshots[]`), and vision-test / universe-describe inputs.
  * Persistent Mind attachments share the directory but own their lifecycle.
+ * `data/cos/attachments` holds the files attached to CoS tasks
+ * (`POST /api/attachments`, referenced from `metadata.attachments[]`).
  *
- * Rules:
+ * Screenshot rules:
  * - `shell-*` files older than 7 days are removed — single-use PTY hand-offs.
  * - Mind attachments and pending markers are excluded regardless of age.
  * - Every other file older than 30 days is removed unless a CoS task that is
  *   neither completed nor failed still lists it in `metadata.screenshots[]`.
  *
- * Fail closed: if the task store can't be read, the sweep deletes nothing —
- * "couldn't read the references" must never collapse into "no references".
+ * Attachment rule: a file older than 30 days is removed unless such a task
+ * still lists it in `metadata.attachments[]`, by `path` or by `filename`.
+ *
+ * Fail closed: if the task store can't be read, the sweep deletes nothing in
+ * either folder — "couldn't read the references" must never collapse into "no
+ * references".
  *
  * Runs outside the request lifecycle, so the handler owns its rejections.
  */
@@ -28,7 +35,7 @@ import { getAllTasks } from './cos/cosTaskStore.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SHELL_DROP_MAX_AGE_MS = 7 * DAY_MS;
-const SCREENSHOT_MAX_AGE_MS = 30 * DAY_MS;
+const TASK_FILE_MAX_AGE_MS = 30 * DAY_MS;
 const SHELL_DROP_PREFIX = 'shell-';
 const TERMINAL_TASK_STATUSES = new Set(['completed', 'failed']);
 
@@ -42,73 +49,104 @@ const referenceBasename = (ref) => {
   try { return decodeURIComponent(name); } catch { return name; }
 };
 
+// Entries are `{ path, filename }` objects. A bare string counts too, and both
+// the raw and decoded names are held: a doubtful match must keep the file.
+const attachmentNames = (entry) => (typeof entry === 'string' ? [entry] : [entry?.path, entry?.filename])
+  .filter((value) => typeof value === 'string' && value)
+  .flatMap((value) => [basename(value), referenceBasename(value)]);
+
 /**
- * Basenames of screenshots still listed by a live (not completed/failed) task.
- * Throws when the task store is unreadable — callers must treat that as
- * "unknown", not "empty".
+ * Basenames of screenshots and attachments still listed by a live (not
+ * completed/failed) task, from one read of the task store. Throws when the store
+ * is unreadable — callers must treat that as "unknown", not "empty".
  */
-async function collectReferencedScreenshots(readTasks = getAllTasks) {
+async function collectReferencedFiles(readTasks) {
   const { user, cos } = await readTasks();
-  const referenced = new Set();
+  const screenshots = new Set();
+  const attachments = new Set();
   for (const task of [...(user?.tasks ?? []), ...(cos?.tasks ?? [])]) {
     if (TERMINAL_TASK_STATUSES.has(task?.status)) continue;
     const refs = task?.metadata?.screenshots;
-    if (!Array.isArray(refs)) continue;
-    for (const ref of refs) {
-      if (typeof ref === 'string' && ref) referenced.add(referenceBasename(ref));
+    for (const ref of Array.isArray(refs) ? refs : []) {
+      if (typeof ref === 'string' && ref) screenshots.add(referenceBasename(ref));
     }
+    // `flat` also accepts a lone entry that was never wrapped in an array.
+    for (const name of [task?.metadata?.attachments].flat().flatMap(attachmentNames)) attachments.add(name);
   }
-  return referenced;
+  return { screenshots, attachments };
 }
 
-/**
- * One GC pass (underscore: exported as a test hook). Returns counts, or `{ skipped: true }` when the task store was
- * unreadable and nothing was touched.
- */
-export async function _sweepScreenshots({
-  now = Date.now(),
-  dir = PATHS.screenshots,
-  readTasks = getAllTasks,
-} = {}) {
+// Regular files only; a folder that does not exist yet has none.
+const listFiles = async (dir) => {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const files = entries.filter((e) => e.isFile() && !isPersistentMindScreenshotEntry(e.name)).map((e) => e.name);
-  const result = { deleted: 0, keptReferenced: 0, keptYoung: 0 };
-  if (files.length === 0) return result;
+  return entries.filter((e) => e.isFile()).map((e) => e.name);
+};
 
-  let referenced;
-  try {
-    referenced = await collectReferencedScreenshots(readTasks);
-  } catch (err) {
-    console.error(`❌ Screenshots GC skipped: task store unreadable: ${err.message}`);
-    return { ...result, skipped: true };
-  }
-
-  for (const name of files) {
-    const isShellDrop = name.startsWith(SHELL_DROP_PREFIX);
-    const maxAgeMs = isShellDrop ? SHELL_DROP_MAX_AGE_MS : SCREENSHOT_MAX_AGE_MS;
+async function sweepFolder({ dir, names, maxAgeMs, isReferenced }, now, result) {
+  for (const name of names) {
     const info = await stat(join(dir, name)).catch(() => null);
     if (!info) continue;
-    if (now - info.mtimeMs < maxAgeMs) {
+    if (now - info.mtimeMs < maxAgeMs(name)) {
       result.keptYoung += 1;
       continue;
     }
-    if (!isShellDrop && referenced.has(name)) {
+    if (isReferenced(name)) {
       result.keptReferenced += 1;
       continue;
     }
     const removed = await unlinkGuarded(join(dir, name)).then(() => true).catch(() => false);
     if (removed) result.deleted += 1;
   }
+}
+
+/**
+ * One GC pass over both folders (underscore: exported as a test hook). Returns
+ * combined counts, plus `skipped: true` when the task store was unreadable and
+ * nothing was touched.
+ */
+export async function _sweepScreenshots({
+  now = Date.now(),
+  dir = PATHS.screenshots,
+  attachmentsDir = PATHS.cosAttachments,
+  readTasks = getAllTasks,
+} = {}) {
+  // List before reading tasks: a file uploaded after the listing is not a candidate.
+  const screenshots = (await listFiles(dir)).filter((name) => !isPersistentMindScreenshotEntry(name));
+  const attachments = await listFiles(attachmentsDir);
+  const result = { deleted: 0, keptReferenced: 0, keptYoung: 0 };
+  if (screenshots.length === 0 && attachments.length === 0) return result;
+
+  let referenced;
+  try {
+    referenced = await collectReferencedFiles(readTasks);
+  } catch (err) {
+    console.error(`❌ Task uploads GC skipped: task store unreadable: ${err.message}`);
+    return { ...result, skipped: true };
+  }
+
+  const isShellDrop = (name) => name.startsWith(SHELL_DROP_PREFIX);
+  await sweepFolder({
+    dir,
+    names: screenshots,
+    maxAgeMs: (name) => (isShellDrop(name) ? SHELL_DROP_MAX_AGE_MS : TASK_FILE_MAX_AGE_MS),
+    isReferenced: (name) => !isShellDrop(name) && referenced.screenshots.has(name),
+  }, now, result);
+  await sweepFolder({
+    dir: attachmentsDir,
+    names: attachments,
+    maxAgeMs: () => TASK_FILE_MAX_AGE_MS,
+    isReferenced: (name) => referenced.attachments.has(name),
+  }, now, result);
   return result;
 }
 
 const runSweep = async () => {
   const result = await _sweepScreenshots().catch((err) => {
-    console.error(`❌ Screenshots GC failed: ${err.message}`);
+    console.error(`❌ Task uploads GC failed: ${err.message}`);
     return null;
   });
   if (result?.deleted > 0) {
-    console.log(`🧹 Screenshots GC: removed ${result.deleted}, kept ${result.keptReferenced} referenced, ${result.keptYoung} recent`);
+    console.log(`🧹 Task uploads GC: removed ${result.deleted}, kept ${result.keptReferenced} referenced, ${result.keptYoung} recent`);
   }
 };
 
