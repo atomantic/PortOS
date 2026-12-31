@@ -236,20 +236,12 @@ describe.skipIf(!ffmpeg || !ffprobe)('withoutLocationTag', () => {
 
 describe.skipIf(!ffmpeg || !ffprobe)('attached cover pictures and location', () => {
   const EXIF_MARKER = 'CoverCamera';
+  const VIDEO = ['-f', 'lavfi', '-i', 'color=c=red:s=64x64:d=0.3:r=10'];
+  const AUDIO = ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.3'];
+  const encode = (args, out) => execFileSync(ffmpeg, ['-v', 'error', ...args, '-y', out]);
+  const streamsOf = (file) => JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', file], { encoding: 'utf8' })).streams;
+  const isCover = (stream) => stream.disposition.attached_pic === 1;
   let cover;
-  const streamsOf = (filePath) => JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', filePath], { encoding: 'utf8' })).streams;
-  const flacPictureBlock = (jpeg) => {
-    const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
-    const mime = Buffer.from('image/jpeg');
-    return Buffer.concat([u32(3), u32(mime.length), mime, u32(0), u32(16), u32(16), u32(24), u32(0), u32(jpeg.length), jpeg]);
-  };
-  // Each case muxes the same EXIF-tagged cover in its own container. The OGG case uses a base64 picture tag, not a stream.
-  const covered = [
-    { name: 'MP4 video', file: 'cover-video.mp4', kind: 'video', args: (out) => ['-f', 'lavfi', '-i', 'color=c=red:s=64x64:d=0.3:r=10', '-i', 'COVER', '-map', '0:v', '-map', '1:v', '-c:v:0', 'libx264', '-pix_fmt', 'yuv420p', '-c:v:1', 'copy', '-disposition:v:1', 'attached_pic', '-y', out] },
-    { name: 'M4A audio', file: 'cover-audio.m4a', kind: 'audio', args: (out) => ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.3', '-i', 'COVER', '-map', '0:a', '-map', '1:v', '-c:a', 'aac', '-c:v', 'copy', '-disposition:v', 'attached_pic', '-y', out] },
-    { name: 'MP3 audio', file: 'cover-audio.mp3', kind: 'audio', args: (out) => ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.3', '-i', 'COVER', '-map', '0:a', '-map', '1:v', '-c:a', 'libmp3lame', '-c:v', 'copy', '-id3v2_version', '3', '-disposition:v', 'attached_pic', '-y', out] },
-    { name: 'FLAC audio', file: 'cover-audio.flac', kind: 'audio', args: (out) => ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.3', '-i', 'COVER', '-map', '0:a', '-map', '1:v', '-c:a', 'flac', '-c:v', 'copy', '-disposition:v', 'attached_pic', '-y', out] },
-  ];
 
   beforeAll(async () => {
     cover = join(dir, 'cover-exif.jpg');
@@ -257,48 +249,50 @@ describe.skipIf(!ffmpeg || !ffprobe)('attached cover pictures and location', () 
       .withExif({ IFD0: { Make: EXIF_MARKER }, IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '37/1 46/1 30/1' } }).jpeg().toBuffer());
   });
 
-  it.each(covered)('$name with an EXIF cover and no container location names a location and is stripped of the cover', async ({ file, kind, args }) => {
-    const src = join(dir, file);
-    execFileSync(ffmpeg, ['-v', 'error', ...args(src).map((a) => (a === 'COVER' ? cover : a))]);
-    expect((await readFile(src)).includes(EXIF_MARKER)).toBe(true);
-    expect(streamsOf(src).some((st) => st.disposition?.attached_pic === 1)).toBe(true);
+  // Both helpers must hand over a copy that kept the picture and sound and lost only the cover.
+  const expectCoverStripped = async (src, kind) => {
+    const kept = streamsOf(src).filter((stream) => !isCover(stream)).map((stream) => stream.codec_name);
+    expect(streamsOf(src).some(isCover)).toBe(true);
     expect(await mediaNamesLocation(src)).toBe(true);
 
-    const viaTag = join(dir, `${file}.tag.${file.split('.').pop()}`);
-    expect(await withoutLocationTag(src, viaTag, { kind })).toBe(viaTag);
-    const viaStored = join(dir, `${file}.stored.${file.split('.').pop()}`);
-    expect(await withoutStoredLocation(src, viaStored, { kind })).toEqual({ path: viaStored, checked: true });
-
-    for (const out of [viaTag, viaStored]) {
+    const shared = src.replace('cover-', 'shared-'), stored = src.replace('cover-', 'stored-');
+    expect(await withoutLocationTag(src, shared, { kind })).toBe(shared);
+    expect(await withoutStoredLocation(src, stored, { kind })).toEqual({ path: stored, checked: true });
+    for (const out of [shared, stored]) {
       expect((await readFile(out)).includes(EXIF_MARKER)).toBe(false);
-      expect(streamsOf(out).some((st) => st.disposition?.attached_pic === 1)).toBe(false);
-      expect(streamsOf(out).map((st) => st.codec_type)).toEqual(streamsOf(src).filter((st) => st.disposition?.attached_pic !== 1).map((st) => st.codec_type));
+      expect(streamsOf(out).map((stream) => stream.codec_name)).toEqual(kept);
+      expect(await mediaNamesLocation(out)).toBe(false);
     }
+  };
+
+  it.each([
+    ['mp4', 'video', VIDEO, ['-c:v:0', 'libx264', '-pix_fmt:v:0', 'yuv420p', '-c:v:1', 'copy', '-disposition:v:1', 'attached_pic']],
+    ['m4a', 'audio', AUDIO, ['-c:a', 'aac', '-c:v', 'copy', '-disposition:v', 'attached_pic']],
+    ['mp3', 'audio', AUDIO, ['-c:a', 'libmp3lame', '-c:v', 'copy', '-disposition:v', 'attached_pic']],
+    ['flac', 'audio', AUDIO, ['-c:a', 'flac', '-c:v', 'copy', '-disposition:v', 'attached_pic']],
+  ])('strips a cover with EXIF from an %s file without a location tag', async (ext, kind, input, codecs) => {
+    const src = join(dir, `cover-song.${ext}`);
+    encode([...input, '-i', cover, '-map', '0', '-map', '1', ...codecs], src);
+    expect((await readFile(src)).includes(EXIF_MARKER)).toBe(true);
+    await expectCoverStripped(src, kind);
   });
 
-  it('an OGG/Opus cover kept as a METADATA_BLOCK_PICTURE tag is stripped of the picture', async () => {
-    const src = join(dir, 'cover-audio.ogg');
-    const block = flacPictureBlock(await readFile(cover)).toString('base64');
-    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.3', '-c:a', 'libopus',
-      '-metadata', `METADATA_BLOCK_PICTURE=${block}`, '-y', src]);
-    expect(streamsOf(src).some((st) => st.disposition?.attached_pic === 1)).toBe(true);
-    expect(await mediaNamesLocation(src)).toBe(true);
-
-    const out = join(dir, 'cover-audio-stripped.ogg');
-    expect(await withoutStoredLocation(src, out, { kind: 'audio' })).toEqual({ path: out, checked: true });
-    expect(streamsOf(out).some((st) => st.disposition?.attached_pic === 1)).toBe(false);
-    expect(execFileSync(ffprobe, ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', out], { encoding: 'utf8' })).not.toMatch(/METADATA_BLOCK_PICTURE/);
+  it('strips a cover that an ogg file holds as a base64 picture tag', async () => {
+    const u32 = (value) => { const bytes = Buffer.alloc(4); bytes.writeUInt32BE(value); return bytes; };
+    const mime = Buffer.from('image/jpeg'), jpeg = await readFile(cover);
+    // FLAC picture block: front cover, type, no description, 16x16 at 24 bits, no palette, data.
+    const picture = Buffer.concat([u32(3), u32(mime.length), mime, u32(0), u32(16), u32(16), u32(24), u32(0), u32(jpeg.length), jpeg]);
+    const src = join(dir, 'cover-song.ogg');
+    encode([...AUDIO, '-c:a', 'libopus', '-metadata', `METADATA_BLOCK_PICTURE=${picture.toString('base64')}`], src);
+    await expectCoverStripped(src, 'audio');
+    expect((await readFile(src.replace('cover-', 'stored-'))).includes('METADATA_BLOCK_PICTURE')).toBe(false);
   });
 
-  it('a plain video and a plain audio file name no location and are returned as they are', async () => {
-    const plainVideo = join(dir, 'plain-video.mp4');
-    const plainAudio = join(dir, 'plain-audio.mp3');
-    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=green:s=64x64:d=0.3:r=10', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', plainVideo]);
-    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.3', '-c:a', 'libmp3lame', '-y', plainAudio]);
-    for (const [src, kind] of [[plainVideo, 'video'], [plainAudio, 'audio']]) {
-      expect(await mediaNamesLocation(src)).toBe(false);
-      expect(await withoutLocationTag(src, join(dir, 'unused-plain.out'), { kind })).toBe(src);
-      expect(await withoutStoredLocation(src, join(dir, 'unused-plain.out'), { kind })).toEqual({ path: src, checked: true });
-    }
+  it.each([['mp4', 'video', VIDEO], ['mp3', 'audio', AUDIO]])('returns a plain %s file as it is', async (ext, kind, input) => {
+    const src = join(dir, `plain-song.${ext}`), unused = join(dir, `unused-song.${ext}`);
+    encode(input, src);
+    expect(await mediaNamesLocation(src)).toBe(false);
+    expect(await withoutLocationTag(src, unused, { kind })).toBe(src);
+    expect(await withoutStoredLocation(src, unused, { kind })).toEqual({ path: src, checked: true });
   });
 });

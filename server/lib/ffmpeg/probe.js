@@ -430,7 +430,7 @@ export async function mediaNamesLocation(mediaPath) {
   try { probed = JSON.parse(stdout); } catch { return null; }
   const streams = probed.streams || [];
   return [probed.format, ...streams].some(part => Object.entries(part?.tags || {}).some(([tag, value]) => (/xmp$/i.test(tag) ? PLACE_TEXT.test(value) : LOCATION_TAG.test(tag))))
-    // A cover picture is ffprobe-visible as a video stream, but its EXIF (camera, GPS) is not shown, so it counts as a place.
+    // An attached cover picture keeps its own EXIF, which can hold a GPS position that ffprobe does not show.
     || streams.some(stream => (!['video', 'audio'].includes(stream.codec_type) && stream.codec_tag_string !== 'tmcd') || stream.disposition?.attached_pic === 1)
     || (['wav', 'avi'].includes(probed.format?.format_name) && riffNamesPlace(mediaPath));
 }
