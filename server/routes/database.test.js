@@ -314,6 +314,75 @@ describe('configured backend ports', () => {
   });
 });
 
+describe('database child environments', () => {
+  const secrets = ['PRIVACY_VAULT_KEY', 'PORTOS_API_TOKEN', 'OPENAI_API_KEY'];
+  const routing = ['PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGOPTIONS'];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    for (const key of [...secrets, ...routing]) vi.stubEnv(key, 'ambient-value');
+    vi.stubEnv('PGUSER', 'env_role');
+    vi.stubEnv('PGPASSWORD', 'env_password');
+    vi.stubEnv('PGSSLMODE', 'require');
+    vi.stubEnv('PGHOST', 'localhost');
+    vi.stubEnv('PGPORT', '5561');
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  // An omitted env takes the childProcess.js scrubbed default.
+  const childEnvs = () => execFile.mock.calls.map(([cmd, args, opts]) => ({ cmd, args, env: opts.env }));
+  const expectScrubbed = () => {
+    for (const { env } of childEnvs()) {
+      for (const key of [...secrets, ...routing]) expect(env ?? {}).not.toHaveProperty(key);
+    }
+  };
+
+  it('keeps db.sh configuration and pins the native DROP DATABASE endpoint', async () => {
+    mockExecFile([{ exitCode: 0, stdout: 'Current mode: docker' }]);
+
+    const res = await request(makeApp()).post('/api/database/destroy').send({ backend: 'native' });
+
+    expect(res.status).toBe(200);
+    const [status, drop] = childEnvs();
+    expect(status.env).toMatchObject({ PGUSER: 'env_role', PGPASSWORD: 'env_password', PGPORT: '5561', PGSSLMODE: 'require' });
+    expect(drop.env).toMatchObject({ PGHOST: 'localhost', PGPORT: '5432', PGPASSWORD: 'example_password', PGSSLMODE: 'require' });
+    expectScrubbed();
+  });
+
+  // db.sh runs pg_ctl against an explicit PGDATA where no service manager owns the cluster.
+  it.each(['start', 'stop'])('keeps PGDATA for native %s', async (action) => {
+    vi.stubEnv('PGDATA', '/example/pgdata');
+    mockExecFile([]);
+
+    const res = await request(makeApp()).post(`/api/database/${action}`).send({ backend: 'native' });
+
+    expect(res.status).toBe(200);
+    expect(childEnvs()[0].env).toMatchObject({ PGDATA: '/example/pgdata', PGMODE: 'native', PGPORT: '5432', PGSSLMODE: 'require' });
+    expectScrubbed();
+  });
+
+  it('gives every Compose call the interpolated database settings and nothing secret', async () => {
+    mockExecFile(dockerDestroyResponses('native', {
+      1: { exitCode: 0, stdout: '' },
+      2: { exitCode: 0, stdout: JSON.stringify({
+        services: { db: { volumes: [{ type: 'volume', source: 'data', target: '/var/lib/postgresql/data' }] } },
+        volumes: { data: { name: DOCKER_VOLUME } },
+      }) },
+      3: { exitCode: 0 },
+      4: NO_SUCH_VOLUME,
+    }));
+    vi.stubEnv('PGPORT', '5432');
+
+    const res = await request(makeApp()).post('/api/database/destroy').send({ backend: 'docker' });
+
+    expect(res.status).toBe(200);
+    const compose = childEnvs().filter(({ args }) => args[0] === 'compose');
+    expect(compose.map(({ args }) => args[1])).toEqual(['ps', 'config']);
+    for (const { env } of compose) expect(env).toMatchObject({ PGUSER: 'env_role', PGPASSWORD: 'env_password' });
+    expectScrubbed();
+  });
+});
+
 // Regression: raw shell admin operations bypass the pooled DB write fence.
 // Exercise the real durable journal through HTTP, without a live database.
 describe('database admin maintenance admission', () => {

@@ -13,6 +13,7 @@ import { getCACertificates } from 'node:tls';
 import { join } from 'node:path';
 import { execFileAsync } from './fileUtils.js';
 import { scrubHomePath } from './homePath.js';
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 
 export function scrubPgToolOutput(text, password) {
   return scrubHomePath(password ? text.replaceAll(password, '***') : text);
@@ -105,12 +106,12 @@ export async function resolvePsqlBinary(serverMajor) {
 }
 
 /** Build a libpq environment from the pool's captured connection policy.
- * Keep executable resolution and locale, but never inherit a second PG policy.
+ * Keep executable resolution and locale, but never inherit server secrets or a second PG policy.
  * Inline certificate material needs a separate managed-file adapter; refuse it
  * rather than silently sending a child with weaker authentication.
  */
 function buildPgToolEnv(config, inherited = process.env, rootCertPath) {
-  const env = Object.fromEntries(Object.entries(inherited).filter(([key]) => !/^PG/i.test(key)));
+  const env = Object.fromEntries(Object.entries(withoutServerSecretsEnv(inherited)).filter(([key]) => !/^PG/i.test(key)));
   const ssl = config.ssl;
   if (ssl && typeof ssl === 'object' && Object.keys(ssl).some(key => key !== 'rejectUnauthorized')) {
     throw new Error('PostgreSQL tools do not support inline pool TLS certificate settings');

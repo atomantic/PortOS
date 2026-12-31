@@ -6,6 +6,7 @@
 import { treeEntryPath, walkTree } from '../../lib/walkTree.js';
 import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { lstat as lstatCallback, realpathSync } from 'node:fs';
 import { access, chmod, constants, lstat, mkdir, readdir, rmdir, stat, unlink, utimes } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from 'node:path';
@@ -211,7 +212,7 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
     const listFlags = input ? ['--from0', filesFrom ? '--files-from=-' : excludeFrom ? '--exclude-from=-' : '--include-from=-'] : [];
     const args = ['--archive', '--itemize-changes', '--progress', ...flags, ...listFlags, srcDir + '/', destDir];
     // Keep the diagnostics used to distinguish ENOENT from other I/O errors stable.
-    const env = allowVanishedSources ? { ...process.env, LC_ALL: 'C' } : undefined;
+    const env = allowVanishedSources ? { ...withoutServerSecretsEnv(), LC_ALL: 'C' } : undefined;
     const proc = spawn(resolveRsyncBinary(), args, { shell: false, ...(env && { env }) });
 
     const scanningSourceFileList = Boolean(filesFrom) && !flags.includes('--delete');

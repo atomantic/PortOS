@@ -11,6 +11,7 @@ import { stripAnsi } from '../lib/ansiStrip.js';
 import { resolvePgDumpBinary, resolvePsqlBinary, scrubPgToolOutput } from '../lib/pgTools.js';
 import { resolveBashBinary, toBashPath } from '../lib/bashResolver.js';
 import { resolvePostgresPort } from '../lib/ports.js';
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { parsePort } from '../../scripts/lib/databaseSettings.cjs';
 import { assertDatabaseAdmission, createDatabaseMaintenanceJournal } from '../lib/databaseMaintenanceJournal.js';
 
@@ -36,6 +37,19 @@ const dbScript = toBashPath(join(rootDir, 'scripts', 'db.sh'));
 // `H:/...` drive path above — exit 127. resolveBashBinary() prefers Git Bash,
 // which both accepts drive paths and runs db.sh against the Windows toolchain.
 const bashBinary = resolveBashBinary();
+
+// `withoutServerSecretsEnv` drops every PG* name, so each child names what it
+// needs back. Libpq routing variables (PGHOSTADDR, PGSERVICE, PGSERVICEFILE,
+// PGOPTIONS) are on no list: they would redirect an explicit -h/-p connection.
+const LIBPQ_TLS_AUTH_ENV = [
+  'PGSSLMODE', 'PGSSLROOTCERT', 'PGSSLCERT', 'PGSSLKEY', 'PGSSLCRL', 'PGSSLCRLDIR', 'PGSSLNEGOTIATION', 'PGPASSFILE',
+];
+// Read by docker-compose.yml interpolation; PGPORT_DOCKER is never scrubbed.
+const COMPOSE_DB_ENV = ['PGUSER', 'PGDATABASE', 'PGPASSWORD'];
+// db.sh resolves these from the environment ahead of .env (readDbCliConfig.cjs),
+// and runs pg_ctl against PGDATA where no service manager owns the cluster.
+const DB_SCRIPT_ENV = [...LIBPQ_TLS_AUTH_ENV, ...COMPOSE_DB_ENV, 'PGMODE', 'PGHOST', 'PGPORT', 'PGDATA'];
+const dbScriptEnv = () => withoutServerSecretsEnv(process.env, { keep: DB_SCRIPT_ENV });
 
 // One host can receive overlapping admin requests. Reject competing mutations
 // before they probe or change configuration; always release after failure.
@@ -97,7 +111,7 @@ export async function beginDatabaseCutoverRecovery(id) {
 /**
  * Run a command and return { stdout, stderr, exitCode }.
  */
-function runCmd(cmd, args, timeout = 120_000, env = process.env, { redactFailureOutput = false, input } = {}) {
+function runCmd(cmd, args, timeout = 120_000, env, { redactFailureOutput = false, input } = {}) {
   return new Promise((resolve) => {
     const child = execFile(cmd, args, { cwd: rootDir, timeout, env }, (err, stdout, stderr) => {
       const exitCode = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
@@ -108,7 +122,7 @@ function runCmd(cmd, args, timeout = 120_000, env = process.env, { redactFailure
         stderr = 'Docker resource inspection failed';
       }
       if (exitCode !== 0) {
-        const detail = commandDetail({ stderr, stdout: stdout || err.message }, env.PGPASSWORD || pgPassword);
+        const detail = commandDetail({ stderr, stdout: stdout || err.message }, env?.PGPASSWORD || pgPassword);
         const loggedArgs = scrubPgToolOutput(args.join(' '), pgPassword === 'portos' ? undefined : pgPassword);
         console.error(`🗄️ db admin: ${cmd} ${loggedArgs} exited ${exitCode}: ${detail}`);
       }
@@ -147,11 +161,15 @@ function requireCommandSuccess(result, failureMessage) {
   });
 }
 
-const runDbScript = (args, timeout) => runCmd(bashBinary, [dbScript, ...args], timeout);
+const runDbScript = (args, timeout) => runCmd(bashBinary, [dbScript, ...args], timeout, dbScriptEnv());
+const runCompose = (args, timeout, options) => runCmd(
+  'docker', ['compose', ...args], timeout,
+  withoutServerSecretsEnv(process.env, { keep: COMPOSE_DB_ENV }), options,
+);
 
 async function runDbStatus() {
   const docker = await probeDocker(await resolveDockerCli());
-  const env = docker.installed ? { ...process.env, PORTOS_DOCKER_READY: docker.running ? '1' : '0' } : process.env;
+  const env = { ...dbScriptEnv(), ...(docker.installed && { PORTOS_DOCKER_READY: docker.running ? '1' : '0' }) };
   const { stdout, exitCode } = await runCmd(bashBinary, [dbScript, 'status'], 20_000, env);
   const mode = exitCode === 0 ? stdout.match(/Current mode:\s*(docker|native)\b/)?.[1] : null;
   return { stdout, mode };
@@ -365,7 +383,7 @@ const endpointsAlias = (leftHost, leftPort, rightHost, rightPort) =>
  * Avoids interpolating password into shell strings (shell metacharacter safety).
  */
 const pgEnv = (port) => ({
-  ...process.env,
+  ...withoutServerSecretsEnv(process.env, { keep: LIBPQ_TLS_AUTH_ENV }),
   PGPASSWORD: pgPassword,
   PGHOST: 'localhost',
   PGPORT: String(port),
@@ -705,13 +723,13 @@ function nativeLifecycleEnv() {
   if (endpointsAlias('localhost', nativePort, 'localhost', backendPort('docker'))) {
     throw new ServerError('Cannot resolve a distinct native database endpoint. Nothing was started or stopped.', { status: 500 });
   }
-  return { ...pgEnv(nativePort), PGMODE: 'native' };
+  return { ...dbScriptEnv(), ...pgEnv(nativePort), PGMODE: 'native' };
 }
 
 /** Start a specific database backend. */
 async function startDatabaseImpl(backend) {
   if (backend === 'docker') {
-    const result = await runCmd('docker', ['compose', 'up', '-d', 'db'], 60_000);
+    const result = await runCompose(['up', '-d', 'db'], 60_000);
     return { success: true, output: requireCommandSuccess(result, 'Failed to start Docker database').stdout };
   }
 
@@ -724,7 +742,7 @@ async function startDatabaseImpl(backend) {
 /** Stop a specific database backend. */
 async function stopDatabaseImpl(backend) {
   if (backend === 'docker') {
-    const result = await runCmd('docker', ['compose', 'stop', 'db'], 30_000);
+    const result = await runCompose(['stop', 'db'], 30_000);
     return { success: true, output: requireCommandSuccess(result, 'Failed to stop Docker database').stdout };
   }
 
@@ -735,15 +753,16 @@ async function stopDatabaseImpl(backend) {
 
 /** Resolve the selected Compose service's data before any destructive command. */
 async function resolveDockerDataTarget() {
-  const listed = requireCommandSuccess(await runCmd('docker', ['compose', 'ps', '-a', '-q', 'db'], 15_000), 'Could not identify the Docker database container');
+  const listed = requireCommandSuccess(await runCompose(['ps', '-a', '-q', 'db'], 15_000), 'Could not identify the Docker database container');
   const ids = listed.stdout.trim().split(/\s+/).filter(Boolean);
   if (ids.length > 1 || (ids.length === 1 && !/^[a-f\d]{12,64}$/i.test(ids[0]))) {
     throw new ServerError('Cannot identify one Docker database container. No data was destroyed.', { status: 500, code: 'DATABASE_COMMAND_FAILED' });
   }
   const container = ids[0] || null;
-  const result = await runCmd('docker', container
-    ? ['inspect', '--type', 'container', '--format', '{{json .Mounts}}', container]
-    : ['compose', 'config', '--format', 'json'], 15_000, process.env, { redactFailureOutput: true });
+  const redact = { redactFailureOutput: true };
+  const result = container
+    ? await runCmd('docker', ['inspect', '--type', 'container', '--format', '{{json .Mounts}}', container], 15_000, undefined, redact)
+    : await runCompose(['config', '--format', 'json'], 15_000, redact);
   requireCommandSuccess(result, 'Could not identify the Docker database data volume');
   let volume;
   try {
@@ -824,7 +843,7 @@ async function destroyDatabaseImpl(backend) {
   const result = await runCmd(await resolvePsqlBinary(null), [
     '-h', 'localhost', '-p', targetPort, '-U', sysUser, '-d', 'postgres',
     '-c', `DROP DATABASE IF EXISTS ${pgQuoteIdentifier(pgDb)}`
-  ], 15_000);
+  ], 15_000, pgEnv(targetPort));
   return { success: true, output: requireCommandSuccess(result, 'Failed to delete native database').stdout };
 }
 

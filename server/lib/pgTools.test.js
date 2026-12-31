@@ -244,6 +244,17 @@ describe('resolvePsqlBinary', () => {
 });
 
 describe('PostgreSQL tool TLS policy', () => {
+  it('gives the client neither server secrets nor inherited libpq routing', async () => {
+    const ambient = ['PRIVACY_VAULT_KEY', 'PORTOS_API_TOKEN', 'OPENAI_API_KEY', 'PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGOPTIONS'];
+    for (const key of ambient) vi.stubEnv(key, 'ambient-value');
+    vi.stubEnv('EXAMPLE_LOCALE', 'kept');
+    await withPgToolEnv({ password: 'example' }, env => {
+      for (const key of ambient) expect(env).not.toHaveProperty(key);
+      expect(env).toMatchObject({ PGPASSWORD: 'example', EXAMPLE_LOCALE: 'kept' });
+    });
+    vi.unstubAllEnvs();
+  });
+
   it('uses explicit trust roots for verified TLS and preserves direct negotiation', async () => {
     await withPgToolEnv({ password: 'example', ssl: true, sslnegotiation: 'direct' }, env => {
       expect(env).toMatchObject({ PGPASSWORD: 'example', PGSSLMODE: 'verify-full', PGSSLNEGOTIATION: 'direct' });
