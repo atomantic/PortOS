@@ -217,3 +217,42 @@ describe('rapid reader shelf and feed reads behind the host-control gate (#27449
     });
   });
 });
+
+describe('uncached PDF export GET routes behind the host-control gate', () => {
+  const pdfMounts = [
+    ['/api/decks', stub('/:id/print.pdf')],
+    ['/api/tabletop', stub('/:id/print.pdf')],
+    ['/api/pipeline', stub('/series/:id/seasons/:seasonId/volume.pdf', '/issues/:id/comic.pdf', '/series/:id/export/interior.pdf')],
+  ];
+  const pdfPaths = [
+    '/api/decks/00000000-0000-4000-8000-000000000001/print.pdf',
+    '/api/tabletop/00000000-0000-4000-8000-000000000001/print.pdf',
+    '/api/pipeline/series/00000000-0000-4000-8000-000000000001/seasons/00000000-0000-4000-8000-000000000002/volume.pdf',
+    '/api/pipeline/issues/00000000-0000-4000-8000-000000000001/comic.pdf',
+    '/api/pipeline/series/00000000-0000-4000-8000-000000000001/export/interior.pdf',
+  ];
+
+  it.each(pdfPaths)('refuses remote password-free GET %s', async (path) => {
+    await expectRemoteRefusal(pdfMounts, ['get', path, undefined, effect]);
+  });
+
+  it('serves all five PDF export routes to local callers, authenticated operator sessions, and delegated agent sessions', async () => {
+    await expectAuthorizedWorkflows({
+      auth, mounts: pdfMounts, workflows: pdfPaths.map((path) => ['get', path, undefined, effect, 200]),
+    });
+
+    const { createSession } = await import('../services/auth.js');
+    auth.enabled = true;
+    const operator = await createSession();
+    for (const path of pdfPaths) {
+      const before = effect.mock.calls.length;
+      const res = await callRoute(
+        await hostControlApp(REMOTE_ADDRESS, pdfMounts),
+        ['get', path],
+        { Authorization: `Bearer ${operator.token}` },
+      );
+      expect(res.status, path).toBe(200);
+      expect(effect, path).toHaveBeenCalledTimes(before + 1);
+    }
+  });
+});
