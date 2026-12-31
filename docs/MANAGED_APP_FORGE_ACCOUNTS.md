@@ -110,6 +110,37 @@ refresh uses the same host and expected account; because `gh auth refresh`
 refreshes only the active account, PortOS asks you to switch to the selected
 account first when necessary, with **Switch GitHub account** beside the message.
 
+## Contributing from a managed fork
+
+Keep the managed checkout pointed at the writable fork. In **Apps → Edit →
+Workflow**, set **Contribution workflow** to **Contribute to upstream from a
+fork**. The Git tab identifies the fork, canonical upstream and contribution
+base. This is an explicit opt-in; PortOS refuses if GitHub cannot verify the
+fork relationship, repository identities, authenticated push access or branch.
+
+The runtime checkout (including a fork-specific deployment branch) is separate
+from contribution work. Issue reads, plans and claims use the canonical upstream;
+a contribution worktree starts from the freshly fetched upstream default branch,
+not from the runtime branch. PortOS pushes a feature branch only to the fork and
+opens the contribution against upstream. The contribution is handed off to the
+maintainer with its PR open. It never auto-merges or pushes upstream, including
+when the app's saved ordinary PR-completion settings call for merging.
+
+The app's **Pull requests → Upstream Contributions** section tracks requests
+from this verified fork separately from requests targeting the fork itself.
+Review and CI status are displayed without reading unrelated contributor
+requests into the UI. Use **Follow up on fork** to queue an isolated update to
+the exact existing contribution branch when feedback or failed checks appear.
+PortOS revalidates the live request and current head before allowing work; the
+follow-up must not create a duplicate request, overwrite the runtime branch or
+force-push. The upstream maintainer remains responsible for merging.
+
+A contribution awaiting review does not occupy a running agent slot. Do not use
+the ordinary own-repository repair or merge workflow for an upstream
+contribution. Switch back to **Own repository (origin)** for future fork-only
+tasks when needed; this does not change the runtime checkout or the repository's
+ordinary workflow preferences.
+
 ## Related
 
 - [SELF_UPDATE.md](./SELF_UPDATE.md) — PortOS's own fork-aware update path
