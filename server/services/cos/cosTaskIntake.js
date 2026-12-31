@@ -67,6 +67,11 @@ export function buildTaskMetadata(taskData, taskType, { now = Date.now() } = {})
   for (const key of DEFINED_KEYS) if (taskData[key] !== undefined) metadata[key] = taskData[key];
   for (const key of NON_EMPTY_STRING_KEYS) if (typeof taskData[key] === 'string' && taskData[key]) metadata[key] = taskData[key];
   for (const key of PLAIN_OBJECT_KEYS) if (isPlainObject(taskData[key])) metadata[key] = taskData[key];
+  // Internal-only topology pin. HTTP task schemas never accept these fields.
+  if (taskData.contributionModeAtQueue === 'upstream' && isPlainObject(taskData.contributionTargetAtQueue)) {
+    metadata.contributionModeAtQueue = 'upstream';
+    metadata.contributionTargetAtQueue = taskData.contributionTargetAtQueue;
+  }
   for (const key of NON_EMPTY_ARRAY_KEYS) if (Array.isArray(taskData[key]) && taskData[key].length > 0) metadata[key] = taskData[key];
   // The full agent-facing payload when the producer names it. Producers passing a multi-line
   // `context` are classified by `splitTaskPromptFields` in `cosTaskStore.js#addTask`.

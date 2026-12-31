@@ -1080,7 +1080,7 @@ describe('markAppIssueClaimed', () => {
 describe('verified upstream contribution issues', () => {
   const fork = { ...APP, contributionMode: 'upstream' };
   const upstream = { role: 'upstream', forge: 'github', fullName: 'friend/widget', owner: 'friend', repo: 'widget', repoSpec: 'github.com/friend/widget', apiHost: 'github.com', host: 'github.com', webHost: 'github.com', branch: 'main' };
-  beforeEach(() => resolveContribution.mockResolvedValue({ upstream }));
+  beforeEach(() => resolveContribution.mockResolvedValue({ origin: { repoSpec: 'github.com/acme/widget', repositoryId: 1 }, upstream: { ...upstream, repositoryId: 2 } }));
   it('lists and checks the upstream only, and never marks or releases upstream issues', async () => {
     const listing = await listAppIssues(fork);
     expect(listing.fullName).toBe('friend/widget');
@@ -1094,6 +1094,15 @@ describe('verified upstream contribution issues', () => {
     expect(await releaseAppIssueClaim(fork, '42')).toEqual({ released: false, reason: 'local-only-upstream-claim' });
     expect(execGh).toHaveBeenCalledTimes(2);
     expect(execGh.mock.calls.flatMap(([args]) => args)).not.toContain('github.com/acme/widget');
+  });
+  it('refuses a stale selected issue URL or a changed detector pin before reading the issue', async () => {
+    await expect(prepareAppIssueClaim(fork, '42', 'github', {
+      expectedIssueUrl: 'https://github.com/other/widget/issues/42',
+    })).rejects.toMatchObject({ code: 'CONTRIBUTION_TARGET_CHANGED' });
+    await expect(prepareAppIssueClaim(fork, '42', 'github', {
+      expectedContributionTarget: { originRepo: 'github.com/acme/widget', upstreamRepo: 'github.com/friend/widget', originId: 1, upstreamId: 3, baseBranch: 'main' },
+    })).rejects.toMatchObject({ code: 'CONTRIBUTION_TARGET_CHANGED' });
+    expect(execGh).not.toHaveBeenCalled();
   });
   it('does not fall back to origin if topology cannot be verified', async () => {
     resolveContribution.mockRejectedValueOnce(new Error('No verified upstream'));

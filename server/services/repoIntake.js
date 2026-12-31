@@ -193,7 +193,7 @@ export async function queueRepoStudy(link, { targetAppId, studyContext, provider
   // `worktreeChangesExpected` flag derived from that SAME tracker so the two can
   // never disagree (a github/gitlab/jira run files out of band and leaves the
   // tree clean; without the flag it is mistaken for missing code work, #3102).
-  const { trackerInstructions, workTracker, worktreeChangesExpected } =
+  const { trackerInstructions, workTracker, worktreeChangesExpected, contributionTargetAtQueue, contributionModeAtQueue } =
     await resolveTrackerFilingBlock(app, 'repo-study', app.id === PORTOS_APP_ID
       ? {}
       : { issueLabelContract: GENERIC_REPO_STUDY_LABEL_CONTRACT });
@@ -225,6 +225,7 @@ export async function queueRepoStudy(link, { targetAppId, studyContext, provider
       // without pretending to be a scheduled task type — see
       // taskTypeHooks.js#isTrackerFilingDispatch.
       workTracker,
+      ...(contributionTargetAtQueue ? { contributionTargetAtQueue, contributionModeAtQueue } : {}),
       ...(providerId ? { provider: providerId } : {}),
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),

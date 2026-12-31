@@ -248,6 +248,22 @@ describe('scheduled claim-work pre-selection and server provisioning', () => {
     expect(res.task.description).toContain('git worktree add --no-track');
   });
 
+  it('requires and persists the exact verified upstream candidate pin, replacing swarm with a single claim', async () => {
+    const app = { ...APP, contributionMode: 'upstream' };
+    const pin = { originRepo: 'github.com/acme/widget', upstreamRepo: 'github.com/friend/widget', originId: 1, upstreamId: 2, baseBranch: 'main' };
+    state.interval = { perpetual: true, taskMetadata: { issueAuthorFilter: 'any', swarmCount: 3 } };
+    state.detection.candidates[0].contributionTargetAtQueue = pin;
+    state.preflight.forgeContext.contributionTargetAtQueue = pin;
+    state.preflight.issueAuthor = 'outsider';
+    const result = await prepareManagedAppImprovementTask('claim-work', app, COS_STATE);
+    expect(result.task.metadata).toMatchObject({ claimTarget: '42', claimServerCheckout: true, contributionModeAtQueue: 'upstream', contributionTargetAtQueue: pin });
+    expect(result.task.metadata.swarmCount).toBeUndefined();
+    expect(prepareAppIssueClaimMock).toHaveBeenCalledWith(app, '42', 'github', { includePreflight: true, expectedContributionTarget: pin });
+    delete state.detection.candidates[0].contributionTargetAtQueue;
+    const held = await prepareManagedAppImprovementTask('claim-work', app, COS_STATE);
+    expect(held.skip).toMatchObject({ reason: 'upstream-claim-preflight' });
+    expect(held.task).toBeNull();
+  });
   it('does not pre-pin a single target when swarm mode is enabled', async () => {
     state.interval = { perpetual: true, taskMetadata: { issueAuthorFilter: 'self', swarmCount: 3 } };
 

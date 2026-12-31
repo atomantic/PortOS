@@ -913,6 +913,7 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
     sample: actionable.slice(0, 5).map((i) => i.number),
     candidates: orderedActionable.slice(0, Number.isInteger(workItemLimit) ? Math.min(WORK_ITEM_LIMIT, Math.max(5, workItemLimit)) : 5).map((i) => ({
       number: i.number,
+      ...(issueTarget?.contributionTargetAtQueue ? { contributionTargetAtQueue: issueTarget.contributionTargetAtQueue } : {}),
       title: i.title || '',
       epic: isActionableEpic(i),
       author: i.authorLogin || null,

@@ -16,21 +16,22 @@ import { buildManualClaimTask } from './manualClaimTask.js';
 describe('manual upstream claim selection', () => {
   const app = { id: 'widget', name: 'Widget', repoPath: '/repo', contributionMode: 'upstream', forgeAccount: 'contributor' };
   const workflow = { label: 'Next', settings: {} };
-  const upstream = { repo: 'friend/widget', contributionMode: 'upstream', host: 'github.com', branch: 'main' };
+  const pin = { originRepo: 'github.com/acme/widget', upstreamRepo: 'github.com/friend/widget', originId: 1, upstreamId: 2, baseBranch: 'main' };
+  const upstream = { repo: 'friend/widget', contributionMode: 'upstream', host: 'github.com', branch: 'main', contributionTargetAtQueue: pin };
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.detect.mockResolvedValue({ actionable: true, candidates: [{ number: 42 }] });
+    mocks.detect.mockResolvedValue({ actionable: true, candidates: [{ number: 42, contributionTargetAtQueue: pin }] });
     mocks.execOptions.mockResolvedValue({ env: {} });
     mocks.preflight.mockResolvedValue({ issueContext: { number: 42, title: 'Canonical issue', body: 'Upstream contents' }, forgeContext: upstream });
     mocks.build.mockImplementation(async (_app, options) => ({
-      target: options.target, tracker: 'github', taskMetadata: { claimServerCheckout: true }, prompt: 'pinned',
+      target: options.target, tracker: 'github', taskMetadata: { claimServerCheckout: true, ...(options.forgeContext ? { contributionTargetAtQueue: options.forgeContext.contributionTargetAtQueue } : {}) }, prompt: 'pinned',
     }));
   });
   it('selects a server-filtered candidate and rebuilds the prompt with fresh upstream content', async () => {
     const result = await buildManualClaimTask(app, workflow, {});
     expect(mocks.detect).toHaveBeenCalledWith(app, { issueAuthorFilter: 'owner', issueExcludeLabels: ['blocked'], issueMinAgeMinutes: 2, requireComplete: true, env: {} });
     expect(mocks.execOptions).toHaveBeenCalledWith('/repo', { forgeAccount: 'contributor' });
-    expect(mocks.preflight).toHaveBeenCalledWith(app, '42', 'github', { includePreflight: true });
+    expect(mocks.preflight).toHaveBeenCalledWith(app, '42', 'github', { includePreflight: true, expectedContributionTarget: pin });
     expect(mocks.build).toHaveBeenLastCalledWith(app, expect.objectContaining({ target: '42', forgeContext: upstream, preverified: true, nonEpic: true, issueContext: { number: 42, title: 'Canonical issue', body: 'Upstream contents' } }));
     expect(result.taskMetadata).toMatchObject({ claimTarget: '42', claimServerCheckout: true });
   });

@@ -43,7 +43,7 @@ import {
   resolveIssueMinAgeRuleBlock,
   resolveSwarmBlock,
 } from './cosTaskPreStepBlocks.js';
-import { resolveAppWorkTracker, trackerToClaimTaskType, resolveAppForgeTarget, forgeCliForTracker, workTrackerLabel as trackerLabel } from '../../lib/workTracker.js';
+import { resolveAppWorkTracker, trackerToClaimTaskType, resolveAppForgeTarget, forgeCliForTracker, repoIssueUrlBase, workTrackerLabel as trackerLabel } from '../../lib/workTracker.js';
 import { listProviders } from '../provider/providers.js';
 
 // `normalizeClaimReviewers` moved to server/lib/reviewerConfig.js (#4770, #5702): the
@@ -306,7 +306,7 @@ export async function buildClaimWorkTask(app, {
   // `resolveReviewerConfig(task.metadata, …)` reads back the list this prompt
   // names — the reviewer pin is emitted once from there (#4770).
   const delegatedMeta = taskSchedule.DEFAULT_TASK_INTERVALS[promptTaskType]?.taskMetadata || {};
-  const taskMetadata = { ...reviewerConfigMetadata(claimReviewers), claimFlow: true, ...(app.contributionMode === 'upstream' ? { contributionModeAtQueue: 'upstream' } : {}) };
+  const taskMetadata = { ...reviewerConfigMetadata(claimReviewers), claimFlow: true, ...(app.contributionMode === 'upstream' ? { contributionModeAtQueue: 'upstream', ...(forgeContext?.contributionTargetAtQueue ? { contributionTargetAtQueue: forgeContext.contributionTargetAtQueue } : {}) } : {}) };
   taskMetadata.prCompletion = effectivePrCompletion;
   // The manual `/do:next` path persists this non-raw task through addTask's
   // metadata allowlist before agentLifecycle sees it. Carry the same count that
@@ -425,6 +425,9 @@ export async function buildIssueReplanTask(app, { target, issueContext, override
   }
 
   const { tracker, target: forgeTarget } = await resolveAppForgeTarget(app, { purpose: 'issue' });
+  if (forgeTarget?.contributionMode === 'upstream' && issueContext?.url && issueContext.url !== `${repoIssueUrlBase(forgeTarget)}/${targetRef}`) {
+    throw new ServerError('The selected upstream issue repository changed. Refresh the issue list before replanning.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
+  }
   if (tracker !== 'github' && tracker !== 'gitlab') {
     throw new ServerError(
       `Replan needs a GitHub or GitLab issue tracker (${app.name} resolved to ${trackerLabel(tracker)})`,
@@ -460,6 +463,9 @@ export async function buildIssueReplanTask(app, { target, issueContext, override
     // contract, so the agent is never told to `/do:push` a run that changed
     // nothing. `worktreeChangesExpected: false` keeps its clean tree from being
     // scored as a missed deliverable (#3636).
-    taskMetadata: { useWorktree: false, openPR: false, noCodeOutput: true, worktreeChangesExpected: false },
+    taskMetadata: {
+      useWorktree: false, openPR: false, noCodeOutput: true, worktreeChangesExpected: false,
+      ...(forgeTarget?.contributionTargetAtQueue ? { contributionModeAtQueue: 'upstream', contributionTargetAtQueue: forgeTarget.contributionTargetAtQueue } : {}),
+    },
   };
 }

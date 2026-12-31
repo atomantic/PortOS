@@ -471,6 +471,8 @@ export async function resolveTrackerFilingBlock(app, taskType, options = {}) {
       trackerInstructions: `File actionable findings only in the verified upstream GitHub repository ${target.repoSpec}. Use gh issue list/view/create with explicit --repo ${target.repoSpec}; never use the checkout's default repository or file against the fork. Check existing open issues before creating a new one. Scrub private paths, secrets and identifying data from issue titles and bodies. Do not create labels, assign, edit or close existing issues; a fork contributor may lack those permissions. If filing is unavailable, report the failure without falling back to the fork.`,
       workTracker: 'github',
       worktreeChangesExpected: false,
+      contributionModeAtQueue: 'upstream',
+      contributionTargetAtQueue: target.contributionTargetAtQueue,
     };
   }
   // Never throws — degrades to the PLAN.md block, which `isFileTracker` then
@@ -838,7 +840,8 @@ export async function resolveAppForgeTarget(app, { repoPath = null, purpose = 'o
   if (purpose === 'issue' && app?.contributionMode === 'upstream') {
     const { resolveAppContributionTarget } = await import('../services/managedAppRepositories.js');
     const result = await resolveAppContributionTarget(app, { repoPath: repoPath || app.repoPath });
-    return { tracker: 'github', target: { ...result.upstream, contributionMode: 'upstream' } };
+    const { contributionTargetPin } = await import('./contributionTargetPin.js');
+    return { tracker: 'github', target: { ...result.upstream, contributionMode: 'upstream', contributionTargetAtQueue: contributionTargetPin(result) } };
   }
   const targetRepoPath = repoPath || app?.repoPath || null;
   const sameRepo = typeof app?.repoPath === 'string' && app.repoPath.length > 0

@@ -80,7 +80,7 @@ export async function readPersistentMindManagedApps({ allowedAppIds, includeIssu
       name: String(app.name || app.id).slice(0, 100),
       repoPath: app.repoPath,
       workTracker: app.workTracker,
-      ...(app.contributionMode === 'upstream' ? { contributionMode: 'upstream', forgeAccount: app.forgeAccount } : {}),
+      ...(app.contributionMode === 'upstream' ? { contributionMode: 'upstream', forgeAccount: app.forgeAccount, contributionTargetAtQueue: target?.contributionTargetAtQueue } : {}),
       planOnly: onForge,
       forge: filable ? tracker : null,
       fullName: filable ? target.fullName || null : null,

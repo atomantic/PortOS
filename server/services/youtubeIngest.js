@@ -747,7 +747,7 @@ export async function startYoutubeIngest({
           ...(providerId ? { provider: providerId } : {}),
           ...(model ? { model } : {}),
           ...(effort ? { effort } : {}),
-          ...(filing ? { workTracker: filing.workTracker, worktreeChangesExpected: filing.worktreeChangesExpected } : {}),
+          ...(filing ? { workTracker: filing.workTracker, worktreeChangesExpected: filing.worktreeChangesExpected, ...(filing.contributionTargetAtQueue ? { contributionTargetAtQueue: filing.contributionTargetAtQueue, contributionModeAtQueue: filing.contributionModeAtQueue } : {}) } : {}),
           context: buildAgentTaskContext({
             meta, url, agentPrompt: prompt, transcriptPath, notePath: landed.obsidian?.path, tags: cleanTags,
             hasTranscript: !!transcriptPath,

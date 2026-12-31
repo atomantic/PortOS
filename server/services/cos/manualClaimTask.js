@@ -7,6 +7,7 @@ import { buildClaimWorkTask, resolveClaimAuthorFilter, resolveClaimWorkMetadata 
 /** The targeted or next-item claim used by both Issues and the GitHub inbox. */
 export async function buildManualClaimTask(appObj, workflow, claimOptions, { expectedGithubIssue } = {}) {
   const { useWorktree, openPR, worktreeChangesExpected } = workflow.settings;
+  let expectedContributionTarget;
   if (appObj.contributionMode === 'upstream' && !claimOptions.target) {
     const [{ metadata }, { detectGithubIssues }, { resolveForgeExecOptions }] = await Promise.all([
       resolveClaimWorkMetadata(appObj),
@@ -25,6 +26,7 @@ export async function buildManualClaimTask(appObj, workflow, claimOptions, { exp
     if (!candidate) throw new ServerError(`No eligible upstream issue to claim (${detected.reason || 'no-actionable-issues'}).${detected.remedy ? ` ${detected.remedy}` : ''}`, {
       status: detected.transient ? 503 : 409, code: 'UPSTREAM_CLAIM_UNAVAILABLE',
     });
+    expectedContributionTarget = candidate.contributionTargetAtQueue;
     claimOptions = { ...claimOptions, target: String(candidate.number) };
   }
   const { target, issueContext } = claimOptions;
@@ -46,7 +48,7 @@ export async function buildManualClaimTask(appObj, workflow, claimOptions, { exp
   };
   checkExpectedTarget(claim);
   if (claim.target && ['github', 'gitlab'].includes(claim.tracker)) {
-    const preflight = await prepareAppIssueClaim(appObj, claim.target, claim.tracker, { includePreflight: true, ...(expectedGithubIssue ? { expectedGithubIssue } : {}) });
+    const preflight = await prepareAppIssueClaim(appObj, claim.target, claim.tracker, { includePreflight: true, ...(expectedGithubIssue ? { expectedGithubIssue } : {}), ...(appObj.contributionMode === 'upstream' && issueContext?.url ? { expectedIssueUrl: issueContext.url } : {}), ...(expectedContributionTarget ? { expectedContributionTarget } : {}) });
     const epic = preflight?.epic === true;
     if (appObj.contributionMode === 'upstream' && epic) {
       throw new ServerError('Select an individual non-epic upstream issue; PortOS cannot decompose or label upstream issues.', { status: 400, code: 'UPSTREAM_EPIC_UNSUPPORTED' });
@@ -75,7 +77,7 @@ export async function buildManualClaimTask(appObj, workflow, claimOptions, { exp
       checkExpectedTarget(claim);
     }
   }
-  if (appObj.contributionMode === 'upstream' && !claim.taskMetadata?.claimServerCheckout) {
+  if (appObj.contributionMode === 'upstream' && (!claim.taskMetadata?.claimServerCheckout || !claim.taskMetadata?.contributionTargetAtQueue)) {
     throw new ServerError('Upstream contribution requires the built-in pinned claim prompt.', { status: 400, code: 'UPSTREAM_CLAIM_PROMPT_UNSUPPORTED' });
   }
   const scope = claim.target

@@ -15,7 +15,7 @@ import { resolveAuditPriorityScope } from '../featurePriorities.js';
 import { getAppTaskTypeOverrides } from '../apps.js';
 import { resolveAgentProviderPin } from '../appTaskProviderPin.js';
 import { resolveAppPrCompletion } from '../../lib/prDisposition.js';
-import { resolveTrackerFilingBlock, resolveAppWorkTracker, trackerToClaimTaskType } from '../../lib/workTracker.js';
+import { resolveTrackerFilingBlock, resolveAppWorkTracker, resolveAppForgeTarget, trackerToClaimTaskType } from '../../lib/workTracker.js';
 import {
   isAuditTaskType,
   isFileIssuesMode,
@@ -501,9 +501,10 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     ? await preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates: perpetualGate.candidates })
     : null;
 
-  if (upstreamClaim && !scheduledPreflight?.serverCheckout) {
+  if (upstreamClaim && (!scheduledPreflight?.serverCheckout || !scheduledPreflight?.forgeContext?.contributionTargetAtQueue)) {
     return skipped('upstream-claim-preflight', { reason: 'upstream-claim-preflight', remedy: 'Upstream contribution needs an individually verified non-epic issue and the built-in claim prompt.' });
   }
+  if (upstreamClaim) metadata.contributionTargetAtQueue = scheduledPreflight.forgeContext.contributionTargetAtQueue;
   const { promptTemplate, promptComposed } = await resolveImprovementPromptTemplate({
     app, taskType, promptTaskType, promptKeyForBody, metadata, hookPrompt,
     scheduledPreflight, scheduledClaimPolicy, forgeClaim, getTaskPrompt, getStagePrompt,
@@ -524,6 +525,12 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     metadata.noChangeSuccess = !fileIssues;
   }
   const trackerFiling = await applyTrackerFilingMetadata({ app, taskType, metadata, fileIssues });
+  if (app.contributionMode === 'upstream' && !metadata.contributionTargetAtQueue && !upstreamClaim) {
+    if (fileIssues || trackerFiling.workTracker) return skipped('upstream-target', { reason: 'contribution-target-unverified', remedy: 'Refresh the verified upstream configuration before filing issues.' });
+    const { target } = await resolveAppForgeTarget(app, { purpose: 'issue' });
+    metadata.contributionModeAtQueue = 'upstream';
+    metadata.contributionTargetAtQueue = target.contributionTargetAtQueue;
+  }
   if (taskType === 'repo-maintenance' && trackerFiling.workTracker !== 'github') {
     return skipped('work-tracker', { reason: 'Repo Maintenance requires a GitHub work tracker.' });
   }
@@ -584,9 +591,10 @@ async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata,
   const tracker = promptTaskType === 'claim-issue-gitlab' ? 'gitlab' : 'github';
   const { prepareAppIssueClaim } = await import('../appIssues.js');
   for (const candidate of candidates) {
+    if (app.contributionMode === 'upstream' && !candidate.contributionTargetAtQueue) continue;
     const targetRef = String(candidate.number);
     try {
-      const preflight = await prepareAppIssueClaim(app, targetRef, tracker, { includePreflight: true });
+      const preflight = await prepareAppIssueClaim(app, targetRef, tracker, { includePreflight: true, ...(candidate.contributionTargetAtQueue ? { expectedContributionTarget: candidate.contributionTargetAtQueue } : {}) });
       const authorFilter = metadata.issueAuthorFilter || 'self';
       // Only stamp @me + in-progress eagerly on trusted/self-authored issues;
       // an unscreened third-party issue under `any` waits for the agent's
@@ -664,6 +672,10 @@ async function applyTrackerFilingMetadata({ app, taskType, metadata, fileIssues 
   const audit = isAuditTaskType(taskType);
   if (audit) metadata.noChangeSuccess = !fileIssues;
   const trackerFiling = await resolveTrackerFilingBlock(app, taskType, { fileIssues: fileIssues || audit });
+  if (trackerFiling.contributionTargetAtQueue) {
+    metadata.contributionModeAtQueue = trackerFiling.contributionModeAtQueue;
+    metadata.contributionTargetAtQueue = trackerFiling.contributionTargetAtQueue;
+  }
   // Git-backed issue trackers have a readback verifier; preserve Jira/PLAN.md
   // delivery without promising an unsupported machine-checkable gate.
   if (audit && !fileIssues && ['github', 'gitlab'].includes(trackerFiling.workTracker)) metadata.auditDispositionVersion = 1;

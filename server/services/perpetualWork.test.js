@@ -1469,7 +1469,7 @@ describe('verified upstream claim detection', () => {
   const upstream = { role: 'upstream', forge: 'github', owner: 'friend', repo: 'widget', fullName: 'friend/widget', repoSpec: 'github.com/friend/widget', host: 'github.com', apiHost: 'github.com', branch: 'main' };
   beforeEach(() => { spawn.mockReset(); cosAgents = {}; });
   it('reads verified upstream and ignores origin-prefetched issues and upstream epics', async () => {
-    resolveContribution.mockResolvedValueOnce({ upstream });
+    resolveContribution.mockResolvedValueOnce({ origin: { repoSpec: 'github.com/acme/widget', repositoryId: 1 }, upstream: { ...upstream, repositoryId: 2 } });
     routeSpawn({
       'gh issue': { stdout: JSON.stringify([{ number: 9, title: 'Upstream fix', labels: [], assignees: [] }, { number: 10, title: 'Umbrella', labels: [{ name: 'epic' }], assignees: [] }]) },
       'gh pr': { stdout: '[]' },

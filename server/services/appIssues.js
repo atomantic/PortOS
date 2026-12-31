@@ -29,7 +29,7 @@ import { execGh, ensureForgeReachable } from './github/github.js';
 import { isExpectedGhSkipError, logExpectedGhSkip } from '../lib/ghHandledWait.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
-import { resolveAppForgeTarget } from '../lib/workTracker.js';
+import { resolveAppForgeTarget, repoIssueUrlBase } from '../lib/workTracker.js';
 import { matchesNotificationIssueRepository } from '../lib/githubNotificationIssue.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
@@ -297,6 +297,7 @@ export async function listAppIssues(app, { interactive = false } = {}) {
     tracker,
     fullName: target.fullName,
     apiHost: target.apiHost,
+    ...(target.contributionMode === 'upstream' ? { contributionTargetAtQueue: target.contributionTargetAtQueue } : {}),
     issues: result.issues,
     enumeration: result.enumeration || null,
     reason: result.reason,
@@ -388,10 +389,16 @@ async function probeIssueLinkedWork({ tracker, target, issueNumber, repoPath, cw
  * the authoritative `issueContext`, `issueAuthor`, `forgeContext`, `commentsClear`,
  * `linkedWorkClear`, and `linkedItems` so the agent can start implementing on Turn 1.
  */
-export async function prepareAppIssueClaim(app, issueNumber, tracker, { includePreflight = false, expectedGithubIssue, readOnly = false, inboxEnv } = {}) {
+export async function prepareAppIssueClaim(app, issueNumber, tracker, { includePreflight = false, expectedGithubIssue, expectedIssueUrl, expectedContributionTarget, readOnly = false, inboxEnv } = {}) {
   const { tracker: resolvedTracker, target } = await resolveAppForgeTarget(app, { purpose: 'issue' });
   if (!target || resolvedTracker !== tracker || target.forge !== tracker) {
     throw new ServerError('Could not resolve the issue tracker for this claim', { status: 400, code: 'CLAIM_TRACKER_MISMATCH' });
+  }
+  if (target.contributionMode === 'upstream' && (
+    (expectedIssueUrl && expectedIssueUrl !== `${repoIssueUrlBase(target)}/${issueNumber}`)
+    || (expectedContributionTarget && JSON.stringify(expectedContributionTarget) !== JSON.stringify(target.contributionTargetAtQueue))
+  )) {
+    throw new ServerError('The selected upstream issue repository changed. Refresh the issue list before claiming.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
   }
   if (expectedGithubIssue && !matchesNotificationIssueRepository(target, expectedGithubIssue)) {
     throw new ServerError('The managed app no longer points to this GitHub repository', { status: 409, code: 'CLAIM_TRACKER_MISMATCH' });
@@ -512,7 +519,7 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
     repo: target.fullName,
     host: target.apiHost || null,
     me: account || null,
-    ...(target.contributionMode === 'upstream' ? { contributionMode: 'upstream', repoSpec: target.repoSpec, branch: target.branch } : {}),
+    ...(target.contributionMode === 'upstream' ? { contributionMode: 'upstream', repoSpec: target.repoSpec, branch: target.branch, contributionTargetAtQueue: target.contributionTargetAtQueue } : {}),
   };
 
   return {
