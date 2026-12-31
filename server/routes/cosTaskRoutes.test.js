@@ -66,6 +66,7 @@ vi.mock('../services/cos/cos.js', () => ({
   forceSpawnTask: vi.fn(),
 }));
 vi.mock('../services/taskEnhancer.js', () => ({ enhanceTaskPrompt: vi.fn() }));
+vi.mock('../services/cos/manualClaimTask.js', () => ({ buildManualClaimTask: vi.fn() }));
 vi.mock('../services/cos/cosTaskClaimWork.js', () => ({
   buildClaimWorkTask: vi.fn(),
   buildJiraTicketTask: vi.fn(),
@@ -75,6 +76,8 @@ vi.mock('../services/appProcessTypes.js', () => ({ NON_PM2_TYPES: new Set() }));
 vi.mock('../services/instances.js', () => ({ getAssignableInstances: vi.fn() }));
 vi.mock('../services/managedAppRepositories.js', () => ({ resolveManagedAppIssueTarget: vi.fn(), resolveAppContributionTarget: vi.fn(), pinAppForkOperation: vi.fn(), resolvePinnedForkOperationApp: vi.fn() }));
 
+import { buildManualClaimTask } from '../services/cos/manualClaimTask.js';
+import { buildTaskMetadata } from '../services/cos/cosTaskIntake.js';
 import { addTask, approveTask, challengeTask, deleteTask, findTaskWithSource, getAllTasks, getTaskById, getTaskView, resolveTaskChallenge, resolveTaskChallengeWithRecheck, queueChallengeInvestigation, updateTask } from '../services/cos/cosTaskStore.js';
 import { applyTaskListSave } from '../services/cos/cosTaskRepository.js';
 import { getTaskView as readTaskView } from '../services/cos/cosTaskViews.js';
@@ -938,6 +941,23 @@ describe('host-control gate on CoS task queueing (#8716)', () => {
       .set('Authorization', `Bearer ${agentSession.token}`).send({ resetSpawnBudget: true });
     expect(agentReset.status).toBe(200);
     expect(forceSpawnTask).toHaveBeenCalledWith('task-1', { resetSpawnBudget: true });
+  });
+});
+
+describe('POST /api/cos/tasks/slashdo — verified claim dispatch hints', () => {
+  it.each([
+    [{}, { model: 'heavy', effort: 'high' }],
+    [{ model: 'operator-model' }, { model: 'operator-model', effort: 'high' }],
+    [{ effort: 'low' }, { model: 'heavy', effort: 'low' }],
+  ])('preserves server recommendations through intake unless overridden explicitly', async (overrides, expected) => {
+    getAppById.mockResolvedValue({ id: 'example-app', name: 'Example App', repoPath: '/example/app' });
+    buildManualClaimTask.mockResolvedValue({ description: 'Claim issue 42', prompt: 'Verified issue data', taskMetadata: {
+      claimFlow: true, claimTarget: '42', model: 'heavy', effort: 'high',
+    } });
+    const res = await request(buildApp()).post('/api/cos/tasks/slashdo').send({ command: 'next', app: 'example-app', target: '42', ...overrides });
+    expect(res.status).toBe(200);
+    const [taskData] = addTask.mock.calls.at(-1);
+    expect(buildTaskMetadata(taskData, 'user')).toMatchObject({ ...expected, claimTarget: '42', claimFlow: true, reviewLoop: false });
   });
 });
 

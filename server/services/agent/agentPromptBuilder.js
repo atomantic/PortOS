@@ -1,5 +1,6 @@
 /** Prepare CoS task context and select the light or full agent prompt. */
 
+import { BODY_DISPATCH_FILING_GUIDANCE } from '../../lib/dispatchLabels.js';
 import { buildHostEnvironmentSection } from '../nativeWatchHealth.js';
 import { formatClaimDependencyStatus } from '../claimDependencyLock.js';
 import { isAuditTaskType } from '../../lib/auditCatalog.js';
@@ -252,7 +253,7 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
         ? 'Read upstream AGENTS.md and CONTRIBUTING. Audit the pinned upstream source only. Do not edit tracked files, commit, or open a PR; file verified findings upstream and report actual results.'
         : 'Read the repository AGENTS.md and upstream CONTRIBUTING documentation before editing. Implement the authorized task, run appropriate tests, commit all relevant changes locally, and report actual results.',
       ...(isAudit ? [
-        `Audit source is the isolated upstream commit ${pin.baseSha}, not the deployed fork checkout. Use only gh issue list/view/create --repo ${pin.upstreamRepo} for finding inventory, deduplication and filing. Check open upstream PRs with gh pr list/view --repo ${pin.upstreamRepo}; never issue an unscoped forge command. Deduplicate by marker, path/symbol and root cause. Do not create labels, change labels, assign or edit/close others' issues. If permission or verification fails, retain unresolved findings; never fall back to the fork. Follow the upstream repo's existing issue conventions and redact private information before publishing.`,
+        `Audit source is the isolated upstream commit ${pin.baseSha}, not the deployed fork checkout. Use only gh issue list/view/create --repo ${pin.upstreamRepo} for finding inventory, deduplication and filing. Check open upstream PRs with gh pr list/view --repo ${pin.upstreamRepo}; never issue an unscoped forge command. Deduplicate by marker, path/symbol and root cause. Do not create labels, change labels, assign or edit/close others' issues. File without privileged label operations. Always use the suggested-label body format for new upstream issues. This replaces any generic requirement to apply labels. ${BODY_DISPATCH_FILING_GUIDANCE} If permission or verification fails, retain unresolved findings; never fall back to the fork. Follow the upstream repo's existing issue conventions and redact private information before publishing.`,
         'Never use the managed fork runtime, its installed dependencies, or its live UI as evidence about upstream source. If runtime validation is needed, use isolated upstream build/test resources; otherwise state that runtime verification is unavailable.',
         'For a complete audit with no local fixes, report no-action-needed (explain whether findings were filed/deduplicated upstream or no actionable defect remained); include the required audit assessment and finding register in the sentinel. Do not manufacture a commit to open a PR.',
       ] : []),

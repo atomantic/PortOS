@@ -44,6 +44,7 @@ import {
 } from './cosTaskPreStepBlocks.js';
 import { recordPreflightOutcome, preflightReporter, finishPreflightCard } from '../preflightTaskCard.js';
 import { ON_DEMAND_ORIGINS, isUserOriginRequest, startsWhenAgentsDone } from '../taskScheduleConstants.js';
+import { applyIssueDispatchHints } from '../../lib/issueDispatchHints.js';
 import { applyPerpetualWorkGate } from './cosPerpetualDrain.js';
 import { applyPlanIdMetadata } from './cosPlanBinding.js';
 import {
@@ -502,8 +503,20 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     delete metadata.swarmCount;
   }
   const isSwarm = Number.isInteger(metadata.swarmCount) && metadata.swarmCount >= SWARM_COUNT_MIN;
-  const scheduledPreflight = forgeClaim && !isSwarm && !hookPrompt && !metadata.pipeline?.stages && !interval.prompt && perpetualGate.candidates?.length
-    ? await preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates: perpetualGate.candidates })
+  const canPreflightIssue = forgeClaim && !isSwarm && !hookPrompt && !metadata.pipeline?.stages && !interval.prompt;
+  let candidates = perpetualGate.candidates;
+  if (canPreflightIssue && interval.perpetual !== true && (upstreamClaim || metadata.issueAuthorFilter !== 'any')) {
+    // Ordinary cron and Run Now single-issue claims also need an issue before
+    // model selection. Reuse the detector without changing drain/park policy.
+    const { detectActionableWork } = await import('../perpetualWork.js');
+    const detection = await detectActionableWork(promptTaskType, app, {
+      issueAuthorFilter: metadata.issueAuthorFilter || 'self', issueExcludeLabels: metadata.issueExcludeLabels,
+      issueMinAgeMinutes: metadata.issueMinAgeMinutes, ignoreTaskId, requireComplete: true,
+    }).catch(() => null);
+    candidates = detection?.actionable ? detection.candidates : null;
+  }
+  const scheduledPreflight = canPreflightIssue && candidates?.length
+    ? await preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates })
     : null;
 
   if (upstreamClaim && (!scheduledPreflight?.serverCheckout || !scheduledPreflight?.forgeContext?.contributionTargetAtQueue)) {
@@ -581,7 +594,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
 
   return finalizePreparedImprovementTask({
     taskType, app, state, metadata, interval, appOverride, hookOverride, hookMetadata,
-    providerOverride, perpetualGate, description, fileIssues,
+    providerOverride, perpetualGate, description, fileIssues, dispatchHints: scheduledPreflight?.dispatchHints,
   });
 }
 
@@ -613,6 +626,7 @@ async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata,
         epic: preflight.epic === true,
         serverCheckout: preflight.epic !== true && (trustedAuthor || app.contributionMode === 'upstream'),
         issueContext: preflight.issueContext || null,
+        dispatchHints: preflight.dispatchHints,
         forgeContext: preflight.forgeContext || null,
         commentsClear: preflight.commentsClear === true,
         linkedWorkClear: preflight.linkedWorkClear === true,
@@ -743,7 +757,7 @@ async function buildScopedTaskDescription({
  */
 async function finalizePreparedImprovementTask({
   taskType, app, state, metadata, interval, appOverride, hookOverride, hookMetadata,
-  providerOverride, perpetualGate, description, fileIssues,
+  providerOverride, perpetualGate, description, fileIssues, dispatchHints,
 }) {
   // Tracker-only delivery wins over app defaults, including reference-watch
   // runs that do not use the audit catalog's fileIssues toggle.
@@ -768,6 +782,7 @@ async function finalizePreparedImprovementTask({
     ? EMPTY_PROVIDER_PIN
     : await resolveAppProviderPin({ app, taskType, appOverride, interval });
   applyProviderModelPins(metadata, interval, appPin, hookOverride, providerOverride);
+  applyIssueDispatchHints(metadata, dispatchHints, providerOverride || {});
 
   const approval = await resolveTaskApproval(state, `app-improve:${taskType}`, `Task app-improve:${taskType} for ${app.name}`, metadata);
   stampApprovalReason(metadata, approval);

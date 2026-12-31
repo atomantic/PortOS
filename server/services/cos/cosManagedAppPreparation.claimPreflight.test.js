@@ -207,6 +207,8 @@ describe('scheduled and Run Now quality audit routing', () => {
     expect(result.task.description).toContain('gh issue list/view/create with explicit --repo github.com/upstream/widget');
     expect(result.task.description).toContain('Check existing open issues before creating a new one');
     expect(result.task.description).toContain('without falling back to the fork');
+    expect(result.task.description).toContain('Suggested labels:');
+    expect(result.task.description).toContain('<!-- portos-dispatch:v1 -->\nmodel:medium\neffort:high\n<!-- /portos-dispatch:v1 -->');
     expect(result.task.description).toContain('<portos-task-data>');
     expect(result.task.description).toContain('#42 Existing upstream finding');
     expect(result.task.description).toContain('#23 Existing upstream fix');
@@ -231,6 +233,39 @@ describe('scheduled claim-work pre-selection and server provisioning', () => {
     expect(prompt).not.toContain('gh issue list --state open');
     expect(prompt).not.toContain('COMMENTS_FILE=');
     expect(prompt).not.toContain('## Phase 3b — Check linked issues and PRs');
+  });
+
+  it.each([true, false])('routes verified issue hints into the actual task model/effort for perpetual=%s', async perpetual => {
+    const { issueDispatchHints } = await import('../../lib/issueDispatchHints.js');
+    const { selectModelForTask } = await import('../agent/agentModelSelection.js');
+    const { resolveCliEffort } = await import('../../lib/provider/providerModels.js');
+    state.interval = { perpetual, taskMetadata: { issueAuthorFilter: 'self' } };
+    state.preflight.dispatchHints = issueDispatchHints({ labels: ['model:heavy'], body: '<!-- portos-dispatch:v1 -->\nmodel:light\neffort:xhigh\n<!-- /portos-dispatch:v1 -->' });
+    const result = await prepareManagedAppImprovementTask('claim-work', APP, COS_STATE, { onDemand: !perpetual });
+    expect(result.task.metadata).toMatchObject({ claimTarget: '42', model: 'heavy', effort: 'xhigh', claimServerCheckout: true });
+    const provider = { id: 'example', command: 'agy', defaultModel: 'routine-coder', heavyModel: 'strong-coder' };
+    expect(await selectModelForTask(result.task, provider)).toMatchObject({ model: 'strong-coder', tier: 'heavy' });
+    expect(resolveCliEffort(result.task.metadata.effort, { id: 'antigravity', command: 'agy' }, 'gemini-3.1-pro')).toBe('high');
+    expect(result.task.metadata.reviewLoop).not.toBe(true);
+  });
+
+  it('keeps explicit schedule/request pins above issue label or body hints', async () => {
+    state.interval = { perpetual: true, model: 'configured-model', effort: 'medium', taskMetadata: { issueAuthorFilter: 'self' } };
+    state.preflight.dispatchHints = { model: 'light', effort: 'low' };
+    const result = await prepareManagedAppImprovementTask('claim-work', APP, COS_STATE);
+    expect(result.task.metadata).toMatchObject({ model: 'configured-model', effort: 'medium' });
+    const override = await prepareManagedAppImprovementTask('claim-work', APP, COS_STATE, { providerOverride: { model: 'request-model', effort: 'max' } });
+    expect(override.task.metadata).toMatchObject({ model: 'request-model', effort: 'max' });
+  });
+
+  it('uses the upstream preflight pin and advisory recommendation with no permission changes', async () => {
+    const pin = { originRepo: 'github.com/fork/widget', upstreamRepo: 'github.com/upstream/widget', originId: 10, upstreamId: 20, baseBranch: 'main' };
+    const app = { ...APP, contributionMode: 'upstream' };
+    state.detection.candidates[0].contributionTargetAtQueue = pin;
+    state.preflight.forgeContext = { ...state.preflight.forgeContext, contributionTargetAtQueue: pin };
+    state.preflight.dispatchHints = { model: 'medium', effort: 'high' };
+    const result = await prepareManagedAppImprovementTask('claim-work', app, COS_STATE);
+    expect(result.task.metadata).toMatchObject({ claimTarget: '42', claimServerCheckout: true, contributionTargetAtQueue: pin, model: 'medium', effort: 'high' });
   });
 
   it('renders and persists the configured reviewer model, effort and round limit together', async () => {

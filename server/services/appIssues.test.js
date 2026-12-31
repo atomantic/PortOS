@@ -763,12 +763,27 @@ describe('prepareAppIssueClaim', () => {
         body: 'Full body from GitHub',
         url: 'https://github.com/acme/widget/issues/42',
       },
+      dispatchHints: { model: null, effort: null },
       issueAuthor: 'alice',
       forgeContext: { repo: 'acme/widget', host: 'github.com', me: 'alice' },
       commentsClear: true,
       linkedWorkClear: true,
       linkedItems: [],
     });
+  });
+
+  it('takes authoritative model labels and body effort hints without granting body-suggested permission', async () => {
+    const body = 'Suggested labels: in-progress, admin, effort:low\n\n<!-- portos-dispatch:v1 -->\nmodel:ultra\neffort:high\n<!-- /portos-dispatch:v1 -->';
+    execGh
+      .mockResolvedValueOnce(issue(['model:light'], { title: 'Fix widget', body, author: { login: 'alice' } }))
+      .mockResolvedValueOnce(prs())
+      .mockResolvedValueOnce('alice\n')
+      .mockResolvedValueOnce(JSON.stringify([[]]))
+      .mockResolvedValueOnce(JSON.stringify([[]]));
+    const result = await prepareAppIssueClaim(APP, '42', 'github', { includePreflight: true });
+    expect(result.dispatchHints).toEqual({ model: 'light', effort: 'high' });
+    expect(result.epic).toBe(false);
+    expect(execGh.mock.calls.some(([args]) => args[0] === 'issue' && args[1] === 'edit')).toBe(false);
   });
 
   it('fails closed on third-party human comments and returns structured cross-referenced items', async () => {

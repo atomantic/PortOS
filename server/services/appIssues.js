@@ -42,6 +42,7 @@ import { createForgeListCache } from '../lib/github/forgeListCache.js';
 import { scrubHomePath } from '../lib/homePath.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
+import { issueDispatchHints } from '../lib/issueDispatchHints.js';
 import { ISSUE_BODY_PREVIEW_MAX_CHARS, isCompleteIssueContext } from '../lib/cos/issueContext.js';
 
 // Single-user repos never realistically exceed this; `glab` caps a page at 100.
@@ -524,6 +525,7 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
   return {
     epic,
     issueContext,
+    dispatchHints: issueDispatchHints({ labels: lastIssue?.labels, title: lastIssue?.title, body: rawBody }),
     issueAuthor,
     forgeContext,
     commentsClear,

@@ -1703,6 +1703,9 @@ it.each([true, false])('keeps upstream audit source, tracker scope and evidence 
   expect(prompt.systemPrompt).toContain('.agent-audit-findings-agent-test.json');
   expect(prompt.systemPrompt).toContain('gh issue list/view/create --repo github.com/upstream/widget');
   expect(prompt.systemPrompt).toContain('never fall back to the fork');
+  expect(prompt.systemPrompt).toContain('Suggested labels:');
+  expect(prompt.systemPrompt).toContain('<!-- portos-dispatch:v1 -->\nmodel:medium\neffort:high\n<!-- /portos-dispatch:v1 -->');
+  expect(prompt.systemPrompt).toContain('This replaces any generic requirement to apply labels.');
   expect(prompt.systemPrompt).toContain('not the deployed fork checkout');
   expect(prompt.systemPrompt).toContain('Do not manufacture a commit');
   expect(prompt.systemPrompt.includes('Do not edit tracked files, commit, or open a PR')).toBe(issueOnlyAudit);
