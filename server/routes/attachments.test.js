@@ -32,7 +32,6 @@ const buildApp = () => {
 };
 
 describe('attachments routes (#2518)', () => {
-
   it('POST returns an API-relative URL, never an absolute FS path', async () => {
     const res = await request(buildApp())
       .post('/api/attachments')
@@ -56,7 +55,6 @@ describe('attachments routes (#2518)', () => {
 // Camera metadata (#28073): the Attach button's photos reach an agent, so the
 // stored copy must not carry EXIF/XMP and the response must describe those bytes.
 describe('attachments route strips camera metadata from photos (#28073)', () => {
-
   const post = (filename, bytes) => request(buildApp())
     .post('/api/attachments')
     .send({ data: bytes.toString('base64'), filename });
@@ -140,4 +138,3 @@ describe('attachments route strips camera metadata from photos (#28073)', () => 
     expect(listAttachments()).toEqual(before);
   });
 });
-
