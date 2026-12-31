@@ -12,10 +12,10 @@ import { composeShotPrompt, scriptShotPrompt, shotMotionText, shotStartImage, su
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
-import FilmFrameRole, { filmFrameRoles, takeRoles } from './FilmFrameRole.jsx';
-import FilmTakeDelete from './FilmTakeDelete.jsx';
+import { filmFrameRoles, takeRoles } from './FilmFrameRole.jsx';
+import FilmTakeActionBar from './FilmTakeActionBar.jsx';
 import { canReturnToCut } from './filmTakes.js';
-import FilmTakeReasons, { useFilmTakeReasons } from './FilmTakeReasons.jsx';
+import { useFilmTakeReasons } from './FilmTakeReasons.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
@@ -264,14 +264,14 @@ export function FilmTakesPromptPanel({
   shotLength = null,
   workId, shot, take, choices, shortfalls, travel = null, savedFinishing, clipSec = null, frameAspect = null,
   onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked,
-  onReview, onRemove, onDelete = null, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onStartFrame = null, onEndFrame = null, onKeep, onStoryboardTake,
+  onReview, onRemove, onDelete = null, onNote = null, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onStartFrame = null, onEndFrame = null, onKeep, onStoryboardTake,
   moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null, onTrimTake = null,
   onOpenEditor = null, onEditTake = null, editBlocked = null, inlineRender = null, videoRef = null, onSave = null,
 }) {
   const editable = onEditTake && take?.filename && !take.file && (take.video || take.review !== 'rejected');
   const defaultTake = filmDefaultTake(shot);
   const frameRoles = filmFrameRoles(shot, savedFinishing);
-  const { review: reviewTake, reasonTake } = useFilmTakeReasons(choices, onReview);
+  const { review: reviewTake, reasonTake } = useFilmTakeReasons(choices, onReview, `${workId ?? ''}:${shot.sceneId}`);
   const previewingAlternate = Boolean(take && !take.file && take.filename && defaultTake && take.src !== defaultTake.src);
 
   const normalizedTakes = choices.map((item, idx) => ({
@@ -369,37 +369,24 @@ export function FilmTakesPromptPanel({
       )}
 
       {take && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {!take.file && take.filename && reviewTake && (
-            <div className="flex flex-wrap items-center gap-1" role="group" aria-label={`Review ${take.name}`}>
-              {['approved', 'rejected'].map((review) => (
-                <button
-                  key={review}
-                  type="button"
-                  aria-pressed={take.review === review}
-                  className={`port-studio-btn text-[11px] ${take.review === review ? 'port-studio-btn-primary' : ''}`}
-                  onClick={() => reviewTake(take, take.review === review ? null : review)}
-                >
-                  {review === 'approved' ? 'Approve' : 'Reject'}
-                </button>
-              ))}
-            </div>
-          )}
-          <FilmTakeDelete take={take} workId={workId} shotId={shot.sceneId} inUse={take.src === defaultTake?.src} onDelete={onDelete} className="port-studio-btn text-[11px] text-port-error" />
-          {take.file && onKeep && (
-            <button type="button" className="port-studio-btn port-studio-btn-primary" onClick={() => onKeep(take)}>Keep this take</button>
-          )}
-          <FilmFrameRole shot={shot} take={take} roles={frameRoles} onStart={onStartFrame} onEnd={onEndFrame} />
-          {!take.file && take.filename && !take.video && onSetPoster && (
-            take.filename === posterFile
-              ? <button type="button" className="port-studio-btn" onClick={() => onSetPoster('')}>Clear poster</button>
-              : <button type="button" className="port-studio-btn" onClick={() => onSetPoster(take.filename)}>Use as poster</button>
-          )}
-          {!take.file && onRemove && (
-            <button type="button" className="port-studio-btn" onClick={() => onRemove(take)}>Remove from shot</button>
-          )}
-          <FilmTakeReasons take={reasonTake(take)} shown={take} onReview={reviewTake} />
-        </div>
+        <FilmTakeActionBar
+          take={take}
+          shot={shot}
+          workId={workId}
+          shotId={shot.sceneId}
+          current={defaultTake}
+          frameRoles={frameRoles}
+          reasonTake={reasonTake(take)}
+          posterFile={posterFile}
+          onReview={reviewTake}
+          onKeep={onKeep}
+          onRemove={onRemove}
+          onDelete={onDelete}
+          onNote={onNote}
+          onStartFrame={onStartFrame}
+          onEndFrame={onEndFrame}
+          onSetPoster={onSetPoster}
+        />
       )}
 
       <div className="space-y-1.5 rounded border border-port-border/70 bg-port-bg/30 p-2">

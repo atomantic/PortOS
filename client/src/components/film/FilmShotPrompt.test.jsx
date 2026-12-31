@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
 import { effectiveShotCamera, FILM_CAMERA_STARTERS } from '../../../../server/lib/film/camera/filmCameraSetups.js';
 import { composeShotPrompt, scriptShotPrompt, shotMotionText } from '../../lib/filmShotPrompt.js';
+
+vi.mock('../../services/apiMedia.js', () => ({
+  lookupMediaUsages: vi.fn().mockResolvedValue({ items: {} }),
+}));
 
 const shot = { sceneId: 'door', startSec: 0, endSec: 4, estimated: false, direction: 'A door.', heading: 'door', action: 'It opens.', takes: [], dialogue: [], narration: [], notes: [{ text: 'redo the hands', start: 3, end: 22 }] };
 
@@ -159,30 +163,180 @@ describe('Shot notes (#24996)', () => {
   });
 });
 
-describe('Poster on a still take (#25004)', () => {
+describe('Poster and take notes on a take (#25004)', () => {
   const still = { name: 'Take 1', filename: 'door.png', src: '/data/images/door.png', video: false };
   const panel = (props) => render(<FilmTakesPromptPanel workId="w" shot={shot} take={still} choices={[still]} shortfalls={new Map()}
     changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false} {...props} />);
 
-  it('offers Use as poster on a saved still and saves its filename', () => {
+  it('offers Use as poster on a saved still in the overflow menu and saves its filename', () => {
     const onSetPoster = vi.fn();
     panel({ onSetPoster });
-    fireEvent.click(screen.getByRole('button', { name: 'Use as poster' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Use as poster' }));
     expect(onSetPoster).toHaveBeenCalledWith('door.png');
   });
 
   it('badges the chosen take and clears the poster from it', () => {
     const onSetPoster = vi.fn();
     panel({ onSetPoster, posterFile: 'door.png' });
-    expect(screen.queryByRole('button', { name: 'Use as poster' })).toBeNull();
     expect(screen.getByText('Poster')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear poster' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.queryByRole('menuitem', { name: 'Use as poster' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear poster' }));
     expect(onSetPoster).toHaveBeenCalledWith('');
   });
 
   it('does not offer a poster on a clip', () => {
     panel({ onSetPoster: vi.fn(), take: { ...still, filename: 'clip.mp4', video: true } });
-    expect(screen.queryByRole('button', { name: 'Use as poster' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
+  });
+
+  it('adds and edits a take note from the docked panel overflow menu', () => {
+    const onNote = vi.fn();
+    const { rerender } = panel({ onNote });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add take note' }));
+    const field = screen.getByRole('textbox', { name: 'Take note' });
+    fireEvent.change(field, { target: { value: 'Softer rim light' } });
+    fireEvent.blur(field, { relatedTarget: null });
+    expect(onNote).toHaveBeenCalledWith(still, 'Softer rim light');
+
+    const noted = { ...still, note: 'Softer rim light' };
+    rerender(<FilmTakesPromptPanel workId="w" shot={shot} take={noted} choices={[noted]} shortfalls={new Map()}
+      changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false} onNote={onNote} />);
+    expect(screen.getByText('Note: Softer rim light')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Edit take note' })).toBeInTheDocument();
+  });
+
+  it('closes and discards a stale take note when switching to another shot reusing the same asset', () => {
+    const onNote = vi.fn();
+    const shotA = { ...shot, sceneId: 'shot-a' };
+    const shotB = { ...shot, sceneId: 'shot-b' };
+    const takeA = { name: 'Shared', filename: 'shared.png', src: '/data/images/shared.png', video: false, start: 1, end: 10 };
+    const takeB = { name: 'Shared', filename: 'shared.png', src: '/data/images/shared.png', video: false, start: 40, end: 50 };
+
+    const { rerender } = render(
+      <FilmTakesPromptPanel workId="w" shot={shotA} take={takeA} choices={[takeA]} shortfalls={new Map()}
+        changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false} onNote={onNote} />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add take note' }));
+    const fieldA = screen.getByRole('textbox', { name: 'Take note' });
+    expect(fieldA).toHaveFocus();
+    fireEvent.change(fieldA, { target: { value: 'Only change shot A' } });
+
+    // Playback advances to shot B reusing shared.png at span 40-50 while input still had focus.
+    rerender(
+      <FilmTakesPromptPanel workId="w" shot={shotB} take={takeB} choices={[takeB]} shortfalls={new Map()}
+        changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false} onNote={onNote} />
+    );
+
+    expect(screen.queryByRole('textbox', { name: 'Take note' })).toBeNull();
+    expect(onNote).not.toHaveBeenCalled();
+
+    // Opening note on shot B starts clean and saves strictly to takeB.
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add take note' }));
+    const fieldB = screen.getByRole('textbox', { name: 'Take note' });
+    expect(fieldB).toHaveValue('');
+    fireEvent.change(fieldB, { target: { value: 'Shot B note' } });
+    fireEvent.blur(fieldB, { relatedTarget: null });
+    expect(onNote).toHaveBeenCalledTimes(1);
+    expect(onNote).toHaveBeenCalledWith(takeB, 'Shot B note');
+
+    // Returning to shot A does not resurrect the previously discarded note editor.
+    rerender(
+      <FilmTakesPromptPanel workId="w" shot={shotA} take={takeA} choices={[takeA]} shortfalls={new Map()}
+        changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false} onNote={onNote} />
+    );
+    expect(screen.queryByRole('textbox', { name: 'Take note' })).toBeNull();
+  });
+
+  it('closes open overflow menus and delete confirmations on shot, work, or span switches for a reused asset', async () => {
+    const onStartFrame = vi.fn();
+    const onEndFrame = vi.fn();
+    const onDelete = vi.fn().mockResolvedValue(undefined);
+    const clipA = { name: 'Clip A', filename: 'clip-a.mp4', src: '/data/videos/clip-a.mp4', video: true, start: 0, end: 1 };
+    const clipB = { name: 'Clip B', filename: 'clip-b.mp4', src: '/data/videos/clip-b.mp4', video: true, start: 30, end: 39 };
+    const startA = { name: 'Start A', filename: 'start-a.png', src: '/data/images/start-a.png', video: false, start: 1, end: 2 };
+    const startB = { name: 'Start B', filename: 'start-b.png', src: '/data/images/start-b.png', video: false, start: 39, end: 40 };
+    const takeA = { name: 'Shared', filename: 'shared.png', src: '/data/images/shared.png', video: false, start: 2, end: 10 };
+    const takeB = { name: 'Shared', filename: 'shared.png', src: '/data/images/shared.png', video: false, start: 40, end: 50 };
+    const shotA = { ...shot, sceneId: 'shot-a', takes: [clipA, startA, takeA] };
+    const shotB = { ...shot, sceneId: 'shot-b', takes: [clipB, startB, takeB] };
+
+    const { rerender } = render(
+      <FilmTakesPromptPanel workId="w1" shot={shotA} take={takeA} choices={[takeA, startA, clipA]} shortfalls={new Map()}
+        changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false}
+        onStartFrame={onStartFrame} onEndFrame={onEndFrame} onDelete={onDelete} />
+    );
+
+    // Open More actions on shot A, then switch to shot B -> menu closes so role actions cannot fire on stale shot.
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Use as start frame' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Use as end frame' })).toBeInTheDocument();
+    rerender(
+      <FilmTakesPromptPanel workId="w1" shot={shotB} take={takeB} choices={[takeB, startB, clipB]} shortfalls={new Map()}
+        changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false}
+        onStartFrame={onStartFrame} onEndFrame={onEndFrame} onDelete={onDelete} />
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Use as start frame' })).toBeNull();
+    expect(onStartFrame).not.toHaveBeenCalled();
+
+    // Reopening on shot B targets shot B's take for both start-frame and end-frame role actions.
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Use as start frame' }));
+    expect(onStartFrame).toHaveBeenCalledTimes(1);
+    expect(onStartFrame).toHaveBeenCalledWith(takeB);
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Use as end frame' }));
+    expect(onEndFrame).toHaveBeenCalledTimes(1);
+    expect(onEndFrame).toHaveBeenCalledWith('shared.png');
+
+    // Open Delete confirmation on shot B, then switch workId -> confirmation closes without deleting.
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(screen.getByRole('group', { name: 'Delete Shared' })).toBeInTheDocument();
+    rerender(
+      <FilmTakesPromptPanel workId="w2" shot={shotB} take={takeB} choices={[takeB, startB, clipB]} shortfalls={new Map()}
+        changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false}
+        onStartFrame={onStartFrame} onEndFrame={onEndFrame} onDelete={onDelete} />
+    );
+    expect(screen.queryByRole('group', { name: 'Delete Shared' })).toBeNull();
+    expect(onDelete).not.toHaveBeenCalled();
+
+    // Reopening Delete on w2 shot B confirms and deletes takeB.
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    const confirm = screen.getByRole('group', { name: 'Delete Shared' });
+    fireEvent.click(await within(confirm).findByRole('button', { name: /^Delete/ }));
+    await waitFor(() => expect(onDelete).toHaveBeenCalledTimes(1));
+    expect(onDelete).toHaveBeenCalledWith(takeB, { force: false });
+  });
+
+  it('does not leak rejected take reasons across shots reusing the same asset', () => {
+    const onReview = vi.fn();
+    const sharedA = { name: 'Shared', filename: 'shared.png', src: '/data/images/shared.png', video: false, start: 1, end: 10 };
+    const altA = { name: 'Alt A', filename: 'alt-a.png', src: '/data/images/alt-a.png', video: false, start: 11, end: 20 };
+    const sharedBRejected = { name: 'Shared', filename: 'shared.png', src: '/data/images/shared.png', video: false, review: 'rejected', start: 40, end: 50 };
+    const altB = { name: 'Alt B', filename: 'alt-b.png', src: '/data/images/alt-b.png', video: false, start: 51, end: 60 };
+    const shotA = { ...shot, sceneId: 'shot-a', takes: [sharedA, altA] };
+    const shotB = { ...shot, sceneId: 'shot-b', takes: [altB, sharedBRejected] };
+
+    const { rerender } = render(
+      <FilmTakesPromptPanel workId="w1" shot={shotA} take={sharedA} choices={[sharedA, altA]} shortfalls={new Map()}
+        changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false} onReview={onReview} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+
+    rerender(
+      <FilmTakesPromptPanel workId="w1" shot={shotB} take={altB} choices={[altB, sharedBRejected]} shortfalls={new Map()}
+        changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false} onReview={onReview} />
+    );
+    expect(screen.queryByRole('group', { name: 'Why not Shared?' })).toBeNull();
   });
 });
 

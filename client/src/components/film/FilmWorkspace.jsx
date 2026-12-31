@@ -1023,6 +1023,7 @@ export default function FilmWorkspace({
       badge: choices.length > 0 ? choices.length : null,
       content: ready && !staleShot && shot ? (
         <FilmTakesPromptPanel
+          key={`${workId ?? ''}:${shot.sceneId}`}
           workId={workId}
           shot={shot}
           take={take}
@@ -1060,6 +1061,7 @@ export default function FilmWorkspace({
           onDoneNote={disabled ? null : doneNote}
           promptContext={promptContext}
           onReview={disabled ? null : reviewTake}
+          onNote={disabled ? null : noteTake}
           onRemove={disabled || saving ? null : removeTake}
           onDelete={disabled || saving ? null : deleteTake}
         />
@@ -1491,6 +1493,7 @@ export default function FilmWorkspace({
           moodBoardId={moodBoardId}
           startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}
           posterFile={posterFile}
+          onSetPoster={onSetPoster}
           onGenerate={onGenerate}
           generateBlocked={frameBlock ?? generateBlocked}
           promptContext={promptContext}

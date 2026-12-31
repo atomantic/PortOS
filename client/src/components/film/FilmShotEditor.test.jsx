@@ -5,6 +5,9 @@ vi.mock('../../services/apiImageVideo.js', () => ({
   getGalleryImages: vi.fn().mockResolvedValue([]),
   getVideoHistoryByIds: vi.fn().mockResolvedValue([]),
 }));
+vi.mock('../../services/apiMedia.js', () => ({
+  lookupMediaUsages: vi.fn().mockResolvedValue({ items: {} }),
+}));
 const pinRead = vi.hoisted(() => vi.fn());
 vi.mock('../../services/apiTakeRepairPins.js', () => ({ takeRepairPinApi: () => ({ read: pinRead }) }));
 vi.mock('../../services/apiContinuity.js', () => ({
@@ -146,14 +149,17 @@ it('opens the shot\'s continuity ledger on the saved draft and holds binding whi
 it('offers Edit clip on a saved clip take only, and waits for unsaved script edits', () => {
   const onRefine = vi.fn();
   const { unmount } = renderEditor([clip, saved(null)], { onRefine });
-  fireEvent.click(screen.getByRole('button', { name: 'Edit clip' }));
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Edit clip' }));
   expect(onRefine).toHaveBeenCalledWith(clip);
   unmount();
-  renderEditor([saved(null)], { onRefine });
-  expect(screen.queryByRole('button', { name: 'Edit clip' })).not.toBeInTheDocument();
+  const stillOnly = renderEditor([saved(null)], { onRefine });
+  expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument();
+  stillOnly.unmount();
   renderEditor([clip], { onRefine, dirty: true });
-  expect(screen.getByRole('button', { name: 'Edit clip' })).toHaveAttribute('title', 'Save the script before editing a clip.');
-  expect(screen.getByRole('button', { name: 'Edit clip' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  expect(screen.getByRole('menuitem', { name: 'Edit clip' })).toHaveAttribute('title', 'Save the script before editing a clip.');
+  expect(screen.getByRole('menuitem', { name: 'Edit clip' })).toBeDisabled();
 });
 
 const priorClip = { ...clip, name: 'Prior motion', filename: 'prior.mp4', src: '/data/videos/prior.mp4' };
@@ -475,7 +481,8 @@ it('saves a take note on leaving the field and rejects only the takes the shot d
   render(<FilmShotEditor shot={{ ...shot, takes }} scenes={[shot]} choices={takes} shortfalls={new Map()} onNote={onNote} onRejectUnused={onRejectUnused}
     onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Add take note' }));
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Add take note' }));
   const field = screen.getByRole('textbox', { name: 'Take note' });
   fireEvent.change(field, { target: { value: 'Warmer light' } });
   fireEvent.blur(field, { relatedTarget: null });
@@ -522,24 +529,131 @@ it('makes the still on screen the start or the end frame, and keeps the baseline
   );
   const { rerender } = render(editor({}));
   await act(async () => {});
-  expect(screen.queryByRole('button', { name: /start frame|end frame/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'More actions' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  expect(screen.queryByRole('menuitem', { name: /start frame|end frame/ })).toBeNull();
+  fireEvent.keyDown(document, { key: 'Escape' });
   fireEvent.click(screen.getByRole('button', { name: /Frames · 2/ }));
-  expect(screen.queryByRole('button', { name: 'Use as start frame' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  expect(screen.queryByRole('menuitem', { name: 'Use as start frame' })).toBeNull();
+  fireEvent.keyDown(document, { key: 'Escape' });
   fireEvent.click(within(screen.getByRole('region', { name: 'Unused frames' })).getByRole('button', { name: /Still 2/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Use as start frame' }));
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Use as start frame' }));
   expect(onStartFrame).toHaveBeenCalledWith(takes[2]);
-  fireEvent.click(screen.getByRole('button', { name: 'Use as end frame' }));
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Use as end frame' }));
   expect(onEndFrame).toHaveBeenLastCalledWith('two.png');
   rerender(editor({ [shot.sceneId]: { endFrame: 'two.png' } }));
   expect(within(screen.getByRole('region', { name: 'End frames' })).getByRole('button', { name: /Still 2/ })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Clear end frame' }));
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Clear end frame' }));
   expect(onEndFrame).toHaveBeenLastCalledWith(null);
-  expect(screen.queryByRole('button', { name: 'Use as baseline' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  expect(screen.queryByRole('menuitem', { name: 'Use as baseline' })).toBeNull();
+  fireEvent.keyDown(document, { key: 'Escape' });
   fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
   expect(screen.getAllByRole('button', { name: 'Use as baseline' })).toHaveLength(2);
-  // A shot's only take has no Compare yet, so the baseline is chosen beside it.
+  // A shot's only take has no Compare yet, so the baseline is chosen in its overflow menu.
   cleanup();
   render(editor({}, takes.slice(0, 1)));
   await act(async () => {});
-  expect(screen.getByRole('button', { name: 'Use as baseline' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  expect(screen.getByRole('menuitem', { name: 'Use as baseline' })).toBeEnabled();
+});
+
+it('keeps the primary take row focused on Approve, Reject and More actions, supports poster selection, and restores focus after canceling Delete', async () => {
+  const still = saved(null);
+  const onReview = vi.fn();
+  const onSetPoster = vi.fn();
+  const onDelete = vi.fn();
+  const onRemove = vi.fn();
+  const onNote = vi.fn();
+  const { rerender } = renderEditor([still], {
+    workId: 'w1',
+    onReview,
+    onSetPoster,
+    onDelete,
+    onRemove,
+    onNote,
+    onEndFrame: vi.fn(),
+  });
+
+  // Primary row shows Approve, Reject, and More actions with port-studio-btn styling; secondary actions stay in the menu.
+  const reviewGroup = screen.getByRole('group', { name: 'Review Still' });
+  expect(within(reviewGroup).getByRole('button', { name: 'Approve' })).toHaveClass('port-studio-btn');
+  expect(within(reviewGroup).getByRole('button', { name: 'Reject' })).toHaveClass('port-studio-btn');
+  const trigger = screen.getByRole('button', { name: 'More actions' });
+  expect(trigger).toHaveClass('port-studio-btn');
+  expect(screen.queryByRole('button', { name: 'Use as poster' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Add take note' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Remove from shot' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  expect(screen.getByLabelText('Try frames or clips')).toBeInTheDocument();
+
+  // Menu groups secondary and destructive actions into the three labeled sections.
+  fireEvent.click(trigger);
+  expect(screen.getByRole('group', { name: 'Roles & poster' })).toBeInTheDocument();
+  expect(screen.getByRole('group', { name: 'Tools' })).toBeInTheDocument();
+  expect(screen.getByRole('group', { name: 'Remove & delete' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Use as poster' }));
+  expect(onSetPoster).toHaveBeenCalledWith('door.png');
+
+  rerender(<FilmShotEditor shot={shot} scenes={[shot]} choices={[still]} shortfalls={new Map()}
+    workId="w1" posterFile="door.png" onSetPoster={onSetPoster} onReview={onReview} onDelete={onDelete} onRemove={onRemove} onNote={onNote}
+    onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Clear poster' }));
+  expect(onSetPoster).toHaveBeenLastCalledWith('');
+
+  // Triggering Delete opens TakeDeleteConfirm inline and canceling returns focus to the More actions trigger.
+  const moreTrigger = screen.getByRole('button', { name: 'More actions' });
+  fireEvent.click(moreTrigger);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+  const confirm = screen.getByRole('group', { name: 'Delete Still' });
+  expect(confirm).toBeInTheDocument();
+  fireEvent.click(await within(confirm).findByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('group', { name: 'Delete Still' })).toBeNull();
+  expect(moreTrigger).toHaveFocus();
+});
+
+it('discards stale note and delete panels when switching between takes reusing the same filename at different spans', () => {
+  const onNote = vi.fn();
+  const onDelete = vi.fn();
+  const take1 = { ...saved(null), name: 'Shared 1', filename: 'shared.png', src: '/data/images/shared.png', start: 1, end: 10 };
+  const take2 = { ...saved(null), name: 'Shared 2', filename: 'shared.png', src: '/data/images/shared.png', start: 40, end: 50 };
+  const shotA = { ...shot, sceneId: 'shot-a', takes: [take1] };
+  const shotB = { ...shot, sceneId: 'shot-b', takes: [take2] };
+
+  const { rerender } = render(
+    <FilmShotEditor shot={shotA} scenes={[shotA, shotB]} choices={[take1]} shortfalls={new Map()}
+      workId="w1" onNote={onNote} onDelete={onDelete}
+      onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Add take note' }));
+  const field = screen.getByRole('textbox', { name: 'Take note' });
+  fireEvent.change(field, { target: { value: 'Only shot A' } });
+
+  rerender(
+    <FilmShotEditor shot={shotB} scenes={[shotA, shotB]} choices={[take2]} shortfalls={new Map()}
+      workId="w1" onNote={onNote} onDelete={onDelete}
+      onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />
+  );
+
+  expect(screen.queryByRole('textbox', { name: 'Take note' })).toBeNull();
+  expect(onNote).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+  expect(screen.getByRole('group', { name: 'Delete Shared 2' })).toBeInTheDocument();
+
+  rerender(
+    <FilmShotEditor shot={shotA} scenes={[shotA, shotB]} choices={[take1]} shortfalls={new Map()}
+      workId="w1" onNote={onNote} onDelete={onDelete}
+      onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />
+  );
+  expect(screen.queryByRole('group', { name: 'Delete Shared 2' })).toBeNull();
+  expect(onDelete).not.toHaveBeenCalled();
 });

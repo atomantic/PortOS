@@ -26,10 +26,9 @@ import RejectUnused from '../shotStudio/RejectUnused.jsx';
 import FilmStillCheck from './FilmStillCheck.jsx';
 import FilmStillRefine from './FilmStillRefine.jsx';
 import FilmStillTreatment from './FilmStillTreatment.jsx';
-import FilmFrameRole, { filmFrameRoles, takeRoles } from './FilmFrameRole.jsx';
+import { filmFrameRoles, takeRoles } from './FilmFrameRole.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import TakeRepairPanel from '../media/TakeRepairPanel.jsx';
-import VideoGifExport from '../media/VideoGifExport.jsx';
 import VideoTrimControl from '../media/VideoTrimControl.jsx';
 import useTakeRepairPin from '../../hooks/useTakeRepairPin.js';
 import { resolveTakeRepairPin, takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
@@ -42,8 +41,8 @@ import ShotPreviewPlayer from '../shotStudio/ShotPreviewPlayer.jsx';
 import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import { ShotNotes, ShotRenderTools, TakeTravel } from './FilmShotPrompt.jsx';
-import { canReturnToCut, filmTakeAssetId } from './filmTakes.js';
-import FilmTakeExtend from './FilmTakeExtend.jsx';
+import { canReturnToCut } from './filmTakes.js';
+import FilmTakeActionBar from './FilmTakeActionBar.jsx';
 import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 
@@ -95,7 +94,7 @@ const repairTake = (take, version) => (take && !take.file && take.filename
 function TakeChoice({ take, current, busy, onChoose }) {
   if (!take?.file && !canReturnToCut(take, current)) return null;
   return (
-    <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => onChoose(take)}>{take?.file ? 'Try on stage' : 'Use in cut'}</button>
+    <button type="button" className="port-studio-btn" disabled={busy} onClick={() => onChoose(take)}>{take?.file ? 'Try on stage' : 'Use in cut'}</button>
   );
 }
 
@@ -105,48 +104,48 @@ function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, 
   return (
     <>
       {take && !take.file && take.filename && onReview && (
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`Review ${take.name}`}>
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label={`Review ${take.name}`}>
           {REVIEWS.map(([review, label]) => (
             <button key={review} type="button" aria-pressed={take.review === review} disabled={busy}
-              className={`port-btn ${take.review === review ? 'port-btn-primary' : 'port-btn-secondary'}`}
+              className={`port-studio-btn ${take.review === review ? 'port-studio-btn-primary' : ''}`}
               onClick={() => onReview(take, take.review === review ? null : review)}>{label}</button>
           ))}
         </div>
       )}
-      <FilmTakeDelete take={take} workId={workId} shotId={shotId} inUse={selected} onDelete={onDelete} disabled={busy} />
+      <FilmTakeDelete take={take} workId={workId} shotId={shotId} inUse={selected} onDelete={onDelete} disabled={busy} className="port-studio-btn text-port-error" />
       <FilmTakeReasons take={rejected ? take : reasonTake} shown={take} onReview={onReview} disabled={busy} />
-      {take && !take.file && take.filename && onNote && <FilmTakeNote key={take.filename} take={take} onNote={onNote} disabled={busy} />}
+      {take && !take.file && take.filename && onNote && <FilmTakeNote key={`${workId ?? ''}:${shotId ?? ''}:${take.filename}:${take.start ?? ''}:${take.end ?? ''}`} take={take} onNote={onNote} disabled={busy} />}
       {take?.file && onKeep && (
-        <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => onKeep(take)}>Keep this take</button>
+        <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={busy} onClick={() => onKeep(take)}>Keep this take</button>
       )}
       {repair && repairTake(take, version) && (
         repair.pin?.media.id === take.filename
           ? <span className="text-xs font-medium text-port-accent">Baseline</span>
           : (
-            <button type="button" className="port-btn port-btn-secondary" disabled={repair.busy || repair.status !== 'ready'}
+            <button type="button" className="port-studio-btn" disabled={repair.busy || repair.status !== 'ready'}
               onClick={() => repair.keep(repairTake(take, version), { request: {}, version })}>Use as baseline</button>
           )
       )}
       {take && !take.file && onRemove && (
-        <button type="button" className="port-btn port-btn-secondary" disabled={busy}
+        <button type="button" className="port-studio-btn" disabled={busy}
           onClick={() => onRemove(take)}>Remove from shot</button>
       )}
       {take?.video && !take.file && take.filename && onRefine && (
         // The edit is checked against the saved script, so unsaved take edits must be saved first.
-        <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
+        <button type="button" className="port-studio-btn" disabled={busy || dirty}
           title={dirty ? 'Save the script before editing a clip.' : undefined} onClick={() => onRefine(take)}>Edit clip</button>
       )}
       {!take?.video && !take?.file && take?.filename && !rejected && onCheckStill && (
-        <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
+        <button type="button" className="port-studio-btn" disabled={busy || dirty}
           title={dirty ? 'Save the script before checking a still.' : undefined} onClick={() => onCheckStill(take)}>Check still</button>
       )}
       {!take?.video && !take?.file && take?.filename && !rejected && onTreatStill && (
-        <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
+        <button type="button" className="port-studio-btn" disabled={busy || dirty}
           title={dirty ? 'Save the script before dating a still.' : undefined} onClick={() => onTreatStill(take)}>Date stamp</button>
       )}
       {!take?.video && !take?.file && take?.filename && !rejected && onRefineStill && (
         // Like the clip edit, this reads the saved script.
-        <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
+        <button type="button" className="port-studio-btn" disabled={busy || dirty}
           title={dirty ? 'Save the script before editing a still.' : undefined} onClick={() => onRefineStill(take)}>Edit still</button>
       )}
     </>
@@ -293,7 +292,7 @@ export default function FilmShotEditor({
   repairOwner = null, finishingShots = {},
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
   onTrimTake = null, onStartFrame = null, onEndFrame = null, onNote = null, onRejectUnused = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
-  posterFile = '', onGenerate = null, generateBlocked = false, promptContext = null,
+  posterFile = '', onSetPoster = null, onGenerate = null, generateBlocked = false, promptContext = null,
   onAddNote = null, onDoneNote = null, inlineRender = null, versionCompare = null, editStill = null,
   onPromoteShot = null, onOpenScript = null,
 }) {
@@ -334,7 +333,7 @@ export default function FilmShotEditor({
   // The repair pin (#25126): `repairOwner` is { workId, version, proposed }, the request the shot's next render would send.
   const repair = useTakeRepairPin({ domain: 'film', ownerId: repairOwner?.workId ?? null, shotId: shot.sceneId });
   const version = repairOwner?.version ?? null;
-  const { review, reasonTake } = useFilmTakeReasons(choices, onReview);
+  const { review, reasonTake } = useFilmTakeReasons(choices, onReview, `${workId ?? ''}:${shot.sceneId}`);
   // The still being edited in words, checked or dated: `{ kind, filename }`. It closes when that take leaves the shot or is rejected.
   // `editStill` names the still the editor was opened to edit.
   const [panel, setPanel] = useState(() => (editStill ? { kind: 'refine', filename: editStill } : null));
@@ -634,19 +633,41 @@ export default function FilmShotEditor({
                   title="Keeps the takes this shot uses and the approved ones. The files stay in the gallery." />
 
                 {preview && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <p className="basis-full truncate text-xs font-medium" title={preview.name}>Take · {preview.name}</p>
-                    {/* Edit sits with the render buttons above, and the baseline in Compare, where takes are checked against it, once there are two takes to compare. */}
-                    <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} repair={compareChoices.length < 2 ? actions.repair : null} {...(inlineRender && workId ? { onRefine: null, onRefineStill: null } : {})} />
-                    <FilmFrameRole shot={shot} take={preview} roles={frameRoles} onStart={onStartFrame} onEnd={onEndFrame} disabled={busy} className="port-btn port-btn-secondary" />
-                    {preview.video && preview.filename && !preview.file && (
-                      <VideoGifExport key={preview.filename} videoId={filmTakeAssetId(preview)} title="Export as GIF" compact initialDuration={shot.endSec - shot.startSec} />
-                    )}
-                    {continuity?.stable && preview.video && preview.filename && !preview.file && preview.review !== 'rejected' && (
-                      <FilmTakeExtend key={`extend:${preview.filename}`} workId={continuity.workId} draftId={continuity.draftId} shotId={shot.sceneId} take={preview}
-                        busy={busy} blocked={dirty ? 'Save the script before you extend a clip.' : ''} onQueued={inlineRender?.clipJobs?.add} />
-                    )}
-                  </div>
+                  <FilmTakeActionBar
+                    take={preview}
+                    shot={shot}
+                    workId={workId}
+                    shotId={shot.sceneId}
+                    current={current}
+                    frameRoles={frameRoles}
+                    reasonTake={reasonTake(preview)}
+                    busy={busy}
+                    dirty={dirty}
+                    posterFile={posterFile}
+                    onReview={review}
+                    onKeep={onKeep}
+                    onRemove={onRemove}
+                    onDelete={onDelete}
+                    onNote={onNote}
+                    onStartFrame={onStartFrame}
+                    onEndFrame={onEndFrame}
+                    onSetPoster={onSetPoster}
+                    onRefine={inlineRender && workId ? null : onRefine}
+                    onRefineStill={inlineRender && workId ? null : actions.onRefineStill}
+                    onCheckStill={actions.onCheckStill}
+                    onTreatStill={actions.onTreatStill}
+                    repair={compareChoices.length < 2 ? actions.repair : null}
+                    version={version}
+                    extend={continuity?.stable ? {
+                      workId: continuity.workId,
+                      draftId: continuity.draftId,
+                      shotId: shot.sceneId,
+                      blocked: dirty ? 'Save the script before you extend a clip.' : '',
+                      onQueued: inlineRender?.clipJobs?.add,
+                    } : null}
+                    gifExportDuration={shot.endSec - shot.startSec}
+                    header={<p className="truncate text-xs font-medium" title={preview.name}>Take · {preview.name}</p>}
+                  />
                 )}
 
                 {panelTake && inlineRender && panel.kind === 'check' && (
@@ -661,7 +682,7 @@ export default function FilmShotEditor({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*"
                       onChange={event => { setCandidate(null); setGroup('all'); onTryFiles(event); }}>
-                      Try local files
+                      Try frames or clips
                     </FilePickerButton>
                     <button type="button" className="port-studio-btn" onClick={onEditScript} disabled={busy}>Edit script</button>
                     {onOpenText && <button type="button" className="port-studio-btn" onClick={onOpenText}>{savedFinishing?.textEffect ? 'Edit text on shot' : 'Add text to shot'}</button>}
