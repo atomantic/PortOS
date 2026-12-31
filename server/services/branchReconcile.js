@@ -803,7 +803,7 @@ async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSu
     skipped: [...skipped, ...notPlannedClaims, ...supersededReap.skipped, ...detachedReap.skipped],
     // Detached trees at merged commits that were NOT removed, managed or not.
     detachedWorktrees: detachedReap.held,
-    worktreeInventory: await gatherRecoveryWorktrees(repoPath, detachedReap.cleaned.length === 0 ? postCleanupWorktrees : null),
+    worktreeInventory: await gatherRecoveryWorktrees(repoPath, detachedReap.cleaned.length === 0 ? postCleanupWorktrees : null, detachedWorktrees),
     orphanRemotes,
     prStateUnavailable
   };

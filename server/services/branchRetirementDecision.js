@@ -401,15 +401,27 @@ export function buildActiveOwnerIds(runtimeIds, liveAgents) {
  * not read; `scanDirtyPaths` is the gather's answer and `facts.dirty` the fresh
  * one, and either being unreadable or dirty holds.
  *
- * @returns {{ need: 'dirty' } | { hold: { reason: string, retryAt?: string } } | { admit: true }}
+ * @returns {{ need: string } | { hold: { reason: string, retryAt?: string } } | { admit: true }}
  */
-export function decideDetachedRetirement({ ownersReadable = true, path, locked, activeAgentIds, ageMs, roots = [], scanDirtyPaths, nowMs = Date.now(), facts = {} }) {
+export function decideDetachedRetirement({ ownersReadable = true, path, locked, activeAgentIds, ageMs, roots = [], external = false, scanDirtyPaths, nowMs = Date.now(), facts = {} }) {
   if (!ownersReadable) return holdOn('claim-ownership-unreadable');
   const protection = protectionHold({ path, locked, activeAgentIds, ageMs, roots }, nowMs);
   if (protection) return holdOn(protection.reason, protection.retryAt);
   if (facts.dirty === undefined) return { need: 'dirty' };
   if (scanDirtyPaths === null || facts.dirty === null) return holdOn('worktree-status-unavailable');
   if (scanDirtyPaths?.length > 0 || facts.dirty) return holdOn('worktree-dirty');
+  if (external) {
+    // A foreign harness can keep a clean, integrated checkout for an active or
+    // paused session. Require both an explicit negative process probe and a
+    // full day of quiet (including the index and HEAD reflog), not root mtime.
+    if (facts.checkoutProcess === undefined) return { need: 'checkoutProcess' };
+    if (facts.checkoutProcess === null) return holdOn('checkout-process-unverified');
+    const activity = checkoutActivityHold({ nowMs, quietMs: UNPROBED_CHECKOUT_IDLE_MS, facts });
+    if (activity) return activity;
+    if (facts.externalDirty === undefined) return { need: 'externalDirty' };
+    if (facts.externalDirty === null) return holdOn('worktree-status-unavailable');
+    if (facts.externalDirty) return holdOn('worktree-dirty');
+  }
   return { admit: true };
 }
 
@@ -433,9 +445,10 @@ function pendingMergeReason(pendingMergeBranches, branch) {
 }
 
 /** The hold a retained checkout reports in the recovery inventory. */
-export function recoveryWorktreeReason({ prunable, locked, managed }) {
+export function recoveryWorktreeReason({ prunable, locked, managed, detachedUnverified = false }) {
   if (prunable) return 'worktree-prunable';
   if (locked) return 'worktree-locked';
+  if (detachedUnverified) return 'worktree-detached-head-not-verified';
   return managed ? 'checkout-retained' : 'worktree-unmanaged-location';
 }
 

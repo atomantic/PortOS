@@ -369,6 +369,28 @@ describe('decideDetachedRetirement', () => {
   });
 });
 
+describe('external detached retirement', () => {
+  const input = { external: true, path: `${MANAGED}/external`, roots: ROOTS, activeAgentIds: new Set(), scanDirtyPaths: [], nowMs: NOW };
+  const safe = { dirty: false, checkoutProcess: false, idleMs: DAY, externalDirty: false };
+  it.each([
+    ['active process', { checkoutProcess: true }, 'checkout-process-active'],
+    ['unknown process', { checkoutProcess: null }, 'checkout-process-unverified'],
+    ['recent activity', { idleMs: HOUR }, 'checkout-recently-touched'],
+    ['unreadable activity', { idleMs: null }, 'checkout-idle-unreadable'],
+    ['ignored data or authored work', { externalDirty: true }, 'worktree-dirty'],
+    ['unreadable full status', { externalDirty: null }, 'worktree-status-unavailable'],
+  ])('holds %s', (_name, facts, reason) => {
+    expect(decideDetachedRetirement({ ...input, facts: { ...safe, ...facts } }).hold?.reason).toBe(reason);
+  });
+  it('requires a day of quiet, a negative process probe and full clean status', () => {
+    expect(decideDetachedRetirement({ ...input, facts: safe })).toEqual({ admit: true });
+    expect(decideDetachedRetirement({ ...input, facts: { ...safe, idleMs: DAY - HOUR } })).toEqual({
+      hold: { reason: 'checkout-recently-touched', retryAt: new Date(NOW + HOUR).toISOString() },
+    });
+    expect(decideDetachedRetirement({ ...input, facts: { dirty: false } })).toEqual({ need: 'checkoutProcess' });
+  });
+});
+
 describe('gatheredHoldReason and dispatch classification', () => {
   const entry = { branch: 'claim/issue-1', hasUpstream: true, hasOrigin: true, isMerged: false, hasWorktree: false, worktreeDirty: false,
     ahead: 1, behind: 0, openPr: { number: 1, mergeable: 'MERGEABLE' }, prStateUnavailable: false };
