@@ -26,6 +26,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, readFile, rm, stat, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { fontContainer, fontFamilyName } from '../../lib/fontMetadata.js';
 import { atomicWrite } from '../../lib/fileCore.js';
@@ -123,7 +124,7 @@ async function measureRegistered(sharp, family) {
     ]);
     if (own && fallback && Math.abs(own - fallback) / fallback > 0.005) return Math.round((own / PROBE_TEXT.length) * 1000) / 1000;
     if (Date.now() >= deadline) return null;
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    await delay(POLL_MS);
   }
 }
 

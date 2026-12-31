@@ -1,4 +1,5 @@
 // Types text into X's Draft.js composer one grapheme at a time and verifies the result.
+import { setTimeout as delay } from 'node:timers/promises';
 import { ServerError } from '../../../lib/errorHandler.js';
 
 const interrupted = () => new ServerError('X typing stopped before the draft was verified. Review the open tab before continuing.', {
@@ -56,7 +57,7 @@ export async function typeXText(page, selector, text) {
       if (segment === '\n') await page.keyboard.press('Enter');
       else await page.keyboard.type(segment);
       await page.evaluate(() => { if (window.__portosXTyping) window.__portosXTyping.expectedKey = null; });
-      await new Promise(resolve => setTimeout(resolve, 45 + Math.floor(Math.random() * 81)));
+      await delay(45 + Math.floor(Math.random() * 81));
     }
     const result = await page.evaluate(() => {
       const state = window.__portosXTyping;

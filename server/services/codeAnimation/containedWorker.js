@@ -13,6 +13,7 @@ import { access, lstat, mkdir, open, readFile, readdir, realpath, rm } from 'nod
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
 import { execFile, spawn } from '../../lib/childProcess.js';
@@ -390,7 +391,7 @@ async function runOwnedWorker({
     let processGroupClear = await cleared();
     for (let attempt = 0; !processGroupClear && attempt < 20; attempt += 1) {
       try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ }
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await delay(50);
       processGroupClear = await cleared();
     }
     if (exit.signal === 'SIGXFSZ') terminated ??= 'file-size';

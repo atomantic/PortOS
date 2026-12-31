@@ -6,6 +6,7 @@
  * only from the caller's private scratch copy.
  */
 import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as delay } from 'node:timers/promises';
 import { parentPort } from 'node:worker_threads';
 import { appleDateToDate, resolveMessageText } from './messages/imessageText.js';
 import { decodeMessage } from './protobufWire.js';
@@ -164,7 +165,7 @@ function imessageFindSentMatches({ dbPath, lastRow, chatId, body }) {
 }
 
 const RESPONSE_CHUNK_SIZE = 500;
-const yieldChunk = () => new Promise((resolve) => setTimeout(resolve, 1));
+const yieldChunk = () => delay(1);
 
 async function postChunkedArray(id, items, { chunkKey = null, meta = null } = {}) {
   if (items.length <= RESPONSE_CHUNK_SIZE) {

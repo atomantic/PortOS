@@ -19,6 +19,7 @@
  * table, so no request input ever reaches a shell word.
  */
 
+import { setTimeout as delay } from 'node:timers/promises';
 import { createLineReader } from '../lib/streamLines.js';
 import { onClientDisconnect, openSseStream } from '../lib/sseDownload.js';
 import { createInstallLogger } from '../lib/installLogger.js';
@@ -78,7 +79,7 @@ async function waitForGroup(pid, onWaiting) {
   let notified = false;
   while (!processAbsent(-pid)) {
     if (!notified) { notified = true; onWaiting(); }
-    await new Promise(resolve => { const timer = setTimeout(resolve, 500); timer.unref?.(); });
+    await delay(500, undefined, { ref: false });
   }
 }
 
@@ -441,7 +442,7 @@ async function executeHarnessAction({
                 ? 'Process inspection is unavailable. Cancel to terminate the supervised updater group, or wait for inspection to recover.'
                 : 'Waiting for updater processes to stop. Cancel to terminate the supervised group.' });
             }
-            await new Promise(resolve => { const timer = setTimeout(resolve, 1000); timer.unref?.(); });
+            await delay(1000, undefined, { ref: false });
           }
           return;
         }

@@ -16,6 +16,7 @@
 
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, linkSync, rmSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { z } from './schema/index.js';
 import { PATHS } from './paths.js';
@@ -241,7 +242,7 @@ const SWEEP_INTERVAL_MS = 200;
  * `snapshot` is the injected `snapshotProcesses`; returns `{ retired, skipped? }`.
  */
 export async function retireQuiescentWriters({ snapshot, dataDir = PATHS.data, platform = process.platform,
-  intervalMs = SWEEP_INTERVAL_MS, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+  intervalMs = SWEEP_INTERVAL_MS, wait = (ms) => delay(ms) }) {
   if (platform === 'win32') return { retired: 0, skipped: 'win32' };
   const registry = createDatabaseWriterRegistry(dataDir);
   const journal = createDatabaseMaintenanceJournal(dataDir);

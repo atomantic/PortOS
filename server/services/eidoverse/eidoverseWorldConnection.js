@@ -1,5 +1,6 @@
 /** Eidoverse world transport, resident presence, verb pacing, and retired-owner cleanup. */
 
+import { setTimeout as delay } from 'node:timers/promises';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { WebSocket } from 'ws';
 import { createMutex } from '../../lib/asyncMutex.js';
@@ -69,22 +70,6 @@ export function waitWithSignal(promise, signal) {
       (value) => finish(resolve, value),
       (error) => finish(reject, error),
     );
-  });
-}
-
-function abortableDelay(ms, signal) {
-  if (!signal) return new Promise((resolve) => setTimeout(resolve, ms));
-  throwIfAborted(signal);
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(abortError(signal));
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    signal.addEventListener('abort', onAbort, { once: true });
   });
 }
 
@@ -975,7 +960,7 @@ export async function sendPacedVerb(connection, verb, args, {
     throwIfAborted(signal);
     if (pacing.lastVerbSentAt !== null) {
       const wait = verbIntervalMs - (Date.now() - pacing.lastVerbSentAt);
-      if (wait > 0) await abortableDelay(wait, signal);
+      if (wait > 0) await delay(wait, undefined, { signal });
     }
     // The resolved log entry is the world's ack for this verb — callers that
     // need to know what actually landed (as opposed to what was sent) read it

@@ -29,6 +29,7 @@
 
 import { join } from 'node:path';
 import { readdir } from 'node:fs/promises';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { notifyJevChanged } from './jevEvents.js';
 import { saveCandidateEmbeddingHead } from './embeddingHeads.js';
 import { embedDecisionText, resolveDecisionEmbeddings } from './decisionEmbeddings.js';
@@ -74,8 +75,6 @@ function report(progress, { force = false } = {}) {
   run.announcedAt = now;
   notifyJevChanged('heads');
 }
-
-const yieldToEventLoop = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
  * Train a candidate head for `decisionId`. Resolves `{ ok: true, decisionId, metrics, zeroShotEngine, heldOut, blocker }`
