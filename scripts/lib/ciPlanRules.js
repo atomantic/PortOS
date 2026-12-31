@@ -355,6 +355,10 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
   if (changedFiles.includes('client/src/App.jsx')) {
     add('server/lib/navManifest.test.js');
   }
+  // Only the slow sidebar suite renders every entry of the menu list. In a wide diff the nearest tests have no room for it.
+  if (changedFiles.includes('server/lib/navManifest.js')) {
+    add('client/src/components/Layout.test.jsx');
+  }
   // The socket inventory scans server and client source without importing it.
   if (changedFiles.some((path) => /^(?:server|client\/src)\/.*\.jsx?$/.test(path))) {
     add('server/lib/socketEventInventory.test.js');
