@@ -309,6 +309,15 @@ export const pullRequestParamsSchema = z.object({
   number: z.coerce.number().int().positive(),
 });
 
+const contributionBoundedName = z.string().min(1).max(512);
+export const upstreamContributionFollowUpSchema = z.object({
+  headSha: z.string().length(40).regex(/^[a-f0-9]+$/i).toLowerCase(),
+  headBranch: contributionBoundedName, baseBranch: contributionBoundedName,
+  originRepo: contributionBoundedName, upstreamRepo: contributionBoundedName,
+  originRepositoryId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  upstreamRepositoryId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+}).strict();
+
 // The tab pins its displayed head; older callers may omit it. The merge
 // service also keeps long-lived branches regardless of the requested deletion.
 export const pullRequestMergeSchema = z.object({

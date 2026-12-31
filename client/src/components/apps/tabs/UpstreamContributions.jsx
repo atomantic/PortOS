@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { followUpAppUpstreamContribution, getAppUpstreamContributions } from '../../../services/apiApps.js';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { formatDateTime } from '../../../lib/formatters.js';
 
 const REVIEW = {
@@ -99,7 +100,7 @@ export default function UpstreamContributions({ appId }) {
       {data?.contributions.length > 0 && <ul className="space-y-2">{data.contributions.map(pr => (
         <ContributionRow key={`${data.originRepositoryId}:${data.upstreamRepositoryId}:${pr.number}:${pr.headSha}`} contribution={pr} appId={appId} topology={data} />
       ))}</ul>}
-      {loading && <p role="status" className="text-sm text-port-text-muted">Loading upstream contributions…</p>}
+      {loading && <StackedCardsSkeleton label="Loading upstream contributions" cards={2} />}
       {!loading && !error && data?.enabled && !data.contributions.length && (
         <p role="status" className="text-sm text-port-text-muted">{data.nextCursor
           ? 'No matching contributions in the scanned pages. More upstream history is available.'

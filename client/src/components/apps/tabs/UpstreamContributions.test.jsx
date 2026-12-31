@@ -15,6 +15,16 @@ const row = (number, extra = {}) => ({
 });
 beforeEach(() => vi.resetAllMocks());
 
+it('reserves layout and announces loading while discovering upstream contributions', async () => {
+  let finish;
+  getAppUpstreamContributions.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  render(<UpstreamContributions appId="example" />);
+  expect(await screen.findByRole('status', { name: 'Loading upstream contributions' })).toHaveAttribute('aria-busy', 'true');
+  finish(payload([]));
+  await screen.findByText('No contributions found in the scanned upstream history.');
+  expect(screen.queryByRole('status', { name: 'Loading upstream contributions' })).toBeNull();
+});
+
 it('shows review/check, draft and historical states with upstream links but no merge action', async () => {
   getAppUpstreamContributions.mockResolvedValue(payload([
     row(1), row(2, { isDraft: true }), row(3, { state: 'merged' }), row(4, { state: 'closed' }),
