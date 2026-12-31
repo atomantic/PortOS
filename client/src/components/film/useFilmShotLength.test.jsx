@@ -82,4 +82,65 @@ describe('useFilmShotLength', () => {
     expect(onPromoteShot).toHaveBeenCalledWith('auto-1');
     expect(toastDismiss).toHaveBeenCalledWith('t-1');
   });
+
+  it('fences stale length-error recovery toasts on exact body, draft identity, disabled/saving state, and unmount', () => {
+    const original = 'INT. FIRST\n\nFirst.\n\nINT. SECOND\n\nOriginal target.';
+    const bodyRef = { current: original };
+    const onPromoteShot = vi.fn();
+    const onOpenScript = vi.fn();
+    const onReplaceBody = vi.fn();
+    const preview = vi.fn();
+    toastError.mockReturnValue('len-toast-1');
+
+    const { result, rerender, unmount } = renderHook(
+      (props) => {
+        const plan = filmScript(props.text);
+        return useFilmShotLength({
+          bodyRef,
+          plan,
+          shot: plan.scenes.find((item) => item.sceneId === 'auto-2'),
+          stableIds: stableFilmShotIds(plan.scenes),
+          disabled: props.disabled,
+          saving: props.saving,
+          draftKey: props.draftKey,
+          preview,
+          onReplaceBody,
+          onPromoteShot,
+          onOpenScript,
+        });
+      },
+      { initialProps: { text: original, disabled: false, saving: false, draftKey: 'w1:d1' } },
+    );
+
+    result.current.onChange(5);
+    const [renderToast] = toastError.mock.calls[0];
+    const toastView = render(renderToast({ id: 'len-toast-1' }));
+
+    // Inserting a preceding scene shifts auto-2 onto "First."; stale click must not promote.
+    bodyRef.current = `INT. ZERO\n\nZero.\n\n${original}`;
+    fireEvent.click(screen.getByRole('button', { name: 'Name this shot' }));
+    expect(onPromoteShot).not.toHaveBeenCalled();
+
+    // Restore original text, then switch draftKey -> dismisses tracked toast and blocks click.
+    bodyRef.current = original;
+    rerender({ text: original, disabled: false, saving: false, draftKey: 'w1:d2' });
+    expect(toastDismiss).toHaveBeenCalledWith('len-toast-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Name this shot' }));
+    expect(onPromoteShot).not.toHaveBeenCalled();
+
+    // Return to w1:d1 while disabled or saving -> blocks click.
+    rerender({ text: original, disabled: true, saving: false, draftKey: 'w1:d1' });
+    fireEvent.click(screen.getByRole('button', { name: 'Name this shot' }));
+    rerender({ text: original, disabled: false, saving: true, draftKey: 'w1:d1' });
+    fireEvent.click(screen.getByRole('button', { name: 'Name this shot' }));
+    expect(onPromoteShot).not.toHaveBeenCalled();
+
+    // Unmount -> blocks click.
+    rerender({ text: original, disabled: false, saving: false, draftKey: 'w1:d1' });
+    unmount();
+    fireEvent.click(screen.getByRole('button', { name: 'Name this shot' }));
+    expect(onPromoteShot).not.toHaveBeenCalled();
+    toastView.unmount();
+    toastError.mockReset();
+  });
 });

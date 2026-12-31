@@ -200,30 +200,70 @@ export default function FilmWorkspace({
     setEditRequest(previous => ({ id, sequence: (previous?.sequence ?? 0) + 1 }));
     script(id);
   }
-  const canPromote = !disabled && !plan.issues.length;
+  const canPromote = !disabled && !saving && !autosaving && !activeDraftTextPending && !plan.issues.length;
   // Ids a removed shot left behind (saved finishing, blocking, render jobs): a new shot reusing one would inherit them.
   const reservedShotIds = () => [
     ...Object.keys(finishing.shots ?? {}), ...Object.keys(previz.previz?.shots ?? {}),
     ...stillJobs.rendering, ...(stillJobs.failed?.keys() ?? []), ...clipJobs.rendering, ...(clipJobs.failed?.keys() ?? []),
   ];
-  const promoteShot = (targetId) => {
-    if (!canPromote || !targetId) return null;
-    const result = promoteFilmShot(bodyRef.current, targetId, { reserved: reservedShotIds() });
-    if (!result) return null;
-    onReplaceBody(result.body, 'Name shot', { save: true });
-    open(result.sceneId);
-    return result.sceneId;
-  };
   const openShotInScript = (targetId) => {
     setEditorSection(null);
     editShot(targetId);
   };
-  const recoveryActionFor = (targetId) => {
-    const current = targetId ? filmScript(bodyRef.current).scenes.find((item) => item.sceneId === targetId) : null;
-    if (current?.estimated && canPromote) {
-      return { label: 'Name this shot', onClick: () => promoteShot(targetId) };
+  const recoveryLiveRef = useRef(null);
+  recoveryLiveRef.current = {
+    workId,
+    activeDraftId,
+    canPromote,
+    reservedShotIds,
+    onReplaceBody,
+    open,
+    openShotInScript,
+  };
+  const recoveryToastIdsRef = useRef(new Set());
+  useEffect(() => () => {
+    for (const id of recoveryToastIdsRef.current) toast.dismiss?.(id);
+    recoveryToastIdsRef.current.clear();
+  }, [workId, activeDraftId]);
+  const showRecoveryError = (message, action, options) => {
+    const id = toastFilmRecoveryError(message, action, options);
+    if (id) recoveryToastIdsRef.current.add(id);
+  };
+  const promoteShot = (targetId, fence = null) => {
+    const live = recoveryLiveRef.current;
+    if (!mounted.current || !live?.canPromote || !targetId) return null;
+    if (fence) {
+      if (live.workId !== fence.expectedWorkId || live.activeDraftId !== fence.expectedDraftId) return null;
+      if (bodyRef.current !== fence.expectedBody) return null;
     }
-    return { label: 'Open in Script', onClick: () => openShotInScript(targetId) };
+    const result = promoteFilmShot(bodyRef.current, targetId, { reserved: live.reservedShotIds() });
+    if (!result) return null;
+    live.onReplaceBody(result.body, 'Name shot', { save: true });
+    live.open(result.sceneId);
+    return result.sceneId;
+  };
+  const recoveryActionFor = (targetId, fence = null) => {
+    const live = recoveryLiveRef.current;
+    const snapshotBody = bodyRef.current;
+    const snapshotWorkId = live.workId;
+    const snapshotDraftId = live.activeDraftId;
+    if (fence && (snapshotWorkId !== fence.expectedWorkId || snapshotDraftId !== fence.expectedDraftId)) {
+      return null;
+    }
+    const bodyUnchanged = !fence || snapshotBody === fence.expectedBody;
+    const current = targetId ? filmScript(snapshotBody).scenes.find((item) => item.sceneId === targetId) : null;
+    if (bodyUnchanged && current?.estimated && live.canPromote) {
+      const expected = { expectedBody: snapshotBody, expectedWorkId: snapshotWorkId, expectedDraftId: snapshotDraftId };
+      return { label: 'Name this shot', onClick: () => promoteShot(targetId, expected) };
+    }
+    return {
+      label: 'Open in Script',
+      onClick: () => {
+        const currentLive = recoveryLiveRef.current;
+        if (!mounted.current || currentLive.workId !== snapshotWorkId || currentLive.activeDraftId !== snapshotDraftId) return;
+        currentLive.openShotInScript(targetId);
+      },
+    };
   };
 
   // Merge persisted film look + per-shot looks & start/mid/end shot effects onto the screenplay scenes.
@@ -470,6 +510,7 @@ export default function FilmWorkspace({
   const keepTake = async (item) => {
     if (!item.file || !shot || keeping || disabled) return;
     const { sceneId } = shot;
+    const startFence = { expectedBody: bodyRef.current, expectedWorkId: workId, expectedDraftId: activeDraftId };
     setKeeping(true);
     const saved = await (item.video
       ? uploadGalleryVideo(item.file, item.file.name, { silent: true })
@@ -482,9 +523,9 @@ export default function FilmWorkspace({
     const next = saved.filename ? insertFilmTake(bodyRef.current, sceneId, saved.filename, item.name) : bodyRef.current;
     const listed = filmScript(next).scenes.find((scene) => scene.sceneId === sceneId)?.takes.some((t) => t.filename === saved.filename);
     if (!listed) {
-      toastFilmRecoveryError(
+      showRecoveryError(
         `${item.name} is saved in the gallery, but shot ${sceneId} changed before it could be attached.`,
-        recoveryActionFor(sceneId),
+        recoveryActionFor(sceneId, startFence),
       );
       return;
     }
@@ -499,6 +540,7 @@ export default function FilmWorkspace({
   const trimTake = async (item, range) => {
     if (!shot || keeping || disabled || !item.filename) return;
     const { sceneId } = shot;
+    const startFence = { expectedBody: bodyRef.current, expectedWorkId: workId, expectedDraftId: activeDraftId };
     setKeeping(true);
     const id = item.filename.replace(/\.[^.]+$/, '');
     const saved = await trimVideo(id, range, { silent: true })
@@ -510,9 +552,9 @@ export default function FilmWorkspace({
     const next = moveFilmTakeFirst(insertFilmTake(bodyRef.current, sceneId, filename, 'Trimmed'), sceneId, filename);
     const listed = filmScript(next).scenes.find((scene) => scene.sceneId === sceneId)?.takes.some((t) => t.filename === filename);
     if (!listed) {
-      toastFilmRecoveryError(
+      showRecoveryError(
         `The trimmed clip is saved in the gallery, but shot ${sceneId} changed before it could be attached.`,
-        recoveryActionFor(sceneId),
+        recoveryActionFor(sceneId, startFence),
       );
       return;
     }
@@ -525,7 +567,7 @@ export default function FilmWorkspace({
     const next = insertFilmTake(bodyRef.current, shot.sceneId, filename, label);
     if (next === bodyRef.current) {
       const current = filmScript(bodyRef.current).scenes.find((item) => item.sceneId === shot.sceneId);
-      toastFilmRecoveryError(
+      showRecoveryError(
         current?.estimated
           ? `Name shot ${shot.sceneId} before attaching takes to it.`
           : `Shot ${shot.sceneId} already uses ${filename}, or could not be found in the script.`,
@@ -540,6 +582,7 @@ export default function FilmWorkspace({
   const startFromPrevious = async () => {
     if (!shot || handingOff || disabled) return;
     const { sceneId } = shot;
+    const startFence = { expectedBody: bodyRef.current, expectedWorkId: workId, expectedDraftId: activeDraftId };
     setHandingOff(true);
     const frame = await createFilmHandoffFrame(workId, sceneId, { silent: true })
       .catch((err) => { if (mounted.current) toast.error(`Could not start ${sceneId} from the previous shot: ${err.message}`); return null; });
@@ -549,9 +592,9 @@ export default function FilmWorkspace({
     const added = insertFilmTake(bodyRef.current, sceneId, frame.filename, 'From previous shot');
     const current = filmScript(added).scenes.find((scene) => scene.sceneId === sceneId);
     if (!current?.takes.some((t) => t.filename === frame.filename)) {
-      toastFilmRecoveryError(
+      showRecoveryError(
         `The frame is saved in the gallery, but shot ${sceneId} changed before it could be attached.`,
-        recoveryActionFor(sceneId),
+        recoveryActionFor(sceneId, startFence),
       );
       return;
     }
@@ -654,7 +697,7 @@ export default function FilmWorkspace({
     const next = lengthenFilmShot(bodyRef.current, sceneId, addSec);
     if (next === null) {
       const current = filmScript(bodyRef.current).scenes.find((item) => item.sceneId === sceneId);
-      toastFilmRecoveryError(
+      showRecoveryError(
         current?.estimated
           ? `Shot ${sceneId} needs a name before you can change its length.`
           : `Could not change shot ${sceneId}'s length. Check it in Script.`,
@@ -675,7 +718,7 @@ export default function FilmWorkspace({
       const before = edge === 'start' ? scenes[index - 1] : scenes[index];
       const after = edge === 'start' ? scenes[index] : scenes[index + 1];
       const provisional = [before, after].find((item) => item?.estimated);
-      toastFilmRecoveryError(
+      showRecoveryError(
         provisional
           ? (before && after ? 'Name both shots on this cut before moving it.' : `Name shot ${provisional.sceneId} before resizing it.`)
           : 'That cut could not be moved. Both shots must stay between 0.1 and 3600 seconds.',
@@ -689,7 +732,7 @@ export default function FilmWorkspace({
     const before = filmScript(bodyRef.current).scenes.find((item) => item.sceneId === sceneId);
     const split = splitFilmShot(bodyRef.current, sceneId, atSec, { reserved: reservedShotIds() });
     if (split === null) {
-      toastFilmRecoveryError(
+      showRecoveryError(
         before?.estimated
           ? `Name shot ${sceneId} before splitting it.`
           : `Could not split shot ${sceneId}. Each half must be at least 0.1 seconds.`,
@@ -741,7 +784,7 @@ export default function FilmWorkspace({
       const first = Math.max(0, Math.min(fromIndex, toIndex));
       const last = Math.min(scenes.length - 1, Math.max(fromIndex, toIndex));
       const provisional = scenes.slice(first, last + 1).find((item) => item?.estimated);
-      toastFilmRecoveryError(
+      showRecoveryError(
         provisional
           ? 'Name shots before reordering them on the timeline.'
           : 'Shots can only be reordered within the same scene. Move shots across scenes in Script.',
@@ -771,7 +814,7 @@ export default function FilmWorkspace({
       const kept = scenes[index];
       const other = scenes[side === 'next' ? index + 1 : index - 1];
       const provisional = [kept, other].find((item) => item?.estimated);
-      toastFilmRecoveryError(
+      showRecoveryError(
         provisional
           ? 'Both shots need names before you can merge them.'
           : `Could not merge shot ${sceneId}. Check it in Script.`,
@@ -788,7 +831,7 @@ export default function FilmWorkspace({
     const next = removeFilmShot(bodyRef.current, sceneId);
     if (next === null) {
       const target = filmScript(bodyRef.current).scenes.find((item) => item.sceneId === sceneId);
-      toastFilmRecoveryError(
+      showRecoveryError(
         target?.estimated
           ? `Name shot ${sceneId} first before removing it here, or edit it in Script.`
           : `Could not remove shot ${sceneId}. The film must keep at least one shot.`,
@@ -873,7 +916,9 @@ export default function FilmWorkspace({
   const previzModel = useMemo(() => filmPrevizProject(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
   const previzProblems = useMemo(() => filmPrevizProblems(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
   const stableIds = useMemo(() => stableFilmShotIds(previzScenes), [previzScenes]);
-  const shotLength = useFilmShotLength({ bodyRef, plan, shot, stableIds, disabled, preview: playback.preview,
+  const shotLength = useFilmShotLength({ bodyRef, plan, shot, stableIds, disabled,
+    saving: Boolean(saving || autosaving || activeDraftTextPending), draftKey: `${workId ?? ''}:${activeDraftId ?? ''}`,
+    preview: playback.preview,
     onReplaceBody: (next, label, options) => onReplaceBody(next, label, { ...options, announce: !reviewing }),
     onPromoteShot: canPromote ? promoteShot : null, onOpenScript: openShotInScript });
   const startFromPreviousBlock = useMemo(() => {

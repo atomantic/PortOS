@@ -42,16 +42,25 @@ const provisional = 'INT. LAB\n\nHe waits.';
 function mount(text, extra = {}) {
   const onReplaceBody = vi.fn();
   const onDockLayoutChange = vi.fn();
+  const onView = extra.onView ?? vi.fn();
   const layout = createDockSplit('root', 'row', [
     createDockPane('main', ['timeline']), createDockPane('side', ['inspector', 'cast'], 'cast'),
   ]);
-  render(
-    <FilmWorkspace workId="w1" title="T" body={text} plan={filmScript(text)} shotId={null} reading={false}
-      onReplaceBody={onReplaceBody} onChange={vi.fn()} onSave={vi.fn()} onView={vi.fn()} dockLayout={layout}
+  const makeElement = (nextText, nextExtra = {}) => (
+    <FilmWorkspace workId="w1" activeDraftId="d1" title="T" body={nextText} plan={filmScript(nextText)} shotId={null} reading={false}
+      onReplaceBody={onReplaceBody} onChange={vi.fn()} onSave={vi.fn()} onView={onView} dockLayout={layout}
       onDockLayoutChange={onDockLayoutChange} soundtrack={{ tracks: [], voices: {}, clearOverrun: vi.fn() }}
-      takes={{}} setTakes={vi.fn()} {...extra} />,
+      takes={{}} setTakes={vi.fn()} {...extra} {...nextExtra} />
   );
-  return { onReplaceBody, onDockLayoutChange, layout };
+  const view = render(makeElement(text));
+  return {
+    onReplaceBody,
+    onDockLayoutChange,
+    onView,
+    layout,
+    unmount: view.unmount,
+    update: (nextText, nextExtra = {}) => view.rerender(makeElement(nextText, nextExtra)),
+  };
 }
 
 describe('Film timeline editing (#24805)', () => {
@@ -243,5 +252,80 @@ describe('Film timeline editing (#24805)', () => {
     timeline.props.onNavigateShot(secondShot);
     expect(onView).toHaveBeenLastCalledWith('b', false);
     expect(onDockLayoutChange).not.toHaveBeenCalled();
+  });
+
+  it('refuses stale recovery promotion when the script was edited or reordered before clicking an old toast', () => {
+    const original = 'INT. FIRST\n\nFirst.\n\nINT. SECOND\n\nOriginal target.';
+    const { onReplaceBody, onView, update } = mount(original);
+    expect(filmScript(original).scenes[1]).toMatchObject({ sceneId: 'auto-2', action: 'Original target.' });
+
+    timeline.props.onSplitShot('auto-2', 12);
+    expect(toastError).toHaveBeenCalledTimes(1);
+    const [renderSplitToast] = toastError.mock.calls[0];
+
+    // Inserting a preceding scene shifts auto-2 onto "First."; clicking the old toast must NOT promote "First." or autosave.
+    const withPrecedingScene = `INT. ZERO\n\nZero.\n\n${original}`;
+    expect(filmScript(withPrecedingScene).scenes[1]).toMatchObject({ sceneId: 'auto-2', action: 'First.' });
+    update(withPrecedingScene);
+
+    const toastView = render(renderSplitToast({ id: 'stale-insert-toast' }));
+    fireEvent.click(within(toastView.container).getByRole('button', { name: 'Name this shot' }));
+    expect(onReplaceBody).not.toHaveBeenCalled();
+    expect(onView).not.toHaveBeenCalled();
+    expect(toastDismiss).toHaveBeenCalledWith('stale-insert-toast');
+
+    // Reordering shots after a toast is raised must also fence out promotion.
+    const reorderable = 'INT. FIRST\n\nFirst.\n\nINT. SECOND\n\nSecond.';
+    update(reorderable);
+    toastError.mockClear();
+    timeline.props.onReorder(0, 1);
+    const [renderReorderToast] = toastError.mock.calls[0];
+    update('INT. SECOND\n\nSecond.\n\nINT. FIRST\n\nFirst.');
+    const reorderView = render(renderReorderToast({ id: 'stale-reorder-toast' }));
+    fireEvent.click(within(reorderView.container).getByRole('button', { name: 'Name this shot' }));
+    expect(onReplaceBody).not.toHaveBeenCalled();
+    expect(onView).not.toHaveBeenCalled();
+  });
+
+  it('fences delayed recovery toasts across draft switch, disabled/saving state, and unmount', () => {
+    toastError.mockReturnValue('tracked-toast-1');
+    const { onReplaceBody, onView, update, unmount } = mount(provisional, { activeDraftId: 'd1' });
+    timeline.props.onSplitShot('auto-1', 4);
+    const [renderPromoteToast] = toastError.mock.calls[0];
+
+    // Switching drafts dismisses the active recovery toast and blocks stale clicks even if text matches.
+    update(provisional, { activeDraftId: 'd2' });
+    expect(toastDismiss).toHaveBeenCalledWith('tracked-toast-1');
+    const draftToast = render(renderPromoteToast({ id: 'stale-draft-toast' }));
+    fireEvent.click(within(draftToast.container).getByRole('button', { name: 'Name this shot' }));
+    expect(onReplaceBody).not.toHaveBeenCalled();
+    expect(onView).not.toHaveBeenCalled();
+
+    // Returning to d1 while disabled, saving, or autosaving blocks promotion.
+    update(provisional, { activeDraftId: 'd1', disabled: true });
+    fireEvent.click(within(draftToast.container).getByRole('button', { name: 'Name this shot' }));
+    update(provisional, { activeDraftId: 'd1', disabled: false, saving: true });
+    fireEvent.click(within(draftToast.container).getByRole('button', { name: 'Name this shot' }));
+    update(provisional, { activeDraftId: 'd1', disabled: false, saving: false, autosaving: true });
+    fireEvent.click(within(draftToast.container).getByRole('button', { name: 'Name this shot' }));
+    expect(onReplaceBody).not.toHaveBeenCalled();
+    expect(onView).not.toHaveBeenCalled();
+
+    // Cross-scene Open in Script toast must also ignore clicks after unmount.
+    const crossScenes = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n\nINT. HALL\n\n[[SHOT b 6s]]\nTwo.';
+    toastError.mockClear();
+    toastError.mockReturnValue('tracked-toast-2');
+    update(crossScenes, { activeDraftId: 'd1', disabled: false, saving: false, autosaving: false });
+    timeline.props.onReorder(0, 1);
+    const [renderOpenToast] = toastError.mock.calls[0];
+    unmount();
+    expect(toastDismiss).toHaveBeenCalledWith('tracked-toast-2');
+
+    fireEvent.click(within(draftToast.container).getByRole('button', { name: 'Name this shot' }));
+    const openToast = render(renderOpenToast({ id: 'stale-unmount-open' }));
+    fireEvent.click(within(openToast.container).getByRole('button', { name: 'Open in Script' }));
+    expect(onReplaceBody).not.toHaveBeenCalled();
+    expect(onView).not.toHaveBeenCalled();
+    toastError.mockReset();
   });
 });

@@ -8,10 +8,9 @@ import toast from '../ui/Toast';
  */
 export function toastFilmRecoveryError(message, action = null, { label } = {}) {
   if (!action) {
-    toast.error(message);
-    return;
+    return toast.error(message);
   }
-  toast.error((t) => (
+  return toast.error((t) => (
     <span className="flex flex-wrap items-center gap-2 text-xs">
       <span className="text-port-text">{message}</span>
       <button
