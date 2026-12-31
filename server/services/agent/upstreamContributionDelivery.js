@@ -6,6 +6,7 @@ import { githubApiHost } from '../../lib/workTracker.js';
 import { resolveTaskTargetBranch } from '../../lib/taskTargetBranch.js';
 import { execGh } from '../github/ghCli.js';
 import { getAppById } from '../apps.js';
+import { verifyContributionStartupRetry } from './contributionStartupRetry.js';
 
 const SHA = /^[a-f0-9]{40}$/i;
 const REPO = /^[a-z0-9.-]+\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/i;
@@ -65,7 +66,7 @@ async function assertFeatureBranch(branch, target, sourceWorkspace, git, checkFe
   if (current === branch || !await checkFeature(branch, target, sourceWorkspace)) throw new Error('Contribution cannot modify a protected or managed runtime checkout branch.');
 }
 
-export async function prepareContributionTask({ app, task, sourceWorkspace, git = execGit, resolve = resolveTarget, verify = readPr, checkFeature = featureAllowed }) {
+export async function prepareContributionTask({ app, task, sourceWorkspace, git = execGit, resolve = resolveTarget, verify = readPr, checkFeature = featureAllowed, verifyStartupRetry = verifyContributionStartupRetry }) {
   if (app?.contributionMode !== 'upstream') {
     if (task.metadata?.contributionExecution || task.metadata?.contributionFollowUp) throw new Error('Upstream contribution mode is no longer enabled.');
     return null;
@@ -75,6 +76,7 @@ export async function prepareContributionTask({ app, task, sourceWorkspace, git 
   if (prior) assertTargets(target, prior);
   let followUp = null;
   let baseSha;
+  let startupRetry = null;
   if (task.metadata?.contributionFollowUp) {
     const pin = normalizeContributionFollowUp(task.metadata.contributionFollowUp);
     if (!pin) throw new Error('Malformed upstream contribution follow-up.');
@@ -84,18 +86,27 @@ export async function prepareContributionTask({ app, task, sourceWorkspace, git 
       expectedUpstreamRepo: pin.upstreamRepo, expectedOriginRepo: pin.originRepo, expectedOriginRepositoryId: pin.headRepositoryId, expectedUpstreamRepositoryId: pin.baseRepositoryId, expectedBaseBranch: pin.baseBranch, repoPath: sourceWorkspace });
     baseSha = pin.headSha;
   } else {
-    if (resolveTaskTargetBranch(task.metadata) || prior?.assignedBranch) throw new Error('Old contribution work is preserved. Resume through the exact upstream PR, or create a fresh task.');
-    const url = 'https://' + target.upstream.webHost + '/' + target.upstream.fullName + '.git';
-    const refs = (await git(['ls-remote', '--exit-code', url, target.upstream.ref], sourceWorkspace, gitOptions())).stdout.trim().split('\n');
-    const [head, ref] = refs[0]?.split('\t') || [];
-    if (refs.length !== 1 || !SHA.test(head || '') || ref !== target.upstream.ref) throw new Error('Could not verify fresh upstream default head.');
-    await git(['fetch', '--no-tags', '--no-write-fetch-head', url, head], sourceWorkspace, gitOptions());
-    if ((await git(['rev-parse', '--verify', head + '^{commit}'], sourceWorkspace)).stdout.trim() !== head) throw new Error('Upstream base not available locally.');
-    baseSha = head;
+    if (resolveTaskTargetBranch(task.metadata) || prior?.assignedBranch) {
+      if (prior?.assignedBranch && (!resolveTaskTargetBranch(task.metadata) || resolveTaskTargetBranch(task.metadata) === prior.assignedBranch)) {
+        await assertFeatureBranch(prior.assignedBranch, target, sourceWorkspace, git, checkFeature);
+        startupRetry = await verifyStartupRetry({ task, pin: prior, target, sourceWorkspace, git, forgeEnv: () => forgeEnv(app, sourceWorkspace) }).catch(() => null);
+      }
+      if (!startupRetry) throw new Error('Old contribution work is preserved. If the prior attempt never started, retry only after its pristine, unpublished checkout can be verified; otherwise resume through the exact upstream PR or create a fresh task.');
+      baseSha = prior.baseSha;
+    } else {
+      const url = 'https://' + target.upstream.webHost + '/' + target.upstream.fullName + '.git';
+      const refs = (await git(['ls-remote', '--exit-code', url, target.upstream.ref], sourceWorkspace, gitOptions())).stdout.trim().split('\n');
+      const [head, ref] = refs[0]?.split('\t') || [];
+      if (refs.length !== 1 || !SHA.test(head || '') || ref !== target.upstream.ref) throw new Error('Could not verify fresh upstream default head.');
+      await git(['fetch', '--no-tags', '--no-write-fetch-head', url, head], sourceWorkspace, gitOptions());
+      if ((await git(['rev-parse', '--verify', head + '^{commit}'], sourceWorkspace)).stdout.trim() !== head) throw new Error('Upstream base not available locally.');
+      baseSha = head;
+    }
   }
-  const pin = { upstreamRepo: target.upstream.repoSpec, originRepo: target.origin.repoSpec, baseBranch: target.upstream.branch,
+  const pin = startupRetry ? prior : { upstreamRepo: target.upstream.repoSpec, originRepo: target.origin.repoSpec, baseBranch: target.upstream.branch,
     baseSha, sourceWorkspace, originId: target.origin.repositoryId, upstreamId: target.upstream.repositoryId, ...(followUp ? { followUp: normalizeContributionFollowUp(followUp) } : {}) };
   task.metadata = { ...task.metadata, contributionExecution: pin,
+    ...(startupRetry ? { existingBranch: startupRetry.branch, resumeWorktreePath: startupRetry.worktreePath, resumedFromAgentId: startupRetry.agentId } : {}),
     ...(followUp ? { contributionFollowUp: normalizeContributionFollowUp(followUp), existingBranch: followUp.headBranch } : {}),
     useWorktree: true, openPR: true, prCompletion: 'leave-open', autoApprovePR: false, adminMerge: false,
     useAutoMerge: false, reviewLoop: false, discardWorktree: false, slashdoCommand: null, slashdoArgs: null };

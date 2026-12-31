@@ -3,6 +3,8 @@
 import { isLegacyDeepAudit } from '../../lib/auditWorkflow.js';
 import { basename, join, resolve } from 'node:path';
 import { execGit } from '../../lib/execGit.js';
+import { verifyEmptyContributionCheckout } from './contributionStartupRetry.js';
+import { pathsEqual } from '../worktree/paths.js';
 import { existsSync } from 'node:fs';
 import { emitLog } from '../cos/cosEvents.js';
 import { protectedAgentIds } from './agentState.js';
@@ -38,7 +40,7 @@ import { blockTask, WORKTREE_BUSY_COOLDOWN_MS, WORKTREE_BUSY_MAX_ATTEMPTS, resol
  *
  * @returns {Promise<{ worktreeInfo: object, adoptedFrom: string }|{ refused: string }|null>}
  */
-async function adoptWorktreeHoldingBranch({ agentId, workspacePath, branchName, preferredPath = null, taskId, allowLiveClaim = false, deepResume = false, adopt = true, reviewTarget = null, mergeGuardTarget = null, preserveLockfiles = false, contributionHead = null }) {
+async function adoptWorktreeHoldingBranch({ agentId, workspacePath, branchName, preferredPath = null, taskId, allowLiveClaim = false, deepResume = false, adopt = true, reviewTarget = null, mergeGuardTarget = null, preserveLockfiles = false, contributionHead = null, contributionStartupRetry = null }) {
   // Fail CLOSED on an unreadable agent list: an empty protected set would read as
   // "nothing is running", which is the one wrong answer here — it would move a
   // live run's directory. The caller's timed pause is the safe outcome instead.
@@ -60,6 +62,10 @@ async function adoptWorktreeHoldingBranch({ agentId, workspacePath, branchName, 
   const activeAgentIds = protectedAgentIds(agents);
 
   const holder = adopt && await findAdoptableWorktreeForBranch(workspacePath, branchName, { activeAgentIds, agents, requestingAgentId: agentId, preferredPath, allowLiveClaim });
+  if (contributionStartupRetry && (!holder || !pathsEqual(holder.path, contributionStartupRetry.worktreePath)
+    || !await verifyEmptyContributionCheckout({ workspacePath: holder.path, branch: branchName, baseSha: contributionStartupRetry.baseSha }).catch(() => false))) {
+    return { refused: 'pristine startup retry checkout changed or could not be found' };
+  }
   if (!holder) {
     // Not adoptable, but a coordinator follow-up may still free the branch from an
     // idle `/do:next` sibling tree by detaching it in place — `createWorktree`
@@ -141,6 +147,7 @@ export async function prepareRequestedWorktree({
   existingBranch,
   forkHead,
   allowSharedWorkspaceFallback,
+  contributionStartupRetry = null,
 }) {
   // Fail before any git fetch/branch work: a non-git directory can never host a
   // worktree, and the raw `fatal: not a git repository` says nothing actionable.
@@ -184,6 +191,7 @@ export async function prepareRequestedWorktree({
       // can prove both. Releasing an idle sibling holder in place stays allowed.
       adopt: !pinnedHead || Boolean(task.metadata?.contributionFollowUp),
       contributionHead: task.metadata?.contributionFollowUp ? pinnedHead : null,
+      contributionStartupRetry,
       reviewTarget,
       mergeGuardTarget,
       preserveLockfiles: isolateDependencies,
@@ -217,6 +225,11 @@ export async function prepareRequestedWorktree({
     return { outcome: 'blocked', reason };
   }
 
+  if (contributionStartupRetry && !takeover?.worktreeInfo) {
+    const reason = 'Pristine startup retry checkout could not be safely adopted. Original checkout preserved; create a fresh contribution task.';
+    await blockTask(task, reason, 'worktree-failed');
+    return { outcome: 'blocked', reason };
+  }
   // The failure reason decides whether the task is unrunnable or merely early.
   let worktreeError = null;
   const create = () => createWorktree(agentId, workspacePath, task.id, {
@@ -264,6 +277,12 @@ export async function prepareRequestedWorktree({
       const checks = await Promise.all([execGit(['rev-parse', '--verify', 'HEAD^{commit}'], worktreeInfo.worktreePath),
         execGit(['status', '--porcelain=v1', '--untracked-files=all'], worktreeInfo.worktreePath)]).catch(() => null);
       if (!checks || checks[0].stdout.trim() !== pinnedHead || checks[1].stdout.trim()) return refusePinnedAttach(task, workspacePath, 'Contribution follow-up checkout changed during adoption.');
+    }
+    if (contributionStartupRetry && (worktreeInfo.detached || worktreeInfo.branchName !== contributionStartupRetry.branch
+      || !await verifyEmptyContributionCheckout({ workspacePath: worktreeInfo.worktreePath, branch: contributionStartupRetry.branch, baseSha: contributionStartupRetry.baseSha }).catch(() => false))) {
+      const reason = 'Startup retry checkout changed during adoption; retained without running.';
+      await blockTask(task, reason, 'worktree-failed');
+      return { outcome: 'blocked', reason };
     }
     const nextWorkspacePath = worktreeInfo.worktreePath;
     // An adopted tree may predate the dependency-update opt-out. Detach only
