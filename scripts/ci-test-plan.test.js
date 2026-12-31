@@ -8,9 +8,10 @@ import { buildCiTestPlan } from './ci-test-plan.js';
 import { resolveDbTestFiles } from './lib/dbTestFiles.js';
 import { MAX_TARGETED_TEST_FILES, PR_DB_TEST_FILES, githubPlanOutput } from './lib/ciPlanOutput.js';
 import {
-  DB_SCHEMA_TEST_RE, FIXTURE_OWNERS, MACOS_NATIVE_TESTS, TOOLING_OWNER_RE, TOOLING_TESTS, WINDOWS_CONTRACT_TESTS, getAlwaysRunTests,
+  DB_RISK_RULES, DB_SCHEMA_TEST_RE, FIXTURE_OWNERS, MACOS_NATIVE_TESTS, TOOLING_OWNER_RE, TOOLING_TESTS, WINDOWS_CONTRACT_TESTS, getAlwaysRunTests,
 } from './lib/ciPlanRules.js';
 import { collectPathContractTests, collectPlanInputs } from './lib/ciPlanInputs.js';
+import { resolveVitestHarnessClosures } from './lib/vitestHarness.js';
 import { nearestTests } from './lib/nearestTests.js';
 import { LOCK_PROFILES } from '../server/lib/pythonLockProfiles.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
@@ -317,6 +318,15 @@ describe('planner CLI', () => {
     commit();
     expect(push(parent, parent)).toMatchObject({ full: false, native: false, server_mode: 'skip', client_mode: 'skip', lint_mode: 'skip', db: false, hygiene: false });
     expect(push(parent)).toMatchObject(everySuite);
+
+    // Editing a DB Vitest harness helper on push runs the database job via vitestHarness closure resolution.
+    write('server/vitest.config.db.js', "export default { test: { setupFiles: ['vitest.setup.js'] } };\n");
+    write('server/vitest.setup.js', "import './test/pushDbHelper.js';\n");
+    write('server/test/pushDbHelper.js', 'export const helper = 1;\n');
+    const harnessBase = commit();
+    write('server/test/pushDbHelper.js', 'export const helper = 2;\n');
+    commit();
+    expect(push(harnessBase)).toMatchObject({ ...everySuite, db: true, db_live_restore: true, db_mode: 'full', db_files: [] });
   });
 });
 
@@ -455,6 +465,43 @@ describe('database job', () => {
   it.each(['server/vitest.config.js', 'server/services/auth.js', 'client/src/App.jsx', 'docs/README.md'])('stays off for %s', (path) => {
     for (const plan of plans(path)) expect(plan).toMatchObject({ db: false, dbLiveRestore: false });
   });
+
+  it('runs with live restore on push for every DB Vitest harness helper outside DB_RISK_RULES', () => {
+    const { trackedFiles } = collectPlanInputs({ ciTier: 'full', cwd: REPO_ROOT });
+    const vitestHarness = resolveVitestHarnessClosures(trackedFiles, { cwd: REPO_ROOT });
+    const harnessOnlyDbFiles = [...vitestHarness.db].filter((path) => !DB_RISK_RULES.some((rule) => rule.test(path))).sort();
+    expect(harnessOnlyDbFiles).toEqual(expect.arrayContaining(['server/vitest.setup.js', 'scripts/vitestCiPool.js']));
+    expect(harnessOnlyDbFiles.length).toBeGreaterThanOrEqual(13);
+
+    for (const path of harnessOnlyDbFiles) {
+      const plan = buildCiTestPlan([], { ciTier: 'push', trackedFiles, gatedChangedFiles: [path], vitestHarness });
+      expect(plan, path).toMatchObject({ db: true, dbLiveRestore: true, native: false });
+    }
+
+    for (const nonDb of ['server/vitest.config.js', 'server/services/auth.js', 'client/src/App.jsx', 'docs/README.md']) {
+      const plan = buildCiTestPlan([], { ciTier: 'push', trackedFiles, gatedChangedFiles: [nonDb], vitestHarness });
+      expect(plan, nonDb).toMatchObject({ db: false, dbLiveRestore: false });
+    }
+  });
+
+  it('fails closed to db: true and dbLiveRestore: true on push when vitestHarness.incomplete contains db', () => {
+    const vitestHarness = { db: new Set(), incomplete: new Set(['db']) };
+    const relevantPlan = buildCiTestPlan([], {
+      ciTier: 'push',
+      trackedFiles: ['server/services/auth.js'],
+      gatedChangedFiles: ['server/services/auth.js'],
+      vitestHarness,
+    });
+    expect(relevantPlan).toMatchObject({ db: true, dbLiveRestore: true, native: false });
+
+    const docsOnlyPlan = buildCiTestPlan([], {
+      ciTier: 'push',
+      trackedFiles: ['docs/README.md'],
+      gatedChangedFiles: ['docs/README.md'],
+      vitestHarness,
+    });
+    expect(docsOnlyPlan).toMatchObject({ db: false, dbLiveRestore: false });
+  });
 });
 
 // Only the quality snapshot, on a first parent that is green, proves that a push changed nothing any test reads (#18457).
@@ -470,6 +517,9 @@ describe('generated snapshot push', () => {
     expect(plan).toMatchObject({
       full: false, native: false, server: { mode: 'skip' }, client: { mode: 'skip' }, lint: { mode: 'skip' }, db: false, build: false, smoke: false, hygiene: false,
     });
+
+    const withIncompleteHarness = push(['.quality.json'], { vitestHarness: { db: new Set(), incomplete: new Set(['db']) } });
+    expect(withIncompleteHarness).toMatchObject({ full: false, db: false, dbLiveRestore: false });
   });
 
   it.each([
