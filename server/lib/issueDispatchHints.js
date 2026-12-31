@@ -1,3 +1,4 @@
+/** Resolve bounded, advisory issue model and effort hints for verified claim dispatch. */
 import { normalizeDispatchModel, normalizeDispatchEffort, forgeLabelName, DISPATCH_BODY_OPEN, DISPATCH_BODY_CLOSE } from './dispatchLabels.js';
 import { PREFETCHED_ISSUE_CONTEXT_MAX_CHARS } from './cos/issueContext.js';
 
