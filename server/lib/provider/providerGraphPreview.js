@@ -5,21 +5,17 @@
 
 import { providerModeGroups } from '../aiToolkit/internal/providerModes.js';
 import {
-  compareBackendEndpoints,
   connectionBucketKey,
   providerConnectionProfile,
   sameConnectionIdentity,
   withoutConnectionOwnedFields,
 } from './providerConnections.js';
 import {
-  ROUTE_MODES,
   graphHarnessId,
   harnessForProvider,
-  harnessSupportsMode,
   providerRouteMode,
   toCanonicalModelName,
 } from './providerHarnesses.js';
-import { isConfiguredDefaultModel } from './providerModels.js';
 
 /**
  * READ-ONLY import preview for the provider connection graph (#6366).
@@ -41,8 +37,8 @@ import { isConfiguredDefaultModel } from './providerModels.js';
  *   2. **Automatic grouping is limited to PROVEN same-harness siblings.** The
  *      binding grouping is `providerModeGroups` — the already-shipped
  *      CLI/TUI pairing — and nothing else. Two harnesses reaching one daemon
- *      are surfaced in `suggestedLinks`, never merged: cross-harness sharing
- *      requires an explicit link in a later slice.
+ *      are never merged automatically: cross-harness sharing requires an
+ *      explicit link.
  *
  * Nothing here performs I/O. Building a preview must never make a generation
  * call, probe a backend or launch a runtime.
@@ -50,16 +46,6 @@ import { isConfiguredDefaultModel } from './providerModels.js';
 
 /** Wire version of the graph records. Bump with any breaking shape change. */
 const PROVIDER_GRAPH_SCHEMA_VERSION = 1;
-
-/** Model pins a route can carry, in the order the management UI shows them. */
-const ROUTE_MODEL_PINS = Object.freeze([
-  'defaultModel',
-  'lightModel',
-  'mediumModel',
-  'heavyModel',
-  'ultraModel',
-  'fallbackModel',
-]);
 
 // --- builder ----------------------------------------------------------------
 
@@ -72,45 +58,12 @@ function hide(target, props) {
 }
 
 /**
- * Whether this route may execute in its own mode, from the record alone.
- *
- * Deliberately NOT a routing policy — prerequisite probes and fallback
- * candidate selection need host I/O and belong to #6368. This is the pure,
- * declarative half: the harness supports the mode, the route is enabled, the
- * caller allows the mode, and any text-transport consent has been granted.
- * `allowedModes` is the caller's intersection; a CLI-only caller passing
- * `['cli']` can never receive a TUI route through it.
- *
- * @param {object} provider
- * @param {{allowedModes?: readonly string[]}} [options]
- */
-export function routeModeEligibility(provider, { allowedModes = ROUTE_MODES } = {}) {
-  const mode = providerRouteMode(provider);
-  const harness = harnessForProvider(provider);
-  // An `api` record is a direct API binding with no harness, so `api` support
-  // comes from the record's own type rather than a harness row.
-  const supported = mode === 'api' ? provider?.type === 'api' : harnessSupportsMode(harness?.id, mode);
-  const enabled = provider?.enabled !== false;
-  const consentRequired = typeof provider?.textTransport === 'string' && provider.textTransport !== '';
-  const consentGranted = provider?.textTransportEnabled === true;
-
-  const reasons = [];
-  if (!supported) reasons.push('mode-unsupported');
-  if (mode && !allowedModes.includes(mode)) reasons.push('mode-not-allowed');
-  if (!enabled) reasons.push('route-disabled');
-  if (consentRequired && !consentGranted) reasons.push('consent-required');
-
-  return { mode, supported, enabled, consentRequired, consentGranted, eligible: reasons.length === 0, reasons };
-}
-
-/**
- * Canonical/executable model mapping, plus every stored alias that would not
- * resolve.
+ * Canonical/executable model mapping for one route.
  *
  * An alias resolves only when the harness's own adapter maps the candidate back
  * to the exact stored string, so a bare `example-model` saved on an OpenCode
  * route — which needs its `<namespace>/` prefix to execute, and could equally
- * be a fully-qualified id for some other backend — is reported rather than
+ * be a fully-qualified id for some other backend — is skipped rather than
  * rewritten. That verified round-trip is also why two DIFFERENT stored strings
  * can never claim one canonical name: `modelMap` is keyed by canonical, so a
  * literal duplicate collapses and nothing else can collide.
@@ -118,21 +71,13 @@ export function routeModeEligibility(provider, { allowedModes = ROUTE_MODES } = 
 function resolveRouteModels(provider) {
   const stored = Array.isArray(provider?.models) ? provider.models : [];
   const modelMap = {};
-  const unresolvedModels = [];
 
   for (const entry of stored) {
-    const { canonical, executable, resolved, reason } = toCanonicalModelName(provider, entry);
+    const { canonical, executable, resolved } = toCanonicalModelName(provider, entry);
     if (resolved) modelMap[canonical] = executable;
-    else if (!unresolvedModels.some((u) => u.model === entry)) unresolvedModels.push({ model: entry, reason });
   }
 
-  const unresolvedPins = ROUTE_MODEL_PINS
-    .filter((pin) => typeof provider?.[pin] === 'string' && provider[pin] !== ''
-      && !isConfiguredDefaultModel(provider[pin])
-      && stored.length > 0 && !stored.includes(provider[pin]))
-    .map((pin) => ({ pin, model: provider[pin], reason: 'pin-not-in-catalog' }));
-
-  return { modelMap, unresolvedModels, unresolvedPins };
+  return { modelMap };
 }
 
 /** A record's model catalog as a connection-level catalog with an honest state. */
@@ -154,19 +99,16 @@ export function buildProviderGraphPreview({ providers = [], activeProvider = nul
   const connections = [];
   const bindings = [];
   const routes = [];
-  const unresolved = [];
   const buckets = new Map();
   const variantsByBinding = new Map();
 
-  const isolate = (group, reasons) => {
+  const isolate = (group) => {
     for (const provider of group) {
-      unresolved.push({ providerId: provider.id, reasons });
       routes.push(hide({
         providerId: provider.id,
         bindingId: null,
         ...resolveRouteModels(provider),
         mode: providerRouteMode(provider),
-        eligibility: routeModeEligibility(provider),
       }, { record: provider, routeRecord: provider, owned: null }));
     }
   };
@@ -188,7 +130,7 @@ export function buildProviderGraphPreview({ providers = [], activeProvider = nul
       reasons.push({ code: 'unknown-harness', detail: `unsupported type: ${provider.type ?? ''}` });
     }
     if (reasons.length > 0) {
-      isolate(group, reasons);
+      isolate(group);
       continue;
     }
 
@@ -261,29 +203,11 @@ export function buildProviderGraphPreview({ providers = [], activeProvider = nul
         bindingId: binding.id,
         ...resolvedModels[index],
         mode: providerRouteMode(provider),
-        eligibility: routeModeEligibility(provider),
       }, {
         record: provider,
         routeRecord: withoutConnectionOwnedFields(provider, profile.owned),
         owned: profile.owned,
       }));
-    }
-  }
-
-  const suggestedLinks = [];
-  for (let i = 0; i < connections.length; i += 1) {
-    for (let j = i + 1; j < connections.length; j += 1) {
-      const [a, b] = [connections[i], connections[j]];
-      if (a.harnessId === b.harnessId) continue;
-      const { sameEndpoint, differences } = compareBackendEndpoints(a.profile, b.profile);
-      if (!sameEndpoint) continue;
-      suggestedLinks.push({
-        connectionIds: [a.id, b.id],
-        harnessIds: [a.harnessId, b.harnessId],
-        reason: 'same-backend-endpoint',
-        differences,
-        requiresExplicitLink: true,
-      });
     }
   }
 
@@ -293,8 +217,6 @@ export function buildProviderGraphPreview({ providers = [], activeProvider = nul
     connections,
     bindings,
     routes,
-    unresolved,
-    suggestedLinks,
   };
 
   const violations = providerGraphUniquenessViolations(preview);

@@ -37,14 +37,12 @@ import {
   mergeConnectionCredentials,
   planGraphReconciliation,
   reconciliationIsNoop,
-  toConnectionDto,
 } from '../../lib/provider/providerGraphRecords.js';
 import {
   planPresetBackfill,
   presetBackfillVerdict,
   rederivePreset,
 } from '../../lib/provider/providerPresets.js';
-import { connectionBlocker } from '../../lib/provider/providerRouteRecipes.js';
 import {
   instanceForConnection,
   planServiceColumnBackfill,
@@ -64,7 +62,6 @@ import {
   mergeServiceInstances,
   readGraph,
   saveConnectionSettings,
-  writeGraph,
 } from './providerGraphStore.js';
 
 /** Off until the database phase says the graph tables exist. */
@@ -694,45 +691,5 @@ export function updateConnectionSettings({
     await refreshPresetSkipReasonsForConnection(graph, next);
     console.log(`🔗 Updated connection ${connection.id} (${written.length} providers rewritten)`);
     return { connectionId: connection.id, revision, affectedRouteIds: written };
-  });
-}
-
-/**
- * Create a new backend connection.
- *
- * Deliberately NOT deduplicated against the connections already stored. Two
- * backends that look identical — same vendor, same model names, even the same
- * URL reached differently — are still two backends until a human says
- * otherwise, and inferring otherwise is exactly what the identity rules in
- * `providerConnections.js` exist to forbid. Linking stays an explicit,
- * previewed act.
- *
- * The catalog starts `unknown`, not empty: nothing has been asked yet, and
- * `[]` would claim a backend with no models. Discovery is the separate,
- * explicitly requested service model refresh.
- */
-export function createConnection({ kind, label, transports, credentials }) {
-  return serialize(async () => {
-    requireProviderGraph();
-    const blocker = connectionBlocker({ kind, transports });
-    if (blocker) throw new ServerError(blocker.message, { status: 400, code: blocker.code });
-    const graph = await readGraph();
-    const connection = {
-      id: randomUUID(),
-      revision: 1,
-      kind,
-      label,
-      transports,
-      credentials: credentials || {},
-      catalog: { state: 'unknown', models: [] },
-      // Named as a service instance from the start (#7563), so the row is
-      // addressable without waiting for the next reconcile pass.
-      ...serviceColumnsForConnection({ kind }, { taken: takenServiceSlugs(graph.connections) }),
-      enabled: true,
-      credentialVia: 'stored',
-    };
-    await writeGraph({ connections: [connection], bindings: [], routes: [] });
-    console.log(`🔗 Created provider connection ${connection.id} (${kind}, no routes yet)`);
-    return { connection: toConnectionDto(connection) };
   });
 }

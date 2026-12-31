@@ -34,8 +34,7 @@
  * (display name, model catalog/tiers, `enabled`, timeouts, generation
  * params). A handful of records have no recipe or no service definition at
  * all (Kilo, OpenChamber, Pi's and Hermes's generic un-configured samples) and stay
- * LITERAL — `providerHarnesses.js` already says why each one cannot be
- * composed (`connectionBlocker`).
+ * LITERAL.
  *
  * Deliberately NOT stamped: the `harnessId`/`method`/`serviceId` structural
  * keys #7565 added to a LIVE materialized record. Those three keys mark a
@@ -818,7 +817,7 @@ const TUPLES = [
   },
 ];
 
-/** Records no recipe or no service definition can compose (`connectionBlocker` on the harness row says why) — kept as data, not derived. */
+/** Records no recipe or no service definition can compose — kept as data, not derived. */
 const LITERALS = {
   'kilo-cli': {
     id: 'kilo-cli', name: 'Kilo Code CLI', type: 'cli', command: 'kilo', args: ['run', '--auto'],

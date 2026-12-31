@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   REDACTED_CREDENTIAL,
-  compareBackendEndpoints,
   providerConnectionProfile,
   sameConnectionIdentity,
   withConnectionOwnedFields,
@@ -145,25 +144,6 @@ describe('sameConnectionIdentity', () => {
         envVars: { ANTHROPIC_BASE_URL: 'http://ollama.example.com:11434', ANTHROPIC_AUTH_TOKEN: 'example-token' },
       })),
     )).toBe(false);
-  });
-});
-
-describe('compareBackendEndpoints', () => {
-  it('reconciles the recognized /v1 suffix across two harnesses and reports the differences', () => {
-    const result = compareBackendEndpoints(
-      providerConnectionProfile(claudeOllama()),
-      providerConnectionProfile(opencodeOllama()),
-    );
-    expect(result.sameEndpoint).toBe(true);
-    // Reported, not merged: the human confirms the protocol/auth difference.
-    expect(result.differences).toEqual(expect.arrayContaining(['protocol', 'credentials']));
-  });
-
-  it('never equates a remote daemon with the local one', () => {
-    expect(compareBackendEndpoints(
-      providerConnectionProfile(claudeOllama()),
-      providerConnectionProfile(opencodeOllama('https://ollama.example.com/v1')),
-    ).sameEndpoint).toBe(false);
   });
 });
 

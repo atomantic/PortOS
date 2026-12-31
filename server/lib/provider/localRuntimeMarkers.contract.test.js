@@ -14,7 +14,7 @@ import { apiGenerationOptions } from '../aiToolkit/internal/generationOptions.js
 import { isFreeProvider } from '../modelPricing.js';
 import { familyForProvider } from './providerFamilies.js';
 import { getOpencodeLocalProviderNamespace, localRuntimeNamespace } from './providerModels.js';
-import { BACKEND_MARKER_KEYS, connectionBlocker } from './providerRouteRecipes.js';
+import { BACKEND_MARKER_KEYS } from './providerRouteRecipes.js';
 import { localRuntimeKind } from '../modelPinMembership.js';
 import { LOCAL_RUNTIMES } from '../localProviderRuntime.js';
 import { opencodeLocalBaseUrl } from '../opencodeLocalProviders.js';
@@ -55,8 +55,7 @@ describe.each(Object.entries(LOCAL_RUNTIME_MARKERS))('local runtime %s (%s)', (i
 });
 
 describe('every registry runtime is wired through its other consumers', () => {
-  it.each(Object.entries(LOCAL_RUNTIME_MARKERS))('%s: connection creation accepts it and OpenCode declares its default URL', (id) => {
-    expect(connectionBlocker({ kind: id, transports: { openai: { baseUrl: 'http://127.0.0.1:5564/v1' } } })).toBeNull();
+  it.each(Object.entries(LOCAL_RUNTIME_MARKERS))('%s: OpenCode declares its default URL', (id) => {
     expect(opencodeLocalBaseUrl(id)).toBe(LOCAL_RUNTIMES[id].defaultBaseUrl);
   });
 

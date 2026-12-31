@@ -4,7 +4,6 @@
  */
 
 import { evaluateSecretEndpoint } from '../aiToolkit/endpointGuard.js';
-import { CONNECTION_PROTOCOLS } from './providerConnections.js';
 import { PROVIDER_GATEWAYS } from './providerGateways.js';
 import {
   firstCompatibleBinding,
@@ -26,15 +25,6 @@ export const BACKEND_MARKER_KEYS = Object.freeze([
   ...PROVIDER_GATEWAYS.flatMap((gateway) => (gateway.legacyMarker ? [gateway.legacyMarker] : [])),
 ]);
 
-/** Backend kinds supported by connection creation. */
-const CREATABLE_CONNECTION_KINDS = Object.freeze([
-  ...Object.keys(LOCAL_RUNTIME_MARKERS),
-  ...PROVIDER_GATEWAYS.map((gateway) => `gateway:${gateway.id}`),
-  // A bare OpenAI-compatible endpoint with no local daemon and no gateway row
-  // behind it — the "separate remote API" case in the design record.
-  'api',
-]);
-
 /** The record markers a route on this connection kind must carry, or `null` for an unknown kind. */
 function connectionKindMarkers(kind) {
   if (LOCAL_RUNTIME_MARKERS[kind]) return { [LOCAL_RUNTIME_MARKERS[kind]]: true };
@@ -51,28 +41,6 @@ function connectionKindMarkers(kind) {
  * the spawner applies can never name different namespaces.
  */
 const opencodeNamespace = (kind) => (kind.startsWith('gateway:') ? kind.slice('gateway:'.length) : kind);
-
-/**
- * Why this backend cannot be created, or `null`.
- *
- * @returns {{code:string, message:string}|null}
- */
-export function connectionBlocker({ kind, transports }) {
-  if (!CREATABLE_CONNECTION_KINDS.includes(kind)) {
-    return {
-      code: 'PROVIDER_GRAPH_KIND_UNSUPPORTED',
-      message: `A route cannot describe a "${kind}" backend. Choose one of: ${CREATABLE_CONNECTION_KINDS.join(', ')}.`,
-    };
-  }
-  const [protocol] = Object.keys(transports || {});
-  if (!CONNECTION_PROTOCOLS.includes(protocol)) {
-    return {
-      code: 'PROVIDER_GRAPH_PROTOCOL_UNSUPPORTED',
-      message: `"${protocol}" is not a transport protocol PortOS speaks. Choose one of: ${CONNECTION_PROTOCOLS.join(', ')}.`,
-    };
-  }
-  return null;
-}
 
 /**
  * OpenCode's inline provider declaration for one namespace and base URL, or

@@ -210,8 +210,7 @@ export async function getService(ref) {
 }
 
 /**
- * Create an instance FROM a definition — the counterpart of
- * `createConnection`, which takes a bare kind and transports.
+ * Create a service instance FROM a definition.
  *
  * The definition decides what is legal (`resolveServiceInstance`: a known
  * definition, a plan it sells, transports it speaks — each a typed 400), and

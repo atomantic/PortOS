@@ -4,7 +4,7 @@
  */
 
 import { isDeepStrictEqual } from 'node:util';
-import { localRuntimeKind, normalizeOpenAiBaseUrl } from '../localProviderRuntime.js';
+import { localRuntimeKind } from '../localProviderRuntime.js';
 import { PROVIDER_GATEWAYS, gatewayIdForProvider } from './providerGateways.js';
 import { harnessForProvider } from './providerHarnesses.js';
 import {
@@ -39,9 +39,6 @@ import { isNonBlankStr } from '../textUtils.js';
  *     already known to front the same local-runtime kind — an adapter
  *     operation, not generic URL trimming.
  */
-
-/** Wire protocols a connection transport can speak. */
-export const CONNECTION_PROTOCOLS = Object.freeze(['anthropic', 'openai', 'native']);
 
 /**
  * Env vars that carry a connection's BASE URL rather than harness behavior.
@@ -340,42 +337,4 @@ export function sameConnectionIdentity(a, b) {
   return a.kind === b.kind
     && isDeepStrictEqual(a.transports, b.transports)
     && isDeepStrictEqual(a.credentials, b.credentials);
-}
-
-/**
- * Whether two profiles reach the same backend endpoint, and how they differ.
- *
- * This is the only basis on which the preview may SUGGEST a cross-harness link
- * — it never performs one. A suggestion is deliberately looser than
- * {@link sameConnectionIdentity}: two harnesses commonly reach one daemon
- * through different protocol adapters and different auth (Claude Code sends an
- * Anthropic token to Ollama's Anthropic-compatible port; OpenCode sends none to
- * its `/v1` port). Those differences are what a human confirms at link time, so
- * they are REPORTED rather than used to suppress the suggestion.
- *
- * The `/v1` reconciliation is applied only when both records front the same
- * recognized local-runtime kind, where the OpenAI-compatible suffix is a known
- * property of that backend. Anything else compares the URLs verbatim — no DNS
- * resolution, no loopback/remote equivalence, no arbitrary path trimming.
- *
- * @returns {{sameEndpoint:boolean, differences:string[]}}
- */
-export function compareBackendEndpoints(a, b) {
-  const none = { sameEndpoint: false, differences: [] };
-  if (!a || !b || a.kind !== b.kind) return none;
-  const urls = [a, b].map((profile) => Object.values(profile.transports)[0]?.baseUrl || null);
-  if (urls.some((url) => !url)) return none;
-  const [left, right] = a.kind.startsWith('gateway:') || a.kind === 'vendor'
-    ? urls
-    : urls.map((url) => normalizeOpenAiBaseUrl(url));
-  if (left !== right) return none;
-
-  const differences = [];
-  if (a.protocol !== b.protocol) differences.push('protocol');
-  if ([...Object.values(a.credentials), ...Object.values(b.credentials)].includes(REDACTED_CREDENTIAL)) {
-    differences.push('credentials-unknown');
-  } else if (!isDeepStrictEqual(a.credentials, b.credentials)) {
-    differences.push('credentials');
-  }
-  return { sameEndpoint: true, differences };
 }

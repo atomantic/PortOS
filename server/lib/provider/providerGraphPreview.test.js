@@ -5,7 +5,6 @@ import { withConnectionOwnedFields } from './providerConnections.js';
 import {
   buildProviderGraphPreview,
   providerGraphUniquenessViolations,
-  routeModeEligibility,
 } from './providerGraphPreview.js';
 
 const SAMPLE_PROVIDERS = join(
@@ -95,7 +94,7 @@ describe('provider graph import preview', () => {
     expect(preview.activeProvider).toBe('claude-ollama');
   });
 
-  it('never merges two harnesses on one daemon — it suggests an explicit link instead', () => {
+  it('never merges two harnesses on one daemon', () => {
     // The whole point of the slice: Claude and OpenCode both reach the same
     // local Ollama, and importing them into ONE connection would silently make
     // a Claude auth token the OpenCode route's credential.
@@ -104,13 +103,6 @@ describe('provider graph import preview', () => {
     const opencode = bindingOf(preview, 'opencode-ollama');
     expect(opencode.harnessId).toBe('opencode');
     expect(opencode.connectionId).not.toBe(claude.connectionId);
-
-    expect(preview.suggestedLinks).toEqual([expect.objectContaining({
-      connectionIds: [claude.connectionId, opencode.connectionId],
-      harnessIds: ['claude', 'opencode'],
-      reason: 'same-backend-endpoint',
-      requiresExplicitLink: true,
-    })]);
   });
 
   it('keeps a separate remote API its own connection even when the model names match', () => {
@@ -118,8 +110,6 @@ describe('provider graph import preview', () => {
     const api = bindingOf(preview, 'remote-ollama');
     expect(api.harnessId).toBeNull();
     expect(byProviderId(preview, 'remote-ollama').mode).toBe('api');
-    // A remote host is never suggested against the local daemon.
-    expect(preview.suggestedLinks.flatMap((link) => link.connectionIds)).not.toContain(api.connectionId);
   });
 
   it('imports a second custom configuration of one harness as a distinct labeled variant', () => {
@@ -142,9 +132,6 @@ describe('provider graph import preview', () => {
 
     expect(byProviderId(preview, 'claude-ollama-dyn').bindingId).toBeNull();
     expect(byProviderId(preview, 'house-agent').bindingId).toBeNull();
-    const reasons = Object.fromEntries(preview.unresolved.map((u) => [u.providerId, u.reasons.map((r) => r.code)]));
-    expect(reasons['claude-ollama-dyn']).toContain('dynamic-config');
-    expect(reasons['house-agent']).toContain('unknown-harness');
   });
 
   it('isolates a conventional sibling pair whose backend markers disagree', () => {
@@ -157,8 +144,6 @@ describe('provider graph import preview', () => {
     const preview = previewOf([cli, tui]);
 
     expect(preview.routes.every((route) => route.bindingId === null)).toBe(true);
-    expect(preview.unresolved.flatMap((u) => u.reasons.map((r) => r.code)))
-      .toContain('sibling-configuration-mismatch');
   });
 });
 
@@ -169,37 +154,19 @@ describe('model aliases and pins', () => {
       .toEqual({ 'example-model:8b': 'ollama/example-model:8b' });
   });
 
-  it('reports a bare alias an OpenCode route could not execute, without prefixing it', () => {
+  it('skips a bare alias an OpenCode route could not execute, without prefixing it', () => {
     // A bare id on a namespaced harness is ambiguous — it may be an un-prefixed
-    // Ollama model or a qualified id for another backend — so it stays visible
-    // and unselectable rather than being rewritten into something executable.
+    // Ollama model or a qualified id for another backend — so it stays out of
+    // modelMap rather than being rewritten into something executable.
     const mixed = { ...opencodeOllamaCli, id: 'opencode-mixed', models: ['ollama/example-model:8b', 'example-model:8b'] };
     const route = byProviderId(previewOf([mixed]), 'opencode-mixed');
     expect(route.modelMap).toEqual({ 'example-model:8b': 'ollama/example-model:8b' });
-    expect(route.unresolvedModels).toEqual([{ model: 'example-model:8b', reason: 'unmappable-model-alias' }]);
   });
 
-  it('reports a stored pin the catalog no longer offers, without repairing it', () => {
+  it('preserves a stored pin the catalog no longer offers, without repairing it', () => {
     const stale = { ...claudeOllamaCli, id: 'claude-stale', defaultModel: 'removed-model:8b' };
-    const route = byProviderId(previewOf([stale]), 'claude-stale');
-    expect(route.unresolvedPins).toEqual([{ pin: 'defaultModel', model: 'removed-model:8b', reason: 'pin-not-in-catalog' }]);
-    // Reported, never rewritten — the record still carries the user's value.
+    // Never rewritten — the record still carries the user's value.
     expect(projectPreviewToProviders(previewOf([stale]))['claude-stale'].defaultModel).toBe('removed-model:8b');
-  });
-});
-
-describe('mode eligibility', () => {
-  it('is route-scoped: a CLI-only caller can never reach the TUI sibling', () => {
-    expect(routeModeEligibility(claudeOllamaCli, { allowedModes: ['cli'] }).eligible).toBe(true);
-    const tui = routeModeEligibility({ ...claudeOllamaTui, enabled: true }, { allowedModes: ['cli'] });
-    expect(tui.eligible).toBe(false);
-    expect(tui.reasons).toContain('mode-not-allowed');
-  });
-
-  it('requires text-transport consent explicitly and never infers it from enablement', () => {
-    const advertised = { ...claudeOllamaCli, textTransport: 'subscription' };
-    expect(routeModeEligibility(advertised).reasons).toContain('consent-required');
-    expect(routeModeEligibility({ ...advertised, textTransportEnabled: true }).eligible).toBe(true);
   });
 });
 
