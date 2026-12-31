@@ -141,6 +141,15 @@ contribution. Switch back to **Own repository (origin)** for future fork-only
 tasks when needed; this does not change the runtime checkout or the repository's
 ordinary workflow preferences.
 
+The current claim flow supports individually verified, non-epic issues, including
+scheduled selection of one issue at a time. Swarm and epic decomposition are held
+rather than applying upstream-maintainer mutations. A retained contribution's
+claim branch is never reused for a different repository's issue with the same
+number; such a collision is held for review instead of overwriting work.
+Ordinary auto-merge, PR review, release, quality publishing and branch/repository
+reconcile maintenance are intentionally held while contribution mode is selected.
+Explicit runtime updates and safe fork synchronization remain separate.
+
 ## Related
 
 - [SELF_UPDATE.md](./SELF_UPDATE.md) — PortOS's own fork-aware update path
