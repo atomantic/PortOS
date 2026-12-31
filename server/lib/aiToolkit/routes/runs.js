@@ -2,11 +2,48 @@
 
 import { resolveProviderRunTimeout } from '../../provider/localCliTimeout.js';
 import { resolveExecutionOptions } from '../internal/executionOptions.js';
-import { runSchema, runContinuationPreviewSchema, runsListQuerySchema, runsBulkDeleteQuerySchema, validate, sanitizeScreenshotRefs } from '../validation.js';
-import { assertContinuationFits, continuationLimit, loadContinuation } from '../internal/runContinuation.js';
+import { runSchema, runPromptPreviewSchema, runsListQuerySchema, runsBulkDeleteQuerySchema, validate, sanitizeScreenshotRefs } from '../validation.js';
+import { loadContinuation } from '../internal/runContinuation.js';
+import { addScreenshots, assertPromptFits, promptLimit, selectedProvider, typedPrompt } from '../internal/runPrompt.js';
 
-export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerError, emit, withRunAdmission = handler => handler, providerService = null }) {
+export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerError, emit, withRunAdmission = handler => handler, providerService = null, screenshotsDir = null }) {
   const router = Router();
+
+  // `screenshots[]` is untrusted user input that reaches the external provider
+  // (as base64 for API runs, as a listed path for CLI/TUI) — constrain it to
+  // safe screenshots-dir basenames so a `../` traversal or absolute path can't
+  // exfiltrate an arbitrary file (issue #1870). A non-image / traversal entry
+  // is rejected loudly rather than silently dropped.
+  const requireSafeScreenshots = (screenshots) => {
+    const { safe, rejected } = sanitizeScreenshotRefs(screenshots);
+    if (rejected.length > 0) {
+      throw new ServerError('Invalid screenshot path', {
+        status: 400,
+        code: 'VALIDATION_ERROR',
+        context: { details: `Disallowed screenshot reference(s): ${rejected.join(', ')}` },
+      });
+    }
+    return safe;
+  };
+
+  // One handler for both previews: the text POST / would send, from the same
+  // builder, with each part counted and the selected model's limit.
+  const previewPrompt = async (req, res) => {
+    const body = validate(runPromptPreviewSchema, req.body ?? {});
+    if (!body.success) {
+      throw new ServerError('Invalid prompt preview', { status: 400, code: 'VALIDATION_ERROR', context: { details: body.errors } });
+    }
+    const { prompt, providerId, model, screenshots } = body.data;
+    const safeScreenshots = requireSafeScreenshots(screenshots);
+    const { id: continueId } = req.params;
+    const base = continueId ? await loadContinuation(runnerService, continueId, prompt, { ServerError }) : typedPrompt(prompt);
+    const provider = await selectedProvider(providerService, providerId);
+    const built = addScreenshots(base, { provider, screenshots: safeScreenshots, screenshotsDir, ServerError });
+    const limit = promptLimit(provider, model);
+    // POST / refuses only continuations and prompts PortOS added to.
+    const limited = Boolean(continueId) || built !== base;
+    res.json({ ...built, limit, overLimit: Boolean(limited && limit && built.chars > limit.maxChars) });
+  };
 
   router.get('/', asyncHandler(async (req, res) => {
     const query = validate(runsListQuerySchema, req.query);
@@ -51,34 +88,34 @@ export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerEr
       );
     }
 
-    // `screenshots[]` is untrusted user input that the vision loader
-    // base64-encodes and forwards to the external provider — constrain it to
-    // safe screenshots-dir basenames here so a `../` traversal or absolute path
-    // can't exfiltrate an arbitrary file (issue #1870). A non-image / traversal
-    // entry is rejected loudly rather than silently dropped.
-    const { safe: safeScreenshots, rejected } = sanitizeScreenshotRefs(screenshots);
-    if (rejected.length > 0) {
-      throw new ServerError('Invalid screenshot path', {
-        status: 400,
-        code: 'VALIDATION_ERROR',
-        context: { details: `Disallowed screenshot reference(s): ${rejected.join(', ')}` },
-      });
-    }
+    const safeScreenshots = requireSafeScreenshots(screenshots);
+    const addTo = (base, provider) => addScreenshots(base, { provider, screenshots: safeScreenshots, screenshotsDir, ServerError });
 
     // A continuation is assembled here, by the builder the preview route uses,
     // and refused whole when it exceeds the selected model's window.
-    let prompt = requestPrompt;
+    let base = typedPrompt(requestPrompt);
+    const label = continueFromRunId ? 'The continuation prompt' : 'The prompt';
     if (continueFromRunId) {
-      const built = await loadContinuation(runnerService, continueFromRunId, requestPrompt, { ServerError });
-      assertContinuationFits(built, await continuationLimit(providerService, { providerId, model }));
-      prompt = built.prompt;
+      base = await loadContinuation(runnerService, continueFromRunId, requestPrompt, { ServerError });
+      const selected = await selectedProvider(providerService, providerId);
+      assertPromptFits(addTo(base, selected), promptLimit(selected, model), label);
     }
+
+    // Additions follow the provider that runs, which createRun may swap.
+    const finalizePrompt = safeScreenshots.length > 0
+      ? (runProvider, runModelId) => {
+        const built = addTo(base, runProvider);
+        if (built !== base) assertPromptFits(built, promptLimit(runProvider, runModelId), label);
+        return built.prompt;
+      }
+      : null;
 
     const runData = await runnerService.createRun({
       providerId,
       model,
       ...(effort ? { effort } : {}),
-      prompt,
+      prompt: base.prompt,
+      ...(finalizePrompt ? { finalizePrompt } : {}),
       workspacePath,
       workspaceName,
       timeout,
@@ -86,6 +123,7 @@ export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerEr
       ...(executionOptions !== undefined ? { executionOptions } : {}),
     });
 
+    const prompt = runData.prompt ?? base.prompt;
     const { runId, provider, metadata, timeout: effectiveTimeout } = runData;
     console.log(`🚀 Run created: ${runId}, provider type: ${provider.type}`);
 
@@ -233,18 +271,8 @@ export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerEr
     res.type('text/plain').send(prompt);
   }));
 
-  // The exact prompt POST / would send for `continueFromRunId: :id`, from the
-  // same builder, with each part counted and the selected model's limit.
-  router.post('/:id/continuation-preview', asyncHandler(async (req, res) => {
-    const body = validate(runContinuationPreviewSchema, req.body ?? {});
-    if (!body.success) {
-      throw new ServerError('Invalid continuation preview', { status: 400, code: 'VALIDATION_ERROR', context: { details: body.errors } });
-    }
-    const { prompt, providerId, model } = body.data;
-    const built = await loadContinuation(runnerService, req.params.id, prompt, { ServerError });
-    const limit = await continuationLimit(providerService, { providerId, model });
-    res.json({ ...built, limit, overLimit: Boolean(limit && built.chars > limit.maxChars) });
-  }));
+  router.post('/prompt-preview', asyncHandler(previewPrompt));
+  router.post('/:id/continuation-preview', asyncHandler(previewPrompt));
 
   router.post('/:id/stop', asyncHandler(async (req, res) => {
     const stopped = await runnerService.stopRun(req.params.id);

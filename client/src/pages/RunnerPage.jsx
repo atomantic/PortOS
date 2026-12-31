@@ -19,7 +19,8 @@ import useListResource from '../hooks/useListResource.js';
 import useStickToBottom from '../hooks/useStickToBottom';
 import ListLoadError from '../components/ui/ListLoadError';
 import ContinuationBanner from '../components/runner/ContinuationBanner';
-import useContinuationPreview from '../components/runner/useContinuationPreview';
+import RunPromptPreview from '../components/runner/RunPromptPreview';
+import useRunPromptPreview from '../components/runner/useRunPromptPreview';
 import { describeDefaultModel, describeSelection } from '../components/defaultModelLabel';
 
 export function RunnerPage() {
@@ -71,16 +72,18 @@ export function RunnerPage() {
     model: resumePicker.selectedModel || resumeProvider?.defaultModel,
   });
   const instructions = prompt.trim();
-  const continuationPreview = useContinuationPreview({
+  const screenshotPaths = screenshots.map(s => s.path);
+  const promptPreview = useRunPromptPreview({
     runId: continueContext?.runId,
     instructions,
     providerId: runSelection.providerId,
     model: runSelection.model,
+    screenshots: screenshotPaths,
+    systemDefaultKey: `${defaultModel.providerId}:${defaultModel.model}`,
   });
   // Only a ready preview describes the current inputs; a stale one never
-  // decides whether Run is allowed.
-  const previewPending = Boolean(continueContext && continuationPreview.status === 'loading');
-  const runBlocked = previewPending || Boolean(continueContext && continuationPreview.preview?.overLimit);
+  // decides whether Run is allowed. A failed preview does not block.
+  const runBlocked = promptPreview.status === 'loading' || Boolean(promptPreview.preview?.overLimit);
 
   const fetchApps = useCallback(async () => {
     const list = await getApps({ silent: true });
@@ -203,7 +206,7 @@ export function RunnerPage() {
       // it was pointed at (#3180).
       workspaceName: selectedApp?.name,
       timeout: timeoutMinutes * 60 * 1000, // Convert minutes to milliseconds
-      screenshots: screenshots.map(s => s.path) // Include screenshot paths
+      screenshots: screenshotPaths
     }, { silent: true }).catch(err => ({ error: err.message }));
 
     if (result.error) {
@@ -283,7 +286,7 @@ export function RunnerPage() {
           instructions={instructions}
           runsOn={resuming ? resumeRunsOn : describeDefaultModel(defaultModel)}
           picker={resumePicker}
-          preview={continuationPreview}
+          preview={promptPreview}
           onDismiss={() => setContinueContext(null)}
         />
       )}
@@ -346,12 +349,12 @@ export function RunnerPage() {
 
             {/* Timeout */}
             <div className="flex items-center gap-2">
-              <Clock size={16} className="text-gray-400" />
+              <Clock size={16} className="text-port-text-muted" />
               <select
                 aria-label="Timeout"
                 value={timeoutMinutes}
                 onChange={(e) => setTimeoutMinutes(Number(e.target.value))}
-                className="px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
+                className="px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text text-sm"
               >
                 <option value={5}>5 min</option>
                 <option value={15}>15 min</option>
@@ -366,7 +369,7 @@ export function RunnerPage() {
               multiple
               onChange={handleFileSelect}
               ariaLabel="Add screenshots"
-              className="flex items-center gap-2 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-gray-400 hover:text-white text-sm"
+              className="flex items-center gap-2 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text-muted hover:text-port-text text-sm"
             >
               <Image size={16} />
               Add Screenshot
@@ -411,7 +414,7 @@ export function RunnerPage() {
           {running ? (
             <button
               onClick={handleStop}
-              className="px-6 py-3 bg-port-error hover:bg-port-error/80 text-white rounded-lg transition-colors"
+              className="px-6 py-3 bg-port-error hover:bg-port-error/80 text-port-on-error rounded-lg transition-colors"
             >
               Stop
             </button>
@@ -419,7 +422,7 @@ export function RunnerPage() {
             <button
               onClick={handleRunAI}
               disabled={!instructions || runBlocked}
-              className="px-6 py-3 bg-port-success hover:bg-port-success/80 text-white rounded-lg transition-colors disabled:opacity-50"
+              className="px-6 py-3 bg-port-success hover:bg-port-success/80 text-port-on-success rounded-lg transition-colors disabled:opacity-50"
             >
               Run
             </button>
@@ -440,7 +443,7 @@ export function RunnerPage() {
             {running ? (
               <button
                 onClick={handleStop}
-                className="px-6 py-3 bg-port-error hover:bg-port-error/80 text-white rounded-lg transition-colors"
+                className="px-6 py-3 bg-port-error hover:bg-port-error/80 text-port-on-error rounded-lg transition-colors"
               >
                 Stop
               </button>
@@ -448,7 +451,7 @@ export function RunnerPage() {
               <button
                 onClick={handleRunCommand}
                 disabled={!command.trim()}
-                className="px-6 py-3 bg-port-success hover:bg-port-success/80 text-white rounded-lg transition-colors disabled:opacity-50"
+                className="px-6 py-3 bg-port-success hover:bg-port-success/80 text-port-on-success rounded-lg transition-colors disabled:opacity-50"
               >
                 Run
               </button>
@@ -482,6 +485,10 @@ export function RunnerPage() {
             </div>
           )}
         </>
+      )}
+
+      {mode === 'ai' && !continueContext && screenshots.length > 0 && (
+        <RunPromptPreview instructions={instructions} preview={promptPreview} />
       )}
 
       {/* Output */}

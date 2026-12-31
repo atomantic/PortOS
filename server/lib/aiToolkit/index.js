@@ -176,7 +176,7 @@ export function createAIToolkit(config) {
   });
 
   const providersRouter = createProvidersRoutes(providerService, routeOptions);
-  const runsRouter = createRunsRoutes(runnerService, { ...routeOptions, emit, withRunAdmission, providerService });
+  const runsRouter = createRunsRoutes(runnerService, { ...routeOptions, emit, withRunAdmission, providerService, screenshotsDir });
   const promptsRouter = createPromptsRoutes(promptsService, routeOptions);
 
   let providerStatusRouter = null;
