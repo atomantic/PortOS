@@ -670,6 +670,23 @@ describe('MemoryPractice answer verdict accessibility', () => {
     const next = await screen.findByLabelText(label);
     expect(document.activeElement).toBe(next);
   });
+
+  it('fill-blank: ignores Shift+Enter and prevents default on plain Enter submission', async () => {
+    renderMode('fill-blank');
+    const input = await screen.findByLabelText('Missing words');
+    fireEvent.change(input, { target: { value: 'zzz' } });
+
+    const shiftEnter = new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true });
+    input.dispatchEvent(shiftEnter);
+    expect(shiftEnter.defaultPrevented).toBe(false);
+    expect(screen.getByLabelText('Missing words')).toBeInTheDocument();
+
+    const plainEnter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    await act(async () => { input.dispatchEvent(plainEnter); });
+    expect(plainEnter.defaultPrevented).toBe(true);
+    expect(screen.queryByLabelText('Missing words')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/Full line:/);
+  });
 });
 
 describe('MemoryPractice deep-link load errors', () => {
