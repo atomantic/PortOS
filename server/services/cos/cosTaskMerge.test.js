@@ -766,3 +766,25 @@ describe('mergeTaskClaims (#25249)', () => {
     expect(claims(requeued, { ...running, metadata: { ...running.metadata, ...liveClaim('peer') } })).toEqual(requeued);
   });
 });
+
+describe('contribution authority federation', () => {
+  it('retains server pins across a later content edit from an older peer', () => {
+    const pin = { assignedBranch: 'cos/contribution' };
+    const original = task('task-contribution', 'pending', { metadata: { app: 'fork', contributionModeAtQueue: 'upstream', contributionExecution: pin, updatedAt: past(2000) } });
+    const olderPeer = task('task-contribution', 'pending', { description: 'updated', metadata: { app: 'fork', updatedAt: past(1000) } });
+    for (const [a, b] of [[original, olderPeer], [olderPeer, original]]) {
+      expect(mergeTaskLists([a], [b], { now: NOW })[0]).toMatchObject({
+        description: 'updated', metadata: { contributionModeAtQueue: 'upstream', contributionExecution: pin },
+      });
+    }
+  });
+
+  it('fails closed when peer pins or app identities disagree, without importing claims-only authority', () => {
+    const a = task('task-contribution', 'pending', { metadata: { app: 'fork', contributionModeAtQueue: 'upstream' } });
+    const b = task('task-contribution', 'pending', { metadata: { app: 'fork', contributionModeAtQueue: 'origin' } });
+    for (const pair of [[a, b], [b, a]]) expect(mergeTaskLists([pair[0]], [pair[1]], { now: NOW })[0].metadata.contributionAuthorityConflict).toBe(true);
+    const unpinned = task('task-contribution', 'pending', { metadata: { app: 'fork' } });
+    expect(mergeTaskClaims([unpinned], [a], { now: NOW })[0].metadata).toMatchObject({ contributionAuthorityConflict: true });
+    expect(mergeTaskClaims([unpinned], [a], { now: NOW })[0].metadata.contributionModeAtQueue).toBeUndefined();
+  });
+});

@@ -45,6 +45,19 @@ function assertTargets(target, pin) {
     || (pin.originId && pin.originId !== target.origin.repositoryId) || (pin.upstreamId && pin.upstreamId !== target.upstream.repositoryId)) throw new Error('Contribution repository or default branch changed; requeue after verifying the new target.');
 }
 
+export async function verifyQueuedContributionTarget(app, metadata, sourceWorkspace, resolve = resolveTarget) {
+  const pin = metadata?.contributionTargetAtQueue;
+  if (metadata?.contributionModeAtQueue !== 'upstream' || !pin
+    || !REPO.test(pin.upstreamRepo || '') || !REPO.test(pin.originRepo || '')
+    || !Number.isSafeInteger(pin.originId) || pin.originId <= 0 || !Number.isSafeInteger(pin.upstreamId) || pin.upstreamId <= 0
+    || typeof pin.baseBranch !== 'string' || !pin.baseBranch || pin.baseBranch.length > 255) {
+    throw new Error('Missing verified upstream queue authority. Requeue this contribution.');
+  }
+  const target = await resolve(app, sourceWorkspace);
+  assertTargets(target, pin);
+  return target;
+}
+
 async function assertFeatureBranch(branch, target, sourceWorkspace, git, checkFeature) {
   if (!branch || branch === target.origin.branch || branch === target.upstream.branch) throw new Error('Contribution must use a distinct feature branch.');
   await git(['check-ref-format', '--branch', branch], sourceWorkspace);
@@ -57,8 +70,7 @@ export async function prepareContributionTask({ app, task, sourceWorkspace, git 
     if (task.metadata?.contributionExecution || task.metadata?.contributionFollowUp) throw new Error('Upstream contribution mode is no longer enabled.');
     return null;
   }
-  const target = await resolve(app, sourceWorkspace);
-  if (!target) throw new Error('Contribution target could not be verified.');
+  const target = await verifyQueuedContributionTarget(app, task.metadata, sourceWorkspace, resolve);
   const prior = task.metadata?.contributionExecution;
   if (prior) assertTargets(target, prior);
   let followUp = null;

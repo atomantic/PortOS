@@ -7,7 +7,7 @@ const upstream = { repositoryId: 20, owner: 'original', fullName: 'original/repo
 const target = { origin, upstream };
 const app = { id: 'fork', contributionMode: 'upstream' };
 const assignedBranch = 'cos/work/agent-1';
-const taskFor = () => ({ description: 'Improve tests', metadata: { app: app.id, autoApprovePR: true, openPR: false } });
+const taskFor = () => ({ description: 'Improve tests', metadata: { app: app.id, autoApprovePR: true, openPR: false, contributionModeAtQueue: 'upstream', contributionTargetAtQueue: { originRepo: origin.repoSpec, upstreamRepo: upstream.repoSpec, originId: 10, upstreamId: 20, baseBranch: 'main' } } });
 const receipt = { number: 42, headRepositoryId: 10, baseRepositoryId: 20, baseBranch: 'main', headSha: head, headBranch: assignedBranch, upstreamRepo: upstream.repoSpec, originRepo: origin.repoSpec, url: 'https://github.com/original/repo/pull/42' };
 const pin = { ...receipt, baseBranch: 'main', baseSha: base, sourceWorkspace: '/runtime', assignedBranch };
 const result = stdout => ({ stdout, exitCode: 0 });
@@ -25,6 +25,16 @@ describe('upstream contribution checkout', () => {
     ]);
     expect(task.metadata).toMatchObject({ useWorktree: true, openPR: true, autoApprovePR: false, prCompletion: 'leave-open' });
   });
+  it('rejects target changes or missing verified queue authority before any Git write', async () => {
+    const task = taskFor();
+    const git = vi.fn();
+    await expect(prepareContributionTask({ task, app, sourceWorkspace: '/runtime', git,
+      resolve: async () => ({ ...target, upstream: { ...upstream, repositoryId: 999 } }) })).rejects.toThrow('changed');
+    delete task.metadata.contributionTargetAtQueue;
+    await expect(prepareContributionTask({ task, app, sourceWorkspace: '/runtime', git, resolve: async () => target })).rejects.toThrow('queue authority');
+    expect(git).not.toHaveBeenCalled();
+  });
+
   it('rejects stale authority and runtime-branch follow-up before checkout', async () => {
     const task = taskFor();
     task.metadata.contributionFollowUp = receipt;

@@ -253,6 +253,11 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
     }
   }
 
+  if (task.metadata?.contributionAuthorityConflict) {
+    const reason = 'Federated task copies disagree about the contribution target. Requeue a fresh task for the intended repository.';
+    await blockTask(task, reason, 'worktree-failed');
+    return { outcome: 'blocked', reason };
+  }
   const queuedMode = task.metadata?.contributionModeAtQueue;
   if (queuedMode && !isReadOnly && !isTruthyMeta(task.metadata?.noCodeOutput)
     && queuedMode !== (resolvedApp?.contributionMode === 'upstream' ? 'upstream' : 'origin')) {
@@ -269,6 +274,11 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
         }
         const { prepareContributionTask } = await import('./upstreamContributionDelivery.js');
         contribution = await prepareContributionTask({ app: resolvedApp, task, sourceWorkspace });
+      } else if (resolvedApp?.contributionMode === 'upstream' && !task.metadata?.contributionExecution && !task.metadata?.contributionFollowUp) {
+        // A read-only/plan task still reads the originally authorized repository,
+        // not the stale issue numbers of a previous fork after reconfiguration.
+        const { verifyQueuedContributionTarget } = await import('./upstreamContributionDelivery.js');
+        await verifyQueuedContributionTarget(resolvedApp, task.metadata, sourceWorkspace);
       } else if (task.metadata?.contributionExecution || task.metadata?.contributionFollowUp || (task.metadata?.contributionModeAtQueue === 'upstream' && resolvedApp?.contributionMode !== 'upstream')) {
         throw new Error('Contribution authority changed; original work is preserved.');
       }
