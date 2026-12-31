@@ -221,9 +221,13 @@ export async function queueDueInstallWideImprovementTasks({
 // deliberately outside the queue; the cron slot was already consumed once.
 const withClaimBatchQueue = createFileWriteQueue();
 
-async function appUsesParallelClaimBatches(appId, taskType, interval) {
-  if (!usesParallelClaimBatches(taskType, interval)) return false;
-  const overrides = await getAppTaskTypeOverrides(appId).catch(() => ({}));
+async function appUsesParallelClaimBatches(app, taskType, interval) {
+  // Upstream contributions use individually verified pinned claims. The
+  // preparer deliberately removes swarmCount, so sending these apps into the
+  // batch lane would discard every prepared claim instead of queueing it.
+  // Keep the stored swarm preference for ordinary fork/runtime work.
+  if (app.contributionMode === 'upstream' || !usesParallelClaimBatches(taskType, interval)) return false;
+  const overrides = await getAppTaskTypeOverrides(app.id).catch(() => ({}));
   const meta = {
     ...sanitizeTaskMetadata(interval.taskMetadata),
     ...sanitizeTaskMetadata(overrides?.[taskType]?.taskMetadata),
@@ -521,7 +525,7 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
     for (const nextType of nextTypes) {
       const taskKey = `app:${app.id}:${nextType}`;
       const cronRow = cronTasks.find(row => row.taskType === nextType && usesParallelClaimBatches(nextType, row.interval));
-      const parallel = Boolean(cronRow) && await appUsesParallelClaimBatches(app.id, nextType, cronRow.interval);
+      const parallel = Boolean(cronRow) && await appUsesParallelClaimBatches(app, nextType, cronRow.interval);
       if (parallel) {
         queued += await queueScheduledClaimBatch({ app, tickNow, taskSchedule, hasActiveTask, prepareTask, persistTask, wakeAfterRecord, config: state.config, onUnsettledSlot: () => unsettledClaimApps.add(app.id) });
         continue;
@@ -850,7 +854,7 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
 
       if (nextTypeResult.reason === TASK_READINESS_REASON.CRON_DUE && nextTypeResult.taskType === 'claim-issue') {
         const claimInterval = await taskSchedule.getTaskInterval('claim-issue').catch(() => null);
-        if (await appUsesParallelClaimBatches(app.id, 'claim-issue', claimInterval)) {
+        if (await appUsesParallelClaimBatches(app, 'claim-issue', claimInterval)) {
           emitLog('debug', `Deferring overlapping claim-issue cron batch for ${app.name} to scheduled queue`, { appId: app.id });
           return { task: null, pendingPerpetualDispatch: null, preflightCardId: stolenCardId };
         }
