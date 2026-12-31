@@ -20,6 +20,12 @@ export const createRun = (data, options) => request('/runs', {
 // it into an object that React cannot render inside <pre>.
 export const getRunOutput = (id, options) => request(`/runs/${encodeURIComponent(id)}/output`, { ...options, responseType: 'text' });
 export const getRunPrompt = (id, options) => request(`/runs/${encodeURIComponent(id)}/prompt`, { ...options, responseType: 'text' });
+// The exact prompt a new run would send, including what PortOS adds to it.
+export const previewRunPrompt = (data, options) => request('/runs/prompt-preview', {
+  method: 'POST',
+  body: JSON.stringify(data),
+  ...options
+});
 // The exact prompt a run with `continueFromRunId: id` would send, from the server's builder.
 export const previewRunContinuation = (id, data, options) => request(`/runs/${encodeURIComponent(id)}/continuation-preview`, {
   method: 'POST',

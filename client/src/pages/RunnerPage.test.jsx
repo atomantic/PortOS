@@ -8,6 +8,8 @@ const api = vi.hoisted(() => ({
   getActiveProvider: vi.fn(),
   getProviders: vi.fn(),
   previewRunContinuation: vi.fn(),
+  previewRunPrompt: vi.fn(),
+  processScreenshotUploads: vi.fn(),
   getAllowedCommands: vi.fn(),
   createRun: vi.fn(),
   stopRun: vi.fn(),
@@ -24,7 +26,8 @@ vi.mock('../services/apiCommands.js', () => ({
   executeCommand: api.executeCommand,
   stopCommand: api.stopCommand,
 }));
-vi.mock('../services/apiRuns.js', () => ({ createRun: api.createRun, stopRun: api.stopRun, previewRunContinuation: api.previewRunContinuation }));
+vi.mock('../services/apiRuns.js', () => ({ createRun: api.createRun, stopRun: api.stopRun, previewRunContinuation: api.previewRunContinuation, previewRunPrompt: api.previewRunPrompt }));
+vi.mock('../services/apiMedia', () => ({ processScreenshotUploads: api.processScreenshotUploads }));
 vi.mock('../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
 }));
@@ -374,5 +377,58 @@ describe('RunnerPage run state, mode toggle, and allowed commands (#26998)', () 
     fireEvent.click(collapseBtn);
     expect(screen.getByRole('button', { name: '+2 more' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText(/cmd-11/)).not.toBeInTheDocument();
+  });
+});
+
+describe('RunnerPage screenshot prompt addition (#28076)', () => {
+  const typed = (text) => ({ id: 'instructions', label: 'New instructions', text, chars: text.length });
+  const block = 'Screenshots (image files that are part of this request):\n- `/srv/shots/grab.png`';
+  const addScreenshot = async () => {
+    render(<MemoryRouter><RunnerPage /></MemoryRouter>);
+    await screen.findByLabelText('Workspace');
+    fireEvent.change(screen.getByLabelText('AI prompt'), { target: { value: 'Describe it' } });
+    fireEvent.change(screen.getByLabelText('Add screenshots'), { target: { files: [new File(['x'], 'grab.png', { type: 'image/png' })] } });
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    api.getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
+    api.getApps.mockResolvedValue([{ id: 'app-1', name: 'My App', repoPath: '/test' }]);
+    api.getAllowedCommands.mockResolvedValue([]);
+    api.processScreenshotUploads.mockImplementation(async (_files, { onSuccess }) => onSuccess({ id: 's1', filename: 'grab.png', path: '/api/screenshots/grab.png', preview: 'data:,' }));
+  });
+
+  it('shows the server\'s addition before the run, and removes it with the screenshot', async () => {
+    api.previewRunPrompt.mockImplementation(async ({ prompt }) => {
+      const sent = `${prompt}\n\n${block}`;
+      return { prompt: sent, chars: sent.length, limit: null, overLimit: false, parts: [typed(prompt), { id: 'screenshots', label: 'Screenshots', text: block, chars: block.length }] };
+    });
+    await addScreenshot();
+
+    fireEvent.click(await screen.findByRole('button', { name: `+ Screenshots (${block.length} characters)` }));
+    expect(screen.getByRole('button', { name: 'Show full prompt' })).toBeInTheDocument();
+    expect(screen.getAllByText(/\/srv\/shots\/grab\.png/).length).toBeGreaterThan(0);
+    expect(api.previewRunPrompt).toHaveBeenLastCalledWith({ prompt: 'Describe it', screenshots: ['/api/screenshots/grab.png'] }, { silent: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove screenshot' }));
+    expect(screen.queryByRole('button', { name: /\+ Screenshots/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show full prompt' })).not.toBeInTheDocument();
+  });
+
+  it('shows nothing when the server adds nothing (API provider)', async () => {
+    api.previewRunPrompt.mockImplementation(async ({ prompt }) => ({ prompt, chars: prompt.length, limit: null, overLimit: false, parts: [typed(prompt)] }));
+    await addScreenshot();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled());
+    expect(api.previewRunPrompt).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Show full prompt' })).not.toBeInTheDocument();
+  });
+
+  it('reports a failed preview with a retry and leaves Run available', async () => {
+    api.previewRunPrompt.mockRejectedValue(new Error('preview offline'));
+    await addScreenshot();
+    expect(await screen.findByRole('alert')).toHaveTextContent('preview offline');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
   });
 });

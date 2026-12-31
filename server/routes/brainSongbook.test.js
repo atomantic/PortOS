@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { SECRET, taggedPhoto } from '../lib/image/taggedPhoto.testFixtures.js';
 
 // Redirect the attachment bytes directory at a per-suite temp dir. `var` +
 // function declaration are hoisted (no TDZ) so the hoisted vi.mock factory can
@@ -396,6 +397,22 @@ describe('Brain SongBook routes', () => {
   // ===========================================================================
 
   describe('POST /api/brain/songbook/:id/attachments', () => {
+    it('keeps a photo\'s camera tags: SongBook stores the original bytes', async () => {
+      const song = baseSong();
+      brainStorage.getById.mockResolvedValue(song);
+      mockUpdateWith(song);
+
+      const photo = await taggedPhoto('jpeg');
+      const res = await request(app)
+        .post(`/api/brain/songbook/${SONG_ID}/attachments`)
+        .send({ filename: 'scan.jpg', data: photo.toString('base64'), label: 'Scan' });
+
+      expect(res.status).toBe(201);
+      const stored = readFileSync(join(songbookDir(), res.body.attachment.filename));
+      expect(stored.equals(photo)).toBe(true);
+      expect(stored.includes(SECRET)).toBe(true);
+    });
+
     it('writes bytes, hashes them, and appends meta to the record', async () => {
       const song = baseSong();
       brainStorage.getById.mockResolvedValue(song);

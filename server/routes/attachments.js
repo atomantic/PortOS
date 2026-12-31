@@ -32,10 +32,11 @@ const MAX_FILE_SIZE = MAX_BASE64_UPLOAD_BYTES;
 router.post('/', asyncHandler(async (req, res) => {
   const { data, filename } = validateRequest(attachmentUploadRequestSchema, req.body);
 
-  // Shared pipeline: allowlist → decode → size cap → `<uuid8>-name` → write.
+  // Shared pipeline: allowlist → decode → size cap → camera-metadata strip → `<uuid8>-name` → write. Attachments are read by agents, so the strip is on.
   const saved = await saveBase64Upload(ATTACHMENTS_DIR, { filename, data }, {
     allowedExtensions: ATTACHMENT_ALLOWED_EXTENSIONS,
     maxBytes: MAX_FILE_SIZE,
+    stripImageMetadata: true,
   });
 
   console.log(`📎 Attachment saved: ${saved.id} (${saved.size} bytes, ${saved.mime})`);

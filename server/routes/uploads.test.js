@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
 import { existsSync, mkdirSync, readdirSync, rmSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { taggedPhoto } from '../lib/image/taggedPhoto.testFixtures.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
@@ -34,6 +35,16 @@ const post = (app, filename, body = 'hello uploads') =>
   request(app).post('/api/uploads').send({ data: Buffer.from(body).toString('base64'), filename });
 
 describe('uploads routes (#4101)', () => {
+  it('stores a GPS-tagged photo byte for byte (generic bucket keeps the original, #28073)', async () => {
+    const photo = await taggedPhoto('jpeg');
+    const res = await request(buildApp()).post('/api/uploads')
+      .send({ data: photo.toString('base64'), filename: 'camera.jpg' });
+
+    expect(res.status).toBe(200);
+    expect(readFileSync(join(PATHS.uploads, res.body.filename)).equals(photo)).toBe(true);
+    expect(res.body.size).toBe(photo.length);
+  });
+
   it('rejects a repeated query key with 400 (bulk delete, #16428)', async () => {
     const res = await request(buildApp()).delete('/api/uploads?confirm=true&confirm=true');
     expect(res.status).toBe(400);

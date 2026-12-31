@@ -309,11 +309,12 @@ export const runSchema = z.object({
   continueFromRunId: z.string().min(1).max(200).optional()
 });
 
-// POST /runs/:id/continuation-preview: the same inputs that choose the sent text and its limit.
-export const runContinuationPreviewSchema = z.object({
+// POST /runs/prompt-preview and /runs/:id/continuation-preview: the same inputs that choose the sent text and its limit.
+export const runPromptPreviewSchema = z.object({
   prompt: z.string().optional().default(''),
   providerId: providerRefSchema.optional(),
-  model: z.string().optional()
+  model: z.string().optional(),
+  screenshots: z.array(z.string()).optional()
 });
 
 // Prompt routes: free-form maps stay `z.record`; a wrong-typed top level bounces as a 400.
