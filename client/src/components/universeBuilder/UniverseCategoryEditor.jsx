@@ -350,24 +350,26 @@ function VariationCard({
   );
 
   // Thumbnail slot is three-state (pending / empty / completed) — see
-  // `EntryThumbSlot`. Keeping the same EntryThumbSlot in EntryCard's
-  // `thumbnail` prop across both edit and display modes preserves a single
-  // MediaJobThumb subscription so in-flight renders still settle immediately
-  // while the row is being edited.
+  // `EntryThumbSlot`. In edit mode, only keep `EntryThumbSlot` mounted while
+  // an in-flight job exists so `MediaJobThumb` retains its single
+  // `useMediaJobProgress` subscription across display ↔ edit toggles without
+  // exposing idle render/preview actions against the unsaved draft. When no
+  // job is pending, omit the thumbnail in edit mode to preserve the actionless
+  // edit state and prevent launching a render with the old persisted prompt.
   const renders = Array.isArray(v.imageRefs) ? v.imageRefs : [];
-  const thumbnail = (
+  const thumbnail = !editMode || inFlightJobId ? (
     <EntryThumbSlot
       inFlightJobId={inFlightJobId}
       imageRefs={renders}
       alt={`${v.label} render`}
-      canRender={!!onRenderVariation && canRender}
+      canRender={!editMode && !!onRenderVariation && canRender}
       disabledHint="Save the world and configure a render backend to enable"
-      onRender={onRenderVariation ? () => onRenderVariation(v) : null}
-      onPreview={onPreviewVariation || null}
+      onRender={!editMode && onRenderVariation ? () => onRenderVariation(v) : null}
+      onPreview={!editMode ? (onPreviewVariation || null) : null}
       onComplete={handleComplete}
       onTerminalStatus={handleTerminalStatus}
     />
-  );
+  ) : null;
 
   if (editMode) {
     return (

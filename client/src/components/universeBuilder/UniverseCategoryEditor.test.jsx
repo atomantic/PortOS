@@ -342,4 +342,96 @@ describe('CategoryEditor inline edit validation', () => {
     await user.clear(promptInput);
     expect(saveBtn).toBeDisabled();
   });
+
+  it('omits thumbnail render/preview actions in edit mode with no pending job so an unsaved draft cannot trigger an old-prompt render', async () => {
+    const user = userEvent.setup();
+    const onRenderVariation = vi.fn();
+    const onPreviewVariation = vi.fn();
+    renderEditor({
+      canRender: true,
+      onRenderVariation,
+      onPreviewVariation,
+    });
+
+    // Display mode exposes the empty-slot render button.
+    expect(screen.getByRole('button', { name: 'Render image for this item' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const promptInput = screen.getByLabelText('Prompt fragment');
+    await user.clear(promptInput);
+    await user.type(promptInput, 'a brand-new unsaved draft prompt');
+
+    // Edit mode with no pending job must not expose any render or preview action.
+    expect(screen.queryByRole('button', { name: 'Render image for this item' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Generate image/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Preview/i })).toBeNull();
+    expect(onRenderVariation).not.toHaveBeenCalled();
+    expect(onPreviewVariation).not.toHaveBeenCalled();
+  });
+
+  it('omits thumbnail preview action in edit mode for a rendered variation with no pending job', async () => {
+    const user = userEvent.setup();
+    const onRenderVariation = vi.fn();
+    const onPreviewVariation = vi.fn();
+    renderEditor({
+      variations: [{ id: 'v1', label: 'Fedora', prompt: 'a felt fedora', imageRefs: ['fedora.png'] }],
+      canRender: true,
+      onRenderVariation,
+      onPreviewVariation,
+    });
+
+    expect(screen.getByRole('button', { name: 'Preview Fedora render' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.queryByRole('button', { name: 'Preview Fedora render' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Render image for this item' })).toBeNull();
+    expect(onPreviewVariation).not.toHaveBeenCalled();
+    expect(onRenderVariation).not.toHaveBeenCalled();
+  });
+
+  it('returns to actionless edit state once an in-flight job clears while still editing a draft', async () => {
+    const user = userEvent.setup();
+    const onRenderVariation = vi.fn();
+    const onPreviewVariation = vi.fn();
+    const onJobCompleted = vi.fn();
+    const baseProps = {
+      category: 'hats',
+      variations: [{ id: 'v1', label: 'Fedora', prompt: 'a felt fedora', locked: true }],
+      onChange: () => {},
+      canRender: true,
+      onRenderVariation,
+      onPreviewVariation,
+      onJobCompleted,
+    };
+
+    const { rerender } = render(
+      <CategoryEditor {...baseProps} pendingByEntryId={{ v1: 'job-clear-in-edit' }} />,
+    );
+    expect(activeSubscriptions).toBe(1);
+    expect(totalSubscriptionMounts).toBe(1);
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const promptInput = screen.getByLabelText('Prompt fragment');
+    await user.clear(promptInput);
+    await user.type(promptInput, 'edited draft while rendering');
+    expect(activeSubscriptions).toBe(1);
+    expect(totalSubscriptionMounts).toBe(1);
+    expect(screen.queryByRole('button', { name: 'Render image for this item' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Preview/i })).toBeNull();
+
+    // Job settles and parent clears pendingByEntryId while user is still editing.
+    job = { status: 'completed', filename: 'fedora.png', error: null };
+    rerender(<CategoryEditor {...baseProps} pendingByEntryId={{ v1: 'job-clear-in-edit' }} />);
+    await waitFor(() =>
+      expect(onJobCompleted).toHaveBeenCalledWith('v1', 'fedora.png', 'job-clear-in-edit'),
+    );
+
+    rerender(<CategoryEditor {...baseProps} pendingByEntryId={{}} />);
+    expect(activeSubscriptions).toBe(0);
+    expect(screen.getByLabelText('Prompt fragment')).toHaveValue('edited draft while rendering');
+    expect(screen.queryByRole('button', { name: 'Render image for this item' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Preview/i })).toBeNull();
+    expect(onRenderVariation).not.toHaveBeenCalled();
+    expect(onPreviewVariation).not.toHaveBeenCalled();
+  });
 });
