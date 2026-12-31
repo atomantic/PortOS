@@ -12,6 +12,7 @@ function renderRow({
   override = null,
   onUpdate = vi.fn().mockResolvedValue(undefined),
   taskType = 'feature-ideas',
+  displayName,
   fileIssuesCapable,
   defaultFileIssues,
   doWorkRequiresWorktree,
@@ -24,7 +25,7 @@ function renderRow({
     <AppOverrideRow
       app={app}
       taskType={taskType}
-      config={{ type: 'daily', taskMetadata: globalTaskMetadata, fileIssuesCapable, defaultFileIssues, doWorkRequiresWorktree, managedAgentOptions }}
+      config={{ type: 'daily', displayName, taskMetadata: globalTaskMetadata, fileIssuesCapable, defaultFileIssues, doWorkRequiresWorktree, managedAgentOptions }}
       inheritedProviderText={inheritedProviderText}
       providers={providers}
       override={override}
@@ -163,12 +164,32 @@ describe('AppOverrideRow — issue exclude labels override', () => {
     });
   });
 
-  it('follows the global list again when the own list is emptied', async () => {
+  it('keeps Own list open with inline guidance instead of reverting to Default when cleared on blur', async () => {
     const onUpdate = claim(['help wanted'], 'claim-work');
     fireEvent.change(ownList(), { target: { value: '' } });
     await act(async () => { fireEvent.blur(ownList()); });
-    expect(onUpdate).toHaveBeenCalledWith('app-1', 'claim-work', { taskMetadata: null });
-    expect(choice()).toHaveValue('');
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(choice()).toHaveValue('custom');
+    expect(ownList()).toBeInTheDocument();
+    expect(ownList()).toHaveValue('');
+    expect(screen.getByText(/choose No labels or Default/i)).toBeInTheDocument();
+
+    // Typing a new label clears the prompt and saves on blur.
+    fireEvent.change(ownList(), { target: { value: 'bug' } });
+    expect(screen.queryByText(/choose No labels or Default/i)).not.toBeInTheDocument();
+    await act(async () => { fireEvent.blur(ownList()); });
+    expect(onUpdate).toHaveBeenCalledWith('app-1', 'claim-work', { taskMetadata: { issueExcludeLabels: ['bug'] } });
+  });
+
+  it('allows explicit reset to No labels or Default after clearing Own list', async () => {
+    const onUpdate = claim(['help wanted'], 'claim-work');
+    fireEvent.change(ownList(), { target: { value: '' } });
+    await act(async () => { fireEvent.blur(ownList()); });
+    expect(onUpdate).not.toHaveBeenCalled();
+    await choose('none');
+    expect(onUpdate).toHaveBeenCalledWith('app-1', 'claim-work', { taskMetadata: { issueExcludeLabels: [] } });
+    expect(choice()).toHaveValue('none');
+    expect(screen.queryByText(/choose No labels or Default/i)).not.toBeInTheDocument();
   });
 
   it('saves nothing until an own list is typed', async () => {
@@ -352,20 +373,54 @@ describe('AppOverrideRow — enabled toggle', () => {
   // The switch turns the scheduled task on for the app; it is NOT an "apply my
   // changes" flag. It carries no visible on/off text, so the accessible name has
   // to say which task, which app, and the current state, also while the row is closed.
-  it('names the task, the app, and the current state', () => {
+  it('names the task, the app, and the current state with a readable label', () => {
     renderRow({ open: false });
-    expect(screen.getByRole('switch', { name: 'feature-ideas enabled for Acme: off' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Feature ideas enabled for Acme: off' })).not.toBeChecked();
     cleanup();
     renderRow({ open: false, override: { enabled: true } });
-    expect(screen.getByRole('switch', { name: 'feature-ideas enabled for Acme: on' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Feature ideas enabled for Acme: on' })).toBeChecked();
+  });
+
+  it('prefers config.displayName for both the row switch and expanded settings group', () => {
+    renderRow({ taskType: 'feature-ideas', displayName: 'Idea Generator', open: true });
+    expect(screen.getByRole('switch', { name: 'Idea Generator enabled for Acme: off' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Idea Generator settings for Acme' })).toBeInTheDocument();
   });
 
   it('enables the task for the app while preserving its interval override', async () => {
     const onUpdate = renderRow({ override: { enabled: false, interval: 'on-demand' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('switch', { name: 'feature-ideas enabled for Acme: off' }));
+      fireEvent.click(screen.getByRole('switch', { name: 'Feature ideas enabled for Acme: off' }));
     });
     expect(onUpdate).toHaveBeenCalledWith('app-1', 'feature-ideas', { enabled: true, interval: 'on-demand' });
+  });
+});
+
+describe('AppOverrideRow — toggle InfoTooltip help', () => {
+  it('renders a focusable InfoTooltip for every agent toggle including File issues only and dismisses on Escape', () => {
+    renderRow({
+      taskType: 'security',
+      fileIssuesCapable: true,
+      defaultFileIssues: false,
+      globalTaskMetadata: { fileIssues: false },
+    });
+
+    for (const [label, expectedText] of [
+      ['File issues only', /files tracker issues/i],
+      ['Require approval', /awaiting-approve/i],
+      ['Worktree', /isolated git worktree/i],
+      ['Open PR', /pull request/i],
+      ['Run /simplify', /reuse and quality/i],
+    ]) {
+      const trigger = screen.getByRole('button', { name: `About ${label}` });
+      expect(trigger).toHaveClass('min-h-[44px]', 'min-w-[44px]');
+      fireEvent.focus(trigger);
+      const tooltip = screen.getByRole('tooltip');
+      expect(tooltip).toHaveTextContent(expectedText);
+      expect(trigger).toHaveAttribute('aria-describedby', tooltip.id);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    }
   });
 });
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { providerModelLabel } from '../../../../lib/providers/providerAssignments';
 import { sortByLabel } from '../../../../lib/sortByLabel';
 import AppOverrideRow from './AppOverrideRow';
+import { taskDisplayLabel } from './scheduleConstants';
 
 export default function PerAppOverrideList({ taskType, config, apps, providers, providersLoaded = true, onUpdateOverride, onBulkToggleOverride }) {
   const [bulkUpdating, setBulkUpdating] = useState(false);
@@ -17,6 +18,7 @@ export default function PerAppOverrideList({ taskType, config, apps, providers, 
 
   const enabledCount = activeApps.filter(app => appOverrides[app.id]?.enabled === true).length;
   const allEnabled = enabledCount === activeApps.length;
+  const taskLabel = taskDisplayLabel(taskType, config);
 
   const handleBulkToggle = async () => {
     setBulkUpdating(true);
@@ -41,7 +43,7 @@ export default function PerAppOverrideList({ taskType, config, apps, providers, 
           type="button"
           onClick={handleBulkToggle}
           disabled={bulkUpdating}
-          title={`${allEnabled ? 'Stop' : 'Start'} running ${taskType} for every active app`}
+          title={`${allEnabled ? 'Stop' : 'Start'} running ${taskLabel} for every active app`}
           className="port-btn port-btn-secondary shrink-0"
         >
           {allEnabled ? 'Turn off for all' : 'Turn on for all'}
