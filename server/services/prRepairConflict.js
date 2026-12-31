@@ -3,7 +3,7 @@
  * Only immutable, bounded forge objects enter the resolver. No contributor
  * checkout, hooks, build, executable models, or history rewrite.
  */
-import { execFile } from 'node:child_process';
+import { execFile } from '../lib/childProcess.js';
 import { promisify } from 'node:util';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -111,7 +111,7 @@ async function autoMergeText({ ancestor, contributor, target }) {
   try {
     const paths = ['contributor', 'ancestor', 'target'].map(name => path.join(dir, name));
     await Promise.all([contributor, ancestor, target].map((text, index) => writeFile(paths[index], text, { mode: 0o600 })));
-    const result = await exec('git', ['merge-file', '-p', ...paths], { cwd: dir, env: workerEnv({ PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT }), timeout: 10_000, maxBuffer: MAX_FILE * 4 });
+    const result = await exec('git', ['merge-file', '-p', ...paths], { cwd: dir, env: workerEnv({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot }), timeout: 10_000, maxBuffer: MAX_FILE * 4 });
     if (Buffer.byteLength(result.stdout) > MAX_FILE) fail('The merged file would exceed the text limit.');
     return { text: result.stdout };
   } catch (error) {
