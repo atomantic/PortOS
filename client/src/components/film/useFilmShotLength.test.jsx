@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { filmScript, stableFilmShotIds } from '../../lib/filmScript.js';
 
 const toastError = vi.hoisted(() => vi.fn());
-vi.mock('../ui/Toast', () => ({ default: { error: toastError } }));
+const toastDismiss = vi.hoisted(() => vi.fn());
+vi.mock('../ui/Toast', () => ({ default: { error: toastError, dismiss: toastDismiss } }));
 const { default: useFilmShotLength } = await import('./useFilmShotLength.js');
 
 const body = '[[SHOT a 4s]]\nOne.\n\n[[SHOT b 6s]]\nTwo.\n\n[[SHOT c 5s]]\nThree.';
@@ -20,7 +21,7 @@ function mount(text, sceneId, extra = {}) {
 }
 
 describe('useFilmShotLength', () => {
-  beforeEach(() => toastError.mockClear());
+  beforeEach(() => { toastError.mockClear(); toastDismiss.mockClear(); });
 
   it('changes the film length by default and leaves every other shot its length', () => {
     const { result, onReplaceBody, preview } = mount(body, 'b');
@@ -49,8 +50,36 @@ describe('useFilmShotLength', () => {
     expect(result.current.keepBlocked).toMatch(/last shot/);
   });
 
-  it('explains a shot without its own note, and is absent when the script cannot be edited', () => {
-    expect(mount('INT. LAB\n\nHe waits.', 'auto-1').result.current.blocked).toMatch(/\[\[SHOT\]\] note/);
+  it('explains a provisional shot in plain language with one-click promotion and falls back when disabled', () => {
+    const onPromoteShot = vi.fn();
+    const onOpenScript = vi.fn();
+    const { result } = mount('INT. LAB\n\nHe waits.', 'auto-1', { onPromoteShot, onOpenScript });
+    expect(result.current.blocked).toBe('Name this shot first to change its length here.');
+    expect(result.current.blocked).not.toMatch(/\[\[SHOT|SHOT note|TAKE note/);
+    expect(result.current.blockedAction.label).toBe('Name this shot');
+    result.current.blockedAction.onClick();
+    expect(onPromoteShot).toHaveBeenCalledWith('auto-1');
+
+    const fallback = mount('INT. LAB\n\nHe waits.', 'auto-1', { onOpenScript }).result.current;
+    expect(fallback.blockedAction.label).toBe('Open in Script');
+    fallback.blockedAction.onClick();
+    expect(onOpenScript).toHaveBeenCalledWith('auto-1');
+
     expect(mount(body, 'a', { disabled: true }).result.current).toBeNull();
+  });
+
+  it('raises a plain-language recovery toast when changing a provisional shot length fails', () => {
+    const onPromoteShot = vi.fn();
+    const { result } = mount('INT. LAB\n\nHe waits.', 'auto-1', { onPromoteShot });
+    result.current.onChange(5);
+    expect(toastError).toHaveBeenCalledTimes(1);
+    const [renderContent, opts] = toastError.mock.calls[0];
+    expect(opts.copyText).toBe('Name shot auto-1 before changing its length.');
+    expect(opts.label).toBe(opts.copyText);
+    expect(opts.copyText).not.toMatch(/\[\[SHOT|SHOT note|TAKE note/);
+    render(renderContent({ id: 't-1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Name this shot' }));
+    expect(onPromoteShot).toHaveBeenCalledWith('auto-1');
+    expect(toastDismiss).toHaveBeenCalledWith('t-1');
   });
 });

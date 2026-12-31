@@ -1,16 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render } from '@testing-library/react';
+import { act, fireEvent, render, within } from '@testing-library/react';
 import { filmScript } from '../../lib/filmScript.js';
 import { createDockPane, createDockSplit } from '../../lib/dockLayout.js';
 
 const timeline = vi.hoisted(() => ({ props: null }));
 const toastError = vi.hoisted(() => vi.fn());
+const toastDismiss = vi.hoisted(() => vi.fn());
 
 const playheadFrameSpy = vi.hoisted(() => vi.fn(() => null));
 const previzCatalogSpy = vi.hoisted(() => vi.fn(() => ({})));
 
 vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: null }) }));
-vi.mock('../ui/Toast', () => ({ default: { error: toastError, success: vi.fn() } }));
+vi.mock('../ui/Toast', () => ({ default: { error: toastError, success: vi.fn(), dismiss: toastDismiss } }));
 vi.mock('../musicVideo/shot/ShotTimeline', () => ({ default: (props) => { timeline.props = props; return null; } }));
 vi.mock('../ui/dock/DockWorkspace.jsx', () => ({
   default: ({ panels }) => (
@@ -54,7 +55,7 @@ function mount(text, extra = {}) {
 }
 
 describe('Film timeline editing (#24805)', () => {
-  beforeEach(() => { timeline.props = null; toastError.mockClear(); playheadFrameSpy.mockClear(); previzCatalogSpy.mockClear(); });
+  beforeEach(() => { timeline.props = null; toastError.mockClear(); toastDismiss.mockClear(); playheadFrameSpy.mockClear(); previzCatalogSpy.mockClear(); });
 
   it('edits the cue relative to its shot while the shared timeline shows absolute time', () => {
     const track = { id: 'v', role: 'voiceover', filename: 'v.wav', label: 'One', anchorShotId: 'b', offsetSec: 0.5, gain: 1, muted: false };
@@ -119,29 +120,50 @@ describe('Film timeline editing (#24805)', () => {
     expect(commit.mock.calls[0][0]({ cast: [], shots: { a: shot } }).shots['a-2']).toEqual(shot);
   });
 
-  it('explains why a provisional shot cannot be moved or split', () => {
-    const { onReplaceBody } = mount(provisional);
+  it('explains why a provisional shot cannot be moved or split and promotes it in one click', () => {
+    const onView = vi.fn();
+    const { onReplaceBody } = mount(provisional, { onView });
     timeline.props.onMoveCut('auto-1', 'end', 5);
     timeline.props.onSplitShot('auto-1', 4);
     expect(onReplaceBody).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledTimes(2);
-    expect(toastError.mock.calls[1][0]).toMatch(/explicit \[\[SHOT\]\] note/);
+    const [renderToast, opts] = toastError.mock.calls[1];
+    expect(opts.copyText).toBe('Name shot auto-1 before splitting it.');
+    expect(opts.label).toBe(opts.copyText);
+    expect(opts.copyText).not.toMatch(/\[\[SHOT|SHOT note|TAKE note/);
+    const view = render(renderToast({ id: 'split-toast' }));
+    fireEvent.click(within(view.container).getByRole('button', { name: 'Name this shot' }));
+    expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT shot-1 8s]]\nHe waits.', 'Name shot', { save: true });
+    expect(onView).toHaveBeenCalledWith('shot-1', false);
+    expect(toastDismiss).toHaveBeenCalledWith('split-toast');
   });
 
-  it('reorders explicit shots within a scene as an unsaved edit and explains a refused move', () => {
+  it('reorders explicit shots within a scene as an unsaved edit and offers plain-language recovery on refused moves', () => {
     const { onReplaceBody } = mount(body);
     timeline.props.onReorder(0, 1);
     expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT b 6s]]\nTwo.\n\n[[SHOT a 4s]]\nOne.', 'Reorder shot');
     const scenes = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n\nINT. HALL\n\n[[SHOT b 6s]]\nTwo.';
-    const crossing = mount(scenes);
+    const onView = vi.fn();
+    const crossing = mount(scenes, { onView });
     timeline.props.onReorder(0, 1);
     expect(crossing.onReplaceBody).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledTimes(1);
-    expect(toastError.mock.calls[0][0]).toMatch(/explicit \[\[SHOT\]\] notes within the same scene/);
+    const [renderCross, crossOpts] = toastError.mock.calls[0];
+    expect(crossOpts.copyText).toBe('Shots can only be reordered within the same scene. Move shots across scenes in Script.');
+    expect(crossOpts.copyText).not.toMatch(/\[\[SHOT|SHOT note|TAKE note/);
+    const crossToast = render(renderCross({ id: 'cross-toast' }));
+    fireEvent.click(within(crossToast.container).getByRole('button', { name: 'Open in Script' }));
+    expect(onView).toHaveBeenCalledWith('a', true);
+
     const provisionalMount = mount(provisional);
     timeline.props.onReorder(0, 1);
     expect(provisionalMount.onReplaceBody).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledTimes(2);
+    const [renderProv, provOpts] = toastError.mock.calls[1];
+    expect(provOpts.copyText).toBe('Name shots before reordering them on the timeline.');
+    const provToast = render(renderProv({ id: 'prov-toast' }));
+    fireEvent.click(within(provToast.container).getByRole('button', { name: 'Name this shot' }));
+    expect(provisionalMount.onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT shot-1 8s]]\nHe waits.', 'Name shot', { save: true });
   });
 
   it('marks the planned camera cuts of A, B, back to A in one Camera row whose markers select their shot (#25113)', () => {

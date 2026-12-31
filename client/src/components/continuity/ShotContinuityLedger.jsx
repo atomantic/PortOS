@@ -109,7 +109,7 @@ function BindingEditor({ entity, binding, otherShots, saving, onSave, onCancel }
   </form>;
 }
 
-function LedgerContents({ kind, projectId, draftId, shotId, bindable, unbindableReason, onChange, handoff }) {
+function LedgerContents({ kind, projectId, draftId, shotId, bindable, unbindableReason, unbindableAction = null, onChange, handoff }) {
   const [editor, setEditor] = useState(null);
   const [auditOpen, setAuditOpen] = useState(false);
   // A Film scope also names its saved draft version: bindings are per version, entities per work.
@@ -174,7 +174,14 @@ function LedgerContents({ kind, projectId, draftId, shotId, bindable, unbindable
       <Link className="text-port-accent underline" to={continuityHandoffUrl('image', { ...scope, shotId })}>Open in Image Gen</Link>
       <Link className="text-port-accent underline" to={continuityHandoffUrl('video', { ...scope, shotId })}>Open in Video Gen</Link>
     </div>}
-    {!bindable && <p role="status" className="text-sm text-port-text-muted">{unbindableReason}</p>}
+    {!bindable && (
+      <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-port-text-muted">
+        <span>{unbindableReason}</span>
+        {unbindableAction && (
+          <button type="button" className={continuityButton} onClick={unbindableAction.onClick}>{unbindableAction.label}</button>
+        )}
+      </div>
+    )}
     <RangeIssues ledger={ledger} saving={saving} onRemove={bindable ? issue => clearBinding(issue.entityId, issue.shotId) : null} />
     <CoverageGaps ledger={ledger} saving={saving} onExtend={bindable ? extendBinding : null} />
     {ledger.entities.length === 0 && <p className="text-port-text-muted">No continuity entities in this project.</p>}
@@ -246,13 +253,13 @@ function LedgerContents({ kind, projectId, draftId, shotId, bindable, unbindable
  * but offers no binding changes, with `unbindableReason` saying why (a provisional Film shot or
  * unsaved script edits).
  */
-export default function ShotContinuityLedger({ kind, projectId, draftId, shotId, onChange, handoff = false, bindable = true, unbindableReason = '' }) {
+export default function ShotContinuityLedger({ kind, projectId, draftId, shotId, onChange, handoff = false, bindable = true, unbindableReason = '', unbindableAction = null }) {
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" className={continuityButton} onClick={() => setOpen(true)}>Continuity ledger</button>
     {open && <Drawer open onClose={() => setOpen(false)} title="Continuity ledger" closeLabel="Close continuity ledger">
       <LedgerContents key={`${kind}/${projectId}/${draftId ?? ''}/${shotId}`} kind={kind} projectId={projectId} draftId={draftId} shotId={shotId}
-        onChange={onChange} handoff={handoff} bindable={bindable} unbindableReason={unbindableReason} />
+        onChange={onChange} handoff={handoff} bindable={bindable} unbindableReason={unbindableReason} unbindableAction={unbindableAction} />
     </Drawer>}
   </>;
 }

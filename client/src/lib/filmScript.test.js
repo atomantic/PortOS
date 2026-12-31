@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { filmScript, filmShotStatus, moveFilmTakeFirst, setFilmTakeReview } from './filmScript.js';
+import { filmScript, filmShotMergeBlock, filmShotStatus, moveFilmTakeFirst, promoteFilmShot, setFilmTakeReview } from './filmScript.js';
 
 it('separates dialogue and direction, preserving scenes without explicit shots', () => {
   const plan = filmScript('EXT. SHORE - DAY\r\n\r\nWaves.\r\n\r\nLEE (V.O.)\r\nOne\r\ntwo\r\n\r\nINT. BUS\nA seat.');
@@ -111,4 +111,36 @@ it('moves one saved take first without touching other shots, labels, reviews or 
   expect(moveFilmTakeFirst(twoShots, 'a', 'missing.png')).toBe(twoShots);
   expect(moveFilmTakeFirst(twoShots, 'nope', 'two.mp4')).toBe(twoShots);
   expect(moveFilmTakeFirst(`${twoShots}\n[[SHOT a 1s]]`, 'a', 'two.mp4')).toBe(`${twoShots}\n[[SHOT a 1s]]`);
+});
+
+it('promotes a provisional shot to a unique explicit shot ID without colliding with existing or reserved IDs', () => {
+  const provisional = 'INT. LAB\n\nHe waits.';
+  const promoted = promoteFilmShot(provisional, 'auto-1');
+  expect(promoted).toEqual({
+    body: 'INT. LAB\n\n[[SHOT shot-1 8s]]\nHe waits.',
+    sceneId: 'shot-1',
+  });
+  expect(filmScript(promoted.body).scenes[0]).toMatchObject({ sceneId: 'shot-1', estimated: false, action: 'He waits.' });
+
+  const withCollision = 'INT. LAB\n\nHe waits.\n\nEXT. ROOF\n\n[[SHOT shot-1 3s]]\nWind.';
+  const avoided = promoteFilmShot(withCollision, 'auto-1', { reserved: ['shot-1-2'] });
+  expect(avoided.sceneId).toBe('shot-1-3');
+  expect(avoided.body).toContain('[[SHOT shot-1-3 8s]]\nHe waits.');
+
+  const crlf = 'INT. LAB\r\n\r\nHe waits.';
+  expect(promoteFilmShot(crlf, 'auto-1')).toEqual({
+    body: 'INT. LAB\r\n\r\n[[SHOT shot-1 8s]]\r\nHe waits.',
+    sceneId: 'shot-1',
+  });
+
+  expect(promoteFilmShot('[[SHOT a 4s]]\nOne.', 'a')).toBeNull();
+  expect(promoteFilmShot(provisional, 'missing')).toBeNull();
+  expect(promoteFilmShot('[[SHOT bad 0s]]\nINT. LAB\n\nHe waits.', 'auto-2')).toBeNull();
+});
+
+it('explains provisional merge blockers in plain language without raw markup', () => {
+  const scenes = filmScript('INT. LAB\n\nHe waits.\n\n[[SHOT b 3s]]\nTwo.').scenes;
+  const reason = filmShotMergeBlock(scenes, 'b', 'previous');
+  expect(reason).toBe('Both shots need names before you can merge them.');
+  expect(reason).not.toMatch(/\[\[SHOT|SHOT note|TAKE note/);
 });

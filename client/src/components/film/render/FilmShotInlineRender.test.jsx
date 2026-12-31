@@ -290,6 +290,56 @@ describe('FilmShotInlineRender', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
     expect(screen.getByText(/Render or attach a still take for this shot first/)).toBeInTheDocument();
   });
+
+  it('shows plain-language copy and a Name this shot button when unstable, unlocking render actions after promotion', async () => {
+    const provisionalShot = { ...SHOT, sceneId: 'auto-1', estimated: true };
+    const onPromoteShot = vi.fn();
+    const onOpenScript = vi.fn();
+    const { rerender } = render(
+      <FilmShotInlineRender
+        workId="wr-1"
+        shot={provisionalShot}
+        revision={REVISION}
+        stable={false}
+        onPromoteShot={onPromoteShot}
+        onOpenScript={onOpenScript}
+      />,
+    );
+    await screen.findByRole('option', { name: 'Grok' });
+    expect(screen.getByText('Name this shot before rendering takes.')).toBeInTheDocument();
+    expect(screen.queryByText(/\[\[SHOT/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Render new still' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Make GIF loop' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Name this shot' }));
+    expect(onPromoteShot).toHaveBeenCalledExactlyOnceWith('auto-1');
+
+    rerender(
+      <FilmShotInlineRender
+        workId="wr-1"
+        shot={{ ...provisionalShot, sceneId: 'shot-1', estimated: false }}
+        revision={REVISION}
+        stable
+        onPromoteShot={null}
+        onOpenScript={onOpenScript}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Render new still' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Make GIF loop' })).toBeEnabled();
+
+    rerender(
+      <FilmShotInlineRender
+        workId="wr-1"
+        shot={provisionalShot}
+        revision={REVISION}
+        stable={false}
+        onPromoteShot={null}
+        onOpenScript={onOpenScript}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Script' }));
+    expect(onOpenScript).toHaveBeenCalledExactlyOnceWith('auto-1');
+  });
 });
 
 describe('FilmShotInlineRender retimed shot', () => {
