@@ -144,6 +144,21 @@ describe('promptRunner — retry-with-fallback', () => {
     expect(status.getFallbackProvider).not.toHaveBeenCalled();
   });
 
+  it('does not fall back, bench or investigate a repository-trust hold', async () => {
+    const status = mockToolkitWithFallback();
+    runner.executeApiRun.mockImplementation(async ({ onComplete }) => onComplete({
+      success: false, error: 'Repository trust requires one-time approval',
+      errorAnalysis: { category: 'startup-failure', completionReason: 'tui-repository-trust-required',
+        actionable: true, permanent: true, requiresFallback: false },
+    }));
+    await expect(runPromptThroughProvider({ provider: primaryApi, prompt: 'p', source: 'test' }))
+      .rejects.toMatchObject({ errorAnalysis: { completionReason: 'tui-repository-trust-required' } });
+    expect(runner.createRun).toHaveBeenCalledTimes(1);
+    expect(status.getFallbackProvider).not.toHaveBeenCalled();
+    expect(status.markUnavailable).not.toHaveBeenCalled();
+    expect(autoFixer.escalateProviderFailure).not.toHaveBeenCalled();
+  });
+
   it('stops an initial policy refusal without selecting a provider or scheduling recovery', async () => {
     const status = mockToolkitWithFallback();
     runner.executeApiRun.mockImplementation(async ({ onComplete }) => onComplete({

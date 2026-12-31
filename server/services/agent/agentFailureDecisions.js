@@ -242,7 +242,7 @@ export async function resolveFailedTaskUpdate(task, errorAnalysis, agentId, now 
     emitLog('warn', `🚫 Task ${task.id} blocked: ${errorAnalysis.message} (${errorAnalysis.category})`, {
       taskId: task.id, category: errorAnalysis.category
     });
-    await maybeCreateInvestigationTask(agentId, task, decision.investigationAnalysis);
+    if (decision.investigationAnalysis) await maybeCreateInvestigationTask(agentId, task, decision.investigationAnalysis);
     return {
       status: decision.status,
       metadata: { ...task.metadata, ...decision.metadataUpdates, blockedAt: new Date(now).toISOString() }

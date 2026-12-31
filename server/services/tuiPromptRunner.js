@@ -200,7 +200,7 @@ function watchTuiSession(options, invocation, session) {
       runId, invocation, state, ptyProcess, pasteDriver, finishWithFallbackSignal: response.finishWithFallbackSignal,
     });
     const startup = createStartupWatcher({
-      runId, invocation, state, ptyProcess, finish,
+      runId, invocation, state, ptyProcess, finish, promptGate,
       sendPrompt(reason) {
         if (state.finalized || state.promptSentAt) return;
         state.promptSentAt = Date.now();
@@ -225,6 +225,7 @@ function watchTuiSession(options, invocation, session) {
       // The readiness tracker needs both streams: bracketed-paste transitions
       // survive only in raw output, while startup dialog text is ANSI-stripped.
       startup.observe(text, stripped);
+      if (state.finalized) return;
       if (stripped) {
         promptGate.observe(stripped, now);
         pasteDriver.ingest(stripped);

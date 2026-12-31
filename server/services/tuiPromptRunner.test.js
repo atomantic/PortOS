@@ -751,6 +751,65 @@ describe('executeTuiRun', () => {
   });
 
   describe('startup dialogs', () => {
+    it('fails closed on Claude repository trust even with paste mode enabled', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+      const provider = { id: 'claude', type: 'tui', command: 'claude', tuiPromptDelayMs: 50 };
+      const onComplete = vi.fn();
+      const promise = executeTuiRun({
+        runId: 'run-claude-repository-trust', provider, prompt: 'return one structured response',
+        workspacePath: TEST_WORKSPACE, timeout: 60000, onComplete,
+      });
+      await flushAsync();
+      const pty = ptyInstances[0];
+      pty.emitData('\x1b[?2004hTrust this repo');
+      pty.emitData('sitory?\n❯ Yes,Itrustthisrepository\nNo,exit\n');
+      await promise;
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(pty.write).not.toHaveBeenCalled();
+      expect(shellMocks.pasteToSession).not.toHaveBeenCalled();
+      expect(runnerMocks.finalizeRunRecord).toHaveBeenCalledWith(expect.objectContaining({
+        success: false, error: expect.stringContaining('one-time approval'), reportFailure: false,
+        extras: expect.objectContaining({
+          completionReason: 'tui-repository-trust-required',
+          errorAnalysis: expect.objectContaining({ actionable: true, permanent: true, requiresFallback: false }),
+        }),
+      }));
+      expect(onComplete).toHaveBeenCalledTimes(1);
+    });
+
+    it('cancels every remaining Enter after the first submit when repository trust appears', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+      const provider = { id: 'claude', type: 'tui', command: 'claude', tuiPromptDelayMs: 50 };
+      const prompt = 'Explain the Trust this repository? message.';
+      const promise = executeTuiRun({
+        runId: 'run-claude-late-repository-trust', provider, prompt,
+        workspacePath: TEST_WORKSPACE, timeout: 60000,
+      });
+      await flushAsync();
+      const pty = ptyInstances[0];
+      pty.emitData('\x1b[?2004h');
+      await vi.advanceTimersByTimeAsync(300);
+      pty.emitData(prompt);
+      pty.emitData('[Pasted text #1 +5 lines]');
+      const enters = () => pty.write.mock.calls.filter(([keys]) => keys === '\r');
+      for (let i = 0; i < 20 && !enters().length; i++) await vi.advanceTimersByTimeAsync(100);
+      expect(enters()).toHaveLength(1);
+      expect(runnerMocks.finalizeRunRecord).not.toHaveBeenCalled();
+
+      const writesBefore = pty.write.mock.calls.length;
+      pty.emitData('\nTrust this repository?\n');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(enters()).toHaveLength(1);
+      pty.emitData('❯ No, exit\nYes,Itrustthisrepository');
+      await promise;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(enters()).toHaveLength(1);
+      expect(pty.write.mock.calls.slice(writesBefore)).toHaveLength(0);
+      expect(runnerMocks.finalizeRunRecord).toHaveBeenCalledWith(expect.objectContaining({
+        success: false, extras: expect.objectContaining({ completionReason: 'tui-repository-trust-required' }),
+      }));
+    });
+
     it('confirms the Claude folder-trust gate and waits for input readiness before pasting', async () => {
       vi.useFakeTimers({
         toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],

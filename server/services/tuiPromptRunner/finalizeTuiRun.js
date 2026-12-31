@@ -36,7 +36,7 @@ export function createTuiFinalizer({ options, invocation, session, state, cleanu
       const metadata = await finalizeRunRecord({
         runId, output: responseText, exitCode, success, error, startTime: state.startTime,
         identity: runIdentity,
-        reportFailure,
+        reportFailure: reportFailure && reason !== 'tui-repository-trust-required',
         extras: {
           completionReason: reason,
           ...(errorAnalysis ? { errorAnalysis, executionInterruption: { category: errorAnalysis.category, source: 'provider' } } : {}),

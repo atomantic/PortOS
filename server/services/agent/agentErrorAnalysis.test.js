@@ -1612,6 +1612,20 @@ describe('analyzeAgentFailure — TUI startup gates are not lint errors', () => 
 describe('analyzeAgentFailure — folder-trust gate verdicts', () => {
   const output = '⎇ main ~/example\nDo you trust the contents of this directory?\nSure, go ahead\nNo, quit\n';
 
+  it('blocks repository-trust failures for explicit user action without allocating an investigation', async () => {
+    const reason = 'tui-repository-trust-required';
+    const analysis = analyzeAgentFailure('Trust this repository?\n❯ Yes,Itrustthisrepository\nNo, exit',
+      { id: 't' }, 'x', { completionReason: reason });
+    expect(analysis).toMatchObject({ category: 'startup-failure', origin: 'runner', completionReason: reason,
+      actionable: true, permanent: true, requiresFallback: false });
+    expect(analysis.message).toContain('one-time approval');
+    const task = { id: 't', metadata: {} };
+    expect(resolveFailedTaskDecision(task, analysis)).toMatchObject({ status: 'blocked', investigationAnalysis: null });
+    addTask.mockClear();
+    expect(await resolveFailedTaskUpdate(task, analysis, 'agent-t')).toMatchObject({ status: 'blocked' });
+    expect(addTask).not.toHaveBeenCalled();
+  });
+
   it.each([
     { trustChoiceReady: false, trustNavigationExhausted: false },
     { trustChoiceReady: true, trustNavigationExhausted: true },

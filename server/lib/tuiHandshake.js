@@ -60,6 +60,7 @@ export {
   shapeHasLoginShell,
   createInputReadyTracker,
   describeTrustGateFailure,
+  describeRepositoryTrustFailure,
   createStartupDialogAnswers,
   answerStartupDialogs,
 } from './tuiReadyTracker.js';

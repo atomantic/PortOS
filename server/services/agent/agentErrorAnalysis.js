@@ -3,7 +3,7 @@
 import { createContentRefusalDetector } from '../../lib/aiToolkit/errorDetection.js';
 import { classifyCodexTurnError } from '../../lib/codexTurn.js';
 import { stripAnsi } from '../../lib/ansiStrip.js';
-import { TUI_TOOL_PERMISSION_PROMPT_PATTERN } from '../../lib/tuiHandshake.js';
+import { describeRepositoryTrustFailure, TUI_TOOL_PERMISSION_PROMPT_PATTERN } from '../../lib/tuiHandshake.js';
 import { PRIMARY_CHECKOUT_MUTATED_CATEGORY, PRIMARY_CHECKOUT_MUTATED_ESCALATION, PRIMARY_CHECKOUT_MUTATED_REASON } from '../../lib/primaryCheckoutGuard.js';
 import { ERROR_PATTERNS, redactFailureSnippet } from '../../lib/agent/agentErrorPatterns.js';
 
@@ -200,6 +200,7 @@ export const COMPLETION_REASON_ANALYSES = {
   },
   // describeTrustGateFailure's two verdicts (tuiReadyTracker.js). Without these the
   // dialog's own screen text became the headline of an `unknown` failure.
+  'tui-repository-trust-required': describeRepositoryTrustFailure().errorAnalysis,
   'tui-trust-choice-unrecognized': {
     category: 'startup-failure',
     actionable: false,
@@ -418,6 +419,7 @@ function structuralReasonAnalysis(def, completionReason, completionError) {
   return {
     category: def.category,
     actionable: def.actionable,
+    ...(def.permanent ? { permanent: true, requiresFallback: false } : {}),
     // Structural runner signal (#2642): the spawner observed the process end
     // this way, so it stays eligible for environmental diversion.
     origin: 'runner',
