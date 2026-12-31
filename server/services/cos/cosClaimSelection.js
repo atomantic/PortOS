@@ -61,7 +61,7 @@ export async function recordClaimSelection({ agentId, issueNumber }) {
   const source = sourceWorkspace || workspacePath;
   if (!app?.repoPath || !samePath(expandHome(app.repoPath), source)
     || !samePath(workspacePath, source)) return refuse('repository-binding-unverified');
-  const { tracker, target } = await resolveAppForgeTarget(app);
+  const { tracker, target } = await resolveAppForgeTarget(app, { purpose: 'issue' });
   if (!['github', 'gitlab'].includes(tracker) || target?.forge !== tracker
     || !target.webHost || !target.fullName?.includes('/')) return refuse('tracker-unsupported');
   const instanceId = await getInstanceId();

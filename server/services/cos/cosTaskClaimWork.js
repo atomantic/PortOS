@@ -424,7 +424,7 @@ export async function buildIssueReplanTask(app, { target, issueContext, override
     throw new ServerError('Replan needs the number of the issue to review', { status: 400, code: 'REPLAN_TARGET_REQUIRED' });
   }
 
-  const { tracker, target: forgeTarget } = await resolveAppForgeTarget(app);
+  const { tracker, target: forgeTarget } = await resolveAppForgeTarget(app, { purpose: 'issue' });
   if (tracker !== 'github' && tracker !== 'gitlab') {
     throw new ServerError(
       `Replan needs a GitHub or GitLab issue tracker (${app.name} resolved to ${trackerLabel(tracker)})`,
@@ -442,6 +442,7 @@ export async function buildIssueReplanTask(app, { target, issueContext, override
     // gh takes a host-qualified spec; glab resolves the project from the
     // checkout, so it gets the plain path and no --repo flag it can't parse.
     repoFlag: (tracker === 'github' && forgeTarget?.repoSpec) ? forgeTarget.repoSpec : '',
+    readOnlyUpstream: forgeTarget?.contributionMode === 'upstream',
   })
     // Reuses the claim flow's prefetched-issue block verbatim: the Issues tab has
     // already fetched this title/body, and the block's untrusted-data framing is

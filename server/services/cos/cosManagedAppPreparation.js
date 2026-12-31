@@ -480,16 +480,24 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // detector already fetched: pre-pin and preflight the oldest eligible issue
   // so PortOS provisions its worktree/markers and injects its content instead
   // of making the agent repeat Phase 1's 500-issue scan.
+  // Upstream claims use a single pinned issue and local checkout, never the
+  // ordinary agent-driven swarm that stamps remote claim markers.
+  const upstreamClaim = forgeClaim && app.contributionMode === 'upstream';
+  if (upstreamClaim) delete metadata.swarmCount;
   const isSwarm = Number.isInteger(metadata.swarmCount) && metadata.swarmCount >= SWARM_COUNT_MIN;
   const scheduledPreflight = forgeClaim && !isSwarm && !hookPrompt && !metadata.pipeline?.stages && !interval.prompt && perpetualGate.candidates?.length
     ? await preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates: perpetualGate.candidates })
     : null;
 
+  if (upstreamClaim && !scheduledPreflight?.serverCheckout) {
+    return skipped('upstream-claim-preflight', { reason: 'upstream-claim-preflight', remedy: 'Upstream contribution needs an individually verified non-epic issue and the built-in claim prompt.' });
+  }
   const { promptTemplate, promptComposed } = await resolveImprovementPromptTemplate({
     app, taskType, promptTaskType, promptKeyForBody, metadata, hookPrompt,
     scheduledPreflight, scheduledClaimPolicy, forgeClaim, getTaskPrompt, getStagePrompt,
   });
 
+  if (upstreamClaim && !promptComposed) return skipped('upstream-claim-preflight', { reason: 'custom-claim-prompt', remedy: 'Use the built-in claim prompt for upstream contributions.' });
   // reference-watch: dynamically inject {referenceData} — a Markdown chunk
   // describing each ref configured on the app + commits since lastReviewedSha.
   const referenceWatch = await resolveReferenceWatchBlock(app, taskType);
@@ -574,10 +582,11 @@ async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata,
       const actionsIssue = tracker === 'github' && [candidate.author, preflight.issueAuthor].some(matchesGithubActionsIssueLogin);
       const trustedAuthor = !actionsIssue && (authorFilter !== 'any'
         || Boolean(preflight.issueAuthor && preflight.forgeContext?.me && preflight.issueAuthor === preflight.forgeContext.me.toLowerCase()));
+      if (app.contributionMode === 'upstream' && preflight.epic) continue;
       return {
         target: targetRef,
         epic: preflight.epic === true,
-        serverCheckout: preflight.epic !== true && trustedAuthor,
+        serverCheckout: preflight.epic !== true && (trustedAuthor || app.contributionMode === 'upstream'),
         issueContext: preflight.issueContext || null,
         forgeContext: preflight.forgeContext || null,
         commentsClear: preflight.commentsClear === true,

@@ -267,7 +267,7 @@ export function classifyBlockedIssues(blocked, stateByNumber) {
  */
 export async function gatherBlockedIssueState(repoPath, { app = null } = {}) {
   const target = app
-    ? (await resolveAppForgeTarget(app, { repoPath })).target
+    ? (await resolveAppForgeTarget(app, { repoPath, purpose: 'issue' })).target
     : await resolveRepoForgeTarget(repoPath);
   if (!target) return null;
 

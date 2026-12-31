@@ -246,7 +246,7 @@ export async function filePersistentMindIssue(args) {
   // is exactly how a transient `gh` blip files the same issue twice — so an
   // unreadable tracker refuses the file rather than proceeding blind.
   const existing = await listAppIssues(app);
-  if (existing.transient) {
+  if (existing.transient || (app.contributionMode === 'upstream' && (existing.fullName !== app.fullName || existing.apiHost !== app.apiHost))) {
     return { ok: false, error: `Could not read the existing ${app.forge} issues to check for duplicates (${existing.reason}); nothing was filed` };
   }
   // Scrubbed BEFORE the duplicate check, not just before the create: the title
@@ -271,7 +271,7 @@ export async function filePersistentMindIssue(args) {
   }
 
   const profile = normalizePersistentMindProfile(root.config?.persistentMindProfile);
-  const labels = [
+  const labels = app.contributionMode === 'upstream' ? [] : [
     PERSISTENT_MIND_ISSUE_LABEL,
     ...forgeIssueLabels({
       cli,

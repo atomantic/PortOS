@@ -38,14 +38,14 @@ export async function resolveBlockedClaimIssues(task, app, agent, observedBranch
   }
   if (!numbers.size) return [];
   const repoPath = expandHome(app.repoPath);
-  const resolved = await resolveAppForgeTarget(app, { repoPath });
+  const resolved = await resolveAppForgeTarget(app, { repoPath, ...(app.contributionMode === 'upstream' ? { purpose: 'issue' } : {}) });
   if (resolved.tracker !== resolved.target?.forge) return [];
   const repo = issueRepo(resolved.target);
   if (!repo) return [];
   // A recorded checkout can still point at an earlier repo after the app moves.
   sourcePaths.delete(repoPath);
   for (const source of sourcePaths) {
-    const historical = await resolveAppForgeTarget(app, { repoPath: source });
+    const historical = await resolveAppForgeTarget(app, { repoPath: source, ...(app.contributionMode === 'upstream' ? { purpose: 'issue' } : {}) });
     if (historical.tracker !== historical.target?.forge || issueRepo(historical.target) !== repo) return [];
   }
   return [...numbers].sort((a, b) => a - b).map(number => ({ number, repo }));
@@ -62,7 +62,7 @@ export async function stampBlockedClaimIssue(task, taskUpdate, agent, observedBr
 export async function isBlockedClaimIssueClosed(app, issue) {
   if (!app?.repoPath || !isIssueNumber(issue?.number) || typeof issue.repo !== 'string') return false;
   const repoPath = expandHome(app.repoPath);
-  const { tracker, target } = await resolveAppForgeTarget(app, { repoPath });
+  const { tracker, target } = await resolveAppForgeTarget(app, { repoPath, ...(app.contributionMode === 'upstream' ? { purpose: 'issue' } : {}) });
   // A changed app remote cannot use a similarly numbered issue to settle old work.
   if (tracker !== target?.forge || issueRepo(target) !== issue.repo) return false;
   const number = String(issue.number);

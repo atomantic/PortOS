@@ -244,7 +244,7 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
   const inboxIssue = task.metadata?.githubIssueClaim;
   if (inboxIssue) {
     const { resolveAppForgeTarget } = await import('../../lib/workTracker.js');
-    const { tracker, target } = resolvedApp ? await resolveAppForgeTarget(resolvedApp, { repoPath: sourceWorkspace }) : {};
+    const { tracker, target } = resolvedApp ? await resolveAppForgeTarget(resolvedApp, { repoPath: sourceWorkspace, ...(resolvedApp.contributionMode === 'upstream' ? { purpose: 'issue' } : {}) }) : {};
     if (tracker !== 'github' || !matchesNotificationIssueRepository(target, inboxIssue)
       || String(task.metadata.claimTarget) !== String(inboxIssue.number)) {
       const reason = 'The managed app no longer points to the GitHub issue requested in the inbox. Restore the repository and tracker or queue the claim again.';

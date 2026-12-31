@@ -143,8 +143,16 @@ async function preparePlanOnlyTask(taskData, knownApp = null) {
     );
   }
   if (!app || !trackerInfo) return taskData;
-  const target = await resolveManagedAppIssueTarget(app, taskData.issueTarget || 'upstream').catch(() => null);
-  const targetPrompt = issueTargetInstructions(target, target?.forge || trackerInfo.resolved);
+  let target;
+  if (app.contributionMode === 'upstream') {
+    const { resolveAppContributionTarget } = await import('../services/managedAppRepositories.js');
+    const verified = await resolveAppContributionTarget(app);
+    target = taskData.issueTarget === 'origin' ? verified.origin : verified.upstream;
+  } else {
+    target = await resolveManagedAppIssueTarget(app, taskData.issueTarget || 'upstream').catch(() => null);
+  }
+  const targetPrompt = issueTargetInstructions(target, target?.forge || trackerInfo.resolved)
+    + (app.contributionMode === 'upstream' && target.role === 'upstream' ? '\n\nDo not create or change labels, assign or edit existing issues, or close upstream issues. File only the authorized new issue; if insufficient permissions, report the failure without falling back to origin.' : '');
   return { ...taskData, prompt: [taskData.prompt, targetPrompt].filter(Boolean).join('\n\n') };
 }
 
@@ -334,6 +342,9 @@ router.post('/tasks/slashdo', asyncHandler(async (req, res) => {
   // the catalog.
   const { useWorktree, openPR, worktreeChangesExpected } = workflow.settings;
   let shape;
+  if (appObj.contributionMode === 'upstream' && command === 'replan' && !target) {
+    throw new ServerError('Select a single upstream issue to replan. Backlog replan can perform privileged upstream edits and is not available in contribution mode.', { status: 400, code: 'UPSTREAM_REPLAN_TARGET_REQUIRED' });
+  }
   if (command === 'replan' && target) {
     // `replan` + a pinned issue is the Issues tab's Replan button, the same
     // command/target pairing `next` uses for a pinned claim: a SECOND model

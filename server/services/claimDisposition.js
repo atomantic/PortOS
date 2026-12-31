@@ -339,7 +339,7 @@ async function resolveClaimContext(task, agent) {
   const source = agent.metadata?.sourceWorkspace || agent.metadata?.workspacePath;
   if (!app?.repoPath || typeof source !== 'string'
     || resolve(expandHome(app.repoPath)) !== resolve(source)) return unverified('repository-binding-unverified');
-  const { tracker, target } = await resolveAppForgeTarget(app);
+  const { tracker, target } = await resolveAppForgeTarget(app, { purpose: 'issue' });
   if (!['github', 'gitlab'].includes(tracker) || target?.forge !== tracker || !target?.fullName?.includes('/')) {
     return unverified('tracker-unsupported');
   }

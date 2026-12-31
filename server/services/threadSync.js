@@ -32,7 +32,7 @@ async function runSync({ appId, pinned }) {
   const { execGh, ensureForgeReachable } = await import('./github/github.js');
   const app = await getAppById(appId);
   if (!app) throw new ServerError('App not found', { status: 404, code: 'NOT_FOUND' });
-  const { tracker, target } = await resolveAppForgeTarget(app);
+  const { tracker, target } = await resolveAppForgeTarget(app, { purpose: 'issue' });
   if (tracker !== 'github' || target?.forge !== 'github') {
     throw new ServerError('Select an app whose work tracker is GitHub', {
       status: 400, code: 'UNSUPPORTED_TRACKER',

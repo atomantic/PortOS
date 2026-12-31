@@ -649,7 +649,7 @@ async function getGitlabState(repoPath, fullName) {
 async function getForgeState(repoPath, app = null) {
   // repoPath stays authoritative over app.repoPath: the app is here for its `workTracker` pin.
   const target = app
-    ? (await resolveAppForgeTarget(app, { repoPath })).target
+    ? (await resolveAppForgeTarget(app, { repoPath, purpose: 'issue' })).target
     : await resolveRepoForgeTarget(repoPath);
   if (!target) return null;
   if (target.forge === 'github') return getGithubState(repoPath, target, app);

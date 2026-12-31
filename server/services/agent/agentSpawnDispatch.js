@@ -362,7 +362,7 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
   const claimFlowTask = isClaimFlowTask(task);
   const [forgeTarget, primaryCheckoutBaseline, auditSourceEvidence] = await Promise.all([
     resolvedApp
-      ? resolveAppForgeTarget(resolvedApp, { repoPath: workspacePath }).then(r => r.target)
+      ? resolveAppForgeTarget(resolvedApp, { repoPath: workspacePath, ...(claimFlowTask && resolvedApp.contributionMode === 'upstream' ? { purpose: 'issue' } : {}) }).then(r => r.target)
       : resolveRepoForgeTarget(workspacePath),
     sourceWorkspace ? capturePrimaryCheckoutState(sourceWorkspace) : null,
     isAuditTaskType(resolveTaskHookType(task)) ? captureAuditSourceEvidence(workspacePath) : null,
@@ -459,7 +459,9 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
     const markers = inboxIssue
       ? markAppIssueClaimed(resolvedApp, issueNumber, { inboxIssue, inboxEnv: d.notificationAuth.env })
       : markAppIssueClaimed(resolvedApp, issueNumber);
-    await markers.catch(error => {
+    await markers.then(result => {
+      if (result?.localOnly) emitLog('info', `Claim for upstream issue ${issueNumber} is local only; no upstream markers written.`, { agentId, taskId: task.id });
+    }).catch(error => {
       emitLog('warn', `⚠️ Claim markers for issue ${issueNumber} were not set: ${error.message}`, { agentId, taskId: task.id });
     });
   }
