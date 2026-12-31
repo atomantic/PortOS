@@ -642,6 +642,11 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
  */
 export async function reconcile(repoPath, options) {
   try {
+    if (options?.appId) {
+      const { getAppById } = await import('./apps.js');
+      const app = await getAppById(options.appId);
+      if (app?.contributionMode === 'upstream') throw new Error('Branch reconciliation is held for upstream contributions: the fork runtime and unmerged contribution branches are preserved.');
+    }
     return await reconcileBranches(repoPath, options);
   } finally {
     // A pass can clean up local branches before a later step fails.

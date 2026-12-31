@@ -774,6 +774,13 @@ async function readAppPendingMergeBranches(appId) {
 export async function syncRepo(repo, { activeAgentIds = new Set() } = {}) {
   const { repoPath, appId = null, name = repoPath, actions = {}, forgeAccount = null } = repo;
   const base = { appId, name, repoPath, performed: [], escalations: [] };
+  if (appId) {
+    const { getAppById } = await import('./apps.js');
+    const app = await getAppById(appId);
+    if (app?.contributionMode === 'upstream') return {
+      ...base, escalations: [{ kind: ESCALATION_KINDS.SCAN_FAILED, detail: 'Automatic repository sync is held for upstream contribution mode; the fork runtime checkout is left unchanged.' }],
+    };
+  }
 
   if (!repoPath || !existsSync(repoPath)) {
     return { ...base, missing: true, escalations: [{ kind: ESCALATION_KINDS.SCAN_FAILED, detail: `repo path does not exist: ${repoPath || '(unset)'}` }] };

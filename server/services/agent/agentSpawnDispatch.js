@@ -232,7 +232,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     ? await import('../privateSecurityAssessment.js').then(({ preparePrivateSecurityAssessment }) => preparePrivateSecurityAssessment(task, provider, selectedModel))
     : null;
   const promptTrace = {};
-  const promptTask = notificationBrief?.promptTask || task;
+  const promptTask = notificationBrief?.promptTask && !task.metadata?.contributionExecution ? notificationBrief.promptTask : task;
   let stitchPrompt = null;
   if (stitchEvaluation) {
     try {

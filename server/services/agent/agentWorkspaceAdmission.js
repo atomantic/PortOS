@@ -51,6 +51,7 @@ export const WORKTREE_BUSY_MAX_ATTEMPTS = 5;
  * PR's own tests, so it may only attach at the head PortOS screened.
  */
 export function resolveTaskPinnedHead(metadata) {
+  if (metadata?.contributionFollowUp) return metadata.contributionFollowUp.headSha || '';
   if (!isTruthyMeta(metadata?.prRemediationFollowUp)) return null;
   return typeof metadata.prRemediationHeadSha === 'string' ? metadata.prRemediationHeadSha.trim() : '';
 }
@@ -63,6 +64,7 @@ export function resolveTaskPinnedHead(metadata) {
 export async function refusePinnedAttach(task, workspacePath, reason) {
   emitLog('warn', `🌳 ${reason}`, { taskId: task.id });
   await blockTask(task, reason, 'pr-head-moved');
+  if (task.metadata?.contributionFollowUp) return { outcome: 'blocked', reason };
   const { handBackPrRemediation } = await import('../prRemediationFollowUp.js');
   await handBackPrRemediation({ task, workspacePath }).catch(err => {
     emitLog('warn', `Could not hand back the PR for task ${task.id}: ${err.message}`, { taskId: task.id });

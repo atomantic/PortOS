@@ -202,6 +202,15 @@ async function probeWorktreePr(context, success) {
 
 async function runCleanupAgentWorktree(agentId, success, options = {}) {
   const context = await worktreeCleanupContext(agentId, options);
+  if (context.agentState?.metadata?.contributionExecution || options.originalTask?.metadata?.contributionExecution) {
+    const receipt = context.agentState?.metadata?.contributionPullRequest;
+    if (success && context.isWorktree && receipt?.headSha && receipt.branch === context.worktreeBranch) {
+      // Exact published head permits removal of the clean checkout only, not its branch.
+      const { removeWorktree } = await import('../worktree/remove.js');
+      await removeWorktree(agentId, context.sourceWorkspace, context.worktreeBranch, { publishedPrHead: receipt.headSha }).catch(() => null);
+    }
+    return [];
+  }
   if (context.githubCiWaitRequested && context.taskId) {
     const held = await getTaskById(context.taskId);
     const recovery = held?.metadata?.taskOutcome?.recovery;

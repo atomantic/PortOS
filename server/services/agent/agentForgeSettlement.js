@@ -297,7 +297,7 @@ async function verifyForgeReportedOutcome(ctx) {
   const forge = await reconcileForgeReportedOutcome({
     agentId, task, workspacePath, finalSummary,
     summarize: !terminatedByUser && !isPrivateSecurityTask(task),
-    reviewEligible: forgeVerifiable, claimEligible: forgeVerifiable, handoffEligible: forgeVerifiable,
+    reviewEligible: forgeVerifiable && !task.metadata?.contributionExecution, claimEligible: forgeVerifiable && !task.metadata?.contributionExecution, handoffEligible: forgeVerifiable && !task.metadata?.contributionExecution,
   });
   const { reportedCompletion, reportedOutcome: reportedTaskOutcome, mergedReviewFollowUp, claimDisposition, deliveryHeld } = forge;
   const settled = await settleReportedExecution({
@@ -327,7 +327,9 @@ async function verifyForgePrEvidence(ctx, reportedSuccess) {
   // A THROW here is not a verdict — fall back to the reported outcome rather
   // than manufacturing a failure out of a check that never ran, and say so by
   // NAME so the ledger gate below doesn't have to infer it from an empty result.
-  const noChangeAudit = !terminatedByUser && reportedSuccess && permitsNoChangeCompletion(task);
+  const agent = task.metadata?.contributionExecution ? await getAgentRecord(agentId).catch(() => null) : null;
+  const contribution = agent?.metadata?.contributionExecution || task.metadata?.contributionExecution;
+  const noChangeAudit = !contribution && !terminatedByUser && reportedSuccess && permitsNoChangeCompletion(task);
   // The agent's own completion summary — the sentinel text when one was
   // ingested, the transcript tail otherwise. The PR check reads it for exactly
   // one purpose: recognizing the stand-down a parallel claim produces ("the
@@ -337,7 +339,22 @@ async function verifyForgePrEvidence(ctx, reportedSuccess) {
   const agentSummary = terminatedByUser ? null : extractFinalSummary(outputBuffer);
   const primaryPrObservation = terminatedByUser
     ? prObservation(PR_OBSERVATION.SKIPPED)
-    : await observePrClaim({ task, workspacePath, success: reportedSuccess, prExpected, agentSummary })
+    : contribution
+      ? await (async () => {
+        if (!reportedSuccess) return prObservation(PR_OBSERVATION.SKIPPED);
+        try {
+          if (!agent?.metadata?.contributionExecution) throw new Error('Missing durable contribution provenance.');
+          const { publishContribution } = await import('./upstreamContributionDelivery.js');
+          const receipt = await publishContribution({ task, pin: agent.metadata.contributionExecution, workspacePath, agentId });
+          if (receipt.empty) return prObservation(PR_OBSERVATION.EMPTY_BRANCH, { branch: receipt.branch });
+          await updateAgent(agentId, { metadata: { contributionPullRequest: receipt, publishedPrUrl: receipt.url } });
+          return prObservation(PR_OBSERVATION.VERIFIED_CLAIM, { branch: receipt.branch, url: receipt.url, detail: 'OPEN' });
+        } catch (error) {
+          emitLog('warn', `Upstream contribution held for ${agentId}: ${error.message}`, { agentId });
+          return prObservation(PR_OBSERVATION.FORGE_UNAVAILABLE, { branch: contribution.assignedBranch, detail: error.message });
+        }
+      })()
+      : await observePrClaim({ task, workspacePath, success: reportedSuccess, prExpected, agentSummary })
       .catch(err => {
         emitLog('warn', `⚠️ PR verification failed for ${agentId}: ${err.message}`, { agentId });
         return prObservation(PR_OBSERVATION.CHECK_THREW);
