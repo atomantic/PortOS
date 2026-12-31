@@ -22,6 +22,7 @@ import {
 import {
   getMemoryItems,
   isMemoryItemDue,
+  partitionCausalMemoryItems,
   summarizeDelayedRecall,
   MASTERY_TARGET_ACCURACY,
 } from './meatspacePostMemory.js';
@@ -976,10 +977,17 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
   const configAvailable = Boolean(
     resolvedPostConfig && typeof resolvedPostConfig === 'object' && resolvedPostConfig.status !== 'unavailable',
   );
-  const memoryAvailable = Array.isArray(memoryItems) && configAvailable;
-  const enabledMemoryItems = memoryAvailable
-    ? memoryItems.filter((it) => isMemoryItemEnabled(resolvedPostConfig, it.id))
+  const causalMemoryItems = Array.isArray(memoryItems)
+    ? partitionCausalMemoryItems(memoryItems, atDate).causalItems
     : null;
+  const memoryAvailable = Array.isArray(causalMemoryItems) && configAvailable;
+  const enabledMemoryItems = memoryAvailable
+    ? causalMemoryItems.filter((it) => isMemoryItemEnabled(resolvedPostConfig, it.id))
+    : null;
+  const enabledMemoryPartition = memoryAvailable
+    ? partitionCausalMemoryItems(enabledMemoryItems, atDate)
+    : null;
+  const memoryHistoricalStatus = enabledMemoryPartition?.historicalStatus ?? null;
   // Skill re-verification retention state (issue #2096): per-skill fresh / due /
   // needs-refresh + a 90-day retention %. Empty on fresh installs (nothing
   // tracked until the first skill is mastered).
@@ -1034,7 +1042,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
       cognitive: cognitiveProgress,
       morse: morseProgress,
       memoryItems: memoryAvailable
-        ? enabledMemoryItems.map(it => ({
+        ? enabledMemoryPartition.reconstructableItems.map(it => ({
           id: it.id,
           title: it.title,
           overallPct: it.mastery?.overallPct ?? 0,
@@ -1042,7 +1050,8 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
           dueCount: isMemoryItemDue(it, atDate) ? 1 : 0,
         }))
         : null,
-      memoryStoredCount: Array.isArray(memoryItems) ? memoryItems.length : null,
+      memoryStoredCount: Array.isArray(causalMemoryItems) ? causalMemoryItems.length : null,
+      ...(memoryHistoricalStatus ? { memoryStatus: memoryHistoricalStatus } : {}),
       reviews,
       delayedRecall: memoryAvailable ? summarizeDelayedRecall(enabledMemoryItems, atDate, 30) : null,
       delayedRecall90: memoryAvailable ? summarizeDelayedRecall(enabledMemoryItems, atDate, 90) : null,
