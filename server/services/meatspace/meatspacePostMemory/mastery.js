@@ -264,13 +264,13 @@ export function isMemorySpotCheckDue(item, now = new Date()) {
   return Number.isFinite(dueMs) && dueMs <= now.getTime();
 }
 
-function statForRecallResult(item, result, defaultChunkId = null) {
+function resolveRecallUnit(item, result, defaultChunkId = null) {
   if (result?.element && item?.mastery?.elements?.[result.element]) {
-    return item.mastery.elements[result.element];
+    return { key: `element:${result.element}`, stat: item.mastery.elements[result.element] };
   }
   const chunkId = result?.chunkId || defaultChunkId;
   if (chunkId && item?.mastery?.chunks?.[chunkId]) {
-    return item.mastery.chunks[chunkId];
+    return { key: `chunk:${chunkId}`, stat: item.mastery.chunks[chunkId] };
   }
   return null;
 }
@@ -339,15 +339,18 @@ function isDelayedMasteredStat(item, stat, now) {
 /**
  * Filter a due item's results to first-attempt reviews of already-mastered
  * chunks or elements that have waited at least 24 hours since last review.
- * Multi-element results (`result.elements`) attribute eligible outcomes per
- * mastered element using `resolveElementOutcomes` so missing an unmastered
- * element on the same line does not fail a recalled mastered element, drop any
- * inherited whole-line `wordCredit` on the synthetic per-element evidence
- * (while preserving `hintUsed`), and fall back to the chunk only when no
- * element on the line is eligible (avoiding double-counting the chunk).
+ * Each mastered element or chunk is counted at most once on its first unprimed
+ * appearance in the batch. Multi-element results (`result.elements`) attribute
+ * eligible outcomes per mastered element using `resolveElementOutcomes` so
+ * missing an unmastered element on the same line does not fail a recalled
+ * mastered element, drop any inherited whole-line `wordCredit` on the synthetic
+ * per-element evidence (while preserving `hintUsed`), and fall back to the
+ * chunk only when no element on the line is eligible (avoiding double-counting
+ * the chunk).
  */
 export function collectDelayedRecallResults(item, results, now = new Date(), defaultChunkId = null) {
   const delayed = [];
+  const seenUnits = new Set();
   for (const result of Array.isArray(results) ? results : []) {
     if (!result || result.retry === true) continue;
 
@@ -357,6 +360,9 @@ export function collectDelayedRecallResults(item, results, now = new Date(), def
       if (eligibleElements.length > 0) {
         const { wordCredit: _lineWordCredit, ...elementBase } = result;
         for (const [sym, recalled] of eligibleElements) {
+          const unitKey = `element:${sym}`;
+          if (seenUnits.has(unitKey)) continue;
+          seenUnits.add(unitKey);
           delayed.push({ ...elementBase, element: sym, correct: recalled });
         }
         continue;
@@ -364,13 +370,18 @@ export function collectDelayedRecallResults(item, results, now = new Date(), def
       const chunkId = result.chunkId || defaultChunkId;
       const chunkStat = chunkId ? item?.mastery?.chunks?.[chunkId] : null;
       if (isDelayedMasteredStat(item, chunkStat, now)) {
-        delayed.push(result);
+        const unitKey = `chunk:${chunkId}`;
+        if (!seenUnits.has(unitKey)) {
+          seenUnits.add(unitKey);
+          delayed.push(result);
+        }
       }
       continue;
     }
 
-    const stat = statForRecallResult(item, result, defaultChunkId);
-    if (isDelayedMasteredStat(item, stat, now)) {
+    const unit = resolveRecallUnit(item, result, defaultChunkId);
+    if (unit && isDelayedMasteredStat(item, unit.stat, now) && !seenUnits.has(unit.key)) {
+      seenUnits.add(unit.key);
       delayed.push(result);
     }
   }
