@@ -120,6 +120,9 @@ fork relationship, repository identities, authenticated push access or branch.
 
 The runtime checkout (including a fork-specific deployment branch) is separate
 from contribution work. Issue reads, plans and claims use the canonical upstream;
+PortOS announces an upstream issue claim with a verified comment from the configured
+forge account, not an upstream label or assignment. It updates its own comment when
+it submits a pull request or stops work, leaving the history on the issue.
 a contribution worktree starts from the freshly fetched upstream default branch,
 not from the runtime branch. PortOS pushes a feature branch only to the fork and
 opens the contribution against upstream. The contribution is handed off to the

@@ -1484,6 +1484,19 @@ describe('verified upstream claim detection', () => {
     expect(prCall[1].join(' ')).toContain('friend');
     expect(prCall[1].join(' ')).toContain('widget');
   });
+  it('skips upstream claims in listed comments before applying the candidate cap', async () => {
+    resolveContribution.mockResolvedValueOnce({ origin: { repoSpec: 'github.com/acme/widget', repositoryId: 1 }, upstream: { ...upstream, repositoryId: 2 } });
+    const occupied = Array.from({ length: 6 }, (_, i) => ({
+      number: i + 1, title: 'Claimed', labels: [], assignees: [],
+      comments: [{ body: 'I am working on a pull request for this issue now.\n\n<!-- portos-claim:v1:11111111-1111-1111-1111-111111111111:active -->' }],
+    }));
+    routeSpawn({ 'gh issue': { stdout: JSON.stringify([...occupied, { number: 8, title: 'Available', labels: [], assignees: [], comments: [] }]) },
+      'gh pr': { stdout: '[]' }, 'git branch': { stdout: '' } });
+    const result = await detectGithubIssues(app, { issueAuthorFilter: 'any' });
+    expect(result.candidates.map(c => c.number)).toEqual([8]);
+    expect(result.inFlightCount).toBe(6);
+    expect(spawn.mock.calls.find(([cmd, args]) => cmd === 'gh' && args[0] === 'issue')[1].join(' ')).toContain(',comments');
+  });
   it('does not switch the configured issue preload to a different verified upstream', async () => {
     const origin = { repoSpec: 'github.com/acme/widget', repositoryId: 1 };
     resolveContribution.mockResolvedValueOnce({ origin, upstream: { ...upstream, repositoryId: 3 } });

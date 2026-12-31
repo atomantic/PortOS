@@ -7,6 +7,7 @@ export const COMPLETION_RECEIPT_VERSION = 1;
 export const COMPLETION_STAGE = Object.freeze({
   AUDIT_TASK: 'auditTask',
   SENTINEL: 'sentinel',
+  UPSTREAM_CLAIM: 'upstreamClaim',
   JIRA: 'jira',
   NOTIFICATION: 'notification',
   PIPELINE: 'pipeline',

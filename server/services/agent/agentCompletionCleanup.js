@@ -457,6 +457,15 @@ async function performCompletionCleanupSteps(context, onStepError) {
   if (['completed', 'failed'].includes(state?.status)) {
     await runStep(COMPLETION_STAGE.SENTINEL, 'Completion sentinel removal', () => removeCompletionSentinel(context), true);
   }
+  if (state?.metadata?.upstreamClaimReceipt && state.metadata.upstreamClaimSettled !== true) {
+    // Editing our exact marker is readback-idempotent, unlike opening another
+    // PR or posting another comment. Retain the normal cleanup replay if the
+    // forge is temporarily unreachable; never re-run agent work to settle it.
+    await runStep(COMPLETION_STAGE.UPSTREAM_CLAIM, 'Upstream claim settlement', async () => {
+      const { settleAgentUpstreamClaim } = await import('./agentUpstreamClaim.js');
+      if (!await settleAgentUpstreamClaim(state, context.task)) throw new Error('upstream-claim-settlement-unverified');
+    }, true);
+  }
   const deliveryContext = context;
   await runStep(COMPLETION_STAGE.JIRA, 'JIRA hand-off', () => {
     if (context.task?.metadata?.jiraTicketId && state?.metadata?.checkoutCapture?.status === 'pending') throw new Error(CHECKOUT_CAPTURE_PENDING);

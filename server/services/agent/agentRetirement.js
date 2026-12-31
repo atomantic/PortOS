@@ -192,6 +192,9 @@ async function recordRetiredAgent(state, { exitCode, duration, errorMessage, age
   if (!recoveryUpdate && isStitchEvaluationTask(agent)) await import('../stitchBrowser/evaluationTask.js')
     .then(({ releaseDeadStitchEvaluationPrompt }) => releaseDeadStitchEvaluationPrompt(agent))
     .catch(err => emitLog('warn', `Failed to release dead Stitch prompt claim: ${err.message}`, { taskId: agent.taskId }));
+  if (agent.metadata?.upstreamClaimReceipt) {
+    await import('./agentUpstreamClaim.js').then(({ settleAgentUpstreamClaim }) => settleAgentUpstreamClaim(agent, task));
+  }
   await completeAgent(agent.id, {
     success: effectiveSuccess,
     executionSuccess,

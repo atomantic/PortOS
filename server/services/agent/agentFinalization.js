@@ -291,6 +291,15 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
   if (prerequisiteTaskResult?.error || prerequisiteTaskResult?.statusChanged) {
     throw new Error('Delivery prerequisite task ownership changed before completion');
   }
+  // Settle a verified upstream intention while the run's durable record is
+  // still recoverable. If the process died before here, retirement does the
+  // same idempotent readback against the exact recorded comment.
+  if (task.metadata?.contributionExecution && task.metadata?.claimServerCheckout) {
+    const upstreamClaimAgent = await getAgentRecord(agentId).catch(() => null);
+    if (upstreamClaimAgent?.metadata?.upstreamClaimReceipt) {
+      await import('./agentUpstreamClaim.js').then(({ settleAgentUpstreamClaim }) => settleAgentUpstreamClaim(upstreamClaimAgent, task));
+    }
+  }
   await completeAgent(agentId, {
     ...completionRecord({
       task, verdict: deliveryVerdict, hookResult, executionInterruption,
@@ -353,7 +362,7 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
     && taskUpdate.status !== 'pending'
     && (taskOutcome?.status === 'no-action-needed'
       || (taskUpdate.status === 'blocked' && prEvidence.branchProvenEmpty === true));
-  if (unusedServerClaim && task.metadata?.app) {
+  if (unusedServerClaim && !task.metadata?.contributionExecution && task.metadata?.app) {
     const resolvedApp = await getAppDataForTask(task).catch(() => null);
     if (resolvedApp) {
       await import('../appIssues.js')
