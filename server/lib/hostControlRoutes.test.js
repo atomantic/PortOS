@@ -387,6 +387,27 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('GET', '/api/writers-room/works/example')).toBe(false);
   });
 
+  it('gates uncached PDF export GET routes on GET and HEAD while keeping sibling reads open', () => {
+    for (const [path, route] of [
+      ['/api/decks/00000000-0000-4000-8000-000000000001/print.pdf', 'GET /api/decks/:id/print.pdf'],
+      ['/api/tabletop/00000000-0000-4000-8000-000000000001/print.pdf', 'GET /api/tabletop/:id/print.pdf'],
+      ['/api/pipeline/series/00000000-0000-4000-8000-000000000001/seasons/00000000-0000-4000-8000-000000000002/volume.pdf', 'GET /api/pipeline/series/:id/seasons/:seasonId/volume.pdf'],
+      ['/api/pipeline/issues/00000000-0000-4000-8000-000000000001/comic.pdf', 'GET /api/pipeline/issues/:id/comic.pdf'],
+      ['/api/pipeline/series/00000000-0000-4000-8000-000000000001/export/interior.pdf', 'GET /api/pipeline/series/:id/export/interior.pdf'],
+    ]) {
+      expect(hostControlGetRouteFor('GET', path), path).toBe(route);
+      expect(isHostControlRoute('GET', path), path).toBe(true);
+      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
+      expect(isHostControlRoute('OPTIONS', path), path).toBe(false);
+    }
+    expect(isHostControlRoute('GET', '/api/decks')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/decks/00000000-0000-4000-8000-000000000001')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/tabletop')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/tabletop/00000000-0000-4000-8000-000000000001')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/pipeline/series')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/pipeline/series/00000000-0000-4000-8000-000000000001')).toBe(false);
+  });
+
   it('gates Video Timeline waveform on GET and HEAD while keeping other timeline reads open', () => {
     const path = '/api/video-timeline/waveform';
     expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/video-timeline/waveform');
