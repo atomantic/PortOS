@@ -70,6 +70,8 @@ describe('Film audio sources (#25167)', () => {
       const normalize = await screen.findByLabelText('Normalize');
       expect(read).toHaveBeenCalledWith('/data/music/scratch.wav', expect.objectContaining({ mode: 'same-origin' }));
       const player = screen.getByLabelText('Review recording');
+      // The preview URL is set by an effect, which can run after the review controls first appear.
+      await waitFor(() => expect(player.src).toMatch(/^blob:/));
       const raw = player.src;
       fireEvent.click(normalize);
       fireEvent.click(screen.getByLabelText('Clean up'));
