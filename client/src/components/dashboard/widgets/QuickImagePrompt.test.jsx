@@ -2,13 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { __resetInstanceFeatureCache } from '../../../hooks/useInstanceFeatures.js';
-import { __resetRenderPracticeOfferCache } from '../../meatspace/post/RenderPracticeOffer.jsx';
+import RenderPracticeOffer, { __resetRenderPracticeOfferCache } from '../../meatspace/post/RenderPracticeOffer.jsx';
 import QuickImagePrompt from './QuickImagePrompt';
-import CosDashboardWidget from './CosDashboardWidget.jsx';
 
 // generateImage + listUniverseStyles are the only network calls; MediaJobThumb
 // subscribes to sockets (irrelevant here) so stub it with a controllable onStatus bridge.
-const { generateImage, listUniverseStyles, postMock, mockUseSocketResource, thumbBridge } = vi.hoisted(() => ({
+const { generateImage, listUniverseStyles, postMock, thumbBridge } = vi.hoisted(() => ({
   generateImage: vi.fn(),
   listUniverseStyles: vi.fn(),
   postMock: {
@@ -16,7 +15,6 @@ const { generateImage, listUniverseStyles, postMock, mockUseSocketResource, thum
     getPostStats: vi.fn(),
     reportPostFunnelStep: vi.fn(),
   },
-  mockUseSocketResource: vi.fn(),
   thumbBridge: { onStatus: null },
 }));
 vi.mock('../../../services/apiImageVideo.js', () => ({
@@ -34,15 +32,6 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
 }));
 vi.mock('../../../services/apiPostFunnel.js', () => ({
   reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
-}));
-vi.mock('../../../hooks/useSocketResource', () => ({
-  useSocketResource: (...args) => mockUseSocketResource(...args),
-}));
-vi.mock('../../../services/apiAgents.js', () => ({
-  getCosQuickSummary: vi.fn(),
-  getCosLearningSummary: vi.fn(),
-  getCosRecentTasks: vi.fn(),
-  getCosActivityCalendar: vi.fn(),
 }));
 vi.mock('../../pipeline/MediaJobThumb', () => ({
   default: ({ onStatus }) => {
@@ -80,20 +69,6 @@ beforeEach(() => {
   listUniverseStyles.mockResolvedValue([]);
   postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
   postMock.getPostStats.mockResolvedValue({ completedToday: false });
-  mockUseSocketResource.mockReturnValue({
-    data: {
-      summary: {
-        today: { completed: 1, succeeded: 1, failed: 0, running: 1, timeWorked: '4m' },
-        queue: { total: 0, pendingApprovals: 0 },
-        status: { running: true, paused: false, lastEvaluation: '2026-07-13T10:00:00.000Z' },
-      },
-      learningSummary: { status: 'good', overallSuccessRate: 100, skipped: 0, totalCompleted: 1 },
-      recentTasks: { tasks: [], summary: { total: 0, succeeded: 0 } },
-      activityCalendar: { weeks: [], maxTasks: 1, summary: { totalTasks: 0, activeDays: 0, avgTasksPerActiveDay: 0 } },
-    },
-    loading: false,
-    error: null,
-  });
 });
 
 afterEach(() => {
@@ -217,11 +192,13 @@ describe('QuickImagePrompt — RenderPracticeOffer', () => {
     expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
   });
 
-  it('renders at most one RenderPracticeOffer when mounted alongside CosDashboardWidget', async () => {
+  it('renders at most one RenderPracticeOffer when mounted alongside another active render offer', async () => {
     render(
       <MemoryRouter initialEntries={['/']}>
         <QuickImagePrompt />
-        <CosDashboardWidget />
+        <div data-testid="sibling-render-offer">
+          <RenderPracticeOffer />
+        </div>
       </MemoryRouter>,
     );
     await waitFor(() => expect(listUniverseStyles).toHaveBeenCalled());
