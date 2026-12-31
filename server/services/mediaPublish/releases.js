@@ -8,6 +8,7 @@ import { query, withTransaction } from '../../lib/db.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { latestTimelineRenders, lastRenderOf } from '../../lib/video/timelineRenders.js';
+import { filmSourceAspect } from '../../lib/film/filmFrame.js';
 import { readHistorySnapshot } from '../videoGen/history.js';
 import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js';
 import { getProject, listProjects } from '../videoTimeline/local.js';
@@ -40,7 +41,9 @@ function present({ timeline, entry }, saved) {
   if (saved ? !savedFor(saved.source, entry) : !timeline) throw unavailable();
   const source = timeline ? sourceOf(timeline, entry) : orphanedSource(saved.source);
   const durationSec = entry.durationSec || (entry.fps > 0 && entry.numFrames > 0 ? entry.numFrames / entry.fps : null);
-  const aspectRatio = entry.width && entry.width === entry.height ? '1:1' : entry.width < entry.height ? '9:16' : '16:9';
+  // Read from the render's own dimensions, so later timeline edits never reframe an existing master.
+  const aspectRatio = filmSourceAspect(entry.width, entry.height) === '4:3' ? '4:3'
+    : entry.width && entry.width === entry.height ? '1:1' : entry.width < entry.height ? '9:16' : '16:9';
   return {
     ...(saved ?? defaults()), id: releaseId(entry), name: saved?.name ?? timeline.name,
     source, renderHistoryId: entry.id, status: 'complete',
