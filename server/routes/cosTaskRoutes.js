@@ -104,9 +104,9 @@ async function assertAssignableInstance(instanceId) {
 // letting the task block at spawn. A missing directory is left to the spawn-time
 // workspace validation, which has its own message.
 async function assertWorktreeCapableApp(taskData) {
-  if (!taskData.app || !(taskData.useWorktree || taskData.openPR)) return;
+  if (!taskData.app) return;
   const app = await getAppById(taskData.app);
-  if (!app?.repoPath || !existsSync(app.repoPath)) return app;
+  if (!(taskData.useWorktree || taskData.openPR) || !app?.repoPath || !existsSync(app.repoPath)) return app;
   if (!(await isRepo(app.repoPath))) {
     throw new ServerError(notGitRepoMessage(app.name || taskData.app), { status: 400, code: 'NOT_A_GIT_REPO' });
   }
@@ -411,7 +411,7 @@ router.post('/tasks/slashdo', asyncHandler(async (req, res) => {
     prompt,
     // Preserve the assembled claim body in the explicit durable slot too.
     // This keeps issue-page guidance attached if intake mapping changes.
-    ...(prompt ? { metadata: { prompt } } : {}),
+    metadata: { ...(prompt ? { prompt } : {}), contributionModeAtQueue: appObj.contributionMode === 'upstream' ? 'upstream' : 'origin' },
     slashdoCommand: shape.slashdoCommand,
     ...shape.taskMetadata,
     provider, model, effort,
@@ -482,6 +482,7 @@ router.post('/tasks', asyncHandler(async (req, res) => {
     taskData.prCompletion = resolveAppPrCompletion(app, taskData);
   }
   const preparedTask = await preparePlanOnlyTask(taskData);
+  if (app) preparedTask.metadata = { ...preparedTask.metadata, contributionModeAtQueue: app.contributionMode === 'upstream' ? 'upstream' : 'origin' };
   // A UI-queued investigation (#6043) goes through the SAME producer as an
   // auto-filed one, so it lands with the markers the shared machinery reads —
   // `metadata.isInvestigation` (recognized by `isInvestigationTask`, which is
