@@ -338,6 +338,8 @@ describe('runBackup lifecycle', () => {
     const proc = fakeProc();
     spawn.mockReturnValue(proc);
 
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'ambient-value');
+    vi.stubEnv('PORTOS_API_TOKEN', 'ambient-value');
     const pending = runBackup(destRoot, io, { excludePaths: ['/my-custom-dir/'] });
     await waitFor(() => spawn.mock.calls.length === 1, 'rsync spawn');
 
@@ -368,6 +370,9 @@ describe('runBackup lifecycle', () => {
     const [bin, args, opts] = spawn.mock.calls[0];
     expect(bin).toBe('rsync');
     expect(opts).toMatchObject({ shell: false, env: { LC_ALL: 'C' } });
+    expect(opts.env).not.toHaveProperty('PRIVACY_VAULT_KEY');
+    expect(opts.env).not.toHaveProperty('PORTOS_API_TOKEN');
+    vi.unstubAllEnvs();
     expect(args.slice(0, 3)).toEqual(['--archive', '--itemize-changes', '--progress']);
     // Source is PATHS.data with a trailing slash (copy contents, not the dir);
     // destination is the snapshot's data/ subdir.

@@ -44,6 +44,11 @@ function rawChildEnvs(source) {
   const scopes = [];
   const bindings = new Map();
   const within = (node, scope) => node.start >= scope.start && node.end <= scope.end;
+  const bind = (node, target, value) => {
+    const values = bindings.get(target.name) ?? [];
+    values.push({ scope: scopes.findLast(scope => within(node, scope)), value });
+    bindings.set(target.name, values);
+  };
   walkBabelAst(parseGuardSource(source), (node) => {
     if (node.type === 'Program' || node.type === 'BlockStatement' || node.params) scopes.push(node);
     if (node.type === 'VariableDeclarator' && node.init) {
@@ -51,18 +56,15 @@ function rawChildEnvs(source) {
       const targets = node.id.type === 'ObjectPattern'
         ? node.id.properties.filter(property => property.type === 'RestElement').map(property => property.argument)
         : [node.id];
-      for (const target of targets.filter(id => id.type === 'Identifier')) {
-        const values = bindings.get(target.name) ?? [];
-        const scope = scopes.findLast(scope => within(node, scope));
-        values.push({ scope, value: node.init });
-        bindings.set(target.name, values);
-      }
+      for (const target of targets.filter(id => id.type === 'Identifier')) bind(node, target, node.init);
     }
+    // Parameter and destructuring defaults: `(env = process.env)`, `({ env = process.env } = {})`.
+    if (node.type === 'AssignmentPattern' && node.left.type === 'Identifier') bind(node, node.left, node.right);
     if (node.type === 'CallExpression') calls.push(node);
   });
 
-  // Follow simple local aliases. Leave parameters and returned environments to
-  // the corresponding helper's child call or explicit options builder.
+  // Follow simple local aliases and defaults. Leave caller-supplied parameters and
+  // returned environments to the corresponding helper's child call or options builder.
   const resolve = (node) => {
     const binding = bindings.get(node.name)?.findLast(({ scope, value }) => (
       value.end < node.start && within(node, scope)
@@ -93,8 +95,9 @@ function rawChildEnvs(source) {
 
   const exposedEnvs = (node) => {
     if (node?.type === 'Identifier') return exposedEnvs(resolve(node));
-    // A conditional spread such as `...(cond ? { env } : {})` exposes its env in either branch.
+    // A conditional spread such as `...(cond ? { env } : {})` or `...(cond && { env })` exposes its env.
     if (node?.type === 'ConditionalExpression') return [...exposedEnvs(node.consequent), ...exposedEnvs(node.alternate)];
+    if (node?.type === 'LogicalExpression') return [...exposedEnvs(node.left), ...exposedEnvs(node.right)];
     if (node?.type !== 'ObjectExpression') return [];
     return node.properties.flatMap((property) => {
       if (property.type === 'SpreadElement') return exposedEnvs(property.argument);
@@ -151,6 +154,16 @@ it.each([
   ["execGlab(['api'], cwd, 1000, { env: process.env });", 'process.env'],
   ["runGitHubCli(['api'], 1000, { env: { ...process.env } });", '{ ...process.env }'],
 ])('rejects raw child environments in %s', (source, expression) => {
+  expect(rawChildEnvs(source)).toEqual([{ line: 1, expression }]);
+});
+
+it.each([
+  ["spawn('tool', [], { ...(process.env.DEBUG && { env: process.env }) });", 'process.env'],
+  ["const env = flag ? { ...process.env } : undefined; spawn('tool', [], { shell: false, ...(env && { env }) });", 'env'],
+  ["spawn('tool', [], { ...(flag ? { env: process.env } : {}) });", 'process.env'],
+  ["function run(cmd, env = process.env) { return execFile(cmd, [], { env }); }", 'env'],
+  ["const run = ({ env = process.env } = {}) => spawn('tool', [], { env: { ...env } });", '{ ...env }'],
+])('rejects a conditional or defaulted raw environment in %s', (source, expression) => {
   expect(rawChildEnvs(source)).toEqual([{ line: 1, expression }]);
 });
 
