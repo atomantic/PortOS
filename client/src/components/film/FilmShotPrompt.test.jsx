@@ -159,30 +159,50 @@ describe('Shot notes (#24996)', () => {
   });
 });
 
-describe('Poster on a still take (#25004)', () => {
+describe('Poster and take notes on a take (#25004)', () => {
   const still = { name: 'Take 1', filename: 'door.png', src: '/data/images/door.png', video: false };
   const panel = (props) => render(<FilmTakesPromptPanel workId="w" shot={shot} take={still} choices={[still]} shortfalls={new Map()}
     changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false} {...props} />);
 
-  it('offers Use as poster on a saved still and saves its filename', () => {
+  it('offers Use as poster on a saved still in the overflow menu and saves its filename', () => {
     const onSetPoster = vi.fn();
     panel({ onSetPoster });
-    fireEvent.click(screen.getByRole('button', { name: 'Use as poster' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Use as poster' }));
     expect(onSetPoster).toHaveBeenCalledWith('door.png');
   });
 
   it('badges the chosen take and clears the poster from it', () => {
     const onSetPoster = vi.fn();
     panel({ onSetPoster, posterFile: 'door.png' });
-    expect(screen.queryByRole('button', { name: 'Use as poster' })).toBeNull();
     expect(screen.getByText('Poster')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear poster' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.queryByRole('menuitem', { name: 'Use as poster' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear poster' }));
     expect(onSetPoster).toHaveBeenCalledWith('');
   });
 
   it('does not offer a poster on a clip', () => {
     panel({ onSetPoster: vi.fn(), take: { ...still, filename: 'clip.mp4', video: true } });
-    expect(screen.queryByRole('button', { name: 'Use as poster' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
+  });
+
+  it('adds and edits a take note from the docked panel overflow menu', () => {
+    const onNote = vi.fn();
+    const { rerender } = panel({ onNote });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add take note' }));
+    const field = screen.getByRole('textbox', { name: 'Take note' });
+    fireEvent.change(field, { target: { value: 'Softer rim light' } });
+    fireEvent.blur(field, { relatedTarget: null });
+    expect(onNote).toHaveBeenCalledWith(still, 'Softer rim light');
+
+    const noted = { ...still, note: 'Softer rim light' };
+    rerender(<FilmTakesPromptPanel workId="w" shot={shot} take={noted} choices={[noted]} shortfalls={new Map()}
+      changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false} onNote={onNote} />);
+    expect(screen.getByText('Note: Softer rim light')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Edit take note' })).toBeInTheDocument();
   });
 });
 

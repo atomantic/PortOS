@@ -55,7 +55,8 @@ function mount({ dirty = false } = {}) {
   return page;
 }
 const ask = async () => {
-  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
   const question = within(screen.getByRole('group', { name: 'Delete Old' }));
   await waitFor(() => expect(question.queryByText('Checking where it is used…')).toBeNull());
   return question;

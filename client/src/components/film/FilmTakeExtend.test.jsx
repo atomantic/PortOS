@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const getVideoHistoryItem = vi.fn(async (id) => ({ modelId: id === 'long' ? 'fal:fal-ai/veo3.1/fast/image-to-video' : 'ltx-2.5' }));
 const extendVideoHistoryItem = vi.fn(async (_id, body) => (body.dryRun
@@ -31,21 +31,27 @@ describe('extending a Film clip take (#27771)', () => {
   it('is offered only for a saved, unrejected clip whose model can extend', async () => {
     const { unmount } = render(editor(clip('short')));
     await waitFor(() => expect(getVideoHistoryItem).toHaveBeenCalledWith('short', { silent: true }));
-    expect(screen.queryByRole('button', { name: /Extend this clip/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.queryByRole('menuitem', { name: 'Extend clip' })).toBeNull();
     unmount();
     const rejected = render(editor({ ...clip('long'), review: 'rejected' }));
-    expect(screen.queryByRole('button', { name: /Extend this clip/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.queryByRole('menuitem', { name: 'Extend clip' })).toBeNull();
     rejected.unmount();
     render(editor(clip('long'), { dirty: true }));
-    expect((await screen.findByRole('button', { name: /Extend this clip/ })).disabled).toBe(true);
-    expect(screen.getByText('Save the script before you extend a clip.')).toBeTruthy();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Extend clip' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'Extend clip' })).toHaveAttribute('title', 'Save the script before you extend a clip.');
   });
 
   it('shows the price first, sends the reviewed request for this shot and shows the job as rendering', async () => {
     const add = vi.fn();
     render(editor(clip('long'), { add }));
-    fireEvent.click(await screen.findByRole('button', { name: /Extend this clip/ }));
-    fireEvent.change(screen.getByLabelText(/What happens next/), { target: { value: 'She walks on' } });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Extend clip' }));
+    fireEvent.change(await screen.findByLabelText(/What happens next/), { target: { value: 'She walks on' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview price' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Send for $1.05' }));
     await waitFor(() => expect(add).toHaveBeenCalledWith([{ jobId: 'extend-job', shotId: 'door', extension: true }]));
