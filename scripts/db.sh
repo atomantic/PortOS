@@ -37,7 +37,7 @@ read_db_config() {
 _DB_CONFIG_COMPLETE=false
 while IFS= read -r -d '' key && IFS= read -r -d '' value; do
   case "$key" in
-    PGMODE|PGUSER|PGDATABASE|PGPASSWORD|PGHOST|PGPORT|PGPORT_DOCKER|SELECTED_PGHOST|SELECTED_PGPORT)
+    PGMODE|PGUSER|PGDATABASE|PGPASSWORD|PGHOST|PGPORT|PGPORT_DOCKER|NATIVE_PGPORT|SELECTED_PGHOST|SELECTED_PGPORT)
       printf -v "$key" '%s' "$value" ;;
     complete) _DB_CONFIG_COMPLETE=true ;;
   esac
@@ -296,8 +296,15 @@ cmd_status() {
   echo ""
   echo "Native:"
   if has_native_pg; then
-    local sys_port
-    if sys_port=$(detect_system_pg); then
+    # Probe the configured native port first so a custom port is found even when
+    # 5432 answers with another server. The Docker port is never a system server.
+    local sys_port=""
+    if [ "$NATIVE_PGPORT" != "$PGPORT_DOCKER" ] && pg_bound pg_isready -h localhost -p "$NATIVE_PGPORT" >/dev/null 2>&1; then
+      sys_port="$NATIVE_PGPORT"
+    else
+      sys_port=$(detect_system_pg) || sys_port=""
+    fi
+    if [ -n "$sys_port" ] && [ "$sys_port" != "$PGPORT_DOCKER" ]; then
       log "  System PostgreSQL is running on port $sys_port"
       # Check if portos database exists
       if PGPASSWORD="$PGPASSWORD" pg_bound psql -h "$PGHOST" -p "$sys_port" -U "$PGUSER" -d "$PGDATABASE" -c "SELECT 1" >/dev/null 2>&1; then
