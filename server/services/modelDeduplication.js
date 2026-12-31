@@ -1,7 +1,8 @@
 /**
  * Machine-local model deduplication. Scans only explicit model roots; never
  * publishes paths through federation or AI triage. Replacements require a
- * fresh full SHA-256 comparison, and preserve HF snapshot symlinks.
+ * fresh full SHA-256 comparison, and preserve HF snapshot symlinks. Only
+ * scans reuse digests (`scanDigest`).
  *
  * Two separate repairs:
  * - Pinokio copies of a local weight are hardlinked (same inode).
@@ -16,12 +17,15 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { bufferedSpawnOrThrow } from '../lib/bufferedSpawn.js';
 import { parseFilesystemStats, sha256File } from '../lib/fileCore.js';
+import { createRevisionCache } from '../lib/fileRevisionCache.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { getHfCacheRoot } from '../lib/hfCache.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { isPathInsideDir } from '../lib/pathSafety.js';
 import { PATHS } from '../lib/paths.js';
 
 const MIN_BYTES = 10 * 1024 * 1024;
+const HASH_CONCURRENCY = 2;
 // Hub blobs below this are tokenizer/config noise, not the duplicated weights.
 export const HUB_MIN_BYTES = 50 * 1024 * 1024;
 const BLOB_NAME = /^[0-9a-f]{64}$/;
@@ -74,6 +78,20 @@ const invalid = (message) => new ServerError(message, { status: 400, code: 'VALI
 const identity = (info) => `${info.dev}:${info.ino}`;
 const unchanged = (a, b) => identity(a) === identity(b) && a.size === b.size
   && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+
+// SCANS ONLY. Code that replaces a file must call sha256File() itself: a
+// remembered digest is never proof that a file is safe to overwrite.
+const scanDigests = createRevisionCache();
+async function scanDigest(path, info) {
+  const revision = `${identity(info)}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
+  const cached = scanDigests.get(path, revision);
+  if (cached !== undefined) return cached;
+  const digest = await sha256File(path);
+  // Remember it only when the file held still from listing to the end of the read.
+  const after = await fs.stat(path, { bigint: true }).catch(() => null);
+  if (after && unchanged(info, after)) scanDigests.set(path, revision, digest);
+  return digest;
+}
 
 function emptyHub(cloneSupported = false) {
   return {
@@ -248,11 +266,10 @@ async function scanHubDuplicates({ hubRoot, minBytes = HUB_MIN_BYTES } = {}) {
     for (const name of names) {
       if (!BLOB_NAME.test(name)) continue;
       const path = join(blobsDir, name);
-      const listed = await fs.lstat(path).catch(missing);
-      if (!listed?.isFile()) continue;
-      if (listed.size < minBytes) continue;
+      const info = await fs.lstat(path, { bigint: true }).catch(missing);
+      if (!info?.isFile()) continue;
+      if (info.size < minBytes) continue;
       if (files.length > 20000) throw invalid('Hub blob scan limit reached.');
-      const info = await fs.stat(path, { bigint: true });
       files.push({
         path, repo: entry.name, blobName: name, sizeBytes: Number(info.size), info, extent: null,
       });
@@ -268,31 +285,31 @@ async function scanHubDuplicates({ hubRoot, minBytes = HUB_MIN_BYTES } = {}) {
   const duplicateSets = [...byName.values()].filter((list) => list.length > 1);
   if (!duplicateSets.length) return emptyHub();
   const cloneSupported = await probeClone(realRoot);
-  const hashes = new Map();
-  const hashOf = (file) => {
-    const key = identity(file.info);
-    if (!hashes.has(key)) hashes.set(key, sha256File(file.path));
-    return hashes.get(key);
-  };
-  const verified = new Map();
-  for (const set of duplicateSets) {
-    for (const file of set) {
-      const hash = await hashOf(file);
-      const key = `${file.blobName}:${hash}`;
-      const list = verified.get(key) || [];
-      list.push(file);
-      verified.set(key, list);
+  // Extents come first: they can show that hashing a set cannot change the result.
+  if (cloneSupported) {
+    const extents = await readExtents(duplicateSets.flatMap((set) => set.map((file) => file.path)));
+    for (const set of duplicateSets) {
+      for (const file of set) file.extent = extents?.get(file.path) || null;
     }
+  }
+  // buildHubGroup() drops any subset of one inode or one clone family, but only
+  // with clone support; without it the set is still reported for information.
+  const unsettled = cloneSupported ? duplicateSets.filter(([first, ...rest]) => !(
+    rest.every((file) => identity(file.info) === identity(first.info))
+    || (first.extent?.cloneId != null && rest.every((file) => file.extent?.cloneId === first.extent.cloneId))
+  )) : duplicateSets;
+  const toHash = unsettled.flat();
+  const distinct = [...new Map(toHash.map((file) => [identity(file.info), file])).values()];
+  const hashes = new Map(await mapWithConcurrency(distinct, HASH_CONCURRENCY,
+    async (file) => [identity(file.info), await scanDigest(file.path, file.info)]));
+  const verified = new Map();
+  for (const file of toHash) {
+    const key = `${file.blobName}:${hashes.get(identity(file.info))}`;
+    const list = verified.get(key) || [];
+    list.push(file);
+    verified.set(key, list);
   }
   const groupsIn = [...verified.values()].filter((list) => list.length > 1);
-  if (cloneSupported) {
-    const extents = await readExtents(groupsIn.flatMap((list) => list.map((file) => file.path)));
-    if (extents) {
-      for (const list of groupsIn) {
-        for (const file of list) file.extent = extents.get(file.path) || null;
-      }
-    }
-  }
   const groups = groupsIn.map((list) => buildHubGroup(list, cloneSupported)).filter(Boolean)
     .sort((left, right) => left.blobName.localeCompare(right.blobName));
   return {
@@ -382,7 +399,7 @@ export async function scanModelDuplicates({ roots, hubRoot, minHubBytes } = {}) 
   const hashes = new Map();
   const hash = (file) => {
     const key = identity(file.info);
-    if (!hashes.has(key)) hashes.set(key, sha256File(file.real));
+    if (!hashes.has(key)) hashes.set(key, scanDigest(file.real, file.info));
     return hashes.get(key);
   };
   const items = [];
@@ -391,7 +408,10 @@ export async function scanModelDuplicates({ roots, hubRoot, minHubBytes } = {}) 
     if (seen.has(target.real)) continue;
     for (const source of candidates.get(`${target.name}:${target.info.size}`) || []) {
       const alreadyLinked = identity(source.info) === identity(target.info);
-      if (!alreadyLinked && await hash(source) !== await hash(target)) continue;
+      if (!alreadyLinked) {
+        const [sourceHash, targetHash] = await mapWithConcurrency([source, target], HASH_CONCURRENCY, hash);
+        if (sourceHash !== targetHash) continue;
+      }
       // A target with other hardlink names cannot release blocks by replacing
       // this single name. Leave those aliases untouched and report zero savings.
       const reclaimableBytes = alreadyLinked || target.info.nlink > 1n ? 0 : Number(target.info.blocks) * 512;
