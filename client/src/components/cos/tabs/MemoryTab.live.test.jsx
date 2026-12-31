@@ -690,3 +690,37 @@ describe('MemoryTab header status reporting', () => {
     }
   });
 });
+
+describe('MemoryTab empty states', () => {
+  it('explains Brain and Persistent Mind sources once and links to Brain Inbox when unfiltered and empty', async () => {
+    getEmbeddingStatus.mockResolvedValue({ available: true, modelPresent: true });
+    renderTab();
+
+    expect(await screen.findByRole('heading', { level: 3, name: 'No memories yet.' })).toBeInTheDocument();
+    expect(screen.getAllByText('Memories come from Brain records and the Persistent Mind.')).toHaveLength(1);
+    expect(screen.queryByText(/completes tasks/i)).not.toBeInTheDocument();
+
+    const link = screen.getByRole('link', { name: 'Open Brain Inbox' });
+    expect(link).toHaveAttribute('href', '/brain/inbox');
+    expect(screen.queryByRole('link', { name: 'Open Tasks' })).not.toBeInTheDocument();
+  });
+
+  it('shows filtered empty state copy and clears active source and type filters', async () => {
+    getEmbeddingStatus.mockResolvedValue({ available: true, modelPresent: true });
+    renderTab();
+    await screen.findByRole('heading', { level: 3, name: 'No memories yet.' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Brain' }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'No memories match these filters' })).toBeInTheDocument();
+    expect(screen.getByText('Adjust or clear the source and type filters to see stored memories.')).toBeInTheDocument();
+    expect(screen.queryByText('Memories come from Brain records and the Persistent Mind.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'No memories yet.' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'fact' }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'No memories match these filters' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'No memories yet.' })).toBeInTheDocument();
+  });
+});
