@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { buildCodexAuthModeArgs, isCodexCommand, CODEX_SPEED_SETTINGS, codexAdvertisesSpeed } from '../codex.js';
 import { isGrokCommand, grokSpeedArgsConflict, grokSpeedTarget } from '../grok.js';
 import { probeGrokModelCatalog } from '../grokModelCatalog.js';
-import { codexOssLocalProvider } from './providerModels.js';
+import { hasNonSubscriptionCodexBackend } from './providerModels.js';
 import { extractBakedModel } from '../aiToolkit/internal/bakedModel.js';
 import { EXECUTION_OPTION_DEFINITIONS, resolveExecutionOptions, executionOptionsError, codexSpeedProbeFailureMessage, codexSpeedProbeStage } from '../executionOptions.js';
 import { probeCodexModelsViaAppServer } from '../aiToolkit/internal/codexModelListProbe.js';
@@ -20,8 +20,8 @@ async function inspectExecutionOptionCapabilities(provider, model, context = {})
   if (provider?.enabled === false || provider?.unavailableReason) return { ...descriptor, reason: provider.unavailableReason || 'This provider is disabled.' };
   if ((provider?.args || []).some((arg) => /service_tier|features\.(?:fast_mode|ultrafast_mode)|fast_default_opt_out/.test(arg))) return { ...descriptor, reason: 'Speed conflicts with provider args; remove the baked speed setting before selecting an override.' };
   if (!isCodexCommand(provider?.command) || !['cli', 'tui'].includes(provider?.type)
-      || provider.codexAuthMode === 'api' || codexOssLocalProvider(provider)
-      || provider.gatewayBacked || provider.credentialBootstrap || provider.credentialBootstrapId
+      || hasNonSubscriptionCodexBackend(provider)
+      || provider.credentialBootstrap || provider.credentialBootstrapId
       || (provider.args || []).some((arg) => /forced_login_method|model_provider|service_tier|features\.(?:fast_mode|ultrafast_mode)|^--?(?:profile|p|cd|C|oss|local-provider)(?:=|$)/.test(arg))) {
     return { ...descriptor, mayIgnoreUnsupported: true, reason: 'Speed requires a Codex CLI or TUI route explicitly authenticated with ChatGPT.' };
   }
@@ -109,7 +109,8 @@ async function inspectGrokExecutionOptionCapabilities(provider, model, context =
 const capabilityReads = new Map();
 export async function getExecutionOptionCapabilities(provider, model, { fresh = false, cwd, timeoutMs } = {}) {
   const key = createHash('sha256').update(JSON.stringify([provider?.id, provider?.command, provider?.type,
-    provider?.args, provider?.codexAuthMode, provider?.ignoreUserConfig, provider?.envVars, provider?.enabled, provider?.unavailableReason, model, cwd])).digest('hex');
+    provider?.args, provider?.codexAuthMode, provider?.ignoreUserConfig, provider?.envVars, provider?.enabled, provider?.unavailableReason,
+    hasNonSubscriptionCodexBackend(provider), model, cwd])).digest('hex');
   const cached = capabilityReads.get(key);
   if (!fresh && cached && Date.now() < cached.expires) return cached.promise;
   const entry = { expires: Date.now() + 10_000, promise: inspectExecutionOptionCapabilities(provider, model, { cwd, timeoutMs }) };
