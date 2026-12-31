@@ -5,7 +5,7 @@
  * of the pure rule is in branchRetirementDecision.test.js.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, rm, unlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -80,6 +80,51 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branches somebody still works on (real 
     };
   };
   const inMinutes = iso => Math.round((Date.parse(iso) - Date.now()) / MINUTE);
+
+  it('reconciles idle external harness detached checkouts but retains work and unknown locations (real git)', async () => {
+    // All test-owned paths are inside scratch, including the simulated harness home.
+    const home = join(scratch, 'home');
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('USERPROFILE', home);
+    try {
+      await writeFile(join(repo, '.gitignore'), 'node_modules\n.env\n');
+      await git(['add', '.gitignore']);
+      await git(['commit', '-m', 'test: ignored artifacts']);
+      const external = join(home, '.gemini', 'antigravity-cli', 'worktrees', 'run-id');
+      await mkdir(external, { recursive: true });
+      const paths = Object.fromEntries(['clean', 'dirty', 'ignored', 'ignoredNested', 'busy', 'recent', 'unmerged'].map(name => [name, join(external, name)]));
+      paths.manual = join(scratch, 'manual');
+      for (const path of Object.values(paths)) await git(['worktree', 'add', '--detach', path, 'main']);
+      await mkdir(join(repo, 'node_modules'));
+      await writeFile(join(repo, 'node_modules', 'cache'), 'generated');
+      await symlink(join(repo, 'node_modules'), join(paths.clean, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+      await mkdir(join(paths.ignoredNested, 'node_modules'));
+      await writeFile(join(paths.ignoredNested, 'node_modules', '.env'), 'synthetic ignored data');
+      await writeFile(join(paths.dirty, 'notes.txt'), 'edit');
+      await writeFile(join(paths.ignored, '.env'), 'synthetic data');
+      injected.occupied.add(paths.busy);
+      await git(['commit', '--allow-empty', '-m', 'unmerged detached work'], paths.unmerged);
+      for (const [name, path] of Object.entries(paths)) await quiet(path, name === 'recent' ? HOUR : 48 * HOUR);
+      const result = await reconcile(repo, { cleanup: true, activeAgentIds: new Set(), claimOwners: { agents: [], readAgents: async () => [] } });
+      expect(result.cleaned).toContain(paths.clean);
+      expect(result.detachedWorktrees).toEqual(expect.arrayContaining([
+        expect.objectContaining({ path: paths.dirty, reason: 'worktree-dirty' }),
+        expect.objectContaining({ path: paths.ignored, reason: 'worktree-dirty' }),
+        expect.objectContaining({ path: paths.ignoredNested, reason: 'worktree-dirty' }),
+        expect.objectContaining({ path: paths.busy, reason: 'checkout-process-active' }),
+        expect.objectContaining({ path: paths.recent, reason: 'checkout-recently-touched' }),
+        expect.objectContaining({ path: paths.manual, reason: 'worktree-unmanaged-location' }),
+      ]));
+      expect(result.worktreeInventory).toContainEqual(expect.objectContaining({ path: paths.unmerged, reason: 'worktree-detached-head-not-verified' }));
+      const worktrees = (await git(['worktree', 'list', '--porcelain'])).stdout;
+      for (const [name, path] of Object.entries(paths)) {
+        if (name === 'clean') expect(worktrees).not.toContain(path);
+        else expect(worktrees).toContain(path);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it('holds an active checkout with the time to ask again, and hands the same branch over once it is quiet', async () => {
     const recent = await unfinished('feat/recent');

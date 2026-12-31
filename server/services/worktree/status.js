@@ -123,13 +123,13 @@ export async function readCheckoutPresence(worktreePath) {
  * Git can otherwise walk out of a broken linked checkout and report its parent
  * clean. null means unknown, including unreadable directories or status errors.
  */
-export async function readWorktreeStatus(worktreePath) {
+export async function readWorktreeStatus(worktreePath, { includeIgnored = false } = {}) {
   const present = await readCheckoutPresence(worktreePath);
   if (present === false) return '';
   if (present === null) return null;
   const top = await execGit(['rev-parse', '--show-toplevel'], worktreePath).then(r => r.stdout.trim()).catch(() => null);
   if (!top || !pathsEqual(top, worktreePath)) return null;
-  const status = await execGit(['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none'], worktreePath,
+  const status = await execGit(['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none', ...(includeIgnored ? ['-z', '--ignored=matching'] : [])], worktreePath,
     { ignoreExitCode: true, env: { ...withoutServerSecretsEnv(), GIT_OPTIONAL_LOCKS: '0' } }).catch(() => null);
   return status?.exitCode === 0 ? status.stdout : null;
 }

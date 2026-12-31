@@ -1,4 +1,12 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+const externalProbe = vi.hoisted(() => vi.fn(async () => false));
+vi.mock('../lib/processCwdProbe.js', async importOriginal => ({
+  ...await importOriginal(), createProcessCwdProbe: () => externalProbe, probeProcessCwdInside: externalProbe,
+}));
+vi.mock('./branchReconcile/checkoutIdle.js', () => ({ checkoutIdleMs: vi.fn(async () => 2 * 24 * 60 * 60 * 1000) }));
 import {
   cleanupMerged,
   describeIdleReconcilePark,
@@ -19,6 +27,7 @@ import {
   tryReadFileMock,
   wt,
 } from './fixtures/branchReconcile.testFixtures.js';
+import { externalDetachedHasWork } from './branchReconcile/retireCheckouts.js';
 
 // #3842 — a SUPERSEDED branch is left untouched by design and is never `isMerged`
 // (its work landed on the default branch under other names), so nothing reaps it
@@ -485,6 +494,39 @@ describe('reconcile — detached-HEAD worktrees (#10825)', () => {
     expect(prompt).not.toContain('git worktree remove');
   });
 
+  it('retires inactive integrated Antigravity and Codex detached checkouts without force', async () => {
+    externalProbe.mockResolvedValue(false);
+    const paths = [join(homedir(), '.gemini', 'antigravity-cli', 'worktrees', 'run-id', 'subagent-fix'),
+      join(homedir(), '.codex', 'worktrees', 'abcd', 'example-repo')];
+    wt.listWorktrees.mockResolvedValue([MAIN, ...paths.map(path => detachedTree(path))]);
+    stubGit();
+    const res = await reconcile('/repo');
+    expect(res.detachedWorktrees).toEqual([]);
+    for (const path of paths) {
+      expect(res.cleaned).toContain(path);
+      expect(wt.forceRemoveWorktreeDir).toHaveBeenCalledWith('/repo', path, expect.objectContaining({ force: false }));
+    }
+  });
+
+  it('holds an external checkout that becomes occupied immediately before removal', async () => {
+    const path = join(homedir(), '.gemini', 'antigravity-cli', 'worktrees', 'run-id', 'subagent-fix');
+    wt.listWorktrees.mockResolvedValue([MAIN, detachedTree(path)]);
+    stubGit();
+    externalProbe.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const res = await reconcile('/repo');
+    expect(res.detachedWorktrees).toContainEqual(expect.objectContaining({ path, reason: 'checkout-process-active' }));
+    expect(wt.forceRemoveWorktreeDir).not.toHaveBeenCalled();
+  });
+
+  it('preserves ignored data and every non-ignored edit in foreign trees', async () => {
+    expect(await externalDetachedHasWork(null)).toBeNull();
+    expect(await externalDetachedHasWork('')).toBe(false);
+    expect(await externalDetachedHasWork('!! node_modules/\0!! admin/dist/\0')).toBe(true);
+    expect(await externalDetachedHasWork('!! config/.env\0')).toBe(true);
+    expect(await externalDetachedHasWork(' M package-lock.json\0')).toBe(true);
+    expect(await externalDetachedHasWork('?? node_modules\0')).toBe(true);
+  });
+
   it('does not remove a tree whose HEAD moved onto a branch after the gather', async () => {
     wt.listWorktrees.mockResolvedValue([MAIN, detachedTree('/repo/data/cos/worktrees/agent-1234abcd')]);
     stubGit();
@@ -507,6 +549,7 @@ describe('reconcile — detached-HEAD worktrees (#10825)', () => {
     expect(wt.forceRemoveWorktreeDir).not.toHaveBeenCalled();
     expect(res.detachedWorktrees).toEqual([]);
     expect(res.skipped).toEqual([]);
+    expect(res.worktreeInventory).toEqual([expect.objectContaining({ detached: true, reason: 'worktree-detached-head-not-verified' })]);
   });
 });
 

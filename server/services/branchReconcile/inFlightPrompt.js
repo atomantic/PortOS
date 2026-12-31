@@ -349,8 +349,8 @@ export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, ac
     }
     lines.push('');
   });
-  // Detached trees outside the managed roots are never removed by the deterministic
-  // pass. An inventory observation never grants the coordinator removal authority.
+  // Unrecognized external worktrees are never removed by the deterministic pass.
+  // An inventory observation never grants the coordinator removal authority.
   const unmanaged = detachedWorktrees.filter((d) => !d.managed);
   if (unmanaged.length) {
     lines.push(`Detached worktrees at commits already on \`${defaultBranch}\`, outside PortOS's managed roots (${unmanaged.length}):`, '');

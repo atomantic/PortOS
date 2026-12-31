@@ -1,12 +1,13 @@
-import { stat } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { lstat, realpath, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { claimCheckoutOwnerReason } from '../../lib/claimContinuation.js';
 import { execGit } from '../../lib/execGit.js';
 import { isClosedClaimComparisonCurrent, readClosedClaimReplacement } from './forgeShipment.js';
 import { checkoutIdleMs } from './checkoutIdle.js';
-import { PATHS } from '../../lib/fileUtils.js';
+import { isPathInsideDir, PATHS } from '../../lib/fileUtils.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
-import { probeProcessCwdInside } from '../../lib/processCwdProbe.js';
+import { createProcessCwdProbe, probeProcessCwdInside } from '../../lib/processCwdProbe.js';
 import { isHumanClaimWorktree, worktreeAgentId, worktreeOwnershipReason } from '../../lib/worktreeOwnership.js';
 import { githubRepoSpec } from '../../lib/workTracker.js';
 import {
@@ -32,7 +33,8 @@ export const SUPERSEDED_UNMANAGED_IDLE_MS = SHIPPED_CLAIM_IDLE_MS;
 
 /**
  * Managed roots for detached-checkout cleanup and superseded-branch retirement.
- * Detached checkouts outside these roots stay inventoried; superseded branches
+ * Detached checkouts outside these roots require a recognized harness location
+ * and independent inactivity/content checks; superseded branches
  * can clear the location hold after SUPERSEDED_UNMANAGED_IDLE_MS. Named merged
  * branches use their freshly verified holder and integration evidence instead
  * of a directory allowlist. Locks and live owners always remain protected.
@@ -47,6 +49,51 @@ function reconcileWorktreeRoots(repoPath) {
   return [PATHS.worktrees, repoPath && join(repoPath, '.claude', 'worktrees')]
     .filter(Boolean)
     .map((path) => ({ path, requireAgentId: false }));
+}
+
+// These are harness-created linked checkout directories, not arbitrary paths in
+// the user's home or temporary directory. The only added authority is detached
+// HEAD retirement, and only after proof of integration, inactivity and no work.
+function externalDetachedRoots(home = homedir()) {
+  return [
+    join(home, '.codex', 'worktrees'),
+    join(home, '.gemini', 'antigravity', 'worktrees'),
+    join(home, '.gemini', 'antigravity-cli', 'worktrees'),
+  ].map(path => ({ path, requireAgentId: false }));
+}
+
+const isExternalDetached = (path, roots) => !roots.some(root => isPathInsideDir(root.path, path))
+  && externalDetachedRoots().some(root => isPathInsideDir(root.path, path));
+
+// Do not confer authority on an arbitrary location via a symlink in a harness
+// path. The physical checkout must be under the home-relative harness root.
+async function externalDetachedLocationSafe(path) {
+  const [home, checkout] = await Promise.all([realpath(homedir()), realpath(path)]).catch(() => []);
+  return Boolean(home && checkout && externalDetachedRoots(home).some(root => isPathInsideDir(root.path, checkout)));
+}
+
+// Non-force Git removal also deletes ignored files, including entire ignored
+// directories. The only ignored entries accepted in an external checkout are
+// dependency symlinks to the corresponding primary checkout's node_modules.
+// Keep real caches, build folders, credentials and every authored change. NUL
+// porcelain prevents unusual filenames from being interpreted as separate rows.
+export async function externalDetachedHasWork(status, repoPath, treePath) {
+  if (status === null) return null;
+  for (const entry of status.split('\0').filter(Boolean)) {
+    if (!entry.startsWith('!! ')) return true;
+    const path = entry.slice(3);
+    const parts = path.split('/');
+    if (parts.at(-1) !== 'node_modules' || parts.some(part => !part || part === '.' || part === '..' || part.includes('\\'))) return true;
+    const link = join(treePath, path);
+    const info = await lstat(link).catch(() => null);
+    if (!info?.isSymbolicLink()) return true;
+    const [checkout, parent, target, shared] = await Promise.all([
+      realpath(treePath), realpath(dirname(link)), realpath(link), realpath(join(repoPath, path)),
+    ]).catch(() => []);
+    // No intervening symlink: deleting the entry must not touch another tree.
+    if (!checkout || parent !== dirname(join(checkout, path)) || !target || target !== shared) return true;
+  }
+  return false;
 }
 
 /**
@@ -562,11 +609,14 @@ const isCommitOnBranch = (repoPath, sha, branch) =>
 
 // Read after cleanup so removed holders cannot survive in the recovery report.
 // No content or ownership inference: retirement still uses its existing gates.
-export async function gatherRecoveryWorktrees(repoPath, preloadedTrees = null) {
+export async function gatherRecoveryWorktrees(repoPath, preloadedTrees = null, mergedDetached = []) {
   const trees = preloadedTrees || await listWorktrees(repoPath).catch(() => null);
   if (!trees?.length) return null;
+  const roots = reconcileWorktreeRoots(repoPath);
+  const verified = new Map(mergedDetached.map(tree => [tree.path, tree.head]));
   return trees.slice(1).filter(tree => !tree.bare).map(tree => {
-    const managed = worktreeOwnershipReason({ path: tree.path, roots: reconcileWorktreeRoots(repoPath), allowLiveClaim: true }) !== 'worktree-unmanaged-location';
+    const managed = worktreeOwnershipReason({ path: tree.path, roots, allowLiveClaim: true }) !== 'worktree-unmanaged-location'
+      || (!tree.branch && isExternalDetached(tree.path, roots));
     return {
       path: tree.path,
       observedAt: new Date().toISOString(),
@@ -576,7 +626,8 @@ export async function gatherRecoveryWorktrees(repoPath, preloadedTrees = null) {
       locked: Boolean(tree.locked),
       lockReason: tree.lockReason ?? null,
       managed,
-      reason: recoveryWorktreeReason({ prunable: tree.prunable, locked: tree.locked, managed }),
+      reason: recoveryWorktreeReason({ prunable: tree.prunable, locked: tree.locked, managed,
+        detachedUnverified: !tree.branch && (!verified.has(tree.path) || verified.get(tree.path) !== tree.head) }),
     };
   });
 }
@@ -608,10 +659,9 @@ async function recordDetachedRetirement(repoPath, appId, { path, head }) {
  * gate order as `retireBranch` (protection → still clean → remove), minus the
  * branch deletion a detached tree does not have.
  *
- * A tree outside the managed roots is REPORTED, never removed (#10270): nothing
- * about it proves its creator is finished, so the coordinator decides. A held
- * tree inside the roots is `skipped` with its `worktree-*` reason; both are in
- * `held` so the park log can name them.
+ * Foreign harness worktrees require a fresh negative process probe, a day of
+ * inactivity and strict content checks. Arbitrary external directories stay
+ * reported only; no location hold grants a coordinator removal authority.
  *
  * @param {string} repoPath
  * @param {string} defaultBranch
@@ -624,6 +674,7 @@ export async function reapDetachedWorktrees(repoPath, defaultBranch, detached, {
   const skipped = [];
   const held = [];
   const roots = reconcileWorktreeRoots(repoPath);
+  const probe = createProcessCwdProbe({ requireComplete: true });
   const hold = (tree, reason, retryAt) => {
     const managed = reason !== 'worktree-unmanaged-location';
     held.push({ path: tree.path, head: tree.head, reason, managed, ...(retryAt ? { retryAt } : {}) });
@@ -631,13 +682,23 @@ export async function reapDetachedWorktrees(repoPath, defaultBranch, detached, {
     if (managed) skipped.push({ branch: tree.path, path: tree.path, detached: true, reason, ...(retryAt ? { retryAt } : {}) });
   };
   for (const tree of detached) {
-    const decide = facts => decideDetachedRetirement({
+    const external = isExternalDetached(tree.path, roots);
+    if (external && !await externalDetachedLocationSafe(tree.path)) {
+      hold(tree, 'worktree-unmanaged-location');
+      continue;
+    }
+    const admittedRoots = external ? [...roots, ...externalDetachedRoots()] : roots;
+    const decide = (holder, freshProbe) => decideWith(facts => decideDetachedRetirement({
       ownersReadable: claimOwners === undefined || Array.isArray(claimOwners?.agents),
-      path: tree.path, locked: tree.locked, activeAgentIds, ageMs: tree.worktreeAgeMs, roots,
-      scanDirtyPaths: tree.dirtyPaths, nowMs: Date.now(), facts,
+      path: tree.path, locked: holder.locked, activeAgentIds, ageMs: tree.worktreeAgeMs, roots: admittedRoots,
+      external, scanDirtyPaths: tree.dirtyPaths, nowMs: Date.now(), facts,
+    }), {
+      dirty: () => isWorktreeDirty(tree.path),
+      checkoutProcess: () => freshProbe(tree.path),
+      idleMs: () => checkoutIdleMs(tree.path),
+      externalDirty: async () => externalDetachedHasWork(await readWorktreeStatus(tree.path, { includeIgnored: true }), repoPath, tree.path),
     });
-    let step = decide({});
-    if (step.need) step = decide({ dirty: await isWorktreeDirty(tree.path) });
+    const step = await decide(tree, probe);
     if (step.hold) {
       hold(tree, step.hold.reason, step.hold.retryAt);
       continue;
@@ -646,19 +707,29 @@ export async function reapDetachedWorktrees(repoPath, defaultBranch, detached, {
     // been switched to a branch or an unmerged commit since the gather.
     if (!await isStillDetachedOnMerged(repoPath, tree.path, defaultBranch)) continue;
     // The fresh registration must stay detached at the head this pass observed.
-    const verifyRemoval = async (current, holder) => (await decideWith(facts => decideCheckoutRemoval({
-      tree: current, holder, facts,
-      expect: {
-        detached: true, head: true,
-        // Detached HEAD has no claim branch, but a run may occupy its directory.
-        ...(claimOwners !== undefined && { claimOwner: { branchName: 'HEAD', holderPath: tree.path, sourceWorkspace: repoPath } }),
-        reasons: { unmerged: 'worktree-head-changed' },
-      },
-    }), {
-      agents: () => readOwnerAgents(claimOwners),
-      dirty: () => isWorktreeDirty(tree.path),
-      mergeEvidence: () => isStillDetachedOnMerged(repoPath, tree.path, defaultBranch),
-    })).hold?.reason ?? null;
+    const verifyRemoval = async (current, holder) => {
+      if (!holder || holder.head !== current.head || holder.branch || holder.locked) return 'worktree-holder-changed';
+      if (external) {
+        if (!await externalDetachedLocationSafe(tree.path)) return 'worktree-unmanaged-location';
+        // Check again in the claim-ownership section and immediately before
+        // Git mutates registration: a foreign session may have resumed.
+        const activity = await decide(holder, path => probeProcessCwdInside(path, { requireComplete: true }));
+        if (activity.hold) return activity.hold.reason;
+      }
+      return (await decideWith(facts => decideCheckoutRemoval({
+        tree: current, holder, facts,
+        expect: {
+          detached: true, head: true,
+          // Detached HEAD has no claim branch, but a run may occupy its directory.
+          ...(claimOwners !== undefined && { claimOwner: { branchName: 'HEAD', holderPath: tree.path, sourceWorkspace: repoPath } }),
+          reasons: { unmerged: 'worktree-head-changed' },
+        },
+      }), {
+        agents: () => readOwnerAgents(claimOwners),
+        dirty: () => isWorktreeDirty(tree.path),
+        mergeEvidence: () => isStillDetachedOnMerged(repoPath, tree.path, defaultBranch),
+      })).hold?.reason ?? null;
+    };
     // One ownership section: a bind lands before the owner read or after removal.
     const removal = await withClaimOwnershipLock(async () => {
       const current = (await listWorktrees(repoPath).catch(() => null))?.find(holder => holder.path === tree.path);
@@ -668,6 +739,7 @@ export async function reapDetachedWorktrees(repoPath, defaultBranch, detached, {
       const removed = await forceRemoveWorktreeDir(repoPath, tree.path, {
         label: '🔀 branch-reconcile: remove detached worktree', log: 'all',
         verifyRemoval: holder => verifyRemoval(current, holder),
+        ...(external && { force: false }),
       });
       if (!removed.removed) return removed;
       await recordDetachedRetirement(repoPath, appId, { path: tree.path, head: tree.head });

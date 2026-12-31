@@ -17,6 +17,17 @@ describe('probeProcessCwdInside', () => {
   });
 });
 
+describe('complete cwd inventory', () => {
+  it.each([{ killed: true, signal: 'SIGTERM' }, { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }])('never treats a truncated listing as a negative probe', async error => {
+    const run = async () => { throw Object.assign(new Error('partial'), { stdout: 'p1\nn/tmp/unrelated\n', ...error }); };
+    expect(await probeProcessCwdInside('/work/wt', { platform: 'linux', run })).toBeNull();
+  });
+  it('requires successful lsof completion when explicitly requested', async () => {
+    const run = async () => { throw Object.assign(new Error('exit 1'), { stdout: 'p1\nn/tmp/unrelated\n' }); };
+    expect(await probeProcessCwdInside('/work/wt', { platform: 'linux', run, requireComplete: true })).toBeNull();
+  });
+});
+
 describe('createProcessCwdProbe', () => {
   it('answers for many directories from one listing, read at the first question', async () => {
     let runs = 0;
