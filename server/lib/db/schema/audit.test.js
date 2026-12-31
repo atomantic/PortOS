@@ -34,7 +34,7 @@ const UNAUDITED_SYSTEM = [
   'feature_usage_days',
   'human_activity_sync_floors', // One timestamp per source: when the user erased it.
   'tribe_touchpoint_suppressions', // Key hashes that stop a re-sync from re-logging a deleted touchpoint.
-  'creative_sketches', // No deletion route; private prompt content stays in version history.
+  'creative_sketches', // Discarded commission content is cleared without copying private prompts into the audit log.
   // Explicitly toggled local display preferences; unmute is intentional and re-creatable.
   'github_notification_mutes',
   'review_queue_triage', 'autonomous_job_notepads',

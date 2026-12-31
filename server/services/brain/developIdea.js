@@ -162,14 +162,8 @@ async function developIdeaOnce({ source, target, targetId }) {
       tags: loaded.tags,
       nextAction,
     });
-  if (loaded.sketch?.status === 'ready') {
-    try {
-      await decideSketch(source.id, { action: 'keep' });
-    } catch (err) {
-      // The Catalog copy and its link are already saved. A concurrent explicit
-      // disposition should win over this incidental keep, not fail the save.
-      if (!commissionSave || err.code !== 'SKETCH_STATE' || !['ready', 'kept', 'parked'].includes((await readSketch(source.id)).status)) throw err;
-    }
+  if (loaded.sketch?.status === 'ready' && loaded.sketch.source !== 'commission') {
+    await decideSketch(source.id, { action: 'keep' });
   }
   console.log(`🧵 Developed ${source.kind} as ${target}; ${threadCreated ? 'created thread' : 'added ref to thread'} ${thread.id}`);
   return { thread, created: threadCreated, truncated: created.truncated ?? null, target: { ...targetRef, openPath: created.openPath },

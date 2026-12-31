@@ -116,7 +116,7 @@ CREATE TABLE IF NOT EXISTS creative_sketches (
       idea_id TEXT,
       version INTEGER NOT NULL,
       title TEXT NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'ready', 'failed', 'kept', 'parked', 'superseded')),
+      status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'ready', 'failed', 'kept', 'parked', 'superseded', 'deleted')),
       request JSONB NOT NULL,
       parent_id UUID REFERENCES creative_sketches(id),
       feedback TEXT,
@@ -138,6 +138,15 @@ CREATE TABLE IF NOT EXISTS creative_sketches (
       rated_at TIMESTAMPTZ,
       UNIQUE (instance_id, idea_id, version)
     );
+
+DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'creative_sketches'::regclass
+          AND conname = 'creative_sketches_status_check' AND pg_get_constraintdef(oid) LIKE '%''deleted''%') THEN
+        ALTER TABLE creative_sketches DROP CONSTRAINT IF EXISTS creative_sketches_status_check;
+        ALTER TABLE creative_sketches ADD CONSTRAINT creative_sketches_status_check
+          CHECK (status IN ('queued', 'running', 'ready', 'failed', 'kept', 'parked', 'superseded', 'deleted'));
+      END IF;
+    END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_creative_sketches_active ON creative_sketches (instance_id, idea_id)
       WHERE idea_id IS NOT NULL AND status IN ('queued', 'running', 'ready', 'failed');

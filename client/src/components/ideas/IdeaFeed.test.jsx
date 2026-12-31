@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 import socket from '../../services/socket';
 import { developIdea } from '../../services/apiBrainThreads.js';
 import toast from '../ui/Toast';
 import IdeaFeed from './IdeaFeed';
 
-const api = vi.hoisted(() => ({ listSketches: vi.fn(), getSketch: vi.fn(), rateSketch: vi.fn(), decideSketch: vi.fn() }));
+const api = vi.hoisted(() => ({ listSketches: vi.fn(), getSketch: vi.fn(), rateSketch: vi.fn(), decideSketch: vi.fn(), deleteSketch: vi.fn() }));
 vi.mock('../../services/apiCreativeSketches.js', () => api);
 vi.mock('../../services/apiBrainThreads.js', () => ({ developIdea: vi.fn(), listThreads: vi.fn(async () => ({ threads: [] })) }));
 vi.mock('../media/mediaDetail', async (original) => ({ ...(await original()), fetchMediaRecord: vi.fn(async () => ({ filename: 'a.png', prompt: 'The exact picture prompt.' })) }));
@@ -41,6 +41,7 @@ beforeEach(() => {
   api.listSketches.mockResolvedValue([image, clip, tune, text]);
   api.getSketch.mockImplementation(async (id) => ({ ...[image, clip, tune, text].find((row) => row.id === id), request: { premise: 'p' }, output: text.excerpt, sent_prompt: null }));
   api.rateSketch.mockImplementation(async (id, body) => ({ id, rating: null, note: null, ...body, rated_at: at(9) }));
+  api.deleteSketch.mockResolvedValue({ deleted: true });
   api.decideSketch.mockImplementation(async (id, { action }) => ({ id, status: { keep: 'kept', park: 'parked', restore: 'ready' }[action] }));
 });
 
@@ -65,7 +66,9 @@ describe('Ideas feed', () => {
     fireEvent.keyDown(card('Paper boat'), { key: 'D' });
     expect(api.rateSketch).toHaveBeenLastCalledWith('i-1', { rating: null }, { silent: true });
     fireEvent.keyDown(card('Small weather'), { key: 'k' });
-    expect(api.decideSketch).toHaveBeenCalledExactlyOnceWith('x-1', { action: 'keep' }, { silent: true });
+    expect(api.decideSketch).not.toHaveBeenCalled();
+    fireEvent.keyDown(card('Slow ferry'), { key: 'k' });
+    expect(api.decideSketch).toHaveBeenCalledExactlyOnceWith('c-1', { action: 'keep' }, { silent: true });
     expect(await screen.findByRole('img', { name: 'Kept' })).toBeInTheDocument();
   });
 
@@ -115,16 +118,18 @@ describe('Ideas feed', () => {
     expect(screen.queryByText(/did not finish/)).toBeNull();
     const failed = sketch('f-1', 'image', 'Glass orchard', { status: 'failed', failure_reason: 'The image model is not installed.', updated_at: at(9) });
     api.listSketches.mockResolvedValue([failed, image, clip, tune, text]);
-    api.getSketch.mockResolvedValue({ ...failed, request: {}, output: null });
+    api.deleteSketch.mockImplementationOnce(async () => { api.listSketches.mockResolvedValue([image, clip, tune, text]); return { deleted: true }; });
+    api.getSketch.mockImplementation(async (id) => ({ ...[failed, image, clip, tune, text].find(row => row.id === id), request: {}, output: id === 'x-1' ? text.excerpt : null }));
     await act(async () => { socket.emit('creative-sketch:changed', { ids: ['f-1'] }); });
     expect(cards()).toHaveLength(4);
     fireEvent.click(screen.getByText('1 idea did not finish'));
     fireEvent.click(screen.getByRole('button', { name: /Glass orchard.*The image model is not installed\./ }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(await dialog.findByRole('alert')).toHaveTextContent('The image model is not installed.');
-    fireEvent.click(dialog.getByRole('button', { name: 'Park' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete sketch' }));
+    await act(async () => { fireEvent.click(within(dialog.getByRole('group', { name: 'Confirm sketch deletion' })).getByRole('button', { name: 'Delete sketch' })); });
+    expect(api.deleteSketch).toHaveBeenCalledExactlyOnceWith('f-1', { silent: true });
     await waitFor(() => expect(screen.queryByText('1 idea did not finish')).toBeNull());
-    expect(api.decideSketch).toHaveBeenCalledExactlyOnceWith('f-1', { action: 'park' }, { silent: true });
   });
 
   describe('an idea that did not finish', () => {
@@ -191,7 +196,7 @@ describe('Ideas feed', () => {
       ['an image of the Mind', { source: 'mind', source_id: null, source_name: null }],
     ])('cannot be tried again when it is %s', async (_name, patch) => {
       const dialog = await open({ ...failed, ...patch });
-      expect(await dialog.findByRole('button', { name: 'Park' })).toBeInTheDocument();
+      expect(await dialog.findByRole('button', { name: patch.source === 'mind' ? 'Park' : 'Delete sketch' })).toBeInTheDocument();
       expect(dialog.queryByRole('button', { name: 'Try again' })).toBeNull();
     });
   });
@@ -241,13 +246,29 @@ describe('Ideas feed', () => {
     developIdea.mockResolvedValue({ target: { openPath: '/catalog/idea/cat-idea-sketch' } });
     await show('/creative-commission?sketch=x-1');
     const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText(/Neither adds a Catalog idea/)).toBeInTheDocument();
-    fireEvent.click(dialog.getByRole('button', { name: 'Keep' }));
-    await waitFor(() => expect(api.decideSketch).toHaveBeenCalledWith('x-1', { action: 'keep' }, { silent: true }));
+    expect(dialog.getByText(/Delete removes the sketch/)).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: 'Keep' })).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'Park' })).toBeNull();
+    expect(dialog.getByRole('button', { name: 'Delete sketch' })).toBeInTheDocument();
     expect(developIdea).not.toHaveBeenCalled();
     fireEvent.click(dialog.getByRole('button', { name: 'Save to Creative Catalog' }));
     expect(developIdea).toHaveBeenCalledExactlyOnceWith({ kind: 'creative.sketch', id: 'x-1' }, 'catalog-idea');
     expect(await dialog.findByRole('link', { name: 'Open in Creative Catalog' })).toHaveAttribute('href', '/catalog/idea/cat-idea-sketch');
+  });
+
+  it('rates first, confirms delete without catalog save, and keeps the archive reachable', async () => {
+    api.listSketches.mockResolvedValue([text]);
+    await show('/creative-commission?sketch=x-1');
+    const dialog = within(await screen.findByRole('dialog'));
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: /Dislike/ })); });
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete sketch' }));
+    expect(api.deleteSketch).not.toHaveBeenCalled();
+    const confirm = within(dialog.getByRole('group', { name: 'Confirm sketch deletion' }));
+    await act(async () => { fireEvent.click(confirm.getByRole('button', { name: 'Delete sketch' })); });
+    expect(api.deleteSketch).toHaveBeenCalledWith('x-1', { silent: true });
+    expect(developIdea).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /^Open Small weather/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'View parked ideas' })).toBeInTheDocument();
   });
 
   it('shows that a preexisting Catalog link was reused without changing its tags', async () => {
@@ -263,34 +284,48 @@ describe('Ideas feed', () => {
     await show('/creative-commission?sketch=c-1');
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.queryByRole('button', { name: 'Save to Creative Catalog' })).toBeNull();
-    expect(dialog.queryByText(/Neither adds a Catalog idea/)).toBeNull();
+    expect(dialog.queryByText(/Delete removes the sketch/)).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'Delete sketch' })).toBeNull();
   });
 
   it('parks the open idea, goes to its neighbor, and brings it back', async () => {
-    api.listSketches.mockResolvedValue([text]);
+    const mindText = { ...text, source: 'mind', source_id: null, source_name: null };
+    api.listSketches.mockResolvedValue([mindText]);
+    api.getSketch.mockResolvedValue({ ...mindText, output: text.excerpt, request: {} });
     await show('/creative-commission?sketch=x-1');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Park' }));
     await waitFor(() => expect(where.search).toBe(''));
     expect(screen.queryByRole('button', { name: /^Open Small weather/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Filter ideas' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View parked ideas' })).toBeInTheDocument();
     const { onUndo } = toast.mock.calls[0][0]({ id: 'toast' }).props;
     await act(async () => { await onUndo(); });
     expect(api.decideSketch).toHaveBeenLastCalledWith('x-1', { action: 'restore' }, { silent: true });
     expect(card('Small weather')).toBeInTheDocument();
   });
 
-  it('brings a parked picture that failed back to where it can be tried again', async () => {
-    const failed = sketch('f-9', 'image', 'Lost kite', { status: 'failed', failure_reason: 'The renderer was off.' });
-    api.listSketches.mockResolvedValue([failed]);
-    api.getSketch.mockResolvedValue({ ...failed, request: {}, output: null, sent_prompt: null });
-    api.decideSketch.mockImplementation(async (id, { action }) => ({ id, status: action === 'park' ? 'parked' : 'failed' }));
-    await show('/creative-commission?sketch=f-9');
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Park' }));
-    await waitFor(() => expect(where.search).toBe(''));
-    const { onUndo } = toast.mock.calls[0][0]({ id: 'toast' }).props;
-    await act(async () => { await onUndo(); });
-    expect(screen.getByText('Lost kite')).toBeInTheDocument();
+  it('can recover an archive when the active feed starts empty', async () => {
+    const parked = { ...text, status: 'parked' };
+    api.listSketches.mockImplementation(async ({ status }) => status === 'parked' ? [parked] : []);
+    api.getSketch.mockResolvedValue({ ...parked, output: text.excerpt, request: {} });
+    await show();
+    expect(screen.getByText('Nothing yet')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Filter ideas' }));
+    expect(screen.getByLabelText('Show')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'View parked ideas' }));
+    expect(await screen.findByRole('button', { name: /^Open Small weather/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('Show')).toHaveValue('parked');
+    expect(where.search).toContain('show=parked');
+    fireEvent.click(card('Small weather'));
+    const dialog = within(await screen.findByRole('dialog'));
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Bring back' })); });
+    expect(api.decideSketch).toHaveBeenCalledWith('x-1', { action: 'restore' }, { silent: true });
+    expect(await dialog.findByRole('button', { name: 'Delete sketch' })).toBeInTheDocument();
+  });
 
-    cleanup();
+  it('brings a legacy parked picture that failed back to where it can be tried again', async () => {
+    const failed = sketch('f-9', 'image', 'Lost kite', { status: 'failed', failure_reason: 'The renderer was off.' });
+    api.decideSketch.mockImplementation(async (id) => ({ id, status: 'failed' }));
     const parked = { ...failed, status: 'parked' };
     api.listSketches.mockResolvedValue([parked]);
     api.getSketch.mockResolvedValue({ ...parked, request: {}, output: null, sent_prompt: null });
@@ -300,7 +335,7 @@ describe('Ideas feed', () => {
   });
 
   it('uses an earlier version again and puts it on the page', async () => {
-    const earlier = { ...text, id: 'x-0', title: 'First weather', idea_id: 'idea-1', status: 'superseded' };
+    const earlier = { ...text, id: 'x-0', title: 'First weather', source: 'idea', idea_id: 'idea-1', status: 'superseded' };
     api.getSketch.mockResolvedValue({ ...earlier, request: {}, output: 'Rain.', sent_prompt: null });
     await show('/creative-commission?sketch=x-0');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Use this version' }));
@@ -317,6 +352,19 @@ describe('Ideas feed', () => {
     api.getSketch.mockRejectedValue(Object.assign(new Error('Sketch not found.'), { status: 404 }));
     await show('/creative-commission?sketch=gone');
     expect(await screen.findByText('This idea is no longer here.')).toBeInTheDocument();
+  });
+
+  it('does not reopen a deleted sketch from a delayed read of its former contents', async () => {
+    let resolveStale;
+    api.listSketches.mockResolvedValue([text]);
+    api.getSketch.mockImplementationOnce(() => new Promise(resolve => { resolveStale = resolve; }));
+    await show('/creative-commission?sketch=x-1');
+    api.getSketch.mockRejectedValue(Object.assign(new Error('Sketch not found.'), { status: 404 }));
+    await act(async () => { socket.emit('creative-sketch:changed', { ids: ['x-1'] }); });
+    expect(await screen.findByText('This idea is no longer here.')).toBeInTheDocument();
+    await act(async () => { resolveStale({ ...text, output: text.excerpt, request: {} }); });
+    expect(screen.getByText('This idea is no longer here.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Small weather' })).toBeNull();
   });
 
   it('keeps its filters in the URL', async () => {

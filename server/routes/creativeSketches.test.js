@@ -3,8 +3,8 @@ import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 
-const f = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), rate: vi.fn(), decide: vi.fn(), retry: vi.fn(), session: vi.fn() }));
-vi.mock('../services/creativeSketches/store.js', () => ({ listSketches: f.list, readSketch: f.read, rateSketch: f.rate, decideSketch: f.decide }));
+const f = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), rate: vi.fn(), decide: vi.fn(), remove: vi.fn(), retry: vi.fn(), session: vi.fn() }));
+vi.mock('../services/creativeSketches/store.js', () => ({ listSketches: f.list, readSketch: f.read, rateSketch: f.rate, decideSketch: f.decide, deleteCommissionSketch: f.remove }));
 vi.mock('../services/creativeSketches/sketchSet.js', () => ({ retrySketch: f.retry }));
 vi.mock('../services/auth.js', () => ({ verifyRequestSessionIdentity: f.session }));
 
@@ -38,6 +38,18 @@ describe('creative sketch API', () => {
     expect((await request(app).post(`${url}/rating`).send({ rating: 'good', tags: ['more-experimental'] })).status).toBe(200);
     expect(f.rate).toHaveBeenCalledExactlyOnceWith(id, { rating: 'good', tags: ['more-experimental'] });
     expect((await request(app).post(`${url}/decision`).send({ action: 'park' })).status).toBe(200);
+  });
+
+  it('requires an operator for commission sketch deletion and validates its target', async () => {
+    agent();
+    expect((await request(app).delete(url)).status).toBe(403);
+    expect(f.remove).not.toHaveBeenCalled();
+    signedIn();
+    f.remove.mockResolvedValue({ id, deleted: true });
+    expect((await request(app).delete(url)).body).toEqual({ id, deleted: true });
+    expect(f.remove).toHaveBeenCalledExactlyOnceWith(id);
+    expect((await request(app).delete(url + '?extra=true')).status).toBe(400);
+    expect((await request(app).delete('/api/creative-sketches/invalid')).status).toBe(400);
   });
 
   it('tries an unfinished idea again', async () => {

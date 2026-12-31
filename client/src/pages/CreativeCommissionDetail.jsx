@@ -52,6 +52,16 @@ import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffe
 const PROJECT_EVENTS = ['creative-director:project:changed'];
 const COMMISSION_EVENTS = ['commission:changed'];
 const SKETCH_EVENTS = ['creative-sketch:changed'];
+
+// Once an explicit deletion is observed, an older page or delayed request must
+// never reintroduce the erased sketch in this mounted history.
+function mergeSketchRows(earlier, latest) {
+  const byId = new Map(earlier.map(row => [row.id, row]));
+  for (const row of latest) {
+    if (byId.get(row.id)?.status !== 'deleted') byId.set(row.id, row);
+  }
+  return [...byId.values()];
+}
 const ACTIVE_PROJECT_STATUSES = new Set(['planning', 'rendering', 'stitching']);
 
 // These updates change a part of the record. A read under way can hold another change, such as a used note, so read again.
@@ -134,7 +144,7 @@ function CommissionDetail({ id }) {
     refetch: refetchSketches,
     updateData: setSketches,
   } = useSocketResource(
-    () => listSketches({ source: 'commission', sourceId: id, limit: 100 }, { silent: true }),
+    () => listSketches({ source: 'commission', sourceId: id, status: 'queued,running,ready,failed,kept,parked,superseded,deleted', limit: 100 }, { silent: true }),
     {
       events: SKETCH_EVENTS,
       resourceKey: `${id}:${latestRunId}`,
@@ -165,10 +175,13 @@ function CommissionDetail({ id }) {
   }, [retryingSketches, refetchSketches]);
 
   const [olderSketches, setOlderSketches] = useState([]);
+  useEffect(() => {
+    const deleted = (sketches || []).filter(row => row.status === 'deleted');
+    if (deleted.length) setOlderSketches(prev => mergeSketchRows(prev, deleted));
+  }, [sketches]);
   const sketchesByRun = useMemo(() => {
     if (!sketches && olderSketches.length === 0) return null;
-    const byId = new Map([...olderSketches, ...(sketches || [])].map((sketch) => [sketch.id, sketch]));
-    return Map.groupBy(byId.values(), (sketch) => sketch.run_id);
+    return Map.groupBy(mergeSketchRows(olderSketches, sketches || []), (sketch) => sketch.run_id);
   }, [sketches, olderSketches]);
   const handleRateSketch = useCallback(async (sketchId, rating, note, tags) => {
     try {
@@ -469,7 +482,7 @@ function CommissionDetail({ id }) {
             sketchesError={sketchesError}
             sketchesReady={sketchesReady}
             onRateSketch={handleRateSketch}
-            onSketchesLoaded={(rows) => setOlderSketches((prev) => [...prev, ...rows])}
+            onSketchesLoaded={(rows) => setOlderSketches((prev) => mergeSketchRows(prev, rows))}
           />
         </section>
 

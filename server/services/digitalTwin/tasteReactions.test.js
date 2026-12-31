@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const stores = vi.hoisted(() => ({
-  listCommissions: vi.fn(), listAnnotations: vi.fn(), listBoards: vi.fn(), listProjectFields: vi.fn(), listAssetPrompts: vi.fn(), listSketches: vi.fn(), listFilmTakeOutcomes: vi.fn(),
+  listCommissions: vi.fn(), listAnnotations: vi.fn(), listBoards: vi.fn(), listProjectFields: vi.fn(), listAssetPrompts: vi.fn(), listSketchTasteEvidence: vi.fn(), listFilmTakeOutcomes: vi.fn(),
 }));
 vi.mock('../creativeCommissions/store.js', () => ({ listCommissions: stores.listCommissions }));
-vi.mock('../creativeSketches/store.js', () => ({ listSketches: stores.listSketches }));
+vi.mock('../creativeSketches/store.js', () => ({ listSketchTasteEvidence: stores.listSketchTasteEvidence }));
 vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: stores.listAnnotations }));
 vi.mock('../moodBoard/index.js', () => ({ listBoards: stores.listBoards }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: stores.listProjectFields }));
@@ -30,7 +30,7 @@ beforeEach(() => {
   stores.listAnnotations.mockResolvedValue({});
   stores.listBoards.mockResolvedValue([]);
   stores.listProjectFields.mockResolvedValue([]);
-  stores.listSketches.mockResolvedValue([]);
+  stores.listSketchTasteEvidence.mockResolvedValue([]);
   stores.listFilmTakeOutcomes.mockResolvedValue([]);
   creative.listTracks.mockResolvedValue([]);
   stores.listAssetPrompts.mockImplementation(async (keys) => new Map(keys.map((key) => [key, { prompt: `prompt of ${key}`, createdAt: day(1) }])));
@@ -244,7 +244,7 @@ describe('readTasteReactions', () => {
     ['annotation', 'listAnnotations', ['annotation']],
     ['board', 'listBoards', ['board']],
     ['project', 'listProjectFields', ['mark', 'pick', 'release']],
-    ['sketch', 'listSketches', ['sketch']],
+    ['sketch', 'listSketchTasteEvidence', ['sketch']],
   ])('reports a broken %s store as unavailable and still reads the rest', async (_name, method, broken) => {
     stores.listAnnotations.mockResolvedValue({ 'image:a.png': { own: { starred: true, note: '', updatedAt: day(5) }, others: [] } });
     stores.listBoards.mockResolvedValue([{ id: 'b-1', name: 'Board', style: { prompt: 'a look', composedAt: day(1) }, items: [] }]);
@@ -276,11 +276,16 @@ describe('sketches as evidence', () => {
   ])('reads a %s', (_name, over, expected) => {
     expect(sketchReaction({ ...sketch, ...over })).toMatchObject({ subject: 'Paper boat. a boat in a gutter', ...expected });
   });
+  it('keeps explicit deleted-sketch feedback without linking to erased content', () => {
+    const gone = { ...sketch, id: 'deleted', status: 'deleted', source_id: 'commission-1', run_id: 'run-1', kind: 'text', media_key: null, rating: 'bad', note: 'Less purple prose' };
+    expect(sketchReaction(gone)).toMatchObject({ verdict: 'dislike', domain: 'text', note: 'Less purple prose', link: '/creative-commission/commission-1?run=run-1' });
+    expect(sketchReaction({ ...gone, rating: null, note: null })).toBeNull();
+  });
   it('ignores a sketch the user has not judged', () => expect(sketchReaction(sketch)).toBeNull());
 
   it('reads each rated sketch of a run once, although its rating is also a reaction of the commission', async () => {
     const tune = { ...sketch, id: 'k-2', title: 'Slow lift', kind: 'synth', media_key: 'track:t-1', premise: 'a lift that hums', rating: 'bad', note: 'Too sweet', rated_at: day(4) };
-    stores.listSketches.mockResolvedValue([{ ...sketch, rating: 'good', note: '', rated_at: day(3) }, tune, { ...sketch, id: 'k-3', media_key: 'image:unrated.png' }]);
+    stores.listSketchTasteEvidence.mockResolvedValue([{ ...sketch, rating: 'good', note: '', rated_at: day(3) }, tune, { ...sketch, id: 'k-3', media_key: 'image:unrated.png' }]);
     stores.listCommissions.mockResolvedValue([{ id: 'c-1', name: 'Morning sketches', targetAbility: 'image', brief: { intent: '' }, feedback: [
       { id: 'cfeedback-k-1', runId: 'run-1', rating: 'up', note: '', tags: [], at: day(3) },
       { id: 'cfeedback-k-2', runId: 'run-1', rating: 'down', note: 'Too sweet', tags: [], at: day(4) },

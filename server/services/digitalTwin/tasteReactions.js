@@ -193,7 +193,7 @@ function releaseRows(projects) {
 
 const SKETCH_DOMAIN = { image: 'image', visual: 'image', clip: 'video', synth: 'music' };
 
-/** One row of `listSketches` as taste evidence, or null while the user has not judged it. */
+/** One sketch as taste evidence, or null while the user has not judged it. */
 export function sketchReaction(sketch) {
   const note = text(sketch.note);
   if (!sketch.rating && !note && !['kept', 'parked'].includes(sketch.status)) return null;
@@ -208,13 +208,15 @@ export function sketchReaction(sketch) {
     strength: sketch.rating || note ? 3 : sketch.status === 'kept' ? 2 : 1,
     at: sketch.rated_at || sketch.updated_at, note,
     subject: joined([sketch.title, sketch.premise || sketch.excerpt]),
-    link: `/creative-commission?sketch=${encodeURIComponent(sketch.id)}`,
+    link: sketch.status === 'deleted'
+      ? (sketch.source_id ? `/creative-commission/${encodeURIComponent(sketch.source_id)}${sketch.run_id ? `?run=${encodeURIComponent(sketch.run_id)}` : ''}` : '/creative-commission')
+      : `/creative-commission?sketch=${encodeURIComponent(sketch.id)}`,
   };
 }
 
 async function sketchRows() {
-  const { listSketches } = await import('../creativeSketches/store.js');
-  return (await listSketches({ limit: 500 })).map(sketchReaction).filter(Boolean);
+  const { listSketchTasteEvidence } = await import('../creativeSketches/store.js');
+  return (await listSketchTasteEvidence()).map(sketchReaction).filter(Boolean);
 }
 
 // What a whole board looks like says more than its newest pin.

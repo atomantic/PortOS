@@ -317,6 +317,12 @@ describe('RenderHistory sketch sets', () => {
     await waitFor(() => expect(onRateSketch).toHaveBeenCalledWith('s-text', 'down', '', undefined));
   });
 
+  it('does not display deleted sketches or offer to reload their original IDs', () => {
+    mount({ sketchesByRun: new Map([[run.id, sketches.map(row => row.id === 's-text' ? { id: row.id, status: 'deleted', run_id: run.id } : row)]]) });
+    expect(screen.queryByText('Title s-text')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Show.*sketches/ })).not.toBeInTheDocument();
+  });
+
   it('plays a tune in place, from the new set and from a run before sets existed', () => {
     const tune = sketch('s-text', 'synth', 'ready', { media_key: 'track:track-1', audio_filename: 'slow bell.wav' });
     const old = { id: 'run-old', ranAt: '2026-01-01T09:00:00.000Z', status: 'completed', projectId: null, synthTrackId: 'track-old' };
@@ -343,7 +349,7 @@ describe('RenderHistory sketch sets', () => {
     mount({ sketchesByRun: new Map(), onSketchesLoaded });
     fireEvent.click(screen.getByRole('button', { name: 'Show 4 sketches' }));
     await waitFor(() => expect(onSketchesLoaded).toHaveBeenCalledWith(sketches));
-    expect(api.listSketches).toHaveBeenCalledWith({ source: 'commission', runId: 'run-set', limit: 100 }, { silent: true });
+    expect(api.listSketches).toHaveBeenCalledWith({ source: 'commission', runId: 'run-set', status: 'queued,running,ready,failed,kept,parked,superseded,deleted', limit: 100 }, { silent: true });
   });
 
   it('offers the rest of a set that the page read only a part of', async () => {

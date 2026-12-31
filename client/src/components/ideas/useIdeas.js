@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePagedCollection } from '../../hooks/usePagedCollection.js';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
-import { decideSketch, getSketch, listSketches, rateSketch } from '../../services/apiCreativeSketches.js';
+import { decideSketch, deleteSketch, getSketch, listSketches, rateSketch } from '../../services/apiCreativeSketches.js';
 import { showBoardUndoToast } from '../ui/BoardUndoToast';
 import toast from '../ui/Toast';
 import { statusBeforePark } from './ideaRows';
@@ -33,6 +33,7 @@ export default function useIdeas({ source, kind, statuses, openId, setOpenId }) 
   const own = useRef(new Set());
   // The newest change to each sketch's rating or status. The answer to an earlier one says nothing about the card any more.
   const newest = useRef(new Map());
+  const readTokens = useRef(new Map());
 
   const store = useCallback((id, patch) => {
     setItems((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
@@ -43,9 +44,15 @@ export default function useIdeas({ source, kind, statuses, openId, setOpenId }) 
   const belongs = useCallback((status) => statuses.split(',').includes(status), [statuses]);
 
   const read = useCallback(async (id) => {
+    const token = Symbol(id);
+    readTokens.current.set(id, token);
     const result = await getSketch(id, { silent: true }).then((sketch) => ({ id, sketch: listed(sketch) }), (error) => ({ id, error }));
+    if (readTokens.current.get(id) !== token) return;
+    readTokens.current.delete(id);
     if (latest.current.openId === id) setOpened(result);
-    if (!result.sketch || !latest.current.items.some((row) => row.id === id)) return;
+    if (!latest.current.items.some((row) => row.id === id)) return;
+    if (result.error?.status === 404) { drop(id); return; }
+    if (!result.sketch) return;
     // One that was put away on another screen leaves this one.
     if (belongs(result.sketch.status)) store(id, result.sketch);
     else drop(id);
@@ -95,6 +102,22 @@ export default function useIdeas({ source, kind, statuses, openId, setOpenId }) 
         const saved = await decide(sketch, 'restore', statusBeforePark(sketch));
         // An earlier version was not on the page.
         if (saved && belongs(saved.status)) put({ ...sketch, status: saved.status });
+      },
+      remove: async (sketch, nextId) => {
+        own.current.add(sketch.id);
+        try {
+          await deleteSketch(sketch.id, { silent: true });
+          readTokens.current.delete(sketch.id);
+          drop(sketch.id);
+          if (latest.current.openId === sketch.id) latest.current.setOpenId(nextId ?? null);
+          toast.success('Sketch deleted. Your feedback was retained.');
+          return true;
+        } catch (error) {
+          own.current.delete(sketch.id);
+          toast.error(error?.message || 'The sketch could not be deleted');
+          read(sketch.id); // Reconcile a lost response without reviving an erased item.
+          return false;
+        }
       },
       park: async (sketch, nextId) => {
         if (!await decide(sketch, 'park', 'parked')) return;

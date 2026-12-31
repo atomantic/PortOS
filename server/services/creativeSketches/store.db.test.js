@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import {
-  claimNightlyDraft, decideSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listEarlierSketches, listLatestRatings, listSeedHistory, listSketches, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
+  claimNightlyDraft, decideSketch, deleteCommissionSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listEarlierSketches, listLatestRatings, listSeedHistory, listSketches, listSketchTasteEvidence, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
   readNewSketches, readSketch, requeueSketch, setSketchJob, settleSketch, takeMediaRating, updateRunningPrompt,
 } from './store.js';
 
@@ -46,6 +46,33 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect.objectContaining({ seed, rating: 'good', ratedAt: expect.any(Date), createdAt: expect.any(Date) }),
       expect.objectContaining({ seed: { type: 'idea', refs: [{ kind: 'brain.idea', id: idea.id }] }, rating: null }),
     ]));
+  });
+
+  it('deletes a reviewed commission sketch without losing learning or deleting its media', async () => {
+    const [made, running, mind] = await insertSketches([
+      { kind: 'text', source: 'commission', sourceId: 'commission-1', runId: 'run-1', title: 'First sketch', status: 'ready', output: 'Original writing', sentPrompt: 'Private briefing', mediaKey: 'image:held.png', request: { premise: 'A premise.', prompt: 'A prompt.' } },
+      { kind: 'synth', source: 'commission', sourceId: 'commission-1', runId: 'run-1', title: 'In flight', status: 'running' },
+      { kind: 'text', source: 'mind', title: 'Mind sketch', status: 'ready', output: 'Mind writing' },
+    ]);
+    await rateSketch(made.id, { rating: 'bad', note: 'Try a different idea.' });
+    expect(await deleteCommissionSketch(made.id)).toEqual({ id: made.id, deleted: true });
+    expect(await deleteCommissionSketch(made.id)).toEqual({ id: made.id, deleted: true });
+    expect(await listSketches({ source: 'commission' })).toEqual([expect.objectContaining({ id: running.id })]);
+    await expect(readSketch(made.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(rateSketch(made.id, { rating: 'good' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(deleteCommissionSketch(running.id)).rejects.toMatchObject({ code: 'SKETCH_STATE' });
+    await expect(deleteCommissionSketch(mind.id)).rejects.toMatchObject({ code: 'SKETCH_SOURCE' });
+    expect(await listSketches({ source: 'commission', statuses: ['deleted'] })).toEqual([expect.objectContaining({ id: made.id, status: 'deleted', run_id: 'run-1' })]);
+    const { rows: [record] } = await query('SELECT output, sent_prompt, request, media_key, rating, note FROM creative_sketches WHERE id = $1', [made.id]);
+    expect(record).toMatchObject({ output: null, sent_prompt: null, request: { premise: 'A premise.' }, media_key: 'image:held.png', rating: 'bad', note: 'Try a different idea.' });
+    expect(await listEarlierSketches('commission-1', 5)).toContainEqual(expect.objectContaining({ id: made.id, rating: 'bad', note: 'Try a different idea.' }));
+    expect(await listSketchTasteEvidence()).toContainEqual(expect.objectContaining({ id: made.id, status: 'deleted', excerpt: null, rating: 'bad' }));
+    expect(await settleSketch(made.id, { status: 'ready', output: 'Late output' })).toBeNull();
+    expect(await insertFinishedSketches([{ kind: 'image', source: 'commission', sourceId: 'commission-1', title: 'Duplicate media', mediaKey: 'image:held.png' }])).toEqual([]);
+    const seed = { type: 'board', refs: [{ kind: 'mood-board', id: 'failed-board' }] };
+    const [failed] = await insertSketches([{ kind: 'image', source: 'commission', sourceId: 'commission-1', title: 'Failed', status: 'failed', seed }]);
+    await deleteCommissionSketch(failed.id);
+    expect((await listSeedHistory()).some(row => row.seed?.refs?.[0]?.id === 'failed-board')).toBe(false);
   });
 
   it('keeps the last reactions of a commission beside its last 40 sketches, however old they are', async () => {

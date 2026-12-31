@@ -9,7 +9,7 @@ import { emptyQuerySchema } from '../lib/queryValidation.js';
 import {
   creativeSketchDecisionSchema, creativeSketchIdSchema, creativeSketchListQuerySchema, creativeSketchRatingSchema,
 } from '../lib/creative/creativeSketchValidation.js';
-import { decideSketch, listSketches, rateSketch, readSketch } from '../services/creativeSketches/store.js';
+import { decideSketch, deleteCommissionSketch, listSketches, rateSketch, readSketch } from '../services/creativeSketches/store.js';
 import { withPictureSizes } from '../services/creativeSketches/pictureSizes.js';
 import { assertRevisionFits, withRevisability } from '../services/brain/ideaWorkbench.js';
 import { assertWorkbenchOperator } from './brainIdeaWorkbench.js';
@@ -37,6 +37,13 @@ router.get('/', asyncHandler(async (req, res) => {
 router.get('/:sketchId', asyncHandler(async (req, res) => {
   const [sized] = await withPictureSizes([await openSketch(req)]);
   res.json(forPage(sized));
+}));
+
+router.delete('/:sketchId', asyncHandler(async (req, res) => {
+  await assertWorkbenchOperator(req);
+  validateRequest(emptyQuerySchema, req.query);
+  const { sketchId } = validateRequest(creativeSketchIdSchema, req.params);
+  res.json(await deleteCommissionSketch(sketchId));
 }));
 
 router.post('/:sketchId/rating', asyncHandler(async (req, res) => {

@@ -31,7 +31,7 @@ vi.mock('./brainStorage.js', async (original) => ({
 fixture.root = createTempDataRoot('develop-sketch-');
 const { developIdea } = await import('./developIdea.js');
 const { DEVELOP_TARGETS } = await import('../../lib/brain/developTargets.js');
-const { decideSketch, insertSketches, readSketch } = await import('../creativeSketches/store.js');
+const { decideSketch, deleteCommissionSketch, insertSketches, readSketch } = await import('../creativeSketches/store.js');
 const { createBoard, addBoardItem, getBoard } = await import('../moodBoard/index.js');
 const { createTrack, deleteTrack, getTrack } = await import('../tracks/index.js');
 const { getProject } = await import('../musicVideo/projects/projects.js');
@@ -98,7 +98,7 @@ describe.runIf(runDb)('develop a sketch', () => {
         expect((await READ[made.target.kind](made.target.id))?.id, `${kind} as ${target}`).toBe(made.target.id);
         expect(made.thread.refs).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'creative.sketch', id: sketches[kind].id }), expect.objectContaining({ kind: made.target.kind, id: made.target.id })]));
       }
-      expect((await readSketch(sketches[kind].id)).status).toBe('kept');
+      expect((await readSketch(sketches[kind].id)).status).toBe(sketches[kind].source === 'commission' ? 'ready' : 'kept');
       expect(await resolveThreadRefs([{ kind: 'creative.sketch', id: sketches[kind].id }])).toEqual([expect.objectContaining({ resolved: true, url: `/creative-commission?sketch=${sketches[kind].id}` })]);
     }
     expect(await resolveThreadRefs([{ kind: 'creative.sketch', id: 'not-a-sketch' }])).toEqual([expect.objectContaining({ resolved: false, reason: 'missing-target' })]);
@@ -181,6 +181,21 @@ describe.runIf(runDb)('develop a sketch', () => {
     const { target } = await develop('text', 'catalog-idea');
     expect(await getIngredient(target.id)).toMatchObject({ payload: { summary: 'Steam, clearing by eight.' } });
     expect((await readSketch(sketches.text.id)).status).toBe('parked');
+  });
+
+  it('refuses to publish a stale sketch snapshot to the catalog after deletion wins', async () => {
+    const { createDevelopTarget } = await import('./developTarget.js');
+    const stale = await readSketch(sketches.text.id);
+    await deleteCommissionSketch(stale.id);
+    await expect(createDevelopTarget('catalog-idea', { title: stale.title, text: stale.output, sketch: stale })).rejects.toMatchObject({ code: 'SKETCH_STATE' });
+    expect(await getIngredient(`cat-idea-${stale.id}`)).toBeNull();
+  });
+
+  it('preserves an already saved catalog item when the sketch is deleted concurrently', async () => {
+    onThreadCreate.run = () => deleteCommissionSketch(sketches.text.id);
+    const { target } = await develop('text', 'catalog-idea');
+    expect(await getIngredient(target.id)).toMatchObject({ payload: { summary: 'Steam, clearing by eight.' } });
+    await expect(readSketch(sketches.text.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
   it('does not recreate a deleted Catalog entry or alter a parked sketch', async () => {
