@@ -518,6 +518,7 @@ describe('Stitch automation', () => {
     fireEvent.click(local.getByRole('button', { name: 'Remove saved loop' }));
     expect(deleteStitchBrowserLoop).not.toHaveBeenCalled();
     expect(local.getByText(/Remove saved loop Maintenance\?/)).toBeInTheDocument();
+    expect(local.getByText(/does not delete the loop in Google Stitch or disable app-level evaluation/i)).toBeInTheDocument();
     fireEvent.click(local.getByRole('button', { name: 'Remove loop' }));
     expect(await local.findByText('Removing…')).toBeInTheDocument();
     await act(async () => { resolveDelete({ ...state, entries: [] }); });
