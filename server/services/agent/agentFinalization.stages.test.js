@@ -298,6 +298,7 @@ describe('applyDeliverySettlement', () => {
   it.each([
     { branches: [], numbers: [123] },
     { branches: ['next/issue-456', 'claim/issue-123'], numbers: [123, 456] },
+    { branches: ['claim/batch-123-456-789'], numbers: [123, 456, 789] },
   ])('records the owned issues $numbers when delivery recovery blocks a claim', async ({ branches, numbers }) => {
     const app = { repoPath: '/example/repo', workTracker: 'github' };
     getAppDataForTaskMock.mockResolvedValueOnce(app);

@@ -177,6 +177,34 @@ describe('blocked system recovery persisted workflow', () => {
     expect((await read()).cos.tasks.find(row => row.id === 'system-original').metadata.blockedInvestigation).toBeUndefined();
   });
 
+  it('creates one independent recovery diagnosis for an exhausted automatic project claim without refunding its budget', async () => {
+    const task = blocked();
+    Object.assign(task.metadata, { blockedCategory: 'task-recovery-exhausted', claimFlow: true, prCompletion: 'merge-on-green',
+      lastErrorCategory: 'task-blocked', taskOutcome: { status: 'blocked', reason: 'Published work needs delivery verification.' } });
+    await write({ user: { tasks: [] }, cos: { tasks: [task] } });
+    await factory().recover(task.id);
+    await factory().sweep();
+    const current = (await read()).cos.tasks[0];
+    expect(current.status).toBe('blocked');
+    expect(current.metadata).toMatchObject({ failureCount: task.metadata.failureCount, totalSpawnCount: task.metadata.totalSpawnCount,
+      blockedInvestigation: { attempts: 1, phase: 'queued' } });
+    expect(created).toBe(1);
+    expect(analyses[0].escalation).toContain('original claim is out of retries');
+    expect(analyses[0].preserveOriginalBudget).toBe(true);
+  });
+
+  it.each([
+    { prCompletion: 'leave-open' }, { githubCiWait: { sourceAgentId: 'owner' } },
+    { taskOutcome: { status: 'blocked', recovery: { mode: 'approval' } } }, { lastErrorCategory: 'permission-denied' },
+  ])('keeps the exhausted claim with the existing human or CI owner %o', async metadata => {
+    const task = blocked();
+    Object.assign(task.metadata, { blockedCategory: 'task-recovery-exhausted', claimFlow: true, prCompletion: 'merge-on-green',
+      lastErrorCategory: 'task-blocked', taskOutcome: { status: 'blocked', reason: 'Waiting on delivery.' }, ...metadata });
+    await write({ user: { tasks: [] }, cos: { tasks: [task] } });
+    await factory().sweep();
+    expect(created).toBe(0);
+  });
+
   it('keeps an investigator failure with its existing owner and never creates a successor or auto-revives originals', async () => {
     await factory().recover('system-original');
     const queues = await read();

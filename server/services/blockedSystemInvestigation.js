@@ -7,6 +7,7 @@ import { explicitPrCompletion, PR_COMPLETIONS } from '../lib/prDisposition.js';
 import { isPrivateSecurityTask } from '../lib/privateSecurityPolicy.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
 import { RELEASE_REMEDIATION_REQUIRED } from '../lib/agent/agentOutcome.js';
+import { hasClaimFlowContract } from '../lib/claimFlowTaskTypes.js';
 
 const BACKOFF_MS = 60000;
 const MAX_BACKOFF_MS = 3600000;
@@ -15,6 +16,18 @@ const humanBoundaries = new Set(['auth-error', 'forbidden', 'permission-denied',
   'quota-exhausted', 'usage-limit', 'budget-exceeded', 'spending-limit', 'credits-exhausted', 'private-security-assessment-failed']);
 const flatten = queues => [...(queues.cos?.tasks || []).map(task => ({ ...task, taskType: 'internal' })),
   ...(queues.user?.tasks || []).map(task => ({ ...task, taskType: 'user' }))];
+// Exhaustion stops the original run; it is not a reason to leave a failed
+// automatic project coordinator permanently undiagnosed. Only a scoped, locally
+// owned auto-claim with a generic blocked outcome qualifies for one independent
+// investigator. Explicit recovery/CI checkpoints and human holds keep their
+// existing owners. This path never refunds or retries the original.
+const exhaustedProjectClaim = task => {
+  const m = task?.metadata || {};
+  return m.blockedCategory === 'task-recovery-exhausted' && hasClaimFlowContract(task)
+    && !!m.app && Number(m.failureCount) >= 2 && m.taskOutcome?.status === 'blocked'
+    && m.lastErrorCategory === 'task-blocked' && !m.taskOutcome?.recovery && !m.githubCiWait
+    && [PR_COMPLETIONS.MERGE_ON_GREEN, PR_COMPLETIONS.REVIEW_THEN_MERGE].includes(explicitPrCompletion(task));
+};
 const eligible = task => {
   const m = task?.metadata || {};
   const category = m.blockedCategory;
@@ -25,17 +38,18 @@ const eligible = task => {
     && m.recoveryOrigin?.subsystem !== 'repository-cleanup'
     && m.taskOutcome?.recovery?.mode !== 'approval'
     && explicitPrCompletion(task) !== PR_COMPLETIONS.LEAVE_OPEN
-    && !USER_DECISION_BLOCKED_CATEGORIES.has(category)
-    && !PAUSED_BLOCKED_CATEGORIES.has(category)
+    && (exhaustedProjectClaim(task) || !USER_DECISION_BLOCKED_CATEGORIES.has(category) && !PAUSED_BLOCKED_CATEGORIES.has(category))
     && ![category, m.lastErrorCategory].some(value => typeof value === 'string' && humanBoundaries.has(value.toLowerCase()));
 };
 const analysisFor = task => ({
   category: `blocked-system-${task.metadata.blockedCategory}-${task.metadata.lastErrorCategory || task.metadata.taskOutcome?.status || 'failure'}`,
-  message: 'A system task stopped before its work reached verified completion.',
+  message: exhaustedProjectClaim(task) ? 'An automatic project claim exhausted its delivery retries and needs independent recovery diagnosis.' : 'A system task stopped before its work reached verified completion.',
   snippet: task.metadata.blockedReason || task.metadata.taskOutcome?.reason,
   blockedSystemRecovery: true,
   preserveOriginalBudget: true,
-  escalation: 'Re-read the original task, current owners and delivery evidence first. Reuse active fixes. Resolve the affected work within its original authority and budgets. Diagnose the underlying machine/product cause; repair a demonstrated code defect in an isolated checkout with a regression test, required review, CI, merge admission and own-checkout cleanup. Reuse and link an existing active fix instead of duplicating it. Verify that owner is still running on this instance before joining it. To wait for that owner, report an incomplete taskOutcome with recovery {mode: "dependency-wait", ownerTaskId, ownerAgentId, prUrl}; the server verifies the same repository, dispatch and remaining budget before recording the wait. An active internal dependency is not a human approval and is not investigation success. A linked task or status edit is not a correction: after verified delivery, continue this same investigation within its remaining budget, verify the original failure against the actual root-code fix/regression/review/CI/merge, or report a demonstrated environmental cause or actual external permission boundary. Do not claim an environment cause without causal evidence. Do not invent code defects for external permission failures or transient causes; record those accurately. Preserve unfinished work and original failure/spawn budgets. Do not requeue, reset, or mark the original task completed by hand; its existing verifier and budget rules own continuation. Do not retry denied operations, change credentials, spend limits or permissions, or bypass a genuine human approval. Report actual human-required boundaries on the original record; machine-recoverable failures must not create personal Brain/todo actions.'
+  escalation: (exhaustedProjectClaim(task)
+    ? 'The original claim is out of retries. First distinguish an already delivered claim with historical bindings, a retained PR requiring normal delivery, and a real configuration or human approval boundary. Use the configured repository and account. Inspect exact issue closure, PR head, merge state, worktree and branch refs. Completed agent bindings are history, not permission to release another run. When a merged claim has no remaining local checkout or refs, allow the server verifier to settle it rather than spawning implementation again. If retained work needs delivery, use the existing branch-reconcile/merge ownership and normal review/validation workflow for the exact target; do not mint another implementation run or reset the original budget. An unreadable policy is not an empty check set; distinguish a plan-tier endpoint limitation from an authorization failure and follow the documented no-hosted-CI gate. Keep all project identifiers and private evidence out of product-fix PRs and regression fixtures. '
+    : '') + 'Re-read the original task, current owners and delivery evidence first. Reuse active fixes. Resolve the affected work within its original authority and budgets. Diagnose the underlying machine/product cause; repair a demonstrated code defect in an isolated checkout with a regression test, required review, CI, merge admission and own-checkout cleanup. Reuse and link an existing active fix instead of duplicating it. Verify that owner is still running on this instance before joining it. To wait for that owner, report an incomplete taskOutcome with recovery {mode: "dependency-wait", ownerTaskId, ownerAgentId, prUrl}; the server verifies the same repository, dispatch and remaining budget before recording the wait. An active internal dependency is not a human approval and is not investigation success. A linked task or status edit is not a correction: after verified delivery, continue this same investigation within its remaining budget, verify the original failure against the actual root-code fix/regression/review/CI/merge, or report a demonstrated environmental cause or actual external permission boundary. Do not claim an environment cause without causal evidence. Do not invent code defects for external permission failures or transient causes; record those accurately. Preserve unfinished work and original failure/spawn budgets. Do not requeue, reset, or mark the original task completed by hand; its existing verifier and budget rules own continuation. Do not retry denied operations, change credentials, spend limits or permissions, or bypass a genuine human approval. Report actual human-required boundaries on the original record; machine-recoverable failures must not create personal Brain/todo actions.'
 });
 const phaseFor = task => task.status === 'in_progress' ? 'investigating'
   : task.status === 'completed' ? 'diagnosed'

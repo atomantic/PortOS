@@ -14,6 +14,13 @@ import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { getAgentsWithArchive } from './cos/cosAgentHistory.js';
 
 const isIssueNumber = number => Number.isSafeInteger(number) && number > 0;
+// Swarm integration branches retain the exact issue set after their children
+// hand off; a closed issue proof must cover the whole batch.
+function issueNumbersFromBranch(branch) {
+  if (typeof branch !== 'string') return [];
+  const batch = /^(?:refs\/heads\/)?claim\/batch-(\d+(?:-\d+)+)$/.exec(branch);
+  return batch ? batch[1].split('-').map(Number).filter(isIssueNumber) : [issueNumberFromRef(branch)].filter(isIssueNumber);
+}
 const issueRepo = target => repoIssueUrlBase(target) ? `${target.webHost}/${target.fullName}` : null;
 const ISSUE_READ_TIMEOUT_MS = 10_000;
 
@@ -23,16 +30,16 @@ export async function resolveBlockedClaimIssues(task, app, agent, observedBranch
   const target = String(task.metadata?.claimTarget ?? '');
   const numbers = new Set([
     /^\d+$/.test(target) ? Number(target) : null,
-    issueNumberFromRef(task.metadata?.existingBranch),
-    issueNumberFromRef(observedBranch),
+    ...issueNumbersFromBranch(task.metadata?.existingBranch),
+    ...issueNumbersFromBranch(observedBranch),
   ].filter(isIssueNumber));
   const sourcePaths = new Set();
   for (const run of [...runs, agent].filter(Boolean)) {
     const metadata = run.metadata;
     const bound = metadata?.claimBranches ?? run.claimBranches;
-    const branches = [metadata?.claimBranch ?? run.claimBranch, ...(Array.isArray(bound) ? bound : [])];
-    if (run === agent) branches.push(observedBranch, metadata?.worktreeBranch);
-    const boundNumbers = branches.map(issueNumberFromRef).filter(isIssueNumber);
+    const branches = [metadata?.claimBranch ?? run.claimBranch, ...(Array.isArray(bound) ? bound : []), metadata?.worktreeBranch];
+    if (run === agent) branches.push(observedBranch);
+    const boundNumbers = branches.flatMap(issueNumbersFromBranch);
     for (const number of boundNumbers) numbers.add(number);
     const source = metadata?.sourceWorkspace ?? run.sourceWorkspace;
     if (boundNumbers.length && typeof source === 'string' && source) sourcePaths.add(expandHome(source));

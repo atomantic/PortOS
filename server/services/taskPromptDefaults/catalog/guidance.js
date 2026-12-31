@@ -30,7 +30,7 @@ export const DEPENDABOT_ADMISSION_HOLD_GUIDANCE = 'A failing step that only says
 
 // `gh pr checks --required --watch` exits 1 with "no required checks reported" when an aggregator
 // check (e.g. `CI Gate`) has not registered yet; that is late registration, not an empty requirement set (#14873).
-export const REQUIRED_CI_LATE_REGISTRATION_NOTE = 'If it exits at once with `no required checks reported`, check for late registration. Read `gh api --paginate repos/<owner>/<repo>/rules/branches/<base>` and `gh api repos/<owner>/<repo>/branches/<base>/protection/required_status_checks`. Only an explicit "Branch not protected" or "Required status checks not enabled" 404 rules out classic checks. For both, an unreadable answer is unresolved, not empty. Verify neither source requires checks or workflows before passing an empty gate. If a check is required, retry the watch for up to 30 minutes, then leave the PR open if unresolved.';
+export const REQUIRED_CI_LATE_REGISTRATION_NOTE = 'If it exits with `no required checks reported`, rule out late registration. Read `gh api --paginate repos/<owner>/<repo>/rules/branches/<base>` and `gh api repos/<owner>/<repo>/branches/<base>/protection/required_status_checks`. Only explicit "Branch not protected" or "Required status checks not enabled" 404 rules out classic checks. Unreadable is unresolved; explicit plan restrictions may use the shared merge-gate verified no-CI procedure only. Verify neither source requires checks/workflows. If required, watch up to 30 minutes, then hold unresolved.';
 
 // Names and refs are forge data. Keep them inside inline code spans and out of
 // executable examples and the surrounding prompt's placeholder syntax.
