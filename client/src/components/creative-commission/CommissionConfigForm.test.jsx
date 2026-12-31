@@ -706,3 +706,82 @@ describe('visual production setup', () => {
     expect(toPayload(latest).assignment.design).toBeUndefined();
   });
 });
+
+describe('CommissionConfigForm More options disclosure', () => {
+  function DisclosureHarness({ initialFeedbackWindow } = {}) {
+    const [form, setForm] = useState(() => {
+      const base = toForm({ name: 'Test commission', brief: { intent: 'Test intent' } });
+      return initialFeedbackWindow === undefined ? base : { ...base, feedbackWindow: initialFeedbackWindow };
+    });
+    return (
+      <CommissionConfigForm
+        form={form}
+        patchForm={(path, value) => setForm((prev) => patchFormState(prev, path, value))}
+        saving={false}
+        onSave={() => {}}
+      />
+    );
+  }
+
+  it('keeps More options open while clearing and typing a multi-digit feedbackWindow', async () => {
+    render(<DisclosureHarness />);
+    await act(async () => {});
+    const summary = screen.getByText('More options');
+    const details = summary.closest('details');
+    expect(details).not.toBeNull();
+    expect(details.open).toBe(false);
+
+    fireEvent.click(summary);
+    expect(details.open).toBe(true);
+
+    const input = screen.getByLabelText(/Recent reactions to steer by/);
+    input.focus();
+    fireEvent.change(input, { target: { value: '' } });
+    expect(details.open).toBe(true);
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.change(input, { target: { value: '1' } });
+    expect(details.open).toBe(true);
+    expect(input).toHaveValue(1);
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.change(input, { target: { value: '12' } });
+    expect(details.open).toBe(true);
+    expect(input).toHaveValue(12);
+    expect(document.activeElement).toBe(input);
+  });
+
+  it.each(['', -1, 51, 1.5])('opens More options on mount for invalid initial feedbackWindow %p and stays open when fixed', async (initialValue) => {
+    render(<DisclosureHarness initialFeedbackWindow={initialValue} />);
+    await act(async () => {});
+    const summary = screen.getByText('More options');
+    const details = summary.closest('details');
+    expect(details.open).toBe(true);
+
+    const input = screen.getByLabelText(/Recent reactions to steer by/);
+    fireEvent.change(input, { target: { value: '8' } });
+    expect(details.open).toBe(true);
+    expect(input).toHaveValue(8);
+
+    fireEvent.click(summary);
+    expect(details.open).toBe(false);
+  });
+
+  it('collapses More options when clicking the summary while feedbackWindow is valid', async () => {
+    render(<DisclosureHarness />);
+    await act(async () => {});
+    const summary = screen.getByText('More options');
+    const details = summary.closest('details');
+    expect(details.open).toBe(false);
+
+    fireEvent.click(summary);
+    expect(details.open).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('Genre (optional)'), { target: { value: 'noir' } });
+    expect(details.open).toBe(true);
+
+    fireEvent.click(summary);
+    expect(details.open).toBe(false);
+  });
+});
+
