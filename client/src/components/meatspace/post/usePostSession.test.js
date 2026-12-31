@@ -3022,6 +3022,70 @@ describe('usePostSession — lapsed status persistence and evidence detection', 
       answeredCount: 1,
       questions: [],
     }])).toBe(true);
+    expect(hasRecordedEvidence([{
+      type: 'go-no-go',
+      score: 50,
+      answeredCount: 0,
+      hits: 0,
+      omissions: 2,
+      falseAlarms: 0,
+      correctRejections: 1,
+      questions: [
+        { index: 0, expected: 'go', answered: null, correct: false, noGo: false },
+        { index: 1, expected: 'withhold', answered: null, correct: true, noGo: true },
+      ],
+    }])).toBe(false);
+    expect(hasRecordedEvidence([{
+      type: 'go-no-go',
+      score: 75,
+      answeredCount: 0,
+      hits: 0,
+      omissions: 0,
+      falseAlarms: 0,
+      correctRejections: 2,
+      questions: [
+        { index: 0, expected: 'withhold', answered: null, correct: true, noGo: true },
+        { index: 1, expected: 'withhold', answered: null, correct: true, noGo: true },
+      ],
+    }])).toBe(true);
+    expect(hasRecordedEvidence([{
+      type: 'n-back',
+      score: 50,
+      answeredCount: 3,
+      hits: 0,
+      misses: 1,
+      falseAlarms: 0,
+      correctRejections: 2,
+      questions: [
+        { index: 2, expected: 'match', answered: null, correct: false },
+        { index: 3, expected: 'no-match', answered: null, correct: true },
+      ],
+    }])).toBe(false);
+  });
+
+  it('does not cache completedToday when saving an on-time zero-evidence expiry', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 2 },
+      questions: [
+        { prompt: '6 × 7', expected: 42 },
+        { prompt: '3 × 4', expected: 12 },
+      ],
+    });
+    submitPostSession.mockResolvedValueOnce({ id: 'on-time-zero', score: 0, tasks: [] });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 2 }, timeLimitSec: 60 }],
+      });
+    });
+    act(() => { result.current.timeExpired(); });
+    expect(result.current.lapsed).toBe(false);
+    expect(hasRecordedEvidence(result.current.drillResults)).toBe(false);
+
+    await act(async () => { await result.current.saveSession({}); });
+    expect(readCachedPostStatus()).toBeNull();
   });
 
   it('persists status: lapsed on submitPostSession when a scored session lapses', async () => {

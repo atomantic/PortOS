@@ -396,6 +396,100 @@ describe('PostSessionResults daily routine actions', () => {
     expect(saveSession).toHaveBeenCalledTimes(2);
     expect(onSaved).toHaveBeenCalledWith(saved, { continueDaily: false });
   });
+
+  it('does not auto-save an on-time zero-evidence timer expiry and requires manual opt-in', async () => {
+    const saved = { id: 'on-time-zero' };
+    const saveSession = vi.fn().mockResolvedValue(saved);
+    const onSaved = vi.fn();
+    await act(async () => {
+      render(
+        <PostSessionResults
+          session={makeSession({
+            saveSession,
+            lapsed: false,
+            sessionScore: 0,
+            drillResults: [{
+              type: 'multiplication',
+              score: 0,
+              answeredCount: 0,
+              totalCount: 2,
+              questions: [
+                { prompt: '6 x 7', expected: 42, answered: null, correct: false, responseMs: 0 },
+                { prompt: '3 x 4', expected: 12, answered: null, correct: false, responseMs: 0 },
+              ],
+            }],
+          })}
+          conditions={{}}
+          onSaved={onSaved}
+        />
+      );
+    });
+
+    expect(saveSession).not.toHaveBeenCalled();
+    expect(screen.getByText(/No recorded answers — not auto-saved/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save Session' })).toBeInTheDocument();
+  });
+
+  it('does not auto-save unattended on-time go-no-go or n-back runs, but auto-saves deliberate non-press go-no-go', async () => {
+    const saveUnattended = vi.fn().mockResolvedValue({ id: 'unattended-gng' });
+    const { unmount } = render(
+      <PostSessionResults
+        session={makeSession({
+          saveSession: saveUnattended,
+          lapsed: false,
+          sessionScore: 50,
+          drillResults: [{
+            type: 'go-no-go',
+            score: 50,
+            answeredCount: 0,
+            hits: 0,
+            omissions: 2,
+            falseAlarms: 0,
+            correctRejections: 1,
+            questions: [
+              { index: 0, expected: 'go', answered: null, correct: false, noGo: false, responseMs: 1400 },
+              { index: 1, expected: 'withhold', answered: null, correct: true, noGo: true, responseMs: 1400 },
+              { index: 2, expected: 'go', answered: null, correct: false, noGo: false, responseMs: 1400 },
+            ],
+          }],
+        })}
+        conditions={{}}
+        onSaved={() => {}}
+      />
+    );
+    expect(saveUnattended).not.toHaveBeenCalled();
+    expect(screen.getByText(/No recorded answers — not auto-saved/i)).toBeInTheDocument();
+    unmount();
+
+    const saveDeliberate = vi.fn().mockResolvedValue({ id: 'deliberate-gng' });
+    await act(async () => {
+      render(
+        <PostSessionResults
+          session={makeSession({
+            saveSession: saveDeliberate,
+            lapsed: false,
+            sessionScore: 75,
+            drillResults: [{
+              type: 'go-no-go',
+              score: 75,
+              answeredCount: 0,
+              hits: 0,
+              omissions: 0,
+              falseAlarms: 0,
+              correctRejections: 2,
+              questions: [
+                { index: 0, expected: 'withhold', answered: null, correct: true, noGo: true, responseMs: 1400 },
+                { index: 1, expected: 'withhold', answered: null, correct: true, noGo: true, responseMs: 1400 },
+              ],
+            }],
+          })}
+          conditions={{}}
+          onSaved={() => {}}
+        />
+      );
+    });
+    expect(saveDeliberate).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('PostSessionResults estimation grading band', () => {

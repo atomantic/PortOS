@@ -35,6 +35,7 @@ import {
   postFunnelStepSchema,
 } from '../lib/post/postValidation.js';
 import * as postService from '../services/meatspace/meatspacePost.js';
+import { hasPostRecordEvidence } from '../lib/post/postEvidence.js';
 import { recordPostFunnelStep } from '../services/meatspace/meatspacePostFunnel.js';
 import { completeNotificationActions, NOTIFICATION_TYPES } from '../services/notifications.js';
 import { reviewEvents } from '../services/review.js';
@@ -142,7 +143,7 @@ router.get('/post/sessions/:id', asyncHandler(async (req, res) => {
 router.post('/post/sessions', asyncHandler(async (req, res) => {
   const data = validateRequest(postSessionSubmitSchema, req.body);
   const session = await postService.submitPostSession(data);
-  if (session.status !== 'lapsed') await noteCompleted();
+  if (hasPostRecordEvidence(session)) await noteCompleted();
   res.status(201).json(session);
 }));
 
@@ -440,7 +441,7 @@ router.post('/post/training', asyncHandler(async (req, res) => {
 router.post('/post/training/runs', asyncHandler(async (req, res) => {
   const data = validateRequest(trainingRunSubmitSchema, req.body);
   const run = await trainingService.submitTrainingRun(data);
-  if (run.status !== 'lapsed') await noteCompleted();
+  if (hasPostRecordEvidence(run)) await noteCompleted();
   res.status(201).json(run);
 }));
 

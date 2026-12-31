@@ -20,6 +20,7 @@ import { listCommissions } from './creativeCommissions/store.js';
 import { getProjectsByIds } from './creativeDirector/local.js';
 import { getInstanceFeatureStatus } from './instanceFeatures.js';
 import { isBenchmarkEnabled } from '../lib/post/postTopics.js';
+import { hasPostRecordEvidence } from '../lib/post/postEvidence.js';
 import {
   computeUnifiedStreak,
   filterPostEvidenceHistory,
@@ -314,8 +315,8 @@ export async function getProductEngagement({
         postConfig = loadedPostConfig ?? null;
         const evidence = filterPostEvidenceHistory(postHistory);
         const activeDates = [...new Set([
-          ...evidence.sessions.map((record) => dateKey(record, timezone)),
-          ...evidence.training.map((record) => dateKey(record, timezone)),
+          ...evidence.sessions.filter(hasPostRecordEvidence).map((record) => dateKey(record, timezone)),
+          ...evidence.training.filter(hasPostRecordEvidence).map((record) => dateKey(record, timezone)),
         ].filter((date) => isCausalPostDate(date, today)))];
         return {
           ...summarizePostEngagement({

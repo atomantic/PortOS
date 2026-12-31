@@ -9,14 +9,15 @@ import useCompletionSave from './useCompletionSave';
 import { hasRecordedEvidence } from './usePostSession';
 import useMounted from '../../../hooks/useMounted';
 
-// Non-lapsed completed sessions — plus lapsed non-benchmark sessions that
-// captured at least one answer — save in the background on mount so leaving
-// the results screen never drops recorded practice. Lapsed zero-evidence runs
-// and lapsed timed benchmarks preserve manual opt-in so unattended timeouts
-// never silently submit an empty task or benchmark form. `autoNavigate`
-// (one-tap `?start=one` runs) redirects as soon as an automatic save succeeds;
-// standard sessions stay on the results screen so the user can review scores
-// or continue today's routine.
+// Completed sessions that captured at least one recorded answer (including
+// legitimate deliberate non-presses on signal-detection drills) save in the
+// background on mount so leaving the results screen never drops recorded
+// practice. Zero-evidence runs (both on-time expiries and lapsed runs) and
+// lapsed timed benchmarks preserve manual opt-in so unattended timeouts never
+// silently persist an empty run or inflate funnel starts/completions.
+// `autoNavigate` (one-tap `?start=one` runs) redirects as soon as an automatic
+// save succeeds; standard sessions stay on the results screen so the user can
+// review scores or continue today's routine.
 export default function PostSessionResults({
   session,
   conditions = {},
@@ -72,7 +73,7 @@ export default function PostSessionResults({
   }
 
   const hasEvidence = hasRecordedEvidence(drillResults);
-  const canAutoSave = state === 'complete' && (!lapsed || (!benchmark && hasEvidence));
+  const canAutoSave = state === 'complete' && hasEvidence && !(lapsed && benchmark);
   const { ensureSaved, saveError: autoSaveError } = useCompletionSave(canAutoSave, () => {
     autoStartedRef.current = true;
     return [saveOnce];
@@ -130,7 +131,7 @@ export default function PostSessionResults({
       });
     return () => { cancelled = true; };
   }, [shouldCheckBenchmarkDue, runGeneration]);
-  const requiresManualOptIn = Boolean(lapsed && (benchmark || !hasEvidence));
+  const requiresManualOptIn = Boolean(!hasEvidence || (lapsed && benchmark));
   const needsManualSave = Boolean(shownSaveError || (requiresManualOptIn && !isSaved));
   const saveLabel = needsManualSave
     ? (isTraining ? 'Log Training' : 'Save Session')
@@ -187,7 +188,7 @@ export default function PostSessionResults({
         </div>
       )}
 
-      {lapsed && (
+      {lapsed ? (
         <p className="text-center text-xs text-port-text-muted">
           {benchmark
             ? 'Benchmark paused past the time limit — not auto-saved.'
@@ -195,7 +196,11 @@ export default function PostSessionResults({
               ? 'Session paused past the time limit — recorded progress is saved as lapsed.'
               : 'Session paused past the time limit with no recorded answers — not auto-saved.'}
         </p>
-      )}
+      ) : !hasEvidence && isFinishedState ? (
+        <p className="text-center text-xs text-port-text-muted">
+          No recorded answers — not auto-saved.
+        </p>
+      ) : null}
 
       {!autoNavigate && !shownSaveError && (!requiresManualOptIn || isSavingInFlight || isSaved) && isFinishedState && (
         <div

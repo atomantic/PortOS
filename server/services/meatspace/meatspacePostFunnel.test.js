@@ -164,4 +164,103 @@ describe('POST prompt funnel', () => {
     expect((await getPortosMetricsReport()).post).toEqual({ status: 'disabled' });
     expect(toProductMetricsAggregate(await getProductEngagement()).post).toBeUndefined();
   });
+
+  it('does not count a non-lapsed zero-evidence ordinary expiry across save and metrics rollup', async () => {
+    await step({ step: 'opened', surface: 'dashboard' });
+
+    const res = await request(app).post('/api/meatspace/post/sessions').send({
+      id: '22222222-2222-4222-8222-222222222222',
+      modules: ['mental-math'],
+      tasks: [{
+        module: 'mental-math',
+        type: 'multiplication',
+        config: { count: 2 },
+        questions: [
+          { prompt: '6 × 7', expected: 42, answered: null, correct: false, responseMs: 0 },
+          { prompt: '3 × 4', expected: 12, answered: null, correct: false, responseMs: 0 },
+        ],
+        totalMs: 60000,
+      }],
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.status).toBeUndefined();
+
+    // Feed the saved non-lapsed zero-evidence session into the history read used by metrics backfill.
+    getPostSessions.mockResolvedValue([res.body]);
+
+    const { surfaces } = await funnel();
+    expect(surfaces.dashboard.last7).toMatchObject(counts(1, 1, 0, 0));
+    expect(surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
+  });
+
+  it('distinguishes unattended go-no-go timeouts from legitimate deliberate non-press evidence across save and rollup', async () => {
+    const drillRes = await request(app).post('/api/meatspace/post/drill').send({
+      type: 'go-no-go',
+      config: { trials: 4, seed: 'funnel-regression' },
+    });
+    expect(drillRes.status).toBe(200);
+    const goNoGoDrill = drillRes.body;
+
+    // 1. Unattended ordinary expiry: zero presses across mixed go + no-go trials.
+    await step({ step: 'opened', surface: 'dashboard' });
+    const unattendedRes = await request(app).post('/api/meatspace/post/sessions').send({
+      id: '33333333-3333-4333-8333-333333333333',
+      modules: ['cognitive'],
+      tasks: [{
+        module: 'cognitive',
+        type: 'go-no-go',
+        config: goNoGoDrill.config,
+        drillData: goNoGoDrill,
+        questions: goNoGoDrill.trials.map((trial, index) => ({
+          prompt: trial.symbol,
+          index,
+          expected: trial.kind === 'no-go' ? 'withhold' : 'go',
+          answered: null,
+          correct: trial.kind === 'no-go',
+          responseMs: 1400,
+          noGo: trial.kind === 'no-go',
+        })),
+        totalMs: 6000,
+      }],
+    });
+    expect(unattendedRes.status).toBe(201);
+    expect(unattendedRes.body.tasks[0].omissions).toBeGreaterThan(0);
+
+    getPostSessions.mockResolvedValue([unattendedRes.body]);
+    expect((await funnel()).surfaces.dashboard.last7).toMatchObject(counts(1, 1, 0, 0));
+    expect((await funnel()).surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
+
+    // 2. Legitimate deliberate non-press: only no-go trials attempted, zero go omissions.
+    const noGoIndices = goNoGoDrill.trials
+      .map((trial, index) => ({ trial, index }))
+      .filter(({ trial }) => trial.kind === 'no-go');
+    expect(noGoIndices.length).toBeGreaterThan(0);
+    const deliberateRes = await request(app).post('/api/meatspace/post/sessions').send({
+      id: '44444444-4444-4444-8444-444444444444',
+      modules: ['cognitive'],
+      tasks: [{
+        module: 'cognitive',
+        type: 'go-no-go',
+        config: goNoGoDrill.config,
+        drillData: goNoGoDrill,
+        questions: noGoIndices.map(({ trial, index }) => ({
+          prompt: trial.symbol,
+          index,
+          expected: 'withhold',
+          answered: null,
+          correct: true,
+          responseMs: 1400,
+          noGo: true,
+        })),
+        totalMs: 2000,
+      }],
+    });
+    expect(deliberateRes.status).toBe(201);
+    expect(deliberateRes.body.tasks[0].omissions).toBe(0);
+    expect(deliberateRes.body.tasks[0].correctRejections).toBe(noGoIndices.length);
+
+    getPostSessions.mockResolvedValue([deliberateRes.body]);
+    expect((await funnel()).surfaces.dashboard.last7).toMatchObject(counts(1, 1, 1, 1));
+    expect((await funnel()).surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
+  });
 });

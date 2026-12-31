@@ -15,6 +15,7 @@ import toast from '../../ui/Toast';
 import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../../../lib/safeStorage.js';
 import { markPostCompletedTodayIfCompleted } from '../../../lib/postCompletionCache.js';
 import { uuidv4 } from '../../../lib/uuid.js';
+import { hasAnsweredValue, hasRecordedEvidence } from '../../../../../server/lib/post/postEvidence.js';
 import { isLearnAnswerCorrect } from '../../../../../server/lib/post/postLearnCards.js';
 import { isMemorySequenceSelfPaced, isRecallMatch, scoreMemorySequenceDrill, scoreSequenceRecall } from '../../../../../server/lib/post/postMemoryText.js';
 import { resolveEstimationTolerancePct } from '../../../../../server/lib/post/postScoring.js';
@@ -186,32 +187,7 @@ function buildFillBlankAnswerEntries(question, value) {
   }];
 }
 
-function hasAnsweredValue(value) {
-  if (Array.isArray(value)) return value.some(entry => entry?.value != null && String(entry.value).trim() !== '');
-  if (typeof value === 'string') return value.trim() !== '';
-  return value !== null && value !== undefined;
-}
-
-/** True when at least one drill in the run captured an actual user response. */
-export function hasRecordedEvidence(drillResults) {
-  if (!Array.isArray(drillResults) || drillResults.length === 0) return false;
-  return drillResults.some((result) => {
-    if (!result || typeof result !== 'object') return false;
-    if (typeof result.answeredCount === 'number' && result.answeredCount > 0) return true;
-    if (Array.isArray(result.questions) && result.questions.some((q) => hasAnsweredValue(q?.answered))) {
-      return true;
-    }
-    if (Array.isArray(result.responses) && result.responses.some((resp) => (
-      (typeof resp?.response === 'string' && resp.response.trim() !== '')
-      || (Array.isArray(resp?.items) && resp.items.length > 0)
-      || (Array.isArray(resp?.answers) && resp.answers.some((ans) => typeof ans === 'string' && ans.trim() !== ''))
-      || (typeof resp?.responseMs === 'number' && resp.responseMs > 0)
-    ))) {
-      return true;
-    }
-    return false;
-  });
-}
+export { hasRecordedEvidence };
 
 /** Count fill-blank credit by generated blank, with scalar legacy fallback. */
 function countFillBlankAnswers(answers = []) {
@@ -1026,6 +1002,7 @@ export function usePostSession() {
       markPostCompletedTodayIfCompleted({
         requestedStatus: lapsed ? 'lapsed' : undefined,
         resultStatus: training.status,
+        hasEvidence: hasRecordedEvidence(drillResults),
       });
       setSavedSession(training);
       toast.success('Training session logged');
@@ -1059,6 +1036,7 @@ export function usePostSession() {
     markPostCompletedTodayIfCompleted({
       requestedStatus: lapsed ? 'lapsed' : undefined,
       resultStatus: session.status,
+      hasEvidence: hasRecordedEvidence(drillResults),
     });
     setSavedSession(session);
     // Replace the pre-save estimate (computeSessionScoreFromResults, a plain
