@@ -29,17 +29,22 @@ async function loadDays() {
   return ok && isPlainObject(value?.days) ? value.days : null;
 }
 
-async function readReminderStatus() {
+async function readReminderStatus(postConfig) {
+  if (postConfig !== undefined) {
+    if (!isPlainObject(postConfig) || postConfig.status === 'unavailable') return 'unavailable';
+    return postConfig.reminder?.enabled ? 'ok' : 'disabled';
+  }
   try {
     const config = await getPostConfig();
-    return config?.reminder?.enabled ? 'ok' : 'disabled';
+    if (!isPlainObject(config) || config.status === 'unavailable') return 'unavailable';
+    return config.reminder?.enabled ? 'ok' : 'disabled';
   } catch {
     return 'unavailable';
   }
 }
 
-export async function readPostFunnel(today, { activeDates = [] } = {}) {
-  const [days, reminderStatus] = await Promise.all([loadDays(), readReminderStatus()]);
+export async function readPostFunnel(today, { activeDates = [], postConfig } = {}) {
+  const [days, reminderStatus] = await Promise.all([loadDays(), readReminderStatus(postConfig)]);
   if (!days) return { status: 'unavailable', reason: 'post-funnel-read-failed' };
   return {
     status: 'ok',
