@@ -89,7 +89,7 @@ export async function failInterruptedSketches() {
 }
 
 export async function setSketchJob(id, jobId) {
-  await query('UPDATE creative_sketches SET job_id = $2 WHERE id = $1 AND instance_id = $3', [id, jobId, await owner()]);
+  await query("UPDATE creative_sketches SET job_id = $2 WHERE id = $1 AND instance_id = $3 AND status <> 'deleted'", [id, jobId, await owner()]);
   await announce([id]);
 }
 
@@ -122,11 +122,11 @@ export async function listSketches({ source = null, sourceId = null, runId = nul
       ${FROM_OTHER_RECORDS}
     FROM creative_sketches
     WHERE instance_id = $1 AND ($2::text IS NULL OR source = $2) AND ($3::text IS NULL OR kind = $3)
-      AND ($4::text[] IS NULL OR status = ANY($4)) AND (NOT $5::boolean OR (status = 'ready' AND rating IS NULL AND note IS NULL))
+      AND (CASE WHEN $4::text[] IS NULL THEN status <> 'deleted' ELSE status = ANY($4) END) AND (NOT $5::boolean OR (status = 'ready' AND rating IS NULL AND note IS NULL))
       AND ($6::uuid IS NULL OR (updated_at, id) < (SELECT updated_at, id FROM creative_sketches WHERE id = $6))
       AND ($8::text IS NULL OR run_id = $8) AND ($9::text IS NULL OR source_id = $9)
     ORDER BY updated_at DESC, id DESC LIMIT $7`, [await owner(), source, kind, statuses, unrated, before, limit, runId, sourceId]);
-  return rows;
+  return rows.map(row => row.status === 'deleted' ? { id: row.id, status: row.status, run_id: row.run_id, source_id: row.source_id, updated_at: row.updated_at } : row);
 }
 
 /**
@@ -142,7 +142,7 @@ export async function readNewSketches() {
 /** When one source made each sketch since `since`, and what the user said about it and when. */
 export async function listSketchVerdicts({ source, since }) {
   const { rows } = await query(`SELECT created_at, rating, rated_at FROM creative_sketches
-    WHERE instance_id = $1 AND source = $2 AND created_at >= $3 AND status <> 'failed'`, [await owner(), source, since]);
+    WHERE instance_id = $1 AND source = $2 AND created_at >= $3 AND COALESCE(CASE WHEN status = 'deleted' THEN request->>'deletedFromStatus' END, status) <> 'failed'`, [await owner(), source, since]);
   return rows;
 }
 
@@ -151,6 +151,17 @@ export async function countSketches({ source, sourceId, day: { startDate, endDat
   const { rows: [{ count }] } = await query(`SELECT COUNT(*)::int AS count FROM creative_sketches
     WHERE instance_id = $1 AND source = $2 AND source_id = $3 AND created_at BETWEEN $4 AND $5`, [await owner(), source, sourceId, startDate, endDate]);
   return count;
+}
+
+/** Bounded internal evidence for the Digital Twin. Deleted commission output is not
+ * readable via the sketch API, but explicit ratings/notes still teach the Twin.
+ */
+export async function listSketchTasteEvidence(limit = 500) {
+  const { rows } = await query(`SELECT id, kind, source_id, run_id, title, status, request->>'premise' AS premise,
+    LEFT(output, 2000) AS excerpt, media_key, rating, note, rated_at, updated_at FROM creative_sketches
+    WHERE instance_id = $1 AND (rating IS NOT NULL OR note IS NOT NULL OR status IN ('kept', 'parked'))
+    ORDER BY updated_at DESC, id DESC LIMIT $2`, [await owner(), limit]);
+  return rows;
 }
 
 /** What the user last said about any sketch, a rating, a note or both, newest first. */
@@ -183,12 +194,12 @@ export async function listEarlierSketches(commissionId, reactions) {
 export async function listSeedHistory() {
   const { rows } = await query(`SELECT COALESCE(seed, jsonb_build_object('type', 'idea', 'refs', jsonb_build_array(jsonb_build_object('kind', 'brain.idea', 'id', idea_id)))) AS seed,
       rating, rated_at AS "ratedAt", created_at AS "createdAt" FROM creative_sketches
-    WHERE instance_id = $1 AND status <> 'failed' AND (seed IS NOT NULL OR idea_id IS NOT NULL)`, [await owner()]);
+    WHERE instance_id = $1 AND COALESCE(CASE WHEN status = 'deleted' THEN request->>'deletedFromStatus' END, status) <> 'failed' AND (seed IS NOT NULL OR idea_id IS NOT NULL)`, [await owner()]);
   return rows;
 }
 
 export async function readSketch(id) {
-  const { rows: [row] } = await query(`SELECT *, ${FROM_OTHER_RECORDS} FROM creative_sketches WHERE id = $1 AND instance_id = $2`, [id, await owner()]);
+  const { rows: [row] } = await query(`SELECT *, ${FROM_OTHER_RECORDS} FROM creative_sketches WHERE id = $1 AND instance_id = $2 AND status <> 'deleted'`, [id, await owner()]);
   if (!row) throw missing();
   return row;
 }
@@ -265,6 +276,29 @@ const inOrder = createKeyCachedQueue();
 /** Save the user's reaction, then copy it to each store that already learns from one. The saved reaction stands when a copy fails. */
 export const rateSketch = (id, input) => inOrder(id, () => saveReaction(id, input));
 
+/** Remove a finished commission sketch, not its shared media or catalog copy.
+ * Keep just the reaction, title/premise, seed and run identity so the next commission
+ * still learns from a disliked sketch and a replay cannot re-import its media.
+ * A history list can request deleted rows to account for the original run IDs.
+ */
+export const deleteCommissionSketch = (id) => inOrder(id, async () => {
+  const instanceId = await owner();
+  const result = await withTransaction(async client => {
+    const { rows: [sketch] } = await client.query('SELECT source, status FROM creative_sketches WHERE id = $1 AND instance_id = $2 FOR UPDATE', [id, instanceId]);
+    if (!sketch) throw missing();
+    if (sketch.source !== 'commission') throw new ServerError('Only commission sketches can be deleted here.', { status: 409, code: 'SKETCH_SOURCE' });
+    if (sketch.status === 'deleted') return { id, deleted: true };
+    if (!['ready', 'kept', 'parked', 'failed'].includes(sketch.status)) throw wrongState();
+    await client.query(`UPDATE creative_sketches SET status = 'deleted', output = NULL, sent_prompt = NULL,
+      request = jsonb_strip_nulls(jsonb_build_object('premise', request->>'premise', 'deletedFromStatus', status)),
+      feedback = NULL, failure_reason = NULL, job_id = NULL, updated_at = NOW()
+      WHERE id = $1 AND instance_id = $2`, [id, instanceId]);
+    return { id, deleted: true };
+  });
+  await announce([id]);
+  return result;
+});
+
 const NOTE_MAX = 1000; // As creativeSketchRatingSchema.
 
 /**
@@ -272,10 +306,11 @@ const NOTE_MAX = 1000; // As creativeSketchRatingSchema.
  * that made it, and goes on to its commission or the Mind. The last word counts, so an older one changes nothing.
  */
 export async function takeMediaRating({ key, rating, note, before, at }) {
-  const { rows } = await query('SELECT id FROM creative_sketches WHERE media_key = $1 AND instance_id = $2', [key, await owner()]);
+  const { rows } = await query("SELECT id FROM creative_sketches WHERE media_key = $1 AND instance_id = $2 AND status <> 'deleted'", [key, await owner()]);
   for (const { id } of rows) {
     await inOrder(id, async () => {
-      const current = await readSketch(id);
+      const current = await readSketch(id).catch(err => { if (err.code === 'NOT_FOUND') return null; throw err; });
+      if (!current) return;
       const words = note ? note.slice(0, NOTE_MAX) : current.note;
       // One that was taken back may have been replaced here since.
       if (rating === null ? current.rating !== before : current.rating === rating && current.note === words) return;
@@ -288,7 +323,7 @@ export async function takeMediaRating({ key, rating, note, before, at }) {
 async function saveReaction(id, { tags, ...input }, { ratedOnMediaAt = null } = {}) {
   const instanceId = await owner();
   const { sketch, before } = await withTransaction(async client => {
-    const { rows: [current] } = await client.query('SELECT rating, note FROM creative_sketches WHERE id = $1 AND instance_id = $2 FOR UPDATE', [id, instanceId]);
+    const { rows: [current] } = await client.query("SELECT rating, note FROM creative_sketches WHERE id = $1 AND instance_id = $2 AND status <> 'deleted' FOR UPDATE", [id, instanceId]);
     if (!current) throw missing();
     const { rating, note } = { ...current, ...input };
     const { rows: [saved] } = await client.query(`UPDATE creative_sketches SET rating = $2, note = $3,

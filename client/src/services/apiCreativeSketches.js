@@ -10,6 +10,9 @@ const sketchPath = (id, suffix = '') => `/creative-sketches/${encodeURIComponent
 // before (the last id seen).
 export const listSketches = (filters = {}, options = {}) => request(`/creative-sketches${queryString(filters)}`, options);
 
+// Delete a finished commission sketch, keeping its rating and leaving shared media untouched.
+export const deleteSketch = (id, options = {}) => request(sketchPath(id), { method: 'DELETE', ...options });
+
 // The full row, with the exact prompt that was sent.
 export const getSketch = (id, options = {}) => request(sketchPath(id), options);
 

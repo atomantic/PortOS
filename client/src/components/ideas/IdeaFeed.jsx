@@ -96,19 +96,17 @@ export default function IdeaFeed({ source: fixedSource = null, autoLoad = false,
     const sketch = id === openId ? open : items.find((row) => row.id === id);
     if (!sketch || !['ready', 'kept'].includes(sketch.status)) return;
     event.preventDefault();
-    if (act === 'keep') actions.toggleKeep(sketch);
+    if (act === 'keep') { if (sketch.source !== 'commission') actions.toggleKeep(sketch); }
     else actions.react(sketch, { rating: sketch.rating === act ? null : act });
   };
 
   return (
     <section aria-labelledby="ideas-heading" className="relative">
       <h2 id="ideas-heading" className="sr-only">Ideas</h2>
-      {(items.length > 0 || filtered) && (
-        <button type="button" aria-expanded={filtersOpen} aria-label="Filter ideas" title="Filter ideas" onClick={() => setFiltersOpen(!filtersOpen)}
-          className={`absolute -top-2 right-0 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full hover:text-port-text ${filtered ? 'text-port-accent' : 'text-port-text-muted'}`}>
-          <Filter className="h-4 w-4" aria-hidden="true" />
-        </button>
-      )}
+      <button type="button" aria-expanded={filtersOpen} aria-label="Filter ideas" title="Filter ideas" onClick={() => setFiltersOpen(!filtersOpen)}
+        className={`absolute -top-2 right-0 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full hover:text-port-text ${filtered ? 'text-port-accent' : 'text-port-text-muted'}`}>
+        <Filter className="h-4 w-4" aria-hidden="true" />
+      </button>
       {filtersOpen && (
         <div className="mb-3 flex flex-wrap gap-2 pr-12">
           <Choice label="Show" all="New and kept" options={SHOW} value={show} onChange={(value) => updateParams({ show: value })} />
@@ -127,7 +125,7 @@ export default function IdeaFeed({ source: fixedSource = null, autoLoad = false,
         ))}
         {openId && <OpenIdea sketch={open} error={openError} nav={nav} onKeyDown={onKeyDown} onClose={() => setOpenId(null)} onOpen={setOpenId}
           onReact={actions.react} onToggleKeep={actions.toggleKeep} onRestore={actions.restore}
-          onPark={(sketch) => actions.park(sketch, order[at + 1] ?? order[at - 1])} onRetry={actions.retry} onRevise={actions.revise} />}
+          onDelete={(sketch) => actions.remove(sketch, order[at + 1] ?? order[at - 1])} onPark={(sketch) => actions.park(sketch, order[at + 1] ?? order[at - 1])} onRetry={actions.retry} onRevise={actions.revise} />}
       </div>
 
       {!loaded && !error && (
@@ -138,7 +136,17 @@ export default function IdeaFeed({ source: fixedSource = null, autoLoad = false,
         </div>
       )}
       {!loaded && error && <ListLoadError what="your ideas" error={error} onRetry={loadMore} />}
-      {loaded && items.length === 0 && (filtered ? <p className="py-10 text-center text-port-text-muted">Nothing here with this filter.</p> : empty)}
+      {loaded && items.length === 0 && (filtered ? <p className="py-10 text-center text-port-text-muted">Nothing here with this filter.</p> : (
+        <div className="space-y-2">
+          {empty}
+          <p className="text-center">
+            <button type="button" className="port-btn port-btn-secondary" onClick={() => {
+              setFiltersOpen(true);
+              updateParams({ show: 'parked' });
+            }}>View parked ideas</button>
+          </p>
+        </div>
+      ))}
       {loaded && items.length > 0 && (hasMore || error) && (
         <InfiniteScrollFooter hasMore={hasMore} loading={loading} error={error} onLoadMore={loadMore} autoLoad={autoLoad} label="Show earlier ideas" />
       )}

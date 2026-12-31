@@ -862,6 +862,26 @@ describe('CreativeCommissionDetail render gallery fetch errors and retry', () =>
     expect(screen.getByText('1 older render is no longer available')).toBeInTheDocument();
   });
 
+  it('does not resurrect an old loaded sketch after its deletion leaves the latest window', async () => {
+    const run = { id: 'run-old', projectId: null, status: 'completed', ranAt: '2026-05-03T10:00:00.000Z', sketchIds: ['sketch-old'] };
+    const old = { id: 'sketch-old', run_id: run.id, kind: 'text', status: 'ready', title: 'Old loaded idea', excerpt: 'Private prose.' };
+    getCommission.mockResolvedValue({ ...COMMISSION, sketchSet: { counts: { text: 1 } }, runs: [run] });
+    listSketches.mockResolvedValueOnce([]).mockResolvedValueOnce([old]);
+    await renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 1 sketches' }));
+    expect(await screen.findByText('Old loaded idea')).toBeInTheDocument();
+    listSketches.mockResolvedValue([{ id: old.id, status: 'deleted', run_id: run.id }]);
+    await fireSocket('creative-sketch:changed', { ids: [old.id] });
+    await waitFor(() => expect(screen.queryByText('Old loaded idea')).toBeNull());
+    listSketches.mockResolvedValue([]);
+    const calls = listSketches.mock.calls.length;
+    await fireSocket('creative-sketch:changed', { ids: ['newer'] });
+    await waitFor(() => expect(listSketches.mock.calls.length).toBeGreaterThan(calls));
+    await act(async () => {});
+    expect(screen.queryByText('Old loaded idea')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show 1 sketches' })).toBeNull();
+  });
+
   it('preserves a surviving single cached sketch across a transient project refresh failure and recovers on Retry', async () => {
     const commissionWithDeletedProject = {
       ...COMMISSION,

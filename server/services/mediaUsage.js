@@ -162,7 +162,7 @@ const USAGE_SOURCES = Object.freeze([
     href: () => null, locate: (_path, data) => ({ href: threadRefUrl(data.scopeKind === 'film' ? 'work' : data.scopeKind, data.scopeId, { workKind: 'screenplay' }) }) },
   { source: 'sketch', label: 'Sketch', ...table('creative_sketches', {
     titleSql: 'title', dataSql: "jsonb_build_object('mediaKey', media_key, 'seed', seed, 'request', request)",
-    liveSql: "status NOT IN ('failed', 'superseded') AND rating IS DISTINCT FROM 'bad'" }), href: urlFor('creative.sketch', '/creative-commission') },
+    liveSql: "status NOT IN ('failed', 'superseded', 'deleted') AND rating IS DISTINCT FROM 'bad'" }), href: urlFor('creative.sketch', '/creative-commission') },
   { source: 'storyboard-recipe', label: 'Storyboard recipe', ...table('storyboard_recipes'), href: () => '/storyboards' },
   { source: 'catalog', label: 'Catalog', ...table('catalog_ingredients', { titleSql: 'name', dataSql: "jsonb_build_object('type', type, 'payload', payload)" }),
     href: () => null, catalog: true },

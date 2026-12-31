@@ -188,7 +188,7 @@ export default function RenderHistory({
       hasSketches={Boolean(made?.length)}
       current={feedbackByRun[r.id]}
       onRate={onRate}
-      onlySketch={!r.sketchIds && made?.length === 1 && !hasOnlyRunReaction(r, made[0], feedbackByRun[r.id]) ? made[0] : null}
+      onlySketch={!r.sketchIds && made?.length === 1 && made[0].status !== 'deleted' && !hasOnlyRunReaction(r, made[0], feedbackByRun[r.id]) ? made[0] : null}
       onRateSketch={onRateSketch}
       sketches={(r.sketchIds || made?.length > 1 || (made?.length && !project)) && (sketchesByRun ? (
         <SketchSetRun run={r} sketches={made} onRateSketch={onRateSketch} onSketchesLoaded={onSketchesLoaded} />

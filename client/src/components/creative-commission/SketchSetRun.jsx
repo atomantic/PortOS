@@ -66,6 +66,9 @@ function SketchTile({ sketch, onOpen, onRate }) {
         {sketch.premise && <p className="text-port-text-muted">{sketch.premise}</p>}
         <SketchSeed sketch={sketch} />
         <SentPrompt id={sketch.id} />
+        {!canTryAgain(sketch) && !WAITING[sketch.status] && (
+          <Link to={`/creative-commission?sketch=${encodeURIComponent(sketch.id)}`} className="self-start text-port-accent hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">Open sketch</Link>
+        )}
         {canTryAgain(sketch) && (
           <Link to={`/creative-commission?sketch=${encodeURIComponent(sketch.id)}`} aria-label={`Open to try again: ${sketch.title}`}
             className="self-start text-port-accent hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">Open to try again</Link>
@@ -88,7 +91,7 @@ export default function SketchSetRun({ run, sketches, onRateSketch, onSketchesLo
   const sketchesRef = useSwapFocus(!missing);
   const [load, loading] = useAsyncAction(
     async () => {
-      onSketchesLoaded(await listSketches({ source: 'commission', runId: run.id, limit: 100 }, { silent: true }));
+      onSketchesLoaded(await listSketches({ source: 'commission', runId: run.id, status: 'queued,running,ready,failed,kept,parked,superseded,deleted', limit: 100 }, { silent: true }));
       setAsked(true);
     },
     { errorMessage: 'The sketches could not be loaded' },
@@ -97,7 +100,7 @@ export default function SketchSetRun({ run, sketches, onRateSketch, onSketchesLo
   if (!sketches) return showAll;
   // The set's own order, not the order the renders finished in. A finished project's pictures were saved together, in order.
   const byId = new Map(sketches.map((sketch) => [sketch.id, sketch]));
-  const ordered = run.sketchIds ? run.sketchIds.map((id) => byId.get(id)).filter(Boolean) : sketches;
+  const ordered = (run.sketchIds ? run.sketchIds.map((id) => byId.get(id)).filter(Boolean) : sketches).filter(sketch => sketch.status !== 'deleted');
   const images = ordered.map((sketch) => [sketch, mediaRef(sketch.media_key)]).filter(([, { type }]) => type === 'image')
     .map(([sketch, { ref }]) => normalizeImage({ filename: ref, prompt: sketch.premise }));
   return (

@@ -46,7 +46,7 @@ function IdeaCard({ sketch, width, height, onOpen, onReact }) {
       className={`idea-card group ${isTune ? 'idea-tune always-dark' : picture ? '' : 'idea-page'}`}
       style={{ width, height, '--idea-hue': isTune ? hueOf(id) : undefined }}
     >
-      <button type="button" onClick={open} aria-label={`Open ${title}, ${KINDS[kind]?.toLowerCase()}`} aria-keyshortcuts="L D K" className="idea-open">
+      <button type="button" onClick={open} aria-label={`Open ${title}, ${KINDS[kind]?.toLowerCase()}`} aria-keyshortcuts={sketch.source === 'commission' ? 'L D' : 'L D K'} className="idea-open">
         {picture ? (
           <MediaImage
             key={picture.src}

@@ -122,6 +122,10 @@ async function saveCommissionIdea({ title, text, prompt, image, video, track, sk
   return withTransaction(async client => {
     // Stable identity across retries; the initial record and its media commit together.
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`commission-catalog:${id}`]);
+    const { rows: [current] } = await client.query('SELECT status FROM creative_sketches WHERE id = $1 AND instance_id = $2 FOR UPDATE', [sketch.id, sketch.instance_id]);
+    if (!current || !['ready', 'kept'].includes(current.status)) {
+      throw new ServerError('This sketch changed before it could be saved. Reopen it and try again.', { status: 409, code: 'SKETCH_STATE' });
+    }
     const existing = await getIngredient(id, { client });
     if (existing) return existing;
     const { rows } = await client.query('SELECT id FROM catalog_ingredients WHERE id = $1', [id]);
