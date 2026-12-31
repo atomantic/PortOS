@@ -1,4 +1,4 @@
-"""Stand-ins for the upstream ACE-Step imports the Apple Silicon lock leaves out.
+"""Stand-ins for omitted upstream ACE-Step imports in the Apple Silicon and CUDA locks.
 
 At ACESTEP_PIN the inference path imports spacy, librosa, torchaudio, torchvision
 and loguru but reaches only `torchaudio.transforms.Resample`/`MelScale`,
@@ -11,7 +11,7 @@ that surface when bumping the pin.
 The stand-ins are handed only to `acestep.*` modules and never enter
 `sys.modules`, so the availability probes in transformers, diffusers and
 accelerate keep reporting these packages as not installed. A package that is
-installed (the CUDA locks ship all five) is never replaced.
+installed (the CUDA locks retain torchaudio) is never replaced.
 
 Stdlib-only at import time.
 """
