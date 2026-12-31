@@ -18,20 +18,25 @@
 import { emitToOperatorsOn } from './socketIo.js';
 import { findOrOpenPage, evaluateOnPage, getPages } from './messagePlaywrightSync.js';
 import { navigateToUrl } from './browserService.js';
-import { isCdpTab } from '../lib/cdpOriginMatch.js';
+import { isCdpTab, matchesHttpsOriginHost } from '../lib/cdpOriginMatch.js';
 import { saveCredentials, getAuthUrl, OAUTH_REDIRECT_URI } from './googleAuth.js';
 import { sleep } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
 
-async function getGcpPage() {
+const GCP_CONSOLE_HOST = 'console.cloud.google.com';
+
+// A tabId pins the lookup to the tab PortOS opened, so an unrelated console tab cannot take over.
+async function getGcpPage(tabId = null) {
   const pages = await getPages();
-  return pages.find(p => isCdpTab(p) && p.url?.includes('console.cloud.google.com'));
+  return pages.find(p => isCdpTab(p)
+    && matchesHttpsOriginHost(p.url, GCP_CONSOLE_HOST)
+    && (tabId === null || p.id === tabId));
 }
 
-async function waitForPageLoad(maxWait = 15000) {
+async function waitForPageLoad(tabId = null, maxWait = 15000) {
   const start = Date.now();
   while (Date.now() - start < maxWait) {
-    const page = await getGcpPage();
+    const page = await getGcpPage(tabId);
     if (page) {
       const ready = await evaluateOnPage(page, `document.readyState === 'complete'`);
       if (ready) return page;
@@ -42,9 +47,9 @@ async function waitForPageLoad(maxWait = 15000) {
 }
 
 async function navAndWait(url, waitMs = 4000) {
-  await navigateToUrl(url);
+  const opened = await navigateToUrl(url);
   await sleep(waitMs);
-  return waitForPageLoad();
+  return waitForPageLoad(opened.id);
 }
 
 /**
@@ -165,9 +170,8 @@ export async function runAutomatedSetup(userEmail, io, requestId) {
         page = await getGcpPage();
         if (!page) throw new ServerError('Google Cloud Console not open. Click "Setup with Browser" first.', { status: 400 });
 
-        const projectMatch = page.url?.match(/project=([^&]+)/);
-        const project = projectMatch ? projectMatch[1] : '';
-        projectParam = project ? `?project=${project}` : '';
+        const project = new URL(page.url).searchParams.get('project') || '';
+        projectParam = project ? `?project=${encodeURIComponent(project)}` : '';
       },
     },
     {
@@ -193,7 +197,7 @@ export async function runAutomatedSetup(userEmail, io, requestId) {
         // Click "Get started" link
         await clickByText(page, ['Get started']);
         await sleep(4000);
-        page = await waitForPageLoad();
+        page = await waitForPageLoad(page.id);
 
         if (page) {
           // Step 1/4: App Information — fill app name, select email
@@ -386,6 +390,7 @@ export async function runAutomatedSetup(userEmail, io, requestId) {
       await sleep(1000);
 
       // Fill the redirect URI (the last empty input)
+      const safeRedirectUri = JSON.stringify(OAUTH_REDIRECT_URI);
       await evaluateOnPage(page, `
         (function() {
           const inputs = [...document.querySelectorAll('input[type="text"], input:not([type])')];
@@ -393,8 +398,8 @@ export async function runAutomatedSetup(userEmail, io, requestId) {
           if (!empty) return false;
           empty.focus();
           const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
-          if (setter) setter.call(empty, '${OAUTH_REDIRECT_URI}');
-          else empty.value = '${OAUTH_REDIRECT_URI}';
+          if (setter) setter.call(empty, ${safeRedirectUri});
+          else empty.value = ${safeRedirectUri};
           empty.dispatchEvent(new Event('input', { bubbles: true }));
           empty.dispatchEvent(new Event('change', { bubbles: true }));
           return true;
@@ -406,7 +411,7 @@ export async function runAutomatedSetup(userEmail, io, requestId) {
       emit('credentials', 'Submitting OAuth client...');
       await clickByText(page, ['Create']);
       await sleep(5000);
-      page = await waitForPageLoad();
+      page = await waitForPageLoad(page.id);
     }
       },
     },
@@ -422,11 +427,12 @@ export async function runAutomatedSetup(userEmail, io, requestId) {
 
     if (!credentials?.clientSecret) {
       // Close dialog and navigate to client detail to get secret from "Information and summary"
-      await clickByText(page, ['OK', 'Close'], 3000);
+      if (page) await clickByText(page, ['OK', 'Close'], 3000);
       await sleep(2000);
 
+      // Stay on the tab in use; fall back to any origin-checked console tab if it closed.
+      page = (await getGcpPage(page?.id ?? null)) ?? (await getGcpPage());
       // Find and click the client in the list
-      page = await getGcpPage();
       if (page) {
         // Click on the client link (matches "PortOS Web" or "Web client")
         await evaluateOnPage(page, `
@@ -442,7 +448,7 @@ export async function runAutomatedSetup(userEmail, io, requestId) {
           })()
         `);
         await sleep(3000);
-        page = await waitForPageLoad();
+        page = await waitForPageLoad(page.id);
 
         if (page) {
           // Click "Information and summary" button
