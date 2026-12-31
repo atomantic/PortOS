@@ -158,7 +158,7 @@ export default function FilmWorkspace({
   const [editorSection, setEditorSection] = useState(null);
   const reviewing = editorSection !== null;
   // The shot editor has its own Undo button, so its edits raise no toast over its controls.
-  const onChange = (next, label) => onEditScript(next, label, { announce: !reviewing });
+  const onChange = (next, label, options) => onEditScript(next, label, { announce: !reviewing, ...options });
   const [creditEditor, setCreditEditor] = useState(null);
   // The version comparison the shot editor was opened for, if any (#25769).
   const [versionCompare, setVersionCompare] = useState(null);
@@ -219,6 +219,7 @@ export default function FilmWorkspace({
   recoveryLiveRef.current = {
     workId,
     activeDraftId,
+    finishing,
     canPromote,
     reservedShotIds,
     onReplaceBody,
@@ -558,17 +559,27 @@ export default function FilmWorkspace({
     setKeeping(false);
     const filename = saved?.video?.filename;
     if (!filename) return;
-    const next = moveFilmTakeFirst(insertFilmTake(bodyRef.current, sceneId, filename, 'Trimmed'), sceneId, filename);
-    const listed = filmScript(next).scenes.find((scene) => scene.sceneId === sceneId)?.takes.some((t) => t.filename === filename);
-    if (!listed) {
+    const live = recoveryLiveRef.current;
+    const settings = finishing.shots[sceneId];
+    const latest = live.finishing.shots[sceneId];
+    const unchanged = live.workId === workId && live.activeDraftId === activeDraftId && bodyRef.current === startFence.expectedBody
+      && settings?.clipStartSec === latest?.clipStartSec && settings?.speedFps === latest?.speedFps;
+    const added = unchanged ? insertFilmTake(bodyRef.current, sceneId, filename, 'Trimmed') : bodyRef.current;
+    const next = added !== bodyRef.current ? moveFilmTakeFirst(added, sceneId, filename) : null;
+    const trimmed = next && filmScript(next).scenes.find(scene => scene.sceneId === sceneId)?.takes[0];
+    if (trimmed?.filename !== filename) {
       showRecoveryError(
         `The trimmed clip is saved in the gallery, but shot ${sceneId} changed before it could be attached.`,
         recoveryActionFor(sceneId, startFence),
       );
       return;
     }
-    if (next !== bodyRef.current) onChange(next, 'Trim take');
+    // The source in-point is already frame zero of the copy. A suggested end-only travel trim keeps its in-point.
+    const clipStart = range.startSec > 0 && settings?.clipStartSec > 0 ? { sceneId, seconds: settings.clipStartSec } : null;
+    if (clipStart) live.finishing.patchShot(sceneId, { clipStartSec: 0 });
+    onChange(next, 'Trim take', { clipStart });
     toast.success('Trimmed clip is now in the cut.');
+    return trimmed;
   };
   // A storyboard picture becomes a take of the open shot.
   const addStoryboardTake = (filename, label = 'Storyboard') => {
@@ -1481,13 +1492,13 @@ export default function FilmWorkspace({
           onRefine={disabled ? null : editTake}
           onEditScript={() => { setEditorSection(null); editShot(shot.sceneId); }}
           onOpenText={openText && (() => { setEditorSection(null); openText(); })}
-          onSave={onSave} dirty={dirty} autosaving={autosaving} lastEdit={lastEdit} nextEdit={nextEdit} busy={saving || disabled}
+          onSave={onSave} dirty={dirty} autosaving={autosaving} lastEdit={lastEdit} nextEdit={nextEdit} busy={saving || disabled || keeping}
           continuity={workId && activeDraftId ? { workId, draftId: activeDraftId, stable: stableIds.has(shot.sceneId) } : null}
           repairOwner={repairOwner} finishingShots={finishing.shots}
           onPatchFinishing={finishing.available ? finishing.patchShot : null}
           onPreviewFinishing={finishing.available ? finishing.previewShot : null}
           onSettleFinishing={finishing.settleShot}
-          onTrimTake={disabled || keeping || !stableIds.has(shot.sceneId) ? null : trimTake}
+          onTrimTake={disabled || !stableIds.has(shot.sceneId) ? null : trimTake}
           shotLength={shotLength}
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
           moodBoardId={moodBoardId}

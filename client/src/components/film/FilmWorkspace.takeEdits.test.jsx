@@ -5,8 +5,10 @@ import { MemoryRouter } from '../../lib/router/index.js';
 import { filmScript } from '../../lib/filmScript.js';
 import { createDockPane } from '../../lib/dockLayout.js';
 
-const api = vi.hoisted(() => ({ deleteImage: vi.fn(), deleteVideoHistoryItem: vi.fn(), lookup: vi.fn() }));
-vi.mock('../../services/apiImageVideo.js', async (original) => ({ ...await original(), deleteImage: api.deleteImage, deleteVideoHistoryItem: api.deleteVideoHistoryItem }));
+const api = vi.hoisted(() => ({ deleteImage: vi.fn(), deleteVideoHistoryItem: vi.fn(), trimVideo: vi.fn(), lookup: vi.fn() }));
+vi.mock('../../services/apiImageVideo.js', async (original) => ({ ...await original(), deleteImage: api.deleteImage,
+  deleteVideoHistoryItem: api.deleteVideoHistoryItem, trimVideo: api.trimVideo, getVideoGenModelContext: async () => ({ usableBackends: [], models: [] }) }));
+vi.mock('../../services/apiTakeRepairPins.js', () => ({ takeRepairPinApi: () => ({ read: async () => ({ pins: {} }) }) }));
 vi.mock('../../services/apiMedia.js', async (original) => ({ ...await original(), lookupMediaUsages: api.lookup }));
 vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: null, refetch: () => {} }) }));
 vi.mock('../ui/Toast');
@@ -42,11 +44,16 @@ function mount({ dirty = false } = {}) {
     const savedBody = dirty ? '' : script;
     const savedBodyRef = useRef(savedBody);
     const [saveQuietly] = useState(() => () => page.onSave(page.body));
-    const { editBody, dropDeletedTake, lastEdit } = useFilmBodyEdits({
+    const [settings, setSettings] = useState({});
+    const finishing = { available: true, shots: { a: settings }, patchShot: (_, patch) => setSettings(prev => ({ ...prev, ...patch })) };
+    page.settings = settings;
+    const { editBody, dropDeletedTake, lastEdit, nextEdit } = useFilmBodyEdits({
+      finishing,
       draft: { body, savedBody, setBody, bodyRef, savedBodyRef, saveQuietly }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(),
     });
     page.lastEdit = lastEdit;
     return <FilmWorkspace workId="w1" title="T" body={body} plan={filmScript(body)} shotId="a" reading={false} dirty={body !== savedBody}
+      finishing={finishing} lastEdit={lastEdit} nextEdit={nextEdit}
       onReplaceBody={vi.fn()} onChange={editBody} onDropDeleted={dropDeletedTake} onSave={vi.fn()} onView={vi.fn()}
       dockLayout={createDockPane('main', ['inspector'])} onDockLayoutChange={vi.fn()}
       soundtrack={{ tracks: [], voices: {}, clearOverrun: vi.fn() }} takes={{}} setTakes={vi.fn()} />;
@@ -66,6 +73,40 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.lookup.mockResolvedValue({ items: { 'video:old': [ownUse] } });
   api.deleteVideoHistoryItem.mockResolvedValue({ ok: true, status: 'deleted' });
+});
+
+it('trims the dragged window of an alternate, then undoes and redoes the take and its in-point together', async () => {
+  const page = mount();
+  const pending = Promise.withResolvers();
+  api.trimVideo.mockReturnValueOnce(pending.promise);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Shot editor' })); });
+  const editor = within(screen.getByRole('dialog', { name: 'Shot editor' }));
+  fireEvent.click(editor.getByRole('button', { name: /Good/ }));
+  const video = editor.getByLabelText('Good');
+  Object.defineProperties(video, { duration: { value: 8 }, readyState: { value: 4 } });
+  fireEvent.loadedMetadata(video);
+  const handle = editor.getByTestId('clip-window-handle');
+  editor.getByTestId('clip-window-scrubber').getBoundingClientRect = () => ({ left: 0, width: 800 });
+  for (const [event, clientX] of [['pointerdown', 100], ['pointermove', 175], ['pointerup', 175]]) {
+    fireEvent(handle, new MouseEvent(event, { bubbles: true, clientX }));
+  }
+  expect(page.settings.clipStartSec).toBe(0.75);
+  video.currentTime = 2;
+  fireEvent.timeUpdate(video);
+  fireEvent.click(editor.getByRole('button', { name: 'Trim to new take' }));
+  expect(api.trimVideo).toHaveBeenCalledExactlyOnceWith('good', { startSec: 0.75, endSec: 4.75 }, { silent: true });
+  expect(editor.getByRole('button', { name: 'Trimming…' })).toBeDisabled();
+  await act(async () => { pending.resolve({ video: { filename: 'short.mp4' } }); });
+  const trimmed = page.body;
+  expect(filmScript(trimmed).scenes[0].takes.map(t => t.filename)).toEqual(['short.mp4', 'old.mp4', 'good.mp4']);
+  expect(editor.getByLabelText('Trimmed')).toHaveAttribute('src', '/data/videos/short.mp4');
+  expect(page.settings.clipStartSec).toBe(0);
+  fireEvent.click(editor.getByRole('button', { name: 'Undo' }));
+  expect(page.body).toBe(script);
+  expect(page.settings.clipStartSec).toBe(0.75);
+  fireEvent.click(editor.getByRole('button', { name: 'Redo' }));
+  expect(page.body).toBe(trimmed);
+  expect(page.settings.clipStartSec).toBe(0);
 });
 
 // Uniquely catches a deleted clip staying listed in the saved script, or the shot's own listing blocking its delete.

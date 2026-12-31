@@ -27,6 +27,35 @@ const cutSource = ({ startSec, inSec, shotSec, rate }) => {
   return { from, to: from + Math.max(0, shotSec - Math.max(0, -playStart)) * rate };
 };
 
+function TrimToShot({ from, to, clipSec, fps, disabled, onTrim }) {
+  const [trimming, setTrimming] = useState(false);
+  // The gallery expects only the edges that remove frames. Send source seconds at
+  // full precision so the encoder snaps the cut to the file's own frame rate.
+  const atStart = from <= 0;
+  const atEnd = to >= clipSec - 0.001;
+  const blocked = from < 0 || to > clipSec + 0.5 / fps ? 'Fit the cut inside the source clip first.'
+    : atStart && atEnd ? 'The cut already uses the whole clip.'
+    : Math.round((to - from) * fps) < 2 ? 'Select at least two frames.' : null;
+  const trim = async () => {
+    setTrimming(true);
+    try {
+      await onTrim({ ...(atStart ? {} : { startSec: from }), ...(atEnd ? {} : { endSec: to }) });
+    } finally {
+      setTrimming(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      <button type="button" className="port-studio-btn pointer-coarse:min-h-11" onClick={trim}
+        disabled={disabled || trimming || Boolean(blocked)}
+        title={blocked ?? 'Use this window as a new take in the cut and keep the original clip.'}>
+        <Scissors className="h-3.5 w-3.5" /> {trimming ? 'Trimming…' : 'Trim to new take'}
+      </button>
+      {blocked && <span>{blocked}</span>}
+    </div>
+  );
+}
+
 /**
  * The draggable source window. `startSec` is the clip offset the caller saves, counted from `inSec`.
  * With `offsetFromEnd` (a reversed Music Video shot) it counts back from the file's last frame, so
@@ -38,7 +67,7 @@ const cutSource = ({ startSec, inSec, shotSec, rate }) => {
  */
 export function CutWindowScrubber({
   clipSec, shotSec, startSec, rate, fps, playheadSec, disabled, onPreviewStartSec, onChangeStartSec,
-  inSec = 0, offsetFromEnd = false, minStartSec = 0, minShotSec = 0, maxShotSec = Infinity, onChangeShotSec = null,
+  inSec = 0, offsetFromEnd = false, minStartSec = 0, minShotSec = 0, maxShotSec = Infinity, onChangeShotSec = null, onTrimToShot = null,
 }) {
   const trackRef = useRef(null);
   const dragRef = useRef(null);
@@ -161,6 +190,10 @@ export function CutWindowScrubber({
         <span>Source {roundSec(clipSec)}s ({Math.round(clipSec * fps)} fr)</span>
         {/* Read in play order, so a reversed cut counts down the file. */}
         <span>Cut {roundSec(clamp(offsetFromEnd ? windowEnd : windowStart, 0, clipSec))}s → {roundSec(clamp(offsetFromEnd ? windowStart : windowEnd, 0, clipSec))}s</span>
+        {onTrimToShot && (
+          <TrimToShot from={offsetFromEnd ? clipSec - source.to : source.from} to={offsetFromEnd ? clipSec - source.from : source.to}
+            clipSec={clipSec} fps={fps} disabled={disabled || draggingSec != null || draggingShotSec != null} onTrim={onTrimToShot} />
+        )}
       </div>
       <div
         ref={trackRef}
@@ -245,6 +278,7 @@ export default function ShotClipTimingBar({
   disabled = false,
   compact = false,
   onChangeStartSec = null,
+  onTrimToShot = null,
   onPreviewStartSec = null,
   onChangeSpeedFps = null,
   onChangeReverse = null,
@@ -316,6 +350,7 @@ export default function ShotClipTimingBar({
           disabled={disabled}
           onPreviewStartSec={onPreviewStartSec}
           onChangeStartSec={onChangeStartSec}
+          onTrimToShot={onTrimToShot}
           inSec={inSec}
           offsetFromEnd={offsetFromEnd}
           minStartSec={minStartSec}

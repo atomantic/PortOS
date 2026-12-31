@@ -203,6 +203,9 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
       const drawer = page.getByRole('dialog', { name: 'Shot editor' });
       expect(await drawer.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       expect(await drawer.getByRole('group', { name: 'Shot preview and takes' }).evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      const trim = drawer.getByRole('group', { name: 'Clip finishing' }).getByRole('button', { name: 'Trim to new take' });
+      expect(await trim.isEnabled()).toBe(true);
+      expect((await trim.boundingBox()).height).toBeGreaterThanOrEqual(44);
       const picture = await page.getByLabel('Motion', { exact: true }).boundingBox();
       expect(picture.y + picture.height).toBeLessThanOrEqual((await drawer.locator('footer').boundingBox()).y);
       const undo = await page.getByRole('button', { name: 'Undo' }).boundingBox();
