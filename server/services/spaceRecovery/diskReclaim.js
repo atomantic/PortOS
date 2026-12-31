@@ -18,6 +18,8 @@ import { parseHealthCapacity, readMacAvailableCapacity } from '../../lib/volumeC
 import { ServerError } from '../../lib/errorHandler.js';
 import { collectPartialFiles, isAnyDownloadInFlight, ORPHANED_PARTIAL_MAX_AGE_MS } from '../../lib/downloadPreflight.js';
 import { createMutex } from '../../lib/asyncMutex.js';
+import { isTopLevelEntryName } from '../../lib/pathSafety.js';
+import { createSingleFlight } from '../../lib/singleFlight.js';
 import { getCategoryDetail, getDataOverview, purgeCategory } from '../dataManager.js';
 import { collectPartialSweepDirs, sweepOrphanedDownloadPartials } from '../orphanedPartialGc.js';
 import { clearHostCache, listHostCaches } from './hostCacheCleanup.js';
@@ -50,6 +52,9 @@ const PARTIALS_ID = 'partials:orphaned';
 // Below this a category is not worth a row.
 const MIN_BYTES = 1024 * 1024;
 const inReclaim = createMutex();
+const scans = createSingleFlight();
+// Bumped after every clear, so no later scan joins one that started before it.
+let scanGeneration = 0;
 
 const SOURCE_LABELS = new Map([
   ['caches', 'Host caches'],
@@ -206,23 +211,42 @@ function explanations(volume) {
   return notes;
 }
 
+const listCacheRows = async (id) => (await listHostCaches({ minBytes: MIN_BYTES, id })).map(hostCacheRow);
+const listSimulatorRows = async () => (await listSimulatorStorage()).map(simulatorRow);
+
+/** The one source that can offer `id` as `[source, read]`, or `null` for an id no source ever offers. No I/O. */
+function owningSource(id) {
+  if (id === PARTIALS_ID) return ['partial-downloads', listPartials];
+  if (/^simulators:(?:shutdown|runtime):./.test(id)) return ['simulators', listSimulatorRows];
+  if (resolveHostCaches({ home: homedir() }).some((cache) => cache.id === id)) return ['caches', () => listCacheRows(id)];
+  const [prefix, ...rest] = id.split(':');
+  const name = rest.join(':');
+  if (prefix === 'data-cache' && isTopLevelEntryName(name)) return ['portos-cache', listDataCacheEntries];
+  if (prefix === 'data' && RECLAIMABLE_DATA_CATEGORIES.includes(name)) return ['portos-data', listDataCategories];
+  return null;
+}
+
 /** The categories the Free up space controls list, with sizes. Runs bounded scans, so only on request. */
-export async function listDiskReclaim() {
+export function listDiskReclaim() {
+  return scans.run(scanGeneration, scanDiskReclaim);
+}
+
+async function scanDiskReclaim() {
   const failed = new Set();
   const [volume, caches, dataCategories, cacheEntries, partials, simulators] = await Promise.all([
     readVolume(),
-    sourceOr('caches', () => listHostCaches({ minBytes: MIN_BYTES }), failed),
+    sourceOr('caches', listCacheRows, failed),
     sourceOr('portos-data', listDataCategories, failed),
     sourceOr('portos-cache', listDataCacheEntries, failed),
     sourceOr('partial-downloads', listPartials, failed),
-    sourceOr('simulators', listSimulatorStorage, failed),
+    sourceOr('simulators', listSimulatorRows, failed),
   ]);
   const categories = [
-    ...caches.map(hostCacheRow),
+    ...caches,
     ...dataCategories,
     ...cacheEntries,
     ...partials,
-    ...simulators.map(simulatorRow),
+    ...simulators,
   ].sort((a, b) => (b.estimatedBytes ?? 0) - (a.estimatedBytes ?? 0));
   const unavailable = [...SOURCE_LABELS.keys()].filter((id) => failed.has(id));
   const unavailableSources = unavailable.map((id) => ({
@@ -245,7 +269,7 @@ export async function listDiskReclaim() {
 async function measureCategory(category) {
   if (category.id.startsWith('cache:')) {
     const cache = resolveHostCaches({ home: homedir() }).find((entry) => entry.id === category.id);
-    return cache ? dirSize(cache.path).catch(() => null) : null;
+    return cache ? dirSize(cache.path, { strict: true }).catch(() => null) : null;
   }
   if (category.id.startsWith('data-cache:')) return dirSize(join(PATHS.data, 'cache', category.id.slice('data-cache:'.length))).catch(() => null);
   if (category.id.startsWith('data:')) return dirSize(join(PATHS.data, category.id.slice('data:'.length))).catch(() => null);
@@ -272,18 +296,24 @@ async function clearCategory(category) {
 }
 
 /**
- * Clear one listed category. The id is matched against a fresh list, so an id that is no longer
- * offered (already cleared, now busy, or never listed) is refused rather than acted on.
+ * Clear one listed category. The id is matched against a fresh lookup from its owning source alone, so
+ * an id that is not offered now (already cleared, or never listed) is refused rather than acted on.
  */
 export function freeDiskReclaimCategory(id) {
   return inReclaim(async () => {
-    const before = await listDiskReclaim();
-    const category = before.categories.find((entry) => entry.id === id);
+    const source = owningSource(id);
+    const [volumeBefore, offered] = source
+      ? await Promise.all([readVolume(), sourceOr(...source, new Set())])
+      : [null, []];
+    const category = offered.find((entry) => entry.id === id);
     if (!category) {
       throw new ServerError('This item is no longer listed. Refresh and review the list again.', { status: 409, code: 'RECLAIM_NOT_LISTED' });
     }
-    const volumeBefore = before.volume;
-    const sizeBefore = await measureCategory(category);
+    // Host caches and partials were just sized the same way `measureCategory` sizes them after the
+    // clear. The data/ sources are not reused: the overview may be a cached measurement, and a cache
+    // entry that is a single file is sized by length rather than disk use.
+    const justMeasured = (id.startsWith('cache:') || id === PARTIALS_ID) && Number.isFinite(category.estimatedBytes);
+    const sizeBefore = justMeasured ? category.estimatedBytes : await measureCategory(category);
     let outcome;
     if (category.busy) {
       outcome = { id, label: category.label, status: 'skipped', reason: category.busyReason };
@@ -293,6 +323,7 @@ export function freeDiskReclaimCategory(id) {
         return { id, label: category.label, status: 'failed', reason: 'Could not be cleared. See the server log.' };
       });
     }
+    scanGeneration += 1;
     const sizeAfter = await measureCategory(category);
     const catalog = await listDiskReclaim();
     const measured = Number.isFinite(sizeBefore) && Number.isFinite(sizeAfter);
