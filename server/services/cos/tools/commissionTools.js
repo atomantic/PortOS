@@ -29,6 +29,8 @@ import {
   SKETCH_SET_IMAGE_MODES,
   SKETCH_SET_KINDS,
   SKETCH_SET_MAX,
+  SKETCH_TEXT_FORMS,
+  SKETCH_TEXT_TENSES,
 } from '../../../lib/creative/creativeCommissionSpec.js';
 import { EFFORT_LEVELS } from '../../../lib/provider/providerModels.js';
 import { HHMM_RE, RECURRENCE_FREQUENCIES, RECURRENCE_ORDINALS } from '../../../lib/recurrenceValidation.js';
@@ -109,6 +111,8 @@ const sketchSetInputSchema = z.object({
   )).strict(),
   imageMode: z.enum(SKETCH_SET_IMAGE_MODES).optional(),
   clipMode: z.enum(SKETCH_SET_CLIP_MODES).optional(),
+  textForm: z.enum(SKETCH_TEXT_FORMS).optional(),
+  textTense: z.enum(SKETCH_TEXT_TENSES).optional(),
   sources: z.array(z.enum(SKETCH_SEED_SOURCES)).max(SKETCH_SEED_SOURCES.length).optional(),
   explorePercent: z.number().int().min(0).max(100).optional(),
   notes: z.array(z.string().trim().min(1).max(SKETCH_NOTE_MAX_LENGTH)).max(SKETCH_NOTES_MAX).optional(),

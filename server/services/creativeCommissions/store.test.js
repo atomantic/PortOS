@@ -1160,12 +1160,12 @@ describe('a Daily Synth Sketch from before sketch sets', () => {
 });
 
 describe('a sketch set on another machine', () => {
-  const sketchSet = { counts: { image: 0, clip: 1, synth: 2, text: 0 }, sources: ['idea'], explorePercent: 40, imageMode: 'codex', clipMode: 'grok', notes: ['private note'] };
+  const sketchSet = { counts: { image: 0, clip: 1, synth: 2, text: 0 }, sources: ['idea'], explorePercent: 40, imageMode: 'codex', clipMode: 'grok', notes: ['private note'], textForm: 'poetry', textTense: 'present' };
   const origin = () => sanitizeCommission({
     id: 'commission-sketches', name: 'Morning sketches', targetAbility: 'image', brief: { intent: '' }, sketchSet,
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   });
-  const shape = { counts: sketchSet.counts, sources: ['idea'], explorePercent: 40 };
+  const shape = { counts: sketchSet.counts, sources: ['idea'], explorePercent: 40, textForm: 'poetry', textTense: 'present' };
 
   it('arrives switched off with what to make, without notes or render backends', () => {
     const wire = sanitizeRecordForWire('creativeCommission', origin());
@@ -1189,6 +1189,19 @@ describe('a sketch set on another machine', () => {
     // A sender from before v12 has no slot for the set, so its rename leaves the set alone.
     const { sketchSet: _noSlot, ...older } = edited('2026-02-01T00:00:00.000Z');
     expect(mergeCommissionRecord(local, older).next).toMatchObject({ name: 'Renamed', sketchSet: local.sketchSet });
+  });
+
+  it('preserves writing settings through older peer and editor updates, and permits a current peer to reset them', async () => {
+    const original = origin();
+    const { textForm: _form, textTense: _tense, ...olderSet } = sketchSet;
+    const incoming = { ...original, name: 'Remote name', sketchSet: { ...olderSet, counts: { text: 2 } }, briefUpdatedAt: '2026-02-01T00:00:00.000Z' };
+    const old = mergeCommissionRecord(original, incoming, { senderSchemaVersions: { creativeCommissions: 13 } }).next;
+    expect(old.sketchSet).toMatchObject({ counts: { text: 2 }, textForm: 'poetry', textTense: 'present' });
+    const current = mergeCommissionRecord(original, { ...incoming, sketchSet: { ...incoming.sketchSet, textForm: 'prose', textTense: 'auto' } }, { senderSchemaVersions: { creativeCommissions: 14 } }).next;
+    expect(current.sketchSet).toMatchObject({ textForm: 'prose', textTense: 'auto' });
+    records.set('commission-sketches', { ...original, enabled: false });
+    expect((await updateCommission('commission-sketches', { sketchSet: olderSet })).sketchSet).toMatchObject({ textForm: 'poetry', textTense: 'present' });
+    expect((await updateCommission('commission-sketches', { sketchSet: { ...olderSet, textForm: 'starter', textTense: 'past' } })).sketchSet).toMatchObject({ textForm: 'starter', textTense: 'past' });
   });
 
   it('restores what to make from a conflict copy and keeps this machine\'s notes and backends', async () => {

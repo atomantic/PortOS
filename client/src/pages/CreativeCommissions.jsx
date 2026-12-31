@@ -55,7 +55,7 @@ const COMMISSION_STARTERS = [
   {
     id: 'daily-sketches',
     label: 'Daily sketch set',
-    description: 'A few small ideas to like or dislike each morning: images, a text, a clip or a tune. Starts paused.',
+    description: 'Choose quantities of images, video clips, instrumental music and writing, plus writing form and tense. Starts paused.',
     icon: Images,
     makeForm: dailySketchSetForm,
   },

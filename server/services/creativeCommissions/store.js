@@ -398,6 +398,10 @@ function preserveLegacyCommissionFields(remote, local, senderVersion) {
   if (sender < 13 && !out.brief?.production && local.brief?.production) {
     out = { ...out, brief: { ...out.brief, production: local.brief.production } };
   }
+  // v14 added writing preferences; old peers can change counts but cannot clear these.
+  if (sender < 14 && out.sketchSet && local.sketchSet) {
+    out = { ...out, sketchSet: { ...out.sketchSet, textForm: local.sketchSet.textForm, textTense: local.sketchSet.textTense } };
+  }
   return stampRestoredRecord('creativeCommission', out, remote, 'briefUpdatedAt');
 }
 
@@ -736,6 +740,10 @@ export async function updateCommission(id, patch) {
       } : current.brief,
       schedule: patch.schedule ? { ...current.schedule, ...patch.schedule } : current.schedule,
       generation: patch.generation ? { ...current.generation, ...patch.generation } : current.generation,
+      // Older editors and API callers don't send these two additive writing preferences.
+      sketchSet: patch.sketchSet ? {
+        textForm: current.sketchSet?.textForm, textTense: current.sketchSet?.textTense, ...patch.sketchSet,
+      } : current.sketchSet,
       // Whole-object replace (not a deep merge): the client always sends the full
       // { providerId, model } pin, and a clear sends both null. Merging would keep
       // a stale `model` when the provider is cleared. sanitizeCommission then drops

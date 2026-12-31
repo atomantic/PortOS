@@ -554,7 +554,7 @@ describe('CommissionConfigForm sketch set', () => {
     fireEvent.change(images, { target: { value: 'codex' } });
     expect(screen.queryByText(/This image backend is not set up|bills/)).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Clips'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Video clips'), { target: { value: '2' } });
     expect(screen.getByLabelText('Clip backend')).toHaveValue('local');
     expect(await screen.findByText('Your default video model makes each clip 4.5 seconds long.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Clip backend'), { target: { value: 'runway' } });
@@ -562,17 +562,26 @@ describe('CommissionConfigForm sketch set', () => {
     expect(screen.getByText(/bills 2 clips/)).toBeInTheDocument();
     expect(screen.queryByText(/makes each clip/)).not.toBeInTheDocument();
 
+    expect(screen.getByLabelText('Writing form')).toHaveValue('prose');
+    expect(screen.getByLabelText('Writing tense')).toHaveValue('auto');
+    fireEvent.change(screen.getByLabelText('Writing form'), { target: { value: 'poetry' } });
+    fireEvent.change(screen.getByLabelText('Writing tense'), { target: { value: 'present' } });
+    fireEvent.change(screen.getByLabelText('Writing'), { target: { value: '0' } });
+    expect(screen.queryByLabelText('Writing form')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Writing'), { target: { value: '1' } });
+    expect(screen.getByLabelText('Writing form')).toHaveValue('poetry');
+    expect(screen.getByLabelText('Writing tense')).toHaveValue('present');
     fireEvent.click(screen.getByRole('checkbox', { name: /unfinished/ }));
     fireEvent.change(screen.getByRole('slider', { name: 'Explore: 25%' }), { target: { value: '60' } });
     fireEvent.change(screen.getByLabelText(/Notes for coming runs/), { target: { value: ' Tape wobble \n\n Dry drums' } });
     expect(toPayload(latest).sketchSet).toEqual({
       counts: { image: 3, clip: 2, synth: 0, text: 1 }, imageMode: 'codex', clipMode: 'runway', sources: ['board', 'mashup', 'idea'], explorePercent: 60,
-      notes: ['Tape wobble', 'Dry drums'],
+      notes: ['Tape wobble', 'Dry drums'], textForm: 'poetry', textTense: 'present',
     });
     expect(latest.brief.intent).toBe('');
     expect(validateForm(latest)).toBeNull();
 
-    fireEvent.change(screen.getByLabelText('Texts'), { target: { value: '4' } });
+    fireEvent.change(screen.getByLabelText('Writing'), { target: { value: '4' } });
     expect(validateForm(latest)).toBe('Choose 1 to 8 sketches in total');
   });
 });

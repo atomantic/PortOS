@@ -5,7 +5,7 @@
 import { z } from '../../lib/schema/index.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
-import { SKETCH_SET_KINDS } from '../../lib/creative/creativeCommissionSpec.js';
+import { SKETCH_SET_DEFAULTS, SKETCH_SET_KINDS, SKETCH_TEXT_FORMS, SKETCH_TEXT_TENSES } from '../../lib/creative/creativeCommissionSpec.js';
 import { parseLLMJSON } from '../../lib/llmText.js';
 import { promptAddition } from '../../lib/modelInput.js';
 
@@ -46,6 +46,34 @@ export const oneSketchRules = (kinds, frame) => [
   ...(kinds.includes('text') ? [TEXTS] : []),
   kinds.map(kind => `- ${FORM[kind](frame)}`).join('\n'),
 ].join('\n\n');
+
+const TEXT_FORMS = {
+  prose: { rules: TEXTS, output: FORM.text },
+  poetry: {
+    rules: 'Write a short original poem with specific imagery, deliberate line breaks and no forced rhyme. Let the image or sound carry meaning; avoid explaining the poem.',
+    output: () => 'text: "prompt" is the poem itself, 4 to 12 lines, with line breaks preserved in the JSON string.',
+  },
+  starter: {
+    rules: 'Write an original opening the owner can continue in their own words. Establish a particular image, conflict, or voice immediately. Leave the situation unresolved; do not supply the ending or explain what to write next.',
+    output: () => 'text: "prompt" is the opening line or brief fragment itself, 1 to 3 sentences (at most 60 words), not instructions or a finished story.',
+  },
+  varied: {
+    rules: 'Vary the writing forms across the set. Choose prose, poetry or a writing starter for each text; avoid simply repeating one form when multiple texts are requested.',
+    output: () => 'text: "prompt" is the actual prose (120 to 220 words), poem (4 to 12 lines) or unresolved writing starter (1 to 3 sentences, at most 60 words). Do not label the form inside the piece.',
+  },
+};
+
+function writingRules({ textForm, textTense }) {
+  const form = SKETCH_TEXT_FORMS.includes(textForm) ? textForm : SKETCH_SET_DEFAULTS.textForm;
+  const tense = SKETCH_TEXT_TENSES.includes(textTense) ? textTense : SKETCH_SET_DEFAULTS.textTense;
+  return {
+    rules: [TEXT_FORMS[form].rules,
+      tense !== 'auto' && `Write every text in ${tense} tense. Keep the principal narrative in that tense throughout; natural dialogue and references to other times may use appropriate tenses.`,
+      (form !== 'prose' || tense !== 'auto') && 'The configured text form and tense take priority over other creative directions and reference material.',
+    ].filter(Boolean).join('\n'),
+    output: TEXT_FORMS[form].output,
+  };
+}
 
 const NOUN = { image: ['image', 'images'], clip: ['video clip', 'video clips'], synth: ['synth tune', 'synth tunes'], text: ['short text', 'short texts'] };
 
@@ -95,14 +123,16 @@ export const sketchKinds = counts => SKETCH_SET_KINDS.flatMap(kind => Array(coun
  * sketches, newest first.
  */
 export function buildSketchSetPrompt({ commission, frame, note = '', seeds = [], look = '', twinBriefing = '', earlier = [] }) {
-  const { brief, sketchSet: { counts }, feedbackWindow = 0 } = commission;
+  const { brief, sketchSet, feedbackWindow = 0 } = commission;
+  const { counts } = sketchSet;
+  const writing = writingRules(sketchSet);
   const kinds = SKETCH_SET_KINDS.filter(kind => counts[kind] > 0);
   const order = `Write ${kinds.map(kind => `${counts[kind]} ${NOUN[kind][counts[kind] === 1 ? 0 : 1]}`).join(', ')}, in that order.`;
   const rules = [
     `${ONE_IDEA} ${THE_SET}`,
     ...(counts.image || counts.clip ? [PICTURES] : []),
-    ...(counts.text ? [TEXTS] : []),
-    `What each item holds:\n- "title": two to six concrete words.\n- "premise": one sentence of at most 200 characters that says what happens.\n${kinds.map(kind => `- ${FORM[kind](frame)}`).join('\n')}`,
+    ...(counts.text ? [writing.rules] : []),
+    `What each item holds:\n- "title": two to six concrete words.\n- "premise": one sentence of at most 200 characters that says what happens.\n${kinds.map(kind => `- ${(kind === 'text' ? writing.output : FORM[kind])(frame)}`).join('\n')}`,
   ].join('\n\n');
   const places = sketchKinds(counts).map((kind, i) => `{"item":${i + 1},"kind":"${kind}","title":"...","premise":"...","prompt":"..."}`);
   const answer = `Return only JSON, with no other text, with every item filled in and "item" and "kind" exactly as they are here: {"items":[${places.join(',')}]}`;

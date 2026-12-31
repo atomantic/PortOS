@@ -88,6 +88,12 @@ describe('POST /api/creative-commission', () => {
     expect(svc.createCommission).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sketchSet: expect.objectContaining({ imageMode: 'local', clipMode: 'local' }) }));
     expect((await send({ counts: { image: 3 }, imageMode: 'auto' })).status).toBe(400);
     expect((await send({ counts: { clip: 1 }, clipMode: 'auto' })).status).toBe(400);
+    expect((await send({ counts: { text: 2 }, textForm: 'starter', textTense: 'present' })).status).toBe(201);
+    expect(svc.createCommission).toHaveBeenLastCalledWith(expect.objectContaining({
+      sketchSet: expect.objectContaining({ textForm: 'starter', textTense: 'present' }),
+    }));
+    expect((await send({ counts: { text: 1 }, textForm: 'invalid' })).status).toBe(400);
+    expect((await send({ counts: { text: 1 }, textTense: 'invalid' })).status).toBe(400);
   });
 
   it('accepts an anchored calendar recurrence schedule', async () => {

@@ -130,6 +130,24 @@ describe('a sketch set', () => {
     expect(f.usage).toHaveBeenCalledExactlyOnceWith('cos', { actions: 1 });
   });
 
+  it.each([
+    ['poetry', 'present', '4 to 12 lines'],
+    ['starter', 'past', '1 to 3 sentences'],
+    ['varied', 'future', 'unresolved writing starter'],
+  ])('sends saved %s form and %s tense through the real commission run', async (textForm, textTense, instruction) => {
+    f.reply = items('text', 'text');
+    const { outcome, id } = await runSet({ text: 2 }, { textForm, textTense });
+    expect(outcome.status).toBe('completed');
+    expect((await getCommission(id)).sketchSet).toMatchObject({ textForm, textTense });
+    const sent = f.run.mock.calls[0][0].prompt;
+    expect(sent).toContain(instruction);
+    expect(sent).toContain(`Write every text in ${textTense} tense.`);
+    expect(sent).not.toContain('Somebody wants something from somebody else');
+    expect(f.sketches).toHaveLength(2);
+    expect(f.sketches[0].sentPrompt).toBe(sent);
+    expect(f.enqueue).not.toHaveBeenCalled();
+  });
+
   it('sends every added block and records the exact prompt on each sketch', async () => {
     f.reply = items('image');
     f.earlier = [
