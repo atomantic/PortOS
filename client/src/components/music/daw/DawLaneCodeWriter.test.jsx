@@ -87,9 +87,12 @@ it('takes a library track as the reference', async () => {
 it('refuses a one-track revision that changes another track, and applies one that does not', async () => {
   const onApply = renderWriter();
   await screen.findByRole('option', { name: 'lead' });
+  expect(screen.getByText('New song input')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Revision target'), { target: { value: 'lead' } });
   fireEvent.change(screen.getByLabelText('Describe the lane or an edit'), { target: { value: 'Raise the lead' } });
   expect(screen.getByRole('button', { name: 'Write from scratch' })).toBeDisabled();
+  expect(screen.queryByText('New song input')).toBeNull();
+  expect(screen.getByText('Revision input')).toBeTruthy();
   const apply = () => screen.getByRole('button', { name: 'Apply to lane' });
 
   writeMusicCode.mockResolvedValueOnce({ code: song('c5', 'c2') });

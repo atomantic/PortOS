@@ -29,29 +29,28 @@ function WriteButtons({ write, writing, hasCode, disabled, constrained, canRevis
   );
 }
 
-function InputPreviews({ description, lyrics, scene, language, fixedLengthSec, request, compact, code, enabled, audioReference }) {
+function InputPreviews({ description, lyrics, scene, language, fixedLengthSec, request, hasCode, code, enabled, audioReference }) {
   const { instructions, originalError, constrained } = request;
   const freshBody = {
     description: description.trim(), lyrics: lyrics.trim(), scene, guidance: instructions, language,
     ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
     ...(audioReference ? { audioReference } : {}),
   };
-  const separateInputs = compact && !!code.trim();
-  const freshPreview = useModelInputPreview(previewMusicCode, freshBody, { enabled: separateInputs && enabled && !constrained });
-  const sentPreview = useModelInputPreview(previewMusicCode, {
+  const freshPreview = useModelInputPreview(previewMusicCode, freshBody, { enabled: enabled && !constrained });
+  const revisionPreview = useModelInputPreview(previewMusicCode, {
     ...freshBody,
-    ...(separateInputs ? { current: code } : {}),
-    ...(language === 'synth' && code.trim() && originalError ? { compileError: originalError } : {}),
-  }, { enabled });
+    current: code,
+    ...(language === 'synth' && originalError ? { compileError: originalError } : {}),
+  }, { enabled: enabled && hasCode });
 
-  const sentInput = <ModelInputPreview preview={sentPreview} prompt={description.trim()} />;
-  if (!separateInputs) return sentInput;
+  const freshInput = <ModelInputPreview preview={freshPreview} prompt={description.trim()} />;
+  if (!hasCode) return freshInput;
   return (
     <>
-      <details><summary className="cursor-pointer text-xs">Revision input</summary>{sentInput}</details>
-      {!constrained && <details><summary className="cursor-pointer text-xs">New song input</summary>
-        <ModelInputPreview preview={freshPreview} prompt={description.trim()} />
-      </details>}
+      <details><summary className="cursor-pointer text-xs">Revision input</summary>
+        <ModelInputPreview preview={revisionPreview} prompt={description.trim()} />
+      </details>
+      {!constrained && <details><summary className="cursor-pointer text-xs">New song input</summary>{freshInput}</details>}
     </>
   );
 }
@@ -156,7 +155,7 @@ export function CodePanelWriter({ writer, request, compact, briefField, tools, h
   );
   const sentInput = (
     <InputPreviews description={description} lyrics={lyrics} scene={scene} language={language} fixedLengthSec={fixedLengthSec}
-      request={request} compact={compact} code={code} enabled={!!brief && !filmTooLong} audioReference={audioReference} />
+      request={request} hasCode={hasCode} code={code} enabled={!!brief && !filmTooLong} audioReference={audioReference} />
   );
   // The DAW lane keeps the AI in one compact block; the panel spreads it out and asks for guidance in its own field.
   if (compact) {

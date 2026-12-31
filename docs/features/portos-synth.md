@@ -4,6 +4,14 @@ In **Create › Music** (`/music/daw`), open a built-in demo such as **Neon Arca
 
 Three more built-in songs demonstrate the sound controls. Search for **Relay Choir** and turn up the tongue lane to hear the vocoder input. In **Glass Orchard**, change the fruit lane from glass to metal while keeping its five-beat pattern. Use **Fault Current** to try a live mid-drive pass over the bass and inspect the room automation on the arch lane. Each opens as editable source and has no sample dependencies.
 
+## Write an original piece
+
+In **Create › Music › Generate**, the default description asks for a musical idea a listener could recognize, who plays it and how it develops. A custom **Description instruction** replaces that default.
+
+In **Generate › Code › PortOS Synth** or the DAW’s **AI code editor**, open **Original composition** to see the advice sent with a new score. Try “Keep the kick steady. Let the bass answer the lead in its rests. Bring the opening back over a different chord.” For a piece without repeats, describe how the sound should evolve. Each write uses one model request.
+
+With code in the editor, compare **New song input** and **Revision input**. Revisions, compile fixes, audio references and animation scripts skip the original composition advice. An agent that writes its own source can read the same advice in the `composition` addition from `POST /api/music/code/preview` with `{"language":"synth","description":"A sparse dance track"}`. Previewing uses no model.
+
 ## Build from a YouTube reference
 
 In an open project, select a PortOS Synth lane, open the **Code** panel and choose **AI code editor**. Open **Reference audio**, paste a single YouTube video link for audio you have permission to use, then choose **Import & analyze**, or pick a saved track with **Choose library track**. PortOS saves a YouTube source in Tracks and measures up to ten minutes locally. Play the original and expand **What the model receives** to check the estimated tempo, energy changes, rhythm and pitch clues. Describe the lane if you want the new score to keep certain parts of the arrangement or change others. Before writing, check the exact text under the buttons. A lane with code labels it **New song input** for a new score and **Revision input** for a revision.

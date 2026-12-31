@@ -259,6 +259,7 @@ describe('music routes', () => {
     expect(described.status).toBe(200);
     expect(described.body.sentPrompt).toBe(promptRunner.runPromptThroughProvider.mock.calls.at(-1)[0].prompt);
     expect(described.body.sentPrompt).toContain(`${template}\n\nMUSICAL REFERENCE / VIBE:\n${concept}\n\nADDITIONAL GUIDANCE FROM THE USER:\n${guidance}`);
+    expect(described.body.sentPrompt).not.toContain('after one hearing');
     const description = '  An airy fictional arrangement.\n ';
     const requestText = '  Chorus about paper moons\n  ';
     const written = await request(app).post('/api/music/lyrics').send({ description, guidance, template, request: requestText });
@@ -267,7 +268,11 @@ describe('music routes', () => {
     expect(written.body.sentPrompt).toContain(template);
     const reset = await request(app).post('/api/music/describe').send({ concept, template: ' \n\t' });
     expect(reset.body.sentPrompt).toContain(real.DEFAULT_DESCRIBE_TEMPLATE);
-    expect(reset.body.promptAdditions.map((item) => item.label)).toContain('Describe instructions');
+    const instructions = reset.body.promptAdditions.find((item) => item.label === 'Describe instructions').text;
+    expect(instructions).toContain('after one hearing');
+    expect(instructions).toContain('without repeating');
+    expect(instructions).toContain('natural stress and breathing');
+    expect(reset.body.sentPrompt).toBe(promptRunner.runPromptThroughProvider.mock.calls.at(-1)[0].prompt);
   });
 
   it.each([
@@ -494,6 +499,45 @@ describe('music routes', () => {
       expect(r.status).toBe(200);
       expect(r.body.code).toBe('note("c3").s("sine")');
       expect(promptRunner.runPromptThroughProvider.mock.calls[0][0].prompt).toContain('note("a2 e3").s("triangle")');
+    });
+
+    it('previews the original composition advice sent once with a fresh Synth lane', async () => {
+      const brief = {
+        language: 'synth', description: 'A spare bass groove', durationSec: 16,
+        guidance: "Write only this lane's source. Keep the session grid.",
+      };
+      const preview = await request(app).post('/api/music/code/preview').send(brief);
+      expect(preview.status).toBe(200);
+      expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
+      const { sentPrompt, promptAdditions } = preview.body;
+      const composition = promptAdditions.find(({ id }) => id === 'composition');
+      expect(composition.label).toBe('Original composition');
+      expect(composition.text).toContain('answer in the gaps');
+      expect(composition.text).toContain('without forcing a refrain');
+      expect(sentPrompt.split(composition.text)).toHaveLength(2);
+      expect(sentPrompt).toContain(brief.guidance);
+      expect(sentPrompt).toContain('exactly 16 seconds');
+      expect(sentPrompt).toContain('Return ONLY the module');
+
+      promptRunner.runPromptThroughProvider.mockResolvedValue({ text: 'export default song({ bpm: 120, bars: 8 }, { bass });' });
+      const written = await request(app).post('/api/music/code').send(brief);
+      expect(written.status).toBe(200);
+      expect(promptRunner.runPromptThroughProvider).toHaveBeenCalledTimes(1);
+      expect(promptRunner.runPromptThroughProvider.mock.calls[0][0].prompt).toBe(sentPrompt);
+    });
+
+    it.each([
+      { current: 'export default song({ bpm: 120, bars: 4 }, { kick });' },
+      { compileError: 'Unknown sound' },
+      { scene: 'Door slides open' },
+      { audioReference: 'Unmetered percussion' },
+      { language: 'strudel' },
+    ])('omits original Synth composition advice for %j', async (context) => {
+      const brief = { language: 'synth', description: 'A soft pulse', ...context };
+      const { status, body } = await request(app).post('/api/music/code/preview').send(brief);
+      expect(status).toBe(200);
+      expect(body.promptAdditions.map(({ id }) => id)).not.toContain('composition');
+      expect(body.sentPrompt).not.toContain('answer in the gaps');
     });
 
     it('writes a song module and previews the rules, including a compile error only when revising', async () => {

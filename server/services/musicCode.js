@@ -20,7 +20,7 @@
 import { createHash } from 'node:crypto';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creative/creativeLatitude.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { trimTo } from '../lib/textUtils.js';
+import { isNonBlankStr, trimTo } from '../lib/textUtils.js';
 import { measureWavAudio, wavDurationMs } from '../lib/wavAudioFile.js';
 import { SONG_SYNTH_VERSION } from '../lib/songSynth/songSynthLanguage.js';
 import { SONG_SYNTH_REFERENCE } from '../lib/songSynth/songSynthReference.js';
@@ -140,6 +140,13 @@ Return ONLY the sclang code: no prose and no markdown fence. Rules for the code:
 Compose real music: a memorable melody, a bassline that moves, harmony, and percussion from synths that grooves unless the description asks otherwise. Stay in key and vary the patterns over several bars so the piece develops instead of looping one bar.`;
 }
 
+const SYNTH_COMPOSITION = [
+  'For original music, follow the requested form, lane and composition pass. Specific directions take priority. Skip these suggestions for sound effects or matching supplied music.',
+  'Build around the strongest idea in the brief. If left open, consider contrasting rhythms or contours and choose one. Give it an accent, rest, turn or landing a listener could remember after one hearing, even on a simple sound. Let supporting parts answer in the gaps. Keep a rhythmic anchor when another part gets busy.',
+  'Where the form invites a return, establish the idea before varying it. Keep its identity clear while changing the bass, harmony, register or space around it. For evolving textures, develop the sound itself without forcing a refrain. Make the ending or loop point follow from what came before.',
+  'Before returning the module, check the notes and rests for a clear focus, contrast and payoff. Simplify competing parts before adding layers.',
+].join('\n');
+
 /** The PortOS Synth writing contract and portable language guide. */
 function buildSynthPrompt(input) {
   const error = trimTo(input.compileError, 2000);
@@ -151,7 +158,7 @@ Use the inline reference as a portable guide. If you already have workspace tool
 
 ${SONG_SYNTH_REFERENCE}
 
-When matching supplied music, prioritize the source's timing, tuning, dynamics, timbres and rests. Preserve unmetered phrasing and add percussion or quantization only when the source or request calls for it. When reference audio and render tools are available, compare measured onsets, pitch and levels to guide revisions. For original pieces, choose parts and development that fit the brief. Name parts clearly and leave enough headroom for the mix.`;
+When matching supplied music, prioritize the source's timing, tuning, dynamics, timbres and rests. Preserve unmetered phrasing and add percussion or quantization only when the source or request calls for it. When reference audio and render tools are available, compare measured onsets, pitch and levels to guide revisions. Name parts clearly and leave enough headroom for the mix.`;
 }
 
 const PROMPT_BUILDERS = {
@@ -174,11 +181,14 @@ const assertWritableLanguage = (language) => {
   }
 };
 
-/** The exact prompt writeMusicCode sends for `input`. */
+/** Keep the conditional composition advice identical in the provider input and its preview chip. */
 function buildMusicCodePrompt({ language = 'strudel', current, ...input } = {}) {
   assertWritableLanguage(language);
   const buildPrompt = PROMPT_BUILDERS[language];
-  return buildPrompt({ ...input, current: trimTo(current, MUSIC_CODE_MAX) });
+  const composition = language === 'synth' && ![current, input.compileError, input.scene, input.audioReference].some(isNonBlankStr)
+    ? SYNTH_COMPOSITION : '';
+  const prompt = buildPrompt({ ...input, current: trimTo(current, MUSIC_CODE_MAX) });
+  return { sentPrompt: withCreativeLatitude(prompt + section('ORIGINAL COMPOSITION', composition)), composition };
 }
 
 /**
@@ -187,12 +197,12 @@ function buildMusicCodePrompt({ language = 'strudel', current, ...input } = {}) 
  */
 export function previewMusicCodePrompt(input = {}) {
   const language = input.language ?? 'strudel';
-  assertWritableLanguage(language);
-  const sentPrompt = withCreativeLatitude(buildMusicCodePrompt({ ...input, language }));
-  const rules = buildMusicCodePrompt({ language }).replace(briefSections({}), '');
+  const { sentPrompt, composition } = buildMusicCodePrompt({ ...input, language });
+  const rules = PROMPT_BUILDERS[language]({}).replace(briefSections({}), '');
   const promptAdditions = [
     [CREATIVE_LATITUDE_ADDITION.id, CREATIVE_LATITUDE_ADDITION.label, CREATIVE_LATITUDE_ADDITION.text],
     ['code-rules', `${LANGUAGE_LABELS[language]} writing rules`, rules],
+    ['composition', 'Original composition', composition],
     ['animation-script', 'Animation script', trimTo(input.scene, MAX_SCENE)],
     ['length', 'Length', input.durationSec ? `${input.durationSec} seconds` : ''],
     ['lyrics', 'Lyrics / theme', trimTo(input.lyrics, MAX_LYRICS)],
@@ -235,7 +245,7 @@ export async function writeMusicCode({ language = 'strudel', providerId, model, 
     provider,
     model: selectedModel ?? undefined,
     effort,
-    prompt: withCreativeLatitude(buildMusicCodePrompt({ ...brief, language })),
+    prompt: buildMusicCodePrompt({ ...brief, language }).sentPrompt,
     source: 'music-code',
     ...(unattended ? { allowFallback: false, toolFree: true } : {}),
     ...(localOnly ? LOCAL_ONLY_RUN : {}),
