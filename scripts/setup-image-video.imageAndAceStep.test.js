@@ -293,8 +293,8 @@ ${section}`;
 });
 
 describe.each(['windows', 'linux'])('ACE-Step %s Install/Repair', (target) => {
-  const direct = readFileSync(join(REQUIREMENTS_DIR, 'requirements-acestep-cuda.txt'), 'utf8')
-    .split(/\r?\n/).filter((line) => /^[\w.-]+(\[[\w,-]+\])?==/.test(line))
+  const directInput = readFileSync(join(REQUIREMENTS_DIR, 'requirements-acestep-cuda.txt'), 'utf8');
+  const direct = directInput.split(/\r?\n/).filter((line) => /^[\w.-]+(\[[\w,-]+\])?==/.test(line))
     .map((line) => line.replace(/\[[\w,-]+\]/, ''));
   const installer = () => lockedCudaInstaller(target, { flag: 'INSTALL_ACESTEP', probe: 'ACEStepPipeline' });
 
@@ -308,6 +308,20 @@ describe.each(['windows', 'linux'])('ACE-Step %s Install/Repair', (target) => {
     for (const pin of direct) expect(pins).toContain(pin);
     expect(lock).not.toMatch(/git\+|^[\w.-]+\s*@/m);
     expect(lock).not.toMatch(/^peft==/m);
+    const omitted = [
+      'annotated-types', 'audioread', 'blis', 'catalogue', 'cloudpathlib', 'cloudpickle',
+      'confection', 'cymem', 'decorator', 'httpcore', 'httpx', 'joblib',
+      'lazy-loader', 'librosa', 'llvmlite', 'loguru', 'msgpack', 'murmurhash',
+      'narwhals', 'numba', 'platformdirs', 'pooch', 'preshed', 'pydantic',
+      'pydantic-core', 'scikit-learn', 'scipy', 'smart-open', 'soxr', 'spacy',
+      'spacy-legacy', 'spacy-loggers', 'srsly', 'thinc', 'threadpoolctl', 'torchvision',
+      'typing-inspection', 'wasabi', 'weasel', 'win32-setctime', 'wrapt',
+    ];
+    const names = requirements.map(line => line.split('==')[0]);
+    for (const pkg of omitted) expect(names).not.toContain(pkg);
+    for (const pkg of ['spacy', 'librosa', 'torchvision', 'loguru']) {
+      expect(directInput).not.toMatch(new RegExp('^' + pkg + '(?:==|>=)', 'm'));
+    }
     expect(lock).toMatch(/^setuptools==/m);
     expect(lock).toMatch(/^wheel==/m);
     const build = readFileSync(join(REQUIREMENTS_DIR, 'requirements-acestep-mlx-build.lock.txt'), 'utf8');
