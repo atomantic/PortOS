@@ -352,10 +352,10 @@ function isRungEligibleForReview(rung, prog) {
 
 /**
  * Current mastered skills eligible for re-verification tracking:
- *   - multiplication, Powers, math-ladder, and cognitive rungs strictly below
- *     the resolved current level, plus a mastered peak rung (`atHardest &&
- *     currentMastered`) so top-rung skills still enter maintenance checks,
- *   - mastered Applied Numeracy difficulty rungs (persisted via `config`).
+ *   - multiplication, Powers, math-ladder, cognitive, and Applied Numeracy
+ *     rungs strictly below the resolved current level, plus a mastered peak
+ *     rung (`atHardest && currentMastered`) so top-rung skills still enter
+ *     maintenance checks (Applied Numeracy persists difficulty via `config`).
  * Memory items own their durable-mastery + one-time spot-check lifecycle in
  * meatspacePostMemory.js, so they are intentionally not duplicated here.
  * Returns opaque skill descriptors the review scheduler upserts + schedules.
@@ -436,7 +436,7 @@ export async function getMasteredSkills(history) {
   }
 
   for (const rung of numeracy.levels || []) {
-    if (!rung.mastered) continue;
+    if (!isRungEligibleForReview(rung, numeracy)) continue;
     const { difficulty } = rung;
     skills.push({
       skillId: `applied-numeracy:D${difficulty}`,
