@@ -1084,7 +1084,7 @@ describe('verified upstream contribution issues', () => {
   beforeEach(() => resolveContribution.mockResolvedValue({ origin: { repoSpec: 'github.com/acme/widget', repositoryId: 1 }, upstream: { ...upstream, repositoryId: 2 } }));
   it('lists and checks the upstream only, and never marks or releases upstream issues', async () => {
     const listing = await listAppIssues(fork);
-    expect(listing.fullName).toBe('friend/widget');
+    expect(listing).toMatchObject({ fullName: 'friend/widget', repositoryScope: 'upstream' });
     expect(execGh.mock.calls[0][0]).toContain(upstream.repoSpec);
     execGh.mockClear();
     execGh.mockResolvedValueOnce(JSON.stringify({ title: 'Fix', labels: [{ name: 'good first issue' }], state: 'OPEN', assignees: [] }));

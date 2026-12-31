@@ -3,6 +3,7 @@
  * compare-and-swap commit is the only write: no checkout, hooks, force push,
  * alternate credentials, retries or merge. Proposals are ephemeral by design.
  */
+import { sameGithubPullRequestUrl } from '../lib/gitForge.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { ServerError } from '../lib/errorHandler.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
@@ -183,12 +184,13 @@ export async function screenPrRepairPatch(patch, screenUntrustedContent) {
   if (screened?.ok !== true || screened.safe !== true) refuse('The intended patch did not pass security screening. No patch was accepted or published.', 'PR_REPAIR_SCREENING_WITHHELD');
 }
 
-export async function applyPrRepairProposal({ app, number, proposalId, digest, expectedHeadSha }, deps = {}) {
+export async function applyPrRepairProposal({ app, number, proposalId, digest, expectedHeadSha, expectedPullRequestUrl }, deps = {}) {
   const record = proposals.get(proposalId);
   if (!record || record.expiresAt <= Date.now() || record.digest !== digest || digestOf(record.payload) !== digest
     || record.payload.appId !== app.id || record.payload.repoPath !== app.repoPath
     || record.payload.forgeAccount !== (app.forgeAccount ?? null) || record.payload.target.number !== number
-    || record.payload.target.head !== expectedHeadSha) {
+    || record.payload.target.head !== expectedHeadSha
+    || (expectedPullRequestUrl && !sameGithubPullRequestUrl(expectedPullRequestUrl, `https://${record.payload.target.host}/${record.payload.target.owner}/${record.payload.target.repo}/pull/${number}`))) {
     refuse('The repair proposal expired or does not match this request. Generate a fresh proposal.', 'PR_REPAIR_PROPOSAL_STALE');
   }
   // Consume before any await. No retry after a timeout, ambiguous response,

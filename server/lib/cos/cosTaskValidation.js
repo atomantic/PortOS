@@ -475,6 +475,7 @@ export const pullRequestRepairProposalSchema = pullRequestProviderOverrideSchema
 
 // Apply only the server-held proposal; never accept uploaded patch contents.
 export const pullRequestRepairApplySchema = z.object({
+  expectedPullRequestUrl: z.string().url().max(2048).optional(),
   proposalId: z.string().uuid(),
   digest: z.string().length(64).regex(/^[a-f0-9]+$/),
   expectedHeadSha: z.string().length(40).regex(/^[a-f0-9]+$/i).toLowerCase(),

@@ -298,7 +298,7 @@ export async function listAppIssues(app, { interactive = false } = {}) {
     tracker,
     fullName: target.fullName,
     apiHost: target.apiHost,
-    ...(target.contributionMode === 'upstream' ? { contributionTargetAtQueue: target.contributionTargetAtQueue } : {}),
+    ...(target.contributionMode === 'upstream' ? { repositoryScope: 'upstream', contributionTargetAtQueue: target.contributionTargetAtQueue } : {}),
     issues: result.issues,
     enumeration: result.enumeration || null,
     reason: result.reason,

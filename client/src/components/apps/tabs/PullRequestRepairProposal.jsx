@@ -61,6 +61,7 @@ export default function PullRequestRepairProposal({ appId, pullRequest, provider
     setError('');
     const result = await applyAppPullRequestRepair(appId, pullRequest.number, {
       proposalId: proposal.id, digest: proposal.digest, expectedHeadSha: proposal.headSha,
+      ...(repositoryScope === 'origin' ? { expectedPullRequestUrl: pullRequest.url } : {}),
     }).catch(err => {
       setError(err?.message || 'Could not verify publication. Refresh the request before trying again.');
       return null;

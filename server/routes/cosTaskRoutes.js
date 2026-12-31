@@ -317,6 +317,10 @@ router.post('/tasks/slashdo', asyncHandler(async (req, res) => {
   // issue URL. Never accept a repository selector from the client; resolve
   // the app's verified topology and bind the displayed row before preflight.
   let forkOperationAuthority;
+  if (appObj.contributionMode === 'upstream' && ['next', 'replan'].includes(command) && target
+    && (!repositoryScope || !expectedIssueUrl)) {
+    throw new ServerError('Select the issue from the fork or upstream list again to bind its repository.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
+  }
   if (repositoryScope) {
     if (!['next', 'replan'].includes(command) || !/^\d+$/.test(target || '') || !expectedIssueUrl || appObj.contributionMode !== 'upstream') {
       throw new ServerError('Select an individual issue from the current fork or upstream Issues list.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });

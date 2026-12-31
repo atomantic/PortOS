@@ -217,9 +217,9 @@ export default function AppsMaintenance() {
               {data.fullName && <span className="text-xs text-port-text-muted font-mono truncate hidden sm:inline">{data.fullName}</span>}
             </Link>
             {activeTab.kind === 'issues' ? (
-              <IssueRows appId={app.id} appName={app.name} forge={data.forge} issues={items} settings={issueSettings} embedded />
+              <IssueRows appId={app.id} appName={app.name} forge={data.forge} issues={items} settings={issueSettings} repositoryScope={data.repositoryScope} embedded />
             ) : (
-              <PullRequestsTab appId={app.id} appName={app.name} aggregateData={data} visiblePullRequests={items}
+              <PullRequestsTab appId={app.id} appName={app.name} aggregateData={data} visiblePullRequests={items} repositoryScope={data.repositoryScope}
                 onAggregateRefresh={() => refreshPullRequests(app.id)}
                 onAggregateMerge={number => onPullRequestMerged(app.id, number)} />
             )}

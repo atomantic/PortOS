@@ -255,6 +255,7 @@ export async function listAppPullRequests(app, { interactive = false, repository
     ...baseResult,
     forge: target.forge,
     tracker,
+    ...(app.contributionMode === 'upstream' ? { repositoryScope } : {}),
     fullName: target.fullName,
     pullRequests: result.pullRequests,
     reason: result.reason,

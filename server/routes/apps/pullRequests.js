@@ -38,7 +38,7 @@ import { pullRequestProviderOverrideSchema, pullRequestRunSettingsSchema, pullRe
 import { reviewerConfigMetadata } from '../../lib/cos/cosTaskMetadata.js';
 import { claimSafeReviewers, normalizeReviewers } from '../../lib/reviewerConfig.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { parsePullRequestUrl } from '../../lib/gitForge.js';
+import { parsePullRequestUrl, sameGithubPullRequestUrl } from '../../lib/gitForge.js';
 import { WORKSPACES } from '../../lib/ui/copyGlossary.js';
 import { canResolvePullRequestOnHost, canRunHostPrRemediation, resolvePullRequestWriteAccess } from '../../lib/prHandbackPolicy.js';
 import { PR_COMPLETIONS, isSelfReviewMode } from '../../lib/prDisposition.js';
@@ -75,6 +75,12 @@ import { publicRepairResolution } from '../../services/prRepairResolutionState.j
 import { startPrRepairResolution } from '../../services/prRepairResolution.js';
 
 const router = Router();
+
+function requireContributionRowUrl(app, expectedUrl) {
+  if (app.contributionMode === 'upstream' && !expectedUrl) {
+    throw new ServerError('Refresh the fork pull request list before acting; its repository URL is required.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
+  }
+}
 
 async function originOperationAuthority(app, pullRequest) {
   if (app.contributionMode !== 'upstream') return {};
@@ -243,7 +249,8 @@ function findOpenPullRequest(result, number, expectedPullRequestUrl) {
       code: 'PULL_REQUEST_NOT_OPEN',
     });
   }
-  if (expectedPullRequestUrl && pullRequest.url !== expectedPullRequestUrl) {
+  if (expectedPullRequestUrl && (result.forge === 'github'
+    ? !sameGithubPullRequestUrl(pullRequest.url, expectedPullRequestUrl) : pullRequest.url !== expectedPullRequestUrl)) {
     throw new ServerError('The pull request repository changed. Refresh the list.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
   }
   return pullRequest;
@@ -285,6 +292,7 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
   // always did — plus this run's review settings (mode, and any reviewer
   // override layered over the install's Code Review Defaults).
   const runSettings = validateRequest(pullRequestRunSettingsSchema, req.body || {});
+  requireContributionRowUrl(app, runSettings.expectedPullRequestUrl);
   const { provider, model, effort } = runSettings;
   const selfReview = isSelfReviewMode(runSettings.reviewMode);
   const { result, tasks } = await listWithActionState(app);
@@ -430,6 +438,7 @@ router.post('/:id/pull-requests/:number/repair-resolution', loadApp, asyncHandle
   const app = req.loadedApp;
   const { number } = validateRequest(pullRequestParamsSchema, req.params);
   const settings = validateRequest(pullRequestRepairProposalSchema, req.body || {});
+  requireContributionRowUrl(app, settings.expectedPullRequestUrl);
   const result = await listAppPullRequests(app, { interactive: true });
   throwForgeReadError(result);
   const pullRequest = findOpenPullRequest(result, number, settings.expectedPullRequestUrl);
@@ -456,6 +465,7 @@ router.post('/:id/pull-requests/:number/repair-proposal', loadApp, asyncHandler(
   const app = req.loadedApp;
   const { number } = validateRequest(pullRequestParamsSchema, req.params);
   const { expectedHeadSha, provider, model, effort, expectedPullRequestUrl } = validateRequest(pullRequestRepairProposalSchema, req.body || {});
+  requireContributionRowUrl(app, expectedPullRequestUrl);
   const result = await listAppPullRequests(app, { interactive: true });
   throwForgeReadError(result);
   const pullRequest = findOpenPullRequest(result, number, expectedPullRequestUrl);
@@ -474,6 +484,7 @@ router.post('/:id/pull-requests/:number/repair-proposal', loadApp, asyncHandler(
 router.post('/:id/pull-requests/:number/apply-repair', loadApp, asyncHandler(async (req, res) => {
   const { number } = validateRequest(pullRequestParamsSchema, req.params);
   const settings = validateRequest(pullRequestRepairApplySchema, req.body || {});
+  requireContributionRowUrl(req.loadedApp, settings.expectedPullRequestUrl);
   if (req.loadedApp.contributionMode === 'upstream') {
     const { pinAppForkOperation } = await import('../../services/managedAppRepositories.js');
     await pinAppForkOperation(req.loadedApp);
@@ -490,6 +501,7 @@ router.post('/:id/pull-requests/:number/merge', loadApp, asyncHandler(async (req
   const { number } = validateRequest(pullRequestParamsSchema, req.params);
   const { method = DEFAULT_MERGE_METHOD, deleteBranch = false, expectedHeadSha, expectedPullRequestUrl } =
     validateRequest(pullRequestMergeSchema, req.body || {});
+  requireContributionRowUrl(app, expectedPullRequestUrl);
 
   const result = await listAppPullRequests(app, { interactive: true });
   throwForgeReadError(result);
@@ -550,6 +562,7 @@ router.post('/:id/pull-requests/:number/review', loadApp, asyncHandler(async (re
   // provider to its own eligible set — an ineligible pin is dropped with a
   // warning rather than honored, same as any other pr-reviewer pin.
   const { provider, model, effort, expectedPullRequestUrl } = validateRequest(pullRequestProviderOverrideSchema, req.body || {});
+  requireContributionRowUrl(app, expectedPullRequestUrl);
 
   const queued = await queueTargetedPrReview(app, number, { provider, model, effort, ...(expectedPullRequestUrl ? { expectedPullRequestUrl } : {}) });
   if (queued.duplicate) {
@@ -585,6 +598,7 @@ router.post('/:id/pull-requests/:number/do-review', loadApp, asyncHandler(async 
   // time, so both the mode and any reviewer override are handed to the task
   // rather than rendered into a flag here.
   const runSettings = validateRequest(pullRequestRunSettingsSchema, req.body || {});
+  requireContributionRowUrl(app, runSettings.expectedPullRequestUrl);
   const { provider, model, effort } = runSettings;
   // Deliberately NOT `listWithActionState`: that annotates every row with all
   // four action fields, and its `resolveReviewEligibility` spends a `gh repo

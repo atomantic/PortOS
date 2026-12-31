@@ -274,6 +274,21 @@ describe('AppsMaintenance', () => {
     expect(screen.getByText(/No pull requests match/)).toBeInTheDocument();
   });
 
+  it('binds aggregate contribution issues to their cached upstream URL even when nav records lack contribution mode', async () => {
+    const first = issue(42, 'Upstream first', { url: 'https://github.com/example/upstream-a/issues/42' });
+    const second = issue(42, 'Upstream second', { url: 'https://github.com/example/upstream-b/issues/42' });
+    api.getAppIssues.mockImplementation(id => Promise.resolve({
+      forge: 'github', repositoryScope: 'upstream', issues: id === 'app-alpha' ? [first] : id === 'app-beta' ? [second] : [],
+    }));
+    renderAt('/apps/issues');
+    await userEvent.click(within(await screen.findByRole('region', { name: 'Alpha' })).getByRole('button', { name: 'Claim' }));
+    await userEvent.click(within(await screen.findByRole('region', { name: 'Beta' })).getByRole('button', { name: 'Replan' }));
+    expect(createSlashdoTask).toHaveBeenNthCalledWith(1, 'next', 'app-alpha',
+      expect.objectContaining({ target: '42', repositoryScope: 'upstream', expectedIssueUrl: first.url }), { silent: true });
+    expect(createSlashdoTask).toHaveBeenNthCalledWith(2, 'replan', 'app-beta',
+      expect.objectContaining({ target: '42', repositoryScope: 'upstream', expectedIssueUrl: second.url }), { silent: true });
+  });
+
   it('runs the shared Claim and Replan actions for the selected app and issue', async () => {
     api.getAppIssues.mockImplementation(id => Promise.resolve({
       forge: 'github', issues: ['app-alpha', 'app-beta'].includes(id) ? [issue(2, id)] : [],
@@ -506,6 +521,22 @@ describe('AppsMaintenance', () => {
     await screen.findByRole('region', { name: 'Beta' });
     expect(screen.queryByLabelText('Provider')).not.toBeInTheDocument();
     expect(getProviders).not.toHaveBeenCalled();
+  });
+
+  it('binds aggregate contribution PR review and merge to the displayed fork even with identical numbers and heads', async () => {
+    const first = { number: 7, title: 'Fork A', url: 'https://github.com/example/fork-a/pull/7', headSha: 'a'.repeat(40), mergeEligible: true, doReviewEligible: true };
+    const second = { ...first, title: 'Fork B', url: 'https://github.com/example/fork-b/pull/7' };
+    api.getAppPullRequests.mockImplementation(id => Promise.resolve({
+      forge: 'github', repositoryScope: 'origin', pullRequests: id === 'app-alpha' ? [first] : id === 'app-beta' ? [second] : [],
+    }));
+    renderAt('/apps/pull-requests');
+    const alpha = within(await screen.findByRole('region', { name: 'Alpha' }));
+    const beta = within(await screen.findByRole('region', { name: 'Beta' }));
+    await userEvent.click(alpha.getByRole('button', { name: 'Do:Review' }));
+    await userEvent.click(beta.getByRole('button', { name: /^Merge$/ }));
+    await userEvent.click(beta.getByRole('button', { name: 'Merge #7' }));
+    expect(api.doReviewAppPullRequest).toHaveBeenCalledWith('app-alpha', 7, expect.objectContaining({ expectedPullRequestUrl: first.url }));
+    expect(api.mergeAppPullRequest).toHaveBeenCalledWith('app-beta', 7, expect.objectContaining({ expectedPullRequestUrl: second.url }));
   });
 
   it('uses the shared review and confirmed merge controls without refetching other apps', async () => {
