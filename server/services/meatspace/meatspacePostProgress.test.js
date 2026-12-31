@@ -82,12 +82,14 @@ import {
   getCognitiveLevelStats,
   benchmarkCompatibility,
   POST_BENCHMARK_PROTOCOL,
+  scoreDrill,
 } from './meatspacePost.js';
+import { generateAppliedNumeracyDrill } from '../../lib/post/postAppliedNumeracy.js';
 import { getAppliedNumeracyProgress, getSessionSkillContext } from './postProgress.js';
 import { summarizeSkillEvidence, trainingEntryTask } from './postSkillEvidence.js';
 import { scoreCognitiveDrill } from './meatspacePostCognitive.js';
 import { getPostStats } from './meatspacePostStats.js';
-import { getTrainingStats, getAllTrainingEntries } from './meatspacePostTraining.js';
+import { getTrainingStats, getAllTrainingEntries, submitTrainingRun } from './meatspacePostTraining.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
 import { postProgressQuerySchema } from '../../lib/post/postValidation.js';
 
@@ -2472,6 +2474,73 @@ describe('trainingEntryTask — answered-only accuracy derivation vs legacy summ
       expect.objectContaining({ date: daySlowPerfect, score: 100, accuracy: 1 }),
       expect.objectContaining({ date: dayFastWrong, score: 0, accuracy: 0 }),
       expect.objectContaining({ date: dayServerScored, score: 80, accuracy: 0.8 }),
+    ]);
+  });
+
+  it('surfaces unclamped above-cap avgResponseMs in progress charts for saved Train math runs while keeping timed sessions clamped', async () => {
+    const trainDay = daysAgo(1);
+    const timedDay = todayStr();
+    const numeracyDrill = generateAppliedNumeracyDrill({ seed: 4445, difficulty: 1, family: 'percentage', count: 1 });
+
+    const savedRun = await submitTrainingRun({
+      id: '99999999-9999-4999-8999-999999999991',
+      startedAt: `${trainDay}T12:00:00.000Z`,
+      completedAt: `${trainDay}T12:10:00.000Z`,
+      attempts: [
+        {
+          id: 'train-mult-above-cap',
+          module: 'mental-math',
+          drillType: 'multiplication',
+          difficulty: { count: 1, maxDigits: 2, timeLimitSec: 120 },
+          questionCount: 1,
+          correctCount: 1,
+          latencyMs: 300000,
+          questions: [{ prompt: '12 x 4', answered: 48, responseMs: 300000 }],
+        },
+        {
+          id: 'train-numeracy-above-cap',
+          module: 'mental-math',
+          drillType: 'applied-numeracy',
+          difficulty: { ...numeracyDrill.config, timeLimitSec: 120 },
+          questionCount: 1,
+          correctCount: 1,
+          latencyMs: 300000,
+          questions: [{ answered: String(numeracyDrill.questions[0].expected), responseMs: 300000 }],
+        },
+      ],
+    });
+
+    const timedScored = scoreDrill('multiplication', [{ prompt: '12 x 4', answered: 48, responseMs: 300000 }], 120000);
+    state.training = savedRun.attempts;
+    state.sessions = [
+      {
+        id: 'timed-above-cap-session',
+        date: timedDay,
+        startedAt: `${timedDay}T12:00:00.000Z`,
+        completedAt: `${timedDay}T12:05:00.000Z`,
+        durationMs: 300000,
+        score: timedScored.score,
+        tasks: [
+          {
+            module: 'mental-math',
+            type: 'multiplication',
+            ...timedScored,
+          },
+        ],
+      },
+    ];
+
+    const progress = await getPostProgress({ days: 30 });
+    expect(progress.series.byDrill.multiplication).toEqual([
+      expect.objectContaining({ date: trainDay, score: 100, accuracy: 1, avgResponseMs: 300000 }),
+      expect.objectContaining({ date: timedDay, score: 80, accuracy: 1, avgResponseMs: 120000 }),
+    ]);
+    expect(progress.series.byDrill['applied-numeracy']).toEqual([
+      expect.objectContaining({ date: trainDay, score: 100, accuracy: 1, avgResponseMs: 300000 }),
+    ]);
+    expect(progress.series.byDomain['mental-math']).toEqual([
+      expect.objectContaining({ date: trainDay, score: 100, accuracy: 1, avgResponseMs: 300000 }),
+      expect.objectContaining({ date: timedDay, score: 80, accuracy: 1, avgResponseMs: 120000 }),
     ]);
   });
 });

@@ -267,18 +267,23 @@ function scoreBundle(questions, timeLimitMs, { selfPaced = false } = {}) {
   const totalCount = questions.length;
   const correctCount = questions.filter(question => question.correct).length;
   const correctRatio = totalCount ? correctCount / totalCount : 0;
-  const totalResponseMs = answered.reduce((sum, question) => sum + Math.min(Math.max(question.responseMs || 0, 0), timeLimitMs), 0);
-  const avgForBonus = answeredCount ? totalResponseMs / answeredCount : timeLimitMs;
+  const totalClampedResponseMs = answered.reduce((sum, question) => sum + Math.min(Math.max(question.responseMs || 0, 0), timeLimitMs), 0);
+  const totalActualResponseMs = answered.reduce(
+    (sum, question) => sum + (Number.isFinite(question.responseMs) && question.responseMs > 0 ? question.responseMs : 0),
+    0,
+  );
+  const avgForBonus = answeredCount ? totalClampedResponseMs / answeredCount : timeLimitMs;
   const speedBonus = Math.max(0, 1 - avgForBonus / timeLimitMs);
   const rawScore = selfPaced
     ? Math.round(correctRatio * 100)
     : Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100);
+  const avgResponseTotalMs = selfPaced ? totalActualResponseMs : totalClampedResponseMs;
   return {
     score: Math.min(100, Math.max(0, rawScore)),
     questions,
     accuracy: answeredCount ? correctCount / answeredCount : null,
     completion: totalCount ? answeredCount / totalCount : null,
-    avgResponseMs: answeredCount ? Math.round(totalResponseMs / answeredCount) : null,
+    avgResponseMs: answeredCount ? Math.round(avgResponseTotalMs / answeredCount) : null,
     answeredCount,
     totalCount,
   };

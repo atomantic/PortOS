@@ -255,15 +255,22 @@ export function scoreDrill(type, questions, timeLimitMs, config = {}, { selfPace
   const correctRatio = totalCount ? correctCount / totalCount : 0;
 
   // Clamp responseMs to [0, timeLimitMs] to prevent inflated speed bonuses
-  const totalResponseMs = answered.reduce((sum, q) => sum + Math.min(Math.max(q.responseMs || 0, 0), timeLimitMs), 0);
+  const totalClampedResponseMs = answered.reduce((sum, q) => sum + Math.min(Math.max(q.responseMs || 0, 0), timeLimitMs), 0);
+  // Untimed self-paced drills preserve the nonnegative finite actual-response average
+  // rather than clipping response times to the timed speed-bonus cap.
+  const totalActualResponseMs = answered.reduce(
+    (sum, q) => sum + (Number.isFinite(q.responseMs) && q.responseMs > 0 ? q.responseMs : 0),
+    0,
+  );
   // Speed bonus falls back to the full time window when nothing was answered, so
   // an empty drill scores 0 (no accuracy, no bonus) rather than dividing by zero.
-  const avgForBonus = answeredCount > 0 ? totalResponseMs / answeredCount : timeLimitMs;
+  const avgForBonus = answeredCount > 0 ? totalClampedResponseMs / answeredCount : timeLimitMs;
 
   const speedBonus = Math.max(0, 1 - avgForBonus / timeLimitMs);
   const score = selfPaced
     ? Math.round(correctRatio * 100)
     : Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100);
+  const avgResponseTotalMs = selfPaced ? totalActualResponseMs : totalClampedResponseMs;
   return {
     score: Math.min(100, Math.max(0, score)),
     questions: recomputed,
@@ -271,7 +278,7 @@ export function scoreDrill(type, questions, timeLimitMs, config = {}, { selfPace
     // accuracy (issue #2094). `null` (never NaN) when nothing was answered.
     accuracy: answeredCount ? correctCount / answeredCount : null,
     completion: totalCount ? answeredCount / totalCount : null,
-    avgResponseMs: answeredCount ? Math.round(totalResponseMs / answeredCount) : null,
+    avgResponseMs: answeredCount ? Math.round(avgResponseTotalMs / answeredCount) : null,
     answeredCount,
     totalCount,
   };

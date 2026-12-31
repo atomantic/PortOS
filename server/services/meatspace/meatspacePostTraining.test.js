@@ -1117,4 +1117,59 @@ describe('submitTrainingRun — mental-math server rescoring', () => {
       );
     }
   });
+
+  it('preserves above-cap actual avgResponseMs when saving untimed Train math attempts', async () => {
+    let stored = { entries: [] };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      if (String(path).includes('post-training-log')) return Promise.resolve(stored);
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      if (String(path).includes('post-training-log')) stored = data;
+      return Promise.resolve(undefined);
+    });
+
+    const numeracyDrill = generateAppliedNumeracyDrill({ seed: 4444, difficulty: 1, family: 'percentage', count: 1 });
+    const saved = await submitTrainingRun({
+      id: '88888888-8888-4888-8888-888888888882',
+      attempts: [
+        {
+          id: 'multiplication-above-cap',
+          module: 'mental-math',
+          drillType: 'multiplication',
+          difficulty: { count: 1, maxDigits: 2, timeLimitSec: 120 },
+          questionCount: 1,
+          correctCount: 1,
+          latencyMs: 300000,
+          avgResponseMs: 300000,
+          questions: [{ prompt: '12 x 4', answered: 48, responseMs: 300000 }],
+        },
+        {
+          id: 'applied-numeracy-above-cap',
+          module: 'mental-math',
+          drillType: 'applied-numeracy',
+          difficulty: { ...numeracyDrill.config, timeLimitSec: 120 },
+          questionCount: 1,
+          correctCount: 1,
+          latencyMs: 300000,
+          avgResponseMs: 300000,
+          questions: [{ answered: String(numeracyDrill.questions[0].expected), responseMs: 300000 }],
+        },
+      ],
+    });
+
+    expect(saved.attempts[0]).toMatchObject({
+      score: 100,
+      avgResponseMs: 300000,
+      scorerProvenance: 'server-deterministic',
+    });
+    expect(saved.attempts[0].questions[0].responseMs).toBe(300000);
+    expect(saved.attempts[1]).toMatchObject({
+      score: 100,
+      avgResponseMs: 300000,
+      scorerProvenance: 'server-deterministic',
+    });
+    expect(saved.attempts[1].questions[0].responseMs).toBe(300000);
+    expect(stored.entries.map((entry) => entry.avgResponseMs)).toEqual([300000, 300000]);
+  });
 });
