@@ -482,4 +482,69 @@ describe('ProviderComposePopover', () => {
     );
     expect(await screen.findByText(/currently serving other-model/i)).toBeTruthy();
   });
+
+  it('enforces allowedMethods and stays controlled when switching harnesses on a Splash selection', async () => {
+    request.mockResolvedValue({
+      supported: true,
+      installed: true,
+      slots: [{ name: 'Writing', port: 8010, model: 'qwen4-35b-a3b', state: 'running', servedModel: 'qwen4-35b-a3b' }],
+    });
+    mocked.useProviderCatalog.mockReturnValue({
+      ...CATALOG,
+      harnesses: [
+        { id: 'opencode', label: 'OpenCode', modes: ['api'], enabled: true, detected: true },
+        { id: 'claude', label: 'Claude Code', modes: ['cli', 'tui'], enabled: true, detected: true },
+        { id: 'codex', label: 'Codex', modes: ['api'], enabled: true, detected: true },
+      ],
+      methodsFor: (id) => (id === 'opencode' ? ['api'] : id === 'claude' ? ['cli', 'tui'] : ['cli']),
+    });
+    render(
+      <ProviderComposePopover
+        open
+        useOnce={false}
+        allowedMethods={['tui', 'api']}
+        initial={{ splashPort: 8010, model: 'qwen4-35b-a3b' }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText('Harness')).toHaveValue('opencode');
+    expect(screen.getByLabelText('Method')).toHaveValue('api');
+    await screen.findByLabelText('Model');
+
+    // Claude lists ['cli', 'tui'], so falling back without allowedMethods would pick disallowed 'cli'.
+    fireEvent.change(screen.getByLabelText('Harness'), { target: { value: 'claude' } });
+    expect(screen.getByLabelText('Method')).toHaveValue('tui');
+
+    // Codex has no allowed methods (['cli'] vs ['tui', 'api']), so Method stays controlled as ''.
+    fireEvent.change(screen.getByLabelText('Harness'), { target: { value: 'codex' } });
+    expect(screen.getByLabelText('Method')).toHaveValue('');
+  });
+
+  it('does not render ExecutionOptionsSelect for local Splash targets even on harnesses with executionOptionKeys', async () => {
+    mocked.useProviderCatalog.mockReturnValue({
+      ...CATALOG,
+      harnesses: [{ id: 'codex', label: 'Codex', enabled: true, detected: true, modes: ['cli'], executionOptionKeys: ['serviceTier'] }],
+      methodsFor: () => ['cli'],
+      compatiblePairs: () => [],
+      modelsFor: () => [],
+      effortLevelsFor: () => [],
+    });
+    request.mockImplementation(async (path) => (path.includes('splash')
+      ? {
+          supported: true,
+          installed: true,
+          slots: [{ name: 'Writing', port: 8010, model: 'qwen4-35b-a3b', state: 'running', servedModel: 'qwen4-35b-a3b' }],
+        }
+      : { options: [{ key: 'serviceTier', label: 'Speed', values: ['standard', 'fast'] }] }));
+    render(
+      <ProviderComposePopover
+        open
+        useOnce={false}
+        initial={{ splashPort: 8010, model: 'qwen4-35b-a3b' }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(await screen.findByLabelText('Model')).toHaveTextContent('Qwen4-35B-A3B');
+    expect(screen.queryByLabelText('Speed')).toBeNull();
+  });
 });

@@ -38,7 +38,6 @@ import ExecutionOptionsSelect from './ExecutionOptionsSelect.jsx';
  */
 import { useEffect, useId, useMemo, useState } from 'react';
 import Modal from '../ui/Modal.jsx';
-import { sortProviderModels } from '../../lib/providers/providerModels.js';
 import { FormField } from '../ui/FormField.jsx';
 import EffortSelect from '../cos/EffortSelect.jsx';
 import useProviderCatalog from '../../hooks/useProviderCatalog.js';
@@ -46,13 +45,18 @@ import { useAsyncAction } from '../../hooks/useAsyncAction.js';
 import { serviceReadinessCopy } from '../../lib/providerManagement.js';
 import { useSocketResource } from '../../hooks/useSocketResource.js';
 import { getSplashSlots } from '../../services/apiLocalLlm.js';
-import { splashPresetTargets, splashServiceSlug } from '../../../../server/lib/splashRuntime.js';
 import { isCompatible } from '../../../../server/lib/provider/providerHarnesses.js';
-import { resolveServiceInstance } from '../../../../server/lib/serviceDefinitions.js';
+import { modelOption } from './providerSelectorModel.js';
+import {
+  SPLASH,
+  allowedMethodsForHarness,
+  deriveComposeState,
+  filterEnabledHarnesses,
+  nextMethodAfterHarnessChange,
+  splashKey,
+} from './providerComposeModel.js';
 
-const SPLASH = resolveServiceInstance('splash');
 const EVENTS = ['splash:slots:changed', 'software:changed'];
-const splashKey = (port, model) => `splash:${port}:${model}`;
 const SELECT_CLASS = 'min-w-0 max-w-full w-full px-3 py-1.5 min-h-[36px] bg-port-bg border border-port-border rounded-lg text-port-text text-sm';
 
 export default function ProviderComposePopover({
@@ -69,20 +73,17 @@ export default function ProviderComposePopover({
   const fromSplash = Boolean(initial?.splashPort);
   const showSteps = !useOnce && !initial?.serviceSlug;
   const harnesses = useMemo(
-    () => (catalog.harnesses || []).filter((harness) => harness.enabled
-      && (!allowedMethods || harness.modes.some((mode) => allowedMethods.includes(mode)))),
+    () => filterEnabledHarnesses(catalog.harnesses, allowedMethods),
     [catalog.harnesses, allowedMethods],
   );
   const defaultSplashHarness = useMemo(
     () => harnesses.find((harness) => isCompatible(harness.id, SPLASH)) || null,
     [harnesses],
   );
-  const defaultSplashMethod = useMemo(() => {
-    if (!defaultSplashHarness) return '';
-    const allMethods = catalog.methodsFor(defaultSplashHarness.id);
-    const validMethods = allowedMethods ? allMethods.filter((mode) => allowedMethods.includes(mode)) : allMethods;
-    return validMethods[0] || '';
-  }, [catalog, defaultSplashHarness, allowedMethods]);
+  const defaultSplashMethod = useMemo(
+    () => allowedMethodsForHarness(catalog, defaultSplashHarness?.id, allowedMethods)[0] || '',
+    [catalog, defaultSplashHarness, allowedMethods],
+  );
   const initialHarness = fromSplash ? (defaultSplashHarness?.id || '') : initial?.harnessId || '';
   const initialMethod = fromSplash ? defaultSplashMethod : initial?.method || '';
   const initialService = fromSplash ? splashKey(initial.splashPort, initial.model) : initial?.serviceSlug || '';
@@ -97,6 +98,13 @@ export default function ProviderComposePopover({
   const [presetName, setPresetName] = useState('');
   const [showPresetField, setShowPresetField] = useState(fromSplash);
 
+  const resetSelectionTail = ({ keepModel = false } = {}) => {
+    if (!keepModel) setModel('');
+    setEffort('');
+    setExecutionOptions(undefined);
+    setBootstrapSlug('');
+  };
+
   // Reset every time the popover is (re)opened, so a previous choice never
   // lingers. A service seed with no harness and method yet stays out of
   // `serviceSlug`: model and effort render on that field alone, and would
@@ -107,10 +115,7 @@ export default function ProviderComposePopover({
     setMethod(initialMethod);
     setServiceSlug(initialHarness && initialMethod ? initialService : '');
     setHarnessTouched(false);
-    setModel('');
-    setEffort('');
-    setExecutionOptions(undefined);
-    setBootstrapSlug('');
+    resetSelectionTail();
     setPresetName('');
     setShowPresetField(fromSplash);
   }, [open, initial?.harnessId, initial?.method, initialService, fromSplash]);
@@ -125,60 +130,51 @@ export default function ProviderComposePopover({
     setServiceSlug(defaultSplashMethod ? initialService : '');
   }, [open, fromSplash, harnessTouched, harnessId, catalog.loading, defaultSplashHarness?.id, defaultSplashMethod, initialService]);
 
-  const methods = useMemo(() => {
-    const all = catalog.methodsFor(harnessId);
-    return allowedMethods ? all.filter((mode) => allowedMethods.includes(mode)) : all;
-  }, [catalog, harnessId, allowedMethods]);
-  const services = useMemo(
-    () => catalog.compatiblePairs(harnessId).filter((service) => service.enabled !== false),
-    [catalog, harnessId],
-  );
   const supportsSplash = isCompatible(harnessId, SPLASH);
   const instances = useSocketResource(
     ({ signal }) => getSplashSlots({ signal, silent: true, hostControlOptional: true }),
     { events: EVENTS, enabled: open && !catalog.error && (fromSplash || supportsSplash), coalesceMs: 500 },
   );
-  const targets = supportsSplash ? splashPresetTargets(instances.data) : [];
-  const targetSlugs = useMemo(() => new Set(targets.map((item) => item.slug)), [targets]);
-  const localServices = services.filter(service => service.plan === 'local' && !targetSlugs.has(service.slug));
-  const otherServices = services.filter(service => service.plan !== 'local');
-  const splashChoice = serviceSlug.startsWith('splash:');
-  const target = targets.find(item => splashKey(item.port, item.model) === serviceSlug);
-  const selectedHarness = harnesses.find(harness => harness.id === harnessId);
-  const selectedService = services.find(service => service.slug === serviceSlug);
-  const models = selectedService ? sortProviderModels(catalog.modelsFor(serviceSlug)) : [];
-  const chosenModel = target?.model || model;
-  const bootstraps = catalog.bootstraps || [];
-  const bothModes = method === 'both';
-  const mode = bothModes ? 'cli' : method;
-  const paired = !useOnce && methods.includes('cli') && methods.includes('tui');
-  const bootstrapEligible = !!selectedService && (mode === 'cli' || mode === 'tui') && bootstraps.length > 0;
-  const bootstrapRequired = selectedService?.credentialVia === 'bootstrap';
-  const resolvedServiceSlug = target ? (target.slug || splashServiceSlug(target.port)) : selectedService?.slug;
-  const effortLevels = catalog.effortLevelsFor(harnessId, chosenModel || null, resolvedServiceSlug);
-  const compositeId = selectedHarness && mode && resolvedServiceSlug
-    ? `${harnessId}.${mode}@${resolvedServiceSlug}${bootstrapSlug ? `+${bootstrapSlug}` : ''}`
-    : null;
-  const validTarget = Boolean(target && !target.unavailable && !instances.error && !instances.loading && !instances.data?.operation);
-  const splashBlockerReason = useMemo(() => {
-    if (!splashChoice || instances.loading || instances.error || validTarget) return null;
-    if (instances.data?.operation) {
-      const action = instances.data.operation.action || 'runtime';
-      const detail = instances.data.operation.message ? ` (${instances.data.operation.message})` : '';
-      return `A Splash ${action} operation is in progress${detail}. Wait for it to finish before continuing.`;
-    }
-    if (!target) {
-      if (instances.data && !instances.data.supported) return 'Splash is not supported on this machine.';
-      if (instances.data && !instances.data.installed) return 'Install the Splash runtime before using a Splash instance.';
-      return 'This Splash instance is no longer configured or its model changed. Select another instance.';
-    }
-    return target.unavailableReason || 'This Splash instance is currently unavailable.';
-  }, [splashChoice, instances.loading, instances.error, instances.data, validTarget, target]);
-  const validModel = !model || models.some(item => (typeof item === 'string' ? item : item.id) === model);
-  const canCompose = validModel && !catalog.error && !catalog.loading && selectedHarness && methods.includes(mode) && (!bothModes || paired)
-    && (splashChoice ? validTarget : compositeId && (!bootstrapRequired || bootstrapSlug));
-  const defaultName = target ? `${target.name} · ${selectedHarness?.label}`
-    : selectedHarness && selectedService ? `${selectedHarness.label} · ${selectedService.label}` : 'Preset name';
+  const {
+    methods,
+    services,
+    targets,
+    localServices,
+    otherServices,
+    splashChoice,
+    target,
+    selectedHarness,
+    selectedService,
+    models,
+    chosenModel,
+    bootstraps,
+    bothModes,
+    mode,
+    paired,
+    bootstrapEligible,
+    bootstrapRequired,
+    resolvedServiceSlug,
+    effortLevels,
+    compositeId,
+    splashBlockerReason,
+    validModel,
+    canCompose,
+    defaultName,
+  } = useMemo(
+    () => deriveComposeState({
+      catalog,
+      harnesses,
+      harnessId,
+      method,
+      serviceSlug,
+      model,
+      bootstrapSlug,
+      allowedMethods,
+      useOnce,
+      instances,
+    }),
+    [catalog, harnesses, harnessId, method, serviceSlug, model, bootstrapSlug, allowedMethods, useOnce, instances],
+  );
 
   const [saveAsPreset, saving] = useAsyncAction(async () => {
     const created = await catalog.savePreset({
@@ -197,22 +193,20 @@ export default function ProviderComposePopover({
     setHarnessTouched(true);
     setHarnessId(value);
     const retainSplash = splashChoice && isCompatible(value, SPLASH);
-    const nextMethods = catalog.methodsFor(value);
-    const keepMethod = nextMethods.includes(method) || (bothModes && nextMethods.includes('tui') && nextMethods.includes('cli'));
-    setMethod(retainSplash ? (keepMethod ? method : nextMethods[0]) : '');
+    setMethod(nextMethodAfterHarnessChange({
+      catalog,
+      harnessId: value,
+      currentMethod: method,
+      retainSplash,
+      allowedMethods,
+    }));
     setServiceSlug(retainSplash ? serviceSlug : '');
-    setModel('');
-    setEffort('');
-    setExecutionOptions(undefined);
-    setBootstrapSlug('');
+    resetSelectionTail();
   };
   // Keep a compatible service and model when changing execution modes.
   const handleMethodChange = (value) => {
     setMethod(value);
-    if (!value) setModel('');
-    setEffort('');
-    setExecutionOptions(undefined);
-    setBootstrapSlug('');
+    resetSelectionTail({ keepModel: Boolean(value) });
     if (!value) {
       setServiceSlug('');
       return;
@@ -225,10 +219,7 @@ export default function ProviderComposePopover({
   };
   const handleServiceChange = (value) => {
     setServiceSlug(value);
-    setModel('');
-    setEffort('');
-    setExecutionOptions(undefined);
-    setBootstrapSlug('');
+    resetSelectionTail();
   };
   // A model's effort ladder narrows (or disappears) per model — clear a stale
   // effort that the newly-picked model's ladder no longer offers, or a value
@@ -273,11 +264,14 @@ export default function ProviderComposePopover({
               onChange={(e) => handleHarnessChange(e.target.value)}
             >
               <option value="">{catalog.loading ? 'Loading harnesses…' : 'Choose a harness…'}</option>
-              {harnesses.map((harness) => (
-                <option key={harness.id} value={harness.id} disabled={fromSplash && splashChoice && !isCompatible(harness.id, SPLASH)}>
-                  {harness.label}{fromSplash && splashChoice && !isCompatible(harness.id, SPLASH) ? ' · incompatible with Splash' : ''}
-                </option>
-              ))}
+              {harnesses.map((harness) => {
+                const incompatibleSplash = fromSplash && splashChoice && !isCompatible(harness.id, SPLASH);
+                return (
+                  <option key={harness.id} value={harness.id} disabled={incompatibleSplash}>
+                    {harness.label}{incompatibleSplash ? ' · incompatible with Splash' : ''}
+                  </option>
+                );
+              })}
             </select>
           </FormField>}
 
@@ -371,9 +365,8 @@ export default function ProviderComposePopover({
             <select id={modelSelectId} className={SELECT_CLASS} value={model} onChange={(e) => handleModelChange(e.target.value)}>
               <option value="">Default model</option>
               {models.map((m) => {
-                const value = typeof m === 'string' ? m : m.id;
-                const label = typeof m === 'string' ? m : (m.name || m.id);
-                return <option key={value} value={value}>{label}</option>;
+                const option = modelOption(m);
+                return option ? <option key={option.value} value={option.value}>{option.label}</option> : null;
               })}
             </select>
           </FormField>
@@ -392,8 +385,16 @@ export default function ProviderComposePopover({
           </FormField>
         )}
 
-        {compositeId && <ExecutionOptionsSelect provider={{ id: compositeId, executionOptionKeys: selectedHarness?.executionOptionKeys }} model={model || null}
-          value={executionOptions} onChange={setExecutionOptions} disabled={saving} className={SELECT_CLASS} />}
+        {compositeId && !target && (
+          <ExecutionOptionsSelect
+            provider={{ id: compositeId, executionOptionKeys: selectedHarness?.executionOptionKeys }}
+            model={chosenModel || null}
+            value={executionOptions}
+            onChange={setExecutionOptions}
+            disabled={saving}
+            className={SELECT_CLASS}
+          />
+        )}
 
         {bootstrapEligible && (
           <FormField label={`Credential bootstrap${bootstrapRequired ? ' (required)' : ''}`} className="mb-0">
