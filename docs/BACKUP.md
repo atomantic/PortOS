@@ -203,10 +203,10 @@ cancels the first and dismisses the second.
 
 On POSIX, file restore publishes `settings.json`, `providers.json`,
 `managed-visitor-credentials.json`, `managed-untrusted-credentials.json` and
-`private/api-keys.json` at mode `0600`, and `instances.json` too when the
-snapshot's identity is adopted. It sets `private/` to mode `0700`. This applies
-even to older snapshots with broader permissions. Preview reports needed
-permission changes.
+`private/api-keys.json` at mode `0600`, and `instances.json` too unless the
+restore [keeps this machine's identity](#federation-identity-is-kept-unless-adopted).
+It sets `private/` to mode `0700`. This applies even to older snapshots with
+broader permissions. Preview reports needed permission changes.
 
 ### Restore an inbox from before migration 081
 
