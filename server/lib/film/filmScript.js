@@ -652,7 +652,7 @@ export function filmShotMergeBlock(scenes, sceneId, side) {
   const kept = scenes[index];
   if ([kept, other].some(shot => scenes.filter(item => item.sceneId === shot.sceneId).length !== 1)) return `Shot IDs must be unique to merge. Rename the duplicate in Script.`;
   if (kept.creditsCard || other.creditsCard) return 'Edit the credits card as its own shot.';
-  if (kept.estimated || other.estimated) return 'Both shots need explicit [[SHOT]] notes to merge. Add them in Script.';
+  if (kept.estimated || other.estimated) return 'Both shots need names before you can merge them.';
   if (kept.section !== other.section) return `Shot ${other.sceneId} is in another scene. Move it in Script first.`;
   const [first, second] = side === 'next' ? [kept, other] : [other, kept];
   if (!validFilmShotLength(roundMs(second.endSec - first.startSec))) return `The merged shot would run longer than ${FILM_MAX_SHOT_SEC} seconds.`;
@@ -737,4 +737,31 @@ export function setFilmShotLength(body, sceneId, seconds) {
   const shot = uniqueShot(body, sceneId);
   if (!shot || shot.estimated) return null;
   return body.slice(0, shot.markerStart) + withShotLength(shot, length) + body.slice(shot.markerStart + shot.markerText.length);
+}
+
+/**
+ * Promote one provisional (`estimated: true`) shot to a named explicit shot using `shot-<number>` with
+ * numeric suffix collision avoidance against existing and `reserved` IDs. Returns `{ body, sceneId }`, or
+ * null when the script has issues, the shot is missing, duplicated, or already explicit.
+ */
+export function promoteFilmShot(body, sceneId, { reserved = [] } = {}) {
+  const plan = filmScript(body);
+  if (plan.issues.length) return null;
+  const matches = plan.scenes.filter(shot => shot.sceneId === sceneId);
+  if (matches.length !== 1 || !matches[0].estimated) return null;
+  const [shot] = matches;
+  const taken = new Set([...plan.scenes.map(item => item.sceneId), ...reserved]);
+  const baseId = `shot-${shot.number}`;
+  let nextId = baseId;
+  for (let suffix = 2; taken.has(nextId) || isProvisionalFilmShotId(nextId); suffix += 1) {
+    nextId = `${baseId}-${suffix}`;
+  }
+  if (!FILM_SHOT_ID_PATTERN.test(nextId)) return null;
+  const eol = body.includes('\r\n') ? '\r\n' : '\n';
+  const prefix = shot.sourceStart > 0 && body[shot.sourceStart - 1] !== '\n' ? eol : '';
+  const marker = `[[SHOT ${nextId} ${shot.seconds}s]]`;
+  return {
+    body: `${body.slice(0, shot.sourceStart)}${prefix}${marker}${eol}${body.slice(shot.sourceStart)}`,
+    sceneId: nextId,
+  };
 }

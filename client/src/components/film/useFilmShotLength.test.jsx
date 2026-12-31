@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { filmScript, stableFilmShotIds } from '../../lib/filmScript.js';
 
 const toastError = vi.hoisted(() => vi.fn());
-vi.mock('../ui/Toast', () => ({ default: { error: toastError } }));
+const toastDismiss = vi.hoisted(() => vi.fn());
+vi.mock('../ui/Toast', () => ({ default: { error: toastError, dismiss: toastDismiss } }));
 const { default: useFilmShotLength } = await import('./useFilmShotLength.js');
 
 const body = '[[SHOT a 4s]]\nOne.\n\n[[SHOT b 6s]]\nTwo.\n\n[[SHOT c 5s]]\nThree.';
@@ -20,7 +21,7 @@ function mount(text, sceneId, extra = {}) {
 }
 
 describe('useFilmShotLength', () => {
-  beforeEach(() => toastError.mockClear());
+  beforeEach(() => { toastError.mockClear(); toastDismiss.mockClear(); });
 
   it('changes the film length by default and leaves every other shot its length', () => {
     const { result, onReplaceBody, preview } = mount(body, 'b');
@@ -49,8 +50,173 @@ describe('useFilmShotLength', () => {
     expect(result.current.keepBlocked).toMatch(/last shot/);
   });
 
-  it('explains a shot without its own note, and is absent when the script cannot be edited', () => {
-    expect(mount('INT. LAB\n\nHe waits.', 'auto-1').result.current.blocked).toMatch(/\[\[SHOT\]\] note/);
+  it('explains a provisional shot in plain language with one-click promotion and falls back when disabled', () => {
+    const onPromoteShot = vi.fn();
+    const onOpenScript = vi.fn();
+    const { result } = mount('INT. LAB\n\nHe waits.', 'auto-1', { onPromoteShot, onOpenScript });
+    expect(result.current.blocked).toBe('Name this shot first to change its length here.');
+    expect(result.current.blocked).not.toMatch(/\[\[SHOT|SHOT note|TAKE note/);
+    expect(result.current.blockedAction.label).toBe('Name this shot');
+    result.current.blockedAction.onClick();
+    expect(onPromoteShot).toHaveBeenCalledWith('auto-1');
+
+    const fallback = mount('INT. LAB\n\nHe waits.', 'auto-1', { onOpenScript }).result.current;
+    expect(fallback.blockedAction.label).toBe('Open in Script');
+    fallback.blockedAction.onClick();
+    expect(onOpenScript).toHaveBeenCalledWith('auto-1');
+
     expect(mount(body, 'a', { disabled: true }).result.current).toBeNull();
+  });
+
+  it('raises a plain-language recovery toast when changing a provisional shot length fails', () => {
+    const onPromoteShot = vi.fn();
+    const { result } = mount('INT. LAB\n\nHe waits.', 'auto-1', { onPromoteShot });
+    result.current.onChange(5);
+    expect(toastError).toHaveBeenCalledTimes(1);
+    const [renderContent, opts] = toastError.mock.calls[0];
+    expect(opts.copyText).toBe('Name shot auto-1 before changing its length.');
+    expect(opts.label).toBe(opts.copyText);
+    expect(opts.copyText).not.toMatch(/\[\[SHOT|SHOT note|TAKE note/);
+    render(renderContent({ id: 't-1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Name this shot' }));
+    expect(onPromoteShot).toHaveBeenCalledWith('auto-1');
+    expect(toastDismiss).toHaveBeenCalledWith('t-1');
+  });
+
+  it('fences stale length-error recovery toasts on exact body, draft identity, disabled/saving state, and unmount', () => {
+    const original = 'INT. FIRST\n\nFirst.\n\nINT. SECOND\n\nOriginal target.';
+    const bodyRef = { current: original };
+    const onPromoteShot = vi.fn();
+    const onOpenScript = vi.fn();
+    const onReplaceBody = vi.fn();
+    const preview = vi.fn();
+    toastError.mockReturnValue('len-toast-1');
+
+    const { result, rerender, unmount } = renderHook(
+      (props) => {
+        const plan = filmScript(props.text);
+        return useFilmShotLength({
+          bodyRef,
+          plan,
+          shot: plan.scenes.find((item) => item.sceneId === 'auto-2'),
+          stableIds: stableFilmShotIds(plan.scenes),
+          disabled: props.disabled,
+          saving: props.saving,
+          draftKey: props.draftKey,
+          preview,
+          onReplaceBody,
+          onPromoteShot,
+          onOpenScript,
+        });
+      },
+      { initialProps: { text: original, disabled: false, saving: false, draftKey: 'w1:d1' } },
+    );
+
+    result.current.onChange(5);
+    const [renderToast] = toastError.mock.calls[0];
+    const toastView = render(renderToast({ id: 'len-toast-1' }));
+
+    // Inserting a preceding scene shifts auto-2 onto "First."; stale click must not promote.
+    bodyRef.current = `INT. ZERO\n\nZero.\n\n${original}`;
+    fireEvent.click(screen.getByRole('button', { name: 'Name this shot' }));
+    expect(onPromoteShot).not.toHaveBeenCalled();
+
+    // Restore original text, then switch draftKey -> dismisses tracked toast and blocks click.
+    bodyRef.current = original;
+    rerender({ text: original, disabled: false, saving: false, draftKey: 'w1:d2' });
+    expect(toastDismiss).toHaveBeenCalledWith('len-toast-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Name this shot' }));
+    expect(onPromoteShot).not.toHaveBeenCalled();
+
+    // Return to w1:d1 while disabled or saving -> blocks click.
+    rerender({ text: original, disabled: true, saving: false, draftKey: 'w1:d1' });
+    fireEvent.click(screen.getByRole('button', { name: 'Name this shot' }));
+    rerender({ text: original, disabled: false, saving: true, draftKey: 'w1:d1' });
+    fireEvent.click(screen.getByRole('button', { name: 'Name this shot' }));
+    expect(onPromoteShot).not.toHaveBeenCalled();
+
+    // Unmount -> blocks click.
+    rerender({ text: original, disabled: false, saving: false, draftKey: 'w1:d1' });
+    unmount();
+    fireEvent.click(screen.getByRole('button', { name: 'Name this shot' }));
+    expect(onPromoteShot).not.toHaveBeenCalled();
+    toastView.unmount();
+    toastError.mockReset();
+  });
+
+  it('fences Open in Script recovery toasts for shifted positional targets and missing named targets', async () => {
+    const { filmOpenScriptRecoveryAction } = await import('./filmRecoveryToast.jsx');
+    const original = 'INT. FIRST\n\nFirst.\n\nINT. SECOND\n\nOriginal target.';
+    const bodyRef = { current: original };
+    const onOpenScript = vi.fn();
+
+    const { result, rerender } = renderHook(
+      (props) => {
+        const plan = filmScript(props.text);
+        return useFilmShotLength({
+          bodyRef,
+          plan,
+          shot: plan.scenes.find((item) => item.sceneId === props.sceneId),
+          stableIds: stableFilmShotIds(plan.scenes),
+          disabled: false,
+          saving: props.saving,
+          draftKey: 'w1:d1',
+          preview: vi.fn(),
+          onReplaceBody: vi.fn(),
+          onPromoteShot: vi.fn(),
+          onOpenScript,
+        });
+      },
+      { initialProps: { text: original, sceneId: 'auto-2', saving: true } },
+    );
+
+    // saving=true forces Open in Script fallback for provisional auto-2.
+    result.current.onChange(5);
+    const [renderPositionalToast] = toastError.mock.calls[0];
+    const positionalView = render(renderPositionalToast({ id: 'len-open-pos' }));
+
+    // Inserting a preceding scene shifts auto-2 onto "First."; old toast must NOT navigate to unrelated auto-2.
+    bodyRef.current = `INT. ZERO\n\nZero.\n\n${original}`;
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Script' }));
+    expect(onOpenScript).not.toHaveBeenCalled();
+
+    // Unchanged body allows navigating to auto-2.
+    bodyRef.current = original;
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Script' }));
+    expect(onOpenScript).toHaveBeenCalledWith('auto-2');
+    positionalView.unmount();
+
+    // Named target: safe iff still present in live body.
+    onOpenScript.mockClear();
+    toastError.mockClear();
+    bodyRef.current = body;
+    rerender({ text: body, sceneId: 'a', saving: false });
+    result.current.onChange(9999);
+    const [renderNamedToast] = toastError.mock.calls[0];
+    const namedView = render(renderNamedToast({ id: 'len-open-named' }));
+
+    bodyRef.current = `[[SHOT intro 3s]]\nZero.\n\n${body}`;
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Script' }));
+    expect(onOpenScript).toHaveBeenCalledWith('a');
+
+    onOpenScript.mockClear();
+    bodyRef.current = '[[SHOT b 6s]]\nTwo.';
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Script' }));
+    expect(onOpenScript).not.toHaveBeenCalled();
+    namedView.unmount();
+
+    // Stale async body with positional target falls back to generic Open Script (undefined target).
+    onOpenScript.mockClear();
+    const staleAsyncAction = filmOpenScriptRecoveryAction({
+      targetId: 'auto-2',
+      snapshotBody: `INT. ZERO\n\nZero.\n\n${original}`,
+      expectedBody: original,
+      getBody: () => `INT. ZERO\n\nZero.\n\n${original}`,
+      isCurrentContext: () => true,
+      onOpenScript,
+    });
+    expect(staleAsyncAction.label).toBe('Open Script');
+    staleAsyncAction.onClick();
+    expect(onOpenScript).toHaveBeenCalledWith(undefined);
   });
 });

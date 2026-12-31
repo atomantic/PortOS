@@ -15,7 +15,7 @@ import RenderPracticeOffer from '../../meatspace/post/RenderPracticeOffer.jsx';
  * and end frame are not offered. `cast` is `useFilmPromptCast`'s answer, read once `onOpen` says a form is showing.
  * `onSaved(work, base)` takes the script a finished loop was filed in. `onEdit` opens the edit of the take on screen, and `editBlocked` says why it can't yet.
  */
-export default function FilmShotInlineRender({ workId, shot, revision, take, videoRef, onKeep, onSave, savedMotion, onSaveMotion, stable = false, blocked = null, stillJobs = null, clipJobs = null, entry = null, onPatch = null, cast = null, moodBoardId = null, onOpen, onSaved, onEdit = null, editBlocked = null }) {
+export default function FilmShotInlineRender({ workId, shot, revision, take, videoRef, onKeep, onSave, savedMotion, onSaveMotion, stable = false, blocked = null, stillJobs = null, clipJobs = null, entry = null, onPatch = null, cast = null, moodBoardId = null, onOpen, onSaved, onEdit = null, editBlocked = null, onPromoteShot = null, onOpenScript = null }) {
   const [panel, setPanel] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const target = useFilmClipRenderer();
@@ -29,7 +29,8 @@ export default function FilmShotInlineRender({ workId, shot, revision, take, vid
     const { jobId } = await collectPaidMediaJob(clipFailed.jobId, { silent: true });
     clipJobs.add([{ jobId, shotId: shot.sceneId }]);
   }, { errorMessage: 'Could not check the clip again' });
-  const reason = blocked || (!stable ? 'Give this shot its own [[SHOT]] note before rendering takes directly.' : !revision?.contentHash ? 'Save the draft before rendering.' : null);
+  const needsName = !blocked && !stable;
+  const reason = blocked || (!stable ? 'Name this shot before rendering takes.' : !revision?.contentHash ? 'Save the draft before rendering.' : null);
 
   return (
     <section aria-label="Render a take for this shot" className="space-y-2 rounded border border-port-border/80 bg-port-bg/30 p-2">
@@ -66,7 +67,17 @@ export default function FilmShotInlineRender({ workId, shot, revision, take, vid
         )}
         {(stillRendering || clipRendering) && <RenderPracticeOffer />}
       </div>
-      {reason && !panel && <p className="text-[11px] text-port-text-muted">{reason}</p>}
+      {reason && !panel && (
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-port-text-muted">
+          <p>{reason}</p>
+          {needsName && onPromoteShot && (
+            <button type="button" className="port-studio-btn" onClick={() => onPromoteShot(shot.sceneId)}>Name this shot</button>
+          )}
+          {needsName && !onPromoteShot && onOpenScript && (
+            <button type="button" className="port-studio-btn" onClick={() => onOpenScript(shot.sceneId)}>Open in Script</button>
+          )}
+        </div>
+      )}
       {stillFailed && <p role="alert" className="text-[11px] text-port-error">Last still failed: {stillFailed.error || 'render failed'}<FfmpegSettingsLink error={stillFailed.error} /></p>}
       {clipFailed && <p role="alert" className="text-[11px] text-port-error">Last {clipFailed.extension ? 'extension' : 'clip'} failed: {clipFailed.error || 'render failed'}{clipFailed.extension && !clipFailed.collectable ? ' To try again, extend the take.' : ''}<FfmpegSettingsLink error={clipFailed.error} /></p>}
       {panel === 'still' && !stillRendering && (

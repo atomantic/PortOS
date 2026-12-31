@@ -256,7 +256,7 @@ function FilmComparison({ shot, scenes, left, right, choices, shortfalls, travel
 
 // `continuity` is `{ workId, draftId, stable }` for a film whose active draft is saved; null hides the ledger.
 function continuityBlock({ stable }, dirty) {
-  if (!stable) return 'Give this shot its own [[SHOT <id> …]] note to bind continuity to it.';
+  if (!stable) return 'Name this shot first to bind continuity to it.';
   return dirty ? 'Save the script to bind continuity: bindings follow the saved script.' : '';
 }
 
@@ -295,6 +295,7 @@ export default function FilmShotEditor({
   onTrimTake = null, onStartFrame = null, onEndFrame = null, onNote = null, onRejectUnused = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
   posterFile = '', onGenerate = null, generateBlocked = false, promptContext = null,
   onAddNote = null, onDoneNote = null, inlineRender = null, versionCompare = null, editStill = null,
+  onPromoteShot = null, onOpenScript = null,
 }) {
   // Choices about takes save themselves; this is anything else, or a save that failed.
   const unsaved = dirty && !autosaving;
@@ -412,8 +413,25 @@ export default function FilmShotEditor({
       </div>
       <ShotStepper scenes={scenes} time={shot.startSec} onSeek={skip} disabled={busy} keys />
       <div className="flex flex-wrap items-center gap-1.5">
-        {continuity && <ShotContinuityLedger kind="film" projectId={continuity.workId} draftId={continuity.draftId} shotId={shot.sceneId}
-          bindable={!continuityBlock(continuity, dirty)} unbindableReason={continuityBlock(continuity, dirty)} />}
+        {continuity && (
+          <ShotContinuityLedger
+            kind="film"
+            projectId={continuity.workId}
+            draftId={continuity.draftId}
+            shotId={shot.sceneId}
+            bindable={!continuityBlock(continuity, dirty)}
+            unbindableReason={continuityBlock(continuity, dirty)}
+            unbindableAction={!continuity.stable
+              ? (onPromoteShot
+                ? { label: 'Name this shot', onClick: () => onPromoteShot(shot.sceneId) }
+                : onOpenScript
+                  ? { label: 'Open in Script', onClick: () => onOpenScript(shot.sceneId) }
+                  : onEditScript
+                    ? { label: 'Open in Script', onClick: onEditScript }
+                    : null)
+              : null}
+          />
+        )}
         <button type="button" className="port-studio-btn" aria-pressed={comparing}
           disabled={compareChoices.length < 2} onClick={toggleCompare}>Compare</button>
         <button type="button" className="port-studio-btn" onClick={onClose}>Close</button>

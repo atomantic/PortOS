@@ -16,7 +16,7 @@ const SCOPES = [['film', 'Change film length'], ['next', 'Keep film length']];
  * `endHereSec` is the length that would end the shot on the previewed frame, or null when nothing is playing.
  */
 export default function ShotLengthControl({ idPrefix, shotSec, shotLength, fps = CLIP_TIMING_FPS, endHereSec = null, disabled = false }) {
-  const { scope, onScope, filmSec, nextId, minSec, maxSec, blocked, keepBlocked, onChange } = shotLength;
+  const { scope, onScope, filmSec, nextId, minSec, maxSec, blocked, blockedAction = null, keepBlocked, onChange } = shotLength;
   const locked = disabled || Boolean(blocked);
   const commit = (seconds) => {
     const next = Math.min(maxSec, Math.max(minSec, seconds));
@@ -62,11 +62,16 @@ export default function ShotLengthControl({ idPrefix, shotSec, shotLength, fps =
           ))}
         </div>
       </div>
-      <p className="text-[11px]">
-        {blocked || (scope === 'next'
-          ? `Shot ${nextId} makes up the difference. Film stays ${formatTimecode(filmSec)}.`
-          : `${nextId ? 'Later shots move with the cut. ' : ''}Film is ${formatTimecode(filmSec)}.`)}
-      </p>
+      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <p>
+          {blocked || (scope === 'next'
+            ? `Shot ${nextId} makes up the difference. Film stays ${formatTimecode(filmSec)}.`
+            : `${nextId ? 'Later shots move with the cut. ' : ''}Film is ${formatTimecode(filmSec)}.`)}
+        </p>
+        {blocked && blockedAction && (
+          <button type="button" className="port-studio-btn" onClick={blockedAction.onClick}>{blockedAction.label}</button>
+        )}
+      </div>
     </div>
   );
 }

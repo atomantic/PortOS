@@ -11,7 +11,7 @@ export function filmShotActions({ scenes, shot, onMerge = null, onRemove = null,
     const blocked = filmShotMergeBlock(scenes, shot.sceneId, side);
     return { id: `merge-${side}`, label, icon: side === 'previous' ? ArrowLeftToLine : ArrowRightToLine, disabled: Boolean(blocked), title: `Shot ${shot.sceneId}: ${blocked || hint}`, onSelect: () => onMerge(shot.sceneId, side) };
   };
-  const removeBlock = shot.estimated ? 'This shot has no [[SHOT]] note. Remove its text in Script.'
+  const removeBlock = shot.estimated ? 'Name this shot first, or edit its text in Script.'
     : scenes.length < 2 ? 'The film keeps at least one shot.' : null;
   return [
     onText && { id: 'text', label: textEffect ? 'Edit text' : 'Add text', icon: Type, title: `Shot ${shot.sceneId}: Put a title or caption over the picture.`, onSelect: onText },
