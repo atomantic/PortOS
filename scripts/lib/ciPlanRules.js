@@ -436,6 +436,21 @@ export const isRootLibPath = (path) => path.startsWith('lib/')
   && path !== SLASHDO_GITLINK_PATH
   && !path.startsWith(`${SLASHDO_GITLINK_PATH}/`);
 
+const CLIENT_BUILD_SCRIPT_PATHS = new Set([
+  'scripts/publish-client-build.js',
+  'scripts/lib/directInvocation.js',
+]);
+
+/**
+ * Whether an executable non-test source can affect `npm run build --prefix client`.
+ * The browser bundle imports `server/lib/` and root `lib/`, and `client/package.json`
+ * invokes `scripts/publish-client-build.js` (which imports `scripts/lib/directInvocation.js`).
+ */
+export const isClientBuildSource = (path) => path.startsWith('client/')
+  || path.startsWith('server/lib/')
+  || isRootLibPath(path)
+  || CLIENT_BUILD_SCRIPT_PATHS.has(path);
+
 export function isSharedClientDependency(path) {
   return path.startsWith('server/lib/') || path.startsWith('scripts/lib/') || isRootLibPath(path);
 }

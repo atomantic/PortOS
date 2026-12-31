@@ -17,6 +17,7 @@ import { LOCK_PROFILES } from '../server/lib/pythonLockProfiles.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
 import { workflowJobs } from './lib/workflowJobs.js';
 import { BROWSER_SUITES } from './lib/browserSuites.js';
+import { moduleSpecifiers, resolveModuleCandidates } from './lib/moduleGraph.js';
 import { HYGIENE_WORKSPACES } from './repo-health-audit.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..');
@@ -401,6 +402,9 @@ describe('pull request check', () => {
     ['lib/slashdo', { build: false, smoke: false }],
     ['lib/slashdo/lib/sample.js', { build: false }],
     ['client/src/pages/Weather.jsx', { build: true, smoke: false }],
+    ['scripts/publish-client-build.js', { build: true, smoke: true }],
+    ['scripts/lib/directInvocation.js', { build: true, smoke: true }],
+    ['scripts/publish-client-build.test.js', { build: false, smoke: false }],
     ['scripts/ml/generate_ltx2.py', { build: false, smoke: false }],
     ['server/lib/bufferedSpawn.test.js', { build: false, smoke: false }],
   ])('%s sets %j', (path, jobs) => {
@@ -710,6 +714,33 @@ describe('the real repository', () => {
       build: false,
       smoke: true,
     });
+  });
+
+  it('triggers build for scripts/publish-client-build.js and every local static import in its closure', () => {
+    const trackedSet = new Set(trackedFiles);
+    const entry = 'scripts/publish-client-build.js';
+    const visited = new Set();
+    const pending = [entry];
+    while (pending.length > 0) {
+      const file = pending.pop();
+      if (visited.has(file)) continue;
+      visited.add(file);
+      const src = readFileSync(join(REPO_ROOT, file), 'utf8');
+      for (const spec of moduleSpecifiers(src, file).statics) {
+        if (!spec.startsWith('.')) continue;
+        const candidates = resolveModuleCandidates(file, spec, trackedSet);
+        expect(candidates.length, `${file} -> ${spec}`).toBeGreaterThan(0);
+        pending.push(...candidates);
+      }
+    }
+    expect([...visited]).toEqual(expect.arrayContaining([
+      entry,
+      'scripts/lib/directInvocation.js',
+      'server/lib/http/instanceAppIcons.js',
+    ]));
+    for (const dep of visited) {
+      expect(buildCiTestPlan([dep], { trackedFiles }).build, dep).toBe(true);
+    }
   });
 
   it('lists the gate-tooling suites, each an existing file under an owner path', () => {
