@@ -242,7 +242,7 @@ export function isCodexProvider(provider) {
  * @returns {boolean}
  */
 export function hasNonSubscriptionCodexBackend(provider) {
-  if (getOpencodeLocalProviderNamespace(provider) !== null || provider?.codexAuthMode === 'api') return true;
+  if (getOpencodeLocalProviderNamespace(provider) !== null || provider?.codexAuthMode === 'api' || provider?.gatewayBacked) return true;
   if (String(provider?.envVars?.OPENAI_BASE_URL ?? '').trim() !== '') return true;
   return provider?.serviceId !== 'codex-subscription' && serviceDefinitionById(provider?.serviceId) !== null;
 }

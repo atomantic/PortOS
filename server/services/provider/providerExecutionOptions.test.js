@@ -134,6 +134,28 @@ describe('execution options at dispatch', () => {
   });
 
   it.each([
+    ['OPENAI_BASE_URL env var', { envVars: { OPENAI_BASE_URL: 'https://api.example.com/v1' } }],
+    ['splashBacked', { splashBacked: true }],
+    ['llamaBacked', { llamaBacked: true }],
+    ['vllmBacked', { vllmBacked: true }],
+    ['sglangBacked', { sglangBacked: true }],
+    ['mtplxBacked', { mtplxBacked: true }],
+    ['slotstreamBacked', { slotstreamBacked: true }],
+    ['customOpenaiBacked', { customOpenaiBacked: true }],
+    ['non-subscription serviceId', { serviceId: 'openai' }],
+  ])('refuses non-subscription Codex backend (%s) without spawning codex app-server', async (_label, patch) => {
+    for (const type of ['cli', 'tui']) {
+      const capabilities = await getExecutionOptionCapabilities({ ...provider, type, codexAuthMode: undefined, ...patch }, model, { fresh: true });
+      expect(capabilities).toMatchObject({
+        mayIgnoreUnsupported: true,
+        reason: 'Speed requires a Codex CLI or TUI route explicitly authenticated with ChatGPT.',
+        options: [{ key: 'serviceTier', values: [] }],
+      });
+    }
+    expect(probeCodexModelsViaAppServer).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ['launch', 'Check the configured Codex executable'],
     ['timeout', 'Retry capability inspection'],
     ['required_rpc', 'Update Codex to a compatible version'],
