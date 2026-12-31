@@ -18,6 +18,7 @@ import {
   recModuleForDrillType,
   weakestSkillsFromStats,
   stalledProgressions,
+  formatStalledProgressionTitle,
   formatStalledProgressionDetail,
   isRecDrillRunnable,
   isRecDrillProgressive,
@@ -397,7 +398,7 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
       return {
         id: `stalled:${stall.drillType}`,
         kind: 'stalled-progression',
-        title: `${stall.label}: keep climbing`,
+        title: formatStalledProgressionTitle(stall),
         detail: isAlsoWeakest
           ? `${baseDetail} · Weakest skill lately (${weakestAccuracyPct}% accuracy)`
           : baseDetail,

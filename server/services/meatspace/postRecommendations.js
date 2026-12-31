@@ -214,21 +214,33 @@ function formatTargetSeconds(targetMs) {
 }
 
 /**
+ * Shared pure title formatter for stalled-progression recommendations used by
+ * both `getPostRecommendations` and `composePostRecommendations`.
+ */
+export function formatStalledProgressionTitle(stall) {
+  return stall?.recovery
+    ? `${stall.label}: recovery practice`
+    : `${stall.label}: keep climbing`;
+}
+
+/**
  * Shared pure formatter for stalled-progression recommendation copy used by
  * both `getPostRecommendations` and `composePostRecommendations`.
  *
- * Names the true unit (`answered question(s)` vs `qualifying run(s)`) when
- * samples remain, and names the active accuracy/speed gate(s) when
- * `remainingSamples === 0` instead of promising "1 more clean rep".
+ * Names the true unit (`answered question(s)` vs `qualifying run(s)` /
+ * `recovery run(s)`) when samples remain, and names the active accuracy/speed
+ * gate(s) when `remainingSamples === 0` instead of promising "1 more clean rep".
  */
 export function formatStalledProgressionDetail(stall) {
-  const nextLabel = stall?.nextLabel || 'the next level';
+  const isRecovery = stall?.recovery === true;
+  const nextLabel = stall?.nextLabel || (isRecovery ? 'your earned level' : 'the next level');
   const remainingSamples = typeof stall?.remainingSamples === 'number'
     ? stall.remainingSamples
     : (typeof stall?.remaining === 'number' ? stall.remaining : null);
+  const targetAccuracy = firstFinite(stall?.targetAccuracy);
 
   if (remainingSamples == null) {
-    return `Advance to ${nextLabel}`;
+    return isRecovery ? `Re-probe ${nextLabel}` : `Advance to ${nextLabel}`;
   }
 
   if (remainingSamples > 0) {
@@ -236,14 +248,21 @@ export function formatStalledProgressionDetail(stall) {
       ?? ((stall?.drillType === 'multiplication' || stall?.drillType === 'powers') ? 'questions' : 'runs');
     const unitLabel = sampleUnit === 'questions'
       ? (remainingSamples === 1 ? 'answered question' : 'answered questions')
-      : (remainingSamples === 1 ? 'qualifying run' : 'qualifying runs');
+      : isRecovery
+        ? (remainingSamples === 1 ? 'recovery run' : 'recovery runs')
+        : (remainingSamples === 1 ? 'qualifying run' : 'qualifying runs');
+    if (isRecovery) {
+      if (targetAccuracy != null) {
+        return `${remainingSamples} more ${unitLabel}; recent recovery accuracy must reach ${Math.round(targetAccuracy * 100)}% to re-probe ${nextLabel}`;
+      }
+      return `${remainingSamples} more ${unitLabel} to re-probe ${nextLabel}`;
+    }
     return `${remainingSamples} more ${unitLabel} to reach ${nextLabel}`;
   }
 
   const gates = Array.isArray(stall?.blockingGates) ? stall.blockingGates : [];
   const needsAccuracy = gates.includes('accuracy');
   const needsSpeed = gates.includes('speed');
-  const targetAccuracy = firstFinite(stall?.targetAccuracy);
   const targetMs = firstPositiveFinite(stall?.targetMs);
   const accText = targetAccuracy != null
     ? `${Math.round(targetAccuracy * 100)}% accuracy`
@@ -251,6 +270,13 @@ export function formatStalledProgressionDetail(stall) {
   const speedText = targetMs != null
     ? `≤${formatTargetSeconds(targetMs)}s avg response`
     : 'speed target';
+
+  if (isRecovery) {
+    if (needsAccuracy) {
+      return `Hit ${accText} to re-probe ${nextLabel}`;
+    }
+    return `Meet recovery target to re-probe ${nextLabel}`;
+  }
 
   if (needsAccuracy && needsSpeed) {
     return `Hit ${accText} and ${speedText} to reach ${nextLabel}`;
@@ -284,7 +310,8 @@ export function stalledProgressions(mulProgress, powersProgress, cogProgress, mo
   const out = [];
 
   const ladderStall = (prog, drillType, label, deepLink, { formatNextLabel, sampleUnit: defaultSampleUnit } = {}) => {
-    if (!prog || prog.atHardest || prog.currentMastered) return null;
+    const recovering = prog?.recovery?.active === true;
+    if (!prog || prog.atHardest || (prog.currentMastered && !recovering)) return null;
     const rungLevel = prog.level;
     const cur = (prog.levels || []).find((r) => r.level === rungLevel);
     if (!cur) return null;
@@ -294,17 +321,76 @@ export function stalledProgressions(mulProgress, powersProgress, cogProgress, mo
     // out the fresh-state "run your first POST" default (issue #2100 review).
     const engaged = (cur.samples || 0) > 0 || (prog.floorLevel || 0) > 0 || (prog.level || 0) > 0;
     if (!engaged) return null;
-    const next = (prog.levels || []).find((r) => r.level === rungLevel + 1);
+    const targetLevel = recovering && Number.isInteger(prog.recovery?.fromLevel)
+      ? prog.recovery.fromLevel
+      : rungLevel + 1;
+    const next = (prog.levels || []).find((r) => r.level === targetLevel);
+    const sampleUnit = prog.sampleUnit ?? defaultSampleUnit ?? null;
+    const nextLabel = next?.label || (next && formatNextLabel ? formatNextLabel(next) : null);
+
+    if (recovering) {
+      const recProgress = prog.recovery?.progress || null;
+      const requiredSamples = firstPositiveFinite(
+        recProgress?.requiredSamples,
+        prog.recovery?.requiredSamples,
+        prog.thresholds?.minSamples,
+      ) ?? 0;
+      const completedSamples = firstFinite(
+        recProgress?.completedSamples,
+        prog.recovery?.completedSamples,
+      ) ?? 0;
+      const explicitRemaining = firstFinite(
+        recProgress?.remainingSamples,
+        prog.recovery?.remainingSamples,
+      );
+      const remainingSamples = explicitRemaining != null
+        ? Math.max(0, explicitRemaining)
+        : Math.max(0, requiredSamples - completedSamples);
+      const targetAccuracy = firstFinite(
+        recProgress?.exitAccuracy,
+        prog.recovery?.exitAccuracy,
+        prog.thresholds?.targetAccuracy,
+        cur.criteria?.accuracy?.target,
+      );
+      const recoveryAccuracy = firstFinite(
+        recProgress?.accuracy,
+        prog.recovery?.accuracy,
+      );
+      const blockingGates = [];
+      if (requiredSamples > 0 && remainingSamples > 0) blockingGates.push('samples');
+      if (
+        remainingSamples === 0
+        || (targetAccuracy != null && recoveryAccuracy != null && recoveryAccuracy < targetAccuracy)
+      ) {
+        blockingGates.push('accuracy');
+      }
+      const remainingRatio = remainingSamples === 0
+        ? STALLED_GATE_BLOCKED_RATIO
+        : (requiredSamples > 0 ? remainingSamples / requiredSamples : null);
+      return {
+        drillType,
+        label,
+        sampleUnit,
+        remaining: remainingSamples,
+        remainingSamples,
+        remainingRatio,
+        blockingGates,
+        targetAccuracy,
+        targetMs: null,
+        nextLabel,
+        deepLink,
+        recovery: true,
+      };
+    }
+
     const minSamples = prog.thresholds?.minSamples ?? 0;
     const remainingSamples = Math.max(0, minSamples - (cur.samples || 0));
-    const sampleUnit = prog.sampleUnit ?? defaultSampleUnit ?? null;
     const targetAccuracy = firstFinite(prog.thresholds?.targetAccuracy, cur.criteria?.accuracy?.target);
     const targetMs = firstPositiveFinite(cur.targetMs, cur.criteria?.speed?.targetMs, prog.thresholds?.targetMs);
     const blockingGates = deriveBlockingGates(prog, cur, minSamples, remainingSamples, targetAccuracy, targetMs);
     const remainingRatio = remainingSamples === 0
       ? STALLED_GATE_BLOCKED_RATIO
       : (minSamples > 0 ? remainingSamples / minSamples : null);
-    const nextLabel = next?.label || (next && formatNextLabel ? formatNextLabel(next) : null);
     return {
       drillType,
       label,
@@ -652,7 +738,7 @@ export function composePostRecommendations({
     recs.push({
       id: `stalled:${stall.drillType}`,
       kind: 'stalled-progression',
-      title: `${stall.label}: keep climbing`,
+      title: formatStalledProgressionTitle(stall),
       detail: formatStalledProgressionDetail(stall),
       deepLink: stall.deepLink,
       drillType: stall.drillType,
