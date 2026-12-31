@@ -19,9 +19,7 @@ import { isWholeShotSignal } from '../../lib/musicVideo/signalTuning.js';
 import { sceneFinishFilters } from '../../lib/musicVideo/musicVideoSceneFinish.js';
 import { sceneWipeCuts } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { timelinePictureFields } from '../../lib/video/videoTimelineConstraints.js';
-import { dissolveHasFootage, segmentFrames } from '../../lib/video/videoTimelineCutFrames.js';
-
-export { segmentFrames };
+import { dissolveHasFootage } from '../../lib/video/videoTimelineCutFrames.js';
 
 const NONE = Object.freeze({ filters: [], dissolves: [], notes: [] });
 
@@ -30,19 +28,14 @@ const hasEffects = (segment) => effectKeys.some((key) => segment[key]);
 
 /**
  * `{ filters, dissolves, wipes?, notes }` for the resolved video lane at `fps` and the
- * frame `width`x`height`: ffmpeg filters (in order) for the joined picture, the
+ * frame `width`x`height`, whose cuts sit on the frames `bounds` (`timelineFrameBoundaries`): ffmpeg filters (in order) for the joined picture, the
  * dissolves to blend (`{ cutFrame, before?, after? }`, each side `{ path,
  * startFrame, frames }` read from its clip at `fps`), wipes by segment and notes naming each
  * effect left unrendered.
  */
-export function planTimelineFinish(segments, { fps, width, height }) {
+export function planTimelineFinish(segments, { bounds, fps, width, height }) {
   if (!segments.some(hasEffects)) return NONE;
-  let cursor = 0;
-  const shots = segments.map((segment, index) => {
-    const startFrame = cursor;
-    cursor += segmentFrames(segment, fps);
-    return { segment, index, startFrame, endFrame: cursor };
-  });
+  const shots = segments.map((segment, index) => ({ segment, index, startFrame: bounds[index], endFrame: bounds[index + 1] }));
   const scenes = shots.map(({ segment, index, startFrame, endFrame }) => {
     const span = (endFrame - startFrame) / fps;
     return {
@@ -56,7 +49,7 @@ export function planTimelineFinish(segments, { fps, width, height }) {
       ...(segment.glitches ? { glitches: segment.glitches.filter((glitch) => isWholeShotSignal(glitch) || glitch.atSec < span) } : {}),
     };
   });
-  const filters = sceneFinishFilters(scenes, { width, height, fps, endSec: cursor / fps });
+  const filters = sceneFinishFilters(scenes, { width, height, fps, endSec: bounds.at(-1) / fps });
   const wipes = scenes.some(scene => scene.wipeIn || scene.wipeOut) ? sceneWipeCuts(scenes, fps) : [];
   const notes = [];
   const dissolves = [];
@@ -77,10 +70,12 @@ export function planTimelineFinish(segments, { fps, width, height }) {
       notes.push(`Clip ${index + 1}: the dissolve into clip ${index + 2} needs spare footage past both clips' trims, so it plays as a cut.`);
       continue;
     }
+    // The grid can end the outgoing clip a frame before its out point: its footage carries on from the last frame shown.
+    const afterStart = Math.min(Math.round(outgoing.outSec * fps), Math.round(outgoing.inSec * fps) + endFrame - bounds[index]);
     dissolves.push({
       cutFrame: endFrame,
       ...(blend.beforeFrames ? { before: { path: incoming.videoPath, ...timelinePictureFields(incoming), startFrame: Math.round(incoming.inSec * fps) - blend.beforeFrames, frames: blend.beforeFrames } } : {}),
-      ...(blend.afterFrames ? { after: { path: outgoing.videoPath, ...timelinePictureFields(outgoing), startFrame: Math.round(outgoing.outSec * fps), frames: blend.afterFrames } } : {}),
+      ...(blend.afterFrames ? { after: { path: outgoing.videoPath, ...timelinePictureFields(outgoing), startFrame: afterStart, frames: blend.afterFrames } } : {}),
     });
   }
   return { filters, dissolves, ...(wipes.length ? { wipes } : {}), notes };

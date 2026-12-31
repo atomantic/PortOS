@@ -59,8 +59,17 @@ export function resolveAudioSpan(track, fileDurationSec) {
   };
 }
 
-/** Round cumulative editorial time to frame boundaries so per-shot rounding never drifts the cut. */
+/**
+ * The frame each segment starts on, then the frame the timeline ends on: cumulative editorial time rounded to
+ * whole frames, so per-shot rounding never drifts a cut. A segment shorter than half a frame still gets one frame,
+ * taken back from the segments after it. The slack stops float noise in the sum from deciding an exact half frame.
+ */
 export function timelineFrameBoundaries(durations, fps) {
   let seconds = 0;
-  return [0, ...durations.map(duration => Math.round((seconds += duration) * fps))];
+  let frame = 0;
+  return [0, ...durations.map((duration) => {
+    seconds += duration;
+    frame = Math.max(frame + 1, Math.round(seconds * fps + 1e-6));
+    return frame;
+  })];
 }

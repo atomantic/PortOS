@@ -34,7 +34,7 @@ import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../../lib/fileUtils
 import { ServerError } from '../../lib/errorHandler.js';
 import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { findFfmpeg, hasAudioStream, safeUnder, generateThumbnail, probeVideoDuration, BT709_CONTAINER_ARGS, bt709TagFilter, STRIP_METADATA_ARGS } from '../../lib/ffmpeg.js';
-import { atempoChain } from '../../lib/ffmpeg/audioFilters.js';
+import { atempoChain, fitAudio } from '../../lib/ffmpeg/audioFilters.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
@@ -63,7 +63,8 @@ import {
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
 import { planTimelineFinish } from './finish.js';
 import { removeTimelineProposals } from './proposalStore.js';
-import { historySourceDuration, resolveClipSpan, resolveStillFades, resolveAudioSpan, minTrimSec } from '../../lib/video/videoTimelineSourceSpans.js';
+import { historySourceDuration, resolveClipSpan, resolveStillFades, resolveAudioSpan, minTrimSec, timelineFrameBoundaries } from '../../lib/video/videoTimelineSourceSpans.js';
+import { roundingPadFrames, trimEndSec } from '../../lib/video/videoTimelineCutFrames.js';
 import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
@@ -525,7 +526,11 @@ const fadeChain = (prefix, { fadeInSec = 0, fadeOutSec = 0 }, duration, lead = [
 // carries its on-disk path, its project-time `duration`, and (for a clip) its
 // probed `hasAudio`. Geometry comes off the timeline rather than being
 // re-derived here, so exactly one place decides the canvas.
-export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, pictureOnly = false, inputOptions = () => [], pictureFrameCounts = [] } = {}) {
+//
+// Every segment's picture and audio are fitted to its interval on the timeline's cumulative frame grid
+// (`frameBounds`, planned from the segment durations unless the caller plans its own). concat advances by the
+// longer of the two, so a segment left to its own rounding would open a gap at the cut and move every later one.
+export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, pictureOnly = false, inputOptions = () => [], frameBounds = null } = {}) {
   const t = timeline || {};
   const segments = t.segments || [];
   if (segments.length === 0) throw new Error('buildFfmpegArgs: empty clips');
@@ -543,21 +548,23 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
   let inputIdx = 0;
 
   const totalDuration = segments.reduce((sum, seg) => sum + seg.duration, 0);
+  const bounds = frameBounds ?? timelineFrameBoundaries(segments.map((seg) => seg.duration), fps);
   // The effects each segment sets on its cuts, placed on the joined lane's own frames.
-  const finish = planTimelineFinish(segments, { fps, width: canonW, height: canonH });
+  const finish = planTimelineFinish(segments, { bounds, fps, width: canonW, height: canonH });
   const finished = finish.dissolves.length > 0 || finish.filters.length > 0;
   const wipes = new Map(finish.wipes?.map(wipe => [Number(wipe.toSceneId), wipe]));
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
     const isStill = seg.type === 'still';
-    const { duration } = seg;
+    const frames = bounds[i + 1] - bounds[i];
+    const interval = frames / fps;
 
     const vIdx = inputIdx++;
     if (isStill) {
       // The still input is an endless stream; -t bounds it to the segment's
       // held duration so concat receives a finite input.
-      inputs.push(...stillInputOptions(seg.assetPath), '-t', fmt(duration), ...inputOptions(seg.assetPath), '-i', seg.assetPath);
+      inputs.push(...stillInputOptions(seg.assetPath), '-t', fmt(seg.duration), ...inputOptions(seg.assetPath), '-i', seg.assetPath);
     } else {
       inputs.push(...inputOptions(seg.videoPath), '-i', seg.videoPath);
     }
@@ -566,23 +573,23 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
     // without it, concat fails with "Input link parameters do not match" when a
     // project mixes clips of different fps (e.g. a 24fps generation next to a
     // 30fps one) or holds a still alongside them.
-    // A held clip freezes its last frame (and pads its audio with silence) for `holdSec` after the trim.
+    // A held clip freezes its last frame for `holdSec` after the trim.
     const holdSec = !isStill && seg.holdSec > 0 ? seg.holdSec : 0;
     const rate = !isStill ? clipSpeedRate(seg) : 1;
     const reverseVideo = !isStill && seg.reverse ? ',reverse' : '';
     const speedVideo = !isStill && rate !== 1 ? `,setpts=PTS/${fmt(rate)},fps=${fps}` : '';
     const holdVideo = holdSec > 0 ? `,tpad=stop_mode=clone:stop_duration=${fmt(holdSec)}` : '';
     const trim = isStill
-      ? `trim=start=0:end=${fmt(duration)}`
-      : `trim=start=${fmt(seg.inSec)}:end=${fmt(seg.outSec)}`;
-    // The silent Film reference uses cumulative editorial frame counts. Bound rounding padding to two frames.
-    const frameFit = pictureOnly && pictureFrameCounts[i] ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${pictureFrameCounts[i]}` : '';
+      ? `trim=start=0:end=${fmt(seg.duration)}`
+      : `trim=start=${fmt(seg.inSec)}:end=${fmt(trimEndSec(seg, fps))}`;
+    // The pad covers rounding only, so a source that is really short stays short instead of freezing.
+    const frameFit = `,tpad=stop_mode=clone:stop=${roundingPadFrames(seg)},trim=end_frame=${frames}`;
     const wipeIn = wipes.get(i);
     const wipeOut = wipes.get(i + 1);
     const base = wipeIn ? `wbase${i}` : `v${i}`;
     const output = wipeOut ? `,split[${base}][wtail${i}]` : `[${base}]`;
     filters.push(
-      `[${vIdx}:v]${timelineFitFilter(seg, canonW, canonH)},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${reverseVideo}${speedVideo}${holdVideo}${frameFit}${fadeChain('fade', seg, duration)}${output}`
+      `[${vIdx}:v]${timelineFitFilter(seg, canonW, canonH)},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${reverseVideo}${speedVideo}${holdVideo}${frameFit}${fadeChain('fade', seg, interval)}${output}`
     );
     if (wipeOut) {
       // Give all frames the same timestamp on the held branch. The fps filter keeps the last
@@ -603,8 +610,8 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
     // The silent stub must share the real-audio branches' sample format and
     // layout — concat=v=1:a=1 fails fast with "Input link parameters do not
     // match" if they diverge.
-    if (!isStill && seg.hasAudio) {
-      const vol = clipVolume * (seg.volume == null ? 1 : seg.volume);
+    const vol = clipVolume * (seg.volume == null ? 1 : seg.volume);
+    if (!isStill && seg.hasAudio && vol > 0) {
       const lead = vol === 1 ? [] : [`volume=${fmt(vol)}`];
       const reverseAudio = seg.reverse ? ',areverse' : '';
       let speedAudio = '';
@@ -612,15 +619,15 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
         speedAudio = `,${atempoChain(rate)}`;
       }
       filters.push(
-        `[${vIdx}:a]${AUDIO_NORM},atrim=start=${fmt(seg.inSec)}:end=${fmt(seg.outSec)},asetpts=PTS-STARTPTS${reverseAudio}${speedAudio}${holdSec > 0 ? `,apad=pad_dur=${fmt(holdSec)}` : ''}${fadeChain('afade', seg, duration, lead)}[a${i}]`
+        `[${vIdx}:a]${AUDIO_NORM},atrim=start=${fmt(seg.inSec)}:end=${fmt(seg.outSec)},asetpts=PTS-STARTPTS${reverseAudio}${speedAudio},${fitAudio(interval)}${fadeChain('afade', seg, interval, lead)}[a${i}]`
       );
     } else {
-      // -t bounds the otherwise-infinite anullsrc to the segment's duration so
+      // -t bounds the otherwise-infinite anullsrc to the segment's interval so
       // concat gets a length-matched silent track. No volume or fade here — the
-      // stream is already silence.
+      // stream is already silence. A muted clip takes it too, never its own audio.
       const aIdx = inputIdx++;
-      inputs.push('-f', 'lavfi', '-t', fmt(duration), '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
-      filters.push(`[${aIdx}:a]${AUDIO_NORM},asetpts=PTS-STARTPTS[a${i}]`);
+      inputs.push('-f', 'lavfi', '-t', fmt(interval), '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
+      filters.push(`[${aIdx}:a]${AUDIO_NORM},asetpts=PTS-STARTPTS,${fitAudio(interval)}[a${i}]`);
     }
     concatStreams.push(`[v${i}][a${i}]`);
   }
@@ -730,7 +737,7 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
     outputPath,
   ];
 
-  return { args, totalDuration, canonW, canonH, fps, notes: finish.notes };
+  return { args, totalDuration, frameBounds: bounds, canonW, canonH, fps, notes: finish.notes };
 }
 
 export function cancelRender(jobId) {
@@ -813,9 +820,9 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }
 
   const filename = `timeline-${projectId.slice(0, 8)}-${Date.now()}.mp4`;
   const outputPath = join(PATHS.videos, filename);
-  const { args, totalDuration, canonW, canonH, fps, notes } = buildFfmpegArgs(timeline, outputPath, { colorTagFilter: await bt709TagFilter() });
+  const { args, totalDuration, frameBounds, canonW, canonH, fps, notes } = buildFfmpegArgs(timeline, outputPath, { colorTagFilter: await bt709TagFilter() });
   // Loaded only for a Film cut: the pass pulls in the composition browser and the look runtimes.
-  const finishing = timelineFinishing(project, timeline.segments);
+  const finishing = timelineFinishing(project, timeline.segments, frameBounds.map((frame) => frame / fps));
   const filmLook = finishing ? await import('../musicVideo/filmLookFinish.js') : null;
   const lookPass = filmLook?.filmLookFinishNeeded(finishing, { shotLooks: true }) ? filmLook : null;
   // With a film look the encode takes the first half of the progress bar and the pass the rest.
@@ -914,7 +921,6 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }
 
             // Push to existing video history with a timelineProjectId flag so the
             // Media History page picks it up alongside generated clips.
-            const renderedNumFrames = Math.round(totalDuration * (fps || 24));
             const meta = {
               id: jobId,
               prompt: `Timeline: ${project.name}`,
@@ -922,8 +928,8 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }
               seed: 0,
               width: canonW,
               height: canonH,
-              numFrames: renderedNumFrames,
-              fps: fps || 24,
+              numFrames: frameBounds.at(-1),
+              fps,
               filename,
               thumbnail: thumb,
               createdAt: new Date().toISOString(),

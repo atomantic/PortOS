@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findFfmpeg, vfrSyncArgs } from '../../lib/ffmpeg.js';
 import { buildFfmpegArgs } from './local.js';
-import { planTimelineFinish, segmentFrames } from './finish.js';
+import { planTimelineFinish } from './finish.js';
+import { timelineFrameBoundaries } from '../../lib/video/videoTimelineSourceSpans.js';
 
 const ffmpeg = await findFfmpeg();
 const decodeSync = ffmpeg ? await vfrSyncArgs(ffmpeg) : [];
@@ -18,26 +19,26 @@ const clip = (name, inSec, outSec, extra = {}) => ({
   type: 'clip', index: 0, videoPath: `/media/${name}.mp4`, inSec, outSec, duration: outSec - inSec, sourceSec: 3, fadeInSec: 0, fadeOutSec: 0, volume: 1, hasAudio: false, ...extra,
 });
 const framesIn = (filters) => [...filters.join(',').matchAll(/between\(n,(\d+),(\d+)\)/g)].flatMap(([, from, to]) => [Number(from), Number(to)]);
-const plan = (segments) => planTimelineFinish(segments, { fps: FPS, width: W, height: H });
+const plan = (segments) => planTimelineFinish(segments, {
+  bounds: timelineFrameBoundaries(segments.map(({ duration }) => duration), FPS), fps: FPS, width: W, height: H,
+});
 
 describe('planTimelineFinish', () => {
   it('is empty when no segment sets an effect, so the lane renders exactly as before', () => {
     expect(plan([clip('a', 0, 2), clip('b', 0, 2)])).toEqual({ filters: [], dissolves: [], notes: [] });
   });
 
-  it('counts frames the way the encode trims them, so effects stay on their cut however many segments precede', () => {
-    expect(segmentFrames(clip('a', 0.3, 2.2), FPS)).toBe(46);
-    expect(segmentFrames({ type: 'still', duration: 1.02 }, FPS)).toBe(24);
+  it('puts effects on the cut the timeline plans, however many segments precede it', () => {
     const odd = [clip('a', 0.3, 2.2), clip('a', 0.3, 2.2, { cutEffect: FADE }), clip('b', 0, 1)];
-    // 46 + 46 frames put the second cut on frame 92.
-    expect(framesIn(plan(odd).filters)).toEqual([86, 91, 92, 97]);
+    // Two 45.6-frame shots put the second cut on frame 91, not on twice 46.
+    expect(framesIn(plan(odd).filters)).toEqual([85, 90, 91, 96]);
   });
 
-  it('applies the encoded speed to the trimmed frames before adding a held tail', () => {
-    const count = speedFps => segmentFrames(clip('a', 0.042, 0.392, { speedFps }), FPS);
-    expect([-18, -12, -6, 2, 3, 6, 12, 18, 24, 48].map(count)).toEqual([32, 16, 10, 7, 7, 6, 5, 4, 4, 2]);
-    // Seven source frames divided by the encoded 0.291667 give 23 ticks, then a two-frame hold.
-    expect(segmentFrames(clip('a', 0.042, 0.333, { speedFps: -17, holdSec: 2 / FPS }), FPS)).toBe(25);
+  it('carries a dissolve on from the last frame shown when the plan ends the outgoing clip a frame early', () => {
+    const [{ cutFrame, after }] = plan([clip('b', 0.3, 2.2), clip('a', 0.3, 2.2, { cutEffect: DISSOLVE }), clip('b', 1, 3)]).dissolves;
+    // The trim holds source frames 7-52, but the plan has room for 45 of those 46.
+    expect(cutFrame).toBe(91);
+    expect(after.startFrame).toBe(52);
   });
 
   it('applies whole-shot tuning even if the segment was trimmed before its saved timed start', () => {
@@ -149,9 +150,9 @@ describe.skipIf(!ffmpeg)('Video Timeline render with cut effects through real ff
 
   it('keeps a fade on its cut when trims fall between frames', () => {
     const { luma } = lumaPerFrame([seg('a', 0.3, 2.2), seg('a', 0.3, 2.2, { cutEffect: FADE }), seg('b', 0, 1)]);
-    expect(luma).toHaveLength(2 * segmentFrames(clip('a', 0.3, 2.2), FPS) + FPS);
-    expect(luma[2 * 46]).toBeLessThan(5);
-    expect(luma[2 * 46 - 1]).toBeGreaterThan(30);
+    expect(luma).toHaveLength(115);
+    expect(luma[91]).toBeLessThan(5);
+    expect(luma[90]).toBeGreaterThan(30);
   });
 
   it('lands the wipe and the next shot’s flash on their frames after a fractional slow-motion trim', () => {
@@ -159,13 +160,14 @@ describe.skipIf(!ffmpeg)('Video Timeline render with cut effects through real ff
       seg('b', 0.042, 0.392, { speedFps: -12, duration: 0.7, wipeOut: { style: 'sync-roll', lengthSec: 0.25 } }),
       seg('ramp', 0, 1, { glitches: [{ atSec: 0.5, style: 'camera-flash' }] }),
     ];
-    expect(plan(segments).wipes).toMatchObject([{ cutFrame: 16, frames: 6 }]);
+    expect(plan(segments).wipes).toMatchObject([{ cutFrame: 17, frames: 6 }]);
     const { luma, sample } = lumaPerFrame(segments);
-    expect(sample(15, H - 1)).toBeGreaterThan(110);
-    expect(sample(16, H - 1)).toBeLessThan(10);
-    expect(sample(18, 4)).toBeGreaterThan(110);
-    expect(sample(18, 30)).toBeLessThan(20);
-    const start = 16 + FPS / 2;
+    expect(luma).toHaveLength(41);
+    expect(sample(16, H - 1)).toBeGreaterThan(110);
+    expect(sample(17, H - 1)).toBeLessThan(10);
+    expect(sample(19, 4)).toBeGreaterThan(110);
+    expect(sample(19, 30)).toBeLessThan(20);
+    const start = 17 + FPS / 2;
     expect(luma[start - 1]).toBeLessThan(50);
     expect(luma[start]).toBeGreaterThan(100);
     expect(luma.indexOf(Math.max(...luma))).toBe(start + 2);

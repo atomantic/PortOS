@@ -20,7 +20,8 @@ const floor3 = (sec) => Math.floor(sec * 1000 + 1e-6) / 1000;
  * - `firstFrameSec`, `lastFrameSec`: seek times of the take frames the cut shows first and last, when the cut runs at the
  *   take's frame rate `fps`. The cut trims on whole frames and, when sped up, its resample keeps the last of the
  *   `ceil(rate)` frames that fall on its first output frame, so the first frame shown is that far into the window.
- *   A cut at another frame rate resamples the take first, and these can then be one source frame off.
+ *   A cut at another frame rate resamples the take first, and a shot whose length is not whole frames is fitted to the
+ *   cut's frame grid. These can then be one source frame off.
  */
 export function filmShotSourceWindow(shot, finishingEntry, { durationSec, fps } = {}) {
   const { clipStartSec = 0, speedFps = 0, reverse = false } = cleanShotFinishing(finishingEntry) ?? {};

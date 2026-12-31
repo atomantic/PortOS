@@ -3,8 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { cutEditBasis, planCutEdit } from './videoTimelineCutEdits';
 import { playLanes } from './videoTimelineSourceEdit.js';
-import { segmentStarts, timelineDuration } from './videoTimelineModel';
-import { segmentFrames } from '../../../server/lib/video/videoTimelineCutFrames.js';
+import { segmentDuration, segmentStarts, timelineDuration } from './videoTimelineModel';
+import { timelineFrameBoundaries } from '../../../server/lib/video/videoTimelineSourceSpans.js';
 
 const SOURCE = { fps: 24, numFrames: 240 }; // 10 s
 const metaFor = (id) => (id === 'unknown' ? { filename: 'u.mp4' } : { ...SOURCE, filename: `${id}.mp4` });
@@ -110,22 +110,16 @@ describe('roll', () => {
     expect(forward.notes).toEqual([]);
   });
 
-  it('refuses an offset at which a retimed side would change the rendered length, and names the nearest that does not', () => {
-    const rendered = (segments) => segments.reduce((sum, segment) => sum + segmentFrames({ ...segment, duration: segment.durationSec }, 24), 0);
+  it('moves only the rolled cut in the render, by the frames asked for, at any speed', () => {
+    const cuts = (segments) => timelineFrameBoundaries(segments.map(segmentDuration), 24);
     for (const first of [clip(2, 5, { speedFps: 1 }), clip(2, 5, { speedFps: -12, reverse: true }), clip(2, 5, { speedFps: 24 })]) {
-      const mixed = [first, clip(1, 4)];
-      let refused = 0;
+      const mixed = [still(1.01), first, clip(1, 4), still(2)];
+      const [start, before, cut, ...after] = cuts(mixed);
       for (let delta = -20; delta <= 20; delta++) {
-        const plan = roll(mixed, delta);
-        const kept = rendered(applied(mixed, plan)) === rendered(mixed);
-        expect(Boolean(plan.refusal), `${first.speedFps} at ${delta}`).toBe(!kept);
-        if (kept) continue;
-        refused++;
-        const nearest = Number(plan.refusal.match(/keeps the length is ([+-]\d+)\./)[1]);
-        expect(roll(mixed, nearest).refusal).toBeNull();
+        const plan = roll(mixed, delta, 1);
+        expect(plan.refusal ?? null).toBeNull();
+        expect(cuts(applied(mixed, plan)), `${first.speedFps} at ${delta}`).toEqual([start, before, cut + delta, ...after]);
       }
-      // At 2x every timeline frame is two whole source frames, so nothing drifts.
-      expect(refused > 0).toBe(first.speedFps !== 24);
     }
   });
 

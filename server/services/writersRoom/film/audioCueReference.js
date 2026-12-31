@@ -31,10 +31,8 @@ export async function withFilmCueReference(workId, snapshot, range, frame, pictu
     const { buildFfmpegArgs } = await import('../../videoTimeline/local.js');
     const fps = 24;
     const durations = picture.map(shot => shot.durationSec);
-    const bounds = timelineFrameBoundaries(durations, fps);
-    const pictureFrameCounts = durations.map((_, index) => bounds[index + 1] - bounds[index]);
     const { args } = buildFfmpegArgs({ ...resolved, canonW: width, canonH: height, fps }, path, {
-      pictureOnly: true, inputOptions: pictureInputOptions, pictureFrameCounts,
+      pictureOnly: true, inputOptions: pictureInputOptions, frameBounds: timelineFrameBoundaries(durations, fps),
     });
     const render = await runFfmpegProcess({ bin, args, timeoutMs: 600_000 });
     if (!render.ok) throw new ServerError('Could not prepare the silent reference. Check the selected takes and trims.', { status: 422 });

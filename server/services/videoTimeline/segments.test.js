@@ -14,6 +14,7 @@ import {
   timelineFinishing,
 } from './segments.js';
 import { filmLookPreset } from '../../lib/film/filmLook.js';
+import { timelineFrameBoundaries } from '../../lib/video/videoTimelineSourceSpans.js';
 
 const CLIP_A = '11111111-1111-4111-8111-111111111111';
 const CLIP_B = '22222222-2222-4222-8222-222222222222';
@@ -325,8 +326,11 @@ describe('asset extension gate', () => {
 describe('segment filmLook and timelineFinishing', () => {
   const look = (id) => filmLookPreset(id);
   const clip = (clipId, filmLook) => ({ type: 'clip', clipId, inSec: 0, outSec: 2, ...(filmLook ? { filmLook } : {}) });
-  // Resolved lane shape: `index` points at the stored segment, `duration` is its cut length.
-  const resolved = (segments) => segments.map((s, index) => ({ index, duration: segmentDuration(s) }));
+  // Resolved lane shape: `index` points at the stored segment.
+  const resolved = (segments) => segments.map((_, index) => ({ index }));
+  // Where a 24 fps render cuts the lane.
+  const cuts = (segments) => timelineFrameBoundaries(segments.map(segmentDuration), 24).map((frame) => frame / 24);
+  const finish = (project) => timelineFinishing(project, resolved(project.segments), cuts(project.segments));
 
   it('persists a normalized look through validate and normalizeProject, and drops garbage', () => {
     const [kept, junk] = validateSegments([clip(CLIP_A, look('polaroid')), { ...clip(CLIP_B), filmLook: 'nope' }]);
@@ -339,22 +343,28 @@ describe('segment filmLook and timelineFinishing', () => {
   it('moves a look with its segment when the segment is reordered', () => {
     const lane = validateSegments([clip(CLIP_A), { ...clip(CLIP_B, look('polaroid')), outSec: 3 }, clip(CLIP_A)]);
     const reordered = [lane[0], lane[2], lane[1]];
-    const out = timelineFinishing({ segments: reordered, finishing: { filmLook: null } }, resolved(reordered));
+    const out = finish({ segments: reordered, finishing: { filmLook: null } });
     expect(out.scenes).toEqual([{ startSec: 4, endSec: 7, filmLook: look('polaroid') }]);
+  });
+
+  it('starts and ends a look on the frames the render cuts at, not between them', () => {
+    const lane = validateSegments([{ ...clip(CLIP_A), outSec: 1.01 }, { ...clip(CLIP_B, look('polaroid')), outSec: 1.01 }, clip(CLIP_A)]);
+    // Seconds 1.01 and 2.02 are frames 24.24 and 48.48: the cuts are on 24 and 48.
+    expect(finish({ segments: lane, finishing: null }).scenes).toMatchObject([{ startSec: 1, endSec: 2 }]);
   });
 
   it('leaves no window for a deleted segment', () => {
     const lane = validateSegments([clip(CLIP_A), clip(CLIP_B, look('polaroid'))]);
     const remaining = [lane[0]];
-    expect(timelineFinishing({ segments: remaining, finishing: { filmLook: null } }, resolved(remaining)).scenes ?? []).toEqual([]);
+    expect(finish({ segments: remaining, finishing: { filmLook: null } }).scenes ?? []).toEqual([]);
   });
 
   it('keeps the film-wide look and renders a legacy project with finishing.scenes unchanged', () => {
     const lane = validateSegments([clip(CLIP_A, look('polaroid'))]);
-    expect(timelineFinishing({ segments: lane, finishing: { filmLook: look('kodak-double-x') } }, resolved(lane)).filmLook)
+    expect(finish({ segments: lane, finishing: { filmLook: look('kodak-double-x') } }).filmLook)
       .toEqual(look('kodak-double-x'));
     const legacy = { segments: validateSegments([clip(CLIP_A)]), finishing: { filmLook: null, scenes: [{ startSec: 0, endSec: 1, filmLook: look('polaroid') }] } };
-    expect(timelineFinishing(legacy, resolved(legacy.segments))).toBe(legacy.finishing);
+    expect(finish(legacy)).toBe(legacy.finishing);
   });
 });
 

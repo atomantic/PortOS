@@ -36,7 +36,7 @@ export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames, 
     return { target, baked: true };
   };
   const video = segments.flatMap((segment, index) => {
-    const total = Math.max(1, bounds[index + 1] - bounds[index]);
+    const total = bounds[index + 1] - bounds[index];
     if (segment.type === 'still') {
       const { target } = source(segment, index, total, 'image', segment.assetPath);
       return [{ label: `Shot ${index + 1}`, target, frames: total, availableFrames: total }];
@@ -90,7 +90,7 @@ async function bakeShot({ label, frames, segment }, output, { resolved: { canonW
   // A second of spare last frame, trimmed back to `frames`, absorbs rounding at any rate.
   const picture = { type, assetPath, videoPath, inSec, outSec, speedFps, reverse, mirror, crop, duration: frames / fps + 1, holdSec: 1 };
   const { args } = buildFfmpegArgs({ segments: [picture], canonW, canonH, fps }, output,
-    { pictureOnly: true, pictureFrameCounts: [frames], colorTagFilter: await bt709TagFilter() });
+    { pictureOnly: true, frameBounds: [0, frames], colorTagFilter: await bt709TagFilter() });
   // Its progress report shares stderr and would push a failure's cause (a full disk) out of the tail encode reads.
   args.splice(args.indexOf('-progress'), 2);
   await encode(bin, args, dir, signal, label);

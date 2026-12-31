@@ -2,15 +2,16 @@
  * Plans a Video Timeline slip (same shot length, other source footage) or roll (move one cut, same total length) from the lane, without changing it.
  *
  * Both work on the lane as it plays (`playLanes`) and answer with whole replacement entries, so the editor can
- * preview a plan and apply it as one edit. Slip counts frames of source footage at the cut's frame rate, which keeps
- * the rendered frame count at any speed. Roll counts frames of the timeline, the same time on both sides of the cut.
+ * preview a plan and apply it as one edit. Slip counts frames of source footage at the cut's frame rate. Roll counts
+ * frames of the timeline, the same time on both sides of the cut. Neither changes when a later segment starts, so every
+ * other cut keeps its frame in the render at any speed.
  */
 
 import { clamp } from './formatters';
 import { fitFadePatch, historySourceDuration, playedDuration, segmentDuration, timelineFps } from './videoTimelineModel.js';
 import { MAX_STILL_SEC } from '../../../server/lib/video/videoTimelineConstraints.js';
-import { minTrimSec } from '../../../server/lib/video/videoTimelineSourceSpans.js';
-import { dissolveHasFootage, segmentFrames } from '../../../server/lib/video/videoTimelineCutFrames.js';
+import { minTrimSec, timelineFrameBoundaries } from '../../../server/lib/video/videoTimelineSourceSpans.js';
+import { dissolveHasFootage } from '../../../server/lib/video/videoTimelineCutFrames.js';
 import { clipSpeedRate } from '../../../server/lib/musicVideo/musicVideoLayers.js';
 import { blenderCutEffects, sceneCutEffect } from '../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { sceneWipeCuts } from '../../../server/lib/musicVideo/musicVideoTransitions.js';
@@ -39,12 +40,8 @@ export const cutEditBasis = (segments, metaFor) => JSON.stringify([
 
 /** The cut effects each boundary renders, in frames: `[{ dissolve, fade, wipe }]` by the outgoing segment. */
 function renderedCutEffects(segments, fps, metaFor) {
-  let cursor = 0;
-  const shots = segments.map((segment) => {
-    const startFrame = cursor;
-    cursor += segmentFrames({ ...segment, duration: segmentDuration(segment) }, fps);
-    return { segment, startFrame, endFrame: cursor };
-  });
+  const bounds = timelineFrameBoundaries(segments.map(segmentDuration), fps);
+  const shots = segments.map((segment, index) => ({ segment, startFrame: bounds[index], endFrame: bounds[index + 1] }));
   const rendered = segments.map(() => ({ dissolve: 0, fade: 0, wipe: 0 }));
   const blends = blenderCutEffects(shots.map(({ segment, startFrame, endFrame }, id) => (
     { id, startFrame, endFrame, cutEffect: sceneCutEffect(segment) }
@@ -208,27 +205,6 @@ function hiddenOnFirst(segment, length, newLength) {
   return notes;
 }
 
-/**
- * Why a roll of `delta` frames would change the rendered length, or null. A retimed clip renders a whole number of
- * frames, so at some offsets its two sides do not add up to the frames they had. Names the nearest offset that does.
- */
-function lengthRefusal({ first, second, delta, range, fps, metaFor }) {
-  const frames = (segment) => segmentFrames({ ...segment, duration: segmentDuration(segment) }, fps);
-  const total = frames(first) + frames(second);
-  const driftAt = (offset) => frames(rolledEntry(first, 'end', offset / fps, metaFor))
-    + frames(rolledEntry(second, 'start', offset / fps, metaFor)) - total;
-  const drift = driftAt(delta);
-  if (!drift) return null;
-  const works = (offset) => offset !== 0 && offset >= range.min && offset <= range.max && !driftAt(offset);
-  let nearest = null;
-  for (let away = 1; nearest == null && away <= range.max - range.min; away++) {
-    nearest = [delta - away, delta + away].find(works) ?? null;
-  }
-  const count = Math.abs(drift);
-  return `At this speed the render would come out ${count} frame${count === 1 ? '' : 's'} ${drift > 0 ? 'longer' : 'shorter'}, moving later pictures against the sound. ${
-    nearest == null ? 'No other offset keeps the length.' : `The nearest offset that keeps the length is ${nearest > 0 ? '+' : ''}${nearest}.`}`;
-}
-
 /** Roll: the cut after `segments[index]` moves `delta` timeline frames. Positive grows the first clip and shortens the second. */
 function planRoll({ segments, index, delta, fps, metaFor, isMissing }) {
   const first = segments[index];
@@ -262,7 +238,7 @@ function planRoll({ segments, index, delta, fps, metaFor, isMissing }) {
   const notes = [...hiddenOnFirst(first, segmentDuration(first), segmentDuration(newFirst)), ...retimed.notes];
   if (fadesChanged(grown, newFirst)) notes.push("The first clip's fades are shortened to fit.");
   if (fadesChanged(retimed.segment, newSecond)) notes.push("The second clip's fades are shortened to fit.");
-  const refusal = lengthRefusal({ first, second, delta: effective, range, fps, metaFor }) ?? lostCutEffect(segments, next, fps, metaFor);
+  const refusal = lostCutEffect(segments, next, fps, metaFor);
   return {
     ...range, delta: effective, limitedBy, refusal,
     changes: { [index]: newFirst, [index + 1]: newSecond }, notes,

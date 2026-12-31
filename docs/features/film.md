@@ -330,8 +330,6 @@ shortened to fit. These are not offered or are refused, with the reason shown:
 - slipping a still, or a clip whose source length is unknown
 - rolling past a clip that holds its last frame (the clip after it can hold one)
 - an offset that would drop or shorten a dissolve, wipe or fade through black
-- a roll offset at which a retimed clip would change the rendered length by a
-  frame (the panel names the nearest offset that keeps it)
 
 ### Keep an overlay or sound with a clip
 
