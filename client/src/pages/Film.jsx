@@ -108,7 +108,6 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     if (meta?.fields) onChange(previous => ({ ...previous, ...Object.fromEntries(meta.fields.map(field => [field, updated[field]])), updatedAt: updated.updatedAt }));
     else onChange(updated);
   } });
-  const { editBody, replaceBody, dropDeletedTake, autosaving, lastEdit, nextEdit, announcement } = useFilmBodyEdits({ draft, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset });
   const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
   const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1) });
@@ -117,6 +116,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const soundtrack = useFilmSoundtrack({ work: data, plan, onChange: trackWrite, onConflict: () => syncSlot('soundtrack'),
     onCueConflict: id => { request('audioCue', id); request('soundtrack', id); } });
   const finishing = useFilmFinishing({ work: data, onChange: trackWrite, onConflict: () => syncSlot('finishing') });
+  const { editBody, replaceBody, dropDeletedTake, autosaving, lastEdit, nextEdit, announcement } = useFilmBodyEdits({ draft, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset, finishing });
   const previz = useFilmPreviz({ work: data, onChange: trackWrite, onConflict: () => { syncSlot('previz'); request('body'); } });
   const development = useFilmDevelopment({ workId });
   const developmentCount = development.count;

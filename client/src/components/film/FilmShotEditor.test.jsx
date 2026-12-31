@@ -186,6 +186,27 @@ function loadClip(name, duration) {
   return video;
 }
 
+it.each([
+  [0, 0, false, 8, { endSec: 4 }],
+  [2, 0, false, 6, { startSec: 2 }],
+  [0.125, 12, true, 8, { startSec: 0.125, endSec: 6.125 }],
+])('trims from %s with speed offset %i (reverse %s) without sending untouched edges', async (clipStartSec, speedFps, reverse, duration, range) => {
+  const onTrimTake = vi.fn();
+  renderEditor([clip], { shot: middle, finishingShots: { door: { clipStartSec, speedFps, reverse } }, onTrimTake, onPatchFinishing: vi.fn() });
+  expect(screen.queryByText('Trim clip into a new take')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Trim to new take' })).toBeNull();
+  loadClip('Motion', duration);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Trim to new take' })); });
+  expect(onTrimTake).toHaveBeenCalledExactlyOnceWith(clip, range);
+});
+
+it.each([[4, /already uses the whole clip/], [3, /Fit the cut inside/]])('explains when a %s s source cannot be trimmed to the shot', (duration, reason) => {
+  renderEditor([clip], { shot: middle, onTrimTake: vi.fn(), onPatchFinishing: vi.fn() });
+  loadClip('Motion', duration);
+  expect(screen.getByRole('button', { name: 'Trim to new take' })).toBeDisabled();
+  expect(screen.getByText(reason)).toBeVisible();
+});
+
 it.each([false, true])('plays film audio forward across a retimed clip, held tail and loop (reverse %s)', (reverse) => {
   const cutAudio = { enabled: true, playAt: vi.fn(), stop: vi.fn() };
   const finishingShots = { door: { clipStartSec: 1, speedFps: 24, holdLastFrame: true, reverse } };

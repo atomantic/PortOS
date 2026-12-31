@@ -6,7 +6,7 @@ import { showBoardUndoToast } from '../../ui/BoardUndoToast.jsx';
 import useBoardUndoShortcut from '../../../hooks/useBoardUndoShortcut.js';
 import useUndoStack from '../../../hooks/useUndoStack.js';
 
-export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScriptEditReset }) {
+export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScriptEditReset, finishing }) {
   const { body, savedBody, saving, switchingDraft, setBody, bodyRef, savedBodyRef, saveQuietly } = draft;
   // `own` is the text whose unsaved part is only choices that save themselves; `sent` is the last text sent for one.
   // After a failed save the text stays `sent`, so it waits for the Save button or the next choice instead of retrying.
@@ -38,14 +38,21 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
   // left, and redone only from the text the undo left. A redo of an edit that waited for Save waits for it again.
   const bodyUndo = useUndoStack({ baseline: base.moves,
     applies: ({ after }) => bodyRef.current === after,
-    capture: ({ before, after, saves }) => ({ before: after, after: before, waits: !saves }),
-    restore: ({ before, waits }) => { if (!waits) savesItself(before); replaceBodyRaw(before); } });
+    capture: ({ before, after, saves, clipStart }) => ({ before: after, after: before, waits: !saves, clipStart }),
+    restore: ({ before, waits, clipStart }, _label, redo) => {
+      // The script chooses the take, but finishing owns the offset. Preserve a later manual reframe.
+      if (clipStart && (finishing.shots[clipStart.sceneId]?.clipStartSec ?? 0) === (redo ? clipStart.seconds : 0)) {
+        finishing.patchShot(clipStart.sceneId, { clipStartSec: redo ? 0 : clipStart.seconds });
+      }
+      if (!waits) savesItself(before);
+      replaceBodyRaw(before);
+    } });
   const { record, undo, clear } = bodyUndo;
   // The shot editor shows its own Undo button, so its edits raise no toast (`announce: false`).
-  const recordEdit = useCallback((next, label, announce, saves) => {
+  const recordEdit = useCallback((next, label, announce, saves, clipStart) => {
     // An edit that changes nothing is not undoable, and leaves what can be redone.
     if (next === bodyRef.current) return;
-    const id = record(label, { before: bodyRef.current, after: next, saves });
+    const id = record(label, { before: bodyRef.current, after: next, saves, clipStart });
     if (announce) showBoardUndoToast(label, async () => {
       if (undo(id)) return true;
       toast('That edit can no longer be undone.', { icon: 'ℹ️' });
@@ -53,8 +60,8 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
     });
   }, [record, undo, bodyRef]);
   // Only typing passes no label. Stable, because the script editor's keystrokes go through it.
-  const editBody = useCallback((next, label, { announce = true } = {}) => {
-    if (label) { recordEdit(next, label, announce, true); savesItself(next); }
+  const editBody = useCallback((next, label, { announce = true, clipStart } = {}) => {
+    if (label) { recordEdit(next, label, announce, true, clipStart); savesItself(next); }
     setBody(next);
   }, [recordEdit, savesItself, setBody]);
   // A deleted file leaves the script for good: an earlier text would list it again.

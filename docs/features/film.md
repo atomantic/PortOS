@@ -69,6 +69,11 @@ a frame and press **Set Out here**. **Change film length** moves the later shots
 with the cut. **Keep film length** makes the next shot longer or shorter by the
 same amount. It saves by itself, and Undo reverses it.
 
+To keep just the frames a shot plays, preview a saved clip, drag the highlighted
+source window and click **Trim to new take** beside the cut times. The new clip
+goes into the cut at the same shot length and speed. The original stays in
+Takes. **Undo** restores the previous take and its start time.
+
 When a shot's clip runs out before the shot ends, **Shorten shot to …** under
 the clip timing makes the shot as long as the clip, with the same choice.
 

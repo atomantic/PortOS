@@ -49,10 +49,12 @@ export async function trimHistoryItem(historyId, { startSec, endSec } = {}) {
   const totalFrames = await probeFrameCount(sourcePath);
   const startFrame = hasStart ? Math.round(Number(startSec) * fps) : 0;
   const endFrame = hasEnd ? Math.round(Number(endSec) * fps) : null;
-  if (hasStart && startFrame < 1) {
+  // A shot window can touch a file boundary after snapping to the source fps.
+  // Keep the window when the opposite edge still removes frames.
+  if (hasStart && startFrame < 1 && !hasEnd) {
     throw new ServerError('That is already the first frame', { status: 400, code: 'TRIM_AT_START' });
   }
-  if (endFrame !== null && Number.isFinite(totalFrames) && endFrame >= totalFrames) {
+  if (endFrame !== null && Number.isFinite(totalFrames) && (endFrame > totalFrames || (endFrame === totalFrames && !startFrame))) {
     throw new ServerError('That is already the last frame', { status: 400, code: 'TRIM_AT_END' });
   }
   const lastFrame = endFrame ?? totalFrames;

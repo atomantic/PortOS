@@ -115,7 +115,16 @@ describe.skipIf(!hasFfmpeg)('trimHistoryItem (real ffmpeg)', () => {
     expect(tail).toMatchObject({ trimStartFrame: 0, trimEndFrame: 24, numFrames: 24 });
   });
 
-  it('refuses an end at the last frame or too close to the start, writing nothing', async () => {
+  it('keeps a shot window when just one edge snaps to a file boundary at the source fps', async () => {
+    const prefix = await trimHistoryItem(SOURCE_ID, { startSec: 0.01, endSec: 1.25 });
+    expect(prefix).toMatchObject({ trimStartFrame: 0, trimEndFrame: 30, numFrames: 30 });
+    const suffix = await trimHistoryItem(SOURCE_ID, { startSec: 0.75, endSec: 1.99 });
+    expect(suffix).toMatchObject({ trimStartFrame: 18, trimEndFrame: 48, numFrames: 30 });
+  });
+
+  it('refuses an unchanged window, an end past the clip or too close to the start, writing nothing', async () => {
+    await expect(trimHistoryItem(SOURCE_ID, { startSec: 0.01, endSec: 1.99 })).rejects.toMatchObject({ code: 'TRIM_AT_END' });
+    await expect(trimHistoryItem(SOURCE_ID, { startSec: 0.5, endSec: 2.5 })).rejects.toMatchObject({ code: 'TRIM_AT_END' });
     await expect(trimHistoryItem(SOURCE_ID, { endSec: 2 })).rejects.toMatchObject({ code: 'TRIM_AT_END' });
     await expect(trimHistoryItem(SOURCE_ID, { startSec: 0.5, endSec: 0.52 })).rejects.toMatchObject({ code: 'TRIM_TOO_SHORT' });
     expect((await loadHistory()).map((h) => h.id)).toEqual([SOURCE_ID]);

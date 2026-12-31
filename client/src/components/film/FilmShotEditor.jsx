@@ -29,7 +29,6 @@ import FilmStillTreatment from './FilmStillTreatment.jsx';
 import { filmFrameRoles, takeRoles } from './FilmFrameRole.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import TakeRepairPanel from '../media/TakeRepairPanel.jsx';
-import VideoTrimControl from '../media/VideoTrimControl.jsx';
 import useTakeRepairPin from '../../hooks/useTakeRepairPin.js';
 import { resolveTakeRepairPin, takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 import ShotContinuityLedger from '../continuity/ShotContinuityLedger.jsx';
@@ -533,6 +532,13 @@ export default function FilmShotEditor({
                     playheadSec={playheadSec}
                     disabled={busy}
                     onPreviewStartSec={setScrubStartSec}
+                    onTrimToShot={editable && onTrimTake ? async (range) => {
+                      const trimmed = await onTrimTake(preview, range);
+                      if (trimmed) {
+                        setScrubStartSec(null);
+                        setCandidate(selected => (!selected || selected === keyOf(preview) ? keyOf(trimmed) : selected));
+                      }
+                    } : null}
                     onChangeStartSec={(clipStartSec) => {
                       setScrubStartSec(null);
                       onPatchFinishing(shot.sceneId, { clipStartSec });
@@ -562,20 +568,6 @@ export default function FilmShotEditor({
                   />
                 )}
 
-                {preview?.video && !preview.file && preview.filename && onTrimTake && (
-                  <details className="rounded border border-port-border/80 bg-port-bg/40 p-2">
-                    <summary className="cursor-pointer text-xs font-medium text-port-text">Trim clip into a new take</summary>
-                    <div className="mt-2">
-                      <VideoTrimControl
-                        videoRef={playerVideoRef}
-                        sourceKey={preview.src}
-                        disabled={busy}
-                        onTrim={(range) => onTrimTake(preview, range)}
-                      />
-                    </div>
-                  </details>
-                )}
-
                 <div className="space-y-1">
                   {preview && <p className="break-words text-sm font-medium">{preview.name}</p>}
                   {preview?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(preview.filename)} />}
@@ -586,7 +578,7 @@ export default function FilmShotEditor({
                           advice={travel?.get(preview.filename)}
                           onMirror={() => onPatchFinishing(shot.sceneId, { mirror: savedFinishing?.mirror !== true })}
                           onStartAt={(startSec) => onPatchFinishing(shot.sceneId, { clipStartSec: startSec })}
-                          onTrim={onTrimTake && !preview.file ? (range) => onTrimTake(preview, range) : null}
+                          onTrim={onTrimTake && !busy && !preview.file ? (range) => onTrimTake(preview, range) : null}
                         />
                       )
                       : <ClipTravelBadge advice={travel?.get(preview.filename)} />
