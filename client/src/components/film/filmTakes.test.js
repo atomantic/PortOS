@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filmScript, filmShotStatus, setFilmTakeReview } from '../../lib/filmScript.js';
+import { approveFilmTake, filmScript, filmShotStatus, setFilmTakeReview } from '../../lib/filmScript.js';
 import { failedClipShots, hasUnsavedDefaultTake, shotChoices, shotPicture, shotPosters } from './filmTakes.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s]]', '[[TAKE first.png]]', '[[TAKE second.png]]', 'Rain.'].join('\n');
@@ -85,5 +85,34 @@ describe('a shot whose only takes are clips', () => {
     ]);
     expect(shotPicture(shot, { clipStartSec: 1.26, failed: ['/data/video-poster-thumbnails/pier-1.at-13.webp'] }))
       .toBe('/data/video-thumbnails/pier-1.jpg');
+  });
+});
+
+describe('rail posters follow the cut rather than the source still', () => {
+  const mixed = ['EXT. PIER', '[[SHOT pier 4s]]', '[[TAKE source.png]]',
+    '[[TAKE older.mp4 | Video Gen clip]]', '[[TAKE selected.mp4 | Video Gen clip]]', 'Rain.'].join('\n');
+
+  it('shows the newly approved clip on an open or inactive shot without rejecting the approved still', () => {
+    const still = shotOf(mixed).takes[0];
+    const withApprovedStill = approveFilmTake(mixed, shotOf(mixed), still);
+    const clip = shotOf(withApprovedStill).takes.find(item => item.filename === 'selected.mp4');
+    const shot = shotOf(approveFilmTake(withApprovedStill, shotOf(withApprovedStill), clip));
+    const inCut = shotChoices(shot, {})[0];
+    expect(inCut.filename).toBe('selected.mp4');
+    expect(shot.takes.find(item => item.filename === 'source.png').review).toBe('approved');
+    expect(shotPosters([shot], shot, inCut, inCut.src).get('pier')).toBe('/data/video-thumbnails/selected.jpg');
+    expect(shotPosters([shot], null, null, '').get('pier')).toBe('/data/video-thumbnails/selected.jpg');
+    expect(shotPosters([shot], null, null, '', { pier: 2.4 }).get('pier')).toBe('/data/video-poster-thumbnails/selected.at-24.webp');
+    // The library's still-first cover remains available as before.
+    expect(shotPicture(shot)).toBe('/data/images/source.png');
+  });
+
+  it('shows the currently previewed clip at zero or a trimmed start, retaining the source still when it is in the cut', () => {
+    const shot = shotOf(mixed);
+    const clip = shot.takes.find(item => item.filename === 'selected.mp4');
+    expect(shotPosters([shot], shot, clip, clip.src).get('pier')).toBe('/data/video-thumbnails/selected.jpg');
+    expect(shotPosters([shot], shot, clip, clip.src, { pier: 1.26 }).get('pier')).toBe('/data/video-poster-thumbnails/selected.at-13.webp');
+    expect(shotPosters([shot], null, null, '').get('pier')).toBe('/data/images/source.png');
+    expect(shotPosters([shot], shot, shot.takes[0], shot.takes[0].src).get('pier')).toBe('/data/images/source.png');
   });
 });

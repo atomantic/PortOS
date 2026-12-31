@@ -179,6 +179,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
           const status = statuses.get(item.sceneId);
           const fxCount = effectCounts.get(item.sceneId);
           const hasOwnLook = item.filmLook != null;
+          const poster = posters.get(item.sceneId);
           return (
             <li key={item.sceneId} className="flex min-w-0 items-center">
               <button
@@ -191,7 +192,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
                 }`}
               >
                 <span className="row-span-2 grid h-7 w-10 place-items-center @[26rem]:row-span-1 overflow-hidden rounded bg-port-bg">
-                  <ShotRowPicture src={posters.get(item.sceneId)} />
+                  <ShotRowPicture key={poster} src={poster} />
                 </span>
                 <span className="font-mono text-[11px] tabular-nums text-port-accent">{time(item.startSec)}</span>
                 <span className="col-span-2 col-start-2 row-start-2 min-w-0 truncate @[26rem]:col-span-1 @[26rem]:col-start-3 @[26rem]:row-start-1" title={`${item.sceneId} · ${item.direction || item.heading}`}>
