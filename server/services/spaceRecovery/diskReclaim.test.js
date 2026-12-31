@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const MB = 1024 * 1024;
 const GB = 1024 ** 3;
@@ -12,6 +12,10 @@ vi.mock('node:fs/promises', async (importOriginal) => ({
 vi.mock('../../lib/volumeCapacity.js', async (importOriginal) => ({
   ...(await importOriginal()),
   readMacAvailableCapacity: vi.fn(async (paths) => paths.map(() => null)),
+}));
+vi.mock('../../lib/downloadPreflight.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  collectPartialFiles: vi.fn(async () => []),
 }));
 vi.mock('../../lib/fileCore.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -37,10 +41,14 @@ vi.mock('../orphanedPartialGc.js', () => ({
 }));
 
 const { listHostCaches, clearHostCache } = await import('./hostCacheCleanup.js');
-const { listSimulatorStorage } = await import('./simulatorStorage.js');
+const { listSimulatorStorage, clearSimulatorStorage } = await import('./simulatorStorage.js');
 const { getDataOverview, getCategoryDetail, purgeCategory } = await import('../dataManager.js');
-const { collectPartialSweepDirs } = await import('../orphanedPartialGc.js');
+const { collectPartialSweepDirs, sweepOrphanedDownloadPartials } = await import('../orphanedPartialGc.js');
 const { readMacAvailableCapacity } = await import('../../lib/volumeCapacity.js');
+const { collectPartialFiles } = await import('../../lib/downloadPreflight.js');
+const { dirSize } = await import('../../lib/fileCore.js');
+const { statfs, mkdtemp, writeFile, utimes, rm } = await import('node:fs/promises');
+const { tmpdir } = await import('node:os');
 const { PATHS } = await import('../../lib/fileUtils.js');
 const { join } = await import('node:path');
 const { listDiskReclaim, freeDiskReclaimCategory, RECLAIMABLE_DATA_CATEGORIES } = await import('./diskReclaim.js');
@@ -188,5 +196,94 @@ describe('freeDiskReclaimCategory', () => {
     const { result } = await freeDiskReclaimCategory('cache:uv');
     expect(clearHostCache).toHaveBeenCalledExactlyOnceWith('cache:uv');
     expect(result.status).toBe('cleared');
+  });
+
+  const sources = () => ({
+    caches: listHostCaches, data: getDataOverview, dataCache: getCategoryDetail,
+    partials: collectPartialSweepDirs, simulators: listSimulatorStorage,
+  });
+  const scanned = () => Object.entries(sources()).filter(([, read]) => read.mock.calls.length).map(([name]) => name);
+
+  let dir;
+  afterEach(async () => { if (dir) await rm(dir, { recursive: true, force: true }); });
+
+  it.each([
+    'data:backup', 'data:', 'data-cache:../x', 'data-cache:..', 'data-cache:a/b', 'data-cache:',
+    'cache:nope', 'partials:other', 'simulators:', 'simulators:other:x', 'nope',
+  ])('refuses %s without scanning or measuring anything', async (id) => {
+    await expect(freeDiskReclaimCategory(id)).rejects.toMatchObject({ status: 409, code: 'RECLAIM_NOT_LISTED' });
+    expect(scanned()).toEqual([]);
+    expect(dirSize).not.toHaveBeenCalled();
+    expect(statfs).not.toHaveBeenCalled();
+  });
+
+  // Each id is what the full list emits. Only its own source is read before the clear.
+  it.each([
+    ['caches', 'cache:uv', () => listHostCaches.mockResolvedValue([{ id: 'cache:uv', label: 'uv', reason: 'x', estimatedBytes: 300 * MB }])],
+    ['data', 'data:image-thumbnails', () => getDataOverview.mockResolvedValue({ categories: [category('image-thumbnails', 50 * MB)] })],
+    ['dataCache', 'data-cache:lane-health', () => getCategoryDetail.mockResolvedValue({ items: [{ name: 'lane-health', size: 20 * MB, canPurge: true }] })],
+    ['partials', 'partials:orphaned', async () => {
+      dir = await mkdtemp(join(tmpdir(), 'reclaim-partials-'));
+      const file = join(dir, 'model.partial');
+      await writeFile(file, Buffer.alloc(2 * MB));
+      await utimes(file, new Date(0), new Date(0));
+      collectPartialSweepDirs.mockResolvedValue([dir]);
+      collectPartialFiles.mockResolvedValue([file]);
+    }],
+    ['simulators', 'simulators:runtime:x', () => listSimulatorStorage.mockResolvedValue([{ id: 'simulators:runtime:x', label: 'iOS', reason: 'x', estimatedBytes: GB }])],
+    ['simulators', 'simulators:shutdown:0123456789abcdef', () => listSimulatorStorage.mockResolvedValue([{ id: 'simulators:shutdown:0123456789abcdef', label: 'sims', reason: 'x', estimatedBytes: null }])],
+  ])('looks up only the %s source to clear %s', async (owner, id, offer) => {
+    await offer();
+    let beforeClear;
+    const clear = { caches: clearHostCache, data: purgeCategory, dataCache: purgeCategory, partials: sweepOrphanedDownloadPartials, simulators: clearSimulatorStorage }[owner];
+    clear.mockImplementationOnce(async () => { beforeClear = scanned(); return {}; });
+    await freeDiskReclaimCategory(id);
+    expect(beforeClear).toEqual([owner]);
+    // The one full scan is the catalog returned after the clear.
+    expect(getDataOverview).toHaveBeenCalledTimes(owner === 'data' ? 2 : 1);
+  });
+
+  it('takes a host cache size from the lookup instead of measuring it twice', async () => {
+    listHostCaches.mockResolvedValue([{ id: 'cache:uv', label: 'uv', reason: 'x', estimatedBytes: 300 * MB }]);
+    dirSize.mockResolvedValueOnce(MB);
+    const { result } = await freeDiskReclaimCategory('cache:uv');
+    expect(result.freedBytes).toBe(299 * MB);
+    expect(dirSize).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an id whose owning source cannot be read', async () => {
+    getDataOverview.mockRejectedValue(new Error('scan failed'));
+    await expect(freeDiskReclaimCategory('data:image-thumbnails')).rejects.toMatchObject({ status: 409 });
+    expect(purgeCategory).not.toHaveBeenCalled();
+  });
+
+  it('shares one pass between concurrent scans', async () => {
+    const [first, second] = await Promise.all([listDiskReclaim(), listDiskReclaim()]);
+    expect(second).toBe(first);
+    for (const read of Object.values(sources())) expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns and serves a post-clear scan, never one still running from before the clear', async () => {
+    const cache = (estimatedBytes) => ({ id: 'cache:uv', label: 'uv', reason: 'x', estimatedBytes });
+    let release;
+    let cleared = false;
+    const held = new Promise((resolve) => { release = resolve; });
+    listHostCaches.mockImplementation(async ({ id }) => {
+      if (id) return [cache(300 * MB)];
+      if (cleared) return [];
+      await held;
+      return [cache(300 * MB)];
+    });
+    const stale = listDiskReclaim();
+    let late;
+    clearHostCache.mockImplementationOnce(async () => { cleared = true; host.freeBlocks = 200; return { status: 'cleared' }; });
+    dirSize.mockImplementationOnce(async () => { late = listDiskReclaim(); return 0; });
+
+    const { catalog } = await freeDiskReclaimCategory('cache:uv');
+    expect(catalog.categories).toEqual([]);
+    expect(catalog.volume.freeBytes).toBe(200 * GB);
+    expect((await late).categories).toEqual([]);
+    release();
+    expect((await stale).categories).toHaveLength(1);
   });
 });
