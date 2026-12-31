@@ -173,7 +173,17 @@ async function evaluatePendingApproval({ app, ctx, approval, initialHandbackLedg
   const tracker = { ledger: [...initialHandbackLedger], written: new Map() };
   try {
     const pr = await readPullRequestGuarded(ctx, approval.number);
-    if (!pr) {
+    if (!pr || pr.number !== approval.number || !['OPEN', 'CLOSED', 'MERGED'].includes(pr.state)) {
+      // An unreadable or malformed receipt cannot establish that a legacy
+      // remote auto-merge was revoked or became terminal. Keep this fence
+      // indefinitely, just as for a failed explicit revocation: dropping it
+      // after the ordinary read budget would permit a concurrent repair write
+      // while GitHub may still land the old branch.
+      if (approval.autoMergeEnabled === true) {
+        if (!approval.autoMergeRevocationFailed) await notifyPendingApproval(app, approval,
+          'GitHub could not confirm the pull request state, so its armed auto-merge may still be active. PortOS will keep the receipt until it can verify closure or disable auto-merge.');
+        return { remainingEntry: { ...approval, autoMergeRevocationFailed: true }, drop: null, tracker };
+      }
       const remainingEntry = await keepPendingApproval(app, approval, 'it could not be read from GitHub', { tracker });
       return { remainingEntry, drop: null, tracker };
     }

@@ -1008,6 +1008,39 @@ describe('processTaskOutput', () => {
     expect(replaceByMetadataMock).toHaveBeenCalledWith('issueWatcherPrNumber', 7, expect.objectContaining({ description: expect.stringContaining('auto-merge could not be disabled') }), expect.any(Function));
   });
 
+  it.each(['transport', 'malformed'])('keeps an armed receipt indefinitely when the PR read is %s, until verified revocation', async mode => {
+    const pr = pullRequest({ headRefOid: 'b'.repeat(40) });
+    installDefaultGhMock({ pr });
+    const forgeRead = execGhMock.getMockImplementation();
+    let readable = false;
+    execGhMock.mockImplementation((args, ...rest) => {
+      if (args[0] === 'pr' && args[1] === 'view' && !readable) {
+        if (mode === 'transport') throw new Error('Connection reset');
+        return '{}';
+      }
+      return forgeRead(args, ...rest);
+    });
+    apps.set(APP.id, { ...APP, issueWatcherState: { approvedPullRequests: [{
+      number: 7, headSha: 'a'.repeat(40), contentFingerprint: screenedPullRequestFingerprint(pullRequest(), DIFF),
+      ciPolicy: 'required', autoMergeEnabled: true, ticks: MAX_PENDING_APPROVAL_TICKS,
+    }] } });
+    for (let tick = 0; tick < 3; tick++) await sweepPendingApprovals();
+    expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([
+      expect.objectContaining({ number: 7, autoMergeEnabled: true, autoMergeRevocationFailed: true, ticks: MAX_PENDING_APPROVAL_TICKS }),
+    ]);
+    expect(replaceByMetadataMock).toHaveBeenCalledTimes(1);
+    expect(execGhMock.mock.calls.some(([args]) => args.includes('--disable-auto'))).toBe(false);
+    expect(mergePrMock).not.toHaveBeenCalled();
+    expect(spawnPrRemediationFollowUpMock).not.toHaveBeenCalled();
+    readable = true;
+    await sweepPendingApprovals();
+    // A changed head does not permit dropping an armed receipt without first
+    // asking the forge to revoke it on the verified open PR.
+    expect(execGhMock.mock.calls.filter(([args]) => args.includes('--disable-auto'))).toHaveLength(1);
+    expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([]);
+    expect(mergePrMock).not.toHaveBeenCalled();
+  });
+
   it('keeps pending-CI approvals in the local queue so GitHub cannot bypass reassessment', async () => {
     installDefaultGhMock({ pr: pullRequest({ statusCheckRollup: [{ status: 'IN_PROGRESS' }] }) });
     const peer = { number: 99, headSha: 'c'.repeat(40) };
