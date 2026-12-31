@@ -318,7 +318,7 @@ async function verifyForgeReportedOutcome(ctx) {
   };
 }
 
-async function verifyForgePrEvidence(ctx, reportedSuccess) {
+async function verifyForgePrEvidence(ctx, reportedSuccess, reportedOutcome) {
   const { agentId, task, runId, workspacePath, outputBuffer, terminatedByUser, prExpected } = ctx;
   // #3358: a run whose task shape promised a PR is not successful until the
   // forge confirms one exists. Runs BEFORE the completion verdict is derived so
@@ -350,9 +350,14 @@ async function verifyForgePrEvidence(ctx, reportedSuccess) {
             || current.head !== agent.metadata.primaryCheckoutBaseline.head) throw new Error('Managed runtime checkout changed during contribution; publication held.');
           const { publishContribution } = await import('./upstreamContributionDelivery.js');
           const receipt = await publishContribution({ task, pin: agent.metadata.contributionExecution, workspacePath, agentId });
-          if (receipt.empty) return prObservation(PR_OBSERVATION.EMPTY_BRANCH, { branch: receipt.branch });
+          if (receipt.empty) {
+            return reportedOutcome?.status === 'no-action-needed' && !hasClaimFlowContract(task)
+              ? prObservation(PR_OBSERVATION.EMPTY_BRANCH, { branch: receipt.branch })
+              : prObservation(PR_OBSERVATION.MISSING_PR, { branch: receipt.branch, commitsAhead: 0,
+                message: 'No contribution commits or verified upstream PR. Issue work is not delivered.' });
+          }
           await updateAgent(agentId, { metadata: { contributionPullRequest: receipt, publishedPrUrl: receipt.url } });
-          return prObservation(PR_OBSERVATION.VERIFIED_CLAIM, { branch: receipt.branch, url: receipt.url, detail: 'OPEN' });
+          return prObservation(PR_OBSERVATION.VERIFIED_CLAIM, { branch: receipt.branch, url: receipt.url, detail: 'OPEN', contribution: true });
         } catch (error) {
           emitLog('warn', `Upstream contribution held for ${agentId}: ${error.message}`, { agentId });
           return prObservation(PR_OBSERVATION.FORGE_UNAVAILABLE, { branch: contribution.assignedBranch, detail: error.message });
@@ -423,7 +428,7 @@ async function verifyForgePrEvidence(ctx, reportedSuccess) {
 export async function resolveForgeOutcome(ctx) {
   const { agentId, task, terminatedByUser, completionReason } = ctx;
   const reported = await verifyForgeReportedOutcome(ctx);
-  const { primaryPrObservation, prEvidence } = await verifyForgePrEvidence(ctx, reported.reportedSuccess);
+  const { primaryPrObservation, prEvidence } = await verifyForgePrEvidence(ctx, reported.reportedSuccess, reported.reportedTaskOutcome);
 
   // #3680: a worktree agent that committed to the PRIMARY checkout left
   // unreviewed commits on an unprotected branch. Same posture as the PR check —
@@ -453,8 +458,14 @@ export async function resolveForgeOutcome(ctx) {
 
   const retirementCompletion = isCleanupOnlyRecovery(task) ? await verifyCleanupCompletion(task) : null;
 
+  const contributionOutcome = task.metadata?.contributionExecution && primaryPrObservation.contribution === true
+    ? { status: 'completed', reason: `Verified open upstream PR awaiting maintainer review: ${primaryPrObservation.url}` }
+    : reported.reportedTaskOutcome;
+  if (contributionOutcome !== reported.reportedTaskOutcome) await updateAgent(agentId, {
+    metadata: { taskOutcome: contributionOutcome, taskOutcomeSource: 'forge-verification', reportedTaskOutcome: reported.reportedTaskOutcome },
+  });
   return {
-    reportedTaskOutcome: reported.reportedTaskOutcome,
+    reportedTaskOutcome: contributionOutcome,
     forgeVerifiable: reported.forgeVerifiable,
     mergedReviewFollowUp: reported.mergedReviewFollowUp,
     claimDisposition: reported.claimDisposition,
