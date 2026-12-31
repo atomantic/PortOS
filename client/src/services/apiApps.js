@@ -95,11 +95,17 @@ export const getAppClaimReviewers = (id, options) =>
 // Read-only; the tab owns its own error UI, so default to silent.
 export const getAppIssues = (id, options) =>
   request(`/apps/${enc(id)}/issues`, { silent: true, ...options });
+export const getAppUpstreamIssues = (id, options) =>
+  request(`/apps/${enc(id)}/upstream-issues`, options);
+export const getAppForkIssues = (id, options) =>
+  request(`/apps/${enc(id)}/fork-issues`, { silent: true, ...options });
 // Every OPEN PR/MR on the app's GitHub/GitLab origin, including review/check
 // state and any active PortOS resolve action. The tab owns its error UI, so
 // default to silent.
 export const getAppPullRequests = (id, options) =>
   request(`/apps/${enc(id)}/pull-requests`, { silent: true, ...options });
+export const getAppUpstreamPullRequests = (id, options) =>
+  request(`/apps/${enc(id)}/upstream-pull-requests`, { silent: true, ...options });
 // Only contributions from the configured fork into its verified upstream.
 export const getAppUpstreamContributions = (id, cursor, options) =>
   request(`/apps/${enc(id)}/upstream-contributions${cursor ? `?cursor=${enc(cursor)}` : ''}`, { silent: true, ...options });
@@ -205,10 +211,10 @@ export const doReviewAppPullRequest = (id, number, settings = {}, options = {}) 
 // own merge button, for a change the user has already read. `deleteBranch` is a
 // request, not a promise: the server keeps a long-lived head (a `main → release`
 // request) and answers with the `deletedBranch` it actually did.
-export const mergeAppPullRequest = (id, number, { method, deleteBranch, expectedHeadSha } = {}, options = {}) =>
+export const mergeAppPullRequest = (id, number, { method, deleteBranch, expectedHeadSha, expectedPullRequestUrl } = {}, options = {}) =>
   request(`/apps/${enc(id)}/pull-requests/${encodeURIComponent(number)}/merge`, {
     method: 'POST',
-    body: JSON.stringify({ method, deleteBranch, expectedHeadSha }),
+    body: JSON.stringify({ method, deleteBranch, expectedHeadSha, expectedPullRequestUrl }),
     silent: true,
     ...options,
   });

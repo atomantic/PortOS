@@ -76,6 +76,17 @@ import { startPrRepairResolution } from '../../services/prRepairResolution.js';
 
 const router = Router();
 
+async function originOperationAuthority(app, pullRequest) {
+  if (app.contributionMode !== 'upstream') return {};
+  const { pinAppForkOperation } = await import('../../services/managedAppRepositories.js');
+  const pin = await pinAppForkOperation(app);
+  const parsed = parsePullRequestUrl(pullRequest.url);
+  if (!parsed || pin.contributionTargetAtQueue.originRepo.toLowerCase() !== `${parsed.host}/${parsed.owner}/${parsed.repo}`.toLowerCase()) {
+    throw new ServerError('The verified fork changed. Refresh the list.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
+  }
+  return pin;
+}
+
 // Any write under an app's pull requests (resolve, review, merge...) changes
 // what the cross-app batch read may serve, so drop its cached list once the
 // response is out.
@@ -224,13 +235,16 @@ export async function listWithActionState(app, {
 // The one spelling of "this row is still open", shared by every route that
 // re-reads the open set before acting on a single request — the message and
 // code would otherwise drift across three doors with nothing catching it.
-function findOpenPullRequest(result, number) {
+function findOpenPullRequest(result, number, expectedPullRequestUrl) {
   const pullRequest = (result.pullRequests || []).find(candidate => candidate.number === number);
   if (!pullRequest) {
     throw new ServerError(`Open pull request or merge request #${number} was not found`, {
       status: 404,
       code: 'PULL_REQUEST_NOT_OPEN',
     });
+  }
+  if (expectedPullRequestUrl && pullRequest.url !== expectedPullRequestUrl) {
+    throw new ServerError('The pull request repository changed. Refresh the list.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
   }
   return pullRequest;
 }
@@ -283,7 +297,7 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
     });
   }
 
-  const pullRequest = findOpenPullRequest(result, number);
+  const pullRequest = findOpenPullRequest(result, number, runSettings.expectedPullRequestUrl);
   if (!pullRequest.url || !pullRequest.headBranch) {
     throw new ServerError(`Pull request or merge request #${number} has no usable forge URL or source branch`, {
       status: 502,
@@ -337,6 +351,7 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
     .filter(reviewer => reviewer !== 'copilot');
   const appLabel = String(app.name || app.id).replace(/\s+/g, ' ').trim();
   const title = String(pullRequest.title || '(untitled)').replace(/\s+/g, ' ').trim();
+  const forkAuthority = await originOperationAuthority(app, pullRequest);
   const originalTask = {
     id: `app-pr-${app.id}-${number}`,
     status: 'pending',
@@ -347,6 +362,7 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
     description: `Resolve and merge ${result.forge === 'gitlab' ? 'MR' : 'PR'} #${number} for ${appLabel}`,
     metadata: {
       app: app.id,
+      ...forkAuthority,
       reviewLoopPRTitle: `--- BEGIN UNTRUSTED FORGE PR TITLE ---\n${title}\n--- END UNTRUSTED FORGE PR TITLE ---`,
       // Read by spawnReviewLoopFollowUp below as the source task's pin — the
       // same `providerPins` inheritance every other follow-up gets, just seeded
@@ -416,7 +432,7 @@ router.post('/:id/pull-requests/:number/repair-resolution', loadApp, asyncHandle
   const settings = validateRequest(pullRequestRepairProposalSchema, req.body || {});
   const result = await listAppPullRequests(app, { interactive: true });
   throwForgeReadError(result);
-  const pullRequest = findOpenPullRequest(result, number);
+  const pullRequest = findOpenPullRequest(result, number, settings.expectedPullRequestUrl);
   if (pullRequest.headSha !== settings.expectedHeadSha) {
     throw new ServerError('The pull request head changed. Refresh the list and try again.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
   }
@@ -438,10 +454,10 @@ router.get('/:id/pull-requests/:number/repair-resolution', loadApp, asyncHandler
 router.post('/:id/pull-requests/:number/repair-proposal', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
   const { number } = validateRequest(pullRequestParamsSchema, req.params);
-  const { expectedHeadSha, provider, model, effort } = validateRequest(pullRequestRepairProposalSchema, req.body || {});
+  const { expectedHeadSha, provider, model, effort, expectedPullRequestUrl } = validateRequest(pullRequestRepairProposalSchema, req.body || {});
   const result = await listAppPullRequests(app, { interactive: true });
   throwForgeReadError(result);
-  const pullRequest = findOpenPullRequest(result, number);
+  const pullRequest = findOpenPullRequest(result, number, expectedPullRequestUrl);
   if (pullRequest.headSha !== expectedHeadSha) {
     throw new ServerError('The pull request head changed. Refresh the list and try again.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
   }
@@ -466,13 +482,13 @@ router.post('/:id/pull-requests/:number/apply-repair', loadApp, asyncHandler(asy
 router.post('/:id/pull-requests/:number/merge', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
   const { number } = validateRequest(pullRequestParamsSchema, req.params);
-  const { method = DEFAULT_MERGE_METHOD, deleteBranch = false, expectedHeadSha } =
+  const { method = DEFAULT_MERGE_METHOD, deleteBranch = false, expectedHeadSha, expectedPullRequestUrl } =
     validateRequest(pullRequestMergeSchema, req.body || {});
 
   const result = await listAppPullRequests(app, { interactive: true });
   throwForgeReadError(result);
 
-  const pullRequest = findOpenPullRequest(result, number);
+  const pullRequest = findOpenPullRequest(result, number, expectedPullRequestUrl);
   if (!isDirectlyMergeablePullRequest(pullRequest)) {
     throw new ServerError(`${result.forge === 'gitlab' ? 'Merge' : 'Pull'} request #${number} is a draft — mark it ready for review before merging`, {
       status: 409,
@@ -486,7 +502,7 @@ router.post('/:id/pull-requests/:number/merge', loadApp, asyncHandler(async (req
     });
   }
 
-  const merge = await mergeAppPullRequest(app, pullRequest, { method, deleteBranch, expectedHeadSha });
+  const merge = await mergeAppPullRequest(app, pullRequest, { method, deleteBranch, expectedHeadSha, ...(expectedPullRequestUrl ? { expectedPullRequestUrl } : {}) });
   if (!merge.ok) {
     if (merge.code === 'missing-scope') throw forgeScopeMissingError(merge);
     const refused = merge.code === 'method-not-allowed';
@@ -526,9 +542,9 @@ router.post('/:id/pull-requests/:number/review', loadApp, asyncHandler(async (re
   // public-review posture (see resolveAgentProviderAndModel) still gates the
   // provider to its own eligible set — an ineligible pin is dropped with a
   // warning rather than honored, same as any other pr-reviewer pin.
-  const { provider, model, effort } = validateRequest(pullRequestProviderOverrideSchema, req.body || {});
+  const { provider, model, effort, expectedPullRequestUrl } = validateRequest(pullRequestProviderOverrideSchema, req.body || {});
 
-  const queued = await queueTargetedPrReview(app, number, { provider, model, effort });
+  const queued = await queueTargetedPrReview(app, number, { provider, model, effort, ...(expectedPullRequestUrl ? { expectedPullRequestUrl } : {}) });
   if (queued.duplicate) {
     res.json({ appId: app.id, appName: app.name, number, reviewAction: queued.reviewAction, duplicate: true });
     return;
@@ -582,7 +598,7 @@ router.post('/:id/pull-requests/:number/do-review', loadApp, asyncHandler(async 
     );
   }
 
-  const pullRequest = findOpenPullRequest(result, number);
+  const pullRequest = findOpenPullRequest(result, number, runSettings.expectedPullRequestUrl);
   if (!isDoReviewablePullRequest(result, pullRequest)) {
     throw new ServerError(`Pull request #${number} has no usable forge URL`, {
       status: 502,
@@ -619,10 +635,12 @@ router.post('/:id/pull-requests/:number/do-review', loadApp, asyncHandler(async 
       status: 409, code: 'PULL_REQUEST_DELIVERY_IN_PROGRESS',
     });
   }
+  const forkAuthority = await originOperationAuthority(app, pullRequest);
   const queued = await spawnPrDoReviewTask({
     app,
     pullRequest,
     repoFullName: result.fullName,
+    ...(forkAuthority.contributionTargetAtQueue ? { forkAuthority } : {}),
     provider,
     model,
     effort,
@@ -648,6 +666,19 @@ router.post('/:id/pull-requests/:number/do-review', loadApp, asyncHandler(async 
     // toast builder reads both actions the same way.
     started: queued.dispatch.started,
     queueReason: queued.dispatch.reason,
+  });
+}));
+
+// Upstream rows use their verified canonical repository; no local merge or
+// resolve action can accidentally be attached to an identical fork PR number.
+router.get('/:id/upstream-pull-requests', loadApp, asyncHandler(async (req, res) => {
+  const app = req.loadedApp;
+  const result = await listAppPullRequests(app, { interactive: true, repositoryScope: 'upstream' });
+  res.json({
+    appId: app.id, appName: app.name, repositoryScope: 'upstream', ...result,
+    pullRequests: (result.pullRequests || []).map(pr => ({
+      ...pr, reviewEligible: false, doReviewEligible: false, resolveEligible: false, mergeEligible: false, repairProposalEligible: false,
+    })),
   });
 }));
 

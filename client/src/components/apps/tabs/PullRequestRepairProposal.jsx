@@ -7,7 +7,7 @@ import RunActionButton from './RunActionButton';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import toast from '../../ui/Toast';
 
-export default function PullRequestRepairProposal({ appId, pullRequest, providerSettings, onApplied }) {
+export default function PullRequestRepairProposal({ appId, pullRequest, providerSettings, repositoryScope, onApplied }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [report, setReport] = useState(null);
@@ -30,6 +30,7 @@ export default function PullRequestRepairProposal({ appId, pullRequest, provider
     setError('');
     const result = await startAppPullRequestResolution(appId, pullRequest.number, {
       ...providerSettings, expectedHeadSha: pullRequest.headSha,
+      ...(repositoryScope === 'origin' ? { expectedPullRequestUrl: pullRequest.url } : {}),
     }).catch(err => { setError(err?.message || 'Could not queue screened resolution.'); return null; });
     setStarting(false);
     if (result) setLocalResolution(result);
@@ -44,6 +45,7 @@ export default function PullRequestRepairProposal({ appId, pullRequest, provider
     const result = await proposeAppPullRequestRepair(appId, pullRequest.number, {
       ...providerSettings,
       expectedHeadSha: pullRequest.headSha,
+      ...(repositoryScope === 'origin' ? { expectedPullRequestUrl: pullRequest.url } : {}),
     }).catch(err => {
       setError(err?.message || 'Could not prepare a repair proposal.');
       return null;

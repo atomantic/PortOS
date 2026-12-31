@@ -615,3 +615,41 @@ async function mergeForkIntoRuntimeBranch(origin, source, target, options) {
     );
   }
 }
+
+/** A one-run choice to work on the verified writable fork, not a change to its upstream policy. */
+export async function pinAppForkOperation(app) {
+  const target = await resolveAppContributionTarget(app);
+  if (!target) throw new ServerError('This app is not configured for upstream contributions.', { status: 409, code: 'CONTRIBUTION_TARGET_UNVERIFIED' });
+  return {
+    contributionModeAtQueue: 'origin',
+    contributionTargetAtQueue: {
+      originRepo: target.origin.repoSpec,
+      upstreamRepo: target.upstream.repoSpec,
+      originId: target.origin.repositoryId,
+      upstreamId: target.upstream.repositoryId,
+      baseBranch: target.upstream.branch,
+      originBranch: target.origin.branch,
+    },
+  };
+}
+
+export function isPinnedForkOperation(metadata) {
+  return metadata?.contributionModeAtQueue === 'origin' && metadata.contributionTargetAtQueue != null;
+}
+
+/** Revalidate immutable fork authority before selecting an origin-only app view. */
+export async function resolvePinnedForkOperationApp(app, metadata, repoPath = app?.repoPath) {
+  if (!isPinnedForkOperation(metadata)) return app;
+  if (metadata.contributionAuthorityConflict || metadata.contributionExecution || metadata.contributionFollowUp) {
+    throw new ServerError('Fork operation authority conflicts with an upstream contribution. Requeue the operation.', { status: 409, code: 'CONTRIBUTION_TARGET_UNVERIFIED' });
+  }
+  const target = await resolveAppContributionTarget(app, { repoPath });
+  const pin = metadata.contributionTargetAtQueue;
+  if (!target || target.origin.repoSpec.toLowerCase() !== pin.originRepo?.toLowerCase()
+    || target.upstream.repoSpec.toLowerCase() !== pin.upstreamRepo?.toLowerCase()
+    || target.origin.repositoryId !== pin.originId || target.upstream.repositoryId !== pin.upstreamId
+    || target.origin.branch !== pin.originBranch || target.upstream.branch !== pin.baseBranch) {
+    throw new ServerError('The verified fork or upstream changed. Requeue the operation for the intended repository.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
+  }
+  return { ...app, contributionMode: 'origin', workTracker: 'github' };
+}

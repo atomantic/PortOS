@@ -35,6 +35,8 @@ vi.mock('../../ThemeContext', () => ({
 
 vi.mock('../../../services/apiApps.js', () => ({
   getAppIssues: vi.fn(),
+  getAppForkIssues: vi.fn(),
+  getAppUpstreamIssues: vi.fn(),
   getAppClaimReviewers: vi.fn(),
 }));
 vi.mock('../../../services/apiBrainThreads.js', () => ({
@@ -54,7 +56,7 @@ vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
   getInstanceFeatures: vi.fn(() => Promise.reject(new Error('features unavailable'))),
 }));
 
-import { getAppIssues, getAppClaimReviewers } from '../../../services/apiApps.js';
+import { getAppIssues, getAppForkIssues, getAppUpstreamIssues, getAppClaimReviewers } from '../../../services/apiApps.js';
 import { createSlashdoTask } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { syncGithubThreads } from '../../../services/apiBrainThreads.js';
@@ -119,6 +121,26 @@ afterEach(() => {
 });
 
 describe('IssuesTab', () => {
+  it('keeps identical issue numbers in separate repository scopes and sends explicit authority', async () => {
+    const fork = { ...ISSUE, title: 'Fork issue', url: 'https://github.com/acme/fork/issues/42' };
+    getAppForkIssues.mockResolvedValue(okPayload([fork]));
+    getAppUpstreamIssues.mockResolvedValue(okPayload([ISSUE]));
+    render(<MemoryRouter>
+      <section aria-label="Upstream"><IssuesTab appId="app-1" appName="Widget" repositoryScope="upstream" /></section>
+      <section aria-label="Fork"><IssuesTab appId="app-1" appName="Widget" repositoryScope="origin" /></section>
+    </MemoryRouter>);
+    const forkSection = within(screen.getByRole('region', { name: 'Fork' }));
+    const upstreamSection = within(screen.getByRole('region', { name: 'Upstream' }));
+    expect(await forkSection.findByText('Fork issue')).toBeInTheDocument();
+    expect(await upstreamSection.findByText(ISSUE.title)).toBeInTheDocument();
+    fireEvent.click(await forkSection.findByRole('button', { name: /Claim/ }));
+    await waitFor(() => expect(createSlashdoTask).toHaveBeenCalledWith('next', 'app-1',
+      expect.objectContaining({ target: '42', repositoryScope: 'origin', expectedIssueUrl: fork.url }), { silent: true }));
+    fireEvent.click(await upstreamSection.findByRole('button', { name: /Claim/ }));
+    await waitFor(() => expect(createSlashdoTask).toHaveBeenCalledWith('next', 'app-1',
+      expect.objectContaining({ target: '42', repositoryScope: 'upstream', expectedIssueUrl: ISSUE.url }), { silent: true }));
+  });
+
   it('offers one-click reset after issue filters hide every result', async () => {
     await renderTab();
     const search = screen.getByRole('searchbox', { name: 'Filter issues' });

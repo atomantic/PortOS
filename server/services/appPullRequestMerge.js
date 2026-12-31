@@ -14,6 +14,7 @@
 import { execGh } from './github/github.js';
 import { execGlab } from './gitlab.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
+import { parsePullRequestUrl } from '../lib/gitForge.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';
 import { PROTECTED_BRANCHES } from '../lib/gitArgs.js';
 import { forgeMissingScopesOf } from '../lib/forgeAccessErrors.js';
@@ -185,7 +186,7 @@ export async function runForgeMerge({ cwd, env, forge, repoSpec = null, number, 
  * @param {string} [options.expectedHeadSha] - head supplied by a caller that requires an exact revision
  * @returns {Promise<{ok:boolean, code?:string, error?:string, scopes?:string[], host?:string|null, method?:string, deletedBranch?:boolean}>}
  */
-export async function mergeAppPullRequest(app, pullRequest, { method = DEFAULT_MERGE_METHOD, deleteBranch = false, expectedHeadSha } = {}) {
+export async function mergeAppPullRequest(app, pullRequest, { method = DEFAULT_MERGE_METHOD, deleteBranch = false, expectedHeadSha, expectedPullRequestUrl } = {}) {
   if (!MERGE_METHODS.includes(method)) {
     return { ok: false, code: 'invalid-method', error: `Unsupported merge method '${method}'` };
   }
@@ -198,6 +199,15 @@ export async function mergeAppPullRequest(app, pullRequest, { method = DEFAULT_M
   }
   if (target.forge !== 'gitlab' && !target.repoSpec) {
     return { ok: false, code: 'unsupported-forge', error: "This app's GitHub origin could not be resolved to an OWNER/REPO" };
+  }
+
+  if (expectedPullRequestUrl) {
+    const parsed = parsePullRequestUrl(expectedPullRequestUrl);
+    if (!parsed || expectedPullRequestUrl !== pullRequest.url
+      || parsed.host.toLowerCase() !== (target.webHost || target.apiHost).toLowerCase()
+      || `${parsed.owner}/${parsed.repo}`.toLowerCase() !== target.fullName?.toLowerCase()) {
+      return { ok: false, code: 'repository-changed', error: 'The pull request repository changed. Refresh the list.' };
+    }
   }
 
   // Same owner-pinned gh environment the listing uses: an app whose repo belongs

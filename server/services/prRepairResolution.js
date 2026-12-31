@@ -48,13 +48,23 @@ export async function startPrRepairResolution({ app, result, pullRequest, expect
   const parsed = parsePullRequestUrl(pullRequest.url);
   if (!parsed || parsed.number !== pullRequest.number || `${parsed.owner}/${parsed.repo}`.toLowerCase() !== result.fullName?.toLowerCase()
     || result.forge !== 'github' || pullRequest.headSha !== expectedHeadSha || !/^[a-f0-9]{40}$/.test(expectedHeadSha)
-    || app.contributionMode && app.contributionMode !== 'origin' || !needsPrRepair(pullRequest)) {
+    || app.contributionMode && !['origin', 'upstream'].includes(app.contributionMode) || !needsPrRepair(pullRequest)) {
     throw new ServerError('The repair target or head changed. Refresh the request.', { status: 409, code: 'PR_REPAIR_RESOLUTION_CHANGED' });
+  }
+  // The app's PRs/MRs actions target only its origin. A contribution app may
+  // explicitly repair a fork PR after a fresh repository identity check.
+  let forkAuthority;
+  if (app.contributionMode === 'upstream') {
+    const { pinAppForkOperation } = await import('./managedAppRepositories.js');
+    forkAuthority = await pinAppForkOperation(app);
+    if (forkAuthority.contributionTargetAtQueue.originRepo.toLowerCase() !== `${parsed.host}/${parsed.owner}/${parsed.repo}`.toLowerCase()) {
+      throw new ServerError('The verified fork changed. Refresh the request.', { status: 409, code: 'PR_REPAIR_RESOLUTION_CHANGED' });
+    }
   }
   const ownerInstanceId = await d.getInstanceId();
   if (!ownerInstanceId) throw new ServerError('The local instance identity is unavailable.', { status: 503, code: 'PR_REPAIR_UNAVAILABLE' });
   const record = { id: randomUUID(), ownerInstanceId, number: pullRequest.number, repo: result.fullName, host: parsed.host,
-    head: expectedHeadSha, identity: requestIdentity(pullRequest), scope: scope(app),
+    head: expectedHeadSha, identity: requestIdentity(pullRequest), scope: scope(app), ...(forkAuthority ? { forkAuthority } : {}),
     provider, model, effort, status: 'queued', attempts: 0, expectedChecks: checkNames(pullRequest), createdAt: now(), updatedAt: now(),
     message: 'Queued screened repair of the exact PR head.' };
   let selected = record;
@@ -108,6 +118,13 @@ export async function advancePrRepairResolution(appId, number, deps = {}) {
     record = repairResolutionFor(app, number);
     if (!record || !ACTIVE.has(record.status) || record.ownerInstanceId !== await d.getInstanceId()) return;
     if (record.scope !== scope(app)) return await hold('The managed repository or forge account changed. Start a fresh resolution.');
+    if (app.contributionMode === 'upstream') {
+      if (!record.forkAuthority) return await hold('Fork repair authority is missing. Start a fresh resolution.');
+      const { resolvePinnedForkOperationApp } = await import('./managedAppRepositories.js');
+      if (!(await resolvePinnedForkOperationApp(app, record.forkAuthority).catch(() => null))) {
+        return await hold('The verified fork changed. Start a fresh resolution.');
+      }
+    }
     if (record.status === 'publishing') return await hold('A previous publication may have completed. Refresh and verify the PR before starting a new resolution; nothing was retried.');
     if (Date.now() - Date.parse(record.createdAt) > REPAIR_MAX_AGE_MS) return await hold('The repair authorization expired while waiting for the forge. Start a fresh resolution.');
     const row = await currentRow(d, app, record);

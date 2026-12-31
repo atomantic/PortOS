@@ -6,12 +6,17 @@ import issueRoutes from './issues.js';
 vi.mock('../../services/apps.js', () => ({
   getAppById: vi.fn(),
 }));
+vi.mock('../../services/managedAppRepositories.js', () => ({
+  pinAppForkOperation: vi.fn(),
+  resolvePinnedForkOperationApp: vi.fn(),
+}));
 vi.mock('../../services/appIssues.js', () => ({
   listAppIssues: vi.fn(),
 }));
 
 import * as appsService from '../../services/apps.js';
 import { listAppIssues } from '../../services/appIssues.js';
+import { pinAppForkOperation, resolvePinnedForkOperationApp } from '../../services/managedAppRepositories.js';
 
 describe('GET /api/apps/:id/issues', () => {
   let app;
@@ -47,6 +52,28 @@ describe('GET /api/apps/:id/issues', () => {
       transient: false,
     });
     expect(response.body.issues).toHaveLength(1);
+  });
+
+  it('lists fork and upstream independently while preserving saved upstream authority', async () => {
+    const selected = { id: 'app-001', name: 'Widget', repoPath: '/repo', contributionMode: 'upstream' };
+    const scoped = { ...selected, contributionMode: 'origin' };
+    appsService.getAppById.mockResolvedValue(selected);
+    const pin = { contributionModeAtQueue: 'origin' };
+    pinAppForkOperation.mockResolvedValue(pin);
+    resolvePinnedForkOperationApp.mockResolvedValue(scoped);
+    listAppIssues.mockImplementation(async a => ({ fullName: a.contributionMode === 'origin' ? 'acme/fork' : 'acme/upstream', issues: [{ number: 42 }] }));
+    const origin = await request(app).get('/api/apps/app-001/fork-issues');
+    const upstream = await request(app).get('/api/apps/app-001/upstream-issues');
+    expect(origin.body).toMatchObject({ repositoryScope: 'origin', fullName: 'acme/fork' });
+    expect(upstream.body).toMatchObject({ repositoryScope: 'upstream', fullName: 'acme/upstream' });
+    expect(resolvePinnedForkOperationApp).toHaveBeenCalledWith(selected, pin);
+    expect(selected.contributionMode).toBe('upstream');
+  });
+
+  it('rejects explicit upstream listing after the contribution policy changes', async () => {
+    const response = await request(app).get('/api/apps/app-001/upstream-issues');
+    expect(response.status).toBe(409);
+    expect(listAppIssues).not.toHaveBeenCalled();
   });
 
   it('surfaces the transient sentinel verbatim rather than flattening it to an empty list', async () => {

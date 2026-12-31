@@ -95,7 +95,7 @@ export function reviewActionFor(pullRequest, tasks, requests, appId) {
  * when a run for this request is already in flight, else `{ duplicate: false,
  * request }`. Throws a ServerError with a status the route returns as is.
  */
-export async function queueTargetedPrReview(app, number, { provider, model, effort, origin, expectedHeadSha } = {}) {
+export async function queueTargetedPrReview(app, number, { provider, model, effort, origin, expectedHeadSha, expectedPullRequestUrl } = {}) {
   const target = await listExternalOpenPullRequests(app);
   if (!target.ok) {
     throw new ServerError('Could not read the reviewable pull requests for this app', {
@@ -121,6 +121,7 @@ export async function queueTargetedPrReview(app, number, { provider, model, effo
     );
   }
 
+  if (expectedPullRequestUrl && pullRequest.url !== expectedPullRequestUrl) throw new ServerError('The pull request repository changed. Refresh the list.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
   if (expectedHeadSha && pullRequest.headRefOid !== expectedHeadSha) {
     throw new ServerError('The repaired PR head changed before its new review could be queued.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
   }
