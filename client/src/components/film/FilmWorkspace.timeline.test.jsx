@@ -328,4 +328,48 @@ describe('Film timeline editing (#24805)', () => {
     expect(onView).not.toHaveBeenCalled();
     toastError.mockReset();
   });
+
+  it('fences Open in Script recovery toasts for shifted positional targets and missing named targets', () => {
+    const original = 'INT. FIRST\n\nFirst.\n\nINT. SECOND\n\nOriginal target.';
+    const { onView, update } = mount(original, { saving: true });
+    expect(filmScript(original).scenes[1]).toMatchObject({ sceneId: 'auto-2', action: 'Original target.' });
+
+    // With saving=true, splitting provisional auto-2 falls back to Open in Script.
+    timeline.props.onSplitShot('auto-2', 12);
+    expect(toastError).toHaveBeenCalledTimes(1);
+    const [renderPositionalOpen] = toastError.mock.calls[0];
+    const positionalView = render(renderPositionalOpen({ id: 'positional-open-toast' }));
+
+    // Inserting a preceding scene shifts auto-2 onto "First."; clicking the old toast must NOT navigate to unrelated auto-2.
+    const withPrecedingScene = `INT. ZERO\n\nZero.\n\n${original}`;
+    expect(filmScript(withPrecedingScene).scenes[1]).toMatchObject({ sceneId: 'auto-2', action: 'First.' });
+    update(withPrecedingScene, { saving: true });
+    fireEvent.click(within(positionalView.container).getByRole('button', { name: 'Open in Script' }));
+    expect(onView).not.toHaveBeenCalled();
+
+    // When the script body still matches the captured snapshot, Open in Script navigates to auto-2.
+    update(original, { saving: true });
+    fireEvent.click(within(positionalView.container).getByRole('button', { name: 'Open in Script' }));
+    expect(onView).toHaveBeenCalledWith('auto-2', true);
+
+    // Named target: safe iff the named shot still exists in the live script.
+    const crossScenes = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n\nINT. HALL\n\n[[SHOT b 6s]]\nTwo.';
+    onView.mockClear();
+    toastError.mockClear();
+    update(crossScenes, { saving: false });
+    timeline.props.onReorder(0, 1);
+    const [renderNamedOpen] = toastError.mock.calls[0];
+    const namedView = render(renderNamedOpen({ id: 'named-open-toast' }));
+
+    // Inserting a preceding scene keeps named shot "a" valid -> navigation succeeds.
+    update(`INT. INTRO\n\n[[SHOT intro 3s]]\nZero.\n\n${crossScenes}`, { saving: false });
+    fireEvent.click(within(namedView.container).getByRole('button', { name: 'Open in Script' }));
+    expect(onView).toHaveBeenCalledWith('a', true);
+
+    // Removing named shot "a" fences out navigation.
+    onView.mockClear();
+    update('INT. HALL\n\n[[SHOT b 6s]]\nTwo.', { saving: false });
+    fireEvent.click(within(namedView.container).getByRole('button', { name: 'Open in Script' }));
+    expect(onView).not.toHaveBeenCalled();
+  });
 });

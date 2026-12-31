@@ -60,7 +60,7 @@ import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
 import { approveFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, promoteFilmShot, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmStartStill, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
-import { toastFilmRecoveryError } from './filmRecoveryToast.jsx';
+import { filmOpenScriptRecoveryAction, toastFilmRecoveryError } from './filmRecoveryToast.jsx';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 
@@ -208,6 +208,11 @@ export default function FilmWorkspace({
   ];
   const openShotInScript = (targetId) => {
     setEditorSection(null);
+    if (targetId == null) {
+      setEditRequest(null);
+      script(undefined);
+      return;
+    }
     editShot(targetId);
   };
   const recoveryLiveRef = useRef(null);
@@ -250,20 +255,24 @@ export default function FilmWorkspace({
     if (fence && (snapshotWorkId !== fence.expectedWorkId || snapshotDraftId !== fence.expectedDraftId)) {
       return null;
     }
-    const bodyUnchanged = !fence || snapshotBody === fence.expectedBody;
+    const expectedBody = fence ? fence.expectedBody : snapshotBody;
+    const bodyUnchanged = snapshotBody === expectedBody;
     const current = targetId ? filmScript(snapshotBody).scenes.find((item) => item.sceneId === targetId) : null;
     if (bodyUnchanged && current?.estimated && live.canPromote) {
       const expected = { expectedBody: snapshotBody, expectedWorkId: snapshotWorkId, expectedDraftId: snapshotDraftId };
       return { label: 'Name this shot', onClick: () => promoteShot(targetId, expected) };
     }
-    return {
-      label: 'Open in Script',
-      onClick: () => {
+    return filmOpenScriptRecoveryAction({
+      targetId,
+      snapshotBody,
+      expectedBody,
+      getBody: () => bodyRef.current,
+      isCurrentContext: () => {
         const currentLive = recoveryLiveRef.current;
-        if (!mounted.current || currentLive.workId !== snapshotWorkId || currentLive.activeDraftId !== snapshotDraftId) return;
-        currentLive.openShotInScript(targetId);
+        return mounted.current && currentLive.workId === snapshotWorkId && currentLive.activeDraftId === snapshotDraftId;
       },
-    };
+      onOpenScript: (id) => recoveryLiveRef.current.openShotInScript(id),
+    });
   };
 
   // Merge persisted film look + per-shot looks & start/mid/end shot effects onto the screenplay scenes.

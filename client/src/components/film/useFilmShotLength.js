@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FILM_MAX_SHOT_SEC, FILM_MIN_SHOT_SEC, filmScript, moveFilmShotCut, setFilmShotLength } from '../../lib/filmScript.js';
 import useMounted from '../../hooks/useMounted.js';
 import toast from '../ui/Toast';
-import { toastFilmRecoveryError } from './filmRecoveryToast.jsx';
+import { filmOpenScriptRecoveryAction, toastFilmRecoveryError } from './filmRecoveryToast.jsx';
 
 /** The `shotLength` prop of the shot studio controls, or null when the script cannot be edited. */
 export default function useFilmShotLength({
@@ -66,14 +66,13 @@ export default function useFilmShotLength({
             },
           }
           : liveRef.current.onOpenScript
-            ? {
-              label: 'Open in Script',
-              onClick: () => {
-                const live = liveRef.current;
-                if (!mounted.current || live.draftKey !== snapshotDraftKey) return;
-                live.onOpenScript?.(sceneId);
-              },
-            }
+            ? filmOpenScriptRecoveryAction({
+              targetId: sceneId,
+              snapshotBody,
+              getBody: () => bodyRef.current,
+              isCurrentContext: () => mounted.current && liveRef.current.draftKey === snapshotDraftKey,
+              onOpenScript: (id) => liveRef.current.onOpenScript?.(id),
+            })
             : null;
         const toastId = toastFilmRecoveryError(message, action);
         if (toastId) recoveryToastIdsRef.current.add(toastId);

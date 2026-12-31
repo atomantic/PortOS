@@ -1,6 +1,62 @@
 // Plain-language Film Studio error toasts with one-click recovery actions (Name this shot / Open in Script).
 
+import { filmScript, isProvisionalFilmShotId } from '../../lib/filmScript.js';
 import toast from '../ui/Toast';
+
+/**
+ * Build a fenced "Open in Script" / "Open Script" recovery toast action.
+ * Positional (`auto-N` / `estimated`) targets require an unchanged body and matching live shot identity;
+ * named targets require the shot to still exist as a non-provisional shot. Stale async or missing targets
+ * fall back to opening Script generically (`onOpenScript(undefined)`).
+ */
+export function filmOpenScriptRecoveryAction({
+  targetId,
+  snapshotBody,
+  expectedBody = snapshotBody,
+  getBody,
+  isCurrentContext,
+  onOpenScript,
+}) {
+  if (!onOpenScript) return null;
+  const bodyUnchanged = snapshotBody === expectedBody;
+  const current = targetId ? filmScript(snapshotBody).scenes.find((item) => item.sceneId === targetId) : null;
+  const positional = Boolean(current?.estimated) || (typeof targetId === 'string' && isProvisionalFilmShotId(targetId));
+
+  if (positional && bodyUnchanged && current) {
+    const { sourceStart, sourceEnd } = current;
+    return {
+      label: 'Open in Script',
+      onClick: () => {
+        if (!isCurrentContext()) return;
+        const liveBody = getBody();
+        if (liveBody !== expectedBody) return;
+        const liveTarget = filmScript(liveBody).scenes.find((item) => item.sceneId === targetId);
+        if (!liveTarget?.estimated || liveTarget.sourceStart !== sourceStart || liveTarget.sourceEnd !== sourceEnd) return;
+        onOpenScript(targetId);
+      },
+    };
+  }
+
+  if (!positional && targetId && current && !current.estimated) {
+    return {
+      label: 'Open in Script',
+      onClick: () => {
+        if (!isCurrentContext()) return;
+        const liveTarget = filmScript(getBody()).scenes.find((item) => item.sceneId === targetId && !item.estimated);
+        if (!liveTarget) return;
+        onOpenScript(targetId);
+      },
+    };
+  }
+
+  return {
+    label: 'Open Script',
+    onClick: () => {
+      if (!isCurrentContext()) return;
+      onOpenScript(undefined);
+    },
+  };
+}
 
 /**
  * Show a plain-language Film Studio error toast. When `action` (`{ label, onClick }`) is provided,
