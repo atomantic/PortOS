@@ -32,12 +32,16 @@ export default function StitchReportingCard() {
   const [reportConfigOpen, setReportConfigOpen] = useState(false);
   const [connectionCheck, setConnectionCheck] = useState(null);
   const [manualId, setManualId] = useState('');
-  const [choice, setChoice] = useState('');
+  const [choiceState, setChoiceState] = useState({ authSource: null, id: '' });
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
 
-  const signedIn = (status?.auth?.source || 'none') !== 'none';
+  const authSource = status?.auth?.source || 'none';
+  const signedIn = authSource !== 'none';
   const showReportConfig = reportConfigOpen || Boolean(status?.workspaceId);
+  const authSourceRef = useRef(authSource);
+  authSourceRef.current = authSource;
+  const prevAuthSourceRef = useRef(authSource);
 
   const refresh = useCallback(() => {
     if (refreshingRef.current) return Promise.resolve();
@@ -64,6 +68,13 @@ export default function StitchReportingCard() {
     return () => window.removeEventListener('focus', onFocus);
   }, [status?.enabled, signedIn, refresh]);
 
+  // Key workspace discovery to authSource so switching credentials while staying signed in
+  // (e.g. clearing a saved settings API key and falling back to CLI auth) reloads workspaces.
+  const fetchWorkspaces = useCallback(
+    () => (authSource === 'none' ? Promise.resolve([]) : fetchStitchWorkspaces()),
+    [authSource],
+  );
+
   // Once signed in and reporting configuration is open, list the workspaces.
   // A lone workspace is only preselected: where this install's metrics go is the owner's explicit choice.
   const {
@@ -71,10 +82,32 @@ export default function StitchReportingCard() {
     state: workspacesState,
     error: workspacesError,
     retry: retryWorkspaces,
-    setItems: setWorkspaces,
-  } = useListResource(fetchStitchWorkspaces, {
+    hydrate: hydrateWorkspaces,
+  } = useListResource(fetchWorkspaces, {
     enabled: Boolean(status?.enabled && signedIn && showReportConfig),
   });
+
+  // Reconcile unsaved dropdown choice when auth source changes or the refreshed workspace list
+  // no longer contains the previously chosen id.
+  useEffect(() => {
+    if (!choiceState.id) return;
+    if (choiceState.authSource !== authSource) {
+      setChoiceState({ authSource: null, id: '' });
+      return;
+    }
+    if (workspacesState === 'ready'
+      && !listed.some((item) => item.id === choiceState.id)
+      && choiceState.id !== status?.workspaceId) {
+      setChoiceState({ authSource: null, id: '' });
+    }
+  }, [choiceState, authSource, workspacesState, listed, status?.workspaceId]);
+
+  useEffect(() => {
+    if (prevAuthSourceRef.current !== authSource) {
+      prevAuthSourceRef.current = authSource;
+      setManualId('');
+    }
+  }, [authSource]);
 
   if (!status) return null;
   if (status.unreadable) {
@@ -131,13 +164,14 @@ export default function StitchReportingCard() {
 
   const checkConnection = () => {
     setConnectionCheck(null);
+    const checkAuthSource = status.auth.source;
     return run('connection', () => getStitchWorkspaces({ silent: true }).then(({ workspaces: list, complete }) => {
       if (!Array.isArray(list)) throw new Error('Stitch returned an incomplete workspace list. Try again.');
-      if (showReportConfig) setWorkspaces(list);
-      setConnectionCheck({ authSource: status.auth.source, complete: complete === true });
+      if (showReportConfig && authSourceRef.current === checkAuthSource) hydrateWorkspaces(list);
+      setConnectionCheck({ authSource: checkAuthSource, complete: complete === true });
       return null;
     }).catch(err => {
-      setConnectionCheck({ authSource: status.auth.source, error: err?.message || 'Could not verify Stitch connection.' });
+      setConnectionCheck({ authSource: checkAuthSource, error: err?.message || 'Could not verify Stitch connection.' });
       return null;
     }));
   };
@@ -147,10 +181,18 @@ export default function StitchReportingCard() {
     return run('key', () => saveCredential('stitch', '', { silent: true }).then(() => getStitchReporting({ silent: true })));
   };
 
+  const setChoice = (id) => setChoiceState(id ? { authSource, id } : { authSource: null, id: '' });
   const chooseWorkspace = (id) => run('workspace', () => saveStitchWorkspace(id || null, { silent: true }));
   const savedListed = listed.some((item) => item.id === status.workspaceId);
-  const preselected = !status.workspaceId && listed.length === 1 ? listed[0].id : '';
-  const picked = choice || status.workspaceId || preselected;
+  const rawChoice = choiceState.authSource === authSource ? choiceState.id : '';
+  const validChoice = signedIn && workspacesState === 'ready' && rawChoice
+    && (listed.some((item) => item.id === rawChoice) || rawChoice === status.workspaceId)
+    ? rawChoice
+    : '';
+  const preselected = signedIn && workspacesState === 'ready' && !status.workspaceId && listed.length === 1
+    ? listed[0].id
+    : '';
+  const picked = validChoice || status.workspaceId || preselected;
   const unsavedChoice = Boolean(picked) && picked !== status.workspaceId;
   const showManual = signedIn && workspacesState === 'ready' && listed.length === 0;
 

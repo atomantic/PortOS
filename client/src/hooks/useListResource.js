@@ -1,6 +1,6 @@
 /**
  * `useListResource(fetcher, { enabled })` → `{ items, state: 'loading'|'ready'|'error', error, retry,
- * setItems }` — one list read whose failure stays distinct from an empty result.
+ * setItems, hydrate }` — one list read whose failure stays distinct from an empty result.
  *
  * A superseded response is dropped. `fetcher` must be referentially stable. Use when: Any picker or
  * list section fed by one list fetch (LoRA library, track library, model catalog) — render
@@ -15,7 +15,7 @@ const LOADING = Object.freeze({ items: [], state: 'loading', error: null });
 /**
  * A list read that never collapses "failed" into "empty".
  *
- * Returns `{ items, state, error, retry, setItems }` where `state` is
+ * Returns `{ items, state, error, retry, setItems, hydrate }` where `state` is
  * `'loading' | 'ready' | 'error'`. `items` defaults to `[]` while loading and after a
  * failure so consumers that only read the array keep working, but a picker
  * gates its "you have none" copy on `state === 'ready'` and renders
@@ -26,8 +26,11 @@ const LOADING = Object.freeze({ items: [], state: 'loading', error: null });
  * `useCallback`); it re-runs when its identity changes and on `retry()`, and
  * a response from a superseded run is dropped. `enabled: false` holds the
  * resource at `'loading'` without a request. `setItems` applies a local
- * mutation (an import appending a row) without a refetch. `retainOnRetry`
- * keeps the previous items when reloading the same fetcher.
+ * mutation (or optimistic rollback) without a refetch and schedules a reread
+ * when landing during a `retainOnRetry` reload. `hydrate` applies an
+ * authoritative list fetched elsewhere, marking `'ready'` and dropping any
+ * in-flight load without rereading. `retainOnRetry` keeps the previous items
+ * when reloading the same fetcher.
  */
 export default function useListResource(fetcher, { enabled = true, retainOnRetry = false } = {}) {
   const [resource, setResource] = useState(LOADING);
@@ -66,19 +69,23 @@ export default function useListResource(fetcher, { enabled = true, retainOnRetry
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   // A local mutation landing while a retained reload is in flight would otherwise be
   // overwritten by that reload's older answer: drop it and read again from the mutation.
-  // A direct array replacement (hydrating from another fetch) marks the resource ready
-  // and supersedes any in-flight load.
   const setItems = useCallback((update) => {
-    const isReplacement = typeof update !== 'function';
     const reloading = retainOnRetry && resourceRef.current.state === 'loading';
-    if (reloading || (isReplacement && resourceRef.current.state === 'loading')) generation.current += 1;
+    if (reloading) generation.current += 1;
     setResource((prev) => ({
       ...prev,
-      ...(reloading || isReplacement ? { state: 'ready', error: null } : {}),
-      items: isReplacement ? (Array.isArray(update) ? update : []) : update(prev.items),
+      ...(reloading ? { state: 'ready', error: null } : {}),
+      items: typeof update === 'function' ? update(prev.items) : update,
     }));
-    if (reloading && !isReplacement) setAttempt((n) => n + 1);
+    if (reloading) setAttempt((n) => n + 1);
   }, [retainOnRetry]);
 
-  return { ...resource, retry, setItems };
+  // Authoritative hydration from another fetch of the same resource: marks ready,
+  // clears any error, and supersedes any in-flight load without scheduling a reread.
+  const hydrate = useCallback((list) => {
+    generation.current += 1;
+    setResource({ items: Array.isArray(list) ? list : [], state: 'ready', error: null });
+  }, []);
+
+  return { ...resource, retry, setItems, hydrate };
 }
