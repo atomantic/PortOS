@@ -6,10 +6,10 @@ import { dataPath, ensureDir, listDirectoryByExtension, makePathResolver } from 
  * assets, travel with the install's data backup, and need no record graph or
  * search index until a retarget job references one.
  */
-export const CLIP_LIBRARY_DIR = dataPath('rigging', 'clips');
-export const CLIP_SOURCE_EXTENSIONS = ['.glb'];
+const CLIP_LIBRARY_DIR = dataPath('rigging', 'clips');
+const CLIP_SOURCE_EXTENSIONS = ['.glb'];
 
-export function clipSourceLabel(filename) {
+function clipSourceLabel(filename) {
   const name = basename(String(filename || ''));
   const extension = extname(name);
   return extension ? name.slice(0, -extension.length) : name;

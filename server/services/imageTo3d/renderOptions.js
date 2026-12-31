@@ -19,9 +19,9 @@ export function randomRenderSeed() {
 
 export const DEFAULT_DETAIL_TIER = 'auto';
 
-export const isValidDetailTier = (value) => DETAIL_TIERS.includes(value);
+const isValidDetailTier = (value) => DETAIL_TIERS.includes(value);
 
-export const isValidAlphaMode = (value) => ALPHA_MODES.includes(value);
+const isValidAlphaMode = (value) => ALPHA_MODES.includes(value);
 
 const intInRange = (value, min, max) => (
   Number.isInteger(value) && value >= min && value <= max

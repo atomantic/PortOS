@@ -67,7 +67,7 @@ import { reduceBoneMapping, SKELETON_BONE_MAPPINGS } from '../../lib/rigging/ske
 import { runRiggingWorker } from './workerProcess.js';
 
 /** Per-record directory holding every retarget run's published pair. */
-export const RETARGET_DIR_NAME = 'retarget';
+const RETARGET_DIR_NAME = 'retarget';
 export const RETARGETED_GLB_NAME = 'character.animated.glb';
 
 const WORKER_SCRIPT = join(import.meta.dirname, './retargetWorker.py');
@@ -104,7 +104,7 @@ export function retargetRunPaths({ recordDir, retargetId }) {
 }
 
 /** The served URL for a published retarget (static-mounted under `/data`). */
-export const retargetedAssetUrl = (modelId, retargetId) => `/data/image-to-3d/${modelId}/${RETARGET_DIR_NAME}/${retargetId}/${RETARGETED_GLB_NAME}`;
+const retargetedAssetUrl = (modelId, retargetId) => `/data/image-to-3d/${modelId}/${RETARGET_DIR_NAME}/${retargetId}/${RETARGETED_GLB_NAME}`;
 
 const retargetError = (message, code, extra = {}) => new ServerError(message, { status: 422, code, ...extra });
 

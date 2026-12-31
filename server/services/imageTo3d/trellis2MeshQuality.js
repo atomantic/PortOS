@@ -23,7 +23,7 @@ export const TRELLIS2_DECIMATION_HIGH = 1000000;
 /**
  * Per-run override range; the ceiling is the largest published Apple-Silicon result.
  */
-export const TRELLIS2_DECIMATION_MIN = 1;
+const TRELLIS2_DECIMATION_MIN = 1;
 export const TRELLIS2_DECIMATION_MAX = 8600000;
 
 /**

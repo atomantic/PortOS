@@ -25,7 +25,7 @@ import { retryWithBackoff } from '../../lib/retryWithBackoff.js';
 import { createLineReader } from '../../lib/streamLines.js';
 
 /** The one-liner the module probe runs; `find_spec` resolves without importing. */
-export const PYTHON_MODULE_PROBE_SOURCE = 'import importlib.util as u,json,sys;'
+const PYTHON_MODULE_PROBE_SOURCE = 'import importlib.util as u,json,sys;'
   + 'print(json.dumps({m: u.find_spec(m) is not None for m in sys.argv[1:]}))';
 
 /**
