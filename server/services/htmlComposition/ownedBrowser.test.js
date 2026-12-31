@@ -449,6 +449,21 @@ describe('owned composition capture browser lifecycle', () => {
     expect(vi.mocked(rm).mock.calls.some(([path]) => basename(String(path)).startsWith('pcb-'))).toBe(false);
   });
 
+  it('keeps server secrets out of the owned fallback browser environment', async () => {
+    vi.stubEnv('PORTOS_TEST_TEMP_ROOT', undefined);
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'fake-vault-key');
+    vi.stubEnv('PGPASSWORD', 'fake-pg-password');
+    vi.stubEnv('PORTOS_API_TOKEN', 'fake-api-token');
+    const owner = await launchCompositionBrowser();
+    const { env } = launch.spawn.mock.calls[0][2];
+    expect(env).not.toHaveProperty('PRIVACY_VAULT_KEY');
+    expect(env).not.toHaveProperty('PGPASSWORD');
+    expect(env).not.toHaveProperty('PORTOS_API_TOKEN');
+    expect(env.PATH).toBe(process.env.PATH);
+    expect(env.TMPDIR).toEqual(expect.stringContaining('pcb-'));
+    await owner.close();
+  });
+
   it('keeps the egress negative control on the pipe without a jail or network flags', async () => {
     answerHandshake();
     const owner = await launchCompositionBrowser({
