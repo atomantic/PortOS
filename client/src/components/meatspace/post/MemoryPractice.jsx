@@ -26,6 +26,78 @@ import { isRecallMatch, normalizeRecall, recallableWords, recallForms } from '..
 const VERDICT_REGION_PROPS = { role: 'status', 'aria-live': 'polite', tabIndex: -1 };
 const VERDICT_REGION_CLASS = 'outline-hidden';
 
+const onEnterSubmit = (onSubmit) => (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); onSubmit(); }
+};
+
+function ModeHeader({ title, onBack, onFinishEarly, status, titleClassName = 'text-lg font-bold text-white' }) {
+  return (
+    <div className="flex items-center gap-3">
+      <button type="button" aria-label="Back" onClick={onBack} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors">
+        <ChevronLeft size={20} />
+      </button>
+      <h2 className={titleClassName}>{title}</h2>
+      {(onFinishEarly || status) && (
+        <div className="flex items-center gap-3 ml-auto">
+          {onFinishEarly && <button type="button" onClick={onFinishEarly} className="port-btn port-btn-secondary px-2.5 py-1 text-xs">Finish &amp; save</button>}
+          {status && <span className="text-gray-500 text-sm">{status}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LineVerdict({ showResult, answer, expected }) {
+  return (
+    <div className="space-y-2">
+      <div className={`text-sm p-3 rounded ${showResult === 'correct' ? 'bg-port-success/10 text-port-success' : 'bg-port-error/10 text-port-error'}`}>
+        {showResult === 'correct' ? 'Correct!' : `Your answer: ${answer}`}
+      </div>
+      {showResult === 'wrong' && <div className="text-sm p-3 rounded bg-port-success/10 text-port-success">Expected: {expected}</div>}
+    </div>
+  );
+}
+
+function AnswerTextarea({ inputRef, value, onChange, onSubmit, placeholder }) {
+  return (
+    <textarea
+      aria-label="Your answer" ref={inputRef} value={value} rows={2} placeholder={placeholder}
+      onChange={e => onChange(e.target.value)} onKeyDown={onEnterSubmit(onSubmit)}
+      className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden resize-none"
+    />
+  );
+}
+
+function RecallSessionShell({
+  title, onBack, onFinishEarly, status, progress, subHeader, promptContent,
+  verdictRef, showResult, verdictContent, inputControl, nextLabel, onNext, onSubmit, checkDisabled,
+}) {
+  return (
+    <div className="space-y-6 max-w-2xl">
+      <ModeHeader title={title} onBack={onBack} onFinishEarly={onFinishEarly} status={status} />
+      <PracticeProgress current={progress[0]} total={progress[1]} />
+      {subHeader}
+      <div className="bg-port-card border border-port-border rounded-lg p-6">
+        {promptContent}
+        <div ref={verdictRef} {...VERDICT_REGION_PROPS} className={VERDICT_REGION_CLASS}>{showResult && verdictContent}</div>
+        {!showResult && inputControl}
+      </div>
+      <div className="flex gap-3">
+        {showResult ? (
+          <button onClick={onNext} className="port-btn port-btn-primary flex-1 flex gap-2">{nextLabel}</button>
+        ) : (
+          <>
+            <button onClick={() => onSubmit(false)} disabled={checkDisabled} className="port-btn port-btn-primary flex-1 flex gap-2"><Check size={16} />Check</button>
+            <button aria-label="Skip" onClick={() => onSubmit(true)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2.5 bg-port-card border border-port-border rounded-lg text-gray-400 hover:text-white transition-colors">
+              <SkipForward size={16} />
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Route-facing entry point: resolves `itemId` to a memory item, then renders the
  * practice runner. `item` is an optional seed the caller already has in hand (a
@@ -69,12 +141,7 @@ export default function MemoryPractice({ itemId, item: seedItem, mode, onSelectM
   if (notFound) {
     return (
       <div className="space-y-4 max-w-2xl">
-        <div className="flex items-center gap-3">
-          <button aria-label="Back" onClick={onBack} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors">
-            <ChevronLeft size={20} />
-          </button>
-          <h2 className="text-xl font-bold text-white">Item not found</h2>
-        </div>
+        <ModeHeader title="Item not found" onBack={onBack} titleClassName="text-xl font-bold text-white" />
         <p className="text-gray-400 text-sm">
           No memory item with id <span className="font-mono text-gray-300">{itemId}</span> — it may have been deleted.
         </p>
@@ -243,7 +310,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
         setHintRevealed(false);
       }
     } else if (mode === 'sequence' && !lines[currentIdx + 1]) {
-      finishSequence();
+      setDone(true);
     }
   }, [mode, chunkMastery, chunkMasteryState, spacedChunkIdx, spacedLineIdx, currentIdx, done]);
 
@@ -255,6 +322,13 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
     return [() => (mode === 'spaced' ? saveSpotCheck() : savePractice(mode, results))];
   });
   const shownSaveError = saveError || chunkSaveError;
+  const recallBase = {
+    onBack: onExitMode,
+    onFinishEarly: canFinishEarly ? finishEarly : undefined,
+    verdictRef,
+    showResult,
+    checkDisabled: !answer.trim(),
+  };
 
   // Back goes up exactly one level: from a running mode (or the results screen)
   // to the mode picker via `onExitMode`, and from the picker out to the item
@@ -263,12 +337,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   if (!mode) {
     return (
       <div className="space-y-6 max-w-4xl">
-        <div className="flex items-center gap-3">
-          <button aria-label="Back" onClick={onBack} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors">
-            <ChevronLeft size={20} />
-          </button>
-          <h2 className="text-xl font-bold text-white">{item.title}</h2>
-        </div>
+        <ModeHeader title={item.title} onBack={onBack} titleClassName="text-xl font-bold text-white" />
 
         {/* Hearing the words right before a due recall check would give them away. */}
         {item.trackId && !spotCheckDue && <MemoryTrackPlayer trackId={item.trackId} />}
@@ -344,12 +413,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
 
     return (
       <div className="space-y-6 max-w-2xl">
-        <div className="flex items-center gap-3">
-          <button aria-label="Back" onClick={onExitMode} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors">
-            <ChevronLeft size={20} />
-          </button>
-          <h2 className="text-xl font-bold text-white">Practice Complete</h2>
-        </div>
+        <ModeHeader title="Practice Complete" onBack={onExitMode} titleClassName="text-xl font-bold text-white" />
 
         <div className="bg-port-card border border-port-border rounded-lg p-6 text-center">
           {exposureOnly ? (
@@ -420,17 +484,8 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
     if (chunkMasteryState === 'error') {
       return (
         <div className="space-y-6 max-w-2xl">
-          <div className="flex items-center gap-3">
-            <button aria-label="Back" onClick={onExitMode} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors">
-              <ChevronLeft size={20} />
-            </button>
-            <h2 className="text-lg font-bold text-white">Spaced Repetition — {item.title}</h2>
-          </div>
-          <ListLoadError
-            what="chunk mastery"
-            error={chunkMasteryError}
-            onRetry={retryChunkMastery}
-          />
+          <ModeHeader title={`Spaced Repetition — ${item.title}`} onBack={onExitMode} />
+          <ListLoadError what="chunk mastery" error={chunkMasteryError} onRetry={retryChunkMastery} />
         </div>
       );
     }
@@ -438,12 +493,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
     if (chunkMasteryState === 'ready' && chunkMastery.length === 0) {
       return (
         <div className="space-y-6 max-w-2xl">
-          <div className="flex items-center gap-3">
-            <button aria-label="Back" onClick={onExitMode} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors">
-              <ChevronLeft size={20} />
-            </button>
-            <h2 className="text-lg font-bold text-white">Spaced Repetition — {item.title}</h2>
-          </div>
+          <ModeHeader title={`Spaced Repetition — ${item.title}`} onBack={onExitMode} />
           <div className="bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-500">
             No chunks available for spaced practice.
           </div>
@@ -473,123 +523,41 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
     const hintText = generateHint(currentLine.text, hintLevel);
     const canShowHint = !spotCheckDue && !showResult && hintText != null && !hintRevealed;
 
+    const submitSpaced = (skipped = false) => handleCheckSpacedAnswer(currentLine.text, currentChunk, skipped);
+
     return (
-      <div className="space-y-6 max-w-2xl">
-        <div className="flex items-center gap-3">
-          <button aria-label="Back" onClick={onExitMode} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors">
-            <ChevronLeft size={20} />
-          </button>
-          <h2 className="text-lg font-bold text-white">Spaced — {item.title}</h2>
-          <div className="flex items-center gap-3 ml-auto">
-            {canFinishEarly && (
-              <button
-                type="button"
-                onClick={finishEarly}
-                className="port-btn port-btn-secondary px-2.5 py-1 text-xs"
-              >
-                Finish &amp; save
-              </button>
-            )}
-            <span className="text-gray-500 text-sm">
-              Chunk {spacedChunkIdx + 1}/{chunkMastery.length} • Line {spacedLineIdx + 1}/{chunkLines.length}
-            </span>
+      <RecallSessionShell
+        {...recallBase}
+        title={`Spaced — ${item.title}`}
+        status={`Chunk ${spacedChunkIdx + 1}/${chunkMastery.length} • Line ${spacedLineIdx + 1}/${chunkLines.length}`}
+        progress={[spacedChunkIdx * 10 + spacedLineIdx + 1, chunkMastery.length * 10]}
+        subHeader={(
+          <div className="flex items-center gap-3 text-xs">
+            <span className="text-gray-500">{currentChunk.label}</span>
+            <span className={`font-mono ${currentChunk.accuracy >= 80 ? 'text-port-success' : currentChunk.accuracy >= 40 ? 'text-port-warning' : 'text-gray-500'}`}>{currentChunk.accuracy}% mastery</span>
+            <span className="text-gray-600">Hint level: {['Full', 'Partial', 'Minimal', 'None'][hintLevel]}</span>
           </div>
-        </div>
-
-        <PracticeProgress current={spacedChunkIdx * 10 + spacedLineIdx + 1} total={chunkMastery.length * 10} />
-
-        {/* Chunk info */}
-        <div className="flex items-center gap-3 text-xs">
-          <span className="text-gray-500">{currentChunk.label}</span>
-          <span className={`font-mono ${currentChunk.accuracy >= 80 ? 'text-port-success' : currentChunk.accuracy >= 40 ? 'text-port-warning' : 'text-gray-500'}`}>
-            {currentChunk.accuracy}% mastery
-          </span>
-          <span className="text-gray-600">
-            Hint level: {['Full', 'Partial', 'Minimal', 'None'][hintLevel]}
-          </span>
-        </div>
-
-        <div className="bg-port-card border border-port-border rounded-lg p-6">
-          {/* Show previous lines in chunk as context */}
-          {spacedLineIdx > 0 && (
-            <div className="mb-4 space-y-1">
-              {chunkLines.slice(0, spacedLineIdx).map((l, i) => (
-                <div key={i} className="text-gray-500 text-sm">{l.text}</div>
-              ))}
-            </div>
-          )}
-
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <div className="text-gray-400 text-xs uppercase tracking-wide">Recall this line:</div>
-            {canShowHint && (
-              <button
-                type="button"
-                onClick={() => { setHintRevealed(true); inputRef.current?.focus(); }}
-                className="port-btn port-btn-secondary pointer-coarse:min-h-11 px-3 py-1.5 text-xs"
-              >
-                Show hint
-              </button>
-            )}
-          </div>
-          {hintRevealed && hintText && <div className="text-port-text-muted text-sm font-mono mb-3">{hintText}</div>}
-
-          <div ref={verdictRef} {...VERDICT_REGION_PROPS} className={VERDICT_REGION_CLASS}>
-            {showResult && (
-              <div className="space-y-2">
-                <div className={`text-sm p-3 rounded ${showResult === 'correct' ? 'bg-port-success/10 text-port-success' : 'bg-port-error/10 text-port-error'}`}>
-                  {showResult === 'correct' ? 'Correct!' : `Your answer: ${answer}`}
-                </div>
-                {showResult === 'wrong' && (
-                  <div className="text-sm p-3 rounded bg-port-success/10 text-port-success">
-                    Expected: {currentLine.text}
-                  </div>
-                )}
+        )}
+        promptContent={(
+          <>
+            {spacedLineIdx > 0 && (
+              <div className="mb-4 space-y-1">
+                {chunkLines.slice(0, spacedLineIdx).map((l, i) => <div key={i} className="text-gray-500 text-sm">{l.text}</div>)}
               </div>
             )}
-          </div>
-          {!showResult && (
-            <textarea
-              aria-label="Your answer"
-              ref={inputRef}
-              value={answer}
-              onChange={e => setAnswer(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleCheckSpacedAnswer(currentLine.text, currentChunk); } }}
-              placeholder="Type the line..."
-              className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden resize-none"
-              rows={2}
-            />
-          )}
-        </div>
-
-        <div className="flex gap-3">
-          {showResult ? (
-            <button
-              onClick={advanceSpaced}
-              className="port-btn port-btn-primary flex-1 flex gap-2"
-            >
-              Next
-            </button>
-          ) : (
-            <>
-              <button
-                onClick={() => handleCheckSpacedAnswer(currentLine.text, currentChunk)}
-                disabled={!answer.trim()}
-                className="port-btn port-btn-primary flex-1 flex gap-2"
-              >
-                <Check size={16} />
-                Check
-              </button>
-              <button
-                aria-label="Skip"
-                onClick={() => { setAnswer(''); handleCheckSpacedAnswer(currentLine.text, currentChunk, true); }}
-                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2.5 bg-port-card border border-port-border rounded-lg text-gray-400 hover:text-white transition-colors"
-              >
-                <SkipForward size={16} />
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="text-gray-400 text-xs uppercase tracking-wide">Recall this line:</div>
+              {canShowHint && <button type="button" onClick={() => { setHintRevealed(true); inputRef.current?.focus(); }} className="port-btn port-btn-secondary pointer-coarse:min-h-11 px-3 py-1.5 text-xs">Show hint</button>}
+            </div>
+            {hintRevealed && hintText && <div className="text-port-text-muted text-sm font-mono mb-3">{hintText}</div>}
+          </>
+        )}
+        verdictContent={<LineVerdict showResult={showResult} answer={answer} expected={currentLine.text} />}
+        inputControl={<AnswerTextarea inputRef={inputRef} value={answer} onChange={setAnswer} onSubmit={() => submitSpaced(false)} placeholder="Type the line..." />}
+        nextLabel="Next"
+        onNext={advanceSpaced}
+        onSubmit={submitSpaced}
+      />
     );
   }
 
@@ -597,13 +565,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   if (mode === 'learn') {
     return (
       <div className="space-y-6 max-w-4xl">
-        <div className="flex items-center gap-3">
-          <button aria-label="Back" onClick={onExitMode} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors">
-            <ChevronLeft size={20} />
-          </button>
-          <h2 className="text-lg font-bold text-white">Learn — {item.title}</h2>
-          <span className="text-gray-500 text-sm ml-auto">{currentIdx + 1} / {lines.length}</span>
-        </div>
+        <ModeHeader title={`Learn — ${item.title}`} onBack={onExitMode} status={`${currentIdx + 1} / ${lines.length}`} />
 
         <PracticeProgress current={currentIdx + 1} total={lines.length} />
 
@@ -664,91 +626,27 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
       return null;
     }
 
+    const submitSequence = (skipped = false) => handleCheckSequenceAnswer(expectedLine.text, skipped);
+
     return (
-      <div className="space-y-6 max-w-2xl">
-        <div className="flex items-center gap-3">
-          <button aria-label="Back" onClick={onExitMode} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors">
-            <ChevronLeft size={20} />
-          </button>
-          <h2 className="text-lg font-bold text-white">Sequence — {item.title}</h2>
-          <div className="flex items-center gap-3 ml-auto">
-            {canFinishEarly && (
-              <button
-                type="button"
-                onClick={finishEarly}
-                className="port-btn port-btn-secondary px-2.5 py-1 text-xs"
-              >
-                Finish &amp; save
-              </button>
-            )}
-            <span className="text-gray-500 text-sm">{currentIdx + 1} / {lines.length - 1}</span>
-          </div>
-        </div>
-
-        <PracticeProgress current={currentIdx + 1} total={lines.length - 1} />
-
-        <div className="bg-port-card border border-port-border rounded-lg p-6">
-          <div className="text-gray-400 text-xs mb-2 uppercase tracking-wide">Current line:</div>
-          <div className="text-white text-lg leading-relaxed mb-6">{promptLine.text}</div>
-
-          <div className="text-gray-400 text-xs mb-2 uppercase tracking-wide">What comes next?</div>
-          <div ref={verdictRef} {...VERDICT_REGION_PROPS} className={VERDICT_REGION_CLASS}>
-            {showResult && (
-              <div className="space-y-2">
-                <div className={`text-sm p-3 rounded ${showResult === 'correct' ? 'bg-port-success/10 text-port-success' : 'bg-port-error/10 text-port-error'}`}>
-                  {showResult === 'correct' ? 'Correct!' : `Your answer: ${answer}`}
-                </div>
-                {showResult === 'wrong' && (
-                  <div className="text-sm p-3 rounded bg-port-success/10 text-port-success">
-                    Expected: {expectedLine.text}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-          {!showResult && (
-            <textarea
-              aria-label="Your answer"
-              ref={inputRef}
-              value={answer}
-              onChange={e => setAnswer(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleCheckSequenceAnswer(expectedLine.text); } }}
-              placeholder="Type the next line..."
-              className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden resize-none"
-              rows={2}
-            />
-          )}
-        </div>
-
-        <div className="flex gap-3">
-          {showResult ? (
-            <button
-              onClick={nextSequenceQuestion}
-              className="port-btn port-btn-primary flex-1 flex gap-2"
-            >
-              {currentIdx + 1 < lines.length - 1 ? 'Next' : 'Finish'}
-            </button>
-          ) : (
-            <>
-              <button
-                onClick={() => handleCheckSequenceAnswer(expectedLine.text)}
-                disabled={!answer.trim()}
-                className="port-btn port-btn-primary flex-1 flex gap-2"
-              >
-                <Check size={16} />
-                Check
-              </button>
-              <button
-                aria-label="Skip"
-                onClick={() => { setAnswer(''); handleCheckSequenceAnswer(expectedLine.text, true); }}
-                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2.5 bg-port-card border border-port-border rounded-lg text-gray-400 hover:text-white transition-colors"
-              >
-                <SkipForward size={16} />
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+      <RecallSessionShell
+        {...recallBase}
+        title={`Sequence — ${item.title}`}
+        status={`${currentIdx + 1} / ${lines.length - 1}`}
+        progress={[currentIdx + 1, lines.length - 1]}
+        promptContent={(
+          <>
+            <div className="text-gray-400 text-xs mb-2 uppercase tracking-wide">Current line:</div>
+            <div className="text-white text-lg leading-relaxed mb-6">{promptLine.text}</div>
+            <div className="text-gray-400 text-xs mb-2 uppercase tracking-wide">What comes next?</div>
+          </>
+        )}
+        verdictContent={<LineVerdict showResult={showResult} answer={answer} expected={expectedLine.text} />}
+        inputControl={<AnswerTextarea inputRef={inputRef} value={answer} onChange={setAnswer} onSubmit={() => submitSequence(false)} placeholder="Type the next line..." />}
+        nextLabel={currentIdx + 1 < lines.length - 1 ? 'Next' : 'Finish'}
+        onNext={nextSequenceQuestion}
+        onSubmit={submitSequence}
+      />
     );
   }
 
@@ -760,90 +658,37 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
 
     const blankWords = [...blanks].sort((a, b) => a - b).map(i => words[i]?.replace(/[,.]$/, ''));
     const displayText = words.map((w, i) => blanks.has(i) ? '____' : w).join(' ');
+    const submitFill = (skipped = false) => handleCheckFillBlank(blankWords, skipped);
 
     return (
-      <div className="space-y-6 max-w-2xl">
-        <div className="flex items-center gap-3">
-          <button aria-label="Back" onClick={onExitMode} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors">
-            <ChevronLeft size={20} />
-          </button>
-          <h2 className="text-lg font-bold text-white">Fill Blank — {item.title}</h2>
-          <div className="flex items-center gap-3 ml-auto">
-            {canFinishEarly && (
-              <button
-                type="button"
-                onClick={finishEarly}
-                className="port-btn port-btn-secondary px-2.5 py-1 text-xs"
-              >
-                Finish &amp; save
-              </button>
-            )}
-            <span className="text-gray-500 text-sm">{currentIdx + 1} / {lines.length}</span>
+      <RecallSessionShell
+        {...recallBase}
+        title={`Fill Blank — ${item.title}`}
+        status={`${currentIdx + 1} / ${lines.length}`}
+        progress={[currentIdx + 1, lines.length]}
+        promptContent={<div className="text-white text-lg leading-relaxed mb-4 font-mono">{displayText}</div>}
+        verdictContent={(
+          <div className="space-y-2">
+            <div className={`text-sm ${showResult === 'correct' ? 'text-port-success' : 'text-port-error'}`}>{showResult === 'correct' ? 'Correct!' : 'Not quite.'}</div>
+            <div className="text-sm text-gray-400">Full line:</div>
+            <div className="text-port-success text-sm">{line.text}</div>
           </div>
-        </div>
-
-        <PracticeProgress current={currentIdx + 1} total={lines.length} />
-
-        <div className="bg-port-card border border-port-border rounded-lg p-6">
-          <div className="text-white text-lg leading-relaxed mb-4 font-mono">{displayText}</div>
-
-          <div ref={verdictRef} {...VERDICT_REGION_PROPS} className={VERDICT_REGION_CLASS}>
-            {showResult && (
-              <div className="space-y-2">
-                <div className={`text-sm ${showResult === 'correct' ? 'text-port-success' : 'text-port-error'}`}>
-                  {showResult === 'correct' ? 'Correct!' : 'Not quite.'}
-                </div>
-                <div className="text-sm text-gray-400">Full line:</div>
-                <div className="text-port-success text-sm">{line.text}</div>
-              </div>
-            )}
+        )}
+        inputControl={(
+          <div>
+            <div className="text-gray-400 text-xs mb-2">Fill the blanks (comma-separated):</div>
+            <input
+              ref={inputRef} type="text" value={answer} aria-label="Missing words"
+              onChange={e => setAnswer(e.target.value)} onKeyDown={onEnterSubmit(() => submitFill(false))}
+              placeholder={`${blankWords.length} word${blankWords.length > 1 ? 's' : ''} missing...`}
+              className="w-full bg-port-bg border border-port-border rounded px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden"
+            />
           </div>
-          {!showResult && (
-            <div>
-              <div className="text-gray-400 text-xs mb-2">Fill the blanks (comma-separated):</div>
-              <input
-                ref={inputRef}
-                type="text"
-                value={answer}
-                onChange={e => setAnswer(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') handleCheckFillBlank(blankWords); }}
-                placeholder={`${blankWords.length} word${blankWords.length > 1 ? 's' : ''} missing...`}
-                aria-label="Missing words"
-                className="w-full bg-port-bg border border-port-border rounded px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden"
-              />
-            </div>
-          )}
-        </div>
-
-        <div className="flex gap-3">
-          {showResult ? (
-            <button
-              onClick={nextFillBlank}
-              className="port-btn port-btn-primary flex-1 flex gap-2"
-            >
-              {currentIdx + 1 < lines.length ? 'Next' : 'Finish'}
-            </button>
-          ) : (
-            <>
-              <button
-                onClick={() => handleCheckFillBlank(blankWords)}
-                disabled={!answer.trim()}
-                className="port-btn port-btn-primary flex-1 flex gap-2"
-              >
-                <Check size={16} />
-                Check
-              </button>
-              <button
-                aria-label="Skip"
-                onClick={() => { setAnswer(''); handleCheckFillBlank(blankWords, true); }}
-                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2.5 bg-port-card border border-port-border rounded-lg text-gray-400 hover:text-white transition-colors"
-              >
-                <SkipForward size={16} />
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+        )}
+        nextLabel={currentIdx + 1 < lines.length ? 'Next' : 'Finish'}
+        onNext={nextFillBlank}
+        onSubmit={submitFill}
+      />
     );
   }
 
@@ -851,21 +696,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   if (mode === 'speed-run') {
     return (
       <div className="space-y-6 max-w-4xl">
-        <div className="flex items-center gap-3">
-          <button aria-label="Back" onClick={onExitMode} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors">
-            <ChevronLeft size={20} />
-          </button>
-          <h2 className="text-lg font-bold text-white">Speed Run — {item.title}</h2>
-          {canFinishEarly && results.length < lines.length && (
-            <button
-              type="button"
-              onClick={finishEarly}
-              className="port-btn port-btn-secondary px-2.5 py-1 text-xs ml-auto"
-            >
-              Finish &amp; save
-            </button>
-          )}
-        </div>
+        <ModeHeader title={`Speed Run — ${item.title}`} onBack={onExitMode} onFinishEarly={canFinishEarly && results.length < lines.length ? finishEarly : undefined} />
 
         <div className="bg-port-card border border-port-border rounded-lg p-6">
           <p className="text-gray-400 text-sm mb-4">
@@ -938,51 +769,29 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
     setDone(true);
   }
 
-  function handleCheckSequenceAnswer(expected, skipped = false) {
+  function submitRecallCheck(result, skipped = false) {
+    if (skipped) setAnswer('');
     notifyPracticeStart();
-    const result = checkSequenceAnswer(answer, expected, skipped);
     setResults(prev => [...prev, result]);
     setShowResult(result.correct ? 'correct' : 'wrong');
   }
 
-  function nextSequenceQuestion() {
-    if (currentIdx + 1 >= lines.length - 1) {
-      finishSequence();
-    } else {
-      setCurrentIdx(prev => prev + 1);
-      setAnswer('');
-      setShowResult(null);
-    }
+  function advanceLinearQuestion(totalQuestions) {
+    if (currentIdx + 1 >= totalQuestions) { setDone(true); return; }
+    setCurrentIdx(prev => prev + 1);
+    setAnswer('');
+    setShowResult(null);
   }
 
-  function finishSequence() {
-    setDone(true);
-  }
-
-  function handleCheckFillBlank(blankWords, skipped = false) {
-    notifyPracticeStart();
-    const result = checkFillBlank(answer, blankWords, skipped);
-    setResults(prev => [...prev, result]);
-    setShowResult(result.correct ? 'correct' : 'wrong');
-  }
-
-  function nextFillBlank() {
-    if (currentIdx + 1 >= lines.length) {
-      setDone(true);
-    } else {
-      setCurrentIdx(prev => prev + 1);
-      setAnswer('');
-      setShowResult(null);
-    }
-  }
+  function handleCheckSequenceAnswer(expected, skipped = false) { submitRecallCheck(checkSequenceAnswer(answer, expected, skipped), skipped); }
+  function nextSequenceQuestion() { advanceLinearQuestion(lines.length - 1); }
+  function handleCheckFillBlank(blankWords, skipped = false) { submitRecallCheck(checkFillBlank(answer, blankWords, skipped), skipped); }
+  function nextFillBlank() { advanceLinearQuestion(lines.length); }
 
   function handleCheckSpacedAnswer(expected, { id: chunkId, hintLevel }, skipped = false) {
-    notifyPracticeStart();
     // Say when a hint was revealed on screen: the server never counts that as unaided recall.
     const hintUsed = !spotCheckDue && hintRevealed && generateHint(expected, hintLevel) != null;
-    const result = { ...checkSpacedAnswer(answer, expected, chunkId, skipped), ...(hintUsed ? { hintUsed } : {}) };
-    setResults(prev => [...prev, result]);
-    setShowResult(result.correct ? 'correct' : 'wrong');
+    submitRecallCheck({ ...checkSpacedAnswer(answer, expected, chunkId, skipped), ...(hintUsed ? { hintUsed } : {}) }, skipped);
   }
 
   function advanceSpaced() {
