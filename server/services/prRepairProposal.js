@@ -11,7 +11,7 @@ import { safeJSONParse } from '../lib/fileUtils.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
 import { stripAnsi } from '../lib/ansiStrip.js';
 import { z } from '../lib/schema/index.js';
-import { createPinnedTreeReader, gitBlobOid, preparePrRepairPublication, needsPrRepair, repairBlockerFingerprint } from './prRepairPublication.js';
+import { createPinnedTreeReader, gitBlobOid, preparePrRepairPublication, needsPrRepair, repairBlockerFingerprint, screenPrRepairPatch } from './prRepairPublication.js';
 import { PUBLIC_REVIEW_NO_TOOL_POSTURE } from '../lib/agent/agentExecutionProfiles.js';
 
 const HEAD = /^[a-f0-9]{40}$/i;
@@ -238,8 +238,12 @@ export async function proposePrRepair({ app, result, pullRequest, expectedHeadSh
       const text = bytes.toString('utf8');
       return Buffer.from(text).equals(bytes) ? { text, mode: entry.mode, sha: entry.sha } : null;
     });
-    const current = await assertCurrent();
     const { files, ...report } = verified;
+    // Do not expose model-authored replacement text until the exact complete
+    // patch clears both screens. Incomplete proposals have no actionable patch.
+    if (report.patch) await screenPrRepairPatch(report.patch, screenUntrustedContent);
+    else report.edits = [];
+    const current = await assertCurrent();
     const publication = await preparePrRepairPublication({ app, parsed, pullRequest: current, headRepo,
       viewer: target.selfLogin, files, patch: report.patch, execGh, options: { cwd, env } });
     return { headSha: head, canEdit: current.maintainerCanModify === true,

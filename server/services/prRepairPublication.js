@@ -173,6 +173,15 @@ export async function preparePrRepairPublication({ app, parsed, pullRequest, hea
     repository: headRepo, branch: target.headBranch, headSha: target.head, paths: files.map(file => file.path) } };
 }
 
+/** Screen the exact deterministic patch, both before exposing it and before committing it. */
+export async function screenPrRepairPatch(patch, screenUntrustedContent) {
+  if (!patch || patch.includes(HIDDEN_CONTENT_ALLOW_MARKER) || scanDiffForHiddenContent(patch).length) {
+    refuse('The intended patch did not pass the hidden-content scan. No patch was accepted or published.', 'PR_REPAIR_SCREENING_WITHHELD');
+  }
+  const screened = await screenUntrustedContent({ content: patch, source: 'github-pr' });
+  if (screened?.ok !== true || screened.safe !== true) refuse('The intended patch did not pass security screening. No patch was accepted or published.', 'PR_REPAIR_SCREENING_WITHHELD');
+}
+
 export async function applyPrRepairProposal({ app, number, proposalId, digest, expectedHeadSha }, deps = {}) {
   const record = proposals.get(proposalId);
   if (!record || record.expiresAt <= Date.now() || record.digest !== digest || digestOf(record.payload) !== digest
@@ -194,13 +203,8 @@ export async function applyPrRepairProposal({ app, number, proposalId, digest, e
   if (!scope?.ok || !same(scope.hostname, target.host) || !same(scope.repoFullName, `${target.owner}/${target.repo}`)
     || scope.defaultBranch !== target.baseBranch || !same(scope.selfLogin, identity.viewer)) refuse('The managed repository or authenticated account changed. Generate a fresh proposal.', 'PR_REPAIR_PROPOSAL_STALE');
 
-  // No model-authored override marker can suppress the deterministic scan.
-  if (patch.includes(HIDDEN_CONTENT_ALLOW_MARKER) || scanDiffForHiddenContent(patch).length) {
-    refuse('The intended patch did not pass the hidden-content scan. Nothing was published.', 'PR_REPAIR_SCREENING_WITHHELD');
-  }
   const { screenUntrustedContent } = deps.screen || await import('./untrustedContent.js');
-  const screened = await screenUntrustedContent({ content: patch, source: 'github-pr' });
-  if (screened?.ok !== true || screened.safe !== true) refuse('The intended patch did not pass security screening. Nothing was published.', 'PR_REPAIR_SCREENING_WITHHELD');
+  await screenPrRepairPatch(patch, screenUntrustedContent);
 
   const { readGithubPullRequest } = deps.readers || await import('./appPullRequests.js');
   const row = await readGithubPullRequest({ repoSpec: `${target.host}/${target.owner}/${target.repo}`,

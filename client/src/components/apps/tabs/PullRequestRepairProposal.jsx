@@ -92,7 +92,7 @@ export default function PullRequestRepairProposal({ appId, pullRequest, provider
                 </details>
               ))}
             </>
-          ) : <p>No exact text edits could be verified.</p>}
+          ) : <p>No complete patch was verified.</p>}
           {report.rejected.length > 0 && <p className="text-port-warning">Some proposed edits could not be verified. The proposal is incomplete; no complete patch was produced.</p>}
           <p className="whitespace-pre-wrap break-words">{report.verification}</p>
           {report.applyProposal && (!consumed || applying) && (

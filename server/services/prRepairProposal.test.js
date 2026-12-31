@@ -107,6 +107,25 @@ describe('outside repair proposal', () => {
     await expect(proposePrRepair(opts, f.deps)).rejects.toMatchObject({ code: 'PR_REPAIR_SCREENING_WITHHELD' });
     expect(f.completion).not.toHaveBeenCalled();
   });
+  it('withholds a valid-looking model patch when its own security scan fails, before exposing edits or minting a publication token', async () => {
+    const f = fixture();
+    f.screen.mockResolvedValueOnce({ ok: true, safe: true }).mockResolvedValueOnce({ ok: false, safe: false });
+    await expect(proposePrRepair(opts, f.deps)).rejects.toMatchObject({ code: 'PR_REPAIR_SCREENING_WITHHELD' });
+    expect(f.screen.mock.calls[1][0].content).toContain('+new');
+    expect(f.execGh.mock.calls.some(([args]) => args[1] === 'graphql')).toBe(false);
+  });
+
+  it('withholds hidden characters in generated edits before calling the second model screen', async () => {
+    const f = fixture();
+    f.completion.mockResolvedValue({ ok: true, content: JSON.stringify({
+      diagnosis: 'Unsafe replacement', edits: [{ path: 'test/example.js', before: 'old', after: 'new' + String.fromCharCode(0x202E) }],
+      verification: 'Inspect CI',
+    }) });
+    await expect(proposePrRepair(opts, f.deps)).rejects.toMatchObject({ code: 'PR_REPAIR_SCREENING_WITHHELD' });
+    expect(f.screen).toHaveBeenCalledTimes(1);
+    expect(f.execGh.mock.calls.some(([args]) => args[1] === 'graphql')).toBe(false);
+  });
+
   it('does not return a proposal if the head advances during analysis', async () => {
     const f = fixture();
     f.read.mockResolvedValueOnce(row).mockResolvedValueOnce({ ...row, headSha: 'b'.repeat(40) });
