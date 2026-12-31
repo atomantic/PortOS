@@ -331,7 +331,7 @@ export async function getProductEngagement({
             timezone,
           }),
           // Reading never counts a prompt as shown: the surfaces report that.
-          funnel: await readPostFunnel(today, { activeDates }),
+          funnel: await readPostFunnel(today, { activeDates, postConfig }),
         };
       })
       .catch(() => null)

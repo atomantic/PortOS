@@ -150,6 +150,20 @@ const isMorseEnabled = (postConfig) => (
   isTopicEnabled(postConfig, 'morse')
   && postConfig?.morse?.enabled !== false
 );
+const isMentalMathEnabled = (postConfig) => (
+  isTopicEnabled(postConfig, 'math')
+  && postConfig?.mentalMath?.enabled !== false
+);
+const isCognitiveEnabled = (postConfig) => (
+  isTopicEnabled(postConfig, 'cognitive')
+  && postConfig?.cognitive?.enabled !== false
+);
+const isSkillReviewsEnabled = (postConfig) => (
+  isMentalMathEnabled(postConfig) || isCognitiveEnabled(postConfig)
+);
+const isSkillReviewsDisabled = (postConfig) => (
+  hasReadablePostConfig(postConfig) && !isSkillReviewsEnabled(postConfig)
+);
 const isMemoryDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isMemoryPracticeEnabled(postConfig);
 const isLearnDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isLearnPracticeEnabled(postConfig);
 const isBenchmarkDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isBenchmarkEnabled(postConfig);
@@ -294,12 +308,17 @@ export function summarizeDifficulty(mastery, postConfig) {
 export function summarizeRecallHorizons(mastery, postConfig) {
   const configUnavailable = isPostConfigUnavailable(postConfig);
   const configUnavailableReason = postConfig?.reason || 'post-config-read-failed';
+  const skillsDisabled = isSkillReviewsDisabled(postConfig);
   const learnDisabled = isLearnDisabled(postConfig);
   const memoryDisabled = isMemoryDisabled(postConfig);
 
   const reviews = mastery?.reviews;
   let skills;
-  if (reviews && typeof reviews === 'object') {
+  if (configUnavailable) {
+    skills = { status: 'unavailable', reason: configUnavailableReason };
+  } else if (skillsDisabled) {
+    skills = { status: 'disabled' };
+  } else if (reviews && typeof reviews === 'object') {
     if (reviews.status === 'unavailable') {
       skills = {
         status: 'unavailable',
@@ -628,7 +647,13 @@ export function summarizeMemory(memoryItems, { postConfig, storedCount } = {}) {
 }
 
 /** Skill retention rollup from the POST review schedule. */
-export function summarizeSkillRetention(reviews) {
+export function summarizeSkillRetention(reviews, { postConfig } = {}) {
+  if (isPostConfigUnavailable(postConfig)) {
+    return { status: 'unavailable', reason: postConfig?.reason || 'post-config-read-failed' };
+  }
+  if (isSkillReviewsDisabled(postConfig)) {
+    return { status: 'disabled' };
+  }
   if (!reviews || typeof reviews !== 'object') {
     return { status: 'unavailable', reason: 'review-schedule-read-failed' };
   }
@@ -744,7 +769,7 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
       postConfig,
       storedCount: progress.mastery?.memoryStoredCount,
     });
-    const skillRetention = summarizeSkillRetention(progress.mastery?.reviews);
+    const skillRetention = summarizeSkillRetention(progress.mastery?.reviews, { postConfig });
     const newMaterial = configUnavailable
       ? { status: 'unavailable', reason: configUnavailableReason }
       : learnDisabled
@@ -770,7 +795,9 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
           : memorySummary,
         newMaterial,
         skillRetention,
-        skillRetentionPct: skillRetention.status === 'ok' ? skillRetention.retentionPct : null,
+        skillRetentionPct: skillRetention.status === 'ok' || skillRetention.status === 'partial'
+          ? skillRetention.retentionPct
+          : null,
         recallHorizons: summarizeRecallHorizons(progress.mastery, postConfig),
         benchmark,
         transfer: summarizeTransfer(benchmark, progress.series?.benchmark?.trainingExposure, { postConfig }),

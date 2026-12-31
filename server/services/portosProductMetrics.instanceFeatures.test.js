@@ -134,7 +134,7 @@ describe('getProductEngagement — instance feature participation', () => {
       includePostHistory: true,
     });
 
-    expect(mock.readPostFunnel).toHaveBeenCalledWith('2026-08-24', { activeDates: ['2026-08-23'] });
+    expect(mock.readPostFunnel).toHaveBeenCalledWith('2026-08-24', { activeDates: ['2026-08-23'], postConfig: {} });
     expect(result.post).toMatchObject({
       status: 'ok',
       completedToday: false,
@@ -166,7 +166,7 @@ describe('getProductEngagement — instance feature participation', () => {
       includePostHistory: true,
     });
 
-    expect(mock.readPostFunnel).toHaveBeenCalledWith('2026-08-24', { activeDates: ['2026-08-22'] });
+    expect(mock.readPostFunnel).toHaveBeenCalledWith('2026-08-24', { activeDates: ['2026-08-22'], postConfig: {} });
     expect(result.post).toMatchObject({
       status: 'ok',
       firstActiveDate: '2026-08-22',
@@ -201,5 +201,9 @@ describe('getProductEngagement — instance feature participation', () => {
     });
     expect(withConfig.postConfig).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(withConfig.post.benchmarkDue).toBe(false);
+    expect(mock.readPostFunnel).toHaveBeenLastCalledWith('2026-08-24', {
+      activeDates: [],
+      postConfig: { status: 'unavailable', reason: 'post-config-read-failed' },
+    });
   });
 });
