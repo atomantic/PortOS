@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { KeyRound, Pencil, Plus, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';
@@ -152,6 +152,7 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
   const formRef = useRef(null);
   const addRef = useRef(null);
   const returnTo = useRef(null); // the control that opened the form, read after it closes
+  const loadIdRef = useRef(0);
   const formKey = draft ? (draft.editing ? draft.slug : '+new') : null;
 
   useLayoutEffect(() => {
@@ -159,20 +160,28 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
     else if (document.activeElement === document.body) returnTo.current?.()?.focus();
   }, [formKey]);
 
-  useEffect(() => {
-    let active = true;
+  const load = useCallback(() => {
+    const reqId = ++loadIdRef.current;
+    setLoadError('');
     getProviderBootstraps({ silent: true, hostControlOptional: true })
       .then((data) => {
-        if (!active) return;
+        if (reqId !== loadIdRef.current) return;
         const table = data?.bootstraps && typeof data.bootstraps === 'object' ? data.bootstraps : {};
         setApps(table);
         // Only ever opens: an empty table landing after the user already expanded the
         // section must not slam it shut under them.
         if (Object.keys(table).length > 0) setOpen(true);
       })
-      .catch((err) => { if (active) setLoadError(err?.message || 'The request failed.'); });
-    return () => { active = false; };
+      .catch((err) => {
+        if (reqId !== loadIdRef.current) return;
+        setLoadError(err?.message || 'The request failed.');
+      });
   }, []);
+
+  useEffect(() => {
+    load();
+    return () => { loadIdRef.current += 1; };
+  }, [load]);
 
   const usedBy = useMemo(() => {
     const counts = {};
@@ -223,7 +232,7 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
       id="credential-bootstraps"
       icon={KeyRound}
       label="Credential bootstraps"
-      summary={loadError ? 'Not available' : entries.length === 0 ? 'None configured' : `${formatCount(entries.length)} configured`}
+      summary={loadError ? 'Not available' : apps === null ? 'Loading…' : entries.length === 0 ? 'None configured' : `${formatCount(entries.length)} configured`}
       open={open}
       onOpenChange={setOpen}
       size="md"
@@ -234,7 +243,27 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
         A launch wrapper that mints a harness's credential at spawn. Any CLI/TUI combination can run through one
         by adding <code className="font-mono">+&lt;slug&gt;</code> to its composite id, or by picking it in the compose flow.
       </p>
-      {apps === null && <Banner tone="warning" size="sm">Could not read the configured bootstraps. {loadError}</Banner>}
+      {apps === null && !loadError && (
+        <p role="status" className="text-xs text-port-text-muted">Loading credential bootstraps…</p>
+      )}
+      {loadError && (
+        <Banner
+          tone="warning"
+          size="sm"
+          align="center"
+          actions={(
+            <button
+              type="button"
+              onClick={load}
+              className="px-2.5 py-1 rounded-lg text-xs bg-port-warning/20 hover:bg-port-warning/30 text-port-warning font-medium"
+            >
+              Retry
+            </button>
+          )}
+        >
+          Could not read the configured bootstraps. {loadError}
+        </Banner>
+      )}
       {entries.length > 0 && (
         <ul className="space-y-2">
           {entries.map(([slug, app]) => (

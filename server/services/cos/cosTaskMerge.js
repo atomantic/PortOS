@@ -57,6 +57,7 @@
  * held locally. It imports no work and none of the peer's content.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { isLeaseLive, getClaimOwner, CLAIM_METADATA_KEYS, parseTimestampMs } from './cosTaskClaim.js';
 // Import from taskParser, not cosTaskStore: the store imports THIS module, so
 // that would be a circular import.
@@ -214,7 +215,7 @@ function contentSignature(task) {
 }
 
 /** `base` with `claim` as its only claim metadata and the winning side's spawn accounting (rules 3 and 5). */
-function withClaimAndAccounting(base, claim, local, remote) {
+function withClaimAndAccounting(base, claim, local, remote, { allowContributionPins = true } = {}) {
   // Re-apply the resolved live claim, never on a terminal status.
   const metadata = { ...(base.metadata || {}) };
   for (const key of CLAIM_METADATA_KEYS) delete metadata[key];
@@ -229,6 +230,21 @@ function withClaimAndAccounting(base, claim, local, remote) {
     }
   }
 
+  // Internal contribution authority does not participate in ordinary LWW.
+  // Older peer snapshots cannot erase it; incompatible pins cannot spawn.
+  const a = local.metadata || {}, b = remote.metadata || {};
+  for (const key of ['contributionModeAtQueue', 'contributionTargetAtQueue', 'contributionFollowUp', 'contributionExecution']) {
+    const av = a[key], bv = b[key];
+    if (av === undefined && bv === undefined) continue;
+    // Claims-only peers may predate a local queue or dispatch pin. Omission
+    // is not a contradictory assertion; retain local authority. Never adopt
+    // an authority asserted solely by a claims-only peer.
+    if (!allowContributionPins && av === undefined && bv !== undefined) metadata.contributionAuthorityConflict = true;
+    else if (av !== undefined && bv !== undefined && !isDeepStrictEqual(av, bv)) metadata.contributionAuthorityConflict = true;
+    else metadata[key] = av ?? bv;
+    if (a.app !== b.app) metadata.contributionAuthorityConflict = true;
+  }
+  if (a.contributionAuthorityConflict || b.contributionAuthorityConflict) metadata.contributionAuthorityConflict = true;
   return { ...base, metadata };
 }
 
@@ -269,7 +285,7 @@ function mergeClaimState(local, remote, now) {
   };
   // As in mergeOne, a lease from before our requeue belongs to the retired run.
   const claim = isPostSpawnRequeue(local, remote) ? ownLiveClaim(local, now) : resolveClaim(local, remote, now);
-  return withClaimAndAccounting(base, claim, local, remote);
+  return withClaimAndAccounting(base, claim, local, remote, { allowContributionPins: false });
 }
 
 /**

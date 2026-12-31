@@ -32,6 +32,7 @@ import { parsePlanItems, extractAllIds, findInProgressIds, pickFirstAvailable } 
 import { getOriginInfo, readOriginRemoteUrl } from '../lib/gitRemote.js';
 import { withGlabJson } from '../lib/glabArgs.js';
 import { githubApiHost, githubRepoSpec, hostFromOriginUrl } from '../lib/workTracker.js';
+import { resolveAppForgeTarget } from './managedAppWorkTracker.js';
 import { GITHUB_ACTIONS_ISSUE_LOGIN, isMainRedIssue, isPortosActionsClaimRepo, matchesGithubActionsIssueLogin } from '../lib/cos/githubActionsIssueAuthor.js';
 import { listedTrustedIssueLogins } from '../lib/prReviewerAuthors.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
@@ -224,12 +225,12 @@ async function liveClaimIssueNumbers(repoPath, ignoreTaskId) {
  * how open changes are listed: GitHub PR head refs (`gh pr list`) vs GitLab
  * MR source branches (`glab mr list`).
  */
-async function inFlightIssueNumbers(repoPath, forge = 'github', env, ignoreTaskId = null) {
+async function inFlightIssueNumbers(repoPath, forge = 'github', env, ignoreTaskId = null, issueTarget = null) {
   const nums = new Set();
   // The branch list and the PR/MR list are independent CLI calls — run concurrently.
   const prListCall = forge === 'gitlab'
     ? runCli('glab', withGlabJson(['mr', 'list', '--per-page', '100']), repoPath, env)
-    : runCli('gh', await withGithubHost(githubClaimPrArgs(), repoPath), repoPath, env);
+    : runCli('gh', issueTarget ? [...githubClaimPrArgs(issueTarget.fullName), '--hostname', issueTarget.apiHost] : await withGithubHost(githubClaimPrArgs(), repoPath), repoPath, env);
   const [branchRes, prRes, liveClaims] = await Promise.all([
     runCli('git', ['branch', '-a', '--no-color', '--format=%(refname:short)'], repoPath, env),
     prListCall,
@@ -247,7 +248,7 @@ async function inFlightIssueNumbers(repoPath, forge = 'github', env, ignoreTaskI
   const changeNumbers = forge === 'gitlab'
     ? collectGitlabMrIssueNumbers(changes)
     : await collectGithubPrIssueNumbers(githubPrRowsFromPages(changes), async path => {
-      const res = await runCli('gh', await withGithubHost([
+      const res = await runCli('gh', issueTarget ? ['api', '--paginate', '--slurp', `repos/${issueTarget.fullName}/${path}`, '--hostname', issueTarget.apiHost] : await withGithubHost([
         'api', '--paginate', '--slurp', `repos/{owner}/{repo}/${path}`
       ], repoPath), repoPath, env);
       if (res.code !== 0) {
@@ -272,6 +273,8 @@ export { titleMarksEpic };
 // True when an issue is a tracking/umbrella epic — by `epic` label or by the
 // title conventions above. `labels` is the caller's already-lowercased list.
 const isEpicIssue = (title, labels) => labels.includes(EPIC_LABEL) || titleMarksEpic(title);
+const isActionableEpic = issue => isEpicIssue(issue.title, (Array.isArray(issue.labels) ? issue.labels : [])
+  .map(label => (typeof label === 'string' ? label : label?.name) || '').map(label => label.toLowerCase()));
 
 /**
  * Decide whether a single forge issue (as returned by `gh`/`glab` issue list)
@@ -368,7 +371,7 @@ const withGithubHost = async (args, repoPath) => [
 ];
 
 async function resolveAuthenticatedLogin(cli, args, repoPath, env) {
-  const probeArgs = cli === 'gh' ? await withGithubHost(args, repoPath) : args;
+  const probeArgs = cli === 'gh' && !args.includes('--hostname') ? await withGithubHost(args, repoPath) : args;
   const res = await runCli(cli, probeArgs, repoPath, env);
   const rawLogin = cli === 'glab'
     ? (await import('../lib/streamJsonParser.js')).safeParse(res.stdout)?.username
@@ -386,11 +389,11 @@ async function resolveAuthenticatedLogin(cli, args, repoPath, env) {
  * security boundary. Both are worse than retrying next tick, so the failure
  * carries a `remedy` the caller can surface instead.
  */
-async function resolveTrustedLogins(cfg, repoPath, env) {
-  const { login, error, detail } = await resolveAuthenticatedLogin(cfg.cli, cfg.selfLoginArgs, repoPath, env);
+async function resolveTrustedLogins(cfg, repoPath, env, issueTarget) {
+  const { login, error, detail } = await resolveAuthenticatedLogin(cfg.cli, issueTarget ? [...cfg.selfLoginArgs, '--hostname', issueTarget.apiHost] : cfg.selfLoginArgs, repoPath, env);
   if (error) return { error, detail };
   const membersArgs = cfg.cli === 'gh'
-    ? await withGithubHost(cfg.membersArgs, repoPath)
+    ? issueTarget ? ['api', '--paginate', `repos/${issueTarget.fullName}/collaborators`, '-q', '.[].login', '--hostname', issueTarget.apiHost] : await withGithubHost(cfg.membersArgs, repoPath)
     : cfg.membersArgs;
   const res = await runCli(cfg.cli, membersArgs, repoPath, env);
   if (res.code !== 0) return { error: cfg.membersFail, remedy: cfg.membersRemedy, detail: redactCliDetail(res.stderr) };
@@ -459,14 +462,14 @@ const MAX_COLLABORATOR_AUTHOR_QUERIES = 25;
  * `GITHUB_TOKEN` / enterprise aliases from another account are dropped so they
  * cannot outrank the pin.
  */
-async function resolveGithubDetectorEnv(repoPath, env) {
+async function resolveGithubDetectorEnv(repoPath, env, issueTarget) {
   const base = env || await resolveGithubTokenBase(repoPath);
   // Pin repository-relative `gh` resolution (issue list, `repo view`, `{owner}/{repo}`
   // placeholders) to the managed origin. On a fork+upstream checkout with no saved
   // default, gh would otherwise pick upstream. A per-call env only: never process.env
   // or the checkout's gh config. A caller env without an origin stays untouched.
-  const origin = await getOriginInfo(repoPath).catch(() => null);
-  const spec = githubRepoSpec(origin);
+  const origin = issueTarget ? null : await getOriginInfo(repoPath).catch(() => null);
+  const spec = issueTarget?.repoSpec || githubRepoSpec(origin);
   if (!spec) return base;
   return { ...withoutServerSecretsEnv(base), GH_REPO: spec };
 }
@@ -513,8 +516,8 @@ const FORGE_ISSUE_CONFIG = {
     // gh; transient if gh is unauthenticated / not a GitHub remote. `isOrg` lets
     // detectForgeIssues short-circuit the owner-filter org trap — an org login is
     // never an issue author, so `--author <org>` is guaranteed to match nothing.
-    resolveOwner: async (repoPath, env) => {
-      const r = await runCli('gh', ['repo', 'view', '--json', 'owner,isInOrganization'], repoPath, env);
+    resolveOwner: async (repoPath, env, issueTarget) => {
+      const r = await runCli('gh', ['repo', 'view', ...(issueTarget ? [issueTarget.repoSpec] : []), '--json', 'owner,isInOrganization'], repoPath, env);
       if (r.code !== 0) return { error: 'gh-unavailable', detail: redactCliDetail(r.stderr) };
       let parsed;
       try {
@@ -617,8 +620,8 @@ const FORGE_ISSUE_CONFIG = {
  * phantom count. Reuses `cfg.listArgs`, which is the base list WITHOUT the
  * `--author` filter (the filter is appended separately in detectForgeIssues).
  */
-async function countOpenIssuesUnfiltered(cfg, repoPath, env) {
-  const res = await runCli(cfg.cli, [...cfg.listArgs], repoPath, env);
+async function countOpenIssuesUnfiltered(cfg, repoPath, env, issueTarget) {
+  const res = await runCli(cfg.cli, [...cfg.listArgs, ...(issueTarget ? ['--repo', issueTarget.repoSpec] : [])], repoPath, env);
   if (res.retryAt) return { quotaWait: redactCliDetail(res.stderr) };
   if (res.code !== 0) return { count: 0 };
   let raw;
@@ -661,11 +664,11 @@ const forgeTransient = (cfg, reason, remedy = null, detail = null) => ({
  * `resolvedEnv` is the env the CLI calls ran under, so a caller's follow-up
  * probes authenticate as the same account.
  */
-async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'self', app = null } = {}, env) {
-  const resolvedEnv = cfg.cli === 'gh' ? await resolveGithubDetectorEnv(repoPath, env) : env;
+async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'self', app = null, issueTarget = null } = {}, env) {
+  const resolvedEnv = cfg.cli === 'gh' ? await resolveGithubDetectorEnv(repoPath, env, issueTarget) : env;
   const transient = (reason, remedy, detail) => ({ transient: forgeTransient(cfg, reason, remedy, detail) });
 
-  const args = [...cfg.listArgs];
+  const args = [...cfg.listArgs, ...(issueTarget ? ['--repo', issueTarget.repoSpec] : [])];
   // Resolve the author filter symmetrically with resolveIssueAuthorFilterBlock:
   // 'any' = no filter; 'collaborators' = you + everyone with repo/project access
   // (applied to the listing, since neither CLI's `--author` accepts a SET);
@@ -684,10 +687,10 @@ async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'sel
   if (issueAuthorFilter === 'any') {
     // no --author filter
   } else if (issueAuthorFilter === 'collaborators') {
-    const { logins, error, remedy, detail } = await resolveTrustedLogins(cfg, repoPath, resolvedEnv);
+    const { logins, error, remedy, detail } = await resolveTrustedLogins(cfg, repoPath, resolvedEnv, issueTarget);
     if (error) return transient(error, remedy, detail);
     if (cfg.cli === 'gh') {
-      const origin = await getOriginInfo(repoPath).catch(() => null);
+      const origin = issueTarget || await getOriginInfo(repoPath).catch(() => null);
       const host = githubApiHost(origin?.host);
       includePortosActions = isPortosActionsClaimRepo(host, origin?.fullName);
       for (const login of listedTrustedIssueLogins(app, host, origin?.fullName)) logins.add(login);
@@ -695,7 +698,7 @@ async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'sel
     trustedLogins = logins;
     authorApplied = true;
   } else if (issueAuthorFilter === 'owner') {
-    const { owner, isOrg, error, detail } = await cfg.resolveOwner(repoPath, resolvedEnv);
+    const { owner, isOrg, error, detail } = await cfg.resolveOwner(repoPath, resolvedEnv, issueTarget);
     if (error) return transient(error, null, detail);
     // The owner filter resolved to a non-authoring owner (a GitHub ORG or a
     // GitLab GROUP), which can never be an issue author — `--author <owner>` is
@@ -807,18 +810,24 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
   // Callers that already fetched the same trusted issue list (e.g.
   // developmentWatchdog.inspectApp) can pass it via `prefetchedIssues` to avoid
   // a duplicate forge issue-list + actor-trust round trip.
-  const listing = prefetchedIssues?.ok && Array.isArray(prefetchedIssues.issues)
+  let issueTarget = null;
+  if (app.contributionMode === 'upstream') {
+    try { issueTarget = (await resolveAppForgeTarget(app, { purpose: 'issue' })).target; }
+    catch (error) { return forgeTransient(cfg, 'contribution-target-unverified', 'Verify the upstream contribution configuration', error.message); }
+  }
+  if (issueTarget && cfg.cli !== 'gh') return forgeTransient(cfg, 'contribution-target-unverified', 'Choose the verified upstream GitHub issue tracker');
+  const listing = !issueTarget && prefetchedIssues?.ok && Array.isArray(prefetchedIssues.issues)
     ? {
         issues: prefetchedIssues.issues,
         truncated: Boolean(prefetchedIssues.truncated),
         authorApplied: false,
         resolvedEnv: cfg.cli === 'gh' ? await resolveGithubDetectorEnv(repoPath, env) : env,
       }
-    : await fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter, app }, env);
+    : await fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter, app, issueTarget }, env);
   if (listing.transient) return listing.transient;
   const { resolvedEnv } = listing;
   if (listing.parkedOrgOwner) {
-    const { count, quotaWait } = await countOpenIssuesUnfiltered(cfg, repoPath, resolvedEnv);
+    const { count, quotaWait } = await countOpenIssuesUnfiltered(cfg, repoPath, resolvedEnv, issueTarget);
     return quotaWait ? forgeTransient(cfg, 'gh-unavailable', null, quotaWait) : parked(cfg.ownerIsOrgReason, count);
   }
   const { issues, truncated, authorApplied } = listing;
@@ -844,14 +853,14 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
     // when the other-authored issues are all blocked/assigned/decomposed
     // epics. Counting claimable ones would cost the full skip-list scan here.
     if (authorApplied) {
-      const { count: openCount, quotaWait } = await countOpenIssuesUnfiltered(cfg, repoPath, resolvedEnv);
+      const { count: openCount, quotaWait } = await countOpenIssuesUnfiltered(cfg, repoPath, resolvedEnv, issueTarget);
       if (quotaWait) return forgeTransient(cfg, 'gh-unavailable', null, quotaWait);
       if (openCount > 0) return parked('no-authored-issues', openCount);
     }
     return parked('no-open-issues');
   }
 
-  const inFlightResult = await inFlightIssueNumbers(repoPath, cfg.inFlightForge, resolvedEnv, ignoreTaskId);
+  const inFlightResult = await inFlightIssueNumbers(repoPath, cfg.inFlightForge, resolvedEnv, ignoreTaskId, issueTarget);
   if (inFlightResult.error) {
     console.log(`⏭️ In-flight claim evidence unavailable (${inFlightResult.error}); skipping this dispatch`);
     return forgeTransient(cfg, inFlightResult.error, null, inFlightResult.detail);
@@ -866,7 +875,8 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
   const inFlightCount = issues.filter((i) => typeof i.number === 'number' && inFlight.has(i.number)).length;
   const excludeSet = issueExcludeLabels;
   const createdBeforeMs = issueCreatedBeforeMs(issueMinAgeMinutes);
-  const actionable = issues.filter((issue) => isActionableIssue(issue, inFlight, excludeSet, createdBeforeMs));
+  const actionable = issues.filter((issue) => isActionableIssue(issue, inFlight, excludeSet, createdBeforeMs)
+    && (!issueTarget || !isActionableEpic(issue)));
   const filteredCount = Math.max(0, total - actionable.length - inFlightCount);
   // Per-cause attribution of every skip, so a park on a non-empty queue can say
   // WHY each issue was filtered ("49 needs-input, 17 blocked, …") instead of a
@@ -879,7 +889,7 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
   const skipCauses = Object.create(null);
   if (actionable.length === 0 && total > 0) {
     for (const issue of issues) {
-      const cause = issueSkipCause(issue, inFlight, excludeSet, createdBeforeMs);
+      const cause = issueSkipCause(issue, inFlight, excludeSet, createdBeforeMs) || (issueTarget && isActionableEpic(issue) ? 'upstream-epic' : null);
       if (cause != null) skipCauses[cause] = (skipCauses[cause] || 0) + 1;
     }
   }
@@ -888,12 +898,6 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
   // these candidates out lets non-swarm scheduled claims pre-pin and
   // server-provision the top target instead of re-running Phase 1's 500-issue
   // scan from scratch.
-  const isActionableEpic = (issue) => {
-    const labels = (Array.isArray(issue.labels) ? issue.labels : [])
-      .map((l) => (typeof l === 'string' ? l : l?.name) || '')
-      .map((s) => s.toLowerCase());
-    return isEpicIssue(issue.title, labels);
-  };
   const pass = (issue) => {
     if (isMainRedIssue(issue)) return 0;
     return isActionableEpic(issue) ? 2 : 1;
@@ -910,6 +914,7 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
     sample: actionable.slice(0, 5).map((i) => i.number),
     candidates: orderedActionable.slice(0, Number.isInteger(workItemLimit) ? Math.min(WORK_ITEM_LIMIT, Math.max(5, workItemLimit)) : 5).map((i) => ({
       number: i.number,
+      ...(issueTarget?.contributionTargetAtQueue ? { contributionTargetAtQueue: issueTarget.contributionTargetAtQueue } : {}),
       title: i.title || '',
       epic: isActionableEpic(i),
       author: i.authorLogin || null,
@@ -933,7 +938,13 @@ export async function listConfiguredForgeIssues(cli, app, { issueAuthorFilter = 
   const repoPath = app?.repoPath;
   if (!repoPath) return { ok: false, issues: [], truncated: false, error: 'no-repo-path' };
 
-  const listing = await fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter, app }, env);
+  let issueTarget = null;
+  if (app.contributionMode === 'upstream') {
+    try { issueTarget = (await resolveAppForgeTarget(app, { purpose: 'issue' })).target; }
+    catch (error) { return { ok: false, issues: [], truncated: false, error: error.message }; }
+  }
+  if (issueTarget && cfg.cli !== 'gh') return { ok: false, issues: [], truncated: false, error: 'Upstream contribution requires GitHub' };
+  const listing = await fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter, app, issueTarget }, env);
   if (listing.transient) {
     return { ok: false, issues: [], truncated: false, error: listing.transient.detail || listing.transient.reason || '' };
   }

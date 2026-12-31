@@ -15,7 +15,8 @@ import { resolveAuditPriorityScope } from '../featurePriorities.js';
 import { getAppTaskTypeOverrides } from '../apps.js';
 import { resolveAgentProviderPin } from '../appTaskProviderPin.js';
 import { resolveAppPrCompletion } from '../../lib/prDisposition.js';
-import { resolveTrackerFilingBlock, resolveAppWorkTracker, trackerToClaimTaskType } from '../../lib/workTracker.js';
+import { trackerToClaimTaskType } from '../../lib/workTracker.js';
+import { resolveTrackerFilingBlock, resolveAppWorkTracker, resolveAppForgeTarget } from '../managedAppWorkTracker.js';
 import {
   isAuditTaskType,
   isFileIssuesMode,
@@ -316,6 +317,15 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
 
   // Also protect requests queued before the target-scope gate was installed.
   if (requiresInstallWideTarget(taskType)) return skipped('install-wide-target');
+  // These generic slashdo/review workflows can publish or merge on the
+  // checkout's ordinary default branch. They have no upstream contribution
+  // target contract. Preserve the operator's configuration without running
+  // them until ordinary mode is restored.
+  if (app?.contributionMode != null && app.contributionMode !== 'origin'
+    && ['do-release', 'pr-reviewer', 'do-replan', 'repo-sync'].includes(taskType)) {
+    return skipped('contribution-mode', { reason: 'contribution-mode' });
+  }
+
   // NOTE: `updateAppActivity` + the "Generating improvement task" log are
   // intentionally deferred until AFTER every gate returns non-null (see end
   // of function). The original code stamped both eagerly, which was tolerable
@@ -480,16 +490,28 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // detector already fetched: pre-pin and preflight the oldest eligible issue
   // so PortOS provisions its worktree/markers and injects its content instead
   // of making the agent repeat Phase 1's 500-issue scan.
+  // Upstream claims use a single pinned issue and local checkout, never the
+  // ordinary agent-driven swarm that stamps remote claim markers.
+  const upstreamClaim = forgeClaim && app.contributionMode === 'upstream';
+  metadata.contributionModeAtQueue = app.contributionMode === 'upstream' ? 'upstream' : 'origin';
+  if (upstreamClaim) {
+    delete metadata.swarmCount;
+  }
   const isSwarm = Number.isInteger(metadata.swarmCount) && metadata.swarmCount >= SWARM_COUNT_MIN;
   const scheduledPreflight = forgeClaim && !isSwarm && !hookPrompt && !metadata.pipeline?.stages && !interval.prompt && perpetualGate.candidates?.length
     ? await preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates: perpetualGate.candidates })
     : null;
 
+  if (upstreamClaim && (!scheduledPreflight?.serverCheckout || !scheduledPreflight?.forgeContext?.contributionTargetAtQueue)) {
+    return skipped('upstream-claim-preflight', { reason: 'upstream-claim-preflight', remedy: 'Upstream contribution needs an individually verified non-epic issue and the built-in claim prompt.' });
+  }
+  if (upstreamClaim) metadata.contributionTargetAtQueue = scheduledPreflight.forgeContext.contributionTargetAtQueue;
   const { promptTemplate, promptComposed } = await resolveImprovementPromptTemplate({
     app, taskType, promptTaskType, promptKeyForBody, metadata, hookPrompt,
     scheduledPreflight, scheduledClaimPolicy, forgeClaim, getTaskPrompt, getStagePrompt,
   });
 
+  if (upstreamClaim && !promptComposed) return skipped('upstream-claim-preflight', { reason: 'custom-claim-prompt', remedy: 'Use the built-in claim prompt for upstream contributions.' });
   // reference-watch: dynamically inject {referenceData} — a Markdown chunk
   // describing each ref configured on the app + commits since lastReviewedSha.
   const referenceWatch = await resolveReferenceWatchBlock(app, taskType);
@@ -504,6 +526,12 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     metadata.noChangeSuccess = !fileIssues;
   }
   const trackerFiling = await applyTrackerFilingMetadata({ app, taskType, metadata, fileIssues });
+  if (app.contributionMode === 'upstream' && !metadata.contributionTargetAtQueue && !upstreamClaim) {
+    if (fileIssues || trackerFiling.workTracker) return skipped('upstream-target', { reason: 'contribution-target-unverified', remedy: 'Refresh the verified upstream configuration before filing issues.' });
+    const { target } = await resolveAppForgeTarget(app, { purpose: 'issue' });
+    metadata.contributionModeAtQueue = 'upstream';
+    metadata.contributionTargetAtQueue = target.contributionTargetAtQueue;
+  }
   if (taskType === 'repo-maintenance' && trackerFiling.workTracker !== 'github') {
     return skipped('work-tracker', { reason: 'Repo Maintenance requires a GitHub work tracker.' });
   }
@@ -564,9 +592,10 @@ async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata,
   const tracker = promptTaskType === 'claim-issue-gitlab' ? 'gitlab' : 'github';
   const { prepareAppIssueClaim } = await import('../appIssues.js');
   for (const candidate of candidates) {
+    if (app.contributionMode === 'upstream' && !candidate.contributionTargetAtQueue) continue;
     const targetRef = String(candidate.number);
     try {
-      const preflight = await prepareAppIssueClaim(app, targetRef, tracker, { includePreflight: true });
+      const preflight = await prepareAppIssueClaim(app, targetRef, tracker, { includePreflight: true, ...(candidate.contributionTargetAtQueue ? { expectedContributionTarget: candidate.contributionTargetAtQueue } : {}) });
       const authorFilter = metadata.issueAuthorFilter || 'self';
       // Only stamp @me + in-progress eagerly on trusted/self-authored issues;
       // an unscreened third-party issue under `any` waits for the agent's
@@ -574,10 +603,11 @@ async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata,
       const actionsIssue = tracker === 'github' && [candidate.author, preflight.issueAuthor].some(matchesGithubActionsIssueLogin);
       const trustedAuthor = !actionsIssue && (authorFilter !== 'any'
         || Boolean(preflight.issueAuthor && preflight.forgeContext?.me && preflight.issueAuthor === preflight.forgeContext.me.toLowerCase()));
+      if (app.contributionMode === 'upstream' && preflight.epic) continue;
       return {
         target: targetRef,
         epic: preflight.epic === true,
-        serverCheckout: preflight.epic !== true && trustedAuthor,
+        serverCheckout: preflight.epic !== true && (trustedAuthor || app.contributionMode === 'upstream'),
         issueContext: preflight.issueContext || null,
         forgeContext: preflight.forgeContext || null,
         commentsClear: preflight.commentsClear === true,
@@ -643,6 +673,10 @@ async function applyTrackerFilingMetadata({ app, taskType, metadata, fileIssues 
   const audit = isAuditTaskType(taskType);
   if (audit) metadata.noChangeSuccess = !fileIssues;
   const trackerFiling = await resolveTrackerFilingBlock(app, taskType, { fileIssues: fileIssues || audit });
+  if (trackerFiling.contributionTargetAtQueue) {
+    metadata.contributionModeAtQueue = trackerFiling.contributionModeAtQueue;
+    metadata.contributionTargetAtQueue = trackerFiling.contributionTargetAtQueue;
+  }
   // Git-backed issue trackers have a readback verifier; preserve Jira/PLAN.md
   // delivery without promising an unsupported machine-checkable gate.
   if (audit && !fileIssues && ['github', 'gitlab'].includes(trackerFiling.workTracker)) metadata.auditDispositionVersion = 1;

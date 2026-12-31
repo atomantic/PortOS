@@ -139,6 +139,13 @@ describe('hasTaskRecordedEvidence / hasRecordedEvidence', () => {
 describe('hasPostRecordEvidence', () => {
   it('preserves historical/minimal records without per-item detail while rejecting lapsed and zero-evidence runs', () => {
     expect(hasPostRecordEvidence({ id: 'legacy', date: '2026-07-09', score: 82 })).toBe(true);
+    expect(hasPostRecordEvidence({ id: 'legacy-zero-score', date: '2026-07-09', score: 0 })).toBe(true);
+    expect(hasPostRecordEvidence({ id: 'legacy-empty-tasks', date: '2026-07-09', score: 84, tasks: [] })).toBe(true);
+    expect(hasPostRecordEvidence({
+      id: 'legacy-compact-task',
+      date: '2026-07-09',
+      tasks: [{ module: 'mental-math', type: 'applied-numeracy', accuracy: 0.9, completion: 1, questions: [] }],
+    })).toBe(true);
     expect(hasPostRecordEvidence({ id: 'legacy-tasks', date: '2026-07-09', tasks: [{ type: 'n-back' }] })).toBe(true);
     expect(hasPostRecordEvidence({ id: 'lapsed', date: '2026-07-10', status: 'lapsed', score: 80 })).toBe(false);
     expect(hasPostRecordEvidence({

@@ -293,6 +293,14 @@ describe('prepareManagedAppImprovementTask skip result', () => {
     expect(recordPerpetualStall).toHaveBeenCalledWith('claim-issue', appId, expect.objectContaining({ consecutive: 3, cli: 'gh' }));
   });
 
+  it.each(['do-release', 'pr-reviewer', 'do-replan', 'repo-sync'])('does not start ordinary %s maintenance for an upstream contributor', async taskType => {
+    for (const onDemand of [false, true]) {
+      const prepared = await prepareManagedAppImprovementTask(taskType, { ...APP, contributionMode: 'upstream' }, STATE, { onDemand, skipPreconditions: true });
+      expect(prepared).toMatchObject({ task: null, pendingPerpetualDispatch: null, skip: { gate: 'contribution-mode' } });
+    }
+    expect(getTaskIntervalMock).not.toHaveBeenCalled();
+  });
+
   it('names the gate for an install-wide target request that has no managed app to run on', async () => {
     const prepared = await prepareManagedAppImprovementTask('model-comparison-refresh', APP, STATE);
     expect(prepared).toMatchObject({ task: null, pendingPerpetualDispatch: null, skip: { gate: 'install-wide-target', reason: null } });

@@ -121,7 +121,7 @@ function buildPreparedHistoryIndex(history, timezone) {
         bucket = [];
         tasksByType.set(type, bucket);
       }
-      bucket.push({ task, dayKey });
+      bucket.push({ task, dayKey, evidenceMode: session.evidenceMode });
     }
   }
 
@@ -352,10 +352,10 @@ function isRungEligibleForReview(rung, prog) {
 
 /**
  * Current mastered skills eligible for re-verification tracking:
- *   - multiplication, Powers, math-ladder, and cognitive rungs strictly below
- *     the resolved current level, plus a mastered peak rung (`atHardest &&
- *     currentMastered`) so top-rung skills still enter maintenance checks,
- *   - mastered Applied Numeracy difficulty rungs (persisted via `config`).
+ *   - multiplication, Powers, math-ladder, cognitive, and Applied Numeracy
+ *     rungs strictly below the resolved current level, plus a mastered peak
+ *     rung (`atHardest && currentMastered`) so top-rung skills still enter
+ *     maintenance checks (Applied Numeracy persists difficulty via `config`).
  * Memory items own their durable-mastery + one-time spot-check lifecycle in
  * meatspacePostMemory.js, so they are intentionally not duplicated here.
  * Returns opaque skill descriptors the review scheduler upserts + schedules.
@@ -436,7 +436,7 @@ export async function getMasteredSkills(history) {
   }
 
   for (const rung of numeracy.levels || []) {
-    if (!rung.mastered) continue;
+    if (!isRungEligibleForReview(rung, numeracy)) continue;
     const { difficulty } = rung;
     skills.push({
       skillId: `applied-numeracy:D${difficulty}`,
@@ -991,7 +991,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
  * a user only reaches a higher rung by clearing the ones below it, so that
  * earned progress must survive the window (see resolveMultiplicationLevel).
  *
- * @returns {Promise<{stats: Record<number, {samples,accuracy,avgResponseMs}>, floorLevel: number}>}
+ * @returns {Promise<{stats: Record<number, {samples,timedSamples,accuracy,avgResponseMs,runs}>, floorLevel: number}>}
  */
 export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.windowDays, history, { now, timezone: providedTimezone } = {}) {
   const atDate = resolveAtDate(now);
@@ -1007,7 +1007,7 @@ export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.
   const byLevel = {};
   let floorLevel = 0;
   let runOrder = 0;
-  for (const { task, dayKey: date } of tasksByType.get('multiplication') || []) {
+  for (const { task, dayKey: date, evidenceMode } of tasksByType.get('multiplication') || []) {
     if (!isCausalPostDate(date, todayStr)) continue;
     const level = Number.isInteger(task.config?.level) ? task.config.level : null;
     if (level == null) continue; // legacy maxDigits-only tasks carry no level
@@ -1017,7 +1017,8 @@ export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.
     if (anyAnswered && level > floorLevel) floorLevel = level;
     // Mastery stats are windowed — skip out-of-window sessions for the buckets.
     if (cutoffStr && date < cutoffStr) continue;
-    const bucket = byLevel[level] || (byLevel[level] = { samples: 0, correct: 0, totalResponseMs: 0, runs: [] });
+    const isTimed = evidenceMode !== 'training';
+    const bucket = byLevel[level] || (byLevel[level] = { samples: 0, timedSamples: 0, correct: 0, totalResponseMs: 0, runs: [] });
     let taskSamples = 0;
     let taskCorrect = 0;
     for (const q of task.questions || []) {
@@ -1028,9 +1029,12 @@ export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.
         bucket.correct += 1;
         taskCorrect += 1;
       }
-      // Clamp so one walked-away answer can't inflate avgResponseMs and block
-      // mastery (mirrors scoreDrill's per-question clamp).
-      bucket.totalResponseMs += Math.min(Math.max(0, q.responseMs || 0), MASTERY_DEFAULTS.responseMsCap);
+      if (isTimed) {
+        bucket.timedSamples += 1;
+        // Clamp so one walked-away answer can't inflate avgResponseMs and block
+        // mastery (mirrors scoreDrill's per-question clamp).
+        bucket.totalResponseMs += Math.min(Math.max(0, q.responseMs || 0), MASTERY_DEFAULTS.responseMsCap);
+      }
     }
     if (taskSamples > 0) {
       bucket.runs.push({ order: runOrder++, samples: taskSamples, accuracy: taskCorrect / taskSamples });
@@ -1041,8 +1045,9 @@ export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.
   for (const [level, b] of Object.entries(byLevel)) {
     stats[level] = {
       samples: b.samples,
+      timedSamples: b.timedSamples,
       accuracy: b.samples ? b.correct / b.samples : 0,
-      avgResponseMs: b.samples ? b.totalResponseMs / b.samples : 0,
+      avgResponseMs: b.timedSamples ? b.totalResponseMs / b.timedSamples : 0,
       runs: b.runs,
     };
   }
@@ -1059,13 +1064,14 @@ export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.w
   const byLevel = {};
   let floorLevel = 0;
   let runOrder = 0;
-  for (const { task, dayKey: date } of tasksByType.get('powers') || []) {
+  for (const { task, dayKey: date, evidenceMode } of tasksByType.get('powers') || []) {
     if (!isCausalPostDate(date, todayStr)) continue;
     const level = Number.isInteger(task.config?.level) ? task.config.level : null;
     if (level == null) continue;
     const anyAnswered = (task.questions || []).some(question => question?.answered != null);
     if (anyAnswered && level > floorLevel) floorLevel = level;
     if (cutoffStr && date < cutoffStr) continue;
+    const isTimed = evidenceMode !== 'training';
     const taskByLevel = {};
     for (const question of task.questions || []) {
       if (question?.answered == null) continue;
@@ -1076,13 +1082,16 @@ export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.w
       // recall reps in a later-rung session could unlock that rung without
       // the user ever answering one of its new pairs.
       const sampleLevel = pair?.level ?? level;
-      const bucket = byLevel[sampleLevel] || (byLevel[sampleLevel] = { samples: 0, correct: 0, totalResponseMs: 0, runs: [] });
+      const bucket = byLevel[sampleLevel] || (byLevel[sampleLevel] = { samples: 0, timedSamples: 0, correct: 0, totalResponseMs: 0, runs: [] });
       bucket.samples += 1;
       if (question.correct) bucket.correct += 1;
-      bucket.totalResponseMs += Math.min(
-        Math.max(0, question.responseMs || 0),
-        POWERS_MASTERY_DEFAULTS.responseMsCap
-      );
+      if (isTimed) {
+        bucket.timedSamples += 1;
+        bucket.totalResponseMs += Math.min(
+          Math.max(0, question.responseMs || 0),
+          POWERS_MASTERY_DEFAULTS.responseMsCap
+        );
+      }
       const taskBucket = taskByLevel[sampleLevel] || (taskByLevel[sampleLevel] = { samples: 0, correct: 0 });
       taskBucket.samples += 1;
       if (question.correct) taskBucket.correct += 1;
@@ -1099,8 +1108,9 @@ export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.w
   return {
     stats: Object.fromEntries(Object.entries(byLevel).map(([level, bucket]) => [level, {
       samples: bucket.samples,
+      timedSamples: bucket.timedSamples,
       accuracy: bucket.samples ? bucket.correct / bucket.samples : 0,
-      avgResponseMs: bucket.samples ? bucket.totalResponseMs / bucket.samples : 0,
+      avgResponseMs: bucket.timedSamples ? bucket.totalResponseMs / bucket.timedSamples : 0,
       runs: bucket.runs,
     }])),
     floorLevel,
@@ -1274,11 +1284,12 @@ export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTER
   const todayStr = todayInTimezone(timezone, atDate);
   const cutoffStr = windowDays > 0 ? ymdShift(todayStr, -windowDays) : null;
   const { tasksByType } = getPreparedHistoryIndex(postHistory, timezone);
+  const isSpeedGated = Array.isArray(cognitiveLadder(type)?.speedTargetsMs);
 
   const byLevel = {};
   let floorLevel = 0;
   let runOrder = 0;
-  for (const { task, dayKey: date } of tasksByType.get(type) || []) {
+  for (const { task, dayKey: date, evidenceMode } of tasksByType.get(type) || []) {
     if (!isCausalPostDate(date, todayStr)) continue;
     const level = Number.isInteger(task.config?.level) ? task.config.level : null;
     if (level == null) continue; // pre-#2095 tasks carry no level
@@ -1314,10 +1325,12 @@ export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTER
     bucket.samples += 1;
     bucket.accSum += acc;
     bucket.runs.push({ order: runOrder++, samples: 1, accuracy: acc });
-    const responseMs = deriveTaskAvgResponseMs(task);
-    if (responseMs != null && responseMs > 0) {
-      bucket.responseSamples += 1;
-      bucket.totalResponseMs += Math.min(responseMs, COGNITIVE_MASTERY_DEFAULTS.responseMsCap);
+    if (!isSpeedGated || evidenceMode !== 'training') {
+      const responseMs = deriveTaskAvgResponseMs(task);
+      if (responseMs != null && responseMs > 0) {
+        bucket.responseSamples += 1;
+        bucket.totalResponseMs += Math.min(responseMs, COGNITIVE_MASTERY_DEFAULTS.responseMsCap);
+      }
     }
   }
 

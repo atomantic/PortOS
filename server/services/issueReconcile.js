@@ -50,7 +50,8 @@ import { formatUntrustedContent } from '../lib/untrustedContent.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { fetchMyCurrentSprintTickets } from './jira.js';
 import { IN_PROGRESS_LABEL } from '../lib/dispatchLabels.js';
-import { resolveAppForgeTarget, resolveRepoForgeTarget } from '../lib/workTracker.js';
+import { resolveRepoForgeTarget } from '../lib/workTracker.js';
+import { resolveAppForgeTarget } from './managedAppWorkTracker.js';
 import { safeJSONParse, PATHS } from '../lib/fileUtils.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 
@@ -649,7 +650,7 @@ async function getGitlabState(repoPath, fullName) {
 async function getForgeState(repoPath, app = null) {
   // repoPath stays authoritative over app.repoPath: the app is here for its `workTracker` pin.
   const target = app
-    ? (await resolveAppForgeTarget(app, { repoPath })).target
+    ? (await resolveAppForgeTarget(app, { repoPath, purpose: 'issue' })).target
     : await resolveRepoForgeTarget(repoPath);
   if (!target) return null;
   if (target.forge === 'github') return getGithubState(repoPath, target, app);

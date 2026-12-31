@@ -346,6 +346,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/commands/processes',
   'GET /api/apps/:id/issues',
   'GET /api/apps/:id/pull-requests',
+  'GET /api/apps/:id/upstream-contributions',
   'GET /api/apps/:id/work-items',
   'GET /api/apps/:id/lane-health',
   'GET /api/apps/:id/repository-sources',
@@ -378,6 +379,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/writers-room/works/:id/film-bundle-stream',
   // Spawns uncached ffprobe and ffmpeg processes per clip shot on every request.
   'GET /api/writers-room/works/:id/film/start-check',
+  // Runs uncached sharp/SVG/blur image-treatment rendering on every request.
+  'GET /api/writers-room/works/:id/film/shots/:shotId/image-treatment',
   'GET /api/code-animation/films/:id/bundle-stream',
   'GET /api/code-animation/films/:id/video-history',
   'GET /api/music-video/:id/bundle-check',
@@ -412,6 +415,12 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // PDF export probes or launches the browser and materializes files on disk.
   'GET /api/music-video/pdf-export/availability',
   'GET /api/music-video/:id/dev-artifacts/:artifactId/pdf',
+  // Uncached multi-page PDF assembly and in-memory image conversion per request.
+  'GET /api/decks/:id/print.pdf',
+  'GET /api/tabletop/:id/print.pdf',
+  'GET /api/pipeline/series/:id/seasons/:seasonId/volume.pdf',
+  'GET /api/pipeline/issues/:id/comic.pdf',
+  'GET /api/pipeline/series/:id/export/interior.pdf',
   // Probes local editing media and serves a private package.
   'GET /api/music-video/:id/otio/preflight',
   'GET /api/music-video/:id/otio/:jobId/events',
@@ -425,6 +434,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/code-animation/execution/blender-candidates',
   // Edit suggestions carry the director's request and the full prompt that was sent (#27861).
   'GET /api/video-timeline/projects/:id/proposals',
+  // Spawns ffprobe and ffmpeg per window on cache misses.
+  'GET /api/video-timeline/waveform',
   // Fleet reads probe host topology and fan out to paired peers (#23413).
   'GET /api/providers/fleet-host/usage',
   'GET /api/providers/fleet-peer-hosts',
@@ -457,6 +468,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music-video/:id/dependency-impact',
   // Extracts a shot slice from the final render with ffmpeg on cache misses; sibling POST final-preview requires host control.
   'GET /api/music-video/:id/scenes/:sceneId/final-preview',
+  // Runs uncached sharp/SVG/blur image-treatment rendering (and optional WebP encoding) on every request.
+  'GET /api/music-video/:id/scenes/:sceneId/image-treatment',
   // Probes the final render or shot clip with ffprobe; sibling publish-kit actions require host control.
   'GET /api/music-video/:id/publish-kit/crop-preview',
   'GET /api/music-video/:id/publish-kit/frame-source',

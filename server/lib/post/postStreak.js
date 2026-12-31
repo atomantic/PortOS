@@ -5,6 +5,7 @@
  */
 
 import { toUserDayKey } from '../activeDays.js';
+import { hasPostRecordEvidence } from './postEvidence.js';
 
 /**
  * Normalize a stored day label or legacy ISO instant.
@@ -106,6 +107,22 @@ export function filterPostEvidenceHistory(history) {
 }
 
 /**
+ * Filter stored POST records to those with actual completion/activity evidence
+ * (excluding lapsed records and provably zero-evidence timed runs, while
+ * preserving compact historical records and scores).
+ */
+export function filterPostActivityRecords(records) {
+  return Array.isArray(records) ? records.filter((record) => hasPostRecordEvidence(record)) : [];
+}
+
+export function filterPostActivityHistory(history) {
+  return {
+    sessions: filterPostActivityRecords(history?.sessions),
+    training: filterPostActivityRecords(history?.training),
+  };
+}
+
+/**
  * Compute POST practice streaks from records. Pure (takes `todayStr`, so testable without faking the clock); each record needs a `date` (`YYYY-MM-DD` or full ISO) and, for `todayScore`, an optional numeric `score`.
  * `completedToday`: a record dated today; `currentStreak`: consecutive days counting back from today, where a not-yet-done today does NOT break it while yesterday has one (grace window, as `usage.js` `calculateStreak`);
  * `longestStreak`; `lastDate` (null if never active); `todayScore` (best today, null if none).
@@ -118,7 +135,7 @@ export function computePostStreaks(records, todayStr, timezone) {
   if (!isValidDayKey(todayStr)) {
     return { completedToday: false, currentStreak: 0, longestStreak: 0, lastDate: null, todayScore: null };
   }
-  const causalRecords = filterPostEvidenceRecords(records)
+  const causalRecords = filterPostActivityRecords(records)
     .map(record => ({ record, dayKey: recordDayKey(record, timezone) }))
     .filter(({ dayKey }) => isCausalPostDate(dayKey, todayStr));
   const dateSet = new Set(causalRecords.map(({ dayKey }) => dayKey));
@@ -163,8 +180,8 @@ export function computePostStreaks(records, todayStr, timezone) {
 export function hasPostActivityOnDay(sessions, trainingEntries, todayStr, timezone) {
   if (!todayStr) return false;
   const matchesDay = (record) => recordDayKey(record, timezone) === todayStr;
-  return filterPostEvidenceRecords(sessions).some(matchesDay)
-    || filterPostEvidenceRecords(trainingEntries).some(matchesDay);
+  return filterPostActivityRecords(sessions).some(matchesDay)
+    || filterPostActivityRecords(trainingEntries).some(matchesDay);
 }
 
 /**
@@ -179,8 +196,8 @@ export function computeUnifiedStreak(sessions, trainingEntries, todayStr, timezo
   // Project the day key AND the instants it is re-derived from (#4168); a bare `{ date }` would strip the timestamps and fall the unified streak back onto stale stored keys.
   const toActivity = r => ({ date: r?.date, startedAt: r?.startedAt, completedAt: r?.completedAt, timestamp: r?.timestamp });
   const activity = [
-    ...filterPostEvidenceRecords(sessions).map(toActivity),
-    ...filterPostEvidenceRecords(trainingEntries).map(toActivity),
+    ...filterPostActivityRecords(sessions).map(toActivity),
+    ...filterPostActivityRecords(trainingEntries).map(toActivity),
   ];
   const { completedToday, currentStreak, longestStreak, lastDate } = computePostStreaks(activity, todayStr, timezone);
   return { current: currentStreak, longest: longestStreak, lastActiveDate: lastDate, completedToday };

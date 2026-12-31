@@ -148,6 +148,12 @@ async function inspectApp(app, tasks, localReviewTasks = [], activeAgentTaskIds 
   const { execGh } = await import('./github/github.js');
   const { resolveForgeExecOptions } = await import('./forgeExecOptions.js');
   const { createGithubActorTrust } = await import('./forgeActorTrust.js');
+  // The owner watchdog assumes permission to manage issues/PRs on its own
+  // repositories; contribution apps instead use the scoped claim scheduler.
+  if (app.contributionMode === 'upstream') return {
+    appId: app.id, repository: null, complete: false, blockers: ['upstream-contribution-use-claim-scheduler'],
+    pullRequests: [], issues: [], terminalReviewFollowUps: [], retiredReviewFollowUps: [], eligibleCount: 0,
+  };
   const { tracker, target } = await resolveAppForgeTarget(app);
   const row = {
     appId: app.id, repository: target?.fullName || null, complete: false, blockers: [],

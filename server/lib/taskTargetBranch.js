@@ -16,6 +16,7 @@ import { isTruthyMeta } from './metadataFlags.js';
  * to their canonical PR-branch field.
  */
 function rawTaskTargetBranch(metadata) {
+  if (metadata?.contributionFollowUp?.headBranch) return metadata.contributionFollowUp.headBranch;
   if (metadata?.existingBranch) return metadata.existingBranch;
   if (isTruthyMeta(metadata?.reviewLoopFollowUp) && metadata?.reviewLoopPRBranch) {
     return metadata.reviewLoopPRBranch;
@@ -31,6 +32,7 @@ export function shouldStripTaskTargetBranch(metadata) {
 /** Local checkout identity for ownership, recovery and cleanup. Retry pointers already name it. */
 export function resolveTaskTargetBranch(metadata) {
   const branch = rawTaskTargetBranch(metadata);
+  if (metadata?.contributionFollowUp) return branch;
   if (metadata?.existingBranch && metadata?.resumedFromAgentId) return branch;
   return forkLocalBranch(branch, resolveTaskForkHead(metadata));
 }
@@ -38,6 +40,7 @@ export function resolveTaskTargetBranch(metadata) {
 /** Remote PR branch for fetching; a retry pointer stores the local namespaced branch. */
 export function resolveTaskRemoteBranch(metadata) {
   const branch = rawTaskTargetBranch(metadata);
+  if (metadata?.contributionFollowUp) return branch;
   const fork = resolveTaskForkHead(metadata);
   if (!branch || !fork || !metadata?.existingBranch || !metadata?.resumedFromAgentId) return branch;
   const localPrefix = forkLocalBranch('__branch__', fork).slice(0, -'__branch__'.length);

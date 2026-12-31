@@ -132,7 +132,7 @@ export function clipRequest({ id, request, onChange, previewBody = null, preview
     // The clip prompt above already shows the director's words, so only what is added (and the full
     // prompt on request) shows here; a prompt sent as written shows once.
     ...(!sends ? {}
-      : fromServer ? { preview, houseRules: { on: houseRules, onChange: (on) => onChange({ houseRules: on }) } }
+      : fromServer ? { preview, houseRules: { on: houseRules, onChange: (on) => onChange({ houseRules: on }) }, onRetry: preview.retry }
         : promptAdditions.length > 0 ? { preview: { preview: { sentPrompt: prompt, promptAdditions }, error: null } }
           : { text: prompt }),
     // The provider counts what it receives: the server's sent prompt once the preview has it. A refusal

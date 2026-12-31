@@ -232,6 +232,7 @@ export const appSchema = z.object({
   pm2Home: z.string().optional(), // Custom PM2_HOME path for apps that run in their own PM2 instance
   disabledTaskTypes: z.array(z.string()).optional(), // Legacy: migrated to taskTypeOverrides
   taskTypeOverrides: z.record(appTaskTypeOverrideSchema).optional(), // Per-task overrides: { [taskType]: { enabled, interval, intervalMs, providerId, model, taskMetadata } }
+  contributionMode: z.enum(['origin', 'upstream']).optional(),
   defaultUseWorktree: z.boolean().optional(),
   defaultOpenPR: z.boolean().optional(),
   // Omitted inherits reviewed PortOS auto-merge for new tasks; PATCH must not
@@ -308,6 +309,15 @@ export const pullRequestParamsSchema = z.object({
   number: z.coerce.number().int().positive(),
 });
 
+const contributionBoundedName = z.string().min(1).max(512);
+export const upstreamContributionFollowUpSchema = z.object({
+  headSha: z.string().length(40).regex(/^[a-f0-9]+$/i).toLowerCase(),
+  headBranch: contributionBoundedName, baseBranch: contributionBoundedName,
+  originRepo: contributionBoundedName, upstreamRepo: contributionBoundedName,
+  originRepositoryId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  upstreamRepositoryId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+}).strict();
+
 // The tab pins its displayed head; older callers may omit it. The merge
 // service also keeps long-lived branches regardless of the requested deletion.
 export const pullRequestMergeSchema = z.object({
@@ -331,3 +341,7 @@ export const xcodeInstallScriptsSchema = z.object({
 });
 
 export const appRemovalQuerySchema = z.object({ acknowledgeWorktrees: z.enum(['true']).optional() });
+
+export const upstreamContributionsQuerySchema = z.object({
+  cursor: z.string().min(1).max(2048).optional(),
+}).strict();

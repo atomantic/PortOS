@@ -20,10 +20,9 @@ import { listCommissions } from './creativeCommissions/store.js';
 import { getProjectsByIds } from './creativeDirector/local.js';
 import { getInstanceFeatureStatus } from './instanceFeatures.js';
 import { isBenchmarkEnabled } from '../lib/post/postTopics.js';
-import { hasPostRecordEvidence } from '../lib/post/postEvidence.js';
 import {
   computeUnifiedStreak,
-  filterPostEvidenceHistory,
+  filterPostActivityHistory,
   isCausalPostDate,
   recordDayKey,
   ymdShift,
@@ -91,7 +90,7 @@ export function summarizePostEngagement({ sessions = [], trainingEntries = [], t
     return { status: 'unavailable', reason: 'missing-local-day' };
   }
 
-  const { sessions: scored, training } = filterPostEvidenceHistory({
+  const { sessions: scored, training } = filterPostActivityHistory({
     sessions: asArray(sessions),
     training: asArray(trainingEntries),
   });
@@ -313,10 +312,10 @@ export async function getProductEngagement({
       .then(async ([sessions, trainingEntries, loadedPostConfig]) => {
         postHistory = { sessions, training: trainingEntries };
         postConfig = loadedPostConfig ?? null;
-        const evidence = filterPostEvidenceHistory(postHistory);
+        const evidence = filterPostActivityHistory(postHistory);
         const activeDates = [...new Set([
-          ...evidence.sessions.filter(hasPostRecordEvidence).map((record) => dateKey(record, timezone)),
-          ...evidence.training.filter(hasPostRecordEvidence).map((record) => dateKey(record, timezone)),
+          ...evidence.sessions.map((record) => dateKey(record, timezone)),
+          ...evidence.training.map((record) => dateKey(record, timezone)),
         ].filter((date) => isCausalPostDate(date, today)))];
         return {
           ...summarizePostEngagement({
@@ -332,7 +331,7 @@ export async function getProductEngagement({
             timezone,
           }),
           // Reading never counts a prompt as shown: the surfaces report that.
-          funnel: await readPostFunnel(today, { activeDates }),
+          funnel: await readPostFunnel(today, { activeDates, postConfig }),
         };
       })
       .catch(() => null)

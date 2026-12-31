@@ -23,6 +23,7 @@ const PANELS = { run: 'Run quality checks', schedule: 'Weekly quality schedule' 
 // The server refuses rather than fails when there is nothing to publish, so each
 // `published: false` reason gets its own plain-language explanation.
 const PUBLISH_SKIPPED = {
+  'contribution-mode': 'Snapshot publication is disabled during upstream contribution. Switch to Own repository in the Workflow settings to publish a fork-only snapshot.',
   'no-changes': 'Snapshot already up to date in .quality.json',
   'no-evidence': 'No quality evidence yet — run an audit first',
   'no-repo-path': 'App repo path is not a git repository',
@@ -115,10 +116,11 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
     else next.delete('qualityCheck');
     return { search: next.toString() };
   };
+  const contributionBlocksPublish = app.contributionMode != null && app.contributionMode !== 'origin';
   const menuItems = [
     { id: 'runners', label: 'Scheduled audit runners', to: '/cos/schedule' },
     { id: 'agents', label: 'View agents', to: '/cos/agents' },
-    ...(app.publishQualitySnapshot === true
+    ...(app.publishQualitySnapshot === true && !contributionBlocksPublish
       ? [{ id: 'publish', label: publishing ? 'Publishing snapshot…' : 'Publish snapshot now', onSelect: publishSnapshot, disabled: publishing }]
       : []),
   ];
@@ -139,6 +141,7 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
     <AppQualityRunner key={app.id} app={app}>{(runner, runStatus) => <section aria-label="App quality" className="space-y-3">
       <div className="bg-port-card border border-port-border rounded-lg p-3 sm:p-4 space-y-2 sm:space-y-3 min-w-0">
         <section aria-label="Quality status" className="space-y-2 sm:space-y-3 min-w-0">
+          {contributionBlocksPublish && app.publishQualitySnapshot === true && <p className="text-sm text-port-text-muted">{PUBLISH_SKIPPED['contribution-mode']}</p>}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
               <h2 className="text-3xl font-semibold tabular-nums text-white shrink-0">

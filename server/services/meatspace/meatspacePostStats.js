@@ -13,7 +13,7 @@ import { getAllTrainingEntries } from '../postTrainingLogStore.js';
 import {
   computePostStreaks,
   computeUnifiedStreak,
-  filterPostEvidenceHistory,
+  filterPostActivityHistory,
   recordDayKey,
   ymdShift,
 } from '../../lib/post/postStreak.js';
@@ -22,7 +22,7 @@ import { getUserTimezone } from '../userTimezone.js';
 
 export async function getPostStats(days = 30, history) {
   const atDate = new Date();
-  const { sessions, training } = filterPostEvidenceHistory({
+  const { sessions, training } = filterPostActivityHistory({
     sessions: history?.sessions ?? await getPostSessions(),
     training: history?.training ?? await getAllTrainingEntries(),
   });

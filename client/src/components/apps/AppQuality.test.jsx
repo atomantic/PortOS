@@ -225,6 +225,15 @@ describe('AppQuality snapshot publishing', () => {
     expect(screen.getByRole('menuitem', { name: 'Publish snapshot now' })).toBeInTheDocument();
   });
 
+  it('keeps quality measurements available but blocks publishing during upstream contributions', async () => {
+    render(<MemoryRouter><AppQuality app={{ ...publishingApp, contributionMode: 'upstream' }} detail /></MemoryRouter>);
+    await screen.findByText(/No scored assessments/);
+    expect(screen.getByText(/Snapshot publication is disabled during upstream contribution/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'More quality actions' }));
+    expect(screen.queryByRole('menuitem', { name: 'Publish snapshot now' })).not.toBeInTheDocument();
+    expect(publishAppQualitySnapshot).not.toHaveBeenCalled();
+  });
+
   const publish = async result => {
     publishAppQualitySnapshot.mockResolvedValue({ success: true, path: '.quality.json', ...result });
     render(<MemoryRouter><AppQuality app={publishingApp} detail /></MemoryRouter>);

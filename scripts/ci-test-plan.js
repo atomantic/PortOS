@@ -13,7 +13,7 @@ import { BROWSER_SUITES, FULL_BROWSER_SHARD_COUNT } from './lib/browserSuites.js
 import { guardRunnerFor } from './lib/guardScanners.js';
 import {
   DB_RISK_RULES, DB_SCHEMA_TEST_RE, SLASHDO_CONTRACT_TEST_FILES, WINDOWS_CONTRACT_TESTS, fixtureOwnerFor, fullTriggerFor,
-  getAlwaysRunTests, hygieneAffected, isDocumentationOnly, isExecutable, isGeneratedData, isKnownByName, isLintSurface, isRootLibPath, isServerRunnerFile,
+  getAlwaysRunTests, hygieneAffected, isClientBuildSource, isDocumentationOnly, isExecutable, isGeneratedData, isKnownByName, isLintSurface, isServerRunnerFile,
   isServerSeed, isSharedClientDependency, isTestFile, runnerForTest, serverSeedTestsFor, structuralTestsFor, uniqueSorted,
 } from './lib/ciPlanRules.js';
 import {
@@ -101,7 +101,7 @@ const completePlan = (reason, trackedSet) => ({
  * the last green run is then its first parent (`predecessorGreenSha`, from scripts/ci-base-sha.js) and the two-tree
  * diff against that run lists nothing else. The diff follows no rename, so moving the snapshot lists its new path too.
  */
-function pushPlan(trackedSet, { gatedBaseSha, predecessorGreenSha, gatedChangedFiles = null }) {
+function pushPlan(trackedSet, { gatedBaseSha, predecessorGreenSha, gatedChangedFiles = null, vitestHarness = null }) {
   if (gatedBaseSha && gatedBaseSha === predecessorGreenSha && gatedChangedFiles?.length > 0 && gatedChangedFiles.every(isGeneratedData)) {
     const changedFiles = uniqueSorted(gatedChangedFiles);
     return {
@@ -109,7 +109,7 @@ function pushPlan(trackedSet, { gatedBaseSha, predecessorGreenSha, gatedChangedF
       reason: `generated snapshot push: only ${changedFiles.join(', ')} changed since the green first parent ${gatedBaseSha.slice(0, 9)}`,
     };
   }
-  return { ...everySuite('full CI requested'), ...databaseJob(gatedChangedFiles, trackedSet) };
+  return { ...everySuite('full CI requested'), ...databaseJob(gatedChangedFiles, trackedSet, vitestHarness) };
 }
 
 /**
@@ -185,8 +185,8 @@ function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = 
     dbFiles: select('db', PR_DB_TEST_FILES),
     lint: { mode: lintFiles.length > 0 ? 'files' : 'skip', files: lintFiles },
     shellLint: lintFiles.some((path) => (shellSet ? shellSet.has(path) : selectShellFiles([path]).length > 0)),
-    // The browser bundle imports server/lib and root lib modules too.
-    build: sources.some((path) => path.startsWith('client/') || path.startsWith('server/lib/') || isRootLibPath(path)),
+    // The browser bundle imports server/lib and root lib modules, and client/package.json runs scripts/publish-client-build.js.
+    build: sources.some(isClientBuildSource),
     smoke: sources.some((path) => isServerSeed(path) || (isServerRunnerFile(path) && !isKnownByName(path))),
   };
 }

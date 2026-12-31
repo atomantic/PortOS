@@ -39,6 +39,9 @@ const { errorMiddleware } = await import('../../lib/errorHandler.js');
 const { default: routes } = await import('../../routes/meatspacePostRoutes.js');
 const { getPortosMetricsReport } = await import('../portosMetrics/report.js');
 const { getProductEngagement, toProductMetricsAggregate } = await import('../portosProductMetrics.js');
+const { readPostFunnel } = await import('./meatspacePostFunnel.js');
+const { computeUnifiedStreak, hasPostActivityOnDay } = await import('../../lib/post/postStreak.js');
+const postConfigModule = await import('./postConfig.js');
 
 const app = express();
 app.use(express.json());
@@ -185,12 +188,50 @@ describe('POST prompt funnel', () => {
     expect(res.status).toBe(201);
     expect(res.body.status).toBeUndefined();
 
-    // Feed the saved non-lapsed zero-evidence session into the history read used by metrics backfill.
+    // Feed the saved non-lapsed zero-evidence session into the history read used by stats and metrics.
     getPostSessions.mockResolvedValue([res.body]);
 
-    const { surfaces } = await funnel();
-    expect(surfaces.dashboard.last7).toMatchObject(counts(1, 1, 0, 0));
-    expect(surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
+    // Manual history remains visible via GET /post/sessions.
+    const historyRes = await request(app).get('/api/meatspace/post/sessions');
+    expect(historyRes.status).toBe(200);
+    expect(historyRes.body).toHaveLength(1);
+    expect(historyRes.body[0].id).toBe('22222222-2222-4222-8222-222222222222');
+
+    // Completion, streak, stats, engagement, and funnel surfaces all agree there is no completed activity.
+    expect(hasPostActivityOnDay([res.body], [], '2026-07-10', 'UTC')).toBe(false);
+    expect(computeUnifiedStreak([res.body], [], '2026-07-10', 'UTC')).toEqual({
+      current: 0,
+      longest: 0,
+      lastActiveDate: null,
+      completedToday: false,
+    });
+
+    const statsRes = await request(app).get('/api/meatspace/post/stats');
+    expect(statsRes.status).toBe(200);
+    expect(statsRes.body).toMatchObject({
+      sessionCount: 0,
+      overall: null,
+      completedToday: false,
+      currentStreak: 0,
+      longestStreak: 0,
+      lastDate: null,
+      todayScore: null,
+    });
+
+    const report = await getPortosMetricsReport();
+    expect(report.post).toMatchObject({
+      status: 'ok',
+      completedToday: false,
+      currentStreak: 0,
+      longestStreak: 0,
+      activeDaysLast7: 0,
+      activeDaysLast30: 0,
+      adherenceLast30Percent: null,
+      scoredSessionsLast7: 0,
+      scoredSessionsLast30: 0,
+    });
+    expect(report.post.funnel.surfaces.dashboard.last7).toMatchObject(counts(1, 1, 0, 0));
+    expect(report.post.funnel.surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
   });
 
   it('distinguishes unattended go-no-go timeouts from legitimate deliberate non-press evidence across save and rollup', async () => {
@@ -227,8 +268,22 @@ describe('POST prompt funnel', () => {
     expect(unattendedRes.body.tasks[0].omissions).toBeGreaterThan(0);
 
     getPostSessions.mockResolvedValue([unattendedRes.body]);
-    expect((await funnel()).surfaces.dashboard.last7).toMatchObject(counts(1, 1, 0, 0));
-    expect((await funnel()).surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
+    const unattendedStats = await request(app).get('/api/meatspace/post/stats');
+    expect(unattendedStats.status).toBe(200);
+    expect(unattendedStats.body).toMatchObject({
+      sessionCount: 0,
+      completedToday: false,
+      currentStreak: 0,
+    });
+    const unattendedReport = await getPortosMetricsReport();
+    expect(unattendedReport.post).toMatchObject({
+      completedToday: false,
+      currentStreak: 0,
+      activeDaysLast7: 0,
+      scoredSessionsLast7: 0,
+    });
+    expect(unattendedReport.post.funnel.surfaces.dashboard.last7).toMatchObject(counts(1, 1, 0, 0));
+    expect(unattendedReport.post.funnel.surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
 
     // 2. Legitimate deliberate non-press: only no-go trials attempted, zero go omissions.
     const noGoIndices = goNoGoDrill.trials
@@ -260,7 +315,75 @@ describe('POST prompt funnel', () => {
     expect(deliberateRes.body.tasks[0].correctRejections).toBe(noGoIndices.length);
 
     getPostSessions.mockResolvedValue([deliberateRes.body]);
-    expect((await funnel()).surfaces.dashboard.last7).toMatchObject(counts(1, 1, 1, 1));
-    expect((await funnel()).surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
+    const deliberateStats = await request(app).get('/api/meatspace/post/stats');
+    expect(deliberateStats.status).toBe(200);
+    expect(deliberateStats.body).toMatchObject({
+      sessionCount: 1,
+      completedToday: true,
+      currentStreak: 1,
+    });
+    const deliberateReport = await getPortosMetricsReport();
+    expect(deliberateReport.post).toMatchObject({
+      completedToday: true,
+      currentStreak: 1,
+      activeDaysLast7: 1,
+      scoredSessionsLast7: 1,
+    });
+    expect(deliberateReport.post.funnel.surfaces.dashboard.last7).toMatchObject(counts(1, 1, 1, 1));
+    expect(deliberateReport.post.funnel.surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
+  });
+
+  it('derives reminder status from an explicit postConfig option without reading post-config.json and shares one read per report', async () => {
+    mkdirSync(join(tempRoot, 'meatspace'), { recursive: true });
+    // Corrupt file on disk proves readPostFunnel uses the passed postConfig instead of reading disk.
+    writeFileSync(join(tempRoot, 'meatspace', 'post-config.json'), '{not json');
+
+    const enabledFunnel = await readPostFunnel('2026-07-10', {
+      postConfig: { reminder: { enabled: true } },
+    });
+    expect(enabledFunnel.surfaces.reminder.status).toBe('ok');
+
+    const disabledFunnel = await readPostFunnel('2026-07-10', {
+      postConfig: { reminder: { enabled: false } },
+    });
+    expect(disabledFunnel.surfaces.reminder).toEqual({ status: 'disabled' });
+
+    const unavailableFunnel = await readPostFunnel('2026-07-10', {
+      postConfig: { status: 'unavailable', reason: 'post-config-read-failed' },
+    });
+    expect(unavailableFunnel.surfaces.reminder).toEqual({
+      status: 'unavailable',
+      reason: 'reminder-config-read-failed',
+    });
+
+    const nullConfigFunnel = await readPostFunnel('2026-07-10', { postConfig: null });
+    expect(nullConfigFunnel.surfaces.reminder).toEqual({
+      status: 'unavailable',
+      reason: 'reminder-config-read-failed',
+    });
+
+    // Backward-compatible call without postConfig falls back to reading post-config.json.
+    const fallbackFunnel = await readPostFunnel('2026-07-10', { activeDates: [] });
+    expect(fallbackFunnel.surfaces.reminder).toEqual({
+      status: 'unavailable',
+      reason: 'reminder-config-read-failed',
+    });
+
+    // Full report reads postConfig once so funnel.surfaces.reminder.status and learning.configStatus match.
+    const configSpy = vi.spyOn(postConfigModule, 'getPostConfig');
+    try {
+      const report = await getPortosMetricsReport();
+      expect(configSpy).toHaveBeenCalledTimes(1);
+      expect(report.post.learning.configStatus).toEqual({
+        status: 'unavailable',
+        reason: 'post-config-read-failed',
+      });
+      expect(report.post.funnel.surfaces.reminder).toEqual({
+        status: 'unavailable',
+        reason: 'reminder-config-read-failed',
+      });
+    } finally {
+      configSpy.mockRestore();
+    }
   });
 });

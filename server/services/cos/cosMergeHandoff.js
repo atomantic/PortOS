@@ -296,6 +296,7 @@ export async function handoffPendingMerge({ agentId, prUrl, headSha, worktreePat
 
   const app = await resolveHandoffApp(task, agent, repository, repositoryKey);
   if (!app) return refuse('pending-merge-app-unresolved');
+  if (task.metadata?.contributionTarget || (app.contributionMode != null && app.contributionMode !== 'origin')) return refuse('contribution-mode');
 
   // Default ownership stays with the run. Operators opt in only after choosing
   // a queued-run threshold appropriate for their CI runner capacity.

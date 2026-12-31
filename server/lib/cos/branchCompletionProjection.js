@@ -28,6 +28,7 @@ export function projectPolicyAgent(agent) {
     status: agent.status, startedAt: agent.startedAt, completedAt: agent.completedAt, result: { success: agent.result?.success },
     metadata: {
       sourceWorkspace: meta.sourceWorkspace || meta.workspacePath,
+      contributionExecution: meta.contributionExecution?.assignedBranch ? { assignedBranch: meta.contributionExecution.assignedBranch } : undefined,
       worktreeBranch: meta.worktreeBranch, jiraBranch: meta.jiraBranch, claimBranch: meta.claimBranch,
       claimBranches: meta.claimBranches, claimReleasedBranches: meta.claimReleasedBranches,
       prCompletionPolicy: registeredCompletion(meta),
@@ -50,6 +51,6 @@ export function branchPolicyScope(meta, completion = registeredCompletion(meta))
   if ((receipt?.completion || completion) && bindings.some(value => value !== undefined
     && (!Array.isArray(value) || value.some(name => typeof name !== 'string' || !name.trim())))) return null;
   const bound = bindings.flatMap(value => Array.isArray(value) ? value : []);
-  return new Set([meta.worktreeBranch, meta.jiraBranch, ...(bound.length ? bound : [meta.claimBranch]), receipt?.branch]
+  return new Set([meta.contributionExecution?.assignedBranch, meta.worktreeBranch, meta.jiraBranch, ...(bound.length ? bound : [meta.claimBranch]), receipt?.branch]
     .filter(branch => typeof branch === 'string' && branch));
 }

@@ -52,6 +52,7 @@ export const APP_READ_ACCESS = Object.freeze({
 
   // Workflow and feature switches.
   featureOverrides: 'open',
+  contributionMode: 'open',
   defaultUseWorktree: 'open',
   defaultOpenPR: 'open',
   defaultPrCompletion: 'open',

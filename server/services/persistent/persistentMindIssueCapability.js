@@ -233,20 +233,21 @@ export async function filePersistentMindIssue(args) {
   const { app, root, error } = await resolveTarget(args.appId);
   if (error) return { ok: false, error };
   const cli = forgeCliForTracker(app.forge);
-
+  const upstream = app.contributionMode === 'upstream';
+  const execOptions = upstream ? await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount }) : null;
   // The reachability probe runs before anything is created: on an unreachable
   // forge this is one failing call instead of a whole label fan-out that each
   // has to time out first. Kept ahead of the duplicate read below rather than
   // folded into `fileForgeIssue`'s own probe — an unreachable forge should
   // short-circuit before that read runs at all, not after.
-  const probe = await probeForgeReachability({ cli, hostname: app.apiHost, label: 'mind-issue-file' });
+  const probe = await probeForgeReachability({ cli, hostname: app.apiHost, label: 'mind-issue-file', ...(execOptions ? { env: execOptions.env } : {}) });
   if (!probe.ok) return { ok: false, error: probe.error };
 
   // Duplicate guard. A failed read must NOT read as "nothing is tracked" — that
   // is exactly how a transient `gh` blip files the same issue twice — so an
   // unreadable tracker refuses the file rather than proceeding blind.
   const existing = await listAppIssues(app);
-  if (existing.transient) {
+  if (existing.transient || (upstream && (existing.fullName !== app.fullName || existing.apiHost !== app.apiHost || !app.contributionTargetAtQueue || JSON.stringify(existing.contributionTargetAtQueue) !== JSON.stringify(app.contributionTargetAtQueue) || existing.enumeration?.capped !== false))) {
     return { ok: false, error: `Could not read the existing ${app.forge} issues to check for duplicates (${existing.reason}); nothing was filed` };
   }
   // Scrubbed BEFORE the duplicate check, not just before the create: the title
@@ -271,7 +272,7 @@ export async function filePersistentMindIssue(args) {
   }
 
   const profile = normalizePersistentMindProfile(root.config?.persistentMindProfile);
-  const labels = [
+  const labels = app.contributionMode === 'upstream' ? [] : [
     PERSISTENT_MIND_ISSUE_LABEL,
     ...forgeIssueLabels({
       cli,
@@ -286,6 +287,7 @@ export async function filePersistentMindIssue(args) {
 
   const created = await fileForgeIssue({
     cli, title: args.title, body: args.body, repoPath: app.repoPath,
+    ...(execOptions ? { cwd: execOptions.cwd, env: execOptions.env } : {}),
     repo: cli === 'glab' ? null : app.repoSpec,
     labels: labels.map((name) => labelSpec(name, cli)).filter(Boolean),
   });

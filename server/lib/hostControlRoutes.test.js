@@ -274,6 +274,7 @@ describe('isHostControlRoute (#16018)', () => {
       '/api/browser/logs',
       '/api/apps/app-001/logs',
       '/api/apps/app-001/repository-sources',
+      '/api/apps/app-001/upstream-contributions',
       '/api/apps/app-001/removal-preview',
       '/api/apps/app-001/quality-schedule',
       '/api/update/software/homebrew',
@@ -378,6 +379,16 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('GET', '/api/music-video/mv-example')).toBe(false);
   });
 
+  it('gates Music Video shot image-treatment preview on GET and HEAD while keeping project reads open', () => {
+    const path = '/api/music-video/mv-example/scenes/scene-1/image-treatment';
+    expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/music-video/:id/scenes/:sceneId/image-treatment');
+    expect(hostControlGetRouteFor('HEAD', `${path.toUpperCase()}/`)).toBe('GET /api/music-video/:id/scenes/:sceneId/image-treatment');
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    expect(isHostControlRoute('OPTIONS', path)).toBe(false);
+    expect(isHostControlRoute('GET', '/api/music-video/mv-example')).toBe(false);
+  });
+
   it('gates Film start-check on GET and HEAD while keeping Writers Room work reads open', () => {
     const path = '/api/writers-room/works/example/film/start-check';
     expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/writers-room/works/:id/film/start-check');
@@ -385,5 +396,47 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
     expect(isHostControlRoute('OPTIONS', path)).toBe(false);
     expect(isHostControlRoute('GET', '/api/writers-room/works/example')).toBe(false);
+  });
+
+  it('gates Film shot image-treatment preview on GET and HEAD while keeping Writers Room work reads open', () => {
+    const path = '/api/writers-room/works/example/film/shots/A1/image-treatment';
+    expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/writers-room/works/:id/film/shots/:shotId/image-treatment');
+    expect(hostControlGetRouteFor('HEAD', `${path.toUpperCase()}/`)).toBe('GET /api/writers-room/works/:id/film/shots/:shotId/image-treatment');
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    expect(isHostControlRoute('OPTIONS', path)).toBe(false);
+    expect(isHostControlRoute('GET', '/api/writers-room/works/example')).toBe(false);
+  });
+
+  it('gates uncached PDF export GET routes on GET and HEAD while keeping sibling reads open', () => {
+    for (const [path, route] of [
+      ['/api/decks/00000000-0000-4000-8000-000000000001/print.pdf', 'GET /api/decks/:id/print.pdf'],
+      ['/api/tabletop/00000000-0000-4000-8000-000000000001/print.pdf', 'GET /api/tabletop/:id/print.pdf'],
+      ['/api/pipeline/series/00000000-0000-4000-8000-000000000001/seasons/00000000-0000-4000-8000-000000000002/volume.pdf', 'GET /api/pipeline/series/:id/seasons/:seasonId/volume.pdf'],
+      ['/api/pipeline/issues/00000000-0000-4000-8000-000000000001/comic.pdf', 'GET /api/pipeline/issues/:id/comic.pdf'],
+      ['/api/pipeline/series/00000000-0000-4000-8000-000000000001/export/interior.pdf', 'GET /api/pipeline/series/:id/export/interior.pdf'],
+    ]) {
+      expect(hostControlGetRouteFor('GET', path), path).toBe(route);
+      expect(isHostControlRoute('GET', path), path).toBe(true);
+      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
+      expect(isHostControlRoute('OPTIONS', path), path).toBe(false);
+    }
+    expect(isHostControlRoute('GET', '/api/decks')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/decks/00000000-0000-4000-8000-000000000001')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/tabletop')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/tabletop/00000000-0000-4000-8000-000000000001')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/pipeline/series')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/pipeline/series/00000000-0000-4000-8000-000000000001')).toBe(false);
+  });
+
+  it('gates Video Timeline waveform on GET and HEAD while keeping other timeline reads open', () => {
+    const path = '/api/video-timeline/waveform';
+    expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/video-timeline/waveform');
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    expect(isHostControlRoute('OPTIONS', path)).toBe(false);
+    expect(isHostControlRoute('GET', '/api/video-timeline/projects')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/video-timeline/projects/example')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/video-timeline/releases')).toBe(false);
   });
 });

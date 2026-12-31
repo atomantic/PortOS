@@ -11,13 +11,13 @@ import {
 } from '../../constants';
 import { describeCron, isCronExpression } from '../../../../lib/cronHelpers';
 import { providerModelLabel } from '../../../../lib/providers/providerAssignments';
-import { cadenceLabel, INTERVAL_LABELS } from './scheduleConstants';
+import { cadenceLabel, FILE_ISSUES_DESCRIPTION, INTERVAL_LABELS } from './scheduleConstants';
 
 const labelOf = (options, value) => options.find((option) => option.value === value)?.label;
 
 /** The on/off options a person can change for this app. One the task decides itself is left out. */
 export const agentToggleFields = (config, options) => [
-  ...(config.fileIssuesCapable ? [{ field: 'fileIssues', label: 'File issues only' }] : []),
+  ...(config.fileIssuesCapable ? [{ field: 'fileIssues', label: 'File issues only', description: FILE_ISSUES_DESCRIPTION }] : []),
   ...AGENT_OPTIONS,
 ].filter(({ field }) => !options[field].managed);
 

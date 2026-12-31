@@ -285,6 +285,7 @@ export function buildManualPrCreateStep(step, { branchName, baseBranch, forgeCli
  * @returns {string} a `PR_OPENED_BY` value
  */
 export function promptOpensOwnPr(task, { providerType, leanMode, worktreeInfo }) {
+  if (task?.metadata?.contributionExecution) return PR_OPENED_BY.PORTOS;
   if (!LIGHT_CONTEXT_PROVIDER_TYPES.has(providerType)) return PR_OPENED_BY.PORTOS;
   if (!agentOwnsPrWorkflow({ providerType, leanMode })) return PR_OPENED_BY.PORTOS;
   // No worktree ⇒ no branch to name in `git push -u origin <branch>`, and the

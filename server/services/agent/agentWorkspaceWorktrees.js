@@ -2,6 +2,7 @@
 
 import { isLegacyDeepAudit } from '../../lib/auditWorkflow.js';
 import { basename, join, resolve } from 'node:path';
+import { execGit } from '../../lib/execGit.js';
 import { existsSync } from 'node:fs';
 import { emitLog } from '../cos/cosEvents.js';
 import { protectedAgentIds } from './agentState.js';
@@ -37,7 +38,7 @@ import { blockTask, WORKTREE_BUSY_COOLDOWN_MS, WORKTREE_BUSY_MAX_ATTEMPTS, resol
  *
  * @returns {Promise<{ worktreeInfo: object, adoptedFrom: string }|{ refused: string }|null>}
  */
-async function adoptWorktreeHoldingBranch({ agentId, workspacePath, branchName, preferredPath = null, taskId, allowLiveClaim = false, deepResume = false, adopt = true, reviewTarget = null, mergeGuardTarget = null, preserveLockfiles = false }) {
+async function adoptWorktreeHoldingBranch({ agentId, workspacePath, branchName, preferredPath = null, taskId, allowLiveClaim = false, deepResume = false, adopt = true, reviewTarget = null, mergeGuardTarget = null, preserveLockfiles = false, contributionHead = null }) {
   // Fail CLOSED on an unreadable agent list: an empty protected set would read as
   // "nothing is running", which is the one wrong answer here — it would move a
   // live run's directory. The caller's timed pause is the safe outcome instead.
@@ -76,6 +77,15 @@ async function adoptWorktreeHoldingBranch({ agentId, workspacePath, branchName, 
     return null;
   }
 
+  if (contributionHead) {
+    const checked = await Promise.all([
+      execGit(['rev-parse', '--verify', 'HEAD^{commit}'], holder.path),
+      execGit(['status', '--porcelain=v1', '--untracked-files=all'], holder.path),
+      execGit(['ls-remote', '--exit-code', 'origin', 'refs/heads/' + branchName], holder.path),
+    ]).catch(() => null);
+    if (!checked || checked[0].stdout.trim() !== contributionHead || checked[1].stdout.trim()
+      || checked[2].stdout.trim() !== contributionHead + '\trefs/heads/' + branchName) return { refused: 'published contribution checkout changed; preserve and inspect it' };
+  }
   if (mergeGuardTarget) {
     const { validatePendingMergeRecovery } = await import('../pendingMergeRecovery.js');
     const refused = await validatePendingMergeRecovery({ target: mergeGuardTarget, workspacePath: holder.path, requireCheckout: true, launchTaskId: taskId });
@@ -167,12 +177,13 @@ export async function prepareRequestedWorktree({
       branchName: existingBranch,
       preferredPath: resumeWorktreePath,
       taskId: task.id,
-      allowLiveClaim: isNonCommittingCoordinatorTask(task),
+      allowLiveClaim: isNonCommittingCoordinatorTask(task) || Boolean(task.metadata?.contributionFollowUp && pinnedHead),
       deepResume: isLegacyDeepAudit(task.metadata),
       // A pinned attach never adopts a surviving tree: neither its contents nor
       // its remote tip are proven to be the reviewed commit; only a fresh attach
       // can prove both. Releasing an idle sibling holder in place stays allowed.
-      adopt: !pinnedHead,
+      adopt: !pinnedHead || Boolean(task.metadata?.contributionFollowUp),
+      contributionHead: task.metadata?.contributionFollowUp ? pinnedHead : null,
       reviewTarget,
       mergeGuardTarget,
       preserveLockfiles: isolateDependencies,
@@ -209,7 +220,8 @@ export async function prepareRequestedWorktree({
   // The failure reason decides whether the task is unrunnable or merely early.
   let worktreeError = null;
   const create = () => createWorktree(agentId, workspacePath, task.id, {
-    baseBranch: detectedBase || undefined,
+    baseBranch: task.metadata?.contributionExecution?.baseBranch || detectedBase || undefined,
+    ...(!existingBranch && task.metadata?.contributionExecution?.baseSha ? { baseCommit: task.metadata.contributionExecution.baseSha } : {}),
     existingBranch: resolveTaskRemoteBranch(task.metadata) || undefined,
     ...(task.metadata?.existingBranch && task.metadata?.resumedFromAgentId ? { resumeBranch: existingBranch } : {}),
     // Fork coordinates select the remote head, independent of the local branch name.
@@ -245,6 +257,14 @@ export async function prepareRequestedWorktree({
   }
 
   if (worktreeInfo) {
+    if (task.metadata?.contributionFollowUp && (worktreeInfo.detached || worktreeInfo.branchName !== existingBranch)) {
+      return refusePinnedAttach(task, workspacePath, 'Contribution follow-up cannot attach to its exact feature branch.');
+    }
+    if (task.metadata?.contributionFollowUp && takeover?.worktreeInfo) {
+      const checks = await Promise.all([execGit(['rev-parse', '--verify', 'HEAD^{commit}'], worktreeInfo.worktreePath),
+        execGit(['status', '--porcelain=v1', '--untracked-files=all'], worktreeInfo.worktreePath)]).catch(() => null);
+      if (!checks || checks[0].stdout.trim() !== pinnedHead || checks[1].stdout.trim()) return refusePinnedAttach(task, workspacePath, 'Contribution follow-up checkout changed during adoption.');
+    }
     const nextWorkspacePath = worktreeInfo.worktreePath;
     // An adopted tree may predate the dependency-update opt-out. Detach only
     // the source-checkout links; preserve a real install already in the tree.

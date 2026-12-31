@@ -42,6 +42,7 @@ vi.mock('./gitPinnedSubmodules.js', () => ({ inspectPinnedSubmoduleDrift: mock.i
 import {
   getManagedAppRepositorySources,
   resolveManagedAppIssueTarget,
+  resolveAppContributionTarget,
   resetRepositoryMetadataCache,
   resolveRepositoryTopology,
   syncManagedAppFork,
@@ -98,6 +99,82 @@ describe('managed app repository topology', () => {
       if (args[0] === 'rev-parse' && args[1] === '--verify') return { stdout: `${'2'.repeat(40)}\n`, stderr: '', exitCode: 0 };
       if (args[0] === 'rev-parse' && args[1] === 'HEAD') return { stdout: `${'1'.repeat(40)}\n`, stderr: '', exitCode: 0 };
       return { stdout: '', stderr: '', exitCode: 1 };
+    });
+  });
+
+  describe('verified upstream contribution target', () => {
+    const selected = { ...app, contributionMode: 'upstream', forgeAccount: 'test-user' };
+    const metadata = {
+      id: 101, fullName: forkOrigin.fullName, defaultBranch: 'fork-default', isFork: true, canPush: true,
+      source: { id: 202, fullName: 'example-org/canonical', defaultBranch: 'stable' },
+      parent: { id: 303, fullName: 'example-org/intermediate', defaultBranch: 'main' },
+    };
+    beforeEach(() => {
+      mock.execGit.mockImplementation(async (args) => args.join(' ') === 'remote get-url --push --all origin'
+        ? { exitCode: 0, stdout: forkOrigin.originUrl }
+        : { exitCode: 1, stdout: '' });
+      mock.execGh.mockResolvedValue(JSON.stringify(metadata));
+    });
+
+    it('leaves ordinary apps unchanged without repository or credential reads', async () => {
+      await expect(resolveAppContributionTarget(app)).resolves.toBeNull();
+      await expect(resolveAppContributionTarget({ ...app, contributionMode: 'origin' })).resolves.toBeNull();
+      expect(mock.getOriginInfo).not.toHaveBeenCalled();
+      expect(mock.execGh).not.toHaveBeenCalled();
+    });
+
+    it('binds canonical repository IDs and default branches, independent of runtime branch', async () => {
+      const result = await resolveAppContributionTarget(selected);
+      expect(result).toEqual({
+        origin: { role: 'origin', forge: 'github', fullName: forkOrigin.fullName, owner: forkOrigin.owner, repo: forkOrigin.repo,
+          host: 'github.com', apiHost: 'github.com', webHost: 'github.com', repoSpec: 'github.com/example-owner/example-app',
+          branch: 'fork-default', ref: 'refs/heads/fork-default', repositoryId: 101 },
+        upstream: { role: 'upstream', forge: 'github', fullName: 'example-org/canonical', owner: 'example-org', repo: 'canonical',
+          host: 'github.com', apiHost: 'github.com', webHost: 'github.com', repoSpec: 'github.com/example-org/canonical',
+          branch: 'stable', ref: 'refs/heads/stable', repositoryId: 202 },
+      });
+      expect(mock.resolveForgeForRepo).toHaveBeenCalledWith(REPO, { forgeAccount: 'test-user' });
+      expect(mock.execGh).toHaveBeenCalledWith(expect.arrayContaining(['api', 'repos/example-owner/example-app']), 60000,
+        expect.objectContaining({ cwd: REPO, env: expect.objectContaining({ GH_HOST: 'github.com' }) }));
+      expect(mock.readRemoteUrl).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { isFork: false }, { isFork: null }, { canPush: false }, { canPush: null },
+      { id: null }, { fullName: 'wrong-org/example-app' }, { defaultBranch: null },
+      { source: { id: 101, fullName: 'example-org/canonical', defaultBranch: 'main' } },
+      { source: { id: 202, fullName: 'example-org/canonical', defaultBranch: null } },
+      { source: { id: 202, fullName: 'example-org/canonical', defaultBranch: 'refs/heads/main' } },
+      { source: null, parent: null },
+    ])('refuses incomplete or contradictory forge metadata: %j', async patch => {
+      mock.execGh.mockResolvedValue(JSON.stringify({ ...metadata, ...patch }));
+      await expect(resolveAppContributionTarget(selected)).rejects.toMatchObject({ code: 'CONTRIBUTION_TARGET_UNVERIFIED' });
+    });
+
+    it('never uses cached or explicitly named upstream when fresh verification fails', async () => {
+      await resolveAppContributionTarget(selected);
+      mock.readRemoteUrl.mockResolvedValue('git@github.com:example-org/canonical.git');
+      mock.execGh.mockRejectedValue(new Error('offline'));
+      await expect(resolveAppContributionTarget(selected)).rejects.toMatchObject({ code: 'CONTRIBUTION_TARGET_UNVERIFIED' });
+      expect(mock.execGh).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects non-GitHub origins and worktrees from a different registered repository', async () => {
+      mock.getOriginInfo.mockResolvedValueOnce({ ...forkOrigin, host: 'gitlab.com' });
+      await expect(resolveAppContributionTarget(selected)).rejects.toMatchObject({ code: 'CONTRIBUTION_TARGET_UNVERIFIED' });
+      mock.getOriginInfo.mockResolvedValueOnce({ ...forkOrigin, fullName: 'other/fork' }).mockResolvedValueOnce(forkOrigin);
+      await expect(resolveAppContributionTarget(selected, { repoPath: '/example/worktree' })).rejects.toMatchObject({ code: 'CONTRIBUTION_TARGET_UNVERIFIED' });
+      expect(mock.execGh).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      '', 'git@github.com:example-org/canonical.git',
+      'git@github.com:example-owner/example-app.git\ngit@github.com:example-org/canonical.git',
+      'file://github.com/example-owner/example-app',
+    ])('refuses a missing or different origin push target: %s', async stdout => {
+      mock.execGit.mockResolvedValue({ exitCode: 0, stdout });
+      await expect(resolveAppContributionTarget(selected)).rejects.toMatchObject({ code: 'CONTRIBUTION_TARGET_UNVERIFIED' });
+      expect(mock.execGh).not.toHaveBeenCalled();
     });
   });
 

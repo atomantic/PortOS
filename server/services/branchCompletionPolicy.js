@@ -157,6 +157,8 @@ export function indexBranchCompletionPolicies(repoPath, agents) {
 
 function completionDecision({ branch, prUrl, tip, policyIndex }) {
   if (!policyIndex) return { reason: unavailable };
+  const contribution = (policyIndex.get(branch) || []).find(policy => policy.agent.metadata?.contributionExecution?.assignedBranch === branch);
+  if (contribution) return { reason: 'upstream-contribution-handoff' };
   const policies = (policyIndex.get(branch) || []).filter(policy => !prUrl || !policy.prUrl || prUrl === policy.prUrl);
   policies.sort((a, b) => b.time - a.time);
   const handoff = policies.find(policy => policy.completion === PR_COMPLETIONS.LEAVE_OPEN);

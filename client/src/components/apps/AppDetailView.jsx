@@ -47,6 +47,7 @@ const DocumentsTab = lazyWithReload(() => import('./tabs/DocumentsTab'));
 const GitTab = lazyWithReload(() => import('./tabs/GitTab'));
 const IssuesTab = lazyWithReload(() => import('./tabs/IssuesTab'));
 const PullRequestsTab = lazyWithReload(() => import('./tabs/PullRequestsTab'));
+const UpstreamContributions = lazyWithReload(() => import('./tabs/UpstreamContributions'));
 const JiraTab = lazyWithReload(() => import('./tabs/JiraTab'));
 const ProcessesTab = lazyWithReload(() => import('./tabs/ProcessesTab'));
 const QualityTab = lazyWithReload(() => import('./tabs/QualityTab'));
@@ -347,7 +348,12 @@ function AppDetail() {
       case 'issues':
         return <IssuesTab appId={appId} appName={app.name} />;
       case 'pull-requests':
-        return <PullRequestsTab appId={appId} appName={app.name} />;
+        return (
+          <div className="space-y-4">
+            {app.contributionMode === 'upstream' && <UpstreamContributions key={appId} appId={appId} />}
+            <PullRequestsTab appId={appId} appName={app.name} />
+          </div>
+        );
       case 'jira':
         return <JiraTab app={app} onRefresh={refetch} />;
       case 'launch-video':

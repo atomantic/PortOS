@@ -2017,3 +2017,98 @@ describe('BinaryChoiceRunner wrong-answer feedback copy', () => {
     expect(onPracticeStart).not.toHaveBeenCalled();
   });
 });
+
+describe('Cognitive drill training feedback Enter guard', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    markDrillTutorialSeen('digit-span');
+    markDrillTutorialSeen('stroop');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('lets Enter reach a focused Finish & save button in DigitSpanRunner training feedback while advancing from neutral focus', () => {
+    const onFinishEarly = vi.fn();
+    const drill = {
+      type: 'digit-span',
+      config: { direction: 'forward', showMs: 200 },
+      sequences: [
+        { digits: [7], length: 1 },
+        { digits: [4, 9], length: 2 },
+      ],
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={2}
+        onComplete={vi.fn()}
+        onFinishEarly={onFinishEarly}
+        isTraining
+      />,
+    );
+
+    // Wait for single-digit sequence to finish flashing (pre-roll + showMs).
+    act(() => { vi.advanceTimersByTime(1000); });
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: '7' } });
+    fireEvent.submit(input.closest('form'));
+
+    const finishBtn = screen.getByRole('button', { name: 'Finish & save' });
+    finishBtn.focus();
+    const btnEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    finishBtn.dispatchEvent(btnEvent);
+    expect(btnEvent.defaultPrevented).toBe(false);
+    expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
+
+    // Neutral focus on document.body advances to sequence 2.
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
+  });
+
+  it('lets Enter reach a focused Finish & save button in MultipleChoiceRunner training feedback while advancing from neutral focus', () => {
+    const onFinishEarly = vi.fn();
+    const drill = {
+      type: 'stroop',
+      config: { count: 2 },
+      options: [
+        { name: 'red', hex: '#ef4444' },
+        { name: 'blue', hex: '#3b82f6' },
+      ],
+      trials: [
+        { word: 'RED', inkColor: 'blue' },
+        { word: 'GREEN', inkColor: 'red' },
+      ],
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={2}
+        onComplete={vi.fn()}
+        onFinishEarly={onFinishEarly}
+        isTraining
+      />,
+    );
+
+    // Answer trial 1 via number key or button click to enter training feedback.
+    fireEvent.click(screen.getByRole('button', { name: /blue/i }));
+
+    const finishBtn = screen.getByRole('button', { name: 'Finish & save' });
+    finishBtn.focus();
+    const btnEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    finishBtn.dispatchEvent(btnEvent);
+    expect(btnEvent.defaultPrevented).toBe(false);
+    expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
+
+    // Neutral focus on document.body advances to trial 2.
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
+    expect(screen.getByText('Trial 2 of 2')).toBeInTheDocument();
+  });
+});

@@ -607,6 +607,47 @@ describe('PostLlmDrillRunner — mid-drill Finish & save', () => {
 
     expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
   });
+
+  it('lets Enter reach a focused Finish & save button during training feedback while advancing from neutral focus', async () => {
+    scorePostLlmDrill.mockResolvedValueOnce({
+      score: 85,
+      questions: [{ questionIndex: 0, prompt: 'ocean', response: 'wave, blue', score: 85 }],
+      evaluation: {
+        summary: 'Strong associations.',
+        scores: [{ score: 85, feedback: 'Nice range of concrete images.' }],
+        provenance: {
+          scorer: { kind: 'llm', rubricVersion: '1', providerId: 'test', model: 'test-model' },
+        },
+      },
+    });
+
+    render(
+      <PostLlmDrillRunner
+        drill={multiPromptDrill}
+        timeLimitSec={120}
+        drillIndex={0}
+        drillCount={2}
+        onComplete={vi.fn()}
+        onFinishEarly={vi.fn()}
+        isTraining
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/type your associations/i), { target: { value: 'wave, blue' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    const nextBtn = await screen.findByRole('button', { name: /next/i });
+    const finishBtn = screen.getByRole('button', { name: 'Finish & save' });
+    finishBtn.focus();
+    const btnEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    finishBtn.dispatchEvent(btnEvent);
+    expect(btnEvent.defaultPrevented).toBe(false);
+    expect(nextBtn).toBeInTheDocument();
+
+    // Neutral focus on document.body still advances to the next prompt on Enter.
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(screen.getByText('forest')).toBeInTheDocument();
+  });
 });
 
 describe('PostLlmDrillRunner — deferred onPracticeStart', () => {

@@ -233,7 +233,7 @@ fi
  * @param {string} [options.repoFlag] - `owner/repo` to pin every CLI call to
  * @returns {string}
  */
-export function buildIssueReplanPrompt({ appName, repoPath, target, cli, trackerName, repoFlag = '' } = {}) {
+export function buildIssueReplanPrompt({ appName, repoPath, target, cli, trackerName, repoFlag = '', readOnlyUpstream = false } = {}) {
   const issueCmd = cli === 'glab' ? 'glab issue' : 'gh issue';
   // Every call is pinned to the resolved repo when we know it, for the same
   // reason plan-task pins its filing target: a checkout whose origin is a fork
@@ -287,7 +287,7 @@ Structure it as:
 
 For an epic, comment on the EPIC with the decomposition review, and add a short comment to an individual child only when that specific child needs a redirection.
 
-## Phase 4 — Correct the labels
+${readOnlyUpstream ? '## Phase 4 — Preserve upstream labels\n\nRecommend label changes in the comment only. Do not edit, create or remove labels, assign, close, edit bodies, or file other issues.' : `## Phase 4 — Correct the labels
 
 Fix labels your review proved wrong, one \`--label\` at a time (create a missing label before applying it):
 
@@ -295,12 +295,12 @@ Fix labels your review proved wrong, one \`--label\` at a time (create a missing
 ${editCmd}
 \`\`\`
 
-Remove a dispatch label only to replace it with the right one. **Never** add \`in-progress\` (you are not claiming it) and never remove another agent's category or scope labels.
+Remove a dispatch label only to replace it with the right one. **Never** add \`in-progress\` (you are not claiming it) and never remove another agent's category or scope labels.`}
 
 ## What NOT to do
 
-- Do NOT rewrite the issue body. Your comment is the deliverable — it stays reviewable and reversible next to the original plan. The one exception is an explicit instruction to do so in the override context below.
+- Do NOT rewrite the issue body. Your comment is the deliverable — it stays reviewable and reversible next to the original plan. ${readOnlyUpstream ? 'No exceptions for upstream contributions.' : 'The one exception is an explicit instruction to do so in the override context below.'}
 - Do NOT close the issue, even when your verdict is \`close\`. Recommend it in the comment and leave the decision to a human.
-- Do NOT file duplicate issues. Propose a split in your comment; only file the split issues if the override context asks you to, and then give each one the full label set.
+- Do NOT file duplicate issues. Propose a split in your comment; ${readOnlyUpstream ? 'do not file split issues in this run.' : 'only file the split issues if the override context asks you to, and then give each one the full label set.'}
 - Do NOT modify the working tree. This run makes no commits, and a clean tree is the expected result — not a missed deliverable.`;
 }

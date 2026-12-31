@@ -202,6 +202,22 @@ async function probeWorktreePr(context, success) {
 
 async function runCleanupAgentWorktree(agentId, success, options = {}) {
   const context = await worktreeCleanupContext(agentId, options);
+  if (context.agentState?.metadata?.contributionExecution || options.originalTask?.metadata?.contributionExecution) {
+    const receipt = context.agentState?.metadata?.contributionPullRequest;
+    if (success && context.isWorktree && receipt?.headSha && receipt.branch === context.worktreeBranch) {
+      // Exact published head permits removal of the clean checkout only, not its branch.
+      const { removeWorktree } = await import('../worktree/remove.js');
+      const removed = await removeWorktree(agentId, context.sourceWorkspace, context.worktreeBranch, { publishedPrHead: receipt.headSha }).catch(() => null);
+      return removed?.removed ? [] : ['Published upstream contribution; clean checkout could not be released. Branch preserved.'];
+    }
+    if (success && receipt?.headSha && context.claimBranches?.includes(receipt.branch)) {
+      const { cleanupPublishedContributionClaim } = await import('./agentClaimBranchCleanup.js');
+      return await cleanupPublishedContributionClaim({ agentId, sourceWorkspace: context.sourceWorkspace,
+        workspacePath: context.agentState.metadata.workspacePath, branch: receipt.branch, head: receipt.headSha })
+        .then(removed => removed ? [] : ['Published upstream contribution; claim checkout retained because its clean identity could not be verified.'], () => ['Published upstream contribution; claim checkout retained.']);
+    }
+    return [];
+  }
   if (context.githubCiWaitRequested && context.taskId) {
     const held = await getTaskById(context.taskId);
     const recovery = held?.metadata?.taskOutcome?.recovery;

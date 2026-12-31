@@ -5,7 +5,7 @@ import { hasClaimFlowContract } from '../lib/claimFlowTaskTypes.js';
 import { liveClaimBranches } from '../lib/claimContinuation.js';
 import { claimIssueNumber } from '../lib/issueClaimEvidence.js';
 import { expandHome, safeJSONParse } from '../lib/fileUtils.js';
-import { resolveAppForgeTarget } from '../lib/workTracker.js';
+import { resolveAppForgeTarget } from './managedAppWorkTracker.js';
 import { sameCheckoutPath } from '../lib/pathContainment.js';
 import { getAppDataForTask } from './agent/agentAppWorkspace.js';
 import { listWorktrees } from './worktreeManager.js';
@@ -339,7 +339,7 @@ async function resolveClaimContext(task, agent) {
   const source = agent.metadata?.sourceWorkspace || agent.metadata?.workspacePath;
   if (!app?.repoPath || typeof source !== 'string'
     || resolve(expandHome(app.repoPath)) !== resolve(source)) return unverified('repository-binding-unverified');
-  const { tracker, target } = await resolveAppForgeTarget(app);
+  const { tracker, target } = await resolveAppForgeTarget(app, { purpose: 'issue' });
   if (!['github', 'gitlab'].includes(tracker) || target?.forge !== tracker || !target?.fullName?.includes('/')) {
     return unverified('tracker-unsupported');
   }

@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { BarChart3, GitBranch, GitMerge, GitPullRequest, ShieldCheck } from '../../icons';
 import { PORTOS_APP_ID } from '../../../services/apiCore';
+import { getAppRepositorySources } from '../../../services/apiApps.js';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { DEFAULT_PR_COMPLETION, TASK_PR_COMPLETION_OPTIONS, prCompletionMerges } from '../../cos/constants';
 import PrCompletionField from '../../cos/PrCompletionField';
@@ -16,13 +18,59 @@ export default function WorkflowTab({
   jiraPath,
   handleGuardedLink,
 }) {
+  const upstreamMode = formData.contributionMode === 'upstream';
+  const [repositoryResult, setRepositoryResult] = useState(null);
+  const savedTopologyKey = JSON.stringify([app.id, app.repoPath, app.forgeAccount, app.contributionMode]);
+  const repositorySources = repositoryResult?.key === savedTopologyKey ? repositoryResult.result : null;
+  useEffect(() => {
+    if (!upstreamMode) return undefined;
+    let cancelled = false;
+    getAppRepositorySources(app.id, { silent: true })
+      .then(result => { if (!cancelled) setRepositoryResult({ key: savedTopologyKey, result }); })
+      .catch(() => { if (!cancelled) setRepositoryResult({ key: savedTopologyKey, result: { contribution: { error: 'Could not inspect repository sources.' } } }); });
+    return () => { cancelled = true; };
+  }, [upstreamMode, app.id, savedTopologyKey]);
+  const savedCheckout = formData.repoPath === app.repoPath && formData.forgeAccount === (app.forgeAccount || '');
+  const primary = repositorySources?.sources?.find(source => source.id === 'primary');
+  const target = repositorySources?.contribution?.target;
   return (
     <div className="space-y-4">
+      <div className="rounded-lg border border-port-border p-3">
+        <label htmlFor="edit-app-contribution-mode" className="mb-1 block text-sm text-port-text">Contribution workflow</label>
+        <select
+          id="edit-app-contribution-mode"
+          value={formData.contributionMode}
+          onChange={e => setFormData(prev => ({ ...prev, contributionMode: e.target.value }))}
+          aria-describedby="edit-app-contribution-help"
+          className="w-full rounded border border-port-border bg-port-bg p-2 text-port-text"
+        >
+          <option value="origin">Own repository (origin)</option>
+          <option value="upstream">Contribute to upstream from a fork</option>
+        </select>
+        <p id="edit-app-contribution-help" className="mt-2 text-xs text-port-text-muted">
+          {upstreamMode
+            ? 'Issues and pull requests target verified upstream. Agents work in isolated branches, push only to the fork, and leave PRs open for upstream maintainers. Runtime checkout updates remain available; ordinary release, PR review, replan, quality publication and all-branch sync are held. Switch back to Own repository for future fork-only work.'
+            : 'Ordinary issue and PR work uses the origin repository and your selected workflow settings.'}
+        </p>
+        {upstreamMode && (
+          <div className="mt-2 space-y-1 text-sm text-port-text-muted" aria-live="polite">
+            {!savedCheckout ? <p>Save the checkout and account changes to verify the new targets.</p> : repositorySources ? (
+              <>
+                {primary?.branch && <p>Current runtime checkout: {primary.branch}</p>}
+                {(target?.origin || primary?.origin)?.fullName && <p>Fork: {(target?.origin || primary.origin).fullName}</p>}
+                {(target?.upstream || primary?.upstream)?.fullName && <p>Contribution base: {(target?.upstream || primary.upstream).fullName} · {(target?.upstream || primary.upstream).branch || 'Default branch not verified'}</p>}
+                <p>{target ? 'Verified writable fork and upstream.' : repositorySources.contribution?.error || 'Targets must be verified before contribution work can start.'}</p>
+              </>
+            ) : <p>Checking repository topology…</p>}
+          </div>
+        )}
+      </div>
       <div>
         <label htmlFor="edit-app-work-tracker" className="block text-sm text-gray-400 mb-1">Work Tracker</label>
         <select
           id="edit-app-work-tracker"
-          value={formData.workTracker}
+          value={upstreamMode ? 'github' : formData.workTracker}
+          disabled={upstreamMode}
           onChange={e => setFormData(prev => ({ ...prev, workTracker: e.target.value }))}
           className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
         >
@@ -30,7 +78,7 @@ export default function WorkflowTab({
             <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
         </select>
-        {workTrackerInfo && (() => {
+        {!upstreamMode && workTrackerInfo && (() => {
           const isAuto = formData.workTracker === 'auto';
           const tracker = isAuto ? workTrackerInfo.resolved : formData.workTracker;
           const label = WORK_TRACKER_LABELS[tracker] || tracker;
@@ -41,7 +89,7 @@ export default function WorkflowTab({
             </p>
           );
         })()}
-        {formData.workTracker === 'jira' && (
+        {!upstreamMode && formData.workTracker === 'jira' && (
           <p className="text-xs text-gray-500 mt-1">
             {appUsesJira(app) ? (
               <>Instance, project, and board live on the app’s <Link to={jiraPath} onClick={handleGuardedLink(jiraPath)} className="underline hover:text-white">JIRA tab</Link>.</>
@@ -72,8 +120,8 @@ export default function WorkflowTab({
       <label className="flex items-center gap-2 cursor-pointer">
         <input
           type="checkbox"
-          checked={formData.defaultUseWorktree}
-          disabled={app.isGitRepo === false}
+          checked={upstreamMode || formData.defaultUseWorktree}
+          disabled={upstreamMode || app.isGitRepo === false}
           onChange={e => {
             const updates = { defaultUseWorktree: e.target.checked };
             if (!e.target.checked) updates.defaultOpenPR = false;
@@ -87,8 +135,8 @@ export default function WorkflowTab({
       <label className="flex items-center gap-2 cursor-pointer ml-6">
         <input
           type="checkbox"
-          checked={formData.defaultOpenPR}
-          disabled={!formData.defaultUseWorktree}
+          checked={upstreamMode || formData.defaultOpenPR}
+          disabled={upstreamMode || !formData.defaultUseWorktree}
           onChange={e => setFormData(prev => ({ ...prev, defaultOpenPR: e.target.checked }))}
           className="rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent disabled:opacity-40"
         />
@@ -97,14 +145,14 @@ export default function WorkflowTab({
       </label>
       <PrCompletionField
         label="Default PR completion"
-        value={formData.defaultPrCompletion}
+        value={upstreamMode ? 'leave-open' : formData.defaultPrCompletion}
         options={TASK_PR_COMPLETION_OPTIONS}
-        disabled={!formData.defaultOpenPR}
+        disabled={upstreamMode || !formData.defaultOpenPR}
         onChange={value => setFormData(prev => ({ ...prev, defaultPrCompletion: value }))}
         className="ml-6 mt-2 max-w-sm"
         labelClassName={`text-sm ${formData.defaultOpenPR ? 'text-port-text-muted' : 'text-port-text-subtle'}`}
       >
-        {' Per-run choices override this default.'}
+        {upstreamMode ? ' Upstream maintainers control completion.' : ' Per-run choices override this default.'}
         {app.id === PORTOS_APP_ID && !app.defaultPrCompletion && formData.defaultPrCompletion === DEFAULT_PR_COMPLETION
           ? ' Issue claims on PortOS itself merge first and are reviewed after. Change that in Chief of Staff → Schedule → Claim issue.' : ''}
       </PrCompletionField>
@@ -112,7 +160,8 @@ export default function WorkflowTab({
         <input
           id="edit-app-use-auto-merge"
           type="checkbox"
-          checked={formData.useAutoMerge}
+          checked={!upstreamMode && formData.useAutoMerge}
+          disabled={upstreamMode}
           onChange={e => setFormData(prev => ({ ...prev, useAutoMerge: e.target.checked }))}
           className="rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
         />
@@ -127,7 +176,8 @@ export default function WorkflowTab({
         <input
           id="edit-app-auto-approve-pr"
           type="checkbox"
-          checked={formData.autoApprovePR}
+          checked={!upstreamMode && formData.autoApprovePR}
+          disabled={upstreamMode}
           onChange={e => setFormData(prev => ({ ...prev, autoApprovePR: e.target.checked }))}
           className="rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
         />
@@ -141,7 +191,8 @@ export default function WorkflowTab({
         <input
           id="edit-app-admin-merge"
           type="checkbox"
-          checked={formData.adminMerge}
+          checked={!upstreamMode && formData.adminMerge}
+          disabled={upstreamMode}
           onChange={e => setFormData(prev => ({ ...prev, adminMerge: e.target.checked }))}
           className="rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
         />
@@ -185,7 +236,8 @@ export default function WorkflowTab({
         <input
           id="edit-app-publish-quality-snapshot"
           type="checkbox"
-          checked={formData.publishQualitySnapshot}
+          checked={!upstreamMode && formData.publishQualitySnapshot}
+          disabled={upstreamMode}
           onChange={e => setFormData(prev => ({ ...prev, publishQualitySnapshot: e.target.checked }))}
           className="rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
         />

@@ -11,6 +11,8 @@ export const FULL_TRIGGER_RULES = [
   { re: DEPENDENCY_MANIFEST_RE, reason: 'dependency manifest changed' },
   // Every workspace's .npmrc pins ignore-scripts and install behavior.
   { re: /(?:^|\/)\.npmrc$/, reason: 'npm configuration changed' },
+  // Native rebuild allowlist and cache stamp scripts used by workspace setup actions.
+  { re: /^scripts\/trusted-rebuild(?:s|-stamp)\.js$/, reason: 'trusted rebuild script changed' },
   { re: /^server\/vitest\.config(?:\.db)?\.js$/, reason: 'test runner configuration changed' },
   { re: /^client\/vitest\.config\.js$/, reason: 'client test runner configuration changed' },
   { re: /^scripts\/vitestCiPool(?:\.test)?\.js$/, reason: 'test runner pool configuration changed' },

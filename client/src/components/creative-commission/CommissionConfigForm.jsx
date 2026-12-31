@@ -52,9 +52,20 @@ import useCommissionMusicEngine from './useCommissionMusicEngine.js';
 // A limit without `seconds` only says something about the length.
 const isOverLimit = (value, limit) => !!limit?.seconds && Number(value) > limit.seconds;
 
+function isFeedbackWindowInvalid(value) {
+  if (value === '' || value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return true;
+  const n = Number(value);
+  return !Number.isInteger(n) || n < 0 || n > 50;
+}
+
 export default function CommissionConfigForm({ form, patchForm, saving, onSave, onCancel, saveLabel = 'Save', showEnabled = false, saveRef, onValidationError }) {
   const userTimezone = useUserTimezone();
   const [review, setReview] = useState(false);
+  const feedbackWindowInvalid = isFeedbackWindowInvalid(form.feedbackWindow);
+  const [moreOptionsOpen, setMoreOptionsOpen] = useState(feedbackWindowInvalid);
+  useEffect(() => {
+    if (feedbackWindowInvalid) setMoreOptionsOpen(true);
+  }, [feedbackWindowInvalid]);
   const { generation } = form;
   const lists = useStyleSourceLists();
   const selected = useProductionCards(form.production);
@@ -134,7 +145,14 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
               onChange={next => patchForm(['schedule'], next)} />
           </div>
         </details>
-        <details onToggle={revealDetails} className="scroll-mb-20" open={form.feedbackWindow === '' || form.feedbackWindow < 0 || form.feedbackWindow > 50}>
+        <details
+          open={moreOptionsOpen}
+          onToggle={(e) => {
+            setMoreOptionsOpen(e.currentTarget.open);
+            revealDetails(e);
+          }}
+          className="scroll-mb-20"
+        >
           <summary className={summaryCls}>
             <SlidersHorizontal size={15} aria-hidden="true" /> More options
             <span className="ml-auto truncate text-port-text-muted">

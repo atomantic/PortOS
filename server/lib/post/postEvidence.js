@@ -118,8 +118,8 @@ export function hasRecordedEvidence(drillResults) {
 
 function hasEvidenceDetailFields(item) {
   if (!item || typeof item !== 'object') return false;
-  return Array.isArray(item.questions)
-    || Array.isArray(item.responses)
+  return (Array.isArray(item.questions) && item.questions.length > 0)
+    || (Array.isArray(item.responses) && item.responses.length > 0)
     || typeof item.answeredCount === 'number'
     || typeof item.attemptCount === 'number'
     || typeof item.hits === 'number'
@@ -140,13 +140,13 @@ export function hasPostRecordEvidence(record) {
   if (!record || typeof record !== 'object') return false;
   if (record.status === 'lapsed') return false;
 
-  if (Array.isArray(record.tasks)) {
+  if (Array.isArray(record.tasks) && record.tasks.length > 0) {
     return record.tasks.some((task) => (
       hasEvidenceDetailFields(task) ? hasTaskRecordedEvidence(task) : true
     ));
   }
 
-  if (Array.isArray(record.attempts)) {
+  if (Array.isArray(record.attempts) && record.attempts.length > 0) {
     return record.attempts.some((attempt) => (
       hasEvidenceDetailFields(attempt) ? hasTaskRecordedEvidence(attempt) : true
     ));
