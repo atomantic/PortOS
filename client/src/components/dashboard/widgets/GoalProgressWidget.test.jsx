@@ -4,11 +4,15 @@ import { MemoryRouter } from '../../../lib/router/index.js';
 import { __resetInstanceFeatureCache } from '../../../hooks/useInstanceFeatures.js';
 import { __resetTimeTickForTests } from '../../../hooks/useTimeTick.js';
 import { dayKeyInTimezone } from '../../../lib/timezone.js';
+import { SurfaceVisibilityContext } from '../../../hooks/useSurfaceVisibility.js';
+import DailyPostWidget from './DailyPostWidget';
 import GoalProgressWidget from './GoalProgressWidget';
 
 const mocks = vi.hoisted(() => ({
   getInstanceFeatures: vi.fn(),
   getPostStats: vi.fn(),
+  getPostConfig: vi.fn(),
+  getPostRecommendations: vi.fn(),
   getSettings: vi.fn(),
   reportPostFunnelStep: vi.fn(),
   resource: { data: null, loading: false },
@@ -26,6 +30,8 @@ vi.mock('../../../hooks/useSocketEvent', () => ({
 vi.mock('../../../services/apiGoals.js', () => ({ getGoals: vi.fn() }));
 vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostStats: mocks.getPostStats,
+  getPostConfig: mocks.getPostConfig,
+  getPostRecommendations: mocks.getPostRecommendations,
 }));
 vi.mock('../../../services/apiPostFunnel.js', () => ({
   reportPostFunnelStep: mocks.reportPostFunnelStep,
@@ -67,6 +73,8 @@ beforeEach(() => {
     features: [{ id: 'post', enabled: true }, { id: 'health', enabled: false }],
   });
   mocks.getPostStats.mockResolvedValue({ completedToday: false });
+  mocks.getPostConfig.mockResolvedValue({});
+  mocks.getPostRecommendations.mockResolvedValue({ recommendations: [] });
   mocks.getSettings.mockResolvedValue({});
   mocks.resource = {
     loading: false,
@@ -465,6 +473,79 @@ describe('GoalProgressWidget related pages', () => {
       expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('suppresses dashboard POST shown while occluded or in an inactive surface, then reports once revealed', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    try {
+      const { rerender } = render(
+        <MemoryRouter initialEntries={['/']}>
+          <SurfaceVisibilityContext.Provider value={false}>
+            <div hidden>
+              <GoalProgressWidget />
+            </div>
+          </SurfaceVisibilityContext.Provider>
+        </MemoryRouter>
+      );
+      await waitFor(() => expect(mocks.getPostStats).toHaveBeenCalledWith(undefined, { silent: true }));
+      expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+      rerender(
+        <MemoryRouter initialEntries={['/']}>
+          <SurfaceVisibilityContext.Provider value>
+            <div>
+              <GoalProgressWidget />
+            </div>
+          </SurfaceVisibilityContext.Provider>
+        </MemoryRouter>
+      );
+      await waitFor(() => expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1));
+      expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('still reports dashboard POST shown from a visible GoalProgressWidget when DailyPostWidget is inactive or absent', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    try {
+      // Inactive DailyPostWidget in a hidden dock tab must not emit shown on its own.
+      const { rerender } = render(
+        <MemoryRouter initialEntries={['/']}>
+          <SurfaceVisibilityContext.Provider value={false}>
+            <div hidden>
+              <DailyPostWidget />
+            </div>
+          </SurfaceVisibilityContext.Provider>
+        </MemoryRouter>
+      );
+      await waitFor(() => expect(mocks.getPostStats).toHaveBeenCalled());
+      expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+      // Visible GoalProgressWidget alongside the inactive DailyPostWidget supplies the dashboard shown denominator.
+      rerender(
+        <MemoryRouter initialEntries={['/']}>
+          <SurfaceVisibilityContext.Provider value={false}>
+            <div hidden>
+              <DailyPostWidget />
+            </div>
+          </SurfaceVisibilityContext.Provider>
+          <GoalProgressWidget />
+        </MemoryRouter>
+      );
+      await waitFor(() => expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1));
+      expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
+    } finally {
       vi.unstubAllGlobals();
     }
   });

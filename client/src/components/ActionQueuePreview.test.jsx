@@ -6,13 +6,36 @@ import NotificationDropdown from './NotificationDropdown';
 import { Toaster } from './ui/Toast';
 import ReviewHubCard from './dashboard/widgets/ReviewHubCard';
 import DailyActionsWidget from './dashboard/widgets/DailyActionsWidget';
+import DailyPostWidget from './dashboard/widgets/DailyPostWidget';
 import ProactiveAlertsWidget from './dashboard/widgets/ProactiveAlertsWidget';
 import { __resetActionQueue } from '../hooks/useActionQueue';
+import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
+import { SurfaceVisibilityContext } from '../hooks/useSurfaceVisibility.js';
 import { ACTION_QUEUE_CHANGED } from '../constants/events';
 
-const mock = vi.hoisted(() => ({ getReviewQueue: vi.fn(), resolveReviewQueueItem: vi.fn(), triageReviewQueueItem: vi.fn(), reportPostFunnelStep: vi.fn(), on: vi.fn(), off: vi.fn() }));
+const mock = vi.hoisted(() => ({
+  getReviewQueue: vi.fn(),
+  resolveReviewQueueItem: vi.fn(),
+  triageReviewQueueItem: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  getPostConfig: vi.fn(),
+  getPostRecommendations: vi.fn(),
+  on: vi.fn(),
+  off: vi.fn(),
+}));
 vi.mock('../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: mock.reportPostFunnelStep }));
 vi.mock('../services/apiReview.js', () => ({ getReviewQueue: mock.getReviewQueue, resolveReviewQueueItem: mock.resolveReviewQueueItem, triageReviewQueueItem: mock.triageReviewQueueItem }));
+vi.mock('../services/apiMeatspace.js', () => ({
+  getPostStats: mock.getPostStats,
+  getPostConfig: mock.getPostConfig,
+  getPostRecommendations: mock.getPostRecommendations,
+}));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: mock.getInstanceFeatures,
+}));
 vi.mock('../services/socket', () => ({ onSocketReconnect: () => vi.fn(), default: { on: mock.on, off: mock.off } }));
 
 const required = { id: 'health:disk', source: 'health', required: true, title: 'Disk needs attention', reason: 'Free space is low' };
@@ -34,12 +57,17 @@ const show = (initialEntries = ['/']) => render(<MemoryRouter initialEntries={in
 beforeEach(() => {
   vi.clearAllMocks();
   __resetActionQueue();
+  __resetInstanceFeatureCache();
   vi.stubGlobal('IntersectionObserver', class {
     constructor(callback) { this.callback = callback; }
     observe() { this.callback([{ isIntersecting: true }]); }
     disconnect() {}
   });
   mock.getReviewQueue.mockResolvedValue(envelope());
+  mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+  mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 2 });
+  mock.getPostConfig.mockResolvedValue({});
+  mock.getPostRecommendations.mockResolvedValue({ recommendations: [] });
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -156,12 +184,12 @@ describe('canonical action previews', () => {
       '/post/launcher?from=dashboard&returnTo=%2F',
       '/post/launcher?from=review&returnTo=%2F',
     ]);
-    expect(mock.reportPostFunnelStep.mock.calls).toEqual([
+    await waitFor(() => expect(mock.reportPostFunnelStep.mock.calls).toEqual([
       ['shown', 'dashboard'],
       ['shown', 'dashboard'],
       ['shown', 'dashboard'],
       ['shown', 'review'],
-    ]);
+    ]));
     fireEvent.click(within(panel).getByRole('button', { name: 'Mark all notifications as read' }));
     expect(bell).toHaveAccessibleName('Notifications (2 required actions)');
     expect(within(panel).queryByText('An event')).not.toBeInTheDocument();
@@ -371,5 +399,62 @@ describe('canonical action previews', () => {
     await waitFor(() => expect(screen.getAllByText('All caught up!')).toHaveLength(2));
     expect(screen.queryByRole('region', { name: 'Daily recommendations' })).not.toBeInTheDocument();
     expect(screen.queryByText('Disk needs attention')).not.toBeInTheDocument();
+  });
+
+  it('suppresses dashboard POST shown for an occluded ActionQueuePreview until revealed', async () => {
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <SurfaceVisibilityContext.Provider value={false}>
+          <div hidden>
+            <DailyActionsWidget />
+          </div>
+        </SurfaceVisibilityContext.Provider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(mock.getReviewQueue).toHaveBeenCalledTimes(1));
+    expect(mock.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    rerender(
+      <MemoryRouter initialEntries={['/']}>
+        <SurfaceVisibilityContext.Provider value>
+          <div>
+            <DailyActionsWidget />
+          </div>
+        </SurfaceVisibilityContext.Provider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(mock.reportPostFunnelStep).toHaveBeenCalledTimes(1));
+    expect(mock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
+  });
+
+  it('reports dashboard POST shown from a visible ActionQueuePreview when DailyPostWidget is inactive or absent', async () => {
+    // Inactive DailyPostWidget in a hidden dock tab does not emit shown.
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <SurfaceVisibilityContext.Provider value={false}>
+          <div hidden>
+            <DailyPostWidget />
+          </div>
+        </SurfaceVisibilityContext.Provider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(mock.getPostStats).toHaveBeenCalled());
+    expect(mock.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    // Visible DailyActionsWidget alongside the inactive DailyPostWidget supplies the dashboard shown denominator.
+    rerender(
+      <MemoryRouter initialEntries={['/']}>
+        <SurfaceVisibilityContext.Provider value={false}>
+          <div hidden>
+            <DailyPostWidget />
+          </div>
+        </SurfaceVisibilityContext.Provider>
+        <DailyActionsWidget />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('link', { name: 'Daily POST One drill, about a minute' }))
+      .toHaveAttribute('href', '/post/launcher?start=one&from=dashboard&returnTo=%2F');
+    await waitFor(() => expect(mock.reportPostFunnelStep).toHaveBeenCalledTimes(1));
+    expect(mock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
   });
 });
