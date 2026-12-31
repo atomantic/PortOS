@@ -343,7 +343,11 @@ async function verifyForgePrEvidence(ctx, reportedSuccess) {
       ? await (async () => {
         if (!reportedSuccess) return prObservation(PR_OBSERVATION.SKIPPED);
         try {
-          if (!agent?.metadata?.contributionExecution) throw new Error('Missing durable contribution provenance.');
+          if (!agent?.metadata?.contributionExecution || !agent.metadata.primaryCheckoutBaseline) throw new Error('Missing durable contribution provenance.');
+          const { capturePrimaryCheckoutState } = await import('../../lib/primaryCheckoutGuard.js');
+          const current = await capturePrimaryCheckoutState(agent.metadata.contributionExecution.sourceWorkspace);
+          if (!current || current.branch !== agent.metadata.primaryCheckoutBaseline.branch
+            || current.head !== agent.metadata.primaryCheckoutBaseline.head) throw new Error('Managed runtime checkout changed during contribution; publication held.');
           const { publishContribution } = await import('./upstreamContributionDelivery.js');
           const receipt = await publishContribution({ task, pin: agent.metadata.contributionExecution, workspacePath, agentId });
           if (receipt.empty) return prObservation(PR_OBSERVATION.EMPTY_BRANCH, { branch: receipt.branch });

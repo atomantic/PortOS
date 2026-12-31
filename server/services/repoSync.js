@@ -756,11 +756,7 @@ export function describeStep(step) {
  * Branches the app's merge queue owns (undefined without an app; null when
  * the record is unreadable, which holds every branch in reconcile).
  */
-async function readAppPendingMergeBranches(appId) {
-  if (!appId) return undefined;
-  const [{ getAppById }, { readPendingMergeBranches }] = await Promise.all([import('./apps.js'), import('./reconcileOwnership.js')]);
-  return readPendingMergeBranches(await getAppById(appId).catch(() => null));
-}
+
 
 /**
  * Sync ONE repo: snapshot → plan → execute → hand back what still needs a human
@@ -774,9 +770,11 @@ async function readAppPendingMergeBranches(appId) {
 export async function syncRepo(repo, { activeAgentIds = new Set() } = {}) {
   const { repoPath, appId = null, name = repoPath, actions = {}, forgeAccount = null } = repo;
   const base = { appId, name, repoPath, performed: [], escalations: [] };
+  let managedApp;
   if (appId) {
     const { getAppById } = await import('./apps.js');
-    const app = await getAppById(appId);
+    managedApp = await Promise.resolve().then(() => getAppById(appId)).catch(() => null);
+    const app = managedApp;
     if (app?.contributionMode === 'upstream') return {
       ...base, escalations: [{ kind: ESCALATION_KINDS.SCAN_FAILED, detail: 'Automatic repository sync is held for upstream contribution mode; the fork runtime checkout is left unchanged.' }],
     };
@@ -867,7 +865,9 @@ export async function syncRepo(repo, { activeAgentIds = new Set() } = {}) {
     && !state.fetchError;
   if (actionOn(actions, 'cleanupMerged') && reconcileSafe) {
     const { reconcile } = await import('./branchReconcile.js');
-    const pendingMergeBranches = await readAppPendingMergeBranches(appId);
+    const pendingMergeBranches = appId
+      ? (managedApp === undefined ? undefined : await (await import('./reconcileOwnership.js')).readPendingMergeBranches(managedApp))
+      : undefined;
     const result = await reconcile(repoPath, {
       cleanup: true,
       reapRemotes: actions.reapRemotes === true,

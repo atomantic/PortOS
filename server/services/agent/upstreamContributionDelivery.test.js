@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { normalizeContributionFollowUp, prepareContributionTask, publishContribution } from './upstreamContributionDelivery.js';
 
 const base = 'a'.repeat(40), head = 'b'.repeat(40);
-const origin = { owner: 'forker', fullName: 'forker/repo', repoSpec: 'github.com/forker/repo', webHost: 'github.com', apiHost: 'github.com', branch: 'portos', ref: 'refs/heads/portos' };
-const upstream = { owner: 'original', fullName: 'original/repo', repoSpec: 'github.com/original/repo', webHost: 'github.com', apiHost: 'github.com', branch: 'main', ref: 'refs/heads/main' };
+const origin = { repositoryId: 10, owner: 'forker', fullName: 'forker/repo', repoSpec: 'github.com/forker/repo', webHost: 'github.com', apiHost: 'github.com', branch: 'portos', ref: 'refs/heads/portos' };
+const upstream = { repositoryId: 20, owner: 'original', fullName: 'original/repo', repoSpec: 'github.com/original/repo', webHost: 'github.com', apiHost: 'github.com', branch: 'main', ref: 'refs/heads/main' };
 const target = { origin, upstream };
 const app = { id: 'fork', contributionMode: 'upstream' };
 const assignedBranch = 'cos/work/agent-1';
 const taskFor = () => ({ description: 'Improve tests', metadata: { app: app.id, autoApprovePR: true, openPR: false } });
-const receipt = { number: 42, headSha: head, headBranch: assignedBranch, upstreamRepo: upstream.repoSpec, originRepo: origin.repoSpec, url: 'https://github.com/original/repo/pull/42' };
+const receipt = { number: 42, headRepositoryId: 10, baseRepositoryId: 20, baseBranch: 'main', headSha: head, headBranch: assignedBranch, upstreamRepo: upstream.repoSpec, originRepo: origin.repoSpec, url: 'https://github.com/original/repo/pull/42' };
 const pin = { ...receipt, baseBranch: 'main', baseSha: base, sourceWorkspace: '/runtime', assignedBranch };
 const result = stdout => ({ stdout, exitCode: 0 });
 
@@ -45,18 +45,19 @@ describe('upstream contribution publication', () => {
     gh: vi.fn(async args => args[0] === 'api' ? '[]' : receipt.url),
     getApp: vi.fn(async () => app),
     getForgeEnv: vi.fn(async () => ({})),
+    checkFeature: vi.fn(async () => true),
     ...overrides,
   });
   function gitMock({ dirt = '', remote = '' } = {}) {
     return vi.fn(async (args, cwd) => result(args[0] === 'symbolic-ref' ? cwd === '/runtime' ? 'portos' : assignedBranch
-      : args[0] === 'rev-parse' ? head : args[0] === 'status' ? dirt : args[0] === 'ls-remote' ? remote : ''));
+      : args[0] === 'rev-parse' ? head : args[0] === 'status' ? dirt : args[0] === 'remote' ? 'git@github.com:forker/repo.git' : args[0] === 'ls-remote' ? remote : ''));
   }
   it('pushes only exact SHA to the fork feature branch and verifies the exact upstream PR', async () => {
     const deps = dependencies({ git: gitMock() });
     const result = await publishContribution({ task: taskFor(), pin, workspacePath: '/isolated', agentId: 'agent-1', ...deps });
     expect(result).toMatchObject(receipt);
     expect(deps.git.mock.calls.find(([a]) => a[0] === 'push')[0]).toEqual([
-      'push', 'https://github.com/forker/repo.git', head + ':refs/heads/' + assignedBranch,
+      'push', 'origin', head + ':refs/heads/' + assignedBranch,
     ]);
     expect(deps.gh.mock.calls[1][0]).toEqual(expect.arrayContaining(['--repo', upstream.repoSpec, '--head', 'forker:' + assignedBranch, '--base', 'main']));
     expect(deps.verify).toHaveBeenCalledWith(app, 42, expect.objectContaining({ expectedHeadSha: head, expectedHeadBranch: assignedBranch }));
