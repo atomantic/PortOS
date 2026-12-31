@@ -537,7 +537,8 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
       git('checkout', '--', configFile);
     }
 
-    // Staged deletion of ruff.toml must reach ruff (or report it uncovered when absent) without deleted .py files.
+    // Staged deletion of ruff.toml must reach ruff (or report it uncovered when absent) without deleted .py files or JS lint.
+    rmSync(join(fixture.root, '.cache/lint-env.json'), { force: true });
     git('rm', '-q', 'ruff.toml');
     const preload = `
       import childProcess from 'node:child_process';
@@ -561,10 +562,8 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     });
     expect(ruffDeleted.status, ruffDeleted.stderr).toBe(0);
     expect(ruffDeleted.stdout).toContain('python lint (ruff) passed');
-    expect(JSON.parse(readFileSync(join(fixture.root, '.cache/lint-env.json'), 'utf8'))).toEqual({
-      mode: 'files',
-      files: ['ruff.toml'],
-    });
+    expect(ruffDeleted.stdout).not.toContain('client/server lint');
+    expect(existsSync(join(fixture.root, '.cache/lint-env.json'))).toBe(false);
     const ruffCalls = readFileSync(join(fixture.root, '.cache/ruff-delete-calls'), 'utf8').trim().split('\n').map(JSON.parse);
     expect(ruffCalls[0]).toEqual(['fixture-ruff', '--version']);
     expect(ruffCalls[1]).toContain('scripts/ml/sample.py');

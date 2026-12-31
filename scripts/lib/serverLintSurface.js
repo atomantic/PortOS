@@ -18,3 +18,42 @@ export const SHARED_LINT_FILE_RE = /^(?:(?:autofixer|scripts)\/(?!node_modules\/
 export const SERVER_LINT_CONFIG_RE = /^(?:biome\.rules\.jsonc|(?:server\/)?(?:biome\.jsonc|lint-[^/]+\.grit))$/i;
 
 export const SERVER_LINT_RE = /^(?:(?:server|autofixer)\/(?!node_modules\/).*\.[cm]?js|(?:scripts\/(?!node_modules\/)|lib\/(?!slashdo\/)|browser\/).*\.[cm]?js|ecosystem\.config\.cjs|biome\.rules\.jsonc|(?:server\/)?(?:biome\.jsonc|lint-[^/]+\.grit))$/i;
+
+export const RUNTIME_LINT_FIXTURE = 'scripts/fixtures/biome/runtime-lint.mjs';
+export const UI_COPY_CHECK = 'scripts/check-ui-copy.js';
+export const UI_COPY_GLOSSARY = 'server/lib/ui/copyGlossary.js';
+export const UI_COPY_TRIGGER_FILES = [UI_COPY_CHECK, UI_COPY_GLOSSARY];
+
+const CLIENT_UI_COPY_FILE_RE = /^client\/src\/.*\.jsx?$/i;
+export const CLIENT_TEST_FILE_RE = /\.test\.jsx?$/i;
+const CLIENT_TEST_HELPER_RE = /^client\/src\/test\//i;
+
+/** Narrow a repo-wide changed-file list to client JS/JSX files checked for banned UI copy. */
+export function selectUiCopyFiles(repoFiles) {
+  return repoFiles
+    .map((file) => file.replaceAll('\\', '/'))
+    .filter((file) => (
+      CLIENT_UI_COPY_FILE_RE.test(file)
+      && !CLIENT_TEST_FILE_RE.test(file)
+      && !CLIENT_TEST_HELPER_RE.test(file)
+    ));
+}
+
+/** True when `repoFiles` includes any target checked by `scripts/run-ci-lint.js`. */
+export function hasJsLintTarget(repoFiles) {
+  return repoFiles.some((path) => (
+    CLIENT_LINT_RE.test(path)
+    || CLIENT_LINT_CONFIG_RE.test(path)
+    || SERVER_LINT_FILE_RE.test(path)
+    || SHARED_LINT_FILE_RE.test(path)
+    || SERVER_LINT_CONFIG_RE.test(path)
+    || path === RUNTIME_LINT_FIXTURE
+    || UI_COPY_TRIGGER_FILES.includes(path)
+  )) || selectUiCopyFiles(repoFiles).length > 0;
+}
+
+/** Does the plan lint any Biome, runtime fixture, or UI copy target? A full plan lints them all. */
+export function jsLintSelected(plan) {
+  return plan.lint.mode === 'full'
+    || (plan.lint.mode === 'files' && hasJsLintTarget(plan.lint.files));
+}

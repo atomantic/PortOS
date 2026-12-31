@@ -8,6 +8,7 @@ import { writeStepOutput, writeStepSummary } from './githubOutput.js';
 import { selectWorkflowFiles, touchesActionlintTooling } from './actionlint.js';
 import { selectShellFiles, touchesShellcheckTooling } from './shellcheck.js';
 import { selectPythonFiles, touchesRuffConfig, touchesRuffTooling } from './ruff.js';
+import { jsLintSelected } from './serverLintSurface.js';
 import { FULL_BROWSER_SHARD_COUNT } from './browserSuites.js';
 import { WINDOWS_CONTRACT_TESTS } from './ciPlanRules.js';
 
@@ -101,6 +102,7 @@ export function githubPlanOutput(plan) {
     db_live_restore: plan.dbLiveRestore,
     lint_mode: plan.lint.mode,
     lint_files: plan.lint.files,
+    js_lint: jsLintSelected(plan),
     workflow_lint: plan.lint.mode === 'full'
       || (plan.lint.mode === 'files' && (selectWorkflowFiles(plan.lint.files).length > 0 || touchesActionlintTooling(plan.lint.files))),
     shell_lint: plan.lint.mode === 'full'
@@ -127,7 +129,7 @@ export function formatPlanSummary(output, shards, gatedBaseSha) {
     `- Client tests: ${code(output.client_mode)} (shards ${code(shards.client)}${output.skip_client_browser ? ', happy-dom only' : ''})`,
     `- DB tests: ${code(output.db)}${output.db && output.db_mode === 'files' ? ` (${output.db_files.length} files)` : ''}`,
     `- Live pg_dump restore: ${code(output.db_live_restore)}`,
-    `- Client lint: ${code(output.lint_mode)}`,
+    `- JS lint: ${code(output.js_lint)}${output.lint_mode !== 'skip' ? ` (mode ${code(output.lint_mode)})` : ''}`,
     `- Repository hygiene: ${code(output.hygiene)}`,
     `- Client build: ${code(output.build)}`,
     `- Server smoke: ${code(output.smoke)}`,

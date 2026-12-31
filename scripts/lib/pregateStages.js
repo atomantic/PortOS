@@ -6,12 +6,13 @@ import { needsBrowserFidelity } from './browserFidelity.js';
 import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles, touchesActionlintTooling } from './actionlint.js';
 import { probeShellcheck, selectShellFiles, touchesShellcheckTooling } from './shellcheck.js';
 import { RUFF_VERSION, probeRuff, selectPythonFiles, touchesRuffConfig, touchesRuffTooling } from './ruff.js';
+import { jsLintSelected } from './serverLintSurface.js';
 import { resolveTestChrome } from './testChrome.js';
 import { RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './nearestTests.js';
 import { runStage } from './pregateProcessGroup.js';
 import { GUARD_AGGREGATE_RUNNERS } from '../vitestCiPool.js';
 
-export { hygieneAffected };
+export { hygieneAffected, jsLintSelected };
 
 // Aggregate guards that scan the whole checkout. On macOS, linked worktrees'
 // pregates queue these runners for one shared slot instead of overlapping
@@ -255,7 +256,7 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
     }
   }
 
-  if (!skipLint && plan.lint.mode !== 'skip') {
+  if (!skipLint && jsLintSelected(plan)) {
     stages.push({
       name: 'client/server lint',
       suite: 'lint',
@@ -549,6 +550,9 @@ export async function runPregateStages(plan, stagePlanOptions, initialStages, ru
   const early = firstDeferred === -1 ? initialResults : initialResults.slice(0, firstDeferred);
   const earlyVerdict = await runStageBatch(early, runOptions);
   if (firstDeferred === -1 || earlyVerdict || owner.signal || initialHashError) {
+    if (firstDeferred === -1 && !earlyVerdict && !owner.signal && !initialHashError) {
+      announceUncovered(initialStages.uncovered, downgraded);
+    }
     return { results: initialResults, uncovered: initialStages.uncovered, verdict: earlyVerdict };
   }
 

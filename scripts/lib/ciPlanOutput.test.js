@@ -58,12 +58,13 @@ describe('emitGitHubPlan', () => {
       const outputs = Object.fromEntries(lines.map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
       expect(Object.keys(outputs)).toEqual(['plan', 'server_shards', 'client_shards', 'browser_shards', 'browser_shard_count']);
       expect(JSON.parse(outputs.plan)).toEqual(githubPlanOutput(plan));
-      expect(JSON.parse(outputs.plan)).toMatchObject({ full: false, native: false, lint_files: [], browser_files: [] });
+      expect(JSON.parse(outputs.plan)).toMatchObject({ full: false, native: false, js_lint: false, lint_files: [], browser_files: [] });
       expect([outputs.server_shards, outputs.browser_shards, outputs.browser_shard_count]).toEqual(['[1]', '[1]', '1']);
 
       const text = readFileSync(summary, 'utf8');
       expect(text).toBe(`${formatPlanSummary(githubPlanOutput(plan), plan.shards, 'a'.repeat(40))}\n`);
       expect(text).toMatch(/^### CI impact plan\n\n- Reason: `documentation-only change`\n/);
+      expect(text).toContain('- JS lint: `false`');
       expect(text).toContain('- Browser, native and container jobs: `false`');
       expect(text).toContain(`- Compared with the last green main run: \`${'a'.repeat(40)}\``);
       expect(formatPlanSummary(githubPlanOutput(plan), plan.shards)).toContain('last green main run: `none`');
@@ -84,26 +85,71 @@ describe('emitGitHubPlan', () => {
 
 describe('githubPlanOutput linter tooling predicates', () => {
   it.each([
-    ['scripts/lib/actionlint.js', { workflow_lint: true, shell_lint: false, python_lint: false }],
-    ['scripts/install-actionlint.js', { workflow_lint: true, shell_lint: false, python_lint: false }],
-    ['scripts/run-actionlint.js', { workflow_lint: true, shell_lint: false, python_lint: false }],
-    ['scripts/fixtures/actionlint/runner-context-in-job-env.yml', { workflow_lint: true, shell_lint: false, python_lint: false }],
-    ['scripts/lib/shellcheck.js', { workflow_lint: false, shell_lint: true, python_lint: false }],
-    ['scripts/lib/compositeActions.js', { workflow_lint: false, shell_lint: true, python_lint: false }],
-    ['scripts/run-shellcheck.js', { workflow_lint: false, shell_lint: true, python_lint: false }],
-    ['scripts/fixtures/shellcheck/unquoted-expansion.sh', { workflow_lint: false, shell_lint: true, python_lint: false }],
-    ['scripts/fixtures/shellcheck/unquoted-composite-action.yml', { workflow_lint: false, shell_lint: true, python_lint: false }],
-    ['scripts/lib/ruff.js', { workflow_lint: false, shell_lint: false, python_lint: true }],
-    ['scripts/install-ruff.js', { workflow_lint: false, shell_lint: false, python_lint: true }],
-    ['scripts/run-ruff.js', { workflow_lint: false, shell_lint: false, python_lint: true }],
-    ['scripts/fixtures/ruff/undefined-name.py', { workflow_lint: false, shell_lint: false, python_lint: true }],
-  ])('enables only the matching linter flag in PR files mode when %s changes', (file, expectedFlags) => {
+    ['scripts/lib/actionlint.js', { js_lint: true, workflow_lint: true, shell_lint: false, python_lint: false }],
+    ['scripts/install-actionlint.js', { js_lint: true, workflow_lint: true, shell_lint: false, python_lint: false }],
+    ['scripts/run-actionlint.js', { js_lint: true, workflow_lint: true, shell_lint: false, python_lint: false }],
+    ['scripts/fixtures/actionlint/runner-context-in-job-env.yml', { js_lint: false, workflow_lint: true, shell_lint: false, python_lint: false }],
+    ['scripts/lib/shellcheck.js', { js_lint: true, workflow_lint: false, shell_lint: true, python_lint: false }],
+    ['scripts/lib/compositeActions.js', { js_lint: true, workflow_lint: false, shell_lint: true, python_lint: false }],
+    ['scripts/run-shellcheck.js', { js_lint: true, workflow_lint: false, shell_lint: true, python_lint: false }],
+    ['scripts/fixtures/shellcheck/unquoted-expansion.sh', { js_lint: false, workflow_lint: false, shell_lint: true, python_lint: false }],
+    ['scripts/fixtures/shellcheck/unquoted-composite-action.yml', { js_lint: false, workflow_lint: false, shell_lint: true, python_lint: false }],
+    ['scripts/lib/ruff.js', { js_lint: true, workflow_lint: false, shell_lint: false, python_lint: true }],
+    ['scripts/install-ruff.js', { js_lint: true, workflow_lint: false, shell_lint: false, python_lint: true }],
+    ['scripts/run-ruff.js', { js_lint: true, workflow_lint: false, shell_lint: false, python_lint: true }],
+    ['scripts/fixtures/ruff/undefined-name.py', { js_lint: false, workflow_lint: false, shell_lint: false, python_lint: true }],
+    ['.github/workflows/release.yml', { js_lint: false, workflow_lint: true, shell_lint: false, python_lint: false }],
+    ['scripts/db.sh', { js_lint: false, workflow_lint: false, shell_lint: true, python_lint: false }],
+    ['server/lib/darwinAgentSupervisor.py', { js_lint: false, workflow_lint: false, shell_lint: false, python_lint: true }],
+    ['scripts/fixtures/biome/runtime-lint.mjs', { js_lint: true, workflow_lint: false, shell_lint: false, python_lint: false }],
+    ['scripts/check-ui-copy.js', { js_lint: true, workflow_lint: false, shell_lint: false, python_lint: false }],
+    ['server/lib/ui/copyGlossary.js', { js_lint: true, workflow_lint: false, shell_lint: false, python_lint: false }],
+  ])('enables only the matching linter flags in PR files mode when %s changes', (file, expectedFlags) => {
     const plan = buildCiTestPlan([file], { trackedFiles: [file] });
-    expect(githubPlanOutput(plan)).toMatchObject({
+    const output = githubPlanOutput(plan);
+    expect(output).toMatchObject({
       full: false,
       lint_mode: 'files',
       lint_files: [file],
       ...expectedFlags,
     });
+    expect(formatPlanSummary(output, plan.shards)).toContain(`- JS lint: \`${expectedFlags.js_lint}\` (mode \`files\`)`);
+  });
+
+  it.each([
+    ['ruff.toml', { js_lint: false, python_lint: true }],
+    ['biome.rules.jsonc', { js_lint: true, python_lint: false }],
+    ['client/biome.jsonc', { js_lint: true, python_lint: false }],
+    ['server/biome.jsonc', { js_lint: true, python_lint: false }],
+    ['lint-no-file-url-to-path-import-meta.grit', { js_lint: true, python_lint: false }],
+  ])('evaluates js_lint for lint config %s in files mode and keeps Biome configs enabled in PR plans', (file, expectedFlags) => {
+    const basePlan = buildCiTestPlan(['docs/README.md']);
+    expect(githubPlanOutput({ ...basePlan, lint: { mode: 'files', files: [file] } })).toMatchObject({
+      lint_mode: 'files',
+      lint_files: [file],
+      ...expectedFlags,
+    });
+    const prPlan = buildCiTestPlan([file], { trackedFiles: [file] });
+    expect(githubPlanOutput(prPlan).js_lint).toBe(true);
+  });
+
+  it('keeps js_lint false for extensionless shell scripts and true in full mode', () => {
+    const shellPlan = buildCiTestPlan(['scripts/my-tool'], {
+      trackedFiles: ['scripts/my-tool'],
+      shellFiles: ['scripts/my-tool'],
+    });
+    expect(githubPlanOutput(shellPlan)).toMatchObject({
+      lint_mode: 'files',
+      lint_files: ['scripts/my-tool'],
+      js_lint: false,
+      shell_lint: true,
+    });
+
+    const fullPlan = buildCiTestPlan([], { ciTier: 'full', trackedFiles: BROWSER_SUITES });
+    expect(githubPlanOutput(fullPlan)).toMatchObject({
+      lint_mode: 'full',
+      js_lint: true,
+    });
+    expect(formatPlanSummary(githubPlanOutput(fullPlan), fullPlan.shards)).toContain('- JS lint: `true` (mode `full`)');
   });
 });
