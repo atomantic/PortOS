@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, realpath
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import sharp from 'sharp';
+import { SECRET, taggedPhoto } from './image/taggedPhoto.testFixtures.js';
 import * as fsPromises from 'node:fs/promises';
 
 // Every wrapped fs/promises function delegates to the real implementation by default;
@@ -231,6 +232,44 @@ describe('saveBase64Upload (shared attachment upload pipeline)', () => {
   it('rejects a traversal-shaped filename ("../x") with a 400', async () => {
     await expect(saveBase64Upload(dir, { filename: '../x', data: b64('x') }, opts))
       .rejects.toMatchObject({ status: 400 });
+  });
+
+  it('stores the original bytes unless stripImageMetadata is set (uploads and SongBook)', async () => {
+    const original = await taggedPhoto('jpeg');
+    const saved = await saveBase64Upload(dir, { filename: 'photo.jpg', data: original.toString('base64') },
+      { allowedExtensions: new Set(['.jpg']), maxBytes: original.length + 1024 });
+    expect(saved.buffer.equals(original)).toBe(true);
+    expect(readFileSync(saved.filePath).equals(original)).toBe(true);
+    expect(saved.size).toBe(original.length);
+  });
+
+  it('with stripImageMetadata, stores the cleaned bytes and reports their size', async () => {
+    const original = await taggedPhoto('jpeg');
+    const saved = await saveBase64Upload(dir, { filename: 'photo.jpg', data: original.toString('base64') },
+      { allowedExtensions: new Set(['.jpg']), maxBytes: original.length + 1024, stripImageMetadata: true });
+    const stored = readFileSync(saved.filePath);
+    expect(stored.includes(SECRET)).toBe(false);
+    expect(saved.buffer.equals(stored)).toBe(true);
+    expect(saved.size).toBe(stored.length);
+  });
+
+  it('with stripImageMetadata, re-checks maxBytes against the cleaned bytes', async () => {
+    // Re-encoding an EXIF-rotated JPEG upright can grow it past the upload's own size.
+    const noise = Buffer.from(Array.from({ length: 300 * 200 * 3 }, (_, i) => (i * 97 + (i >> 3) * 31) % 256));
+    const rotated = await sharp(noise, { raw: { width: 300, height: 200, channels: 3 } })
+      .withMetadata({ orientation: 6 }).jpeg({ quality: 20 }).toBuffer();
+    await expect(saveBase64Upload(dir, { filename: 'rot.jpg', data: rotated.toString('base64') },
+      { allowedExtensions: new Set(['.jpg']), maxBytes: rotated.length, stripImageMetadata: true }))
+      .rejects.toMatchObject({ status: 400, code: 'FILE_TOO_LARGE' });
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('with stripImageMetadata, refuses a corrupt JPEG before anything is written', async () => {
+    const truncated = (await taggedPhoto('jpeg')).subarray(0, 200);
+    await expect(saveBase64Upload(dir, { filename: 'broken.jpg', data: truncated.toString('base64') },
+      { allowedExtensions: new Set(['.jpg']), maxBytes: 1 << 20, stripImageMetadata: true }))
+      .rejects.toMatchObject({ status: 400, code: 'INVALID_FILE_TYPE' });
+    expect(readdirSync(dir)).toEqual([]);
   });
 
   it('sanitizes a traversal filename with an allowed extension to a basename inside the dir', async () => {

@@ -98,6 +98,39 @@ function storedUploadFilename(id, originalName) {
 }
 
 /**
+ * Remove a stored image's metadata (`stripImageMetadataOrRefuse`) and re-check the size cap, since an upright re-encode can be larger than what was sent.
+ * Refusals are 400 `INVALID_FILE_TYPE` for corrupt input and `FILE_TOO_LARGE` for the stored bytes.
+ * @returns {Promise<Buffer>} the bytes to store.
+ */
+async function stripStoredImage(buffer, maxBytes) {
+  const { stripImageMetadataOrRefuse } = await import('./image/imageClean.js');
+  const bytes = await stripImageMetadataOrRefuse(buffer).catch(() => {
+    throw new ServerError('Invalid image file - it is corrupt or unreadable', { status: 400, code: 'INVALID_FILE_TYPE' });
+  });
+  if (bytes.length > maxBytes) {
+    throw new ServerError(`File exceeds maximum size of ${maxBytes / 1024 / 1024}MB`, { status: 400, code: 'FILE_TOO_LARGE' });
+  }
+  return bytes;
+}
+
+// Extensions whose payload is expected to be an image. Used to refuse, rather than store, an image-named file whose bytes are not a recognised format.
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+
+/**
+ * Metadata strip for an attachment, decided from the bytes rather than the name. A recognised PNG/JPEG/WebP is cleaned (GIF passes through unchanged, as in `stripImageMetadataOrRefuse`).
+ * Bytes that match no image format behind an image name are refused: that is how a camera original in another container (HEIC, TIFF) would reach the agent with its tags intact.
+ * Any other payload is returned as-is.
+ * @returns {Promise<Buffer>} the bytes to store.
+ */
+async function stripAttachmentImageMetadata(buffer, ext, maxBytes) {
+  if (detectImageFormat(buffer)) return stripStoredImage(buffer, maxBytes);
+  if (IMAGE_EXTENSIONS.has(ext)) {
+    throw new ServerError('Invalid image file - only PNG, JPEG, GIF, and WebP are supported', { status: 400, code: 'INVALID_FILE_TYPE' });
+  }
+  return buffer;
+}
+
+/**
  * Persist a base64-encoded IMAGE into `dir`, deriving the format from the bytes, not the client: decode → size cap → magic-byte sniff → force the detected extension → sanitize + containment guard → metadata strip → write.
  * Sibling of `saveBase64Upload` for paths that must be certain they wrote an image (they hand it to an image-gen backend or agent). Naming is the CALLER's call: pass a unique name if later uploads must not
  * overwrite (`dir` is a shared bucket). Bytes are staged in a short-named sibling and renamed into place so a failed write (ENOSPC, …) never truncates an existing image; `stagePrefix` keeps an owner's
@@ -140,14 +173,7 @@ export async function saveImageUpload(dir, { filename, data }, { maxBytes, stage
   }
 
   // Stored images are handed to agents and vision providers, so camera tags never reach disk.
-  const { stripImageMetadataOrRefuse } = await import('./image/imageClean.js');
-  const bytes = await stripImageMetadataOrRefuse(buffer).catch(() => {
-    throw new ServerError('Invalid image file - it is corrupt or unreadable', { status: 400, code: 'INVALID_FILE_TYPE' });
-  });
-  // An upright re-encode can be larger than what was sent; consumers hold the stored file to the same cap.
-  if (bytes.length > maxBytes) {
-    throw new ServerError(`File exceeds maximum size of ${maxBytes / 1024 / 1024}MB`, { status: 400, code: 'FILE_TOO_LARGE' });
-  }
+  const bytes = await stripStoredImage(buffer, maxBytes);
 
   await ensureDir(dir);
   // Stage + rename rather than atomicWrite: its `.<pid>.<ts>.<uuid>.tmp` suffix would push the temp file past NAME_MAX (#6176); the stage name is short and fixed-size, and both paths are in `dir` so rename is atomic.
@@ -168,16 +194,19 @@ export async function saveImageUpload(dir, { filename, data }, { maxBytes, stage
 }
 
 /**
- * Persist a base64-encoded upload into `dir` via the shared attachment pipeline: extension allowlist → decode → size cap → ensureDir → `<uuid8>-<sanitized-name>` naming → containment guard → write.
+ * Persist a base64-encoded upload into `dir` via the shared attachment pipeline: extension allowlist → decode → size cap → magic-byte manifest check → optional metadata strip → ensureDir → `<uuid8>-<sanitized-name>` naming → containment guard → write.
  * Throws ServerError with the attachment routes' contract (`INVALID_FILE_TYPE`, `FILE_TOO_LARGE`, `INVALID_FILENAME`, all 400); `routes/uploads.js` keeps its own richer response shape around these fields.
  *
  * @param {string} dir - Destination directory (created if missing).
  * @param {{ filename: string, data: string }} upload - Original filename + base64 payload.
- * @param {{ allowedExtensions: Set<string>, maxBytes: number }} opts
+ * @param {{ allowedExtensions: Set<string>, maxBytes: number, stripImageMetadata?: boolean }} opts
+ *   `stripImageMetadata` (default false, so bytes are stored as sent) removes EXIF/XMP/comment tags from any image the bytes identify as PNG, JPEG or WebP, and refuses
+ *   image-named payloads it cannot clean. Opt in for files an agent will read; the uploads and SongBook routes keep the original bytes.
+ *   When set, `size`, `buffer` and the `maxBytes` check describe the stored (cleaned) bytes.
  * @returns {Promise<{ id: string, filename: string, filePath: string,
  *   buffer: Buffer, size: number, mime: string }>} `id` is the full UUID whose first 8 chars prefix `filename`.
  */
-export async function saveBase64Upload(dir, { filename, data }, { allowedExtensions, maxBytes }) {
+export async function saveBase64Upload(dir, { filename, data }, { allowedExtensions, maxBytes, stripImageMetadata = false }) {
   const ext = getFileExtension(filename);
   if (!ext || !allowedExtensions.has(ext)) {
     const allowedList = [...allowedExtensions].join(', ');
@@ -190,6 +219,9 @@ export async function saveBase64Upload(dir, { filename, data }, { allowedExtensi
   }
   if (isFfmpegInputExtension(ext)) assertNotMediaManifest(buffer);
 
+  // Cleaning runs before ensureDir/write so a refused image leaves nothing on disk.
+  const stored = stripImageMetadata ? await stripAttachmentImageMetadata(buffer, ext, maxBytes) : buffer;
+
   await ensureDir(dir);
 
   // Unique uuid prefix avoids collisions; sanitize kills traversal characters.
@@ -201,9 +233,9 @@ export async function saveBase64Upload(dir, { filename, data }, { allowedExtensi
     throw new ServerError('Invalid filename', { status: 400, code: 'INVALID_FILENAME' });
   }
 
-  await writeFileGuarded(filePath, buffer);
+  await writeFileGuarded(filePath, stored);
 
-  return { id, filename: fname, filePath, buffer, size: buffer.length, mime: getMimeType(getFileExtension(fname)) };
+  return { id, filename: fname, filePath, buffer: stored, size: stored.length, mime: getMimeType(getFileExtension(fname)) };
 }
 
 /**
