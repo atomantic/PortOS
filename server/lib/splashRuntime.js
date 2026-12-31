@@ -99,6 +99,19 @@ export function recommendedSplashContext(totalMemoryGb) {
 /** Deterministic provider-graph service slug for a Splash instance on `port`. */
 export const splashServiceSlug = (port) => `splash-${port}`;
 
+/** Harnesses whose Splash routes default to following the Splash runtime's context window. */
+export const SPLASH_FOLLOW_RUNTIME_HARNESSES = Object.freeze(['claude', 'opencode']);
+
+/** Claude Code env overrides that pin every model tier to a single Splash model and disable cloud side-traffic. */
+export const splashClaudeEnvVars = (model) => ({
+  ANTHROPIC_MODEL: model,
+  ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+  ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+  ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+  ANTHROPIC_SMALL_FAST_MODEL: model,
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+});
+
 function splashTargetBlockerReason({ model, modelLabel, state, servedModel, localModelAvailable }) {
   if (localModelAvailable === false) {
     return 'The selected local GGUF model is missing or unreadable. Re-select or refresh the model in Runtimes.';

@@ -5,7 +5,7 @@ import { localRuntimeForProvider } from './localProviderRuntime.js';
 import { providerConnectionProfile } from './provider/providerConnections.js';
 import { prefixOpencodeModel } from './provider/providerModels.js';
 import { materializeRoute, routeDescribesService } from './provider/providerRouteRecipes.js';
-import { collapseSplashModelAliases, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN, splashPresetTargets, splashServiceSlug } from './splashRuntime.js';
+import { collapseSplashModelAliases, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN, splashClaudeEnvVars, splashPresetTargets, splashServiceSlug } from './splashRuntime.js';
 
 const reference = JSON.parse(readFileSync(new URL('../../data.reference/providers.json', import.meta.url), 'utf8')).providers;
 const instance = {
@@ -18,6 +18,10 @@ it('materializes both coding harnesses against their own protocol on the same Sp
   for (const harness of ['opencode', 'claude']) {
     const route = materializeRoute({ harness, method: 'cli', serviceInstance: instance, selection: { model: SPLASH_MODEL } });
     expect(route.splashBacked).toBe(true);
+    expect(route.harnessContext).toEqual({ followRuntime: true });
+    if (harness === 'claude') {
+      expect(route.envVars).toMatchObject(splashClaudeEnvVars(SPLASH_MODEL));
+    }
     expect(routeDescribesService(providerConnectionProfile(route), instance)).toBe(true);
     expect(localRuntimeForProvider(route)).toMatchObject({
       kind: 'splash', endpoint: `${SPLASH_ORIGIN}/v1`, manageUrl: '/models/llms-runtimes/splash',
