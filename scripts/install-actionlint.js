@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { ACTIONLINT_SHA256_LINUX_AMD64, ACTIONLINT_VERSION } from './lib/actionlint.js';
@@ -45,7 +46,7 @@ export async function downloadArchive(url, {
   attempts = DOWNLOAD_ATTEMPTS,
   baseDelayMs = RETRY_BASE_DELAY_MS,
   timeoutMs = ATTEMPT_TIMEOUT_MS,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleep = (ms) => delay(ms),
 } = {}) {
   for (let attempt = 1; ; attempt++) {
     let failure;

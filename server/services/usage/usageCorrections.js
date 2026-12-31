@@ -1,4 +1,5 @@
 /** Replace historical estimates and record nested CLI measurements on the private usage draft. */
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { POLLUTING_KEYS } from '../../lib/objects.js';
 import { countFields, hasUsageCounts, isUsageKey, mergeSource, usageModelKey } from '../../lib/usageReport.js';
 import { todayInTimezone } from '../../lib/timezone.js';
@@ -12,7 +13,6 @@ const recordTotals = (records) => (Array.isArray(records) ? records : [records])
 }, zeroCounts());
 
 const BACKFILL_YIELD_INTERVAL = 25;
-const yieldToEventLoop = () => new Promise((resolve) => setImmediate(resolve));
 
 const isParentCorrectionPending = (usageData, correction) => Boolean(correction?.measured)
   && !usageData.reconciledRuns[correction.runId]

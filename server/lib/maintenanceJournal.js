@@ -10,6 +10,7 @@
 import * as fs from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { PATHS } from './paths.js';
 import { assertNotRealDataWrite } from './testDataIsolation.js';
@@ -214,7 +215,7 @@ export function createMaintenanceJournal(dataDir = PATHS.data, { io = fs, ioProm
         try { io.mkdirSync(lock, { mode: 0o700 }); break; }
         catch (err) {
           if (err.code !== 'EEXIST' || attempt >= lockRetryAttempts - 1) throw err;
-          if (lockRetryDelayMs > 0) await new Promise(resolve => setTimeout(resolve, lockRetryDelayMs));
+          if (lockRetryDelayMs > 0) await delay(lockRetryDelayMs);
         }
       }
     } catch (err) { reportFailure(err); throw unavailable(); }

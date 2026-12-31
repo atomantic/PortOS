@@ -156,6 +156,26 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
     ];
     fixture('server/services/browserWaits.browser.test.js', playwrightWaitCases);
     fixture('server/services/browserWaits.js', playwrightWaitCases);
+    const manualPromiseTimerCases = [
+      'await new Promise((resolve) => setTimeout(resolve, 100));',
+      'await new Promise(resolve => setTimeout(resolve, 100));',
+      'await new Promise((resolve) => setImmediate(resolve));',
+      'await new Promise(resolve => { const timer = setTimeout(resolve, 500); timer.unref?.(); });',
+      'await new Promise((resolve) => { setTimeout(resolve, 500).unref?.(); });',
+      'await new Promise((resolve) => { setTimeout(resolve, 100); });',
+      'await delay(100);',
+      'await delay(500, undefined, { ref: false });',
+      'await delay(100, undefined, { signal });',
+      'await setImmediate();',
+      'await new Promise((resolve) => { timer = setTimeout(() => resolve(null), 100); });',
+      "await page.evaluate('new Promise((resolve) => setTimeout(resolve, 20))');",
+      'await page.evaluate(`await new Promise((resolve) => setTimeout(resolve, 20));`);',
+    ];
+    fixture('scripts/timers.js', manualPromiseTimerCases);
+    fixture('scripts/timers.test.js', ['await new Promise((resolve) => setTimeout(resolve, 100));']);
+    fixture('browser/timers.js', ['await new Promise((resolve) => setTimeout(resolve, 100));']);
+    fixture('server/services/timers.js', manualPromiseTimerCases);
+    fixture('server/services/timers.test.js', ['await new Promise((resolve) => setTimeout(resolve, 100));']);
     const diagnostics = (cwd, paths) => {
       const result = spawnSync(process.execPath, [BIOME_BIN, 'lint', '--only=plugin', '--reporter=json', ...paths],
         { cwd, encoding: 'utf8' });
@@ -166,12 +186,18 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
         return `${location.path.replaceAll('\\', '/')}:${location.start.line}`;
       }).sort();
     };
-    assert.deepEqual(diagnostics(root, ['autofixer', 'scripts']), [
+    assert.deepEqual(diagnostics(root, ['autofixer', 'scripts', 'browser']), [
       'autofixer/runner.mjs:1',
       'scripts/paths.js:1',
       'scripts/paths.js:2',
       'scripts/paths.js:3',
       'scripts/paths.js:4',
+      'scripts/timers.js:1',
+      'scripts/timers.js:2',
+      'scripts/timers.js:3',
+      'scripts/timers.js:4',
+      'scripts/timers.js:5',
+      'scripts/timers.js:6',
     ]);
     assert.deepEqual(diagnostics(serverDir, ['services', 'scripts', 'lib']), [
       'scripts/db-migrations/020-cos-agents-from-state.js:2',
@@ -198,6 +224,12 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
       'services/promise-tails.js:1',
       'services/promise-tails.js:2',
       'services/promise-tails.js:3',
+      'services/timers.js:1',
+      'services/timers.js:2',
+      'services/timers.js:3',
+      'services/timers.js:4',
+      'services/timers.js:5',
+      'services/timers.js:6',
     ]);
   } finally {
     rmSync(root, { recursive: true, force: true });

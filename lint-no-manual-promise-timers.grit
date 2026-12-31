@@ -1,0 +1,67 @@
+language js
+
+// Node 24+ provides setTimeout (with { ref, signal }) and setImmediate natively in node:timers/promises.
+JsNewExpression(
+  callee = `Promise`,
+  arguments = JsCallArguments(args = [
+    JsArrowFunctionExpression(
+      parameters = or {
+        JsIdentifierBinding() as $resolve,
+        JsParameters(items = [JsFormalParameter(binding = JsIdentifierBinding() as $resolve)])
+      },
+      body = or {
+        JsCallExpression(
+          callee = `setTimeout`,
+          arguments = JsCallArguments(args = [$resolve, ...])
+        ),
+        JsCallExpression(
+          callee = `setImmediate`,
+          arguments = JsCallArguments(args = [$resolve, ...])
+        ),
+        JsFunctionBody(statements = [
+          JsExpressionStatement(expression = JsCallExpression(
+            callee = `setTimeout`,
+            arguments = JsCallArguments(args = [$resolve, ...])
+          ))
+        ]),
+        JsFunctionBody(statements = [
+          JsExpressionStatement(expression = JsCallExpression(
+            callee = `setImmediate`,
+            arguments = JsCallArguments(args = [$resolve, ...])
+          ))
+        ]),
+        JsFunctionBody(statements = [
+          JsVariableStatement(declaration = JsVariableDeclaration(declarators = [
+            JsVariableDeclarator(
+              id = JsIdentifierBinding() as $timer,
+              initializer = JsInitializerClause(expression = JsCallExpression(
+                callee = `setTimeout`,
+                arguments = JsCallArguments(args = [$resolve, ...])
+              ))
+            )
+          ])),
+          JsExpressionStatement(expression = JsCallExpression(
+            callee = JsStaticMemberExpression(object = $timer, member = `unref`)
+          ))
+        ]),
+        JsFunctionBody(statements = [
+          JsExpressionStatement(expression = JsCallExpression(
+            callee = JsStaticMemberExpression(
+              object = JsCallExpression(
+                callee = `setTimeout`,
+                arguments = JsCallArguments(args = [$resolve, ...])
+              ),
+              member = `unref`
+            )
+          ))
+        ])
+      }
+    )
+  ])
+) as $expr where {
+  register_diagnostic(
+    span = $expr,
+    message = "Use setTimeout or setImmediate from 'node:timers/promises' instead of wrapping timer callbacks in new Promise(...).",
+    severity = "error"
+  )
+}
