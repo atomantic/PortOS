@@ -323,6 +323,7 @@ describe('lint', () => {
       'biome.rules.jsonc',
       'client/biome.jsonc',
       'client/lint-no-global-shadow.grit',
+      'client/lint-no-obsolete-web-global-guards.grit',
       'client/lint-no-random-uuid.grit',
       'client/lint-no-raw-react-lazy.grit',
       'client/lint-no-raw-tabpanel.grit',

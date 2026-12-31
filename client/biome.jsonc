@@ -204,6 +204,15 @@
       ]
     },
     {
+      "path": "./lint-no-obsolete-web-global-guards.grit",
+      "includes": [
+        "src/**/*.js",
+        "src/**/*.jsx",
+        "!src/**/*.test.js",
+        "!src/**/*.test.jsx"
+      ]
+    },
+    {
       "path": "./lint-no-legacy-three-jsm.grit",
       "includes": ["src/**/*.js", "src/**/*.jsx"]
     },

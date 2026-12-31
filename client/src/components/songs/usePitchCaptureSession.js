@@ -27,9 +27,8 @@ const FRAME_INTERVAL_MS = 30;
 // Count-in length before capture begins (bars). One bar is the conventional lead.
 const COUNT_IN_BARS = 1;
 
-// Monotonic-ish wall clock for frame timestamps; `performance.now()` is more
-// precise but may be absent in some test/SSR contexts, so fall back to Date.
-const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+// Monotonic wall clock for frame timestamps.
+const nowMs = () => performance.now();
 
 /**
  * @param {object} opts

@@ -338,7 +338,7 @@ export const createPitchTracker = (analyser, opts = {}) => {
   let rafId = null;
   let timerId = null;
 
-  const clockMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+  const clockMs = () => performance.now();
 
   // Note identity for throttle material-change detection (a null note is '∅').
   const noteId = (note) => (note ? `${note.letter}${note.accidental}${note.octave}` : '∅');
