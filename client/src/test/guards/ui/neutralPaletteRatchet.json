@@ -38,7 +38,7 @@
     "components/meatspace": 962,
     "components/media": 261,
     "components/messages": 224,
-    "components/models": 256,
+    "components/models": 242,
     "components/moodBoard": 82,
     "components/music": 217,
     "components/musicVideo": 25,
@@ -52,7 +52,7 @@
     "components/providers": 282,
     "components/review": 36,
     "components/runner": 4,
-    "components/settings": 971,
+    "components/settings": 946,
     "components/sharing": 55,
     "components/shell": 33,
     "components/songbook": 48,
@@ -79,7 +79,7 @@
     "components/x": 79,
     "hooks": 1,
     "lib": 22,
-    "pages": 1281,
+    "pages": 1270,
     "services": 1
   }
 }

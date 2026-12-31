@@ -300,7 +300,8 @@ export default function ModelCapabilityTests({ report, loading, error, onReload,
           : [...lines, { text: frame.line }]));
         return;
       }
-      if (frame.event === 'complete') { setProgress(''); return; }
+      // The last stage stays until the run's response closes the live view: an empty one would announce "Starting…" again.
+      if (frame.event === 'complete') return;
       if (frame.message) setProgress(frame.message);
     };
     const stopLocalLlmProgress = subscribeSocketEvent('localLlm:progress', onFrame);

@@ -20,6 +20,7 @@ import {
 } from '../../services/apiLocalLlm.js';
 import socket from '../../services/socket';
 import ModelCapabilityTests from './ModelCapabilityTests.jsx';
+import { recordStatuses } from '../../test/recordStatuses.js';
 
 const TESTS = [
   { id: 'sandbox-repair', label: 'Sandbox repair', capabilities: ['tools'], prefers: ['code'], blurb: 'Fix a broken module in a sandbox.', driver: 'tui', kind: 'agent' },
@@ -247,6 +248,26 @@ describe('the live run', () => {
 
     expect(await screen.findByText('Sandbox ready — 3 files copied.')).toBeInTheDocument();
     expect(await screen.findByText('● read cart-totals.mjs')).toBeInTheDocument();
+  });
+
+  it('announces each stage once and no transcript line', async () => {
+    const user = userEvent.setup();
+    let finish;
+    runModelCapabilityTest.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    renderPanel();
+    await user.click(screen.getAllByRole('button', { name: /not run/i })[0]);
+    const run = await screen.findByRole('button', { name: /run sandbox repair/i });
+    const said = recordStatuses();
+    await user.click(run);
+
+    const target = { scope: 'capability-test', backend: 'ollama', modelId: 'example-model:7b', testId: 'sandbox-repair' };
+    await emitFrame({ ...target, event: 'progress', message: 'Sandbox ready — 3 files copied.' });
+    await emitFrame({ ...target, event: 'output', line: '● read cart-totals.mjs' });
+    await emitFrame({ ...target, event: 'progress', message: 'Agent finished — checking the sandbox on disk…' });
+    await emitFrame({ ...target, event: 'complete', message: 'Sandbox repair: passed' });
+    await act(async () => finish({ testId: 'sandbox-repair', verdict: 'passed', summary: '4 of 4' }));
+
+    expect(said).toEqual(['Starting…', 'Sandbox ready — 3 files copied.', 'Agent finished — checking the sandbox on disk…']);
   });
 
   it('ignores frames for a pairing it is not running', async () => {

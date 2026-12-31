@@ -12,6 +12,7 @@ import PageLayout from '../components/PageLayout';
 import CollapsibleSection from '../components/ui/CollapsibleSection';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
 import toast from '../components/ui/Toast';
+import { plural } from '../lib/formatters';
 import { localLlmTargetKey } from '../lib/localLlmTargetKey';
 import { filterHardwareCompatibleModels } from '../lib/systemCapabilities';
 import {
@@ -122,6 +123,8 @@ export default function LocalLlmPlayground() {
   const [chatResults, setChatResults] = useState([]);
   const [streamingChat, setStreamingChat] = useState(null);
   const [compareResult, setCompareResult] = useState(null);
+  // The start and end of a run for a screen reader. Streamed text is never announced.
+  const [runStatus, setRunStatus] = useState('');
   // Models sidebar is always shown on xl+; on smaller screens it is a
   // disclosure. It starts CLOSED so the prompt and the Run button are the first
   // things a narrow viewport shows — the whole inventory expanded ahead of them
@@ -337,6 +340,9 @@ export default function LocalLlmPlayground() {
     streamBufRef.current = '';
     reasoningBufRef.current = '';
     setStreamingChat({ backend: target.backend, modelId: target.modelId, text: '', reasoning: '' });
+    setRunStatus(`Running ${target.modelId}`);
+    // A failure stays empty: its toast and its result have their own alert.
+    let endStatus = '';
     streamLocalLlmTest(
       { ...target, prompt: prompt.trim(), ...options() },
       {
@@ -353,6 +359,7 @@ export default function LocalLlmPlayground() {
         if (!mountedRef.current || !result) return;
         setChatResults((prev) => [result, ...prev]);
         if (result.error) toast.error(result.error);
+        else endStatus = `${target.modelId} finished`;
       })
       // A user-initiated cancel rejects the fetch with AbortError — don't surface
       // it as a failure; the request was stopped on purpose.
@@ -364,6 +371,7 @@ export default function LocalLlmPlayground() {
         if (mountedRef.current) {
           setRunningTargets(null);
           setStreamingChat(null);
+          setRunStatus(controller.signal.aborted ? 'Run canceled' : endStatus);
         }
       });
   };
@@ -374,6 +382,8 @@ export default function LocalLlmPlayground() {
     runControllerRef.current = controller;
     setRunningTargets(selectedTargets);
     setCompareResult(null);
+    setRunStatus('Running comparison');
+    let endStatus = '';
     compareLocalLlmModels({
       mode: runMode,
       prompt: prompt.trim(),
@@ -383,12 +393,17 @@ export default function LocalLlmPlayground() {
       .then((result) => {
         if (!mountedRef.current) return;
         setCompareResult(result);
-        if ((result.results || []).some((r) => r.error)) toast.error('Some model runs failed');
+        const failed = result.results.filter((r) => r.error).length;
+        if (failed) toast.error('Some model runs failed');
+        endStatus = `Comparison finished: ${plural(result.results.length, 'result')}${failed ? `, ${failed} failed` : ''}`;
       })
       .catch((err) => { if (mountedRef.current && !controller.signal.aborted) toast.error(err?.message || 'Comparison failed'); })
       .finally(() => {
         if (runControllerRef.current === controller) runControllerRef.current = null;
-        if (mountedRef.current) setRunningTargets(null);
+        if (mountedRef.current) {
+          setRunningTargets(null);
+          setRunStatus(controller.signal.aborted ? 'Comparison canceled' : endStatus);
+        }
       });
   };
 
@@ -412,13 +427,13 @@ export default function LocalLlmPlayground() {
             <>
               <Link
                 to="/models/llms"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-port-card border border-port-border text-xs text-gray-400 hover:text-white transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-port-card border border-port-border text-xs text-port-text-muted hover:text-port-text transition-colors"
                 title={`Back to ${getNavPageForPath('/models/llms')?.breadcrumb || 'its management page'}`}
               >
                 <ArrowLeft size={14} />
                 <span>Model Library</span>
               </Link>
-              <button type="button" onClick={() => { loadStatus(); loadedResource.refetch(); }} disabled={loadingStatus} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-white transition-colors" title="Refresh models" aria-label="Refresh models">
+              <button type="button" onClick={() => { loadStatus(); loadedResource.refetch(); }} disabled={loadingStatus} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-port-text-muted hover:text-port-text transition-colors" title="Refresh models" aria-label="Refresh models">
                 <RefreshCw size={16} className={loadingStatus ? 'animate-spin' : ''} />
               </button>
             </>
@@ -459,19 +474,20 @@ export default function LocalLlmPlayground() {
               ariaLabel="Playground mode"
               controlsIdPrefix="playground-mode-panel"
             />
+            <p role="status" className="sr-only">{runStatus}</p>
             <TabPanel prefix="playground-mode-panel" tabId={activeMode} isolate={false} className="space-y-4">
               <section className="bg-port-card border border-port-border rounded-lg p-4 space-y-4">
                 {/* Prompt then Run, with nothing optional between them: the tuning
                     fields used to sit above the action, which put Run below the
                     fold even once the model list was collapsed (#7232). */}
                 <div className="space-y-2">
-                  <label htmlFor="local-llm-prompt" className="block text-xs text-gray-500">Prompt</label>
+                  <label htmlFor="local-llm-prompt" className="block text-xs text-port-text-muted">Prompt</label>
                   <textarea
                     id="local-llm-prompt"
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
                     rows={7}
-                    className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent resize-y"
+                    className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-port-text placeholder:text-port-text-subtle focus:outline-hidden focus:border-port-accent resize-y"
                   />
                 </div>
 
@@ -497,7 +513,7 @@ export default function LocalLlmPlayground() {
                     </button>
                   )}
                   {activeMode === 'compare' && selectedTargets.length > 0 && (
-                    <span className="text-xs text-gray-500">
+                    <span className="text-xs text-port-text-muted">
                       Runs against {selectedTargets.length} model{selectedTargets.length === 1 ? '' : 's'}
                     </span>
                   )}
@@ -529,28 +545,28 @@ export default function LocalLlmPlayground() {
                   bodyClassName="pt-1 pb-1 space-y-3"
                 >
                   <div className="space-y-1">
-                    <label htmlFor="local-llm-system" className="block text-xs text-gray-500">System prompt</label>
+                    <label htmlFor="local-llm-system" className="block text-xs text-port-text-muted">System prompt</label>
                     <textarea
                       id="local-llm-system"
                       value={systemPrompt}
                       onChange={(e) => setSystemPrompt(e.target.value)}
                       rows={3}
-                      className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent resize-y"
+                      className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-port-text placeholder:text-port-text-subtle focus:outline-hidden focus:border-port-accent resize-y"
                       placeholder="Optional"
                     />
                   </div>
                   <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))]">
                     <div className="space-y-1">
-                      <label className="block text-xs text-gray-500" htmlFor="local-llm-temperature">Temperature</label>
-                      <input id="local-llm-temperature" type="number" min="0" max="2" step="0.1" value={temperature} onChange={(e) => setTemperature(e.target.value)} className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white" />
+                      <label className="block text-xs text-port-text-muted" htmlFor="local-llm-temperature">Temperature</label>
+                      <input id="local-llm-temperature" type="number" min="0" max="2" step="0.1" value={temperature} onChange={(e) => setTemperature(e.target.value)} className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-port-text" />
                     </div>
                     <div className="space-y-1">
-                      <label className="block text-xs text-gray-500" htmlFor="local-llm-max-tokens">Max tokens</label>
-                      <input id="local-llm-max-tokens" type="number" min="1" max="8192" step="64" value={maxTokens} onChange={(e) => setMaxTokens(e.target.value)} className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white" />
+                      <label className="block text-xs text-port-text-muted" htmlFor="local-llm-max-tokens">Max tokens</label>
+                      <input id="local-llm-max-tokens" type="number" min="1" max="8192" step="64" value={maxTokens} onChange={(e) => setMaxTokens(e.target.value)} className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-port-text" />
                     </div>
                     <div className="space-y-1">
-                      <label className="block text-xs text-gray-500" htmlFor="local-llm-timeout">Timeout</label>
-                      <select id="local-llm-timeout" value={timeoutMs} onChange={(e) => setTimeoutMs(Number(e.target.value))} className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white">
+                      <label className="block text-xs text-port-text-muted" htmlFor="local-llm-timeout">Timeout</label>
+                      <select id="local-llm-timeout" value={timeoutMs} onChange={(e) => setTimeoutMs(Number(e.target.value))} className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-port-text">
                         {TIMEOUT_OPTIONS.map((option) => (
                           <option key={option.value} value={option.value}>{option.label}</option>
                         ))}
@@ -558,8 +574,8 @@ export default function LocalLlmPlayground() {
                     </div>
                     {activeMode === 'compare' && (
                       <div className="space-y-1">
-                        <label className="block text-xs text-gray-500" htmlFor="local-llm-mode">Execution</label>
-                        <select id="local-llm-mode" value={runMode} onChange={(e) => setRunMode(e.target.value)} className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white">
+                        <label className="block text-xs text-port-text-muted" htmlFor="local-llm-mode">Execution</label>
+                        <select id="local-llm-mode" value={runMode} onChange={(e) => setRunMode(e.target.value)} className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-port-text">
                           <option value="round-robin">Round robin</option>
                           <option value="parallel">Parallel</option>
                         </select>
