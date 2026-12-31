@@ -149,4 +149,24 @@ describe('CompositeSheetsEditor', () => {
     await waitFor(() => expect(screen.getByText('Costume sheet')).toBeInTheDocument());
     expect(onJobFailed).not.toHaveBeenCalled();
   });
+
+  it('disables inline Edit Save when label or prompt is cleared', async () => {
+    const user = userEvent.setup();
+    render(<CompositeSheetsEditor sheets={[sheet()]} onChange={() => {}} />);
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+
+    const labelInput = screen.getByLabelText('Board label');
+    const promptInput = screen.getByLabelText('Sheet prompt');
+    const saveBtn = screen.getByRole('button', { name: 'Save' });
+    expect(saveBtn).toBeEnabled();
+
+    await user.clear(labelInput);
+    expect(saveBtn).toBeDisabled();
+
+    await user.type(labelInput, 'Updated sheet');
+    expect(saveBtn).toBeEnabled();
+
+    await user.clear(promptInput);
+    expect(saveBtn).toBeDisabled();
+  });
 });

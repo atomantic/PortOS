@@ -1,10 +1,11 @@
-import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useCallback, useState } from 'react';
-import { Plus, Play, Lock, Unlock, Edit3, X } from '../icons';
+import { Plus } from '../icons';
 import { COMPOSITE_PROMPT_MAX } from '../../services/apiUniverseBuilder.js';
 import { COMPOSITE_BOARD_KINDS, compositeKindLabel } from '../../lib/universeBuilderShared';
 import EntryCard from '../universe/EntryCard';
 import EntryThumbSlot from '../universe/EntryThumbSlot';
+import useLockedEntryList from './useLockedEntryList.js';
+import { BulkLockButton, EntryRowActions, LockedEntryForm } from './LockedEntryPrimitives.jsx';
 
 // Composite-boards editor for the Universe Builder Composites tab. Add / edit /
 // remove reference sheets + world-pitch posters, with per-board + bulk lock
@@ -26,67 +27,24 @@ export default function CompositeSheetsEditor({
   // to tell one apart from a user-initiated cancel.
   pendingByEntryId = {}, onJobSettled = null, onJobFailed = null,
 }) {
-  const [adding, setAdding] = useState(false);
   const [newKind, setNewKind] = useState('reference_sheet');
-  const [newLabel, setNewLabel] = useState('');
-  const [newPrompt, setNewPrompt] = useState('');
-  const [editIdx, setEditIdx] = useState(null);
   const [editKind, setEditKind] = useState('reference_sheet');
-  const [editLabel, setEditLabel] = useState('');
-  const [editPrompt, setEditPrompt] = useState('');
 
-  const addSheet = () => {
-    const label = newLabel.trim();
-    const prompt = newPrompt.trim();
-    if (!label || !prompt || isTextOverLimit(newPrompt, COMPOSITE_PROMPT_MAX)) return;
-    // Stamp `locked: true` up front so the in-draft row matches the
-    // lock-by-default contract before the next save round-trips through
-    // sanitizeCompositeSheet — otherwise the bulk-toggle's locked-count
-    // gate would treat freshly-added boards as unlocked.
-    onChange([...sheets, { kind: newKind, label: label.slice(0, 120), prompt, locked: true }]);
-    setNewKind('reference_sheet');
-    setNewLabel('');
-    setNewPrompt('');
-    setAdding(false);
-  };
-
-  const removeAt = (idx) => onChange(sheets.filter((_, i) => i !== idx));
-
-  // Sheets default to locked at the sanitizer (locked-by-default contract);
-  // persist an unlock as explicit `false` so it survives the next read.
-  const toggleLockAt = (idx) => onChange(sheets.map((s, i) => {
-    if (i !== idx) return s;
-    return { ...s, locked: !s.locked };
-  }));
-
-  const startEdit = (idx, sheet) => {
-    setEditIdx(idx);
-    setEditKind(sheet.kind || 'reference_sheet');
-    setEditLabel(sheet.label);
-    setEditPrompt(sheet.prompt);
-  };
-
-  const saveEdit = () => {
-    const label = editLabel.trim();
-    const prompt = editPrompt.trim();
-    if (!label || !prompt || isTextOverLimit(editPrompt, COMPOSITE_PROMPT_MAX)) return;
-    const next = [...sheets];
-    // Preserve `id`, `locked`, `imageRefs` — see VariationCard.saveEdit for
-    // the rationale. The editor only owns kind/label/prompt.
-    next[editIdx] = {
-      ...next[editIdx],
-      kind: editKind,
-      label: label.slice(0, 120),
-      prompt,
-    };
-    onChange(next);
-    setEditIdx(null);
-  };
-
-  const setAllSheetsLocked = (nextLocked) =>
-    onChange(sheets.map((s) => (s?.locked === nextLocked ? s : { ...s, locked: nextLocked })));
-  const sheetsLockedCount = sheets.filter((s) => s?.locked === true).length;
-  const allSheetsLocked = sheets.length > 0 && sheetsLockedCount === sheets.length;
+  const {
+    adding, setAdding, newLabel, setNewLabel, newPrompt, setNewPrompt,
+    editIdx, editLabel, setEditLabel, editPrompt, setEditPrompt,
+    allLocked: allSheetsLocked,
+    addEntry: addSheet, cancelAdd, removeAt, toggleLockAt,
+    setAllLocked: setAllSheetsLocked, startEdit, saveEdit, cancelEdit,
+  } = useLockedEntryList({
+    entries: sheets,
+    onChange,
+    promptLimit: COMPOSITE_PROMPT_MAX,
+    getNewFields: () => ({ kind: newKind }),
+    onResetAdd: () => setNewKind('reference_sheet'),
+    onStartEdit: (sheet) => setEditKind(sheet?.kind || 'reference_sheet'),
+    getEditFields: () => ({ kind: editKind }),
+  });
 
   return (
     <section className="bg-port-card border border-port-border rounded p-4 flex flex-col gap-3">
@@ -97,21 +55,12 @@ export default function CompositeSheetsEditor({
         </h2>
         <div className="flex items-center gap-1">
           {sheets.length > 0 && (
-            <button
-              onClick={() => setAllSheetsLocked(!allSheetsLocked)}
-              title={allSheetsLocked
-                ? 'Unlock all composite boards — Expand may overwrite them'
-                : 'Lock all composite boards — Expand will preserve them'}
-              aria-label={allSheetsLocked ? 'Unlock all composite boards' : 'Lock all composite boards'}
-              aria-pressed={allSheetsLocked}
-              className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 rounded ${
-                allSheetsLocked
-                  ? 'text-port-accent hover:bg-port-accent/20'
-                  : 'text-gray-500 hover:text-gray-300'
-              }`}
-            >
-              {allSheetsLocked ? <Lock size={14} /> : <Unlock size={14} />}
-            </button>
+            <BulkLockButton
+              allLocked={allSheetsLocked}
+              onToggle={() => setAllSheetsLocked(!allSheetsLocked)}
+              itemPlural="composite boards"
+              actionLabel="Expand"
+            />
           )}
           <button
             onClick={() => setAdding((v) => !v)}
@@ -122,57 +71,35 @@ export default function CompositeSheetsEditor({
         </div>
       </div>
       {adding && (
-        <div className="bg-port-bg border border-port-border rounded p-2 flex flex-col gap-2">
-          <select
-            aria-label="Sheet kind"
-            value={newKind}
-            onChange={(e) => setNewKind(e.target.value)}
-            className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm min-h-[40px]"
-          >
-            {COMPOSITE_BOARD_KINDS.map((kind) => (
-              <option key={kind.value} value={kind.value}>{kind.label}</option>
-            ))}
-          </select>
-          <input
-            value={newLabel}
-            onChange={(e) => setNewLabel(e.target.value)}
-            placeholder={newKind === 'world_pitch_poster' ? 'World summary concept pitch poster' : 'Gas-Giant Drifters costume sheet'}
-            aria-label="New board label"
-            className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm"
-            maxLength={120}
-          />
-          <LimitedTextarea
-            aria-label="Sheet prompt"
-            value={newPrompt}
-            onChange={(e) => setNewPrompt(e.target.value)}
-            placeholder={newKind === 'world_pitch_poster'
-              ? 'Create a cinematic world summary concept pitch poster with a hero panorama, inset environments, cultures, creatures, visual language, palette, materials, and theme icons...'
-              : 'Create a clean illustrated costume reference sheet...'}
-            className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm"
-            rows={6}
-            limit={COMPOSITE_PROMPT_MAX}
-          />
-          <div className="flex items-center gap-2">
-            <button
-              onClick={addSheet}
-              disabled={!newLabel.trim() || !newPrompt.trim() || isTextOverLimit(newPrompt, COMPOSITE_PROMPT_MAX)}
-              className="port-studio-btn port-studio-btn-primary min-h-[40px] sm:min-h-0"
+        <LockedEntryForm
+          variant="add"
+          extraFields={(
+            <select
+              aria-label="Sheet kind"
+              value={newKind}
+              onChange={(e) => setNewKind(e.target.value)}
+              className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm min-h-[40px]"
             >
-              Save
-            </button>
-            <button
-              onClick={() => {
-                setAdding(false);
-                setNewKind('reference_sheet');
-                setNewLabel('');
-                setNewPrompt('');
-              }}
-              className="text-xs px-2 py-1 bg-port-bg hover:bg-port-border text-gray-300 rounded min-h-[40px] sm:min-h-0"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
+              {COMPOSITE_BOARD_KINDS.map((kind) => (
+                <option key={kind.value} value={kind.value}>{kind.label}</option>
+              ))}
+            </select>
+          )}
+          label={newLabel}
+          onLabelChange={setNewLabel}
+          labelAriaLabel="New board label"
+          labelPlaceholder={newKind === 'world_pitch_poster' ? 'World summary concept pitch poster' : 'Gas-Giant Drifters costume sheet'}
+          prompt={newPrompt}
+          onPromptChange={setNewPrompt}
+          promptAriaLabel="Sheet prompt"
+          promptPlaceholder={newKind === 'world_pitch_poster'
+            ? 'Create a cinematic world summary concept pitch poster with a hero panorama, inset environments, cultures, creatures, visual language, palette, materials, and theme icons...'
+            : 'Create a clean illustrated costume reference sheet...'}
+          promptRows={6}
+          promptLimit={COMPOSITE_PROMPT_MAX}
+          onSave={addSheet}
+          onCancel={cancelAdd}
+        />
       )}
       {sheets.length === 0 ? (
         <p className="text-xs text-gray-500">No composite boards yet.</p>
@@ -184,37 +111,31 @@ export default function CompositeSheetsEditor({
                 key={`${sheet.label}-${idx}`}
                 locked={!!sheet.locked}
                 body={(
-                  <div className="flex flex-col gap-1">
-                    <select
-                      aria-label="Sheet kind"
-                      value={editKind}
-                      onChange={(e) => setEditKind(e.target.value)}
-                      className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm min-h-[40px]"
-                    >
-                      {COMPOSITE_BOARD_KINDS.map((kind) => (
-                        <option key={kind.value} value={kind.value}>{kind.label}</option>
-                      ))}
-                    </select>
-                    <input
-                      value={editLabel}
-                      onChange={(e) => setEditLabel(e.target.value)}
-                      aria-label="Board label"
-                      className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm"
-                      maxLength={120}
-                    />
-                    <LimitedTextarea
-                      aria-label="Sheet prompt"
-                      value={editPrompt}
-                      onChange={(e) => setEditPrompt(e.target.value)}
-                      rows={8}
-                      className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm"
-                      limit={COMPOSITE_PROMPT_MAX}
-                    />
-                    <div className="flex gap-2">
-                      <button onClick={saveEdit} disabled={isTextOverLimit(editPrompt, COMPOSITE_PROMPT_MAX)} className="port-studio-btn port-studio-btn-primary min-h-[40px] sm:min-h-0">Save</button>
-                      <button onClick={() => setEditIdx(null)} className="text-xs px-2 py-1 bg-port-bg text-gray-300 rounded min-h-[40px] sm:min-h-0">Cancel</button>
-                    </div>
-                  </div>
+                  <LockedEntryForm
+                    variant="edit"
+                    extraFields={(
+                      <select
+                        aria-label="Sheet kind"
+                        value={editKind}
+                        onChange={(e) => setEditKind(e.target.value)}
+                        className="bg-port-card border border-port-border rounded px-2 py-1 text-white text-sm min-h-[40px]"
+                      >
+                        {COMPOSITE_BOARD_KINDS.map((kind) => (
+                          <option key={kind.value} value={kind.value}>{kind.label}</option>
+                        ))}
+                      </select>
+                    )}
+                    label={editLabel}
+                    onLabelChange={setEditLabel}
+                    labelAriaLabel="Board label"
+                    prompt={editPrompt}
+                    onPromptChange={setEditPrompt}
+                    promptAriaLabel="Sheet prompt"
+                    promptRows={8}
+                    promptLimit={COMPOSITE_PROMPT_MAX}
+                    onSave={saveEdit}
+                    onCancel={cancelEdit}
+                  />
                 )}
               />
             ) : (
@@ -294,40 +215,15 @@ function SheetRow({
   );
   const body = <div className="text-xs text-gray-400 line-clamp-3">{sheet.prompt}</div>;
   const actions = (
-    <div className="flex items-center gap-2">
-      {onRender && (
-        <button
-          onClick={onRender}
-          disabled={!canRender}
-          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-accent disabled:opacity-30 disabled:cursor-not-allowed rounded"
-          title={canRender ? 'Render this board' : 'Save the world and configure a render backend to enable'} aria-label={canRender ? 'Render this board' : 'Save the world and configure a render backend to enable'}
-        >
-          <Play size={14} />
-        </button>
-      )}
-      <button
-        onClick={onToggleLock}
-        className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 rounded ${sheet.locked ? 'text-port-accent hover:bg-port-accent/20' : 'text-gray-500 hover:text-gray-300'}`}
-        title={sheet.locked ? 'Locked — AI expand will preserve this board' : 'Lock this board against AI expand'} aria-label={sheet.locked ? 'Locked — AI expand will preserve this board' : 'Lock this board against AI expand'}
-        aria-pressed={!!sheet.locked}
-      >
-        {sheet.locked ? <Lock size={14} /> : <Unlock size={14} />}
-      </button>
-      <button
-        onClick={onStartEdit}
-        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-accent rounded"
-        title="Edit" aria-label="Edit"
-      >
-        <Edit3 size={14} />
-      </button>
-      <button
-        onClick={onRemove}
-        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-error rounded"
-        title="Remove" aria-label="Remove"
-      >
-        <X size={14} />
-      </button>
-    </div>
+    <EntryRowActions
+      onRender={onRender}
+      canRender={canRender}
+      itemLabel="board"
+      locked={!!sheet.locked}
+      onToggleLock={onToggleLock}
+      onStartEdit={onStartEdit}
+      onRemove={onRemove}
+    />
   );
   return <EntryCard locked={!!sheet.locked} thumbnail={thumbnail} title={title} body={body} actions={actions} />;
 }
