@@ -8,7 +8,8 @@ import SketchSeed from '../creative-commission/SketchSeed.jsx';
 import SentPromptPanel from '../media/SentPromptPanel';
 import DevelopAsMenu from '../threads/DevelopAsMenu';
 import DevelopedAsLinks from '../threads/DevelopedAsLinks';
-import { Archive, Bookmark, RotateCcw } from '../icons';
+import { Archive, Bookmark, Lightbulb, RotateCcw } from '../icons';
+import { developIdea } from '../../services/apiBrainThreads.js';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { SOURCES, canTryAgain, developTargets, ideaPicture, sketchReaction, statusBeforePark, waitingText } from './ideaRows';
 
@@ -33,6 +34,26 @@ function Revision({ onRevise }) {
   );
 }
 
+function SaveCommissionSketch({ id }) {
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(null);
+  const save = async () => {
+    if (busy) return;
+    setBusy(true);
+    const result = await developIdea({ kind: 'creative.sketch', id }, 'catalog-idea').catch(() => null);
+    setBusy(false);
+    if (result?.target?.openPath) setSaved(result);
+  };
+  return saved
+    ? <div className="space-y-1">
+      <Link to={saved.target.openPath} className="port-btn port-btn-secondary min-h-11">Open in Creative Catalog</Link>
+      {saved.legacyCatalogLink && <p className="text-xs text-port-text-muted">This sketch was linked to an existing Catalog idea. Its contents and tags were left unchanged.</p>}
+    </div>
+    : <button type="button" disabled={busy} onClick={save} className="port-btn port-btn-secondary min-h-11 gap-1.5">
+      <Lightbulb className="h-4 w-4" aria-hidden="true" /> {busy ? 'Saving to Creative Catalog…' : 'Save to Creative Catalog'}
+    </button>;
+}
+
 /** Like, dislike and a note; nothing for a draft that has no text yet. */
 export function IdeaReaction({ sketch, onReact }) {
   if (waitingText(sketch)) return null;
@@ -46,12 +67,14 @@ export default function IdeaDetails({ sketch, onToggleKeep, onRestore, onPark, o
   const { id, status } = sketch;
   const from = sourceLink(sketch);
   const kept = status === 'kept';
+  const commission = sketch.source === 'commission';
+  const targets = developTargets(sketch).filter(target => !commission || target !== 'catalog-idea');
   const revisable = !!sketch.idea_id && sketch.revisable !== false && ['ready', 'failed'].includes(status);
   return (
     <div className="space-y-3 text-sm text-port-text">
       <div tabIndex={-1} className="flex flex-wrap items-center gap-2 outline-hidden">
         {['ready', 'kept'].includes(status) && (
-          <button type="button" aria-pressed={kept} onClick={() => onToggleKeep(sketch)} title="Keep (K)" className={`port-btn min-h-11 gap-1.5 ${kept ? 'port-btn-tint' : 'port-btn-secondary'}`}>
+          <button type="button" aria-pressed={kept} onClick={() => onToggleKeep(sketch)} title={commission ? "Keep in commission history (K)" : "Keep (K)"} className={`port-btn min-h-11 gap-1.5 ${kept ? 'port-btn-tint' : 'port-btn-secondary'}`}>
             <Bookmark className={`h-4 w-4 ${kept ? 'fill-current' : ''}`} aria-hidden="true" /> {kept ? 'Kept' : 'Keep'}
           </button>
         )}
@@ -66,15 +89,17 @@ export default function IdeaDetails({ sketch, onToggleKeep, onRestore, onPark, o
           </button>
         )}
         {['queued', 'ready', 'failed'].includes(status) && (
-          <button type="button" onClick={() => onPark(sketch)} title="Take it off the page" className="port-btn port-btn-secondary min-h-11 gap-1.5">
+          <button type="button" onClick={() => onPark(sketch)} title={commission ? "Move to Parked in commission history" : "Take it off the page"} className="port-btn port-btn-secondary min-h-11 gap-1.5">
             <Archive className="h-4 w-4" aria-hidden="true" /> Park
           </button>
         )}
         {['parked', 'superseded'].includes(status) && statusBeforePark(sketch) && (
           <button type="button" onClick={() => onRestore(sketch)} className="port-btn port-btn-secondary min-h-11">{status === 'parked' ? 'Bring back' : 'Use this version'}</button>
         )}
-        {['ready', 'kept'].includes(status) && <DevelopAsMenu source={{ kind: 'creative.sketch', id }} targets={developTargets(sketch)} triggerClassName="port-btn port-btn-secondary min-h-11" showLabel />}
+        {commission && ['ready', 'kept'].includes(status) && <SaveCommissionSketch key={id} id={id} />}
+        {['ready', 'kept'].includes(status) && <DevelopAsMenu source={{ kind: 'creative.sketch', id }} targets={targets} triggerClassName="port-btn port-btn-secondary min-h-11" showLabel />}
       </div>
+      {commission && <p className="text-xs text-port-text-muted">Keep marks this sketch in your commission history. Park moves it out of the active feed into Parked history without deleting it. Neither adds a Catalog idea. Save to Creative Catalog files an AI-generated idea tagged with its commission source, or opens an existing Catalog link.</p>}
       {status === 'superseded' && <p className="text-port-text-muted">A newer version replaced this one. If you use this one, the newer one is parked, unless you kept it.</p>}
       {status === 'failed' && <p role="alert" className="text-port-error">{sketch.failure_reason || 'No text was saved.'}</p>}
       <div className="space-y-1 text-xs">

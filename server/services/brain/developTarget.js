@@ -8,6 +8,8 @@
  */
 import { effectiveRecipe } from '../../lib/storyboard/storyboardRecipe.js';
 import { resolveGalleryVideo } from '../../lib/pathSafety.js';
+import { BIBLE_LIMITS } from '../../lib/bibleLimits.js';
+import { ServerError } from '../../lib/errorHandler.js';
 import { CONCEPT_MAX } from '../../lib/trackLimits.js';
 import { PLAN_SCENES_ACTION } from '../../lib/brain/developTargets.js';
 import { createStoryboard } from '../storyboards/index.js';
@@ -111,11 +113,44 @@ async function createOrOpenTrack({ title, text, track }) {
   return { id, label, openPath: `/music/tracks/${encodeURIComponent(id)}`, truncated: track ? null : cutNotice('concept', text.trim(), CONCEPT_MAX) };
 }
 
-async function createCatalogIdea({ title, text, image, video }) {
-  const [{ createIngredient }, { attachMedia }] = await Promise.all([import('../catalogDB/ingredients.js'), import('../catalogDB/media.js')]);
-  const idea = await createIngredient({ type: 'idea', name: title, payload: { summary: text } });
-  if (image) await attachMedia(idea.id, image, 'portrait');
-  if (video) await attachMedia(idea.id, video.filename, 'video');
+// Keep the result's generated text and render prompt, not sent_prompt: the latter includes
+// the owner's private briefing. A tune is in the music library (not /data/audio), so
+// preserve the track identity; the linked sketch opens the playable original.
+async function saveCommissionIdea({ title, text, prompt, image, video, track, sketch }, { createIngredient, getIngredient }, attachMedia) {
+  const { withTransaction } = await import('../../lib/db.js');
+  const id = `cat-idea-${sketch.id}`;
+  return withTransaction(async client => {
+    // Stable identity across retries; the initial record and its media commit together.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`commission-catalog:${id}`]);
+    const existing = await getIngredient(id, { client });
+    if (existing) return existing;
+    const { rows } = await client.query('SELECT id FROM catalog_ingredients WHERE id = $1', [id]);
+    if (rows.length) throw new ServerError('This sketch’s Catalog idea was deleted. The original sketch is still available in commission history.', { status: 409, code: 'SKETCH_CATALOG_DELETED' });
+    const source = sketch.source_name || 'Deleted commission';
+    const provenance = { sketchId: sketch.id, commissionId: sketch.source_id, commissionName: source, runId: sketch.run_id, kind: sketch.kind, mediaKey: sketch.media_key };
+    const notes = [
+      `AI-generated sketch from creative commission: ${source}.`,
+      prompt && prompt !== text && `Render prompt:\n${prompt}`,
+      track && `Original music track: ${track.title} (${track.id}). Open the linked sketch to play it.`,
+    ].filter(Boolean).join('\n\n');
+    const idea = await createIngredient({
+      id, type: 'idea', name: title, payload: { summary: text, notes, commissionSketch: provenance },
+      tags: ['ai-generated', 'creative-commission', clip(`commission: ${source}`, BIBLE_LIMITS.TAG_MAX)],
+    }, { client });
+    if (image) await attachMedia(idea.id, image, 'portrait', { client });
+    if (video && resolveGalleryVideo(video.filename)) await attachMedia(idea.id, video.filename, 'video', { client });
+    return idea;
+  });
+}
+
+async function createCatalogIdea({ title, text, image, video, sketch, ...rest }) {
+  const [ingredients, { attachMedia }] = await Promise.all([import('../catalogDB/ingredients.js'), import('../catalogDB/media.js')]);
+  const commissionCatalog = sketch?.source === 'commission';
+  const idea = commissionCatalog
+    ? await saveCommissionIdea({ title, text, image, video, sketch, ...rest }, ingredients, attachMedia)
+    : await ingredients.createIngredient({ type: 'idea', name: title, payload: { summary: text } });
+  if (!commissionCatalog && image) await attachMedia(idea.id, image, 'portrait');
+  if (!commissionCatalog && video) await attachMedia(idea.id, video.filename, 'video');
   return { id: idea.id, label: idea.name, openPath: `/catalog/idea/${encodeURIComponent(idea.id)}` };
 }
 

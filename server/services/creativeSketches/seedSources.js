@@ -13,7 +13,11 @@ async function readIdeas() {
   return [
     ...notes.filter(({ status }) => status !== 'done')
       .map(({ id, title, oneLiner, notes: detail }) => ({ kind: 'brain.idea', id, label: title, text: lines(oneLiner, detail) })),
-    ...items.map(({ id, name, payload }) => ({ kind: 'catalog.ingredient', id, label: name, text: payloadSnippet(payload, 'idea', Infinity) })),
+    // The 'idea' seed is described as the owner's own writing, not the model's earlier output.
+    // A save preserves both structured provenance and the visible source tag.
+    ...items.filter(({ payload, tags }) => !payload?.commissionSketch?.sketchId
+      && !tags?.some(tag => tag.toLowerCase() === 'creative-commission'))
+      .map(({ id, name, payload }) => ({ kind: 'catalog.ingredient', id, label: name, text: payloadSnippet(payload, 'idea', Infinity) })),
   ];
 }
 
