@@ -218,6 +218,10 @@
     {
       "path": "../lint-no-playwright-discouraged-waits.grit",
       "includes": ["**/*.browser.test.{js,jsx}"]
+    },
+    {
+      "path": "../lint-no-playwright-page-set-input-files.grit",
+      "includes": ["**/*.{js,jsx,mjs,cjs}"]
     }
   ]
 }

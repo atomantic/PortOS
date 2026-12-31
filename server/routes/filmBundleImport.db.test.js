@@ -292,7 +292,7 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       }
       fixture.root = destinationRoot;
       fixture.importPg = true;
-      if (page) await page.setInputFiles('#bundle', zipPath);
+      if (page) await page.locator('#bundle').setInputFiles(zipPath);
       const upload = async () => {
         if (page) {
           const result = await page.evaluate(async () => {

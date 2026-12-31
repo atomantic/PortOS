@@ -516,7 +516,7 @@ it.skipIf(!ready)('streams a large ZIP64 DAW import and resumes after an injecte
       await page.goto(`${base}/fixture/${source.id}`);
       const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#download').click()]);
       await download.saveAs(zip);
-      await page.setInputFiles('#bundle', zip);
+      await page.locator('#bundle').setInputFiles(zip);
     } else {
       const exported = await fetch(`${base}/api/daw/sessions/${source.id}/bundle-stream`);
       expect(exported.status).toBe(200);

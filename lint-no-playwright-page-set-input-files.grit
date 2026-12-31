@@ -1,0 +1,18 @@
+language js
+
+// Playwright discourages selector-based page.setInputFiles(selector, files) in favor of locator.setInputFiles(files).
+JsCallExpression(
+  callee = or {
+    JsStaticMemberExpression(object = `page`, member = `setInputFiles`),
+    JsComputedMemberExpression(
+      object = `page`,
+      member = or { `'setInputFiles'`, `"setInputFiles"` }
+    )
+  }
+) as $call where {
+  register_diagnostic(
+    span = $call,
+    message = "Avoid page.setInputFiles(selector, files); use page.locator(selector).setInputFiles(files) or a semantic locator instead.",
+    severity = "error"
+  )
+}
