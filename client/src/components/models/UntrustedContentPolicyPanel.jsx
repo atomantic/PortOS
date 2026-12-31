@@ -109,6 +109,7 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved, onSav
   // Removing the key is what re-inherits; writing a null/'' would pin the
   // source to an explicit empty value the resolver would then layer on.
   const clearFields = (...names) => {
+    if (!names.some(name => Object.hasOwn(policy, name))) return;
     const rest = { ...policy };
     for (const name of names) delete rest[name];
     setConfig(current => source === 'defaults'
@@ -280,14 +281,47 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved, onSav
                     ['minBenignScore', 'Minimum benign score', 0.9, 1, 0.01, 0.9],
                     ['maxInputChars', 'Input limit (characters)', 1000, 2000000, 1, 2000000],
                     ['maxOutputChars', 'Output limit (characters)', 100, 100000, 1, 32000],
-                  ].map(([name, label, min, max, step, fallback]) => (
-                    <div key={name}>
-                      <label htmlFor={`abuse-policy-${name}`} className={LABEL_CLASS}>{label}</label>
-                      <DraftNumber value={policy[name] ?? defaults[name] ?? fallback} min={min} max={max} integer={step === 1} onCommit={limit => patch({ [name]: limit })}>
-                        {field => <input id={`abuse-policy-${name}`} className={INPUT_CLASS} type="number" onInvalid={event => { event.currentTarget.closest('details').open = true; }} step={step} required {...field} />}
-                      </DraftNumber>
-                    </div>
-                  ))}
+                  ].map(([name, label, min, max, step, fallback]) => {
+                    const inherited = source === 'defaults' ? fallback : (defaults[name] ?? fallback);
+                    const hasOverride = isNonDefault && Object.hasOwn(policy, name);
+                    return (
+                      <div key={name}>
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <label htmlFor={`abuse-policy-${name}`} className="block text-xs text-port-text-muted">{label}</label>
+                          {hasOverride && (
+                            <button
+                              type="button"
+                              onClick={() => clearField(name)}
+                              aria-label={`Reset ${label.toLowerCase()}`}
+                              className="shrink-0 text-xs text-port-accent hover:underline pointer-coarse:py-2"
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                        <DraftNumber
+                          value={policy[name] ?? inherited}
+                          min={min}
+                          max={max}
+                          integer={step === 1}
+                          blankable
+                          onCommit={limit => (limit === undefined ? clearField(name) : patch({ [name]: limit }))}
+                        >
+                          {field => (
+                            <input
+                              id={`abuse-policy-${name}`}
+                              className={INPUT_CLASS}
+                              type="number"
+                              placeholder={String(inherited)}
+                              onInvalid={event => { event.currentTarget.closest('details').open = true; }}
+                              step={step}
+                              {...field}
+                            />
+                          )}
+                        </DraftNumber>
+                      </div>
+                    );
+                  })}
                 </div>
               </GuardDisclosure>
               <GuardDisclosure icon={Users} title="Actor presets" value={presetsValid ? formatCount(config.actorPresets?.length ?? 0) : <span className="text-port-warning">Fix preset</span>}>
