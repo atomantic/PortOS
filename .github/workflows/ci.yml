@@ -516,11 +516,11 @@ jobs:
         run: node scripts/repo-health-audit.js --section hygiene --fail-on unreferenced
 
       - name: Set up client workspace
-        if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip' || fromJSON(needs.impact.outputs.plan).build
+        if: fromJSON(needs.impact.outputs.plan).js_lint || fromJSON(needs.impact.outputs.plan).build
         uses: ./.github/actions/setup-client
 
       - name: Lint client
-        if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip'
+        if: fromJSON(needs.impact.outputs.plan).js_lint
         env:
           CI_LINT_MODE: ${{ fromJSON(needs.impact.outputs.plan).lint_mode }}
           CI_LINT_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).lint_files) }}

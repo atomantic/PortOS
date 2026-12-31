@@ -79,6 +79,12 @@ const BARE_CHECKOUT_SCRIPTS = [
   'scripts/lib/testMemoRunner.js',
   // Runs in the CI lint job before setup-client so hygiene-only runs skip npm ci.
   'scripts/repo-health-audit.js',
+  // Non-JS linters run in the CI lint job without setup-client when js_lint is false.
+  'scripts/install-actionlint.js',
+  'scripts/run-actionlint.js',
+  'scripts/run-shellcheck.js',
+  'scripts/install-ruff.js',
+  'scripts/run-ruff.js',
 ];
 
 const BUILTINS = new Set(builtinModules);

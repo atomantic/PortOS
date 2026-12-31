@@ -4,15 +4,27 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { selectUiCopyFiles } from './check-ui-copy.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import {
   CLIENT_LINT_CONFIG_RE,
   CLIENT_LINT_RE,
+  RUNTIME_LINT_FIXTURE,
   SERVER_LINT_CONFIG_RE,
   SERVER_LINT_FILE_RE,
   SHARED_LINT_FILE_RE,
+  UI_COPY_CHECK,
+  UI_COPY_GLOSSARY,
+  UI_COPY_TRIGGER_FILES,
+  selectUiCopyFiles,
 } from './lib/serverLintSurface.js';
+
+export {
+  RUNTIME_LINT_FIXTURE,
+  UI_COPY_CHECK,
+  UI_COPY_GLOSSARY,
+  UI_COPY_TRIGGER_FILES,
+  selectUiCopyFiles,
+};
 
 const repoRoot = join(import.meta.dirname, '..');
 
@@ -25,14 +37,6 @@ export const BIOME_BIN = join(
 );
 
 export const LINT_MODES = ['files', 'full'];
-
-// CI's lint job used to run this fixture as a separate step. It proves Biome and
-// the GritQL plugins still reject known-bad code, so a rule edit that silently
-// stops biting fails here and in pregate, not only in CI.
-const RUNTIME_LINT_FIXTURE = 'scripts/fixtures/biome/runtime-lint.mjs';
-export const UI_COPY_CHECK = 'scripts/check-ui-copy.js';
-export const UI_COPY_GLOSSARY = 'server/lib/ui/copyGlossary.js';
-export const UI_COPY_TRIGGER_FILES = [UI_COPY_CHECK, UI_COPY_GLOSSARY];
 
 /** Narrow a repo-wide changed-file list to the client sources Biome lints. */
 export function selectClientFiles(repoFiles) {

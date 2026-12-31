@@ -5,7 +5,7 @@ import { buildCiTestPlan } from '../ci-test-plan.js';
 import { getAlwaysRunTests } from './ciPlanRules.js';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import {
-  hygieneAffected, macosNativeAffected, planPregateStages, resolvePlanStages, describeBrowserSelection, describeStageCommand,
+  hygieneAffected, jsLintSelected, macosNativeAffected, planPregateStages, resolvePlanStages, describeBrowserSelection, describeStageCommand,
   uncoveredSuites, workflowLintSelected, shellLintSelected, pythonLintSelected, UNCOVERED_SUITES, SHARED_SLOT_GUARD_RUNNERS,
 } from './pregateStages.js';
 import { downgradeFullPlan } from './pregateFocusedPlan.js';
@@ -655,5 +655,38 @@ describe('python lint (ruff) stage', () => {
     expect(uncoveredSuites(pythonPlan, { options: { skipLint: true }, prerequisites: missing })).toEqual([]);
     expect(resolvePlanStages(pythonPlan, { skipLint: true }).map((stage) => stage.suite)).not.toContain('ruff');
     expect(uncoveredSuites(pythonPlan, { prerequisites: available })).toEqual([]);
+  });
+});
+
+describe('client/server lint (jsLintSelected) stage', () => {
+  it.each([
+    ['.github/workflows/ci.yml', false],
+    ['scripts/db.sh', false],
+    ['scripts/my-tool', false],
+    ['scripts/ml/_runner_common.py', false],
+    ['ruff.toml', false],
+    ['client/src/App.jsx', true],
+    ['server/lib/helper.js', true],
+    ['scripts/lib/ruff.js', true],
+    ['scripts/run-shellcheck.js', true],
+    ['biome.rules.jsonc', true],
+    ['client/biome.jsonc', true],
+    ['server/biome.jsonc', true],
+    ['lint-no-file-url-to-path-import-meta.grit', true],
+    ['scripts/fixtures/biome/runtime-lint.mjs', true],
+    ['scripts/check-ui-copy.js', true],
+    ['server/lib/ui/copyGlossary.js', true],
+  ])('evaluates jsLintSelected for %s as %s and gates the client/server lint stage', (file, expected) => {
+    const plan = planWith({ lint: { mode: 'files', files: [file] }, shellLint: file === 'scripts/my-tool' });
+    expect(jsLintSelected(plan)).toBe(expected);
+    const suites = resolvePlanStages(plan, { skip: {} }).map((stage) => stage.suite);
+    expect(suites.includes('lint')).toBe(expected);
+  });
+
+  it('selects client/server lint in full mode and skips it in skip mode', () => {
+    expect(jsLintSelected(planWith({ lint: { mode: 'full', files: [] } }))).toBe(true);
+    expect(jsLintSelected(planWith({ lint: { mode: 'skip', files: [] } }))).toBe(false);
+    expect(resolvePlanStages(planWith({ lint: { mode: 'full', files: [] } }), { skip: {} }).map((stage) => stage.suite)).toContain('lint');
+    expect(resolvePlanStages(planWith({ lint: { mode: 'skip', files: [] } }), { skip: {} }).map((stage) => stage.suite)).not.toContain('lint');
   });
 });

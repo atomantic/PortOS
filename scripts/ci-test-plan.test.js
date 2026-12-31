@@ -750,6 +750,8 @@ describe('ci.yml', () => {
   });
 
   it.each([
+    ['js_lint', 'client/src/App.test.jsx', 'server/lib/darwinAgentSupervisor.py',
+      ['Lint client']],
     ['workflow_lint', '.github/workflows/release.yml', 'client/src/App.test.jsx',
       ['Install pinned actionlint', 'Lint workflows with actionlint', 'Prove actionlint rejects the known-bad fixture']],
     ['shell_lint', 'scripts/db.sh', 'shell/ghostty.sh',
@@ -762,12 +764,12 @@ describe('ci.yml', () => {
     for (const name of steps) expect(jobs.lint).toContain(`- name: ${name}\n        if: fromJSON(needs.impact.outputs.plan).${key}`);
   });
 
-  it('gates repository hygiene in the lint job before setup-client and skips setup-client on hygiene-only runs', () => {
+  it('gates repository hygiene in the lint job before setup-client and skips setup-client on hygiene-only and non-JS lint runs', () => {
     expect(jobs.lint).toContain(
       "if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip' || fromJSON(needs.impact.outputs.plan).build || fromJSON(needs.impact.outputs.plan).hygiene",
     );
     expect(jobs.lint).toMatch(
-      /- name: Check repository hygiene\n {8}if: fromJSON\(needs\.impact\.outputs\.plan\)\.hygiene\n {8}run: node scripts\/repo-health-audit\.js --section hygiene --fail-on unreferenced\n[\s\S]*if: fromJSON\(needs\.impact\.outputs\.plan\)\.lint_mode != 'skip' \|\| fromJSON\(needs\.impact\.outputs\.plan\)\.build\n {8}uses: \.\/\.github\/actions\/setup-client\n/,
+      /- name: Check repository hygiene\n {8}if: fromJSON\(needs\.impact\.outputs\.plan\)\.hygiene\n {8}run: node scripts\/repo-health-audit\.js --section hygiene --fail-on unreferenced\n[\s\S]*if: fromJSON\(needs\.impact\.outputs\.plan\)\.js_lint \|\| fromJSON\(needs\.impact\.outputs\.plan\)\.build\n {8}uses: \.\/\.github\/actions\/setup-client\n/,
     );
   });
 
