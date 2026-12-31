@@ -6,8 +6,26 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../meatspace/post/RenderPracticeOffer.jsx';
+
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
+}));
 
 vi.mock('../../services/apiMusicVideo.js', () => ({ getMusicVideoSocialCuts: vi.fn() }));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
+}));
 
 import { getMusicVideoSocialCuts } from '../../services/apiMusicVideo.js';
 import ExcerptPanel from './ExcerptPanel.jsx';
@@ -19,7 +37,14 @@ function renderPanel(project, startExcerpt = vi.fn()) {
   return startExcerpt;
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  __resetInstanceFeatureCache();
+  __resetRenderPracticeOfferCache();
+  postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+  postMock.getPostStats.mockResolvedValue({ completedToday: false });
+});
 
 it('shows draft creation in browser-local time, including the local calendar day', () => {
   const createdAt = new Date(2026, 0, 2, 23, 45).toISOString();
@@ -217,4 +242,29 @@ it('shows the notes of an imported excerpt that came without its video', () => {
   expect(current.getByText('The hand is wrong')).toBeInTheDocument();
   expect(current.getByText(/carried these notes without the video/)).toBeInTheDocument();
   expect(current.queryByRole('button', { name: 'Jump to this moment' })).not.toBeInTheDocument();
+});
+
+it('shows one RenderPracticeOffer while excerpts are rendering and hides it once complete', async () => {
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback) { this.callback = callback; }
+    observe() { this.callback([{ isIntersecting: true }]); }
+    disconnect() {}
+  });
+  try {
+    const { rerender } = render(<ExcerptPanel project={documentProject} rendering progress={30} activeRenderId="ex-1" excerpts={[
+      { id: 'ex-1', status: 'rendering', startSec: 0, endSec: 10 },
+      { id: 'ex-2', status: 'rendering', startSec: 10, endSec: 20 },
+    ]} cancelExcerpt={vi.fn()} startExcerpt={vi.fn()} />);
+    const link = await screen.findByRole('link', { name: 'One-minute drill' });
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(link).toHaveAttribute('href', '/post/launcher?start=one&from=render');
+    await waitFor(() => expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render'));
+
+    rerender(<ExcerptPanel project={documentProject} rendering={false} progress={100} excerpts={[
+      { id: 'ex-1', status: 'complete', filename: 'ex-1.mp4', startSec: 0, endSec: 10 },
+    ]} startExcerpt={vi.fn()} />);
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

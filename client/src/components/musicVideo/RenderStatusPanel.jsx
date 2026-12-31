@@ -8,6 +8,7 @@ import { formatDateTime } from '../../lib/formatters.js';
 import { shotNamer } from './shot/shotCardHelpers.js';
 import ExportReviewButton from '../exportReview/ExportReviewButton.jsx';
 import FfmpegSettingsLink from '../ui/FfmpegSettingsLink.jsx';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 
 // The final-render surface: a progress bar while the assemble job runs, then the
 // finished MP4's actions once the project carries a renderHistoryId. The docked
@@ -24,7 +25,10 @@ export default function RenderStatusPanel({
     return (
       <div className="mt-2">
         <ProgressBar percent={progress} label="Music video render progress" valueText={`${progress}%`} />
-        <p className="text-xs text-port-text-muted mt-1">Rendering music video — {progress}%</p>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <p className="text-xs text-port-text-muted">Rendering music video — {progress}%</p>
+          <RenderPracticeOffer />
+        </div>
       </div>
     );
   }

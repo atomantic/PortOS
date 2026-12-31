@@ -10,6 +10,7 @@ import { formatCount, formatDateTime, formatTimecode } from '../../lib/formatter
 import { autoReviewNeedsUser } from '../../lib/musicVideoAttention.js';
 import { shotNumbers } from './shot/ShotStepper.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 
 const VERDICT_STYLES = {
   flagged: 'bg-port-error/20 text-port-error',
@@ -168,7 +169,10 @@ function ExcerptCard({ project, onEditShot, projectId, onNavigate, excerpt, role
               className="text-port-accent flex items-center gap-1 disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0"><RotateCcw size={12} /> Revise flagged</button>
           )}
           {excerpt.status === 'rendering'
-            ? <button type="button" onClick={() => onCancel(excerpt.id)} className="text-port-error flex items-center gap-1 min-h-[44px] pointer-fine:sm:min-h-0"><X size={12} /> Cancel</button>
+            ? <>
+                <RenderPracticeOffer />
+                <button type="button" onClick={() => onCancel(excerpt.id)} className="text-port-error flex items-center gap-1 min-h-[44px] pointer-fine:sm:min-h-0"><X size={12} /> Cancel</button>
+              </>
             : role === 'proof'
               ? <span className="flex min-w-0 flex-wrap items-center gap-2">
                   <span className="text-port-text-muted">Registered proof — replace it before deleting</span>
