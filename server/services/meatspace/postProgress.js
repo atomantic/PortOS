@@ -1,6 +1,7 @@
 /** Aggregates POST progress, skill evidence, and progression ladder history. */
 
 import { APPLIED_NUMERACY_DRILL_TYPE, APPLIED_NUMERACY_DIFFICULTIES } from '../../lib/post/postAppliedNumeracy.js';
+import { MATH_DRILL_TYPES } from '../../lib/post/postDrillTypes.js';
 import {
   MATH_LADDER_TYPES,
   MATH_LADDER_MASTERY_DEFAULTS,
@@ -657,6 +658,23 @@ function finalizeMetricSeries(map) {
   return out;
 }
 
+// Historical client-scored mental-math training entries blended a 20% timed
+// speedBonus into untimed practice (capping slow 100% runs at 80 and awarding
+// up to 20 points for fast 0% runs). Normalize any non-server-rescored math
+// training entry to its accuracy-based score so trend charts match verified
+// mastery without mutating stored history.
+function trainingProgressScore(entry, task, accuracy) {
+  const isLegacyClientMath = (task?.module === 'mental-math' || MATH_DRILL_TYPES.includes(task?.type))
+    && entry?.scorerProvenance !== 'server-deterministic';
+  if (!isLegacyClientMath) return task?.score;
+  const completion = deriveTaskCompletion(task);
+  if (accuracy != null) {
+    const effectiveRatio = completion != null ? accuracy * completion : accuracy;
+    return Math.min(100, Math.max(0, Math.round(effectiveRatio * 100)));
+  }
+  return completion === 0 ? 0 : null;
+}
+
 /**
  * Time-series progress across scored sessions, the training log, and memory
  * mastery — the data behind the unified Progress dashboard (issue #2091).
@@ -825,10 +843,11 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
     day.minutes += (e.totalMs || 0) / 60000;
     const accuracy = deriveTaskAccuracy(task);
     const responseMs = deriveTaskAvgResponseMs(task);
+    const progressScore = trainingProgressScore(e, task, accuracy);
     // Training updates skill/domain evidence, but it does not enter the scored
     // benchmark headline (`byDay.score`, session count, or overall score).
-    pushMetricSeries(domainMap, task.module, date, task.score, accuracy, responseMs);
-    pushMetricSeries(drillMap, task.type, date, task.score, accuracy, responseMs);
+    pushMetricSeries(domainMap, task.module, date, progressScore, accuracy, responseMs);
+    pushMetricSeries(drillMap, task.type, date, progressScore, accuracy, responseMs);
   }
 
   const byDay = Array.from(dayMap.entries())

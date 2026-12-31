@@ -29,7 +29,8 @@ import {
 } from './meatspacePostTraining.js';
 import { generateFlanker } from './meatspacePostCognitive.js';
 import { createMemoryItem, generateMemoryDrill } from './meatspacePostMemory.js';
-import { memoryItemCreateSchema, trainingRunSubmitSchema } from '../../lib/post/postValidation.js';
+import { generateAppliedNumeracyDrill } from '../../lib/post/postAppliedNumeracy.js';
+import { MATH_DRILL_TYPES, memoryItemCreateSchema, trainingRunSubmitSchema } from '../../lib/post/postValidation.js';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -952,5 +953,223 @@ describe('submitTrainingRun — memory-sequence generated long-line round-trip',
     expect(saved.attempts[0].completion).toBe(1);
     expect(saved.attempts[0].correctCount).toBe(2);
     expect(saved.attempts[0].questionCount).toBe(3);
+  });
+});
+
+describe('submitTrainingRun — mental-math server rescoring', () => {
+  const buildMathCase = (drillType) => {
+    switch (drillType) {
+      case 'doubling-chain':
+        return {
+          difficulty: { startValue: 3, steps: 2 },
+          correctQuestions: [
+            { prompt: '3 x 2', answered: 6, correct: false, responseMs: 120000 },
+            { prompt: '6 x 2', answered: 12, correct: false, responseMs: 120000 },
+          ],
+          wrongQuestions: [
+            { prompt: '3 x 2', answered: 99, correct: true, responseMs: 100 },
+            { prompt: '6 x 2', answered: 99, correct: true, responseMs: 100 },
+          ],
+        };
+      case 'serial-subtraction':
+        return {
+          difficulty: { startValue: 100, subtrahend: 7, steps: 2 },
+          correctQuestions: [
+            { prompt: '100 - 7', answered: 93, correct: false, responseMs: 120000 },
+            { prompt: '93 - 7', answered: 86, correct: false, responseMs: 120000 },
+          ],
+          wrongQuestions: [
+            { prompt: '100 - 7', answered: 1, correct: true, responseMs: 100 },
+            { prompt: '93 - 7', answered: 1, correct: true, responseMs: 100 },
+          ],
+        };
+      case 'multiplication':
+        return {
+          difficulty: { count: 2, maxDigits: 2 },
+          correctQuestions: [
+            { prompt: '12 x 4', answered: 48, correct: false, responseMs: 120000 },
+            { prompt: '7 x 8', answered: 56, correct: false, responseMs: 120000 },
+          ],
+          wrongQuestions: [
+            { prompt: '12 x 4', answered: 1, correct: true, responseMs: 100 },
+            { prompt: '7 x 8', answered: 1, correct: true, responseMs: 100 },
+          ],
+        };
+      case 'powers':
+        return {
+          difficulty: { count: 2, bases: [2, 3], maxExponent: 4 },
+          correctQuestions: [
+            { prompt: '2^5', answered: 32, correct: false, responseMs: 120000 },
+            { prompt: '3^3', answered: 27, correct: false, responseMs: 120000 },
+          ],
+          wrongQuestions: [
+            { prompt: '2^5', answered: 1, correct: true, responseMs: 100 },
+            { prompt: '3^3', answered: 1, correct: true, responseMs: 100 },
+          ],
+        };
+      case 'estimation':
+        return {
+          difficulty: { count: 2, tolerancePct: 10 },
+          correctQuestions: [
+            { prompt: '500 + 300', answered: 820, correct: false, responseMs: 120000 },
+            { prompt: '400 + 600', answered: 1050, correct: false, responseMs: 120000 },
+          ],
+          wrongQuestions: [
+            { prompt: '500 + 300', answered: 100, correct: true, responseMs: 100 },
+            { prompt: '400 + 600', answered: 100, correct: true, responseMs: 100 },
+          ],
+        };
+      case 'applied-numeracy': {
+        const generated = generateAppliedNumeracyDrill({ seed: 4443, difficulty: 1, family: 'mixed', count: 2 });
+        return {
+          difficulty: generated.config,
+          correctQuestions: generated.questions.map((question) => ({
+            prompt: 'tampered client prompt',
+            expected: '999999',
+            answered: String(question.expected),
+            correct: false,
+            responseMs: 120000,
+          })),
+          wrongQuestions: generated.questions.map(() => ({
+            prompt: 'tampered client prompt',
+            expected: '999999',
+            answered: '999999',
+            correct: true,
+            responseMs: 100,
+          })),
+        };
+      }
+      default:
+        throw new Error(`Unexpected math drill type: ${drillType}`);
+    }
+  };
+
+  it.each(MATH_DRILL_TYPES)('rescores %s in Train mode by pure accuracy, overrides tampered flags, and stamps server-deterministic', async (drillType) => {
+    let stored = { entries: [] };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      if (String(path).includes('post-training-log')) return Promise.resolve(stored);
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      if (String(path).includes('post-training-log')) stored = data;
+      return Promise.resolve(undefined);
+    });
+
+    const fixture = buildMathCase(drillType);
+    const saved = await submitTrainingRun({
+      id: '88888888-8888-4888-8888-888888888881',
+      attempts: [
+        {
+          id: `${drillType}-slow-perfect`,
+          module: 'mental-math',
+          drillType,
+          difficulty: fixture.difficulty,
+          questionCount: fixture.correctQuestions.length,
+          correctCount: 0,
+          latencyMs: 240000,
+          score: 80,
+          scorerProvenance: 'client-deterministic',
+          questions: fixture.correctQuestions,
+        },
+        {
+          id: `${drillType}-fast-wrong`,
+          module: 'mental-math',
+          drillType,
+          difficulty: fixture.difficulty,
+          questionCount: fixture.wrongQuestions.length,
+          correctCount: fixture.wrongQuestions.length,
+          latencyMs: 200,
+          score: 100,
+          scorerProvenance: 'client-deterministic',
+          questions: fixture.wrongQuestions,
+        },
+      ],
+    });
+
+    const [slowPerfect, fastWrong] = saved.attempts;
+    expect(slowPerfect).toMatchObject({
+      score: 100,
+      correctCount: 2,
+      questionCount: 2,
+      accuracy: 1,
+      completion: 1,
+      scorerProvenance: 'server-deterministic',
+    });
+    expect(slowPerfect.questions.every((question) => question.correct === true)).toBe(true);
+
+    expect(fastWrong).toMatchObject({
+      score: 0,
+      correctCount: 0,
+      questionCount: 2,
+      accuracy: 0,
+      completion: 1,
+      scorerProvenance: 'server-deterministic',
+    });
+    expect(fastWrong.questions.every((question) => question.correct === false)).toBe(true);
+
+    if (drillType === 'applied-numeracy') {
+      const generated = generateAppliedNumeracyDrill(fixture.difficulty);
+      expect(slowPerfect.questions.map((question) => question.prompt)).toEqual(
+        generated.questions.map((question) => question.prompt),
+      );
+      expect(fastWrong.questions.map((question) => question.prompt)).toEqual(
+        generated.questions.map((question) => question.prompt),
+      );
+    }
+  });
+
+  it('preserves above-cap actual avgResponseMs when saving untimed Train math attempts', async () => {
+    let stored = { entries: [] };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      if (String(path).includes('post-training-log')) return Promise.resolve(stored);
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      if (String(path).includes('post-training-log')) stored = data;
+      return Promise.resolve(undefined);
+    });
+
+    const numeracyDrill = generateAppliedNumeracyDrill({ seed: 4444, difficulty: 1, family: 'percentage', count: 1 });
+    const saved = await submitTrainingRun({
+      id: '88888888-8888-4888-8888-888888888882',
+      attempts: [
+        {
+          id: 'multiplication-above-cap',
+          module: 'mental-math',
+          drillType: 'multiplication',
+          difficulty: { count: 1, maxDigits: 2, timeLimitSec: 120 },
+          questionCount: 1,
+          correctCount: 1,
+          latencyMs: 300000,
+          avgResponseMs: 300000,
+          questions: [{ prompt: '12 x 4', answered: 48, responseMs: 300000 }],
+        },
+        {
+          id: 'applied-numeracy-above-cap',
+          module: 'mental-math',
+          drillType: 'applied-numeracy',
+          difficulty: { ...numeracyDrill.config, timeLimitSec: 120 },
+          questionCount: 1,
+          correctCount: 1,
+          latencyMs: 300000,
+          avgResponseMs: 300000,
+          questions: [{ answered: String(numeracyDrill.questions[0].expected), responseMs: 300000 }],
+        },
+      ],
+    });
+
+    expect(saved.attempts[0]).toMatchObject({
+      score: 100,
+      avgResponseMs: 300000,
+      scorerProvenance: 'server-deterministic',
+    });
+    expect(saved.attempts[0].questions[0].responseMs).toBe(300000);
+    expect(saved.attempts[1]).toMatchObject({
+      score: 100,
+      avgResponseMs: 300000,
+      scorerProvenance: 'server-deterministic',
+    });
+    expect(saved.attempts[1].questions[0].responseMs).toBe(300000);
+    expect(stored.entries.map((entry) => entry.avgResponseMs)).toEqual([300000, 300000]);
   });
 });

@@ -551,19 +551,21 @@ export function usePostSession() {
     const totalResponseMs = answered.reduce((sum, a) => sum + (a.responseMs || 0), 0);
     const avgResponseMs = answeredCount > 0 ? totalResponseMs / answeredCount : timeLimitMs;
     const speedBonus = Math.max(0, 1 - avgResponseMs / timeLimitMs);
+    const isMathDrill = !isMemoryDrill && !isLearnDrill;
     const isSelfPacedMemory = isMemoryDrill && drill.selfPaced === true;
-    // Learn and self-paced memory drills are untimed recall, so their score is
-    // pure accuracy. Timed memory drills scale speed bonus by accuracy so 0%
-    // accuracy always yields 0. Non-memory timed drills keep the existing formula.
+    const isSelfPacedMath = isMathDrill && (isTraining || drill.selfPaced === true);
+    // Learn, self-paced memory, and untimed Train/self-paced math drills are
+    // untimed practice, so their score is pure accuracy. Timed memory drills
+    // scale speed bonus by accuracy so 0% accuracy always yields 0. Timed
+    // scored math drills keep the 80% accuracy + 20% speedBonus formula.
     let score;
-    if (isLearnDrill || isSelfPacedMemory) {
+    if (isLearnDrill || isSelfPacedMemory || isSelfPacedMath) {
       score = Math.round(correctRatio * 100);
     } else if (isMemoryDrill) {
       score = Math.min(100, Math.max(0, Math.round((correctRatio * 0.8 + speedBonus * 0.2 * correctRatio) * 100)));
     } else {
       score = Math.min(100, Math.max(0, Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100)));
     }
-    const isMathDrill = !isMemoryDrill && !isLearnDrill;
     const answeredCorrectCount = isMathDrill ? answered.filter(a => a.correct).length : 0;
     const mathMetrics = isMathDrill ? {
       accuracy: answeredCount > 0 ? answeredCorrectCount / answeredCount : null,
@@ -590,7 +592,7 @@ export function usePostSession() {
       ...mathMetrics,
       totalMs
     };
-  }, []);
+  }, [isTraining]);
 
   const finishDrill = useCallback((finalAnswers) => {
     const result = buildDrillResult(currentDrill, finalAnswers);
@@ -1014,14 +1016,16 @@ export function usePostSession() {
       if (!training || !isCurrent()) return null;
       if (Array.isArray(training.attempts)) {
         const localAttempts = new Map(attempts.map((attempt, index) => [attempt.id, { result: drillResults[index], index }]));
-        setDrillResults(training.attempts
+        const nextResults = training.attempts
           .toSorted((a, b) => (localAttempts.get(a.id)?.index ?? Infinity) - (localAttempts.get(b.id)?.index ?? Infinity))
           .map(attempt => ({
             ...localAttempts.get(attempt.id)?.result,
             ...attempt,
             type: attempt.drillType,
             config: attempt.difficulty,
-          })));
+          }));
+        setDrillResults(nextResults);
+        setSessionScore(computeSessionScoreFromResults(nextResults));
       }
       markPostCompletedTodayIfCompleted({
         requestedStatus: lapsed ? 'lapsed' : undefined,
