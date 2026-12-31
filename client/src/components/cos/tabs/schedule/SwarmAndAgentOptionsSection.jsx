@@ -3,7 +3,7 @@ import { AGENT_OPTIONS, BRANCHES_PER_AGENT_DEFAULT, BRANCHES_PER_AGENT_OPTIONS, 
 import MetadataToggleRow from './MetadataToggleRow';
 import TaskOverrides from './TaskOverrides';
 import { isReadOnlyTask, taskRunOptions } from '../../appTaskOptions';
-import { fileIssuesEffective, managedAgentOptionsFor, setMetadataField } from './scheduleConstants';
+import { FILE_ISSUES_DESCRIPTION, fileIssuesEffective, managedAgentOptionsFor, setMetadataField } from './scheduleConstants';
 
 // `onMetadataChange(field, value)` writes one taskMetadata key and `editMetadata((metadata) => next)`
 // rewrites the whole object; both go through the parent's save queue.
@@ -155,7 +155,7 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, activeCo
       {config.fileIssuesCapable && (
         <MetadataToggleRow
           label="File issues only"
-          description="When on, the agent reads the code and files tracker issues — it does not change source. When off, it implements the highest-value fix."
+          description={FILE_ISSUES_DESCRIPTION}
           enabled={fileIssuesEffective(config)}
           ariaLabel={fileIssuesEffective(config) ? 'File issues only (on)' : 'File issues only (off)'}
           onToggle={() => onMetadataChange('fileIssues', !fileIssuesEffective(config))}

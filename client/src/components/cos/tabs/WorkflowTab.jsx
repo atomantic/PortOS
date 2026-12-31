@@ -161,6 +161,7 @@ function AppOverridePanel({ node, apps, providers, providersLoaded, onUpdateOver
     <PerAppOverrideList
       taskType={node.label}
       config={{
+        displayName: node.displayName,
         appOverrides: node.appOverrides,
         type: node.schedule?.type,
         autoStart: node.schedule?.autoStart,

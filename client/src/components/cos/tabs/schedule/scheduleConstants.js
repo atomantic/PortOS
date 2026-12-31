@@ -34,6 +34,19 @@ export const PERPETUAL_LABEL = 'Perpetual';
 export const PERPETUAL_DESCRIPTION =
   'Drains actionable work back-to-back until none remains, then waits for the next manual or automatic start';
 
+export const FILE_ISSUES_DESCRIPTION =
+  'When on, the agent reads the code and files tracker issues — it does not change source. When off, it implements the highest-value fix.';
+
+/** Human-readable task name: prefers a distinct trimmed config.displayName, otherwise sentence-cases the slug. */
+export function taskDisplayLabel(taskType, config) {
+  const custom = typeof config?.displayName === 'string' ? config.displayName.trim() : '';
+  if (custom && custom !== taskType) return custom;
+  const slug = typeof taskType === 'string' ? taskType.trim() : '';
+  if (!slug) return 'Task';
+  const words = slug.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : 'Task';
+}
+
 // `cyan` is kept as a raw Tailwind hue (not a port-* token) on purpose: it is
 // the 'cron' cadence tone in INTERVAL_BADGE_VARIANT below, and every other tone
 // here already maps onto a port-* token ('accent' covers the blue/info role),

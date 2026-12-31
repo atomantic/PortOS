@@ -6,7 +6,7 @@ import { useSaveQueue } from '../../../../hooks/useSaveQueue';
 import { appTaskOptions, readOnlyManagedNote, toggleAppFileIssues, toggleAppTaskOption } from '../../appTaskOptions';
 import AppOverrideForm from './AppOverrideForm';
 import { describeAppChanges, overrideSelectFields } from './appOverrideFields';
-import { setMetadataOverride } from './scheduleConstants';
+import { setMetadataOverride, taskDisplayLabel } from './scheduleConstants';
 
 // One app: its name, what it changes from the global defaults, and the switch that
 // turns the task on for it. The settings themselves open under the name.
@@ -22,6 +22,7 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
   // The switch turns the scheduled task on or off for the app. It is not a
   // "use my changes" flag, so its name says which task, which app and the state.
   const isEnabled = override?.enabled === true;
+  const taskLabel = taskDisplayLabel(taskType, config);
   const options = appTaskOptions(config, override?.taskMetadata, app);
   const selectFields = overrideSelectFields({ taskType, config, app, metadata: override?.taskMetadata, opensPR: options.openPR.on });
   const changes = describeAppChanges({ taskType, config, override, options, selectFields, providers });
@@ -64,10 +65,10 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
             {changes.length > 0 && <span className="block text-xs text-port-accent-text first-letter:uppercase">{changes.join(' · ')}</span>}
           </span>
         </button>
-        <ToggleSwitch enabled={isEnabled} onChange={handleToggle} size="sm" ariaLabel={`${taskType} enabled for ${app.name}: ${isEnabled ? 'on' : 'off'}`} />
+        <ToggleSwitch enabled={isEnabled} onChange={handleToggle} size="sm" ariaLabel={`${taskLabel} enabled for ${app.name}: ${isEnabled ? 'on' : 'off'}`} />
       </div>
       {open && (
-        <div id={formId} role="group" aria-label={`${taskType} settings for ${app.name}`} className="border-t border-port-border/50 bg-port-bg/40 px-3 py-4">
+        <div id={formId} role="group" aria-label={`${taskLabel} settings for ${app.name}`} className="border-t border-port-border/50 bg-port-bg/40 px-3 py-4">
           <AppOverrideForm
             {...{ app, taskType, config, override, options, selectFields, inheritedProviderText, providers, providersLoaded }}
             managedNote={readOnlyManagedNote(config, options)}
