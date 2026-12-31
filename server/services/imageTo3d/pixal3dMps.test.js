@@ -1,10 +1,10 @@
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  PIXAL3D_MPS_DEFAULT_PIPELINE_TYPE,
   installPixal3dMps,
+  PIXAL3D_MPS_DEFAULT_PIPELINE_TYPE,
   PIXAL3D_MPS_PYTHON_VERSION,
   PIXAL3D_MPS_PIPELINE_TYPES,
   PIXAL3D_MPS_REPO,
@@ -44,6 +44,8 @@ const makeChild = () => {
   child.kill = vi.fn();
   return child;
 };
+
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('pixal3dMps path and install plan', () => {
   it('keeps server secrets out of the install steps when no env is supplied', async () => {
