@@ -143,7 +143,9 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
           const segReversed = seg.reverse === true;
           wantRef.current.time = wantTime;
           wantRef.current.paused = nextHolding || segReversed;
-          if (segReversed && Math.abs(video.currentTime - wantTime) > 0.001) {
+          // Let the source change commit and each reverse seek finish. The next tick catches up.
+          if (segReversed && playSegmentIndexRef.current === segInfo.index && video.readyState >= 1
+            && !video.seeking && Math.abs(video.currentTime - wantTime) > 0.001) {
             video.currentTime = wantTime;
           }
         }
@@ -216,10 +218,9 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
       };
     } else if (activeIndex !== playSegmentIndexRef.current) {
       video.currentTime = wantTime;
-    } else if ((!playing || holding || reversed) && Math.abs(video.currentTime - wantTime) > 0.001) {
-      // Scrubbing while paused: the rAF loop only runs while playing, so we
-      // drive the element manually. During playback the element advances on its
-      // own — re-seeking every frame would cause buffering stutter.
+    } else if ((!playing || holding) && Math.abs(video.currentTime - wantTime) > 0.001) {
+      // Paused scrubs and the final held frame take priority over an in-flight seek.
+      // During playback only the animation loop steps a reversed clip.
       video.currentTime = wantTime;
     }
     playSegmentIndexRef.current = activeIndex;

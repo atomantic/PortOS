@@ -25,5 +25,5 @@ export function useFrameRequest({ project, scene, slot, referenceImageId = null,
       ...(houseRules?.on === false ? { houseRules: false } : {}),
     },
   }, { enabled: Boolean(project) && enabled });
-  return { prompt, preview, houseRules };
+  return { prompt, preview, houseRules, onRetry: preview.retry };
 }

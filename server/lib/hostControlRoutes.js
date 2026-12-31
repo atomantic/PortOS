@@ -434,6 +434,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/code-animation/execution/blender-candidates',
   // Edit suggestions carry the director's request and the full prompt that was sent (#27861).
   'GET /api/video-timeline/projects/:id/proposals',
+  // Spawns ffprobe and ffmpeg per window on cache misses.
+  'GET /api/video-timeline/waveform',
   // Fleet reads probe host topology and fan out to paired peers (#23413).
   'GET /api/providers/fleet-host/usage',
   'GET /api/providers/fleet-peer-hosts',

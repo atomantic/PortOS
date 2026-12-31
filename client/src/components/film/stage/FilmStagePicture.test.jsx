@@ -8,9 +8,9 @@ const second = { sceneId: 'yard', startSec: 2, endSec: 4 };
 const wide = { name: 'Wide', src: '/wide.mp4', video: true };
 const close = { name: 'Close', src: '/close.mp4', video: true };
 
-function stage(nextTake = close, clipVolume = 0.35) {
+function stage(nextTake = close, clipVolume = 0.35, nextShot = second) {
   const props = {
-    videoRef: createRef(), playing: true, nextShot: second, nextTake, nextStartSec: 1,
+    videoRef: createRef(), playing: true, nextShot, nextTake, nextStartSec: 1,
     shot: first, take: wide, src: wide.src, clipStartSec: 0, clipVolume,
     sync: vi.fn(), onClipLength: vi.fn(), setError: vi.fn(),
   };
@@ -45,6 +45,15 @@ describe('Film stage cuts', () => {
     expect(onClipLength).toHaveBeenCalledWith(close.src, 8);
     expect(sync).toHaveBeenCalledWith(incoming, 1);
     expect(active).not.toBeInTheDocument();
+  });
+
+  it.each([[8, 3.999], [2.5, 2.499]])('preloads a reversed take just inside the retimed out point (source length %s)', (duration, cue) => {
+    const { container, active } = stage(close, 0.35, { ...second, reverse: true, speedFps: 12 });
+    const incoming = container.querySelector('video[aria-hidden="true"]');
+    Object.defineProperty(incoming, 'duration', { value: duration });
+    fireEvent.loadedMetadata(incoming);
+    expect(incoming.currentTime).toBeCloseTo(cue, 5);
+    expect(active).toBeVisible();
   });
 
   it('plays a clip above 100% through a gain node on each side of a cut', () => {

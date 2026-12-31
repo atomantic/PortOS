@@ -253,6 +253,7 @@ it('steps a reversed clip backwards during playback without playing the element,
   const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[back]} total={4} />);
   const video = container.querySelector('video');
   expect(video).toHaveClass('-scale-x-100');
+  vi.spyOn(video, 'readyState', 'get').mockReturnValue(4);
   fireEvent.loadedMetadata(video);
   const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
   const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
@@ -261,9 +262,35 @@ it('steps a reversed clip backwards during playback without playing the element,
   fireEvent.click(screen.getByRole('button', { name: 'Play' }));
   act(() => requestFrame.mock.lastCall[0](clock() + 1000));
   expect(video.currentTime).toBeCloseTo(3.999);
+  const seeking = vi.spyOn(video, 'seeking', 'get').mockReturnValue(true);
+  act(() => requestFrame.mock.lastCall[0](clock() + 1500));
+  expect(video.currentTime).toBeCloseTo(3.999);
+  seeking.mockReturnValue(false);
   act(() => requestFrame.mock.lastCall[0](clock() + 2000));
   expect(video.currentTime).toBeCloseTo(2.999);
   expect(HTMLMediaElement.prototype.play.mock.contexts).not.toContain(video);
+});
+
+it('waits for the incoming reverse source before seeking to the live playhead', () => {
+  const back = { _key: 'back', type: 'clip', clipId: 'clip-2', inSec: 1, outSec: 5, reverse: true };
+  const props = { ...fixture(), playSegments: [clip, back], total: 6, metaFor: (id) => ({ ...meta, filename: `${id}.mp4` }) };
+  const { container } = render(<VideoTimelineWorkspace {...props} />);
+  const video = container.querySelector('video');
+  const ready = vi.spyOn(video, 'readyState', 'get').mockReturnValue(4);
+  fireEvent.loadedMetadata(video);
+  const seek = vi.spyOn(video, 'currentTime', 'set');
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+  const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  act(() => requestFrame.mock.lastCall[0](clock() + 2100));
+  expect(video.src).toContain('clip-2.mp4');
+  ready.mockReturnValue(0);
+  act(() => requestFrame.mock.lastCall[0](clock() + 2500));
+  expect(seek).not.toHaveBeenCalled();
+  ready.mockReturnValue(1);
+  fireEvent.loadedMetadata(video);
+  expect(video.currentTime).toBeCloseTo(4.499, 5);
 });
 
 it('does not start a clip whose metadata loads while the playhead is in its held tail', () => {
