@@ -102,12 +102,15 @@ async function adoptWorktreeHoldingBranch({ agentId, workspacePath, branchName, 
     const refused = await validateCleanupReviewTarget({ target: reviewTarget, workspacePath: holder.path, requireCheckout: true, launchTaskId: taskId });
     if (refused) return { refused };
   }
-  const worktreeInfo = await adoptWorktree(agentId, workspacePath, holder.path, branchName, ...(deepResume || preserveLockfiles ? [{ ...(deepResume && { deepResume }), ...(preserveLockfiles && { preserveLockfiles }) }] : [])).catch(err => {
+  const adoptionOptions = contributionStartupRetry
+    ? [{ pristineHead: contributionStartupRetry.baseSha, preserveLockfiles: true }]
+    : deepResume || preserveLockfiles ? [{ ...(deepResume && { deepResume }), ...(preserveLockfiles && { preserveLockfiles }) }] : [];
+  const worktreeInfo = await adoptWorktree(agentId, workspacePath, holder.path, branchName, ...adoptionOptions).catch(err => {
     if (err.code === 'DEEP_RESUME_PRESERVED') return { refused: err.message };
     emitLog('warn', `🌳 Could not adopt ${holder.path} holding ${branchName} for task ${taskId}: ${err.message}`, { taskId });
     return null;
   });
-  if (worktreeInfo?.refused) return { refused: worktreeInfo.refused, deepPreserved: true };
+  if (worktreeInfo?.refused) return { refused: worktreeInfo.refused, ...(!contributionStartupRetry ? { deepPreserved: true } : {}) };
   return worktreeInfo ? { worktreeInfo, adoptedFrom: holder.agentId } : null;
 }
 

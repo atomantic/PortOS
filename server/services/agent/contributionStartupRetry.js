@@ -27,7 +27,7 @@ export async function verifyEmptyContributionCheckout({ workspacePath, branch, b
   const [ref, head, status] = await Promise.all([
     git(['symbolic-ref', '--quiet', 'HEAD'], workspacePath),
     git(['rev-parse', '--verify', 'HEAD^{commit}'], workspacePath),
-    git(['status', '--porcelain=v1', '--untracked-files=all'], workspacePath),
+    git(['status', '--porcelain=v1', '--untracked-files=all', '--ignore-submodules=none'], workspacePath),
   ]);
   return ref.stdout.trim() === 'refs/heads/' + branch && head.stdout.trim() === baseSha && !status.stdout.trim();
 }
