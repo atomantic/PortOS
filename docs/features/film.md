@@ -230,6 +230,9 @@ Open the **Text** panel, or choose **Add text** in the Timeline toolbar, the
 **Shots** menu or the shot editor. Type a title and an optional second line, and
 set when they start and end within the shot. The panel plays them over the
 shot's picture, and the Stage and the prepared MP4 cut show the same.
+Clear **Show text on Stage and in cuts** to hide it without losing words,
+timing or versions. Reopen **Text** on that shot to bring it back. Existing
+cuts keep their earlier settings until you update them.
 
 **Designed by AI** asks the default model to design the title as film title
 sequences are designed. Write a direction, such as "thin serif letters drift
@@ -238,7 +241,12 @@ sent** shows the exact request. The answer is a small drawing program, checked
 in an isolated browser before it is saved. It always runs in a worker that has
 no page, no network and no files. **Change this version** revises the design in
 words. A design that finishes after its text or shot was removed is dropped. Up to six versions stay, and tapping one shows it. The words
-and the timing stay editable without another request.
+and the timing stay editable without another request. **Design placement**
+lets you drag the sliders or type exact offsets in output pixels. Positive **X**
+moves right and positive **Y** moves down. **Size** scales the whole design
+around the frame center. Adjustments apply across versions and stay proportional
+when the output resolution changes. **Reset placement** restores the selected
+design's original layout.
 
 **Simple style** has a font, look, size, color, nine places, an arrival (fade,
 rise, slide, type on or at once) and an exit. Switching between the two keeps

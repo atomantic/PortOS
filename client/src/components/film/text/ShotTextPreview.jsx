@@ -20,6 +20,7 @@ export default function ShotTextPreview({ effect, lengthSec, picture, aspect, cr
 
   useEffect(() => {
     if (!playing) return undefined;
+    if (effect?.hidden) { setPlaying(false); return undefined; }
     let animation = 0;
     const tick = () => {
       const { t } = read();
@@ -29,7 +30,7 @@ export default function ShotTextPreview({ effect, lengthSec, picture, aspect, cr
     };
     tick();
     return () => cancelAnimationFrame(animation);
-  }, [playing, read, to]);
+  }, [playing, read, to, effect?.hidden]);
 
   const play = () => {
     if (playing) { setAt(read().t); setPlaying(false); return; }
@@ -44,7 +45,7 @@ export default function ShotTextPreview({ effect, lengthSec, picture, aspect, cr
         style={{ aspectRatio: String(frameRatio(aspect)), maxWidth: `${44 * frameRatio(aspect)}dvh` }}>
         {picture ? <img src={picture} alt="" className="absolute inset-0 h-full w-full object-contain"
           style={{ ...pictureCropStyle(crop, mirror), transform: mirror ? 'scaleX(-1)' : undefined }} /> : null}
-        {effect && window
+        {effect?.hidden ? null : effect && window
           ? <FilmShotTextOverlay effect={effect} startSec={0} endSec={lengthSec} clock={clock} time={playing ? null : time} aspect={aspect} />
           : <p className="absolute inset-0 flex items-center justify-center p-3 text-center text-xs text-port-text-muted">{effect ? 'The text starts after this shot ends.' : 'Type a title to see it here.'}</p>}
       </div>

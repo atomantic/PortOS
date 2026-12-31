@@ -507,7 +507,7 @@ export function titleCardRuntimeSource(card = null, { fonts = {}, untilSec = nul
   let painted = null;
   const designFrame = () => {
     const { width, height } = frame();
-    return { title: card.title, subtitle: card.extra, t: t - card.startSec, durationSec: card.endSec - card.startSec, width, height };
+    return { title: card.title, subtitle: card.extra, placement: card.designPlacement, t: t - card.startSec, durationSec: card.endSec - card.startSec, width, height };
   };
   const paintDesign = () => {
     const { design } = card, wanted = designFrame(), key = JSON.stringify([design, wanted]);

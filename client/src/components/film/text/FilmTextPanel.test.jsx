@@ -23,7 +23,7 @@ function Panel({ textEffect, ...props }) {
   const [shots, setShots] = useState(textEffect ? { pier: { textEffect } } : {});
   current = shots.pier?.textEffect;
   const finishing = {
-    available: true, shots, error: null, retry: vi.fn(), frame: { aspect: '16:9' }, settleShot: settle,
+    available: true, shots, error: null, retry: vi.fn(), frame: { aspect: '4:3', sourceAspect: '16:9' }, settleShot: settle,
     previewShot: (id, { textFields }) => setShots((all) => ({ ...all, [id]: { textEffect: { ...all[id]?.textEffect, ...textFields } } })),
     patchShot: (id, patch) => setShots((all) => ({ ...all, [id]: { ...all[id], ...patch } })),
   };
@@ -74,6 +74,54 @@ it('switches versions, asks for a change, and keeps the design while the simple 
   fireEvent.click(screen.getByRole('button', { name: 'lower left' }));
   fireEvent.change(screen.getByLabelText('Leaves'), { target: { value: 'fade' } });
   expect(current).toMatchObject({ position: 'lower-left', exit: 'fade', design: { off: true } });
+});
+
+it('can hide, move and restore a credit without replacing its versions or starting a run', async () => {
+  render(<Panel textEffect={designed} />);
+  await act(async () => {});
+  const shown = screen.getByRole('checkbox', { name: 'Show text on Stage and in cuts' });
+  expect(shown).toBeChecked();
+  const move = screen.getByRole('slider', { name: 'X offset' });
+  fireEvent.change(move, { target: { value: '-144' } });
+  expect(current.designPlacement).toEqual({ x: -10, y: 0, scale: 100 });
+  expect(settle).not.toHaveBeenCalled();
+  fireEvent.pointerUp(move);
+  expect(settle).toHaveBeenCalledOnce();
+  fireEvent.click(shown);
+  expect(current).toMatchObject({ ...designed, hidden: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Simple style' }));
+  expect(shown).not.toBeChecked();
+  expect(screen.queryByRole('slider', { name: 'X offset' })).toBeNull();
+  fireEvent.click(shown);
+  fireEvent.click(screen.getByRole('button', { name: 'Designed by AI' }));
+  expect(screen.getByRole('slider', { name: 'X offset' })).toHaveValue('-144');
+  fireEvent.click(screen.getByRole('button', { name: 'Reset placement' }));
+  expect(current.designPlacement).toBeUndefined();
+  expect(current.design.versions).toEqual(designed.design.versions);
+  expect(api.start).not.toHaveBeenCalled();
+});
+
+it('keeps exact pixel offsets, scale and timing through a round trip between designs', async () => {
+  render(<Panel textEffect={{ ...designed, startSec: 1 }} />);
+  await act(async () => {});
+  const edit = (name, value) => {
+    const input = screen.getByRole('spinbutton', { name });
+    input.focus();
+    fireEvent.change(input, { target: { value } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+  };
+  edit('X offset (px)', '-17');
+  edit('Y offset (px)', '43');
+  edit('Size (%)', '87');
+  expect(settle).toHaveBeenCalledTimes(3);
+  fireEvent.click(screen.getByRole('button', { name: 'Version 1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Version 2' }));
+  expect(current).toEqual({ ...designed, startSec: 1, designPlacement: { x: -1700 / 1440, y: 4300 / 1080, scale: 87 } });
+  expect(screen.getByRole('slider', { name: 'Y offset' })).toHaveValue('43');
+  fireEvent.click(screen.getByRole('button', { name: 'Reset placement' }));
+  expect(screen.getByRole('spinbutton', { name: 'X offset (px)' })).toHaveValue(0);
+  expect(screen.getByRole('spinbutton', { name: 'Size (%)' })).toHaveValue(100);
+  expect(current.design).toEqual(designed.design);
 });
 
 it('never deletes a design because the title was cleared while retyping it', async () => {

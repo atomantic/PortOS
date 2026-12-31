@@ -3,9 +3,11 @@
  * by a title an AI agent designs as code, or by one of the simple styles. Changes show here and on the Stage at once.
  */
 import { useEffect, useRef, useState } from 'react';
-import { SHOT_TEXT_DEFAULTS, SHOT_TEXT_LIMITS } from '../../../../../server/lib/film/shotText.js';
+import { frameSize } from '../../../../../server/lib/film/filmFrame.js';
+import { DESIGN_PLACEMENT_DEFAULTS, DESIGN_PLACEMENT_LIMITS, SHOT_TEXT_DEFAULTS, SHOT_TEXT_LIMITS } from '../../../../../server/lib/film/shotText.js';
 import useMounted from '../../../hooks/useMounted.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
+import { commitOnEnterToGroup } from '../../../lib/a11yKeyboard.js';
 import { cancelFilmTitleDesign, listFilmTitleDesigns } from '../../../services/apiFilm.js';
 import { Trash2 } from '../../icons';
 import DraftNumber from '../../ui/DraftNumber.jsx';
@@ -19,6 +21,43 @@ import TitleDesigner from './TitleDesigner.jsx';
 
 const TITLE_EVENTS = ['writers-room:film-title'];
 const INPUT = 'w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm pointer-coarse:min-h-11';
+
+function DesignPlacement({ frame, value = DESIGN_PLACEMENT_DEFAULTS, onChange, onCommit }) {
+  const { width, height } = frameSize(frame);
+  const { offset, minScale, maxScale } = DESIGN_PLACEMENT_LIMITS;
+  // Edit in output pixels, but keep placement proportional if the resolution changes.
+  const control = (key, label, dimension) => {
+    const unit = dimension ? 'px' : '%';
+    const limit = dimension ? Math.floor(dimension * offset / 100) : null;
+    const min = dimension ? -limit : minScale;
+    const max = dimension ? limit : maxScale;
+    const shown = dimension ? Math.round(value[key] * dimension / 100) : value[key];
+    const change = (next) => onChange({ designPlacement: { ...value, [key]: dimension ? next * 100 / dimension : next } });
+    return (
+      <div role="group" aria-label={label} className="flex items-center gap-2">
+        <span className="w-12">{label}</span>
+        <input type="range" className="min-w-0 flex-1 touch-none pointer-coarse:h-11" aria-label={label} min={min} max={max} value={shown}
+          onChange={(event) => change(event.target.valueAsNumber)}
+          onPointerUp={onCommit} onPointerCancel={onCommit} onKeyUp={onCommit} onBlur={onCommit} />
+        <DraftNumber integer value={shown} min={min} max={max} onCommit={change} onBlur={onCommit}>
+          {(props) => <input type="number" aria-label={`${label} (${unit})`} className="w-20 rounded border border-port-border bg-port-bg px-1 py-1 text-right tabular-nums pointer-coarse:min-h-11"
+            onKeyDown={commitOnEnterToGroup} {...props} />}
+        </DraftNumber>
+        <span className="w-4 text-port-text-muted">{unit}</span>
+      </div>
+    );
+  };
+  return (
+    <fieldset className="min-w-0 space-y-1 text-xs">
+      <legend>Design placement</legend>
+      {control('x', 'X offset', width)}
+      {control('y', 'Y offset', height)}
+      {control('scale', 'Size')}
+      <p className="text-port-text-muted">Positive offsets move right and down. Applies to all versions of this title.</p>
+      <button type="button" className="port-studio-btn" onClick={() => { onChange({ designPlacement: undefined }); onCommit(); }}>Reset placement</button>
+    </fieldset>
+  );
+}
 
 /** Mount with a key per shot and version: the words being typed belong to one shot. `stable` is false for a shot without its own note. */
 export default function FilmTextPanel({ workId, draftId, shot, picture, finishing, stable, dirty }) {
@@ -97,6 +136,15 @@ export default function FilmTextPanel({ workId, draftId, shot, picture, finishin
     <section aria-label="Shot text" className="space-y-3">
       <FilmSaveError label="Finishing" error={finishing.error} onRetry={finishing.retry} />
       <ShotTextPreview effect={text.trim() ? { ...base, text } : null} lengthSec={lengthSec} picture={picture} aspect={finishing.frame?.aspect} crop={shot.crop} mirror={shot.mirror} />
+      {effect && (
+        <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
+          <input type="checkbox" checked={!effect.hidden} onChange={(event) => save({ hidden: !event.target.checked })} />
+          Show text on Stage and in cuts
+        </label>
+      )}
+      {mode === 'design' && effect?.design && (
+        <DesignPlacement frame={finishing.frame} value={effect.designPlacement} onChange={preview} onCommit={finishing.settleShot} />
+      )}
       <FormField label={`Title on shot ${shot.sceneId}`}>
         <input className={INPUT} value={text} maxLength={SHOT_TEXT_LIMITS.textMax} onBlur={() => { setTitle(null); finishing.settleShot(); }}
           onChange={(event) => { setTitle(event.target.value); if (event.target.value.trim()) preview({ text: event.target.value }); }} />

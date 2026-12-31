@@ -74,6 +74,13 @@ describe('finishingWireVersion', () => {
     expect(finishingWireVersion({ shots: { a: null, b: 1, c: 'bad', d: [], e: { clipVolume: 1, textEffect: null, prompt: 'wide' } } })).toBe(1);
   });
 
+  it('protects hidden or repositioned titles from edits by pre-v18 peers', () => {
+    expect(STORY_CANON_SCHEMA_VERSIONS.writersRoomWorks).toBeGreaterThanOrEqual(18);
+    for (const fields of [{ hidden: true }, { designPlacement: { x: 5, y: 0, scale: 100 } }]) {
+      expect(finishingWireVersion({ shots: { a: { startFrameLayout: true, textEffect: { text: 'Bay', ...fields } } } })).toBe(18);
+    }
+  });
+
   it('requires v11 only for the new display controls, presets and signal effects', () => {
     const forShot = (shot) => finishingWireVersion({ shots: { a: shot } });
     expect(STORY_CANON_SCHEMA_VERSIONS.writersRoomWorks).toBeGreaterThanOrEqual(11);

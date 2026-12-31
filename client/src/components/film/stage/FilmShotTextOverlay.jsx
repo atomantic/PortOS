@@ -53,8 +53,11 @@ function SimpleText({ effect, startSec, endSec, clock, time, aspect }) {
 }
 
 export default function FilmShotTextOverlay({ effect, startSec, endSec, clock, time, aspect }) {
+  if (effect.hidden) return null;
   const version = activeTitleVersion(effect.design);
   if (!version) return <SimpleText effect={effect} startSec={startSec} endSec={endSec} clock={clock} time={time} aspect={aspect} />;
   const window = shotTextWindow(effect, startSec, endSec);
-  return window && <TitleDesignFrame code={version.code} title={effect.text} subtitle={effect.subtitle} window={window} clock={clock} time={time} aspect={aspect} />;
+  // Remount the size observer and worker handshake with the iframe when the drawing changes.
+  return window && <TitleDesignFrame key={version.code} code={version.code} placement={effect.designPlacement} title={effect.text} subtitle={effect.subtitle}
+    window={window} clock={clock} time={time} aspect={aspect} />;
 }
