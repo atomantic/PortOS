@@ -10,7 +10,7 @@ vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('.
 // Only the stores with the evidence and the model are fakes; profile, document and briefing are real.
 const fake = vi.hoisted(() => ({ annotationsError: null, annotations: {}, trackError: null, commissions: [], settings: {}, reply: null, prompts: [], provider: null }));
 vi.mock('../creativeCommissions/store.js', () => ({ listCommissions: async () => fake.commissions }));
-vi.mock('../creativeSketches/store.js', () => ({ listSketches: async () => [] }));
+vi.mock('../creativeSketches/store.js', () => ({ listSketchTasteEvidence: async () => [] }));
 vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: async () => { if (fake.annotationsError) throw fake.annotationsError; return fake.annotations; } }));
 vi.mock('../tracks/index.js', () => ({
   getTrack: async (id) => { if (fake.trackError) throw fake.trackError; return { id, title: 'Night drive', prompt: 'slow synth song' }; },
