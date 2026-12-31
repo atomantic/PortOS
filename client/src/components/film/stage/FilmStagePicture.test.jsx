@@ -24,6 +24,21 @@ function stage(nextTake = close, clipVolume = 0.35, nextShot = second) {
 }
 
 describe('Film stage cuts', () => {
+  it('warms exactly one adjacent take while the transport is parked', () => {
+    const props = {
+      videoRef: createRef(), playing: false, nextShot: second, nextTake: close, nextStartSec: 1,
+      shot: first, take: wide, src: wide.src, clipStartSec: 0, clipVolume: 0,
+      sync: vi.fn(), setError: vi.fn(),
+    };
+    const { container, rerender } = render(<FilmStagePicture {...props} />);
+    const incoming = container.querySelector('video[aria-hidden="true"]');
+    expect(incoming).toHaveAttribute('preload', 'auto');
+    expect(incoming.muted).toBe(true);
+    expect(container.querySelectorAll('video')).toHaveLength(2);
+    rerender(<FilmStagePicture {...props} playing />);
+    expect(container.querySelector('video[aria-hidden="true"]')).toBe(incoming);
+  });
+
   it('promotes the same decoded element, already cued to its trim, without playing its audio early', () => {
     const { container, videoRef, active, cut, onClipLength, sync } = stage();
     const incoming = container.querySelector('video[aria-hidden="true"]');

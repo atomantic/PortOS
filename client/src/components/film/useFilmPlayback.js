@@ -5,10 +5,19 @@ import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { prepareMediaMix } from '../../lib/mediaLevel.js';
 
 // Elapsed editorial time keeps advancing over missing footage and short takes.
-// Narration, the saved soundtrack and the current picture all follow that clock.
+// Narration, the saved soundtrack and the current picture follow one clock,
+// but a loading/seek stall must not spend editorial time.
 const NO_TRACKS = [];
 const NO_STARTS = {};
 const NO_FINISH = {};
+
+// HAVE_FUTURE_DATA (3) is the minimum to advance a forward-playing element.
+// Missing, muted audio, failed and intentionally exhausted media are not stalls.
+function needsBuffer(media, at, stop, t) {
+  if (!media || media.error || at < 0 || (stop != null && t >= stop)) return false;
+  if (Number.isFinite(media.duration) && media.duration > 0 && at >= media.duration) return false;
+  return media.seeking || media.readyState < 3;
+}
 
 // Preload and playback must agree on the last frame inside the trimmed source.
 export function reverseCueSec(start, length, rate, duration) {
@@ -18,7 +27,9 @@ export function reverseCueSec(start, length, rate, duration) {
 }
 
 // With `loopShot`, playback reaching the current shot's cut starts that shot again.
-export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, loopShot = false, clipStarts = NO_STARTS, stopAt = null, clipFinishes = NO_FINISH) {
+// Microphone capture must retain real elapsed time: pausing its picture clock
+// would misalign the continuously recorded audio with the timeline.
+export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, loopShot = false, clipStarts = NO_STARTS, stopAt = null, clipFinishes = NO_FINISH, realtimeCapture = false) {
   const { scenes, duration } = plan;
   const start = scenes.find(scene => scene.sceneId === shotId)?.startSec ?? 0;
   const [position, setPosition] = useState({ t: start, playing: false });
@@ -26,6 +37,7 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
   const clock = useRef({ t: start, since: null });
   const voice = useRef(null);
   const video = useRef(null);
+  const still = useRef(null);
   // The shot editor borrows the mounted mix while the Stage stays parked.
   const cutClock = useRef(null);
   const [filmAudio, setFilmAudio] = useState(true);
@@ -41,9 +53,9 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     return rest;
   }), []);
   const read = useCallback(() => {
-    const { t, since } = clock.current;
+    const { t, since, buffering } = clock.current;
     const time = since == null ? t : t + (performance.now() - since) / 1000;
-    return { t: Math.min(time, duration), playing: since != null && time < duration };
+    return { t: Math.min(time, duration), playing: (since != null || buffering === true) && time < duration };
   }, [duration]);
 
   // The stretches `playRanges` still has to play; any other seek, play or pause drops them.
@@ -68,6 +80,30 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
   useEffect(() => { preview(start); }, [preview, start]);
 
   const shot = timelineShotAt(scenes, position.t);
+  const upcoming = shot ? scenes[scenes.indexOf(shot) + 1] : null;
+  // The Stage mounts at most the active take and one upcoming take. Only the
+  // active, visible picture and audible cues at this playhead can hold the clock.
+  const waitingAt = useCallback((t) => {
+    const fin = clipFinishes[shot?.sceneId];
+    const picture = video.current;
+    const clipTarget = shot ? (clipStarts[shot.sceneId] ?? fin?.clipStartSec ?? 0)
+      + Math.max(0, t - shot.startSec) * clipSpeedRate(fin ?? {}) : 0;
+    const streams = [[picture, !!shot && !fin?.reverse && needsBuffer(picture, clipTarget, null, t)]];
+    const narration = voice.current;
+    streams.push([narration, !narration?.muted && needsBuffer(narration, t, null, t)]);
+    for (const track of soundtrack) {
+      const media = trackMedia.current.get(soundtrackTrackKey(track));
+      streams.push([media, !media?.muted && !trackErrors[track.filename]
+        && needsBuffer(media, t - track.offsetSec, track.stopSec, t)]);
+    }
+    const waiting = (still.current && !still.current.complete) || streams.some(([, blocked]) => blocked);
+    if (waiting) {
+      // A second stream can become ready before the remaining blocker. Keep
+      // pausing ready streams until the whole cut can resume together.
+      for (const [media, blocked] of streams) if (media && !blocked && !media.paused) media.pause();
+    }
+    return waiting;
+  }, [shot, clipStarts, clipFinishes, soundtrack, trackErrors]);
   useEffect(() => {
     if (!position.playing) return undefined;
     let frame;
@@ -82,18 +118,38 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
       else if (stopAt !== null && next.t >= stopAt) preview(stopAt);
       else if (loopShot && !range && shot && next.t >= shot.endSec - 1e-3) preview(shot.startSec, true);
       else if (!next.playing || !shot) preview(duration);
-      else if (next.t >= shot.endSec || Math.floor(next.t) !== Math.floor(position.t)
-        // A track starting or stopping between whole seconds must do so on time.
-        || soundtrack.some(({ offsetSec, stopSec = null }) => (position.t < offsetSec && next.t >= offsetSec)
-          || (stopSec !== null && position.t < stopSec && next.t >= stopSec))) setPosition(next);
-      else frame = requestAnimationFrame(tick);
+      else {
+        if (!realtimeCapture && upcoming && next.t >= upcoming.startSec) {
+          // Commit each new shot at its exact cut even after a slow display tick.
+          clock.current = { t: upcoming.startSec, since: performance.now() };
+          setPosition({ t: upcoming.startSec, playing: true });
+        // Freeze all tracks while the selected cut is buffering. Leave the
+        // transport in Play so Pause or seeking can still cancel the wait.
+        } else if (!realtimeCapture && waitingAt(next.t)) {
+          if (!clock.current.buffering) {
+            clock.current = { t: next.t, since: null, buffering: true };
+            setPosition({ ...next, buffering: true });
+          } else frame = requestAnimationFrame(tick);
+        } else if (clock.current.buffering) {
+          clock.current = { t: next.t, since: performance.now() };
+          setPosition(next);
+        } else if (next.t >= shot.endSec || Math.floor(next.t) !== Math.floor(position.t)
+          // A track starting or stopping between whole seconds must do so on time.
+          || soundtrack.some(({ offsetSec, stopSec = null }) => (position.t < offsetSec && next.t >= offsetSec)
+            || (stopSec !== null && position.t < stopSec && next.t >= stopSec))) setPosition(next);
+        else frame = requestAnimationFrame(tick);
+      }
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [position, read, preview, move, duration, shot, soundtrack, loopShot, stopAt]);
+  }, [position, read, preview, move, duration, shot, upcoming, soundtrack, loopShot, stopAt, waitingAt, realtimeCapture]);
 
   const sync = useCallback((media, offset, onFail, stopAt = null, timing = null) => {
-    if (!media?.readyState) return;
+    if (!media) return;
+    if (media.error) {
+      if (!media.paused) media.pause();
+      return;
+    }
     const cut = media === video.current ? null : cutClock.current;
     const { t, playing } = cut ?? read();
     const rate = timing ? clipSpeedRate(timing) : 1;
@@ -122,13 +178,24 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
       if (!media.paused) media.pause();
       return;
     }
+    const buffering = !cut && clock.current.buffering === true;
+    const blocked = needsBuffer(media, at, stopAt, t);
+    const held = buffering && (!blocked || (media !== video.current && media.muted));
+    // Don't seek healthy streams while waiting. Re-align once the shared
+    // clock resumes instead of inducing new stalls in already buffered media.
+    if (held) {
+      if (!media.paused) media.pause();
+      return;
+    }
     if (Number.isFinite(rate) && media.playbackRate !== rate) media.playbackRate = rate;
     const precise = !playing || reversed || (cut && (cut.seek || media.paused));
     const tolerance = precise ? 0.001 : cut ? 1 / CLIP_TIMING_FPS : 0.15;
     // Replacing a pending seek can starve the decoder and leave the outgoing shot on screen.
-    const decoding = media.seeking && ((playing && reversed) || (cut && !cut.seek));
-    if (!decoding && Number.isFinite(target) && Math.abs(media.currentTime - target) > tolerance) media.currentTime = target;
+    const decoding = media.seeking && (cut ? !cut.seek : playing);
+    if (media.readyState >= 1 && !decoding && Number.isFinite(target) && Math.abs(media.currentTime - target) > tolerance) media.currentTime = target;
     // Browsers cannot natively play backwards, so reversed clips stay paused and are stepped on animation frames.
+    // The stalled element may need an outstanding play request to load on
+    // mobile. Pause the other streams; do not repeatedly replace its seek.
     if (!playing || reversed || outside) media.pause();
     else if (media.paused) media.play().catch(err => {
       if (!media.isConnected || err.name === 'AbortError') return;
@@ -187,9 +254,9 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     return () => cancelAnimationFrame(raf);
   }, [position.playing, shotTiming, sync]);
   useEffect(() => {
-    syncAudio();
+    syncAudio(trackErrors);
     // A clip starting at `clipStartSec` reads that far into the file when the shot begins.
     if (shot) sync(video.current, shot.startSec - (clipStarts[shot.sceneId] ?? 0), undefined, null, shotTiming);
-  }, [position, shot, sync, syncAudio, clipStarts, shotTiming]);
-  return { read, preview, playRanges, clipStarts, shot, position, voice, video, sync, error, setError, trackMedia, trackErrors, failTrack, clearTrackError, syncTrack, cutAudio };
+  }, [position, shot, sync, syncAudio, clipStarts, shotTiming, trackErrors]);
+  return { read, preview, playRanges, clipStarts, shot, position, voice, video, still, sync, error, setError, trackMedia, trackErrors, failTrack, clearTrackError, syncTrack, cutAudio };
 }

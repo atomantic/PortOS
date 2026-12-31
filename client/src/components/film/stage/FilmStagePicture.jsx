@@ -7,10 +7,11 @@ import { clipSpeedRate } from '../../../lib/musicVideoLayers.js';
 import { reverseCueSec } from '../useFilmPlayback.js';
 
 export default function FilmStagePicture({
-  scenes, shot, take, src, playing, nextShot, nextTake, nextStartSec, videoRef, clipVolume, clipStartSec,
+  scenes, shot, take, src, playing, nextShot, nextTake, nextStartSec, videoRef, stillRef, clipVolume, clipStartSec,
   speedFps = 0, reversed = false, mirrored, onClipLength, sync, setError,
 }) {
-  const imageRef = useRef(null);
+  const localImageRef = useRef(null);
+  const imageRef = stillRef ?? localImageRef;
   const failedImages = useRef(new WeakSet());
   const [shown, setShown] = useState(null);
   const current = useMemo(() => ({
@@ -60,7 +61,7 @@ export default function FilmStagePicture({
   const pictures = [current];
   const hold = playing && shown && shown.key !== current.key && shown.end === shot.startSec;
   if (hold) pictures.unshift(shown);
-  if (playing && nextShot && nextTake?.src && !nextTake.file) {
+  if (nextShot && nextTake?.src && !nextTake.file) {
     pictures.push({ key: `${nextShot.sceneId}:${nextTake.src}`, src: nextTake.src, video: nextTake.video });
   }
 

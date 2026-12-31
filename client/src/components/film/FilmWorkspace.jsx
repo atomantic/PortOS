@@ -348,7 +348,7 @@ export default function FilmWorkspace({
   const recordBlocked = retakeBlocked || soundtrack.limitReason || '';
   const auditionEnd = activeAudition ? placedTracks.find(track => soundtrackTrackKey(track) === soundtrackTrackKey(activeAudition.track))?.stopSec : null;
   const looping = !activeAudition && loopShot && !monitor.silent;
-  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, placedTracks, looping, clipStarts, auditionEnd, finishing.shots);
+  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, placedTracks, looping, clipStarts, auditionEnd, finishing.shots, monitor.silent);
   const stopAudition = () => {
     if (!audition) return;
     setAudition(null);
@@ -428,7 +428,7 @@ export default function FilmWorkspace({
   const previewTakes = activeAudition ? {} : takes;
   const choices = shot ? shotChoices(shot, previewTakes) : [];
   const shotIndex = shot ? filmProject.scenes.indexOf(shot) : -1;
-  const nextShot = shotIndex >= 0 && playback.position.playing && !looping
+  const nextShot = shotIndex >= 0 && !looping
     ? filmProject.scenes[shotIndex + 1] ?? null : null;
   const nextTake = nextShot ? shotChoices(nextShot, previewTakes)[0] : null;
   const take = choices[0] ?? null;
@@ -1292,6 +1292,7 @@ export default function FilmWorkspace({
           nextTake={nextTake}
           nextStartSec={clipStarts[nextShot?.sceneId] ?? 0}
           videoRef={playback.video}
+          stillRef={playback.still}
           clipVolume={monitor.quiet('clips') ? 0 : finishing.shots[shot.sceneId]?.clipVolume ?? 0}
           clipStartSec={finishing.shots[shot.sceneId]?.clipStartSec ?? 0}
           speedFps={finishing.shots[shot.sceneId]?.speedFps ?? 0}
