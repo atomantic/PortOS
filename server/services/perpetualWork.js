@@ -665,15 +665,15 @@ const forgeTransient = (cfg, reason, remedy = null, detail = null) => ({
  * `resolvedEnv` is the env the CLI calls ran under, so a caller's follow-up
  * probes authenticate as the same account.
  */
-async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'self', app = null, issueTarget = null } = {}, env) {
+async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'self', app = null, issueTarget = null, includeUpstreamClaimComments = false } = {}, env) {
   const resolvedEnv = cfg.cli === 'gh' ? await resolveGithubDetectorEnv(repoPath, env, issueTarget) : env;
   const transient = (reason, remedy, detail) => ({ transient: forgeTransient(cfg, reason, remedy, detail) });
 
   const args = [...cfg.listArgs, ...(issueTarget ? ['--repo', issueTarget.repoSpec] : [])];
   // Advisory comments keep an externally claimed cohort from monopolizing
   // the five preflight candidates. The launch still verifies complete pages.
-  const isClaimComment = issueTarget ? (await import('./upstreamIssueClaim.js')).isUpstreamClaimComment : null;
-  if (issueTarget) args[args.indexOf('--json') + 1] += ',comments';
+  const isClaimComment = issueTarget && includeUpstreamClaimComments ? (await import('./upstreamIssueClaim.js')).isUpstreamClaimComment : null;
+  if (isClaimComment) args[args.indexOf('--json') + 1] += ',comments';
   // Resolve the author filter symmetrically with resolveIssueAuthorFilterBlock:
   // 'any' = no filter; 'collaborators' = you + everyone with repo/project access
   // (applied to the listing, since neither CLI's `--author` accepts a SET);
@@ -832,7 +832,7 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
         authorApplied: false,
         resolvedEnv: cfg.cli === 'gh' ? await resolveGithubDetectorEnv(repoPath, env) : env,
       }
-    : await fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter, app, issueTarget }, env);
+    : await fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter, app, issueTarget, includeUpstreamClaimComments: true }, env);
   if (listing.transient) return listing.transient;
   const { resolvedEnv } = listing;
   if (listing.parkedOrgOwner) {
@@ -959,7 +959,7 @@ export async function listConfiguredForgeIssues(cli, app, { issueAuthorFilter = 
     return { ok: false, issues: [], truncated: false, error: 'Verified upstream contribution target changed' };
   }
   if (issueTarget && cfg.cli !== 'gh') return { ok: false, issues: [], truncated: false, error: 'Upstream contribution requires GitHub' };
-  const listing = await fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter, app, issueTarget }, env);
+  const listing = await fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter, app, issueTarget, includeUpstreamClaimComments: excludeNonActionableLabels }, env);
   if (listing.transient) {
     return { ok: false, issues: [], truncated: false, error: listing.transient.detail || listing.transient.reason || '' };
   }
@@ -974,7 +974,7 @@ export async function listConfiguredForgeIssues(cli, app, { issueAuthorFilter = 
   return {
     ok: true,
     truncated: listing.truncated,
-    issues: listing.issues.filter((issue) => !(issue.labels || []).some((label) =>
+    issues: listing.issues.filter((issue) => !issue.upstreamClaimComment && !(issue.labels || []).some((label) =>
       excluded.has(String(typeof label === 'string' ? label : label?.name).trim().toLowerCase())
     ))
   };
