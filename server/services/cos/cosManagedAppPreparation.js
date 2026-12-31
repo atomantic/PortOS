@@ -483,7 +483,10 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // Upstream claims use a single pinned issue and local checkout, never the
   // ordinary agent-driven swarm that stamps remote claim markers.
   const upstreamClaim = forgeClaim && app.contributionMode === 'upstream';
-  if (upstreamClaim) delete metadata.swarmCount;
+  if (upstreamClaim) {
+    delete metadata.swarmCount;
+    metadata.contributionModeAtQueue = 'upstream';
+  }
   const isSwarm = Number.isInteger(metadata.swarmCount) && metadata.swarmCount >= SWARM_COUNT_MIN;
   const scheduledPreflight = forgeClaim && !isSwarm && !hookPrompt && !metadata.pipeline?.stages && !interval.prompt && perpetualGate.candidates?.length
     ? await preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates: perpetualGate.candidates })

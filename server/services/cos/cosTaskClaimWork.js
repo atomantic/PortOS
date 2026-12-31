@@ -306,7 +306,7 @@ export async function buildClaimWorkTask(app, {
   // `resolveReviewerConfig(task.metadata, …)` reads back the list this prompt
   // names — the reviewer pin is emitted once from there (#4770).
   const delegatedMeta = taskSchedule.DEFAULT_TASK_INTERVALS[promptTaskType]?.taskMetadata || {};
-  const taskMetadata = { ...reviewerConfigMetadata(claimReviewers), claimFlow: true };
+  const taskMetadata = { ...reviewerConfigMetadata(claimReviewers), claimFlow: true, ...(app.contributionMode === 'upstream' ? { contributionModeAtQueue: 'upstream' } : {}) };
   taskMetadata.prCompletion = effectivePrCompletion;
   // The manual `/do:next` path persists this non-raw task through addTask's
   // metadata allowlist before agentLifecycle sees it. Carry the same count that
