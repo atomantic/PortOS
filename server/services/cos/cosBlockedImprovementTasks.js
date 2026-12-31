@@ -1,5 +1,7 @@
 /** Settle failed claim and improvement runs when their issue closes or their coordinator is due again. */
 
+import { isTruthyMeta } from '../../lib/metadataFlags.js';
+import { explicitPrCompletion, PR_COMPLETIONS } from '../../lib/prDisposition.js';
 import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
 import { RELEASE_REMEDIATION_REQUIRED } from '../../lib/agent/agentOutcome.js';
 import { NON_AUTO_RETRY_BLOCK_CATEGORIES, TASK_BLOCKED_WAIT_CATEGORY } from '../../lib/taskBlockCategories.js';
@@ -34,9 +36,28 @@ function canSettleFailedImprovement(task) {
  * "claim #N and ship it" from the Issues page is a user task with no
  * improvement type, yet it is just as moot once the issue closes.
  */
-function canSettleBlockedClaim(task) {
+// A generic project claim block is not necessarily waiting on CI. Before a
+// cooldown spends another agent or a spent budget leaves a permanent hold,
+// verify branch/issue evidence. Human decisions and explicit delivery waits
+// retain their existing owners.
+function canVerifyBlockedProjectClaim(task, taskType = 'internal') {
+  const m = task?.metadata || {};
+  return taskType === 'internal' && task?.status === 'blocked'
+    && (m.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY
+      || m.blockedCategory === 'task-recovery-exhausted' && m.deliveryDecisionAgentId && m.taskOutcome?.status === 'blocked')
+    && hasClaimFlowContract(task) && !isRecoveryTask(task) && !m.blocker && !m.githubCiWait && !m.taskOutcome?.recovery
+    && !isTruthyMeta(task.approvalRequired) && !isTruthyMeta(m.approvalRequired)
+    && explicitPrCompletion(task) !== PR_COMPLETIONS.LEAVE_OPEN;
+}
+
+function canSettleBlockedClaim(task, taskType = 'user') {
   if (task.status !== 'blocked' || isRecoveryTask(task) || !hasClaimFlowContract(task)) return false;
-  if (['user-terminated', TASK_BLOCKED_WAIT_CATEGORY].includes(task.metadata?.blockedCategory)) return false;
+  const m = task.metadata || {};
+  if (m.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY
+    || taskType === 'internal' && m.blockedCategory === 'task-recovery-exhausted' && m.deliveryDecisionAgentId) {
+    return canVerifyBlockedProjectClaim(task, taskType);
+  }
+  if (m.blockedCategory === 'user-terminated') return false;
   return isSettleableFailureBlock(task.metadata);
 }
 
@@ -65,7 +86,8 @@ export async function settleClosedBlockedClaims(tasks, appsById, now, taskType =
   }
   const closed = await mapWithConcurrency(tasks, MAX_CONCURRENT_CLAIM_CHECKS, async task => {
     let app = appsById.get(task.metadata?.app);
-    if (!app || !canSettleBlockedClaim(task) || nextIssueCheck.has(task.id)) return null;
+    if (!app || !canSettleBlockedClaim(task, taskType) || nextIssueCheck.has(task.id)) return null;
+    const verifiedDelivery = canVerifyBlockedProjectClaim(task, taskType);
     nextIssueCheck.set(task.id, Date.now() + BLOCKED_CLAIM_CHECK_INTERVAL_MS);
     // A fork-scoped claim retains its own repository authority when settling a
     // blocked issue; a same-number upstream issue cannot settle it.
@@ -77,7 +99,12 @@ export async function settleClosedBlockedClaims(tasks, appsById, now, taskType =
     const { blockedIssues, blockedIssue } = task.metadata;
     // An existing stamp already binds its issue set and repository. Only unstamped tasks use history.
     let issues = blockedIssues ?? (blockedIssue ? [blockedIssue] : null);
-    if (!issues) {
+    if (verifiedDelivery) {
+      // A stale stamp cannot hide a sibling claim recorded by an earlier run.
+      const fresh = await resolveBlockedClaimIssues(task, app).catch(() => []);
+      if (!fresh.length || issues && (!Array.isArray(issues) || issues.some(issue => !fresh.some(row => row.number === issue.number && row.repo === issue.repo)))) return null;
+      issues = fresh;
+    } else if (!issues) {
       issues = await resolveBlockedClaimIssues(task, app).catch(() => []);
       if (!issues.length) return null;
       // Guard the backfill against a newer block or an owner that resumed while history was read.
@@ -88,15 +115,33 @@ export async function settleClosedBlockedClaims(tasks, appsById, now, taskType =
     for (const issue of issues) {
       if (!await isBlockedClaimIssueClosed(app, issue).catch(() => false)) return null;
     }
+    if (verifiedDelivery) {
+      const { verifyRetiredBlockedClaim } = await import('./blockedClaimRetirementEvidence.js');
+      if (!await verifyRetiredBlockedClaim(task, app, issues)) return null;
+    }
     const numbers = issues.map(({ number }) => `#${number}`).join(', ');
     const note = issues.length === 1 ? `Issue ${numbers} is closed.` : `Issues ${numbers} are closed.`;
-    return { task, note };
+    return { task, note: verifiedDelivery ? `${note} Historical claims were merged and their checkout and refs are gone.` : note };
   });
   const settled = new Set();
   for (const { task, note } of closed.filter(Boolean)) {
     if (await settleBlockedImprovement(task, 'moot', note, now, taskType)) settled.add(task.id);
   }
   return settled;
+}
+
+/** Health checks run even when no improvement cron is due. Limit the fresh
+ * project-claim probes; the existing per-task cadence also covers cron evaluation.
+ */
+export async function settleBlockedProjectClaims(now = Date.now()) {
+  const [{ getAllTasks }, { getActiveApps }] = await Promise.all([import('./cosTaskStore.js'), import('../apps.js')]);
+  const { cos } = await getAllTasks();
+  const eligible = (cos?.tasks || []).filter(task => canVerifyBlockedProjectClaim(task) && (nextIssueCheck.get(task.id) || 0) <= now);
+  if (!eligible.length) return new Set();
+  const apps = await getActiveApps();
+  const appsById = new Map(apps.map(app => [app.id, app]));
+  const candidates = eligible.filter(task => appsById.has(task.metadata.app)).slice(0, MAX_CONCURRENT_CLAIM_CHECKS);
+  return settleClosedBlockedClaims(candidates, appsById, now);
 }
 
 /**

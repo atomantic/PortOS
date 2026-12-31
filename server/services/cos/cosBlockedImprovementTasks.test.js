@@ -5,9 +5,11 @@ vi.mock('./cosTaskStore.js', async (original) => ({
   ...(await original()), updateTask: vi.fn(async (_id, updates) => updates),
 }));
 vi.mock('./cosAgentHistory.js', () => ({ getAgentsWithArchive: vi.fn(async () => []) }));
+vi.mock('./blockedClaimRetirementEvidence.js', () => ({ verifyRetiredBlockedClaim: vi.fn(async () => false) }));
 
-import { settleClosedBlockedUserClaims, settleClosedWithheldReviews } from './cosBlockedImprovementTasks.js';
+import { settleClosedBlockedClaims, settleClosedBlockedUserClaims, settleClosedWithheldReviews } from './cosBlockedImprovementTasks.js';
 import { getActiveApps } from '../apps.js';
+import { verifyRetiredBlockedClaim } from './blockedClaimRetirementEvidence.js';
 import { updateTask } from './cosTaskStore.js';
 import * as workTracker from '../../lib/workTracker.js';
 import * as github from '../github/github.js';
@@ -82,6 +84,39 @@ describe('settleClosedBlockedUserClaims', () => {
     delete task.metadata.claimFlow;
     await run(task);
     expect(getActiveApps).not.toHaveBeenCalled();
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+});
+
+describe('settleClosedBlockedClaims timed internal coordinator', () => {
+  const runTimed = task => settleClosedBlockedClaims([task], new Map([[app.id, app]]), Date.now());
+  it('settles a closed claim after verified checkout/ref retirement rather than waiting for a retry', async () => {
+    const task = userClaim({ blockedCategory: 'task-blocked-wait' });
+    verifyRetiredBlockedClaim.mockResolvedValueOnce(true);
+    expect(await runTimed(task)).toEqual(new Set([task.id]));
+    expect(updateTask).toHaveBeenCalledWith(task.id, { status: 'completed', metadata: { taskOutcome: 'moot',
+      taskOutcomeNote: expect.stringContaining('Historical claims were merged') } }, 'internal',
+    expect.objectContaining({ expectedStatus: 'blocked', recoveryOwner: { requireInactive: true } }));
+  });
+  it('settles an exhausted auto-claim after its complete work was independently delivered and retired', async () => {
+    const task = userClaim({ deliveryDecisionAgentId: 'agent-original', taskOutcome: { status: 'blocked' } });
+    verifyRetiredBlockedClaim.mockResolvedValueOnce(true);
+    expect(await runTimed(task)).toEqual(new Set([task.id]));
+    expect(verifyRetiredBlockedClaim).toHaveBeenCalledExactlyOnceWith(task, app, task.metadata.blockedIssues);
+    expect(updateTask).toHaveBeenCalledWith(task.id, expect.objectContaining({ status: 'completed' }), 'internal', expect.anything());
+  });
+  it('does not settle a timed claim whose checkout or delivery has not been verified', async () => {
+    const task = userClaim({ blockedCategory: 'task-blocked-wait' });
+    verifyRetiredBlockedClaim.mockResolvedValueOnce(false);
+    expect(await runTimed(task)).toEqual(new Set());
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+  it.each([{ githubCiWait: { sourceAgentId: 'owner' } }, { taskOutcome: { recovery: { mode: 'approval' } } }, { prCompletion: 'leave-open' }])('preserves an existing delivery or human hold %o', async metadata => {
+    await runTimed(userClaim({ blockedCategory: 'task-blocked-wait', ...metadata }));
+    await runTimed(userClaim({ blockedCategory: 'task-recovery-exhausted', deliveryDecisionAgentId: 'agent-original',
+      taskOutcome: { status: 'blocked' }, ...metadata }));
+    expect(readIssue).not.toHaveBeenCalled();
+    expect(verifyRetiredBlockedClaim).not.toHaveBeenCalled();
     expect(updateTask).not.toHaveBeenCalled();
   });
 });

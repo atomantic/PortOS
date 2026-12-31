@@ -149,6 +149,8 @@ async function bootDaemon(state) {
         emitLog('info', `🧹 Periodic cleanup: ${cleaned} orphaned agent(s)`);
       }
       await resetOrphanedTasks();
+      const { settleBlockedProjectClaims } = await import('./cosBlockedImprovementTasks.js');
+      await settleBlockedProjectClaims().catch(err => console.error(`❌ Blocked project claim verification failed: ${err.message}`));
       const { recoverBlockedSystemTasks } = await import('../blockedSystemInvestigation.js');
       await recoverBlockedSystemTasks().catch(err => console.error(`❌ Blocked-system investigation recovery failed: ${err.message}`));
       // Evaluation is event-driven, so without this cadence a timed pause
