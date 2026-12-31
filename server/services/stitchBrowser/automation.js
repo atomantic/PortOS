@@ -164,9 +164,10 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   const withGrant = createMutex();
   const changed = () => Promise.resolve().then(notify).catch(() => {});
   const getEntry = async target => (await store.read()).entries.find(entry => matches(entry, target));
+  const allRecords = state => [...state.entries, ...(state.receipts || [])];
   const evaluationFor = (state, appId) => (state.evaluationApps || []).find(app => app.appId === appId);
   const evaluationMode = (state, appId, identity) => (state.evaluationApps || []).some(app => app.mode === 'evaluate' && (app.appId === appId || identity && sameRepo(app, identity)));
-  const allHolds = state => automaticHoldUntil([...state.entries, ...(state.evaluationApps || [])]);
+  const allHolds = state => automaticHoldUntil([...allRecords(state), ...(state.evaluationApps || [])]);
   const replace = (target, fn) => store.update(state => ({ ...state, entries: state.entries.map(entry => matches(entry, target) ? fn(entry) : entry) }));
   const reportAfterInterruption = report => report?.outcome === 'running' ? { ...report, outcome: 'held',
     message: 'Evaluation delivery was interrupted. Review exact loop attempt history before running again.',
@@ -210,7 +211,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       const current = evaluationFor(state, appId);
       if ((current?.revision ?? 0) !== (prior?.revision ?? 0)) throw problem('App mode changed; reload before saving.');
       if (current && (!sameRepo(current, identity) || (current.ownerInstanceId !== ownerInstanceId && config.mode === 'evaluate'))) throw problem('The saved evaluator belongs to another repository or installation.');
-      if (config.mode === 'evaluate' && ((state.evaluationApps || []).some(app => app.appId !== appId && sameRepo(app, identity) && app.mode === 'evaluate') || state.entries.some(entry => sameRepo(entry, identity) && (entry.appId !== appId || entry.ownerInstanceId !== ownerInstanceId)))) throw problem('Existing loop authority belongs to another PortOS installation.');
+      if (config.mode === 'evaluate' && ((state.evaluationApps || []).some(app => app.appId !== appId && sameRepo(app, identity) && app.mode === 'evaluate') || allRecords(state).some(entry => sameRepo(entry, identity) && (entry.appId !== appId || entry.ownerInstanceId !== ownerInstanceId)))) throw problem('Existing loop authority belongs to another PortOS installation.');
       const next = { lastResult: null, lastDecisions: [], reports: [], ...current, appId, ...identity, repository: identity.repository,
         mode: config.mode, policy, dryRun: config.mode === 'direct' || config.dryRun, bindings: config.mode === 'direct' ? current?.bindings || [] : bindings,
         ownerInstanceId, revision: (current?.revision || 0) + 1 };
@@ -232,8 +233,8 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     let verifiedSavedAliasLoop = false;
     if (aliased && !hasVerifiedUrl(target, config, identity)) {
       const current = await store.read();
-      const prior = current.entries.find(entry => matches(entry, target));
-      if (!prior && current.entries.some(entry => savedBinding(entry, config, identity))) {
+      const existing = allRecords(current).find(entry => matches(entry, target));
+      if (!existing && allRecords(current).some(entry => savedBinding(entry, config, identity))) {
         // Existing exact verified path can be reused across sibling loops,
         // but verify the selected current CLI loop before the first local save.
         if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
@@ -248,24 +249,56 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
     await withGrant(() => store.update(state => {
       const prior = state.entries.find(entry => matches(entry, target));
+      const tombstone = (state.receipts || []).find(receipt => matches(receipt, target));
+      const existing = prior || tombstone;
       if (evaluationMode(state, target.appId, identity) && config.enabled && !config.dryRun) throw problem('This repository uses app-level CoS evaluation. Direct live automation cannot be enabled.');
       if (switchingNative && switchingNative.workspaceId === config.workspaceId && switchingNative.loopId === target.loopId
         && config.enabled && !config.dryRun) throw problem('Wait for the native mode change to finish before enabling live automation.');
-      if (prior && (prior.workspaceId !== config.workspaceId || prior.workspaceSlug !== config.workspaceSlug
-        || browserRepoSlug !== undefined && prior.repoSlug !== browserRepoSlug || !sameRepo(prior, identity))) {
+      if (existing && (existing.workspaceId !== config.workspaceId || existing.workspaceSlug !== config.workspaceSlug
+        || browserRepoSlug !== undefined && existing.repoSlug !== browserRepoSlug || !sameRepo(existing, identity))) {
         throw problem('The existing loop identity is retained for Start deduplication. Configure another loop for a different workspace or repository.');
       }
-      if (!prior && aliased && !hasVerifiedUrl(target, config, identity)
-        && !(verifiedSavedAliasLoop && state.entries.some(entry => savedBinding(entry, config, identity)))) {
+      if (!existing && aliased && !hasVerifiedUrl(target, config, identity)
+        && !(verifiedSavedAliasLoop && allRecords(state).some(entry => savedBinding(entry, config, identity)))) {
         throw problem('Find and verify the browser workspace URL before using a repository alias.');
       }
-      if (state.entries.some(entry => !matches(entry, target) && entry.workspaceId === config.workspaceId && entry.loopId === target.loopId)) {
+      if (allRecords(state).some(entry => !matches(entry, target) && entry.workspaceId === config.workspaceId && entry.loopId === target.loopId)) {
         throw problem('This Stitch workspace and loop are already configured on another app.');
       }
-      if (prior && prior.ownerInstanceId !== ownerInstanceId && config.enabled) throw problem('This loop was configured on a different PortOS installation. Disable it there and save it disabled here before re-enabling.');
-      const next = { nativeMode: null, lastResult: null, lastAttemptAt: null, lastStart: null, startedIds: [], history: [], ...prior,
-        ...target, ...identity, ...savedConfig, repoSlug: prior?.repoSlug ?? browserRepoSlug ?? identity.repoSlug, ownerInstanceId, revision: (prior?.revision ?? 0) + 1 };
-      return { ...state, entries: [...state.entries.filter(entry => !matches(entry, target)), next] };
+      if (existing && existing.ownerInstanceId !== ownerInstanceId && config.enabled) throw problem('This loop was configured on a different PortOS installation. Disable it there and save it disabled here before re-enabling.');
+      const { removedAt: _removedAt, ...restored } = existing || {};
+      const next = { nativeMode: null, lastResult: null, lastAttemptAt: null, lastStart: null, startedIds: [], history: [], ...restored,
+        ...target, ...identity, ...savedConfig, repoSlug: existing?.repoSlug ?? browserRepoSlug ?? identity.repoSlug, ownerInstanceId, revision: (existing?.revision ?? 0) + 1 };
+      return { ...state, entries: [...state.entries.filter(entry => !matches(entry, target)), next],
+        receipts: (state.receipts || []).filter(receipt => !matches(receipt, target)) };
+    }));
+    if (pacing && matches(pacing.target, target)) pacing.controller.abort();
+    await changed();
+    await reconcile();
+    return status();
+  }
+  async function remove(target) {
+    const ownerInstanceId = await instanceId();
+    if (!ownerInstanceId || ownerInstanceId === UNKNOWN_INSTANCE_ID) throw problem('This PortOS installation identity is not ready.');
+    if (running && matches(running, target)) throw problem('This Stitch loop is currently running. Wait for it to finish before removing it.');
+    if (evaluationActive?.appId === target.appId) throw problem('An app evaluation is currently running for this app. Wait for it to finish before removing a saved loop.');
+    await withGrant(() => store.update(state => {
+      if (running && matches(running, target)) throw problem('This Stitch loop is currently running. Wait for it to finish before removing it.');
+      if (evaluationActive?.appId === target.appId) throw problem('An app evaluation is currently running for this app. Wait for it to finish before removing a saved loop.');
+      const prior = state.entries.find(entry => matches(entry, target));
+      if (!prior) throw problem('Saved Stitch loop was not found.', 'STITCH_BROWSER_NOT_FOUND', 404);
+      if (prior.ownerInstanceId !== ownerInstanceId) throw problem('This loop was configured on a different PortOS installation. Disable it there and save it disabled here before removing it.');
+      if (prior.lastStart?.state === 'pending') throw problem('This loop has a pending Start awaiting Stitch confirmation and cannot be removed yet.');
+      if (prior.rateLimitUntil && Date.parse(prior.rateLimitUntil) > now()) throw problem('This loop holds an active rate-limit cooldown and cannot be removed until the cooldown expires.');
+      // Revoke visible registration while retaining durable Start receipts,
+      // audit history, rate-limit holds, and verified identity fencing.
+      const { enabled: _enabled, dryRun: _dryRun, intervalMinutes: _intervalMinutes, ...receiptFields } = prior;
+      const receipt = { ...receiptFields, removedAt: nowIso(now) };
+      return {
+        ...state,
+        entries: state.entries.filter(entry => !matches(entry, target)),
+        receipts: [...(state.receipts || []).filter(item => !matches(item, target)), receipt],
+      };
     }));
     if (pacing && matches(pacing.target, target)) pacing.controller.abort();
     await changed();
@@ -429,7 +462,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       const authorized = evaluation ? appGrant?.mode === 'evaluate' && appGrant.revision === evaluation.revision && appGrant.policy === evaluation.policy && !appGrant.dryRun
         : !evaluationMode(state, initial.appId, initial) && current?.enabled && !current.dryRun;
       if (!current || current.revision !== initial.revision || !authorized) throw problem('Saved loop settings changed; Start was refused.');
-      const related = state.entries.filter(entry => sameRepo(entry, current));
+      const related = allRecords(state).filter(entry => sameRepo(entry, current));
       if (related.some(entry => entry.lastStart?.state === 'pending')) throw problem('A prior Start is unconfirmed. Inspect it in Stitch before another Start.');
       if (related.some(entry => entry.startedIds.includes(candidate.itemId) || entry.startedInsightIds?.includes(candidate.insightId)
         || entry.lastStart?.insightId === candidate.insightId)) throw problem('This insight was already attempted; no alternative will be started.');
@@ -464,8 +497,11 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   }
   async function readEvaluationCohort(grant, selections = []) {
     const { state, identity } = await checkEvaluationGrant(grant, { includeIdentity: true });
-    const related = state.entries.filter(entry => sameRepo(entry, grant));
-    const pendingEntries = related.filter(entry => entry.lastStart?.state === 'pending');
+    const related = allRecords(state).filter(entry => sameRepo(entry, grant));
+    if ((state.receipts || []).some(receipt => sameRepo(receipt, grant) && receipt.lastStart?.state === 'pending')) {
+      throw problem('A previous Start is unconfirmed. No alternate assessment can be started.');
+    }
+    const pendingEntries = state.entries.filter(entry => sameRepo(entry, grant) && entry.lastStart?.state === 'pending');
     for (let i = 0; i < pendingEntries.length; i++) {
       if (i > 0) await checkEvaluationGrant(grant);
       if (!await confirmAttempt(pendingEntries[i], true)) throw problem('A previous Start is unconfirmed. No alternate assessment can be started.');
@@ -780,7 +816,19 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
             || prior.workspaceSlug !== binding.workspaceSlug || prior.repoSlug !== binding.repoSlug || prior.loopName !== item.loopName) throw problem('Existing loop receipt identity differs from this app evaluation.');
           return state;
         }
-        if (state.entries.some(entry => entry.workspaceId === item.workspaceId && entry.loopId === item.loopId)) throw problem('Loop receipt is owned by another app.');
+        if (allRecords(state).some(entry => !matches(entry, target) && entry.workspaceId === item.workspaceId && entry.loopId === item.loopId)) throw problem('Loop receipt is owned by another app.');
+        const tombstone = (state.receipts || []).find(receipt => matches(receipt, target));
+        if (tombstone) {
+          if (!sameRepo(tombstone, grant) || tombstone.ownerInstanceId !== grant.ownerInstanceId || tombstone.workspaceId !== item.workspaceId
+            || tombstone.workspaceSlug !== binding.workspaceSlug || tombstone.repoSlug !== binding.repoSlug) throw problem('Existing loop receipt identity differs from this app evaluation.');
+          const { removedAt: _removedAt, ...restored } = tombstone;
+          return {
+            ...state,
+            entries: [...state.entries, { ...restored, ...target, ...binding, loopName: item.loopName, repository: grant.repository,
+              ownerInstanceId: grant.ownerInstanceId, revision: tombstone.revision + 1, enabled: false, dryRun: true, intervalMinutes: 120 }],
+            receipts: (state.receipts || []).filter(receipt => !matches(receipt, target)),
+          };
+        }
         return { ...state, entries: [...state.entries, { ...target, ...binding, loopName: item.loopName, repository: grant.repository,
           ownerInstanceId: grant.ownerInstanceId, revision: 1, enabled: false, dryRun: true, intervalMinutes: 120,
           nativeMode: null, lastResult: null, lastAttemptAt: null, lastStart: null, startedIds: [], history: [] }] };
@@ -973,7 +1021,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       if (!current || !sameRepo(identity, current)) throw problem('The managed repository changed. Refresh discovery.');
       const state = await store.read();
       if (evaluationMode(state, target.appId, identity)) throw problem('Switch back to direct mode before changing native automation.');
-      const related = state.entries.filter(entry => matches(entry, target)
+      const related = allRecords(state).filter(entry => matches(entry, target)
         || entry.workspaceId === config.workspaceId && entry.loopId === target.loopId);
       if (related.some(entry => entry.workspaceId !== config.workspaceId || !sameRepo(entry, identity)
         || entry.enabled && !entry.dryRun || entry.lastStart?.state === 'pending')) {
@@ -1076,7 +1124,8 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
           let expectedReceipt;
           if (!evaluation && !metadata.pending.some(value => sameCandidate(value, candidate))) continue;
           const current = await checkAuthority(initial, dryRun, evaluation);
-          if (!dryRun && (current.lastStart?.state === 'pending' || current.startedIds.includes(candidate.itemId) || current.startedInsightIds?.includes(candidate.insightId))) {
+          const related = !dryRun ? allRecords(await store.read()).filter(entry => sameRepo(entry, current)) : [];
+          if (!dryRun && related.some(entry => entry.lastStart?.state === 'pending' || entry.startedIds.includes(candidate.itemId) || entry.startedInsightIds?.includes(candidate.insightId) || entry.lastStart?.insightId === candidate.insightId)) {
             await note(target, 'held', 'A previous Start is awaiting confirmation or this recommendation was already attempted.', candidate.itemId, mode);
             break;
           }
@@ -1226,7 +1275,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
   }
   const stop = () => { if (timer) clearInterval(timer); timer = null; };
-  return { status, save, saveEvaluation, prepareEvaluation, preflightEvaluationRequest, beginManualRankHandoff, executeEvaluation, recordEvaluation, checkEvaluationGrant, run, queueRun, discoverApp, roster, findWorkspaceUrl, switchNativeMode, tick, reconcile, stop };
+  return { status, save, remove, saveEvaluation, prepareEvaluation, preflightEvaluationRequest, beginManualRankHandoff, executeEvaluation, recordEvaluation, checkEvaluationGrant, run, queueRun, discoverApp, roster, findWorkspaceUrl, switchNativeMode, tick, reconcile, stop };
 }
 const automation = createStitchBrowserAutomation({
   modelBusy: async (appId, preflight) => (await import('./evaluationTask.js')).hasPreparedStitchEvaluation(preflight ? null : appId),
@@ -1234,6 +1283,7 @@ const automation = createStitchBrowserAutomation({
 });
 export const getStitchBrowserStatus = automation.status;
 export const saveStitchBrowserLoop = automation.save;
+export const deleteStitchBrowserLoop = automation.remove;
 export const saveStitchEvaluationApp = automation.saveEvaluation;
 export const prepareStitchEvaluation = (appId, options) => automation.prepareEvaluation(appId, { ...options, deferRanks: true });
 export const preflightStitchEvaluationRequest = automation.preflightEvaluationRequest;

@@ -3,6 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import useMounted from '../../hooks/useMounted.js';
 import { findStitchBrowserWorkspaceUrl } from '../../services/apiStitchBrowser.js';
 import Pill from '../ui/Pill';
+import InlineStatus from '../ui/InlineStatus';
 import StitchEvaluationReport from './StitchEvaluationReport';
 import { DEFAULT_EVALUATION_POLICY, EVALUATION_POLICIES } from './stitchEvaluationPolicy.js';
 
@@ -18,7 +19,7 @@ export const evaluationFor = (state, appId) => state.evaluationApps?.find(config
 export const isEvaluated = (state, appId) => evaluationFor(state, appId)?.mode === 'evaluate';
 
 /** One app-level authority mode. Discovery/URL checks never persist or enable a schedule. */
-export default function StitchEvaluationMode({ app, state, workspaces, discoveryStale, disabled, busy, onSave, parseWorkspaceUrl }) {
+export default function StitchEvaluationMode({ app, state, workspaces, discoveryStale, disabled, busy, saving = false, feedback = null, onClearFeedback, onSave, parseWorkspaceUrl }) {
   const id = useId();
   const config = evaluationFor(state, app.id);
   const saved = normalize(config);
@@ -50,6 +51,7 @@ export default function StitchEvaluationMode({ app, state, workspaces, discovery
     && (revokingLive || !blocked && (values.mode === 'direct' || bindingsReady && state.featureEnabled && state.browser.connected));
   const change = (patch) => {
     setConfirmed(false);
+    onClearFeedback?.();
     setDraft(current => ({ base: current?.base ?? fingerprint, values: { ...(current?.values ?? saved), ...patch } }));
   };
   const find = async workspace => {
@@ -132,9 +134,14 @@ export default function StitchEvaluationMode({ app, state, workspaces, discovery
       </label>}
       {changedElsewhere && <p role="alert" className="text-sm text-port-warning">The saved mode changed. Reset edits before saving again.</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className="port-btn port-btn-primary" disabled={!canSave}>Save app mode</button>
-        {(dirty || changedElsewhere) && <button type="button" className="port-btn port-btn-secondary" disabled={busy || finding !== null} onClick={() => { setDraft(null); setConfirmed(false); setError(null); }}>Reset mode edits</button>}
+        <button type="submit" className="port-btn port-btn-primary" disabled={!canSave}>{saving ? <InlineStatus iconSize={14}>Saving…</InlineStatus> : 'Save app mode'}</button>
+        {(dirty || changedElsewhere) && <button type="button" className="port-btn port-btn-secondary" disabled={busy || finding !== null} onClick={() => { setDraft(null); setConfirmed(false); setError(null); onClearFeedback?.(); }}>Reset mode edits</button>}
       </div>
+      {feedback && (
+        <p role={feedback.tone === 'error' ? 'alert' : 'status'} className={`text-xs ${feedback.tone === 'error' ? 'text-port-error' : 'text-port-success'}`}>
+          {feedback.message}
+        </p>
+      )}
     </form>
     {saved.mode === 'evaluate' && <div className="space-y-1 border-t border-port-border pt-3">
       <p className="flex flex-wrap items-center gap-2 text-sm text-port-text"><Pill tone={saved.dryRun ? 'accent' : 'warning'}>{saved.dryRun ? 'Evaluation dry run' : 'Evaluation live mode'}</Pill><Pill>{EVALUATION_POLICIES[saved.policy]?.label ?? 'Unverified policy'}</Pill></p>

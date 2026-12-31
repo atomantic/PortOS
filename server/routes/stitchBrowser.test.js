@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { ServerError } from '../lib/http/serverError.js';
 import { request } from '../lib/testHelper.js';
 import { isHostControlRoute } from '../lib/hostControlRoutes.js';
 import * as automation from '../services/stitchBrowser/automation.js';
@@ -13,13 +14,14 @@ vi.mock('../services/stitchBrowser/automation.js', () => ({
   switchStitchBrowserNativeMode: vi.fn(async () => ({ nativeMode: 'CREATE_SUGGESTIONS' })),
   getStitchBrowserStatus: vi.fn(async () => ({ entries: [], featureEnabled: false })),
   saveStitchBrowserLoop: vi.fn(async () => ({ entries: [] })),
+  deleteStitchBrowserLoop: vi.fn(async () => ({ entries: [] })),
   runStitchBrowserLoop: vi.fn(async () => ({ entries: [] })),
 }));
 const app = express(); app.use(express.json()); app.use('/api/stitch-browser', routes); app.use(errorMiddleware);
 const url = '/api/stitch-browser/apps/app-1/loops/loop-1';
 beforeEach(() => vi.clearAllMocks());
 it('requires operator access for all endpoints and validates query and bodies', async () => {
-  for (const [verb, path] of [['GET', '/api/stitch-browser'], ['PUT', url], ['POST', `${url}/run`], ['POST', '/api/stitch-browser/apps/app-1/discover'], ['POST', '/api/stitch-browser/discover'], ['POST', '/api/stitch-browser/apps/app-1/workspaces/w/find-url'], ['POST', `${url}/native-suggestions`]]) expect(isHostControlRoute(verb, path)).toBe(true);
+  for (const [verb, path] of [['GET', '/api/stitch-browser'], ['PUT', url], ['DELETE', url], ['POST', `${url}/run`], ['POST', '/api/stitch-browser/apps/app-1/discover'], ['POST', '/api/stitch-browser/discover'], ['POST', '/api/stitch-browser/apps/app-1/workspaces/w/find-url'], ['POST', `${url}/native-suggestions`]]) expect(isHostControlRoute(verb, path)).toBe(true);
   expect((await request(app).get('/api/stitch-browser')).status).toBe(200);
   expect((await request(app).get('/api/stitch-browser?unexpected=1')).status).toBe(400);
   expect((await request(app).put(url).send({ workspaceId: 'w', workspaceSlug: '../evil', loopName: 'Q' })).status).toBe(400);
@@ -42,4 +44,12 @@ it('requires operator access for all endpoints and validates query and bodies', 
   expect(automation.switchStitchBrowserNativeMode).not.toHaveBeenCalled();
   expect((await request(app).post(`${url}/native-suggestions`).send(change)).status).toBe(200);
   expect(automation.switchStitchBrowserNativeMode).toHaveBeenCalledWith({ appId: 'app-1', loopId: 'loop-1' }, change);
+  expect((await request(app).delete(`${url}?unexpected=1`)).status).toBe(400);
+  expect((await request(app).delete('/api/stitch-browser/apps/bad..id/loops/loop-1')).status).toBe(400);
+  expect((await request(app).delete(url)).status).toBe(200);
+  expect(automation.deleteStitchBrowserLoop).toHaveBeenCalledWith({ appId: 'app-1', loopId: 'loop-1' });
+  automation.deleteStitchBrowserLoop.mockRejectedValueOnce(new ServerError('This loop has a pending Start awaiting Stitch confirmation and cannot be removed yet.', { code: 'STITCH_BROWSER_BLOCKED', status: 409 }));
+  const blocked = await request(app).delete(url);
+  expect(blocked.status).toBe(409);
+  expect(blocked.body.error).toMatch(/pending Start/i);
 });

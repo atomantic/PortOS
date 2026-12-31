@@ -20,6 +20,11 @@ const deliveryLabels = {
   started: 'Start confirmed', 'dry-run': 'Dry-run verified', selected: 'Not dispatched', skipped: 'No Start requested',
   held: 'Start held', uncertain: 'Start uncertain', invalid: 'Invalid decision',
 };
+const reportOutcomeLabels = {
+  completed: 'Completed', 'dry-run': 'Dry run', held: 'Held', error: 'Error',
+  invalid: 'Invalid', running: 'Running', uncertain: 'Uncertain',
+};
+const reportOutcomeLabel = outcome => reportOutcomeLabels[outcome] ?? outcome ?? 'Unknown';
 const rankLabel = rank => Number.isInteger(rank) && rank >= 1 && rank <= 26 ? String.fromCharCode(64 + rank) : null;
 
 function DecisionList({ decisions }) {
@@ -36,11 +41,14 @@ function DecisionList({ decisions }) {
           {decision.loopName && <span className="text-xs text-port-text-muted break-words">{decision.loopName}</span>}
         </div>
         <p className="text-sm font-medium text-port-text break-words">{name}</p>
-        <p className="text-xs text-port-text-muted break-words">Workspace {decision.workspaceId}{decision.loopId && ` · Loop ${decision.loopId}`} · Insight {decision.insightId}</p>
         {decision.recommendedTitle && <p className="text-sm text-port-text-muted break-words">Recommended A: {decision.recommendedTitle}{decision.recommendedRisk ? ` (${decision.recommendedRisk.toLowerCase()} engineering risk)` : ''}</p>}
         {decision.assessmentId !== null && <p className="text-sm text-port-text break-words">Chosen{rank ? ` ${rank}` : ''}: {decision.solutionTitle ?? decision.assessmentId}</p>}
         {decision.rationale && <p className="text-xs text-port-text-muted break-words">Reason: {decision.rationale}</p>}
         {decision.deliveryReason && <p className="text-xs text-port-text-muted break-words">Delivery: {decision.deliveryReason}</p>}
+        <details className="text-xs text-port-text-muted">
+          <summary className="cursor-pointer hover:text-port-text">Technical details</summary>
+          <p className="mt-1 break-words">Workspace {decision.workspaceId}{decision.loopId && ` · Loop ${decision.loopId}`} · Insight {decision.insightId}</p>
+        </details>
       </li>;
     })}
   </ul>;
@@ -72,12 +80,12 @@ export default function StitchEvaluationReport({ config, appId }) {
         <select id={id} value={selected?.id ?? ''} onChange={event => { setReportId(event.target.value); setShowAll(false); }}
           className="rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-port-text max-w-full">
           <option value="">Latest report</option>
-          {reports.map(report => <option key={report.id} value={report.id}>{formatDateTime(report.at)} · {report.outcome}</option>)}
+          {reports.map(report => <option key={report.id} value={report.id}>{formatDateTime(report.at)} · {reportOutcomeLabel(report.outcome)}</option>)}
         </select>
       </label>}
     </div>
     <div className="flex flex-wrap items-center gap-2">
-      <p className="text-xs text-port-text-muted">{result.outcome} · {formatDateTime(result.at)}</p>
+      <p className="text-xs text-port-text-muted">{reportOutcomeLabel(result.outcome)} · {formatDateTime(result.at)}</p>
       {result.policy && <Pill>Policy: {EVALUATION_POLICIES[result.policy]?.label ?? 'Unverified'}</Pill>}
     </div>
     <p className="text-sm text-port-text-muted break-words">{result.message}</p>

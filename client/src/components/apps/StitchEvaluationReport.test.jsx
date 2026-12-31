@@ -36,7 +36,11 @@ describe('Stitch evaluation report', () => {
     expect(screen.getByText('Chosen B: Chosen alternate')).toBeInTheDocument();
     expect(screen.getByText('Reason: Reason alternate')).toBeInTheDocument();
     expect(screen.getByText('Reason: Reason skip')).toBeInTheDocument();
-    expect(screen.getByText('Workspace workspace · Loop loop · Insight alternate')).toBeInTheDocument();
+    const rawIds = screen.getByText('Workspace workspace · Loop loop · Insight alternate');
+    const technicalDetails = rawIds.closest('details');
+    expect(technicalDetails).not.toBeNull();
+    expect(technicalDetails).not.toHaveAttribute('open');
+    expect(within(technicalDetails).getByText('Technical details')).toBeInTheDocument();
     expect(screen.queryByText('Insight default')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'View all decisions (6)' }));
     expect(screen.getByText('Insight default')).toBeInTheDocument();
@@ -94,5 +98,41 @@ describe('Stitch evaluation report', () => {
     expect(screen.getByText('1 rank unverified')).toBeInTheDocument();
     expect(screen.getByText('Delivery unverified')).toBeInTheDocument();
     expect(screen.getByText('0 Starts confirmed')).toBeInTheDocument();
+  });
+
+  it('displays human-readable outcome labels in the header and run selector and keeps raw IDs inside Technical details', () => {
+    const reports = [
+      { id: 'r-dry', at: '2026-01-01T00:00:00Z', outcome: 'dry-run', message: 'Dry run done', decisions: [] },
+      { id: 'r-held', at: '2026-01-02T00:00:00Z', outcome: 'held', message: 'Held run', decisions: [] },
+      { id: 'r-err', at: '2026-01-03T00:00:00Z', outcome: 'error', message: 'Errored run', decisions: [] },
+      { id: 'r-inv', at: '2026-01-04T00:00:00Z', outcome: 'invalid', message: 'Invalid run', decisions: [] },
+      { id: 'r-run', at: '2026-01-05T00:00:00Z', outcome: 'running', message: 'In progress', decisions: [] },
+      { id: 'r-unc', at: '2026-01-06T00:00:00Z', outcome: 'uncertain', message: 'Uncertain run', decisions: [] },
+    ];
+    show({
+      lastResult: { at: '2026-01-07T00:00:00Z', outcome: 'completed', message: 'All good' },
+      lastDecisions: [decision('alt-1', 'alternative', 'started')],
+      reports,
+    });
+    expect(screen.getByText(/^Completed ·/)).toBeInTheDocument();
+    const select = screen.getByLabelText('Evaluation run');
+    const optionTexts = within(select).getAllByRole('option').map(opt => opt.textContent);
+    expect(optionTexts.some(text => text.includes('Dry run'))).toBe(true);
+    expect(optionTexts.some(text => text.includes('Held'))).toBe(true);
+    expect(optionTexts.some(text => text.includes('Error'))).toBe(true);
+    expect(optionTexts.some(text => text.includes('Invalid'))).toBe(true);
+    expect(optionTexts.some(text => text.includes('Running'))).toBe(true);
+    expect(optionTexts.some(text => text.includes('Uncertain'))).toBe(true);
+    expect(optionTexts.some(text => text.includes('dry-run'))).toBe(false);
+
+    fireEvent.change(select, { target: { value: 'r-dry' } });
+    expect(screen.getByText(/^Dry run ·/)).toBeInTheDocument();
+
+    fireEvent.change(select, { target: { value: '' } });
+    const rawLine = screen.getByText('Workspace workspace · Loop loop · Insight alt-1');
+    const details = rawLine.closest('details');
+    expect(details).not.toHaveAttribute('open');
+    fireEvent.click(within(details).getByText('Technical details'));
+    expect(details).toHaveAttribute('open');
   });
 });
