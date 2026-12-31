@@ -15,12 +15,16 @@ const CHECK = {
   EXPECTED: 'Checks expected',
 };
 
-function ContributionRow({ contribution: pr, appId }) {
+function ContributionRow({ contribution: pr, appId, topology }) {
   const [action, setAction] = useState(null);
   const followUp = async () => {
     setAction({ pending: true });
     try {
-      const result = await followUpAppUpstreamContribution(appId, pr.number, pr.headSha);
+      const result = await followUpAppUpstreamContribution(appId, pr.number, {
+        headSha: pr.headSha, headBranch: pr.headBranch, baseBranch: pr.baseBranch,
+        originRepo: topology.originRepo, upstreamRepo: topology.upstreamRepo,
+        originRepositoryId: topology.originRepositoryId, upstreamRepositoryId: topology.upstreamRepositoryId,
+      });
       setAction({ taskId: result.task?.id, queueReason: result.queueReason });
     } catch (err) {
       setAction({ error: err?.message || 'Could not queue a fork follow-up.' });
@@ -93,7 +97,7 @@ export default function UpstreamContributions({ appId }) {
       </div>}
       {!loading && !error && data?.enabled === false && <p className="text-sm text-port-text-muted">Upstream contribution mode is disabled.</p>}
       {data?.contributions.length > 0 && <ul className="space-y-2">{data.contributions.map(pr => (
-        <ContributionRow key={`${pr.number}:${pr.headSha}`} contribution={pr} appId={appId} />
+        <ContributionRow key={`${data.originRepositoryId}:${data.upstreamRepositoryId}:${pr.number}:${pr.headSha}`} contribution={pr} appId={appId} topology={data} />
       ))}</ul>}
       {loading && <p role="status" className="text-sm text-port-text-muted">Loading upstream contributions…</p>}
       {!loading && !error && data?.enabled && !data.contributions.length && (

@@ -20,15 +20,16 @@ export default function WorkflowTab({
 }) {
   const upstreamMode = formData.contributionMode === 'upstream';
   const [repositoryResult, setRepositoryResult] = useState(null);
-  const repositorySources = repositoryResult?.appId === app.id ? repositoryResult.result : null;
+  const savedTopologyKey = JSON.stringify([app.id, app.repoPath, app.forgeAccount, app.contributionMode]);
+  const repositorySources = repositoryResult?.key === savedTopologyKey ? repositoryResult.result : null;
   useEffect(() => {
     if (!upstreamMode) return undefined;
     let cancelled = false;
     getAppRepositorySources(app.id, { silent: true })
-      .then(result => { if (!cancelled) setRepositoryResult({ appId: app.id, result }); })
-      .catch(() => { if (!cancelled) setRepositoryResult({ appId: app.id, result: { contribution: { error: 'Could not inspect repository sources.' } } }); });
+      .then(result => { if (!cancelled) setRepositoryResult({ key: savedTopologyKey, result }); })
+      .catch(() => { if (!cancelled) setRepositoryResult({ key: savedTopologyKey, result: { contribution: { error: 'Could not inspect repository sources.' } } }); });
     return () => { cancelled = true; };
-  }, [upstreamMode, app.id]);
+  }, [upstreamMode, app.id, savedTopologyKey]);
   const savedCheckout = formData.repoPath === app.repoPath && formData.forgeAccount === (app.forgeAccount || '');
   const primary = repositorySources?.sources?.find(source => source.id === 'primary');
   const target = repositorySources?.contribution?.target;

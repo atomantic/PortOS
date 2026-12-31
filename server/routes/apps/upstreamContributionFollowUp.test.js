@@ -10,6 +10,7 @@ import { getAppById } from '../../services/apps.js';
 import { queueContributionFollowUp } from '../../services/upstreamContributionFollowUp.js';
 
 const sha = 'a'.repeat(40);
+const selection = { headSha: sha, headBranch: 'fix', baseBranch: 'main', originRepo: 'github.com/contributor/widget', upstreamRepo: 'github.com/maintainer/widget', originRepositoryId: 1, upstreamRepositoryId: 2 };
 const record = { id: 'fixture', contributionMode: 'upstream', repoPath: '/fixture/repo' };
 const path = '/api/apps/fixture/upstream-contributions/17/follow-up';
 
@@ -26,13 +27,13 @@ describe('explicit upstream contribution follow-up route', () => {
   });
 
   it('passes only the managed app, PR number and exact visible SHA to the server', async () => {
-    const result = await request(app).post(path).send({ headSha: sha });
+    const result = await request(app).post(path).send(selection);
     expect(result.status).toBe(202);
     expect(result.body).toMatchObject({ task: { id: 'task-fixture' }, started: true });
-    expect(queueContributionFollowUp).toHaveBeenCalledWith(record, 17, sha);
+    expect(queueContributionFollowUp).toHaveBeenCalledWith(record, 17, selection);
   });
 
-  it.each([{}, { headSha: 'bad' }, { headSha: sha, repo: 'other/project' }, { headSha: sha, headBranch: 'portos' }])(
+  it.each([{}, { headSha: 'bad' }, { ...selection, repo: 'other/project' }, { ...selection, headBranch: null }])(
     'rejects malformed or extra target inputs', async body => {
       expect((await request(app).post(path).send(body)).status).toBe(400);
       expect(queueContributionFollowUp).not.toHaveBeenCalled();
@@ -41,7 +42,7 @@ describe('explicit upstream contribution follow-up route', () => {
 
   it('reports the existing queued owner without starting another task', async () => {
     queueContributionFollowUp.mockResolvedValue({ duplicate: true, task: { id: 'task-owner' }, started: false });
-    const result = await request(app).post(path).send({ headSha: sha });
+    const result = await request(app).post(path).send(selection);
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({ duplicate: true, task: { id: 'task-owner' }, started: false });
   });

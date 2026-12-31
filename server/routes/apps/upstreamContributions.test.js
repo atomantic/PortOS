@@ -6,7 +6,7 @@ import upstreamRoutes from './upstreamContributions.js';
 
 vi.mock('../../lib/execGit.js', () => ({ execGit: vi.fn().mockResolvedValue({ stdout: 'portos\n' }) }));
 vi.mock('../../services/apps.js', () => ({ getAppById: vi.fn() }));
-vi.mock('../../services/managedAppRepositories.js', () => ({ resolveAppContributionTarget: vi.fn() }));
+vi.mock('../../services/managedAppRepositories.js', () => ({ resolveAppContributionTarget: vi.fn(), configuredRuntimeBranch: vi.fn().mockResolvedValue(null), isBranchName: name => typeof name === 'string' && name.length > 0 }));
 vi.mock('../../services/forgeExecOptions.js', () => ({ resolveForgeExecOptions: vi.fn() }));
 vi.mock('../../services/github/github.js', () => ({ execGh: vi.fn() }));
 
@@ -15,8 +15,8 @@ import { resolveAppContributionTarget } from '../../services/managedAppRepositor
 import { resolveForgeExecOptions } from '../../services/forgeExecOptions.js';
 import { execGh } from '../../services/github/github.js';
 
-const origin = { fullName: 'example-owner/widget-fork', repositoryId: 12, branch: 'main' };
-const upstream = { owner: 'example-upstream', repo: 'widget', fullName: 'example-upstream/widget', repositoryId: 34,
+const origin = { fullName: 'example-owner/widget-fork', repositoryId: 12, repoSpec: 'github.com/example-owner/widget-fork', branch: 'main' };
+const upstream = { owner: 'example-upstream', repo: 'widget', fullName: 'example-upstream/widget', repositoryId: 34, repoSpec: 'github.com/example-upstream/widget',
   webHost: 'github.com', apiHost: 'github.com', branch: 'main' };
 const repoIdentity = ({ fullName, repositoryId }) => ({ nameWithOwner: fullName, databaseId: repositoryId });
 const headSha = 'a'.repeat(40);

@@ -293,10 +293,10 @@ async function compareForkWithUpstream(checkout, repoPath) {
   });
 }
 
-const isBranchName = (name) => isSafeGitRef(name) && name !== 'HEAD' && name !== '@'
+export const isBranchName = (name) => isSafeGitRef(name) && name !== 'HEAD' && name !== '@'
   && !name.startsWith('refs/') && name.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'));
 
-async function configuredRuntimeBranch(repoPath) {
+export async function configuredRuntimeBranch(repoPath) {
   const result = await execGitSafe(['config', '--get', 'portos.runtimeBranch'], repoPath, { ignoreExitCode: true });
   if (result.exitCode === 0 && !result.terminated) return result.stdout.trim() || null;
   if (result.exitCode === 1 && !result.terminated && !result.stderr?.trim()) return null;

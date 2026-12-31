@@ -1,20 +1,32 @@
 /** Verify an upstream pull request belongs to the configured fork and queue a pinned review follow-up. */
 
 import { ServerError } from '../lib/errorHandler.js';
-import { PROTECTED_BRANCHES, isSafeGitRef } from '../lib/gitArgs.js';
+import { PROTECTED_BRANCHES } from '../lib/gitArgs.js';
 import { PR_COMPLETIONS } from '../lib/prDisposition.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { execGit } from '../lib/execGit.js';
 import { execGh } from './github/ghCli.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
-import { resolveAppContributionTarget } from './managedAppRepositories.js';
+import { configuredRuntimeBranch, isBranchName, resolveAppContributionTarget } from './managedAppRepositories.js';
 
 const shaPattern = /^[a-f0-9]{40}$/i;
 const branchPattern = /^[A-Za-z0-9][A-Za-z0-9/_.-]{0,254}$/;
-export function isContributionFeatureBranch(headBranch, origin, upstream, runtimeBranch) {
-  return runtimeBranch !== null && branchPattern.test(headBranch || '') && isSafeGitRef(headBranch)
-    && ![origin.branch, upstream.branch, runtimeBranch, ...PROTECTED_BRANCHES].includes(headBranch);
+export function isContributionFeatureBranch(headBranch, origin, upstream, runtimeBranches) {
+  return Array.isArray(runtimeBranches) && runtimeBranches.length > 0 && branchPattern.test(headBranch || '') && isBranchName(headBranch)
+    && ![origin.branch, upstream.branch, ...runtimeBranches, ...PROTECTED_BRANCHES].includes(headBranch);
+}
+
+export async function readContributionRuntimeBranches(repoPath) {
+  const [checkedOut, configured] = await Promise.all([
+    execGit(['branch', '--show-current'], repoPath, { timeout: 5000 }).then(r => r.stdout.trim()).catch(() => null),
+    configuredRuntimeBranch(repoPath).catch(() => undefined),
+  ]);
+  // An unreadable configuration or checkout cannot prove the protected branch set.
+  if (checkedOut === null || configured === undefined || (checkedOut && !isBranchName(checkedOut))
+    || (configured && !isBranchName(configured))) return null;
+  const branches = [checkedOut, configured].filter(Boolean);
+  return branches.length ? branches : null;
 }
 
 const sameName = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
@@ -26,6 +38,7 @@ function unavailable(message, code = 'CONTRIBUTION_PR_UNVERIFIED') {
 /** Read the live request using the app's pinned account; never trust a UI row or PR body as authority. */
 export async function readContributionPullRequest(app, number, {
   expectedHeadSha, expectedHeadBranch, expectedUpstreamRepo, expectedOriginRepo,
+  expectedOriginRepositoryId, expectedUpstreamRepositoryId, expectedBaseBranch,
   repoPath = app?.repoPath,
 } = {}) {
   if (!Number.isSafeInteger(number) || number < 1 || !shaPattern.test(expectedHeadSha || '')) {
@@ -35,7 +48,10 @@ export async function readContributionPullRequest(app, number, {
   if (!topology) throw unavailable('Enable upstream contributions for this managed app first.');
   const { origin, upstream } = topology;
   if ((expectedUpstreamRepo && !sameName(expectedUpstreamRepo, upstream.repoSpec))
-    || (expectedOriginRepo && !sameName(expectedOriginRepo, origin.repoSpec))) {
+    || (expectedOriginRepo && !sameName(expectedOriginRepo, origin.repoSpec))
+    || (expectedOriginRepositoryId !== undefined && expectedOriginRepositoryId !== origin.repositoryId)
+    || (expectedUpstreamRepositoryId !== undefined && expectedUpstreamRepositoryId !== upstream.repositoryId)
+    || (expectedBaseBranch !== undefined && expectedBaseBranch !== upstream.branch)) {
     throw unavailable('The managed fork or upstream changed. Refresh contributions before retrying.');
   }
   const { cwd, env } = await resolveForgeExecOptions(repoPath, { forgeAccount: app.forgeAccount });
@@ -58,9 +74,8 @@ export async function readContributionPullRequest(app, number, {
   const headBranch = pr.head.ref;
   // A contribution is always a feature branch. The live runtime may be on a
   // fork-only branch such as portos, so protect the actual checkout as well.
-  const branch = await execGit(['branch', '--show-current'], app.repoPath, { timeout: 5000 })
-    .then(r => r.stdout.trim()).catch(() => null);
-  if (!isContributionFeatureBranch(headBranch, origin, upstream, branch)) {
+  const runtimeBranches = await readContributionRuntimeBranches(app.repoPath);
+  if (!isContributionFeatureBranch(headBranch, origin, upstream, runtimeBranches)) {
     throw unavailable('The pull request source is not a safe isolated contribution branch; the runtime and protected branches are not editable from this workflow.');
   }
   return {
@@ -71,6 +86,7 @@ export async function readContributionPullRequest(app, number, {
     originRepo: origin.repoSpec,
     baseBranch: upstream.branch,
     headRepositoryId: origin.repositoryId,
+    baseRepositoryId: upstream.repositoryId,
     url: `https://${upstream.webHost}/${upstream.fullName}/pull/${number}`,
   };
 }
@@ -87,15 +103,20 @@ export function contributionFollowUpPrompt(number) {
 }
 
 /** Queue through the existing task store, which atomically deduplicates the upstream PR identity. */
-export async function queueContributionFollowUp(app, number, expectedHeadSha) {
-  const binding = await readContributionPullRequest(app, number, { expectedHeadSha });
+export async function queueContributionFollowUp(app, number, selection) {
+  const binding = await readContributionPullRequest(app, number, {
+    expectedHeadSha: selection.headSha, expectedHeadBranch: selection.headBranch,
+    expectedUpstreamRepo: selection.upstreamRepo, expectedOriginRepo: selection.originRepo,
+    expectedOriginRepositoryId: selection.originRepositoryId,
+    expectedUpstreamRepositoryId: selection.upstreamRepositoryId, expectedBaseBranch: selection.baseBranch,
+  });
   const { addTask } = await import('./cos/cosTaskStore.js');
   const task = await addTask({
     app: app.id,
     description: `Follow up on upstream contribution PR #${number}`,
     prompt: contributionFollowUpPrompt(number),
     priority: 'HIGH',
-    metadata: { contributionFollowUp: binding },
+    metadata: { contributionFollowUp: binding, contributionModeAtQueue: 'upstream' },
     useWorktree: true,
     openPR: true,
     prCompletion: PR_COMPLETIONS.LEAVE_OPEN,

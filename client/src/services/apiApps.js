@@ -103,9 +103,9 @@ export const getAppPullRequests = (id, options) =>
 // Only contributions from the configured fork into its verified upstream.
 export const getAppUpstreamContributions = (id, cursor, options) =>
   request(`/apps/${enc(id)}/upstream-contributions${cursor ? `?cursor=${enc(cursor)}` : ''}`, { silent: true, ...options });
-export const followUpAppUpstreamContribution = (id, number, headSha, options) =>
+export const followUpAppUpstreamContribution = (id, number, selection, options) =>
   request(`/apps/${enc(id)}/upstream-contributions/${enc(number)}/follow-up`, {
-    method: 'POST', body: JSON.stringify({ headSha }), silent: true, ...options,
+    method: 'POST', body: JSON.stringify(selection), silent: true, ...options,
   });
 // The same two reads for many apps in ONE request, backing the cross-app
 // Maintenance page: { results: { [appId]: <the per-app payload above> },

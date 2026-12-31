@@ -6,7 +6,7 @@ import { followUpAppUpstreamContribution, getAppUpstreamContributions } from '..
 
 vi.mock('../../../services/apiApps.js', () => ({ getAppUpstreamContributions: vi.fn(), followUpAppUpstreamContribution: vi.fn() }));
 const payload = (contributions, nextCursor = null) => ({
-  enabled: true, origin: 'example/fork', upstream: 'upstream/widget', contributions, nextCursor,
+  enabled: true, origin: 'example/fork', upstream: 'upstream/widget', originRepo: 'github.com/example/fork', upstreamRepo: 'github.com/upstream/widget', originRepositoryId: 1, upstreamRepositoryId: 2, contributions, nextCursor,
 });
 const row = (number, extra = {}) => ({
   number, title: 'Fix widget', url: `https://github.com/upstream/widget/pull/${number}`, state: 'open',
@@ -59,7 +59,7 @@ it('queues only an eligible upstream PR at its displayed exact head and links to
   followUpAppUpstreamContribution.mockResolvedValue({ task: { id: 'task-1' }, started: true });
   render(<UpstreamContributions appId="example" />);
   await userEvent.click(await screen.findByRole('button', { name: 'Follow up on fork' }));
-  expect(followUpAppUpstreamContribution).toHaveBeenCalledExactlyOnceWith('example', 1, headSha);
+  expect(followUpAppUpstreamContribution).toHaveBeenCalledExactlyOnceWith('example', 1, { headSha, headBranch: 'fix', baseBranch: 'main', originRepo: 'github.com/example/fork', upstreamRepo: 'github.com/upstream/widget', originRepositoryId: 1, upstreamRepositoryId: 2 });
   expect(await screen.findByRole('link', { name: 'View follow-up task' })).toHaveAttribute('href', '/cos/tasks?task=task-1&source=user');
   expect(screen.queryByRole('button', { name: 'Follow up on fork' })).toBeNull();
 });

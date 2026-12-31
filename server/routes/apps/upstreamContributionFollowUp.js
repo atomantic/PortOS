@@ -9,12 +9,19 @@ import { queueContributionFollowUp } from '../../services/upstreamContributionFo
 import { loadApp } from './shared.js';
 
 const router = Router();
-const followUpBodySchema = z.object({ headSha: z.string().length(40).regex(/^[a-f0-9]+$/i).toLowerCase() }).strict();
+const boundedName = z.string().min(1).max(512);
+const followUpBodySchema = z.object({
+  headSha: z.string().length(40).regex(/^[a-f0-9]+$/i).toLowerCase(),
+  headBranch: boundedName, baseBranch: boundedName,
+  originRepo: boundedName, upstreamRepo: boundedName,
+  originRepositoryId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  upstreamRepositoryId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+}).strict();
 
 router.post('/:id/upstream-contributions/:number/follow-up', loadApp, asyncHandler(async (req, res) => {
   const { number } = validateRequest(pullRequestParamsSchema, req.params);
-  const { headSha } = validateRequest(followUpBodySchema, req.body);
-  const result = await queueContributionFollowUp(req.loadedApp, number, headSha);
+  const selection = validateRequest(followUpBodySchema, req.body);
+  const result = await queueContributionFollowUp(req.loadedApp, number, selection);
   res.status(result.duplicate ? 200 : 202).json(result);
 }));
 

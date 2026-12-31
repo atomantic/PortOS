@@ -1,7 +1,6 @@
 /** Read-only upstream contributions from the configured fork, never the upstream's general PR queue. */
 import { ServerError } from '../lib/errorHandler.js';
-import { execGit } from '../lib/execGit.js';
-import { isContributionFeatureBranch } from './upstreamContributionFollowUp.js';
+import { isContributionFeatureBranch, readContributionRuntimeBranches } from './upstreamContributionFollowUp.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
@@ -70,8 +69,7 @@ export async function listAppUpstreamContributions(app, { cursor } = {}) {
   const targets = await resolveAppContributionTarget(app);
   if (!targets) return { enabled: false, contributions: [], nextCursor: null };
   const { origin, upstream } = targets;
-  const runtimeBranch = await execGit(['branch', '--show-current'], app.repoPath, { timeout: 5000 })
-    .then(r => r.stdout.trim()).catch(() => null);
+  const runtimeBranch = await readContributionRuntimeBranches(app.repoPath);
   const { cwd, env } = await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount });
   const raw = await execGh([
     'api', 'graphql', '--hostname', upstream.apiHost,
@@ -89,6 +87,8 @@ export async function listAppUpstreamContributions(app, { cursor } = {}) {
     enabled: true,
     origin: origin.fullName,
     upstream: upstream.fullName,
+    originRepo: origin.repoSpec,
+    upstreamRepo: upstream.repoSpec,
     originRepositoryId: origin.repositoryId,
     upstreamRepositoryId: upstream.repositoryId,
     contributions: list.nodes.filter(row => sameRepository(row?.headRepository, origin)

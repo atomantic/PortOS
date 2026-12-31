@@ -346,6 +346,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/commands/processes',
   'GET /api/apps/:id/issues',
   'GET /api/apps/:id/pull-requests',
+  'GET /api/apps/:id/upstream-contributions',
   'GET /api/apps/:id/work-items',
   'GET /api/apps/:id/lane-health',
   'GET /api/apps/:id/repository-sources',
