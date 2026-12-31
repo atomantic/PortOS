@@ -270,6 +270,23 @@ function AppRepositorySources({ appId, appName, onUpdated, refreshKey = 0, hasLo
         </button>
       </div>
 
+      {status?.contribution && (
+        <div className="mt-3 rounded-lg border border-port-border p-3 text-sm text-port-text-muted">
+          {status.contribution.mode === 'upstream' ? (
+            <>
+              <p className="font-medium text-port-text">Upstream contribution workflow</p>
+              {status.contribution.target ? (
+                <>
+                  <p>Issues and PR base: {status.contribution.target.upstream.fullName} · {status.contribution.target.upstream.branch}</p>
+                  <p>Branch pushes: {status.contribution.target.origin.fullName}</p>
+                  <p>PRs remain open for upstream maintainers. Runtime checkout updates are separate.</p>
+                </>
+              ) : <p role="status">{status.contribution.error || 'Contribution targets are not verified; work is blocked.'}</p>}
+            </>
+          ) : <p>Contribution workflow: Own repository (origin)</p>}
+        </div>
+      )}
+
       {scopeFailure && (
         <div className="mt-4">
           <ForgeScopeFix

@@ -8,6 +8,7 @@ import { Link, MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 const { getInstanceFeatures } = vi.hoisted(() => ({ getInstanceFeatures: vi.fn() }));
 vi.mock('../../services/apiApps.js', () => ({
   getAppWorkTracker: vi.fn(),
+  getAppRepositorySources: vi.fn(),
   updateApp: vi.fn(),
   upgradeAppTls: vi.fn(),
   getDatadogInstances: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
 import {
   getDatadogInstances,
   getAppWorkTracker,
+  getAppRepositorySources,
   updateApp,
   upgradeAppTls,
 } from '../../services/apiApps.js';
@@ -69,6 +71,7 @@ beforeEach(() => {
     forge: 'gh',
     source: 'origin',
   });
+  getAppRepositorySources.mockResolvedValue({ sources: [] });
   updateApp.mockResolvedValue({});
   upgradeAppTls.mockResolvedValue({ helperPath: 'lib/tailscale-https.js', snippet: 'startTls()', certDirHint: '/certs' });
 });
@@ -396,6 +399,26 @@ describe('EditAppDrawer work tracker selector', () => {
     await waitFor(() => expect(updateApp).toHaveBeenCalled());
     expect(updateApp.mock.calls[0][1]).not.toHaveProperty('jira');
     expect(updateApp.mock.calls[0][1]).not.toHaveProperty('datadog');
+  });
+
+  it('selects upstream contribution without mutating ordinary workflow preferences', async () => {
+    getAppRepositorySources.mockResolvedValue({ sources: [{
+      id: 'primary', branch: 'portos-runtime', origin: { fullName: 'owner/fork' },
+      upstream: { fullName: 'org/canonical', branch: 'stable' },
+    }] });
+    renderDrawer({ app: { ...APP, defaultOpenPR: false, defaultPrCompletion: 'draft', useAutoMerge: true } });
+    await openTab('Workflow');
+    const select = screen.getByLabelText('Contribution workflow');
+    expect(select).toHaveValue('origin');
+    fireEvent.change(select, { target: { value: 'upstream' } });
+    expect(await screen.findByText('Current runtime checkout: portos-runtime')).toBeInTheDocument();
+    expect(screen.getByText('Contribution base: org/canonical · stable')).toBeInTheDocument();
+    expect(screen.getByLabelText('Default PR completion')).toHaveValue('leave-open');
+    expect(screen.getByLabelText('Default PR completion')).toBeDisabled();
+    expect(screen.getByLabelText('Use auto-merge')).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(updateApp).toHaveBeenCalled());
+    expect(updateApp.mock.calls[0][1]).toEqual({ contributionMode: 'upstream' });
   });
 
   it('saves the selected default PR completion policy', async () => {

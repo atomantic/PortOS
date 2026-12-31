@@ -383,6 +383,12 @@ describe('domain validation schemas', () => {
   });
 
   describe('appSchema', () => {
+    it('validates explicit contribution mode without overriding an omitted update', () => {
+      expect(appSchema.parse({ name: 'App', repoPath: '/example', contributionMode: 'upstream' }).contributionMode).toBe('upstream');
+      expect(appUpdateSchema.parse({ contributionMode: 'origin' })).toEqual({ contributionMode: 'origin' });
+      expect(appUpdateSchema.parse({ name: 'Changed' })).not.toHaveProperty('contributionMode');
+      expect(appUpdateSchema.safeParse({ contributionMode: 'arbitrary' }).success).toBe(false);
+    });
     it('should validate a minimal app', () => {
       const app = {
         name: 'Test App',

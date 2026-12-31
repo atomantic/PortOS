@@ -178,6 +178,75 @@ export async function resolveRepositoryTopology(repoPath, { verifyWriteAccess = 
   };
 }
 
+// Contribution execution is stricter than display/update topology: only a fresh
+// authenticated GitHub answer can authorize work against a separately owned repo.
+// Never infer ownership from a remote named upstream or reuse stale metadata.
+export async function resolveAppContributionTarget(app, { repoPath = app?.repoPath } = {}) {
+  if (app?.contributionMode == null || app.contributionMode === 'origin') return null;
+  const refuse = (reason) => {
+    throw new ServerError(`Upstream contribution is blocked: ${reason}`, {
+      status: 409, code: 'CONTRIBUTION_TARGET_UNVERIFIED',
+    });
+  };
+  if (app.contributionMode !== 'upstream') refuse('unknown contribution mode.');
+  if (!repoPath || !app.repoPath) refuse('no repository checkout configured.');
+  const origin = await getOriginInfo(repoPath);
+  if (!origin.hasOrigin || !isGithubHost(origin.host) || !origin.fullName) {
+    refuse('configure a GitHub fork as origin.');
+  }
+  const host = githubApiHost(origin.host.toLowerCase());
+  const fullNamePattern = /^[a-z0-9-]+\/(?!\.{1,2}$)[a-z0-9_.-]+$/i;
+  if (!fullNamePattern.test(origin.fullName)) refuse('invalid origin repository identity.');
+  if (repoPath !== app.repoPath) {
+    const registered = await getOriginInfo(app.repoPath);
+    if (!registered?.fullName || githubApiHost(registered.host?.toLowerCase()) !== host
+      || registered.fullName.toLowerCase() !== origin.fullName.toLowerCase()) {
+      refuse('the worktree origin no longer matches the registered app fork.');
+    }
+  }
+  const forge = await resolveForgeForRepo(repoPath, { forgeAccount: app.forgeAccount });
+  const push = await execGitSafe(['remote', 'get-url', '--push', '--all', 'origin'], repoPath, { ignoreExitCode: true });
+  const pushUrls = push.stdout?.trim().split(/\r?\n/).filter(Boolean) || [];
+  const matchesOrigin = (url) => {
+    if (!/^(?:https:\/\/|ssh:\/\/|[a-z0-9._-]+@[^:]+:)/i.test(url)) return false;
+    const target = remoteIdentity(url);
+    return target && target.host.toLowerCase() === host && target.fullName.toLowerCase() === origin.fullName.toLowerCase();
+  };
+  if (push.exitCode !== 0 || push.terminated || !pushUrls.length || !pushUrls.every(matchesOrigin)) {
+    refuse('every origin push URL must point to the verified fork.');
+  }
+  // Use the explicitly selected host even when multiple gh accounts or remotes
+  // are present. Do not include CLI error output (which could contain secrets).
+  const raw = await execGh([
+    'api', ...(host === 'github.com' ? [] : ['--hostname', host]), `repos/${origin.fullName}`, '--jq',
+    '{id: .id, fullName: .full_name, defaultBranch: .default_branch, isFork: .fork, canPush: .permissions.push, '
+      + 'source: (.source | {id, fullName: .full_name, defaultBranch: .default_branch}), '
+      + 'parent: (.parent | {id, fullName: .full_name, defaultBranch: .default_branch})}',
+  ], GH_TIMEOUT_MS, { cwd: repoPath, env: { ...withoutServerSecretsEnv(forge?.env), GH_HOST: host } }).catch(() => null);
+  const metadata = safeJSONParse(raw, null);
+  const valid = (entry) => entry && Number.isSafeInteger(entry.id) && entry.id > 0
+    && typeof entry.fullName === 'string' && fullNamePattern.test(entry.fullName)
+    && isBranchName(entry.defaultBranch);
+  if (!valid(metadata) || metadata.fullName.toLowerCase() !== origin.fullName.toLowerCase()
+    || metadata.isFork !== true || metadata.canPush !== true) {
+    refuse('GitHub must confirm the origin is a writable fork with a known default branch.');
+  }
+  const upstream = metadata.source?.fullName ? metadata.source : metadata.parent;
+  if (!valid(upstream) || upstream.id === metadata.id
+    || upstream.fullName.toLowerCase() === metadata.fullName.toLowerCase()) {
+    refuse('GitHub could not identify the canonical upstream and its default branch.');
+  }
+  const descriptor = (entry, role) => {
+    const [owner, repo] = entry.fullName.split('/');
+    return {
+      role, forge: 'github', fullName: entry.fullName, owner, repo, host,
+      apiHost: host, webHost: host, repoSpec: `${host}/${entry.fullName}`,
+      repositoryId: entry.id, branch: entry.defaultBranch, ref: `refs/heads/${entry.defaultBranch}`,
+    };
+  };
+  return { origin: descriptor(metadata, 'origin'), upstream: descriptor(upstream, 'upstream') };
+}
+
 const forkCompareKey = (repoPath, origin, upstream, branch) => JSON.stringify([
   repoPath, githubApiHost(origin.host), upstream.fullName, origin.fullName, branch,
 ]);
@@ -394,9 +463,12 @@ async function updateWouldRestart(app) {
 
 export async function getManagedAppRepositorySources(app) {
   const descriptors = sourceDescriptors(app);
-  const [inspected, updateRestartsApp] = await Promise.all([
+  const [inspected, updateRestartsApp, contributionTarget] = await Promise.all([
     Promise.all(descriptors.map(inspectCheckout)),
     updateWouldRestart(app),
+    resolveAppContributionTarget(app).then(target => ({ target, error: null }), () => ({
+      target: null, error: 'Contribution targets could not be verified. Check the fork origin, push URL and GitHub account.',
+    })),
   ]);
   const sources = inspected.map((source) => ({ ...source, forkSyncable: isForkSyncable(source) }));
   const primary = sources[0] || null;
@@ -405,6 +477,7 @@ export async function getManagedAppRepositorySources(app) {
   const canChoose = Boolean(primary?.origin?.isFork && originTarget && upstreamTarget);
   return {
     kind: 'managed-app',
+    contribution: { mode: app.contributionMode ?? 'origin', ...contributionTarget },
     checkedAt: new Date().toISOString(),
     // Only what a managed update can actually pull forward: any checkout behind
     // its own origin, plus a fork behind upstream that PortOS is allowed to
