@@ -6,7 +6,7 @@
  */
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { browserSuiteCanRun, resolveTestChrome } from '../../lib/browserSuiteGate.js';
@@ -26,10 +26,12 @@ vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await imp
 }));
 
 const { PATHS } = await import('../../lib/paths.js');
-const { findFfmpeg, probeVideoGeometry } = await import('../../lib/ffmpeg.js');
-const { applyFilmLookFinish } = await import('./filmLookFinish.js');
+const { findFfmpeg, findFfprobe, probeVideoGeometry } = await import('../../lib/ffmpeg.js');
+const { applyFilmLookFinish, _filmLookFinishTestHooks } = await import('./filmLookFinish.js');
 const { titleCodeProblem } = await import('../../lib/film/title/titleDesign.js');
-const { filmLookPreset } = await import('../../lib/film/filmLook.js');
+const { filmLookPreset, filmLookRuntimeSource } = await import('../../lib/film/filmLook.js');
+const { openComposition } = await import('../htmlComposition/browser.js');
+const { encodeComposition } = await import('../htmlComposition/encode.js');
 const ffmpeg = await findFfmpeg();
 const canRun = browserSuiteCanRun('film look finishing pass', { Chrome: chrome, ffmpeg }, { onUnavailable: cleanupTempDataRoots });
 
@@ -38,8 +40,112 @@ const [W, H] = [320, 180];
 const lumaFrame = (path) => execFileSync(ffmpeg, ['-v', 'error', '-i', path, '-vf', 'select=eq(n\\,2)', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 16 * 1024 * 1024 });
 const at = (frame, x, y) => frame[y * W + x];
 
+const indexedWidth = 224;
+const indexedHeight = 112;
+const fps = 24;
+
+function indexedSource(path, frames) {
+  // The bright bar moves one slot per frame over a gray field that also shows the grade.
+  const gray = Buffer.alloc(indexedWidth * indexedHeight * frames, 90);
+  for (let n = 0; n < frames; n++) {
+    for (let y = 0; y < indexedHeight; y++) {
+      const start = (n * indexedHeight + y) * indexedWidth + 12 + n * 5;
+      gray.fill(230, start, start + 4);
+    }
+  }
+  execFileSync(ffmpeg, ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${indexedWidth}x${indexedHeight}`, '-r', String(fps), '-i', 'pipe:0',
+    '-f', 'lavfi', '-i', `sine=frequency=440:duration=${frames / fps}`, '-c:a', 'aac', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+    '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', '-colorspace', 'bt709', '-movflags', '+faststart', '-y', path], { input: gray });
+}
+
+function expectIndexedFrames(path, frames) {
+  const decoded = execFileSync(ffmpeg, ['-v', 'error', '-i', path, '-map', '0:v:0', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+  expect(decoded.length).toBe(frames * indexedWidth * indexedHeight);
+  for (let n = 0; n < frames; n++) {
+    const row = (n * indexedHeight + indexedHeight / 2) * indexedWidth;
+    const slots = Array.from({ length: frames }, (_, i) => decoded[row + 13 + i * 5]);
+    expect(slots.indexOf(Math.max(...slots)), `decoded frame ${n}`).toBe(n);
+  }
+}
+
 describe.skipIf(!canRun)('film look finishing pass with real Chrome and ffmpeg', () => {
   afterAll(cleanupTempDataRoots);
+
+  it.for(['svg', 'gpu'])('encodes the requested %s frames when the probe picture outlives seeked', async (path, { skip }) => {
+    const directory = `indexed-${path}`;
+    const root = join(PATHS.data, directory);
+    await mkdir(join(root, 'media'), { recursive: true });
+    const frames = 27;
+    const offsetSec = 5;
+    const contract = { width: indexedWidth, height: indexedHeight, fps, durationSec: frames / fps };
+    const look = { version: 3, bloom: 0.3 };
+    indexedSource(join(root, 'media', 'source.mp4'), frames);
+    for (const [name, source] of Object.entries(_filmLookFinishTestHooks.filmLookFinishPage({ ...contract, offsetSec, look }))) {
+      await writeFile(join(root, name), source);
+    }
+    const page = await openComposition(directory, { streamMedia: true, ownedBrowser: true, initScripts: [filmLookRuntimeSource(look)] });
+    try {
+      if (path === 'gpu') {
+        const switched = await page.evaluate('globalThis.__portosFilmLookFinish.useGpu(true)');
+        if (!switched.on) skip(switched.error);
+      }
+      await page.evaluate(`globalThis.portosComposition.seek(${offsetSec + 13 / fps})`);
+      await page.evaluate(`globalThis.portosComposition.seek(${offsetSec + 14 / fps})`);
+      // Hold the actual rewind across seeked and the former grace deadline. If
+      // seek resolves early, the encoder gets the real probe pixels at frame 0.
+      await page.evaluate(`(() => {
+        const composition = globalThis.portosComposition;
+        const seek = composition.seek.bind(composition);
+        const video = document.getElementById('source');
+        const { get: getTime, set: setTime } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+        const schedule = globalThis.setTimeout;
+        composition.seek = async time => {
+          composition.seek = seek;
+          let rewind;
+          Object.defineProperty(video, 'currentTime', { configurable: true, get: getTime, set(target) {
+            rewind = () => setTime.call(video, target);
+            video.dispatchEvent(new Event('seeked'));
+          } });
+          globalThis.setTimeout = (fn, ms, ...args) => schedule(fn, ms === 1000 ? 0 : ms, ...args);
+          let resolved = false;
+          const result = seek(time).then(value => { resolved = true; return value; });
+          await Promise.resolve();
+          await new Promise(resolve => schedule(resolve, 0));
+          globalThis.setTimeout = schedule;
+          delete video.currentTime;
+          if (!resolved) rewind();
+          return result;
+        };
+      })()`);
+      const output = join(PATHS.data, `rewound-${path}.mp4`);
+      const result = await encodeComposition(page, contract, output, { offsetSec });
+      expect(result.timing[`${path}Frames`]).toBe(frames);
+      expectIndexedFrames(output, frames);
+    } finally {
+      await page.close({ verify: true });
+    }
+  }, 90000);
+
+  it('joins graded windows in frame order and retains the source audio packets and timing', async () => {
+    await mkdir(PATHS.data, { recursive: true });
+    const path = join(PATHS.data, 'indexed-windows.mp4');
+    const frames = 35;
+    const offsetSec = 5;
+    indexedSource(path, frames);
+    const ffprobe = await findFfprobe();
+    const audioPackets = () => execFileSync(ffprobe, ['-v', 'error', '-select_streams', 'a:0', '-show_packets',
+      '-show_data_hash', 'sha256', '-show_entries', 'packet=pts_time,dts_time,duration_time,data_hash', '-of', 'json', path]).toString();
+    const before = audioPackets();
+    expect(JSON.parse(before).packets.length).toBeGreaterThan(0);
+    const project = {
+      filmLook: { version: 2, vignette: 0.2 },
+      scenes: [{ startSec: offsetSec + 4 / fps, endSec: offsetSec + 31 / fps, filmLook: { version: 3, bloom: 0.3 } }],
+    };
+    expect(await applyFilmLookFinish({ project, shotLooks: true, path, jobId: 'indexed-windows', offsetSec, workers: 1 })).toBe(true);
+    expectIndexedFrames(path, frames);
+    expect(await probeVideoGeometry(path)).toMatchObject({ fps, numFrames: frames });
+    expect(audioPackets()).toBe(before);
+  }, 90000);
 
   // Rendered boundary regression: the second shot alone changes, surrounding
   // frames retain the base look, and every window paints the steady card above it.
