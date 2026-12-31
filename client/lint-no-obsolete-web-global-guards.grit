@@ -4,8 +4,9 @@ language js
 // (`performance`, `Blob`, `URL`, `FormData`, `CustomEvent`, `CSS`) in client
 // production source.
 //
-// Modern browsers, Happy DOM 21+, and Node 24+ always provide these globals,
-// so `typeof` guards on the bare global leave dead fallback branches and
+// Supported browsers and Happy DOM 21+ always provide all 6 globals (bare
+// Node 24+ provides the first five; `CSS` is DOM-only), so `typeof` guards on
+// the bare global in client production code leave dead fallback branches and
 // inconsistent Web API usage.
 //
 // Matches `typeof <global>` (and parenthesized `typeof (<global>)`) only when
