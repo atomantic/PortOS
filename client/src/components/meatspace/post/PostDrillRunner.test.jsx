@@ -677,4 +677,54 @@ describe('PostDrillRunner Element Flash (self-paced)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(acknowledgeAnswer).toHaveBeenCalledTimes(1);
   });
+
+  it('lets Enter activate focused Finish and save on verdict and preview screens while keeping neutral-focus Enter advance', () => {
+    const acknowledgeAnswer = vi.fn();
+    const finishEarly = vi.fn();
+    const { rerender } = render(<PostDrillRunner session={session({
+      lastAnswer: { prompt: 'Hydrogen', expected: 'H', answered: 'He', correct: false, element: 'H' },
+      answers: [{ prompt: 'Hydrogen', expected: 'H', answered: 'He', correct: false }],
+      acknowledgeAnswer,
+      finishEarly,
+    })} />);
+
+    const verdictFinishBtn = screen.getByRole('button', { name: 'Finish and save' });
+    verdictFinishBtn.focus();
+    const btnEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    verdictFinishBtn.dispatchEvent(btnEvent);
+    expect(acknowledgeAnswer).not.toHaveBeenCalled();
+    expect(btnEvent.defaultPrevented).toBe(false);
+
+    // Neutral focus on the verdict container still advances on Enter.
+    const verdictRegion = screen.getByRole('status');
+    verdictRegion.focus();
+    fireEvent.keyDown(verdictRegion, { key: 'Enter' });
+    expect(acknowledgeAnswer).toHaveBeenCalledTimes(1);
+
+    // New-card preview screen: Enter on focused Finish and save does not dismiss preview,
+    // while Enter on the neutral preview container dismisses it to reveal the recall input.
+    rerender(<PostDrillRunner session={session({
+      currentDrill: {
+        type: 'learn-cards',
+        selfPaced: true,
+        timeLimitSec: 90,
+        questions: [
+          { cardId: 'hola', prompt: 'Hello', expected: 'Hola', isNew: true },
+        ],
+      },
+      answers: [{ prompt: 'Hydrogen', expected: 'H', answered: 'He', correct: false }],
+      lastAnswer: null,
+      finishEarly,
+    })} />);
+
+    const previewFinishBtn = screen.getByRole('button', { name: 'Finish and save' });
+    previewFinishBtn.focus();
+    const previewBtnEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    previewFinishBtn.dispatchEvent(previewBtnEvent);
+    expect(previewBtnEvent.defaultPrevented).toBe(false);
+    expect(screen.getByText('New card')).toBeInTheDocument();
+
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(screen.queryByText('New card')).not.toBeInTheDocument();
+  });
 });

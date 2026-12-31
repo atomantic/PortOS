@@ -955,6 +955,35 @@ describe('MemoryPractice on a track\'s lyrics', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
   });
+
+  it('lets Enter reach focused Back and Finish & save buttons on verdicts while advancing from neutral focus', () => {
+    const onExitMode = vi.fn();
+    show({ mode: 'sequence', onExitMode });
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'rain on slate' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+
+    const backBtn = screen.getByRole('button', { name: 'Back' });
+    backBtn.focus();
+    const backKey = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    backBtn.dispatchEvent(backKey);
+    expect(backKey.defaultPrevented).toBe(false);
+    expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
+
+    const finishBtn = screen.getByRole('button', { name: 'Finish & save' });
+    finishBtn.focus();
+    const finishKey = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    finishBtn.dispatchEvent(finishKey);
+    expect(finishKey.defaultPrevented).toBe(false);
+    expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
+
+    // Neutral focus on the verdict container still advances on Enter.
+    const verdict = screen.getByRole('status');
+    verdict.focus();
+    fireEvent.keyDown(verdict, { key: 'Enter' });
+    expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Your answer')).toBeInTheDocument();
+  });
 });
 
 describe('ChunkMasteryOverview windowed accuracy', () => {

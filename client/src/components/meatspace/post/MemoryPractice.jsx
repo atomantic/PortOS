@@ -203,19 +203,22 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
 
   // The answer field unmounts on submit; hand focus to the verdict region (a non-button, so the still-down Enter cannot activate Next) and let a second Enter advance.
   const answerAdvance = { spaced: advanceSpaced, sequence: nextSequenceQuestion, 'fill-blank': nextFillBlank }[mode];
+  const hasAnswerAdvance = Boolean(answerAdvance);
+  const answerAdvanceRef = useRef(answerAdvance);
+  answerAdvanceRef.current = answerAdvance;
   useEffect(() => {
     if (showResult) verdictRef.current?.focus();
   }, [showResult]);
   useEffect(() => {
-    if (!showResult || !answerAdvance) return undefined;
+    if (!showResult || !hasAnswerAdvance) return undefined;
     const onKey = (e) => {
       if (e.key !== 'Enter' || shouldIgnoreGlobalKey(e)) return;
       e.preventDefault();
-      answerAdvance();
+      answerAdvanceRef.current?.();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [showResult, hasAnswerAdvance]);
 
   // Drive terminal transitions from an effect, never during render. The render
   // fallbacks below (chunk exhausted, line exhausted, sequence exhausted) return null
