@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../instanceIdentity.js', () => ({ getInstanceId: vi.fn(async () => 'fixture-instance') }));
+
 const execGhMock = vi.fn();
 const ensureForgeReachableMock = vi.fn();
 vi.mock('../github/github.js', () => ({
@@ -231,6 +233,63 @@ it('never skips missing CI on an allowlisted external PR, even after two observa
   });
   expect(outcome.kind).toBe('hold');
   expect(mergePrMock).not.toHaveBeenCalled();
+});
+
+describe('explicit outside repair merge gate', () => {
+  const head = 'a'.repeat(40);
+  const base = 'b'.repeat(40);
+  const ctx = { host: 'github.com', repoFullName: 'o/r', repoSpec: 'github.com/o/r', cwd: APP.repoPath, env: {} };
+  const setup = (patch = {}, approvalPatch = {}, prPatch = {}) => {
+    const createdAt = new Date(Date.now() - 10_000).toISOString();
+    const repair = { id: 'repair-1', ownerInstanceId: 'fixture-instance', number: 7, head, status: 'awaiting-review', createdAt, expectedChecks: ['CI'], ...patch };
+    const app = { ...APP, issueWatcherState: { repairResolutions: [repair] } };
+    apps.set(APP.id, app);
+    const pr = { ...pullRequest(), headRefOid: head, baseRefOid: base, baseRefName: 'main', isDraft: false,
+      state: 'OPEN', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', reviewDecision: 'APPROVED',
+      statusCheckRollup: [{ name: 'CI', conclusion: 'SUCCESS' }], ...prPatch };
+    const approval = { number: 7, headSha: head, repairRunId: repair.id, reviewedAt: new Date().toISOString(), ciPolicy: 'skippable', ...approvalPatch };
+    const advance = () => advanceApprovedPullRequest({ app, ctx, pr, approval, source: 'queued', recheck: async () => true });
+    return { app, pr, advance };
+  };
+  it.each([{ status: 'held' }, { createdAt: '2025-01-01T00:00:00Z' }, { status: 'publishing' }, { ownerInstanceId: 'other-instance' }])('does not merge a held, expired or publishing authorization (%j)', async patch => {
+    execGhMock.mockClear();
+    const { advance } = setup(patch);
+    expect((await advance()).kind).toBe('hold');
+    expect(execGhMock).not.toHaveBeenCalled();
+  });
+  it.each([{ reviewedAt: undefined }, { reviewedAt: '2025-01-01T00:00:00Z' }, { repairRunId: 'previous-run' }])('cannot reuse missing or stale approvals (%j)', async patch => {
+    execGhMock.mockClear();
+    const { advance } = setup({}, patch);
+    expect((await advance()).kind).toBe('hold');
+    expect(execGhMock).not.toHaveBeenCalled();
+  });
+  it.each([{ statusCheckRollup: [{ name: 'other', conclusion: 'SUCCESS' }] }, { statusCheckRollup: [{ name: 'CI', conclusion: 'SKIPPED' }] }])('does not treat missing expected or skipped checks as passing (%j)', async ({ statusCheckRollup }) => {
+    execGhMock.mockClear();
+    const { advance } = setup({}, {}, { statusCheckRollup });
+    expect((await advance()).kind).toBe('hold');
+    expect(execGhMock).not.toHaveBeenCalled();
+  });
+  it.each(['thread', 'advanced-base', 'merge'])('requires unresolved threads clear and actual default ref current before standard remote merge (%s)', async mode => {
+    const { advance, pr } = setup();
+    let merged = false;
+    execGhMock.mockClear();
+    execGhMock.mockImplementation(async args => {
+      if (args.includes('graphql')) return JSON.stringify({ data: { repository: { nameWithOwner: 'o/r', pullRequest: { number: 7, headRefOid: head,
+        reviewThreads: { pageInfo: { hasNextPage: false }, nodes: mode === 'thread' ? [{ id: 'thread', isResolved: false,
+          path: 'src.js', comments: { pageInfo: { hasNextPage: false }, nodes: [{ body: 'Address the concern' }] } }] : [] } } } } });
+      if (args.some(arg => arg.includes('/reviews?'))) return '[]';
+      if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify({ ...pr, state: merged ? 'MERGED' : 'OPEN' });
+      if (args.includes('repos/o/r')) return JSON.stringify({ default_branch: 'main' });
+      if (args.some(arg => arg.includes('/git/ref/heads/main'))) return JSON.stringify({ ref: 'refs/heads/main', object: { type: 'commit', sha: mode === 'advanced-base' ? 'c'.repeat(40) : base } });
+      if (args[0] === 'pr' && args[1] === 'merge') { merged = true; return ''; }
+      throw new Error('Unexpected mocked forge operation');
+    });
+    const result = await advance();
+    expect(result.kind).toBe(mode === 'merge' ? 'merged' : 'hold');
+    const merge = execGhMock.mock.calls.find(([args]) => args[0] === 'pr' && args[1] === 'merge');
+    if (mode === 'merge') expect(merge[0]).toEqual(['pr', 'merge', '7', '--repo', 'github.com/o/r', '--merge', '--match-head-commit', head]);
+    else expect(merge).toBeUndefined();
+  });
 });
 
 describe('processTaskOutput', () => {

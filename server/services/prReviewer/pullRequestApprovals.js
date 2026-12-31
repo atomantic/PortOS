@@ -1,4 +1,9 @@
 /** Recheck screened pull requests and advance fresh and previously queued approvals through CI, rebase, and merge. */
+import { getInstanceId } from '../instanceIdentity.js';
+import { collectRepairFeedback } from '../prRepairEvidence.js';
+import { mergeGithubPullRequest } from '../appPullRequestMerge.js';
+import { execGh } from '../github/github.js';
+import { repairResolutionFor, ACTIVE_REPAIR_STATUSES, REPAIR_MAX_AGE_MS } from '../prRepairResolutionState.js';
 import { createConcurrencyGate } from '../../lib/concurrencyGate.js';
 import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
@@ -192,6 +197,12 @@ async function evaluatePendingApproval({ app, ctx, approval, initialHandbackLedg
     if (pr.headRefOid !== currentApproval.headSha) {
       return { remainingEntry: null, drop: { number: pr.number, reason: 'a new head commit replaced the approved one' }, tracker };
     }
+    const repair = repairResolutionFor(app, pr.number);
+    if (repair?.head === pr.headRefOid && ACTIVE_REPAIR_STATUSES.has(repair.status)
+      && (currentApproval.repairRunId !== repair.id || !Number.isFinite(Date.parse(currentApproval.reviewedAt || ''))
+        || Date.parse(currentApproval.reviewedAt) < Date.parse(repair.createdAt))) {
+      return { remainingEntry: null, drop: { number: pr.number, reason: 'an explicit repair resolution requires a fresh approval' }, tracker };
+    }
     const approvedDiff = await readDiffGuarded(ctx, pr.number);
     // A failed read says nothing about the content, so it cannot discard the approval.
     if (approvedDiff === null) {
@@ -351,6 +362,14 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
   const hold = async (reason, patch) => (policy.dropStale && !await recheck() ? DROPPED : held(reason, patch));
   const refused = (reason, patch) => (policy.dropStale ? DROPPED : held(reason, patch));
 
+  const repair = repairResolutionFor(app, pr.number);
+  const repairingHead = repair?.head === pr.headRefOid;
+  if (repairingHead) {
+    approval = { ...approval, ciPolicy: 'required', rebaseRequired: false };
+    if (repair.status !== 'awaiting-review' || repair.ownerInstanceId !== await getInstanceId().catch(() => null) || !Number.isFinite(Date.parse(repair.createdAt)) || Date.now() - Date.parse(repair.createdAt) > REPAIR_MAX_AGE_MS
+      || approval.repairRunId !== repair.id || !Number.isFinite(Date.parse(approval.reviewedAt || ''))
+      || Date.parse(approval.reviewedAt) < Date.parse(repair.createdAt)) return held('the repair authorization or fresh exact-head review is not current');
+  }
   const listedAuthor = approval.eligibilityFacts?.operatorListedAuthor === true;
   const releaseHeldRuns = async () => {
     if (listedAuthor && !await recheck()) return false;
@@ -395,9 +414,55 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
     && checkRollup.length === 0
     && approval.noChecksObserved === true;
   const ciHold = { ...policy.ciHoldPatch, noChecksObserved: approval.noChecksObserved === true || checkRollup.length === 0 };
+  if (repairingHead && checks === 'green') {
+    const byName = new Map(checkRollup.map(check => [check.name || check.context, String(check.conclusion || check.state || '').toUpperCase()]));
+    // An explicit repair cannot waive a prior check or infer skipped/neutral
+    // means intentional. Hold until all observed expected checks report success.
+    if (pr.isDraft !== false || pr.mergeStateStatus !== 'CLEAN' || ['CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(pr.reviewDecision)
+      || [...byName.values()].some(status => status !== 'SUCCESS') || (repair.expectedChecks || []).some(name => byName.get(name) !== 'SUCCESS')) {
+      return hold('the repaired PR still has unresolved review/merge gates or missing/non-success hosted checks', ciHold);
+    }
+  }
   if ((checks === 'green' || maySkipEmptyChecks) && pr.mergeable === 'MERGEABLE') {
     const mergeOutcome = await serializeRepoMutation(async () => {
       if (!await recheck()) return refused('CI or mergeability did not settle', ciHold);
+      if (repairingHead) {
+        // Re-read all review discussions immediately before the standard,
+        // remote-only merge. A stale/outdated unresolved thread is still open.
+        const [owner, repo] = ctx.repoFullName.split('/');
+        const feedback = await collectRepairFeedback({ runGh: args => execGh(args, undefined, { cwd: ctx.cwd, env: ctx.env, maxOutputBytes: 512_000 }),
+          parsed: { host: ctx.host, owner, repo }, repo: ctx.repoFullName, number: pr.number, head: pr.headRefOid, required: false }).catch(() => null);
+        if (!feedback || feedback.length) {
+          const message = feedback ? 'Waiting for unresolved reviewer discussions to be resolved or acknowledged; no review was dismissed.' : 'Review-thread evidence is unavailable; merge held.';
+          await persistState(app.id, state => ({ repairResolutions: (state.repairResolutions || []).map(entry => entry.id === repair.id && entry.head === pr.headRefOid && entry.status === 'awaiting-review' ? { ...entry, message } : entry) })).catch(() => {});
+          return held('unresolved review discussions or unavailable review-thread evidence', ciHold);
+        }
+        const latest = await readPullRequestGuarded(ctx, pr.number);
+        if (!latest || latest.headRefOid !== pr.headRefOid || latest.baseRefOid !== pr.baseRefOid || latest.state !== 'OPEN'
+          || latest.isDraft !== false || latest.mergeable !== 'MERGEABLE' || latest.mergeStateStatus !== 'CLEAN'
+          || ['CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(latest.reviewDecision)
+          || JSON.stringify(latest.statusCheckRollup) !== JSON.stringify(pr.statusCheckRollup)) {
+          return held('the exact repair merge evidence changed', ciHold);
+        }
+        // GitHub's PR baseRefOid can lag the actual branch. Verify the actual
+        // default ref as well; the standard merge command still honors the
+        // forge's branch protection and exact-head lease.
+        const encodeBranch = branch => branch.split('/').map(encodeURIComponent).join('/');
+        const repoInfo = await runJson(apiArgs(ctx, `repos/${ctx.repoFullName}`), ctx);
+        if (repoInfo?.default_branch !== latest.baseRefName) return held('the default branch could not be verified', ciHold);
+        const ref = await runJson(apiArgs(ctx, `repos/${ctx.repoFullName}/git/ref/heads/${encodeBranch(latest.baseRefName)}`), ctx);
+        if (ref?.ref !== `refs/heads/${latest.baseRefName}` || ref.object?.type !== 'commit' || ref.object.sha !== latest.baseRefOid) return held('the actual default branch advanced; recheck the repaired PR', ciHold);
+        const latestApp = await getAppById(app.id);
+        const authorization = repairResolutionFor(latestApp, pr.number);
+        if (authorization?.id !== repair.id || authorization.head !== latest.headRefOid || authorization.status !== 'awaiting-review'
+          || Date.now() - Date.parse(authorization.createdAt) > REPAIR_MAX_AGE_MS || latestApp.repoPath !== app.repoPath || latestApp.forgeAccount !== app.forgeAccount) {
+          return held('the repair authorization changed before merge', ciHold);
+        }
+        await mergeGithubPullRequest({ number: pr.number, headSha: pr.headRefOid }, { repoSpec: ctx.repoSpec, cwd: ctx.cwd, env: ctx.env, method: 'merge', deleteBranch: false }).catch(() => null);
+        const receipt = await readPullRequestGuarded(ctx, pr.number);
+        if (receipt?.state === 'MERGED' && receipt.headRefOid === pr.headRefOid) return { kind: 'merged' };
+        return held('GitHub has not confirmed the exact-head merge', ciHold);
+      }
       const merged = await mergePR(app.repoPath, approval.number, { expectedHeadSha: approval.headSha, forgeAccount: app.forgeAccount || null }).catch(() => ({ success: false }));
       if (merged.success) return { kind: 'merged' };
       return null;

@@ -95,7 +95,7 @@ export function reviewActionFor(pullRequest, tasks, requests, appId) {
  * when a run for this request is already in flight, else `{ duplicate: false,
  * request }`. Throws a ServerError with a status the route returns as is.
  */
-export async function queueTargetedPrReview(app, number, { provider, model, effort, origin } = {}) {
+export async function queueTargetedPrReview(app, number, { provider, model, effort, origin, expectedHeadSha } = {}) {
   const target = await listExternalOpenPullRequests(app);
   if (!target.ok) {
     throw new ServerError('Could not read the reviewable pull requests for this app', {
@@ -121,6 +121,10 @@ export async function queueTargetedPrReview(app, number, { provider, model, effo
     );
   }
 
+  if (expectedHeadSha && pullRequest.headRefOid !== expectedHeadSha) {
+    throw new ServerError('The repaired PR head changed before its new review could be queued.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
+  }
+
   const [tasks, requests] = await Promise.all([readActiveTasks(), readPendingOnDemandRequests()]);
   // Fail CLOSED on unreadable task or on-demand state: `reviewActionFor` reads
   // either as "no run in flight", so queueing anyway would spend a second
@@ -136,6 +140,7 @@ export async function queueTargetedPrReview(app, number, { provider, model, effo
 
   const request = await triggerOnDemandTask(PR_REVIEWER_TASK_TYPE, app.id, {
     targetPullRequest: number,
+    ...(expectedHeadSha ? { expectedHeadSha } : {}),
     provider,
     model,
     effort,

@@ -1,4 +1,5 @@
 /** Validate the PR reviewer's decisions against their screened revisions, apply forge actions, and record their results. */
+import { repairResolutionRequiresCi, repairResolutionFor } from '../prRepairResolutionState.js';
 import { detectDeterministicModelAbuseSignals } from '../../lib/modelAbuseGuard.js';
 import { renderFinding, renderReviewBody, reviewReportText } from '../../lib/prReviewReport.js';
 import { PR_HANDBACK, PR_REVIEW_OUTCOME } from '../../lib/prHandbackPolicy.js';
@@ -80,16 +81,18 @@ function hasUnsafeGeneratedOutput(payload) {
 }
 
 /** The ledger entry a fresh APPROVE hands to `advanceApprovedPullRequest`. */
-function approvalRecordFor(pr, target, decision) {
+function approvalRecordFor(pr, target, decision, app, repairReview) {
+  const repair = repairResolutionFor(app, pr.number);
   return {
+    ...(repair?.head === pr.headRefOid && repairReview?.id === repair.id && repairReview.head === pr.headRefOid ? { repairRunId: repair.id } : {}),
     number: pr.number,
     headSha: pr.headRefOid,
     contentFingerprint: target.contentFingerprint,
     authorLogin: target.authorLogin,
     eligibilityFacts: target.eligibilityFacts,
     url: pr.url,
-    ciPolicy: target.eligibilityFacts?.operatorListedAuthor ? 'required' : decision.ciPolicy,
-    rebaseRequired: decision.rebaseRequired,
+    ciPolicy: target.eligibilityFacts?.operatorListedAuthor || repairResolutionRequiresCi(app, pr.number, pr.headRefOid) ? 'required' : decision.ciPolicy,
+    rebaseRequired: repairResolutionRequiresCi(app, pr.number, pr.headRefOid) ? false : decision.rebaseRequired,
     reviewedAt: new Date().toISOString(),
     ticks: 0,
   };
@@ -220,7 +223,7 @@ function coversExpectedPullRequests(payload, expectedPullRequests) {
 /**
  * Verify, review and (when approved) land one PR decision, recording its approval disposition.
  */
-async function reviewScreenedPullRequest({ app, ctx, raw, expectedPullRequests, drops, handbacks, approvalChanges, requireEligibilityFacts, toolFreeReview }) {
+async function reviewScreenedPullRequest({ app, ctx, raw, expectedPullRequests, drops, handbacks, approvalChanges, requireEligibilityFacts, toolFreeReview, repairReview }) {
   let verified = await verifyScreenedPullRequest(ctx, raw, expectedPullRequests, toolFreeReview);
   if (verified.retryFresh) {
     // A check or base can settle during local screening. Re-read and screen
@@ -273,7 +276,7 @@ async function reviewScreenedPullRequest({ app, ctx, raw, expectedPullRequests, 
   }
   const landing = await advanceApprovedPullRequest({
     app, ctx, pr, handbacks, source: 'fresh',
-    approval: approvalRecordFor(pr, target, decision),
+    approval: approvalRecordFor(pr, target, decision, app, repairReview),
     recheck: eligibilityStillCurrent,
   });
   if (landing.kind === 'hold') approvalChanges.set(pr.number, landing.approval);
@@ -314,6 +317,7 @@ export async function processTaskOutput({ appId, success, payload, task, require
   for (const raw of payload.pullRequests) {
     const step = await reviewScreenedPullRequest({
       app, ctx, raw, expectedPullRequests, drops, handbacks, approvalChanges, requireEligibilityFacts, toolFreeReview,
+      repairReview: { id: task.metadata.repairResolutionId, head: task.metadata.repairExpectedHeadSha },
     });
     if (step.reviewed) reviewed += 1;
     if (step.handedBack) handedBack += 1;

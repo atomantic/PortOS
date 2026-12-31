@@ -47,6 +47,8 @@ vi.mock('../../../services/apiApps.js', () => ({
   getAppPullRequests: vi.fn(),
   resolveAppPullRequest: vi.fn(),
   proposeAppPullRequestRepair: vi.fn(),
+  startAppPullRequestResolution: vi.fn(),
+  getAppPullRequestResolution: vi.fn(),
   applyAppPullRequestRepair: vi.fn(),
   reviewAppPullRequest: vi.fn(),
   doReviewAppPullRequest: vi.fn(),
@@ -69,6 +71,7 @@ import {
   getAppPullRequests,
   resolveAppPullRequest,
   proposeAppPullRequestRepair,
+  startAppPullRequestResolution,
   applyAppPullRequestRepair,
   reviewAppPullRequest,
   doReviewAppPullRequest,
@@ -553,12 +556,23 @@ describe('PullRequestsTab', () => {
       verification: 'Run the save test',
     });
     await renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Resolve with agent' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview repair proposal' }));
     expect(await screen.findByText('The save test expects a different path.')).toBeInTheDocument();
     expect(screen.getByText('test/save.js')).toBeInTheDocument();
     expect(proposeAppPullRequestRepair).toHaveBeenCalledWith('app-1', 17, expect.objectContaining({ expectedHeadSha: PULL_REQUEST.headSha }));
     expect(resolveAppPullRequest).not.toHaveBeenCalled();
     expect(mergeAppPullRequest).not.toHaveBeenCalled();
+  });
+
+  it('starts the durable screened repair by default and shows its persisted status', async () => {
+    getAppPullRequests.mockResolvedValue(okPayload([{ ...PULL_REQUEST, isCrossRepository: true, resolveEligible: false, repairProposalEligible: true, checks: [{ name: 'CI', status: 'FAILURE' }] }]));
+    startAppPullRequestResolution.mockResolvedValue({ id: 'repair-run', status: 'queued', active: true, message: 'Queued screened repair.' });
+    await renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Resolve with agent' }));
+    expect(await screen.findByText(/Queued screened repair/)).toBeInTheDocument();
+    expect(startAppPullRequestResolution).toHaveBeenCalledWith('app-1', 17, expect.objectContaining({ expectedHeadSha: PULL_REQUEST.headSha }));
+    expect(proposeAppPullRequestRepair).not.toHaveBeenCalled();
+    expect(applyAppPullRequestRepair).not.toHaveBeenCalled();
   });
 
   it('requires a separate explicit confirmation to publish a complete patch, without merge', async () => {
@@ -572,7 +586,7 @@ describe('PullRequestsTab', () => {
     });
     applyAppPullRequestRepair.mockResolvedValue({ applied: true, commit: 'b'.repeat(40), pullRequestCurrent: true });
     await renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Resolve with agent' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview repair proposal' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Apply verified patch' }));
     expect(screen.getByText(/Commit the complete patch to contributor\/widget\/fix/)).toBeInTheDocument();
     expect(applyAppPullRequestRepair).not.toHaveBeenCalled();

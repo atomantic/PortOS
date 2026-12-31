@@ -49,6 +49,8 @@ import { getOnDemandRequests, triggerOnDemandTask } from '../../services/taskSch
 import { spawnPrDoReviewTask } from '../../services/prDoReviewTask.js';
 import { proposePrRepair } from '../../services/prRepairProposal.js';
 import { applyPrRepairProposal } from '../../services/prRepairPublication.js';
+import { startPrRepairResolution } from '../../services/prRepairResolution.js';
+vi.mock('../../services/prRepairResolution.js', () => ({ startPrRepairResolution: vi.fn() }));
 vi.mock('../../services/prRepairPublication.js', async importOriginal => ({ ...(await importOriginal()), applyPrRepairProposal: vi.fn() }));
 vi.mock('../../services/prRepairProposal.js', async importOriginal => ({ ...(await importOriginal()), proposePrRepair: vi.fn() }));
 import { resetPrReviewerTargetScopeCache } from '../../services/prReviewer/scopeCache.js';
@@ -163,6 +165,21 @@ describe('app pull-request routes', () => {
     const stale = await request(app).post('/api/apps/app-001/pull-requests/17/repair-proposal').send({ expectedHeadSha: 'b'.repeat(40) });
     expect(stale.status).toBe(409);
     expect(proposePrRepair).toHaveBeenCalledTimes(1);
+  });
+
+  it('queues explicit scoped screened resolution instead of using the trusted host agent', async () => {
+    const fork = { ...PULL_REQUEST, isCrossRepository: true, maintainerCanModify: true, forkHead: FORK_HEAD,
+      reviewDecision: 'APPROVED', checks: [{ name: 'CI', status: 'FAILURE' }] };
+    listAppPullRequests.mockResolvedValue({ ...listResult(), pullRequests: [fork] });
+    startPrRepairResolution.mockResolvedValue({ id: 'repair-run', status: 'queued', active: true });
+    const response = await request(app).post('/api/apps/app-001/pull-requests/17/repair-resolution').send({ expectedHeadSha: fork.headSha });
+    expect(response.status).toBe(202);
+    expect(startPrRepairResolution).toHaveBeenCalledWith(expect.objectContaining({ app: APP, pullRequest: fork, expectedHeadSha: fork.headSha }));
+    expect(spawnReviewLoopFollowUp).not.toHaveBeenCalled();
+    expect(mergeAppPullRequest).not.toHaveBeenCalled();
+    const stale = await request(app).post('/api/apps/app-001/pull-requests/17/repair-resolution').send({ expectedHeadSha: 'b'.repeat(40) });
+    expect(stale.status).toBe(409);
+    expect(startPrRepairResolution).toHaveBeenCalledTimes(1);
   });
 
   it('accepts only a server-held proposal confirmation, never client-supplied patch bytes', async () => {

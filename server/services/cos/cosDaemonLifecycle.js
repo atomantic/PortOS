@@ -228,6 +228,10 @@ async function bootDaemon(state) {
       }
       const { sweepPendingApprovals } = await import('../prReviewer/approvalSweep.js');
       await sweepPendingApprovals().catch(err => console.warn(`⚠️ Pending review approval sweep failed: ${err.message}`));
+      const { sweepPrRepairResolutions } = await import('../prRepairResolution.js');
+      // Repair cognition can take minutes. Do not hold up the merge drain; its
+      // own singleflight and persisted publishing checkpoint handle overlap.
+      void sweepPrRepairResolutions().catch(() => console.warn('⚠️ Outside PR repair sweep could not complete'));
       // A pull request can also merge elsewhere, by hand or by the forge.
       await resumeDeferredCompletions({ mergedOnly: true })
         .catch(err => console.warn(`⚠️ Completion cleanup after a merge deferred: ${err.message}`));

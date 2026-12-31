@@ -407,7 +407,7 @@ export async function recordCleanInputBaseline(taskType, appId, head) {
  */
 export async function triggerOnDemandTask(taskType, appId = null, {
   emit = true, origin = ON_DEMAND_ORIGINS.USER, targetPullRequest = null, burn = null,
-  provider = null, model = null, effort = null, executionOptions, targetModels = null,
+  provider = null, model = null, effort = null, executionOptions, targetModels = null, expectedHeadSha = null,
 } = {}) {
   taskType = auditDomainFor(taskType);
   // A targeted run names ONE open PR/MR instead of letting the task pick from
@@ -415,6 +415,9 @@ export async function triggerOnDemandTask(taskType, appId = null, {
   // and validated here so a bad value can't reach the generator's forge filter.
   const requested = Number(targetPullRequest);
   const scopedPullRequest = Number.isInteger(requested) && requested > 0 ? requested : null;
+  if (expectedHeadSha != null && (taskType !== 'pr-reviewer' || !scopedPullRequest || !/^[a-f0-9]{40}$/.test(expectedHeadSha))) {
+    return { error: 'A pinned review head requires a valid scoped PR review' };
+  }
   // Step provenance rides ON the request because acceptance is asynchronous —
   // an on-demand engine generates the task minutes later and stamps these keys
   // onto it (lib/scheduledStepOrigin.js). Refused BEFORE the schedule write rather
@@ -481,6 +484,7 @@ export async function triggerOnDemandTask(taskType, appId = null, {
       origin,
       requestedAt: new Date().toISOString(),
       ...(scopedPullRequest ? { targetPullRequest: scopedPullRequest } : {}),
+      ...(expectedHeadSha ? { expectedHeadSha } : {}),
       ...(burnProvenance ? { burn: burnProvenance } : {}),
       ...(providerOverride ? { providerOverride } : {}),
       ...(Array.isArray(targetModels) && targetModels.length > 0 ? { targetModels } : {})

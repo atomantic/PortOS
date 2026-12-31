@@ -873,6 +873,7 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
     const prepared = await prepareManagedAppImprovementTask(nextType, app, state, {
       ignoreTaskId,
       targetPullRequest,
+      ...(stolenRequest?.expectedHeadSha ? { expectedHeadSha: stolenRequest.expectedHeadSha } : {}),
       onDemand: selectionReason === 'on-demand',
       onDemandOrigin: stolenRequest?.origin ?? null,
       runOverrides: stolenRunOverrides,

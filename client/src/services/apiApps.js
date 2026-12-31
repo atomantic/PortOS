@@ -150,6 +150,13 @@ export const resolveAppPullRequest = (id, number, settings = {}, options = {}) =
     silent: true,
     ...options,
   });
+// Durable operator-authorized screened repair and fresh review/CI handoff.
+export const startAppPullRequestResolution = (id, number, settings, options = {}) =>
+  request(`/apps/${enc(id)}/pull-requests/${encodeURIComponent(number)}/repair-resolution`, {
+    method: 'POST', body: JSON.stringify(settings), silent: true, ...options,
+  });
+export const getAppPullRequestResolution = (id, number, options = {}) =>
+  request(`/apps/${enc(id)}/pull-requests/${encodeURIComponent(number)}/repair-resolution`, { silent: true, ...options });
 // Read-only exact-head proposal for an outside contribution. No branch mutation or merge.
 export const proposeAppPullRequestRepair = (id, number, settings, options = {}) =>
   request(`/apps/${enc(id)}/pull-requests/${encodeURIComponent(number)}/repair-proposal`, {

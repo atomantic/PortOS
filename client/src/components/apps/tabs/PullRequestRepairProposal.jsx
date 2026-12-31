@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Bot, Copy } from '../../icons';
-import { applyAppPullRequestRepair, proposeAppPullRequestRepair } from '../../../services/apiApps.js';
+import { applyAppPullRequestRepair, proposeAppPullRequestRepair, startAppPullRequestResolution, getAppPullRequestResolution } from '../../../services/apiApps.js';
+import { useAutoRefetch } from '../../../hooks/useAutoRefetch.js';
 import { copyToClipboard } from '../../../lib/clipboard.js';
 import RunActionButton from './RunActionButton';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
@@ -13,6 +14,27 @@ export default function PullRequestRepairProposal({ appId, pullRequest, provider
   const [armed, setArmed] = useState(false);
   const [applying, setApplying] = useState(false);
   const [consumed, setConsumed] = useState(false);
+  const [localResolution, setLocalResolution] = useState(null);
+  const [starting, setStarting] = useState(false);
+  const resolution = localResolution ?? pullRequest.repairResolution;
+  // External forge work has no callback. Poll only the locally persisted
+  // workflow receipt (not the forge or a model), and pause hidden tabs.
+  useAutoRefetch(async () => {
+    const result = await getAppPullRequestResolution(appId, pullRequest.number);
+    if (!result) return;
+    setLocalResolution(result);
+    if (result.status === 'merged' || result.status === 'closed') onApplied?.();
+  }, 5000, { enabled: Boolean(resolution?.active), immediate: false, pollOnly: true });
+  const resolve = async () => {
+    setStarting(true);
+    setError('');
+    const result = await startAppPullRequestResolution(appId, pullRequest.number, {
+      ...providerSettings, expectedHeadSha: pullRequest.headSha,
+    }).catch(err => { setError(err?.message || 'Could not queue screened resolution.'); return null; });
+    setStarting(false);
+    if (result) setLocalResolution(result);
+  };
+
   const propose = async () => {
     setBusy(true);
     setError('');
@@ -50,18 +72,33 @@ export default function PullRequestRepairProposal({ appId, pullRequest, provider
   };
   return (
     <div className="max-w-md min-w-0 space-y-2">
-      <RunActionButton
+      {pullRequest.repairProposalEligible && <RunActionButton
+        onClick={resolve}
+        busy={starting || resolution?.active}
+        busyLabel={starting ? 'Queueing screened resolve…' : 'Resolving…'}
+        disabled={starting || resolution?.active || busy || applying}
+        icon={Bot}
+        title="Authorize scoped screened repair, fresh untrusted review and required hosted CI before merge"
+        className="port-btn port-btn-primary text-xs"
+      >Resolve with agent</RunActionButton>}
+      {resolution && <p role="status" className="text-xs text-port-text-muted break-words">{resolution.message} {resolution.attempts > 0 && `(Attempt ${resolution.attempts})`}</p>}
+      {resolution?.disposition === 'possible-supersession' && resolution.evidence && <details className="text-xs text-port-text-muted break-all">
+        <summary>Possible supersession evidence (manual review required)</summary>
+        <p>Base: {resolution.evidence.baseSha}</p><p>Head: {resolution.evidence.headSha}</p>
+        <ul className="list-disc pl-4">{resolution.evidence.paths.map(path => <li key={path}>{path}</li>)}</ul>
+      </details>}
+      {pullRequest.repairProposalEligible && <RunActionButton
         onClick={propose}
         busy={busy}
         busyLabel="Preparing repair proposal…"
-        disabled={busy || applying}
+        disabled={busy || applying || starting || resolution?.active}
         icon={Bot}
         title="Diagnose blockers and propose exact edits without executing contributor code or merging"
         className="port-btn port-btn-secondary text-xs"
       >
-        Resolve with agent
-      </RunActionButton>
-      <p className="text-xs text-port-text-muted">Screened repair proposal. Apply a verified patch only after confirmation; no contributor code execution or merge.</p>
+        Preview repair proposal
+      </RunActionButton>}
+      <p className="text-xs text-port-text-muted">Resolve authorizes scoped repairs on a verified branch and fresh screened review with required hosted CI. Preview is read-only until separately confirmed. No contributor code runs on this machine.</p>
       {error && <p role="alert" className="text-xs text-port-error break-words">{error}</p>}
       {report && report.headSha === pullRequest.headSha && (
         <details open className="rounded border border-port-border p-2 space-y-2 text-xs text-port-text">
