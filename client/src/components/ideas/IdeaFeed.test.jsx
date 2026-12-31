@@ -231,10 +231,30 @@ describe('Ideas feed', () => {
     fireEvent.click(card(title));
     fireEvent.click(await screen.findByRole('button', { name: 'Develop as…' }));
     const items = await screen.findAllByRole('menuitem');
-    expect(items).toHaveLength(8);
+    expect(items).toHaveLength(title === 'Slow ferry' ? 8 : 7);
     expect(items[0]).toHaveTextContent(first);
     fireEvent.click(items[0]);
     await waitFor(() => expect(where.pathname).toBe('/made'));
+  });
+
+  it('distinguishes commission history from an explicit Catalog save', async () => {
+    developIdea.mockResolvedValue({ target: { openPath: '/catalog/idea/cat-idea-sketch' } });
+    await show('/creative-commission?sketch=x-1');
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/Neither adds a Catalog idea/)).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Keep' }));
+    await waitFor(() => expect(api.decideSketch).toHaveBeenCalledWith('x-1', { action: 'keep' }, { silent: true }));
+    expect(developIdea).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save to Creative Catalog' }));
+    expect(developIdea).toHaveBeenCalledExactlyOnceWith({ kind: 'creative.sketch', id: 'x-1' }, 'catalog-idea');
+    expect(await dialog.findByRole('link', { name: 'Open in Creative Catalog' })).toHaveAttribute('href', '/catalog/idea/cat-idea-sketch');
+  });
+
+  it('does not add commission-specific actions to a Mind sketch', async () => {
+    await show('/creative-commission?sketch=c-1');
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.queryByRole('button', { name: 'Save to Creative Catalog' })).toBeNull();
+    expect(dialog.queryByText(/Neither adds a Catalog idea/)).toBeNull();
   });
 
   it('parks the open idea, goes to its neighbor, and brings it back', async () => {

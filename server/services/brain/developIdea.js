@@ -15,6 +15,7 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
+import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { DEVELOP_TARGETS, isDevelopedRef } from '../../lib/brain/developTargets.js';
 import { brainIdeaText, catalogIdeaText } from '../../lib/brain/ideaText.js';
 import * as brainStorage from './brainStorage.js';
@@ -93,7 +94,17 @@ async function resolveExistingTarget(target, targetId) {
   return { id: targetId, label: hit.label, openPath: hit.url, truncated: null, nextAction: await remainingAction(target, targetId) };
 }
 
-export async function developIdea({ source, target, targetId }) {
+const saveInOrder = createKeyCachedQueue();
+
+export function developIdea(input) {
+  // Serialize creation plus its thread and sketch disposition for simultaneous saves.
+  if (input.target === 'catalog-idea' && ['creative.sketch', 'brain.workbench-draft'].includes(input.source.kind) && !input.targetId) {
+    return saveInOrder(input.source.id, () => developIdeaOnce(input));
+  }
+  return developIdeaOnce(input);
+}
+
+async function developIdeaOnce({ source, target, targetId }) {
   const loaded = await loadSource(source);
   const { refKind: targetKind, nextAction: firstAction } = DEVELOP_TARGETS[target];
   const created = targetId ? await resolveExistingTarget(target, targetId) : await createDevelopTarget(target, loaded);
@@ -112,6 +123,7 @@ export async function developIdea({ source, target, targetId }) {
     title: clip(loaded.title, 200) || refId,
     tags: loaded.tags,
     nextAction,
+    reuseExact: created.commissionCatalog,
   });
   if (loaded.sketch?.status === 'ready') await decideSketch(source.id, { action: 'keep' });
   console.log(`🧵 Developed ${source.kind} as ${target}; ${threadCreated ? 'created thread' : 'added ref to thread'} ${thread.id}`);

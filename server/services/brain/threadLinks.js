@@ -18,8 +18,15 @@ export async function hasLinkedRecord(ref, kind) {
  * thread holds both, already done when `nextAction` is ''. `canJoin(refs)` can turn an open
  * thread down. Resolves `{ thread, created }`.
  */
-export async function linkThroughThread({ sourceRef, targetRef, title, tags = [], nextAction, canJoin = () => true }) {
+export async function linkThroughThread({ sourceRef, targetRef, title, tags = [], nextAction, canJoin = () => true, reuseExact = false }) {
   const rows = await brainStorage.getThreadListRows();
+  // Reopening an explicitly saved catalog entry must not produce another done thread.
+  if (reuseExact) {
+    const exact = rows.find(thread => Array.isArray(thread.refs) && thread.refs.some(ref => sameRef(ref, sourceRef))
+      && thread.refs.some(ref => sameRef(ref, targetRef)));
+    const thread = exact && await brainStorage.getById('threads', exact.id);
+    if (thread) return { thread, created: false };
+  }
   const open = rows.find((thread) => !isTerminalThreadStatus(thread.status)
     && Array.isArray(thread.refs) && thread.refs.some((ref) => sameRef(ref, sourceRef)) && canJoin(thread.refs));
   if (open) {

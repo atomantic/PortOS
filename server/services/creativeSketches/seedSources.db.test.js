@@ -56,6 +56,13 @@ describe.runIf(runDb)('readSeedCandidates', () => {
     await video('reopened', 'complete', { renderHistoryId: 'render-1', completion: { state: 'in-progress', markedAt: UPDATED } });
     await query("INSERT INTO catalog_ingredients (id, type, name, payload) VALUES ($1, 'idea', 'Glass orchard', $2::jsonb)", [`${PREFIX}idea`, toPgJson({ summary: 'Trees that ring.' })]);
 
+    await query("INSERT INTO catalog_ingredients (id, type, name, payload, tags) VALUES ($1, 'idea', 'AI sketch', $2::jsonb, $3)", [
+      `${PREFIX}generated`, toPgJson({ summary: 'Generated output.' }), ['AI-generated', 'Creative-Commission'],
+    ]);
+    await query("INSERT INTO catalog_ingredients (id, type, name, payload) VALUES ($1, 'idea', 'Untagged generated sketch', $2::jsonb)", [
+      `${PREFIX}provenance`, toPgJson({ summary: 'Generated output.', commissionSketch: { sketchId: 'a-sketch' } }),
+    ]);
+
     const { boards, ideas, unfinished, memory } = await readSeedCandidates();
     const mine = list => list.filter(({ id }) => id.startsWith(PREFIX));
     expect(mine(boards)).toEqual([{ kind: 'mood-board', id: `${PREFIX}styled`, label: `${PREFIX}styled`, text: 'chalky film\nAvoid: gloss' }]);
