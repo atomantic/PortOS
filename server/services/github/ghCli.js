@@ -324,7 +324,7 @@ function armGhRateLimit(stderr, env, context) {
  * exclusively read-only argv (e.g. the perpetual-work detector); never use it
  * for a mutation or a read used to verify an intervening write.
  */
-export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = null, env = null, input = null, backoffKey = null, backoffMaxMs = GH_BACKOFF_MAX_MS, result = false, signal, coalesceRead = false, interactive = false } = {}) {
+export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = null, env = null, input = null, backoffKey = null, backoffMaxMs = GH_BACKOFF_MAX_MS, result = false, signal, coalesceRead = false, interactive = false, maxOutputBytes = Infinity } = {}) {
   if (signal?.aborted) return Promise.reject(new DOMException('gh command cancelled', 'AbortError'));
   const now = Date.now();
   const baseEnv = env && env !== process.env ? env : withoutServerSecretsEnv();
@@ -343,7 +343,7 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
     if (backoffKey !== null && ghBackoffActive(backoffKey)) {
       return Promise.reject(ghHttpError(`gh command backing off for ${backoffKey} after repeated failures`, { status: 503, code: 'GH_BACKOFF_ACTIVE' }));
     }
-    return spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context, caller });
+    return spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context, caller, maxOutputBytes });
   };
   const isGraphqlRead = isGhListRead(args) || isGhViewRead(args);
   if ((!coalesceRead && !isGraphqlRead) || input != null || signal) return run();
@@ -357,11 +357,11 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
   // Identical lists share only a pending process, never a completed claim or UI snapshot.
   return ghSharedReads.run(JSON.stringify([
     context.key, baseEnv.GH_CONFIG_DIR, baseEnv.HOME, baseEnv.XDG_CONFIG_HOME, baseEnv.GH_REPO, baseEnv.PATH,
-    cwd, args, timeoutMs, result, interactive,
+    cwd, args, timeoutMs, result, interactive, maxOutputBytes,
   ]), admit);
 }
 
-function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context, caller }) {
+function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context, caller, maxOutputBytes }) {
   noteGhCall(args, caller);
   return new Promise((resolve, reject) => {
     const operation = 'gh command';
@@ -396,8 +396,21 @@ function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, r
     }, timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
     if (signal?.aborted) onAbort();
-    child.stdout.on('data', (d) => { stdout += d.toString(); });
-    child.stderr.on('data', (d) => { stderr += d.toString(); });
+    // User-triggered diagnostics may read contributor-controlled logs. A cap
+    // is a complete-output refusal, never a truncated successful response.
+    let outputBytes = 0;
+    const acceptChunk = (d) => {
+      if (settled) return false;
+      outputBytes += Buffer.isBuffer(d) ? d.length : Buffer.byteLength(d);
+      if (outputBytes <= maxOutputBytes) return true;
+      clearTimeout(timer);
+      settle(null);
+      try { child.kill('SIGKILL'); } catch (err) { console.error(`❌ execGh: failed to kill oversized ${operation}: ${err.message}`); }
+      reject(ghHttpError('GitHub CLI output exceeds the requested safety limit', { status: 502, code: 'GH_OUTPUT_TOO_LARGE' }));
+      return false;
+    };
+    child.stdout.on('data', (d) => { if (acceptChunk(d)) stdout += d.toString(); });
+    child.stderr.on('data', (d) => { if (acceptChunk(d)) stderr += d.toString(); });
     child.on('close', (code, exitSignal) => {
       if (timedOut || settled) return;
       clearTimeout(timer);
@@ -454,7 +467,7 @@ function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, r
       }
     });
     child.on('error', (err) => {
-      if (timedOut) return;
+      if (timedOut || settled) return;
       clearTimeout(timer);
       settle(false);
       // Keep the spawn `code` (ENOENT) for classifyGhProbe; status/responseMessage

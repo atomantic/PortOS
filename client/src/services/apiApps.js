@@ -150,6 +150,14 @@ export const resolveAppPullRequest = (id, number, settings = {}, options = {}) =
     silent: true,
     ...options,
   });
+// Read-only exact-head proposal for an outside contribution. No branch mutation or merge.
+export const proposeAppPullRequestRepair = (id, number, settings, options = {}) =>
+  request(`/apps/${enc(id)}/pull-requests/${encodeURIComponent(number)}/repair-proposal`, {
+    method: 'POST',
+    body: JSON.stringify(settings),
+    silent: true,
+    ...options,
+  });
 // Queue the `pr-reviewer` scheduled task narrowed to ONE open PR/MR instead of
 // letting it pick from the app's whole external open set. The server owns the
 // eligibility check (open, GitHub, opened by someone else) and the duplicate

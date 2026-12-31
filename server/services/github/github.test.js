@@ -104,6 +104,17 @@ describe('execGh', () => {
     await expect(promise).resolves.toBe('{"ok":true}');
   });
 
+  it('kills an oversized read and never returns truncated output as success', async () => {
+    const child = makeChild();
+    spawn.mockReturnValue(child);
+    const promise = execGh(['run', 'view', '100', '--log-failed'], 5000, { maxOutputBytes: 8 });
+    child.stdout.emit('data', Buffer.from('123456'));
+    child.stderr.emit('data', Buffer.from('789'));
+    child.emit('close', 0);
+    await expect(promise).rejects.toMatchObject({ code: 'GH_OUTPUT_TOO_LARGE' });
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+  });
+
   it('writes a supplied JSON body to stdin for gh api --input calls', async () => {
     const child = makeChild();
     spawn.mockReturnValue(child);
