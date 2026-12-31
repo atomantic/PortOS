@@ -23,8 +23,8 @@ export const CREATIVE_MEDIA_SCHEMA_VERSIONS = Object.freeze({
   creativeDirectorProjects: 11,
   // Creative Commission feedback reactions (body-less, tombstoned).
   commissionFeedback: 1,
-  // Creative Commission brief (schedule and runs stay machine-local); v13 = visual production subjects, reference renders and universe filing.
-  creativeCommissions: 13,
+  // Creative Commission brief (schedule and runs stay machine-local); v14 = sketch writing form and tense.
+  creativeCommissions: 14,
 });
 
 // First wire version guaranteed to round-trip each persisted render mode. Agy

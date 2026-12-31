@@ -454,6 +454,24 @@
               "vivix"
             ]
           },
+          "textForm": {
+            "type": "string",
+            "enum": [
+              "prose",
+              "poetry",
+              "starter",
+              "varied"
+            ]
+          },
+          "textTense": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "present",
+              "past",
+              "future"
+            ]
+          },
           "sources": {
             "maxItems": 4,
             "type": "array",

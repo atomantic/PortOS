@@ -375,8 +375,8 @@ function CommissionDetail({ id }) {
           actions={
             <div className="flex flex-wrap items-center gap-1">
               {(running || hasActiveProject) && <RenderPracticeOffer />}
-              {/* In a narrow workspace the configuration comes after every render. */}
-              <button type="button" onClick={() => configRef.current.scrollIntoView()} className="port-btn port-btn-secondary @min-[62rem]/commission:hidden">Configure</button>
+              {/* Jump directly to the configuration even when history is much longer. */}
+              <button type="button" onClick={() => configRef.current.scrollIntoView()} className="port-btn port-btn-secondary">Configure</button>
               <button
                 onClick={handleRunNow}
                 disabled={running || !!runBlockedReason}

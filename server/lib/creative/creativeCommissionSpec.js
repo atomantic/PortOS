@@ -121,6 +121,8 @@ export const canRemoveCommissionRun = (run) =>
 
 export const SKETCH_SET_KINDS = Object.freeze(['image', 'clip', 'synth', 'text']);
 export const SKETCH_SET_MAX = 8;
+export const SKETCH_TEXT_FORMS = Object.freeze(['prose', 'poetry', 'starter', 'varied']);
+export const SKETCH_TEXT_TENSES = Object.freeze(['auto', 'present', 'past', 'future']);
 // No `auto` here: an install default can be a hosted or paid service, and a set renders every day. Local until the user picks another.
 export const SKETCH_SET_IMAGE_MODES = QUEUEABLE_IMAGE_MODES;
 export const SKETCH_SET_CLIP_MODES = VIDEO_GEN_MODES;
@@ -133,6 +135,8 @@ export const SKETCH_SET_DEFAULTS = Object.freeze({
   counts: Object.freeze({ image: 3, clip: 0, synth: 0, text: 1 }),
   imageMode: 'local',
   clipMode: 'local',
+  textForm: 'prose',
+  textTense: 'auto',
   sources: SKETCH_SEED_SOURCES,
   explorePercent: 25,
 });
@@ -140,7 +144,11 @@ export const SKETCH_SET_DEFAULTS = Object.freeze({
 export const sketchSetTotal = (counts) => SKETCH_SET_KINDS.reduce((total, kind) => total + (counts?.[kind] || 0), 0);
 
 /** The part of a `sketchSet` that syncs to peers. Notes are private and render backends depend on the machine. */
-export const sketchSetWireShape = ({ counts, sources, explorePercent }) => ({ counts, sources, explorePercent });
+export const sketchSetWireShape = ({ counts, sources, explorePercent, textForm, textTense }) => ({
+  counts, sources, explorePercent,
+  ...(textForm !== undefined ? { textForm } : {}),
+  ...(textTense !== undefined ? { textTense } : {}),
+});
 
 /** The stored shape of a commission's `sketchSet`, or null when the commission is not a sketch set. */
 export function normalizeSketchSet(raw) {
@@ -154,6 +162,8 @@ export function normalizeSketchSet(raw) {
     counts: total >= 1 && total <= SKETCH_SET_MAX ? counts : { ...SKETCH_SET_DEFAULTS.counts },
     imageMode: SKETCH_SET_IMAGE_MODES.includes(raw.imageMode) ? raw.imageMode : SKETCH_SET_DEFAULTS.imageMode,
     clipMode: SKETCH_SET_CLIP_MODES.includes(raw.clipMode) ? raw.clipMode : SKETCH_SET_DEFAULTS.clipMode,
+    textForm: SKETCH_TEXT_FORMS.includes(raw.textForm) ? raw.textForm : SKETCH_SET_DEFAULTS.textForm,
+    textTense: SKETCH_TEXT_TENSES.includes(raw.textTense) ? raw.textTense : SKETCH_SET_DEFAULTS.textTense,
     // An empty list is a choice: every sketch starts from the brief or the explore share.
     sources: SKETCH_SEED_SOURCES.filter((source) => (Array.isArray(raw.sources) ? raw.sources : SKETCH_SET_DEFAULTS.sources).includes(source)),
     explorePercent: Number.isInteger(raw.explorePercent) && raw.explorePercent >= 0 && raw.explorePercent <= 100
