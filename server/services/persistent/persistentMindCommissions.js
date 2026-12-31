@@ -9,6 +9,8 @@ import {
   CREATIVE_COMMISSION_SCHEDULE_KINDS,
   SKETCH_SEED_SOURCES,
   SKETCH_SET_KINDS,
+  SKETCH_TEXT_FORMS,
+  SKETCH_TEXT_TENSES,
   SKETCH_SET_MAX,
 } from '../../lib/creative/creativeCommissionSpec.js';
 import {
@@ -247,6 +249,8 @@ export async function readMindCommissionOptions({ capabilities: authorityCapabil
       kinds: [...SKETCH_SET_KINDS],
       maxTotal: SKETCH_SET_MAX,
       sources: [...SKETCH_SEED_SOURCES],
+      textForms: [...SKETCH_TEXT_FORMS],
+      textTenses: [...SKETCH_TEXT_TENSES],
     },
     allowedImageModes,
     allowedVideoModes,

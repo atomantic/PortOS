@@ -1,5 +1,5 @@
 /** What one run of a sketch set makes, and which backends render it. Controlled by the commission form. */
-import { CREATIVE_COMMISSION_ASPECT_RATIOS, SKETCH_NOTES_MAX, SKETCH_SET_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
+import { CREATIVE_COMMISSION_ASPECT_RATIOS, SKETCH_NOTES_MAX, SKETCH_SET_MAX, SKETCH_TEXT_FORMS, SKETCH_TEXT_TENSES } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 import { MEDIA_BACKEND_BILLING, VIDEO_GEN_MODE } from '../../../../server/lib/generationModes.js';
 import { DRAFT_CLIP_SECONDS, shotClipLength } from '../../../../server/lib/video/shotClipLength.js';
 import { videoFormatIssue } from '../../../../server/lib/video/videoFormats.js';
@@ -8,7 +8,9 @@ import { FormField } from '../ui/FormField';
 import useRenderBackends from './useRenderBackends.js';
 import { IMAGE_BACKEND_OPTIONS, MEDIA_SETTINGS_PATH, RENDER_BACKEND_AUTO, VIDEO_BACKEND_OPTIONS, inputCls, labelCls, sketchSetSize } from './commissionForm.js';
 
-const COUNTS = [['image', 'Images'], ['clip', 'Clips'], ['synth', 'Tunes'], ['text', 'Texts']];
+const COUNTS = [['image', 'Images'], ['clip', 'Video clips'], ['synth', 'Instrumental music'], ['text', 'Writing']];
+const TEXT_FORM_LABELS = { prose: 'Short prose', poetry: 'Short poetry', starter: 'Writing starter', varied: 'Varied forms' };
+const TEXT_TENSE_LABELS = { auto: 'Writer decides', present: 'Present tense', past: 'Past tense', future: 'Future tense' };
 const SOURCES = [
   ['board', 'Mood boards'],
   ['mashup', 'Two mood boards mixed into one new look'],
@@ -22,7 +24,7 @@ const CLIP_BACKENDS = pickable(VIDEO_BACKEND_OPTIONS);
 const isPaid = (id) => MEDIA_BACKEND_BILLING.some((backend) => backend.id === id && backend.metered);
 
 export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) {
-  const { counts, imageMode, clipMode, sources, explorePercent, notes } = sketchSet;
+  const { counts, imageMode, clipMode, sources, explorePercent, notes, textForm, textTense } = sketchSet;
   const size = sketchSetSize(sketchSet);
   const makes = (kind) => Number(counts[kind]) > 0;
   const { missingBackend, videoContext } = useRenderBackends({ image: makes('image'), video: makes('clip') });
@@ -47,8 +49,9 @@ export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) 
   );
   return (<>
     <section className="space-y-3 border-t border-port-border pt-4">
-      <h3 className="text-sm font-semibold text-port-text">Each run makes</h3>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <h3 className="text-sm font-semibold text-port-text">Outputs per run</h3>
+      <p className="text-xs text-port-text-muted">Choose how many of each kind to make. Set a count to zero to turn that kind off.</p>
+      <div className="grid grid-cols-2 @min-[30rem]:grid-cols-4 gap-3">
         {COUNTS.map(([kind, label]) => (
           <FormField key={kind} label={label} labelClassName={labelCls}>
             <input
@@ -68,8 +71,26 @@ export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) 
           ? `${size} small ${size === 1 ? 'idea' : 'ideas'} from one request to the AI model. Like or dislike each one to steer the next run.`
           : `Choose 1 to ${SKETCH_SET_MAX} sketches in total.`}
       </p>
+      {makes('text') && (
+        <div className="space-y-2">
+          <h4 className="text-sm font-semibold text-port-text">Writing preferences</h4>
+          <div className="grid grid-cols-1 @min-[24rem]:grid-cols-2 gap-3">
+            <FormField label="Writing form" labelClassName={labelCls}>
+              <select className={inputCls} value={textForm} onChange={e => patchForm(['sketchSet', 'textForm'], e.target.value)}>
+                {SKETCH_TEXT_FORMS.map(form => <option key={form} value={form}>{TEXT_FORM_LABELS[form]}</option>)}
+              </select>
+            </FormField>
+            <FormField label="Writing tense" labelClassName={labelCls}>
+              <select className={inputCls} value={textTense} onChange={e => patchForm(['sketchSet', 'textTense'], e.target.value)}>
+                {SKETCH_TEXT_TENSES.map(tense => <option key={tense} value={tense}>{TEXT_TENSE_LABELS[tense]}</option>)}
+              </select>
+            </FormField>
+          </div>
+          <p className="text-xs text-port-text-muted">Writing starters are a few opening lines for you to continue; varied forms let the writer alternate between prose, poems and starters.</p>
+        </div>
+      )}
       {(makes('image') || makes('clip')) && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 @min-[24rem]:grid-cols-2 gap-3">
           {makes('image') && backend('imageMode', 'Image backend', imageMode, IMAGE_BACKENDS)}
           {makes('clip') && backend('clipMode', 'Clip backend', clipMode, CLIP_BACKENDS)}
           <FormField label="Aspect ratio" labelClassName={labelCls}>
