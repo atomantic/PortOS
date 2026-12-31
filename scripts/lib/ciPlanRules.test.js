@@ -236,13 +236,14 @@ describe('guards selected by the changed path', () => {
   const STAGE_CALLS = 'scripts/generate-prompt-stage-call-sites.test.js';
   const SOCKET_INVENTORY = 'server/lib/socketEventInventory.test.js';
   const NAV_MANIFEST = 'server/lib/navManifest.test.js';
+  const SIDEBAR = 'client/src/components/Layout.test.jsx';
   const ENSURE_DEPS = 'scripts/ensure-deps.test.js';
   const SERVER_CACHES = 'scripts/workspaceCaches.test.js';
   const CLIENT_CACHES = ['client/src/test/workspaceCaches.test.js', 'client/src/test/workspaceTests.test.js'];
   const CHUNK_BUDGET = 'client/src/test/viteChunkGroups.test.js';
   const CLIENT_GUARDS = ['client/src/test/guards/a11y.guard.test.js', 'client/src/test/guards/ui.guard.test.js'];
   const ALL = [
-    HANDLER_GUARD, BOOTSTRAP_TEST, DDL_PARITY, STAGE_CALLS, SOCKET_INVENTORY, NAV_MANIFEST, ENSURE_DEPS, SERVER_CACHES, ...CLIENT_CACHES, CHUNK_BUDGET, ...CLIENT_GUARDS,
+    HANDLER_GUARD, BOOTSTRAP_TEST, DDL_PARITY, STAGE_CALLS, SOCKET_INVENTORY, NAV_MANIFEST, SIDEBAR, ENSURE_DEPS, SERVER_CACHES, ...CLIENT_CACHES, CHUNK_BUDGET, ...CLIENT_GUARDS,
     ...SLASHDO_CONTRACT_TEST_FILES,
   ];
 
@@ -259,6 +260,7 @@ describe('guards selected by the changed path', () => {
     ['server/cos-runner/runnerSockets.js', [HANDLER_GUARD, STAGE_CALLS, SOCKET_INVENTORY]],
     ['server/scripts/init-db.sql', [DDL_PARITY]],
     ['server/scripts/init-db.base.sql', [DDL_PARITY]],
+    ['server/lib/navManifest.js', [SIDEBAR, STAGE_CALLS, SOCKET_INVENTORY]],
     ['client/src/App.jsx', [NAV_MANIFEST, SOCKET_INVENTORY, CHUNK_BUDGET, ...CLIENT_GUARDS]],
     // A plain `.js` hook can break a client rule as well as a component can.
     ['client/src/hooks/useAsyncAction.js', [SOCKET_INVENTORY, CHUNK_BUDGET, ...CLIENT_GUARDS]],
