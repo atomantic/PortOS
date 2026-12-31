@@ -217,7 +217,7 @@ async function filterEligibilityRejections(app, target, contentMatches) {
 }
 
 /** The one-request targets this run may screen, in order. A run reviews the first one it can read. */
-async function selectTargetPrs({ app, metadata, targetPullRequest, expectedHeadSha, allowPatchFeedback, step, security }) {
+async function selectTargetPrs({ app, metadata, targetPullRequest, expectedHeadSha, expectedReviewTarget, allowPatchFeedback, step, security }) {
   const { listExternalOpenPullRequests, eligibilityRejectionContentMatches } = security;
   await step('list-prs', targetPullRequest ? { detail: `Scoped to pull request #${targetPullRequest}` } : undefined);
   const operatorTargeted = Boolean(targetPullRequest && allowPatchFeedback);
@@ -226,6 +226,18 @@ async function selectTargetPrs({ app, metadata, targetPullRequest, expectedHeadS
     const reason = target.code || 'security-scan-target-unavailable';
     emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: 'pr-reviewer' });
     return { skipped: true, reason };
+  }
+  if (expectedReviewTarget) {
+    const matching = target.prs.filter(pr => pr.number === targetPullRequest && pr.url === expectedReviewTarget.url
+      && pr.headRefOid === expectedReviewTarget.headSha);
+    if (matching.length !== 1) return { skipped: true, reason: 'security-scan-target-repository-or-head-changed' };
+    if (expectedReviewTarget.forkAuthority) {
+      const { resolvePinnedForkOperationApp } = await import('./managedAppRepositories.js');
+      if (!await resolvePinnedForkOperationApp(app, expectedReviewTarget.forkAuthority).catch(() => null)) {
+        return { skipped: true, reason: 'security-scan-target-repository-or-head-changed' };
+      }
+    }
+    metadata.expectedReviewTarget = expectedReviewTarget;
   }
   const deferredDependabot = target.deferredDependabotNumbers || [];
   if (targetPullRequest ? deferredDependabot.includes(targetPullRequest) : !target.prs.length && deferredDependabot.length) {
@@ -344,7 +356,7 @@ async function runAbuseGuardWithRetry({ app, target, securityStage, allowPatchFe
  * can reach the tool-free eligibility stage. A targeted manual run may publish
  * fixed conflict-marker feedback without checking out the contribution.
  */
-export async function runPrReviewerSecurityPreflight(taskType, app, metadata, targetPullRequest = null, taskSchedule = null, { progress = null, allowPatchFeedback = false, expectedHeadSha = null } = {}) {
+export async function runPrReviewerSecurityPreflight(taskType, app, metadata, targetPullRequest = null, taskSchedule = null, { progress = null, allowPatchFeedback = false, expectedHeadSha = null, expectedReviewTarget = null } = {}) {
   if (taskType !== 'pr-reviewer') return { skipped: false };
   const step = async (key, options) => {
     if (!progress) return;
@@ -371,7 +383,7 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
   }
 
   const security = await import('./prReviewerSecurity.js');
-  const selected = await selectTargetPrs({ app, metadata, targetPullRequest, expectedHeadSha, allowPatchFeedback, step, security });
+  const selected = await selectTargetPrs({ app, metadata, targetPullRequest, expectedHeadSha, expectedReviewTarget, allowPatchFeedback, step, security });
   if (selected.skipped) return selected;
   const passed = { unreadable: [], uncertain: [] };
   for (const [index, target] of selected.targets.entries()) {

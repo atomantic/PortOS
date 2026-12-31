@@ -874,6 +874,7 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
       ignoreTaskId,
       targetPullRequest,
       ...(stolenRequest?.expectedHeadSha ? { expectedHeadSha: stolenRequest.expectedHeadSha } : {}),
+      ...(stolenRequest?.expectedReviewTarget ? { expectedReviewTarget: stolenRequest.expectedReviewTarget } : {}),
       onDemand: selectionReason === 'on-demand',
       onDemandOrigin: stolenRequest?.origin ?? null,
       runOverrides: stolenRunOverrides,

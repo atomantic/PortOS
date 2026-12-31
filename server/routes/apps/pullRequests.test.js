@@ -6,6 +6,9 @@ import pullRequestRoutes from './pullRequests.js';
 vi.mock('../../services/apps.js', () => ({
   getAppById: vi.fn(),
 }));
+vi.mock('../../services/managedAppRepositories.js', () => ({ pinAppForkOperation: vi.fn() }));
+import { pinAppForkOperation } from '../../services/managedAppRepositories.js';
+import { ServerError } from '../../lib/errorHandler.js';
 vi.mock('../../services/appPullRequests.js', () => ({
   listAppPullRequests: vi.fn(),
   invalidateAppPullRequestsCache: vi.fn(),
@@ -953,6 +956,14 @@ describe('app pull-request routes', () => {
 
     expect(response.status).toBe(200);
     expect(mergeAppPullRequest.mock.calls[0][2]).toEqual({ method: 'merge', deleteBranch: false });
+  });
+
+  it('refuses an upstream-configured origin merge when the writable fork cannot be verified even without a URL pin', async () => {
+    appsService.getAppById.mockResolvedValue({ ...APP, contributionMode: 'upstream' });
+    pinAppForkOperation.mockRejectedValue(new ServerError('Not a writable fork', { status: 409, code: 'CONTRIBUTION_TARGET_UNVERIFIED' }));
+    const result = await request(app).post('/api/apps/app-001/pull-requests/17/merge').send({});
+    expect(result.status).toBe(409);
+    expect(mergeAppPullRequest).not.toHaveBeenCalled();
   });
 
   it('refuses to merge a draft request', async () => {

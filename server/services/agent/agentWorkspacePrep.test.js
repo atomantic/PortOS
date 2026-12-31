@@ -183,6 +183,17 @@ describe('prepareAgentWorkspace — Do:Review delivery', () => {
     expect(createWorktree).not.toHaveBeenCalled();
   });
 
+  it('blocks a fork-pinned Do:Review before scratch creation when the managed app disappeared', async () => {
+    getAppById.mockResolvedValueOnce(null);
+    const pinned = { ...task, metadata: { ...task.metadata, contributionModeAtQueue: 'origin',
+      contributionTargetAtQueue: { originRepo: 'github.com/owner/fork', upstreamRepo: 'github.com/upstream/repo',
+        originId: 1, upstreamId: 2, originBranch: 'main', baseBranch: 'main' } } };
+    const r = await prepareAgentWorkspace({ agentId: 'agent-review-missing', task: pinned });
+    expect(r).toMatchObject({ outcome: 'blocked' });
+    expect(execGit).not.toHaveBeenCalled();
+    expect(createWorktree).not.toHaveBeenCalled();
+  });
+
   it('blocks instead of launching from the app if the separate git root cannot initialize', async () => {
     execGit.mockRejectedValueOnce(new Error('disk full'));
     const r = await prepareAgentWorkspace({ agentId: 'agent-review-fail', task });

@@ -433,6 +433,7 @@ router.post('/:id/pull-requests/:number/repair-resolution', loadApp, asyncHandle
   const result = await listAppPullRequests(app, { interactive: true });
   throwForgeReadError(result);
   const pullRequest = findOpenPullRequest(result, number, settings.expectedPullRequestUrl);
+  await originOperationAuthority(app, pullRequest);
   if (pullRequest.headSha !== settings.expectedHeadSha) {
     throw new ServerError('The pull request head changed. Refresh the list and try again.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
   }
@@ -458,6 +459,7 @@ router.post('/:id/pull-requests/:number/repair-proposal', loadApp, asyncHandler(
   const result = await listAppPullRequests(app, { interactive: true });
   throwForgeReadError(result);
   const pullRequest = findOpenPullRequest(result, number, expectedPullRequestUrl);
+  await originOperationAuthority(app, pullRequest);
   if (pullRequest.headSha !== expectedHeadSha) {
     throw new ServerError('The pull request head changed. Refresh the list and try again.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
   }
@@ -472,6 +474,10 @@ router.post('/:id/pull-requests/:number/repair-proposal', loadApp, asyncHandler(
 router.post('/:id/pull-requests/:number/apply-repair', loadApp, asyncHandler(async (req, res) => {
   const { number } = validateRequest(pullRequestParamsSchema, req.params);
   const settings = validateRequest(pullRequestRepairApplySchema, req.body || {});
+  if (req.loadedApp.contributionMode === 'upstream') {
+    const { pinAppForkOperation } = await import('../../services/managedAppRepositories.js');
+    await pinAppForkOperation(req.loadedApp);
+  }
   res.json(await applyPrRepairProposal({ app: req.loadedApp, number, ...settings }));
 }));
 
@@ -489,6 +495,7 @@ router.post('/:id/pull-requests/:number/merge', loadApp, asyncHandler(async (req
   throwForgeReadError(result);
 
   const pullRequest = findOpenPullRequest(result, number, expectedPullRequestUrl);
+  await originOperationAuthority(app, pullRequest);
   if (!isDirectlyMergeablePullRequest(pullRequest)) {
     throw new ServerError(`${result.forge === 'gitlab' ? 'Merge' : 'Pull'} request #${number} is a draft — mark it ready for review before merging`, {
       status: 409,

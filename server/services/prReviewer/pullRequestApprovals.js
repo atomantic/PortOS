@@ -437,6 +437,15 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
   if ((checks === 'green' || maySkipEmptyChecks) && pr.mergeable === 'MERGEABLE') {
     const mergeOutcome = await serializeRepoMutation(async () => {
       if (!await recheck()) return refused('CI or mergeability did not settle', ciHold);
+      if (app.contributionMode === 'upstream') {
+        // Never let a ref change turn a fork review into an upstream merge.
+        const { resolveAppContributionTarget } = await import('../managedAppRepositories.js');
+        const currentApp = await getAppById(app.id);
+        const topology = await resolveAppContributionTarget(currentApp).catch(() => null);
+        if (!topology || topology.origin.repoSpec.toLowerCase() !== ctx.repoSpec.toLowerCase()) {
+          return refused('the verified writable fork changed', ciHold);
+        }
+      }
       if (repairingHead) {
         // Re-read all review discussions immediately before the standard,
         // remote-only merge. A stale/outdated unresolved thread is still open.
@@ -490,6 +499,11 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
         const receipt = await readPullRequestGuarded(ctx, pr.number);
         if (receipt?.state === 'MERGED' && receipt.headRefOid === pr.headRefOid) return { kind: 'merged' };
         return held('GitHub has not confirmed the exact-head merge', ciHold);
+      }
+      if (app.contributionMode === 'upstream') {
+        const merged = await mergeGithubPullRequest({ number: pr.number, headSha: approval.headSha },
+          { repoSpec: ctx.repoSpec, cwd: ctx.cwd, env: ctx.env, method: 'merge', deleteBranch: false }).catch(() => null);
+        return merged?.ok ? { kind: 'merged' } : null;
       }
       const merged = await mergePR(app.repoPath, approval.number, { expectedHeadSha: approval.headSha, forgeAccount: app.forgeAccount || null }).catch(() => ({ success: false }));
       if (merged.success) return { kind: 'merged' };

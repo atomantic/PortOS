@@ -303,7 +303,17 @@ export async function processTaskOutput({ appId, success, payload, task, require
     return { action: 'no-op', reason: 'incomplete-pull-request-response' };
   }
   const app = await getAppById(appId);
+  const expectedReviewTarget = task.metadata?.expectedReviewTarget;
+  if (expectedReviewTarget?.forkAuthority) {
+    const { resolvePinnedForkOperationApp } = await import('../managedAppRepositories.js');
+    if (!await resolvePinnedForkOperationApp(app, expectedReviewTarget.forkAuthority).catch(() => null)) {
+      return { action: 'no-op', reason: 'repo-unavailable' };
+    }
+  }
   const ctx = app ? await resolveContext(app) : null;
+  if (expectedReviewTarget?.url && !expectedReviewTarget.url.startsWith(`https://${ctx?.host}/${ctx?.repoFullName}/pull/`)) {
+    return { action: 'no-op', reason: 'repo-unavailable' };
+  }
   if (!app || !ctx || ctx.repoFullName !== expected.repoFullName) return { action: 'no-op', reason: 'repo-unavailable' };
   await withdrawClosedPullRequestWarnings(app, ctx);
 

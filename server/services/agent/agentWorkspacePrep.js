@@ -61,6 +61,18 @@ export async function prepareAgentWorkspace({ agentId, task, inboxEnv, onPrepare
     await blockTask(task, reason, 'pr-validation-unavailable');
     return onPrepared({ outcome: 'blocked', reason });
   }
+  // Fork authority must be verified before any scratch or checkout early return.
+  let pinnedForkApp = null;
+  if (task.metadata?.contributionModeAtQueue === 'origin' && task.metadata?.contributionTargetAtQueue) {
+    try {
+      const { resolvePinnedForkOperationApp } = await import('../managedAppRepositories.js');
+      const app = await getAppById(task.metadata.app);
+      pinnedForkApp = await resolvePinnedForkOperationApp(app, task.metadata);
+    } catch (error) {
+      await blockTask(task, error.message, 'worktree-failed');
+      return onPrepared({ outcome: 'blocked', reason: error.message });
+    }
+  }
   if (isPrivateSecurityTask(task) || isStitchEvaluationTask(task)) {
     const { privateSecurityScratchCwd } = await import('../../lib/privateSecuritySandbox.js');
     const workspacePath = privateSecurityScratchCwd(agentId);
@@ -140,15 +152,14 @@ export async function prepareAgentWorkspace({ agentId, task, inboxEnv, onPrepare
   // pin to resolve the forge behind the workspace's origin (a self-hosted forge
   // on a neutral domain is classified by that pin alone), and reading it twice
   // would be two `getAppById` calls for one record.
-  let resolvedApp = task.metadata?.app
+  const resolvedApp = pinnedForkApp || (task.metadata?.app
     ? await getAppById(task.metadata.app).catch(() => null)
-    : null;
-  // The server may pin an explicit fork operation for an upstream-configured
-  // app. Revalidate the topology and use an origin view for the whole run.
-  if (task.metadata?.contributionModeAtQueue === 'origin' && task.metadata?.contributionTargetAtQueue) {
+    : null);
+  if (pinnedForkApp && workspacePath && workspacePath !== pinnedForkApp.repoPath) {
     try {
+      const app = await getAppById(task.metadata.app);
       const { resolvePinnedForkOperationApp } = await import('../managedAppRepositories.js');
-      resolvedApp = await resolvePinnedForkOperationApp(resolvedApp, task.metadata, workspacePath);
+      await resolvePinnedForkOperationApp(app, task.metadata, workspacePath);
     } catch (error) {
       await blockTask(task, error.message, 'worktree-failed');
       return onPrepared({ outcome: 'blocked', reason: error.message });

@@ -193,7 +193,9 @@ export async function mergeAppPullRequest(app, pullRequest, { method = DEFAULT_M
   if (!isDirectlyMergeablePullRequest(pullRequest)) {
     return { ok: false, code: 'draft', error: `Request #${pullRequest.number} is a draft` };
   }
-  const { target } = await resolveAppForgeTarget(app);
+  const { target } = app.contributionMode === 'upstream'
+    ? await import('./managedAppRepositories.js').then(async ({ resolveAppContributionTarget }) => ({ target: (await resolveAppContributionTarget(app))?.origin })).catch(() => ({ target: null }))
+    : await resolveAppForgeTarget(app);
   if (!target) {
     return { ok: false, code: 'unsupported-forge', error: "This app's git origin is not a GitHub or GitLab repository" };
   }
@@ -201,9 +203,10 @@ export async function mergeAppPullRequest(app, pullRequest, { method = DEFAULT_M
     return { ok: false, code: 'unsupported-forge', error: "This app's GitHub origin could not be resolved to an OWNER/REPO" };
   }
 
-  if (expectedPullRequestUrl) {
-    const parsed = parsePullRequestUrl(expectedPullRequestUrl);
-    if (!parsed || expectedPullRequestUrl !== pullRequest.url
+  if (expectedPullRequestUrl || app.contributionMode === 'upstream') {
+    const url = expectedPullRequestUrl || pullRequest.url;
+    const parsed = parsePullRequestUrl(url);
+    if (!parsed || url !== pullRequest.url
       || parsed.host.toLowerCase() !== (target.webHost || target.apiHost).toLowerCase()
       || `${parsed.owner}/${parsed.repo}`.toLowerCase() !== target.fullName?.toLowerCase()) {
       return { ok: false, code: 'repository-changed', error: 'The pull request repository changed. Refresh the list.' };

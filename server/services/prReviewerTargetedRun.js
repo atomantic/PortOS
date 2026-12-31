@@ -28,13 +28,15 @@ const isReviewTaskFor = (task, appId, pullRequest) => {
   return ACTIVE_TASK_STATUSES.has(task?.status)
     && metadata?.analysisType === PR_REVIEWER_TASK_TYPE
     && metadata?.app === appId
-    && Number(metadata.targetPullRequest) === pullRequest.number;
+    && Number(metadata.targetPullRequest) === pullRequest.number
+    && (!metadata.expectedReviewTarget?.url || !pullRequest.url || metadata.expectedReviewTarget.url === pullRequest.url);
 };
 
 const isReviewRequestFor = (request, appId, pullRequest) => (
   request?.taskType === PR_REVIEWER_TASK_TYPE
   && request?.appId === appId
   && Number(request?.targetPullRequest) === pullRequest.number
+  && (!request.expectedReviewTarget?.url || !pullRequest.url || request.expectedReviewTarget.url === pullRequest.url)
 );
 
 /** Every CoS task, or null when the task store could not be read. */
@@ -75,7 +77,8 @@ export function reviewActionFor(pullRequest, tasks, requests, appId) {
   const finished = tasks?.findLast(candidate => candidate.status === 'completed'
     && candidate.metadata?.analysisType === PR_REVIEWER_TASK_TYPE
     && candidate.metadata?.app === appId
-    && Number(candidate.metadata?.targetPullRequest) === pullRequest.number);
+    && Number(candidate.metadata?.targetPullRequest) === pullRequest.number
+    && (!candidate.metadata.expectedReviewTarget?.url || !pullRequest.url || candidate.metadata.expectedReviewTarget.url === pullRequest.url));
   const preflight = finished?.metadata?.preflight;
   if (preflight?.outcome === 'programmatic' && preflight.reason === 'patch-conflict-markers') {
     return { taskId: finished.id, status: 'feedback', error: preflight.note };
@@ -136,12 +139,23 @@ export async function queueTargetedPrReview(app, number, { provider, model, effo
       code: 'AGENT_ACTION_UNAVAILABLE',
     });
   }
-  const existing = reviewActionFor({ number }, tasks, requests, app.id);
+  const expectedReviewTarget = expectedPullRequestUrl || app.contributionMode === 'upstream'
+    ? { url: pullRequest.url, headSha: pullRequest.headRefOid } : null;
+  if (app.contributionMode === 'upstream') {
+    const { pinAppForkOperation } = await import('./managedAppRepositories.js');
+    const authority = await pinAppForkOperation(app);
+    if (pullRequest.url !== `https://${authority.contributionTargetAtQueue.originRepo}/pull/${number}`) {
+      throw new ServerError('The verified fork changed. Refresh the list.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
+    }
+    expectedReviewTarget.forkAuthority = authority;
+  }
+  const existing = reviewActionFor({ number, url: pullRequest.url }, tasks, requests, app.id);
   if (ACTIVE_TASK_STATUSES.has(existing?.status)) return { duplicate: true, reviewAction: existing };
 
   const request = await triggerOnDemandTask(PR_REVIEWER_TASK_TYPE, app.id, {
     targetPullRequest: number,
     ...(expectedHeadSha ? { expectedHeadSha } : {}),
+    ...(expectedReviewTarget ? { expectedReviewTarget } : {}),
     provider,
     model,
     effort,
