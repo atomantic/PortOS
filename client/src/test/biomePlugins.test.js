@@ -44,6 +44,10 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       resolve(CLIENT_ROOT, '../lint-no-playwright-discouraged-waits.grit'),
       join(fixture, 'lint-no-playwright-discouraged-waits.grit'),
     );
+    copyFileSync(
+      resolve(CLIENT_ROOT, '../lint-no-playwright-page-set-input-files.grit'),
+      join(fixture, 'lint-no-playwright-page-set-input-files.grit'),
+    );
     for (const name of BIOME_CONFIG_FILES) {
       copyFileSync(join(CLIENT_ROOT, name), join(root, name));
     }
@@ -357,6 +361,35 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       expect(pwResult.status, pwResult.stderr).toBe(1);
       const { diagnostics: pwDiagnostics } = JSON.parse(pwResult.stdout);
       expect(pwDiagnostics.map(({ category, severity, location }) => [
+        category, severity, location?.start?.line,
+      ])).toEqual([
+        ['plugin', 'error', 1],
+        ['plugin', 'error', 2],
+        ['plugin', 'error', 3],
+        ['plugin', 'error', 4],
+      ]);
+
+      const uploadFile = `playwrightUploads.${extension}`;
+      writeFileSync(
+        join(fixtureDir, uploadFile),
+        [
+          "await page.setInputFiles('#bundle', zip);",
+          "await page?.setInputFiles('#bundle', zip);",
+          "await page['setInputFiles']('#bundle', zip);",
+          'await page["setInputFiles"]("#bundle", zip);',
+          "await page.locator('#bundle').setInputFiles(zip);",
+          "await page.getByLabel('Upload').setInputFiles(file);",
+          'await locator.setInputFiles(path, { timeout: 5000 });',
+          'await input.first().setInputFiles(path, { timeout: 5000 });',
+        ].join('\n'),
+      );
+      const uploadResult = spawnSync(process.execPath, [
+        biome, 'lint', '--only=plugin', '--reporter=json', `src/components/${uploadFile}`,
+      ], { cwd: root, encoding: 'utf8' });
+      expect(uploadResult.error).toBeUndefined();
+      expect(uploadResult.status, uploadResult.stderr).toBe(1);
+      const { diagnostics: uploadDiagnostics } = JSON.parse(uploadResult.stdout);
+      expect(uploadDiagnostics.map(({ category, severity, location }) => [
         category, severity, location?.start?.line,
       ])).toEqual([
         ['plugin', 'error', 1],

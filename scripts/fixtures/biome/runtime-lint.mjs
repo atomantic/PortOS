@@ -156,6 +156,15 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
     ];
     fixture('server/services/browserWaits.browser.test.js', playwrightWaitCases);
     fixture('server/services/browserWaits.js', playwrightWaitCases);
+    fixture('server/services/browserUploads.js', [
+      "await page.setInputFiles('#bundle', zip);",
+      "await page?.setInputFiles('#bundle', zip);",
+      "await page['setInputFiles']('#bundle', zip);",
+      'await page["setInputFiles"]("#bundle", zip);',
+      "await page.locator('#bundle').setInputFiles(zip);",
+      'await locator.setInputFiles(path, { timeout: 5000 });',
+      'await input.first().setInputFiles(path, { timeout: 5000 });',
+    ]);
     const manualPromiseTimerCases = [
       'await new Promise((resolve) => setTimeout(resolve, 100));',
       'await new Promise(resolve => setTimeout(resolve, 100));',
@@ -202,6 +211,10 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
     assert.deepEqual(diagnostics(serverDir, ['services', 'scripts', 'lib']), [
       'scripts/db-migrations/020-cos-agents-from-state.js:2',
       'scripts/db-migrations/032-strip-release-candidate-transfer-state.js:2',
+      'services/browserUploads.js:1',
+      'services/browserUploads.js:2',
+      'services/browserUploads.js:3',
+      'services/browserUploads.js:4',
       'services/browserWaits.browser.test.js:1',
       'services/browserWaits.browser.test.js:2',
       'services/browserWaits.browser.test.js:3',

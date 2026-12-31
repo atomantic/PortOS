@@ -29,6 +29,10 @@
       "includes": ["**/*.browser.test.{js,mjs,cjs}"]
     },
     {
+      "path": "../lint-no-playwright-page-set-input-files.grit",
+      "includes": ["**/*.{js,mjs,cjs}"]
+    },
+    {
       "path": "../lint-no-manual-promise-timers.grit",
       // Exclude test files, test fixtures, browser-serialized helpers, and pre-existing
       // fake-timer-controlled or out-of-scope modules.
