@@ -70,14 +70,22 @@ describe('ShotTimeline', () => {
   });
 
   // #27408: compact toolbars hide some action labels. All actions keep their accessible names and tooltips.
-  it('names and titles toolbar actions and keeps the danger tone on Remove shot', () => {
+  it('keeps merge labels visible and destructive toolbar actions named', () => {
     const shotActions = [
-      { id: 'merge-previous', label: 'Merge with previous', icon: ArrowLeftToLine, title: 'Shot s2: merge with the previous shot', onSelect: () => {} },
+      { id: 'merge-previous', label: 'Merge with previous', icon: ArrowLeftToLine, tone: 'danger', title: 'Shot s2: Remove the previous shot', onSelect: () => {} },
+      { id: 'merge-next', label: 'Merge with next', icon: ArrowLeftToLine, tone: 'danger', title: 'Shot s2: No next shot', disabled: true, onSelect: () => {} },
       { id: 'remove', label: 'Remove shot', icon: Trash2, tone: 'danger', title: 'Shot s2: delete it', onSelect: () => {} },
     ];
     render(<ShotTimeline project={project} activeSceneId="s2" shotName={shotName} onOpenShot={() => {}} onSeek={() => {}}
       shotActions={shotActions} onReorder={() => {}} />);
-    expect(screen.getByRole('button', { name: 'Merge with previous' })).toHaveAttribute('title', 'Shot s2: merge with the previous shot');
+    const previous = screen.getByRole('button', { name: 'Merge with previous' });
+    expect(previous).toHaveAttribute('title', 'Shot s2: Remove the previous shot');
+    expect(previous).toHaveClass('text-port-error');
+    expect(within(previous).getByText('Merge with previous')).not.toHaveClass('@max-[60rem]:sr-only');
+    const next = screen.getByRole('button', { name: 'Merge with next' });
+    expect(next).toBeDisabled();
+    expect(next).toHaveClass('text-port-error');
+    expect(within(next).getByText('Merge with next')).not.toHaveClass('@max-[60rem]:sr-only');
     expect(screen.getByRole('button', { name: 'Remove shot' })).toHaveClass('text-port-error');
     expect(screen.getByRole('button', { name: 'Move earlier' })).toHaveAttribute('title', 'Move shot earlier in the timeline');
     expect(screen.getByRole('button', { name: 'Move later' })).toHaveAttribute('title', 'Move shot later in the timeline');

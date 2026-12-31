@@ -605,6 +605,13 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       expect(later.width).toBeGreaterThan(40);
       expect(earlier.y).toBe(later.y);
       expect(earlier.x + earlier.width).toBeLessThanOrEqual(later.x);
+      for (const name of ['Merge with previous', 'Merge with next']) {
+        const button = page.getByRole('button', { name, exact: true });
+        const label = await button.getByText(name).boundingBox();
+        expect(label.width).toBeGreaterThan(20);
+        expect(label.x).toBeGreaterThanOrEqual(layout.sidebarLeft);
+        expect(label.x + label.width).toBeLessThanOrEqual(width);
+      }
       await page.getByRole('button', { name: 'Next shot on timeline' }).click();
       await expect.poll(() => page.getByTitle('Shot at the playhead').textContent()).toBe('Shot 2');
     } finally {

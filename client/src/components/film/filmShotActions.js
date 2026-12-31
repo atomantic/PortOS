@@ -9,14 +9,14 @@ export function filmShotActions({ scenes, shot, onMerge = null, onRemove = null,
   if (!shot) return [];
   const merge = (side, label, hint) => {
     const blocked = filmShotMergeBlock(scenes, shot.sceneId, side);
-    return { id: `merge-${side}`, label, icon: side === 'previous' ? ArrowLeftToLine : ArrowRightToLine, disabled: Boolean(blocked), title: `Shot ${shot.sceneId}: ${blocked || hint}`, onSelect: () => onMerge(shot.sceneId, side) };
+    return { id: `merge-${side}`, label, icon: side === 'previous' ? ArrowLeftToLine : ArrowRightToLine, tone: 'danger', disabled: Boolean(blocked), title: `Shot ${shot.sceneId}: ${blocked || hint}`, onSelect: () => onMerge(shot.sceneId, side) };
   };
   const removeBlock = shot.estimated ? 'Name this shot first, or edit its text in Script.'
     : scenes.length < 2 ? 'The film keeps at least one shot.' : null;
   return [
     onText && { id: 'text', label: textEffect ? 'Edit text' : 'Add text', icon: Type, title: `Shot ${shot.sceneId}: Put a title or caption over the picture.`, onSelect: onText },
-    onMerge && merge('previous', 'Merge with previous', 'Remove the previous shot and start this one where it started. Its takes become alternate takes here.'),
-    onMerge && merge('next', 'Merge with next', 'Remove the next shot and run this one to its end. Its takes become alternate takes here.'),
+    onMerge && merge('previous', 'Merge with previous', 'Remove the previous shot and start this one where it started. Its takes become alternate takes here. Undo restores both shots.'),
+    onMerge && merge('next', 'Merge with next', 'Remove the next shot and run this one to its end. Its takes become alternate takes here. Undo restores both shots.'),
     onRemove && {
       id: 'remove', label: 'Remove shot', icon: Trash2, tone: 'danger', disabled: Boolean(removeBlock),
       title: `Shot ${shot.sceneId}: ${removeBlock || 'Delete this shot, its takes and its script text. Later shots move up. Undo brings it back.'}`, onSelect: () => onRemove(shot.sceneId),

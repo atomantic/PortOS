@@ -12,8 +12,9 @@ const zoomButtonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center just
 
 // A danger action swaps the text and hover colors rather than stacking a second text color on the shared class.
 const dangerButtonCls = zoomButtonCls.replace('text-port-text', 'text-port-error').replace('hover:border-port-accent', 'hover:border-port-error');
-// Keep move labels visible even in compact docks so a reorder can't be mistaken for playback navigation.
-const moveButtonCls = `${zoomButtonCls} gap-1 px-1.5 text-xs font-medium *:shrink-0 @max-[38rem]:w-min @max-[38rem]:leading-3`;
+// Keep move and merge labels visible even in compact docks so editing can't be mistaken for playback navigation.
+const labeledEditButtonCls = 'gap-1 px-1.5 text-xs font-medium @max-[42rem]:w-min @max-[42rem]:leading-3 [&>svg]:shrink-0';
+const moveButtonCls = `${zoomButtonCls} ${labeledEditButtonCls}`;
 const labelCls = '@max-[60rem]:sr-only';
 
 export default function ShotTimelineToolbar({
@@ -24,7 +25,7 @@ export default function ShotTimelineToolbar({
   const { readoutRef, playing, beforeSong, canSplit, timeRef } = playhead;
   const { playheadShot, playheadGlitches, addEffect, loopOn, loopRange, setLoopOn } = effects;
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2 px-2 py-1 @max-[38rem]:gap-x-1">
+    <div className="flex min-w-0 flex-wrap items-center gap-2 px-2 py-1 @max-[60rem]:gap-x-1 @max-[38rem]:gap-x-0.5 @max-[38rem]:px-1">
       <div className="contents" inert={recording || undefined}>
       {onTogglePlay && (
         <button type="button" className={zoomButtonCls} onClick={onTogglePlay} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space)' : 'Play (Space)'}>
@@ -68,11 +69,14 @@ export default function ShotTimelineToolbar({
           <Scissors size={14} aria-hidden="true" />
         </button>
       )}
-      {shotActions?.map(({ id, label, icon: Icon, title, disabled, onSelect, tone }) => (
-        <button key={id} type="button" className={`${tone === 'danger' ? dangerButtonCls : zoomButtonCls} gap-1 text-xs @min-[38rem]:px-2`} onClick={onSelect} disabled={disabled} title={title}>
-          <Icon size={14} aria-hidden="true" /><span className={labelCls}>{label}</span>
-        </button>
-      ))}
+      {shotActions?.map(({ id, label, icon: Icon, title, disabled, onSelect, tone }) => {
+        const merge = id === 'merge-previous' || id === 'merge-next';
+        return (
+          <button key={id} type="button" className={`${tone === 'danger' ? dangerButtonCls : zoomButtonCls} ${merge ? labeledEditButtonCls : 'gap-1 text-xs @min-[38rem]:px-2'}`} onClick={onSelect} disabled={disabled} title={title}>
+            <Icon size={14} aria-hidden="true" className={merge ? '@max-[38rem]:hidden' : undefined} /><span className={merge ? undefined : labelCls}>{label}</span>
+          </button>
+        );
+      })}
       {onUndoBoardEdit && boardUndo?.count > 0 && (
         <button type="button" className={`${zoomButtonCls} gap-1 px-2`} onClick={() => onUndoBoardEdit()} disabled={undoingBoard}
           aria-label={`Undo ${boardUndo.label}`} title={`Undo ${boardUndo.label} (${modKey}+Z)`}>
