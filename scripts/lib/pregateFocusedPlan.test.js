@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { getAlwaysRunTests, SERVER_SEED_OWNERS } from './ciPlanRules.js';
 import { resolvePlanStages, uncoveredSuites, workflowLintSelected } from './pregateStages.js';
@@ -641,7 +641,11 @@ describe('focused CLI selection', () => {
     const result = run();
     expect(result.status, result.stderr).toBe(0);
     const selections = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
-    expect(readFileSync(join(fixture.root, '.cache/lint-mode'), 'utf8')).toBe('files');
+    if (contractState === 'tracked') {
+      expect(existsSync(join(fixture.root, '.cache/lint-mode'))).toBe(false);
+    } else {
+      expect(readFileSync(join(fixture.root, '.cache/lint-mode'), 'utf8')).toBe('files');
+    }
     expect(result.stdout).not.toContain('▶️ client tests');
     expect(selections).toContain(wrapper);
     expect(selections).not.toContain(clientGuard);

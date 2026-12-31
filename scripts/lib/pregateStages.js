@@ -550,6 +550,9 @@ export async function runPregateStages(plan, stagePlanOptions, initialStages, ru
   const early = firstDeferred === -1 ? initialResults : initialResults.slice(0, firstDeferred);
   const earlyVerdict = await runStageBatch(early, runOptions);
   if (firstDeferred === -1 || earlyVerdict || owner.signal || initialHashError) {
+    if (firstDeferred === -1 && !earlyVerdict && !owner.signal && !initialHashError) {
+      announceUncovered(initialStages.uncovered, downgraded);
+    }
     return { results: initialResults, uncovered: initialStages.uncovered, verdict: earlyVerdict };
   }
 

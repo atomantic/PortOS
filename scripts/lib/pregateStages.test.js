@@ -1,11 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { pinPlatform } from '../../server/lib/testHelper.js';
 import { EXCLUSIVE_TESTS, GUARD_AGGREGATE_RUNNERS } from '../vitestCiPool.js';
 import { buildCiTestPlan } from '../ci-test-plan.js';
 import { getAlwaysRunTests } from './ciPlanRules.js';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import {
-  hygieneAffected, jsLintSelected, macosNativeAffected, planPregateStages, resolvePlanStages, describeBrowserSelection, describeStageCommand,
+  hygieneAffected, jsLintSelected, macosNativeAffected, planPregateStages, resolvePlanStages, runPregateStages, describeBrowserSelection, describeStageCommand,
   uncoveredSuites, workflowLintSelected, shellLintSelected, pythonLintSelected, UNCOVERED_SUITES, SHARED_SLOT_GUARD_RUNNERS,
 } from './pregateStages.js';
 import { downgradeFullPlan } from './pregateFocusedPlan.js';
@@ -688,5 +688,37 @@ describe('client/server lint (jsLintSelected) stage', () => {
     expect(jsLintSelected(planWith({ lint: { mode: 'skip', files: [] } }))).toBe(false);
     expect(resolvePlanStages(planWith({ lint: { mode: 'full', files: [] } }), { skip: {} }).map((stage) => stage.suite)).toContain('lint');
     expect(resolvePlanStages(planWith({ lint: { mode: 'skip', files: [] } }), { skip: {} }).map((stage) => stage.suite)).not.toContain('lint');
+  });
+
+  it('announces uncovered suites when no deferred stages remain after early stages pass', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const uncovered = [{
+        suite: 'ruff',
+        reason: 'prerequisite missing: no ruff at RUFF_BIN (need 0.17.6)',
+        remedy: UNCOVERED_SUITES.ruff,
+      }];
+      const plan = planWith({ lint: { mode: 'files', files: ['ruff.toml'] } });
+      const result = await runPregateStages(
+        plan,
+        { options: DEFAULT_OPTIONS, downgraded: false },
+        { stages: [], uncovered },
+        { owner: { signal: null }, initialHashError: null, repoRoot: process.cwd(), commonDir: process.cwd() },
+      );
+      expect(result.verdict).toBeNull();
+      expect(result.uncovered).toEqual(uncovered);
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('CI will also run: ruff'));
+
+      logSpy.mockClear();
+      await runPregateStages(
+        plan,
+        { options: DEFAULT_OPTIONS, downgraded: false },
+        { stages: [], uncovered },
+        { owner: { signal: 'SIGINT' }, initialHashError: null, repoRoot: process.cwd(), commonDir: process.cwd() },
+      );
+      expect(logSpy).not.toHaveBeenCalled();
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });
