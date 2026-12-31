@@ -412,6 +412,12 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // PDF export probes or launches the browser and materializes files on disk.
   'GET /api/music-video/pdf-export/availability',
   'GET /api/music-video/:id/dev-artifacts/:artifactId/pdf',
+  // Uncached multi-page PDF assembly and in-memory image conversion per request.
+  'GET /api/decks/:id/print.pdf',
+  'GET /api/tabletop/:id/print.pdf',
+  'GET /api/pipeline/series/:id/seasons/:seasonId/volume.pdf',
+  'GET /api/pipeline/issues/:id/comic.pdf',
+  'GET /api/pipeline/series/:id/export/interior.pdf',
   // Probes local editing media and serves a private package.
   'GET /api/music-video/:id/otio/preflight',
   'GET /api/music-video/:id/otio/:jobId/events',
