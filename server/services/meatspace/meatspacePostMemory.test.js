@@ -2231,14 +2231,14 @@ describe('sequence recall chunk ordering and element mastery attribution', () =>
     expect(drill.type).toBe('memory-sequence');
     expect(drill.questions).toHaveLength(5);
 
-    // Verse 2 covers line indices 8..11 (4 sequential prompts), followed by the first line of verse 3 (index 12).
-    const expectedPrompts = [8, 9, 10, 11, 12].map(i => ELEMENTS_SONG.content.lines[i].text);
+    // Verse 2 targets line indices 8..11 (prompts 7..10), followed by the opening line of verse 3 (target 12, prompt 11).
+    const expectedPrompts = [7, 8, 9, 10, 11].map(i => ELEMENTS_SONG.content.lines[i].text);
     expect(drill.questions.map(q => q.prompt)).toEqual(expectedPrompts);
     expect(drill.questions.slice(0, 4).every(q => q.chunkId === 'verse-2')).toBe(true);
     expect(drill.questions[4].chunkId).toBe('verse-3');
 
     // Target line elements and chunk hintLevel are attached.
-    expect(drill.questions[0].elements).toEqual(ELEMENTS_SONG.content.lines[9].elements);
+    expect(drill.questions[0].elements).toEqual(ELEMENTS_SONG.content.lines[8].elements);
     expect(drill.questions[0].hintLevel).toBe(0);
   });
 
@@ -2415,7 +2415,7 @@ describe('sequence recall chunk ordering and element mastery attribution', () =>
     };
     itemsStore = { items: [item] };
 
-    // verse-1 has 6 transitions (indices 0..5); maintenance picks 1 slot per run (20% of 4).
+    // verse-1 has 5 transitions (prompts 0..4 targeting lines 1..5); maintenance picks 1 slot per run (20% of 4).
     const maintenanceIndices = [];
     for (let run = 0; run < 4; run++) {
       const drill = await generateMemoryDrill({ mode: 'sequence', count: 4, memoryItemId: 'two-chunk-poem' });
@@ -2428,8 +2428,78 @@ describe('sequence recall chunk ordering and element mastery attribution', () =>
       itemsStore.items[0].mastery.chunks['verse-1'].attempts += 1;
     }
 
-    // Starting at attempts=3 over 6 starts: visits indices 3, 4, 5, 0 (not stuck on 0).
-    expect(maintenanceIndices).toEqual([3, 4, 5, 0]);
+    // Starting at attempts=3 over 5 starts: visits indices 3, 4, 0, 1 (not stuck on 0).
+    expect(maintenanceIndices).toEqual([3, 4, 0, 1]);
+  });
+
+  it('attributes cross-chunk transitions to the target chunk for hintLevel, mastery merge, and delayed recall', async () => {
+    const lines = [
+      { text: 'Mastered line 1' },
+      { text: 'Mastered line 2' },
+      { text: 'Mastered line 3' },
+      { text: 'Unmastered opening line' },
+      { text: 'Unmastered second line' },
+    ];
+    const masteredAt = '2026-12-24T10:00:00.000Z';
+    const now = new Date('2026-12-26T10:00:00.000Z');
+    const item = {
+      id: 'boundary-poem',
+      title: 'Boundary Poem',
+      type: 'poem',
+      builtin: false,
+      content: {
+        lines,
+        chunks: [
+          { id: 'verse-1', label: 'Verse 1', lineRange: [0, 2] },
+          { id: 'verse-2', label: 'Verse 2', lineRange: [3, 4] },
+        ],
+      },
+      mastery: {
+        overallPct: 50,
+        chunks: {
+          'verse-1': {
+            correct: 3,
+            attempts: 3,
+            recent: [1, 1, 1],
+            lastPracticed: masteredAt,
+            masteredAt,
+          },
+        },
+        elements: {},
+        retention: { status: 'learning' },
+      },
+      schedule: defaultSchedule('2026-12-25T00:00:00.000Z'),
+      createdAt: '2026-12-20T00:00:00.000Z',
+      updatedAt: masteredAt,
+    };
+    itemsStore = { items: [item] };
+
+    // verse-2 owns the cross-chunk transition (line 2 -> line 3), while verse-1 gets the maintenance slot.
+    const drill = await generateMemoryDrill({ mode: 'sequence', count: 2, memoryItemId: 'boundary-poem' }, null, now);
+    expect(drill.questions).toHaveLength(2);
+
+    const boundaryQuestion = drill.questions[0];
+    expect(boundaryQuestion.prompt).toBe('Mastered line 3');
+    expect(boundaryQuestion.expected).toBe('Unmastered opening line');
+    expect(boundaryQuestion.chunkId).toBe('verse-2');
+    expect(boundaryQuestion.hintLevel).toBe(0);
+    expect(drill.questions[1].chunkId).toBe('verse-1');
+    expect(drill.questions[1].hintLevel).toBe(3);
+
+    // Delayed recall must not treat a miss on verse-2's opening line as a failure on mastered verse-1.
+    const missedAnswer = { ...boundaryQuestion, answered: 'wrong line', correct: false };
+    expect(collectDelayedRecallResults(itemsStore.items[0], [missedAnswer], now)).toEqual([]);
+
+    // Merging a correct recall credits verse-2 and leaves mastered verse-1 untouched.
+    await mergeMasteryFromSession('boundary-poem', [{
+      ...boundaryQuestion,
+      answered: boundaryQuestion.expected,
+      correct: true,
+    }], now);
+
+    const updated = itemsStore.items.find(i => i.id === 'boundary-poem');
+    expect(updated.mastery.chunks['verse-2']).toMatchObject({ attempts: 1, correct: 1, recent: [1] });
+    expect(updated.mastery.chunks['verse-1']).toMatchObject({ attempts: 3, correct: 3, lastPracticed: masteredAt });
   });
 
   it('credits mastery.chunks and mastery.elements for standalone fill-blank submissions with per-result attribution', async () => {
