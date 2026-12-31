@@ -67,7 +67,7 @@ export function speedTargetMs(level, opts = MASTERY_DEFAULTS) {
 }
 
 /** Whether a level's aggregated stat clears the mastery bar: enough samples, high accuracy, and average response time within the speed target.
- * @param {{samples?: number, accuracy?: number, avgResponseMs?: number}} stat
+ * @param {{samples?: number, timedSamples?: number, accuracy?: number, avgResponseMs?: number}} stat
  */
 export function isLevelMastered(stat, level, opts = MASTERY_DEFAULTS) {
   return progression.isLevelMastered(stat, level, opts);
@@ -77,7 +77,7 @@ export function isLevelMastered(stat, level, opts = MASTERY_DEFAULTS) {
  * Resolve the user's current ladder level from per-level stats: walk up from the earned `floorLevel` and stop at the first rung NOT yet mastered over the recent window, returning an explainer with every rung's status for the UI.
  * `floorLevel` is the highest rung EVER generated (all-time): the anti-demotion floor, since a rung's samples fall to 0 once evidence ages out but a higher rung is only reached by clearing those below.
  *
- * @param {Record<number|string, {samples:number, accuracy:number, avgResponseMs:number}>} levelStats
+ * @param {Record<number|string, {samples:number, timedSamples?:number, accuracy:number, avgResponseMs:number}>} levelStats
  * @param {object} [opts] - override MASTERY_DEFAULTS thresholds
  * @param {number} [floorLevel=0] - highest all-time-active rung (earned floor)
  * @returns {{level, factors, label, atHardest, currentMastered, floorLevel, levels}}
@@ -98,6 +98,7 @@ export function resolveMultiplicationLevel(levelStats = {}, opts = {}, floorLeve
       factors: rung.descriptor,
       label: rung.label,
       samples: rung.samples,
+      timedSamples: rung.timedSamples,
       accuracy: rung.accuracy,
       avgResponseMs: rung.avgResponseMs,
       targetMs: rung.targetMs,

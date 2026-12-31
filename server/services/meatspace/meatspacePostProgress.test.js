@@ -83,7 +83,13 @@ import {
   benchmarkCompatibility,
   POST_BENCHMARK_PROTOCOL,
 } from './meatspacePost.js';
-import { getAppliedNumeracyProgress, getSessionSkillContext } from './postProgress.js';
+import {
+  getAppliedNumeracyProgress,
+  getCognitiveProgress,
+  getMultiplicationProgress,
+  getPowersProgress,
+  getSessionSkillContext,
+} from './postProgress.js';
 import { summarizeSkillEvidence, trainingEntryTask } from './postSkillEvidence.js';
 import { scoreCognitiveDrill } from './meatspacePostCognitive.js';
 import { getPostStats } from './meatspacePostStats.js';
@@ -2407,5 +2413,362 @@ describe('trainingEntryTask — answered-only accuracy derivation vs legacy summ
     const evidence = summarizeSkillEvidence([], [partialRetainedEntry]);
     expect(evidence.evidenceByDrillAccuracy['mental-math:multiplication']).toBe(1);
     expect(evidence.evidenceByDrillCompletion['mental-math:multiplication']).toBe(0.5);
+  });
+});
+
+describe('untimed Train response time isolation via timedSamples', () => {
+  const fixedNow = new Date('2026-08-30T12:00:00.000Z');
+  const day = '2026-08-30';
+  const opts = { now: fixedNow, timezone: 'UTC' };
+
+  const makeMulQuestions = (count, responseMs, correct = true) => Array.from({ length: count }, () => ({
+    prompt: '7 x 8',
+    answered: correct ? 56 : 54,
+    correct,
+    responseMs,
+  }));
+
+  const makePowersQuestions = (count, responseMs, prompt = '2^4', correct = true) => Array.from({ length: count }, () => ({
+    prompt,
+    answered: correct ? 16 : 12,
+    correct,
+    responseMs,
+  }));
+
+  it('multiplication: slow untimed Train answers do not inflate avgResponseMs or block speed mastery', async () => {
+    const history = {
+      sessions: [{
+        date: day,
+        startedAt: `${day}T11:00:00.000Z`,
+        completedAt: `${day}T11:02:00.000Z`,
+        durationMs: 36000,
+        score: 100,
+        tasks: [{
+          module: 'mental-math',
+          type: 'multiplication',
+          config: { level: 0 },
+          questions: makeMulQuestions(12, 3000, true),
+        }],
+      }],
+      training: [{
+        id: 'train-mul-slow',
+        runId: 'run-train-mul-slow',
+        date: day,
+        timestamp: `${day}T10:00:00.000Z`,
+        module: 'mental-math',
+        drillType: 'multiplication',
+        difficulty: { level: 0 },
+        questionCount: 12,
+        correctCount: 12,
+        totalMs: 12 * 45000,
+        questions: makeMulQuestions(12, 45000, true),
+      }],
+    };
+
+    const { stats } = await getMultiplicationLevelStats(30, history, opts);
+    expect(stats[0]).toMatchObject({
+      samples: 24,
+      timedSamples: 12,
+      accuracy: 1,
+      avgResponseMs: 3000,
+    });
+    expect(stats[0].runs).toHaveLength(2);
+
+    const progress = await getMultiplicationProgress(history, opts);
+    expect(progress.level).toBe(1);
+    expect(progress.levels[0]).toMatchObject({
+      samples: 24,
+      timedSamples: 12,
+      accuracy: 1,
+      avgResponseMs: 3000,
+      mastered: true,
+    });
+  });
+
+  it('multiplication: untimed-only Train runs count toward samples/accuracy but never unlock speed mastery', async () => {
+    const history = {
+      sessions: [],
+      training: [{
+        id: 'train-mul-only',
+        runId: 'run-train-mul-only',
+        date: day,
+        timestamp: `${day}T10:00:00.000Z`,
+        module: 'mental-math',
+        drillType: 'multiplication',
+        difficulty: { level: 0 },
+        questionCount: 20,
+        correctCount: 20,
+        totalMs: 20 * 2000,
+        questions: makeMulQuestions(20, 2000, true),
+      }],
+    };
+
+    const { stats } = await getMultiplicationLevelStats(30, history, opts);
+    expect(stats[0]).toMatchObject({
+      samples: 20,
+      timedSamples: 0,
+      accuracy: 1,
+      avgResponseMs: 0,
+    });
+
+    const progress = await getMultiplicationProgress(history, opts);
+    expect(progress.level).toBe(0);
+    expect(progress.levels[0]).toMatchObject({
+      samples: 20,
+      timedSamples: 0,
+      accuracy: 1,
+      avgResponseMs: 0,
+      mastered: false,
+    });
+  });
+
+  it('powers: isolates untimed Train response times in mixed runs and blocks speed mastery on untimed-only runs', async () => {
+    const mixedHistory = {
+      sessions: [{
+        date: day,
+        startedAt: `${day}T11:00:00.000Z`,
+        completedAt: `${day}T11:02:00.000Z`,
+        durationMs: 30000,
+        score: 100,
+        tasks: [{
+          module: 'mental-math',
+          type: 'powers',
+          config: { level: 0 },
+          questions: makePowersQuestions(12, 2500, '2^4', true),
+        }],
+      }],
+      training: [{
+        id: 'train-powers-slow',
+        runId: 'run-train-powers-slow',
+        date: day,
+        timestamp: `${day}T10:00:00.000Z`,
+        module: 'mental-math',
+        drillType: 'powers',
+        difficulty: { level: 0 },
+        questionCount: 12,
+        correctCount: 12,
+        totalMs: 12 * 45000,
+        questions: makePowersQuestions(12, 45000, '2^3', true),
+      }],
+    };
+
+    const { stats: mixedStats } = await getPowersLevelStats(30, mixedHistory, opts);
+    expect(mixedStats[0]).toMatchObject({
+      samples: 24,
+      timedSamples: 12,
+      accuracy: 1,
+      avgResponseMs: 2500,
+    });
+
+    const mixedProgress = await getPowersProgress(mixedHistory, opts);
+    expect(mixedProgress.level).toBe(1);
+    expect(mixedProgress.levels[0]).toMatchObject({
+      samples: 24,
+      timedSamples: 12,
+      accuracy: 1,
+      avgResponseMs: 2500,
+      mastered: true,
+    });
+
+    const trainOnlyHistory = {
+      sessions: [],
+      training: [{
+        id: 'train-powers-only',
+        runId: 'run-train-powers-only',
+        date: day,
+        timestamp: `${day}T10:00:00.000Z`,
+        module: 'mental-math',
+        drillType: 'powers',
+        difficulty: { level: 0 },
+        questionCount: 20,
+        correctCount: 20,
+        totalMs: 20 * 2000,
+        questions: makePowersQuestions(20, 2000, '2^4', true),
+      }],
+    };
+
+    const { stats: trainOnlyStats } = await getPowersLevelStats(30, trainOnlyHistory, opts);
+    expect(trainOnlyStats[0]).toMatchObject({
+      samples: 20,
+      timedSamples: 0,
+      accuracy: 1,
+      avgResponseMs: 0,
+    });
+
+    const trainOnlyProgress = await getPowersProgress(trainOnlyHistory, opts);
+    expect(trainOnlyProgress.level).toBe(0);
+    expect(trainOnlyProgress.levels[0]).toMatchObject({
+      samples: 20,
+      timedSamples: 0,
+      avgResponseMs: 0,
+      mastered: false,
+    });
+  });
+
+  it('reclassifies existing historical training entries on read via getPostProgress without schema changes', async () => {
+    state.training = [
+      {
+        id: 'hist-train-mul',
+        runId: 'hist-run-mul',
+        date: day,
+        timestamp: `${day}T09:00:00.000Z`,
+        module: 'mental-math',
+        drillType: 'multiplication',
+        difficulty: { level: 0 },
+        questionCount: 12,
+        correctCount: 12,
+        totalMs: 12 * 45000,
+        questions: makeMulQuestions(12, 45000, true),
+      },
+      {
+        id: 'hist-train-powers',
+        runId: 'hist-run-powers',
+        date: day,
+        timestamp: `${day}T09:30:00.000Z`,
+        module: 'mental-math',
+        drillType: 'powers',
+        difficulty: { level: 0 },
+        questionCount: 12,
+        correctCount: 12,
+        totalMs: 12 * 45000,
+        questions: makePowersQuestions(12, 45000, '2^5', true),
+      },
+    ];
+    state.sessions = [{
+      date: day,
+      startedAt: `${day}T11:00:00.000Z`,
+      completedAt: `${day}T11:05:00.000Z`,
+      durationMs: 60000,
+      score: 100,
+      tasks: [
+        {
+          module: 'mental-math',
+          type: 'multiplication',
+          config: { level: 0 },
+          questions: makeMulQuestions(12, 3200, true),
+        },
+        {
+          module: 'mental-math',
+          type: 'powers',
+          config: { level: 0 },
+          questions: makePowersQuestions(12, 2800, '2^6', true),
+        },
+      ],
+    }];
+
+    const progress = await getPostProgress({ days: 30, now: fixedNow });
+    expect(progress.mastery.multiplication.level).toBe(1);
+    expect(progress.mastery.multiplication.levels[0]).toMatchObject({
+      samples: 24,
+      timedSamples: 12,
+      avgResponseMs: 3200,
+      mastered: true,
+    });
+    expect(progress.mastery.powers.level).toBe(1);
+    expect(progress.mastery.powers.levels[0]).toMatchObject({
+      samples: 24,
+      timedSamples: 12,
+      avgResponseMs: 2800,
+      mastered: true,
+    });
+  });
+
+  it('speed-gated cognitive ladders exclude untimed Train response times from timedSamples and avgResponseMs', async () => {
+    const speedGatedDrills = [
+      { type: 'schulte-table', fastMs: 1500 },
+      { type: 'stroop', fastMs: 1200 },
+      { type: 'task-switching', fastMs: 1200 },
+      { type: 'flanker', fastMs: 800 },
+    ];
+
+    for (const { type, fastMs } of speedGatedDrills) {
+      const makeTrainEntry = (idx, responseMs) => ({
+        id: `train-${type}-${idx}`,
+        runId: `run-train-${type}-${idx}`,
+        date: day,
+        timestamp: `${day}T09:0${idx}:00.000Z`,
+        module: 'cognitive',
+        drillType: type,
+        difficulty: { level: 0 },
+        questionCount: 4,
+        correctCount: 4,
+        completion: 1,
+        avgResponseMs: responseMs,
+        totalMs: 4 * responseMs,
+        questions: Array.from({ length: 4 }, (_, qIdx) => ({
+          prompt: `trial-${qIdx}`,
+          answered: 'ok',
+          correct: true,
+          responseMs,
+        })),
+      });
+
+      const makeScoredTask = (responseMs) => ({
+        module: 'cognitive',
+        type,
+        config: { level: 0 },
+        score: 100,
+        accuracy: 1,
+        completion: 1,
+        avgResponseMs: responseMs,
+        totalCount: 4,
+        questions: Array.from({ length: 4 }, (_, qIdx) => ({
+          prompt: `trial-${qIdx}`,
+          answered: 'ok',
+          correct: true,
+          responseMs,
+        })),
+      });
+
+      // Untimed-only Train runs count samples/accuracy but leave timedSamples=0 and avgResponseMs=0.
+      const trainOnlyHistory = {
+        sessions: [],
+        training: [makeTrainEntry(1, fastMs), makeTrainEntry(2, fastMs), makeTrainEntry(3, fastMs)],
+      };
+      const { stats: trainOnlyStats } = await getCognitiveLevelStats(type, 30, trainOnlyHistory, opts);
+      expect(trainOnlyStats[0]).toMatchObject({
+        samples: 3,
+        accuracy: 1,
+        timedSamples: 0,
+        avgResponseMs: 0,
+      });
+      const trainOnlyProgress = await getCognitiveProgress(trainOnlyHistory, opts);
+      expect(trainOnlyProgress[type].level).toBe(0);
+      expect(trainOnlyProgress[type].levels[0]).toMatchObject({
+        samples: 3,
+        timedSamples: 0,
+        avgResponseMs: 0,
+        mastered: false,
+      });
+      expect(trainOnlyProgress[type].decision.reasons).toContain('speed');
+
+      // Mixed slow untimed Train runs + 3 fast timed scored runs unlock mastery cleanly.
+      const mixedHistory = {
+        sessions: [{
+          date: day,
+          startedAt: `${day}T11:00:00.000Z`,
+          completedAt: `${day}T11:05:00.000Z`,
+          durationMs: 60000,
+          score: 100,
+          tasks: [makeScoredTask(fastMs), makeScoredTask(fastMs), makeScoredTask(fastMs)],
+        }],
+        training: [makeTrainEntry(1, 30000), makeTrainEntry(2, 30000), makeTrainEntry(3, 30000)],
+      };
+      const { stats: mixedStats } = await getCognitiveLevelStats(type, 30, mixedHistory, opts);
+      expect(mixedStats[0]).toMatchObject({
+        samples: 6,
+        accuracy: 1,
+        timedSamples: 3,
+        avgResponseMs: fastMs,
+      });
+      const mixedProgress = await getCognitiveProgress(mixedHistory, opts);
+      expect(mixedProgress[type].level).toBe(1);
+      expect(mixedProgress[type].levels[0]).toMatchObject({
+        samples: 6,
+        timedSamples: 3,
+        avgResponseMs: fastMs,
+        mastered: true,
+      });
+    }
   });
 });
