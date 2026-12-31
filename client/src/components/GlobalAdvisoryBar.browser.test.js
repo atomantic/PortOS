@@ -120,6 +120,7 @@ describe.skipIf(!chrome)('GlobalAdvisoryBar mobile touch target geometry in Chro
         const toggleEl = [...banner.querySelectorAll('button')].find((b) => b.textContent.includes('+1 more'));
         const dismissEl = banner.querySelector('button[aria-label="Dismiss database status banner"]');
         const retryEl = [...banner.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Retry');
+        const settingsEl = banner.querySelector('a[href="/settings/database"]');
         const measure = (el) => {
           const r = el.getBoundingClientRect();
           const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -130,7 +131,7 @@ describe.skipIf(!chrome)('GlobalAdvisoryBar mobile touch target geometry in Chro
             bottom: r.bottom,
             width: r.width,
             height: r.height,
-            centerHitsSelf: hit?.closest('button') === el,
+            centerHitsSelf: hit?.closest('a, button') === el,
           };
         };
         return {
@@ -140,6 +141,7 @@ describe.skipIf(!chrome)('GlobalAdvisoryBar mobile touch target geometry in Chro
           toggle: measure(toggleEl),
           dismiss: measure(dismissEl),
           retry: measure(retryEl),
+          settings: measure(settingsEl),
         };
       });
 
@@ -149,6 +151,7 @@ describe.skipIf(!chrome)('GlobalAdvisoryBar mobile touch target geometry in Chro
       expect(metrics.dismiss.width).toBeGreaterThanOrEqual(44);
       expect(metrics.dismiss.height).toBeGreaterThanOrEqual(44);
       expect(metrics.retry.height).toBeGreaterThanOrEqual(44);
+      expect(metrics.settings.height).toBeGreaterThanOrEqual(44);
 
       // Controls stay inside the banner and do not overlap each other.
       expect(metrics.toggle.right).toBeLessThanOrEqual(metrics.dismiss.left - 4);
@@ -157,6 +160,7 @@ describe.skipIf(!chrome)('GlobalAdvisoryBar mobile touch target geometry in Chro
       expect(metrics.toggle.centerHitsSelf).toBe(true);
       expect(metrics.dismiss.centerHitsSelf).toBe(true);
       expect(metrics.retry.centerHitsSelf).toBe(true);
+      expect(metrics.settings.centerHitsSelf).toBe(true);
 
       // Tapping +1 more expands the queued SetupBanner; tapping dismiss promotes it.
       await toggle.click();
