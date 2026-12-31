@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { request } from './apiCore.js';
-import { discoverStitchBrowserRoster, discoverStitchBrowserLoops, getStitchBrowser, runStitchBrowserLoop, saveStitchBrowserLoop, saveStitchEvaluationMode } from './apiStitchBrowser.js';
+import { deleteStitchBrowserLoop, discoverStitchBrowserRoster, discoverStitchBrowserLoops, getStitchBrowser, runStitchBrowserLoop, saveStitchBrowserLoop, saveStitchEvaluationMode } from './apiStitchBrowser.js';
 
 vi.mock('./apiCore.js', () => ({ request: vi.fn() }));
 const state = { featureEnabled: false, browser: { connected: false }, entries: [], running: [] };
@@ -14,6 +14,8 @@ describe('Stitch browser API', () => {
     expect(request).toHaveBeenLastCalledWith('/stitch-browser/apps/app%2Fa/loops/loop%3Fb/run', { method: 'POST', body: '{"dryRun":false}' });
     await saveStitchBrowserLoop('app/a', 'loop?b', { enabled: false });
     expect(request).toHaveBeenLastCalledWith('/stitch-browser/apps/app%2Fa/loops/loop%3Fb', { method: 'PUT', body: '{"enabled":false}' });
+    await deleteStitchBrowserLoop('app/a', 'loop?b');
+    expect(request).toHaveBeenLastCalledWith('/stitch-browser/apps/app%2Fa/loops/loop%3Fb', { method: 'DELETE' });
   });
   it('saves only the explicit app-level mode endpoint', async () => {
     const body = { mode: 'evaluate', dryRun: true, bindings: [] };
@@ -40,6 +42,7 @@ describe('Stitch browser API', () => {
   it('rejects invalid status and discovery instead of treating them as empty', async () => {
     request.mockResolvedValue({ entries: [] });
     await expect(getStitchBrowser()).rejects.toThrow('incomplete status');
+    await expect(deleteStitchBrowserLoop('app', 'loop')).rejects.toThrow('incomplete status');
     request.mockResolvedValue({ ...state, evaluationApps: [{ appId: 'app', mode: 'unknown' }] });
     await expect(getStitchBrowser()).rejects.toThrow('incomplete status');
     request.mockResolvedValue({ workspaces: [{}] });

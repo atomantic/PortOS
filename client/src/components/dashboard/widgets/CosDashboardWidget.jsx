@@ -25,7 +25,6 @@ import { useSocketResource } from '../../../hooks/useSocketResource';
 import { useTimeTick } from '../../../hooks/useTimeTick';
 import { sameJsonShape } from '../../../lib/sameJsonShape';
 import { timeAgo, formatWeekdayDate, formatCount } from '../../../lib/formatters';
-import RenderPracticeOffer from '../../meatspace/post/RenderPracticeOffer.jsx';
 
 /**
  * The snapshot minus its volatile, unrendered fields. `status.lastEvaluation`
@@ -223,12 +222,6 @@ const CosDashboardWidget = memo(function CosDashboardWidget() {
           )}
         </Link>
       </div>
-
-      {today.running > 0 && (
-        <div className="mt-3 flex items-center empty:hidden">
-          <RenderPracticeOffer />
-        </div>
-      )}
 
       {/* Activity Calendar - GitHub-style heatmap */}
       {activityCalendar?.weeks?.length > 0 && activityCalendar.summary.totalTasks > 0 && (

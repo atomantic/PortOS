@@ -1,8 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../meatspace/post/RenderPracticeOffer.jsx';
 import EpisodeComposer from './EpisodeComposer';
 import { MockEventSource, lastEventSource } from '../../test/mockEventSource';
 import { awaitEnabled } from '../../test/enabledBarrier.js';
+
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
+}));
 
 vi.mock('../../services/apiContinuousVideo.js', () => ({
   lintContinuousVideoEpisode: vi.fn(),
@@ -10,6 +18,16 @@ vi.mock('../../services/apiContinuousVideo.js', () => ({
   continuousVideoEpisodeEventsUrl: (jobId) => `/api/continuous-video/${jobId}/events`,
   getActiveContinuousVideoEpisodes: vi.fn(),
   cancelContinuousVideoEpisode: vi.fn(),
+}));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
 }));
 vi.mock('../ui/Toast');
 
@@ -43,6 +61,11 @@ async function writeScene() {
 describe('EpisodeComposer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    __resetInstanceFeatureCache();
+    __resetRenderPracticeOfferCache();
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [] });
+    postMock.getPostStats.mockResolvedValue({ completedToday: false });
     MockEventSource.reset();
     vi.stubGlobal('EventSource', MockEventSource);
     getActiveContinuousVideoEpisodes.mockResolvedValue({ activeEpisodes: [], activeEpisode: null });
@@ -252,5 +275,27 @@ describe('EpisodeComposer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.queryByText(/Beat preview failed/)).toBeNull(), { timeout: 2000 });
     await awaitEnabled(await screen.findByRole('button', { name: /Queue episode/i }));
+  });
+
+  it('shows RenderPracticeOffer while streaming an episode and hides it once complete', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    getActiveContinuousVideoEpisodes.mockResolvedValueOnce({
+      activeEpisodes: [{ jobId: 'job-offer', backend: 'fal', status: 'running' }],
+      activeEpisode: { jobId: 'job-offer', backend: 'fal', status: 'running' },
+    });
+    render(<EpisodeComposer />);
+
+    const link = await screen.findByRole('link', { name: 'One-minute drill' });
+    expect(link).toHaveAttribute('href', '/post/launcher?start=one&from=render');
+    await waitFor(() => expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render'));
+
+    act(() => lastEventSource().emit({ type: 'complete', result: { jobId: 'job-offer' } }));
+    await screen.findByText('Episode generation finished');
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
   });
 });

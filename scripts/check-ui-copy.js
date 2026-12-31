@@ -6,6 +6,22 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { BANNED_COPY_TERMS } from '../server/lib/ui/copyGlossary.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
+import {
+  CLIENT_TEST_FILE_RE,
+  RUNTIME_LINT_FIXTURE,
+  UI_COPY_CHECK,
+  UI_COPY_GLOSSARY,
+  UI_COPY_TRIGGER_FILES,
+  selectUiCopyFiles,
+} from './lib/serverLintSurface.js';
+
+export {
+  RUNTIME_LINT_FIXTURE,
+  UI_COPY_CHECK,
+  UI_COPY_GLOSSARY,
+  UI_COPY_TRIGGER_FILES,
+  selectUiCopyFiles,
+};
 
 const repoRoot = join(import.meta.dirname, '..');
 
@@ -66,9 +82,6 @@ const DYNAMIC_IMPORT_RE = /\bimport\s*\(\s*$/;
 const HTTP_METHOD_STRING_RE = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
 const HTTP_CLI_VERB_RE = /(?:--method|-X)\s+(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b|\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(?:\.\.\.)?\//g;
 const ROUTE_OR_CODE_STRING_RE = /^(?:\.\.?\/[^\s]*|\/[a-z0-9/_:.?=&-]*|[a-z]+:[a-z0-9_:-]+|[a-z0-9-]+(?:\/:[a-z0-9_-]+)+|[a-z0-9]+-[a-z0-9-]+|cron|meatspace)$/i;
-const CLIENT_UI_COPY_FILE_RE = /^client\/src\/.*\.jsx?$/i;
-const CLIENT_TEST_FILE_RE = /\.test\.jsx?$/i;
-const CLIENT_TEST_HELPER_RE = /^client\/src\/test\//i;
 
 export function isAllowlisted(repoPath, termName) {
   const normalized = repoPath.replaceAll('\\', '/');
@@ -788,16 +801,6 @@ function collectClientSourceFiles(dir, out = []) {
     }
   }
   return out;
-}
-
-export function selectUiCopyFiles(repoFiles) {
-  return repoFiles
-    .map((file) => file.replaceAll('\\', '/'))
-    .filter((file) => (
-      CLIENT_UI_COPY_FILE_RE.test(file)
-      && !CLIENT_TEST_FILE_RE.test(file)
-      && !CLIENT_TEST_HELPER_RE.test(file)
-    ));
 }
 
 export function runUiCopyCheck({ rootDir = repoRoot, files = null } = {}) {

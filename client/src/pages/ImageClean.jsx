@@ -12,6 +12,7 @@ import { getRegenAvailability } from '../services/apiImageVideo.js';
 import { fetchCleanResult, cleanImage, saveCleanResult } from '../services/apiMedia.js';
 import useMediaJobProgress from '../hooks/useMediaJobProgress';
 import { formatBytes } from '../lib/formatters';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 
 const ALLOWED_EXT = /\.(png|jpe?g|webp)$/i;
 const ALLOWED_MIME = /^image\/(png|jpe?g|webp)$/i;
@@ -716,8 +717,13 @@ export default function ImageClean() {
               </div>
               <div className="p-4 flex items-center justify-center bg-port-bg/50 min-h-[200px]">
                 {busy && gpuJobId && (
-                  <JobProgress className="text-port-accent" label={{ queued: 'Queued (GPU)', running: 'Rendering' }[jobProgress.status] ?? 'Cleaning'}
-                    percent={jobProgress.status === 'running' && jobProgress.progress > 0 ? jobProgress.progress * 100 : null} barLabel="Render progress" />
+                  <div className="flex flex-col items-center gap-3">
+                    <JobProgress className="text-port-accent" label={{ queued: 'Queued (GPU)', running: 'Rendering' }[jobProgress.status] ?? 'Cleaning'}
+                      percent={jobProgress.status === 'running' && jobProgress.progress > 0 ? jobProgress.progress * 100 : null} barLabel="Render progress" />
+                    <div className="flex items-center empty:hidden">
+                      <RenderPracticeOffer />
+                    </div>
+                  </div>
                 )}
                 {busy && !gpuJobId && <BrailleSpinner text="Cleaning" />}
                 {!busy && result && (

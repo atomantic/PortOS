@@ -3,10 +3,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from '../../lib/router/index.js';
 import StitchAutomation from './StitchAutomation';
 import socket from '../../services/socket';
-import { discoverStitchBrowserRoster, discoverStitchBrowserLoops, findStitchBrowserWorkspaceUrl, switchStitchBrowserNativeMode, getStitchBrowser, runStitchBrowserLoop, saveStitchBrowserLoop, saveStitchEvaluationMode } from '../../services/apiStitchBrowser.js';
+import { deleteStitchBrowserLoop, discoverStitchBrowserRoster, discoverStitchBrowserLoops, findStitchBrowserWorkspaceUrl, switchStitchBrowserNativeMode, getStitchBrowser, runStitchBrowserLoop, saveStitchBrowserLoop, saveStitchEvaluationMode } from '../../services/apiStitchBrowser.js';
 
 vi.mock('../../services/apiStitchBrowser.js', () => ({
-  discoverStitchBrowserRoster: vi.fn(), discoverStitchBrowserLoops: vi.fn(), findStitchBrowserWorkspaceUrl: vi.fn(), switchStitchBrowserNativeMode: vi.fn(), getStitchBrowser: vi.fn(), runStitchBrowserLoop: vi.fn(), saveStitchBrowserLoop: vi.fn(), saveStitchEvaluationMode: vi.fn(),
+  deleteStitchBrowserLoop: vi.fn(), discoverStitchBrowserRoster: vi.fn(), discoverStitchBrowserLoops: vi.fn(), findStitchBrowserWorkspaceUrl: vi.fn(), switchStitchBrowserNativeMode: vi.fn(), getStitchBrowser: vi.fn(), runStitchBrowserLoop: vi.fn(), saveStitchBrowserLoop: vi.fn(), saveStitchEvaluationMode: vi.fn(),
 }));
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: true } }));
 
@@ -507,5 +507,139 @@ describe('Stitch automation', () => {
     show({ app });
     expect(await screen.findByText(/Connection timed out/)).toBeInTheDocument();
     expect(screen.queryByText('No local automation configured.')).not.toBeInTheDocument();
+  });
+
+  it('removes an unmatched saved loop with inline confirmation, shows busy state, and updates the configured summary pill', async () => {
+    let resolveDelete;
+    deleteStitchBrowserLoop.mockImplementation(() => new Promise(resolve => { resolveDelete = resolve; }));
+    show({ apps: [app], appsLoaded: true });
+    expect(await screen.findByText('1 configured (1 unmatched)')).toBeInTheDocument();
+    const local = await openCard();
+    fireEvent.click(local.getByRole('button', { name: 'Remove saved loop' }));
+    expect(deleteStitchBrowserLoop).not.toHaveBeenCalled();
+    expect(local.getByText(/Remove saved loop Maintenance\?/)).toBeInTheDocument();
+    expect(local.getByText(/does not delete the loop in Google Stitch or disable app-level evaluation/i)).toBeInTheDocument();
+    fireEvent.click(local.getByRole('button', { name: 'Remove loop' }));
+    expect(await local.findByText('Removing…')).toBeInTheDocument();
+    await act(async () => { resolveDelete({ ...state, entries: [] }); });
+    expect(deleteStitchBrowserLoop).toHaveBeenCalledExactlyOnceWith(app.id, entry.loopId, { silent: true });
+    expect(screen.queryByRole('article', { name: 'Loop Maintenance' })).not.toBeInTheDocument();
+    expect(screen.getByText('0 configured')).toBeInTheDocument();
+  });
+
+  it('removes a matched saved loop in AppOverview and blocks deletion when running or pending Start', async () => {
+    const workspace = {
+      workspaceId: entry.workspaceId, label: 'Example', repository: entry.repository, repoSlug: entry.repoSlug,
+      loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_SUGGESTIONS' }],
+    };
+    discoverStitchBrowserLoops.mockResolvedValue([workspace]);
+    deleteStitchBrowserLoop.mockResolvedValue({ ...state, entries: [] });
+    show({ app });
+    await screen.findByRole('region', { name: 'Workspace Example' });
+    const local = await openCard();
+    fireEvent.click(local.getByRole('button', { name: 'Remove saved loop' }));
+    fireEvent.click(local.getByRole('button', { name: 'Remove loop' }));
+    await waitFor(() => expect(deleteStitchBrowserLoop).toHaveBeenCalledExactlyOnceWith(app.id, entry.loopId, { silent: true }));
+    expect(await local.findByText('Saved loop removed')).toBeInTheDocument();
+    cleanup();
+
+    getStitchBrowser.mockResolvedValue({
+      ...state,
+      entries: [{ ...entry, lastStart: { at: '2026-01-01T00:00:00Z', itemId: 'i1', insightId: 'in1', state: 'pending' } }],
+    });
+    show({ app });
+    await screen.findByRole('region', { name: 'Workspace Example' });
+    const pendingCard = await openCard();
+    expect(pendingCard.getByRole('button', { name: 'Remove saved loop' })).toBeDisabled();
+    expect(pendingCard.getByText(/Cannot remove while a Start is awaiting Stitch confirmation/)).toBeInTheDocument();
+  });
+
+  it('shows inline busy states, polite success messages, and card-level error feedback on LoopCard and StitchEvaluationMode', async () => {
+    let resolveSave;
+    let resolveRun;
+    let resolveEval;
+    saveStitchBrowserLoop.mockImplementationOnce(() => new Promise(resolve => { resolveSave = resolve; }))
+      .mockRejectedValueOnce(new Error('Save rejected by server'));
+    runStitchBrowserLoop.mockImplementationOnce(() => new Promise(resolve => { resolveRun = resolve; }));
+    saveStitchEvaluationMode.mockImplementationOnce(() => new Promise(resolve => { resolveEval = resolve; }));
+    const workspace = {
+      workspaceId: entry.workspaceId, label: 'Example', repository: entry.repository, repoSlug: entry.repoSlug,
+      loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_SUGGESTIONS' }],
+    };
+    discoverStitchBrowserLoops.mockResolvedValue([workspace]);
+    show({ app });
+    await screen.findByRole('region', { name: 'Workspace Example' });
+    const local = await openCard();
+    fireEvent.change(local.getByLabelText('Interval (minutes)'), { target: { value: '90' } });
+    fireEvent.click(local.getByRole('button', { name: 'Save settings' }));
+    expect(await local.findByText('Saving…')).toBeInTheDocument();
+    const savedState = { ...state, entries: [{ ...entry, intervalMinutes: 90 }] };
+    getStitchBrowser.mockResolvedValue(savedState);
+    resolveSave(savedState);
+    await waitFor(() => expect(local.getByRole('status')).toHaveTextContent('Settings saved'));
+
+    fireEvent.click(local.getByRole('button', { name: 'Run dry check' }));
+    expect(await local.findByText('Starting dry check…')).toBeInTheDocument();
+    resolveRun(savedState);
+    await waitFor(() => expect(local.getByRole('status')).toHaveTextContent('Dry check started'));
+
+    fireEvent.change(local.getByLabelText('Interval (minutes)'), { target: { value: '180' } });
+    fireEvent.click(local.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(local.getByRole('alert')).toHaveTextContent('Save rejected by server'));
+
+    const evalSaved = { appId: app.id, repository: entry.repository, mode: 'evaluate', dryRun: false, policy: 'balanced', revision: 1,
+      bindings: [{ workspaceId: entry.workspaceId, workspaceSlug: entry.workspaceSlug, repoSlug: entry.repoSlug }] };
+    getStitchBrowser.mockResolvedValue({ ...state, evaluationApps: [evalSaved] });
+    cleanup();
+    show({ app });
+    const mode2 = within(await screen.findByRole('region', { name: 'Stitch mode for PortOS' }));
+    fireEvent.click(mode2.getByLabelText('Evaluation dry run only'));
+    fireEvent.click(mode2.getByRole('button', { name: 'Save app mode' }));
+    expect(await mode2.findByText('Saving…')).toBeInTheDocument();
+    resolveEval({ ...state, evaluationApps: [{ ...evalSaved, dryRun: true, revision: 2 }] });
+    await waitFor(() => expect(mode2.getByRole('status')).toHaveTextContent('Automation mode saved'));
+  });
+
+  it('marks dirty loop cards with Unsaved edits and confirms before switching away or collapsing', async () => {
+    getStitchBrowser.mockResolvedValue({ ...state, entries: [] });
+    discoverStitchBrowserLoops.mockResolvedValue([{
+      workspaceId: 'w1', label: 'My workspace', repository: entry.repository, repoSlug: entry.repoSlug,
+      loops: [
+        { loopId: 'l1', loopName: 'First loop', nativeMode: 'CREATE_SUGGESTIONS' },
+        { loopId: 'l2', loopName: 'Second loop', nativeMode: 'CREATE_SUGGESTIONS' },
+      ],
+    }]);
+    show({ app });
+    const first = await openCard('First loop');
+    fireEvent.change(first.getByLabelText('Interval (minutes)'), { target: { value: '90' } });
+    expect(first.getByText('Unsaved edits')).toBeInTheDocument();
+
+    const second = within(screen.getByRole('article', { name: 'Loop Second loop' }));
+    fireEvent.click(second.getByRole('button', { name: 'Configure automation' }));
+    expect(first.getByText('Discard unsaved edits?')).toBeInTheDocument();
+    expect(first.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+
+    fireEvent.click(first.getByRole('button', { name: 'Keep editing' }));
+    expect(first.queryByText('Discard unsaved edits?')).not.toBeInTheDocument();
+    expect(first.getByLabelText('Interval (minutes)')).toHaveValue(90);
+
+    fireEvent.click(second.getByRole('button', { name: 'Configure automation' }));
+    fireEvent.click(first.getByRole('button', { name: 'Discard edits' }));
+    await waitFor(() => expect(second.getByLabelText('Interval (minutes)')).toBeInTheDocument());
+    expect(first.queryByText('Unsaved edits')).not.toBeInTheDocument();
+  });
+
+  it('moves focus to Workspace Loops URL (once) when clicking Jump to Workspace URL', async () => {
+    getStitchBrowser.mockResolvedValue({ ...state, entries: [] });
+    discoverStitchBrowserLoops.mockResolvedValue([{
+      workspaceId: 'w1', label: 'My workspace', repository: entry.repository, repoSlug: entry.repoSlug,
+      loops: [{ loopId: 'l1', loopName: 'Lower loop', nativeMode: 'CREATE_SUGGESTIONS' }],
+    }]);
+    show({ app });
+    const local = await openCard('Lower loop');
+    const urlInput = screen.getByLabelText('Workspace Loops URL (once)');
+    const jumpBtn = local.getByRole('button', { name: 'Jump to Workspace URL' });
+    fireEvent.click(jumpBtn);
+    expect(document.activeElement).toBe(urlInput);
   });
 });

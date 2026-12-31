@@ -601,7 +601,20 @@ describe('resolveDrillConfig — progressive doubling-chain, serial-subtraction,
     expect(recoveryLive.progression.level).toBe(1);
     expect(recoveryLive.progression.floorLevel).toBe(2);
     expect(recoveryLive.config.steps).toBe(6);
-    expect(recoveryLive.progression.recovery).toEqual({ active: true, fromLevel: 2, thresholdAccuracy: 0.5, reprobe: false });
+    expect(recoveryLive.progression.recovery).toEqual({
+      active: true,
+      fromLevel: 2,
+      thresholdAccuracy: 0.5,
+      reprobe: false,
+      progress: {
+        completedSamples: 0,
+        requiredSamples: 3,
+        remainingSamples: 3,
+        accuracy: null,
+        exitAccuracy: 0.9,
+        failedReprobes: 0,
+      },
+    });
     expect(recoveryPreview.drills['doubling-chain'].level).toBe(recoveryLive.progression.level);
     expect(recoveryPreview.drills['doubling-chain'].floorLevel).toBe(recoveryLive.progression.floorLevel);
     expect(recoveryPreview.drills['doubling-chain'].value).toBe(recoveryLive.config.steps);
@@ -635,7 +648,20 @@ describe('resolveDrillConfig — progressive doubling-chain, serial-subtraction,
     const r1 = await resolveDrillConfig('doubling-chain', {});
     expect(r1.config).toEqual({ level: 1, steps: 6 });
     expect(r1.progression.floorLevel).toBe(2);
-    expect(r1.progression.recovery).toEqual({ active: true, fromLevel: 2, thresholdAccuracy: 0.5, reprobe: false });
+    expect(r1.progression.recovery).toEqual({
+      active: true,
+      fromLevel: 2,
+      thresholdAccuracy: 0.5,
+      reprobe: false,
+      progress: {
+        completedSamples: 0,
+        requiredSamples: 3,
+        remainingSamples: 3,
+        accuracy: null,
+        exitAccuracy: 0.9,
+        failedReprobes: 0,
+      },
+    });
 
     // Step 2: complete 2 generated rung-1 drills successfully -> still serves rung 1 (no premature ping-pong).
     const afterTwoSuccesses = [
@@ -648,6 +674,14 @@ describe('resolveDrillConfig — progressive doubling-chain, serial-subtraction,
     expect(r2.config).toEqual({ level: 1, steps: 6 });
     expect(r2.progression.floorLevel).toBe(2);
     expect(r2.progression.recovery.active).toBe(true);
+    expect(r2.progression.recovery.progress).toEqual({
+      completedSamples: 2,
+      requiredSamples: 3,
+      remainingSamples: 1,
+      accuracy: 0.95,
+      exitAccuracy: 0.9,
+      failedReprobes: 0,
+    });
 
     // Step 3: complete 3rd generated rung-1 drill successfully -> generator serves earned rung-2 re-probe!
     const afterThreeSuccesses = [
@@ -687,6 +721,14 @@ describe('resolveDrillConfig — progressive doubling-chain, serial-subtraction,
     expect(backToRecovery.config).toEqual({ level: 1, steps: 6 });
     expect(backToRecovery.progression.floorLevel).toBe(2);
     expect(backToRecovery.progression.recovery.active).toBe(true);
+    expect(backToRecovery.progression.recovery.progress).toEqual({
+      completedSamples: 0,
+      requiredSamples: 6,
+      remainingSamples: 6,
+      accuracy: null,
+      exitAccuracy: 0.9,
+      failedReprobes: 1,
+    });
 
     // 3 more rung-1 successes after the failed probe still hold at rung 1 (backoff requires 6).
     const afterThreeMore = [
@@ -698,6 +740,14 @@ describe('resolveDrillConfig — progressive doubling-chain, serial-subtraction,
     expect(stillBackedOff.config).toEqual({ level: 1, steps: 6 });
     expect(stillBackedOff.progression.floorLevel).toBe(2);
     expect(stillBackedOff.progression.recovery.active).toBe(true);
+    expect(stillBackedOff.progression.recovery.progress).toEqual({
+      completedSamples: 3,
+      requiredSamples: 6,
+      remainingSamples: 3,
+      accuracy: expect.closeTo(0.95, 6),
+      exitAccuracy: 0.9,
+      failedReprobes: 1,
+    });
 
     // 6 total rung-1 successes after the failed probe unlock the next earned rung-2 re-probe.
     mockState({

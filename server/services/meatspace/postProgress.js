@@ -1,6 +1,7 @@
 /** Aggregates POST progress, skill evidence, and progression ladder history. */
 
 import { APPLIED_NUMERACY_DRILL_TYPE, APPLIED_NUMERACY_DIFFICULTIES } from '../../lib/post/postAppliedNumeracy.js';
+import { MATH_DRILL_TYPES } from '../../lib/post/postDrillTypes.js';
 import {
   MATH_LADDER_TYPES,
   MATH_LADDER_MASTERY_DEFAULTS,
@@ -21,6 +22,7 @@ import {
 import {
   getMemoryItems,
   isMemoryItemDue,
+  partitionCausalMemoryItems,
   summarizeDelayedRecall,
   MASTERY_TARGET_ACCURACY,
 } from './meatspacePostMemory.js';
@@ -61,6 +63,26 @@ function sessionTimestampMs(session) {
   if (!raw) return null;
   const ms = Date.parse(raw);
   return Number.isFinite(ms) ? ms : null;
+}
+
+function parseTimestampMs(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string' || !value) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+// Exposure boundary timestamp: anchor to stable `startedAt` first (matching
+// `recordDayKey`'s `INSTANT_FIELDS` contract in `postStreak.js`) because
+// `completedAt` moves on idempotent session resubmits and can cross midnight.
+// Falls back to `completedAt` and `timestamp` when `startedAt` is absent/invalid.
+function exposureTimestampMs(record) {
+  if (!record || typeof record !== 'object') return null;
+  for (const field of ['startedAt', 'completedAt', 'timestamp']) {
+    const ms = parseTimestampMs(record[field]);
+    if (ms != null) return ms;
+  }
+  return null;
 }
 
 function buildPreparedHistoryIndex(history, timezone) {
@@ -637,6 +659,23 @@ function finalizeMetricSeries(map) {
   return out;
 }
 
+// Historical client-scored mental-math training entries blended a 20% timed
+// speedBonus into untimed practice (capping slow 100% runs at 80 and awarding
+// up to 20 points for fast 0% runs). Normalize any non-server-rescored math
+// training entry to its accuracy-based score so trend charts match verified
+// mastery without mutating stored history.
+function trainingProgressScore(entry, task, accuracy) {
+  const isLegacyClientMath = (task?.module === 'mental-math' || MATH_DRILL_TYPES.includes(task?.type))
+    && entry?.scorerProvenance !== 'server-deterministic';
+  if (!isLegacyClientMath) return task?.score;
+  const completion = deriveTaskCompletion(task);
+  if (accuracy != null) {
+    const effectiveRatio = completion != null ? accuracy * completion : accuracy;
+    return Math.min(100, Math.max(0, Math.round(effectiveRatio * 100)));
+  }
+  return completion === 0 ? 0 : null;
+}
+
 /**
  * Time-series progress across scored sessions, the training log, and memory
  * mastery — the data behind the unified Progress dashboard (issue #2091).
@@ -720,6 +759,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
   // a retired version) so the UI can say so rather than silently under-counting.
   const benchmarkMap = new Map();
   const benchmarkDomainMap = new Map();
+  const benchmarkDayBounds = new Map(); // date -> { minTs, maxTs, hasMissingTs }
   let benchmarkExcludedCount = 0;
 
   for (let i = 0; i < allSessions.length; i += 1) {
@@ -729,6 +769,20 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
     const compat = benchmarkCompatibility(s);
     if (compat === 'compatible') {
       pushMetricSeries(benchmarkMap, 'benchmark', date, s.score, null, null);
+      if (typeof s.score === 'number' && !Number.isNaN(s.score)) {
+        const ts = exposureTimestampMs(s);
+        let bounds = benchmarkDayBounds.get(date);
+        if (!bounds) {
+          bounds = { minTs: null, maxTs: null, hasMissingTs: false };
+          benchmarkDayBounds.set(date, bounds);
+        }
+        if (ts == null) {
+          bounds.hasMissingTs = true;
+        } else {
+          if (bounds.minTs == null || ts < bounds.minTs) bounds.minTs = ts;
+          if (bounds.maxTs == null || ts > bounds.maxTs) bounds.maxTs = ts;
+        }
+      }
       // Aggregate each protocol domain once per compatible session using uniform
       // protocol weighting so multiple same-domain tasks never inflate session counts.
       const sessionDomains = new Map();
@@ -790,10 +844,11 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
     day.minutes += (e.totalMs || 0) / 60000;
     const accuracy = deriveTaskAccuracy(task);
     const responseMs = deriveTaskAvgResponseMs(task);
+    const progressScore = trainingProgressScore(e, task, accuracy);
     // Training updates skill/domain evidence, but it does not enter the scored
     // benchmark headline (`byDay.score`, session count, or overall score).
-    pushMetricSeries(domainMap, task.module, date, task.score, accuracy, responseMs);
-    pushMetricSeries(drillMap, task.type, date, task.score, accuracy, responseMs);
+    pushMetricSeries(domainMap, task.module, date, progressScore, accuracy, responseMs);
+    pushMetricSeries(drillMap, task.type, date, progressScore, accuracy, responseMs);
   }
 
   const byDay = Array.from(dayMap.entries())
@@ -828,9 +883,11 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
     ])
   );
 
-  // Derive actual non-benchmark training exposure over the inclusive interval
-  // between comparable baseline and retest so transfer metrics never conflate
-  // benchmark runs with training or lose older practice outside `days`.
+  // Derive actual non-benchmark training exposure over the interval between
+  // comparable baseline and retest, bounded by exact benchmark timestamps on
+  // `fromDate` and `toDate` (falling back to inclusive calendar-day bounds
+  // when timestamps are missing) so transfer metrics never conflate benchmark
+  // runs or same-day pre-baseline/post-retest drills with training.
   const scoredBenchmarkDays = benchmarkByDay.filter(
     (row) => isCausalPostDate(row.date, todayStr) && typeof row.score === 'number' && !Number.isNaN(row.score)
   );
@@ -838,6 +895,25 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
   if (scoredBenchmarkDays.length >= 2) {
     const fromDate = scoredBenchmarkDays[0].date;
     const toDate = scoredBenchmarkDays[scoredBenchmarkDays.length - 1].date;
+    const fromBounds = benchmarkDayBounds.get(fromDate);
+    const toBounds = benchmarkDayBounds.get(toDate);
+    // Preserve per-side inclusive calendar-day fallback if ANY compatible scored
+    // benchmark on that boundary day lacks a valid timestamp, because the daily
+    // benchmark score averages unknown-time samples too.
+    const fromTs = fromBounds && !fromBounds.hasMissingTs ? fromBounds.minTs : null;
+    const toTs = toBounds && !toBounds.hasMissingTs ? toBounds.maxTs : null;
+    const isWithinExposureBounds = (date, record) => {
+      if (!isCausalPostDate(date, todayStr) || date < fromDate || date > toDate) return false;
+      if (date === fromDate && fromTs != null) {
+        const recordTs = exposureTimestampMs(record);
+        if (recordTs != null && recordTs <= fromTs) return false;
+      }
+      if (date === toDate && toTs != null) {
+        const recordTs = exposureTimestampMs(record);
+        if (recordTs != null && recordTs >= toTs) return false;
+      }
+      return true;
+    };
     const exposureByDomain = {};
     const recordExposure = (domain) => {
       if (typeof domain !== 'string' || !domain || domain === 'undefined') return;
@@ -846,8 +922,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
     for (let i = 0; i < allSessions.length; i += 1) {
       const s = allSessions[i];
       if (benchmarkCompatibility(s) !== null) continue;
-      const date = sessionDayKeys[i];
-      if (!isCausalPostDate(date, todayStr) || date < fromDate || date > toDate) continue;
+      if (!isWithinExposureBounds(sessionDayKeys[i], s)) continue;
       const sessionDomains = new Set();
       for (const task of s.tasks || []) {
         if (typeof task?.module === 'string' && task.module) sessionDomains.add(task.module);
@@ -855,8 +930,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
       for (const domain of sessionDomains) recordExposure(domain);
     }
     for (let i = 0; i < allTraining.length; i += 1) {
-      const date = trainingDayKeys[i];
-      if (!isCausalPostDate(date, todayStr) || date < fromDate || date > toDate) continue;
+      if (!isWithinExposureBounds(trainingDayKeys[i], allTraining[i])) continue;
       const task = trainingTasks[i];
       if (typeof task?.module === 'string' && task.module) recordExposure(task.module);
     }
@@ -903,10 +977,17 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
   const configAvailable = Boolean(
     resolvedPostConfig && typeof resolvedPostConfig === 'object' && resolvedPostConfig.status !== 'unavailable',
   );
-  const memoryAvailable = Array.isArray(memoryItems) && configAvailable;
-  const enabledMemoryItems = memoryAvailable
-    ? memoryItems.filter((it) => isMemoryItemEnabled(resolvedPostConfig, it.id))
+  const causalMemoryItems = Array.isArray(memoryItems)
+    ? partitionCausalMemoryItems(memoryItems, atDate).causalItems
     : null;
+  const memoryAvailable = Array.isArray(causalMemoryItems) && configAvailable;
+  const enabledMemoryItems = memoryAvailable
+    ? causalMemoryItems.filter((it) => isMemoryItemEnabled(resolvedPostConfig, it.id))
+    : null;
+  const enabledMemoryPartition = memoryAvailable
+    ? partitionCausalMemoryItems(enabledMemoryItems, atDate)
+    : null;
+  const memoryHistoricalStatus = enabledMemoryPartition?.historicalStatus ?? null;
   // Skill re-verification retention state (issue #2096): per-skill fresh / due /
   // needs-refresh + a 90-day retention %. Empty on fresh installs (nothing
   // tracked until the first skill is mastered).
@@ -961,7 +1042,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
       cognitive: cognitiveProgress,
       morse: morseProgress,
       memoryItems: memoryAvailable
-        ? enabledMemoryItems.map(it => ({
+        ? enabledMemoryPartition.reconstructableItems.map(it => ({
           id: it.id,
           title: it.title,
           overallPct: it.mastery?.overallPct ?? 0,
@@ -969,7 +1050,8 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
           dueCount: isMemoryItemDue(it, atDate) ? 1 : 0,
         }))
         : null,
-      memoryStoredCount: Array.isArray(memoryItems) ? memoryItems.length : null,
+      memoryStoredCount: Array.isArray(causalMemoryItems) ? causalMemoryItems.length : null,
+      ...(memoryHistoricalStatus ? { memoryStatus: memoryHistoricalStatus } : {}),
       reviews,
       delayedRecall: memoryAvailable ? summarizeDelayedRecall(enabledMemoryItems, atDate, 30) : null,
       delayedRecall90: memoryAvailable ? summarizeDelayedRecall(enabledMemoryItems, atDate, 90) : null,

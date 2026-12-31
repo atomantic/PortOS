@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../meatspace/post/RenderPracticeOffer.jsx';
 import SuperColliderStage from './SuperColliderStage';
 import {
   bounceSuperCollider,
@@ -12,6 +14,12 @@ import toast from '../ui/Toast';
 vi.mock('../ui/Toast');
 import { useSseProgress } from '../../hooks/useSseProgress';
 
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
+}));
+
 vi.mock('../../services/apiMusic.js', () => ({
   bounceSuperCollider: vi.fn(),
   getSuperColliderStatus: vi.fn(),
@@ -23,6 +31,16 @@ vi.mock('../../services/apiMusic.js', () => ({
 vi.mock('../../services/apiTracks.js', () => ({
   saveSuperColliderTake: vi.fn(),
   trackAudioUrl: (filename) => `/data/music/${filename}`,
+}));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
 }));
 vi.mock('../../hooks/useSseProgress', () => ({
   useSseProgress: vi.fn(),
@@ -68,6 +86,11 @@ const mount = (props = {}) => render(
 describe('<SuperColliderStage>', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    __resetInstanceFeatureCache();
+    __resetRenderPracticeOfferCache();
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [] });
+    postMock.getPostStats.mockResolvedValue({ completedToday: false });
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(0) })));
     useSseProgress.mockReturnValue({ latest: null, closed: false });
     getSuperColliderStatus.mockResolvedValue(READY);
@@ -192,6 +215,27 @@ describe('<SuperColliderStage>', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The render stopped before it finished. Render again.');
     expect(screen.getByText('Render preview').closest('button').disabled).toBe(false);
     expect(screen.queryByText('Cancel')).toBeNull();
+  });
+
+  it('shows RenderPracticeOffer while rendering offline audio and hides it once complete', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    const ui = () => <SuperColliderStage code={CODE} durationSec={8} trackId="track-1" />;
+    const { rerender } = render(ui());
+    fireEvent.click(await screen.findByText('Render preview'));
+
+    const link = await screen.findByRole('link', { name: 'One-minute drill' });
+    expect(link).toHaveAttribute('href', '/post/launcher?start=one&from=render');
+    await waitFor(() => expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render'));
+
+    useSseProgress.mockReturnValue({ latest: { type: 'complete', result: PREVIEW }, closed: true });
+    rerender(ui());
+    await screen.findByLabelText('SuperCollider preview');
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
   });
 });
 

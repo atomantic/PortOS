@@ -1,12 +1,20 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import ImageClean from './ImageClean';
 import toast from '../components/ui/Toast';
 import { getRegenAvailability } from '../services/apiImageVideo.js';
 import { cleanImage, fetchCleanResult, saveCleanResult } from '../services/apiMedia.js';
 import { getMediaJob } from '../services/apiMediaJobs';
 import socket from '../services/socket';
+
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
+}));
 
 vi.mock('../services/apiMedia.js', () => ({
   cleanImage: vi.fn(),
@@ -17,6 +25,16 @@ vi.mock('../services/apiImageVideo.js', () => ({
   getRegenAvailability: vi.fn(),
 }));
 vi.mock('../services/apiMediaJobs', () => ({ getMediaJob: vi.fn() }));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
+}));
 vi.mock('../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
   return { default: new EventEmitter() };
@@ -55,6 +73,11 @@ const upload = async (container, name = 'sample.png', type = 'image/png') => {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  localStorage.clear();
+  __resetInstanceFeatureCache();
+  __resetRenderPracticeOfferCache();
+  postMock.getInstanceFeatures.mockResolvedValue({ features: [] });
+  postMock.getPostStats.mockResolvedValue({ completedToday: false });
   cleanImage.mockResolvedValue(cleanedResponse());
   getRegenAvailability.mockResolvedValue({ available: false });
   getMediaJob.mockResolvedValue({ status: 'queued' });
@@ -360,5 +383,28 @@ describe('Image Cleaner GPU jobs', () => {
 
     expect(screen.getByAltText('Cleaned')).toHaveAttribute('src', currentSrc);
     expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'second.cleaned.png');
+  });
+
+  it('shows RenderPracticeOffer while a GPU clean job is running and hides it once complete', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    cleanImage.mockResolvedValueOnce(cleanedResponse()).mockResolvedValueOnce({ gpu: true, job: { jobId: 'gpu-offer' } });
+    fetchCleanResult.mockResolvedValue(cleanedResponse());
+    const { container } = renderPage();
+    await upload(container);
+    toggleStep(/Disrupt SynthID/);
+    fireEvent.click(screen.getByRole('button', { name: 'Run GPU clean' }));
+
+    const link = await screen.findByRole('link', { name: 'One-minute drill' });
+    expect(link).toHaveAttribute('href', '/post/launcher?start=one&from=render');
+    await waitFor(() => expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render'));
+
+    await complete('gpu-offer');
+    await screen.findByAltText('Cleaned');
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
   });
 });

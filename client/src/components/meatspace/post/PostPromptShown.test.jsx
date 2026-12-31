@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
+import { SurfaceVisibilityContext } from '../../../hooks/useSurfaceVisibility.js';
 
 const mocks = vi.hoisted(() => ({
   reportPostFunnelStep: vi.fn(),
@@ -109,5 +110,90 @@ describe('PostPromptShown', () => {
     unmount();
     expect(observers[0].disconnected).toBe(true);
     expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+  });
+
+  it('does not emit shown while SurfaceVisibilityContext is false, then reports once when activated', () => {
+    const { rerender } = render(
+      <SurfaceVisibilityContext.Provider value={false}>
+        <PostPromptShown surface="dashboard" />
+      </SurfaceVisibilityContext.Provider>,
+    );
+    expect(observers).toHaveLength(0);
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    rerender(
+      <SurfaceVisibilityContext.Provider value>
+        <PostPromptShown surface="dashboard" />
+      </SurfaceVisibilityContext.Provider>,
+    );
+    expect(observers).toHaveLength(1);
+    act(() => observers[0].trigger(true));
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
+
+    // Toggling surface visibility off and back on does not double-report for the same mount.
+    rerender(
+      <SurfaceVisibilityContext.Provider value={false}>
+        <PostPromptShown surface="dashboard" />
+      </SurfaceVisibilityContext.Provider>,
+    );
+    rerender(
+      <SurfaceVisibilityContext.Provider value>
+        <PostPromptShown surface="dashboard" />
+      </SurfaceVisibilityContext.Provider>,
+    );
+    expect(observers).toHaveLength(1);
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['hidden', { hidden: true }],
+    ['inert', { inert: true }],
+    ['aria-hidden="true"', { 'aria-hidden': 'true' }],
+    ['display: none', { style: { display: 'none' } }],
+  ])('does not emit shown when an ancestor has %s', (_label, ancestorProps) => {
+    render(
+      <div {...ancestorProps}>
+        <div>
+          <PostPromptShown surface="dashboard" />
+        </div>
+      </div>,
+    );
+    expect(observers).toHaveLength(1);
+
+    act(() => observers[0].trigger(true));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+    expect(observers[0].disconnected).toBe(false);
+  });
+
+  it.each([
+    ['inert', { inert: true }],
+    ['hidden', { hidden: true }],
+  ])('emits shown once after an ancestor %s attribute is removed while intersecting', async (_label, ancestorProps) => {
+    const { rerender } = render(
+      <div {...ancestorProps}>
+        <div>
+          <PostPromptShown surface="dashboard" />
+        </div>
+      </div>,
+    );
+    expect(observers).toHaveLength(1);
+
+    act(() => observers[0].trigger(true));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    rerender(
+      <div>
+        <div>
+          <PostPromptShown surface="dashboard" />
+        </div>
+      </div>,
+    );
+    // MutationObserver callbacks flush asynchronously in a microtask.
+    await act(async () => {});
+
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
+    expect(observers[0].disconnected).toBe(true);
   });
 });

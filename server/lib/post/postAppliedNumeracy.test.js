@@ -98,4 +98,43 @@ describe('Applied Numeracy', () => {
     expect(result.questions[0].prompt).toBe(drill.questions[0].prompt);
     expect(result.questions[0].correct).toBe(false);
   });
+
+  it('scores pure accuracy when selfPaced is enabled and keeps timed speedBonus otherwise', () => {
+    const drill = generateAppliedNumeracyDrill({ seed: 31, family: 'percentage', count: 2, difficulty: 1 });
+    const slowCorrect = drill.questions.map(question => ({
+      answered: String(question.expected),
+      responseMs: 120000,
+    }));
+    const fastWrong = drill.questions.map(() => ({
+      answered: '-999999',
+      responseMs: 100,
+    }));
+
+    expect(scoreAppliedNumeracyDrill(slowCorrect, 120000, drill.config, { selfPaced: true }).score).toBe(100);
+    expect(scoreAppliedNumeracyDrill(fastWrong, 120000, drill.config, { selfPaced: true }).score).toBe(0);
+    expect(scoreAppliedNumeracyDrill(slowCorrect, 120000, drill.config).score).toBe(80);
+    expect(scoreAppliedNumeracyDrill(fastWrong, 120000, drill.config).score).toBeGreaterThan(0);
+  });
+
+  it('preserves unclamped nonnegative finite avgResponseMs for selfPaced while keeping timed avgResponseMs clamped', () => {
+    const drill = generateAppliedNumeracyDrill({ seed: 31, family: 'percentage', count: 1, difficulty: 1 });
+    const aboveCap = [{ answered: String(drill.questions[0].expected), responseMs: 300000 }];
+
+    const selfPacedResult = scoreAppliedNumeracyDrill(aboveCap, 120000, drill.config, { selfPaced: true });
+    expect(selfPacedResult.score).toBe(100);
+    expect(selfPacedResult.questions[0].responseMs).toBe(300000);
+    expect(selfPacedResult.avgResponseMs).toBe(300000);
+
+    const timedResult = scoreAppliedNumeracyDrill(aboveCap, 120000, drill.config);
+    expect(timedResult.score).toBe(80);
+    expect(timedResult.avgResponseMs).toBe(120000);
+
+    const multiDrill = generateAppliedNumeracyDrill({ seed: 32, family: 'percentage', count: 3, difficulty: 1 });
+    const mixedResponses = [
+      { answered: String(multiDrill.questions[0].expected), responseMs: 300000 },
+      { answered: String(multiDrill.questions[1].expected), responseMs: -500 },
+      { answered: String(multiDrill.questions[2].expected), responseMs: Number.POSITIVE_INFINITY },
+    ];
+    expect(scoreAppliedNumeracyDrill(mixedResponses, 120000, multiDrill.config, { selfPaced: true }).avgResponseMs).toBe(100000);
+  });
 });
