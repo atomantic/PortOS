@@ -390,8 +390,9 @@ async function mergeMasteryFromSessionLocked(memoryItemId, questions, now) {
  * the shared memory-items file exactly ONCE regardless of task count (the
  * previous path did 2 full read-modify-write round-trips PER memory task). A
  * task is a memory drill iff it carries a `memoryItemId` — the only tasks the
- * submit path attaches one to (POST_SUPPORTED_MEMORY_TYPES). Per task the
- * schedule ratio is correct-over-total, matching the legacy per-task caller.
+ * submit path attaches one to (POST_SUPPORTED_MEMORY_TYPES). Tasks targeting
+ * the same `memoryItemId` are grouped so delayed recall, spot checks, schedule
+ * advancement, and mastery merging evaluate the combined session once per item.
  *
  * @param {Array<{memoryItemId?, questions?}>} tasks - the session's scored tasks
  * @returns {Promise<{updated:number}>} how many memory items were touched
@@ -408,16 +409,33 @@ export async function applySessionToMemoryItems(tasks, now = new Date()) {
 
 async function applySessionToMemoryItemsLocked(memoryTasks, now, timezone) {
   const items = await loadMemoryItems();
-  let updated = 0;
+  const tasksByItemId = new Map();
   for (const task of memoryTasks) {
-    const item = items.find(i => i.id === task.memoryItemId);
+    const bucket = tasksByItemId.get(task.memoryItemId) || [];
+    bucket.push(task);
+    tasksByItemId.set(task.memoryItemId, bucket);
+  }
+
+  let updated = 0;
+  for (const [memoryItemId, itemTasks] of tasksByItemId) {
+    const item = items.find(i => i.id === memoryItemId);
     if (!item) continue;
-    const expanded = expandMemoryQuestionResults(task.questions);
-    const questions = expanded.filter(q => q?.unseen !== true);
+
+    const questions = [];
+    let hasUnseen = false;
+    for (const task of itemTasks) {
+      const expanded = expandMemoryQuestionResults(task.questions);
+      const seen = expanded.filter(q => q?.unseen !== true);
+      if ((Array.isArray(task.questions) && task.questions.some(q => q?.unseen === true))
+        || seen.length < expanded.length) {
+        hasUnseen = true;
+      }
+      questions.push(...filterFirstAttempts(seen));
+    }
     if (!questions.length) continue;
-    const hasUnseen = (Array.isArray(task.questions) && task.questions.some(q => q?.unseen === true))
-      || questions.length < expanded.length;
+
     const spotCheckDue = isMemorySpotCheckDue(item, now);
+    const itemDue = isMemoryItemDue(item, now);
     // Partial early-finish spot-checks lack whole-item evidence: record only
     // seen per-unit mastery and keep the audit due without completing, lapsing,
     // recording a recall check, or advancing the schedule.
@@ -425,7 +443,7 @@ async function applySessionToMemoryItemsLocked(memoryTasks, now, timezone) {
     const ratio = meanUnhintedRecallCredit(questions);
     if (spotCheckDue) {
       if (!partialSpotCheck) recordRecallCheck(item, questions, now);
-    } else if (isMemoryItemDue(item, now)) {
+    } else if (itemDue) {
       const delayedResults = collectDelayedRecallResults(item, questions, now);
       if (delayedResults.length) recordRecallCheck(item, delayedResults, now);
     }

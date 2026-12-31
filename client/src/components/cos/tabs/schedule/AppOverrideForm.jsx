@@ -1,8 +1,9 @@
 import { useId, useState } from 'react';
 import CronInput from '../../../CronInput';
 import ToggleSwitch from '../../../ToggleSwitch';
+import InfoTooltip from '../../../ui/InfoTooltip';
 import { Pencil } from '../../../icons';
-import useFieldDraft from '../../../../hooks/useFieldDraft';
+import useFieldDraft, { REFUSED } from '../../../../hooks/useFieldDraft';
 import { DEFAULT_CRON, describeCron, isCronExpression } from '../../../../lib/cronHelpers';
 import AppProviderPin from '../../AppProviderPin';
 import { ISSUE_AUTHOR_FILTER_TASK_TYPES } from '../../constants';
@@ -17,7 +18,7 @@ const splitLabels = (text) => text.split(',').map((label) => label.trim()).filte
 function SettingRow({ label, htmlFor, children }) {
   return (
     <div className="grid gap-1 @md/app-options:grid-cols-[10rem_minmax(0,1fr)] @md/app-options:gap-3">
-      {htmlFor ? <label htmlFor={htmlFor} className={NAME_CLASS}>{label}</label> : <span className={NAME_CLASS}>{label}</span>}
+      {htmlFor ? <label htmlFor={htmlFor} className={NAME_CLASS}>{label}</label> : <div className={NAME_CLASS}>{label}</div>}
       <div className="flex min-w-0 flex-wrap items-center gap-2 @md/app-options:min-h-10">{children}</div>
     </div>
   );
@@ -70,14 +71,21 @@ const LABEL_CHOICES = [{ value: 'none', label: 'No labels' }, { value: 'custom',
 // its own: this app claims issues with any label.
 function SkippedLabelsField({ own, globalList, onSave }) {
   const [listing, setListing] = useState(false);
+  const [emptyPrompt, setEmptyPrompt] = useState(false);
+  const emptyPromptId = useId();
   const draft = useFieldDraft((own || []).join(', '), (next) => {
     const labels = splitLabels(next);
-    if (labels.length === 0) setListing(false);
-    onSave(labels.length ? labels : '');
+    if (labels.length === 0) {
+      setEmptyPrompt(true);
+      return REFUSED;
+    }
+    setEmptyPrompt(false);
+    onSave(labels);
   });
   const choice = listing || own?.length ? 'custom' : own ? 'none' : '';
   const choose = (next) => {
     draft.reset();
+    setEmptyPrompt(false);
     setListing(next === 'custom');
     // The list itself is saved when the field is left, so opening it changes nothing yet.
     if (next === 'none') onSave([]);
@@ -86,15 +94,29 @@ function SkippedLabelsField({ own, globalList, onSave }) {
   return (
     <SelectSetting label="Labels to skip" value={choice} defaultLabel={globalList?.join(', ') || 'none'} options={LABEL_CHOICES} onChange={choose}>
       {choice === 'custom' && (
-        <input
-          type="text"
-          aria-label="Own list of labels to skip"
-          value={draft.value}
-          onChange={draft.onChange}
-          onBlur={draft.onBlur}
-          placeholder="good first issue, help wanted"
-          className={`w-full ${CONTROL_CLASS} ${borderClass(own?.length)}`}
-        />
+        <>
+          <input
+            type="text"
+            aria-label="Own list of labels to skip"
+            aria-describedby={emptyPrompt ? emptyPromptId : undefined}
+            value={draft.value}
+            onChange={(event) => {
+              if (emptyPrompt && splitLabels(event.target.value).length > 0) setEmptyPrompt(false);
+              draft.onChange(event);
+            }}
+            onBlur={() => {
+              if (splitLabels(draft.value).length === 0) setEmptyPrompt(true);
+              draft.onBlur();
+            }}
+            placeholder="good first issue, help wanted"
+            className={`w-full ${CONTROL_CLASS} ${borderClass(own?.length)}`}
+          />
+          {emptyPrompt && (
+            <p id={emptyPromptId} className="w-full text-xs text-port-warning">
+              Enter one or more comma-separated labels, or choose No labels or Default above.
+            </p>
+          )}
+        </>
       )}
       <p className="text-xs text-port-text-muted">Issues labeled in-progress are always skipped.</p>
     </SelectSetting>
@@ -141,7 +163,19 @@ export default function AppOverrideForm({ app, taskType, config, override, optio
       {agentToggleFields(config, options).map(({ field, label, description }) => {
         const { on, own, state } = options[field];
         return (
-          <SettingRow key={field} label={<span title={description}>{label}</span>}>
+          <SettingRow
+            key={field}
+            label={(
+              <>
+                <span>{label}</span>
+                {description && (
+                  <InfoTooltip label={`About ${label}`} align="start">
+                    {description}
+                  </InfoTooltip>
+                )}
+              </>
+            )}
+          >
             <ToggleSwitch enabled={on} onChange={() => onToggle(field)} size="sm" ariaLabel={`${label}: ${state}`} />
             <span className={`text-xs ${own ? 'text-port-accent-text' : 'text-port-text-muted'}`}>{own ? 'Changed for this app' : 'Default'}</span>
           </SettingRow>

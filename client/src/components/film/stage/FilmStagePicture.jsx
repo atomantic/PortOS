@@ -3,6 +3,8 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CaptionedVideo } from '../../media/CaptionedMedia.jsx';
 import { pictureCropStyle } from '../../../lib/videoFrame.js';
 import { releaseMediaLevel, setMediaLevel } from '../../../lib/mediaLevel.js';
+import { clipSpeedRate } from '../../../lib/musicVideoLayers.js';
+import { reverseCueSec } from '../useFilmPlayback.js';
 
 export default function FilmStagePicture({
   scenes, shot, take, src, playing, nextShot, nextTake, nextStartSec, videoRef, clipVolume, clipStartSec,
@@ -87,7 +89,12 @@ export default function FilmStagePicture({
         data-ready={active && shown?.key === current.key ? 'true' : undefined}
         onLoadedMetadata={(e) => {
           if (active) start(e.currentTarget);
-          else if (picture !== shown && nextStartSec > 0) e.currentTarget.currentTime = nextStartSec;
+          else if (picture !== shown && nextShot) {
+            const cue = nextShot.reverse
+              ? reverseCueSec(nextStartSec ?? 0, nextShot.endSec - nextShot.startSec, clipSpeedRate(nextShot), e.currentTarget.duration)
+              : nextStartSec;
+            if (cue > 0) e.currentTarget.currentTime = cue;
+          }
         }}
         onLoadedData={decoded} onCanPlay={decoded} onSeeked={decoded} onError={active ? failed : undefined} />
     );

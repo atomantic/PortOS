@@ -138,6 +138,7 @@ describe('getWorkflowGraph', () => {
     getScheduleStatus.mockResolvedValue({
       tasks: {
         'do-replan': {
+          displayName: 'Replan Backlog',
           type: 'cron', cronExpression: '0 7 * * 1', enabled: true, runAfter: [], lastRun: null, runCount: 0,
           status: { shouldRun: true },
           appOverrides: { 'app-1': { enabled: true, interval: 'daily' } },
@@ -152,6 +153,7 @@ describe('getWorkflowGraph', () => {
 
     const graph = await getWorkflowGraph();
     const replan = graph.nodes.find(n => n.id === 'task:do-replan');
+    expect(replan.displayName).toBe('Replan Backlog');
     expect(replan.appOverrides).toEqual({ 'app-1': { enabled: true, interval: 'daily' } });
     expect(replan.enabledAppCount).toBe(1);
     expect(replan.totalAppCount).toBe(3);

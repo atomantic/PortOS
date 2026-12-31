@@ -134,17 +134,21 @@ export default function ProviderCredentialPool({ service, onRevision }) {
   const slug = service.slug || service.id;
   const [pool, setPool] = useState(null);
   const [loadError, setLoadError] = useState(null);
+  const [retryCount, setRetryCount] = useState(0);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState(EMPTY_DRAFT);
+
+  const retry = () => setRetryCount((count) => count + 1);
 
   useEffect(() => {
     let active = true;
     setLoadError(null);
+    setPool(null);
     getServiceCredentialPool(slug, { silent: true })
       .then((data) => { if (active) setPool(data); })
       .catch((err) => { if (active) setLoadError(err?.message || 'Could not load the credential pool'); });
     return () => { active = false; };
-  }, [slug]);
+  }, [slug, retryCount]);
 
   const run = async (action, success) => {
     setBusy(true);
@@ -157,7 +161,26 @@ export default function ProviderCredentialPool({ service, onRevision }) {
     return true;
   };
 
-  if (loadError) return <Banner tone="error" size="sm">{loadError}</Banner>;
+  if (loadError) {
+    return (
+      <Banner
+        tone="error"
+        size="sm"
+        align="center"
+        actions={(
+          <button
+            type="button"
+            onClick={retry}
+            className="px-3 py-1.5 rounded-lg text-xs bg-port-error/20 hover:bg-port-error/30 text-port-error font-medium"
+          >
+            Retry
+          </button>
+        )}
+      >
+        {loadError}
+      </Banner>
+    );
+  }
   if (!pool) return <p className="text-xs text-gray-500">Loading credential pool…</p>;
 
   const entries = pool.entries;
