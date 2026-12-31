@@ -306,10 +306,44 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(allDisabled.post.learning.recallHorizons.memory).toEqual({ status: 'disabled' });
   });
 
-  it('produces deterministic memory due counts and delayed recall on backdated now runs when future checks exist', async () => {
+  it('produces deterministic memory due counts on backdated now runs and degrades mutated items with future checks', async () => {
     vi.setSystemTime(new Date('2026-12-27T12:00:00.000Z'));
     const backdatedNow = new Date('2026-08-30T12:00:00.000Z');
-    mock.getMemoryItems.mockResolvedValue([
+    mock.getMemoryItems.mockResolvedValueOnce([
+      {
+        id: 'mem-1',
+        title: 'Private Text',
+        mastery: {
+          overallPct: 75,
+          recallChecks: [
+            { at: '2026-08-20T12:00:00.000Z', correct: 8, total: 10 },
+          ],
+        },
+        // Not due at 2026-08-30, even though overdue at wall-clock 2026-12-27.
+        schedule: { nextReview: '2026-09-05T00:00:00.000Z' },
+      },
+    ]);
+
+    const cleanReport = await getPortosMetricsReport({ now: backdatedNow });
+    expect(cleanReport.post.learning.memory).toEqual({
+      status: 'ok',
+      items: 1,
+      due: 0,
+      averageMasteryPct: 75,
+      delayedRecallPct: 80,
+      delayedRecallReviews: 1,
+    });
+    expect(cleanReport.post.learning.recallHorizons.memory).toEqual({
+      status: 'ok',
+      horizons: [
+        { windowDays: 30, reviews: 1, recallPct: 80 },
+        { windowDays: 90, reviews: 1, recallPct: 80 },
+      ],
+    });
+
+    // When a post-cutoff recall check exists, live mastery/due state is unreconstructable
+    // while causal recall horizons still summarize only checks on or before backdatedNow.
+    mock.getMemoryItems.mockResolvedValueOnce([
       {
         id: 'mem-1',
         title: 'Private Text',
@@ -320,21 +354,17 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
             { at: '2026-09-10T12:00:00.000Z', correct: 0, total: 10 }, // after backdatedNow
           ],
         },
-        // Not due at 2026-08-30, even though overdue at wall-clock 2026-12-27.
         schedule: { nextReview: '2026-09-05T00:00:00.000Z' },
       },
     ]);
 
-    const report = await getPortosMetricsReport({ now: backdatedNow });
-    expect(report.post.learning.memory).toEqual({
-      status: 'ok',
-      items: 1,
-      due: 0,
-      averageMasteryPct: 75,
-      delayedRecallPct: 80,
-      delayedRecallReviews: 1,
+    const mutatedReport = await getPortosMetricsReport({ now: backdatedNow });
+    expect(mutatedReport.post.learning.memory).toEqual({
+      status: 'unavailable',
+      reason: 'post-cutoff-mutation',
+      unreconstructableCount: 1,
     });
-    expect(report.post.learning.recallHorizons.memory).toEqual({
+    expect(mutatedReport.post.learning.recallHorizons.memory).toEqual({
       status: 'ok',
       horizons: [
         { windowDays: 30, reviews: 1, recallPct: 80 },

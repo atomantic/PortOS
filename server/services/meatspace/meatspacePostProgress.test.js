@@ -2409,3 +2409,111 @@ describe('trainingEntryTask — answered-only accuracy derivation vs legacy summ
     expect(evidence.evidenceByDrillCompletion['mental-math:multiplication']).toBe(0.5);
   });
 });
+
+describe('causal memory cutoff and historical degradation in getPostProgress', () => {
+  const atDate = new Date('2026-08-30T12:00:00.000Z');
+
+  it('excludes custom memory items created after atDate from stored counts, enabled items, and delayed recall', async () => {
+    state.memoryItems = [
+      {
+        id: 'elements-song',
+        title: 'The Elements (Tom Lehrer)',
+        builtin: true,
+        mastery: {
+          overallPct: 40,
+          recallChecks: [{ at: '2026-08-25T12:00:00.000Z', correct: 4, total: 5 }],
+        },
+        schedule: { nextReview: '2026-08-29T00:00:00.000Z', lastReviewed: '2026-08-25T12:00:00.000Z' },
+        updatedAt: '2026-08-25T12:00:00.000Z',
+      },
+      {
+        id: 'future-poem',
+        title: 'Future Poem',
+        builtin: false,
+        createdAt: '2026-09-02T00:00:00.000Z',
+        updatedAt: '2026-09-02T00:00:00.000Z',
+        mastery: {
+          overallPct: 100,
+          recallChecks: [{ at: '2026-08-28T12:00:00.000Z', correct: 1, total: 1 }],
+        },
+        schedule: { nextReview: '2026-09-10T00:00:00.000Z', lastReviewed: '2026-09-02T00:00:00.000Z' },
+      },
+    ];
+
+    const p = await getPostProgress({ days: 30, now: atDate });
+    expect(p.mastery.memoryStoredCount).toBe(1);
+    expect(p.mastery.memoryItems).toEqual([
+      { id: 'elements-song', title: 'The Elements (Tom Lehrer)', overallPct: 40, dueCount: 1 },
+    ]);
+    expect(p.mastery.memoryStatus).toBeUndefined();
+    expect(p.mastery.delayedRecall).toEqual({ reviews: 1, recallPct: 80 });
+  });
+
+  it('degrades memoryStatus to unavailable when all enabled causal items were mutated after atDate and partial when a subset were mutated', async () => {
+    const mutatedBuiltIn = {
+      id: 'elements-song',
+      title: 'The Elements (Tom Lehrer)',
+      builtin: true,
+      updatedAt: '2026-09-03T12:00:00.000Z',
+      mastery: {
+        overallPct: 95,
+        recallChecks: [
+          { at: '2026-08-20T12:00:00.000Z', correct: 3, total: 4 },
+          { at: '2026-09-03T12:00:00.000Z', correct: 4, total: 4 },
+        ],
+      },
+      schedule: { nextReview: '2026-09-10T00:00:00.000Z', lastReviewed: '2026-09-03T12:00:00.000Z' },
+    };
+    state.memoryItems = [mutatedBuiltIn];
+
+    const allMutated = await getPostProgress({ days: 30, now: atDate });
+    expect(allMutated.mastery.memoryStoredCount).toBe(1);
+    expect(allMutated.mastery.memoryItems).toEqual([]);
+    expect(allMutated.mastery.memoryStatus).toEqual({
+      status: 'unavailable',
+      reason: 'post-cutoff-mutation',
+      unreconstructableCount: 1,
+    });
+    expect(allMutated.mastery.delayedRecall).toEqual({ reviews: 1, recallPct: 75 });
+
+    // Adding an unmutated causal custom item makes the backdated snapshot partial.
+    const cleanPoem = {
+      id: 'clean-poem',
+      title: 'Clean Poem',
+      builtin: false,
+      createdAt: '2026-08-01T00:00:00.000Z',
+      updatedAt: '2026-08-22T00:00:00.000Z',
+      mastery: { overallPct: 60 },
+      schedule: { nextReview: '2026-08-29T00:00:00.000Z', lastReviewed: '2026-08-22T00:00:00.000Z' },
+    };
+    state.memoryItems = [mutatedBuiltIn, cleanPoem];
+
+    const partial = await getPostProgress({ days: 30, now: atDate });
+    expect(partial.mastery.memoryStoredCount).toBe(2);
+    expect(partial.mastery.memoryItems).toEqual([
+      { id: 'clean-poem', title: 'Clean Poem', overallPct: 60, dueCount: 1 },
+    ]);
+    expect(partial.mastery.memoryStatus).toEqual({
+      status: 'partial',
+      reason: 'post-cutoff-mutation',
+      unreconstructableCount: 1,
+    });
+
+    // Disabling the mutated item leaves only the clean enabled item -> no degradation.
+    const mutatedDisabled = await getPostProgress({
+      days: 30,
+      now: atDate,
+      postConfig: { memory: { enabled: true, items: { 'elements-song': { enabled: false } } } },
+    });
+    expect(mutatedDisabled.mastery.memoryStatus).toBeUndefined();
+    expect(mutatedDisabled.mastery.memoryItems).toEqual([
+      { id: 'clean-poem', title: 'Clean Poem', overallPct: 60, dueCount: 1 },
+    ]);
+
+    // Live snapshot (after latest mutation) reports both items cleanly with no memoryStatus.
+    const live = await getPostProgress({ days: 30, now: new Date('2026-09-05T12:00:00.000Z') });
+    expect(live.mastery.memoryStatus).toBeUndefined();
+    expect(live.mastery.memoryItems).toHaveLength(2);
+  });
+});
+

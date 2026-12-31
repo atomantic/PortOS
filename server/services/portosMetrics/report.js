@@ -411,16 +411,26 @@ export function summarizeRecallHorizons(mastery, postConfig) {
           }
         : { status: 'unavailable', reason: 'learn-cards-read-failed' };
 
+  const memoryTruncated = mastery?.delayedRecall?.status === 'partial'
+    || mastery?.delayedRecall90?.status === 'partial';
+  const memoryTruncatedReason = mastery?.delayedRecall?.status === 'partial'
+    ? (mastery.delayedRecall.reason || 'truncated-recall-history')
+    : mastery?.delayedRecall90?.status === 'partial'
+      ? (mastery.delayedRecall90.reason || 'truncated-recall-history')
+      : null;
+  const hasUnreconstructableMemory = finite(mastery?.memoryStatus?.unreconstructableCount)
+    && mastery.memoryStatus.unreconstructableCount > 0;
   const memory = configUnavailable
     ? { status: 'unavailable', reason: configUnavailableReason }
     : memoryDisabled
       ? { status: 'disabled' }
       : !Array.isArray(mastery?.memoryItems)
         ? { status: 'unavailable', reason: 'memory-items-read-failed' }
-        : isAllMemoryItemsDisabled(mastery.memoryItems, postConfig, mastery?.memoryStoredCount)
+        : !hasUnreconstructableMemory && isAllMemoryItemsDisabled(mastery.memoryItems, postConfig, mastery?.memoryStoredCount)
           ? { status: 'disabled' }
           : {
-            status: 'ok',
+            status: memoryTruncated ? 'partial' : 'ok',
+            ...(memoryTruncated ? { reason: memoryTruncatedReason } : {}),
             horizons: [
               {
                 windowDays: 30,
@@ -603,7 +613,7 @@ export function summarizeTransfer(benchmark, trainingExposure = benchmark?.train
 }
 
 /** Memory practice rollup. Item titles stay out; only counts and mastery. */
-export function summarizeMemory(memoryItems, { postConfig, storedCount } = {}) {
+export function summarizeMemory(memoryItems, { postConfig, storedCount, memoryStatus } = {}) {
   if (isPostConfigUnavailable(postConfig)) {
     return { status: 'unavailable', reason: postConfig?.reason || 'post-config-read-failed' };
   }
@@ -613,14 +623,34 @@ export function summarizeMemory(memoryItems, { postConfig, storedCount } = {}) {
   if (!Array.isArray(memoryItems)) {
     return { status: 'unavailable', reason: 'memory-items-read-failed' };
   }
+  if (memoryStatus?.status === 'unavailable') {
+    return {
+      status: 'unavailable',
+      reason: memoryStatus.reason || 'historical-state-unavailable',
+      ...(finite(memoryStatus.unreconstructableCount)
+        ? { unreconstructableCount: nonNegInt(memoryStatus.unreconstructableCount) }
+        : {}),
+    };
+  }
   const enabledItems = filterEnabledMemoryItems(memoryItems, postConfig);
+  const hasUnreconstructable = finite(memoryStatus?.unreconstructableCount)
+    && memoryStatus.unreconstructableCount > 0;
   const hasStoredItems = (finite(storedCount) && storedCount > 0) || memoryItems.length > 0;
-  if (enabledItems.length === 0 && hasStoredItems) {
+  if (enabledItems.length === 0 && !hasUnreconstructable && hasStoredItems) {
     return { status: 'disabled' };
   }
   const pcts = enabledItems.map((item) => item?.overallPct).filter(finite);
+  const isPartial = memoryStatus?.status === 'partial';
   return {
-    status: 'ok',
+    status: isPartial ? 'partial' : 'ok',
+    ...(isPartial
+      ? {
+        reason: memoryStatus.reason || 'historical-state-partial',
+        ...(finite(memoryStatus.unreconstructableCount)
+          ? { unreconstructableCount: nonNegInt(memoryStatus.unreconstructableCount) }
+          : {}),
+      }
+      : {}),
     items: enabledItems.length,
     due: enabledItems.reduce((sum, item) => sum + (item?.dueCount ? 1 : 0), 0),
     averageMasteryPct: round(mean(pcts)),
@@ -743,7 +773,23 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
     const memorySummary = summarizeMemory(progress.mastery?.memoryItems, {
       postConfig,
       storedCount: progress.mastery?.memoryStoredCount,
+      memoryStatus: progress.mastery?.memoryStatus,
     });
+    const memoryDelayedTruncated = progress.mastery?.delayedRecall?.status === 'partial';
+    const memory = memorySummary.status === 'ok' || memorySummary.status === 'partial'
+      ? {
+        ...memorySummary,
+        ...(memorySummary.status === 'ok' && memoryDelayedTruncated
+          ? {
+            status: 'partial',
+            reason: progress.mastery.delayedRecall.reason || 'truncated-recall-history',
+          }
+          : {}),
+        // First-attempt recall when mastered items come due; null when none did.
+        delayedRecallPct: progress.mastery?.delayedRecall?.recallPct ?? null,
+        delayedRecallReviews: progress.mastery?.delayedRecall?.reviews ?? null,
+      }
+      : memorySummary;
     const skillRetention = summarizeSkillRetention(progress.mastery?.reviews);
     const newMaterial = configUnavailable
       ? { status: 'unavailable', reason: configUnavailableReason }
@@ -760,14 +806,7 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
         domains: summarizeDomainTrends(progress.series?.byDomain, today),
         drills: summarizeDrillTrends(progress.series?.byDrill, today),
         difficulty: summarizeDifficulty(progress.mastery, postConfig),
-        memory: memorySummary.status === 'ok'
-          ? {
-            ...memorySummary,
-            // First-attempt recall when mastered items come due; null when none did.
-            delayedRecallPct: progress.mastery?.delayedRecall?.recallPct ?? null,
-            delayedRecallReviews: progress.mastery?.delayedRecall?.reviews ?? null,
-          }
-          : memorySummary,
+        memory,
         newMaterial,
         skillRetention,
         skillRetentionPct: skillRetention.status === 'ok' ? skillRetention.retentionPct : null,

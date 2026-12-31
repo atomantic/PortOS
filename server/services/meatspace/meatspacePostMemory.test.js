@@ -37,7 +37,10 @@ import {
   isMemorySpotCheckDue,
   scheduleSpotCheckAt,
   scheduleNextSpotCheckAt,
+  hasMemoryItemPostCutoffMutation,
+  partitionCausalMemoryItems,
   summarizeDelayedRecall,
+  MAX_RECALL_CHECKS,
   SPOT_CHECK_MAX_INTERVAL_DAYS,
   defaultSchedule,
   DEFAULT_EASE,
@@ -3745,3 +3748,150 @@ describe('standalone practice first-attempt unhinted scoring', () => {
     expect(fillBlankResults.flatMap(r => resolveElementOutcomes(ELEMENTS_SONG, r))).toEqual([]);
   });
 });
+
+describe('causal memory cutoff and recall truncation helpers', () => {
+  const atDate = new Date('2026-08-30T12:00:00.000Z');
+
+  it('excludes custom items created after atDate while keeping built-in items and pre-cutoff custom items', () => {
+    const items = [
+      {
+        id: 'elements-song',
+        title: 'The Elements (Tom Lehrer)',
+        builtin: true,
+        mastery: { overallPct: 20, retention: { status: 'learning' } },
+        schedule: { nextReview: '2026-09-05T00:00:00.000Z', lastReviewed: '2026-08-29T12:00:00.000Z' },
+      },
+      {
+        id: 'before-cutoff',
+        title: 'Before Cutoff',
+        builtin: false,
+        createdAt: '2026-08-20T12:00:00.000Z',
+        updatedAt: '2026-08-30T12:00:00.000Z',
+        mastery: { overallPct: 50, retention: { status: 'learning' } },
+        schedule: { nextReview: '2026-09-10T00:00:00.000Z', lastReviewed: '2026-08-30T12:00:00.000Z' },
+      },
+      {
+        id: 'after-cutoff',
+        title: 'Created Later',
+        builtin: false,
+        createdAt: '2026-08-31T00:00:00.000Z',
+        updatedAt: '2026-08-31T00:00:00.000Z',
+        mastery: { overallPct: 100, retention: { status: 'mastered' } },
+      },
+    ];
+
+    const result = partitionCausalMemoryItems(items, atDate);
+    expect(result.causalItems.map(i => i.id)).toEqual(['elements-song', 'before-cutoff']);
+    expect(result.reconstructableItems.map(i => i.id)).toEqual(['elements-song', 'before-cutoff']);
+    expect(result.mutatedItems).toEqual([]);
+    expect(result.unreconstructableCount).toBe(0);
+    expect(result.historicalStatus).toBeNull();
+  });
+
+  it('detects post-cutoff mutations across updatedAt, schedule, retention, recallChecks, and stat timestamps while ignoring future scheduled dates', () => {
+    const clean = {
+      id: 'clean',
+      builtin: false,
+      createdAt: '2026-08-01T00:00:00.000Z',
+      updatedAt: '2026-08-20T00:00:00.000Z',
+      schedule: { nextReview: '2026-10-01T00:00:00.000Z', lastReviewed: '2026-08-20T00:00:00.000Z' },
+      mastery: {
+        overallPct: 100,
+        retention: {
+          status: 'mastered',
+          masteredAt: '2026-08-20T00:00:00.000Z',
+          spotCheckAt: '2026-10-15T00:00:00.000Z',
+        },
+        recallChecks: [{ at: '2026-08-20T00:00:00.000Z', correct: 3, total: 3 }],
+      },
+    };
+    expect(hasMemoryItemPostCutoffMutation(clean, atDate)).toBe(false);
+
+    const mutatedVariants = [
+      { id: 'u', updatedAt: '2026-09-01T00:00:00.000Z' },
+      { id: 'lr', schedule: { lastReviewed: '2026-09-01T00:00:00.000Z' } },
+      { id: 'rm', mastery: { retention: { masteredAt: '2026-09-01T00:00:00.000Z' } } },
+      { id: 'ra', mastery: { retention: { attestedAt: '2026-09-01T00:00:00.000Z' } } },
+      { id: 'rs', mastery: { retention: { spotCheckCompletedAt: '2026-09-01T00:00:00.000Z' } } },
+      { id: 'rl', mastery: { retention: { lapsedAt: '2026-09-01T00:00:00.000Z' } } },
+      { id: 'rd', mastery: { retention: { studiedWhileDueAt: '2026-09-01T00:00:00.000Z' } } },
+      { id: 'rc', mastery: { recallChecks: [{ at: '2026-09-01T00:00:00.000Z', correct: 1, total: 1 }] } },
+      { id: 'ch', mastery: { chunks: { c1: { lastPracticed: '2026-09-01T00:00:00.000Z' } } } },
+      { id: 'el', mastery: { elements: { H: { masteredAt: '2026-09-01T00:00:00.000Z' } } } },
+    ];
+    for (const variant of mutatedVariants) {
+      expect(hasMemoryItemPostCutoffMutation(variant, atDate)).toBe(true);
+    }
+
+    const partial = partitionCausalMemoryItems([clean, mutatedVariants[0]], atDate);
+    expect(partial.historicalStatus).toEqual({
+      status: 'partial',
+      reason: 'post-cutoff-mutation',
+      unreconstructableCount: 1,
+    });
+
+    const unavailable = partitionCausalMemoryItems([mutatedVariants[0], mutatedVariants[1]], atDate);
+    expect(unavailable.historicalStatus).toEqual({
+      status: 'unavailable',
+      reason: 'post-cutoff-mutation',
+      unreconstructableCount: 2,
+    });
+  });
+
+  it('flags summarizeDelayedRecall as partial when a causal item hits MAX_RECALL_CHECKS with post-cutoff entries, without affecting live snapshots', () => {
+    const baseMs = atDate.getTime();
+    const dayMs = 24 * 60 * 60 * 1000;
+    const truncatedChecks = Array.from({ length: MAX_RECALL_CHECKS }, (_, idx) => ({
+      // 20 checks before/at atDate, 5 checks after atDate
+      at: new Date(baseMs + (idx - 19) * dayMs).toISOString(),
+      correct: 4,
+      total: 5,
+    }));
+    const causalTruncated = {
+      id: 'elements-song',
+      builtin: true,
+      mastery: { recallChecks: truncatedChecks },
+    };
+
+    expect(summarizeDelayedRecall([causalTruncated], atDate, 30)).toEqual({
+      status: 'partial',
+      reason: 'truncated-recall-history',
+      reviews: 20,
+      recallPct: 80,
+    });
+
+    // Live snapshot (after the latest check): all 25 checks are <= now, so no eviction relative to now.
+    const liveDate = new Date(baseMs + 10 * dayMs);
+    expect(summarizeDelayedRecall([causalTruncated], liveDate, 30)).toEqual({
+      reviews: 25,
+      recallPct: 80,
+    });
+
+    // Fewer than MAX_RECALL_CHECKS with post-cutoff entries: no eviction possible.
+    const underCap = {
+      id: 'under-cap',
+      builtin: false,
+      createdAt: '2026-08-01T00:00:00.000Z',
+      mastery: {
+        recallChecks: truncatedChecks.slice(1), // 24 checks
+      },
+    };
+    expect(summarizeDelayedRecall([underCap], atDate, 30)).toEqual({
+      reviews: 19,
+      recallPct: 80,
+    });
+
+    // Post-cutoff custom item with 25 checks is excluded and does not trigger truncation.
+    const postCutoffCustom = {
+      id: 'future-item',
+      builtin: false,
+      createdAt: '2026-09-01T00:00:00.000Z',
+      mastery: { recallChecks: truncatedChecks },
+    };
+    expect(summarizeDelayedRecall([postCutoffCustom], atDate, 30)).toEqual({
+      reviews: 0,
+      recallPct: null,
+    });
+  });
+});
+

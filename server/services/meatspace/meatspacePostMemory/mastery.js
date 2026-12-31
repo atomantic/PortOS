@@ -52,7 +52,7 @@ export const SPOT_CHECK_MAX_INTERVAL_DAYS = 180;
 // Window the delayed-recall average is reported over.
 const RECALL_WINDOW_DAYS = 30;
 // Delayed-recall evidence kept per item; far more than one window can produce.
-const MAX_RECALL_CHECKS = 25;
+export const MAX_RECALL_CHECKS = 25;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DELAYED_RECALL_MIN_INTERVAL_MS = DAY_MS;
@@ -413,22 +413,117 @@ export function recordRecallCheck(item, results, now) {
   ].slice(-MAX_RECALL_CHECKS);
 }
 
+function isAfterMs(value, nowMs) {
+  const ms = Date.parse(value ?? '');
+  return !Number.isNaN(ms) && ms > nowMs;
+}
+
+function isCausalMemoryItem(item, nowMs) {
+  if (!item || typeof item !== 'object') return false;
+  if (item.builtin) return true;
+  return !isAfterMs(item.createdAt, nowMs);
+}
+
+function hasPostCutoffStatMutation(bucket, nowMs) {
+  if (!bucket || typeof bucket !== 'object') return false;
+  return Object.values(bucket).some((stat) => (
+    isAfterMs(stat?.lastPracticed, nowMs) || isAfterMs(stat?.masteredAt, nowMs)
+  ));
+}
+
+/**
+ * True when a memory item carries evidence of in-place mutations after `now`
+ * (practice, attestation, spot-check completion/lapse, or post-cutoff recall
+ * checks). Future scheduled dates (`schedule.nextReview`, `retention.spotCheckAt`)
+ * are intentionally excluded because they represent planned future reviews.
+ */
+export function hasMemoryItemPostCutoffMutation(item, now = new Date()) {
+  if (!item || typeof item !== 'object') return false;
+  const nowMs = now.getTime();
+  if (isAfterMs(item.updatedAt, nowMs)) return true;
+  if (isAfterMs(item.schedule?.lastReviewed, nowMs)) return true;
+  const retention = item.mastery?.retention;
+  if (
+    isAfterMs(retention?.masteredAt, nowMs)
+    || isAfterMs(retention?.attestedAt, nowMs)
+    || isAfterMs(retention?.spotCheckCompletedAt, nowMs)
+    || isAfterMs(retention?.lapsedAt, nowMs)
+    || isAfterMs(retention?.studiedWhileDueAt, nowMs)
+  ) {
+    return true;
+  }
+  const recallChecks = Array.isArray(item.mastery?.recallChecks) ? item.mastery.recallChecks : [];
+  if (recallChecks.some((check) => isAfterMs(check?.at, nowMs))) return true;
+  if (hasPostCutoffStatMutation(item.mastery?.chunks, nowMs)) return true;
+  if (hasPostCutoffStatMutation(item.mastery?.elements, nowMs)) return true;
+  return false;
+}
+
+/**
+ * Filter memory items to those causally eligible as of `now` (excluding custom
+ * items with `createdAt > now` while keeping built-in items) and partition them
+ * into reconstructable vs post-cutoff-mutated sets.
+ */
+export function partitionCausalMemoryItems(items, now = new Date()) {
+  const nowMs = now.getTime();
+  const causalItems = [];
+  const reconstructableItems = [];
+  const mutatedItems = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!isCausalMemoryItem(item, nowMs)) continue;
+    causalItems.push(item);
+    if (hasMemoryItemPostCutoffMutation(item, now)) {
+      mutatedItems.push(item);
+    } else {
+      reconstructableItems.push(item);
+    }
+  }
+  const unreconstructableCount = mutatedItems.length;
+  const historicalStatus = unreconstructableCount > 0
+    ? {
+      status: unreconstructableCount === causalItems.length ? 'unavailable' : 'partial',
+      reason: 'post-cutoff-mutation',
+      unreconstructableCount,
+    }
+    : null;
+  return {
+    causalItems,
+    reconstructableItems,
+    mutatedItems,
+    unreconstructableCount,
+    historicalStatus,
+  };
+}
+
 /**
  * Average first-attempt recall over the due reviews taken in the window. Every
  * review weighs the same, so one long text cannot drown out the others.
- * `recallPct` is null when no due review was taken.
+ * `recallPct` is null when no due review was taken. Flags `status: 'partial'`
+ * with `reason: 'truncated-recall-history'` when any causal item hits
+ * `MAX_RECALL_CHECKS` with post-cutoff entries that may have evicted older
+ * in-window checks.
  */
 export function summarizeDelayedRecall(items, now = new Date(), windowDays = RECALL_WINDOW_DAYS) {
   const nowMs = now.getTime();
   const cutoff = nowMs - windowDays * DAY_MS;
-  const ratios = (Array.isArray(items) ? items : [])
-    .flatMap(item => (Array.isArray(item?.mastery?.recallChecks) ? item.mastery.recallChecks : []))
-    .filter(check => {
+  const causalItems = (Array.isArray(items) ? items : []).filter((item) => isCausalMemoryItem(item, nowMs));
+  let truncated = false;
+  const ratios = [];
+  for (const item of causalItems) {
+    const checks = Array.isArray(item?.mastery?.recallChecks) ? item.mastery.recallChecks : [];
+    const hasPostCutoffCheck = checks.some((check) => isAfterMs(check?.at, nowMs));
+    if (checks.length >= MAX_RECALL_CHECKS && hasPostCutoffCheck) {
+      truncated = true;
+    }
+    for (const check of checks) {
       const t = Date.parse(check?.at ?? '');
-      return !Number.isNaN(t) && t >= cutoff && t <= nowMs && check.total > 0;
-    })
-    .map(check => check.correct / check.total);
+      if (!Number.isNaN(t) && t >= cutoff && t <= nowMs && check.total > 0) {
+        ratios.push(check.correct / check.total);
+      }
+    }
+  }
   return {
+    ...(truncated ? { status: 'partial', reason: 'truncated-recall-history' } : {}),
     reviews: ratios.length,
     recallPct: ratios.length ? Math.round((ratios.reduce((sum, ratio) => sum + ratio, 0) / ratios.length) * 100) : null,
   };

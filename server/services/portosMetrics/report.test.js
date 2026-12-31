@@ -1693,6 +1693,109 @@ describe('buildPortosMetricsReport', () => {
     expect(empty.post.learning.recallHorizons.memory.status).toBe('ok');
     expect(empty.post.learning.recallHorizons.skills.status).toBe('ok');
   });
+
+  it('surfaces unavailable and partial historical memory statuses and truncated recall horizons without leaking titles or misclassifying as disabled', () => {
+    // Full post-cutoff mutation: memoryItems is [] and memoryStoredCount is 1,
+    // yet memory must report unavailable (not disabled) and recallHorizons.memory
+    // remains active (or partial when truncated).
+    const allMutated = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        mastery: {
+          ...progress.mastery,
+          memoryItems: [],
+          memoryStoredCount: 1,
+          memoryStatus: {
+            status: 'unavailable',
+            reason: 'post-cutoff-mutation',
+            unreconstructableCount: 1,
+          },
+          delayedRecall: { reviews: 1, recallPct: 80 },
+          delayedRecall90: { status: 'partial', reason: 'truncated-recall-history', reviews: 2, recallPct: 75 },
+        },
+      },
+      postConfig: { memory: { enabled: true } },
+    });
+    expect(allMutated.post.learning.memory).toEqual({
+      status: 'unavailable',
+      reason: 'post-cutoff-mutation',
+      unreconstructableCount: 1,
+    });
+    expect(allMutated.post.learning.recallHorizons.memory).toEqual({
+      status: 'partial',
+      reason: 'truncated-recall-history',
+      horizons: [
+        { windowDays: 30, reviews: 1, recallPct: 80 },
+        { windowDays: 90, reviews: 2, recallPct: 75 },
+      ],
+    });
+
+    // Partial post-cutoff mutation: reconstructable subset is summarized with
+    // status: 'partial', unreconstructableCount, and delayed recall preserved.
+    const partialMutated = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        mastery: {
+          ...progress.mastery,
+          memoryItems: [{ id: 'secret-id', title: 'Secret Private Poem', overallPct: 64, dueCount: 1 }],
+          memoryStoredCount: 2,
+          memoryStatus: {
+            status: 'partial',
+            reason: 'post-cutoff-mutation',
+            unreconstructableCount: 1,
+          },
+          delayedRecall: { status: 'partial', reason: 'truncated-recall-history', reviews: 3, recallPct: 90 },
+          delayedRecall90: { reviews: 3, recallPct: 90 },
+        },
+      },
+      postConfig: { memory: { enabled: true } },
+    });
+    expect(partialMutated.post.learning.memory).toEqual({
+      status: 'partial',
+      reason: 'post-cutoff-mutation',
+      unreconstructableCount: 1,
+      items: 1,
+      due: 1,
+      averageMasteryPct: 64,
+      delayedRecallPct: 90,
+      delayedRecallReviews: 3,
+    });
+    expect(partialMutated.post.learning.recallHorizons.memory).toEqual({
+      status: 'partial',
+      reason: 'truncated-recall-history',
+      horizons: [
+        { windowDays: 30, reviews: 3, recallPct: 90 },
+        { windowDays: 90, reviews: 3, recallPct: 90 },
+      ],
+    });
+    expect(JSON.stringify(partialMutated)).not.toContain('Secret Private Poem');
+    expect(JSON.stringify(partialMutated)).not.toContain('secret-id');
+
+    // Direct summarizeMemory checks: disabled config still wins over historical status.
+    expect(summarizeMemory([], {
+      postConfig: { memory: { enabled: false } },
+      storedCount: 1,
+      memoryStatus: { status: 'unavailable', reason: 'post-cutoff-mutation', unreconstructableCount: 1 },
+    })).toEqual({ status: 'disabled' });
+
+    // Direct summarizeRecallHorizons: 30d truncation alone triggers partial.
+    const horizons30 = summarizeRecallHorizons({
+      memoryItems: [{ id: 'm1', overallPct: 50, dueCount: 0 }],
+      memoryStoredCount: 1,
+      delayedRecall: { status: 'partial', reason: 'truncated-recall-history', reviews: 2, recallPct: 50 },
+      delayedRecall90: { reviews: 2, recallPct: 50 },
+    }, { memory: { enabled: true } });
+    expect(horizons30.memory).toEqual({
+      status: 'partial',
+      reason: 'truncated-recall-history',
+      horizons: [
+        { windowDays: 30, reviews: 2, recallPct: 50 },
+        { windowDays: 90, reviews: 2, recallPct: 50 },
+      ],
+    });
+  });
 });
 
 describe('POST sub-store shape guards and clean ENOENT defaults', () => {
