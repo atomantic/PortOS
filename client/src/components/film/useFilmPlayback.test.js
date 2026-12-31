@@ -167,6 +167,16 @@ describe('useFilmPlayback', () => {
     expect(result.current.position.buffering).toBeUndefined();
   });
 
+  it('keeps the wall clock during microphone capture even if a take cannot keep up', () => {
+    const { result } = renderHook(() => useFilmPlayback(plan, 'pier', undefined, false, undefined, null, undefined, true));
+    result.current.video.current = stream(1);
+    act(() => result.current.preview(3.5, true));
+    advance(1000);
+    expect(result.current.read().t).toBeCloseTo(4.5);
+    expect(result.current.shot.sceneId).toBe('cabin');
+    expect(result.current.position.buffering).toBeUndefined();
+  });
+
   it('loops the last shot instead of stopping at the end of the film', () => {
     const { result } = renderHook(() => useFilmPlayback(plan, 'cabin', undefined, true));
     act(() => { result.current.preview(9.5, true); });

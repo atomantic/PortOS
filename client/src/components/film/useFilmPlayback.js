@@ -27,7 +27,9 @@ export function reverseCueSec(start, length, rate, duration) {
 }
 
 // With `loopShot`, playback reaching the current shot's cut starts that shot again.
-export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, loopShot = false, clipStarts = NO_STARTS, stopAt = null, clipFinishes = NO_FINISH) {
+// Microphone capture must retain real elapsed time: pausing its picture clock
+// would misalign the continuously recorded audio with the timeline.
+export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, loopShot = false, clipStarts = NO_STARTS, stopAt = null, clipFinishes = NO_FINISH, realtimeCapture = false) {
   const { scenes, duration } = plan;
   const start = scenes.find(scene => scene.sceneId === shotId)?.startSec ?? 0;
   const [position, setPosition] = useState({ t: start, playing: false });
@@ -117,13 +119,13 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
       else if (loopShot && !range && shot && next.t >= shot.endSec - 1e-3) preview(shot.startSec, true);
       else if (!next.playing || !shot) preview(duration);
       else {
-        if (upcoming && next.t >= upcoming.startSec) {
+        if (!realtimeCapture && upcoming && next.t >= upcoming.startSec) {
           // Commit each new shot at its exact cut even after a slow display tick.
           clock.current = { t: upcoming.startSec, since: performance.now() };
           setPosition({ t: upcoming.startSec, playing: true });
         // Freeze all tracks while the selected cut is buffering. Leave the
         // transport in Play so Pause or seeking can still cancel the wait.
-        } else if (waitingAt(next.t)) {
+        } else if (!realtimeCapture && waitingAt(next.t)) {
           if (!clock.current.buffering) {
             clock.current = { t: next.t, since: null, buffering: true };
             setPosition({ ...next, buffering: true });
@@ -131,7 +133,7 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
         } else if (clock.current.buffering) {
           clock.current = { t: next.t, since: performance.now() };
           setPosition(next);
-        } else if (Math.floor(next.t) !== Math.floor(position.t)
+        } else if (next.t >= shot.endSec || Math.floor(next.t) !== Math.floor(position.t)
           // A track starting or stopping between whole seconds must do so on time.
           || soundtrack.some(({ offsetSec, stopSec = null }) => (position.t < offsetSec && next.t >= offsetSec)
             || (stopSec !== null && position.t < stopSec && next.t >= stopSec))) setPosition(next);
@@ -140,7 +142,7 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [position, read, preview, move, duration, shot, upcoming, soundtrack, loopShot, stopAt, waitingAt]);
+  }, [position, read, preview, move, duration, shot, upcoming, soundtrack, loopShot, stopAt, waitingAt, realtimeCapture]);
 
   const sync = useCallback((media, offset, onFail, stopAt = null, timing = null) => {
     if (!media) return;

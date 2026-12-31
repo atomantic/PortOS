@@ -348,7 +348,7 @@ export default function FilmWorkspace({
   const recordBlocked = retakeBlocked || soundtrack.limitReason || '';
   const auditionEnd = activeAudition ? placedTracks.find(track => soundtrackTrackKey(track) === soundtrackTrackKey(activeAudition.track))?.stopSec : null;
   const looping = !activeAudition && loopShot && !monitor.silent;
-  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, placedTracks, looping, clipStarts, auditionEnd, finishing.shots);
+  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, placedTracks, looping, clipStarts, auditionEnd, finishing.shots, monitor.silent);
   const stopAudition = () => {
     if (!audition) return;
     setAudition(null);
