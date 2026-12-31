@@ -3,6 +3,7 @@ import { mkdir, readdir, writeFile, rm, utimes } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { acquireBackupSnapshotCut } from '../lib/backupSnapshotBoundary.js';
 import { _sweepScreenshots } from './screenshotsGc.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -93,6 +94,24 @@ describe('_sweepScreenshots', () => {
     expect(existsSync(join(dir, 'old.png'))).toBe(true);
     expect(existsSync(join(attachmentsDir, 'old.pdf'))).toBe(true);
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('TASKS.md unreadable'));
+  });
+});
+
+describe('_sweepScreenshots during a backup or restore', () => {
+  it('defers without reading tasks or deleting, then sweeps on the next pass', async () => {
+    await put('old.pdf', 90, attachmentsDir);
+    await put('old.png', 90);
+    const readTasks = vi.fn(tasks([]));
+    const release = await acquireBackupSnapshotCut();
+    try {
+      expect(await _sweepScreenshots({ now: NOW, dir, attachmentsDir, readTasks })).toMatchObject({ deferred: true, deleted: 0 });
+      expect(readTasks).not.toHaveBeenCalled();
+      expect(existsSync(join(attachmentsDir, 'old.pdf'))).toBe(true);
+      expect(existsSync(join(dir, 'old.png'))).toBe(true);
+    } finally {
+      await release();
+    }
+    expect(await _sweepScreenshots({ now: NOW, dir, attachmentsDir, readTasks })).toMatchObject({ deleted: 2 });
   });
 });
 

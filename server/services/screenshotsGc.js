@@ -21,13 +21,15 @@
  *
  * Fail closed: if the task store can't be read, the sweep deletes nothing in
  * either folder — "couldn't read the references" must never collapse into "no
- * references".
+ * references". A pass also defers while a backup or restore holds its cut: a
+ * restored file can be back before the task row that lists it.
  *
  * Runs outside the request lifecycle, so the handler owns its rejections.
  */
 
 import { readdir, stat } from 'node:fs/promises';
 import { join, basename } from 'node:path';
+import { backupSnapshotCutPending, withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { PATHS, unlinkGuarded } from '../lib/fileUtils.js';
 import { isPersistentMindScreenshotEntry } from '../lib/persistent/persistentMindAttachmentOwnership.js';
 import { createSweepScheduler } from './sweepScheduler.js';
@@ -101,10 +103,15 @@ async function sweepFolder({ dir, names, maxAgeMs, isReferenced }, now, result) 
 
 /**
  * One GC pass over both folders (underscore: exported as a test hook). Returns
- * combined counts, plus `skipped: true` when the task store was unreadable and
- * nothing was touched.
+ * combined counts, plus `skipped: true` when the task store was unreadable or
+ * `deferred: true` during a backup cut; neither touches a file.
  */
-export async function _sweepScreenshots({
+export async function _sweepScreenshots(options) {
+  if (backupSnapshotCutPending()) return { deleted: 0, keptReferenced: 0, keptYoung: 0, deferred: true };
+  return withBackupAssetPublication(() => sweepTaskUploads(options));
+}
+
+async function sweepTaskUploads({
   now = Date.now(),
   dir = PATHS.screenshots,
   attachmentsDir = PATHS.cosAttachments,
