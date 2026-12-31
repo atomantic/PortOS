@@ -428,12 +428,14 @@ describe('BoardStage undo controls', () => {
 
     const boardUndo = undoMergeWithNextButton.get();
     expect(boardUndo).toHaveTextContent('Undo (2)');
+    expect(boardUndo).toHaveAttribute('title', 'Undo merge with next (Ctrl+Z)');
     fireEvent.click(boardUndo);
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(1);
 
     rerender(<MemoryRouter><BoardStage board={{ ...withUndo, activeSceneId: 's1' }} /></MemoryRouter>);
     const dialog = modalDialog.get();
     const drawerUndo = undoMergeWithNextButton.get(within(dialog));
+    expect(drawerUndo).toHaveAttribute('title', 'Undo merge with next (Ctrl+Z)');
     expect(undoMergeWithNextButton.getAll()).toEqual([drawerUndo]);
     fireEvent.click(drawerUndo);
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(2);
@@ -452,5 +454,45 @@ describe('BoardStage undo controls', () => {
   it('hides Undo when there are no recorded board edits', () => {
     renderBoard(board([scene(1)], { onUndoBoardEdit: vi.fn() }));
     expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
+  });
+
+  it('formats Undo tooltips with ⌘+Z on Mac platforms', async () => {
+    vi.resetModules();
+    vi.doMock('../../../lib/platform.js', () => ({ isMac: true, modKey: '⌘' }));
+    try {
+      const { MemoryRouter: FreshMemoryRouter } = await import('../../../lib/router/index.js');
+      const { default: MacBoardStage } = await import('./BoardStage.jsx');
+      const { default: MacSceneHeaderControls } = await import('../scene/SceneHeaderControls.jsx');
+      const scenes = [scene(1), scene(2)];
+      const withUndo = board(scenes, {
+        boardUndo: { count: 1, label: 'merge with next' },
+        onUndoBoardEdit: vi.fn(),
+      });
+      render(<FreshMemoryRouter><MacBoardStage board={withUndo} /></FreshMemoryRouter>);
+      expect(undoMergeWithNextButton.get()).toHaveAttribute('title', 'Undo merge with next (⌘+Z)');
+      cleanup();
+
+      render(
+        <MacSceneHeaderControls
+          scene={scenes[0]}
+          project={{ id: 'p', scenes, boardUndo: { count: 1, label: 'merge with next' } }}
+          posterSrc={null}
+          shotName="Shot 1"
+          fieldId={(k) => k}
+          frameReadiness={{ text: '', reasons: [] }}
+          clipPlayback={{ clipId: null, clipSec: null }}
+          attention={[]}
+          locked={false}
+          doneSaving={false}
+          onUndoBoardEdit={vi.fn()}
+          upscaleJobs={[]}
+        />
+      );
+      expect(undoMergeWithNextButton.get()).toHaveAttribute('title', 'Undo merge with next (⌘+Z)');
+    } finally {
+      cleanup();
+      vi.doUnmock('../../../lib/platform.js');
+      vi.resetModules();
+    }
   });
 });

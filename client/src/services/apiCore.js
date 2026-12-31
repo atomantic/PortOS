@@ -256,7 +256,7 @@ async function performRequest(endpoint, options = {}) {
   // Skip the JSON content-type header for FormData bodies — the browser must
   // set `multipart/form-data; boundary=…` itself, and any pre-supplied value
   // (including ours) suppresses the auto-boundary and breaks the upload.
-  const isFormData = typeof FormData !== 'undefined' && fetchOptions.body instanceof FormData;
+  const isFormData = fetchOptions.body instanceof FormData;
   const baseHeaders = isFormData ? {} : { 'Content-Type': 'application/json' };
   const config = {
     ...fetchOptions,
@@ -338,7 +338,7 @@ export default {
 
 // File/Blob uploads stream as multipart; retain base64 JSON for older callers.
 export function uploadBody(data, filename) {
-  if (typeof Blob !== 'undefined' && data instanceof Blob) {
+  if (data instanceof Blob) {
     const body = new FormData();
     body.append('file', data, filename || data.name || 'upload');
     return body;

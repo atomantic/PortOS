@@ -2,6 +2,7 @@
 
 import { readFile, readdir, mkdir, rm, stat, writeFile, rename } from 'node:fs/promises';
 import { basename, join, dirname } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { isDisposableRoot, isWorktreeRoot } from '../../server/lib/dataRoot.js';
@@ -55,8 +56,6 @@ const LOCK_OWNER_FILE = 'owner.json';
 const LOCK_STALE_MS = 30 * 60 * 1000;
 const LOCK_WAIT_MS = 60 * 1000;
 const LOCK_POLL_MS = 250;
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Signal 0 probes existence without delivering anything. EPERM means the pid
 // exists but belongs to another user, which still counts as alive.

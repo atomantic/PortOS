@@ -1,6 +1,7 @@
 /** Verify a dead backup's run identity and settle its surviving rsync and pg_dump writers. */
 import { lstat, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isProbeablePid } from '../processLiveness.js';
 import { PATHS } from '../paths.js';
 import { snapshotMaintenanceProcesses } from '../processSnapshot.js';
@@ -13,7 +14,7 @@ const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 // actual backup tool, its final output argument, and proof of this reservation.
 export async function settleBackupProcesses(op, {
   snapshot = snapshotMaintenanceProcesses, signal = process.kill, dataDir = PATHS.data,
-  marker = readBackupOwner, wait = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  marker = readBackupOwner, wait = (ms) => delay(ms),
 } = {}) {
   const outputSuffix = new RegExp(`/snapshots/[^/]+/${escapeRegExp(op.resource)}/(data|portos-db\\.sql)$`);
   async function survivors() {

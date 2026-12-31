@@ -74,13 +74,13 @@ function replayTerminal(entries) {
 }
 
 /**
- * Core transform, exported for unit tests. Pure over its inputs:
+ * Core transform. Pure over its inputs:
  *   - logEntries: array of parsed sync-log entries (in seq order).
  *   - stores: { [type]: { records: { [id]: record } } } loaded entity stores.
  * Returns { stores, compactedLines, ghostsTombstoned } with mutated stores and
  * the compacted JSONL line array (seq numbers preserved).
  */
-export function computeBrainCleanup(logEntries, stores) {
+function computeBrainCleanup(logEntries, stores) {
   // Newest delete updatedAt per (type/id), for ghost detection.
   const newestDelete = new Map();
   for (const e of logEntries) {

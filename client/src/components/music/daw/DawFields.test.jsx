@@ -61,3 +61,22 @@ describe('CommitSlider double-click reset', () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 });
+
+describe('ApplyCodeButton platform shortcut label', () => {
+  afterEach(() => {
+    cleanup();
+    vi.doUnmock('../../../lib/platform.js');
+    vi.resetModules();
+  });
+
+  it.each([
+    ['non-Mac', { isMac: false, modKey: 'Ctrl' }, 'Apply (Ctrl+↵)'],
+    ['Mac', { isMac: true, modKey: '⌘' }, 'Apply (⌘+↵)'],
+  ])('renders %s shortcut hint from platform.js', async (_label, platformMock, expectedText) => {
+    vi.resetModules();
+    vi.doMock('../../../lib/platform.js', () => platformMock);
+    const { ApplyCodeButton } = await import('./DawFields.jsx');
+    render(<ApplyCodeButton dirty onApply={() => {}} />);
+    expect(screen.getByRole('button', { name: expectedText })).toBeInTheDocument();
+  });
+});

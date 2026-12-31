@@ -1,6 +1,7 @@
 /** Remove stale atomicWrite temporary files while protecting active writes and code trees. */
 import { lstat, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 
 const ATOMIC_WRITE_TEMP = /\.(\d+)\.\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
 const MIN_AGE_MS = 24 * 60 * 60 * 1000;
@@ -20,8 +21,6 @@ const EXCLUDED_DIRECTORIES = new Set([
   'virtualenv',
   'worktrees',
 ]);
-
-const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 
 /** Remove abandoned atomicWrite temps without following links or entering code trees. */
 export async function sweepAtomicWriteTemps(dataRoot, {

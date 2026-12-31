@@ -44,7 +44,7 @@ const isNonEmptyString = (v) => typeof v === 'string' && v !== '';
  * @param {object} record
  * @returns {boolean}
  */
-export function isAutoCreated(record) {
+function isAutoCreated(record) {
   if (!record || typeof record !== 'object') return false;
   if (typeof record.description === 'string' && AUTO_DESCRIPTION_PREFIXES.some((p) => record.description.startsWith(p))) return true;
   if (typeof record.id === 'string' && AUTO_ID_PREFIXES.some((p) => record.id.startsWith(p))) return true;
@@ -62,7 +62,7 @@ export function isAutoCreated(record) {
  * @param {object} record
  * @returns {object|null}
  */
-export function stampAutoSource(record) {
+function stampAutoSource(record) {
   if (!record || typeof record !== 'object') return null;
   if (record.source === 'auto' || record.source === 'user') return null;
   if (record.deleted === true) return null;

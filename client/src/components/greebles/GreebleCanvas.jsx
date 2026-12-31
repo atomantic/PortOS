@@ -118,7 +118,7 @@ function GreebleCanvas({
     const kick = () => {
       if (rafId) return;
       lastNow = 0;
-      const now = typeof performance !== 'undefined' ? performance.now() : 0;
+      const now = performance.now();
       paint(now);
       if (needsLoop(now)) {
         rafId = requestAnimationFrame(step);
@@ -139,7 +139,7 @@ function GreebleCanvas({
 
     const handleClick = () => {
       if (!interactiveRef.current || reduced) return;
-      pingRef.current = typeof performance !== 'undefined' ? performance.now() : 0;
+      pingRef.current = performance.now();
       kick();
     };
 

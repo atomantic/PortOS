@@ -98,7 +98,7 @@ const unionItems = (a = [], b = []) => {
  *   - merged: count of collections folded into an existing canonical id.
  *   - renamed: count of collections whose id changed (incl. merged).
  */
-export function canonicalizeCollections(input) {
+function canonicalizeCollections(input) {
   const list = Array.isArray(input) ? input : [];
   const idMap = {};
   let merged = 0;
@@ -157,7 +157,7 @@ export function canonicalizeCollections(input) {
  * derived subscription id (`peer-mediaCollection-<recordId>-<peerId>`) and
  * de-duping collisions (keep the most-recently-pushed). Returns the new array.
  */
-export function rewriteSubscriptions(subs, idMap) {
+function rewriteSubscriptions(subs, idMap) {
   const list = Array.isArray(subs) ? subs : [];
   const seen = new Map();
   for (const s of list) {

@@ -16,6 +16,7 @@ const BIOME_CONFIG_FILES = [
   'biome.jsonc',
   'lint-no-global-shadow.grit',
   'lint-no-legacy-three-jsm.grit',
+  'lint-no-obsolete-web-global-guards.grit',
   'lint-no-random-uuid.grit',
   'lint-no-raw-react-lazy.grit',
   'lint-no-raw-tabpanel.grit',
@@ -102,6 +103,13 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       "const Ctx4 = globalThis['webkitOfflineAudioContext'];",
       'const ctx5 = new webkitAudioContext();',
       'const hasOffline = typeof webkitOfflineAudioContext !== "undefined";',
+      'const hasPerf = typeof performance !== "undefined";',
+      'const hasBlob = typeof Blob === "function";',
+      'const hasUrl = typeof URL !== "undefined";',
+      'const hasFormData = typeof FormData !== "undefined";',
+      'const hasCustomEvent = typeof CustomEvent === "function";',
+      'const hasCss = typeof CSS !== "undefined";',
+      'const hasParenBlob = typeof (Blob) !== "function";',
       `import { GLTFLoader } from '${LEGACY_THREE}/loaders/GLTFLoader.js';`,
       `import "${LEGACY_THREE}/libs/meshopt_decoder.module.js";`,
       `export { OrbitControls } from '${LEGACY_THREE}/controls/OrbitControls.js';`,
@@ -182,6 +190,14 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       'const SpeechRec = window.webkitSpeechRecognition;',
       '"window.webkitAudioContext globalThis.webkitOfflineAudioContext";',
       '// window.webkitAudioContext globalThis.webkitOfflineAudioContext',
+      'const canCreateObjectUrl = typeof URL.createObjectURL !== "function";',
+      'const canRevokeObjectUrl = typeof URL?.revokeObjectURL === "function";',
+      'const canEscapeCss = typeof CSS.escape === "function";',
+      'const hasWindow = typeof window !== "undefined";',
+      'const hasSpeechRec = typeof SpeechRecognition !== "undefined";',
+      'const hasAudioSession = typeof navigator.audioSession !== "undefined";',
+      '"typeof performance !== \'undefined\' typeof Blob !== \'undefined\'";',
+      '// typeof performance !== "undefined" typeof URL !== "undefined"',
       "import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';",
       "export { OrbitControls } from 'three/addons/controls/OrbitControls.js';",
       "const canonicalUsdz = import('three/addons/exporters/USDZExporter.js');",
@@ -206,7 +222,7 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
     mkdirSync(fixtureDir, { recursive: true });
     writeFileSync(join(fixtureDir, 'probe.jsx'), source.join('\n'));
     for (const extension of ['js', 'jsx']) {
-      writeFileSync(join(fixtureDir, `probe.test.${extension}`), 'findDOMNode(element); forwardRef(Fn); React.forwardRef(Fn); <MyContext.Provider value={v} />; createElement(MyContext.Provider, { value: v }); crypto.randomUUID(); localStorage.getItem("key"); <div role="tabpanel" />; window.webkitAudioContext; globalThis.webkitOfflineAudioContext; webkitAudioContext;\n');
+      writeFileSync(join(fixtureDir, `probe.test.${extension}`), 'findDOMNode(element); forwardRef(Fn); React.forwardRef(Fn); <MyContext.Provider value={v} />; createElement(MyContext.Provider, { value: v }); crypto.randomUUID(); localStorage.getItem("key"); <div role="tabpanel" />; window.webkitAudioContext; globalThis.webkitOfflineAudioContext; webkitAudioContext; typeof performance !== "undefined"; typeof Blob !== "undefined"; typeof URL !== "undefined"; typeof FormData !== "undefined"; typeof CustomEvent === "function"; typeof CSS !== "undefined";\n');
     }
 
     const biome = join(CLIENT_ROOT, 'node_modules', '@biomejs', 'biome', 'bin', 'biome');

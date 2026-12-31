@@ -53,12 +53,12 @@ const writeJsonAtomic = async (abs, value) => {
 };
 
 /**
- * Fold an old ledger into hour-rounded keys. Pure — exported for the test.
+ * Fold an old ledger into hour-rounded keys. Pure.
  *
  * @param {object} ledger raw parsed ledger
  * @returns {{ ledger: object, changed: boolean }}
  */
-export function rekeyLedger(ledger) {
+function rekeyLedger(ledger) {
   const next = {};
   let changed = false;
   for (const [key, value] of Object.entries(ledger)) {

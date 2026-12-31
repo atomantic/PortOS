@@ -35,7 +35,7 @@ import {
 
 const REPO_ROOT = join(import.meta.dirname, '../../../');
 const INSTALL_TIMEOUT_MS = 60 * 60 * 1000;
-export const RIGGING_RUNTIME_EVENT = 'software:rigging';
+const RIGGING_RUNTIME_EVENT = 'software:rigging';
 
 export const riggingRuntimeJobs = createSoftwareJobRunner({
   reserve: () => acquireSoftwareJob('rigging-runtime', { label: 'A rigging runtime job' }),

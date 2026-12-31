@@ -2,6 +2,7 @@
  * Shared Timeline project lifecycle, render-job polling, and collection
  * publishing helpers used by both Video Assembly and Creative Director stitch.
  */
+import { setTimeout as delay } from 'node:timers/promises';
 import { sleep } from '../../lib/fileUtils.js';
 
 export const TIMELINE_RENDER_TIMEOUT_MS = 30 * 60 * 1000;
@@ -37,7 +38,7 @@ export async function stopTimelineRender(timeline, jobId) {
   let signalled = false;
   while (['running', 'pending'].includes(timeline.getRenderJobStatus(jobId)?.status)) {
     if (!signalled) signalled = timeline.cancelRender(jobId) === true;
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await delay(20);
   }
 }
 

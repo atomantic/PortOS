@@ -1,5 +1,6 @@
 // Invoked by the dedicated host's Windows login task; never generates tokens.
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { PM2_BIN } from './lib/pm2Resolve.js';
 import { readPortosEnvValue } from '../server/lib/portosEnv.js';
 import { commandOutput } from '../server/lib/commandExists.js';
@@ -14,7 +15,7 @@ if (readPortosEnvValue('PORTOS_FLEET_LLM_ENABLED') === '1') {
   let dockerReady = false;
   for (let attempt = 0; attempt < 60 && !dockerReady; attempt++) {
     dockerReady = Boolean(await commandOutput('docker', ['version', '--format', '{{.Server.Version}}'], { timeoutMs: 3000 }));
-    if (!dockerReady) await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (!dockerReady) await delay(2000);
   }
   if (!dockerReady) throw new Error('Docker did not start. Open the model host setup guide.');
   await ensureFleetDockerIntegration({ dir: resolveVllmProjectDir() });

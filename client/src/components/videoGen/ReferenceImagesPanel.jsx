@@ -11,7 +11,7 @@ import FilePickerButton from '../ui/FilePickerButton';
 import GalleryPickButton from './GalleryPickButton';
 import ImagePreview from './ImagePreview';
 
-const isBlobEntry = (value) => typeof Blob !== 'undefined' && value instanceof Blob;
+const isBlobEntry = (value) => value instanceof Blob;
 
 // Track object URLs per File/Blob reference and revoke them when removed or unmounted.
 function useBlobPreviewUrls(entries) {

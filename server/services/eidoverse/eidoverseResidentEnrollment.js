@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, link, readFile, realpath, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { atomicWrite, syncDirectory } from '../../lib/fileCore.js';
@@ -186,7 +187,7 @@ export async function ensureManagedResidentEnrolled({
     } catch (error) {
       if (error?.code !== 'EIDOVERSE_RESIDENT_CONNECT_REFUSED') throw error;
       if (!error.retryable || Date.now() + intervalMs > deadline) return { status: 'not-ready', reason: error.message };
-      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+      await delay(intervalMs);
     }
   }
 }

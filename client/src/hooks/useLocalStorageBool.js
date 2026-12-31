@@ -100,7 +100,7 @@ function readBool(key, defaultValue) {
 
 function writeBool(key, bool, format) {
   safeWriteBoolStorage(key, bool, { format });
-  if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+  if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(LOCAL_STORAGE_BOOL_CHANGED, { detail: { key, value: bool } }));
   }
 }

@@ -25,6 +25,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { spawn } from '../../../lib/childProcess.js';
 import { whichFirst } from '../../../lib/processEnv.js';
@@ -279,7 +280,7 @@ export async function startTemporaryWhisperServer({ bin, modelPath }) {
       console.log(`🎙️ Temporary whisper-server up on ${origin} for lyric alignment`);
       return { endpoint, stop };
     }
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await delay(300);
   }
   await stop();
   throw new ServerError('The temporary whisper server did not start. Update whisper.cpp (on a Mac: Settings → Software, in the Homebrew list), then try again.', { status: 503, code: 'LYRIC_ALIGN_STT_UNAVAILABLE' });

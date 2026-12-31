@@ -89,7 +89,7 @@ export const PIXAL3D_MPS_REQUIRED_MODULES = Object.freeze([
 ]);
 
 /** Remedy text for a venv that exists but did not finish its native installs. */
-export const PIXAL3D_MPS_INCOMPLETE_INSTALL_HELP = 'Pixal3D is installed but its '
+const PIXAL3D_MPS_INCOMPLETE_INSTALL_HELP = 'Pixal3D is installed but its '
   + 'Apple-native Python or Metal packages are incomplete. Repair install reruns the '
   + 'pinned setup and rebuilds the native packages; downloaded models are kept.';
 
@@ -317,7 +317,7 @@ export const isPixal3dMpsWatchdogError = textMatcher([
   'BVH needs at least 8 triangles',
 ]);
 
-export const PIXAL3D_MPS_WATCHDOG_HELP = 'The macOS GPU watchdog stopped this Pixal3D '
+const PIXAL3D_MPS_WATCHDOG_HELP = 'The macOS GPU watchdog stopped this Pixal3D '
   + 'render during a long Metal dispatch. Nothing is wrong with the install. Put the '
   + 'display to sleep, close display-heavy apps, or retry at a lower pipeline tier.';
 
@@ -328,7 +328,7 @@ export const isPixal3dMpsOutOfMemoryError = textMatcher([
   'not enough memory',
 ]);
 
-export const PIXAL3D_MPS_OUT_OF_MEMORY_HELP = 'Pixal3D ran out of Apple unified memory '
+const PIXAL3D_MPS_OUT_OF_MEMORY_HELP = 'Pixal3D ran out of Apple unified memory '
   + 'during this render. Close other GPU-heavy apps and retry; use the 1024 cascade '
   + 'rather than the 1536 cascade if you are running it directly.';
 

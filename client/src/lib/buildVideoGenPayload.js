@@ -108,7 +108,7 @@ const omitReactorSeed = (reactorSeed) => (
 
 // Split ordered reference image entries (gallery filenames and one-off Blob/File
 // uploads) into the wire fields `referenceImageFiles` + `referenceImageUpload0..N`.
-const isUploadBlob = (entry) => typeof Blob !== 'undefined' && entry instanceof Blob;
+const isUploadBlob = (entry) => entry instanceof Blob;
 
 function splitReferenceImages(entries = [], max = Infinity) {
   const capped = (entries || []).filter(Boolean).slice(0, max);

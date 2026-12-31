@@ -31,6 +31,39 @@
     {
       "path": "../lint-no-playwright-page-set-input-files.grit",
       "includes": ["**/*.{js,mjs,cjs}"]
+    },
+    {
+      "path": "../lint-no-manual-promise-timers.grit",
+      // Exclude test files, test fixtures, browser-serialized helpers, and pre-existing
+      // fake-timer-controlled or out-of-scope modules.
+      "includes": [
+        "**/*.{js,mjs,cjs}",
+        "!**/*.test.*",
+        "!**/*.testFixtures.*",
+        "!**/*.processFixture.*",
+        "!test/**",
+        "!lib/mockPathsDataRoot.js",
+        "!lib/messageBrowserCompose.js",
+        "!lib/messageBrowserIdentity.js",
+        "!services/moodBoard/pinterestPage.js",
+        "!cos-runner/securityScanRecovery.js",
+        "!lib/backupSharedAdmission.js",
+        "!lib/backupSnapshotBoundary.js",
+        "!lib/fetchWithTimeout.js",
+        "!lib/fileCore.js",
+        "!lib/maintenanceAdmission.js",
+        "!lib/mtplxRequestLog.js",
+        "!services/backupRestoreRecovery.js",
+        "!services/bootstrapSequence.js",
+        "!services/grokUsageBackfill.js",
+        "!services/htmlComposition/browserProcessGroup.js",
+        "!services/htmlComposition/ownedBrowser.js",
+        "!services/jev.js",
+        "!services/musicVideo/autonomous/autonomousRunStore.js",
+        "!services/nativeUsageHistory.js",
+        "!services/updateExecutor.js",
+        "!services/voice/llm.js"
+      ]
     }
   ]
 }

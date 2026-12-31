@@ -1,5 +1,5 @@
 /** Shared vocabulary only; procedural Three.js clip definitions remain separate. */
-export const COS_STATE_CLIP_VOCABULARY = {
+const COS_STATE_CLIP_VOCABULARY = {
   sleeping: ['sleeping', 'sleep', 'sit', 'sitting'],
   thinking: ['idle', 'thinking'],
   coding: ['coding', 'typing', 'work'],

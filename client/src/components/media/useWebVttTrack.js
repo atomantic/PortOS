@@ -66,10 +66,10 @@ export function useWebVttTrack({ src, cues } = {}) {
 
   useEffect(() => {
     const previous = activeBlobRef.current;
-    if (externalSrc || !vttText || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    if (externalSrc || !vttText || typeof URL.createObjectURL !== 'function') {
       activeBlobRef.current = null;
       setBlobUrl(null);
-      if (previous && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      if (previous && typeof URL.revokeObjectURL === 'function') {
         URL.revokeObjectURL(previous);
       }
       return undefined;
@@ -85,7 +85,7 @@ export function useWebVttTrack({ src, cues } = {}) {
   }, [externalSrc, vttText]);
 
   useEffect(() => () => {
-    if (activeBlobRef.current && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    if (activeBlobRef.current && typeof URL.revokeObjectURL === 'function') {
       URL.revokeObjectURL(activeBlobRef.current);
       activeBlobRef.current = null;
     }

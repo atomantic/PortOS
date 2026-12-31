@@ -60,13 +60,13 @@ const writeJsonAtomic = async (abs, value) => {
 
 /**
  * Fold every app's `taskTypeOverrides['quota-burn'].taskMetadata.families` into
- * one plan. Pure — exported for the test.
+ * one plan. Pure.
  *
  * @param {Array<{id: string, name?: string, taskTypeOverrides?: object}>} apps
  * @returns {{ config: object|null, touchedAppIds: string[] }} `config` is null
  *   when no app configured a family (nothing to migrate).
  */
-export function buildGlobalPlan(apps, { scheduleArmed = true } = {}) {
+function buildGlobalPlan(apps, { scheduleArmed = true } = {}) {
   const families = {};
   const touchedAppIds = [];
   let jobSeq = 0;

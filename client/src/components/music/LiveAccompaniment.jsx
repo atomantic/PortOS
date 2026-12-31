@@ -60,7 +60,7 @@ function defaultTakeTitle(style, role) {
 }
 
 function revokePreviewUrl(url) {
-  if (url && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+  if (url && typeof URL.revokeObjectURL === 'function') {
     URL.revokeObjectURL(url);
   }
 }
@@ -169,7 +169,7 @@ export default function LiveAccompaniment() {
           if (makeFile) {
             clearTakePreview();
             const wavFile = typeof makeFile === 'function' ? makeFile() : makeFile;
-            const previewUrl = wavFile instanceof Blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+            const previewUrl = wavFile instanceof Blob && typeof URL.createObjectURL === 'function'
               ? URL.createObjectURL(wavFile)
               : '';
             previewUrlRef.current = previewUrl;

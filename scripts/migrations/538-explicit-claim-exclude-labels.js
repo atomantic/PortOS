@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { readJsonOrNull, writeJsonAtomic } from './_lib.js';
 
 const TASK_TYPES = ['claim-issue', 'claim-work'];
-export const SEEDED_EXCLUDE_LABELS = ['triage', 'blocked', 'needs-input', 'future', 'wontfix', 'question', 'discussion', 'help wanted'];
+const SEEDED_EXCLUDE_LABELS = ['triage', 'blocked', 'needs-input', 'future', 'wontfix', 'question', 'discussion', 'help wanted'];
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
