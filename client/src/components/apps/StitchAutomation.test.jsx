@@ -520,9 +520,9 @@ describe('Stitch automation', () => {
     expect(local.getByText(/Remove saved loop Maintenance\?/)).toBeInTheDocument();
     fireEvent.click(local.getByRole('button', { name: 'Remove loop' }));
     expect(await local.findByText('Removing…')).toBeInTheDocument();
-    resolveDelete({ ...state, entries: [] });
-    await waitFor(() => expect(deleteStitchBrowserLoop).toHaveBeenCalledExactlyOnceWith(app.id, entry.loopId, { silent: true }));
-    await waitFor(() => expect(screen.queryByRole('article', { name: 'Loop Maintenance' })).not.toBeInTheDocument());
+    await act(async () => { resolveDelete({ ...state, entries: [] }); });
+    expect(deleteStitchBrowserLoop).toHaveBeenCalledExactlyOnceWith(app.id, entry.loopId, { silent: true });
+    expect(screen.queryByRole('article', { name: 'Loop Maintenance' })).not.toBeInTheDocument();
     expect(screen.getByText('0 configured')).toBeInTheDocument();
   });
 
