@@ -46,6 +46,8 @@ const { getInstanceFeatures } = vi.hoisted(() => ({
 vi.mock('../../../services/apiApps.js', () => ({
   getAppPullRequests: vi.fn(),
   resolveAppPullRequest: vi.fn(),
+  proposeAppPullRequestRepair: vi.fn(),
+  applyAppPullRequestRepair: vi.fn(),
   reviewAppPullRequest: vi.fn(),
   doReviewAppPullRequest: vi.fn(),
   mergeAppPullRequest: vi.fn(),
@@ -66,6 +68,8 @@ vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
 import {
   getAppPullRequests,
   resolveAppPullRequest,
+  proposeAppPullRequestRepair,
+  applyAppPullRequestRepair,
   reviewAppPullRequest,
   doReviewAppPullRequest,
   mergeAppPullRequest,
@@ -538,6 +542,45 @@ describe('PullRequestsTab', () => {
     expect(screen.queryByRole('button', { name: 'Resolve & merge' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Untrusted:Review' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Merge/ })).toBeInTheDocument();
+  });
+
+  it('offers the read-only repair proposal for an approved failing outside fork, and renders exact edit evidence', async () => {
+    getAppPullRequests.mockResolvedValue(okPayload([{ ...PULL_REQUEST, isCrossRepository: true, resolveEligible: false, repairProposalEligible: true, reviewDecision: 'APPROVED', checks: [{ name: 'CI', status: 'FAILURE' }] }]));
+    proposeAppPullRequestRepair.mockResolvedValue({
+      headSha: PULL_REQUEST.headSha, canEdit: true,
+      diagnosis: 'The save test expects a different path.',
+      edits: [{ path: 'test/save.js', before: 'old', after: 'new' }], rejected: [],
+      verification: 'Run the save test',
+    });
+    await renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Resolve with agent' }));
+    expect(await screen.findByText('The save test expects a different path.')).toBeInTheDocument();
+    expect(screen.getByText('test/save.js')).toBeInTheDocument();
+    expect(proposeAppPullRequestRepair).toHaveBeenCalledWith('app-1', 17, expect.objectContaining({ expectedHeadSha: PULL_REQUEST.headSha }));
+    expect(resolveAppPullRequest).not.toHaveBeenCalled();
+    expect(mergeAppPullRequest).not.toHaveBeenCalled();
+  });
+
+  it('requires a separate explicit confirmation to publish a complete patch, without merge', async () => {
+    getAppPullRequests.mockResolvedValue(okPayload([{ ...PULL_REQUEST, isCrossRepository: true, resolveEligible: false, repairProposalEligible: true, reviewDecision: 'APPROVED', checks: [{ name: 'CI', status: 'FAILURE' }] }]));
+    const proposal = { id: 'proposal-id', digest: 'e'.repeat(64), repository: 'contributor/widget', branch: 'fix',
+      headSha: PULL_REQUEST.headSha, paths: ['test/save.js'] };
+    proposeAppPullRequestRepair.mockResolvedValue({
+      headSha: PULL_REQUEST.headSha, canEdit: true, diagnosis: 'A test mismatch.',
+      edits: [{ path: 'test/save.js', before: 'old', after: 'new' }], rejected: [],
+      verification: 'Run the save test', patch: 'verified patch', applyProposal: proposal,
+    });
+    applyAppPullRequestRepair.mockResolvedValue({ applied: true, commit: 'b'.repeat(40), pullRequestCurrent: true });
+    await renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Resolve with agent' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply verified patch' }));
+    expect(screen.getByText(/Commit the complete patch to contributor\/widget\/fix/)).toBeInTheDocument();
+    expect(applyAppPullRequestRepair).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Commit verified patch' }));
+    await waitFor(() => expect(applyAppPullRequestRepair).toHaveBeenCalledExactlyOnceWith('app-1', 17, {
+      proposalId: proposal.id, digest: proposal.digest, expectedHeadSha: PULL_REQUEST.headSha,
+    }));
+    expect(mergeAppPullRequest).not.toHaveBeenCalled();
   });
 
   it('hides Do:Review on a GitLab forge, where slashdo PR mode cannot run', async () => {

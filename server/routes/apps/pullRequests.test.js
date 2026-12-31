@@ -47,6 +47,10 @@ import { spawnReviewLoopFollowUp } from '../../services/agent/agentWorktreeClean
 import { listExternalOpenPullRequests, resolvePrReviewerTargetScope } from '../../services/prReviewerSecurity.js';
 import { getOnDemandRequests, triggerOnDemandTask } from '../../services/taskSchedule.js';
 import { spawnPrDoReviewTask } from '../../services/prDoReviewTask.js';
+import { proposePrRepair } from '../../services/prRepairProposal.js';
+import { applyPrRepairProposal } from '../../services/prRepairPublication.js';
+vi.mock('../../services/prRepairPublication.js', async importOriginal => ({ ...(await importOriginal()), applyPrRepairProposal: vi.fn() }));
+vi.mock('../../services/prRepairProposal.js', async importOriginal => ({ ...(await importOriginal()), proposePrRepair: vi.fn() }));
 import { resetPrReviewerTargetScopeCache } from '../../services/prReviewer/scopeCache.js';
 
 const APP = { id: 'app-001', name: 'Widget', repoPath: '/repo', workTracker: 'auto' };
@@ -142,6 +146,36 @@ describe('app pull-request routes', () => {
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({ appId: 'app-001', appName: 'Widget', forge: 'github' });
     expect(response.body.pullRequests[0].agentAction).toEqual({ taskId: 'sys-rl-existing', status: 'in_progress' });
+  });
+
+  it('offers a screened repair proposal on an approved outside fork with failed checks, without host or merge permission', async () => {
+    const fork = { ...PULL_REQUEST, isCrossRepository: true, maintainerCanModify: true, forkHead: FORK_HEAD,
+      reviewDecision: 'APPROVED', checks: [{ name: 'CI', status: 'FAILURE' }] };
+    listAppPullRequests.mockResolvedValue({ ...listResult(), pullRequests: [fork] });
+    const listed = await request(app).get('/api/apps/app-001/pull-requests');
+    expect(listed.body.pullRequests[0]).toMatchObject({ resolveEligible: false, repairProposalEligible: true });
+    proposePrRepair.mockResolvedValue({ headSha: fork.headSha, diagnosis: 'Test mismatch', edits: [], rejected: [], verification: 'Re-run CI' });
+    const result = await request(app).post('/api/apps/app-001/pull-requests/17/repair-proposal').send({ expectedHeadSha: fork.headSha });
+    expect(result.status).toBe(200);
+    expect(proposePrRepair).toHaveBeenCalledWith(expect.objectContaining({ pullRequest: fork, expectedHeadSha: fork.headSha }));
+    expect(spawnReviewLoopFollowUp).not.toHaveBeenCalled();
+    expect(mergeAppPullRequest).not.toHaveBeenCalled();
+    const stale = await request(app).post('/api/apps/app-001/pull-requests/17/repair-proposal').send({ expectedHeadSha: 'b'.repeat(40) });
+    expect(stale.status).toBe(409);
+    expect(proposePrRepair).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts only a server-held proposal confirmation, never client-supplied patch bytes', async () => {
+    const body = { proposalId: '815cee71-7e46-4c20-a3ff-fb1fe7333d41', digest: 'e'.repeat(64), expectedHeadSha: PULL_REQUEST.headSha };
+    applyPrRepairProposal.mockResolvedValue({ applied: true, commit: 'b'.repeat(40), pullRequestCurrent: true });
+    const route = '/api/apps/app-001/pull-requests/17/apply-repair';
+    const attacker = await request(app).post(route).send({ ...body, patch: 'arbitrary patch' });
+    expect(attacker.status).toBe(400);
+    expect(applyPrRepairProposal).not.toHaveBeenCalled();
+    const response = await request(app).post(route).send(body);
+    expect(response.status).toBe(200);
+    expect(applyPrRepairProposal).toHaveBeenCalledExactlyOnceWith({ app: APP, number: 17, ...body });
+    expect(mergeAppPullRequest).not.toHaveBeenCalled();
   });
 
   it('preserves the transient forge sentinel', async () => {

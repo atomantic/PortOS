@@ -29,6 +29,7 @@ import {
 } from '../../../services/apiApps.js';
 import { timeAgo } from '../../../lib/formatters';
 import RunActionButton from './RunActionButton';
+import PullRequestRepairProposal from './PullRequestRepairProposal';
 import { checkSummary, mergeSummary, reviewSummary } from './pullRequestStatus';
 import { DEFAULT_MERGE_METHOD, MergeAction, PullRequestReviewButton, ACTION_STATUS_LABEL, actionStatusForTask } from './PullRequestActionControls';
 import { useForgeRetry } from '../maintenance/useForgeRetry.js';
@@ -586,6 +587,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
         <p>
           Resolve and merge starts a PortOS agent right away to inspect feedback, fix the branch, wait for checks, and merge when the forge allows it. It reviews the change under the Code review setting below. It runs the change&apos;s own code on this machine, so a fork offers it only when its author has write access to the repository.
         </p>
+        <p>Resolve with agent helps diagnose blocked outside contributions and proposes exact text edits for you or the contributor to review and apply. You may explicitly apply a verified patch to a writable contributor branch. It does not run contributor code or merge. It uses the Run with provider when selected, not the delegated code-review roster.</p>
         {offersKind('review') && (
           <p>
             Untrusted:Review points the <span className="font-mono">pr-reviewer</span> scheduled task at this one request instead of letting it sweep every open contributor PR. It appears only on requests it can review — opened by someone else against the default branch — and uses the providers saved on its review stages by default. The Code review setting below does not apply to it. The security scan must pass before either review stage runs.
@@ -862,6 +864,9 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
                       );
                     })}
 
+                    {pullRequest.repairProposalEligible && (
+                      <PullRequestRepairProposal key={`${appId}:${pullRequest.number}:${pullRequest.headSha}`} appId={appId} pullRequest={pullRequest} providerSettings={providerSettings} onApplied={embedded ? onAggregateRefresh : load} />
+                    )}
                     {pullRequest.mergeEligible && (
                       <MergeAction
                         pullRequest={pullRequest}

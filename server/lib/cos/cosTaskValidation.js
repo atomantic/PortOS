@@ -465,6 +465,18 @@ export const pullRequestRunSettingsSchema = pullRequestProviderOverrideSchema
     reviewMode: z.enum(PR_REVIEW_MODE_VALUES).optional(),
   });
 
+// The untrusted repair proposal is read-only and tied to the exact visible head.
+export const pullRequestRepairProposalSchema = pullRequestProviderOverrideSchema.extend({
+  expectedHeadSha: z.string().length(40).regex(/^[a-f0-9]+$/i).toLowerCase(),
+}).strict();
+
+// Apply only the server-held proposal; never accept uploaded patch contents.
+export const pullRequestRepairApplySchema = z.object({
+  proposalId: z.string().uuid(),
+  digest: z.string().length(64).regex(/^[a-f0-9]+$/),
+  expectedHeadSha: z.string().length(40).regex(/^[a-f0-9]+$/i).toLowerCase(),
+}).strict();
+
 // POST /api/cos/agents/:id/resume — the resume dialog's edits for a paused
 // agent's next run. PICKED from createCosTaskSchema for the same reason
 // slashdoTaskSchema is: one vocabulary and one set of preprocessors for the

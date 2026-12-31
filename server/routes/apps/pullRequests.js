@@ -3,11 +3,14 @@
  *
  *   GET  /:id/pull-requests                         → open forge requests
  *   POST /:id/pull-requests/:number/resolve         → queue a review-loop agent
+ *   POST /:id/pull-requests/:number/repair-proposal → screened, read-only edit proposal
  *   POST /:id/pull-requests/:number/review          → queue pr-reviewer for ONE PR
  *   POST /:id/pull-requests/:number/do-review       → queue /do:review for ONE PR
  *   POST /:id/pull-requests/:number/merge           → merge it now, no agent
  *
- * Three of the four queue an agent. `/resolve` queues PortOS's existing
+ * Three actions queue an agent. /repair-proposal uses a tool-free reviewer to
+ * produce verified text replacements for an outside contribution without running
+ * its code or granting write/merge authority. `/resolve` queues PortOS's existing
  * review-loop follow-up, which owns fetching feedback, fixing the branch,
  * waiting for checks, and merging — and starts it immediately, because pressing
  * the button is the approval. `/review` queues the `pr-reviewer` scheduled task
@@ -31,7 +34,7 @@
 import { Router } from '../../lib/http/index.js';
 import { pullRequestParamsSchema, pullRequestMergeSchema } from '../../lib/appValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
-import { pullRequestProviderOverrideSchema, pullRequestRunSettingsSchema } from '../../lib/cos/cosValidation.js';
+import { pullRequestProviderOverrideSchema, pullRequestRunSettingsSchema, pullRequestRepairProposalSchema, pullRequestRepairApplySchema } from '../../lib/cos/cosValidation.js';
 import { reviewerConfigMetadata } from '../../lib/cos/cosTaskMetadata.js';
 import { claimSafeReviewers, normalizeReviewers } from '../../lib/reviewerConfig.js';
 import { validateRequest } from '../../lib/validateRequest.js';
@@ -66,6 +69,8 @@ import {
   reviewActionFor,
 } from '../../services/prReviewerTargetedRun.js';
 import { loadApp } from './shared.js';
+import { applyPrRepairProposal } from '../../services/prRepairPublication.js';
+import { isPrRepairProposalEligible, proposePrRepair } from '../../services/prRepairProposal.js';
 
 const router = Router();
 
@@ -204,6 +209,7 @@ export async function listWithActionState(app, {
         reviewAction: reviewActionFor(pullRequest, tasks, requests, app.id),
         doReviewAction: actionFor(pullRequest, tasks, app.id, isDoReviewTaskFor),
         ...authorVerdicts.get(pullRequest.number),
+        repairProposalEligible: isPrRepairProposalEligible(result, pullRequest, authorVerdicts.get(pullRequest.number)),
         doReviewEligible: isDoReviewablePullRequest(result, pullRequest),
         mergeEligible: isDirectlyMergeablePullRequest(pullRequest),
       })),
@@ -285,7 +291,7 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
   // Asks the forge again: the row's own verdict may come from a remembered scope.
   const readActorTrust = () => resolvePrReviewerTargetScope(app).then(scope => scope?.actorTrust, () => null);
   if (!await canResolvePullRequestOnHost(result.forge, pullRequest, readActorTrust)) {
-    throw new ServerError(`PortOS could not confirm that pull request #${number} comes from someone with write access to this repository, so it will not run that code on this machine. Use Untrusted:Review, which scans and reviews the change in containment, or read the change yourself and use Merge.`, {
+    throw new ServerError(`PortOS could not confirm that pull request #${number} comes from someone with write access to this repository, so it will not run that code on this machine. Use Untrusted:Review, which scans and reviews the change in containment, or Resolve with agent for a read-only repair proposal when eligible. Otherwise read the change yourself and use Merge.`, {
       status: 409, code: 'PULL_REQUEST_FORK_UNTRUSTED',
     });
   }
@@ -398,6 +404,32 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
     started,
     queueReason,
   });
+}));
+
+// A screened outside contribution may still need help. Never promote its author
+// or attach its code to an ordinary agent: return a verified text-edit proposal.
+router.post('/:id/pull-requests/:number/repair-proposal', loadApp, asyncHandler(async (req, res) => {
+  const app = req.loadedApp;
+  const { number } = validateRequest(pullRequestParamsSchema, req.params);
+  const { expectedHeadSha, provider, model, effort } = validateRequest(pullRequestRepairProposalSchema, req.body || {});
+  const result = await listAppPullRequests(app, { interactive: true });
+  throwForgeReadError(result);
+  const pullRequest = findOpenPullRequest(result, number);
+  if (pullRequest.headSha !== expectedHeadSha) {
+    throw new ServerError('The pull request head changed. Refresh the list and try again.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
+  }
+  const verdicts = await readAuthorVerdicts(app, { ...result, pullRequests: [pullRequest] }, { refresh: true });
+  if (!isPrRepairProposalEligible(result, pullRequest, verdicts.get(number))) {
+    throw new ServerError('A screened repair proposal is available for an outside GitHub contribution with failing checks, requested changes or a branch conflict.', { status: 409, code: 'PR_REPAIR_UNAVAILABLE' });
+  }
+  res.json(await proposePrRepair({ app, result, pullRequest, expectedHeadSha, provider, model, effort }));
+}));
+
+// Explicit confirmation publishes only the server-held verified proposal.
+router.post('/:id/pull-requests/:number/apply-repair', loadApp, asyncHandler(async (req, res) => {
+  const { number } = validateRequest(pullRequestParamsSchema, req.params);
+  const settings = validateRequest(pullRequestRepairApplySchema, req.body || {});
+  res.json(await applyPrRepairProposal({ app: req.loadedApp, number, ...settings }));
 }));
 
 // POST /api/apps/:id/pull-requests/:number/merge — merge one open request NOW,
