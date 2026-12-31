@@ -236,7 +236,10 @@ function withClaimAndAccounting(base, claim, local, remote, { allowContributionP
   for (const key of ['contributionModeAtQueue', 'contributionTargetAtQueue', 'contributionFollowUp', 'contributionExecution']) {
     const av = a[key], bv = b[key];
     if (av === undefined && bv === undefined) continue;
-    if (!allowContributionPins && !isDeepStrictEqual(av, bv)) metadata.contributionAuthorityConflict = true;
+    // Claims-only peers may predate a local queue or dispatch pin. Omission
+    // is not a contradictory assertion; retain local authority. Never adopt
+    // an authority asserted solely by a claims-only peer.
+    if (!allowContributionPins && av === undefined && bv !== undefined) metadata.contributionAuthorityConflict = true;
     else if (av !== undefined && bv !== undefined && !isDeepStrictEqual(av, bv)) metadata.contributionAuthorityConflict = true;
     else metadata[key] = av ?? bv;
     if (a.app !== b.app) metadata.contributionAuthorityConflict = true;

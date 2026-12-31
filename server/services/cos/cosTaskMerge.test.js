@@ -788,3 +788,30 @@ describe('contribution authority federation', () => {
     expect(mergeTaskClaims([unpinned], [a], { now: NOW })[0].metadata.contributionModeAtQueue).toBeUndefined();
   });
 });
+
+describe('claims-only contribution authority compatibility', () => {
+  it('retains local origin queue mode across an older peer omission', () => {
+    const local = task('task-contribution', 'pending', { metadata: { app: 'fork', contributionModeAtQueue: 'origin' } });
+    const older = task('task-contribution', 'pending', { metadata: { app: 'fork' } });
+    expect(mergeTaskClaims([local], [older], { now: NOW })[0]).toEqual(local);
+  });
+  it('retains local execution pin across pre-launch peer snapshots', () => {
+    const metadata = { app: 'fork', contributionModeAtQueue: 'upstream', contributionTargetAtQueue: { originId: 1, upstreamId: 2 } };
+    const local = task('task-contribution', 'in_progress', { metadata: {
+      ...metadata, contributionExecution: { assignedBranch: 'cos/contribution' },
+    } });
+    const older = task('task-contribution', 'pending', { metadata });
+    expect(mergeTaskClaims([local], [older], { now: NOW })[0]).toEqual(local);
+  });
+  it('rejects both actual contradictory and remote-only pins without importing authority', () => {
+    const local = task('task-contribution', 'pending', { metadata: { app: 'fork', contributionModeAtQueue: 'origin' } });
+    const contradictory = task('task-contribution', 'pending', { metadata: { app: 'fork', contributionModeAtQueue: 'upstream' } });
+    expect(mergeTaskClaims([local], [contradictory], { now: NOW })[0].metadata).toMatchObject({
+      contributionModeAtQueue: 'origin', contributionAuthorityConflict: true,
+    });
+    const remoteOnly = task('task-contribution', 'pending', { metadata: { app: 'fork', contributionModeAtQueue: 'origin', contributionExecution: { assignedBranch: 'cos/foreign' } } });
+    const result = mergeTaskClaims([local], [remoteOnly], { now: NOW })[0];
+    expect(result.metadata.contributionAuthorityConflict).toBe(true);
+    expect(result.metadata.contributionExecution).toBeUndefined();
+  });
+});
