@@ -256,6 +256,7 @@ export default function MemoryTab({ apps = [] }) {
   };
 
   const snippets = cardRecordLabels([...pendingMemories, ...memories].map(memory => [memory.id, memorySnippet(memory)]));
+  const hasActiveFilters = filters.types.length > 0 || sourceFilter !== 'all';
 
   return (
     <div className="space-y-6">
@@ -510,14 +511,16 @@ export default function MemoryTab({ apps = [] }) {
                   <EmptyState
                     icon={Brain}
                     headingLevel={3}
-                    title="No memories yet."
-                    message="Memories are captured as Chief of Staff completes tasks and processes Brain notes."
+                    title={hasActiveFilters ? 'No memories match these filters' : 'No memories yet.'}
+                    message={hasActiveFilters
+                      ? 'Adjust or clear the source and type filters to see stored memories.'
+                      : 'Memories come from Brain records and the Persistent Mind.'}
                     messageClassName="max-w-md"
-                    actionLabel={filters.types.length > 0 || sourceFilter !== 'all' ? 'Clear filters' : 'Open Tasks'}
-                    onAction={filters.types.length > 0 || sourceFilter !== 'all'
+                    actionLabel={hasActiveFilters ? 'Clear filters' : 'Open Brain Inbox'}
+                    onAction={hasActiveFilters
                       ? () => { resetBrowse(); setFilters({ types: [] }); setSourceFilter('all'); }
                       : undefined}
-                    actionTo={filters.types.length > 0 || sourceFilter !== 'all' ? undefined : '/cos/tasks'}
+                    actionTo={hasActiveFilters ? undefined : '/brain/inbox'}
                   />
                   {!embeddingStatus?.available && (
                     <Banner tone="warning" size="lg" title={embeddingStatus?.disabled ? 'Embeddings Disabled' : 'Embedding Service Unavailable'} className="text-left max-w-md mx-auto">
@@ -541,11 +544,6 @@ export default function MemoryTab({ apps = [] }) {
                         Retry
                       </button>
                     </Banner>
-                  )}
-                  {embeddingStatus?.available && (
-                    <p className="text-sm">
-                      Memories come from Brain records and the Persistent Mind.
-                    </p>
                   )}
                 </div>
               )}
