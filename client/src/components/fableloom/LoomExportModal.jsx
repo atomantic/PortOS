@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle } from '../icons';
+import { AlertCircle, AlertTriangle, CheckCircle2, CircleDashed } from '../icons';
 import Banner from '../ui/Banner';
 import Modal from '../ui/Modal';
 import * as api from '../../services/apiFableLoom.js';
@@ -11,7 +11,71 @@ import { formatBytes, formatCount } from '../../lib/formatters.js';
 import useLoomPreflight from './useLoomPreflight.js';
 
 const gates = ['graph', 'outline', 'production', 'media', 'approval', 'cast'];
+const GATE_LABELS = {
+  graph: 'Story graph',
+  outline: 'Episode outline',
+  production: 'Production',
+  media: 'Media files',
+  approval: 'Approval',
+  cast: 'Cast & voices',
+};
+const JOB_STATUS_LABELS = {
+  queued: 'Queued for export',
+  validating: 'Validating story and assets',
+  packing: 'Packing ZIP archive',
+  completed: 'Export ready',
+  failed: 'Export failed',
+  cancelled: 'Export cancelled',
+};
 const terminal = job => ['completed', 'failed', 'cancelled'].includes(job?.status);
+
+const formatFallbackLabel = value => {
+  if (!value) return 'Unknown';
+  const text = String(value).replace(/[-_]+/g, ' ').trim();
+  return text ? text[0].toUpperCase() + text.slice(1) : 'Unknown';
+};
+const formatGateLabel = gate => GATE_LABELS[gate] || formatFallbackLabel(gate);
+const formatJobStatus = status => JOB_STATUS_LABELS[status] || formatFallbackLabel(status);
+
+const GATE_BADGE_STYLES = {
+  unavailable: { label: 'Unavailable', className: 'border-port-border bg-port-bg/50 text-port-text-muted', Icon: CircleDashed },
+  checking: { label: 'Checking…', className: 'border-port-border bg-port-bg/50 text-port-text-muted', Icon: CircleDashed },
+  blocked: { label: 'Blocked', className: 'border-port-error/30 bg-port-error/10 text-port-error', Icon: AlertCircle },
+  warning: { label: 'Warning', className: 'border-port-warning/30 bg-port-warning/10 text-port-warning', Icon: AlertTriangle },
+  passed: { label: 'Ready', className: 'border-port-success/30 bg-port-success/10 text-port-success', Icon: CheckCircle2 },
+};
+
+const getGateStatus = ({ preflightFailed, checked, findings, gate }) => {
+  if (preflightFailed) return GATE_BADGE_STYLES.unavailable;
+  if (!checked) return GATE_BADGE_STYLES.checking;
+  if (findings.some(f => f.gate === gate && f.severity === 'error')) return GATE_BADGE_STYLES.blocked;
+  if (findings.some(f => f.gate === gate)) return GATE_BADGE_STYLES.warning;
+  return GATE_BADGE_STYLES.passed;
+};
+
+function FindingList({ items }) {
+  if (!items.length) return null;
+  return (
+    <div className="space-y-1.5">
+      {items.map((finding, index) => {
+        const isError = finding.severity === 'error';
+        const Icon = isError ? AlertCircle : AlertTriangle;
+        const toneClass = isError
+          ? 'border-port-error/30 bg-port-error/10 text-port-error'
+          : 'border-port-warning/30 bg-port-warning/10 text-port-warning';
+        return (
+          <div
+            key={`${finding.gate || 'general'}-${finding.severity || 'info'}-${index}`}
+            className={`flex items-start gap-2 rounded border px-3 py-2 text-xs ${toneClass}`}
+          >
+            <Icon aria-hidden="true" className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span className="min-w-0 flex-1 break-words">{finding.message}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 const isMissingOrExpiredExportError = err =>
   err?.status === 404 || err?.status === 410 || err?.code === 'NOT_FOUND' || err?.code === 'EXPORT_EXPIRED';
@@ -134,27 +198,53 @@ export default function LoomExportModal({ loom, open = true, onClose }) {
     if (mounted.current) setBusy(false);
   };
   const download = async () => {
+    if (busy || !jobId) return;
     setBusy(true);
+    setError('');
     await api.downloadLoomExport(loom.id, jobId, { silent: true }).then(blob => {
       if (mounted.current) downloadBlob(blob, `fableloom-${jobId}.zip`);
     }).catch(err => { if (mounted.current) setError(err.message); });
     if (mounted.current) setBusy(false);
   };
   const findings = checked?.findings || [];
+  const visibleGates = useMemo(() => {
+    const extraGates = [];
+    for (const finding of findings) {
+      if (finding.gate && !gates.includes(finding.gate) && !extraGates.includes(finding.gate)) {
+        extraGates.push(finding.gate);
+      }
+    }
+    return [...gates, ...extraGates];
+  }, [findings]);
+  const removedEpisodes = loom.episodes.filter(e => !episodeIds.includes(e.id));
+  const exportErrors = Array.from(new Set(
+    [error, jobError, job?.error?.message]
+      .map(message => (typeof message === 'string' ? message.trim() : ''))
+      .filter(message => message && (!preflightFailed || message !== preflightError)),
+  ));
   const running = jobId && (!job || !terminal(job));
   return <Modal open={open} onClose={onClose} size="lg" ariaLabel="Export story" panelClassName="bg-port-card border border-port-border rounded-lg p-4 space-y-4">
-    <div className="flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">Export story</h2><button onClick={onClose}>Close</button></div>
+    <div className="flex items-center justify-between gap-2">
+      <h2 className="text-lg font-semibold text-port-text">Export story</h2>
+      <button type="button" onClick={onClose} className="port-btn port-btn-secondary min-h-11">Close</button>
+    </div>
     <p className="text-sm text-port-text-muted">Build a static ZIP for handoff. Draft assets are refused by default. Voice requires character opt-in and approved voice references.</p>
     <fieldset disabled={busy || !!running} className="space-y-3">
-      <legend>Episodes in package order</legend>
+      <legend className="text-sm font-medium text-port-text">Episodes in package order</legend>
       {episodeIds.map((id, index) => <div key={id} className="flex flex-wrap items-center gap-2 text-sm">
         <span className="min-w-0 flex-1 break-words">{loom.episodes.find(e => e.id === id)?.title || id}</span>
-        <button disabled={index === 0} aria-label={`Move episode ${index + 1} up`} onClick={() => {
+        <button type="button" disabled={index === 0} aria-label={`Move episode ${index + 1} up`} onClick={() => {
           const ids = [...episodeIds]; [ids[index - 1], ids[index]] = [ids[index], ids[index - 1]]; change({ episodeIds: ids });
-        }}>Up</button>
-        <button onClick={() => change({ episodeIds: episodeIds.filter(value => value !== id) })}>Remove</button>
+        }} className="port-btn port-btn-secondary min-h-11">Up</button>
+        <button type="button" onClick={() => change({ episodeIds: episodeIds.filter(value => value !== id) })} className="port-btn port-btn-secondary min-h-11">Remove</button>
       </div>)}
-      {loom.episodes.filter(e => !episodeIds.includes(e.id)).map(e => <button key={e.id} className="text-sm mr-2" onClick={() => change({ episodeIds: [...episodeIds, e.id] })}>Add {e.title || e.id}</button>)}
+      {removedEpisodes.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {removedEpisodes.map(e => (
+            <button type="button" key={e.id} className="port-btn port-btn-tint min-h-11" onClick={() => change({ episodeIds: [...episodeIds, e.id] })}>Add {e.title || e.id}</button>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap gap-4">
         {[['includePlayer', 'Reference player'], ['includeCharacters', 'Character inputs'], ['includeVoice', 'Approved voice references'], ['includeWebm', 'WebM alternative (web profiles only)'], ['allowDraft', 'Allow draft assets (not production approval)']].map(([key, label]) => <label key={key} htmlFor={`export-${key}`} className="flex items-center gap-2 text-sm">
           <input id={`export-${key}`} type="checkbox" checked={!!options[key]} disabled={(key === 'includeVoice' && !options.includeCharacters) || (key === 'includeWebm' && options.mediaProfile === 'source')}
@@ -167,30 +257,58 @@ export default function LoomExportModal({ loom, open = true, onClose }) {
       </select>
     </fieldset>
     <div className="space-y-2 text-sm">
-      <p role="status">{!episodeIds.length ? 'Select at least one episode.' : preflightFailed ? 'Preflight check failed. Retry to verify server gates.' : !checked ? 'Checking server gates…' : checked.canBuild ? 'Preflight passed. Build rechecks source files and gates.' : 'Resolve the findings before building.'}</p>
-      <div className="flex flex-wrap gap-2">{gates.map(gate => <span key={gate} className="border border-port-border rounded px-2 py-1">{gate}: {preflightFailed ? 'unavailable' : !checked ? 'checking' : findings.some(f => f.gate === gate && f.severity === 'error') ? 'blocked' : findings.some(f => f.gate === gate) ? 'warning' : 'passed'}</span>)}</div>
+      <p role="status">{!episodeIds.length ? 'Select at least one episode to export.' : preflightFailed ? 'Export check failed. Retry to verify readiness.' : !checked ? 'Checking export readiness…' : checked.canBuild ? 'Ready to build. Export will recheck source files before packing.' : 'Resolve the issues below before building.'}</p>
+      <div className="flex flex-wrap gap-2">
+        {visibleGates.map(gate => {
+          const { label, className, Icon } = getGateStatus({ preflightFailed, checked, findings, gate });
+          return (
+            <span key={gate} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${className}`}>
+              <Icon aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+              <span>{formatGateLabel(gate)}: {label}</span>
+            </span>
+          );
+        })}
+      </div>
       {preflightFailed && (
         <Banner
           tone="error"
           icon={AlertCircle}
-          title="Preflight check failed"
-          actions={<button type="button" onClick={retryPreflight} className="port-btn port-btn-secondary text-xs">Retry preflight</button>}
+          title="Export readiness check failed"
+          actions={<button type="button" onClick={retryPreflight} className="port-btn port-btn-secondary min-h-11 text-xs">Retry preflight</button>}
         >
           {preflightError}
         </Banner>
       )}
-      {findings.map((finding, index) => <p key={index} className="break-words">{finding.severity}: {finding.message}</p>)}
-      {job && <p><span role="status">Job {job.jobId}: {job.status}</span> · {formatCount(job.progress.completed)} / {formatCount(job.progress.total)} assets{job.sizeReport ? ` · ZIP ${formatBytes(job.sizeReport.archiveBytes)}` : ''}</p>}
-      {!!job?.findings?.length && <div><p>Selected job findings</p>{job.findings.map((finding, index) => <p key={index}>{finding.severity}: {finding.message}</p>)}</div>}
-      {job?.error && <p role="alert">{job.error.message}</p>}
-      {error && <p role="alert">{error}</p>}
-      {jobError && <p role="alert">{jobError}</p>}
+      <FindingList items={findings} />
+      {job && (
+        <p className="text-port-text">
+          <span role="status" className="font-medium">{formatJobStatus(job.status)}</span>
+          {' · '}
+          {formatCount(job.progress.completed)} / {formatCount(job.progress.total)} assets
+          {job.sizeReport ? ` · ZIP ${formatBytes(job.sizeReport.archiveBytes)}` : ''}
+        </p>
+      )}
+      {!!job?.findings?.length && (
+        <div className="space-y-1.5">
+          <p className="font-medium text-port-text">Export issues</p>
+          <FindingList items={job.findings} />
+        </div>
+      )}
+      {exportErrors.length > 0 && (
+        <Banner tone="error" icon={AlertCircle} title="Export error">
+          {exportErrors.length === 1 ? exportErrors[0] : (
+            <ul className="list-disc pl-4 space-y-1">
+              {exportErrors.map(message => <li key={message}>{message}</li>)}
+            </ul>
+          )}
+        </Banner>
+      )}
     </div>
     <div className="flex flex-wrap gap-3">
-      <button disabled={busy || !!running || !checked?.canBuild} onClick={start} className="port-btn port-btn-primary">Build ZIP</button>
-      {running && <button disabled={busy} onClick={cancel} className="rounded border border-port-border px-3 py-2">Cancel export</button>}
-      {jobId && (error || jobError) && <button onClick={() => { controller.current?.(); }} className="rounded border border-port-border px-3 py-2">Refresh selected job</button>}
-      {job?.jobId === jobId && job?.status === 'completed' && <button disabled={busy} onClick={download} className="rounded border border-port-border px-3 py-2">Download selected ZIP</button>}
+      <button type="button" disabled={busy || !!running || !checked?.canBuild} onClick={start} className="port-btn port-btn-primary min-h-11">Build ZIP</button>
+      {running && <button type="button" disabled={busy} onClick={cancel} className="port-btn port-btn-danger min-h-11">Cancel export</button>}
+      {jobId && (error || jobError) && <button type="button" onClick={() => { controller.current?.(); }} className="port-btn port-btn-secondary min-h-11">Refresh export status</button>}
+      {job?.jobId === jobId && job?.status === 'completed' && <button type="button" disabled={busy} onClick={download} className="port-btn port-btn-tint min-h-11">Download ZIP</button>}
     </div>
   </Modal>;
 }
