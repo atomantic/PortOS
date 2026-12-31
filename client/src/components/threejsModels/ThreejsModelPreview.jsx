@@ -270,14 +270,14 @@ function PreviewAdaptiveQuality({ enabled, resetToken, onTierChange }) {
 
   useEffect(() => {
     if (!enabled) return;
-    const now = typeof performance === 'undefined' ? 0 : performance.now();
+    const now = performance.now();
     stateRef.current = resetRenderBudget(stateRef.current, 'high', now);
     onTierChange(getEffectiveTier(stateRef.current));
   }, [enabled, resetToken, onTierChange]);
 
   useFrame((_, delta) => {
     if (!enabled) return;
-    const now = typeof performance === 'undefined' ? 0 : performance.now();
+    const now = performance.now();
     const previousTier = getEffectiveTier(stateRef.current);
     stateRef.current = recordFrame(stateRef.current, { now, dt: delta * 1000 });
     const nextTier = getEffectiveTier(stateRef.current);

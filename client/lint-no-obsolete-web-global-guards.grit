@@ -1,0 +1,31 @@
+language js
+
+// Bans obsolete `typeof` existence guards on standard Web globals
+// (`performance`, `Blob`, `URL`, `FormData`, `CustomEvent`, `CSS`) in client
+// production source.
+//
+// Modern browsers, Happy DOM 21+, and Node 24+ always provide these globals,
+// so `typeof` guards on the bare global leave dead fallback branches and
+// inconsistent Web API usage.
+//
+// Matches `typeof <global>` (and parenthesized `typeof (<global>)`) only when
+// the operand is a bare identifier reference to one of the 6 globals. Method-
+// level checks (such as `typeof URL.createObjectURL === 'function'` or
+// `typeof URL?.revokeObjectURL === 'function'`) and optional/environment checks
+// (`typeof window !== 'undefined'`, `typeof SpeechRecognition !== 'undefined'`,
+// `typeof navigator.audioSession !== 'undefined'`) remain allowed.
+//
+// Exemptions (`src/**/*.test.{js,jsx}`) are applied in biome.jsonc via negated
+// globs on the plugin entry that loads this file.
+`typeof $arg` as $node where {
+  $arg <: or {
+    JsIdentifierExpression() as $ident,
+    JsParenthesizedExpression(expression = JsIdentifierExpression() as $ident)
+  },
+  $ident <: r"^(?:performance|Blob|URL|FormData|CustomEvent|CSS)$",
+  register_diagnostic(
+    span = $node,
+    message = "Obsolete typeof guard on standard Web global (performance, Blob, URL, FormData, CustomEvent, CSS). Use the global directly; method-level checks like `typeof URL.createObjectURL === 'function'` remain allowed.",
+    severity = "error"
+  )
+}

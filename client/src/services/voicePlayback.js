@@ -181,7 +181,7 @@ const FALLBACK_UNKNOWN_DURATION_WATCHDOG_MS = 30_000;
 const playWithAudioElement = async (bytes, generation, animation, buffer) => {
   const el = getVoiceAudioElement();
   if (!isVoiceAudioElementUnlocked() || !el || !bytes) return false;
-  if (typeof Blob !== 'function' || typeof URL?.createObjectURL !== 'function') return false;
+  if (typeof URL?.createObjectURL !== 'function') return false;
   if (typeof el.play !== 'function') return false;
   const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
   el.playsInline = true;

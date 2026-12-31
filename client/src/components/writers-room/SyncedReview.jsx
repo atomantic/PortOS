@@ -54,9 +54,8 @@ const castOf = (data) => data?.cast || EMPTY_CAST;
 // rather than scrollIntoView, which walks every scrollable ancestor).
 function scrollPaneTo(container, syncId) {
   if (!container || !syncId || typeof container.scrollTo !== 'function') return;
-  // CSS.escape guards against ids with regex/selector metachars; fall back to a
-  // raw match on the off chance the runtime lacks it (older WebViews).
-  const sel = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(syncId) : syncId;
+  // CSS.escape guards against ids with selector metachars.
+  const sel = CSS.escape(syncId);
   const el = container.querySelector(`[data-sync-id="${sel}"]`);
   if (!el) return;
   const top = el.offsetTop - container.offsetTop - 12;
