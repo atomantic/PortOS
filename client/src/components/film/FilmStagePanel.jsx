@@ -69,7 +69,7 @@ function StageTransport({ shot, scenes, duration, position, read, preview, onSel
 export function FilmStagePanel({
   shot, take, src, nextShot, nextTake, nextStartSec, scenes, duration, posters, position, read, onOpenEditor,
   activeLook, lookEnabled, onToggleLook, textEffect, frameAspect,
-  preview, onSelectShot, videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0, speedFps = 0, reversed = false, mirrored = false, onClipLength = null,
+  preview, onSelectShot, videoRef, stillRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0, speedFps = 0, reversed = false, mirrored = false, onClipLength = null,
 }) {
   const figureRef = useRef(null);
   const clock = useMemo(() => ({ read, playing: position.playing }), [read, position.playing]);
@@ -79,7 +79,7 @@ export function FilmStagePanel({
   const transport = <StageTransport shot={shot} scenes={scenes} duration={duration} position={position} read={read} preview={preview} onSelectShot={onSelectShot} />;
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-port-bg/30">
+    <div className="relative flex h-full min-h-0 flex-col bg-port-bg/30">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-port-border/60 px-2.5 py-1 text-[11px] text-port-text-muted">
         <div className="flex min-w-0 items-center gap-2">
           <span className="shrink-0 font-mono font-semibold text-port-accent" title={shot.sceneId}>
@@ -144,7 +144,7 @@ export function FilmStagePanel({
                   <FilmStagePicture
                     scenes={scenes} shot={shot} take={take} src={src} playing={position.playing}
                     nextShot={nextShot} nextTake={nextTake} nextStartSec={nextStartSec}
-                    videoRef={videoRef} clipVolume={clipVolume} clipStartSec={clipStartSec} speedFps={speedFps} reversed={reversed} mirrored={mirrored}
+                    videoRef={videoRef} stillRef={stillRef} clipVolume={clipVolume} clipStartSec={clipStartSec} speedFps={speedFps} reversed={reversed} mirrored={mirrored}
                     onClipLength={onClipLength} sync={sync} setError={setError}
                   />
                 </figure>
@@ -176,6 +176,11 @@ export function FilmStagePanel({
         </>
       )}
 
+      {position.buffering && !error && (
+        <p role="status" className="port-media-overlay pointer-events-none absolute bottom-2 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded px-3 py-1 text-xs">
+          Buffering preview…
+        </p>
+      )}
       {error && (
         <p role="alert" className="shrink-0 border-t border-port-error/40 bg-port-error/10 px-3 py-1 text-xs text-port-error">
           {error}

@@ -48,6 +48,61 @@ describe('Film Stage transport in one column (#27405)', () => {
     expect(screen.getByRole('status', { name: 'Stage playhead time' })).toHaveTextContent('0:04 / 0:10');
   });
 
+  it('keeps the mobile Stage on the incoming cut while its video buffers and resumes the shared mix', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
+    vi.useFakeTimers({ toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+    const body = '[[SHOT a 1s]]\n[[TAKE first.mp4]]\nFirst.\n\n[[SHOT b 3s]]\n[[TAKE second.mp4]]\nSecond.';
+    const { container } = render(
+      <MemoryRouter>
+        <FilmWorkspace workId="w1" title="T" body={body} plan={filmScript(body)} shotId={null} reading={false}
+          onReplaceBody={vi.fn()} onChange={vi.fn()} onSave={vi.fn()} onView={vi.fn()} takes={{}} setTakes={vi.fn()}
+          dockLayout={createDockPane('main', ['stage', 'timeline'], 'stage')} onDockLayoutChange={vi.fn()}
+          soundtrack={{ tracks: [{ role: 'score', filename: 'score.wav', label: 'Score', offsetSec: 0, gain: 1 }], voices: {}, clearOverrun: vi.fn() }} />
+      </MemoryRouter>,
+    );
+    const [first, second] = container.querySelectorAll('[data-preview-picture] video');
+    const audio = container.querySelector('audio[data-soundtrack="score"]');
+    const setReady = (media, initial) => {
+      let ready = initial;
+      let paused = true;
+      Object.defineProperties(media, {
+        duration: { value: 10 },
+        readyState: { get: () => ready },
+        paused: { get: () => paused },
+        play: { value: () => { paused = false; return Promise.resolve(); } },
+        pause: { value: () => { paused = true; } },
+      });
+      return (value) => { ready = value; };
+    };
+    setReady(first, 4);
+    setReady(audio, 4);
+    const incomingReady = setReady(second, 1);
+    const advance = (ms) => { for (let i = 0; i < ms; i += 50) act(() => vi.advanceTimersByTime(50)); };
+    fireEvent.loadedData(first);
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    advance(1150);
+    expect(container.querySelector('[data-preview-picture] video[aria-label]')).toBe(second);
+    expect(screen.getByText('Buffering preview…')).toBeVisible();
+    expect(first).toBeVisible();
+    expect(second).not.toBeVisible();
+    expect(audio.paused).toBe(true);
+    const clock = screen.getByRole('status', { name: 'Stage playhead time' });
+    expect(clock).toHaveTextContent('0:01 / 0:04');
+    advance(2000);
+    expect(clock).toHaveTextContent('0:01 / 0:04');
+    incomingReady(4);
+    fireEvent.loadedData(second);
+    fireEvent.canPlay(second);
+    advance(1150);
+    expect(screen.queryByText('Buffering preview…')).not.toBeInTheDocument();
+    expect(second).toBeVisible();
+    expect(first).not.toBeInTheDocument();
+    expect(clock).toHaveTextContent('0:02 / 0:04');
+    expect(audio.paused).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(audio.paused).toBe(true);
+  });
+
   it('plays, pauses and steps shots on the Stage, on the same playback as the Timeline', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
     vi.useFakeTimers();
