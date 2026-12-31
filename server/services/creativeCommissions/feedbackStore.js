@@ -52,7 +52,7 @@ import {
 import { isStr } from '../../lib/textUtils.js';
 
 export const TYPE = 'commission-feedback';
-export const FEEDBACK_SCHEMA_VERSION = 1;
+const FEEDBACK_SCHEMA_VERSION = 1;
 // Per-commission cap on LIVE reactions — preserves the pre-#2686 inline
 // MAX_PERSISTED_FEEDBACK bound so a long-lived nightly commission's feedback
 // table can't grow without limit. Enforced sync-safely: the oldest excess
@@ -453,11 +453,6 @@ export async function tombstoneFeedbackForCommissions(commissionIds) {
     failOnMalformed: true,
   });
   return { tombstoned: tombstonedIds.length };
-}
-
-export async function tombstoneFeedbackForCommission(commissionId) {
-  const { tombstoned } = await tombstoneFeedbackForCommissions([commissionId]);
-  return { commissionId, tombstoned };
 }
 
 /**

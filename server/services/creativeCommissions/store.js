@@ -102,7 +102,7 @@ import { canonicalStringify } from '../../lib/objects.js';
 export const commissionEvents = new EventEmitter();
 
 export const TYPE = 'creative-commissions';
-export const COMMISSIONS_SCHEMA_VERSION = 1;
+const COMMISSIONS_SCHEMA_VERSION = 1;
 export const MAX_PERSISTED_RUNS = 50;
 const SYNC_BATCH_CHUNK_SIZE = 100;
 // `promptUsed` (the directive goal, shown in the run history) and `renderPrompt`
@@ -333,7 +333,7 @@ export function sanitizeCommission(raw) {
 
 // The peer-sync record kind + id shape for the federated commission brief (#2686).
 export const CREATIVE_COMMISSION_KIND = 'creativeCommission';
-export const COMMISSION_ID_RE = /^commission-[0-9a-z-]+$/i;
+const COMMISSION_ID_RE = /^commission-[0-9a-z-]+$/i;
 
 /**
  * Normalize a raw commission into the canonical wire/stored shape for a sync

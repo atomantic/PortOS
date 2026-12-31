@@ -9,7 +9,7 @@
 const MINIMAX_H3_MODEL_PATTERN = /(?:^|[_-])minimax(?:[_-])?h3(?:[_-]|$)|minimax_h3/i;
 const HAILUO_MODEL_PATTERN = /hailuo/i;
 
-export const GENERIC_VIDEO_PROMPT_GUIDANCE = [
+const GENERIC_VIDEO_PROMPT_GUIDANCE = [
   'Write a production-ready prompt for one continuous shot, not a vague mood board.',
   'Specify the subject and distinctive appearance, environment, time of day, lighting, composition, and visual style.',
   'Describe an observable beginning, middle, and end: what moves, how it moves, and what has changed by the final moment.',
@@ -18,7 +18,7 @@ export const GENERIC_VIDEO_PROMPT_GUIDANCE = [
   'For image-to-video or continuation renders, describe motion and scene evolution from the source frame instead of re-describing a replacement image.',
 ].join(' ');
 
-export const MINIMAX_H3_VIDEO_PROMPT_GUIDANCE = [
+const MINIMAX_H3_VIDEO_PROMPT_GUIDANCE = [
   'MiniMax H3 prompt template: expand the brief in this order — output goal and duration, subjects/assets and reference mapping, chronological timeline, scene/environment, camera (shot size, angle, movement, focus, cuts), look (style, color, texture, mood, pacing), sound, and continuity/artifact constraints.',
   'For image-to-video or continuation, treat the supplied image as the opening state and describe how the subject and camera move from it; do not replace it with a new still-image description.',
   'Use one causal action beat per shot. Give it an exact beginning, preparation, core action, settle/hold, and locked end state; keep actions physically achievable in the selected 4–15 second duration.',
@@ -27,7 +27,7 @@ export const MINIMAX_H3_VIDEO_PROMPT_GUIDANCE = [
   'Keep the final MiniMax H3 render prompt under 7000 characters.',
 ].join(' ');
 
-export const HAILUO_VIDEO_PROMPT_GUIDANCE = [
+const HAILUO_VIDEO_PROMPT_GUIDANCE = [
   'MiniMax Hailuo prompt recipe: use a concise shot description with explicit temporal progression and a single clear subject action.',
   'For image-to-video, treat the input image as the opening frame and describe only how the scene develops from it.',
   'Use explicit camera commands when useful: [Static shot], [Tracking shot], [Pan left], [Pan right], [Push in], [Pull out], [Tilt up], [Tilt down], [Zoom in], or [Zoom out]. Sequence distinct movements in order, and combine no more than three commands in one bracket.',
