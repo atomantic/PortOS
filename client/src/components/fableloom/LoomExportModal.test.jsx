@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import LoomExportModal from './LoomExportModal.jsx';
 import * as api from '../../services/apiFableLoom.js';
@@ -139,6 +139,43 @@ describe('story export interaction', () => {
     render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
     expect(await screen.findByText('Audio mix: Warning')).toBeInTheDocument();
     expect(await screen.findByText('Post processing')).toBeInTheDocument();
+  });
+
+  it('renders accessible per-finding severity labels for both preflight and selected-job findings', async () => {
+    api.preflightLoomExport.mockResolvedValue({
+      canBuild: false,
+      findings: [
+        { gate: 'media', severity: 'error', message: 'Missing hero video' },
+        { gate: 'approval', severity: 'warning', message: 'Draft asset included' },
+      ],
+    });
+    const jobWithFindings = {
+      ...snapshot('selected', 'failed', 2),
+      findings: [
+        { gate: 'media', severity: 'error', message: 'Audio file vanished during pack' },
+        { gate: 'cast', severity: 'warning', message: 'Voice reference uses draft take' },
+      ],
+    };
+    api.getLatestLoomExport.mockResolvedValue({ job: jobWithFindings });
+    api.getLoomExport.mockResolvedValue(jobWithFindings);
+
+    render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
+
+    const preflightList = await screen.findByRole('list', { name: 'Preflight findings' });
+    const preflightItems = within(preflightList).getAllByRole('listitem');
+    expect(preflightItems).toHaveLength(2);
+    expect(within(preflightItems[0]).getByText('Error')).toBeInTheDocument();
+    expect(within(preflightItems[0]).getByText('Missing hero video')).toBeInTheDocument();
+    expect(within(preflightItems[1]).getByText('Warning')).toBeInTheDocument();
+    expect(within(preflightItems[1]).getByText('Draft asset included')).toBeInTheDocument();
+
+    const jobList = await screen.findByRole('list', { name: 'Export issues' });
+    const jobItems = within(jobList).getAllByRole('listitem');
+    expect(jobItems).toHaveLength(2);
+    expect(within(jobItems[0]).getByText('Error')).toBeInTheDocument();
+    expect(within(jobItems[0]).getByText('Audio file vanished during pack')).toBeInTheDocument();
+    expect(within(jobItems[1]).getByText('Warning')).toBeInTheDocument();
+    expect(within(jobItems[1]).getByText('Voice reference uses draft take')).toBeInTheDocument();
   });
 
   it('drops superseded preflight and loom responses', async () => {

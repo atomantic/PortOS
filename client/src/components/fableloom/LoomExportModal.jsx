@@ -27,6 +27,11 @@ const JOB_STATUS_LABELS = {
   failed: 'Export failed',
   cancelled: 'Export cancelled',
 };
+const FINDING_SEVERITY_LABELS = {
+  error: 'Error',
+  warning: 'Warning',
+  info: 'Info',
+};
 const terminal = job => ['completed', 'failed', 'cancelled'].includes(job?.status);
 
 const formatFallbackLabel = value => {
@@ -36,6 +41,7 @@ const formatFallbackLabel = value => {
 };
 const formatGateLabel = gate => GATE_LABELS[gate] || formatFallbackLabel(gate);
 const formatJobStatus = status => JOB_STATUS_LABELS[status] || formatFallbackLabel(status);
+const formatFindingSeverity = severity => FINDING_SEVERITY_LABELS[severity] || formatFallbackLabel(severity || 'warning');
 
 const GATE_BADGE_STYLES = {
   unavailable: { label: 'Unavailable', className: 'border-port-border bg-port-bg/50 text-port-text-muted', Icon: CircleDashed },
@@ -53,27 +59,29 @@ const getGateStatus = ({ preflightFailed, checked, findings, gate }) => {
   return GATE_BADGE_STYLES.passed;
 };
 
-function FindingList({ items }) {
+function FindingList({ items, label }) {
   if (!items.length) return null;
   return (
-    <div className="space-y-1.5">
+    <ul aria-label={label} className="space-y-1.5">
       {items.map((finding, index) => {
         const isError = finding.severity === 'error';
         const Icon = isError ? AlertCircle : AlertTriangle;
+        const severityLabel = formatFindingSeverity(finding.severity);
         const toneClass = isError
           ? 'border-port-error/30 bg-port-error/10 text-port-error'
           : 'border-port-warning/30 bg-port-warning/10 text-port-warning';
         return (
-          <div
-            key={`${finding.gate || 'general'}-${finding.severity || 'info'}-${index}`}
+          <li
+            key={`${finding.gate || 'general'}-${finding.severity || 'warning'}-${index}`}
             className={`flex items-start gap-2 rounded border px-3 py-2 text-xs ${toneClass}`}
           >
             <Icon aria-hidden="true" className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span className="shrink-0 font-semibold">{severityLabel}</span>
             <span className="min-w-0 flex-1 break-words">{finding.message}</span>
-          </div>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }
 
@@ -279,7 +287,7 @@ export default function LoomExportModal({ loom, open = true, onClose }) {
           {preflightError}
         </Banner>
       )}
-      <FindingList items={findings} />
+      <FindingList items={findings} label="Preflight findings" />
       {job && (
         <p className="text-port-text">
           <span role="status" className="font-medium">{formatJobStatus(job.status)}</span>
@@ -291,7 +299,7 @@ export default function LoomExportModal({ loom, open = true, onClose }) {
       {!!job?.findings?.length && (
         <div className="space-y-1.5">
           <p className="font-medium text-port-text">Export issues</p>
-          <FindingList items={job.findings} />
+          <FindingList items={job.findings} label="Export issues" />
         </div>
       )}
       {exportErrors.length > 0 && (
