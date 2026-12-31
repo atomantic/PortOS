@@ -451,6 +451,11 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
 
     const report = await getPortosMetricsReport({ now: NOW });
 
+    expect(mock.getPostConfig).toHaveBeenCalledTimes(1);
+    expect(mock.readPostFunnel).toHaveBeenCalledWith(TODAY, {
+      activeDates: [TODAY],
+      postConfig: { status: 'unavailable', reason: 'post-config-read-failed' },
+    });
     expect(report.post.learning.status).toBe('ok');
     expect(report.post.learning.configStatus).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.difficulty.cognitive.flanker).toMatchObject({
@@ -461,10 +466,59 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(report.post.learning.newMaterial).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.recallHorizons.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.recallHorizons.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
-    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 });
-    expect(report.post.learning.recallHorizons.skills.status).toBe('ok');
+    expect(report.post.learning.skillRetention).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.skillRetentionPct).toBeNull();
+    expect(report.post.learning.recallHorizons.skills).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.dailyStatus).toEqual({ status: 'ok' });
     expect(report.daily).toHaveLength(30);
+  });
+
+  it('marks skill retention disabled when both math and cognitive modules are off and preserves partial skillRetentionPct', async () => {
+    mock.getPostConfig.mockResolvedValue({
+      ...DEFAULT_POST_CONFIG,
+      mentalMath: { enabled: false },
+      cognitive: { enabled: false },
+    });
+
+    const disabledReport = await getPortosMetricsReport({ now: NOW });
+    expect(disabledReport.post.learning.skillRetention).toEqual({ status: 'disabled' });
+    expect(disabledReport.post.learning.skillRetentionPct).toBeNull();
+    expect(disabledReport.post.learning.recallHorizons.skills).toEqual({ status: 'disabled' });
+
+    mock.getPostConfig.mockResolvedValue(DEFAULT_POST_CONFIG);
+    mock.getRetentionReport.mockResolvedValue({
+      status: 'partial',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 1,
+      retentionPct: 67,
+      reviewsTaken: 3,
+      reviewsPassed: 2,
+      trackedCount: 2,
+      dueCount: 0,
+      skills: [],
+      stages: [
+        { stage: 0, intervalDays: 7, tracked: 2, due: 0, reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 },
+      ],
+      refresh: { reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      unattributed: { reviewsTaken: 0, reviewsPassed: 0 },
+    });
+
+    const partialReport = await getPortosMetricsReport({ now: NOW });
+    expect(partialReport.post.learning.skillRetention).toEqual({
+      status: 'partial',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 1,
+      reviewsTaken: 3,
+      reviewsPassed: 2,
+      retentionPct: 67,
+    });
+    expect(partialReport.post.learning.skillRetentionPct).toBe(67);
+    expect(partialReport.post.learning.recallHorizons.skills).toMatchObject({
+      status: 'partial',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 1,
+      retentionPct: 67,
+    });
   });
 
   it('propagates backdated now and timezone into all four windowed difficulty ladders without leaking future sessions', async () => {

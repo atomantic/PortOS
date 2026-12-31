@@ -20,6 +20,14 @@ const formatReviewSampleHint = (sample) => {
   return `${formatCount(sample.reviewsTaken)} rev`;
 };
 
+const formatPartialDetail = (section, defaultReason) => {
+  const reason = section?.reason || defaultReason;
+  if (isFiniteNumber(section?.unreconstructableCount) && section.unreconstructableCount > 0) {
+    return `${reason} · ${formatCount(section.unreconstructableCount)} unreconstructable`;
+  }
+  return reason;
+};
+
 function Stat({ label, value, hint }) {
   return (
     <div className="rounded-lg border border-port-border bg-port-card px-3 py-2 min-w-0">
@@ -174,7 +182,9 @@ function DrillDifficulty({ drills, difficulty }) {
 function RecallHorizons({ recallHorizons }) {
   if (!recallHorizons) return null;
   const { skills, learn, memory } = recallHorizons;
-  const learnStateParts = learn?.status === 'ok'
+  const skillsReadable = skills?.status === 'ok' || skills?.status === 'partial';
+  const learnReadable = learn?.status === 'ok' || learn?.status === 'partial';
+  const learnStateParts = learnReadable
     ? [
       isFiniteNumber(learn.totalCards) ? `Total ${formatCount(learn.totalCards)}` : null,
       isFiniteNumber(learn.dueCount) ? `Due now ${formatCount(learn.dueCount)}` : null,
@@ -188,12 +198,19 @@ function RecallHorizons({ recallHorizons }) {
   return (
     <Section title="Recall horizons">
       <div className="space-y-3">
-        {skills?.status === 'unavailable' ? (
-          <p className="text-sm text-port-warning">
+        {skills?.status === 'disabled' ? (
+          <p className="text-sm text-port-text-muted">Skill recall horizons: Disabled in {WORKSPACES.brainTraining.label} config.</p>
+        ) : skills?.status === 'unavailable' ? (
+          <p className="text-sm text-port-warning" role="status">
             Skill review schedule could not be read ({skills.reason}). This is not zero retention.
           </p>
-        ) : skills?.status === 'ok' ? (
+        ) : skillsReadable ? (
           <div className="space-y-2">
+            {skills.status === 'partial' && (
+              <p className="text-sm text-port-warning" role="status">
+                Skill recall horizons are partial ({formatPartialDetail(skills, 'truncated-review-history')}).
+              </p>
+            )}
             <div className="flex flex-wrap gap-3 text-xs text-port-text-muted">
               <span>Skills:</span>
               <span>Fresh {formatCount(skills.states?.fresh, { fallback: '0' })}</span>
@@ -232,11 +249,16 @@ function RecallHorizons({ recallHorizons }) {
         {learn?.status === 'disabled' ? (
           <p className="text-sm text-port-text-muted">Learn recall horizons: Disabled in {WORKSPACES.brainTraining.label} config.</p>
         ) : learn?.status === 'unavailable' ? (
-          <p className="text-sm text-port-warning">
+          <p className="text-sm text-port-warning" role="status">
             Learn recall horizons could not be read ({learn.reason}). This is not zero progress.
           </p>
-        ) : learn?.status === 'ok' ? (
+        ) : learnReadable ? (
           <div className="space-y-2">
+            {learn.status === 'partial' && (
+              <p className="text-sm text-port-warning" role="status">
+                Learn recall horizons are partial ({formatPartialDetail(learn, 'historical-state-partial')}).
+              </p>
+            )}
             {learnStateParts.length > 0 && (
               <div className="flex flex-wrap gap-3 text-xs text-port-text-muted">
                 <span>Learn:</span>
@@ -419,7 +441,9 @@ function PostMetrics({ post, daily, dailyStatus }) {
   const learning = post.learning;
   const memoryDisabled = learning?.memory?.status === 'disabled';
   const memoryUnavailable = learning?.memory?.status === 'unavailable';
+  const skillRetentionDisabled = learning?.skillRetention?.status === 'disabled';
   const skillRetentionUnavailable = learning?.skillRetention?.status === 'unavailable';
+  const skillRetentionPartial = learning?.skillRetention?.status === 'partial';
   const configUnavailable = learning?.configStatus?.status === 'unavailable';
   return (
     <div className="space-y-4">
@@ -479,8 +503,8 @@ function PostMetrics({ post, daily, dailyStatus }) {
             />
             <Stat
               label="Skill retention"
-              value={skillRetentionUnavailable ? '—' : pct(learning.skillRetention?.retentionPct ?? learning.skillRetentionPct)}
-              hint={skillRetentionUnavailable ? 'Unavailable' : formatReviewSampleHint(learning.skillRetention)}
+              value={skillRetentionDisabled ? 'Disabled' : skillRetentionUnavailable ? '—' : pct(learning.skillRetention?.retentionPct ?? learning.skillRetentionPct)}
+              hint={skillRetentionDisabled ? `Off in ${WORKSPACES.brainTraining.label} config` : skillRetentionUnavailable ? 'Unavailable' : formatReviewSampleHint(learning.skillRetention)}
             />
             <Stat
               label="Delayed recall (30 days)"
@@ -493,6 +517,11 @@ function PostMetrics({ post, daily, dailyStatus }) {
           )}
           {skillRetentionUnavailable && (
             <p className="text-sm text-port-warning" role="status">Skill retention could not be read. This is not zero progress.</p>
+          )}
+          {skillRetentionPartial && (
+            <p className="text-sm text-port-warning" role="status">
+              Skill retention is partial ({formatPartialDetail(learning.skillRetention, 'truncated-review-history')}).
+            </p>
           )}
           <RecallHorizons recallHorizons={learning.recallHorizons} />
           <BenchmarkTrend benchmark={learning.benchmark} />

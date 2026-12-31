@@ -500,7 +500,7 @@ describe('summarizeRecallHorizons', () => {
     });
   });
 
-  it('marks learn and memory horizons unavailable on postConfig failure while keeping skills ok', () => {
+  it('marks skills, learn, and memory horizons unavailable on postConfig failure', () => {
     const mastery = {
       reviews: {
         windowDays: 90,
@@ -520,14 +520,51 @@ describe('summarizeRecallHorizons', () => {
     };
 
     const unavailable = summarizeRecallHorizons(mastery, { status: 'unavailable', reason: 'post-config-read-failed' });
-    expect(unavailable.skills.status).toBe('ok');
+    expect(unavailable.skills).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(unavailable.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(unavailable.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
 
     const nullConfig = summarizeRecallHorizons(mastery, null);
-    expect(nullConfig.skills.status).toBe('ok');
+    expect(nullConfig.skills).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(nullConfig.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(nullConfig.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+  });
+
+  it('marks skills recall horizons disabled only when both math/mentalMath and cognitive are disabled', () => {
+    const mastery = {
+      reviews: {
+        windowDays: 90,
+        trackedCount: 2,
+        dueCount: 1,
+        reviewsTaken: 2,
+        reviewsPassed: 1,
+        retentionPct: 50,
+        states: { fresh: 1, due: 1, 'needs-refresh': 0, permanent: 0 },
+        stages: [{ intervalDays: 7, tracked: 2, due: 1, reviewsTaken: 2, reviewsPassed: 1, retentionPct: 50 }],
+      },
+      newMaterial: { windowDays: 30, intervals: [] },
+      memoryItems: [],
+      delayedRecall: { reviews: 0, recallPct: null },
+      delayedRecall90: { reviews: 0, recallPct: null },
+    };
+
+    for (const postConfig of [
+      { topics: { math: { enabled: false }, cognitive: { enabled: false } } },
+      { mentalMath: { enabled: false }, cognitive: { enabled: false } },
+      { topics: { math: { enabled: false } }, cognitive: { enabled: false } },
+      { mentalMath: { enabled: false }, topics: { cognitive: { enabled: false } } },
+    ]) {
+      expect(summarizeRecallHorizons(mastery, postConfig).skills).toEqual({ status: 'disabled' });
+    }
+
+    for (const postConfig of [
+      { topics: { math: { enabled: false }, cognitive: { enabled: true } } },
+      { mentalMath: { enabled: false }, cognitive: { enabled: true } },
+      { topics: { math: { enabled: true }, cognitive: { enabled: false } } },
+      { mentalMath: { enabled: true }, cognitive: { enabled: false } },
+    ]) {
+      expect(summarizeRecallHorizons(mastery, postConfig).skills.status).toBe('ok');
+    }
   });
 
   it('marks memory recall horizons disabled when all stored memory items are disabled while keeping zero stored items ok', () => {
@@ -1040,6 +1077,39 @@ describe('summarizeSkillRetention', () => {
       reviewsTaken: 4,
       reviewsPassed: 3,
       retentionPct: 75,
+    });
+  });
+
+  it('gates skill retention on postConfig availability and math/cognitive module enablement', () => {
+    const activeReviews = { reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 };
+
+    expect(summarizeSkillRetention(activeReviews, { postConfig: null })).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-read-failed',
+    });
+    expect(summarizeSkillRetention(activeReviews, {
+      postConfig: { status: 'unavailable', reason: 'post-config-corrupt' },
+    })).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-corrupt',
+    });
+
+    for (const postConfig of [
+      { topics: { math: { enabled: false }, cognitive: { enabled: false } } },
+      { mentalMath: { enabled: false }, cognitive: { enabled: false } },
+      { topics: { math: { enabled: false } }, cognitive: { enabled: false } },
+      { mentalMath: { enabled: false }, topics: { cognitive: { enabled: false } } },
+    ]) {
+      expect(summarizeSkillRetention(activeReviews, { postConfig })).toEqual({ status: 'disabled' });
+    }
+
+    expect(summarizeSkillRetention(activeReviews, {
+      postConfig: { topics: { math: { enabled: false } }, cognitive: { enabled: true } },
+    })).toEqual({
+      status: 'ok',
+      reviewsTaken: 3,
+      reviewsPassed: 2,
+      retentionPct: 67,
     });
   });
 });
@@ -1572,7 +1642,7 @@ describe('buildPortosMetricsReport', () => {
     expect(JSON.stringify(allMemoryItemsDisabled)).not.toContain('m1');
   });
 
-  it('marks config-gated learning blocks unavailable when postConfig fails to load while keeping skillRetention ok', () => {
+  it('marks all config-gated learning blocks unavailable when postConfig fails to load', () => {
     const report = buildPortosMetricsReport({
       engagement: { today, post: okPost, creativeCommissions: creative },
       progress,
@@ -1586,9 +1656,9 @@ describe('buildPortosMetricsReport', () => {
     expect(report.post.learning.recallHorizons.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.benchmark).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.transfer).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
-    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', reviewsTaken: 4, reviewsPassed: 3, retentionPct: 75 });
-    expect(report.post.learning.skillRetentionPct).toBe(75);
-    expect(report.post.learning.recallHorizons.skills.status).toBe('ok');
+    expect(report.post.learning.skillRetention).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.skillRetentionPct).toBeNull();
+    expect(report.post.learning.recallHorizons.skills).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.difficulty.multiplication).toMatchObject({
       status: 'unavailable',
       reason: 'post-config-read-failed',
@@ -1603,6 +1673,56 @@ describe('buildPortosMetricsReport', () => {
     });
     expect(nullConfigReport.post.learning.benchmark).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(nullConfigReport.post.learning.transfer).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(nullConfigReport.post.learning.skillRetention).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(nullConfigReport.post.learning.skillRetentionPct).toBeNull();
+    expect(nullConfigReport.post.learning.recallHorizons.skills).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+  });
+
+  it('marks skill retention disabled when both math/mentalMath and cognitive are disabled and preserves partial retentionPct', () => {
+    const bothDisabled = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress,
+      postConfig: {
+        topics: { math: { enabled: false }, cognitive: { enabled: false } },
+      },
+    });
+    expect(bothDisabled.post.learning.skillRetention).toEqual({ status: 'disabled' });
+    expect(bothDisabled.post.learning.skillRetentionPct).toBeNull();
+    expect(bothDisabled.post.learning.recallHorizons.skills).toEqual({ status: 'disabled' });
+
+    const partialReviews = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        mastery: {
+          ...progress.mastery,
+          reviews: {
+            ...progress.mastery.reviews,
+            status: 'partial',
+            reason: 'truncated-review-history',
+            unreconstructableCount: 2,
+            retentionPct: 67,
+          },
+        },
+      },
+      postConfig: {
+        mentalMath: { enabled: true },
+        cognitive: { enabled: true },
+      },
+    });
+    expect(partialReviews.post.learning.skillRetention).toMatchObject({
+      status: 'partial',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 2,
+      retentionPct: 67,
+    });
+    expect(partialReviews.post.learning.skillRetentionPct).toBe(67);
+    expect(partialReviews.post.learning.recallHorizons.skills).toMatchObject({
+      status: 'partial',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 2,
+      retentionPct: 67,
+    });
   });
 
   it('marks benchmark and transfer disabled when math or cognitive topics are disabled, and ok when both are enabled', () => {

@@ -877,3 +877,119 @@ it('guards missing optional Learn inventory, state strip, skill refresh, and sam
   expect(screen.queryByText('Inventory:')).toBeNull();
   expect(container.textContent).not.toContain('NaN');
 });
+
+it('renders Disabled states for skillRetention and recallHorizons.skills when skill modules are off', async () => {
+  const statCard = (label) => {
+    const labelEl = screen.getByText(label);
+    return {
+      value: labelEl.nextSibling?.textContent,
+      hint: labelEl.nextSibling?.nextSibling?.textContent ?? null,
+    };
+  };
+
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 15,
+      domains: [],
+      memory: { status: 'ok', items: 1, due: 0, averageMasteryPct: 80, delayedRecallPct: 80 },
+      skillRetention: { status: 'disabled' },
+      skillRetentionPct: null,
+      recallHorizons: {
+        skills: { status: 'disabled' },
+        learn: { status: 'disabled' },
+        memory: { status: 'ok', horizons: [{ windowDays: 30, reviews: 1, recallPct: 80 }] },
+      },
+    },
+  }));
+
+  renderTab();
+  await screen.findByText('Skill recall horizons: Disabled in Brain Training config.');
+
+  expect(statCard('Skill retention')).toEqual({ value: 'Disabled', hint: 'Off in Brain Training config' });
+  expect(screen.queryByText(/Skill retention could not be read/)).toBeNull();
+  expect(screen.queryByText('Skill 7d')).toBeNull();
+});
+
+it('renders partial skill retention and partial skills/learn recall horizons alongside role="status" warnings', async () => {
+  const statCard = (label) => {
+    const labelEl = screen.getByText(label);
+    return {
+      value: labelEl.nextSibling?.textContent,
+      hint: labelEl.nextSibling?.nextSibling?.textContent ?? null,
+    };
+  };
+
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 25,
+      domains: [],
+      memory: { status: 'ok', items: 1, due: 0, averageMasteryPct: 90, delayedRecallPct: 90 },
+      skillRetention: {
+        status: 'partial',
+        reason: 'truncated-review-history',
+        unreconstructableCount: 2,
+        reviewsTaken: 3,
+        reviewsPassed: 2,
+        retentionPct: 67,
+      },
+      skillRetentionPct: 67,
+      recallHorizons: {
+        skills: {
+          status: 'partial',
+          reason: 'truncated-review-history',
+          unreconstructableCount: 2,
+          windowDays: 90,
+          trackedCount: 4,
+          dueCount: 1,
+          reviewsTaken: 3,
+          reviewsPassed: 2,
+          retentionPct: 67,
+          states: { fresh: 2, due: 1, 'needs-refresh': 0, permanent: 1 },
+          stages: [
+            { intervalDays: 7, tracked: 2, due: 1, reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 },
+            { intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+            { intervalDays: 90, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+          ],
+          refresh: { reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+          unattributed: { reviewsTaken: 0, reviewsPassed: 0 },
+        },
+        learn: {
+          status: 'partial',
+          reason: 'historical-state-partial',
+          unreconstructableCount: 3,
+          windowDays: 30,
+          totalCards: 12,
+          dueCount: 4,
+          states: { new: 2, due: 2, scheduled: 5, learned: 3 },
+          intervals: [
+            { intervalDays: 1, cards: 4, reviews: 5, passed: 4, recallPct: 80 },
+            { intervalDays: 3, cards: 2, reviews: 0, passed: 0, recallPct: null },
+            { intervalDays: 7, cards: 3, reviews: 2, passed: 2, recallPct: 100 },
+            { intervalDays: 30, cards: 2, reviews: 0, passed: 0, recallPct: null },
+            { intervalDays: 90, cards: 1, reviews: 0, passed: 0, recallPct: null },
+          ],
+        },
+        memory: { status: 'ok', horizons: [{ windowDays: 30, reviews: 1, recallPct: 90 }] },
+      },
+    },
+  }));
+
+  renderTab();
+  await screen.findByText('Skill 7d');
+
+  expect(statCard('Skill retention')).toEqual({ value: '67%', hint: '2/3 passed' });
+  expect(statCard('Skill 7d')).toEqual({ value: '67%', hint: '2 tracked · 3 rev' });
+  expect(statCard('Learn 1d')).toEqual({ value: '80%', hint: '5 rev · 4 cards' });
+  expect(screen.getByText('Learn:').parentElement?.textContent).toContain('Total 12');
+
+  const statusTexts = screen.getAllByRole('status').map((el) => el.textContent);
+  expect(statusTexts).toContain('Skill retention is partial (truncated-review-history · 2 unreconstructable).');
+  expect(statusTexts).toContain('Skill recall horizons are partial (truncated-review-history · 2 unreconstructable).');
+  expect(statusTexts).toContain('Learn recall horizons are partial (historical-state-partial · 3 unreconstructable).');
+});
