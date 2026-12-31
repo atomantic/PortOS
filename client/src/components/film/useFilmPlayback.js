@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { timelineShotAt } from '../../lib/musicVideoTimeline.js';
 import { soundtrackTrackKey } from '../../lib/filmScript.js';
-import { clipSpeedRate } from '../../lib/musicVideoLayers.js';
+import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { prepareMediaMix } from '../../lib/mediaLevel.js';
 
 // Elapsed editorial time keeps advancing over missing footage and short takes.
@@ -9,6 +9,13 @@ import { prepareMediaMix } from '../../lib/mediaLevel.js';
 const NO_TRACKS = [];
 const NO_STARTS = {};
 const NO_FINISH = {};
+
+// Preload and playback must agree on the last frame inside the trimmed source.
+export function reverseCueSec(start, length, rate, duration) {
+  const out = start + length * rate;
+  const end = Number.isFinite(duration) && duration > 0 ? Math.min(duration, out) : out;
+  return Math.max(start, end - 0.001);
+}
 
 // With `loopShot`, playback reaching the current shot's cut starts that shot again.
 export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, loopShot = false, clipStarts = NO_STARTS, stopAt = null, clipFinishes = NO_FINISH) {
@@ -91,13 +98,14 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     let at;
     if (timing && timing.shotStartSec != null) {
       const start = timing.clipStartSec ?? 0;
-      const elapsed = Math.max(0, t - timing.shotStartSec) * rate;
+      const within = Math.max(0, t - timing.shotStartSec);
       if (reversed) {
-        const spanEnd = start + Math.max(0, (timing.shotEndSec - timing.shotStartSec) * rate);
-        const top = finiteDuration ? Math.min(media.duration - 0.001, spanEnd) : spanEnd;
-        at = Math.max(start, top - elapsed);
+        const cue = reverseCueSec(start, timing.shotEndSec - timing.shotStartSec, rate, media.duration);
+        // Step once per film frame so the preloaded frame survives the first display tick.
+        const elapsed = playing ? Math.floor(within * CLIP_TIMING_FPS) / CLIP_TIMING_FPS : within;
+        at = Math.max(start, cue - elapsed * rate);
       } else {
-        at = start + elapsed;
+        at = start + within * rate;
       }
     } else {
       at = t - offset;
@@ -106,7 +114,9 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     const target = finiteDuration ? Math.min(media.duration, time) : time;
     if (Number.isFinite(rate) && media.playbackRate !== rate) media.playbackRate = rate;
     const tolerance = playing && !reversed ? 0.15 : 0.001;
-    if (Number.isFinite(target) && Math.abs(media.currentTime - target) > tolerance) media.currentTime = target;
+    // Replacing a pending seek can starve the decoder and leave the outgoing shot on screen.
+    const decoding = playing && reversed && media.seeking;
+    if (!decoding && Number.isFinite(target) && Math.abs(media.currentTime - target) > tolerance) media.currentTime = target;
     // Browsers cannot natively play backwards, so reversed clips stay paused and are stepped on animation frames.
     if (!playing || reversed || at < 0 || (finiteDuration && at >= media.duration) || (stopAt !== null && t >= stopAt)) media.pause();
     else if (media.paused) media.play().catch(err => {
