@@ -22,10 +22,14 @@ import { claimContinuationAdmission, claimContinuationWorkspace } from '../../li
  * outcome must stand even if the write fails.
  */
 export async function blockTask(task, reason, blockedCategory, extraMetadata = {}) {
+  // A prepared contribution pin is not an admitted execution until the spawn
+  // CAS succeeds. The store retains any older durable pin without letting a
+  // preflight refusal synthesize a new one.
+  const { contributionExecution: _preparedContribution, ...metadata } = task.metadata || {};
   await updateTask(task.id, {
     status: 'blocked',
     metadata: {
-      ...task.metadata,
+      ...metadata,
       blockedReason: reason,
       blockedCategory,
       blockedAt: new Date().toISOString(),

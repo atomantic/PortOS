@@ -67,7 +67,7 @@ describe('upstream contribution publication', () => {
     const result = await publishContribution({ task: taskFor(), pin, workspacePath: '/isolated', agentId: 'agent-1', ...deps });
     expect(result).toMatchObject(receipt);
     expect(deps.git.mock.calls.find(([a]) => a[0] === 'push')[0]).toEqual([
-      'push', 'origin', head + ':refs/heads/' + assignedBranch,
+      'push', '--no-follow-tags', '--recurse-submodules=no', 'origin', head + ':refs/heads/' + assignedBranch,
     ]);
     expect(deps.gh.mock.calls[1][0]).toEqual(expect.arrayContaining(['--repo', upstream.repoSpec, '--head', 'forker:' + assignedBranch, '--base', 'main']));
     expect(deps.verify).toHaveBeenCalledWith(app, 42, expect.objectContaining({ expectedHeadSha: head, expectedHeadBranch: assignedBranch }));

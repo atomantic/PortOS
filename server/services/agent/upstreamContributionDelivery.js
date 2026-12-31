@@ -157,7 +157,7 @@ export async function publishContribution({ task, pin, workspacePath, agentId, g
     if (expectedRemote && !remoteOutput) throw new Error('Fork follow-up branch disappeared.');
   }
   assertTargets(await resolve(app, workspacePath), pin);
-  await git(['push', 'origin', head + ':' + remoteRef], workspacePath, { ...gitOptions(), timeout: 240000, processGroup: true })
+  await git(['push', '--no-follow-tags', '--recurse-submodules=no', 'origin', head + ':' + remoteRef], workspacePath, { ...gitOptions(), timeout: 240000, processGroup: true })
     .catch(() => { throw new Error('Push to the verified fork failed; work preserved.'); });
   if (pin.followUp) return { branch, ...(await verify(app, pin.followUp.number, verifyOptions)) };
   const title = String(task.description || 'PortOS contribution').split('\n')[0].trim().slice(0, 150) || 'PortOS contribution';
