@@ -83,15 +83,12 @@ function filmLookFinishPage({ width, height, fps, durationSec, offsetSec = 0, so
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Film look</title>
 <style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:#000}video{display:block;width:${width}px;height:${height}px;object-fit:fill}#film{display:none;position:fixed;left:0;top:0;width:${width}px;height:${height}px;z-index:1}</style>
 </head><body><video id="source" src="${src}" muted playsinline preload="auto"></video><canvas id="film" width="${width}" height="${height}"></canvas><script src="film-gpu.js"></script><script src="app.js"></script></body></html>\n`;
-  // Seeks target the middle of a source frame so a frame boundary can never
-  // round to the previous frame, and resolve on 'seeked' AND a presented frame
-  // (a grace period stands in where the browser never presents), the way the
-  // shipped document engine seeks its takes.
+  // Seek at the middle of a source frame, but wait for that frame's
+  // presentation timestamp before drawing. A paused video's seeked event
+  // alone can leave the probe's last picture on screen.
   const js = `(() => {
   const FPS = ${fps}, DURATION = ${durationSec}, OFFSET = ${offsetSec}, WIDTH = ${width}, HEIGHT = ${height};
-  const FRAME_GRACE_MS = 1000;
-  // A loaded host can take many seconds to decode the first frame; kept under
-  // the browser's 30 s command deadline so the stall is named, then retried.
+  // Stay under the browser command deadline so the encoder can retry on a fresh page.
   const SEEK_TIMEOUT_MS = 25000;
   const video = document.getElementById('source');
   const loaded = new Promise((resolve, reject) => {
@@ -99,29 +96,52 @@ function filmLookFinishPage({ width, height, fps, durationSec, offsetSec = 0, so
     video.addEventListener('loadeddata', resolve, { once: true });
     video.addEventListener('error', () => reject(new Error('the render failed to load (' + (video.error && video.error.code || '?') + ')')), { once: true });
   });
+  let confirmedTarget = null;
   function seekVideo(target) {
-    if (Math.abs(video.currentTime - target) < 1e-6 && video.readyState >= 2 && !video.seeking) return Promise.resolve();
+    if (confirmedTarget === target) return Promise.resolve();
+    confirmedTarget = null;
+    if (typeof video.requestVideoFrameCallback !== 'function' || typeof video.cancelVideoFrameCallback !== 'function') {
+      throw new Error('The composition browser cannot confirm render frame presentation');
+    }
     return new Promise((resolve, reject) => {
       let seeked = false;
-      let presented = typeof video.requestVideoFrameCallback !== 'function';
-      let grace = null;
-      let settled = false;
-      const timer = setTimeout(() => { cleanup(); reject(new Error('render seek timed out @ ' + target.toFixed(3) + 's')); }, SEEK_TIMEOUT_MS);
-      const finish = () => { if (seeked && presented) { cleanup(); resolve(); } };
-      const onSeeked = () => {
-        seeked = true;
-        if (!presented) grace = setTimeout(() => { presented = true; finish(); }, FRAME_GRACE_MS);
+      let presented = false;
+      let callback = null;
+      const expectedFrame = Math.floor(target * FPS);
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new Error('render seek timed out waiting for frame presentation @ ' + target.toFixed(3) + 's'));
+      }, SEEK_TIMEOUT_MS);
+      const finish = () => {
+        if (!seeked || !presented) return;
+        cleanup();
+        confirmedTarget = target;
+        resolve();
+      };
+      const onSeeked = () => { seeked = true; finish(); };
+      const fail = () => {
+        cleanup();
+        reject(new Error('render seek failed (' + (video.error && video.error.code || '?') + ')'));
+      };
+      function cleanup() {
+        clearTimeout(timer);
+        if (callback !== null) video.cancelVideoFrameCallback(callback);
+        video.removeEventListener('seeked', onSeeked);
+        video.removeEventListener('error', fail);
+      }
+      const onPresented = (_now, { mediaTime }) => {
+        callback = null;
+        // mediaTime is the frame's start, quantized to the source timescale.
+        if (Math.round(mediaTime * FPS) !== expectedFrame) {
+          callback = video.requestVideoFrameCallback(onPresented);
+          return;
+        }
+        presented = true;
         finish();
       };
-      const fail = () => { cleanup(); reject(new Error('render seek failed (' + (video.error && video.error.code || '?') + ')')); };
-      function cleanup() { settled = true; clearTimeout(timer); clearTimeout(grace); video.removeEventListener('seeked', onSeeked); video.removeEventListener('error', fail); }
       video.addEventListener('seeked', onSeeked);
       video.addEventListener('error', fail);
-      const armPresented = () => video.requestVideoFrameCallback((_now, meta) => {
-        if (Number.isFinite(meta && meta.mediaTime) && Math.abs(meta.mediaTime - target) > 1 / FPS) { if (!settled) armPresented(); return; }
-        presented = true; finish();
-      });
-      if (!presented) armPresented();
+      callback = video.requestVideoFrameCallback(onPresented);
       video.currentTime = target;
     });
   }
@@ -292,9 +312,10 @@ const CHECK_SCREENSHOT = Object.freeze({ format: 'png', optimizeForSpeed: true, 
  * FILM_LOOK_GPU_MIN_PSNR, and the GPU frame is the cheaper one (a host whose
  * WebGL is a software rasterizer can be slower than Chrome's own filter).
  * Leaves the page on the chosen path; any failure keeps the SVG filter.
- * Resolves `{ gpu, reason, psnr?, svgMs?, gpuMs?, renderer? }`.
+ * Reports whether it sought on this page so capture can start on a fresh one.
  */
 async function chooseFilmLookPath(page, { width, height, fps, frames, offsetSec = 0 }) {
+  let probed = false;
   const svg = async () => page.evaluate('globalThis.__portosFilmLookFinish.useGpu(false)').catch(() => {});
   try {
     const info = await page.evaluate('globalThis.__portosFilmLookFinish.gpuInfo()');
@@ -310,20 +331,21 @@ async function chooseFilmLookPath(page, { width, height, fps, frames, offsetSec 
       const { data } = await page.send('Page.captureScreenshot', CHECK_SCREENSHOT);
       return { png: Buffer.from(data, 'base64'), ms: performance.now() - started };
     };
+    probed = true;
     const reference = await timed(frame);
     const switched = await page.evaluate('globalThis.__portosFilmLookFinish.useGpu(true)');
-    if (!switched?.on) { await svg(); return { gpu: false, reason: `the GPU renderer failed to start (${switched?.error || 'unknown'})` }; }
+    if (!switched?.on) { await svg(); return { gpu: false, probed, reason: `the GPU renderer failed to start (${switched?.error || 'unknown'})` }; }
     const drawn = await timed(frame);
     const psnr = await framePsnr(reference.png, drawn.png);
     // A second frame, past shader compilation, is what the render will pay.
     const next = await timed(Math.min(frames - 1, frame + 1));
-    const result = { psnr: Math.round(psnr * 10) / 10, svgMs: Math.round(reference.ms), gpuMs: Math.round(next.ms), renderer: switched.renderer };
+    const result = { probed, psnr: Math.round(psnr * 10) / 10, svgMs: Math.round(reference.ms), gpuMs: Math.round(next.ms), renderer: switched.renderer };
     if (psnr < FILM_LOOK_GPU_MIN_PSNR) { await svg(); return { gpu: false, reason: `the GPU frame differs from the SVG filter (${result.psnr} dB)`, ...result }; }
     if (next.ms >= reference.ms) { await svg(); return { gpu: false, reason: `the GPU frame is not faster (${result.gpuMs} ms vs ${result.svgMs} ms)`, ...result }; }
     return { gpu: true, reason: 'matches the SVG filter', ...result };
   } catch (error) {
     await svg();
-    return { gpu: false, reason: `the GPU check failed (${String(error?.message || error).slice(0, 200)})` };
+    return { gpu: false, probed, reason: `the GPU check failed (${String(error?.message || error).slice(0, 200)})` };
   }
 }
 
@@ -450,11 +472,6 @@ async function finishFilmLookWindow({ project, look: lookInput, path, jobId, sig
     }
     const drawPath = useGpu === false ? { gpu: false, reason: 'turned off' } : await chooseFilmLookPath(page, { width, height, fps, frames, offsetSec });
     signal?.throwIfAborted();
-    // A check that broke its page (never expected) costs only a fresh page.
-    try { page.check(); } catch {
-      await page.close().catch(() => {});
-      page = await openSvgPage(signal);
-    }
     console.log(`🎞️ ${label} [${jobId.slice(0, 8)}]: ${drawPath.gpu ? 'GPU' : 'SVG'} film look — ${drawPath.reason}${drawPath.psnr == null ? '' : ` (check frame ${drawPath.psnr} dB, ${drawPath.gpuMs} ms GPU vs ${drawPath.svgMs} ms SVG${drawPath.renderer ? `, ${drawPath.renderer}` : ''})`}`);
     // Worker browsers take the same path; one whose GPU will not start keeps the SVG filter.
     const openPage = drawPath.gpu
@@ -467,6 +484,14 @@ async function finishFilmLookWindow({ project, look: lookInput, path, jobId, sig
       : openSvgPage;
     const contract = { width, height, fps, durationSec };
     let useWeb = false;
+    // A matching callback can precede the compositor replacing the probe's
+    // pixels. Give the encoder a surface that has never shown a probe frame.
+    let replacePage = drawPath.probed;
+    try { page.check(); } catch {
+      await page.close().catch(() => {});
+      page = await openPage(signal);
+      replacePage = false;
+    }
     if (allowWeb && drawPath.gpu && frames >= 240) {
       // The check must see the frames the encoder flattens the card onto, not only frames without it.
       const cardWindow = { offsetSec, durationSec, untilSec: titleCardUntilSec };
@@ -477,8 +502,9 @@ async function finishFilmLookWindow({ project, look: lookInput, path, jobId, sig
         return false;
       });
       if (!useWeb) console.log(`🎞️ ${label} [${jobId.slice(0, 8)}]: WebCodecs quality or capability check declined; using PNG`);
-      // A failed check can leave a broken page or encoder. Reopen before the
-      // real pass, preserving the already-selected GPU/SVG decision.
+      replacePage = true;
+    }
+    if (replacePage) {
       await page.close().catch(() => {});
       page = await openPage(signal);
     }

@@ -395,14 +395,16 @@ describe('film look finishing pass', () => {
     const switches = [];
     seen.page = drawingPage({ svgPng, gpuPng: svgPng, svgMs: 100, gpuMs: 10, switches });
     expect(await applyFilmLookFinish({ project: { filmLook: look }, path, jobId: 'job-gpu' })).toBe(true);
-    expect(switches).toEqual([true, true]);
+    expect(switches).toEqual([true, true, true]);
 
-    // A different picture keeps the SVG filter, on the check page and every worker.
+    // A different picture keeps the SVG filter on a fresh capture page and every worker.
     await writeFile(path, 'composed-render');
+    seen.opened.length = 0;
     const mismatched = [];
     seen.page = drawingPage({ svgPng, gpuPng: await solidPng(200), svgMs: 100, gpuMs: 10, switches: mismatched });
     expect(await applyFilmLookFinish({ project: { filmLook: look }, path, jobId: 'job-mismatch' })).toBe(true);
     expect(mismatched).toEqual([true, false]);
+    expect(seen.opened).toHaveLength(3);
 
     // The same picture drawn slower (a software rasterizer) keeps it too.
     await writeFile(path, 'composed-render');
