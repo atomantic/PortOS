@@ -40,6 +40,13 @@ export async function recordAuditQuality({ task, taskType, agentId, workspacePat
     delete report.postFixSliceScore;
     delete report.postFixWorstSeverity;
   }
+  // This is local assessment prose, not the numeric peer projection. Stamp the
+  // source and destination from server-owned checkout provenance, not model text.
+  const pin = task.metadata?.contributionExecution;
+  if (pin?.upstreamRepo && pin?.originRepo && pin?.baseSha) {
+    const provenance = `Source: upstream ${pin.upstreamRepo}@${pin.baseSha}; tracker: upstream; managed fork: ${pin.originRepo}. `;
+    report.summary = (provenance + report.summary).slice(0, 2000);
+  }
   // Immutable run measurements make completion replay idempotent.
   if (!Number.isFinite(Date.parse(assessedAt))) {
     console.warn(`⚠️ Audit quality skipped for ${agentId}: no valid run start time`);

@@ -16,6 +16,7 @@
  * Unexpected errors propagate to the spawn caller.
  */
 
+import { isAuditTaskType } from '../../lib/auditCatalog.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { isStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
 import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
@@ -259,7 +260,9 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
     return { outcome: 'blocked', reason };
   }
   const queuedMode = task.metadata?.contributionModeAtQueue;
-  if (queuedMode && !isReadOnly && !isTruthyMeta(task.metadata?.noCodeOutput)
+  const issueOnlyAudit = isAuditTaskType(task.metadata?.analysisType) && isTruthyMeta(task.metadata?.fileIssues)
+    && !isPrivateSecurityTask(task);
+  if (queuedMode && (issueOnlyAudit || (!isReadOnly && !isTruthyMeta(task.metadata?.noCodeOutput)))
     && queuedMode !== (resolvedApp?.contributionMode === 'upstream' ? 'upstream' : 'origin')) {
     const reason = 'Managed app contribution mode changed after queueing. Requeue the task for the intended repository.';
     await blockTask(task, reason, 'worktree-failed');
@@ -269,12 +272,12 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
   let contribution = null;
   if (task.metadata?.contributionModeAtQueue === 'upstream' || task.metadata?.contributionExecution || task.metadata?.contributionFollowUp || resolvedApp?.contributionMode === 'upstream') {
     try {
-      if (resolvedApp?.contributionMode === 'upstream' && !isReadOnly && !isTruthyMeta(task.metadata?.noCodeOutput)) {
+      if (resolvedApp?.contributionMode === 'upstream' && (issueOnlyAudit || (!isReadOnly && !isTruthyMeta(task.metadata?.noCodeOutput)))) {
         if (task.metadata?.jiraTicketId || task.metadata?.reviewLoopFollowUp || task.metadata?.prRemediationFollowUp || task.metadata?.featureAgentRun) {
           throw new Error('This workflow is not supported in upstream contribution mode. Queue a new contribution or exact PR follow-up.');
         }
         const { prepareContributionTask } = await import('./upstreamContributionDelivery.js');
-        contribution = await prepareContributionTask({ app: resolvedApp, task, sourceWorkspace });
+        contribution = await prepareContributionTask({ app: resolvedApp, task, sourceWorkspace, issueOnlyAudit });
       } else if (resolvedApp?.contributionMode === 'upstream' && !task.metadata?.contributionExecution && !task.metadata?.contributionFollowUp) {
         // A read-only/plan task still reads the originally authorized repository,
         // not the stale issue numbers of a previous fork after reconfiguration.

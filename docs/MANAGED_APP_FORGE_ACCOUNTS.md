@@ -146,7 +146,19 @@ scheduled selection of one issue at a time. Swarm and epic decomposition are hel
 rather than applying upstream-maintainer mutations. A retained contribution's
 claim branch is never reused for a different repository's issue with the same
 number; such a collision is held for review instead of overwriting work.
-Ordinary auto-merge, PR review, release, quality publishing and branch/repository
+Quality checks started manually or by schedule also audit an isolated checkout
+of the verified upstream default commit, not fork-only deployment changes. In
+**File issues** mode, agents search and file against the upstream tracker and
+verify finding links there; no branch is pushed and no PR is opened. In **Audit
+and fix** mode, fixes are committed locally, tested and proposed through the
+normal upstream contribution workflow; deferred findings use the upstream
+tracker. A clean audit or one with only tracked findings does not manufacture a
+PR. Upstream PRs stay open for maintainer review even when ordinary completion
+settings request a merge. If the target cannot be verified, PortOS holds the
+run rather than silently filing into the fork. Local quality assessments
+describe the audited upstream checkout; no fork quality snapshot is published.
+
+Ordinary auto-merge, PR review, release, quality snapshot publishing and branch/repository
 reconcile maintenance are intentionally held while contribution mode is selected.
 Explicit runtime updates and safe fork synchronization remain separate.
 

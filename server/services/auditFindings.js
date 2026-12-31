@@ -17,6 +17,7 @@ async function verifyFinding(finding, { workspacePath, repoPath, task }, deps) {
   if (finding.classification === 'dismissed') return finding.disposition.kind === 'not-actionable';
   if (finding.classification === 'candidate') return finding.disposition.kind === 'unresolved';
   if (finding.disposition.kind === 'fixed') {
+    if (task.metadata?.contributionExecution?.issueOnlyAudit) return false;
     const git = deps.execGit || execGit;
     // Replace refs could make an unrelated commit look reachable or path-changing.
     const options = { env: { ...withoutServerSecretsEnv(), GIT_NO_REPLACE_OBJECTS: '1' } };
@@ -26,6 +27,8 @@ async function verifyFinding(finding, { workspacePath, repoPath, task }, deps) {
     // audit branch, which was cut before it landed. The source checkout shares
     // refs and objects and outlives a retired worktree.
     if (!await reachableFrom('HEAD', workspacePath)) {
+      // A fork-only runtime commit is not a fix to a pinned upstream audit.
+      if (task.metadata?.contributionExecution) return false;
       const { getDefaultBranch } = await import('./git/status.js');
       const branch = await getDefaultBranch(repoPath, { allowRemote: false, strict: true }).catch(() => null);
       if (!branch || !await reachableFrom(`refs/remotes/origin/${branch}`, repoPath)) return false;
@@ -40,7 +43,14 @@ async function verifyFinding(finding, { workspacePath, repoPath, task }, deps) {
   const app = await getAppById(task.metadata?.app);
   const { repoIssueUrlBase } = await import('../lib/workTracker.js');
   const { resolveAppForgeTarget } = await import('./managedAppWorkTracker.js');
-  const { target } = app ? await resolveAppForgeTarget(app, { purpose: 'issue' }) : { target: null };
+  let target;
+  if (task.metadata?.contributionModeAtQueue === 'upstream' || app?.contributionMode === 'upstream') {
+    if (app?.contributionMode !== 'upstream') return false;
+    const { verifyQueuedContributionTarget } = await import('./agent/upstreamContributionDelivery.js');
+    target = (await verifyQueuedContributionTarget(app, task.metadata, app.repoPath)).upstream;
+  } else {
+    ({ target } = app ? await resolveAppForgeTarget(app, { purpose: 'issue' }) : { target: null });
+  }
   const base = repoIssueUrlBase(target);
   const url = finding.disposition.url;
   if (!base || !url.startsWith(`${base}/`)) return false;

@@ -13,6 +13,11 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 const recoveryCheck = vi.hoisted(() => vi.fn(async () => null));
 const pendingGuardCheck = vi.hoisted(() => vi.fn(async () => null));
+const auditTargets = vi.hoisted(() => ({
+  origin: { repositoryId: 10, repoSpec: 'github.com/fork/widget', branch: 'runtime' },
+  upstream: { repositoryId: 20, repoSpec: 'github.com/upstream/widget', branch: 'main', webHost: 'github.com', fullName: 'upstream/widget', ref: 'refs/heads/main' },
+}));
+vi.mock('../managedAppRepositories.js', () => ({ resolveAppContributionTarget: async () => auditTargets }));
 vi.mock('../pendingMergeRecovery.js', () => ({ validatePendingMergeRecovery: (...args) => pendingGuardCheck(...args) }));
 vi.mock('../cos/cos.js', () => ({}));
 const resolveClaimForge = vi.hoisted(() => vi.fn());
@@ -134,6 +139,30 @@ it('isolates a Stitch evaluation from its managed checkout even with conflicting
   expect(getAppWorkspace).not.toHaveBeenCalled();
   expect(createWorktree).not.toHaveBeenCalled();
   expect(ensureLatest).not.toHaveBeenCalled();
+});
+describe('upstream quality workspace admission', () => {
+  it.each([true, false])('creates the exact upstream checkout, never pulling the fork runtime branch (fileIssues=%s)', async fileIssues => {
+    const baseSha = 'a'.repeat(40);
+    getAppWorkspace.mockResolvedValueOnce(PATHS.root);
+    getAppById.mockResolvedValueOnce({ id: 'app', name: 'Widget', contributionMode: 'upstream', repoPath: PATHS.root });
+    createWorktree.mockResolvedValueOnce({ worktreePath: '/mock/worktrees/audit', branchName: 'cos/audit', baseBranch: 'main' });
+    const initial = execGit.getMockImplementation();
+    execGit.mockImplementation(async (args, ...rest) => {
+      if (args[0] === 'ls-remote') return { stdout: baseSha + '\trefs/heads/main', exitCode: 0 };
+      if (args[0] === 'rev-parse' && args.includes(baseSha + '^{commit}')) return { stdout: baseSha, exitCode: 0 };
+      return initial(args, ...rest);
+    });
+    try {
+      const task = { id: 'audit', taskType: 'internal', metadata: { app: 'app', analysisType: 'security', fileIssues, noCodeOutput: fileIssues, useWorktree: !fileIssues,
+        contributionModeAtQueue: 'upstream', contributionTargetAtQueue: { originRepo: 'github.com/fork/widget', upstreamRepo: 'github.com/upstream/widget', originId: 10, upstreamId: 20, baseBranch: 'main' } } };
+      expect(await prepareAgentWorkspace({ agentId: 'agent-audit', task })).toMatchObject({ outcome: 'ready', workspacePath: '/mock/worktrees/audit' });
+      expect(createWorktree).toHaveBeenCalledWith('agent-audit', expect.any(String), 'audit', expect.objectContaining({ baseBranch: 'main', baseCommit: baseSha, linkDependencies: false }));
+      expect(task.metadata.openPR).toBe(!fileIssues);
+      expect(task.metadata.contributionExecution).toMatchObject({ baseSha, assignedBranch: 'cos/audit' });
+      expect(ensureLatest).not.toHaveBeenCalled();
+      expect(fetchOrigin).not.toHaveBeenCalled();
+    } finally { execGit.mockImplementation(initial); }
+  });
 });
 describe('Feature Agent manual-task workspace', () => {
   it('pulls the latest source checkout before creating distinct standard worktrees without adopting the old feature checkout', async () => {

@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { execGit } from '../../lib/execGit.js';
 import { normalizeContributionFollowUp, prepareContributionTask, publishContribution } from './upstreamContributionDelivery.js';
 
 const base = 'a'.repeat(40), head = 'b'.repeat(40);
@@ -24,6 +28,46 @@ describe('upstream contribution checkout', () => {
       ['rev-parse', '--verify', base + '^{commit}'],
     ]);
     expect(task.metadata).toMatchObject({ useWorktree: true, openPR: true, autoApprovePR: false, prCompletion: 'leave-open' });
+  });
+  it('pins issue-only audits to the same canonical base without granting PR authority', async () => {
+    const task = taskFor();
+    task.metadata = { ...task.metadata, analysisType: 'security', fileIssues: true, noCodeOutput: true };
+    const git = vi.fn(async args => result(args[0] === 'ls-remote' ? base + '\trefs/heads/main\n' : args[0] === 'rev-parse' ? base : ''));
+    const prepared = await prepareContributionTask({ task, app, sourceWorkspace: '/runtime', issueOnlyAudit: true, git, resolve: async () => target });
+    expect(prepared).toMatchObject({ baseSha: base, issueOnlyAudit: true, upstreamRepo: upstream.repoSpec });
+    expect(task.metadata).toMatchObject({ useWorktree: true, openPR: false, noCodeOutput: true, auditDispositionVersion: 1 });
+    expect(git.mock.calls.map(([args]) => args[0])).toEqual(['ls-remote', 'fetch', 'rev-parse']);
+  });
+  it.each([true, false])('audits a real diverged fork fixture from upstream source, not runtime-only changes (issueOnly=%s)', async issueOnlyAudit => {
+    const root = await mkdtemp(join(tmpdir(), 'contribution-audit-'));
+    const runtime = join(root, 'runtime'), canonical = join(root, 'upstream.git'), audit = join(root, 'audit');
+    try {
+      await execGit(['init', '-b', 'main', runtime], root);
+      await execGit(['config', 'user.name', 'Synthetic Test'], runtime);
+      await execGit(['config', 'user.email', 'synthetic@example.invalid'], runtime);
+      await writeFile(join(runtime, 'common.txt'), 'upstream content');
+      await execGit(['add', 'common.txt'], runtime);
+      await execGit(['commit', '-m', 'Canonical source'], runtime);
+      const canonicalSha = (await execGit(['rev-parse', 'HEAD'], runtime)).stdout.trim();
+      await execGit(['clone', '--bare', runtime, canonical], root);
+      await execGit(['switch', '-c', 'runtime'], runtime);
+      await writeFile(join(runtime, 'common.txt'), 'fork deployment change');
+      await writeFile(join(runtime, 'fork-only.txt'), 'private fork work');
+      await execGit(['add', '.'], runtime);
+      await execGit(['commit', '-m', 'Fork runtime only'], runtime);
+      const runtimeHead = (await execGit(['rev-parse', 'HEAD'], runtime)).stdout.trim();
+      const task = taskFor();
+      task.metadata = { ...task.metadata, analysisType: 'security', fileIssues: issueOnlyAudit, noCodeOutput: issueOnlyAudit, auditDispositionVersion: 1 };
+      const git = async (args, cwd) => execGit(args.map(arg => arg === 'https://github.com/original/repo.git' ? canonical : arg), cwd);
+      const prepared = await prepareContributionTask({ task, app, sourceWorkspace: runtime, issueOnlyAudit, git, resolve: async () => target });
+      expect(prepared.baseSha).toBe(canonicalSha);
+      // Same baseCommit used by the actual workspace-admission test.
+      await execGit(['worktree', 'add', '-b', 'cos/test-audit', audit, prepared.baseSha], runtime);
+      expect(await readFile(join(audit, 'common.txt'), 'utf8')).toBe('upstream content');
+      await expect(readFile(join(audit, 'fork-only.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
+      expect((await execGit(['rev-parse', 'HEAD'], runtime)).stdout.trim()).toBe(runtimeHead);
+      expect((await execGit(['status', '--porcelain'], runtime)).stdout).toBe('');
+    } finally { await rm(root, { recursive: true, force: true }); }
   });
   it('retries an exactly proven pristine startup checkout without rewriting the immutable execution pin', async () => {
     const task = { id: 'task-1', ...taskFor() };
@@ -76,7 +120,7 @@ describe('upstream contribution publication', () => {
   });
   function gitMock({ dirt = '', remote = '', changes = 'M\0src/example.js\0', log = '[Resume] Add staged traversal\0Support stable transitions and preserve saves.\n\0' } = {}) {
     return vi.fn(async (args, cwd) => result(args[0] === 'symbolic-ref' ? cwd === '/runtime' ? 'portos' : assignedBranch
-      : args[0] === 'rev-parse' ? head : args[0] === 'status' ? dirt : args[0] === 'remote' ? 'git@github.com:forker/repo.git' : args[0] === 'ls-remote' ? remote : args[0] === 'log' ? log : args.includes('--name-status') ? changes : args.includes('--shortstat') ? ' 1 file changed, 2 insertions(+), 1 deletion(-)\n' : ''));
+      : args[0] === 'rev-parse' ? head : args[0] === 'status' ? dirt : args[0] === 'remote' ? 'git@github.com:forker/repo.git' : args[0] === 'ls-remote' ? remote : args[0] === 'log' ? (args.includes('--format=%H') ? '' : log) : args.includes('--name-status') ? changes : args.includes('--shortstat') ? ' 1 file changed, 2 insertions(+), 1 deletion(-)\n' : ''));
   }
   it('pushes only exact SHA to the fork feature branch and verifies the exact upstream PR', async () => {
     const deps = dependencies({ git: gitMock() });
@@ -106,6 +150,43 @@ describe('upstream contribution publication', () => {
     await expect(publishContribution({ task: taskFor(), pin, workspacePath: '/isolated', agentId: 'agent-1', ...deps })).rejects.toThrow();
     expect(deps.git.mock.calls.some(([a]) => a[0] === 'push')).toBe(false);
     expect(deps.gh.mock.calls.some(([a]) => a[0] === 'pr')).toBe(false);
+  });
+  it('accepts only the honest unchanged issue-only audit and its own checkpoint; never pushes or opens any PR', async () => {
+    const task = taskFor();
+    task.metadata.auditDispositionVersion = 1;
+    const git = gitMock({ dirt: '?? .agent-audit-findings-agent-1.json' });
+    const deps = dependencies({ git });
+    const unchangedGit = vi.fn(async (args, cwd) => args[0] === 'rev-parse' ? result(base) : git(args, cwd));
+    expect(await publishContribution({ task, pin: { ...pin, issueOnlyAudit: true }, workspacePath: '/isolated', agentId: 'agent-1', ...deps, git: unchangedGit })).toEqual({ empty: true, branch: assignedBranch });
+    await expect(publishContribution({ task, pin: { ...pin, issueOnlyAudit: true }, workspacePath: '/isolated', agentId: 'agent-1', ...deps })).rejects.toThrow('Issue-only audit changed');
+    await expect(publishContribution({ task, pin, workspacePath: '/isolated', agentId: 'agent-other', ...deps })).rejects.toThrow('uncommitted');
+    expect([...git.mock.calls, ...unchangedGit.mock.calls].some(([args]) => args[0] === 'push')).toBe(false);
+    expect(deps.gh).not.toHaveBeenCalled();
+  });
+
+  it('publishes fix-mode audits with their own untracked evidence checkpoint to upstream, never the fork PR base', async () => {
+    const task = taskFor();
+    task.metadata = { ...task.metadata, analysisType: 'security', auditDispositionVersion: 1 };
+    const deps = dependencies({ git: gitMock({ dirt: '?? .agent-audit-findings-agent-1.json' }) });
+    expect(await publishContribution({ task, pin, workspacePath: '/isolated', agentId: 'agent-1', ...deps })).toMatchObject(receipt);
+    expect(deps.gh.mock.calls[1][0]).toEqual(expect.arrayContaining(['--repo', upstream.repoSpec, '--head', 'forker:' + assignedBranch, '--base', 'main']));
+  });
+  it('holds a committed local audit register before any push or PR mutation', async () => {
+    const task = taskFor();
+    task.metadata.auditDispositionVersion = 1;
+    const baseGit = gitMock();
+    const git = vi.fn(async (args, cwd) => args[0] === 'log' && args.includes('--format=%H') ? result(head) : baseGit(args, cwd));
+    const deps = dependencies({ git });
+    await expect(publishContribution({ task, pin, workspacePath: '/isolated', agentId: 'agent-1', ...deps })).rejects.toThrow('local evidence file');
+    expect(git.mock.calls.some(([args]) => args[0] === 'push')).toBe(false);
+    expect(deps.gh).not.toHaveBeenCalled();
+  });
+  it('revalidates current configuration before publishing fork head and before opening upstream PR', async () => {
+    const deps = dependencies({ git: gitMock() });
+    deps.getApp.mockResolvedValueOnce(app).mockResolvedValueOnce(app).mockResolvedValueOnce({ ...app, contributionMode: 'origin' });
+    await expect(publishContribution({ task: taskFor(), pin, workspacePath: '/isolated', agentId: 'agent-1', ...deps })).rejects.toThrow('configuration changed');
+    expect(deps.git.mock.calls.some(([args]) => args[0] === 'push')).toBe(true);
+    expect(deps.gh.mock.calls.some(([args]) => args[0] === 'pr')).toBe(false);
   });
   it('holds a commit without any file changes before pushing or opening a PR', async () => {
     const deps = dependencies({ git: gitMock({ changes: '' }) });

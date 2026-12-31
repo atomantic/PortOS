@@ -681,7 +681,7 @@ async function applyTrackerFilingMetadata({ app, taskType, metadata, fileIssues 
   }
   // Git-backed issue trackers have a readback verifier; preserve Jira/PLAN.md
   // delivery without promising an unsupported machine-checkable gate.
-  if (audit && !fileIssues && ['github', 'gitlab'].includes(trackerFiling.workTracker)) metadata.auditDispositionVersion = 1;
+  if (audit && (!fileIssues || app.contributionMode === 'upstream') && ['github', 'gitlab'].includes(trackerFiling.workTracker)) metadata.auditDispositionVersion = 1;
   if (trackerFiling.workTracker && (fileIssues || !audit)) {
     // Traceability + deliverable posture, derived from the SAME resolved tracker
     // that selected the {trackerInstructions} block so the flag can't drift

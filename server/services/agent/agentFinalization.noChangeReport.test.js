@@ -77,6 +77,17 @@ vi.mock('./agentCompletion.js', () => ({ processAgentCompletion: vi.fn(async () 
 vi.mock('./agentRunEventLog.js', () => ({ appendRunEvent: vi.fn(async () => ({ appended: true })) }));
 vi.mock('./agentSummaryExtraction.js', () => ({ extractFinalSummary: vi.fn(() => null) }));
 
+const contributionDelivery = vi.hoisted(() => ({
+  publishContribution: vi.fn(), settleAuditFindings: vi.fn(),
+}));
+vi.mock('./upstreamContributionDelivery.js', () => ({ publishContribution: contributionDelivery.publishContribution }));
+vi.mock('../auditFindings.js', () => ({ settleAuditFindings: contributionDelivery.settleAuditFindings }));
+vi.mock('../../lib/primaryCheckoutGuard.js', () => ({
+  detectPrimaryCheckoutDrift: vi.fn(async () => ({ drifted: false })),
+  capturePrimaryCheckoutState: vi.fn(async () => ({ branch: 'runtime', head: 'b'.repeat(40) })),
+}));
+vi.mock('../appQuality.js', () => ({ recordAuditQuality: vi.fn(async () => true) }));
+import { getAgentRecord, updateAgent } from '../cos/cosAgentLifecycle.js';
 import { finalizeAgent } from './agentFinalization.js';
 import { committedDuringRun } from '../../lib/gitCommitProbe.js';
 import { findPullRequestForBranch } from '../github/github.js';
@@ -135,5 +146,34 @@ describe('finalizeAgent — reported no-change result (#21625)', () => {
     committedDuringRun.mockResolvedValue(true);
     await finalize();
     expect(completion()).toMatchObject({ success: true, validationPassed: true });
+  });
+});
+
+describe('finalize upstream audit with no local changes', () => {
+  const baseSha = 'a'.repeat(40);
+  function upstreamAudit(issueOnlyAudit) {
+    const contributionExecution = { issueOnlyAudit, assignedBranch: 'cos/audit', baseSha, sourceWorkspace: '/runtime' };
+    getAgentRecord.mockResolvedValue({ metadata: { contributionExecution, primaryCheckoutBaseline: { branch: 'runtime', head: 'b'.repeat(40) } } });
+    contributionDelivery.publishContribution.mockResolvedValue({ empty: true, branch: 'cos/audit' });
+    contributionDelivery.settleAuditFindings.mockResolvedValue({ status: 'complete' });
+    return { ...analysisTask, metadata: { ...analysisTask.metadata, contributionExecution, auditDispositionVersion: 1, fileIssues: issueOnlyAudit,
+      noCodeOutput: issueOnlyAudit, prCompletion: 'leave-open', noChangeSuccess: !issueOnlyAudit } };
+  }
+  it.each([true, false])('requires verified no-change and complete finding receipts without a PR (fileIssues=%s)', async issueOnlyAudit => {
+    const task = upstreamAudit(issueOnlyAudit);
+    try {
+      await finalize({ task, finalSummary: sentinel('no-action-needed') });
+      expect(completion()).toMatchObject({ success: true, validationPassed: true, taskOutcome: { status: 'no-action-needed' } });
+      expect(updateAgent).toHaveBeenCalledWith('agent-1', { metadata: { contributionUnchangedHead: baseSha } });
+      expect(contributionDelivery.settleAuditFindings).toHaveBeenCalled();
+    } finally { getAgentRecord.mockResolvedValue(null); }
+  });
+  it('holds a deferred finding that has no verified upstream issue receipt, even after a clean checkout', async () => {
+    const task = upstreamAudit(false);
+    contributionDelivery.settleAuditFindings.mockResolvedValueOnce({ status: 'incomplete', reason: 'Issue could not be verified against upstream' });
+    try {
+      await finalize({ task, finalSummary: sentinel('no-action-needed') });
+      expect(completion()).toMatchObject({ success: false, taskOutcome: { status: 'incomplete' } });
+    } finally { getAgentRecord.mockResolvedValue(null); }
   });
 });
