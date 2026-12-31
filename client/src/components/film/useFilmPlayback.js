@@ -26,6 +26,9 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
   const clock = useRef({ t: start, since: null });
   const voice = useRef(null);
   const video = useRef(null);
+  // The shot editor borrows the mounted mix while the Stage stays parked.
+  const cutClock = useRef(null);
+  const [filmAudio, setFilmAudio] = useState(true);
   // Soundtrack <audio> elements by track key (a cue's id, else its role). A broken one is reported on its own
   // track and never stops the others.
   const trackMedia = useRef(new Map());
@@ -91,7 +94,8 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
 
   const sync = useCallback((media, offset, onFail, stopAt = null, timing = null) => {
     if (!media?.readyState) return;
-    const { t, playing } = read();
+    const cut = media === video.current ? null : cutClock.current;
+    const { t, playing } = cut ?? read();
     const rate = timing ? clipSpeedRate(timing) : 1;
     const reversed = timing?.reverse === true;
     const finiteDuration = Number.isFinite(media.duration) && media.duration > 0;
@@ -112,13 +116,20 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     }
     const time = Math.max(0, at);
     const target = finiteDuration ? Math.min(media.duration, time) : time;
+    const outside = at < 0 || (finiteDuration && at >= media.duration) || (stopAt !== null && t >= stopAt);
+    // Avoid seeking or starting the other cues on every frame of a shot preview.
+    if (cut && (outside || media.muted || media.error)) {
+      if (!media.paused) media.pause();
+      return;
+    }
     if (Number.isFinite(rate) && media.playbackRate !== rate) media.playbackRate = rate;
-    const tolerance = playing && !reversed ? 0.15 : 0.001;
+    const precise = !playing || reversed || (cut && (cut.seek || media.paused));
+    const tolerance = precise ? 0.001 : cut ? 1 / CLIP_TIMING_FPS : 0.15;
     // Replacing a pending seek can starve the decoder and leave the outgoing shot on screen.
-    const decoding = playing && reversed && media.seeking;
+    const decoding = media.seeking && ((playing && reversed) || (cut && !cut.seek));
     if (!decoding && Number.isFinite(target) && Math.abs(media.currentTime - target) > tolerance) media.currentTime = target;
     // Browsers cannot natively play backwards, so reversed clips stay paused and are stepped on animation frames.
-    if (!playing || reversed || at < 0 || (finiteDuration && at >= media.duration) || (stopAt !== null && t >= stopAt)) media.pause();
+    if (!playing || reversed || outside) media.pause();
     else if (media.paused) media.play().catch(err => {
       if (!media.isConnected || err.name === 'AbortError') return;
       if (onFail) return onFail();
@@ -142,6 +153,29 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
   const syncTrack = useCallback((media, { filename, offsetSec, stopSec = null }) => {
     sync(media, offsetSec, () => failTrack(filename), stopSec);
   }, [sync, failTrack]);
+  const syncAudio = useCallback((skip) => {
+    sync(voice.current, 0);
+    for (const track of soundtrack) {
+      // A blocked cue should not retry play() on every frame. Loaded metadata clears its error.
+      if (skip?.[track.filename]) continue;
+      syncTrack(trackMedia.current.get(soundtrackTrackKey(track)), track);
+    }
+  }, [sync, syncTrack, soundtrack]);
+  const stopCutAudio = useCallback(() => {
+    if (!cutClock.current) return;
+    cutClock.current = null;
+    voice.current?.pause();
+    for (const media of trackMedia.current.values()) if (!media.paused) media.pause();
+  }, []);
+  const playCutAudio = useCallback((within) => {
+    const t = shotStartSec + within;
+    if (shotStartSec == null || t >= shotEndSec) return stopCutAudio();
+    if (!cutClock.current) prepareMediaMix();
+    // Even a cut shorter than the usual drift tolerance must return to the exact in point.
+    cutClock.current = { t, playing: true, seek: !cutClock.current || t < cutClock.current.t };
+    syncAudio(trackErrors);
+  }, [shotStartSec, shotEndSec, stopCutAudio, syncAudio, trackErrors]);
+  const cutAudio = { enabled: filmAudio, setEnabled: setFilmAudio, playAt: playCutAudio, stop: stopCutAudio };
   useEffect(() => {
     if (!position.playing || !shotTiming?.reverse) return undefined;
     let raf;
@@ -153,10 +187,9 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     return () => cancelAnimationFrame(raf);
   }, [position.playing, shotTiming, sync]);
   useEffect(() => {
-    sync(voice.current, 0);
+    syncAudio();
     // A clip starting at `clipStartSec` reads that far into the file when the shot begins.
     if (shot) sync(video.current, shot.startSec - (clipStarts[shot.sceneId] ?? 0), undefined, null, shotTiming);
-    for (const track of soundtrack) syncTrack(trackMedia.current.get(soundtrackTrackKey(track)), track);
-  }, [position, shot, sync, soundtrack, syncTrack, clipStarts, shotTiming]);
-  return { read, preview, playRanges, clipStarts, shot, position, voice, video, sync, error, setError, trackMedia, trackErrors, failTrack, clearTrackError, syncTrack };
+  }, [position, shot, sync, syncAudio, clipStarts, shotTiming]);
+  return { read, preview, playRanges, clipStarts, shot, position, voice, video, sync, error, setError, trackMedia, trackErrors, failTrack, clearTrackError, syncTrack, cutAudio };
 }

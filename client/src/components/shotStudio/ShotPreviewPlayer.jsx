@@ -1,6 +1,6 @@
 // Unified shot preview player with Cut-window vs Full-source playback, live offset preview, mirror/speed/reverse, and audition banner.
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { shotEffectLabel } from '../../lib/musicVideoShotEffects.js';
 import { isWholeShotSignal } from '../../../../server/lib/musicVideo/signalTuning.js';
 import { pictureCropStyle } from '../../lib/videoFrame.js';
@@ -35,6 +35,9 @@ export default function ShotPreviewPlayer({
   reverse = false,
   mirror = false,
   clipVolume = 0,
+  holdLastFrame = false,
+  clipMuted = false,
+  cutAudio = null,
   fps = CLIP_TIMING_FPS,
   videoRef: externalVideoRef = null,
   onDuration = null,
@@ -56,6 +59,8 @@ export default function ShotPreviewPlayer({
   const [previewEffects, setPreviewEffects] = useState(true);
   const [loop, setLoop] = useState(true);
   const [playing, setPlaying] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const [heldTime, setHeldTime] = useState(null);
   const playingRef = useRef(false);
   playingRef.current = playing;
   const [duration, setDuration] = useState(null);
@@ -77,6 +82,7 @@ export default function ShotPreviewPlayer({
   // Reset playback state when switching takes or changing preview mode.
   useEffect(() => {
     setPlaying(false);
+    setWaiting(false);
     setDuration(null);
     setCurrentTime(take?.video ? cutIn : 0);
   }, [src, take?.video]);
@@ -96,8 +102,18 @@ export default function ShotPreviewPlayer({
     }
   }, [take?.video, mode, cutIn, cutOut, reverse, duration, videoRef, reportPlayhead]);
 
-  // Effects follow the cut clock, independently of the take's trim, speed or direction.
-  const cutTime = take?.video ? Math.max(0, (reverse ? cutOut - currentTime : currentTime - cutIn) / rate) : currentTime;
+  // Effects and film layers follow the shot clock. Only the picture is retimed or reversed.
+  const sourceTime = Math.max(0, (reverse ? cutOut - currentTime : currentTime - cutIn) / rate);
+  const cutTime = playing && heldTime != null ? heldTime : take?.video ? sourceTime : currentTime;
+  const showAudio = take?.video && Boolean(cutAudio);
+  const listen = playing && showCut && showAudio && cutAudio.enabled && duration != null && (reverse || !waiting);
+  const stopAudio = listen ? cutAudio.stop : null;
+  const playAudio = listen ? cutAudio.playAt : null;
+  useLayoutEffect(() => {
+    if (stopAudio) return () => stopAudio();
+  }, [stopAudio, src]);
+  useLayoutEffect(() => { playAudio?.(cutTime); }, [playAudio, cutTime]);
+
   const effects = glitchDraft?.glitches ?? glitches;
   const scenes = useMemo(() => effects?.length && shotSec > 0
     ? [{ sceneId: 'cut', startSec: 0, endSec: shotSec, glitches: effects, crop, mirror }] : null, [effects, shotSec, crop, mirror]);
@@ -130,72 +146,70 @@ export default function ShotPreviewPlayer({
     if (Number.isFinite(rate) && video.playbackRate !== rate) video.playbackRate = rate;
     const level = Math.max(0, clipVolume ?? 0);
     setMediaLevel(video, level);
-    video.muted = level <= 0;
+    video.muted = level <= 0 || (showCut && clipMuted);
     return () => releaseMediaLevel(video);
-  }, [take?.video, rate, clipVolume, videoRef, src]);
+  }, [take?.video, rate, clipVolume, clipMuted, showCut, videoRef, src]);
 
-  // Drive Cut-window playback (including reverse stepping via rAF).
+  // Follow native playback until a held tail. Reverse and held frames need their own elapsed time.
   useEffect(() => {
     const video = videoRef.current;
-    if (!take?.video || !video || mode !== 'cut' || !playing) return undefined;
-    let raf = 0;
+    if (!take?.video || !video || mode !== 'cut' || !playing || duration == null) return undefined;
+    let raf;
     let lastTs = performance.now();
-    const stopPoint = Math.max(cutIn, duration != null ? Math.min(duration - 0.001, cutOut) : cutOut);
-
-    if (reverse) {
-      video.pause();
-      if (video.currentTime <= cutIn + 0.002 || video.currentTime > stopPoint + 0.01) {
-        video.currentTime = stopPoint;
-      }
-      const tickReverse = (now) => {
-        const dt = Math.min(0.1, (now - lastTs) / 1000);
-        lastTs = now;
-        const next = video.currentTime - dt * rate;
-        if (next <= cutIn) {
-          if (loop) {
-            video.currentTime = stopPoint;
-            reportPlayhead(stopPoint);
-          } else {
-            video.currentTime = cutIn;
-            reportPlayhead(cutIn);
-            setPlaying(false);
-            return;
-          }
-        } else {
-          video.currentTime = next;
-          reportPlayhead(next);
-        }
-        raf = requestAnimationFrame(tickReverse);
-      };
-      raf = requestAnimationFrame(tickReverse);
-      return () => cancelAnimationFrame(raf);
+    const stopPoint = Math.max(cutIn, Math.min(duration - 0.001, cutOut));
+    const span = Math.max(0, cutOut - cutIn) / rate;
+    const length = holdLastFrame ? shotSec : span;
+    let elapsed = (reverse ? cutOut - video.currentTime : video.currentTime - cutIn) / rate;
+    const start = () => {
+      elapsed = 0;
+      video.currentTime = reverse ? stopPoint : cutIn;
+      reportPlayhead(video.currentTime);
+    };
+    const play = () => video.play().catch((err) => {
+      if (err.name !== 'AbortError') setPlaying(false);
+    });
+    setHeldTime(null);
+    if (elapsed < 0 || elapsed >= span - 0.005) start();
+    if (reverse) video.pause();
+    else {
+      video.playbackRate = rate;
+      play();
     }
-
-    if (video.currentTime < cutIn - 0.01 || video.currentTime >= stopPoint - 0.005) {
-      video.currentTime = cutIn;
-    }
-    video.playbackRate = rate;
-    video.play?.().catch(() => { setPlaying(false); });
-    const tickForward = () => {
-      const nowTime = video.currentTime;
-      reportPlayhead(nowTime);
-      if (nowTime >= stopPoint - 0.005) {
-        if (loop) {
-          video.currentTime = cutIn;
-        } else {
-          video.pause();
+    const tick = (now) => {
+      if (reverse || elapsed >= span) elapsed += Math.max(0, now - lastTs) / 1000;
+      else elapsed = video.ended ? span : (video.currentTime - cutIn) / rate;
+      lastTs = now;
+      if (elapsed >= length - 0.005) {
+        if (!loop) {
+          if (reverse) video.currentTime = cutIn;
+          reportPlayhead(video.currentTime);
           setPlaying(false);
           return;
         }
+        setHeldTime(null);
+        start();
+        if (!reverse && video.paused) play();
+      } else {
+        if (elapsed >= span) setHeldTime(elapsed);
+        if (reverse) {
+          const target = clamp(cutOut - elapsed * rate, cutIn, stopPoint);
+          // Let each seek land while the audio and effects clock continues forward.
+          if (!video.seeking && Math.abs(video.currentTime - target) > 0.001) video.currentTime = target;
+          reportPlayhead(target);
+        } else reportPlayhead(video.currentTime);
       }
-      raf = requestAnimationFrame(tickForward);
+      raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tickForward);
+    // Background tabs suspend animation frames, but their audio can continue past the cut.
+    const onVisibility = () => { if (document.hidden) setPlaying(false); };
+    document.addEventListener('visibilitychange', onVisibility);
+    raf = requestAnimationFrame(tick);
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
       cancelAnimationFrame(raf);
-      video.pause?.();
+      video.pause();
     };
-  }, [take?.video, mode, playing, reverse, loop, cutIn, cutOut, duration, rate, videoRef, reportPlayhead]);
+  }, [take?.video, mode, playing, reverse, loop, cutIn, cutOut, duration, rate, videoRef, reportPlayhead, holdLastFrame, shotSec]);
 
   const togglePlay = () => {
     const video = videoRef.current;
@@ -341,9 +355,11 @@ export default function ShotPreviewPlayer({
               if (mode === 'source') reportPlayhead(event.currentTarget.currentTime);
             }}
             onSeeked={(event) => {
-              reportPlayhead(event.currentTarget.currentTime);
+              if (!reverse || !playing) reportPlayhead(event.currentTarget.currentTime);
             }}
-            onError={() => setFailedSrc(src)}
+            onWaiting={() => setWaiting(true)}
+            onPlaying={() => setWaiting(false)}
+            onError={() => { setPlaying(false); setFailedSrc(src); }}
           />
         )}
         {showCut && previewEffects && scenes && src && failedSrc !== src && (
@@ -356,16 +372,23 @@ export default function ShotPreviewPlayer({
         )}
       </div>
 
-      {showCut && src && failedSrc !== src && (cutControls || scenes) && (
+      {showCut && src && failedSrc !== src && (cutControls || scenes || showAudio) && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           {cutControls?.(sourceAspect)}
-          {scenes && (
+          {(scenes || showAudio) && (
             <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
-              <label htmlFor={previewId} className="inline-flex min-h-7 items-center gap-1.5 pointer-coarse:min-h-11">
+              {showAudio && (
+                <label htmlFor={`${previewId}-audio`} className="inline-flex min-h-7 items-center gap-1.5 pointer-coarse:min-h-11"
+                  title="Play the timeline audio layers for this shot">
+                  <input id={`${previewId}-audio`} type="checkbox" checked={cutAudio.enabled} onChange={event => cutAudio.setEnabled(event.target.checked)} />
+                  Film audio
+                </label>
+              )}
+              {scenes && <label htmlFor={previewId} className="inline-flex min-h-7 items-center gap-1.5 pointer-coarse:min-h-11">
                 <input id={previewId} type="checkbox" checked={previewEffects} onChange={event => setPreviewEffects(event.target.checked)} />
                 Preview effects
-              </label>
-              {effects.some(timedEffect) && (
+              </label>}
+              {scenes && effects.some(timedEffect) && (
                 <select aria-label="Jump to effect" value="" onChange={jumpToEffect} disabled={take?.video && duration == null}
                   className="min-h-7 min-w-0 max-w-full rounded border border-port-border bg-port-bg px-1.5 pointer-coarse:min-h-11">
                   <option value="" disabled>Jump to effect</option>
