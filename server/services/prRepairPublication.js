@@ -6,6 +6,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ServerError } from '../lib/errorHandler.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
+import { collectRepairFeedback } from './prRepairEvidence.js';
 import { scanDiffForHiddenContent, HIDDEN_CONTENT_ALLOW_MARKER } from '../lib/diffHiddenContentScan.js';
 
 const HEAD = /^[a-f0-9]{40}$/;
@@ -22,7 +23,7 @@ export const needsPrRepair = row => row?.checks?.some(check => FAILED.has(check.
   || CONFLICT.has(row?.mergeable?.toUpperCase());
 
 export const repairBlockerFingerprint = row => JSON.stringify({
-  review: row.reviewDecision, merge: row.mergeStateStatus, mergeable: row.mergeable,
+  review: row.reviewDecision, merge: row.mergeStateStatus, mergeable: row.mergeable, baseSha: row.baseSha,
   failures: (row.checks || []).filter(check => FAILED.has(check.status?.toUpperCase()))
     .map(check => JSON.stringify([check.name, check.status, check.url])).sort(),
 });
@@ -144,7 +145,7 @@ function prune() {
   while (proposals.size >= MAX_PROPOSALS) proposals.delete(proposals.keys().next().value);
 }
 
-export async function preparePrRepairPublication({ app, parsed, pullRequest, headRepo, viewer, files, patch, execGh, options }) {
+export async function preparePrRepairPublication({ app, parsed, pullRequest, headRepo, viewer, files, patch, feedbackFingerprint = null, execGh, options }) {
   if (!patch || !files.length || pullRequest.isCrossRepository !== true || pullRequest.maintainerCanModify !== true) {
     return { applyUnavailable: 'The contributor can apply the copied patch; no writable fork target was verified.' };
   }
@@ -159,7 +160,7 @@ export async function preparePrRepairPublication({ app, parsed, pullRequest, hea
   if (!identity) return { applyUnavailable: 'GitHub did not verify a writable contributor branch. You can still copy the patch.' };
   const payload = {
     appId: app.id, repoPath: app.repoPath, forgeAccount: app.forgeAccount ?? null,
-    target, identity, files, patch, blockers: repairBlockerFingerprint(pullRequest),
+    target, identity, files, patch, feedbackFingerprint, blockers: repairBlockerFingerprint(pullRequest),
   };
   prune();
   for (const [id, record] of proposals) {
@@ -193,7 +194,7 @@ export async function applyPrRepairProposal({ app, number, proposalId, digest, e
   // Consume before any await. No retry after a timeout, ambiguous response,
   // concurrent click or partial verification; generate fresh evidence instead.
   proposals.delete(proposalId);
-  const { target, identity, files, patch, blockers } = record.payload;
+  const { target, identity, files, patch, feedbackFingerprint, blockers } = record.payload;
   const { resolveForgeExecOptions } = deps.forgeOptions || await import('./forgeExecOptions.js');
   const { execGh } = deps.github || await import('./github/github.js');
   const { cwd, env } = await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount });
@@ -211,6 +212,11 @@ export async function applyPrRepairProposal({ app, number, proposalId, digest, e
     number, cwd, env }).catch(() => null);
   if (!row || row.headSha !== target.head || !needsPrRepair(row) || repairBlockerFingerprint(row) !== blockers) {
     refuse('The repair blockers or head changed. Nothing was published.', 'PR_REPAIR_PROPOSAL_STALE');
+  }
+  if (feedbackFingerprint) {
+    const runGh = args => execGh(args, undefined, { ...options, maxOutputBytes: 512_000 });
+    const feedback = await collectRepairFeedback({ runGh, parsed: target, repo: `${target.owner}/${target.repo}`, number, head: target.head, required: row.reviewDecision === 'CHANGES_REQUESTED' }).catch(() => null);
+    if (!feedback || digestOf(feedback) !== feedbackFingerprint) refuse('Review feedback changed or became unavailable. Nothing was published.', 'PR_REPAIR_PROPOSAL_STALE');
   }
   const current = await readIdentity({ ...target, execGh, options }).catch(() => null);
   if (!current || digestOf(current) !== digestOf(identity)) {

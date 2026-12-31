@@ -19,6 +19,7 @@
  * the spawn ladder and the gates around this one, never the scan itself.
  */
 
+import { repairResolutionFor } from './prRepairResolutionState.js';
 import { isDeepStrictEqual } from 'node:util';
 import { MODEL_ABUSE_GUARD_ID, issuePrerequisiteWaived, linkedIssueAssignmentsAllowReview, normalizeEligibilityFacts } from '../lib/modelAbuseGuard.js';
 import { isScreenedPullRequestFingerprint } from '../lib/prReviewContent.js';
@@ -216,7 +217,7 @@ async function filterEligibilityRejections(app, target, contentMatches) {
 }
 
 /** The one-request targets this run may screen, in order. A run reviews the first one it can read. */
-async function selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFeedback, step, security }) {
+async function selectTargetPrs({ app, metadata, targetPullRequest, expectedHeadSha, allowPatchFeedback, step, security }) {
   const { listExternalOpenPullRequests, eligibilityRejectionContentMatches } = security;
   await step('list-prs', targetPullRequest ? { detail: `Scoped to pull request #${targetPullRequest}` } : undefined);
   const operatorTargeted = Boolean(targetPullRequest && allowPatchFeedback);
@@ -249,6 +250,14 @@ async function selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFee
       const reason = 'target-pull-request-not-reviewable';
       emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason} (#${targetPullRequest})`, { appId: app.id, analysisType: 'pr-reviewer' });
       return { skipped: true, reason };
+    }
+    if (expectedHeadSha && (scoped.length !== 1 || scoped[0].headRefOid !== expectedHeadSha)) return { skipped: true, reason: 'security-scan-target-head-changed' };
+    if (expectedHeadSha) {
+      const repair = repairResolutionFor(app, targetPullRequest);
+      if (!repair || repair.head !== expectedHeadSha || repair.repo?.toLowerCase() !== target.repoFullName?.toLowerCase() || repair.host !== target.hostname
+        || !['review-pending', 'awaiting-review'].includes(repair.status)) return { skipped: true, reason: 'security-scan-repair-authorization-unavailable' };
+      metadata.repairResolutionId = repair.id;
+      metadata.repairExpectedHeadSha = expectedHeadSha;
     }
     // The maintainer explicitly targeted this PR. Preserve the existing
     // server-stamped assignment waiver, bound to the screened input.
@@ -335,7 +344,7 @@ async function runAbuseGuardWithRetry({ app, target, securityStage, allowPatchFe
  * can reach the tool-free eligibility stage. A targeted manual run may publish
  * fixed conflict-marker feedback without checking out the contribution.
  */
-export async function runPrReviewerSecurityPreflight(taskType, app, metadata, targetPullRequest = null, taskSchedule = null, { progress = null, allowPatchFeedback = false } = {}) {
+export async function runPrReviewerSecurityPreflight(taskType, app, metadata, targetPullRequest = null, taskSchedule = null, { progress = null, allowPatchFeedback = false, expectedHeadSha = null } = {}) {
   if (taskType !== 'pr-reviewer') return { skipped: false };
   const step = async (key, options) => {
     if (!progress) return;
@@ -362,7 +371,7 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
   }
 
   const security = await import('./prReviewerSecurity.js');
-  const selected = await selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFeedback, step, security });
+  const selected = await selectTargetPrs({ app, metadata, targetPullRequest, expectedHeadSha, allowPatchFeedback, step, security });
   if (selected.skipped) return selected;
   const passed = { unreadable: [], uncertain: [] };
   for (const [index, target] of selected.targets.entries()) {

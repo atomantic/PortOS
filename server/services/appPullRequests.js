@@ -24,7 +24,7 @@ const GL_PER_PAGE = 100;
 // fork's own address (#6064). They are free on this same call.
 const GH_PR_FIELDS = [
   'number', 'title', 'author', 'url', 'createdAt', 'updatedAt', 'isDraft',
-  'headRefName', 'headRefOid', 'baseRefName', 'reviewDecision', 'mergeStateStatus',
+  'headRefName', 'headRefOid', 'baseRefName', 'baseRefOid', 'reviewDecision', 'mergeStateStatus',
   'mergeable', 'statusCheckRollup', 'labels',
   'isCrossRepository', 'maintainerCanModify', 'headRepository', 'headRepositoryOwner'
 ].join(',');
@@ -68,6 +68,7 @@ function normalizeGithubPullRequest(pr) {
     headSha: typeof pr?.headRefOid === 'string' ? pr.headRefOid : null,
     headBranch: typeof pr?.headRefName === 'string' ? pr.headRefName : '',
     baseBranch: typeof pr?.baseRefName === 'string' ? pr.baseRefName : '',
+    baseSha: typeof pr?.baseRefOid === 'string' ? pr.baseRefOid : null,
     reviewDecision: typeof pr?.reviewDecision === 'string' ? pr.reviewDecision : null,
     mergeStateStatus: typeof pr?.mergeStateStatus === 'string' ? pr.mergeStateStatus : null,
     mergeable: typeof pr?.mergeable === 'string' ? pr.mergeable : null,

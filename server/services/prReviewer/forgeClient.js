@@ -65,7 +65,7 @@ export async function readPullRequest(ctx, number) {
     // a current-recipe stamp on a PR read without it — safe to ask for on a
     // single PR, unlike the bulk listing the preflight has to keep it out of
     // (GraphQL node budget).
-    '--json', 'id,number,title,body,url,state,isDraft,author,assignees,labels,commits,files,additions,deletions,baseRefName,baseRefOid,headRefName,headRefOid,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,statusCheckRollup',
+    '--json', 'id,number,title,body,url,state,isDraft,author,assignees,labels,commits,files,additions,deletions,baseRefName,baseRefOid,headRefName,headRefOid,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup',
   ], ctx);
 }
 

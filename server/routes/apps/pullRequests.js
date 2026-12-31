@@ -71,6 +71,8 @@ import {
 import { loadApp } from './shared.js';
 import { applyPrRepairProposal } from '../../services/prRepairPublication.js';
 import { isPrRepairProposalEligible, proposePrRepair } from '../../services/prRepairProposal.js';
+import { publicRepairResolution } from '../../services/prRepairResolutionState.js';
+import { startPrRepairResolution } from '../../services/prRepairResolution.js';
 
 const router = Router();
 
@@ -209,6 +211,7 @@ export async function listWithActionState(app, {
         reviewAction: reviewActionFor(pullRequest, tasks, requests, app.id),
         doReviewAction: actionFor(pullRequest, tasks, app.id, isDoReviewTaskFor),
         ...authorVerdicts.get(pullRequest.number),
+        repairResolution: publicRepairResolution(app, pullRequest.number),
         repairProposalEligible: isPrRepairProposalEligible(result, pullRequest, authorVerdicts.get(pullRequest.number)),
         doReviewEligible: isDoReviewablePullRequest(result, pullRequest),
         mergeEligible: isDirectlyMergeablePullRequest(pullRequest),
@@ -291,7 +294,7 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
   // Asks the forge again: the row's own verdict may come from a remembered scope.
   const readActorTrust = () => resolvePrReviewerTargetScope(app).then(scope => scope?.actorTrust, () => null);
   if (!await canResolvePullRequestOnHost(result.forge, pullRequest, readActorTrust)) {
-    throw new ServerError(`PortOS could not confirm that pull request #${number} comes from someone with write access to this repository, so it will not run that code on this machine. Use Untrusted:Review, which scans and reviews the change in containment, or Resolve with agent for a read-only repair proposal when eligible. Otherwise read the change yourself and use Merge.`, {
+    throw new ServerError(`PortOS could not confirm that pull request #${number} comes from someone with write access to this repository, so it will not run that code on this machine. Use Untrusted:Review, which scans and reviews the change in containment, or Resolve with agent for screened repair when eligible. Otherwise read the change yourself and use Merge.`, {
       status: 409, code: 'PULL_REQUEST_FORK_UNTRUSTED',
     });
   }
@@ -404,6 +407,30 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
     started,
     queueReason,
   });
+}));
+
+// Operator-authorized durable resolve; same exact-head eligibility as preview.
+router.post('/:id/pull-requests/:number/repair-resolution', loadApp, asyncHandler(async (req, res) => {
+  const app = req.loadedApp;
+  const { number } = validateRequest(pullRequestParamsSchema, req.params);
+  const settings = validateRequest(pullRequestRepairProposalSchema, req.body || {});
+  const result = await listAppPullRequests(app, { interactive: true });
+  throwForgeReadError(result);
+  const pullRequest = findOpenPullRequest(result, number);
+  if (pullRequest.headSha !== settings.expectedHeadSha) {
+    throw new ServerError('The pull request head changed. Refresh the list and try again.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
+  }
+  const verdicts = await readAuthorVerdicts(app, { ...result, pullRequests: [pullRequest] }, { refresh: true });
+  if (!isPrRepairProposalEligible(result, pullRequest, verdicts.get(number))) {
+    throw new ServerError('Screened resolution requires an eligible outside GitHub contribution with failed checks, requested changes or a branch conflict.', { status: 409, code: 'PR_REPAIR_UNAVAILABLE' });
+  }
+  res.status(202).json(await startPrRepairResolution({ app, result, pullRequest, ...settings }));
+}));
+
+// Read local workflow state without another forge request or model invocation.
+router.get('/:id/pull-requests/:number/repair-resolution', loadApp, asyncHandler(async (req, res) => {
+  const { number } = validateRequest(pullRequestParamsSchema, req.params);
+  res.json(publicRepairResolution(req.loadedApp, number));
 }));
 
 // A screened outside contribution may still need help. Never promote its author
