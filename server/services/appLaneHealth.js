@@ -85,7 +85,7 @@ function parseRows(cli, result) {
  * `labels` to any of several (a GitHub OR search; glab has no OR, so it reads unfiltered).
  * On GitHub a full page continues with a search bounded by the oldest creation time seen.
  */
-async function listForgeIssuesSince({ cli, cwd, env, since, updatedSince = null, labels = null, membershipOnly = false, limit = ISSUE_PAGE_LIMIT, maxPages = MAX_ISSUE_PAGES, exec = runForgeCli } = {}) {
+async function listForgeIssuesSince({ cli, cwd, env, repoSpec, since, updatedSince = null, labels = null, membershipOnly = false, limit = ISSUE_PAGE_LIMIT, maxPages = MAX_ISSUE_PAGES, exec = runForgeCli } = {}) {
   if (!cwd || (cli !== 'gh' && cli !== 'glab')) return { ok: false, issues: [], truncated: false };
   const pageArgs = (until) => (cli === 'glab'
     ? ['issue', 'list', '--all', '-P', String(limit), ...(updatedSince ? ['--updated-after', updatedSince] : [])]
@@ -97,7 +97,7 @@ async function listForgeIssuesSince({ cli, cwd, env, since, updatedSince = null,
   const byNumber = new Map();
   let until = null;
   for (let page = 0; page < maxPages; page += 1) {
-    const parsed = parseRows(cli, await exec(cli, pageArgs(until), { cwd, env }));
+    const parsed = parseRows(cli, await exec(cli, [...pageArgs(until), ...(cli === 'gh' && repoSpec ? ['--repo', repoSpec] : [])], { cwd, env }));
     if (!parsed.ok) return { ok: false, issues: [], truncated: false, error: parsed.error };
     const before = byNumber.size;
     for (const item of parsed.rows) {
@@ -123,7 +123,7 @@ async function listForgeIssuesSince({ cli, cwd, env, since, updatedSince = null,
  * than the newest merged PRs, sees a revert of any age in the window. `ok:false`
  * only when a lookup failed for a reason other than "no such pull request".
  */
-async function listForgePullRequestsForReverts({ cli, cwd, env, reverts, exec = runForgeCli } = {}) {
+async function listForgePullRequestsForReverts({ cli, cwd, env, repoSpec, reverts, exec = runForgeCli } = {}) {
   if (!cwd || (cli !== 'gh' && cli !== 'glab')) return { ok: false, items: [] };
   const numbers = new Set();
   const shas = new Set();
@@ -139,7 +139,7 @@ async function listForgePullRequestsForReverts({ cli, cwd, env, reverts, exec = 
     ...(cli === 'gh' ? [...shas].slice(0, MAX_PR_SHA_LOOKUPS).map((sha) => (
       ['pr', 'list', '--state', 'merged', '--limit', '5', '--search', sha, '--json', PR_JSON_FIELDS])) : []),
   ];
-  const results = await Promise.all(lookups.map((args) => exec(cli, args, { cwd, env })));
+  const results = await Promise.all(lookups.map((args) => exec(cli, [...args, ...(cli === 'gh' && repoSpec ? ['--repo', repoSpec] : [])], { cwd, env })));
   const byNumber = new Map();
   let failed = false;
   results.forEach((result) => {
@@ -185,10 +185,13 @@ async function readSnapshot(app, forge, now, deps, previous) {
   const windowDays = LANE_HEALTH_WINDOW_DAYS;
   const refileDays = LANE_REFILE_WINDOW_DAYS;
   const from = now - windowDays * DAY_MS;
-  const forgeOptions = { cli: forge.cli, cwd: app.repoPath, env: forge.env };
+  const forgeOptions = { cli: forge.cli, cwd: app.repoPath, env: forge.env, repoSpec: forge.repoSpec };
   // `deps.exec` / `deps.runGit` replace the forge CLI and git spawns.
   const exec = deps.exec || runForgeCli;
   const readReverts = async () => {
+    // The fork checkout may be on a runtime branch or behind upstream. Its
+    // unverified local HEAD is not evidence about the upstream's revert history.
+    if (forge.contributionTarget) return { commits: null, pullRequests: { ok: true, items: [] } };
     const allCommits = await listRevertCommitsSince(app.repoPath, from, { runGit: deps.runGit || execGit });
     const revertCommits = allCommits && allCommits.filter((commit) => REVERT_SUBJECT.test(commit.subject));
     // Pull requests matter only to revert detection: with no revert commit (or an
@@ -253,7 +256,14 @@ export async function collectLaneHealth(app, options = {}) {
   if (!app?.repoPath) return { ok: false, reason: 'forge-unavailable' };
   const lane = taskType && auditDomainFor(taskType);
   if (taskType && !auditLanes().some(item => item.id === lane)) return { ok: false, reason: 'not-an-audit-lane' };
-  const file = laneHealthFile(app);
+  const resolveForge = () => Object.hasOwn(options, 'forge') ? options.forge : resolveForgeContext(app, {
+    resolveTracker: resolveAppWorkTracker, resolveTokenEnv: resolveForgeTokenEnv, environment: process.env, ...deps,
+  }).catch(() => null);
+  // Upstream snapshots must bind to the freshly verified repository identity,
+  // never the fork's old cache or a different upstream with reused issue numbers.
+  const upstreamForge = app.contributionMode === 'upstream' ? await resolveForge() : null;
+  if (app.contributionMode === 'upstream' && (!upstreamForge?.repoSpec || upstreamForge.contributionTarget?.upstreamRepo !== upstreamForge.repoSpec)) return { ok: false, reason: 'forge-unavailable' };
+  const file = laneHealthFile(app, upstreamForge?.contributionTarget);
   const hit = await loadLaneHealth(file);
   const age = now - Date.parse(hit?.fetchedAt);
   const usable = age >= 0 && age < LANE_HEALTH_WINDOW_DAYS * DAY_MS;
@@ -261,9 +271,7 @@ export async function collectLaneHealth(app, options = {}) {
   if (usable && age < CACHE_TTL_MS && !refresh && !pending) return report(hit, now, lane);
   if (!pending) {
     const run = async () => {
-      const forge = Object.hasOwn(options, 'forge') ? options.forge : await resolveForgeContext(app, {
-        resolveTracker: resolveAppWorkTracker, resolveTokenEnv: resolveForgeTokenEnv, environment: process.env, ...deps,
-      }).catch(() => null);
+      const forge = upstreamForge || await resolveForge();
       if (!forge) return { ok: false, reason: 'forge-unavailable' };
       const result = await readSnapshot(app, forge, now, deps, usable && !hit.truncated ? hit : null);
       if (!result.ok) {

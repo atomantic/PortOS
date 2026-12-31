@@ -51,7 +51,7 @@ vi.mock('../../lib/workTracker.js', async (importActual) => ({
 }));
 const qualityTarget = vi.hoisted(() => ({
   origin: { repositoryId: 10, repoSpec: 'github.com/fork/widget', branch: 'runtime' },
-  upstream: { repositoryId: 20, repoSpec: 'github.com/upstream/widget', branch: 'main', forge: 'github' },
+  upstream: { repositoryId: 20, repoSpec: 'github.com/upstream/widget', branch: 'main', forge: 'github', apiHost: 'github.com' },
 }));
 vi.mock('../managedAppRepositories.js', () => ({ resolveAppContributionTarget: vi.fn(async () => qualityTarget) }));
 vi.mock('../perpetualWork.js', async (importActual) => ({
@@ -82,10 +82,26 @@ vi.mock('../taskTypeHooks.js', async (importActual) => ({
   ...(await importActual()),
   getTaskInputHook: vi.fn(() => null),
 }));
-vi.mock('../taskDataInputs.js', () => ({
-  resolveTaskDataInputs: vi.fn(async () => ({ inputs: [] })),
-  appendTaskDataInputs: vi.fn((desc) => desc),
+const preloadExec = vi.hoisted(() => vi.fn());
+// Exercise the real preload and lane calculation at the dispatch boundary,
+// substituting only forge I/O and the regenerable cache.
+vi.mock('../appLaneHealthStore.js', () => ({
+  laneHealthFile: vi.fn(() => 'synthetic-lane-cache'), loadLaneHealth: vi.fn(async () => null), saveLaneHealth: vi.fn(async () => {}),
 }));
+vi.mock('../taskDataInputs.js', async original => {
+  const actual = await original();
+  return {
+    ...actual,
+    resolveTaskDataInputs: vi.fn((ids, options) => actual.resolveTaskDataInputs(ids, {
+      ...options, dependencies: {
+        resolveTokenEnv: async () => ({}),
+        listIssues: options => actual.listForgeOpenIssues({ ...options, exec: preloadExec }),
+        listPullRequests: options => actual.listForgePullRequests({ ...options, exec: preloadExec }),
+        exec: preloadExec,
+      },
+    })),
+  };
+});
 vi.mock('./cosEvents.js', () => ({ cosEvents: { emit: vi.fn(), on: vi.fn() }, emitLog: vi.fn() }));
 vi.mock('../preflightTaskCard.js', () => ({
   recordPreflightOutcome: vi.fn(async () => {}),
@@ -171,7 +187,16 @@ it('defers automatic Stitch input checks without recording a fake execution, whi
 });
 describe('scheduled and Run Now quality audit routing', () => {
   it.each([[true, false], [false, false], [true, true], [false, true]])('pins upstream tracker, preserves audit mode (fileIssues=%s, onDemand=%s)', async (fileIssues, onDemand) => {
-    state.interval = { type: 'daily', enabled: true, taskMetadata: { fileIssues, openPR: !fileIssues, useWorktree: !fileIssues } };
+    state.interval = { type: 'daily', enabled: true, taskMetadata: { fileIssues, openPR: !fileIssues, useWorktree: !fileIssues },
+      dataInputs: ['open-issues', 'open-pull-requests', 'lane-health'] };
+    preloadExec.mockImplementation(async (cli, args) => {
+      if (cli !== 'gh' || !args.includes('--repo') || args[args.indexOf('--repo') + 1] !== 'github.com/upstream/widget') {
+        return { code: -1, stdout: '', stderr: 'repository has disabled issues' };
+      }
+      return { code: 0, stdout: JSON.stringify(args[0] === 'issue' ? [
+        { number: 42, title: 'Existing upstream finding', state: 'OPEN', labels: ['security'], createdAt: new Date().toISOString() },
+      ] : [{ number: 23, title: 'Existing upstream fix', url: 'https://github.com/upstream/widget/pull/23' }]) };
+    });
     const app = { ...APP, contributionMode: 'upstream' };
     const result = await prepareManagedAppImprovementTask('security', app, COS_STATE, { skipPreconditions: true, onDemand });
     expect(result.skip).toBeNull();
@@ -182,6 +207,13 @@ describe('scheduled and Run Now quality audit routing', () => {
     expect(result.task.description).toContain('gh issue list/view/create with explicit --repo github.com/upstream/widget');
     expect(result.task.description).toContain('Check existing open issues before creating a new one');
     expect(result.task.description).toContain('without falling back to the fork');
+    expect(result.task.description).toContain('<portos-task-data>');
+    expect(result.task.description).toContain('#42 Existing upstream finding');
+    expect(result.task.description).toContain('#23 Existing upstream fix');
+    expect(result.task.description).toMatch(/This lane .*: filed 1, completed 0, not planned 0, open 1/);
+    expect(result.task.description).not.toContain('repository has disabled issues');
+    expect(preloadExec).toHaveBeenCalledTimes(3);
+    expect(preloadExec.mock.calls.every(([, args]) => args.includes('github.com/upstream/widget'))).toBe(true);
   });
 });
 describe('scheduled claim-work pre-selection and server provisioning', () => {
