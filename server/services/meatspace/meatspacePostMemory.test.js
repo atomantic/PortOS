@@ -3858,6 +3858,24 @@ describe('causal memory cutoff and recall truncation helpers', () => {
     expect(result.historicalStatus).toBeNull();
   });
 
+  it('does not flag untouched built-in seeds with static createdAt === updatedAt as post-cutoff-mutated on earlier dates', () => {
+    const earlierDate = new Date('2026-03-02T20:00:00.000Z');
+    const untouchedSeed = {
+      id: 'elements-song',
+      builtin: true,
+      createdAt: '2026-03-08T00:00:00.000Z',
+      updatedAt: '2026-03-08T00:00:00.000Z',
+      mastery: { overallPct: 0, chunks: {}, elements: {}, retention: { status: 'learning' } },
+    };
+    expect(hasMemoryItemPostCutoffMutation(untouchedSeed, earlierDate)).toBe(false);
+
+    const practicedBuiltin = {
+      ...untouchedSeed,
+      updatedAt: '2026-03-05T12:00:00.000Z',
+    };
+    expect(hasMemoryItemPostCutoffMutation(practicedBuiltin, earlierDate)).toBe(true);
+  });
+
   it('detects post-cutoff mutations across updatedAt, schedule, retention, recallChecks, and stat timestamps while ignoring future scheduled dates', () => {
     const clean = {
       id: 'clean',

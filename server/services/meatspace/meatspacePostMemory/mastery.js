@@ -451,7 +451,12 @@ function hasPostCutoffStatMutation(bucket, nowMs) {
 export function hasMemoryItemPostCutoffMutation(item, now = new Date()) {
   if (!item || typeof item !== 'object') return false;
   const nowMs = now.getTime();
-  if (isAfterMs(item.updatedAt, nowMs)) return true;
+  // Built-in seeds (e.g. elements-song) carry a static seed `createdAt === updatedAt`
+  // timestamp; an untouched built-in item has not been mutated after `now`.
+  const isUntouchedBuiltinSeed = Boolean(
+    item.builtin && typeof item.createdAt === 'string' && item.updatedAt === item.createdAt,
+  );
+  if (!isUntouchedBuiltinSeed && isAfterMs(item.updatedAt, nowMs)) return true;
   if (isAfterMs(item.schedule?.lastReviewed, nowMs)) return true;
   const retention = item.mastery?.retention;
   if (
