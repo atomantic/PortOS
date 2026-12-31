@@ -309,17 +309,17 @@ describe.each(['windows', 'linux'])('ACE-Step %s Install/Repair', (target) => {
     expect(lock).not.toMatch(/git\+|^[\w.-]+\s*@/m);
     expect(lock).not.toMatch(/^peft==/m);
     const omitted = [
-      'annotated-types', 'audioread', 'blis', 'catalogue', 'cloudpathlib', 'cloudpickle',
+      'annotated-types', 'audioread', 'blis', 'catalogue', 'cffi', 'cloudpathlib', 'cloudpickle',
       'confection', 'cymem', 'decorator', 'httpcore', 'httpx', 'joblib',
       'lazy-loader', 'librosa', 'llvmlite', 'loguru', 'msgpack', 'murmurhash',
-      'narwhals', 'numba', 'platformdirs', 'pooch', 'preshed', 'pydantic',
-      'pydantic-core', 'scikit-learn', 'scipy', 'smart-open', 'soxr', 'spacy',
-      'spacy-legacy', 'spacy-loggers', 'srsly', 'thinc', 'threadpoolctl', 'torchvision',
+      'narwhals', 'numba', 'platformdirs', 'pooch', 'preshed', 'pycparser', 'pydantic',
+      'pydantic-core', 'scikit-learn', 'scipy', 'smart-open', 'soundfile', 'soxr', 'spacy',
+      'spacy-legacy', 'spacy-loggers', 'srsly', 'thinc', 'threadpoolctl', 'torchaudio', 'torchvision',
       'typing-inspection', 'wasabi', 'weasel', 'win32-setctime', 'wrapt',
     ];
     const names = requirements.map(line => line.split('==')[0]);
     for (const pkg of omitted) expect(names).not.toContain(pkg);
-    for (const pkg of ['spacy', 'librosa', 'torchvision', 'loguru']) {
+    for (const pkg of ['spacy', 'librosa', 'torchaudio', 'torchvision', 'loguru', 'soundfile']) {
       expect(directInput).not.toMatch(new RegExp('^' + pkg + '(?:==|>=)', 'm'));
     }
     expect(lock).toMatch(/^setuptools==/m);

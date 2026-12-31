@@ -4,9 +4,10 @@
 #
 # The acestep package itself is not in the lock: the installer checks out
 # ace-step/ACE-Step at ACESTEP_PIN and installs it with --no-deps, as on Apple
-# Silicon. CUDA uses the cu126 torch build and retains torchaudio. The
-# scripts/ml/_acestep_shims.py module supplies the omitted spacy, librosa,
-# torchvision and loguru imports in the inference path.
+# Silicon. CUDA uses the cu126 torch build and omits torchaudio and soundfile:
+# scripts/ml/_acestep_shims.py and scripts/ml/_acestep_audio.py supply the
+# omitted spacy, librosa, torchaudio (Resample/MelScale), torchvision and
+# loguru imports in the inference path, and generate_acestep.py writes the WAV.
 # docopt and unidic-lite publish only source distributions; the installer
 # allows building exactly those two (both pure Python), still hash-verified.
 # Inference only: scripts/ml/generate_acestep.py runs ACEStepPipeline. Training-only
@@ -14,7 +15,6 @@
 # not imported by the pipeline at ACESTEP_PIN. Click is not a direct inference
 # dependency; it remains transitive. Re-check the import graph when bumping the pin.
 torch==2.14.1+cu126
-torchaudio==2.11.1
 accelerate==1.15.0
 diffusers==0.42.1
 transformers==5.22.2
@@ -22,7 +22,6 @@ huggingface-hub[hf_xet]==2.4.0
 sentencepiece==0.2.3
 numpy==2.4.6
 pypinyin==0.55.0
-soundfile>=0.13.1
 tqdm>=4.67.1
 py3langid==0.3.0
 hangul-romanize==0.1.0
