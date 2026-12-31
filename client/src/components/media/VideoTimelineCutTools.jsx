@@ -7,19 +7,20 @@
 
 import { useId, useMemo, useRef, useState } from 'react';
 import { clamp } from '../../lib/formatters';
-import { segmentName, timelineFps } from '../../lib/videoTimelineModel';
+import { segmentDuration, segmentName, timelineFps } from '../../lib/videoTimelineModel';
 import { cutEditBasis, planCutEdit } from '../../lib/videoTimelineCutEdits';
 import { playLanes } from '../../lib/videoTimelineSourceEdit.js';
 import { clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { edgeSourceSec } from '../../../../server/lib/video/videoTimelineCutFrames.js';
+import { timelineFrameBoundaries } from '../../../../server/lib/video/videoTimelineSourceSpans.js';
 import VideoTimelineEdgePicture from './VideoTimelineEdgePicture';
 
 const signed = (frames) => (frames > 0 ? `+${frames}` : String(frames));
 const BUTTON = 'port-btn port-btn-secondary text-xs pointer-coarse:min-h-11 pointer-coarse:min-w-11 aria-disabled:opacity-40 aria-disabled:cursor-not-allowed';
 
 // One picture of the planned edit, at the source time the render reads there.
-function EdgePicture({ label, segment, edge, fps, meta }) {
-  const sec = segment.type === 'still' ? null : edgeSourceSec(segment, edge, fps);
+function EdgePicture({ label, segment, edge, frames, fps, meta }) {
+  const sec = segment.type === 'still' ? null : edgeSourceSec(segment, edge, fps, frames);
   return (
     <figure className="min-w-0 space-y-0.5">
       <VideoTimelineEdgePicture segment={segment} clip={meta} sourceSec={sec} label={label} />
@@ -156,22 +157,25 @@ export default function VideoTimelineCutTools({ segments, segmentKey, metaFor, i
   if (active) {
     const typed = Number(text);
     const plan = planFor(played, active, Number.isInteger(typed) ? typed : 0);
-    const shown = (index) => plan.changes?.[index] ?? played[index];
+    const fps = timelineFps(played, metaFor);
+    const lane = played.map((segment, index) => plan.changes?.[index] ?? segment);
+    const bounds = timelineFrameBoundaries(lane.map(segmentDuration), fps);
+    const picture = (label, index, edge) => ({ label, segment: lane[index], edge, frames: bounds[index + 1] - bounds[index] });
     let pictures = [];
     if (active.kind === 'slip' && played[plan.index]?.type === 'clip') {
       pictures = [
-        { label: 'First picture', segment: shown(plan.index), edge: 'first' },
-        { label: 'Last picture', segment: shown(plan.index), edge: 'last' },
+        picture('First picture', plan.index, 'first'),
+        picture('Last picture', plan.index, 'last'),
       ];
     } else if (active.kind === 'roll' && played[plan.index] && played[plan.index + 1]) {
       pictures = [
-        { label: 'Before the cut', segment: shown(plan.index), edge: 'last' },
-        { label: 'After the cut', segment: shown(plan.index + 1), edge: 'first' },
+        picture('Before the cut', plan.index, 'last'),
+        picture('After the cut', plan.index + 1, 'first'),
       ];
     }
     panel = (
       <CutEditPanel
-        title={active.label} kind={active.kind} plan={plan} fps={timelineFps(played, metaFor)} text={text} setText={setText}
+        title={active.label} kind={active.kind} plan={plan} fps={fps} text={text} setText={setText}
         stale={cutEditBasis(segments, metaFor) !== open.basis} onRestart={() => start(active.id)} onApply={apply} onCancel={close}
         pictures={pictures} segment={played[selected]} metaFor={metaFor}
       />

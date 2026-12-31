@@ -42,6 +42,10 @@ const lane = (segments, extra = {}) => ({
   ...extra,
 });
 
+// How a segment is fitted to its `frames` on the timeline's grid: at most a rounding pad, then exactly that long.
+const fitPicture = (frames, pad = 2) => `tpad=stop_mode=clone:stop=${pad},trim=end_frame=${frames}`;
+const fitSound = (samples) => `apad=whole_len=${samples},atrim=end_sample=${samples}`;
+
 const fit768 = "scale='max(2,round(min(768,512*dar)/2)*2)':'max(2,round(min(512,768/dar)/2)*2)',pad=768:512:(ow-iw)/2:(oh-ih)/2,setsar=1";
 const fit1024 = "scale='max(2,round(min(1024,576*dar)/2)*2)':'max(2,round(min(576,1024/dar)/2)*2)',pad=1024:576:(ow-iw)/2:(oh-ih)/2,setsar=1";
 
@@ -75,7 +79,7 @@ describe('buildFfmpegArgs', () => {
     const { args } = buildFfmpegArgs(lane([baseClip({ mirror: true }), baseClip({ index: 1 })]), '/out.mp4');
     const filter = args[args.indexOf('-filter_complex') + 1];
     expect(filter).toContain(`[0:v]hflip,${fit768}`);
-    expect(filter).toContain(`[1:v]${fit768},format=yuv420p,fps=24,trim=start=0:end=4,setpts=PTS-STARTPTS[v1]`);
+    expect(filter).toContain(`[1:v]${fit768},format=yuv420p,fps=24,trim=start=0:end=4,setpts=PTS-STARTPTS,${fitPicture(96)}[v1]`);
     expect(filter.match(/hflip/g)).toHaveLength(1);
   });
 
@@ -99,7 +103,7 @@ describe('buildFfmpegArgs', () => {
     // is normalized to match the real-audio sample-format/layout so concat
     // accepts both branches.
     expect(filter).toContain(`[0:v]${fit768}`);
-    expect(filter).toContain('[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0]');
+    expect(filter).toContain(`[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS,${fitSound(144000)}[a0]`);
     // Clip 1's video uses input 2; its audio uses input 2 (real audio)
     expect(filter).toContain(`[2:v]${fit768}`);
     expect(filter).toContain('[2:a]aresample=48000');
@@ -199,7 +203,7 @@ describe('buildFfmpegArgs — stills in the video lane', () => {
     expect(filter).toContain('format=yuv420p');
     expect(filter).toContain('trim=start=0:end=3');
     // A still has no audio of its own — it gets the silent stub.
-    expect(filter).toContain('[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[a1]');
+    expect(filter).toContain(`[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS,${fitSound(144000)}[a1]`);
     expect(filter).toContain('[v0][a0][v1][a1]concat=n=2:v=1:a=1[outv][outa]');
   });
 
@@ -219,8 +223,8 @@ describe('buildFfmpegArgs — fades', () => {
     }, '/out.mp4').args);
 
     // setpts rebases the segment to t=0, so the fades are relative to that.
-    expect(filter).toContain('setpts=PTS-STARTPTS,fade=t=in:st=0:d=0.5,fade=t=out:st=3:d=1[v0]');
-    expect(filter).toContain('asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.5,afade=t=out:st=3:d=1[a0]');
+    expect(filter).toContain(`setpts=PTS-STARTPTS,${fitPicture(96)},fade=t=in:st=0:d=0.5,fade=t=out:st=3:d=1[v0]`);
+    expect(filter).toContain(`asetpts=PTS-STARTPTS,${fitSound(192000)},afade=t=in:st=0:d=0.5,afade=t=out:st=3:d=1[a0]`);
   });
 
   it('omits fade filters entirely when both fades are zero', () => {
@@ -239,8 +243,16 @@ describe('buildFfmpegArgs — fades', () => {
     const filter = filterOf(buildFfmpegArgs({
       segments: [baseClip({ hasAudio: false, fadeInSec: 1, fadeOutSec: 1, volume: 0.2 })], clipVolume: 0.5,
     }, '/out.mp4').args);
-    expect(filter).toContain('[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0]');
+    expect(filter).toContain(`[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS,${fitSound(192000)}[a0]`);
     expect(filter).not.toContain('afade=');
+  });
+
+  it('gives a muted clip the same silent stub instead of its own sound', () => {
+    for (const muted of [{ segments: [baseClip({ volume: 0, speedFps: -8, duration: 6 })] }, { segments: [baseClip()], clipVolume: 0 }]) {
+      const { args } = buildFfmpegArgs(muted, '/out.mp4');
+      expect(args).toContain('anullsrc=channel_layout=stereo:sample_rate=48000');
+      expect(filterOf(args)).not.toMatch(/\[0:a\]|atempo/);
+    }
   });
 });
 
@@ -413,8 +425,9 @@ describe('buildFfmpegArgs — combined lanes and input indexing', () => {
       segments: [baseClip({ inSec: 0.1, outSec: 0.3, duration: 0.2, fadeOutSec: 0.1 })],
     }, '/out.mp4').args);
     // 0.3 - 0.1 === 0.19999999999999998 in IEEE 754.
-    expect(filter).toContain('fade=t=out:st=0.1:d=0.1');
-    expect(filter).not.toContain('0.19999');
+    // The fade ends with the segment's five frames.
+    expect(filter).toContain('trim=start=0.1:end=0.3');
+    expect(filter).toContain('fade=t=out:st=0.108333:d=0.1');
   });
 });
 
@@ -480,18 +493,18 @@ describe('buildFfmpegArgs — an overlay clamped by the timeline end', () => {
     const { args, totalDuration } = buildFfmpegArgs(lane([held, baseClip({ index: 1, videoPath: '/tmp/clip-2.mp4' })]), '/out.mp4');
     const filter = args[args.indexOf('-filter_complex') + 1];
     expect(totalDuration).toBe(8.5);
-    expect(filter).toContain('trim=start=0:end=4,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=0.5[v0]');
-    expect(filter).toContain('atrim=start=0:end=4,asetpts=PTS-STARTPTS,apad=pad_dur=0.5[a0]');
-    // The second clip has no hold, so its chain has neither filter.
+    expect(filter).toContain(`trim=start=0:end=4,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=0.5,${fitPicture(108)}[v0]`);
+    expect(filter).toContain(`atrim=start=0:end=4,asetpts=PTS-STARTPTS,${fitSound(216000)}[a0]`);
+    // The second clip has no hold, so its picture gets the rounding pad alone.
     const second = filter.split(';').filter(part => part.endsWith('[v1]') || part.endsWith('[a1]')).join(';');
-    expect(second).not.toMatch(/tpad|apad/);
+    expect(second).not.toContain('stop_duration');
   });
 
   it('fades out at the end of the held span and sizes a silent stub to it', () => {
     const held = baseClip({ hasAudio: false, outSec: 4, holdSec: 1, duration: 5, fadeOutSec: 1 });
     const { args } = buildFfmpegArgs(lane([held]), '/out.mp4');
     const filter = args[args.indexOf('-filter_complex') + 1];
-    expect(filter).toContain('tpad=stop_mode=clone:stop_duration=1,fade=t=out:st=4:d=1');
+    expect(filter).toContain(`tpad=stop_mode=clone:stop_duration=1,${fitPicture(120)},fade=t=out:st=4:d=1`);
     expect(args.join(' ')).toContain('-t 5 -i anullsrc');
   });
 
@@ -499,8 +512,8 @@ describe('buildFfmpegArgs — an overlay clamped by the timeline end', () => {
     const timed = baseClip({ outSec: 6, speedFps: 12, reverse: true, duration: 4 });
     const { args } = buildFfmpegArgs(lane([timed]), '/out.mp4');
     const filter = args[args.indexOf('-filter_complex') + 1];
-    expect(filter).toContain('trim=start=0:end=6,setpts=PTS-STARTPTS,reverse,setpts=PTS/1.5,fps=24[v0]');
-    expect(filter).toContain('atrim=start=0:end=6,asetpts=PTS-STARTPTS,areverse,atempo=1.5[a0]');
+    expect(filter).toContain(`trim=start=0:end=6,setpts=PTS-STARTPTS,reverse,setpts=PTS/1.5,fps=24,${fitPicture(96, 3)}[v0]`);
+    expect(filter).toContain(`atrim=start=0:end=6,asetpts=PTS-STARTPTS,areverse,atempo=1.5,${fitSound(192000)}[a0]`);
   });
 });
 

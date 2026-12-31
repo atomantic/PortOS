@@ -4,6 +4,7 @@ import { filmChapterCutPlan } from './filmChapterCut.js';
 import { planTimelineFinish } from '../videoTimeline/finish.js';
 import { moveFilmTakeFirst } from '../../lib/film/filmScript.js';
 import { filmLookPreset } from '../../lib/film/filmLook.js';
+import { timelineFrameBoundaries } from '../../lib/video/videoTimelineSourceSpans.js';
 import { timelineFinishingSchema, updateBodySchema } from '../../lib/video/videoTimelineValidation.js';
 
 const body = [
@@ -167,6 +168,11 @@ it('refuses a held shot whose clip start leaves nothing of the take or whose sho
     .toThrow(/more than the 30 s a hold can cover/);
 });
 
+// The cut effects of a prepared lane, on the frames a 24 fps render cuts at.
+const finishPlan = (segments) => planTimelineFinish(segments, {
+  bounds: timelineFrameBoundaries(segments.map((segment) => segment.durationSec ?? segment.outSec - segment.inSec), 24), fps: 24, width: 320, height: 180,
+});
+
 it('carries a shot\'s cut effect, cut glitches and glitches onto its segment, so a moved shot moves its glitch frame', () => {
   const glitch = { atSec: 1, style: 'shutter' };
   const fade = { style: 'fade-black', enabled: true, overlapSec: 0.5 };
@@ -180,8 +186,8 @@ it('carries a shot\'s cut effect, cut glitches and glitches onto its segment, so
 it('paints a prepared shot\'s glitch one second into the shot, and the frame moves when the shot is reordered', () => {
   const finishing = { revision: 'f5', shots: { street: { glitches: [{ atSec: 1, style: 'shutter' }] } } };
   const cut = filmChapterCutPlan({ ...work, drafts: [{ ...draft, finishing }] }, body, { ...snapshot, target: 'film' }, history);
-  const lane = cut.segments.map((segment) => ({ ...segment, duration: segment.type === 'still' ? segment.durationSec : segment.outSec - segment.inSec }));
-  const glitchFrame = (segments) => Number(planTimelineFinish(segments, { fps: 24, width: 64, height: 36 }).filters.join(',').match(/between\(n,(\d+),/)?.[1]);
+  const lane = cut.segments;
+  const glitchFrame = (segments) => Number(finishPlan(segments).filters.join(',').match(/between\(n,(\d+),/)?.[1]);
   // A 3 s still, then one second into the street shot: frame 96. Reordered, one second into the cut: frame 24.
   expect(glitchFrame(lane)).toBe(96);
   expect(glitchFrame([lane[1], lane[0]])).toBe(24);
@@ -200,10 +206,9 @@ it('keeps both wipe choices through a timeline edit and plays the outgoing choic
   const { segments } = filmChapterCutPlan(finished, body, { ...snapshot, target: 'film' }, history);
   const saved = updateBodySchema.parse({ segments }).segments;
   expect(saved).toMatchObject([{ type: 'still', wipeOut }, { type: 'clip', wipeIn }]);
-  const plan = (lane) => planTimelineFinish(lane, { fps: 24, width: 320, height: 180 });
   const [room, street] = saved;
-  expect(plan([{ ...room, duration: 3 }, street]).wipes).toMatchObject([{ style: 'sync-roll', frames: 18, cutFrame: 72 }]);
-  expect(plan([street]).wipes).toBeUndefined();
+  expect(finishPlan([room, street]).wipes).toMatchObject([{ style: 'sync-roll', frames: 18, cutFrame: 72 }]);
+  expect(finishPlan([street]).wipes).toBeUndefined();
   expect(() => updateBodySchema.parse({ segments: [{ ...street, wipeIn: { ...wipeIn, lengthSec: 4 } }] })).toThrow();
 });
 

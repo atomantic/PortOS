@@ -590,22 +590,22 @@ export function summarizeProject(project) {
  * The `{ filmLook, scenes }` shape the film-look pass reads, built from the
  * RESOLVED video lane so each segment's own look sits on that segment's current
  * start/end — trims, reorders and deletes move the looks with their pictures.
+ * `cutSecs` is where the render cuts, on whole frames: the lane's start, then each
+ * segment's end. The pass starts a look on the first frame at or after its time, so
+ * an unrounded one could miss its own first frame.
  * A project with no segment looks (saved before they existed, or never graded
  * per shot) keeps its stored `finishing.scenes` windows untouched.
  */
-export function timelineFinishing(project, resolvedSegments) {
+export function timelineFinishing(project, resolvedSegments, cutSecs) {
   const finishing = project?.finishing ?? null;
   const stored = project?.segments || [];
   if (!stored.some((segment) => segment.filmLook || segment.textEffect)) return finishing;
-  let cursor = 0;
   const scenes = [];
-  for (const resolved of resolvedSegments) {
-    const startSec = cursor;
-    cursor += resolved.duration;
+  for (const [at, resolved] of resolvedSegments.entries()) {
     // `index` points back at the stored segment this resolved entry came from.
     const { filmLook, textEffect } = stored[resolved.index] ?? {};
-    if ((filmLook || textEffect) && resolved.duration > 0) {
-      scenes.push({ startSec, endSec: cursor, ...(filmLook ? { filmLook } : {}), ...(textEffect ? { textEffect } : {}) });
+    if (filmLook || textEffect) {
+      scenes.push({ startSec: cutSecs[at], endSec: cutSecs[at + 1], ...(filmLook ? { filmLook } : {}), ...(textEffect ? { textEffect } : {}) });
     }
   }
   return { filmLook: isFilmLookNeutral(finishing?.filmLook) ? null : finishing.filmLook, scenes };
