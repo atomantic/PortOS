@@ -366,6 +366,23 @@ function loadedModelInventory({ ollamaLoaded, lmStudioLoaded }) {
   ];
 }
 
+/**
+ * Loaded LM Studio models as `{ models, error }`, or null when the read failed.
+ * Reuses the catalog's `/api/v0/models` entries and asks again only when they
+ * cannot say what is resident.
+ */
+async function readLmStudioResidency(probe, catalog) {
+  const [available, models] = await Promise.all([probe, catalog]);
+  if (available === false) return { models: [], error: 'LM Studio is unavailable' };
+  if (models && lmStudioManager.getLastListError() == null
+    && models.every((model) => typeof model?.id === 'string' && typeof model.state === 'string')) {
+    return { models: models.filter((model) => model.state === 'loaded'), error: null };
+  }
+  return lmStudioManager.getLoadedModels(true)
+    .then((loaded) => ({ models: loaded, error: lmStudioManager.getLastLoadedModelsError() }))
+    .catch(() => null);
+}
+
 // Remember transitions across report/cache refreshes without logging private errors.
 let agentCensusUnavailable = false;
 
@@ -424,6 +441,13 @@ export async function buildSystemResourceReport() {
     join(PATHS.root, 'server', 'node_modules'),
   ];
 
+  // One availability probe per local daemon; everything below waits on or joins it.
+  const ollamaProbe = ollamaManager.checkOllamaAvailable(true).catch(() => null);
+  const lmStudioProbe = lmStudioManager.checkLMStudioAvailable(true).catch(() => null);
+  // Started in the same tick as the probe above, so its own forced check joins that request.
+  const lmStudioCatalog = lmStudioManager.getAvailableModels(true).catch(() => null);
+  const lmStudioDisk = lmStudioManager.listStoredModels().catch(() => null);
+
   const [
     diskStats,
     dataDiskStats,
@@ -439,7 +463,7 @@ export async function buildSystemResourceReport() {
     lmStudioAvailable,
     lmStudioModels,
     lmStudioStored,
-    lmStudioLoaded,
+    lmStudioResidency,
     lmStudioBytes,
     settings,
     npmCacheBytes,
@@ -459,15 +483,21 @@ export async function buildSystemResourceReport() {
     listHfModelStorage({ strict: true }).catch(() => null),
     listLoraStorage({ strict: true }).catch(() => null),
     Promise.all(MODEL_STORES.map(({ backend }) => listModelStore(backend).catch(() => null))),
-    ollamaManager.getStatus(true).catch(() => null),
+    ollamaProbe.then(async (available) => available == null ? null : {
+      available,
+      models: available ? await ollamaManager.getInstalledModels(true) : [],
+    }).catch(() => null),
     import('./ollamaDiskImport.js').then(({ listStoredModels }) => listStoredModels()).catch(() => null),
-    ollamaManager.getLoadedModels().catch(() => null),
+    ollamaProbe.then(() => ollamaManager.getLoadedModels()).catch(() => null),
     measureFolder(ollamaManager.getModelsDir()).catch(() => null),
-    lmStudioManager.checkLMStudioAvailable(true).catch(() => null),
-    lmStudioManager.getAvailableModels(true).catch(() => null),
-    lmStudioManager.listStoredModels().catch(() => null),
-    lmStudioManager.getLoadedModels(true).catch(() => null),
-    lmStudioManager.getModelsDir().then(measureFolder).catch(() => null),
+    lmStudioProbe,
+    lmStudioCatalog,
+    lmStudioDisk,
+    readLmStudioResidency(lmStudioProbe, lmStudioCatalog),
+    // The listing already sized every model folder; walk the root only when it failed.
+    lmStudioDisk.then((stored) => stored
+      ? sumBytes(stored.map((model) => model.size))
+      : lmStudioManager.getModelsDir().then(measureFolder)).catch(() => null),
     getSettings().catch(() => null),
     dirSize(npmCachePath, { strict: true }).catch(() => null),
     Promise.all(dependencyPaths.map((path) => dirSize(path, { strict: true }).catch(() => null))),
@@ -499,9 +529,8 @@ export async function buildSystemResourceReport() {
   const ollamaResidencyError = ollamaLoaded == null
     ? 'Ollama residency probe failed'
     : ollamaManager.getLastLoadedModelsError();
-  const lmStudioResidencyError = lmStudioLoaded == null
-    ? 'LM Studio residency probe failed'
-    : lmStudioManager.getLastLoadedModelsError();
+  const lmStudioLoaded = lmStudioResidency?.models ?? null;
+  const lmStudioResidencyError = lmStudioResidency ? lmStudioResidency.error : 'LM Studio residency probe failed';
   const lmStudioListError = lmStudioModels == null
     ? 'LM Studio model inventory failed'
     : lmStudioManager.getLastListError();

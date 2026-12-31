@@ -32,7 +32,7 @@ vi.mock('./mediaModelStorage.js', () => ({ listHfModelStorage: async () => null,
 vi.mock('./modelStoreStorage.js', () => ({ listModelStore: async () => null }));
 vi.mock('./ollamaDiskImport.js', () => ({ listStoredModels: async () => null }));
 vi.mock('./ollamaManager.js', () => ({
-  getStatus: async () => null, getLoadedModels: async () => null, getModelsDir: () => tempRoot, getLastLoadedModelsError: () => null,
+  checkOllamaAvailable: async () => null, getLoadedModels: async () => null, getModelsDir: () => tempRoot, getLastLoadedModelsError: () => null,
 }));
 vi.mock('./lmStudioManager.js', () => ({
   checkLMStudioAvailable: async () => null, getAvailableModels: async () => null, listStoredModels: async () => null,
