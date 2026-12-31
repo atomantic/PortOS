@@ -9,6 +9,7 @@ import { mapHealthValidationErrors } from './mapHealthValidationErrors.js';
  */
 export function useHealthEntryForm({
   initialForm,
+  validate,
   onSave,
   onSuccess,
   fallbackError = 'Failed to save entry',
@@ -41,6 +42,11 @@ export function useHealthEntryForm({
     if (savingRef.current) return;
     setFieldErrors({});
     setFormError(null);
+    const validationErrors = validate?.(form);
+    if (validationErrors && Object.keys(validationErrors).length > 0) {
+      setFieldErrors(validationErrors);
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     try {

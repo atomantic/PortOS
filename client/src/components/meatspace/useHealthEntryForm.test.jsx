@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useHealthEntryForm } from './useHealthEntryForm.js';
 
 const EMPTY = { date: '', value: '' };
 
-function Harness({ onSave, onSuccess, fallbackError }) {
+function Harness({ validate, onSave, onSuccess, fallbackError }) {
   const {
     showForm, focusRef, form, setForm, saving, fieldErrors, formError,
     openForm, closeForm, handleSave,
   } = useHealthEntryForm({
     initialForm: EMPTY,
+    validate,
     onSave,
     onSuccess,
     fallbackError,
@@ -29,6 +30,7 @@ function Harness({ onSave, onSuccess, fallbackError }) {
             value={form.date}
             onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
           />
+          {fieldErrors.date && <p role="alert">{fieldErrors.date}</p>}
           <input
             aria-label="Value"
             type="text"
@@ -92,7 +94,29 @@ describe('useHealthEntryForm', () => {
     expect(onSave).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(saveBtn).toBeDisabled());
 
-    resolveSave({ id: '1' });
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
+    await act(async () => {
+      resolveSave({ id: '1' });
+    });
+    expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('blocks onSave and shows inline field errors when validate returns errors', () => {
+    const onSave = vi.fn();
+    render(
+      <Harness
+        validate={(draft) => (!draft.date ? { date: 'Date is required' } : null)}
+        onSave={onSave}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Value'), { target: { value: '123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByText('Date is required')).toBeTruthy();
+    expect(screen.getByLabelText('Value')).toHaveValue('123');
   });
 });

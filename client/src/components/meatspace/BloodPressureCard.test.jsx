@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { localDateKey } from '../../lib/formatters.js';
 
 vi.mock('../../services/apiMeatspace.js', () => ({
   getBloodPressure: vi.fn(),
@@ -120,6 +122,59 @@ describe('BloodPressureCard', () => {
 
     resolveAdd({ date: '2026-05-02', systolic: 122, diastolic: 78 });
     expect(await screen.findByText('2026-05-02')).toBeTruthy();
+  });
+
+  it('rejects cleared date on Save click without mutating or overwriting today’s existing reading', async () => {
+    const today = localDateKey();
+    getBloodPressure.mockResolvedValueOnce({
+      readings: [{ date: today, systolic: 118, diastolic: 76 }],
+    });
+    render(<BloodPressureCard />);
+
+    expect(await screen.findByText(today)).toBeTruthy();
+    expect(screen.getAllByText('118/76').length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /Add Reading/i }));
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Systolic'), { target: { value: '140' } });
+    fireEvent.change(screen.getByLabelText('Diastolic'), { target: { value: '90' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Reading/i }));
+
+    expect(addBloodPressure).not.toHaveBeenCalled();
+    expect(screen.getByText('Date is required')).toBeTruthy();
+    expect(screen.getByLabelText('Date')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Systolic')).toHaveValue(140);
+    expect(screen.getByLabelText('Diastolic')).toHaveValue(90);
+    expect(screen.getByText(today)).toBeTruthy();
+    expect(screen.getAllByText('118/76').length).toBeGreaterThan(0);
+    expect(screen.queryByText('140/90')).toBeNull();
+  });
+
+  it('rejects cleared date on Enter submission without mutating or overwriting today’s existing reading', async () => {
+    const user = userEvent.setup();
+    const today = localDateKey();
+    getBloodPressure.mockResolvedValueOnce({
+      readings: [{ date: today, systolic: 118, diastolic: 76 }],
+    });
+    render(<BloodPressureCard />);
+
+    expect(await screen.findByText(today)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: /Add Reading/i }));
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '' } });
+    const systolicInput = screen.getByLabelText('Systolic');
+    const diastolicInput = screen.getByLabelText('Diastolic');
+    await user.type(systolicInput, '140');
+    await user.type(diastolicInput, '90{Enter}');
+
+    expect(addBloodPressure).not.toHaveBeenCalled();
+    expect(screen.getByText('Date is required')).toBeTruthy();
+    expect(screen.getByLabelText('Date')).toHaveAttribute('aria-invalid', 'true');
+    expect(systolicInput).toHaveValue(140);
+    expect(diastolicInput).toHaveValue(90);
+    expect(screen.getByText(today)).toBeTruthy();
+    expect(screen.getAllByText('118/76').length).toBeGreaterThan(0);
+    expect(screen.queryByText('140/90')).toBeNull();
   });
 
   it('confirms and removes a blood pressure reading row', async () => {

@@ -43,9 +43,9 @@ export default function BloodPressureCard() {
   } = useHealthEntryForm({
     initialForm: EMPTY_FORM,
     fallbackError: 'Failed to save reading',
+    validate: (draft) => (!draft.date?.trim() ? { date: 'Date is required' } : null),
     onSave: (draft) => {
-      const payload = {};
-      if (draft.date) payload.date = draft.date;
+      const payload = { date: draft.date };
       const systolic = parseOptionalNumber(draft.systolic);
       const diastolic = parseOptionalNumber(draft.diastolic);
       if (systolic !== undefined) payload.systolic = systolic;
