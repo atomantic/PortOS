@@ -2,7 +2,7 @@ import { emitToOperatorsOn } from './socketIo.js';
 import { execFile, spawn } from '../lib/childProcess.js';
 import { userInfo } from 'node:os';
 import { mkdirSync, createReadStream, chmodSync, rmSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import { checkHealth, query, POOL_CONFIG } from '../lib/db.js';
 import { PATHS } from '../lib/fileUtils.js';
@@ -161,15 +161,37 @@ function requireCommandSuccess(result, failureMessage) {
   });
 }
 
-const runDbScript = (args, timeout) => runCmd(bashBinary, [dbScript, ...args], timeout, dbScriptEnv());
-const runCompose = (args, timeout, options) => runCmd(
-  'docker', ['compose', ...args], timeout,
-  withoutServerSecretsEnv(process.env, { keep: COMPOSE_DB_ENV }), options,
-);
+/**
+ * Let a child find the CLI `resolveDockerCli` found outside PATH: db.sh calls
+ * bare `docker`, and Docker calls credential helpers installed beside it.
+ * Append, because a leading /usr/local/bin would change which node or psql
+ * db.sh runs.
+ */
+function withDockerPath(env, dockerBin) {
+  if (!dockerBin || !isAbsolute(dockerBin)) return env;
+  const key = 'Path' in env && !('PATH' in env) ? 'Path' : 'PATH';
+  const dir = dirname(dockerBin);
+  if (env[key]?.split(delimiter).includes(dir)) return env;
+  return { ...env, [key]: [env[key], dir].filter(Boolean).join(delimiter) };
+}
+
+async function runDbScript(args, timeout) {
+  const cli = await resolveDockerCli();
+  return runCmd(bashBinary, [dbScript, ...args], timeout, withDockerPath(dbScriptEnv(), cli?.bin));
+}
+
+/** Run the discovered Docker CLI; without one, bare `docker` reports the ENOENT. */
+async function runDocker(args, timeout, { keepEnv, ...options } = {}) {
+  const bin = (await resolveDockerCli())?.bin || 'docker';
+  const env = withDockerPath(withoutServerSecretsEnv(process.env, { keep: keepEnv }), bin);
+  return runCmd(bin, args, timeout, env, options);
+}
+const runCompose = (args, timeout, options) => runDocker(['compose', ...args], timeout, { ...options, keepEnv: COMPOSE_DB_ENV });
 
 async function runDbStatus() {
-  const docker = await probeDocker(await resolveDockerCli());
-  const env = { ...dbScriptEnv(), ...(docker.installed && { PORTOS_DOCKER_READY: docker.running ? '1' : '0' }) };
+  const cli = await resolveDockerCli();
+  const docker = await probeDocker(cli);
+  const env = { ...withDockerPath(dbScriptEnv(), cli?.bin), ...(docker.installed && { PORTOS_DOCKER_READY: docker.running ? '1' : '0' }) };
   const { stdout, exitCode } = await runCmd(bashBinary, [dbScript, 'status'], 20_000, env);
   const mode = exitCode === 0 ? stdout.match(/Current mode:\s*(docker|native)\b/)?.[1] : null;
   return { stdout, mode };
@@ -183,7 +205,7 @@ function emitProgress(io, event, message) {
  * Get Docker container resource stats for portos-db.
  */
 async function getDockerStats() {
-  const result = await runCmd('docker', [
+  const result = await runDocker([
     'stats', 'portos-db', '--no-stream', '--format',
     '{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.BlockIO}}\t{{.PIDs}}'
   ], 10_000);
@@ -206,11 +228,11 @@ async function getDockerStats() {
 async function getDockerDiskUsage() {
   // Get volume name and disk usage in parallel
   const [volResult, sizeResult] = await Promise.all([
-    runCmd('docker', [
+    runDocker([
       'inspect', 'portos-db', '--format',
       '{{ range .Mounts }}{{ if eq .Destination "/var/lib/postgresql/data" }}{{ .Name }}{{ end }}{{ end }}'
     ], 5_000),
-    runCmd('docker', ['system', 'df', '-v'], 10_000)
+    runDocker(['system', 'df', '-v'], 10_000)
   ]);
   if (volResult.exitCode !== 0 || sizeResult.exitCode !== 0) return null;
   const volName = volResult.stdout.trim();
@@ -761,7 +783,7 @@ async function resolveDockerDataTarget() {
   const container = ids[0] || null;
   const redact = { redactFailureOutput: true };
   const result = container
-    ? await runCmd('docker', ['inspect', '--type', 'container', '--format', '{{json .Mounts}}', container], 15_000, undefined, redact)
+    ? await runDocker(['inspect', '--type', 'container', '--format', '{{json .Mounts}}', container], 15_000, redact)
     : await runCompose(['config', '--format', 'json'], 15_000, redact);
   requireCommandSuccess(result, 'Could not identify the Docker database data volume');
   let volume;
@@ -786,7 +808,7 @@ async function resolveDockerDataTarget() {
 
 /** Do not delete data until the captured container is provably absent. */
 async function requireDockerContainerAbsent(container) {
-  const result = await runCmd('docker', ['inspect', '--type', 'container', '--format', '{{.Id}}', container], 15_000);
+  const result = await runDocker(['inspect', '--type', 'container', '--format', '{{.Id}}', container], 15_000);
   if (result.exitCode !== 0 && /no such (?:object|container)/i.test(`${result.stderr} ${result.stdout}`)) return;
   requireCommandSuccess(result, 'Could not verify the Docker database container was removed');
   throw new ServerError('Docker database container still exists after removal. Data was not destroyed.', { status: 500, code: 'DATABASE_COMMAND_FAILED' });
@@ -794,7 +816,7 @@ async function requireDockerContainerAbsent(container) {
 
 /** True when `docker volume inspect` proves the volume is gone; throws on any other failure. */
 async function dockerVolumeAbsent(name) {
-  const result = await runCmd('docker', ['volume', 'inspect', name], 15_000);
+  const result = await runDocker(['volume', 'inspect', name], 15_000);
   if (result.exitCode === 0) return false;
   if (/no such volume/i.test(`${result.stderr} ${result.stdout}`)) return true;
   requireCommandSuccess(result, `Could not verify Docker volume ${name} was removed`);
@@ -825,13 +847,13 @@ async function destroyDatabaseImpl(backend) {
   if (backend === 'docker') {
     const { container, volume } = await resolveDockerDataTarget();
     if (container) {
-      requireCommandSuccess(await runCmd('docker', ['stop', container], 15_000), 'Failed to stop Docker database before deletion');
+      requireCommandSuccess(await runDocker(['stop', container], 15_000), 'Failed to stop Docker database before deletion');
       // Do not force-remove a container that restarted after stop. Captured IDs
       // also keep a Compose configuration change from selecting another service.
-      requireCommandSuccess(await runCmd('docker', ['rm', container], 15_000), 'Failed to remove Docker database container');
+      requireCommandSuccess(await runDocker(['rm', container], 15_000), 'Failed to remove Docker database container');
       await requireDockerContainerAbsent(container);
     }
-    const result = requireCommandSuccess(await runCmd('docker', ['volume', 'rm', '-f', volume], 15_000), `Failed to remove Docker volume ${volume}`);
+    const result = requireCommandSuccess(await runDocker(['volume', 'rm', '-f', volume], 15_000), `Failed to remove Docker volume ${volume}`);
     if (!(await dockerVolumeAbsent(volume))) {
       throw new ServerError(`Docker volume ${volume} still exists after removal. Data was not fully destroyed.`, { status: 500, code: 'DATABASE_COMMAND_FAILED' });
     }
