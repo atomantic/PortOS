@@ -25,6 +25,7 @@ import {
   reviewAppPullRequest,
   doReviewAppPullRequest,
   getAppPullRequests,
+  getAppUpstreamPullRequests,
   mergeAppPullRequest,
 } from '../../../services/apiApps.js';
 import { timeAgo } from '../../../lib/formatters';
@@ -215,8 +216,9 @@ function actionRank(status) {
  * The cross-app list supplies its own data, filter and merge refresh. The
  * actions remain the same there, with the server's default run settings.
  */
-export default function PullRequestsTab({ appId, appName, aggregateData, visiblePullRequests, onAggregateRefresh, onAggregateMerge }) {
+export default function PullRequestsTab({ appId, appName, aggregateData, visiblePullRequests, onAggregateRefresh, onAggregateMerge, repositoryScope }) {
   const embedded = aggregateData != null;
+  const upstreamReadOnly = repositoryScope === 'upstream';
   const searchId = useId();
   const mergeId = useId();
   const reviewModeId = useId();
@@ -246,7 +248,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
   // follows its own scheduled stages unless the user explicitly opts this pin in.
   // Auto remains available for server-side routing. Mirrors the Issues
   // tab's "Run with" picker: a session convenience, never persisted.
-  const picker = useRunWithPicker({ enabled: !embedded });
+  const picker = useRunWithPicker({ enabled: !embedded && !upstreamReadOnly });
   const [applyRunWithToPrReview, setApplyRunWithToPrReview] = useState(false);
 
   // WHO reviews, for the two actions PortOS composes here. `delegated` keeps the
@@ -348,7 +350,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
 
     setLoading(true);
     setError('');
-    const result = await getAppPullRequests(appId, { silent: true }).catch(err => {
+    const result = await (upstreamReadOnly ? getAppUpstreamPullRequests : getAppPullRequests)(appId, { silent: true }).catch(err => {
       if (isCurrent()) setError(err?.message || 'Failed to load pull requests');
       return null;
     });
@@ -357,7 +359,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
     if (!result) return;
 
     setData(result);
-  }, [appId]);
+  }, [appId, upstreamReadOnly]);
 
   useEffect(() => { if (!embedded) load(); }, [embedded, load]);
 
@@ -427,7 +429,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
     const { number } = pullRequest;
     const { verb: defaultVerb, call, body } = ACTION_KINDS[kind];
     setAction(kind, number, { status: 'queuing', taskId: null });
-    const result = await call(appId, number, body({ providerSettings, reviewSettings, applyRunWithToPrReview }))
+    const result = await call(appId, number, { ...body({ providerSettings, reviewSettings, applyRunWithToPrReview }), ...(repositoryScope === 'origin' ? { expectedPullRequestUrl: pullRequest.url } : {}) })
       .catch(err => {
         toast.error(err?.message || `Failed to queue an agent for #${number}`);
         return null;
@@ -486,6 +488,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
       method: mergeMethod,
       deleteBranch: deleteBranchOnMerge,
       expectedHeadSha: headSha,
+      ...(repositoryScope === 'origin' ? { expectedPullRequestUrl: pullRequest.url } : {}),
     }).catch(async err => {
       if (err?.code === 'PULL_REQUEST_HEAD_CHANGED') {
         cancelMerge();
@@ -528,7 +531,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
   // verdict (`eligibleField`) rather than the tab re-deriving one: two copies of
   // an eligibility rule drift, and the button would then promise an action the
   // route answers with 409.
-  const rowActionsFor = pullRequest => KIND_IDS.filter(kind => pullRequest[ACTION_KINDS[kind].eligibleField]);
+  const rowActionsFor = pullRequest => upstreamReadOnly ? [] : KIND_IDS.filter(kind => pullRequest[ACTION_KINDS[kind].eligibleField]);
 
   const offersKind = kind => (data?.pullRequests || []).some(pullRequest => rowActionsFor(pullRequest).includes(kind));
 
@@ -573,6 +576,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
           settings and the request list both stay above the fold. It used to be
           four permanently-expanded paragraphs, which pushed the first row off a
           laptop screen for an explanation you read once. */}
+      {upstreamReadOnly ? <Banner tone="info" size="md">Upstream requests are read-only here. Use the contribution tracker above to follow up on requests from your fork. PortOS never merges upstream requests.</Banner> : <>
       <CollapsibleSection
         icon={Info}
         label="What each action does"
@@ -663,6 +667,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
           </div>
         )}
       </div>
+      </>}
 
       </>)}
 
@@ -777,7 +782,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
                         and branch names here are `claim/issue-N` /
                         `cos/<task>/<agent>`, which would feed the code-side
                         retrieval view pure noise rather than vocabulary. */}
-                    <ScopeAdherenceCheck appId={appId} kind="pr" title={pullRequest.title || ''} />
+                    {!upstreamReadOnly && <ScopeAdherenceCheck appId={appId} kind="pr" title={pullRequest.title || ''} />}
                   </div>
 
                   <div className="shrink-0 lg:pt-0.5 flex flex-wrap items-start justify-end gap-2">
@@ -864,10 +869,10 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
                       );
                     })}
 
-                    {(pullRequest.repairProposalEligible || pullRequest.repairResolution) && (
-                      <PullRequestRepairProposal key={`${appId}:${pullRequest.number}:${pullRequest.headSha}`} appId={appId} pullRequest={pullRequest} providerSettings={providerSettings} onApplied={embedded ? onAggregateRefresh : load} />
+                    {!upstreamReadOnly && (pullRequest.repairProposalEligible || pullRequest.repairResolution) && (
+                      <PullRequestRepairProposal key={`${appId}:${pullRequest.number}:${pullRequest.headSha}`} appId={appId} pullRequest={pullRequest} providerSettings={providerSettings} repositoryScope={repositoryScope} onApplied={embedded ? onAggregateRefresh : load} />
                     )}
-                    {pullRequest.mergeEligible && (
+                    {!upstreamReadOnly && pullRequest.mergeEligible && (
                       <MergeAction
                         pullRequest={pullRequest}
                         idPrefix={mergeId}

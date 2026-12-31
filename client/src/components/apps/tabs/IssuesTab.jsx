@@ -5,7 +5,7 @@ import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import Banner from '../../ui/Banner';
 import toast from '../../ui/Toast';
 import { syncGithubThreads } from '../../../services/apiBrainThreads.js';
-import { getAppIssues } from '../../../services/apiApps.js';
+import { getAppIssues, getAppForkIssues, getAppUpstreamIssues } from '../../../services/apiApps.js';
 import { formatCount } from '../../../lib/formatters';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import IssueFilterToolbar, { IssueFilterEmptyState, IssueLabelFilters, useIssueFilters } from './IssueFilterToolbar';
@@ -29,9 +29,9 @@ const EMPTY_REASONS = {
 // Fallback for a row-only caller with no run settings bar.
 const DEFAULT_ISSUE_SETTINGS = { pin: {}, overrideContext: '' };
 
-export function IssueRows({ appId, appName, forge, issues, settings = DEFAULT_ISSUE_SETTINGS, embedded = false }) {
+export function IssueRows({ appId, appName, forge, issues, settings = DEFAULT_ISSUE_SETTINGS, embedded = false, repositoryScope }) {
   const [expanded, setExpanded] = useState(() => new Set());
-  const { runs, handleRun } = useIssueRuns(appId, settings);
+  const { runs, handleRun } = useIssueRuns(appId, settings, repositoryScope);
   const toggleExpanded = useCallback((number) => setExpanded(prev => {
     const next = new Set(prev);
     if (next.has(number)) next.delete(number); else next.add(number);
@@ -61,7 +61,7 @@ export function IssueRows({ appId, appName, forge, issues, settings = DEFAULT_IS
   );
 }
 
-export default function IssuesTab({ appId, appName }) {
+export default function IssuesTab({ appId, appName, repositoryScope }) {
   const [trackAssigned, trackingAssigned] = useAsyncAction(async () => {
     const result = await syncGithubThreads({ appId }, { silent: true });
     const summary = `${appName}: ${formatCount(result.created)} threads added, ${formatCount(result.updated)} updated`;
@@ -77,7 +77,7 @@ export default function IssuesTab({ appId, appName }) {
   // response lands last and shows one app's issues under another's Claim buttons.
   const requestRef = useRef(0);
 
-  const filters = useIssueFilters(appId, data);
+  const filters = useIssueFilters(repositoryScope ? `${appId}:${repositoryScope}` : appId, data);
   const { issues, total, capped } = filters;
   const settings = useIssueRunSettings(appId);
 
@@ -88,7 +88,7 @@ export default function IssuesTab({ appId, appName }) {
 
     setLoading(true);
     setError('');
-    const result = await getAppIssues(appId, { silent: true }).catch(err => {
+    const result = await (repositoryScope === 'origin' ? getAppForkIssues : repositoryScope === 'upstream' ? getAppUpstreamIssues : getAppIssues)(appId, { silent: true }).catch(err => {
       if (isCurrent()) setError(err?.message || 'Failed to load issues');
       return null;
     });
@@ -96,7 +96,7 @@ export default function IssuesTab({ appId, appName }) {
     setLoading(false);
     // A failed refresh keeps the last good list rather than blanking it.
     if (result) setData(result);
-  }, [appId]);
+  }, [appId, repositoryScope]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -139,7 +139,7 @@ export default function IssuesTab({ appId, appName }) {
         </Banner>
       )}
 
-      {data?.forge === 'github' && (
+      {data?.forge === 'github' && repositoryScope !== 'origin' && (
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <button
             type="button"
@@ -164,7 +164,7 @@ export default function IssuesTab({ appId, appName }) {
 
       {issues.length === 0 && total > 0 && <IssueFilterEmptyState filters={filters} />}
 
-      {issues.length > 0 && <IssueRows appId={appId} appName={appName} forge={data?.forge} issues={issues} settings={settings} />}
+      {issues.length > 0 && <IssueRows appId={appId} appName={appName} forge={data?.forge} issues={issues} settings={settings} repositoryScope={repositoryScope} />}
     </div>
   );
 }

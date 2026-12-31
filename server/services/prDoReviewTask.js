@@ -90,7 +90,7 @@ function renderContext({ number, url, repoLabel, selfReview, delivery }) {
 export async function spawnPrDoReviewTask({
   app, pullRequest, repoFullName = '', provider, model, effort,
   selfReview = false, reviewerConfig = null, immediate = true,
-  githubAccount = null, notificationAccount = null, notificationThreadId = null, notificationOrigin = 'user', delivery = null,
+  githubAccount = null, notificationAccount = null, notificationThreadId = null, notificationOrigin = 'user', delivery = null, forkAuthority = null,
 } = {}) {
   const { addTask } = await import('./cos/cosTaskStore.js');
   const { forceSpawnTask } = await import('./cos/cos.js');
@@ -122,6 +122,7 @@ export async function spawnPrDoReviewTask({
     reviewLoop: false,
     metadata: {
       targetPullRequest: number,
+      ...(forkAuthority || {}),
       ...(managedDelivery ? { externalRepositoryOutput: true } : {}),
       ...(githubAccount ? { githubAccount } : {}),
       ...(notificationAccount ? { githubNotificationAccount: notificationAgentAccountBinding(notificationAccount, notificationOrigin) } : {}),

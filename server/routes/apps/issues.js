@@ -11,7 +11,8 @@
 
 import { Router } from '../../lib/http/index.js';
 import { listAppIssues } from '../../services/appIssues.js';
-import { asyncHandler } from '../../lib/errorHandler.js';
+import { pinAppForkOperation, resolvePinnedForkOperationApp } from '../../services/managedAppRepositories.js';
+import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { loadApp } from './shared.js';
 
 const router = Router();
@@ -24,6 +25,23 @@ router.get('/:id/issues', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
   const result = await listAppIssues(app, { interactive: true });
   res.json({ appId: app.id, appName: app.name, ...result });
+}));
+
+// Explicitly selected fork scope: verify the writable fork, never change app settings.
+router.get('/:id/fork-issues', loadApp, asyncHandler(async (req, res) => {
+  const app = req.loadedApp;
+  const authority = await pinAppForkOperation(app);
+  const scopedApp = await resolvePinnedForkOperationApp(app, authority);
+  const result = await listAppIssues(scopedApp, { interactive: true });
+  res.json({ appId: app.id, appName: app.name, repositoryScope: 'origin', ...result });
+}));
+
+// Explicit upstream scope cannot silently fall back after an app policy change.
+router.get('/:id/upstream-issues', loadApp, asyncHandler(async (req, res) => {
+  const app = req.loadedApp;
+  if (app.contributionMode !== 'upstream') throw new ServerError('Upstream contribution is not configured for this app.', { status: 409, code: 'CONTRIBUTION_TARGET_UNVERIFIED' });
+  const result = await listAppIssues(app, { interactive: true });
+  res.json({ appId: app.id, appName: app.name, repositoryScope: 'upstream', ...result });
 }));
 
 export default router;

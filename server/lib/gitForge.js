@@ -58,6 +58,23 @@ export function detectForgeCli(host) {
 }
 
 /**
+ * Canonical identity of an exact GitHub PR web URL. Only hostname and repository
+ * casing are foldable: no alternate scheme, credentials, port, trailing paths,
+ * query, fragment, encoded path, or noncanonical PR number is accepted.
+ */
+export function canonicalGithubPullRequestUrl(url) {
+  if (typeof url !== 'string') return null;
+  const match = /^https:\/\/([a-zA-Z0-9.-]+)\/([a-zA-Z0-9-]+)\/([a-zA-Z0-9_.-]+)\/pull\/([1-9][0-9]*)$/.exec(url);
+  if (!match || match[0] !== url || !Number.isSafeInteger(Number(match[4])) || ['.', '..'].includes(match[3])) return null;
+  return `https://${match[1].toLowerCase()}/${match[2].toLowerCase()}/${match[3].toLowerCase()}/pull/${match[4]}`;
+}
+
+export function sameGithubPullRequestUrl(left, right) {
+  const identity = canonicalGithubPullRequestUrl(left);
+  return identity !== null && identity === canonicalGithubPullRequestUrl(right);
+}
+
+/**
  * Parse a PR / MR URL into { host, owner, repo, number }. Returns null on bad input.
  * Handles GitHub (`/pull/N`) and GitLab (`/-/merge_requests/N`) URLs, including
  * GitLab projects nested in subgroups (the entire group path becomes `owner`)

@@ -1,5 +1,5 @@
 import { openExternalUrl } from '../../lib/openExternalUrl.js';
-import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
+import { Suspense, useId, useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useParams, useNavigate, useSearchParams, useLocation } from '../../lib/router/index.js';
 import {
   ArrowLeft, ExternalLink, Gamepad2, Hammer, RefreshCw,
@@ -80,6 +80,33 @@ export const APP_DETAIL_TAB_ICONS = {
 };
 
 const APP_EVENTS = ['apps:changed', 'processes:changed'];
+
+
+function RepositoryGroups({ upstream, fork }) {
+  const [scope, setScope] = useState('both');
+  const id = useId();
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor={id} className="text-sm font-medium">Repositories</label>
+        <select id={id} value={scope} onChange={event => setScope(event.target.value)}
+          className="rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm">
+          <option value="both">Both repositories</option>
+          <option value="upstream">Upstream only</option>
+          <option value="origin">Fork only</option>
+        </select>
+      </div>
+      {scope !== 'origin' && <section aria-label="Upstream repository" className="space-y-3">
+        <h2 className="text-lg font-semibold text-port-text">Upstream repository</h2>
+        {upstream}
+      </section>}
+      {scope !== 'upstream' && <section aria-label="Fork repository" className="space-y-3">
+        <h2 className="text-lg font-semibold text-port-text">Your fork</h2>
+        {fork}
+      </section>}
+    </div>
+  );
+}
 
 export default function AppDetailView() {
   const { appId } = useParams();
@@ -346,13 +373,15 @@ function AppDetail() {
       case 'git':
         return <GitTab appId={appId} app={app} appName={app.name} repoPath={app.repoPath} onRefresh={refetch} />;
       case 'issues':
-        return <IssuesTab appId={appId} appName={app.name} />;
+        return app.contributionMode === 'upstream' ? <RepositoryGroups key={`${appId}:issues`}
+          upstream={<IssuesTab appId={appId} appName={app.name} repositoryScope="upstream" />}
+          fork={<IssuesTab appId={appId} appName={app.name} repositoryScope="origin" />} /> : <IssuesTab appId={appId} appName={app.name} />;
       case 'pull-requests':
         return (
-          <div className="space-y-4">
-            {app.contributionMode === 'upstream' && <UpstreamContributions key={appId} appId={appId} />}
-            <PullRequestsTab appId={appId} appName={app.name} />
-          </div>
+          app.contributionMode === 'upstream' ? <RepositoryGroups key={`${appId}:prs`}
+            upstream={<><UpstreamContributions key={appId} appId={appId} /><PullRequestsTab appId={appId} appName={app.name} repositoryScope="upstream" /></>}
+            fork={<PullRequestsTab appId={appId} appName={app.name} repositoryScope="origin" />} />
+            : <PullRequestsTab appId={appId} appName={app.name} />
         );
       case 'jira':
         return <JiraTab app={app} onRefresh={refetch} />;

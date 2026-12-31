@@ -52,11 +52,14 @@ export async function getAppDataForTask(task) {
 
   const apps = data.apps || data;
 
-  if (Array.isArray(apps)) {
-    return apps.find(a => a.name === appName || a.id === appName) || null;
+  const app = Array.isArray(apps)
+    ? apps.find(a => a.name === appName || a.id === appName) || null
+    : apps[appName] || Object.values(apps).find(a => a.name === appName) || null;
+  if (task.metadata?.contributionModeAtQueue === 'origin' && task.metadata?.contributionTargetAtQueue) {
+    const { resolvePinnedForkOperationApp } = await import('../managedAppRepositories.js');
+    return resolvePinnedForkOperationApp(app, task.metadata).catch(() => null);
   }
-
-  return apps[appName] || Object.values(apps).find(a => a.name === appName) || null;
+  return app;
 }
 
 /**

@@ -306,6 +306,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   onDemandOrigin = null,
   targetPullRequest = null,
   expectedHeadSha = null,
+  expectedReviewTarget = null,
   // Per-request provider/model/effort pin — see applyProviderModelPins.
   providerOverride = null,
   runOverrides = null,
@@ -392,6 +393,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   const securityPreflight = await runPrReviewerSecurityPreflight(taskType, app, metadata, targetPullRequest, taskSchedule, {
     progress: preflightReporter(preflightCardId),
     ...(expectedHeadSha ? { expectedHeadSha } : {}),
+    ...(expectedReviewTarget ? { expectedReviewTarget } : {}),
     // Scope new public feedback to a proven operator request, not a schedule,
     // automatic notification, or older recovered request with no provenance.
     ...(onDemandOrigin === ON_DEMAND_ORIGINS.USER && onDemand && targetPullRequest

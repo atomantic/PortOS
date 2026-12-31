@@ -115,6 +115,23 @@ describe('queueTargetedPrReview', () => {
     });
   });
 
+  it('persists the exact displayed URL and head, without treating the review as a repair authorization', async () => {
+    const url = 'https://github.com/example/fork/pull/42';
+    listExternalOpenPullRequests.mockResolvedValue({ ok: true, prs: [{ ...pr, url }] });
+    await queueTargetedPrReview(app, 42, { expectedPullRequestUrl: url });
+    expect(triggerOnDemandTask).toHaveBeenCalledWith('pr-reviewer', app.id, expect.objectContaining({
+      targetPullRequest: 42, expectedReviewTarget: { url, headSha: pr.headRefOid },
+    }));
+    expect(triggerOnDemandTask.mock.calls[0][2]).not.toHaveProperty('expectedHeadSha');
+  });
+
+  it('does not confuse a queued same-number request for a different repository with the selected row', async () => {
+    const url = 'https://github.com/example/fork/pull/42';
+    listExternalOpenPullRequests.mockResolvedValue({ ok: true, prs: [{ ...pr, url }] });
+    getOnDemandRequests.mockResolvedValue([{ ...queued, expectedReviewTarget: { url: 'https://github.com/old/fork/pull/42' } }]);
+    await expect(queueTargetedPrReview(app, 42, { expectedPullRequestUrl: url })).resolves.toMatchObject({ duplicate: false });
+  });
+
   it('reports a schedule refusal without returning a queued request', async () => {
     triggerOnDemandTask.mockResolvedValue({ error: 'PR reviewer is disabled' });
 

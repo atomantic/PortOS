@@ -236,10 +236,15 @@ async function fetchGitlabPullRequests(repoPath) {
  * @param {object} app - managed app record (needs `repoPath`)
  * @returns {Promise<{forge:string|null, tracker:string|null, fullName:string|null, pullRequests:object[], reason:string, transient:boolean, headline:string|null, remedy:string|null}>}
  */
-export async function listAppPullRequests(app, { interactive = false } = {}) {
+export async function listAppPullRequests(app, { interactive = false, repositoryScope = 'origin' } = {}) {
   if (!app?.repoPath) return { ...baseResult, reason: 'no-repo-path' };
 
-  const { tracker, target } = await resolveAppForgeTarget(app);
+  const { tracker, target } = repositoryScope === 'upstream' || app.contributionMode === 'upstream'
+    ? await import('./managedAppRepositories.js').then(async ({ resolveAppContributionTarget }) => {
+      const topology = await resolveAppContributionTarget(app);
+      return { tracker: 'github', target: (repositoryScope === 'upstream' ? topology?.upstream : topology?.origin) || null };
+    })
+    : await resolveAppForgeTarget(app);
   if (!target) return { ...baseResult, tracker, reason: 'unsupported-forge' };
 
   const result = target.forge === 'github'
@@ -250,6 +255,7 @@ export async function listAppPullRequests(app, { interactive = false } = {}) {
     ...baseResult,
     forge: target.forge,
     tracker,
+    ...(app.contributionMode === 'upstream' ? { repositoryScope } : {}),
     fullName: target.fullName,
     pullRequests: result.pullRequests,
     reason: result.reason,

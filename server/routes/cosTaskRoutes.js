@@ -297,7 +297,7 @@ router.post('/tasks/slashdo', asyncHandler(async (req, res) => {
   const {
     command, app, provider, model, effort, simplify, issueTarget, prCompletion,
     target, issueContext, overrideContext, issueAuthorFilter, reviewers, usernames, optionalReviewers,
-    reviewerMaxRounds, reviewerModels, reviewerEfforts, depfreeMode
+    reviewerMaxRounds, reviewerModels, reviewerEfforts, depfreeMode, repositoryScope, expectedIssueUrl
   } = validateRequest(slashdoTaskSchema, req.body);
 
   const workflow = getSlashdoWorkflow(command);
@@ -308,9 +308,37 @@ router.post('/tasks/slashdo', asyncHandler(async (req, res) => {
   // Resolved for EVERY command, not just `next` — so the queue row names the app
   // the way the user does, and an unknown app 404s uniformly instead of only on
   // the `next` branch.
-  const appObj = await getAppById(app);
+  let appObj = await getAppById(app);
   if (!appObj) {
     throw new ServerError(`App not found: ${app}`, { status: 404, code: 'APP_NOT_FOUND' });
+  }
+
+  // The Issues tab sends only the selected repository role plus the displayed
+  // issue URL. Never accept a repository selector from the client; resolve
+  // the app's verified topology and bind the displayed row before preflight.
+  let forkOperationAuthority;
+  if (appObj.contributionMode === 'upstream' && ['next', 'replan'].includes(command) && target
+    && (!repositoryScope || !expectedIssueUrl)) {
+    throw new ServerError('Select the issue from the fork or upstream list again to bind its repository.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
+  }
+  if (repositoryScope) {
+    if (!['next', 'replan'].includes(command) || !/^\d+$/.test(target || '') || !expectedIssueUrl || appObj.contributionMode !== 'upstream') {
+      throw new ServerError('Select an individual issue from the current fork or upstream Issues list.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
+    }
+    const { resolveAppContributionTarget, pinAppForkOperation, resolvePinnedForkOperationApp } = await import('../services/managedAppRepositories.js');
+    const topology = await resolveAppContributionTarget(appObj);
+    const selected = repositoryScope === 'origin' ? topology.origin : topology.upstream;
+    if (expectedIssueUrl !== `https://${selected.repoSpec}/issues/${target}` || (issueContext?.url && issueContext.url !== expectedIssueUrl)) {
+      throw new ServerError('The selected issue repository changed. Refresh the list before dispatching.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
+    }
+    if (repositoryScope === 'origin') {
+      forkOperationAuthority = await pinAppForkOperation(appObj);
+      appObj = await resolvePinnedForkOperationApp(appObj, forkOperationAuthority);
+      if (forkOperationAuthority.contributionTargetAtQueue.originRepo !== selected.repoSpec
+        || forkOperationAuthority.contributionTargetAtQueue.originId !== selected.repositoryId) {
+        throw new ServerError('The selected fork changed. Refresh the issue list.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
+      }
+    }
   }
 
   // Enforce the catalog's stack gate server-side. The Agent Operations panel only
@@ -367,7 +395,7 @@ router.post('/tasks/slashdo', asyncHandler(async (req, res) => {
     // the Agent Operations button is unaffected. Like the claim branch, its
     // assembled prompt IS the task prompt and carries no `slashdoCommand` —
     // appending the whole `/do:replan` body would re-point it at the backlog.
-    const replan = await buildIssueReplanTask(appObj, { target, issueContext, overrideContext });
+    const replan = await buildIssueReplanTask(appObj, { target, issueContext, overrideContext, expectedIssueUrl });
     shape = {
       description: `${workflow.label} for ${appObj.name} — review the plan on ${workTrackerLabel(replan.tracker)} issue ${replan.target}`,
       prompt: replan.prompt,
@@ -377,6 +405,7 @@ router.post('/tasks/slashdo', asyncHandler(async (req, res) => {
     shape = await buildManualClaimTask(appObj, workflow, {
       target,
       issueContext,
+      expectedIssueUrl,
       ...(overrideContext !== undefined ? { overrideContext } : {}),
       issueAuthorFilter,
       prCompletion,
@@ -420,12 +449,12 @@ router.post('/tasks/slashdo', asyncHandler(async (req, res) => {
   if (appObj.contributionMode === 'upstream' && ['next', 'replan', 'plan-task'].includes(command) && !priorPin) {
     throw new ServerError('The issue target could not be pinned to the queued contribution. Refresh and retry.', { status: 409, code: 'CONTRIBUTION_TARGET_UNVERIFIED' });
   }
-  const queueMetadata = await queueContributionMetadata(appObj, priorPin);
+  const queueMetadata = forkOperationAuthority || await queueContributionMetadata(appObj, priorPin);
 
   // `reviewLoop` stays off for every slashdo task: each `/do:*` body owns its own
   // review/PR sequence, so a CoS-managed loop on top would double-review.
   const persistedTaskData = {
-    description: shape.description,
+    description: forkOperationAuthority ? `[Fork] ${shape.description}` : shape.description,
     app,
     prompt,
     // Preserve the assembled claim body in the explicit durable slot too.

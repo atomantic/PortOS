@@ -2,10 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { findAddedConflictMarkers } from '../lib/prConflictMarkers.js';
 import { publishConflictReview } from './prConflictReview.js';
 
-const mocks = vi.hoisted(() => ({ gh: vi.fn(), resolve: vi.fn(), getSelfLogin: vi.fn() }));
+const mocks = vi.hoisted(() => ({ gh: vi.fn(), resolve: vi.fn(), getSelfLogin: vi.fn(), getAppById: vi.fn(), verifyPin: vi.fn() }));
 vi.mock('./github/github.js', () => ({ execGh: mocks.gh }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: mocks.resolve }));
 vi.mock('./github/ghSelfLogin.js', () => ({ getSelfLogin: mocks.getSelfLogin }));
+
+vi.mock('./apps.js', () => ({ getAppById: mocks.getAppById }));
+vi.mock('./managedAppRepositories.js', () => ({ resolvePinnedForkOperationApp: mocks.verifyPin }));
 
 const head = 'a'.repeat(40);
 const app = { repoPath: '/repo', forgeAccount: 'bound-account' };
@@ -94,6 +97,21 @@ describe('deterministic conflict marker feedback', () => {
   ])('does not submit a review when %s', async (_label, options, outcome) => {
     routeGh(options);
     expect(await publishConflictReview({ app, target, pr })).toBe(outcome);
+    expect(written()).toEqual([]);
+  });
+  it('withholds exact-head feedback when the same URL now refers to a different fork ID', async () => {
+    const selected = { ...app, id: 'example-app', contributionMode: 'upstream' };
+    const forkAuthority = { contributionModeAtQueue: 'origin', contributionTargetAtQueue: {
+      originRepo: target.repoSpec, upstreamRepo: 'example.com/upstream/repo',
+      originId: 1, upstreamId: 2, originBranch: 'main', baseBranch: 'main',
+    } };
+    const scopedPr = { ...pr, url: 'https://example.com/owner/repo/pull/10' };
+    const row = { ...unchanged, url: scopedPr.url };
+    routeGh({ first: row, last: row });
+    mocks.getAppById.mockResolvedValue(selected);
+    mocks.verifyPin.mockRejectedValue(new Error('origin repository ID changed'));
+    expect(await publishConflictReview({ app: selected, target, pr: scopedPr, forkAuthority })).toBe('changed');
+    expect(mocks.verifyPin).toHaveBeenCalledWith(selected, forkAuthority);
     expect(written()).toEqual([]);
   });
   it('does not publish with a different authenticated login', async () => {

@@ -418,7 +418,7 @@ export async function buildJiraTicketTask(app, ticketKey) {
  *
  * @returns {Promise<{ tracker, prompt, taskMetadata, target }>}
  */
-export async function buildIssueReplanTask(app, { target, issueContext, overrideContext } = {}) {
+export async function buildIssueReplanTask(app, { target, issueContext, overrideContext, expectedIssueUrl } = {}) {
 
   const targetRef = normalizeWorkItemRef(target);
   if (!targetRef || !/^\d+$/.test(targetRef)) {
@@ -426,8 +426,9 @@ export async function buildIssueReplanTask(app, { target, issueContext, override
   }
 
   const { tracker, target: forgeTarget } = await resolveAppForgeTarget(app, { purpose: 'issue' });
-  if (forgeTarget?.contributionMode === 'upstream' && issueContext?.url && issueContext.url !== `${repoIssueUrlBase(forgeTarget)}/${targetRef}`) {
-    throw new ServerError('The selected upstream issue repository changed. Refresh the issue list before replanning.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
+  const selectedUrl = expectedIssueUrl || (forgeTarget?.contributionMode === 'upstream' && issueContext?.url);
+  if (selectedUrl && selectedUrl !== `${repoIssueUrlBase(forgeTarget)}/${targetRef}`) {
+    throw new ServerError('The selected issue repository changed. Refresh the issue list before replanning.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
   }
   if (tracker !== 'github' && tracker !== 'gitlab') {
     throw new ServerError(

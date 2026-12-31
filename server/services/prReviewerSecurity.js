@@ -215,8 +215,10 @@ export async function resolvePrReviewerTargetScope(app) {
 
 async function readPrReviewerTargetScope(app, forgeExec) {
   const runGh = forgeReader(forgeExec);
-  const origin = await getOriginInfo(app?.repoPath).catch(() => null);
-  const repoSpec = githubRepoSpec(origin);
+  const origin = app?.contributionMode === 'upstream'
+    ? await import('./managedAppRepositories.js').then(async ({ resolveAppContributionTarget }) => (await resolveAppContributionTarget(app))?.origin).catch(() => null)
+    : await getOriginInfo(app?.repoPath).catch(() => null);
+  const repoSpec = origin?.repoSpec || githubRepoSpec(origin);
   if (!repoSpec) return failure('security-scan-not-a-github-repo');
 
   const forge = await ensureForgeReachable('pr-reviewer security scan', {

@@ -19,7 +19,10 @@ export function developmentWorkIdentity(task) {
     }
   }
   if (isTruthyMeta(m.claimFlow) || ['claim-work', 'claim-issue', 'claim-issue-gitlab'].includes(m.taskAnalysisType)) {
-    return { app, kind: 'issue', key: m.claimTarget ? `issue/${m.claimTarget}` : '*' };
+    const pin = m.contributionTargetAtQueue;
+    const repositoryId = m.contributionModeAtQueue === 'upstream' ? pin?.upstreamId : pin?.originId;
+    return { app, kind: 'issue', key: m.claimTarget ? `issue/${m.claimTarget}` : '*',
+      ...(Number.isSafeInteger(repositoryId) && repositoryId > 0 ? { repositoryId } : {}) };
   }
   return null;
 }
@@ -29,5 +32,6 @@ export function sameDevelopmentWork(left, right) {
   const b = developmentWorkIdentity(right);
   if (!a || !b || a.kind !== b.kind) return false;
   if (a.kind === 'pr' && a.key !== '*' && b.key !== '*') return a.key === b.key;
+  if (a.kind === 'issue' && a.repositoryId && b.repositoryId && a.repositoryId !== b.repositoryId) return false;
   return !!a.app && a.app === b.app && (a.key === '*' || b.key === '*' || a.key === b.key);
 }

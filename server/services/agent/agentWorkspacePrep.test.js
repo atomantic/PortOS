@@ -17,7 +17,7 @@ const auditTargets = vi.hoisted(() => ({
   origin: { repositoryId: 10, repoSpec: 'github.com/fork/widget', branch: 'runtime' },
   upstream: { repositoryId: 20, repoSpec: 'github.com/upstream/widget', branch: 'main', webHost: 'github.com', fullName: 'upstream/widget', ref: 'refs/heads/main' },
 }));
-vi.mock('../managedAppRepositories.js', () => ({ resolveAppContributionTarget: async () => auditTargets }));
+vi.mock('../managedAppRepositories.js', async actual => ({ ...await actual(), resolveAppContributionTarget: async () => auditTargets }));
 vi.mock('../pendingMergeRecovery.js', () => ({ validatePendingMergeRecovery: (...args) => pendingGuardCheck(...args) }));
 vi.mock('../cos/cos.js', () => ({}));
 const resolveClaimForge = vi.hoisted(() => vi.fn());
@@ -209,6 +209,17 @@ describe('prepareAgentWorkspace — Do:Review delivery', () => {
     expect(execGit).toHaveBeenCalledWith(['init'], r.workspacePath);
     expect(getAppWorkspace).not.toHaveBeenCalled();
     expect(ensureLatest).not.toHaveBeenCalled();
+    expect(createWorktree).not.toHaveBeenCalled();
+  });
+
+  it('blocks a fork-pinned Do:Review before scratch creation when the managed app disappeared', async () => {
+    getAppById.mockResolvedValueOnce(null);
+    const pinned = { ...task, metadata: { ...task.metadata, contributionModeAtQueue: 'origin',
+      contributionTargetAtQueue: { originRepo: 'github.com/owner/fork', upstreamRepo: 'github.com/upstream/repo',
+        originId: 1, upstreamId: 2, originBranch: 'main', baseBranch: 'main' } } };
+    const r = await prepareAgentWorkspace({ agentId: 'agent-review-missing', task: pinned });
+    expect(r).toMatchObject({ outcome: 'blocked', reason: expect.stringContaining('verified fork or upstream changed') });
+    expect(execGit).not.toHaveBeenCalled();
     expect(createWorktree).not.toHaveBeenCalled();
   });
 

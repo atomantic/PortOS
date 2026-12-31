@@ -64,9 +64,16 @@ export async function settleClosedBlockedClaims(tasks, appsById, now, taskType =
     if (nextAt <= now) nextIssueCheck.delete(id);
   }
   const closed = await mapWithConcurrency(tasks, MAX_CONCURRENT_CLAIM_CHECKS, async task => {
-    const app = appsById.get(task.metadata?.app);
+    let app = appsById.get(task.metadata?.app);
     if (!app || !canSettleBlockedClaim(task) || nextIssueCheck.has(task.id)) return null;
     nextIssueCheck.set(task.id, Date.now() + BLOCKED_CLAIM_CHECK_INTERVAL_MS);
+    // A fork-scoped claim retains its own repository authority when settling a
+    // blocked issue; a same-number upstream issue cannot settle it.
+    if (task.metadata.contributionModeAtQueue === 'origin' && task.metadata.contributionTargetAtQueue) {
+      const { resolvePinnedForkOperationApp } = await import('../managedAppRepositories.js');
+      app = await resolvePinnedForkOperationApp(app, task.metadata).catch(() => null);
+      if (!app) return null;
+    }
     const { blockedIssues, blockedIssue } = task.metadata;
     // An existing stamp already binds its issue set and repository. Only unstamped tasks use history.
     let issues = blockedIssues ?? (blockedIssue ? [blockedIssue] : null);

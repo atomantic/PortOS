@@ -45,6 +45,7 @@ const { getInstanceFeatures } = vi.hoisted(() => ({
 }));
 vi.mock('../../../services/apiApps.js', () => ({
   getAppPullRequests: vi.fn(),
+  getAppUpstreamPullRequests: vi.fn(),
   resolveAppPullRequest: vi.fn(),
   proposeAppPullRequestRepair: vi.fn(),
   startAppPullRequestResolution: vi.fn(),
@@ -69,6 +70,7 @@ vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
 
 import {
   getAppPullRequests,
+  getAppUpstreamPullRequests,
   resolveAppPullRequest,
   proposeAppPullRequestRepair,
   startAppPullRequestResolution,
@@ -167,6 +169,17 @@ afterEach(() => {
 });
 
 describe('PullRequestsTab', () => {
+  it('renders upstream rows with no mutation controls even when the server advertises eligibility', async () => {
+    const upstream = { ...PULL_REQUEST, title: 'Upstream change', url: 'https://github.com/acme/upstream/pull/17' };
+    getAppUpstreamPullRequests.mockResolvedValue(okPayload([upstream]));
+    render(<MemoryRouter><PullRequestsTab appId="app-1" appName="Widget" repositoryScope="upstream" /></MemoryRouter>);
+    expect(await screen.findByText('Upstream change')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /review|merge|resolve/i })).not.toBeInTheDocument();
+    expect(getAppPullRequests).not.toHaveBeenCalled();
+    expect(getAppUpstreamPullRequests).toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: /open.*forge|view.*pull|#17|open.*github/i })).toHaveAttribute('href', upstream.url);
+  });
+
   it('offers one-click search clearing when no pull requests match', async () => {
     await renderTab();
     const search = screen.getByRole('searchbox', { name: 'Filter pull requests' });

@@ -407,7 +407,7 @@ export async function recordCleanInputBaseline(taskType, appId, head) {
  */
 export async function triggerOnDemandTask(taskType, appId = null, {
   emit = true, origin = ON_DEMAND_ORIGINS.USER, targetPullRequest = null, burn = null,
-  provider = null, model = null, effort = null, executionOptions, targetModels = null, expectedHeadSha = null,
+  provider = null, model = null, effort = null, executionOptions, targetModels = null, expectedHeadSha = null, expectedReviewTarget = null,
 } = {}) {
   taskType = auditDomainFor(taskType);
   // A targeted run names ONE open PR/MR instead of letting the task pick from
@@ -417,6 +417,11 @@ export async function triggerOnDemandTask(taskType, appId = null, {
   const scopedPullRequest = Number.isInteger(requested) && requested > 0 ? requested : null;
   if (expectedHeadSha != null && (taskType !== 'pr-reviewer' || !scopedPullRequest || !/^[a-f0-9]{40}$/.test(expectedHeadSha))) {
     return { error: 'A pinned review head requires a valid scoped PR review' };
+  }
+  if (expectedReviewTarget != null && (taskType !== 'pr-reviewer' || !scopedPullRequest
+    || typeof expectedReviewTarget.url !== 'string' || !expectedReviewTarget.url.startsWith('https://')
+    || !/^[a-f0-9]{40}$/.test(expectedReviewTarget.headSha))) {
+    return { error: 'A pinned review target requires a valid scoped PR review' };
   }
   // Step provenance rides ON the request because acceptance is asynchronous —
   // an on-demand engine generates the task minutes later and stamps these keys
@@ -485,6 +490,7 @@ export async function triggerOnDemandTask(taskType, appId = null, {
       requestedAt: new Date().toISOString(),
       ...(scopedPullRequest ? { targetPullRequest: scopedPullRequest } : {}),
       ...(expectedHeadSha ? { expectedHeadSha } : {}),
+      ...(expectedReviewTarget ? { expectedReviewTarget } : {}),
       ...(burnProvenance ? { burn: burnProvenance } : {}),
       ...(providerOverride ? { providerOverride } : {}),
       ...(Array.isArray(targetModels) && targetModels.length > 0 ? { targetModels } : {})

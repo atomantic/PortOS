@@ -78,7 +78,7 @@ function parseRunKey(key) {
   return { action: key.slice(0, at), issueNumber: key.slice(at + 1) };
 }
 
-export default function useIssueRuns(appId, { pin, overrideContext, prCompletion, prCompletionTouched, reviewOverrides, invalidReviewOverride, contextOverLimit }) {
+export default function useIssueRuns(appId, { pin, overrideContext, prCompletion, prCompletionTouched, reviewOverrides, invalidReviewOverride, contextOverLimit }, repositoryScope) {
   const { provider, model, effort } = pin;
   // Per-issue run lifecycle: 'queuing' while the POST is in flight, then the
   // task's live CoS state. Keyed `<action>:<issue number>` so neither one row's
@@ -98,7 +98,7 @@ export default function useIssueRuns(appId, { pin, overrideContext, prCompletion
   useEffect(() => {
     runsRef.current = {};
     setRuns({});
-  }, [appId]);
+  }, [appId, repositoryScope]);
 
   const applyTaskUpdate = useCallback((task) => {
     if (!task?.id) return;
@@ -119,6 +119,7 @@ export default function useIssueRuns(appId, { pin, overrideContext, prCompletion
       // action's key is what keeps a claim's events off a replan's row.
       const matchesTask = run.taskId === task.id || (
         !run.taskId && task.metadata?.app === appId &&
+        (!repositoryScope || task.metadata?.contributionModeAtQueue === repositoryScope) &&
         String(task.metadata?.[spec.targetKey]) === issueNumber
       );
       if (!matchesTask) continue;
@@ -142,7 +143,7 @@ export default function useIssueRuns(appId, { pin, overrideContext, prCompletion
       else if (to === 'completed') toast.success(message);
       else if (to === 'blocked') toast.error(message);
     }
-  }, [appId, replaceRuns]);
+  }, [appId, replaceRuns, repositoryScope]);
 
   useCosTaskUpdates(applyTaskUpdate);
 
@@ -168,6 +169,7 @@ export default function useIssueRuns(appId, { pin, overrideContext, prCompletion
       || (issue.bodyTruncated == null && typeof issue.body === 'string' && issue.body.length <= ISSUE_BODY_PREVIEW_MAX_CHARS);
     const result = await createSlashdoTask(spec.command, appId, {
       target: String(issue.number),
+      ...(repositoryScope ? { repositoryScope, expectedIssueUrl: issue.url } : {}),
       ...(completePreview && isCompleteIssueContext(issueContext) ? { issueContext } : {}),
       provider, model, effort,
       ...(action === 'claim' ? {
@@ -205,7 +207,7 @@ export default function useIssueRuns(appId, { pin, overrideContext, prCompletion
       };
     });
     toast.success(spec.queued(issue.number));
-  }, [appId, replaceRuns, provider, model, effort, overrideContext, prCompletion, prCompletionTouched, reviewOverrides, invalidReviewOverride, contextOverLimit]);
+  }, [appId, replaceRuns, provider, model, effort, overrideContext, prCompletion, prCompletionTouched, reviewOverrides, invalidReviewOverride, contextOverLimit, repositoryScope]);
 
   return { runs, handleRun };
 }

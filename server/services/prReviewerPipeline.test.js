@@ -536,6 +536,17 @@ describe('runPrReviewerSecurityPreflight', () => {
     taskStoreMock.getCosTasks.mockReset().mockResolvedValue({ tasks: [] });
   });
 
+  it('refuses delayed manual review when a new origin exposes the same number and head', async () => {
+    const row = { ...externalPr(12, HEAD_12), url: 'https://github.com/current/repo/pull/12' };
+    listed(row);
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata(), 12, schedule(), {
+      expectedReviewTarget: { url: 'https://github.com/former/repo/pull/12', headSha: HEAD_12 },
+      allowPatchFeedback: true,
+    })).resolves.toEqual({ skipped: true, reason: 'security-scan-target-repository-or-head-changed' });
+    expect(securityMock.runPrReviewerSecurityScan).not.toHaveBeenCalled();
+    expect(publishConflictReview).not.toHaveBeenCalled();
+  });
+
   it('holds a durable repair review before screening if its queued exact head changed', async () => {
     listed(externalPr(12, HEAD_13));
     await expect(runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata(), 12, schedule(), { expectedHeadSha: HEAD_12 }))

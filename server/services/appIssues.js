@@ -298,7 +298,7 @@ export async function listAppIssues(app, { interactive = false } = {}) {
     tracker,
     fullName: target.fullName,
     apiHost: target.apiHost,
-    ...(target.contributionMode === 'upstream' ? { contributionTargetAtQueue: target.contributionTargetAtQueue } : {}),
+    ...(target.contributionMode === 'upstream' ? { repositoryScope: 'upstream', contributionTargetAtQueue: target.contributionTargetAtQueue } : {}),
     issues: result.issues,
     enumeration: result.enumeration || null,
     reason: result.reason,
@@ -395,11 +395,9 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
   if (!target || resolvedTracker !== tracker || target.forge !== tracker) {
     throw new ServerError('Could not resolve the issue tracker for this claim', { status: 400, code: 'CLAIM_TRACKER_MISMATCH' });
   }
-  if (target.contributionMode === 'upstream' && (
-    (expectedIssueUrl && expectedIssueUrl !== `${repoIssueUrlBase(target)}/${issueNumber}`)
-    || (expectedContributionTarget && JSON.stringify(expectedContributionTarget) !== JSON.stringify(target.contributionTargetAtQueue))
-  )) {
-    throw new ServerError('The selected upstream issue repository changed. Refresh the issue list before claiming.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
+  if ((expectedIssueUrl && expectedIssueUrl !== `${repoIssueUrlBase(target)}/${issueNumber}`)
+    || (target.contributionMode === 'upstream' && expectedContributionTarget && JSON.stringify(expectedContributionTarget) !== JSON.stringify(target.contributionTargetAtQueue))) {
+    throw new ServerError('The selected issue repository changed. Refresh the issue list before claiming.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
   }
   if (expectedGithubIssue && !matchesNotificationIssueRepository(target, expectedGithubIssue)) {
     throw new ServerError('The managed app no longer points to this GitHub repository', { status: 409, code: 'CLAIM_TRACKER_MISMATCH' });

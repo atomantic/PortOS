@@ -15,6 +15,8 @@ vi.mock('../lib/workTracker.js', () => ({
   resolveAppForgeTarget: vi.fn(),
 }));
 
+vi.mock('./managedAppRepositories.js', () => ({ resolveAppContributionTarget: vi.fn() }));
+import { resolveAppContributionTarget } from './managedAppRepositories.js';
 import { execGh, ensureForgeReachable } from './github/github.js';
 import { execGlabJson } from './gitlab.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';
@@ -33,6 +35,19 @@ beforeEach(() => {
 });
 
 describe('listAppPullRequests', () => {
+  it('stamps the scope that was actually listed for contribution apps instead of relying on current nav metadata', async () => {
+    const origin = { forge: 'github', fullName: 'acme/fork', repoSpec: 'github.com/acme/fork', apiHost: 'github.com' };
+    const upstream = { forge: 'github', fullName: 'acme/upstream', repoSpec: 'github.com/acme/upstream', apiHost: 'github.com' };
+    resolveAppContributionTarget.mockResolvedValue({ origin, upstream });
+    execGh.mockResolvedValue('[]');
+    const selected = { ...APP, contributionMode: 'upstream' };
+    expect(await listAppPullRequests(selected)).toMatchObject({ repositoryScope: 'origin', fullName: origin.fullName });
+    expect(await listAppPullRequests(selected, { repositoryScope: 'upstream' })).toMatchObject({ repositoryScope: 'upstream', fullName: upstream.fullName });
+    expect(execGh.mock.calls[0][0]).toContain(origin.repoSpec);
+    expect(execGh.mock.calls.at(-1)[0]).toContain(upstream.repoSpec);
+    expect(await listAppPullRequests(APP)).not.toHaveProperty('repositoryScope');
+  });
+
   it.each([
     ['GITHUB_QUOTA_WAIT', 'gh-rate-limited'],
     ['GH_BACKOFF_ACTIVE', 'fetch-failed'],
