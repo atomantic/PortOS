@@ -83,8 +83,9 @@ import { EventEmitter } from 'node:events';
 import { PassThrough, Readable, Writable } from 'node:stream';
 import { writeFileSync, mkdtempSync, readFileSync, createReadStream, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join as pathJoin } from 'node:path';
+import { delimiter, dirname, join as pathJoin } from 'node:path';
 import databaseRoutes from './database.js';
+import { probeDocker, resolveDockerCli } from '../services/dockerEngine.js';
 import { PATHS } from '../lib/paths.js';
 import { createDatabaseMaintenanceJournal } from '../lib/databaseMaintenanceJournal.js';
 import { cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
@@ -380,6 +381,88 @@ describe('database child environments', () => {
     expect(compose.map(({ args }) => args[1])).toEqual(['ps', 'config']);
     for (const { env } of compose) expect(env).toMatchObject({ PGUSER: 'env_role', PGPASSWORD: 'env_password' });
     expectScrubbed();
+  });
+});
+
+// A PM2-launched server's PATH can omit Docker Desktop's CLI (#28024).
+describe('Docker CLI missing from the server PATH', () => {
+  const dockerBin = '/Applications/Docker.app/Contents/Resources/bin/docker';
+  const serverPath = ['/example/node/bin', '/usr/bin'].join(delimiter);
+  const withDockerDir = [serverPath, dirname(dockerBin)].join(delimiter);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveDockerCli.mockResolvedValue({ bin: dockerBin });
+    probeDocker.mockResolvedValue({ installed: true, running: true });
+    vi.stubEnv('PATH', serverPath);
+    vi.stubEnv('PGHOST', 'localhost');
+    vi.stubEnv('PGPORT', '5432');
+  });
+  afterEach(() => {
+    resolveDockerCli.mockResolvedValue(null);
+    probeDocker.mockResolvedValue({ installed: false, running: false });
+    vi.unstubAllEnvs();
+  });
+
+  const envPath = (env) => env.PATH ?? env.Path;
+  const calls = () => execFile.mock.calls.map(([cmd, args, { env }]) => ({ cmd, args, path: envPath(env) }));
+
+  it.each(['start', 'stop'])('runs Docker %s with the discovered CLI', async (action) => {
+    mockExecFile([]);
+
+    const res = await request(makeApp()).post(`/api/database/${action}`).send({ backend: 'docker' });
+
+    expect(res.status).toBe(200);
+    // Compose pulls through credential helpers that sit beside the CLI.
+    expect(calls()).toMatchObject([{ cmd: dockerBin, path: withDockerDir }]);
+  });
+
+  it('runs every Docker destroy command with the discovered CLI', async () => {
+    mockExecFile(dockerDestroyResponses());
+
+    const res = await request(makeApp()).post('/api/database/destroy').send({ backend: 'docker' });
+
+    expect(res.status).toBe(200);
+    expect(calls().map(({ cmd }) => cmd)).toEqual(['bash', ...Array(7).fill(dockerBin)]);
+  });
+
+  it('reports status, stats and disk usage through the discovered CLI', async () => {
+    execFile.mockImplementation((cmd, args, _opts, callback) => {
+      let stdout = '';
+      if (cmd === 'bash') stdout = 'Current mode: docker\nContainer portos-db is running';
+      else if (cmd !== dockerBin) return callback(Object.assign(new Error('spawn docker ENOENT'), { code: 'ENOENT' }), '', '');
+      else if (args[0] === 'stats') stdout = '1%\t2MiB\t3%\t4kB\t5kB\t6';
+      else if (args[0] === 'inspect') stdout = DOCKER_VOLUME;
+      else if (args[0] === 'system') stdout = `${DOCKER_VOLUME}   1   42MB`;
+      callback(null, stdout, '');
+    });
+
+    const res = await request(makeApp()).get('/api/database/status');
+
+    expect(res.status).toBe(200);
+    expect(res.body.docker).toMatchObject({ installed: true, containerRunning: true, stats: { cpu: '1%', pids: '6' }, diskUsage: '42MB' });
+    const [status] = execFile.mock.calls;
+    expect(status[2].env.PORTOS_DOCKER_READY).toBe('1');
+    expect(envPath(status[2].env)).toBe(withDockerDir);
+  });
+
+  it.each(['fix', 'export'])('lets db.sh %s find the discovered CLI', async (action) => {
+    mockExecFile([{ exitCode: 0, stdout: 'done' }]);
+
+    const res = await request(makeApp()).post(`/api/database/${action}`).send({});
+
+    expect(res.status).toBe(200);
+    expect(calls()).toMatchObject([{ cmd: 'bash', path: withDockerDir }]);
+  });
+
+  it('keeps PATH order when the CLI is already on it', async () => {
+    const path = [serverPath, dirname(dockerBin), '/example/last'].join(delimiter);
+    vi.stubEnv('PATH', path);
+    mockExecFile([]);
+
+    await request(makeApp()).post('/api/database/fix').send({});
+
+    expect(calls()).toMatchObject([{ cmd: 'bash', path }]);
   });
 });
 
