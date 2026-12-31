@@ -42,6 +42,7 @@ export default function PostLlmDrillRunner({
   drillCount,
   onComplete,
   onFinishEarly = null,
+  onPracticeStart = null,
   hasCompletedDrills = false,
   benchmark = null,
   isTraining,
@@ -66,6 +67,12 @@ export default function PostLlmDrillRunner({
   const questionIndexRef = useRef(0);
   const trainingScoreResultsRef = useRef([]);
   const completionInFlightRef = useRef(false);
+  const practiceStartedRef = useRef(false);
+  const notifyPracticeStart = useCallback(() => {
+    if (practiceStartedRef.current) return;
+    practiceStartedRef.current = true;
+    onPracticeStart?.();
+  }, [onPracticeStart]);
 
   const timeLimitMs = (timeLimitSec || 120) * 1000;
   const drillType = drill?.type;
@@ -169,6 +176,7 @@ export default function PostLlmDrillRunner({
 
   const handleSubmit = useCallback(async (e) => {
     e?.preventDefault();
+    if (items.length > 0 || inputValue.trim() !== '') notifyPracticeStart();
     const responseMs = Date.now() - questionStartRef.current;
 
     const responseObj = buildLlmResponseObj({ drillType, questionIndex, items, inputValue, currentPrompt, responseMs });
@@ -220,7 +228,7 @@ export default function PostLlmDrillRunner({
         setItems([]);
       }
     }
-  }, [drill, drillType, currentPrompt, finishDrill, inputValue, isTraining, items, model, providerId, questionIndex, responses, timeLimitMs, totalPrompts]);
+  }, [drill, drillType, currentPrompt, finishDrill, inputValue, isTraining, items, model, notifyPracticeStart, providerId, questionIndex, responses, timeLimitMs, totalPrompts]);
 
   // Training mode: advance after acknowledging feedback
   const acknowledgeTrainingFeedback = useCallback(() => {
@@ -265,13 +273,18 @@ export default function PostLlmDrillRunner({
     setTimeout(() => inputRef.current?.focus(), 50);
   }
 
-  const { handleAddItem, handleRemoveItem } = useItemListHandlers({ items, setItems, inputValue, setInputValue, inputRef });
+  const { handleAddItem: addListItem, handleRemoveItem } = useItemListHandlers({ items, setItems, inputValue, setInputValue, inputRef });
+  const handleAddItem = (e) => {
+    if (inputValue.trim()) notifyPracticeStart();
+    addListItem(e);
+  };
 
   // Story recall: add recall answer
   function handleAddRecallAnswer(e) {
     e?.preventDefault();
     const val = inputValue.trim();
     if (!val) return;
+    notifyPracticeStart();
     setItems(prev => [...prev, val]);
     setInputValue('');
     inputRef.current?.focus();

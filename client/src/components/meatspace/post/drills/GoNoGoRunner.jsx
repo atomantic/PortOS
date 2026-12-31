@@ -5,7 +5,7 @@ import { scoreGoNoGoTrial } from '../cognitiveScoring';
 import DrillShell from './DrillShell';
 import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
-export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
+export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, onPracticeStart = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const trials = drill.trials || [];
   const stimulusMs = drill.config?.stimulusMs || 600;
   const deadlineMs = drill.config?.responseDeadlineMs || 1400;
@@ -19,11 +19,12 @@ export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete
   const hideTimerRef = useRef(null);
   const deadlineTimerRef = useRef(null);
 
-  const { finishRef, finishEarly, canFinishEarly, scheduleTimer, clearTimer, clearAllTimers } = useCognitiveDrillLifecycle({
+  const { finishRef, finishEarly, canFinishEarly, notifyPracticeStart, scheduleTimer, clearTimer, clearAllTimers } = useCognitiveDrillLifecycle({
     type: 'go-no-go',
     drill,
     onComplete,
     onFinishEarly,
+    onPracticeStart,
     hasCompletedDrills,
     benchmark,
     hasProgress: (trialIdx + (feedback ? 1 : 0)) > 0,
@@ -34,6 +35,7 @@ export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete
   const record = useCallback((pressed) => {
     if (!acceptingRef.current) return;
     acceptingRef.current = false;
+    if (pressed) notifyPracticeStart();
     setAccepting(false);
     clearTimer(hideTimerRef.current);
     clearTimer(deadlineTimerRef.current);
@@ -50,7 +52,7 @@ export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete
     scheduleTimer(() => {
       if (isLast) finishRef.current(); else setTrialIdx(index => index + 1);
     }, isTraining ? 700 : 250);
-  }, [clearTimer, deadlineMs, finishRef, isTraining, scheduleTimer, trialIdx, trials]);
+  }, [clearTimer, deadlineMs, finishRef, isTraining, notifyPracticeStart, scheduleTimer, trialIdx, trials]);
   const recordRef = useRef(record);
   recordRef.current = record;
 

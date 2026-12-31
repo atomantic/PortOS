@@ -105,12 +105,16 @@ describe('PostTab saved-run routing (#4441)', () => {
   it('returns a saved training run to the launcher instead of a scored-session detail', async () => {
     POST_SESSION_OVERRIDE.current = {
       state: 'complete',
-      drills: [],
+      drills: [{ type: 'multiplication', domain: 'math', config: { count: 1 }, timeLimitSec: 120 }],
       currentDrillIndex: 0,
       currentDrill: null,
-      drillCount: 0,
-      drillResults: [],
-      sessionScore: 0,
+      drillCount: 1,
+      drillResults: [{
+        type: 'multiplication',
+        score: 100,
+        questions: [{ prompt: '2 × 3', expected: 6, answered: '6', correct: true }],
+      }],
+      sessionScore: 100,
       isTraining: true,
       saveSession: vi.fn().mockResolvedValue({ id: 'training-run', training: true }),
       reset: vi.fn(),

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Link } from '../../../lib/router/index.js';
+import { Link, useLocation } from '../../../lib/router/index.js';
 import { AlertTriangle, ArrowRight, GraduationCap, Play, Target, Trash2 } from '../../icons';
 import { getPostReviewReps, getPostBenchmarkProtocol, updatePostConfig } from '../../../services/apiMeatspace.js';
 import ListLoadError from '../../ui/ListLoadError';
@@ -13,6 +13,7 @@ import {
 import useUserTimezone from '../../../hooks/useUserTimezone.js';
 import { todayKeyInTimezone } from '../../../lib/timezone.js';
 import { normalizeQuickDurationMinutes } from '../../../lib/postQuickSession.js';
+import { readReturnPath } from '../../../lib/returnPath.js';
 import PostStartCard from './PostStartCard';
 import PostAnalyticsSection from './PostAnalyticsSection';
 import PostDrillsSidebar from './PostDrillsSidebar';
@@ -96,6 +97,7 @@ export default function PostSessionLauncher({
   // (completed-today, today's minutes) agrees with the server, which stamps and
   // windows POST records on the configured local day (issue #2681). Deriving it
   // from `new Date().toISOString()` (UTC) would disagree near local/UTC midnight.
+  const location = useLocation();
   const timezone = useUserTimezone();
   const [conditions, setConditions] = useState({ sleepQuality: '', caffeine: '', stress: '', note: '' });
   // Conditions is optional metadata, so it starts collapsed and the start
@@ -120,6 +122,7 @@ export default function PostSessionLauncher({
   const [pendingStart, setPendingStart] = useState(null);
   const [dismissedStartOne, setDismissedStartOne] = useState(false);
   const [dismissedStartBenchmark, setDismissedStartBenchmark] = useState(false);
+  const oneDrillDispatchedRef = useRef(false);
   const {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
     recommendations, recommendationsLoaded, loadRecommendations, benchmarkStatus, recentPractice, morseWpm, todayMinutesTotal,
@@ -142,6 +145,10 @@ export default function PostSessionLauncher({
       invalidatePendingBenchmark();
     }
   }, [startOne, autoStartRecommendationId]);
+
+  useEffect(() => {
+    if (!startOne) oneDrillDispatchedRef.current = false;
+  }, [startOne]);
 
   useEffect(() => {
     if (!activeRun) {
@@ -176,6 +183,7 @@ export default function PostSessionLauncher({
     ? buildOneDrill(drillCatalog, { recentSessions, recommendations, recentPractice, needsHowTo })
     : null;
   if (startOne && !activeRun) {
+    if (oneDrillDispatchedRef.current) return STARTING_ONE;
     return (
       <StartOneDrill
         pick={oneDrillPick}
@@ -215,6 +223,7 @@ export default function PostSessionLauncher({
     setDismissedStartOne(true);
     setDismissedStartBenchmark(true);
     if (toStart.kind === 'one') {
+      oneDrillDispatchedRef.current = true;
       invalidatePendingBenchmark();
       if (toStart.pick?.known) markDrillTutorialSeen(toStart.pick.drill.type);
       onStartOne?.(toStart.pick.drill, { confirmedOverwrite: true });
@@ -232,7 +241,9 @@ export default function PostSessionLauncher({
   function handleCancelOverwrite() {
     if (effectivePendingStart?.kind === 'one') {
       setDismissedStartOne(true);
-      onNavigate?.('/post/launcher', { replace: true });
+      const returnTo = readReturnPath(location.search);
+      const query = returnTo ? `?${new URLSearchParams({ returnTo }).toString()}` : '';
+      onNavigate?.(`/post/launcher${query}`, { replace: true });
     } else if (effectivePendingStart?.kind === 'benchmark') {
       setDismissedStartBenchmark(true);
       onBenchmarkStartConsumed?.();

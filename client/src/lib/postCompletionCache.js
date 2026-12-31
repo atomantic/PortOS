@@ -68,8 +68,8 @@ export const markPostCompletedToday = () => {
   writeCachedStatus(currentDay, true);
 };
 
-export const markPostCompletedTodayIfCompleted = ({ requestedStatus, resultStatus } = {}) => {
-  if (requestedStatus === 'lapsed' || resultStatus === 'lapsed') {
+export const markPostCompletedTodayIfCompleted = ({ requestedStatus, resultStatus, hasEvidence = true } = {}) => {
+  if (requestedStatus === 'lapsed' || resultStatus === 'lapsed' || hasEvidence === false) {
     return false;
   }
   markPostCompletedToday();

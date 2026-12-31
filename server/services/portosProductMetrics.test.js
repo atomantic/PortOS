@@ -170,6 +170,58 @@ describe('summarizePostEngagement', () => {
       trainingEntriesLast30: 0,
     });
   });
+
+  it('excludes non-lapsed provably zero-evidence sessions from engagement, streaks, and adherence while preserving compact historical records', () => {
+    const zeroEvidenceSession = {
+      id: 'manual-zero',
+      startedAt: '2026-08-24T12:00:00.000Z',
+      date: '2026-08-24',
+      score: 0,
+      tasks: [{
+        module: 'mental-math',
+        type: 'multiplication',
+        score: 0,
+        answeredCount: 0,
+        questions: [
+          { prompt: '6 × 7', expected: 42, answered: null, correct: false, responseMs: 0 },
+        ],
+      }],
+    };
+    const compactYesterday = {
+      id: 'compact-prev',
+      startedAt: '2026-08-23T12:00:00.000Z',
+      date: '2026-08-23',
+      score: 0,
+      tasks: [],
+    };
+    const sessions = [compactYesterday, zeroEvidenceSession];
+
+    const engagement = summarizePostEngagement({ timezone, today: '2026-08-24', sessions, trainingEntries: [] });
+    const unified = computeUnifiedStreak(sessions, [], '2026-08-24', timezone);
+    const activeToday = hasPostActivityOnDay(sessions, [], '2026-08-24', timezone);
+
+    expect(activeToday).toBe(false);
+    expect(unified).toEqual({
+      current: 1,
+      longest: 1,
+      lastActiveDate: '2026-08-23',
+      completedToday: false,
+    });
+    expect(engagement).toMatchObject({
+      status: 'ok',
+      completedToday: false,
+      firstActiveDate: '2026-08-23',
+      lastActiveDate: '2026-08-23',
+      daysSinceActivity: 1,
+      currentStreak: 1,
+      longestStreak: 1,
+      activeDaysLast7: 1,
+      activeDaysLast30: 1,
+      adherenceLast30Percent: 50,
+      scoredSessionsLast7: 1,
+      scoredSessionsLast30: 1,
+    });
+  });
 });
 
 describe('summarizeCreativeFeedback', () => {

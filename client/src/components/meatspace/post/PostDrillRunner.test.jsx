@@ -728,3 +728,73 @@ describe('PostDrillRunner Element Flash (self-paced)', () => {
     expect(screen.queryByText('New card')).not.toBeInTheDocument();
   });
 });
+
+describe('PostDrillRunner deferred onPracticeStart', () => {
+  const baseSession = (overrides = {}) => ({
+    currentDrill: {
+      type: 'multiplication',
+      questions: [
+        { prompt: '7 × 8', expected: 56 },
+        { prompt: '6 × 9', expected: 54 },
+      ],
+      timeLimitSec: 60,
+    },
+    currentQuestionIndex: 0,
+    currentDrillIndex: 0,
+    drillCount: 1,
+    state: 'drilling',
+    isTraining: false,
+    lastAnswer: null,
+    submitAnswer: vi.fn(),
+    skipQuestion: vi.fn(),
+    acknowledgeAnswer: vi.fn(),
+    timeExpired: vi.fn(),
+    ...overrides,
+  });
+
+  it('does not fire on mount, skip, or zero-answer timer expiration, and fires once on the first real answer', () => {
+    const onPracticeStart = vi.fn();
+    const expiredSession = baseSession({ drillStartedAt: Date.now() - 120000 });
+    const { unmount } = render(<PostDrillRunner session={expiredSession} onPracticeStart={onPracticeStart} />);
+    expect(expiredSession.timeExpired).toHaveBeenCalledTimes(1);
+    expect(onPracticeStart).not.toHaveBeenCalled();
+    unmount();
+
+    const session = baseSession();
+    render(<PostDrillRunner session={session} onPracticeStart={onPracticeStart} />);
+    expect(onPracticeStart).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(session.skipQuestion).toHaveBeenCalledTimes(1);
+    expect(onPracticeStart).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '56' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '54' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fire on a new Learn card preview until the user submits a recall answer', () => {
+    const onPracticeStart = vi.fn();
+    const session = baseSession({
+      currentDrill: {
+        type: 'learn-cards',
+        selfPaced: true,
+        questions: [{ cardId: 'c1', prompt: 'Bonjour', expected: 'Hello', isNew: true }],
+      },
+    });
+    render(<PostDrillRunner session={session} onPracticeStart={onPracticeStart} />);
+    expect(screen.getByText('New card')).toBeInTheDocument();
+    expect(onPracticeStart).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test recall' }));
+    expect(onPracticeStart).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+  });
+});

@@ -22,7 +22,7 @@ import { getInstanceFeatureStatus } from './instanceFeatures.js';
 import { isBenchmarkEnabled } from '../lib/post/postTopics.js';
 import {
   computeUnifiedStreak,
-  filterPostEvidenceHistory,
+  filterPostActivityHistory,
   isCausalPostDate,
   recordDayKey,
   ymdShift,
@@ -90,7 +90,7 @@ export function summarizePostEngagement({ sessions = [], trainingEntries = [], t
     return { status: 'unavailable', reason: 'missing-local-day' };
   }
 
-  const { sessions: scored, training } = filterPostEvidenceHistory({
+  const { sessions: scored, training } = filterPostActivityHistory({
     sessions: asArray(sessions),
     training: asArray(trainingEntries),
   });
@@ -312,7 +312,7 @@ export async function getProductEngagement({
       .then(async ([sessions, trainingEntries, loadedPostConfig]) => {
         postHistory = { sessions, training: trainingEntries };
         postConfig = loadedPostConfig ?? null;
-        const evidence = filterPostEvidenceHistory(postHistory);
+        const evidence = filterPostActivityHistory(postHistory);
         const activeDates = [...new Set([
           ...evidence.sessions.map((record) => dateKey(record, timezone)),
           ...evidence.training.map((record) => dateKey(record, timezone)),

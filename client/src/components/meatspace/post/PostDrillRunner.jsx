@@ -72,7 +72,7 @@ function SequenceExpectedFeedback({ expected, missedWords, className }) {
   );
 }
 
-export default function PostDrillRunner({ session }) {
+export default function PostDrillRunner({ session, onPracticeStart = null }) {
   const {
     currentDrill,
     currentQuestionIndex,
@@ -102,6 +102,12 @@ export default function PostDrillRunner({ session }) {
   const verdictRef = useRef(null);
   const timerRef = useRef(null);
   const timeExpiredRef = useRef(timeExpired);
+  const practiceStartedRef = useRef(false);
+  const notifyPracticeStart = useCallback(() => {
+    if (practiceStartedRef.current) return;
+    practiceStartedRef.current = true;
+    onPracticeStart?.();
+  }, [onPracticeStart]);
 
   const isLearnDrill = LEARN_DRILL_TYPES.includes(currentDrill?.type);
   const isSequenceDrill = currentDrill?.type === 'memory-sequence';
@@ -224,18 +230,22 @@ export default function PostDrillRunner({ session }) {
         value: blankValues[answer.index] || null,
       }));
       if (!values.some(entry => entry.value != null)) return;
+      if (values.some(entry => entry.value != null && String(entry.value).trim() !== '')) {
+        notifyPracticeStart();
+      }
       submitAnswer(values);
       clearAnswer();
       return;
     }
     if (inputValue.trim() === '') return;
+    notifyPracticeStart();
     if (isSequenceDrill && !spotCheckDue && hintRevealed) {
       submitAnswer(inputValue.trim(), { hintUsed: true });
     } else {
       submitAnswer(inputValue.trim());
     }
     clearAnswer();
-  }, [clearAnswer, blankValues, hintRevealed, inputValue, isFillBlankQuestion, isSequenceDrill, question, spotCheckDue, submitAnswer]);
+  }, [clearAnswer, blankValues, hintRevealed, inputValue, isFillBlankQuestion, isSequenceDrill, notifyPracticeStart, question, spotCheckDue, submitAnswer]);
 
   if (state === 'loading') {
     return (
@@ -527,7 +537,7 @@ export default function PostDrillRunner({ session }) {
       {music ? (
         <div aria-label="Choose an answer" role="group" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {music.choices.map(choice => (
-            <button key={choice} type="button" onClick={() => { submitAnswer(choice); clearAnswer(); }} className="port-btn port-btn-secondary min-h-12 whitespace-normal break-words">
+            <button key={choice} type="button" onClick={() => { notifyPracticeStart(); submitAnswer(choice); clearAnswer(); }} className="port-btn port-btn-secondary min-h-12 whitespace-normal break-words">
               {choice}
             </button>
           ))}

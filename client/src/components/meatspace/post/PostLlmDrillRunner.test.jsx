@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 vi.mock('../../../services/apiMeatspace.js', () => ({
   scorePostLlmDrill: vi.fn(),
@@ -647,5 +647,88 @@ describe('PostLlmDrillRunner — mid-drill Finish & save', () => {
     // Neutral focus on document.body still advances to the next prompt on Enter.
     fireEvent.keyDown(document.body, { key: 'Enter' });
     expect(screen.getByText('forest')).toBeInTheDocument();
+  });
+});
+
+describe('PostLlmDrillRunner — deferred onPracticeStart', () => {
+  it('fires once on the first added list item and does not double-fire on subsequent items or submit', () => {
+    const onPracticeStart = vi.fn();
+    render(
+      <PostLlmDrillRunner
+        drill={{ type: 'verbal-fluency', categories: [{ category: 'Animals', minExpected: 2 }] }}
+        timeLimitSec={60}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={noop}
+        onPracticeStart={onPracticeStart}
+        isTraining={false}
+      />
+    );
+    expect(onPracticeStart).not.toHaveBeenCalled();
+
+    const input = screen.getByLabelText('Next item');
+    fireEvent.change(input, { target: { value: 'cat' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(input, { target: { value: 'dog' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.click(screen.getByRole('button', { name: /Done — Submit 2 items/ }));
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fire during story-recall reading phase and fires once on the first recall answer', () => {
+    const onPracticeStart = vi.fn();
+    render(
+      <PostLlmDrillRunner
+        drill={{
+          type: 'story-recall',
+          exercises: [{
+            paragraph: 'A red fox jumped over a fence.',
+            questions: [{ question: 'What animal jumped?' }],
+          }],
+        }}
+        timeLimitSec={60}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={noop}
+        onPracticeStart={onPracticeStart}
+        isTraining={false}
+      />
+    );
+    expect(onPracticeStart).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /I'm Ready/i }));
+    expect(onPracticeStart).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'fox' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit All Answers' }));
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fire when timer expires with zero responses', () => {
+    vi.useFakeTimers();
+    try {
+      const onComplete = vi.fn();
+      const onPracticeStart = vi.fn();
+      render(
+        <PostLlmDrillRunner
+          drill={{ type: 'word-association', questions: [{ prompt: 'ocean' }] }}
+          timeLimitSec={1}
+          drillIndex={0}
+          drillCount={1}
+          onComplete={onComplete}
+          onPracticeStart={onPracticeStart}
+          isTraining={false}
+        />
+      );
+      act(() => { vi.advanceTimersByTime(1200); });
+      expect(onPracticeStart).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

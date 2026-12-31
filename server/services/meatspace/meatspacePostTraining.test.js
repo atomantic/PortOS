@@ -128,6 +128,100 @@ describe('submitTrainingEntry', () => {
     expect(stored.entries).toHaveLength(1);
     expect(stored.entries[0]).toMatchObject({ id: 'stable-entry', runId: 'training-entry:stable-entry' });
   });
+
+  it('persists server-derived activityEvidence:false for empty-question zero-evidence entries and true for evidenced entries', async () => {
+    let stored = { entries: [] };
+    readJSONFile.mockImplementation(async () => stored);
+    atomicWrite.mockImplementation(async (path, value) => {
+      if (String(path).includes('post-training-log')) stored = value;
+    });
+
+    const emptyEntry = await submitTrainingEntry({
+      id: 'empty-memory-entry',
+      module: 'memory',
+      drillType: 'memory-fill-blank',
+      questionCount: 0,
+      correctCount: 0,
+      totalMs: 60000,
+      questions: [],
+    });
+    expect(emptyEntry.activityEvidence).toBe(false);
+
+    const emptyRun = await submitTrainingRun({
+      id: '44444444-4444-4444-8444-444444444444',
+      attempts: [{
+        id: 'empty-attempt',
+        module: 'memory',
+        drillType: 'memory-fill-blank',
+        questionCount: 0,
+        correctCount: 0,
+        latencyMs: 60000,
+        questions: [],
+      }],
+    });
+    expect(emptyRun.activityEvidence).toBe(false);
+    expect(emptyRun.attempts[0].activityEvidence).toBe(false);
+
+    const evidencedRun = await submitTrainingRun({
+      id: '55555555-5555-4555-8555-555555555555',
+      attempts: [{
+        id: 'evidenced-attempt',
+        module: 'mental-math',
+        drillType: 'multiplication',
+        questionCount: 2,
+        correctCount: 1,
+        latencyMs: 1200,
+      }],
+    });
+    expect(evidencedRun.activityEvidence).toBe(true);
+    expect(evidencedRun.attempts[0].activityEvidence).toBe(true);
+  });
+
+  it('persists activityEvidence:true and counts streak for compact wrong-answer standalone Morse copy/send entries', async () => {
+    let stored = { entries: [] };
+    readJSONFile.mockImplementation(async () => stored);
+    atomicWrite.mockImplementation(async (path, value) => {
+      if (String(path).includes('post-training-log')) stored = value;
+    });
+
+    const { trainingEntrySchema } = await import('../../lib/post/postValidation.js');
+    const { computeUnifiedStreak, hasPostActivityOnDay } = await import('../../lib/post/postStreak.js');
+
+    const copyPayload = trainingEntrySchema.parse({
+      module: 'morse',
+      drillType: 'morse-copy',
+      questionCount: 1,
+      correctCount: 0,
+      totalMs: 1000,
+    });
+    const sendPayload = trainingEntrySchema.parse({
+      module: 'morse',
+      drillType: 'morse-send',
+      questionCount: 1,
+      correctCount: 0,
+      totalMs: 1000,
+    });
+
+    const copyEntry = await submitTrainingEntry(copyPayload);
+    const sendEntry = await submitTrainingEntry(sendPayload);
+
+    expect(copyEntry.activityEvidence).toBe(true);
+    expect(sendEntry.activityEvidence).toBe(true);
+    expect(hasPostActivityOnDay([], [copyEntry], copyEntry.date, 'UTC')).toBe(true);
+    expect(hasPostActivityOnDay([], [sendEntry], sendEntry.date, 'UTC')).toBe(true);
+    expect(computeUnifiedStreak([], [copyEntry], copyEntry.date, 'UTC')).toEqual({
+      current: 1,
+      longest: 1,
+      lastActiveDate: copyEntry.date,
+      completedToday: true,
+    });
+    expect(computeUnifiedStreak([], [sendEntry], sendEntry.date, 'UTC')).toEqual({
+      current: 1,
+      longest: 1,
+      lastActiveDate: sendEntry.date,
+      completedToday: true,
+    });
+  });
 });
 
 describe('submitTrainingRun (#4441)', () => {

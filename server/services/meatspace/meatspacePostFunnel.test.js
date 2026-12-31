@@ -40,6 +40,8 @@ const { default: routes } = await import('../../routes/meatspacePostRoutes.js');
 const { getPortosMetricsReport } = await import('../portosMetrics/report.js');
 const { getProductEngagement, toProductMetricsAggregate } = await import('../portosProductMetrics.js');
 const { readPostFunnel } = await import('./meatspacePostFunnel.js');
+const { computeUnifiedStreak, hasPostActivityOnDay } = await import('../../lib/post/postStreak.js');
+const { hasPostRecordEvidence, hasRecordedEvidence } = await import('../../lib/post/postEvidence.js');
 const postConfigModule = await import('./postConfig.js');
 
 const app = express();
@@ -165,6 +167,287 @@ describe('POST prompt funnel', () => {
     getInstanceFeatureStatus.mockResolvedValue('disabled');
     expect((await getPortosMetricsReport()).post).toEqual({ status: 'disabled' });
     expect(toProductMetricsAggregate(await getProductEngagement()).post).toBeUndefined();
+  });
+
+  it('does not count a non-lapsed zero-evidence ordinary expiry across save and metrics rollup', async () => {
+    await step({ step: 'opened', surface: 'dashboard' });
+
+    const res = await request(app).post('/api/meatspace/post/sessions').send({
+      id: '22222222-2222-4222-8222-222222222222',
+      modules: ['mental-math'],
+      tasks: [{
+        module: 'mental-math',
+        type: 'multiplication',
+        config: { count: 2 },
+        questions: [
+          { prompt: '6 × 7', expected: 42, answered: null, correct: false, responseMs: 0 },
+          { prompt: '3 × 4', expected: 12, answered: null, correct: false, responseMs: 0 },
+        ],
+        totalMs: 60000,
+      }],
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.status).toBeUndefined();
+
+    // Feed the saved non-lapsed zero-evidence session into the history read used by stats and metrics.
+    getPostSessions.mockResolvedValue([res.body]);
+
+    // Manual history remains visible via GET /post/sessions.
+    const historyRes = await request(app).get('/api/meatspace/post/sessions');
+    expect(historyRes.status).toBe(200);
+    expect(historyRes.body).toHaveLength(1);
+    expect(historyRes.body[0].id).toBe('22222222-2222-4222-8222-222222222222');
+
+    // Completion, streak, stats, engagement, and funnel surfaces all agree there is no completed activity.
+    expect(hasPostActivityOnDay([res.body], [], '2026-07-10', 'UTC')).toBe(false);
+    expect(computeUnifiedStreak([res.body], [], '2026-07-10', 'UTC')).toEqual({
+      current: 0,
+      longest: 0,
+      lastActiveDate: null,
+      completedToday: false,
+    });
+
+    const statsRes = await request(app).get('/api/meatspace/post/stats');
+    expect(statsRes.status).toBe(200);
+    expect(statsRes.body).toMatchObject({
+      sessionCount: 0,
+      overall: null,
+      completedToday: false,
+      currentStreak: 0,
+      longestStreak: 0,
+      lastDate: null,
+      todayScore: null,
+    });
+
+    const report = await getPortosMetricsReport();
+    expect(report.post).toMatchObject({
+      status: 'ok',
+      completedToday: false,
+      currentStreak: 0,
+      longestStreak: 0,
+      activeDaysLast7: 0,
+      activeDaysLast30: 0,
+      adherenceLast30Percent: null,
+      scoredSessionsLast7: 0,
+      scoredSessionsLast30: 0,
+    });
+    expect(report.post.funnel.surfaces.dashboard.last7).toMatchObject(counts(1, 1, 0, 0));
+    expect(report.post.funnel.surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
+  });
+
+  it('persists activityEvidence:false and blocks completion/stats for new memory-fill-blank and LLM empty-array submissions while preserving legacy history', async () => {
+    await step({ step: 'opened', surface: 'dashboard' });
+
+    // Accepted new memory-fill-blank session with generated drillData, score 0,
+    // two minutes elapsed, and schema-default empty questions[]/responses[] arrays.
+    const memoryRes = await request(app).post('/api/meatspace/post/sessions').send({
+      id: '22222222-2222-4222-8222-222222222223',
+      modules: ['memory'],
+      tasks: [{
+        module: 'memory',
+        type: 'memory-fill-blank',
+        drillData: {
+          type: 'memory-fill-blank',
+          questions: [{ prompt: 'Hydrogen is ___', blanks: [{ index: 0, expected: 'H' }] }],
+        },
+        score: 0,
+        totalMs: 120000,
+      }],
+    });
+    expect(memoryRes.status).toBe(201);
+    expect(memoryRes.body.activityEvidence).toBe(false);
+    expect(memoryRes.body.tasks[0].questions).toEqual([]);
+    expect(memoryRes.body.tasks[0].responses).toEqual([]);
+    expect(hasRecordedEvidence(memoryRes.body.tasks)).toBe(false);
+    expect(hasPostRecordEvidence(memoryRes.body)).toBe(false);
+
+    // Accepted new word-association LLM session with generated drillData, score 0,
+    // two minutes elapsed, evaluation {overallScore:0,scores:[],summary:'none'},
+    // and schema-default empty questions[]/responses[] arrays.
+    const llmRes = await request(app).post('/api/meatspace/post/sessions').send({
+      id: '22222222-2222-4222-8222-222222222224',
+      modules: ['llm-drills'],
+      tasks: [{
+        module: 'llm-drills',
+        type: 'word-association',
+        drillData: {
+          type: 'word-association',
+          prompts: [{ prompt: 'Name words associated with ocean' }],
+        },
+        evaluation: { overallScore: 0, scores: [], summary: 'none' },
+        score: 0,
+        totalMs: 120000,
+      }],
+    });
+    expect(llmRes.status).toBe(201);
+    expect(llmRes.body.activityEvidence).toBe(false);
+    expect(llmRes.body.tasks[0].questions).toEqual([]);
+    expect(llmRes.body.tasks[0].responses).toEqual([]);
+    expect(hasRecordedEvidence(llmRes.body.tasks)).toBe(false);
+    expect(hasPostRecordEvidence(llmRes.body)).toBe(false);
+
+    // Persisted records fed into GET /post/stats, streak helpers, and metrics report must not report completedToday.
+    getPostSessions.mockResolvedValue([memoryRes.body, llmRes.body]);
+
+    const statsRes = await request(app).get('/api/meatspace/post/stats');
+    expect(statsRes.status).toBe(200);
+    expect(statsRes.body).toMatchObject({
+      sessionCount: 0,
+      overall: null,
+      completedToday: false,
+      currentStreak: 0,
+      longestStreak: 0,
+      lastDate: null,
+      todayScore: null,
+    });
+    expect(hasPostActivityOnDay([memoryRes.body], [], '2026-07-10', 'UTC')).toBe(false);
+    expect(hasPostActivityOnDay([llmRes.body], [], '2026-07-10', 'UTC')).toBe(false);
+    expect(computeUnifiedStreak([memoryRes.body], [], '2026-07-10', 'UTC')).toEqual({
+      current: 0,
+      longest: 0,
+      lastActiveDate: null,
+      completedToday: false,
+    });
+    expect(computeUnifiedStreak([llmRes.body], [], '2026-07-10', 'UTC')).toEqual({
+      current: 0,
+      longest: 0,
+      lastActiveDate: null,
+      completedToday: false,
+    });
+
+    // Prior genuinely legacy compact history (absent activityEvidence marker) remains preserved.
+    const legacySession = {
+      id: 'legacy-compact-history-1',
+      date: '2026-07-09',
+      score: 0,
+      modules: ['memory'],
+      tasks: [{
+        module: 'memory',
+        type: 'memory-fill-blank',
+        questions: [],
+        responses: [],
+        score: 0,
+      }],
+    };
+    expect(hasPostRecordEvidence(legacySession)).toBe(true);
+    expect(hasPostActivityOnDay([legacySession, memoryRes.body, llmRes.body], [], '2026-07-09', 'UTC')).toBe(true);
+    expect(hasPostActivityOnDay([legacySession, memoryRes.body, llmRes.body], [], '2026-07-10', 'UTC')).toBe(false);
+    expect(computeUnifiedStreak([legacySession, memoryRes.body, llmRes.body], [], '2026-07-10', 'UTC')).toEqual({
+      current: 1,
+      longest: 1,
+      lastActiveDate: '2026-07-09',
+      completedToday: false,
+    });
+
+    const report = await getPortosMetricsReport();
+    expect(report.post).toMatchObject({
+      status: 'ok',
+      completedToday: false,
+      currentStreak: 0,
+      activeDaysLast7: 0,
+      scoredSessionsLast7: 0,
+    });
+    expect(report.post.funnel.surfaces.dashboard.last7).toMatchObject(counts(1, 1, 0, 0));
+    expect(report.post.funnel.surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
+  });
+
+  it('distinguishes unattended go-no-go timeouts from legitimate deliberate non-press evidence across save and rollup', async () => {
+    const drillRes = await request(app).post('/api/meatspace/post/drill').send({
+      type: 'go-no-go',
+      config: { trials: 4, seed: 'funnel-regression' },
+    });
+    expect(drillRes.status).toBe(200);
+    const goNoGoDrill = drillRes.body;
+
+    // 1. Unattended ordinary expiry: zero presses across mixed go + no-go trials.
+    await step({ step: 'opened', surface: 'dashboard' });
+    const unattendedRes = await request(app).post('/api/meatspace/post/sessions').send({
+      id: '33333333-3333-4333-8333-333333333333',
+      modules: ['cognitive'],
+      tasks: [{
+        module: 'cognitive',
+        type: 'go-no-go',
+        config: goNoGoDrill.config,
+        drillData: goNoGoDrill,
+        questions: goNoGoDrill.trials.map((trial, index) => ({
+          prompt: trial.symbol,
+          index,
+          expected: trial.kind === 'no-go' ? 'withhold' : 'go',
+          answered: null,
+          correct: trial.kind === 'no-go',
+          responseMs: 1400,
+          noGo: trial.kind === 'no-go',
+        })),
+        totalMs: 6000,
+      }],
+    });
+    expect(unattendedRes.status).toBe(201);
+    expect(unattendedRes.body.tasks[0].omissions).toBeGreaterThan(0);
+
+    getPostSessions.mockResolvedValue([unattendedRes.body]);
+    const unattendedStats = await request(app).get('/api/meatspace/post/stats');
+    expect(unattendedStats.status).toBe(200);
+    expect(unattendedStats.body).toMatchObject({
+      sessionCount: 0,
+      completedToday: false,
+      currentStreak: 0,
+    });
+    const unattendedReport = await getPortosMetricsReport();
+    expect(unattendedReport.post).toMatchObject({
+      completedToday: false,
+      currentStreak: 0,
+      activeDaysLast7: 0,
+      scoredSessionsLast7: 0,
+    });
+    expect(unattendedReport.post.funnel.surfaces.dashboard.last7).toMatchObject(counts(1, 1, 0, 0));
+    expect(unattendedReport.post.funnel.surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
+
+    // 2. Legitimate deliberate non-press: only no-go trials attempted, zero go omissions.
+    const noGoIndices = goNoGoDrill.trials
+      .map((trial, index) => ({ trial, index }))
+      .filter(({ trial }) => trial.kind === 'no-go');
+    expect(noGoIndices.length).toBeGreaterThan(0);
+    const deliberateRes = await request(app).post('/api/meatspace/post/sessions').send({
+      id: '44444444-4444-4444-8444-444444444444',
+      modules: ['cognitive'],
+      tasks: [{
+        module: 'cognitive',
+        type: 'go-no-go',
+        config: goNoGoDrill.config,
+        drillData: goNoGoDrill,
+        questions: noGoIndices.map(({ trial, index }) => ({
+          prompt: trial.symbol,
+          index,
+          expected: 'withhold',
+          answered: null,
+          correct: true,
+          responseMs: 1400,
+          noGo: true,
+        })),
+        totalMs: 2000,
+      }],
+    });
+    expect(deliberateRes.status).toBe(201);
+    expect(deliberateRes.body.tasks[0].omissions).toBe(0);
+    expect(deliberateRes.body.tasks[0].correctRejections).toBe(noGoIndices.length);
+
+    getPostSessions.mockResolvedValue([deliberateRes.body]);
+    const deliberateStats = await request(app).get('/api/meatspace/post/stats');
+    expect(deliberateStats.status).toBe(200);
+    expect(deliberateStats.body).toMatchObject({
+      sessionCount: 1,
+      completedToday: true,
+      currentStreak: 1,
+    });
+    const deliberateReport = await getPortosMetricsReport();
+    expect(deliberateReport.post).toMatchObject({
+      completedToday: true,
+      currentStreak: 1,
+      activeDaysLast7: 1,
+      scoredSessionsLast7: 1,
+    });
+    expect(deliberateReport.post.funnel.surfaces.dashboard.last7).toMatchObject(counts(1, 1, 1, 1));
+    expect(deliberateReport.post.funnel.surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
   });
 
   it('derives reminder status from an explicit postConfig option without reading post-config.json and shares one read per report', async () => {

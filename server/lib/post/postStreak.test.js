@@ -242,4 +242,52 @@ describe('hasPostActivityOnDay', () => {
     expect(hasPostActivityOnDay([null, {}], [{}], '2026-07-18', 'UTC')).toBe(false);
     expect(hasPostActivityOnDay([{ date: '2026-07-18' }], [], '', 'UTC')).toBe(false);
   });
+
+  it('ignores non-lapsed provably zero-evidence runs across streak and daily-activity helpers while preserving compact historical records', () => {
+    const zeroEvidenceSession = {
+      id: 'zero-on-time',
+      date: '2026-07-18',
+      startedAt: '2026-07-18T12:00:00.000Z',
+      score: 0,
+      tasks: [{
+        module: 'mental-math',
+        type: 'multiplication',
+        score: 0,
+        answeredCount: 0,
+        questions: [{ prompt: '6 × 7', expected: 42, answered: null, correct: false, responseMs: 0 }],
+      }],
+    };
+    expect(hasPostActivityOnDay([zeroEvidenceSession], [], '2026-07-18', 'UTC')).toBe(false);
+    expect(computeUnifiedStreak([zeroEvidenceSession], [], '2026-07-18', 'UTC')).toEqual({
+      current: 0,
+      longest: 0,
+      lastActiveDate: null,
+      completedToday: false,
+    });
+    expect(computePostStreaks([zeroEvidenceSession], '2026-07-18', 'UTC')).toEqual({
+      completedToday: false,
+      currentStreak: 0,
+      longestStreak: 0,
+      lastDate: null,
+      todayScore: null,
+    });
+
+    // Compact historical records (including score: 0 and tasks: []) remain active and preserve scores.
+    const compactPrev = { date: '2026-07-17', score: 84, tasks: [] };
+    const compactToday = { date: '2026-07-18', score: 0 };
+    expect(hasPostActivityOnDay([compactToday], [], '2026-07-18', 'UTC')).toBe(true);
+    expect(computeUnifiedStreak([compactPrev, compactToday], [], '2026-07-18', 'UTC')).toEqual({
+      current: 2,
+      longest: 2,
+      lastActiveDate: '2026-07-18',
+      completedToday: true,
+    });
+    expect(computePostStreaks([compactPrev, compactToday], '2026-07-18', 'UTC')).toEqual({
+      completedToday: true,
+      currentStreak: 2,
+      longestStreak: 2,
+      lastDate: '2026-07-18',
+      todayScore: 0,
+    });
+  });
 });

@@ -157,13 +157,31 @@ describe('PostTab lazy drills', () => {
   });
 
   // Prompt attribution (#25481): the open is counted from `?from=`, the start
-  // when the run actually begins, and the server joins the two.
-  it('counts a prompted open once and then the started run', async () => {
+  // waits until the user submits the first answer in the runner, and repeats
+  // within the same run do not double-count.
+  it.each(RUNNERS)('counts a prompted open once and defers started for $id until practice input arrives', async ({ id, button }) => {
     renderAt('/post/launcher?from=reminder');
     await settle();
-    fireEvent.click(screen.getByText('start cognitive'));
+    fireEvent.click(screen.getByText(button));
     await settle();
+    expect(reportPostFunnelStep.mock.calls).toEqual([['opened', 'reminder']]);
+
+    const beginBtn = screen.getByRole('button', { name: `begin ${id}` });
+    fireEvent.click(beginBtn);
+    fireEvent.click(beginBtn);
     expect(reportPostFunnelStep.mock.calls).toEqual([['opened', 'reminder'], ['started', 'reminder']]);
+  });
+
+  it.each(RUNNERS)('does not count direct deep-link mount of $id runner as started, and falls back to direct once on practice input', async ({ id, drill }) => {
+    sessionStore.set(activeSession(drill));
+    renderAt('/post/session/run');
+    await settle();
+    expect(reportPostFunnelStep).not.toHaveBeenCalled();
+
+    const beginBtn = screen.getByRole('button', { name: `begin ${id}` });
+    fireEvent.click(beginBtn);
+    fireEvent.click(beginBtn);
+    expect(reportPostFunnelStep.mock.calls).toEqual([['started']]);
   });
 
   it.each(TRAINERS)('does not count mounting $id as started until practice input arrives, preserving ?from= surface', async ({ id, button }) => {

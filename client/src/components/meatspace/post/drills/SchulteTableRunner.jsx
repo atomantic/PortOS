@@ -3,7 +3,7 @@ import { scoreSchulteClick } from '../cognitiveScoring';
 import DrillShell from './DrillShell';
 import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
-export default function SchulteTableRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
+export default function SchulteTableRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, onPracticeStart = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const cells = drill.cells || [];
   const size = drill.config?.size || 5;
   const total = cells.length;
@@ -20,11 +20,12 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
   const targetRef = useRef(target);
   const found = Math.min(target - 1, total);
 
-  const { finishedRef, finishRef, finishEarly, canFinishEarly, scheduleTimer, clearTimer } = useCognitiveDrillLifecycle({
+  const { finishedRef, finishRef, finishEarly, canFinishEarly, notifyPracticeStart, scheduleTimer, clearTimer } = useCognitiveDrillLifecycle({
     type: 'schulte-table',
     drill,
     onComplete,
     onFinishEarly,
+    onPracticeStart,
     hasCompletedDrills,
     benchmark,
     hasProgress: found > 0,
@@ -34,6 +35,7 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
 
   const handleClick = useCallback((value) => {
     if (finishedRef.current) return;
+    notifyPracticeStart();
     const current = targetRef.current;
     const question = scoreSchulteClick({
       target: current,
@@ -53,7 +55,7 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
     stepStartRef.current = Date.now();
     if (current >= total) finishRef.current();
     else setTarget(current + 1);
-  }, [clearTimer, finishRef, finishedRef, scheduleTimer, total]);
+  }, [clearTimer, finishRef, finishedRef, notifyPracticeStart, scheduleTimer, total]);
 
   const progressPct = total > 0 ? (found / total) * 100 : 0;
 

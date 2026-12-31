@@ -9,6 +9,7 @@ const afterPostCompletion = (write, requestData) => Promise.resolve(write).then(
   markPostCompletedTodayIfCompleted({
     requestedStatus: requestData?.status,
     resultStatus: result?.status,
+    hasEvidence: result?.activityEvidence !== false,
   });
   return result;
 });

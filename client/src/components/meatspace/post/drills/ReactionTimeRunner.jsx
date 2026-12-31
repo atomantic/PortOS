@@ -5,7 +5,7 @@ import { isPressKey } from '../../../../lib/a11yKeyboard.js';
 import DrillShell from './DrillShell';
 import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
-export default function ReactionTimeRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
+export default function ReactionTimeRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, onPracticeStart = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const trials = drill.trials || [];
   const mode = drill.config?.mode === 'choice' ? 'choice' : 'simple';
   const choices = drill.config?.choices || 3;
@@ -23,11 +23,12 @@ export default function ReactionTimeRunner({ drill, drillIndex, drillCount, onCo
   const armTimeoutRef = useRef(null);
   const advancingRef = useRef(false);
 
-  const { finishRef, finishEarly, canFinishEarly, scheduleTimer, clearTimer } = useCognitiveDrillLifecycle({
+  const { finishRef, finishEarly, canFinishEarly, notifyPracticeStart, scheduleTimer, clearTimer } = useCognitiveDrillLifecycle({
     type: 'reaction-time',
     drill,
     onComplete,
     onFinishEarly,
+    onPracticeStart,
     hasCompletedDrills,
     benchmark,
     hasProgress: (trialIdx + (phase === 'result' ? 1 : 0)) > 0,
@@ -87,6 +88,7 @@ export default function ReactionTimeRunner({ drill, drillIndex, drillCount, onCo
 
   const respond = useCallback((choiceIndex) => {
     if (advancingRef.current) return;
+    notifyPracticeStart();
     if (!stimulusShownRef.current) {
       recordAndAdvance({ answered: null, correct: false, responseMs: 0, falseStart: true });
       return;
@@ -98,7 +100,7 @@ export default function ReactionTimeRunner({ drill, drillIndex, drillCount, onCo
     } else {
       recordAndAdvance({ answered: 'react', correct: true, responseMs, falseStart: false });
     }
-  }, [mode, trialIdx, trials, recordAndAdvance]);
+  }, [mode, notifyPracticeStart, trialIdx, trials, recordAndAdvance]);
 
   // Space (simple mode) or number keys 1..N (choice mode) register a response.
   // Claimed in the capture phase so the voice widget's global push-to-talk

@@ -4,7 +4,7 @@ import { scoreFlankerTrial, scoreTaskSwitchTrial } from '../cognitiveScoring';
 import DrillShell from './DrillShell';
 import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
-export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
+export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, onFinishEarly = null, onPracticeStart = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const trials = drill.trials || [];
   const cueDelayMs = type === 'task-switching' ? (drill.config?.cueStimulusIntervalMs || 700) : 0;
   const deadlineMs = drill.config?.responseDeadlineMs || 1800;
@@ -16,11 +16,12 @@ export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount
   const acceptingRef = useRef(false);
   const deadlineTimerRef = useRef(null);
 
-  const { finishRef, finishEarly, canFinishEarly, scheduleTimer, clearTimer, clearAllTimers } = useCognitiveDrillLifecycle({
+  const { finishRef, finishEarly, canFinishEarly, notifyPracticeStart, scheduleTimer, clearTimer, clearAllTimers } = useCognitiveDrillLifecycle({
     type,
     drill,
     onComplete,
     onFinishEarly,
+    onPracticeStart,
     hasCompletedDrills,
     benchmark,
     hasProgress: (trialIdx + (phase === 'feedback' ? 1 : 0)) > 0,
@@ -31,6 +32,7 @@ export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount
   const recordAnswer = useCallback((answer) => {
     if (!acceptingRef.current) return;
     acceptingRef.current = false;
+    if (answer != null) notifyPracticeStart();
     clearTimer(deadlineTimerRef.current);
     const trial = trials[trialIdx];
     const responseMs = stimulusStartRef.current ? Date.now() - stimulusStartRef.current : deadlineMs;
@@ -48,7 +50,7 @@ export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount
     scheduleTimer(() => {
       if (isLast) finishRef.current(); else setTrialIdx(index => index + 1);
     }, isTraining ? 700 : 250);
-  }, [clearTimer, deadlineMs, finishRef, isTraining, scheduleTimer, trialIdx, trials, type]);
+  }, [clearTimer, deadlineMs, finishRef, isTraining, notifyPracticeStart, scheduleTimer, trialIdx, trials, type]);
   const recordRef = useRef(recordAnswer);
   recordRef.current = recordAnswer;
 
