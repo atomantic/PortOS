@@ -1865,3 +1865,20 @@ describe('buildAgentPrompt — claim procedures on demand', () => {
     expect(apiPrompt).not.toContain('skip every merge');
   });
 });
+
+describe('upstream contribution message handoff', () => {
+  it('asks for public descriptive commit notes while leaving all publication to PortOS', async () => {
+    const task = makeTask({ description: '[Resume] Finish staged traversal', metadata: { contributionExecution: {
+      assignedBranch: 'cos/work/agent-1', baseSha: 'a'.repeat(40), upstreamRepo: 'github.com/upstream/app',
+      originRepo: 'github.com/fork/app', baseBranch: 'main',
+    } } });
+    const { systemPrompt, userPrompt } = await buildAgentPrompt(task, {}, '/fixture/isolated', null, { split: true, agentId: 'agent-1' });
+    expect(systemPrompt).toContain('concise descriptive commit subject');
+    expect(systemPrompt).toContain('maintainer-facing commit body');
+    expect(systemPrompt).toContain('only actual validation results');
+    expect(systemPrompt).toContain('Do not include private task, agent, session, credential or machine details');
+    expect(systemPrompt).toContain('PortOS alone verifies and publishes');
+    expect(systemPrompt).toContain('Never treat an upstream PR as merged.');
+    expect(userPrompt).toContain('[Resume] Finish staged traversal');
+  });
+});
