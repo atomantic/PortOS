@@ -11,7 +11,7 @@ import { activeAgents, userTerminatedAgents, pausedAgents, consumePausedAgentExi
 import { shouldAbandonForHostShutdown } from '../../lib/hostShutdown.js';
 
 /** Recorded on a run the user killed, whatever exit code the process reported. */
-export const USER_TERMINATED_ERROR = 'Agent terminated by user';
+const USER_TERMINATED_ERROR = 'Agent terminated by user';
 
 /**
  * Should this exit be preserved for restart recovery instead of finalized?

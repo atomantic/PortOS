@@ -152,7 +152,7 @@ const reconcileInBackground = (reason) => {
  * The loopback origin a local CLI reaches this API on: the HTTP mirror when
  * :5555 speaks TLS (see announceListening in bootstrap.js), else :5555 itself.
  */
-export const localApiUrlFor = ({ httpsEnabled = false, port = null } = {}) => (httpsEnabled
+const localApiUrlFor = ({ httpsEnabled = false, port = null } = {}) => (httpsEnabled
   ? `http://127.0.0.1:${Number(process.env.PORTOS_HTTP_PORT) || PORTS.API_LOCAL}`
   : `http://127.0.0.1:${port || Number(process.env.PORT) || PORTS.API}`);
 

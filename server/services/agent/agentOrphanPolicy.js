@@ -121,7 +121,7 @@ const CLAIM_BRANCH = /^(?:claim|next)\/[A-Za-z0-9._/-]{1,190}$/;
 const MAX_LISTED_CLAIM_BRANCHES = 20;
 
 /** Claim branches a dead claim-flow run bound and never released. Pure. */
-export function retainedOrphanClaimBranches(task, agentMetadata) {
+function retainedOrphanClaimBranches(task, agentMetadata) {
   if (!hasClaimFlowContract(task)) return [];
   const bound = agentMetadata?.claimBranches;
   if (!Array.isArray(bound)) return [];

@@ -104,7 +104,7 @@ export { buildTuiSpawnConfig };
  * answers a different question (is the env COMPLETE or a delta?) — the runner
  * case is the proof they are not the same axis.
  */
-export function resolveTuiLaunchShape({ useDurableRunner = false, safetyProfile = null } = {}) {
+function resolveTuiLaunchShape({ useDurableRunner = false, safetyProfile = null } = {}) {
   if (useDurableRunner) return 'runner';
   return isPublicReviewRestrictedProfile(safetyProfile) ? 'direct' : 'login-shell';
 }

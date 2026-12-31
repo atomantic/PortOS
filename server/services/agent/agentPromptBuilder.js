@@ -169,7 +169,7 @@ async function attachWorkflowScope(task, workspaceDir) {
   return { ...task, metadata: { ...task.metadata, forgeWorkflowScope } };
 }
 
-export function renderClaimDependencyStatus(prompt, dependencies) {
+function renderClaimDependencyStatus(prompt, dependencies) {
   const status = formatClaimDependencyStatus(dependencies);
   return expandPromptParts(prompt, text => text.replaceAll('CLAIM_DEPENDENCY_PROVISIONING_STATUS', () => status));
 }
