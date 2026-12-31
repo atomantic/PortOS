@@ -1,6 +1,7 @@
 /** Read-only upstream contributions from the configured fork, never the upstream's general PR queue. */
 import { ServerError } from '../lib/errorHandler.js';
-import { isSafeGitRef } from '../lib/gitArgs.js';
+import { execGit } from '../lib/execGit.js';
+import { isContributionFeatureBranch } from './upstreamContributionFollowUp.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
@@ -31,7 +32,7 @@ const sameRepository = (actual, expected) => typeof actual?.nameWithOwner === 's
   && Number.isSafeInteger(expected.repositoryId) && expected.repositoryId > 0
   && actual.databaseId === expected.repositoryId;
 
-function normalizeContribution(row, target) {
+function normalizeContribution(row, target, origin, runtimeBranch) {
   if (!Number.isSafeInteger(row.number) || row.number <= 0 || !['OPEN', 'CLOSED', 'MERGED'].includes(row.state)
     || typeof row.title !== 'string' || typeof row.headRefName !== 'string' || typeof row.baseRefName !== 'string'
     || !/^[a-f0-9]{40}$/i.test(row.headRefOid || '') || typeof row.isDraft !== 'boolean') {
@@ -49,7 +50,7 @@ function normalizeContribution(row, target) {
     isDraft: row.isDraft,
     headBranch: row.headRefName,
     headSha: row.headRefOid,
-    followUpEligible: row.state === 'OPEN' && !row.isDraft && isSafeGitRef(row.headRefName)
+    followUpEligible: row.state === 'OPEN' && !row.isDraft && row.baseRefName === target.branch && isContributionFeatureBranch(row.headRefName, origin, target, runtimeBranch)
       && (row.reviewDecision === 'CHANGES_REQUESTED' || ['FAILURE', 'ERROR'].includes(checkState) || hasFeedback),
     hasFeedback,
     baseBranch: row.baseRefName,
@@ -69,6 +70,8 @@ export async function listAppUpstreamContributions(app, { cursor } = {}) {
   const targets = await resolveAppContributionTarget(app);
   if (!targets) return { enabled: false, contributions: [], nextCursor: null };
   const { origin, upstream } = targets;
+  const runtimeBranch = await execGit(['branch', '--show-current'], app.repoPath, { timeout: 5000 })
+    .then(r => r.stdout.trim()).catch(() => null);
   const { cwd, env } = await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount });
   const raw = await execGh([
     'api', 'graphql', '--hostname', upstream.apiHost,
@@ -89,7 +92,7 @@ export async function listAppUpstreamContributions(app, { cursor } = {}) {
     originRepositoryId: origin.repositoryId,
     upstreamRepositoryId: upstream.repositoryId,
     contributions: list.nodes.filter(row => sameRepository(row?.headRepository, origin)
-      && sameRepository(row?.baseRepository, upstream)).map(row => normalizeContribution(row, upstream)),
+      && sameRepository(row?.baseRepository, upstream)).map(row => normalizeContribution(row, upstream, origin, runtimeBranch)),
     nextCursor: list.pageInfo.hasNextPage ? list.pageInfo.endCursor : null,
   };
 }

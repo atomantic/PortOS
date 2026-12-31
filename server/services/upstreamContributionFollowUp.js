@@ -4,6 +4,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { PROTECTED_BRANCHES, isSafeGitRef } from '../lib/gitArgs.js';
 import { PR_COMPLETIONS } from '../lib/prDisposition.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { execGit } from '../lib/execGit.js';
 import { execGh } from './github/ghCli.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
@@ -11,6 +12,11 @@ import { resolveAppContributionTarget } from './managedAppRepositories.js';
 
 const shaPattern = /^[a-f0-9]{40}$/i;
 const branchPattern = /^[A-Za-z0-9][A-Za-z0-9/_.-]{0,254}$/;
+export function isContributionFeatureBranch(headBranch, origin, upstream, runtimeBranch) {
+  return runtimeBranch !== null && branchPattern.test(headBranch || '') && isSafeGitRef(headBranch)
+    && ![origin.branch, upstream.branch, runtimeBranch, ...PROTECTED_BRANCHES].includes(headBranch);
+}
+
 const sameName = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
 
 function unavailable(message, code = 'CONTRIBUTION_PR_UNVERIFIED') {
@@ -33,7 +39,7 @@ export async function readContributionPullRequest(app, number, {
     throw unavailable('The managed fork or upstream changed. Refresh contributions before retrying.');
   }
   const { cwd, env } = await resolveForgeExecOptions(repoPath, { forgeAccount: app.forgeAccount });
-  const raw = await execGh(['api', '--hostname', upstream.apiHost, `repos/${upstream.fullName}/pulls/${number}`], 10000, { cwd, env })
+  const raw = await execGh(['api', '--hostname', upstream.apiHost, `repos/${upstream.fullName}/pulls/${number}`], 10000, { cwd, env: withoutServerSecretsEnv(env) })
     .catch(() => null);
   const pr = safeJSONParse(raw, null);
   if (!pr || pr.number !== number || pr.state !== 'open' || pr.draft !== false
@@ -54,8 +60,7 @@ export async function readContributionPullRequest(app, number, {
   // fork-only branch such as portos, so protect the actual checkout as well.
   const branch = await execGit(['branch', '--show-current'], app.repoPath, { timeout: 5000 })
     .then(r => r.stdout.trim()).catch(() => null);
-  if (branch === null || !branchPattern.test(headBranch || '') || !isSafeGitRef(headBranch)
-    || [origin.branch, upstream.branch, branch, ...PROTECTED_BRANCHES].includes(headBranch)) {
+  if (!isContributionFeatureBranch(headBranch, origin, upstream, branch)) {
     throw unavailable('The pull request source is not a safe isolated contribution branch; the runtime and protected branches are not editable from this workflow.');
   }
   return {

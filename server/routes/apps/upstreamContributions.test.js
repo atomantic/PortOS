@@ -4,6 +4,7 @@ import { request } from '../../lib/testHelper.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import upstreamRoutes from './upstreamContributions.js';
 
+vi.mock('../../lib/execGit.js', () => ({ execGit: vi.fn().mockResolvedValue({ stdout: 'portos\n' }) }));
 vi.mock('../../services/apps.js', () => ({ getAppById: vi.fn() }));
 vi.mock('../../services/managedAppRepositories.js', () => ({ resolveAppContributionTarget: vi.fn() }));
 vi.mock('../../services/forgeExecOptions.js', () => ({ resolveForgeExecOptions: vi.fn() }));
@@ -14,7 +15,7 @@ import { resolveAppContributionTarget } from '../../services/managedAppRepositor
 import { resolveForgeExecOptions } from '../../services/forgeExecOptions.js';
 import { execGh } from '../../services/github/github.js';
 
-const origin = { fullName: 'example-owner/widget-fork', repositoryId: 12 };
+const origin = { fullName: 'example-owner/widget-fork', repositoryId: 12, branch: 'main' };
 const upstream = { owner: 'example-upstream', repo: 'widget', fullName: 'example-upstream/widget', repositoryId: 34,
   webHost: 'github.com', apiHost: 'github.com', branch: 'main' };
 const repoIdentity = ({ fullName, repositoryId }) => ({ nameWithOwner: fullName, databaseId: repositoryId });
@@ -68,7 +69,7 @@ describe('upstream contribution list route', () => {
     execGh.mockResolvedValueOnce(response([])).mockResolvedValueOnce(response([pr(4, { baseRefName: 'release' })], { hasNextPage: false, endCursor: null }));
     expect((await request(app).get('/api/apps/widget/upstream-contributions')).body).toMatchObject({ contributions: [], nextCursor: 'next+c==' });
     const result = await request(app).get('/api/apps/widget/upstream-contributions?cursor=next%2Bc%3D%3D');
-    expect(result.body).toMatchObject({ contributions: [{ number: 4, baseBranch: 'release' }], nextCursor: null });
+    expect(result.body).toMatchObject({ contributions: [{ number: 4, baseBranch: 'release', followUpEligible: false }], nextCursor: null });
     expect(execGh.mock.calls[1][0]).toContain('after=next+c==');
   });
 
