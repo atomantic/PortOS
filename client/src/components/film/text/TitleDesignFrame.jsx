@@ -9,7 +9,7 @@ import useFittedFrame from './useFittedFrame.js';
 
 const HEIGHT = 1080;
 
-export default function TitleDesignFrame({ code, title, subtitle = '', window: shown, clock, time, aspect }) {
+export default function TitleDesignFrame({ code, placement, title, subtitle = '', window: shown, clock, time, aspect }) {
   const node = useRef(null);
   // The frame that answered, so a new design's frame gets the fonts and the time again.
   const [ready, setReady] = useState(null);
@@ -44,7 +44,7 @@ export default function TitleDesignFrame({ code, title, subtitle = '', window: s
     let animation = 0;
     const draw = (at) => node.current?.contentWindow?.postMessage({
       source: TITLE_FRAME_SOURCE, type: 'draw',
-      frame: at >= startSec && at < endSec ? { title, subtitle, t: at - startSec, durationSec: endSec - startSec, width, height: HEIGHT } : null,
+      frame: at >= startSec && at < endSec ? { title, subtitle, placement, t: at - startSec, durationSec: endSec - startSec, width, height: HEIGHT } : null,
     }, '*');
     const tick = () => {
       draw(clock.read().t);
@@ -53,7 +53,7 @@ export default function TitleDesignFrame({ code, title, subtitle = '', window: s
     if (clock.playing) tick();
     else draw(time);
     return () => cancelAnimationFrame(animation);
-  }, [ready, code, title, subtitle, startSec, endSec, clock, time, width]);
+  }, [ready, code, placement, title, subtitle, startSec, endSec, clock, time, width]);
 
   return (
     <>

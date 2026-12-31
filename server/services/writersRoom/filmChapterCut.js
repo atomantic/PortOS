@@ -63,10 +63,11 @@ const shotFinish = (frame, settings, pictureOnly) => {
   // Silent cue references use the same viewport as the finished picture, before titles and effects.
   const picture = timelinePictureFields({ mirror, crop: shotCrop(frame, settings) });
   if (pictureOnly) return picture;
+  const visibleText = shotTextForCut(textEffect);
   return {
     ...picture,
     ...(filmLook ? { filmLook } : {}),
-    ...(textEffect ? { textEffect: shotTextForCut(textEffect) } : {}),
+    ...(visibleText ? { textEffect: visibleText } : {}),
     ...(cutEffect ? { cutEffect } : {}), ...(transitionIn ? { transitionIn } : {}),
     ...(wipeIn ? { wipeIn } : {}), ...(wipeOut ? { wipeOut } : {}),
     ...(transitionOut ? { transitionOut } : {}), ...(glitches ? { glitches } : {}),

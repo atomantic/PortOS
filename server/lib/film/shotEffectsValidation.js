@@ -1,7 +1,7 @@
 // Shared Zod schemas for per-shot film look, cut transitions, wipes, cut handovers and in-shot glitches across Music Video and Film projects.
 
 import { FILM_PICTURE_FILE, FILM_REFERENCE_NAME_MAX, FILM_REFERENCE_ROLES, FILM_SHOT_REFERENCE_LIMIT } from './shotFrames.js';
-import { SHOT_TEXT_ENTRANCES, SHOT_TEXT_EXITS, SHOT_TEXT_LIMITS, SHOT_TEXT_POSITIONS, SHOT_TEXT_STYLES } from './shotText.js';
+import { DESIGN_PLACEMENT_LIMITS, SHOT_TEXT_ENTRANCES, SHOT_TEXT_EXITS, SHOT_TEXT_LIMITS, SHOT_TEXT_POSITIONS, SHOT_TEXT_STYLES } from './shotText.js';
 import { TITLE_DESIGN_LIMITS, titleCodeProblem } from './title/titleDesign.js';
 import { TITLE_CARD_FONTS } from '../musicVideo/musicVideoTitleCard.js';
 import { z } from '../schema/index.js';
@@ -102,7 +102,13 @@ const titleDesignSchema = z.object({
 }).strict();
 
 // Text over a shot (shotText.js). `startSec` and `endSec` count from the shot's in point; without `endSec` it stays until the cut.
+const designOffset = z.number().min(-DESIGN_PLACEMENT_LIMITS.offset).max(DESIGN_PLACEMENT_LIMITS.offset);
 export const shotTextSchema = z.object({
+  hidden: z.boolean().optional(),
+  designPlacement: z.object({
+    x: designOffset, y: designOffset,
+    scale: z.number().min(DESIGN_PLACEMENT_LIMITS.minScale).max(DESIGN_PLACEMENT_LIMITS.maxScale),
+  }).strict().optional(),
   text: z.string().trim().min(1).max(SHOT_TEXT_LIMITS.textMax),
   subtitle: z.string().trim().max(SHOT_TEXT_LIMITS.textMax).optional(),
   font: z.enum(TITLE_CARD_FONTS).optional(),

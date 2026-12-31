@@ -84,7 +84,8 @@ async function planDesign(workId, draftId, input) {
   const saved = draft.finishing?.shots?.[shotId];
   const words = wordsFor(saved?.textEffect, input);
   if (!words) throw refuse('Write the title text first.');
-  const window = shotTextWindow(words, shot.startSec, shot.endSec);
+  // A hidden title can still be revised and checked without putting it back in the cut.
+  const window = shotTextWindow({ ...words, hidden: false }, shot.startSec, shot.endSec);
   if (!window) throw refuse(`The title would start after shot ${shotId} ends. Start it earlier.`);
   const design = saved?.textEffect?.design ?? null;
   const current = design?.versions.find(({ id }) => id === design.active)?.code ?? '';
@@ -127,7 +128,7 @@ async function design(run, plan, { brief, note, effort }) {
     const { prompt } = plan.request(Boolean(still));
     const checked = async (answer) => {
       if (!answer.code) return 'The answer had no code block that defines function render(ctx, env).';
-      const effect = { ...plan.words, design: { active: 'new', versions: [{ id: 'new', code: answer.code }] } };
+      const effect = { ...plan.words, hidden: false, design: { active: 'new', versions: [{ id: 'new', code: answer.code }] } };
       return checkTitleDesign(effect, { durationSec: plan.shot.endSec - plan.shot.startSec, aspect: plan.aspect, signal });
     };
     let answer = await askForCode(plan, prompt, { effort, still, signal });

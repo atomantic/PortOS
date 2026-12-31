@@ -55,6 +55,30 @@ it('creates complete independent timeline projects for chapter and whole film us
   expect((await request(app).get(base)).body.activeDraftBody).toBe(body);
 });
 
+it('keeps hidden credits on the draft and prepares only visible designs with their placement', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Credits', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const body = 'INT. ROOM\n[[SHOT a 2s]]\n[[TAKE card.png]]\nWait.\n[[SHOT b 2s]]\n[[TAKE card.png]]\nLeave.';
+  const saved = (await request(app).put(`${base}/draft`).send({ body })).body;
+  const draft = saved.drafts.find(item => item.id === saved.activeDraftVersionId);
+  await mkdir(join(ROOT(), 'images'), { recursive: true });
+  await writeFile(join(ROOT(), 'images', 'card.png'), 'fixture');
+  const version = { id: 'v1', code: 'function render(ctx, env) { ctx.fillText(env.title, 0, 0); }' };
+  const designPlacement = { x: 5, y: -7, scale: 90 };
+  const textEffect = { text: 'Pier', design: { active: 'v1', versions: [version] }, designPlacement };
+  const shots = { a: { textEffect: { ...textEffect, hidden: true } }, b: { textEffect } };
+  const finish = await request(app).put(`${base}/versions/${draft.id}/finishing`).send({ baseRevision: null, shots });
+  expect(finish.status).toBe(200);
+  expect(finish.body.shots).toMatchObject(shots);
+  const cut = await request(app).post(`${base}/film-chapter-cut`).send({
+    target: 'film', draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: null, finishingRevision: finish.body.revision,
+  });
+  expect(cut.status).toBe(201);
+  const { segments } = await getProject(cut.body.id);
+  expect(segments[0]).not.toHaveProperty('textEffect');
+  expect(segments[1].textEffect).toMatchObject(textEffect);
+});
+
 it('persists voiceover levels and prepares only the audible takes alongside the master', async () => {
   const work = (await request(app).post('/api/writers-room/works').send({ title: 'Test narration', kind: 'screenplay' })).body;
   const base = `/api/writers-room/works/${work.id}`;

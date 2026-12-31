@@ -76,6 +76,31 @@ it('switches versions, asks for a change, and keeps the design while the simple 
   expect(current).toMatchObject({ position: 'lower-left', exit: 'fade', design: { off: true } });
 });
 
+it('can hide, move and restore a credit without replacing its versions or starting a run', async () => {
+  render(<Panel textEffect={designed} />);
+  await act(async () => {});
+  const shown = screen.getByRole('checkbox', { name: 'Show text on Stage and in cuts' });
+  expect(shown).toBeChecked();
+  const move = screen.getByRole('slider', { name: 'Horizontal' });
+  fireEvent.change(move, { target: { value: '-12' } });
+  expect(current.designPlacement).toEqual({ x: -12, y: 0, scale: 100 });
+  expect(settle).not.toHaveBeenCalled();
+  fireEvent.pointerUp(move);
+  expect(settle).toHaveBeenCalledOnce();
+  fireEvent.click(shown);
+  expect(current).toMatchObject({ ...designed, hidden: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Simple style' }));
+  expect(shown).not.toBeChecked();
+  expect(screen.queryByRole('slider', { name: 'Horizontal' })).toBeNull();
+  fireEvent.click(shown);
+  fireEvent.click(screen.getByRole('button', { name: 'Designed by AI' }));
+  expect(screen.getByRole('slider', { name: 'Horizontal' })).toHaveValue('-12');
+  fireEvent.click(screen.getByRole('button', { name: 'Reset placement' }));
+  expect(current.designPlacement).toBeUndefined();
+  expect(current.design.versions).toEqual(designed.design.versions);
+  expect(api.start).not.toHaveBeenCalled();
+});
+
 it('never deletes a design because the title was cleared while retyping it', async () => {
   render(<Panel textEffect={designed} />);
   await act(async () => {});

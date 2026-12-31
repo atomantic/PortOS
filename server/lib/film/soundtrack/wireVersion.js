@@ -35,6 +35,7 @@ const SIGNAL_EFFECTS = new Set(['sync-fold', 'field-stack', 'raster-contour', 'c
 // Before v8 a peer lowered clip sound above 100% to 100%. Before v9 it dropped animated shot text, and before v10 its second line, timing, exit, style and design. Non-objects hold neither.
 function finishingShotVersion(shot) {
   if (!shot || typeof shot !== 'object' || Array.isArray(shot)) return 1;
+  if (shot.textEffect?.hidden || shot.textEffect?.designPlacement != null) return 18;
   if (shot.startFrameLayout != null) return 17;
   if (['frameReferences', 'clipReferences', 'endFrame', 'endFramePrompt'].some((field) => shot[field] != null)) return 16;
   if (shot.keptStart != null) return 15;

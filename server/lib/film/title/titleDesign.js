@@ -80,7 +80,7 @@ export const finishingWithDesignsOff = (finishing) => (finishing?.shots ? { ...f
 /**
  * Page source of `paintTitleDesign(ctx, design, frame)`, shared by every worker that draws a design (titleWorker.js).
  * A string rather than a function's `toString()`, so a minified client build draws the same pixels as the server.
- * `design` is `{ render, layers }` and lives as long as its page; `frame` is `{ title, subtitle, t, durationSec, width, height }`.
+ * `design` is `{ render, layers }` and lives as long as its page; `frame` is `{ title, subtitle, t, durationSec, width, height, placement? }`.
  */
 export const TITLE_DESIGN_PAINTER_SOURCE = `
 const TITLE_FONT_FAMILIES = ${JSON.stringify(Object.fromEntries(TITLE_DESIGN_FONTS.map(({ id, family }) => [id, `"${family}"`])))};
@@ -90,7 +90,16 @@ function paintTitleDesign(ctx, design, frame) {
   ctx.canvas.width = width;
   ctx.canvas.height = height;
   const inset = { x: width * 0.06, y: height * 0.07 };
-  design.render(ctx, {
+  // Place the finished pixels so a design can reset its own transform without undoing the editor's adjustment.
+  const { placement } = frame;
+  let target = ctx;
+  if (placement) {
+    const surface = design.surface ??= new OffscreenCanvas(width, height);
+    surface.width = width;
+    surface.height = height;
+    target = surface.getContext('2d');
+  }
+  design.render(target, {
     title, subtitle, t, durationSec, width, height,
     left: Math.max(0, durationSec - t), progress: durationSec > 0 ? Math.min(1, t / durationSec) : 1, u: height / 1080,
     safe: { x: inset.x, y: inset.y, w: width - inset.x * 2, h: height - inset.y * 2 },
@@ -103,6 +112,12 @@ function paintTitleDesign(ctx, design, frame) {
       return canvas.getContext('2d');
     },
   });
+  if (placement) {
+    const scale = placement.scale / 100;
+    const left = (1 - scale) / 2 + placement.x / 100;
+    const top = (1 - scale) / 2 + placement.y / 100;
+    ctx.drawImage(target.canvas, width * left, height * top, width * scale, height * scale);
+  }
 }`;
 
 /** A page expression for one design ready to paint. `code` has passed `titleCodeProblem`. */

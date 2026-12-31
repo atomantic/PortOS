@@ -21,6 +21,9 @@ export const SHOT_TEXT_DEFAULTS = {
   subtitle: '', startSec: 0, endSec: null, exit: 'cut', exitSec: 0.8, style: 'outline', color: TITLE_CARD_DEFAULTS.color,
 };
 
+export const DESIGN_PLACEMENT_DEFAULTS = { x: 0, y: 0, scale: 100 };
+export const DESIGN_PLACEMENT_LIMITS = { offset: 80, minScale: 50, maxScale: 150 };
+
 const LINE_UNDER_TITLE = 0.7;
 const cleanLine = (value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
 const pick = (list, value, fallback) => (list.includes(value) ? value : fallback);
@@ -43,6 +46,10 @@ export function normalizeShotText(input) {
   const exit = pick(SHOT_TEXT_EXITS, input.exit, D.exit);
   const style = pick(SHOT_TEXT_STYLES, input.style, D.style);
   const design = normalizeTitleDesign(input.design);
+  const { offset, minScale, maxScale } = DESIGN_PLACEMENT_LIMITS;
+  const x = clamp(input.designPlacement?.x, -offset, offset, 0);
+  const y = clamp(input.designPlacement?.y, -offset, offset, 0);
+  const scale = clamp(input.designPlacement?.scale, minScale, maxScale, 100);
   const color = typeof input.color === 'string' && /^#[0-9a-f]{6}$/i.test(input.color) ? input.color.toLowerCase() : D.color;
   return {
     text,
@@ -57,16 +64,19 @@ export function normalizeShotText(input) {
     ...(exit !== D.exit ? { exit, exitSec: clamp(input.exitSec, L.secMin, L.secMax, D.exitSec) } : {}),
     ...(style !== D.style ? { style } : {}),
     ...(color !== D.color ? { color } : {}),
+    ...(input.hidden === true ? { hidden: true } : {}),
     ...(design ? { design } : {}),
+    ...(design && (x || y || scale !== 100) ? { designPlacement: { x, y, scale } } : {}),
   };
 }
 
 /** The text as a prepared cut carries it: only the design version that draws, none while the simple style shows. */
 export function shotTextForCut(effect) {
+  if (effect?.hidden) return null;
   const version = activeTitleVersion(effect?.design);
   if (!effect?.design) return effect;
-  const { design: _design, ...words } = effect;
-  return version ? { ...words, design: { active: version.id, versions: [version] } } : words;
+  const { design: _design, designPlacement: _placement, ...words } = effect;
+  return version ? { ...effect, design: { active: version.id, versions: [version] } } : words;
 }
 
 const TIMED_ERA_FIELDS = ['subtitle', 'startSec', 'endSec', 'exit', 'exitSec', 'style', 'color', 'design'];
@@ -77,8 +87,9 @@ export const shotTextIsTimedEra = (effect) => TIMED_ERA_FIELDS.some((field) => e
   || (typeof effect?.position === 'string' && !TITLE_CARD_POSITIONS.includes(effect.position))
   || effect?.size > TITLE_CARD_LIMITS.sizeMax;
 
-/** Where the text shows on the film clock for a shot at `startSec`-`endSec`. Null when it would start after the shot ends. */
+/** Where the text shows on the film clock for a shot at `startSec`-`endSec`. Null when hidden or starting after the shot ends. */
 export function shotTextWindow(effect, startSec, endSec) {
+  if (effect.hidden) return null;
   const from = startSec + (effect.startSec ?? 0);
   const to = effect.endSec == null ? endSec : Math.min(endSec, startSec + effect.endSec);
   return to > from ? { startSec: from, endSec: to } : null;
@@ -93,7 +104,8 @@ export function shotTextCard(effect, startSec, endSec) {
   const seconds = Math.min(effect.entranceSec, (window.endSec - window.startSec) / 2);
   const version = activeTitleVersion(effect.design);
   // A design times its own arrival and exit; `designCode` tells the page to draw with it.
-  if (version) return { ...TITLE_CARD_DEFAULTS, ...window, title: effect.text, extra: effect.subtitle ?? '', quoteTitle: false, fadeSec: 0, fadeOutSec: 0, designCode: version.code };
+  if (version) return { ...TITLE_CARD_DEFAULTS, ...window, title: effect.text, extra: effect.subtitle ?? '', quoteTitle: false, fadeSec: 0, fadeOutSec: 0,
+    designCode: version.code, designPlacement: effect.designPlacement };
   return {
     ...TITLE_CARD_DEFAULTS, ...window, title: effect.text, extra: effect.subtitle ?? '', quoteTitle: false,
     font: effect.font, position: effect.position, size: effect.size, metaScale: LINE_UNDER_TITLE,
