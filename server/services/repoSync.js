@@ -977,6 +977,7 @@ export function formatRepoSyncReport(results, { verifyReason = '' } = {}) {
   const summary = summarizeSync(list);
   const lines = [
     '## Programmatic sync pass — already applied',
+    'Only the repository paths explicitly listed in this report are in scope. Upstream contribution checkouts are excluded; do not discover or operate on other checkouts.',
     '',
     `Swept ${summary.repos} repo(s): ${summary.actionCount} action(s) applied, ${summary.escalationCount} item(s) left for you.`,
   ];
@@ -1014,6 +1015,7 @@ export function formatRepoSyncReport(results, { verifyReason = '' } = {}) {
 export function formatWithheldSweepReport(targets) {
   return [
     '## Programmatic sync pass — WITHHELD (this task requires approval)',
+    'Only the repository paths explicitly listed below are in scope. Upstream contribution checkouts are excluded; do not discover or operate on other checkouts.',
     '',
     'No automatic pass ran: it mutates checkouts, and this task is configured to',
     'require approval before that happens. **You are doing the whole sync yourself**,',
@@ -1036,7 +1038,8 @@ export function formatWithheldSweepReport(targets) {
  *
  * OPT-OUT, not opt-in: the whole point of this task is "every managed app", so
  * an app is included unless it explicitly carries
- * `taskTypeOverrides['repo-sync'].taskMetadata.skipRepoSync === true`.
+ * `taskTypeOverrides['repo-sync'].taskMetadata.skipRepoSync === true` or is
+ * configured for an upstream contribution workflow.
  *
  * Deliberately NOT the neighbouring `enabled` flag, and not
  * `isTaskTypeEnabledForApp`: both express the opt-IN convention the per-app
@@ -1055,6 +1058,13 @@ export function formatWithheldSweepReport(targets) {
 export function resolveSyncTargets(apps, actions = {}) {
   const seen = new Set();
   const targets = [];
+  // A contribution checkout has a distinct runtime branch and can track the
+  // upstream remote. The generic all-branches push/default-reset/cleanup
+  // sweep has no way to distinguish those branches. Dedicated app update
+  // and fork-sync operations stay available; don't sweep via another alias.
+  const contributionPaths = new Set((apps || [])
+    .filter(app => app?.repoPath && app.contributionMode != null && app.contributionMode !== 'origin')
+    .map(app => resolve(app.repoPath)));
   for (const app of apps || []) {
     const repoPath = app?.repoPath;
     if (!repoPath) continue;
@@ -1067,7 +1077,7 @@ export function resolveSyncTargets(apps, actions = {}) {
     ) || {};
     if (override.skipRepoSync === true) continue;
     const key = resolve(repoPath);
-    if (seen.has(key)) continue;
+    if (seen.has(key) || contributionPaths.has(key)) continue;
     seen.add(key);
     targets.push({
       repoPath,

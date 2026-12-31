@@ -49,7 +49,7 @@ export default function WorkflowTab({
         </select>
         <p id="edit-app-contribution-help" className="mt-2 text-xs text-port-text-muted">
           {upstreamMode
-            ? 'Issues and pull requests target verified upstream. Agents work in isolated branches, push only to the fork, and leave PRs open for upstream maintainers. The runtime checkout and its configured branch are unchanged. Switch back to Own repository for future fork-only work.'
+            ? 'Issues and pull requests target verified upstream. Agents work in isolated branches, push only to the fork, and leave PRs open for upstream maintainers. Runtime checkout updates remain available; ordinary release, PR review, replan, quality publication and all-branch sync are held. Switch back to Own repository for future fork-only work.'
             : 'Ordinary issue and PR work uses the origin repository and your selected workflow settings.'}
         </p>
         {upstreamMode && (

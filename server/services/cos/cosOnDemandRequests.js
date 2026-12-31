@@ -125,9 +125,11 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
   const explicitStitchOutcome = request.taskType === STITCH_EVALUATION_TASK_TYPE;
   const stitchNote = explicitStitchOutcome && typeof skip?.detail === 'string'
     ? scrubSecretTokens(skip.detail).slice(0, 300) : null;
+  const contributionWithheld = skip?.gate === 'contribution-mode';
+  const contributionNote = 'Upstream contribution mode holds ordinary repository maintenance. Switch to Own repository in the app Workflow settings to run this task.';
   const outcome = skip?.gate === 'reviewer-identity'
     ? 'transient'
-    : explicitReviewOutcome || explicitStitchOutcome ? 'idle' : parkInfo ? 'parked' : (isDetectorDriven ? 'transient' : 'idle');
+    : explicitReviewOutcome || explicitStitchOutcome || contributionWithheld ? 'idle' : parkInfo ? 'parked' : (isDetectorDriven ? 'transient' : 'idle');
 
   let reason = null;
   if (skip?.gate === 'reviewer-identity') reason = skip.reason;
@@ -135,6 +137,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
   if (outcome === 'idle' && request.taskType === 'pr-reviewer') {
     reason = ['security-preflight', 'review-withheld'].includes(skip?.gate) ? skip.reason : null;
   }
+  if (contributionWithheld) reason = 'contribution-mode';
   // error-log-triage never produces an agent task of its own — its pass IS the
   // run — so toast what that pass did instead of "nothing to do".
   if (outcome === 'idle' && request.taskType === 'error-log-triage') {
@@ -202,6 +205,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
     await finishPreflightCard(preflightCardId, {
       outcome: 'nothing-to-do',
       reason: reason || parkInfo?.parkReason || outcome,
+      ...(contributionWithheld ? { note: contributionNote } : {}),
       ...(explicitStitchOutcome ? { note: stitchNote || 'No Stitch evaluation agent started. Inspect the app Stitch tab for readiness and activity.' } : {}),
     });
   }
@@ -228,6 +232,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
     // carried to the toast; never raw forge diagnostics or provider replies.
     ...(securityFailure && reason.startsWith('untrusted-content-') && skip.detail ? { note: skip.detail } : {}),
     ...(stitchNote ? { note: stitchNote } : {}),
+    ...(contributionWithheld ? { note: contributionNote } : {}),
     parkReason: parkInfo?.parkReason || null,
     parkedUntil: parkInfo?.parkedUntil || null,
     nextAutoRecheckAt,

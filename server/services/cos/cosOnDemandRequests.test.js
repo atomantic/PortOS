@@ -321,6 +321,19 @@ describe('emitOnDemandEmpty', () => {
     expect(ghHealth).not.toHaveBeenCalled();
   });
 
+  it.each(['do-release', 'pr-reviewer', 'do-replan', 'repo-sync'])('explains contribution-mode refusal for a manual %s request', async taskType => {
+    await emitOnDemandEmpty({
+      taskScheduleMod: stubMod,
+      request: { id: 'req-mode', taskType },
+      targetApp: { id: 'app-1', name: 'Fork' },
+      taskConfig: { perpetual: true },
+      skip: { gate: 'contribution-mode', reason: 'contribution-mode' },
+    });
+    expect(emit).toHaveBeenCalledWith('schedule:on-demand-empty', expect.objectContaining({
+      taskType, outcome: 'idle', reason: 'contribution-mode', note: expect.stringContaining('Own repository'),
+    }));
+  });
+
   it("surfaces the pr-reviewer's security refusal and records a completed diagnostic", async () => {
     const persist = vi.spyOn(taskStore, 'addTask').mockResolvedValue({ id: 'diagnostic' });
     try {

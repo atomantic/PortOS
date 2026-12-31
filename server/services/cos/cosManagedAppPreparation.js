@@ -316,6 +316,15 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
 
   // Also protect requests queued before the target-scope gate was installed.
   if (requiresInstallWideTarget(taskType)) return skipped('install-wide-target');
+  // These generic slashdo/review workflows can publish or merge on the
+  // checkout's ordinary default branch. They have no upstream contribution
+  // target contract. Preserve the operator's configuration without running
+  // them until ordinary mode is restored.
+  if (app?.contributionMode != null && app.contributionMode !== 'origin'
+    && ['do-release', 'pr-reviewer', 'do-replan', 'repo-sync'].includes(taskType)) {
+    return skipped('contribution-mode', { reason: 'contribution-mode' });
+  }
+
   // NOTE: `updateAppActivity` + the "Generating improvement task" log are
   // intentionally deferred until AFTER every gate returns non-null (see end
   // of function). The original code stamped both eagerly, which was tolerable
