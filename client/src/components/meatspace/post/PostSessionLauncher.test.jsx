@@ -1692,6 +1692,39 @@ describe('PostSessionLauncher — resume banner and overwrite guard', () => {
     expect(onStartOne.mock.calls[0][1]).toEqual({ confirmedOverwrite: true });
   });
 
+  it('preserves returnTo while clearing start=one when cancelling a ?start=one overwrite prompt', async () => {
+    const onStartOne = vi.fn();
+    const onNavigate = vi.fn();
+    render(
+      <MemoryRouter initialEntries={['/post/launcher?start=one&returnTo=%2Fmusic-video%2Fexample%2Fshots']}>
+        <PostSessionLauncher
+          config={{
+            mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: true, count: 10, timeLimitSec: 120 } } },
+            llmDrills: { enabled: false, drillTypes: {} },
+            cognitive: { enabled: false, drillTypes: {} },
+            goals: {},
+          }}
+          recentSessions={[]}
+          stats={null}
+          statsWeek={null}
+          activeRun={{ state: 'drilling', completedCount: 0, totalCount: 2, runType: 'Scored' }}
+          onStart={vi.fn()}
+          startOne
+          onStartOne={onStartOne}
+          onNavigate={onNavigate}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/replace your saved Scored run/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onNavigate).toHaveBeenCalledWith(
+      '/post/launcher?returnTo=%2Fmusic-video%2Fexample%2Fshots',
+      { replace: true },
+    );
+    expect(onStartOne).not.toHaveBeenCalled();
+  });
+
   it('distinguishes a pending save from a saved run and holds ?start=one behind confirmation', async () => {
     const onStartOne = vi.fn();
     renderLauncher({

@@ -8,6 +8,7 @@ export default function useCognitiveDrillLifecycle({
   drill,
   onComplete,
   onFinishEarly = null,
+  onPracticeStart = null,
   hasCompletedDrills = false,
   benchmark = null,
   hasProgress = false,
@@ -18,10 +19,17 @@ export default function useCognitiveDrillLifecycle({
 }) {
   const startedAtRef = useRef(Date.now());
   const finishedRef = useRef(false);
+  const practiceStartedRef = useRef(false);
   const mountedRef = useMounted();
   const timersRef = useRef(new Set());
-  const callbacksRef = useRef({ getQuestions, getEarlyQuestions, hasEarlyEvidence, onBeforeFinishEarly });
-  callbacksRef.current = { getQuestions, getEarlyQuestions, hasEarlyEvidence, onBeforeFinishEarly };
+  const callbacksRef = useRef({ getQuestions, getEarlyQuestions, hasEarlyEvidence, onBeforeFinishEarly, onPracticeStart });
+  callbacksRef.current = { getQuestions, getEarlyQuestions, hasEarlyEvidence, onBeforeFinishEarly, onPracticeStart };
+
+  const notifyPracticeStart = useCallback(() => {
+    if (practiceStartedRef.current) return;
+    practiceStartedRef.current = true;
+    callbacksRef.current.onPracticeStart?.();
+  }, []);
 
   const clearTimer = useCallback((id) => {
     if (id == null) return;
@@ -95,6 +103,7 @@ export default function useCognitiveDrillLifecycle({
     finishRef,
     finishEarly,
     canFinishEarly,
+    notifyPracticeStart,
     scheduleTimer,
     clearTimer,
     clearAllTimers,

@@ -28,7 +28,7 @@ function ShapeGrid({ cells, size = 4, cellPx = 14 }) {
   );
 }
 
-export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
+export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, onFinishEarly = null, onPracticeStart = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const isStroop = type === 'stroop';
   const trials = drill.trials || EMPTY;
   const stroopOptions = drill.options || EMPTY;
@@ -41,11 +41,12 @@ export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCou
   const trialStartRef = useRef(Date.now());
   const advancingRef = useRef(false);
 
-  const { finishRef, finishEarly, canFinishEarly } = useCognitiveDrillLifecycle({
+  const { finishRef, finishEarly, canFinishEarly, notifyPracticeStart } = useCognitiveDrillLifecycle({
     type,
     drill,
     onComplete,
     onFinishEarly,
+    onPracticeStart,
     hasCompletedDrills,
     benchmark,
     hasProgress: (trialIdx + (feedback ? 1 : 0)) > 0,
@@ -65,6 +66,7 @@ export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCou
     if (advancingRef.current || feedback) return;
     const trial = trials[trialIdx];
     if (!trial) return;
+    notifyPracticeStart();
     const responseMs = Date.now() - trialStartRef.current;
     const question = isStroop
       ? scoreStroopTrial({ trial, index: trialIdx, colorName: choice, responseMs })
@@ -83,7 +85,7 @@ export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCou
     } else {
       setTrialIdx(i => i + 1);
     }
-  }, [feedback, isStroop, trials, trialIdx, isTraining]);
+  }, [feedback, isStroop, notifyPracticeStart, trials, trialIdx, isTraining]);
 
   const acknowledge = useCallback(() => {
     if (!feedback) return;

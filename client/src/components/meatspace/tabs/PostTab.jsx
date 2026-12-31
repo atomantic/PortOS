@@ -1,4 +1,4 @@
-import { Suspense, startTransition, useState, useEffect, useRef } from 'react';
+import { Suspense, startTransition, useCallback, useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from '../../../lib/router/index.js';
 import { Loader } from '../../icons';
 import {
@@ -224,16 +224,29 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   // `started` is the generated first drill, `left` that nobody is waiting for it any more.
   async function startRun(options, { overwrite = false } = {}) {
     const started = await session.startSession(overwrite ? { ...options, overwrite: true } : options);
+    if (started) reportedRunKeyRef.current = null;
     if (hereRef.current === location.pathname) return { started };
     if (hereRef.current && started) session.reset();
     return { left: true };
   }
 
-  function reportStarted() {
+  const reportStarted = useCallback(() => {
     const surface = promptSurfaceRef.current || validatedFrom;
     if (surface) reportPostFunnelStep('started', surface);
     else reportPostFunnelStep('started');
-  }
+  }, [validatedFrom]);
+
+  const reportedRunKeyRef = useRef(null);
+  useEffect(() => {
+    if (session.state === 'idle') reportedRunKeyRef.current = null;
+  }, [session.state]);
+
+  const reportRunStarted = useCallback(() => {
+    const runKey = session.runId || 'active-run';
+    if (reportedRunKeyRef.current === runKey) return;
+    reportedRunKeyRef.current = runKey;
+    reportStarted();
+  }, [session.runId, reportStarted]);
 
   const hasRestorableRun = RESTORABLE_RUN_STATES.has(session.state)
     || (session.state === 'loading' && (session.drillResults?.length ?? 0) > 0);
@@ -258,23 +271,25 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     setPendingStart(null);
     const { started } = await startRun(options, { overwrite: confirmedOverwrite });
     if (!started) return;
-    reportStarted();
     navigate(`/post/session/run${buildReturnToQuery(location.search)}`);
   }
 
   // Replaces the start link in history, so Back leaves POST instead of starting another drill.
   async function handleStartOne(drill, { confirmedOverwrite = false } = {}) {
-    if (!confirmedOverwrite && (hasRestorableRun || session.syncFromStorage?.())) {
-      if (location.pathname !== '/post/launcher') navigate('/post/launcher', { replace: true });
+    if (!confirmedOverwrite && (session.syncFromStorage?.() || hasRestorableRun)) {
+      setPendingStart(drill ? { kind: 'one', pick: { drill } } : null);
+      if (location.pathname !== '/post/launcher') {
+        navigate(`/post/launcher${buildReturnToQuery(location.search)}`, { replace: true });
+      }
       return;
     }
+    setPendingStart(null);
     const { started, left } = drill ? await startRun({ drills: [drill] }, { overwrite: confirmedOverwrite }) : {};
     if (left) return;
     if (!started) {
-      navigate('/post/launcher', { replace: true });
+      navigate(`/post/launcher${buildReturnToQuery(location.search)}`, { replace: true });
       return;
     }
-    reportStarted();
     navigate(`/post/session/run${location.search}`, { replace: true });
   }
 
@@ -520,6 +535,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             drillCount={session.drillCount}
             onComplete={session.completeLlmDrill}
             onFinishEarly={session.finishEarly}
+            onPracticeStart={reportRunStarted}
             hasCompletedDrills={hasCompletedDrills}
             benchmark={session.benchmark}
             isTraining={session.isTraining}
@@ -536,13 +552,14 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             drillCount={session.drillCount}
             onComplete={session.completeCognitiveDrill}
             onFinishEarly={session.finishEarly}
+            onPracticeStart={reportRunStarted}
             hasCompletedDrills={hasCompletedDrills}
             benchmark={session.benchmark}
             isTraining={session.isTraining}
           />
         );
       }
-      if (session.currentDrill) return <PostDrillRunner session={session} />;
+      if (session.currentDrill) return <PostDrillRunner session={session} onPracticeStart={reportRunStarted} />;
 
       // idle/saved (or a stale loading with no drill): the redirect effect above
       // sends us to the launcher; render a spinner in the meantime.

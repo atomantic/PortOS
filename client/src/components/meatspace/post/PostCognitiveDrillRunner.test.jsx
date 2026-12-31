@@ -1945,4 +1945,75 @@ describe('BinaryChoiceRunner wrong-answer feedback copy', () => {
       correct: false,
     });
   });
+
+  it('defers onPracticeStart past DrillTutorialGate until the first recorded trial response', () => {
+    localStorage.clear();
+    const onComplete = vi.fn();
+    const onPracticeStart = vi.fn();
+    const drill = {
+      type: 'stroop',
+      config: { count: 2 },
+      options: [
+        { name: 'red', hex: '#ef4444' },
+        { name: 'blue', hex: '#3b82f6' },
+      ],
+      trials: [
+        { word: 'BLUE', inkColor: 'red', inkHex: '#ef4444' },
+        { word: 'RED', inkColor: 'blue', inkHex: '#3b82f6' },
+      ],
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={onComplete}
+        onPracticeStart={onPracticeStart}
+        isTraining={false}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Start drill' })).toBeInTheDocument();
+    expect(onPracticeStart).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start drill' }));
+    expect(onPracticeStart).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /red/i }));
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /blue/i }));
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('never fires onPracticeStart when a timed cognitive drill expires with zero user answers', () => {
+    markDrillTutorialSeen('flanker');
+    const onComplete = vi.fn();
+    const onPracticeStart = vi.fn();
+    const drill = {
+      type: 'flanker',
+      config: { flankerDistance: 2, flankerStrength: 2, responseDeadlineMs: 1000 },
+      trials: [
+        { target: 'left', flanker: 'right', congruent: false },
+      ],
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={onComplete}
+        onPracticeStart={onPracticeStart}
+        isTraining={false}
+      />,
+    );
+
+    act(() => { vi.advanceTimersByTime(1000); });
+    act(() => { vi.advanceTimersByTime(250); });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onPracticeStart).not.toHaveBeenCalled();
+  });
 });

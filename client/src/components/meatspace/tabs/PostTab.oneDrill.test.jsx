@@ -122,6 +122,7 @@ describe('PostTab one-tap drill', () => {
     await open();
     expect(screen.getByText('7 × 8')).toBeInTheDocument();
     expect(api.generatePostDrill.mock.calls[0].slice(0, 2)).toEqual(['multiplication', expect.objectContaining({ count: 5 })]);
+    expect(api.reportPostFunnelStep.mock.calls).toEqual([['opened', 'render']]);
 
     await answer('56');
     expect(api.submitPostSession).toHaveBeenCalledTimes(1);
@@ -313,11 +314,11 @@ describe('PostTab one-tap drill', () => {
     expect(screen.getByRole('button', { name: 'Save Session' })).toBeInTheDocument();
   });
 
-  it('opens the launcher when no drill can run', async () => {
+  it('opens the launcher when no drill can run while stripping start=one and preserving returnTo', async () => {
     api.config = { ...api.config, mentalMath: { enabled: false }, cognitive: { enabled: false } };
     await open();
     expect(api.generatePostDrill).not.toHaveBeenCalled();
-    expect(loc()).toBe('/post/launcher');
+    expect(loc()).toBe(`/post/launcher?${new URLSearchParams({ returnTo: RENDER_PAGE })}`);
   });
 
   it.each([
@@ -713,5 +714,125 @@ describe('PostTab one-tap drill', () => {
       undefined,
       expect.anything(),
     );
+  });
+
+  it('guards ?start=one with inline overwrite confirmation, preserves returnTo on replace, and defers started until first answer', async () => {
+    localStorage.setItem('post.activeRun', JSON.stringify({
+      runId: 'active-run-1',
+      state: 'between-drills',
+      drills: [
+        { type: 'multiplication', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+        { type: 'powers', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+      ],
+      currentDrillIndex: 0,
+      drillResults: [{ type: 'multiplication', domain: 'mental-math', score: 90, accuracy: 1 }],
+      isTraining: false,
+      benchmark: null,
+      runStartedAt: new Date().toISOString(),
+    }));
+    api.sessions = [daysAgo(3, 'multiplication')];
+
+    await open('/post/launcher?start=one&from=render&returnTo=%2Fmusic-video%2Fexample%2Fshots');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/replace your saved Scored run/i);
+    expect(loc()).toBe('/post/launcher?start=one&returnTo=%2Fmusic-video%2Fexample%2Fshots');
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+    expect(api.reportPostFunnelStep.mock.calls).toEqual([['opened', 'render']]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run?start=one&returnTo=%2Fmusic-video%2Fexample%2Fshots'));
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.reportPostFunnelStep.mock.calls).toEqual([['opened', 'render']]);
+
+    await answer('56');
+    expect(api.reportPostFunnelStep.mock.calls).toEqual([['opened', 'render'], ['started', 'render']]);
+    expect(loc()).toBe('/post/session/saved-run?completed=1&returnTo=%2Fmusic-video%2Fexample%2Fshots');
+  });
+
+  it('strips start=one while preserving returnTo when cancelling ?start=one overwrite confirmation', async () => {
+    localStorage.setItem('post.activeRun', JSON.stringify({
+      runId: 'active-run-2',
+      state: 'between-drills',
+      drills: [
+        { type: 'multiplication', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+        { type: 'powers', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+      ],
+      currentDrillIndex: 0,
+      drillResults: [{ type: 'multiplication', domain: 'mental-math', score: 90, accuracy: 1 }],
+      isTraining: false,
+      benchmark: null,
+      runStartedAt: new Date().toISOString(),
+    }));
+    api.sessions = [daysAgo(3, 'multiplication')];
+
+    await open('/post/launcher?start=one&from=render&returnTo=%2Fmusic-video%2Fexample%2Fshots');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/replace your saved Scored run/i);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(loc()).toBe('/post/launcher?returnTo=%2Fmusic-video%2Fexample%2Fshots'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+    expect(api.reportPostFunnelStep.mock.calls).toEqual([['opened', 'render']]);
+  });
+
+  it('detects a cross-tab active run via syncFromStorage in handleStartOne and preserves pendingStart and returnTo', async () => {
+    api.sessions = [daysAgo(3, 'multiplication')];
+    let resolveRecs;
+    api.getPostRecommendations.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveRecs = resolve;
+    }));
+
+    await open('/post/launcher?start=one&from=render&returnTo=%2Fmusic-video%2Fexample%2Fshots');
+
+    // Another tab writes an active run while launcher drill sources are still settling.
+    localStorage.setItem('post.activeRun', JSON.stringify({
+      runId: 'other-tab-run',
+      state: 'between-drills',
+      drills: [
+        { type: 'multiplication', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+        { type: 'powers', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+      ],
+      currentDrillIndex: 0,
+      drillResults: [{ type: 'multiplication', domain: 'mental-math', score: 90, accuracy: 1 }],
+      isTraining: false,
+      benchmark: null,
+      runStartedAt: new Date().toISOString(),
+    }));
+
+    await act(async () => {
+      resolveRecs({ recommendations: [], recentPractice: null });
+    });
+    await settle();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/replace your saved Scored run/i);
+    expect(loc()).toBe('/post/launcher?start=one&returnTo=%2Fmusic-video%2Fexample%2Fshots');
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run?start=one&returnTo=%2Fmusic-video%2Fexample%2Fshots'));
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.reportPostFunnelStep.mock.calls).toEqual([['opened', 'render']]);
+  });
+
+  it('defers direct started reporting until the first submitted answer on a direct launcher start', async () => {
+    api.generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 2 },
+      questions: [
+        { prompt: '7 × 8', expected: 56 },
+        { prompt: '6 × 9', expected: 54 },
+      ],
+      trials: [],
+    });
+
+    await open('/post/launcher');
+    fireEvent.click(await screen.findByRole('button', { name: 'Full Test' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    expect(api.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    await answer('56');
+    expect(api.reportPostFunnelStep.mock.calls).toEqual([['started']]);
+
+    await answer('54');
+    expect(api.reportPostFunnelStep.mock.calls).toEqual([['started']]);
   });
 });

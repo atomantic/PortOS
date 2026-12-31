@@ -49,7 +49,7 @@ export function buildNBackInkSequence(length, random = Math.random) {
   return out;
 }
 
-export default function NBackRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
+export default function NBackRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, onPracticeStart = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const seq = drill.sequence || [];
   const n = drill.config?.n ?? 2;
   const stimulusMs = drill.config?.stimulusMs || 2500;
@@ -77,11 +77,12 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
   const decisionTotal = Math.max(0, seq.length - n);
   const decisionDone = pos >= n ? pos - n : 0;
 
-  const { finishRef, finishEarly, canFinishEarly, scheduleTimer, clearAllTimers } = useCognitiveDrillLifecycle({
+  const { finishRef, finishEarly, canFinishEarly, notifyPracticeStart, scheduleTimer, clearAllTimers } = useCognitiveDrillLifecycle({
     type: 'n-back',
     drill,
     onComplete,
     onFinishEarly,
+    onPracticeStart,
     hasCompletedDrills,
     benchmark,
     hasProgress: decisionDone > 0 || pressed,
@@ -127,11 +128,12 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
     if (curPos < n || curPos >= seq.length) return;
     const a = answersRef.current[curPos];
     if (a && a.answered !== 'match') {
+      notifyPracticeStart();
       a.answered = 'match';
       a.responseMs = Date.now() - stimStartRef.current;
       setPressed(true);
     }
-  }, [n, seq.length]);
+  }, [n, notifyPracticeStart, seq.length]);
 
   // Spacebar / Enter registers a match for the current stimulus. Claimed in the
   // capture phase so the voice widget's global push-to-talk hotkey (Space by

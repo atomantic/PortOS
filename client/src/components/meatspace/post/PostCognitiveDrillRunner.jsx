@@ -52,6 +52,7 @@ export default function PostCognitiveDrillRunner({
   drillCount,
   onComplete,
   onFinishEarly = null,
+  onPracticeStart = null,
   hasCompletedDrills = false,
   benchmark = null,
   isTraining,
@@ -64,7 +65,7 @@ export default function PostCognitiveDrillRunner({
     );
   }
 
-  const shared = { drill, drillIndex, drillCount, onComplete, onFinishEarly, hasCompletedDrills, benchmark, isTraining };
+  const shared = { drill, drillIndex, drillCount, onComplete, onFinishEarly, onPracticeStart, hasCompletedDrills, benchmark, isTraining };
   const canFinishEarlyOnGate = Boolean(onFinishEarly) && !benchmark && hasCompletedDrills;
   // These drills are timed/stimulus-driven — the stimulus starts flashing the
   // instant the runner mounts, which is disorienting the first time. Gate the
