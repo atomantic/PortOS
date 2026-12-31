@@ -159,6 +159,19 @@ describe('automated setup pins CDP tab selection to the opened console tab', () 
     expect(saveCredentials).toHaveBeenCalledExactlyOnceWith({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   });
 
+  it('never scripts an opened tab that left the console, and captures from a genuine console tab instead', async () => {
+    tabs = [GENUINE_TAB];
+    navigateToUrl.mockImplementation(async (url) => {
+      openedTab = { ...SPOOF_TAB, id: 'tab-opened' };
+      return { id: 'tab-opened', title: '(loading)', url, type: 'page' };
+    });
+    await runSetup();
+
+    expect(new Set(evaluated.map(e => e.id))).toEqual(new Set(['tab-genuine']));
+    expect(evaluated.some(e => e.script.includes(JSON.stringify(OAUTH_REDIRECT_URI)))).toBe(false);
+    expect(saveCredentials).toHaveBeenCalledExactlyOnceWith({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  });
+
   it('URL-encodes the project, drops the fragment and serializes the redirect URI', async () => {
     tabs = [GENUINE_TAB];
     await runSetup();
