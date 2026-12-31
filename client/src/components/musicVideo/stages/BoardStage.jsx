@@ -29,6 +29,7 @@ import { SHOT_EFFECT_OPTIONS, shotEffectCounts, shotEffectLabel, shotEffects, sh
 import { FOOTAGE_OPTIONAL_MODES } from '../../../lib/musicVideoStages.js';
 import { parseSceneFilter, sceneAttention, sceneMatchesFilter, sceneMediaKind, SCENE_ATTENTION_LABELS, SCENE_MEDIA_LABELS } from '../../../lib/musicVideoSceneAttention.js';
 import { formatTimecode } from '../../../lib/formatters.js';
+import { modKey } from '../../../lib/platform.js';
 import { storyboardShotPanel } from '../../../../../server/lib/storyboard/storyboardFit.js';
 
 const ShotCardHost = lazyWithReload(() => import('../shot/ShotCardHost.jsx'));
@@ -180,7 +181,7 @@ export default function BoardStage({ board }) {
         <div className="flex flex-wrap items-center gap-2">
           {boardUndo?.count > 0 && board.onUndoBoardEdit && (
             <button type="button" onClick={() => board.onUndoBoardEdit()} disabled={board.undoingBoard}
-              title={`Undo ${boardUndo.label} (⌘Z)`} aria-label={`Undo ${boardUndo.label}`}
+              title={`Undo ${boardUndo.label} (${modKey}+Z)`} aria-label={`Undo ${boardUndo.label}`}
               className="inline-flex min-h-[44px] items-center gap-1 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text hover:bg-port-border/40 disabled:opacity-50 pointer-fine:sm:min-h-0">
               <Undo2 size={15} aria-hidden="true" /> Undo{boardUndo.count > 1 ? ` (${boardUndo.count})` : ''}
             </button>

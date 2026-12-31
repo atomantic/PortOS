@@ -1,6 +1,7 @@
 import { RecordButton } from '../../videoEditor/VideoEditorWorkspace.jsx';
 import { ArrowLeft, ArrowRight, ArrowUpDown, FilePlus2, Film, Maximize2, Pause, Play, Repeat, Scissors, SkipBack, SkipForward, Undo2, Zap, ZoomIn, ZoomOut } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
+import { modKey } from '../../../lib/platform.js';
 import { TIMELINE_ZOOM_STEP, canReorderShot, timelineSplitAt } from '../../../lib/musicVideoTimeline.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import FilePickerButton from '../../ui/FilePickerButton.jsx';
@@ -74,7 +75,7 @@ export default function ShotTimelineToolbar({
       ))}
       {onUndoBoardEdit && boardUndo?.count > 0 && (
         <button type="button" className={`${zoomButtonCls} gap-1 px-2`} onClick={() => onUndoBoardEdit()} disabled={undoingBoard}
-          aria-label={`Undo ${boardUndo.label}`} title={`Undo ${boardUndo.label} (⌘Z)`}>
+          aria-label={`Undo ${boardUndo.label}`} title={`Undo ${boardUndo.label} (${modKey}+Z)`}>
           <Undo2 size={14} aria-hidden="true" />{boardUndo.count > 1 && <span className="text-xs tabular-nums">{boardUndo.count}</span>}
         </button>
       )}
