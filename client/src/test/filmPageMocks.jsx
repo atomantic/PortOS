@@ -308,7 +308,12 @@ export const pickMotionTake = () => fireEvent.click(motionTake());
 export const motionClip = (scope = panel('stage')) => scope.queryByLabelText('Motion');
 // Offered only for a take approved earlier that another one replaced.
 export const defaultButton = (scope = panel('takes')) => scope.queryAllByRole('button', { name: 'Use in cut' }).at(-1) ?? null;
-export const removeFromShot = (scope = panel('takes')) => fireEvent.click(scope.getByRole('button', { name: 'Remove from shot' }));
+export const removeFromShot = (scope = panel('takes')) => {
+  const direct = scope.queryByRole('button', { name: 'Remove from shot' });
+  if (direct) return fireEvent.click(direct);
+  fireEvent.click(scope.getByRole('button', { name: 'More actions' }));
+  return fireEvent.click(screen.getByRole('menuitem', { name: 'Remove from shot' }));
+};
 export const tryClip = (file) => fireEvent.change(panel('takes').getByLabelText('Try frames or clips'), { target: { files: [file] } });
 export const keepTakeButton = () => panel('takes').queryByRole('button', { name: 'Keep this take' });
 export const promptTools = () => panel('takes').getByText('Prepare a frame or clip');
