@@ -347,8 +347,8 @@ describe('credential bootstraps section', () => {
   it('stays collapsed and empty-state-only until one exists', async () => {
     renderTab();
     const header = await screen.findByRole('button', { name: /Credential bootstraps/ });
+    await waitFor(() => expect(header).toHaveTextContent('None configured'));
     expect(header).toHaveAttribute('aria-expanded', 'false');
-    expect(header).toHaveTextContent('None configured');
   });
 
   it('shows a device without operator access the reason instead of an empty table', async () => {
