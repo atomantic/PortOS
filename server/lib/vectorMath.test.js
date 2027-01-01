@@ -1,9 +1,14 @@
+import { setImmediate as yieldImmediate } from 'node:timers/promises';
 import { describe, it, expect } from 'vitest';
 import {
   cosineSimilarity,
   normalize,
   findTopK,
-  findAboveThreshold
+  findAboveThreshold,
+  getNormalizedVector,
+  dotProduct,
+  createNormalizedVectorIndex,
+  findSymmetricTopKNeighborsChunked
 } from './vectorMath.js';
 
 describe('vectorMath.js', () => {
@@ -186,6 +191,228 @@ describe('vectorMath.js', () => {
       };
       const results = findAboveThreshold(query, vectors);
       expect(results.length).toBe(2);
+    });
+
+    it('should handle zero-norm query vectors identically to cosineSimilarity', () => {
+      const vectors = { a: [1, 0], b: [0, 1] };
+      expect(findAboveThreshold([0, 0], vectors, 0.5)).toEqual([]);
+      expect(findAboveThreshold([0, 0], vectors, 0)).toEqual([
+        { id: 'a', similarity: 0 },
+        { id: 'b', similarity: 0 }
+      ]);
+    });
+
+    it('should match brute-force cosineSimilarity parity on 768-d vectors', () => {
+      const makeVec = (seed) => Array.from({ length: 768 }, (_, i) => Math.sin(seed * 13.7 + i * 0.31));
+      const query = makeVec(1);
+      const vectors = {};
+      for (let i = 0; i < 40; i++) {
+        vectors[`v${i}`] = makeVec(i % 5 === 0 ? 1 + i * 0.001 : i + 10);
+      }
+
+      const expected = Object.entries(vectors)
+        .map(([id, v]) => ({ id, similarity: cosineSimilarity(query, v) }))
+        .filter(item => item.similarity >= 0.5)
+        .sort((a, b) => b.similarity - a.similarity);
+
+      const actual = findAboveThreshold(query, vectors, 0.5);
+      expect(actual.map(r => r.id)).toEqual(expected.map(r => r.id));
+      for (let i = 0; i < actual.length; i++) {
+        expect(actual[i].similarity).toBeCloseTo(expected[i].similarity, 12);
+      }
+    });
+  });
+
+  describe('findTopK edge cases and parity', () => {
+    it('should return empty array when k <= 0', () => {
+      expect(findTopK([1, 0], { a: [1, 0] }, 0)).toEqual([]);
+      expect(findTopK([1, 0], { a: [1, 0] }, -3)).toEqual([]);
+    });
+
+    it('should preserve insertion order on exact ties', () => {
+      const query = [1, 0, 0];
+      const vectors = {
+        first: [1, 0, 0],
+        second: [2, 0, 0],
+        third: [3, 0, 0],
+        fourth: [0, 1, 0]
+      };
+      const results = findTopK(query, vectors, 2);
+      expect(results.map(r => r.id)).toEqual(['first', 'second']);
+    });
+
+    it('should handle zero-norm and mismatched-length vectors like cosineSimilarity', () => {
+      const vectors = {
+        zero: [0, 0, 0],
+        mismatch: [1, 0],
+        match: [1, 0, 0]
+      };
+      const fromNormalQuery = findTopK([1, 0, 0], vectors, 3);
+      expect(fromNormalQuery[0].id).toBe('match');
+      expect(fromNormalQuery[0].similarity).toBeCloseTo(1.0);
+      expect(fromNormalQuery[1].similarity).toBe(0);
+      expect(fromNormalQuery[2].similarity).toBe(0);
+
+      const fromZeroQuery = findTopK([0, 0, 0], vectors, 2);
+      expect(fromZeroQuery).toEqual([
+        { id: 'zero', similarity: 0 },
+        { id: 'mismatch', similarity: 0 }
+      ]);
+    });
+
+    it('should match brute-force cosineSimilarity parity on 768-d vectors for small and large k', () => {
+      const makeVec = (seed) => Array.from({ length: 768 }, (_, i) => Math.cos(seed * 7.3 + i * 0.19));
+      const query = makeVec(3);
+      const vectors = {};
+      for (let i = 0; i < 80; i++) {
+        vectors[`v${i}`] = makeVec(i + 1);
+      }
+
+      const brute = Object.entries(vectors)
+        .map(([id, v]) => ({ id, similarity: cosineSimilarity(query, v) }))
+        .sort((a, b) => b.similarity - a.similarity);
+
+      for (const k of [4, 10, 70]) {
+        const actual = findTopK(query, vectors, k);
+        const expected = brute.slice(0, k);
+        expect(actual.map(r => r.id)).toEqual(expected.map(r => r.id));
+        for (let i = 0; i < actual.length; i++) {
+          expect(actual[i].similarity).toBeCloseTo(expected[i].similarity, 12);
+        }
+      }
+    });
+  });
+
+  describe('getNormalizedVector', () => {
+    it('should return a unit-length Float64Array cached by array identity', () => {
+      const v = [3, 4];
+      const u1 = getNormalizedVector(v);
+      const u2 = getNormalizedVector(v);
+      expect(u1).toBeInstanceOf(Float64Array);
+      expect(u1).toBe(u2);
+      expect(u1[0]).toBeCloseTo(0.6, 12);
+      expect(u1[1]).toBeCloseTo(0.8, 12);
+
+      // Distinct array reference produces its own cached Float64Array
+      const uOther = getNormalizedVector([3, 4]);
+      expect(uOther).not.toBe(u1);
+      expect(uOther[0]).toBeCloseTo(0.6, 12);
+    });
+
+    it('should return null for null, undefined, empty, or zero-norm vectors', () => {
+      expect(getNormalizedVector(null)).toBeNull();
+      expect(getNormalizedVector(undefined)).toBeNull();
+      expect(getNormalizedVector([])).toBeNull();
+      expect(getNormalizedVector([0, 0, 0])).toBeNull();
+    });
+  });
+
+  describe('dotProduct', () => {
+    it('should accurately compute dot product across unrolled and tail lengths', () => {
+      for (const len of [1, 2, 3, 4, 5, 6, 7, 8, 9, 768]) {
+        const a = new Float64Array(len);
+        const b = new Float64Array(len);
+        let expected = 0;
+        for (let i = 0; i < len; i++) {
+          a[i] = (i + 1) * 0.1;
+          b[i] = ((i % 5) - 2) * 0.25;
+          expected += a[i] * b[i];
+        }
+        expect(dotProduct(a, b)).toBeCloseTo(expected, 12);
+      }
+    });
+
+    it('should return 0 for null, empty, or mismatched-length inputs', () => {
+      expect(dotProduct(null, [1])).toBe(0);
+      expect(dotProduct([1], null)).toBe(0);
+      expect(dotProduct([], [])).toBe(0);
+      expect(dotProduct([1, 2], [1, 2, 3])).toBe(0);
+    });
+  });
+
+  describe('createNormalizedVectorIndex', () => {
+    it('should support set, get, has, delete, findTopK, and findAboveThreshold with excludeId', () => {
+      const idx = createNormalizedVectorIndex({
+        a: [1, 0, 0],
+        b: [0.95, 0.1, 0],
+        c: [0, 1, 0]
+      });
+
+      expect(idx.size()).toBe(3);
+      expect(idx.has('a')).toBe(true);
+      expect(idx.get('a')).toBeInstanceOf(Float64Array);
+
+      const topExcludingA = idx.findTopK([1, 0, 0], 2, 'a');
+      expect(topExcludingA.map(r => r.id)).toEqual(['b', 'c']);
+
+      idx.set('d', [0.99, 0.05, 0]);
+      expect(idx.size()).toBe(4);
+      const above = idx.findAboveThreshold([1, 0, 0], 0.9, 'a');
+      expect(above.map(r => r.id)).toEqual(['d', 'b']);
+
+      idx.delete('d');
+      expect(idx.has('d')).toBe(false);
+      expect(idx.size()).toBe(3);
+    });
+  });
+
+  describe('findSymmetricTopKNeighborsChunked', () => {
+    it('should match brute-force per-node top-3 >= 0.8 parity including ties and zero vectors', async () => {
+      const vectors = {
+        m1: [1, 0, 0, 0],
+        m2: [1, 0.05, 0, 0],
+        m3: [1, 0.05, 0, 0], // exact tie with m2
+        m4: [1, 0.15, 0, 0],
+        m5: [1, 0.3, 0, 0],
+        m6: [0, 1, 0, 0],
+        zero: [0, 0, 0, 0],
+        short: [1, 0]
+      };
+
+      const symmetric = await findSymmetricTopKNeighborsChunked(vectors, {
+        k: 3,
+        threshold: 0.8,
+        chunkPairBudget: 4
+      });
+
+      for (const id of Object.keys(vectors)) {
+        const expected = findTopK(vectors[id], vectors, 4)
+          .filter(item => item.id !== id && item.similarity >= 0.8)
+          .slice(0, 3);
+        const actual = symmetric.get(id);
+        expect(actual.map(r => r.id)).toEqual(expected.map(r => r.id));
+        for (let i = 0; i < actual.length; i++) {
+          expect(actual[i].similarity).toBeCloseTo(expected[i].similarity, 12);
+        }
+      }
+    });
+
+    it('should yield to the event loop when chunkPairBudget is exceeded', async () => {
+      const vectors = {};
+      for (let i = 0; i < 30; i++) {
+        vectors[`v${i}`] = [Math.cos(i * 0.1), Math.sin(i * 0.1), 0, 0];
+      }
+
+      let yielded = false;
+      const probe = new Promise((resolve) => {
+        setImmediate(() => {
+          yielded = true;
+          resolve();
+        });
+      });
+
+      const resultPromise = findSymmetricTopKNeighborsChunked(vectors, {
+        k: 3,
+        threshold: 0.8,
+        chunkPairBudget: 50,
+        yieldFn: yieldImmediate
+      });
+
+      const result = await resultPromise;
+      await probe;
+
+      expect(yielded).toBe(true);
+      expect(result.size).toBe(30);
     });
   });
 });

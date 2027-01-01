@@ -11,12 +11,18 @@
  * import sites (and `memoryBackend.js`'s dynamic import) keep working.
  */
 
+import { setImmediate as yieldImmediate } from 'node:timers/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { assertMemoryWritable, hasPrivateMindMemoryTag, fadedPersistentMindMemoryImportance, existingPersistentMindReview, createPersistentMindReview, mergePersistentMindReview, createPersistentMindReviewOrigin } from '../../lib/persistent/persistentMindMemory.js';
 import { DEFAULT_MEMORY_LINK_TYPE } from '../../lib/memoryLinkTypes.js';
 import { cosEvents } from '../cos/cosEvents.js';
-import { findTopK, findAboveThreshold } from '../../lib/vectorMath.js';
+import {
+  findAboveThreshold,
+  dotProduct,
+  createNormalizedVectorIndex,
+  findSymmetricTopKNeighborsChunked
+} from '../../lib/vectorMath.js';
 import * as notifications from '../notifications.js';
 import * as memoryBM25 from './memoryBM25.js';
 import { DEFAULT_MEMORY_CONFIG, generateSummary } from './memoryConfig.js';
@@ -43,13 +49,21 @@ import {
 
 export { DEFAULT_MEMORY_CONFIG };
 
-// Revision-keyed similarity cache for file-backend getGraphData.
+// Incremental similarity cache for file-backend getGraphData.
 // Each stored vector array gets a stable monotonic token via WeakMap so
-// adding, replacing, removing, or reloading vectors changes the revision key
-// without hashing floating-point payloads on every read.
+// single-vector adds, replacements, and deletions update only affected
+// neighbor lists in O(V * D) time instead of clearing the full graph cache.
+// Cold starts and bulk reloads run a coalesced, chunked symmetric rebuild.
+const GRAPH_SIMILARITY_TOP_K = 3;
+const GRAPH_SIMILARITY_THRESHOLD = 0.8;
+const MAX_INCREMENTAL_DIFF = 16;
+const MAX_INCREMENTAL_RESCANS = 32;
+
 let nextVectorToken = 1;
 const vectorTokens = new WeakMap();
 let graphSimilarityCache = null;
+let graphSimilarityBuildPromise = null;
+let graphCacheGeneration = 0;
 
 function getVectorToken(vec) {
   if (!vec || typeof vec !== 'object') return 0;
@@ -61,40 +75,265 @@ function getVectorToken(vec) {
   return token;
 }
 
-function getEmbeddingsRevision(embeddings) {
-  const vectors = embeddings?.vectors;
-  if (!vectors) return 'empty';
-  const ids = Object.keys(vectors);
-  if (ids.length === 0) return 'empty';
-  const parts = new Array(ids.length);
-  for (let i = 0; i < ids.length; i++) {
-    const id = ids[i];
-    const vec = vectors[id];
-    parts[i] = `${id}:${getVectorToken(vec)}:${vec?.length ?? 0}`;
+function insertNeighborTopK(list, id, similarity) {
+  const len = list.length;
+  if (len === GRAPH_SIMILARITY_TOP_K && !(similarity > list[len - 1].similarity)) {
+    return;
   }
-  return `${embeddings.model ?? ''}|${embeddings.dimension ?? 0}|${parts.join(',')}`;
+
+  let pos = len < GRAPH_SIMILARITY_TOP_K ? len : GRAPH_SIMILARITY_TOP_K - 1;
+  while (pos > 0 && similarity > list[pos - 1].similarity) {
+    if (pos < GRAPH_SIMILARITY_TOP_K) {
+      list[pos] = list[pos - 1];
+    }
+    pos--;
+  }
+  list[pos] = { id, similarity };
 }
 
-function getCachedSimilarNeighbors(memoryId, embeddings, cache) {
-  let neighbors = cache.neighborsById.get(memoryId);
-  if (neighbors !== undefined) return neighbors;
-
-  const raw = findTopK(embeddings.vectors[memoryId], embeddings.vectors, 4);
-  neighbors = [];
-  for (const item of raw) {
-    if (item.id === memoryId) continue;
-    if (item.similarity < 0.8) continue;
-    neighbors.push(item);
+function recomputeNeighborsForId(targetId, cache) {
+  const unit = cache.vectorIndex.get(targetId);
+  const top = [];
+  if (unit) {
+    const unitLen = unit.length;
+    for (const [otherId, otherUnit] of cache.vectorIndex.entries()) {
+      if (otherId === targetId || !otherUnit || otherUnit.length !== unitLen) continue;
+      const sim = dotProduct(unit, otherUnit);
+      if (sim >= GRAPH_SIMILARITY_THRESHOLD) {
+        insertNeighborTopK(top, otherId, sim);
+      }
+    }
   }
-  cache.neighborsById.set(memoryId, neighbors);
-  return neighbors;
+  cache.neighborsById.set(targetId, top);
+  return top;
+}
+
+function applyIncrementalUpsert(targetId, rawVector, cache) {
+  const hadPrev = cache.vectorTokensById.has(targetId);
+  cache.vectorTokensById.set(targetId, getVectorToken(rawVector));
+  const targetUnit = cache.vectorIndex.set(targetId, rawVector);
+  const targetLen = targetUnit ? targetUnit.length : 0;
+
+  const targetTop = [];
+  const rescanIds = [];
+
+  for (const [otherId, otherUnit] of cache.vectorIndex.entries()) {
+    if (otherId === targetId) continue;
+    const sim = targetUnit && otherUnit && otherUnit.length === targetLen
+      ? dotProduct(targetUnit, otherUnit)
+      : 0;
+
+    if (sim >= GRAPH_SIMILARITY_THRESHOLD) {
+      insertNeighborTopK(targetTop, otherId, sim);
+    }
+
+    const otherList = cache.neighborsById.get(otherId);
+    if (!otherList) continue;
+
+    if (hadPrev) {
+      const prevIdx = otherList.findIndex(item => item.id === targetId);
+      if (prevIdx !== -1) {
+        const wasFull = otherList.length >= GRAPH_SIMILARITY_TOP_K;
+        const oldMinSim = otherList[otherList.length - 1].similarity;
+        otherList.splice(prevIdx, 1);
+        if (wasFull && sim <= oldMinSim) {
+          rescanIds.push(otherId);
+        } else if (sim >= GRAPH_SIMILARITY_THRESHOLD) {
+          insertNeighborTopK(otherList, targetId, sim);
+        }
+        continue;
+      }
+    }
+
+    if (sim >= GRAPH_SIMILARITY_THRESHOLD) {
+      insertNeighborTopK(otherList, targetId, sim);
+    }
+  }
+
+  cache.neighborsById.set(targetId, targetTop);
+
+  if (rescanIds.length > MAX_INCREMENTAL_RESCANS) {
+    return false;
+  }
+
+  for (const otherId of rescanIds) {
+    recomputeNeighborsForId(otherId, cache);
+  }
+  return true;
+}
+
+function applyIncrementalRemove(targetId, cache) {
+  cache.vectorTokensById.delete(targetId);
+  cache.vectorIndex.delete(targetId);
+  cache.neighborsById.delete(targetId);
+
+  const rescanIds = [];
+  for (const [otherId, otherList] of cache.neighborsById.entries()) {
+    const prevIdx = otherList.findIndex(item => item.id === targetId);
+    if (prevIdx === -1) continue;
+    const wasFull = otherList.length >= GRAPH_SIMILARITY_TOP_K;
+    otherList.splice(prevIdx, 1);
+    if (wasFull) {
+      rescanIds.push(otherId);
+    }
+  }
+
+  if (rescanIds.length > MAX_INCREMENTAL_RESCANS) {
+    return false;
+  }
+
+  for (const otherId of rescanIds) {
+    recomputeNeighborsForId(otherId, cache);
+  }
+  return true;
+}
+
+function syncGraphCacheAfterMutation(embeddings, { upsertedId = null, removedId = null } = {}) {
+  if (!graphSimilarityCache || graphSimilarityBuildPromise) return;
+
+  const nextModel = embeddings?.model ?? null;
+  const nextDim = embeddings?.dimension ?? 0;
+  if (graphSimilarityCache.dimension !== 0 && nextDim !== 0 && graphSimilarityCache.dimension !== nextDim) {
+    graphSimilarityCache = null;
+    return;
+  }
+
+  graphSimilarityCache.model = nextModel;
+  graphSimilarityCache.dimension = nextDim;
+
+  if (removedId !== null) {
+    if (!applyIncrementalRemove(removedId, graphSimilarityCache)) {
+      graphSimilarityCache = null;
+    }
+    return;
+  }
+
+  if (upsertedId !== null) {
+    if (!applyIncrementalUpsert(upsertedId, embeddings.vectors[upsertedId], graphSimilarityCache)) {
+      graphSimilarityCache = null;
+    }
+  }
+}
+
+async function buildGraphSimilarityCacheChunked(embeddings) {
+  if (graphSimilarityBuildPromise) {
+    return graphSimilarityBuildPromise;
+  }
+
+  const generation = graphCacheGeneration;
+  const vectors = embeddings?.vectors ?? {};
+  const snapshotVectors = {};
+  const vectorTokensById = new Map();
+  for (const id in vectors) {
+    if (!Object.hasOwn(vectors, id)) continue;
+    const vec = vectors[id];
+    snapshotVectors[id] = vec;
+    vectorTokensById.set(id, getVectorToken(vec));
+  }
+  const model = embeddings?.model ?? null;
+  const dimension = embeddings?.dimension ?? 0;
+
+  const buildPromise = (async () => {
+    const neighborsById = await findSymmetricTopKNeighborsChunked(snapshotVectors, {
+      k: GRAPH_SIMILARITY_TOP_K,
+      threshold: GRAPH_SIMILARITY_THRESHOLD,
+      yieldFn: yieldImmediate
+    });
+    const built = {
+      model,
+      dimension,
+      vectorTokensById,
+      vectorIndex: createNormalizedVectorIndex(snapshotVectors),
+      neighborsById
+    };
+    if (generation === graphCacheGeneration) {
+      graphSimilarityCache = built;
+    }
+    return built;
+  })();
+
+  graphSimilarityBuildPromise = buildPromise;
+  try {
+    return await buildPromise;
+  } finally {
+    if (graphSimilarityBuildPromise === buildPromise) {
+      graphSimilarityBuildPromise = null;
+    }
+  }
+}
+
+async function ensureGraphSimilarityCache(embeddings) {
+  if (graphSimilarityBuildPromise) {
+    await graphSimilarityBuildPromise;
+  }
+
+  const vectors = embeddings?.vectors ?? {};
+  const model = embeddings?.model ?? null;
+  const dimension = embeddings?.dimension ?? 0;
+
+  if (!graphSimilarityCache) {
+    return buildGraphSimilarityCacheChunked(embeddings);
+  }
+
+  const removedIds = [];
+  const upsertedIds = [];
+  let currentCount = 0;
+
+  for (const id in vectors) {
+    if (!Object.hasOwn(vectors, id)) continue;
+    currentCount++;
+    const token = getVectorToken(vectors[id]);
+    if (graphSimilarityCache.vectorTokensById.get(id) !== token) {
+      upsertedIds.push(id);
+    }
+  }
+
+  for (const id of graphSimilarityCache.vectorTokensById.keys()) {
+    if (!Object.hasOwn(vectors, id)) {
+      removedIds.push(id);
+    }
+  }
+
+  const totalChanges = removedIds.length + upsertedIds.length;
+  if (totalChanges === 0) {
+    graphSimilarityCache.model = model;
+    graphSimilarityCache.dimension = dimension;
+    return graphSimilarityCache;
+  }
+
+  const maxSize = Math.max(currentCount, graphSimilarityCache.vectorTokensById.size);
+  const bulkLimit = Math.min(MAX_INCREMENTAL_DIFF, Math.max(1, Math.floor(maxSize * 0.25)));
+  const dimensionChanged = graphSimilarityCache.dimension !== 0 && dimension !== 0 && graphSimilarityCache.dimension !== dimension;
+  if (dimensionChanged || (totalChanges > 1 && totalChanges > bulkLimit)) {
+    graphSimilarityCache = null;
+    return buildGraphSimilarityCacheChunked(embeddings);
+  }
+
+  graphSimilarityCache.model = model;
+  graphSimilarityCache.dimension = dimension;
+  for (const id of removedIds) {
+    if (!applyIncrementalRemove(id, graphSimilarityCache)) {
+      graphSimilarityCache = null;
+      return buildGraphSimilarityCacheChunked(embeddings);
+    }
+  }
+  for (const id of upsertedIds) {
+    if (!applyIncrementalUpsert(id, vectors[id], graphSimilarityCache)) {
+      graphSimilarityCache = null;
+      return buildGraphSimilarityCacheChunked(embeddings);
+    }
+  }
+
+  return graphSimilarityCache;
 }
 
 // Re-export the cache invalidator so existing import sites keep working,
-// while also clearing the derived graph similarity cache.
+// while also clearing the derived graph similarity cache and any in-flight build.
 export function invalidateCaches() {
   invalidateStoreCaches();
+  graphCacheGeneration++;
   graphSimilarityCache = null;
+  graphSimilarityBuildPromise = null;
 }
 
 // Lazy: the embedder (provider/settings/CoS config) loads only when a vector
@@ -158,6 +397,7 @@ export async function createMemory(data, embedding = null) {
       embeddings.model = embeddingModel;
       embeddings.dimension = embedding.length;
       await saveEmbeddings(embeddings);
+      syncGraphCacheAfterMutation(embeddings, { upsertedId: id });
     }
 
     // Index in BM25 for text search (async, non-blocking)
@@ -361,6 +601,7 @@ export async function updateMemoryEmbedding(id, embedding) {
     embeddings.model = embeddingModel;
     embeddings.dimension = embedding.length;
     await saveEmbeddings(embeddings);
+    syncGraphCacheAfterMutation(embeddings, { upsertedId: id });
 
     console.log(`🧠 Memory embedding updated: ${id}`);
     return memory;
@@ -484,8 +725,12 @@ async function removeMemoryFromIndexes(id) {
   await saveIndex(index);
 
   const embeddings = await loadEmbeddings();
+  const hadVector = Object.hasOwn(embeddings.vectors, id);
   delete embeddings.vectors[id];
   await saveEmbeddings(embeddings);
+  if (hadVector) {
+    syncGraphCacheAfterMutation(embeddings, { removedId: id });
+  }
 
   await memoryBM25.removeMemoryFromIndex(id);
 }
@@ -679,16 +924,14 @@ export async function getGraphData({ sourceIds, limit, types, categories } = {})
     }
   }
 
-  // Add similarity edges (top 3 per node, >= 0.8 similarity), cached by embedding revision
-  const revision = getEmbeddingsRevision(embeddings);
-  if (!graphSimilarityCache || graphSimilarityCache.revision !== revision) {
-    graphSimilarityCache = { revision, neighborsById: new Map() };
-  }
+  // Add similarity edges (top 3 per node, >= 0.8 similarity), using the
+  // incremental symmetric cache (coalesced chunked build on cold start / bulk reload).
+  const similarityCache = await ensureGraphSimilarityCache(embeddings);
 
   for (const memory of selectedMemories) {
     if (!embeddings.vectors[memory.id]) continue;
 
-    const similar = getCachedSimilarNeighbors(memory.id, embeddings, graphSimilarityCache);
+    const similar = similarityCache.neighborsById.get(memory.id) || [];
     for (const item of similar) {
       // Filtered only after the global top-K: an out-of-scope neighbour still
       // consumes its slot rather than letting a lower-ranked one replace it.
