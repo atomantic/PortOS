@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { mockApi } from '../test/mockApi.js';
 import { allDraftsLink, draft, editShot, openFilm, pushWorkChanged, slotsSaved, saveScript, saveScriptButton, settleFilm } from '../test/filmPageMocks.jsx';
-import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
+import { getWritersRoomWork, saveWritersRoomDraft, snapshotWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { buildFilmFollowShots, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
 import { checkCoveragePlan, previewCoveragePlan } from '../services/apiPlanCoverage.js';
 import { filmScript, stableFilmShotIds } from '../lib/filmScript.js';
@@ -27,8 +27,8 @@ const calls = [];
 let stored;
 let revision;
 
-const current = () => structuredClone({ ...draft, activeDraftBody: stored.body, activeDraftVersionId: 'one',
-  drafts: [{ id: 'one', contentHash: stored.hash, finishing: stored.finishing, previz: stored.previz, soundtrack: stored.soundtrack }] });
+const current = () => structuredClone({ ...draft, activeDraftBody: stored.body, activeDraftVersionId: stored.id,
+  drafts: [{ id: stored.id, contentHash: stored.hash, finishing: stored.finishing, previz: stored.previz, soundtrack: stored.soundtrack }] });
 const refuse = (message) => Object.assign(new Error(message), { status: 409 });
 
 /** The server's stored draft: it keeps what each save sends, and refuses stale slots and blocking for unsaved shots. */
@@ -36,7 +36,7 @@ function serve({ shots = {}, previz, tracks } = {}) {
   revision = 0;
   calls.length = 0;
   const next = () => `r${++revision}`;
-  stored = { body: SCRIPT, hash: 'h0', finishing: { revision: 'f0', filmLook: null, shots }, previz, soundtrack: tracks && { revision: 's0', tracks } };
+  stored = { id: 'one', body: SCRIPT, hash: 'h0', finishing: { revision: 'f0', filmLook: null, shots }, previz, soundtrack: tracks && { revision: 's0', tracks } };
   getWritersRoomWork.mockImplementation(async () => current());
   saveWritersRoomDraft.mockImplementation(async (_id, body) => {
     calls.push('script');
@@ -59,10 +59,20 @@ function serve({ shots = {}, previz, tracks } = {}) {
     calls.push('blocking');
     if (baseContentHash !== stored.hash || baseRevision !== stored.previz.revision) throw refuse('Stale blocking');
     const ids = stableFilmShotIds(filmScript(stored.body).scenes);
-    if (Object.keys(saved.shots).some((id) => !ids.has(id))) throw refuse('Blocking for a shot that is not saved');
+    // Blocking of a shot that left the script may stay as it is stored.
+    const kept = (id) => JSON.stringify(saved.shots[id]) === JSON.stringify(stored.previz.shots[id]);
+    if (Object.keys(saved.shots).some((id) => !ids.has(id) && !kept(id))) throw refuse('Blocking for a shot that is not saved');
     stored.previz = { ...structuredClone(saved), revision: next() };
     return structuredClone(stored.previz);
   });
+}
+/** Keeps the next script save open until the returned function is called, which answers it as the server does. */
+function holdSave() {
+  const answer = saveWritersRoomDraft.getMockImplementation();
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  saveWritersRoomDraft.mockImplementationOnce(async (...args) => { await held; return answer(...args); });
+  return () => act(async () => { release(); });
 }
 const openShot = async (options) => {
   serve(options);
@@ -80,7 +90,7 @@ describe('Film split and its settings (#28318)', () => {
   afterEach(() => {
     expect(toast.error).not.toHaveBeenCalled();
     vi.restoreAllMocks();
-    for (const mock of [getWritersRoomWork, saveWritersRoomDraft, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack]) mock.mockReset();
+    for (const mock of [getWritersRoomWork, saveWritersRoomDraft, snapshotWritersRoomDraft, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack]) mock.mockReset();
   });
 
   it('saves a split by itself, and Undo and Redo move every effect with the script', async () => {
@@ -159,15 +169,18 @@ describe('Film split and its settings (#28318)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Plan coverage' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Apply to timeline…' }));
     const apply = within(await screen.findByRole('group', { name: 'Apply plan' }));
+    // A setting changed while the list of edits is open is the one the plan carries.
+    await act(async () => { timeline.props.onEditShot('pier', { transitionOut: 'flash' }); });
+    await settled();
     fireEvent.click(apply.getByRole('button', { name: /^Apply \d+ edit/ }));
     await splitSaved();
     await settled();
     const applied = structuredClone(stored.finishing.shots);
-    expect(applied).toEqual({ 'pier-2': { transitionOut: 'fade', clipStartSec: 2 } });
+    expect(applied).toEqual({ 'pier-2': { transitionOut: 'flash', clipStartSec: 2 } });
     await undo();
     await waitFor(() => expect(stored.body).toBe(SCRIPT));
     await settled();
-    expect(stored.finishing.shots).toEqual(shots);
+    expect(stored.finishing.shots).toEqual({ pier: { ...shots.pier, transitionOut: 'flash' } });
     await redo();
     await splitSaved();
     await settled();
@@ -260,5 +273,124 @@ describe('Film split and its settings (#28318)', () => {
       expect(stored.body).not.toContain('pier-2');
       expect(saveWritersRoomPreviz).not.toHaveBeenCalled();
     });
+
+    it('waits for the script saves of both splits when the second half is split during the first save', async () => {
+      await openShot({ previz });
+      const finish = holdSave();
+      await split();
+      await split('pier-2', 3);
+      await finish();
+      const thirds = splitFilmPrevizShot({ shots: halves }, 'pier-2', 'pier-2-2', 0.5).shots;
+      await waitFor(() => expect(Object.keys(stored.previz.shots)).toHaveLength(3));
+      await settled();
+      expect(Object.values(stored.previz.shots)).toEqual(expect.arrayContaining(Object.values(thirds)));
+      expect(calls.filter((call) => call !== 'finishing')).toEqual(['script', 'script', 'blocking']);
+    });
+
+    it('puts the blocking back when another choice is made while the undo of its split saves', async () => {
+      await openShot({ previz });
+      await split();
+      await waitFor(() => expect(stored.previz.shots).toEqual(halves));
+      await settled();
+      const finish = holdSave();
+      await undo();
+      await split('cabin', 6);
+      await finish();
+      await waitFor(() => expect(stored.previz.shots).toEqual({ pier: shot }));
+      await settled();
+      expect(stored.body).toContain('cabin-2');
+    });
+
+    it('cuts at the time of the split that replaced an undone one', async () => {
+      await openShot({ previz });
+      const finish = holdSave();
+      await split('pier', 2);
+      await undo();
+      await split('pier', 1);
+      await finish();
+      await waitFor(() => expect(stored.previz.shots).toEqual(splitFilmPrevizShot(previz, 'pier', 'pier-2', 0.25).shots));
+      await settled();
+      await undo();
+      await waitFor(() => expect(stored.previz.shots).toEqual({ pier: shot }));
+      await settled();
+    });
+
+    it('shortens the first half again on Redo when the second half was blocked by hand', async () => {
+      await openShot({ previz });
+      await split();
+      await waitFor(() => expect(stored.previz.shots).toEqual(halves));
+      await settled();
+      const byHand = { ...halves['pier-2'], camera: [shot.camera[0]] };
+      stored.previz = { ...stored.previz, revision: 'by-hand', shots: { ...halves, 'pier-2': byHand } };
+      await pushWorkChanged({ draftId: 'one', part: 'previz' });
+      await settled();
+      await undo();
+      await waitFor(() => expect(stored.body).toBe(SCRIPT));
+      await settled();
+      await redo();
+      await splitSaved();
+      await settled();
+      expect(stored.previz.shots).toEqual({ pier: halves.pier, 'pier-2': byHand });
+    });
+
+    it('keeps the blocking whole when the split fails to save, and splits it with the next save', async () => {
+      await openShot({ previz });
+      saveWritersRoomDraft.mockRejectedValueOnce(new Error('Disk full'));
+      await split();
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Save failed: Disk full'));
+      toast.error.mockClear();
+      await settleFilm();
+      expect(saveWritersRoomPreviz).not.toHaveBeenCalled();
+      saveScript();
+      await waitFor(() => expect(stored.previz.shots).toEqual(halves));
+      await settled();
+    });
+
+    it('follows the text into the new version that keeps it', async () => {
+      serve({ previz });
+      await openFilm(undefined, '/film/example/script/pier');
+      fireEvent.change(editShot(), { target: { value: 'A boat sails.' } });
+      await split();
+      await settleFilm();
+      stored.body = SCRIPT.replace('A boat drifts.', 'A boat sinks.');
+      stored.hash = 'elsewhere';
+      await pushWorkChanged({ draftId: 'one', part: 'body' });
+      snapshotWritersRoomDraft.mockImplementation(async () => { stored.id = 'two'; return current(); });
+      const compare = await screen.findByRole('button', { name: 'Compare' });
+      await waitFor(() => expect(compare).toBeEnabled());
+      await act(async () => { fireEvent.click(compare); });
+      await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Keep both: save mine as a new version' })); });
+      await waitFor(() => expect(stored.previz.shots).toEqual(halves));
+      await settled();
+      expect(saveWritersRoomPreviz.mock.calls.map(([, draftId]) => draftId)).toEqual(['two']);
+      expect(stored.body).toContain('A boat sails.');
+    });
+  });
+
+  it('keeps the settings of a split the server saved although its answer was lost', async () => {
+    const shot = { set: { kind: 'builtin', id: 'floor' }, blocking: [] };
+    const previz = { revision: 'p0', cast: [], shots: { pier: shot } };
+    serve({ shots: { pier: EFFECTS }, previz });
+    await openFilm(undefined, '/film/example/script/pier');
+    saveWritersRoomDraft.mockImplementationOnce(async (_id, body) => {
+      stored.body = body;
+      stored.hash = 'lost';
+      throw new Error('Connection lost');
+    });
+    await split();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Save failed: Connection lost'));
+    toast.error.mockClear();
+    await settleFilm();
+    const halves = structuredClone(stored.finishing.shots);
+    expect(halves).toHaveProperty('pier-2');
+    fireEvent.change(editShot(), { target: { value: 'A boat sails.' } });
+    await pushWorkChanged({ draftId: 'one', part: 'body' });
+    const reload = await screen.findByRole('button', { name: 'Reload (discard mine)' });
+    await waitFor(() => expect(reload).toBeEnabled());
+    await act(async () => { fireEvent.click(reload); });
+    await waitFor(() => expect(stored.previz.shots).toHaveProperty('pier-2'));
+    await settled();
+    expect(stored.finishing.shots).toEqual(halves);
+    expect(stored.body).toContain('A boat drifts.');
   });
 });

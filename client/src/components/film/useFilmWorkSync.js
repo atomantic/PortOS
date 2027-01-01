@@ -36,7 +36,7 @@ const mergeSlots = (current, fresh, slots, draftId) => ({
   }),
 });
 
-// `onDiscardText` runs before unsaved text is dropped for the saved one, to take back what that text already saved elsewhere.
+// `onDiscardText(savedText)` runs before unsaved text is dropped for the saved one, to take back what only the unsaved text had.
 export default function useFilmWorkSync({ work, onChange, draft, renaming, onTextApplied, onDiscardText }) {
   const mounted = useMounted();
   const [elsewhere, setElsewhere] = useState(false);
@@ -153,7 +153,7 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     });
     if (!mounted.current || !fresh) return;
     const { draft: editor, onChange: change, onTextApplied: textApplied, onDiscardText: discardText } = latest.current;
-    discardText?.();
+    discardText?.(fresh.activeDraftBody || '');
     editor.setBody(editor.savedBodyRef.current);
     change(fresh);
     setElsewhere(false);
