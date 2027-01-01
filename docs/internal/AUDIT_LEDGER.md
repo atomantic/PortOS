@@ -156,6 +156,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Remove local review receipts | 2027-01-01: 597 source and 470 test lines, 6 fix commits in 30 days | Stops a second paid review after a restart or push | Reviews become free |
 | Remove the checkout repair before an update | 2027-01-01: 661 source and 324 test lines, 4 fix commits in 30 days | Stops an update on a checkout with unsaved work | Never for size alone |
 | Remove environment variables that no doc or test names | 2027-01-01: about 30, mostly timeouts, one line with a default each | Removing one is a breaking change and deletes almost no code | One is shown to cause a fault |
+| Remove the finished one-time repairs (quality snapshot checkout sweep, quality snapshot `--migrate` path, Codex summary repair) | 2027-01-01 (#28418): v2.102.0 to v2.107.0 could leave snapshot checkouts, swept only at publish. Releases before v2.0.0 could save oversized Codex summaries, repaired only when the record is read. `--migrate` also converts the file's rows without reading the database, which a normal publish does not | An install that skips versions or never opened a record can still hold the old data | A release floor drops support for updating from before the fixing releases |
 
 ## Client
 
