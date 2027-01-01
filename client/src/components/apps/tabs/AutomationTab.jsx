@@ -1,13 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
-import { RefreshCw, Play, PauseCircle, AlertTriangle, Search } from '../../icons';
+import { RefreshCw, Play, PauseCircle, AlertTriangle, Search, Check } from '../../icons';
 import toast from '../../ui/Toast';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import ListLoadError from '../../ui/ListLoadError';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import Banner from '../../ui/Banner';
 import useListResource from '../../../hooks/useListResource.js';
-import { describeAppCadence, setMetadataOverride } from '../../cos/tabs/schedule/scheduleConstants.js';
+import { describeAppCadence, FILE_ISSUES_DESCRIPTION, setMetadataOverride } from '../../cos/tabs/schedule/scheduleConstants.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import CronInput from '../../CronInput';
 import ToggleSwitch from '../../ToggleSwitch';
@@ -447,7 +447,7 @@ export default function AutomationTab({ app }) {
                     aria-label="Override interval"
                     value={cronEditing[taskType] !== undefined || isCronExpression(overrideInterval) ? 'cron' : (overrideInterval ?? 'null')}
                     onChange={e => handleIntervalChange(taskType, e.target.value)}
-                    className="px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-white focus:border-port-accent focus:outline-hidden"
+                    className="px-2 py-1 pointer-coarse:min-h-11 bg-port-bg border border-port-border rounded text-xs text-white focus:border-port-accent focus:outline-hidden"
                   >
                     {INTERVAL_OPTIONS.map(opt => (
                       <option key={String(opt.value)} value={String(opt.value)}>{opt.label}</option>
@@ -462,15 +462,15 @@ export default function AutomationTab({ app }) {
                   ) : isCronExpression(overrideInterval) ? (
                     <button
                       onClick={() => setCronEditing(prev => ({ ...prev, [taskType]: overrideInterval }))}
-                      className="px-2 py-1 text-xs text-gray-400 font-mono bg-port-bg border border-port-border rounded hover:border-port-accent cursor-pointer"
+                      className="px-2 py-1 pointer-coarse:min-h-11 text-xs text-gray-400 font-mono bg-port-bg border border-port-border rounded hover:border-port-accent cursor-pointer"
                       title={describeCron(overrideInterval)}
                     >
                       {overrideInterval}
                     </button>
                   ) : null}
-                  <div className="flex flex-wrap items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1 pointer-coarse:gap-2">
                     {globalConfig.fileIssuesCapable && <label className="text-xs" htmlFor={`audit-depth-${taskType}`}>Depth
-                      <select id={`audit-depth-${taskType}`} title="Deep spends more time investigating and fixing worthwhile issues in one run" disabled={saving} className="ml-1 bg-port-bg border border-port-border rounded"
+                      <select id={`audit-depth-${taskType}`} title="Deep spends more time investigating and fixing worthwhile issues in one run" disabled={saving} className="ml-1 pointer-coarse:min-h-11 bg-port-bg border border-port-border rounded"
                         value={override.taskMetadata?.auditDepth ?? globalConfig.taskMetadata?.auditDepth ?? 'quick'}
                         onChange={event => saveOverride(taskType, { taskMetadata: { ...override.taskMetadata, auditDepth: event.target.value } })}>
                         <option value="quick">Quick</option><option value="deep">Deep</option>
@@ -483,13 +483,14 @@ export default function AutomationTab({ app }) {
                         aria-pressed={options.fileIssues.on}
                         aria-label={`File issues only: ${options.fileIssues.state}`}
                         aria-describedby={options.fileIssues.managed && managedNote ? managedNoteId : undefined}
-                        className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(options.fileIssues.on, options.fileIssues.own)} ${options.fileIssues.managed ? 'opacity-50 cursor-not-allowed' : ''}`}
+                        className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-3 rounded transition-colors border ${agentOptionButtonClass(options.fileIssues.on, options.fileIssues.own)} ${options.fileIssues.managed ? 'opacity-50 cursor-not-allowed' : ''}`}
                         title={`File issues only: ${options.fileIssues.state}`}
                       >
-                        Iss
+                        {options.fileIssues.on && <Check size={12} aria-hidden="true" />}
+                        Issues only
                       </button>
                     )}
-                    {AGENT_OPTIONS.map(({ field, shortLabel, label }) => {
+                    {AGENT_OPTIONS.map(({ field, label }) => {
                       const { on, own, managed, state } = options[field];
                       return (
                         <button
@@ -499,10 +500,11 @@ export default function AutomationTab({ app }) {
                           aria-pressed={on}
                           aria-label={`${label}: ${state}`}
                           aria-describedby={managed && managedNote ? managedNoteId : undefined}
-                          className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(on, own)} ${managed ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-3 rounded transition-colors border ${agentOptionButtonClass(on, own)} ${managed ? 'opacity-50 cursor-not-allowed' : ''}`}
                           title={`${label}: ${state}`}
                         >
-                          {shortLabel}
+                          {on && <Check size={12} aria-hidden="true" />}
+                          {label}
                         </button>
                       );
                     })}
@@ -512,6 +514,20 @@ export default function AutomationTab({ app }) {
                 {/* Expanded config: per-app provider/model override */}
                 {isExpanded && (
                   <div className="border-t border-port-border pt-3 space-y-3">
+                    <dl className="space-y-2 text-xs" aria-label={`What the agent options do for ${taskType}`}>
+                      {(globalConfig.fileIssuesCapable || options.fileIssues.managed) && (
+                        <div>
+                          <dt className="text-port-text">Issues only</dt>
+                          <dd className="text-port-text-muted">{FILE_ISSUES_DESCRIPTION}</dd>
+                        </div>
+                      )}
+                      {AGENT_OPTIONS.map(({ field, label, description }) => (
+                        <div key={field}>
+                          <dt className="text-port-text">{label}</dt>
+                          <dd className="text-port-text-muted">{description}</dd>
+                        </div>
+                      ))}
+                    </dl>
                     <AppProviderPin
                       providers={providers}
                       providerId={override.providerId}

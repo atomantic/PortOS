@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { awaitEnabled } from '../../../test/enabledBarrier.js';
 import { PRIVATE_SECURITY_DELIVERY, PRIVATE_SECURITY_TASK_TYPE } from '../../../../../server/lib/privateSecurityPolicy.js';
+import { AGENT_OPTIONS } from '../../cos/constants';
+import { FILE_ISSUES_DESCRIPTION } from '../../cos/tabs/schedule/scheduleConstants.js';
 
 import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
 
@@ -394,6 +396,50 @@ describe('AutomationTab per-app options', () => {
     fireEvent.click(iss());
     await waitFor(() => expect(iss()).toHaveAttribute('aria-pressed', 'false'));
     expect(api.updateAppTaskTypeOverride).toHaveBeenLastCalledWith('app-1', 'security', { taskMetadata: null }, { silent: true });
+  });
+});
+
+describe('AutomationTab option buttons on a card', () => {
+  const OPTION_NAMES = ['Issues only', 'Require approval', 'Worktree', 'Open PR', 'Run /simplify'];
+  const ABBREVIATIONS = ['Iss', 'Apr', 'WT', 'PR', '/s'];
+
+  it('names every option in full on the card, with no abbreviations', async () => {
+    await renderTab();
+    const texts = within(rowFor('security')).getAllByRole('button').map(button => button.textContent.trim());
+    for (const name of OPTION_NAMES) expect(texts).toContain(name);
+    for (const abbreviation of ABBREVIATIONS) expect(texts).not.toContain(abbreviation);
+  });
+
+  it('marks an option that is on with a check icon, not only its colour', async () => {
+    await renderTab({}, undefined, { defaultUseWorktree: true, defaultOpenPR: true });
+    const row = rowFor('app-improvement');
+    const on = within(row).getByRole('button', { name: /^Worktree: on/ });
+    const off = within(row).getByRole('button', { name: /^Run \/simplify: off/ });
+    expect(on.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(off.querySelector('svg')).toBeNull();
+  });
+
+  it('puts a check on Issues only when it is on', async () => {
+    await renderTab();
+    const row = rowFor('security');
+    expect(within(row).getByRole('button', { name: /^File issues only: off/ }).querySelector('svg')).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: /^File issues only/ }));
+    await waitFor(() => expect(within(row).getByRole('button', { name: /^File issues only/ }))
+      .toHaveAttribute('aria-pressed', 'true'));
+    expect(within(row).getByRole('button', { name: /^File issues only/ }).querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it('describes each option the card shows when Configure opens, and leaves out Issues only where the card has none', async () => {
+    await renderTab();
+    fireEvent.click(within(rowFor('security')).getByRole('button', { name: /show provider and model options/i }));
+    const row = rowFor('security');
+    expect(within(row).getByText(FILE_ISSUES_DESCRIPTION)).toBeInTheDocument();
+    for (const { description } of AGENT_OPTIONS) expect(within(row).getByText(description)).toBeInTheDocument();
+
+    fireEvent.click(within(rowFor('feature-ideas')).getByRole('button', { name: /show provider and model options/i }));
+    const plain = rowFor('feature-ideas');
+    expect(within(plain).queryByText(FILE_ISSUES_DESCRIPTION)).toBeNull();
+    for (const { description } of AGENT_OPTIONS) expect(within(plain).getByText(description)).toBeInTheDocument();
   });
 });
 
