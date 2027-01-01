@@ -6,6 +6,7 @@ import {
   withFakeTimers,
   renderPageAt,
   waitForPageShell,
+  renderSettled,
   renderSettledAt,
   renderSettledConfigTab,
   installChiefOfStaffHooks,
@@ -320,14 +321,13 @@ describe('ChiefOfStaff task selection', () => {
       task: { id: 'task-old', description: 'An archived example task', status: 'completed', metadata: {} },
       source: 'user',
     });
-    render(
+    await renderSettled(
       <MemoryRouter initialEntries={['/cos/tasks']}>
         <Routes>
           <Route path="/cos/:tab" element={<><ChiefOfStaff /><SelectProbe /></>} />
         </Routes>
       </MemoryRouter>,
     );
-    await waitForPageShell();
     await screen.findByRole('button', { name: 'Add test task' });
     await waitFor(() => expect(api.getCosActionableInsights).toHaveBeenCalled());
 
@@ -697,7 +697,7 @@ describe('ChiefOfStaff Issues card', () => {
   it('opens System Resources overview, the supervisor checks, when the tile is clicked', async () => {
     api.getCosStatus.mockResolvedValue({ running: true, config, stats: {} });
     api.getCosHealth.mockResolvedValue({ lastCheck: '2026-01-01T00:00:00.000Z', issues: [memoryWarning] });
-    render(
+    await renderSettled(
       <MemoryRouter initialEntries={['/cos/config']}>
         <Routes>
           <Route path="/cos/:tab/:agentId?" element={<ChiefOfStaff />} />
@@ -705,7 +705,6 @@ describe('ChiefOfStaff Issues card', () => {
         </Routes>
       </MemoryRouter>,
     );
-    await waitForPageShell();
 
     // Clicking the first is enough: the assertion above pins every variant to
     // the same props object.

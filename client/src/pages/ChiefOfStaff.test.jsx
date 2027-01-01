@@ -7,12 +7,13 @@ import {
   withFakeTimers,
   renderPageAt,
   waitForPageShell,
+  renderSettled,
   renderSettledAt,
   renderSettledConfigTab,
   installChiefOfStaffHooks,
 } from './ChiefOfStaff.test.fixture.jsx';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
+import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from '../lib/router/index.js';
 import { openGroupedTab, readGroupedTabs } from '../test/groupedTabs.js';
@@ -28,9 +29,7 @@ const renderSettledEmptyAgentsTab = async () => {
   // module inside act, then await all three independent reads and their React
   // commits rather than guessing how many empty microtask flushes they need.
   await act(async () => { await import('../components/cos/tabs/AgentsTab'); });
-  let result;
-  await act(async () => { result = renderPageAt('agents'); });
-  await waitForPageShell();
+  const result = await renderSettledAt('agents');
   const mountReads = [api.getCosLearningDurations, api.getCosCompletedAgents];
   await waitFor(() => {
     for (const read of mountReads) expect(read).toHaveBeenCalled();
@@ -220,13 +219,12 @@ describe('ChiefOfStaff grouped tab navigation', () => {
       const { pathname } = useLocation();
       return <div data-testid="cos-route-path">{pathname}</div>;
     }
-    const { container } = render(
+    const { container } = await renderSettled(
       <MemoryRouter initialEntries={['/cos/tasks']}>
         <CurrentPath />
         <Routes><Route path="/cos/:tab/:agentId?" element={<ChiefOfStaff />} /></Routes>
       </MemoryRouter>,
     );
-    await waitForPageShell();
     const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
     const tab = openGroupedTab(nav, label);
     await act(async () => fireEvent.click(tab));
@@ -240,7 +238,7 @@ describe('ChiefOfStaff grouped tab navigation', () => {
     }
     if (label === 'Timeline') {
       expect(await within(content).findByText(/Timeline/)).toBeInTheDocument();
-      expect(api.getCosWorkflow).toHaveBeenCalled();
+      await waitFor(() => expect(api.getCosWorkflow).toHaveBeenCalled());
       expect(api.getCosWorkflow.mock.results.some(result => result.value)).toBe(true);
     }
   });
@@ -256,13 +254,12 @@ describe('ChiefOfStaff grouped tab navigation', () => {
       const { pathname } = useLocation();
       return <div data-testid="cos-route-path">{pathname}</div>;
     }
-    const { container } = render(
+    const { container } = await renderSettled(
       <MemoryRouter initialEntries={['/cos/tasks']}>
         <CurrentPath />
         <Routes><Route path="/cos/:tab/:agentId?" element={<ChiefOfStaff />} /></Routes>
       </MemoryRouter>,
     );
-    await waitForPageShell();
     const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
     const content = container.querySelector('.overflow-y-auto.overflow-x-hidden');
     for (const [label, path, marker] of [
@@ -277,7 +274,7 @@ describe('ChiefOfStaff grouped tab navigation', () => {
     }
     expect(api.getApps).toHaveBeenCalled();
     expect(api.getProviders).toHaveBeenCalled();
-    expect(api.getCosWorkflow).toHaveBeenCalled();
+    await waitFor(() => expect(api.getCosWorkflow).toHaveBeenCalled());
   });
 
   it('navigates to the tab route when a section link or mobile select is used', async () => {
@@ -868,14 +865,13 @@ describe('ChiefOfStaff tab switches', () => {
     await settle();
   };
   const renderWithProbe = async (tab) => {
-    render(
+    await renderSettled(
       <MemoryRouter initialEntries={[`/cos/${tab}`]}>
         <Routes>
           <Route path="/cos/:tab" element={<><ChiefOfStaff /><NavProbe /></>} />
         </Routes>
       </MemoryRouter>,
     );
-    await waitForPageShell();
     await settle();
   };
 
