@@ -306,10 +306,17 @@ export async function gatherDivergence(repoPath, branch, defaultBranch, dirtyPat
 
   let defaultSetPromise = observed.defaultChanges?.get(mergeBase);
   if (!defaultSetPromise) {
-    defaultSetPromise = execGit(['diff', '--name-only', mergeBase, defaultBranch], repoPath, { ignoreExitCode: true })
+    const pending = execGit(['diff', '--name-only', mergeBase, defaultBranch], repoPath, { ignoreExitCode: true })
       .then((diff) => (diff && diff.exitCode === 0 ? new Set(gitLines(diff.stdout)) : null))
-      .catch(() => null);
-    observed.defaultChanges?.set(mergeBase, defaultSetPromise);
+      .catch(() => null)
+      .then((result) => {
+        if (!result && observed.defaultChanges?.get(mergeBase) === pending) {
+          observed.defaultChanges.delete(mergeBase);
+        }
+        return result;
+      });
+    defaultSetPromise = pending;
+    observed.defaultChanges?.set(mergeBase, pending);
   }
   const defaultSet = await defaultSetPromise;
   if (!defaultSet || !defaultSet.size) return { behind, ahead, collisionPaths: [] };

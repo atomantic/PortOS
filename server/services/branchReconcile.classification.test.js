@@ -668,6 +668,50 @@ describe('gatherDivergence', () => {
     expect(d2.collisionPaths).toEqual(['server/other.js']);
     expect(d3.collisionPaths).toEqual(['server/shared.js']);
   });
+
+  it('evicts a failed shared defaultChanges promise so later calls retry and recover', async () => {
+    let defaultDiffCalls = 0;
+    let releaseFirstDiff;
+    const firstDiffGate = new Promise((resolve) => { releaseFirstDiff = resolve; });
+
+    execGit.mockImplementation(async (args) => {
+      if (args[0] === 'merge-base') return { stdout: 'shared-base\n', exitCode: 0 };
+      if (args[0] === 'diff' && args[args.length - 1] === 'main') {
+        defaultDiffCalls += 1;
+        if (defaultDiffCalls === 1) {
+          await firstDiffGate;
+          return { stdout: '', stderr: 'fatal: transient read failure', exitCode: 128 };
+        }
+        return { stdout: 'shared.js\n', exitCode: 0 };
+      }
+      if (args[0] === 'diff') return { stdout: 'shared.js\n', exitCode: 0 };
+      return { stdout: '', exitCode: 0 };
+    });
+
+    const defaultChanges = new Map();
+    const p1 = gatherDivergence('/repo', 'b1', 'main', [], { counts: { ahead: 1, behind: 2 }, defaultChanges });
+    const p2 = gatherDivergence('/repo', 'b2', 'main', [], { counts: { ahead: 1, behind: 2 }, defaultChanges });
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(defaultDiffCalls).toBe(1);
+    releaseFirstDiff();
+
+    const [d1, d2] = await Promise.all([p1, p2]);
+    expect(d1.collisionPaths).toEqual([]);
+    expect(d2.collisionPaths).toEqual([]);
+    expect(defaultChanges.has('shared-base')).toBe(false);
+
+    // Subsequent call after the failed cohort retries and caches the successful Set.
+    const d3 = await gatherDivergence('/repo', 'b3', 'main', [], { counts: { ahead: 1, behind: 2 }, defaultChanges });
+    expect(defaultDiffCalls).toBe(2);
+    expect(d3.collisionPaths).toEqual(['shared.js']);
+    expect(defaultChanges.has('shared-base')).toBe(true);
+
+    // A further call reuses the cached successful Set without re-running git diff.
+    const d4 = await gatherDivergence('/repo', 'b4', 'main', [], { counts: { ahead: 1, behind: 2 }, defaultChanges });
+    expect(defaultDiffCalls).toBe(2);
+    expect(d4.collisionPaths).toEqual(['shared.js']);
+  });
 });
 
 describe('branchPriorityRank / prioritizeBranches', () => {
