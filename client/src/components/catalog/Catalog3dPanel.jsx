@@ -3,6 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import { Box, Check, Cpu, Loader2, X } from '../icons';
 import CatalogMediaTile from './CatalogMediaTile';
+import MediaImage from '../MediaImage';
 import CastMetaHumanBuild from './CastMetaHumanBuild';
 import UseInVoiceCall from '../voice/UseInVoiceCall.jsx';
 import FilePickerButton from '../ui/FilePickerButton';
@@ -11,13 +12,13 @@ import ModelInputPreview from '../media/ModelInputPreview';
 import toast from '../ui/Toast';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
-import { attachCatalogExistingSurfaceMap, generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
 import { RENDER_TARGET } from '../../lib/imageGenModes';
 import { UNRESOLVED_RENDER_CFG } from '../../lib/pipelineImageDefaults';
 import { snapshotRigPortrait } from '../../../../server/lib/voice/riggedAvatar.js';
 import {
   DIMENSION_KEYS, DIMENSION_LABELS, LOCAL_SURFACE_MAP_MODE, REFERENCE_SHEET_SLOT, REFERENCE_SLOTS, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES,
-  isMapRole, isModelStale, mapCandidates, modelMedia, normalizeDimensions, staleMaps, viewImages,
+  isMapRole, isModelStale, mapCandidates, modelMedia, normalizeDimensions, staleMaps, viewImages, surfaceMapRegistrationStatus,
 } from '../../../../server/lib/catalog/catalogSurfaceMaps.js';
 
 const GlbViewer = lazyWithReload(() => import('../media/GlbViewer'));
@@ -48,11 +49,15 @@ function sizeText(record) {
 }
 
 // A failed candidate says why in full and offers to make another of the same view and type.
-function MapTile({ m, missing, onDetach, armedDetach, onArmDetach, onRemake, remakeLabel, disabled = false }) {
+function MapTile({ m, sourceImage, onRecheck, missing, onDetach, armedDetach, onArmDetach, onRemake, remakeLabel, disabled = false }) {
   const map = m.library?.map || {};
   const check = map.check;
   const source = map.source?.model || map.source?.mode || '';
+  const registration = surfaceMapRegistrationStatus(m);
   const failed = check && !check.ok;
+  const registered = registration === 'aligned';
+  const mismatch = registration === 'mismatch';
+  const registrationReason = registration === 'unchecked' ? 'No alignment check is saved. Compare with the source before modeling.' : map.registration.reasons?.join(' ');
   const badge = check ? (
     <span title={check.ok ? 'Passes the format check (size, encoding, range). It is not proof the map lines up with the outline.' : check.reasons.join(' ')}
       className={`absolute top-1 left-1 inline-flex items-center gap-0.5 text-[9px] px-1 py-0.5 rounded border ${check.ok
@@ -61,14 +66,29 @@ function MapTile({ m, missing, onDetach, armedDetach, onArmDetach, onRemake, rem
     </span>
   ) : null;
   return (
-    <CatalogMediaTile m={m} missing={missing} label={source || null} badge={badge}
+    <CatalogMediaTile m={m} contain missing={missing} label={source || null} badge={badge}
       onDetach={onDetach} armedDetach={armedDetach} onArmDetach={onArmDetach}
-      extraContent={failed ? (
+      extraContent={(
         <div className="px-2 pb-2 space-y-1">
-          <p className="text-[11px] text-port-error break-words">{check.reasons.join(' ')}</p>
-          {onRemake && <button type="button" onClick={onRemake} disabled={disabled} className="port-btn port-btn-secondary w-full justify-center text-[11px] px-2">{remakeLabel}</button>}
+          {failed && <p role="status" className="text-[11px] text-port-error break-words">{check.reasons.join(' ')}</p>}
+          <p role="status" title={registrationReason} className={`text-[11px] break-words ${mismatch ? 'text-port-error' : registered ? 'text-port-success' : 'text-port-warning'}`}>
+            {registered ? 'Outline aligned' : mismatch ? 'Alignment mismatch' : registration === 'uncertain' ? 'Alignment uncertain' : 'Alignment unchecked'}
+          </p>
+          {registrationReason && <p className="text-[11px] text-port-text-muted break-words">{registrationReason}</p>}
+          {sourceImage && !missing && <details className="text-[11px]">
+            <summary className="cursor-pointer text-port-accent">Compare with source (overlay)</summary>
+            <div className="relative aspect-square bg-port-bg">
+              <MediaImage src={`/data/images/${encodeURIComponent(sourceImage.mediaKey)}`} fallbackSrc={`/data/image-refs/${encodeURIComponent(sourceImage.mediaKey)}`}
+                alt="Source frame" className="absolute inset-0 w-full h-full object-contain" />
+              <MediaImage src={`/data/images/${encodeURIComponent(m.mediaKey)}`} fallbackSrc={`/data/image-refs/${encodeURIComponent(m.mediaKey)}`}
+                alt="Map frame overlay" className="absolute inset-0 w-full h-full object-contain opacity-50" />
+            </div>
+            <p className="text-port-text-muted">Full frames overlaid at 50% opacity, without cropping.</p>
+          </details>}
+          {onRecheck && <button type="button" onClick={onRecheck} disabled={disabled || missing} className="port-btn port-btn-secondary w-full justify-center text-[11px] px-2">Recheck alignment</button>}
+          {(failed || mismatch) && onRemake && <button type="button" onClick={onRemake} disabled={disabled} className="port-btn port-btn-secondary w-full justify-center text-[11px] px-2">{remakeLabel}</button>}
         </div>
-      ) : null} />
+      )} />
   );
 }
 
@@ -183,6 +203,12 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
     onChanged?.();
     return true;
   };
+  const recheckMap = async (m) => {
+    setBusy(`check-map:${m.mediaKey}`);
+    const result = await recheckCatalogSurfaceMap(record.id, m.mediaKey).catch(() => null);
+    setBusy(null);
+    if (result) onChanged?.();
+  };
   const sendBar = (working) => (
     <div className="space-y-2 rounded border border-port-border p-2">
       <ModelInputPreview preview={preview} prompt="" />
@@ -252,7 +278,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
               )}
               {image ? (
                 <>
-                  <CatalogMediaTile m={image} missing={missingMedia?.has?.(image.mediaKey)} />
+                  <CatalogMediaTile m={image} contain missing={missingMedia?.has?.(image.mediaKey)} />
                   {isPlace && !readOnly && <CameraFields key={image.mediaKey} view={image.library.view} disabled={busy !== null}
                     onSave={(camera) => setView(image, { slot, ...camera })} />}
                   {SURFACE_MAP_TYPES.map((type) => {
@@ -281,8 +307,8 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                         {maps.length > 0 && (
                           <div className="grid grid-cols-2 gap-1">
                             {maps.map((m) => {
-                              const remake = readOnly ? null : remakeFor(image, type, m);
-                              return <MapTile key={m.mediaKey} m={m} missing={missingMedia?.has?.(m.mediaKey)}
+                              const remake = readOnly || m.readOnly ? null : remakeFor(image, type, m);
+                              return <MapTile key={m.mediaKey} m={m} sourceImage={image} onRecheck={readOnly || m.readOnly ? undefined : () => recheckMap(m)} missing={missingMedia?.has?.(m.mediaKey)}
                                 onDetach={readOnly ? undefined : onDetach} armedDetach={armedDetach} onArmDetach={setArmedDetach}
                                 onRemake={remake?.run} remakeLabel={remake?.label} disabled={busy !== null} />;
                             })}

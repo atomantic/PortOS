@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isModelStale, mapCandidates, mapTypeOfRole, modelMedia, normalizeDimensions, normalizeMapInfo, normalizeView, staleMaps, viewImages } from './catalogSurfaceMaps.js';
+import { isModelStale, isGeometryMapCandidate, surfaceMapRegistrationStatus, mapCandidates, mapTypeOfRole, modelMedia, normalizeDimensions, normalizeMapInfo, normalizeView, staleMaps, viewImages } from './catalogSurfaceMaps.js';
 import { sanitizeCharacter, sanitizeObject, sanitizePlace } from '../story/storyBibleSanitizers.js';
 import { normalizeLibrary } from './catalogMediaLibrary.js';
 
@@ -28,8 +28,28 @@ describe('catalog surface maps', () => {
   it('lists every candidate for a view, passing ones first, and flags maps of a replaced image as out of date', () => {
     const media = [view('front.png', 'front'), map('a.png', 'depth', 'front.png', false), map('b.png', 'depth', 'front.png', true),
       map('c.png', 'depth', 'front.png'), map('n.png', 'normals', 'front.png', true), map('old.png', 'depth', 'replaced.png', true)];
-    expect(mapCandidates(media, 'front.png', 'depth').map((m) => m.mediaKey)).toEqual(['b.png', 'a.png', 'c.png']);
+    expect(mapCandidates(media, 'front.png', 'depth').map((m) => m.mediaKey)).toEqual(['b.png', 'c.png', 'a.png']);
     expect(staleMaps(media).map((m) => m.mediaKey)).toEqual(['old.png']);
+  });
+
+  it('round-trips registration separately and ranks aligned maps before unchecked maps, excluding mismatches and rejected maps from geometry', () => {
+    const checked = (key, status, sourceKey = 'front.png') => {
+      const row = map(key, 'mask', 'front.png', true);
+      row.library.map.registration = { status, sourceKey, method: 'normalized-frame-v1', reasons: ['Evidence'] };
+      row.library = normalizeLibrary(row.library);
+      return row;
+    };
+    const good = checked('aligned.png', 'aligned');
+    const mismatch = checked('mismatch.png', 'mismatch');
+    const uncertain = checked('uncertain.png', 'uncertain');
+    const stale = checked('stale.png', 'aligned', 'replaced.png');
+    expect(surfaceMapRegistrationStatus(good)).toBe('aligned');
+    expect(surfaceMapRegistrationStatus(stale)).toBe('unchecked');
+    expect(isGeometryMapCandidate(mismatch)).toBe(false);
+    expect(isGeometryMapCandidate(uncertain)).toBe(true);
+    expect(isGeometryMapCandidate({ ...good, library: { ...good.library, review: { status: 'rejected' } } })).toBe(false);
+    expect(mapCandidates([mismatch, uncertain, good, stale], 'front.png', 'mask').map(m => m.mediaKey))
+      .toEqual(['aligned.png', 'uncertain.png', 'stale.png', 'mismatch.png']);
   });
 
   it('keeps a measured size in meters on every 3D type, dropping bad numbers', () => {

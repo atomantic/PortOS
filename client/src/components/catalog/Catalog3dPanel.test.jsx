@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
-vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), startCatalogMetaHumanBuild: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn() }));
+vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), recheckCatalogSurfaceMap: vi.fn(), generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), startCatalogMetaHumanBuild: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn() }));
 vi.mock('../imageGen/GalleryImagePicker', () => ({ default: ({ onSelect, multiple, excluded }) => (
   <div data-testid="picker" data-multiple={String(multiple)} data-excluded={excluded.join(',')}>
     <button type="button" onClick={() => onSelect({ filename: 'a.png' })}>pick a</button>
@@ -30,7 +30,7 @@ vi.mock('../../hooks/useRunWithPicker', () => ({ default: () => ({
 vi.mock('../ProviderModelSelector', () => ({ default: () => <div>Agent model and effort picker</div> }));
 import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars.js';
 import Catalog3dPanel from './Catalog3dPanel';
-import { attachCatalogExistingSurfaceMap, generateCatalogSurfaceMap, generateCatalogView, startCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, generateCatalogSurfaceMap, generateCatalogView, startCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
 
 const ref = (mediaKey, library = {}, extra = {}) => ({ mediaKey, kind: 'reference', library, ...extra });
 const depth = (mediaKey, source, check) => ref(mediaKey, { derivedFrom: { mediaKey: source, kind: 'reference' },
@@ -54,6 +54,7 @@ const mountReady = async (props) => { const view = mount(props); await screen.fi
 beforeEach(() => {
   vi.clearAllMocks();
   generateCatalogSurfaceMap.mockResolvedValue({ jobId: 'job' });
+  recheckCatalogSurfaceMap.mockResolvedValue({ ok: true, registration: { status: 'mismatch' } });
   generateCatalogView.mockResolvedValue({ jobId: 'job' });
   updateCatalogIngredientMediaLibrary.mockResolvedValue({});
   attachCatalogExistingSurfaceMap.mockResolvedValue({ attached: true, check: { ok: true, reasons: [] } });
@@ -94,6 +95,22 @@ describe('Catalog3dPanel', () => {
     expect(screen.getAllByText('Format OK')).toHaveLength(2);
     expect(screen.getAllByText('The depth map is nearly flat.').length).toBeGreaterThan(0);
     expect(screen.getByText('Out of date')).toBeTruthy();
+  });
+
+  it('shows format separately from misregistration, keeps the full frame and can recheck without generating', async () => {
+    const candidate = depth('mismatch.png', 'front.png', { ok: true, reasons: [] });
+    candidate.library.map.registration = { status: 'mismatch', sourceKey: 'front.png', method: 'normalized-frame-v1', reasons: ['The silhouette is shifted.'] };
+    const onChanged = vi.fn();
+    await mountReady({ media: [media[0], candidate, media[5]], onChanged });
+    expect(screen.getByText('Format OK')).toBeTruthy();
+    expect(screen.getByText('Alignment mismatch')).toBeTruthy();
+    expect(screen.getByText('The silhouette is shifted.')).toBeTruthy();
+    expect(screen.getByText('Compare with source (overlay)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck alignment' }));
+    await waitFor(() => expect(recheckCatalogSurfaceMap).toHaveBeenCalledWith('prop', 'mismatch.png'));
+    expect(onChanged).toHaveBeenCalled();
+    expect(generateCatalogSurfaceMap).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Make another with Codex' })).toBeTruthy();
   });
 
   it('puts an image in a view slot', async () => {

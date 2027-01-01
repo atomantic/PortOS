@@ -86,10 +86,10 @@ export async function refineCatalogMedia(id, input, { preview = false } = {}) {
 }
 
 /** An edit source's dimensions, refused when the file is missing or outside generation limits. */
-export async function readEditSourceDimensions(filename) {
+export async function readEditSourceDimensions(filename, options) {
   const sourcePath = resolveImageInputPath(filename);
   if (!sourcePath) throw new ServerError('Reference image is not available on this machine', { status: 422 });
-  const dimensions = await readImageDimensions(sourcePath);
+  const dimensions = await readImageDimensions(sourcePath, options);
   if (!dimensions) throw new ServerError('Could not read the source image dimensions', { status: 422 });
   if (dimensions.width > MAX_IMAGE_EDGE || dimensions.height > MAX_IMAGE_EDGE
     || dimensions.width * dimensions.height > MAX_IMAGE_PIXELS || dimensions.width < 64 || dimensions.height < 64) {
