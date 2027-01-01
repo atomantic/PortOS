@@ -239,7 +239,10 @@ router.get('/publish/platforms', asyncHandler(async (req, res) => {
 
 router.put('/publish/platforms', asyncHandler(async (req, res) => {
   const patch = validateRequest(musicVideoPublishPlatformsPatchSchema, req.body || {});
-  res.json({ platforms: await updatePublishPlatforms(patch) });
+  const platforms = await updatePublishPlatforms(patch);
+  const { emitToOperators } = await import('../services/socketIo.js');
+  emitToOperators('media-publish:changed', { id: 'platforms' });
+  res.json({ platforms });
 }));
 
 // #10345: one saved cover design per artist, and the typefaces the director uploaded.

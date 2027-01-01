@@ -1,6 +1,6 @@
 import { isYoutubeVideoUrl } from '../../../lib/youtubeUrl.js';
 import { activeTrackSunoUrl } from '../../../../../server/lib/sunoSong.js';
-import { shortsMasterChoice, shortsMasterLabel } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
+import { hasPublishReceipt, shortsMasterChoice, shortsMasterLabel } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
 import { releaseLinkUrl } from '../../../../../server/lib/musicVideo/musicVideoCrossLinks.js';
 import useTrackRecord from '../../../hooks/useTrackRecord.js';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
@@ -718,9 +718,9 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
     });
   }, [draftSongUrl]);
   // A done platform folds to its header so the ones still to do are easy to reach.
-  const [open, setOpen] = useState(() => !kit.posts?.[target]);
+  const [open, setOpen] = useState(() => !hasPublishReceipt(kit.posts?.[target]));
   // ...and folds as soon as it is posted or marked done while the page is open.
-  const isPosted = !!kit.posts?.[target];
+  const isPosted = hasPublishReceipt(kit.posts?.[target]);
   const wasPosted = useRef(isPosted);
   useEffect(() => {
     if (isPosted && !wasPosted.current) setOpen(false);
@@ -730,7 +730,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
   const [checksError, setChecksError] = useState(false);
   const busy = savingChecks ? 'settings' : publishing.busy[target];
   const error = publishing.errors[target];
-  const posted = kit.posts?.[target];
+  const posted = isPosted ? kit.posts?.[target] : null;
   const flairs = draft?.summary?.flairs;
   const account = publishing.platforms?.[target]?.account;
   const status = posted ? 'posted' : draft ? 'draft' : 'none';
@@ -973,7 +973,7 @@ function PostingPanel({ project, publishing, excerpts = null, copySaving = false
   const sourceSongUrl = activeTrackSunoUrl(track);
   const verticalRows = useRef(new Map());
   const [busy, setBusy] = useState(false);
-  const entries = targets.filter(({ target }) => VERTICAL_TARGETS.includes(target) && !kit.posts?.[target]);
+  const entries = targets.filter(({ target }) => VERTICAL_TARGETS.includes(target) && !hasPublishReceipt(kit.posts?.[target]));
   const renderPost = (entry, copy) => (
     <TargetRow verticalRows={verticalRows} key={`${project.id}-${entry.target}`} project={project} kit={kit} entry={entry} publishing={publishing}
       excerpts={excerpts} sourceSongUrl={sourceSongUrl} copySaving={copySaving}>{copy}</TargetRow>
@@ -988,7 +988,7 @@ function PostingPanel({ project, publishing, excerpts = null, copySaving = false
       {children(renderPost)}
     </fieldset>
   );
-  const done = targets.filter(({ target }) => kit.posts?.[target]).length;
+  const done = targets.filter(({ target }) => hasPublishReceipt(kit.posts?.[target])).length;
   return (
     <PublishCard projectId={project.id} cardId="posting" label="Publish manually" icon={ExternalLink}
       summary={targets.length ? `${done} of ${targets.length} done` : ''} defaultOpen={!targets.length || done < targets.length}>

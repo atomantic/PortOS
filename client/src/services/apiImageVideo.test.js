@@ -35,6 +35,17 @@ it('sends every filter of a media page to the server', async () => {
   expect(Object.fromEntries(searchParams)).toEqual({ limit: '60', offset: '0', q: '', media: 'true', kind: 'all', use: 'unused', before: '2026-01-04T00:00:00.000Z' });
 });
 
+it.each([false, true])('passes the release archive filter (%s) as a query parameter, keeping request options separate', async archived => {
+  const { listMediaReleases } = await import('./apiImageVideo.js');
+  const signal = new AbortController().signal;
+  await listMediaReleases(25, { archived, signal, silent: true });
+  const [path, options] = request.mock.calls[0];
+  const { pathname, searchParams } = new URL(path, 'https://example.test');
+  expect(pathname).toBe('/video-timeline/releases');
+  expect(Object.fromEntries(searchParams)).toEqual({ limit: '25', offset: '25', archived: String(archived) });
+  expect(options).toEqual({ signal, silent: true });
+});
+
 describe('getVideoHistoryByIds', () => {
   it('deduplicates references before chunking, and skips empty requests', async () => {
     const options = { silent: true };

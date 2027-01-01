@@ -1,3 +1,4 @@
+import { hasPublishReceipt } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import usePendingFieldEdits from '../../../hooks/usePendingFieldEdits.js';
 import { useRef, useState } from 'react';
@@ -205,7 +206,7 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets, c
   const [sharedBody, setBody] = useState(null);
   const body = sharedBody ?? notes;
   const applyText = async (text, heading) => {
-    const plan = planNotesAsPosts(text, kit.copy, copyFields.filter(({ platform }) => !kit.posts?.[platform]), heading);
+    const plan = planNotesAsPosts(text, kit.copy, copyFields.filter(({ platform }) => !hasPublishReceipt(kit.posts?.[platform])), heading);
     setNotesMessage('');
     if (!plan.filled || await save(plan.patch)) setNotesMessage(plan.message);
   };

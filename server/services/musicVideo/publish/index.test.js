@@ -800,6 +800,22 @@ describe('publish drafts (#9282)', () => {
     expect(adapters.youtube.prepare).toHaveBeenCalledTimes(2);
   });
 
+  it('allows a draft after a rating-only record but requires explicit repeat after a mark-done receipt', async () => {
+    const id = await readyProject();
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current, publishKit: { ...current.publishKit,
+      master: { filename: 'rating-master.mp4' }, copy: { youtube: { title: 'Song' } },
+    } } }));
+    await mkdir(PATHS.videos, { recursive: true });
+    await writeFile(join(PATHS.videos, 'rating-master.mp4'), 'x');
+    const { connect } = fakeBrowser();
+    const adapters = { youtube: adapter({ label: 'YouTube' }) };
+    await recordPublishPost(id, 'youtube', { reception: 'good' });
+    await preparePublishDraft(id, 'youtube', {}, { connect, adapters, platforms });
+    expect(adapters.youtube.prepare).toHaveBeenCalledOnce();
+    await recordPublishPost(id, 'youtube', { posted: true });
+    await expect(preparePublishDraft(id, 'youtube', {}, { connect, adapters, platforms })).rejects.toMatchObject({ code: 'PUBLISH_ALREADY_POSTED' });
+  });
+
   describe('a release file that carries the place it was filmed', () => {
     const exists = (path) => access(path).then(() => true, () => false);
     const fill = async (target, kit, names, over = {}) => {

@@ -3,9 +3,11 @@ import { releaseFrameMedia } from '../../../server/lib/musicVideo/musicVideoPubl
 import { Link, useParams } from '../lib/router/index.js';
 import { formatDateTime, formatDurationSec } from '../lib/formatters.js';
 import { useSocketResource } from '../hooks/useSocketResource.js';
-import { getMediaRelease, listMediaReleases } from '../services/apiImageVideo.js';
+import { getMediaRelease, listMediaReleases, setMediaReleaseArchived } from '../services/apiImageVideo.js';
 import ListLoadError from '../components/ui/ListLoadError.jsx';
-import { ArrowRight } from '../components/icons';
+import { ArrowRight, Check } from '../components/icons';
+import { isHttpUrl } from '../lib/urlNormalize.js';
+import { PUBLISH_TARGETS } from '../components/musicVideo/publish/PublishPostingPanel.jsx';
 import MediaPublishManager from '../components/mediaPublish/MediaPublishManager.jsx';
 import useMusicVideoPublishing from '../components/musicVideo/hooks/useMusicVideoPublishing.js';
 import useMusicVideoPublishKit from '../components/musicVideo/stages/useMusicVideoPublishKit.js';
@@ -23,43 +25,100 @@ function renderFrameLabel(media) {
   return `${width / a}:${height / a} · ${width} × ${height}`;
 }
 
+const RELEASE_STATUS = {
+  complete: 'Complete', 'in-progress': 'In progress', 'not-started': 'Not started',
+  'no-targets': 'No destinations included', unknown: 'Destination settings unavailable',
+};
+
+function ReleaseProgress({ progress }) {
+  const { status = 'unknown', included, posted = [], done } = progress || {};
+  const receipts = new Map(posted.map(post => [post.target, post]));
+  const targets = PUBLISH_TARGETS.filter(({ target }) => receipts.has(target) || included?.includes(target));
+  return (
+    <div className="mt-2 space-y-1.5">
+      <p className="flex flex-wrap items-center gap-2 text-xs">
+        <span className={status === 'complete' ? 'font-medium text-port-success' : 'font-medium'}>{RELEASE_STATUS[status]}</span>
+        {included?.length > 0 && <span className="text-port-text-muted">{done} of {included.length} included posted</span>}
+      </p>
+      {targets.length > 0 && <ul aria-label="Release destinations" className="flex flex-wrap gap-1.5">
+        {targets.map(({ target, label }) => {
+          const receipt = receipts.get(target);
+          const excluded = receipt && included && !included.includes(target);
+          const description = receipt ? excluded ? 'Posted · not currently included' : 'Posted' : 'To do';
+          const chip = <>{receipt && <Check size={12} aria-hidden="true" />}{label}<span className="sr-only"> · {description}</span>{excluded && <span aria-hidden="true"> · excluded</span>}</>;
+          const style = `inline-flex max-w-full items-center gap-1 rounded border px-2 py-1 text-xs ${receipt ? 'border-port-success/30 text-port-success' : 'border-port-border text-port-text-muted'}`;
+          return <li key={target}>{receipt && isHttpUrl(receipt.url)
+            ? <a href={receipt.url} target="_blank" rel="noreferrer" className={`${style} hover:underline`}>{chip}</a>
+            : <span className={style}>{chip}</span>}</li>;
+        })}
+      </ul>}
+    </div>
+  );
+}
+
 function ReleaseIndex() {
   const [offset, setOffset] = useState(0);
-  const { data, loading, error, refetch } = useSocketResource(
-    ({ signal }) => listMediaReleases(offset, { signal, silent: true }),
-    { events: LIST_EVENTS, resourceKey: offset, coalesceMs: 150 },
+  const [archived, setArchived] = useState(false);
+  const [busy, setBusy] = useState(null);
+  const { data, loading, error, refetch, updateData } = useSocketResource(
+    ({ signal }) => listMediaReleases(offset, { archived, signal, silent: true }),
+    { events: LIST_EVENTS, resourceKey: `${archived}:${offset}`, coalesceMs: 150 },
   );
+  const changeArchive = async id => {
+    setBusy(id);
+    try {
+      await setMediaReleaseArchived(id, !archived);
+      const remaining = data.items.filter(item => item.id !== id);
+      updateData(current => current && current.items.some(item => item.id === id)
+        ? { ...current, items: current.items.filter(item => item.id !== id), total: Math.max(0, current.total - 1) }
+        : current, { reconcilePending: true });
+      if (!remaining.length && offset) setOffset(Math.max(0, offset - 25));
+      else await refetch();
+    } catch { /* request reports failures; do not remove the row */ }
+    finally { setBusy(null); }
+  };
   return (
     <div className="mx-auto max-w-5xl space-y-4 text-sm">
       <h2 className="text-lg font-semibold">Media Publish</h2>
-      <p className="text-port-text-muted">Choose a finished render or resume a saved release. A new render gets its own drafts and posted links.</p>
+      <p className="text-port-text-muted">Choose a finished render or resume a saved release. A new render gets its own drafts and posted links. Archiving keeps the original render, drafts and posted links; restore it any time.</p>
       <nav aria-label="Open an editor" className="flex flex-wrap gap-4 text-port-accent">
         <Link to="/film">Film</Link>
         <Link to="/media/timeline">Timeline</Link>
         <Link to="/music-video/publish">Music Video Publish</Link>
       </nav>
+      <div aria-label="Release view" className="flex flex-wrap gap-2">
+        {[false, true].map(value => <button key={String(value)} type="button" aria-pressed={archived === value}
+          disabled={!!busy} className={`port-btn ${archived === value ? 'port-btn-primary' : 'port-btn-secondary'}`}
+          onClick={() => { setArchived(value); setOffset(0); }}>{value ? 'Archived' : 'Active releases'}</button>)}
+      </div>
       {error && <ListLoadError what="releases" error={error} onRetry={refetch} retrying={loading} />}
       {loading && !data && <p role="status">Loading renders…</p>}
-      {data && !data.items.length && <p>{offset ? 'No more renders on this page.' : 'Render an MP4 in Film or Timeline to start a release.'}</p>}
+      {data && !data.items.length && <p>{offset ? 'No more renders on this page.' : archived ? 'No archived releases.' : 'No active releases. Render an MP4 in Film or Timeline to start a release, or restore an archived release.'}</p>}
       {data && data.items.length > 0 && (
         <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
-          {data.items.map(({ id, source, name, older, started }) => (
-            <li key={id}>
-              <Link to={`/media/publish/${encodeURIComponent(id)}`} className="flex items-center gap-3 p-3 hover:bg-port-accent/5">
-                <span className="min-w-0 flex-1">
-                  <span className="block break-words font-medium">{name}</span>
-                  <span className="text-xs text-port-text-muted">{sourceLabel(source)} · {formatDateTime(source.renderedAt)}{older && ' · Earlier render'}</span>
-                </span>
-                <span className="text-xs text-port-accent">{started ? 'Resume' : 'Prepare'}</span>
-                <ArrowRight size={16} aria-hidden="true" />
-              </Link>
+          {data.items.map(({ id, source, name, older, started, progress, unavailable }) => (
+            <li key={id} className="p-3 space-y-2">
+              <div className="flex flex-wrap items-start gap-2">
+                <div className="min-w-0 grow basis-48">
+                  {unavailable ? <span className="block break-words font-medium">{name}</span>
+                    : <Link to={`/media/publish/${encodeURIComponent(id)}`} className="flex items-center gap-2 hover:text-port-accent">
+                      <span className="min-w-0 flex-1 break-words font-medium">{name}</span>
+                      <span className="shrink-0 text-xs text-port-accent">{started ? 'Resume' : 'Prepare'}</span>
+                      <ArrowRight size={16} aria-hidden="true" />
+                    </Link>}
+                  <p className="text-xs text-port-text-muted">{sourceLabel(source)} · {formatDateTime(source.renderedAt)}{older && ' · Earlier render'}{!started && ' · Unprepared render'}{unavailable && ' · Original render unavailable'}</p>
+                </div>
+                {started && <button type="button" disabled={!!busy} className="port-btn port-btn-secondary"
+                  aria-label={`${archived ? 'Restore' : 'Archive'} ${name}`} onClick={() => changeArchive(id)}>{busy === id ? 'Saving…' : archived ? 'Restore' : 'Archive'}</button>}
+              </div>
+              <ReleaseProgress progress={progress} />
             </li>
           ))}
         </ul>
       )}
       <div className="flex gap-3">
-        {offset > 0 && <button className="port-btn port-btn-secondary" type="button" onClick={() => setOffset(Math.max(0, offset - 25))}>Previous</button>}
-        {data && offset + data.limit < data.total && <button className="port-btn port-btn-secondary" type="button" onClick={() => setOffset(offset + data.limit)}>Next</button>}
+        {offset > 0 && <button className="port-btn port-btn-secondary" type="button" disabled={!!busy} onClick={() => setOffset(Math.max(0, offset - 25))}>Previous</button>}
+        {data && offset + data.limit < data.total && <button className="port-btn port-btn-secondary" type="button" disabled={!!busy} onClick={() => setOffset(offset + data.limit)}>Next</button>}
       </div>
     </div>
   );

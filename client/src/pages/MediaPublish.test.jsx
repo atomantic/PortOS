@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import MediaPublish from './MediaPublish.jsx';
 
 const api = vi.hoisted(() => ({
-  getMediaRelease: vi.fn(), listMediaReleases: vi.fn(), setMediaReleaseTrack: vi.fn(),
+  getMediaRelease: vi.fn(), listMediaReleases: vi.fn(), setMediaReleaseTrack: vi.fn(), setMediaReleaseArchived: vi.fn(),
   previewMusicVideoPublishPost: vi.fn(async () => ({ ready: true, parts: [] })),
   getMusicVideoPublishDrafts: vi.fn(async () => ({ drafts: [] })),
   getMusicVideoPublishPlatforms: vi.fn(async () => ({
@@ -70,6 +70,30 @@ describe('Media Publish', () => {
     fireEvent.click(screen.getByLabelText('Include Suno'));
     expect(await screen.findByRole('option', { name: /Example track/ })).toBeInTheDocument();
     expect(api.getMusicVideoPublishDrafts).toHaveBeenCalled();
+  });
+
+  it('shows current progress and retained posted links, and archives/restores without deleting', async () => {
+    const row = { ...project, started: true, progress: { status: 'in-progress', included: ['youtube', 'facebook'], done: 1,
+      posted: [{ target: 'youtube', url: 'https://example.org/video' }, { target: 'reddit', url: null }] } };
+    let archived = false;
+    api.listMediaReleases.mockImplementation(async (_offset, options) => ({ items: archived === options.archived ? [row] : [], limit: 25, total: archived === options.archived ? 1 : 0 }));
+    api.setMediaReleaseArchived.mockImplementation(async (_id, next) => { archived = next; return { id: row.id, archivedAt: next ? '2026-01-01' : null }; });
+    open('/media/publish');
+    expect(await screen.findByText('In progress')).toBeVisible();
+    expect(screen.getByText('1 of 2 included posted')).toBeVisible();
+    expect(screen.getByRole('link', { name: /YouTube · Posted/ })).toHaveAttribute('href', 'https://example.org/video');
+    expect(screen.getByText(/Reddit/)).toBeVisible();
+    expect(screen.getByText(/excluded/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive Episode one' }));
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Episode one/ })).toBeNull());
+    expect(api.setMediaReleaseArchived).toHaveBeenCalledWith(row.id, true);
+    fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
+    expect(await screen.findByRole('button', { name: 'Restore Episode one' })).toBeVisible();
+    expect(screen.getByRole('link', { name: /YouTube · Posted/ })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Restore Episode one' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Restore Episode one' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Active releases' }));
+    expect(await screen.findByRole('button', { name: 'Archive Episode one' })).toBeVisible();
   });
 
   it.each([
