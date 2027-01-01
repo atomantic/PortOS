@@ -1,3 +1,4 @@
+# Bounded #28201 regeneration: uv 0.14.0; cutoff 2026-12-08T00:00:00Z; sdnq removed only.
 # Bounded #28200 regeneration: uv 0.13.7; cutoff 2026-12-08T00:00:00Z; optimum-quanto and ninja removed only.
 # Bounded #28202 regeneration: uv 0.14.0; cutoff 2026-12-08T00:00:00Z; torchvision removed only.
 # Bounded #28198 regeneration: uv 0.14.0; cutoff 2026-12-08T00:00:00Z; peft removed only.
@@ -825,9 +826,6 @@ safetensors==0.8.0 \
     --hash=sha256:fabaf3e0f18a6618d9b36560682562157f77c2b71fcffc7b432be2baed9d753d \
     --hash=sha256:fcdd41ec4628fee5799f807c73c353629130fbd942aa23d83c623dd6c9d52d78 \
     --hash=sha256:fd6f3f93c9a0a7cc2788ee63fb763353d4bd2e89b0751bc78fcf7dda00bea774
-sdnq==0.2.9 \
-    --hash=sha256:487b15d85d90fae0b768919f64a76fc4a14d213291e65c4df35dcc542f89157f \
-    --hash=sha256:c7854b91766fd7e048c8e3501c624c40ccdc4437da4a072f7a6929b44add128b
 setuptools==84.2.1 \
     --hash=sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc \
     --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2

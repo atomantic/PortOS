@@ -261,9 +261,9 @@ export function detectVenvBasePythonSync() {
 //
 // Below 3.10, pip resolves an old setuptools (<77) inside its own build
 // isolation, and that setuptools rejects the PEP 639 *string* form of
-// `project.license`. A git-sourced dependency that uses it — `sdnq` declares
-// `license = "GPL-3.0-only"` — then dies in "Getting requirements to build
-// wheel" with `project.license must be valid exactly by one definition`, which
+// `project.license`. A git-sourced dependency that uses it then dies in "Getting
+// requirements to build wheel" with
+// `project.license must be valid exactly by one definition`, which
 // reads like a pip bug and lands only AFTER the multi-GB torch download. The
 // same floor is what mflux/mlx need (scripts/setup-image-video.sh checks it
 // before the `pip install --user` path) and what the model-abuse guard's own
@@ -959,8 +959,8 @@ async function reinstallLockEntry({ runPip, tool }, profile, name, onLog, { user
 }
 
 // FLUX.2 installs run the hash-pinned lock (Apple Silicon MLX or CUDA) through
-// scripts/setup-image-video.sh (INSTALL_FLUX2=1) instead of resolving torch,
-// diffusers and sdnq at install time. The script owns the uv-provisioned
+// scripts/setup-image-video.sh (INSTALL_FLUX2=1) instead of resolving torch
+// and diffusers at install time. The script owns the uv-provisioned
 // Python 3.11 venv, the lock sync and the pipeline import probe, so this only
 // streams its output and reports the exit. setupScriptRunner imports this
 // module, hence the lazy import.

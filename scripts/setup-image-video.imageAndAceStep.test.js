@@ -169,6 +169,13 @@ describe('FLUX.2 install is hash-pinned on every platform', () => {
     }
   });
 
+  it('omits sdnq from every FLUX.2 lock: PortOS loads the 4-bit checkpoints itself', () => {
+    for (const name of ['mlx', 'cuda-linux', 'cuda-windows']) {
+      const text = readFileSync(join(REQUIREMENTS_DIR, `requirements-flux2-${name}.lock.txt`), 'utf8');
+      expect(text).not.toMatch(/^sdnq==/m);
+    }
+  });
+
   it('refuses a Python older than the 3.11 floor the lock was compiled for', () => {
     expect(appleBranch).toContain('sys.version_info[:2] >= (3, 11)');
   });
