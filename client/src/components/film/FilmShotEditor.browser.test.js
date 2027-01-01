@@ -165,6 +165,11 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
       await panel.locator('img').evaluate(img => img.decode());
       expect(await panel.locator('img').evaluate(img => img.naturalWidth)).toBe(await page.getByLabel('Motion', { exact: true }).evaluate(video => video.videoWidth));
       expect(await renderer.inputValue()).toBe('grok');
+      await panel.getByRole('button', { name: 'Customize render prompt' }).click();
+      await panel.getByLabel('Motion for this render only').fill('Turn slowly.');
+      await panel.getByText(/Queueing accepts this render without a price estimate/).waitFor();
+      expect(await panel.getByRole('button', { name: 'Queue clip' }).isEnabled()).toBe(true);
+      expect(await panel.getByRole('checkbox', { name: /without a price estimate/ }).count()).toBe(0);
       await page.setViewportSize({ width: 320, height: 640 });
       await panel.scrollIntoViewIfNeeded();
       expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);

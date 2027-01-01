@@ -172,6 +172,24 @@ describe('Film clips batch', () => {
     });
   });
 
+  it('previews and queues a single clip-only motion override without changing the saved shot', async () => {
+    const { workId, snapshot } = await screenplay();
+    const input = { ...snapshot, shotIds: ['A1'], startStill: 'lamp.png', motionOverride: 'The lamp slowly tilts.' };
+    const preview = await request(app).post(url(workId, '/preview')).send(input);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body.shots[0].prompt).toContain(input.motionOverride);
+    expect(state.submit).not.toHaveBeenCalled();
+    expect((await request(app).post(url(workId, '/preview')).send({ ...input, shotIds: ['A1', 'A2'] })).status).toBe(400);
+    expect((await request(app).post(url(workId, '/preview')).send({ ...input, motionOverride: ' ' })).status).toBe(400);
+    const queued = await request(app).post(url(workId)).send(input);
+    expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+    expect(state.submit.mock.calls[0][0]).toMatchObject({
+      prompt: preview.body.shots[0].prompt, filmShot: { motionOverride: input.motionOverride, pinnedStill: true },
+    });
+    const original = await request(app).post(url(workId, '/preview')).send({ ...snapshot, shotIds: ['A1'], startStill: 'lamp.png' });
+    expect(original.body.shots[0].prompt).not.toContain(input.motionOverride);
+  });
+
   it('counts a still that is not approved only when asked, and honors the shot range and the batch cap', async () => {
     const script = ['INT. ROOM - DAY', ...Array.from({ length: 43 }, (_, index) => `[[SHOT S${index + 1} 2s]]\n[[TAKE s${index + 1}.png | still | ${index === 0 ? 'rejected' : 'approved'}]]\nAction ${index + 1}.`)].join('\n');
     const { workId, snapshot } = await screenplay({ script });
@@ -535,6 +553,21 @@ describe('Film clips batch', () => {
       const [shot] = (await request(app).post(url(workId, '/preview')).send(snapshot)).body.shots;
       expect(shot.prompt.startsWith(motionPrompt)).toBe(true);
       expect(shot.prompt).not.toContain('A wheel turns');
+    });
+
+    it('retains camera and travel additions and retries the exact one-render override', async () => {
+      const { workId, snapshot, finishing } = await pier({ motionMode: true, motionPrompt: 'The wheel stops.' });
+      const input = { ...snapshot, shotIds: ['A1'], startStill: 'lamp.png', motionOverride: 'The wheel turns slowly.' };
+      const [normal] = (await request(app).post(url(workId, '/preview')).send(snapshot)).body.shots;
+      const [custom] = (await request(app).post(url(workId, '/preview')).send(input)).body.shots;
+      expect(custom.prompt).toBe(normal.prompt.replace('The wheel stops.', input.motionOverride));
+      expect(custom.promptAdditions).toEqual(normal.promptAdditions);
+      expect((await request(app).post(url(workId)).send(input)).status).toBe(202);
+      const submitted = state.submit.mock.calls[0][0];
+      state.jobs = [videoJob('custom-failed', 'failed', workId, snapshot, 'A1', { params: { ...submitted, mode: 'local', modelId: LOCAL } })];
+      expect((await request(app).post(url(workId, '/retry-failed'))).body).toMatchObject({ retried: 1, changed: [] });
+      const saved = (await request(app).get(`/api/writers-room/works/${workId}`)).body;
+      expect(saved.drafts.find(draft => draft.id === snapshot.draftVersionId).finishing).toEqual(finishing);
     });
 
     it('skips retrying a failed clip whose motion text changed and retries one that still matches', async () => {

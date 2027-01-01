@@ -32,7 +32,7 @@ import { FOLLOW_PIECES_MAX, canFollowShots } from './film/soundtrack/followShots
 import { FILM_AUDIO_ORIGINS, FILM_TAKES_MAX, trackFilenames } from './film/soundtrack/takes.js';
 import { soundtrackGainLimit } from './film/soundtrack/cues.js';
 import { filmLookSchema } from './film/filmLookValidation.js';
-import { FILM_START_SIGNATURE_MAX, shotFinishingSchema } from './film/shotEffectsValidation.js';
+import { FILM_START_SIGNATURE_MAX, FILM_SHOT_PROMPT_MAX, shotFinishingSchema } from './film/shotEffectsValidation.js';
 import { filmCamerasSchema } from './film/camera/filmCameraValidation.js';
 import { FILM_PICTURE_FILE } from './film/shotFrames.js';
 import { PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES } from './musicVideo/musicVideoImageEffects.js';
@@ -420,6 +420,7 @@ export const writersRoomFilmClipsSchema = z.object({
   shotIds: z.array(z.string().regex(FILM_SHOT_ID_PATTERN)).min(1).max(500).optional(),
   // A single-shot render may start from another still without moving that take into the cut.
   startStill: z.string().max(500).regex(/^[\w-][\w.-]*\.(png|webp|jpe?g)$/i).optional(),
+  motionOverride: z.string().min(1).max(FILM_SHOT_PROMPT_MAX).refine(text => Boolean(text.trim()), { message: 'Write a motion prompt.' }).optional(),
   lane: z.enum(FILM_CLIP_LANES),
   model: z.string().trim().min(1).max(128).nullable().optional(),
   onlyApproved: z.boolean().default(true),
@@ -431,7 +432,8 @@ export const writersRoomFilmClipsSchema = z.object({
   // The finishing the dialog previewed: a shot's speed and start offset set the length it was priced at.
   expectedFinishingRevision: z.string().max(128).nullable().optional(),
 }).strict().refine(input => !input.startStill || (input.shotIds?.length === 1 && !input.fromShot && !input.toShot),
-  { message: 'Choose exactly one shot for a start frame.', path: ['startStill'] });
+  { message: 'Choose exactly one shot for a start frame.', path: ['startStill'] })
+  .refine(input => input.motionOverride === undefined || Boolean(input.startStill), { message: 'Choose a single shot and start frame for a clip-only prompt.', path: ['motionOverride'] });
 
 export const writersRoomExerciseCreateSchema = z.object({
   workId: wrIdNullable.optional(),

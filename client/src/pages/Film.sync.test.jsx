@@ -70,13 +70,13 @@ describe('Film changes made elsewhere', () => {
     expect(editor.getByLabelText('Start frame')).toHaveValue('pier.png');
     expect(editor.getByRole('button', { name: 'Queue clip' })).toBeDisabled();
     expect(saveWritersRoomDraft).toHaveBeenCalledWith('example', changed, expect.anything());
-    const accept = await editor.findByRole('checkbox', { name: /without a price estimate/ });
+    expect(await editor.findByText(/Queueing accepts this render without a price estimate/)).toBeVisible();
+    expect(editor.queryByRole('checkbox', { name: /without a price estimate/ })).toBeNull();
     expect(editor.getByLabelText('Render on')).toHaveValue('grok');
     const input = { lane: 'grok', shotIds: ['pier'], startStill: 'pier.png', onlyApproved: false, draftVersionId: next.id,
       expectedContentHash: next.contentHash, expectedFinishingRevision: null };
     expect(previewFilmClips).toHaveBeenCalledWith('example', input, { silent: true });
     expect(queueFilmClips).not.toHaveBeenCalled();
-    fireEvent.click(accept);
     fireEvent.click(editor.getByRole('button', { name: 'Queue clip' }));
     await waitFor(() => expect(queueFilmClips).toHaveBeenCalledExactlyOnceWith('example', { ...input, acceptUnpriced: true }, { silent: true }));
     expect(await editor.findByRole('button', { name: 'Clip rendering…' })).toBeDisabled();

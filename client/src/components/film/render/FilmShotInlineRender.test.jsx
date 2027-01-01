@@ -224,7 +224,7 @@ describe('FilmShotInlineRender', () => {
     expect(mocks.queueFilmClips).not.toHaveBeenCalled();
   });
 
-  it('starts with the selected frame and invalidates the price acceptance on frame or renderer changes', async () => {
+  it('starts with the selected frame and invalidates the quote on frame or renderer changes and accepts unknown price on Queue', async () => {
     const alternate = { filename: 'second.png', name: 'Alternate', src: '/data/images/second.png' };
     const shot = { ...SHOT, takes: [...SHOT.takes, alternate, { filename: 'bad.png', name: 'Bad', review: 'rejected' }] };
     mocks.previewFilmClips.mockImplementation(async (_work, { lane, startStill }) => ({
@@ -235,21 +235,49 @@ describe('FilmShotInlineRender', () => {
     expect(screen.getByLabelText('Start frame')).toHaveValue('second.png');
     expect(screen.queryByRole('option', { name: 'Bad' })).toBeNull();
     const queue = screen.getByRole('button', { name: 'Queue clip' });
-    const accept = () => screen.findByRole('checkbox', { name: /without a price estimate/ });
-    fireEvent.click(await accept());
+    expect(await screen.findByText(/Queueing accepts this render without a price estimate/)).toBeVisible();
+    expect(screen.queryByRole('checkbox', { name: /without a price estimate/ })).toBeNull();
     expect(queue).toBeEnabled();
     fireEvent.change(screen.getByLabelText('Start frame'), { target: { value: 'shot18.png' } });
     expect(queue).toBeDisabled();
-    expect(await accept()).not.toBeChecked();
-    fireEvent.click(await accept());
+    await waitFor(() => expect(queue).toBeEnabled());
     await chooseRenderer('gemini');
     expect(await screen.findByText(/Queue 10 s clip on Gemini/)).toBeInTheDocument();
-    expect(queue).toBeDisabled();
-    fireEvent.click(await accept());
+    expect(queue).toBeEnabled();
+    expect(mocks.queueFilmClips).not.toHaveBeenCalled();
     fireEvent.click(queue);
     await waitFor(() => expect(mocks.queueFilmClips).toHaveBeenCalledExactlyOnceWith('wr-1', {
       ...mocks.previewFilmClips.mock.calls.at(-1)[1], lane: 'gemini', startStill: 'shot18.png', acceptUnpriced: true,
     }, { silent: true }));
+  });
+
+  it('previews a clip-only motion override and queues it without saving the shot', async () => {
+    const save = vi.fn();
+    mocks.previewFilmClips.mockImplementation(async (_work, input) => ({
+      lane: input.lane, estimateUsd: null, shots: [{ shotId: 'shot-18', clipSec: 6, prompt: input.motionOverride ?? 'Existing', sentPrompt: `${input.motionOverride ?? 'Existing'} Hold framing.`, promptAdditions: [{ id: 'camera', label: 'Camera', text: 'Hold framing.' }] }],
+    }));
+    render(<FilmShotInlineRender workId="wr-1" shot={SHOT} revision={REVISION} stable
+      savedMotion={{ motionPrompt: 'Open the door' }} onSaveMotion={save} />);
+    await chooseRenderer('grok');
+    fireEvent.click(screen.getByRole('button', { name: 'Customize render prompt' }));
+    const field = screen.getByRole('textbox', { name: 'Motion for this render only' });
+    expect(field).toHaveValue('Open the door');
+    const queue = screen.getByRole('button', { name: 'Queue clip' });
+    fireEvent.change(field, { target: { value: ' ' } });
+    expect(queue).toBeDisabled();
+    fireEvent.change(field, { target: { value: 'The door closes.' } });
+    expect(queue).toBeDisabled();
+    await waitFor(() => expect(queue).toBeEnabled());
+    expect(save).not.toHaveBeenCalled();
+    expect(mocks.queueFilmClips).not.toHaveBeenCalled();
+    expect(mocks.previewFilmClips).toHaveBeenLastCalledWith('wr-1', expect.objectContaining({ motionOverride: 'The door closes.' }), { silent: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Show full prompt' }));
+    expect(screen.getByText('The door closes. Hold framing.')).toBeVisible();
+    fireEvent.click(queue);
+    await waitFor(() => expect(mocks.queueFilmClips).toHaveBeenCalledExactlyOnceWith('wr-1', {
+      ...mocks.previewFilmClips.mock.calls.at(-1)[1], acceptUnpriced: true,
+    }, { silent: true }));
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('edits motion for a second frame in place and waits for the saved finishing before re-quoting', async () => {
