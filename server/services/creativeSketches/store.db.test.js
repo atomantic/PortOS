@@ -6,6 +6,7 @@ import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import {
   claimNightlyDraft, decideSketch, deleteCommissionSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listEarlierSketches, listLatestRatings, listSeedHistory, listSketches, listSketchTasteEvidence, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
   readNewSketches, readSketch, requeueSketch, setSketchJob, settleSketch, takeMediaRating, updateRunningPrompt,
+  getSketchStates, listRunSketchStates,
 } from './store.js';
 
 const identity = vi.hoisted(() => ({ id: 'fixture-instance' }));
@@ -30,6 +31,22 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
     await query('DELETE FROM creative_sketches');
   });
   afterAll(() => close());
+
+  it('reads what each idea of a run came to, also once it was deleted or parked', async () => {
+    const base = { kind: 'image', source: 'commission', sourceId: 'commission-1', runId: 'run-1', status: 'queued' };
+    const ideas = await insertSketches([{ ...base, title: 'A' }, { ...base, title: 'B' }, { ...base, title: 'C' }]);
+    const [deleted, parked] = ideas;
+    for (const { id } of [deleted, parked]) await settleSketch(id, { status: 'failed', failureReason: 'No model' });
+    await deleteCommissionSketch(deleted.id);
+    await decideSketch(parked.id, { action: 'park' });
+    const expected = expect.arrayContaining([
+      expect.objectContaining({ id: deleted.id, status: 'failed', failureReason: null }),
+      expect.objectContaining({ id: parked.id, status: 'failed', failureReason: 'No model' }),
+      expect.objectContaining({ id: ideas[2].id, status: 'queued' }),
+    ]);
+    expect(await getSketchStates(ideas.map(({ id }) => id))).toEqual(expected);
+    expect(await listRunSketchStates('run-1')).toEqual(expected);
+  });
 
   it('tells the seed picker where earlier sketches started and what the user said, without the failed ones', async () => {
     const idea = source();

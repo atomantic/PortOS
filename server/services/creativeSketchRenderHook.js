@@ -6,6 +6,7 @@
  */
 import { createMediaJobImageHook } from './mediaJobImageHook.js';
 import { settleSketch } from './creativeSketches/store.js';
+import { surfaceCommissionSetFailed } from './creativeCommissions/surface.js';
 
 const sketchHook = (config) => createMediaJobImageHook({
   label: `creative sketch ${config.kind}`,
@@ -18,9 +19,13 @@ const sketchHook = (config) => createMediaJobImageHook({
   onAttached: ({ sketchId }, { media_key: mediaKey }) => console.log(`🎨 Creative sketch ${sketchId.slice(0, 8)} ready ← ${mediaKey}`),
   // Restart-failed jobs reach onTerminal; the handler only writes bookkeeping.
   deliverRestartFailures: true,
-  onTerminal: ({ sketchId }, status, job) => settleSketch(sketchId, {
-    status: 'failed', failureReason: status === 'canceled' ? 'The render was canceled.' : job.error || 'The render failed.',
-  }),
+  onTerminal: async ({ sketchId }, status, job) => {
+    const sketch = await settleSketch(sketchId, {
+      status: 'failed', failureReason: status === 'canceled' ? 'The render was canceled.' : job.error || 'The render failed.',
+    });
+    // A cancel is the user's own doing, a pause among them, so it is not announced.
+    if (sketch && status !== 'canceled') await surfaceCommissionSetFailed(sketch);
+  },
   ...config,
 });
 

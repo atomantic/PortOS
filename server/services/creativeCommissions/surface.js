@@ -11,17 +11,19 @@
  * The notifications module is lazy-imported so this stays a light leaf a mocked suite can stub.
  */
 
-async function notify(commissionId, { title, description, metadata, link = `/creative-commission/${encodeURIComponent(commissionId)}` }) {
+// `once` names a metadata field: a notice with the same value there is not sent again.
+async function notify(commissionId, { title, description, metadata, once, link = `/creative-commission/${encodeURIComponent(commissionId)}` }) {
   try {
-    const { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } = await import('../notifications.js');
-    await addNotification({
-      type: NOTIFICATION_TYPES.CREATIVE_COMMISSION,
+    const notifications = await import('../notifications.js');
+    const notification = {
+      type: notifications.NOTIFICATION_TYPES.CREATIVE_COMMISSION,
       title,
       description,
-      priority: PRIORITY_LEVELS.MEDIUM,
+      priority: notifications.PRIORITY_LEVELS.MEDIUM,
       link,
       metadata: { commissionId, ...metadata },
-    });
+    };
+    await (once ? notifications.addNotificationOnce(once, metadata[once], notification) : notifications.addNotification(notification));
   } catch (err) {
     console.error(`❌ Commission notification surface failed (${commissionId}): ${err?.message || err}`);
   }
@@ -38,6 +40,30 @@ export async function surfaceCommissionBlocked(commission, run) {
     title: `“${commission.name || 'Commission'}” ${run.status === 'failed' ? 'failed' : 'was skipped'}`,
     description: run.reason || run.error || 'No reason was recorded.',
     metadata: { runId: run.id },
+  });
+}
+
+/**
+ * Surface a sketch set of which every idea failed. Called after each failure, so it sends one notice per run.
+ * @param {object} sketch creative sketch row of the set
+ */
+export async function surfaceCommissionSetFailed(sketch) {
+  if (sketch?.source !== 'commission' || !sketch.run_id) return;
+  const { source_id: commissionId, run_id: runId } = sketch;
+  const ideas = await import('../creativeSketches/store.js')
+    .then(({ listRunSketchStates }) => listRunSketchStates(runId))
+    .catch((err) => {
+      console.error(`❌ Commission notification surface failed (${commissionId}): ${err.message}`);
+      return [];
+    });
+  const name = ideas[0]?.commissionName;
+  if (!name || ideas.some((idea) => idea.status !== 'failed')) return;
+  await notify(commissionId, {
+    title: `“${name}” made nothing`,
+    description: ideas.find((idea) => idea.failureReason)?.failureReason || 'Open the commission to see the run.',
+    link: `/creative-commission/${encodeURIComponent(commissionId)}?run=${encodeURIComponent(runId)}`,
+    metadata: { runId, failedSetRunId: runId },
+    once: 'failedSetRunId',
   });
 }
 

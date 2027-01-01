@@ -139,6 +139,24 @@ export async function readNewSketches() {
   return row;
 }
 
+// What each idea came to. A deleted one keeps the state it had, and a failed one that was parked is still failed.
+const SKETCH_STATE = `SELECT id, CASE WHEN status = 'deleted' THEN request->>'deletedFromStatus'
+      WHEN status = 'parked' AND failure_reason IS NOT NULL AND media_key IS NULL AND output IS NULL THEN 'failed'
+      ELSE status END AS status, failure_reason AS "failureReason"`;
+
+export async function getSketchStates(ids) {
+  const { rows } = await query(`${SKETCH_STATE} FROM creative_sketches WHERE instance_id = $1 AND id = ANY($2)`, [await owner(), ids]);
+  return rows;
+}
+
+/** The same for every idea of one commission run, with its commission's name, null once that is deleted. */
+export async function listRunSketchStates(runId) {
+  const { rows } = await query(`${SKETCH_STATE},
+      (SELECT name FROM creative_commissions WHERE id = creative_sketches.source_id AND deleted = FALSE) AS "commissionName"
+    FROM creative_sketches WHERE instance_id = $1 AND source = 'commission' AND run_id = $2`, [await owner(), runId]);
+  return rows;
+}
+
 /** When one source made each sketch since `since`, and what the user said about it and when. */
 export async function listSketchVerdicts({ source, since }) {
   const { rows } = await query(`SELECT created_at, rating, rated_at FROM creative_sketches

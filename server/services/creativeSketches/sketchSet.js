@@ -13,6 +13,7 @@ import { pickSeeds } from './seeds.js';
 import { readSeedCandidates } from './seedSources.js';
 import { buildSketchSetPrompt, parseSketchSet, sketchKinds } from './sketchPrompt.js';
 import { NO_LOCAL_WRITER, resolveSketchWriter } from './sketchWriter.js';
+import { surfaceCommissionSetFailed } from '../creativeCommissions/surface.js';
 
 const running = new Set();
 
@@ -157,6 +158,7 @@ async function makeTunes(sketches, writer, stopped) {
     if (stopped()) await cancelSketch(sketch);
     else if (await makeTune(sketch, writer)) made += 1;
   }
+  if (made < sketches.length && !stopped()) await surfaceCommissionSetFailed(sketches[0]);
   return made;
 }
 

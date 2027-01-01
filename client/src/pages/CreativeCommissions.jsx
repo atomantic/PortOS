@@ -162,6 +162,10 @@ export default function CreativeCommissions() {
   useSocketEvent('creative-director:project:changed', (event) => {
     if (commissions.some((c) => c.runs?.at(-1)?.projectId === event?.id)) retry();
   });
+  // A set has no project: its ideas settle one by one.
+  useSocketEvent('creative-sketch:changed', () => {
+    if (commissions.some((c) => c.lastOutcome?.state === 'rendering')) retry();
+  });
   const loading = state === 'loading' && commissions.length === 0;
   const [runningIds, setRunningIds] = useState(() => new Set()); // per-card "Run Now" in flight
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
@@ -199,7 +203,8 @@ export default function CreativeCommissions() {
         const fresh = result.commission;
         const latestRun = fresh.runs?.at(-1);
         const lastOutcome = {
-          state: result.status === 'started' ? 'planning' : result.status,
+          // A set answers `rendering` while its renders or tunes are still being made.
+          state: result.status === 'started' ? 'planning' : result.rendering ? 'rendering' : result.status,
           reason: result.reason || result.error || null,
           at: latestRun?.ranAt,
         };
