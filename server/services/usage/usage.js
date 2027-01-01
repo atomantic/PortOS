@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path';
 import { clearTimeout as cancelBatchTimer, setTimeout as scheduleBatchTimer } from 'node:timers';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../../lib/fileUtils.js';
-import { LONG_USAGE_FIELDS, SPEED_LEDGER_FIELDS } from '../../lib/usageFields.js';
+import { LONG_USAGE_FIELDS, SPEED_LEDGER_FIELDS, USAGE_COUNT_FIELDS } from '../../lib/usageFields.js';
 import { UNKNOWN_PROVIDER_ID, UNKNOWN_PROVIDER_NAME, isUsageKey, usageModelKey, normalizeProvider, hasUsageCounts, mergeSource } from '../../lib/usageReport.js';
 import { getLocalParts, todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
@@ -404,17 +404,34 @@ function modelDayBucket(providerDay, model) {
   }));
 }
 
+// The overlay adds `estimated` and `unpersisted` back separately, so a partly
+// estimated ephemeral record keeps only its measured part in `unpersisted`.
+const measuredPart = (record) => Object.fromEntries(USAGE_COUNT_FIELDS.map((field) =>
+  [field, (record[field] || 0) - (record.estimated?.[field] || 0)]));
+
 /**
- * The estimated share of a bucket's counts, kept beside them as `estimated`.
+ * Add one record's counts to a provider or model day bucket. Every ledger writer
+ * uses this.
+ *
+ * The estimated share of a bucket's counts is kept beside them as `estimated`.
  * The native usage overlay (lib/nativeUsageOverlay.js) replaces a provider
  * app's measured counts with the app's own history, but an estimate is usage
  * the app recorded nowhere (a `--no-session-persistence` / `--ephemeral`
- * one-shot, a session PortOS could not find), so the report keeps it.
+ * one-shot, a session PortOS could not find), so the report keeps it. An
+ * `estimate` record is estimated in full; a `mixed` one names its part in
+ * `record.estimated`.
  */
-const adjustEstimated = (bucket, counts, direction) => {
-  if (!bucket) return;
-  adjustCounts(mutableUsageChild(bucket, 'estimated'), counts, direction);
-};
+function addToBucket(bucket, record) {
+  const source = record.source || 'measured';
+  const hadCounts = hasUsageCounts(bucket);
+  adjustCounts(bucket, record, 1);
+  const estimated = source === 'estimate' ? record : record.estimated;
+  if (estimated) adjustCounts(mutableUsageChild(bucket, 'estimated'), estimated, 1);
+  if (record.nativeUsageUnpersisted && source !== 'estimate') {
+    adjustCounts(mutableUsageChild(bucket, 'unpersisted'), measuredPart(record), 1);
+  }
+  bucket.source = hadCounts ? mergeSource(bucket.source, source) : source;
+}
 
 function rememberRepairIds(ids) {
   if (!Array.isArray(ids) || !usageData) return;
@@ -498,29 +515,8 @@ function setReconciledMarkers(runId, siblings) {
 function addUsageRecord(day, record) {
   if (!record?.providerId || !isUsageKey(record.providerId)) return;
   const bucket = providerDayBucket(day, record.providerId, record.providerName);
-  const hadProviderCounts = hasUsageCounts(bucket);
-  adjustCounts(bucket, record, 1);
-  if (record.source === 'estimate') adjustEstimated(bucket, record, 1);
-  else if (record.nativeUsageUnpersisted) {
-    bucket.unpersisted ??= {};
-    adjustCounts(bucket.unpersisted, record, 1);
-  }
-  bucket.source = hadProviderCounts
-    ? mergeSource(bucket.source, record.source || 'measured')
-    : (record.source || 'measured');
-  if (record.model && usageModelKey(record.model)) {
-    const target = modelDayBucket(bucket, record.model);
-    const hadCounts = hasUsageCounts(target);
-    adjustCounts(target, record, 1);
-    if (record.source === 'estimate') adjustEstimated(target, record, 1);
-    else if (record.nativeUsageUnpersisted) {
-      target.unpersisted ??= {};
-      adjustCounts(target.unpersisted, record, 1);
-    }
-    target.source = hadCounts
-      ? mergeSource(target.source, record.source || 'measured')
-      : (record.source || 'measured');
-  }
+  addToBucket(bucket, record);
+  if (record.model && usageModelKey(record.model)) addToBucket(modelDayBucket(bucket, record.model), record);
   usageData.totalMessages = Math.max(0, (usageData.totalMessages || 0) + (record.messages || 0));
   usageData.totalTokens.input = Math.max(0, (usageData.totalTokens.input || 0)
     + (record.tokensIn || 0) + (record.cacheReadTokens || 0) + (record.cacheWriteTokens || 0));
@@ -544,7 +540,7 @@ async function applyHistoricalUsageCorrectionsDraft(corrections = [], { interact
   }
   await loadDraftRunMarkers(corrections.map((correction) => correction?.runId).filter((id) => typeof id === 'string' && id));
   const correctedRunIds = await correctUsageDraft(usageData, corrections, {
-    refreshDayKeyTimezone, modelDayBucket, addUsageRecord, applySessionCounts, rememberRepairIds,
+    refreshDayKeyTimezone, modelDayBucket, addToBucket, addUsageRecord, applySessionCounts, rememberRepairIds,
   });
   // The scan watermark rides the same write as the counts it covers, so a crash
   // cannot leave billed counts without the watermark that stops a re-bill.
@@ -622,7 +618,7 @@ function applyMessageUsage(providerId, rawModel, messageCount, outputTokens, inp
   const cacheWriteTokens = Math.max(0, extra?.cacheWriteTokens || 0);
   const longCounts = Object.fromEntries(LONG_USAGE_FIELDS.map((field) => [field, Math.max(0, extra?.[field] || 0)]));
   const speed = Object.fromEntries(SPEED_LEDGER_FIELDS.map((field) => [field, Math.max(0, extra?.[field] || 0)]));
-  const source = extra?.source === 'measured' ? 'measured' : 'estimate';
+  const source = extra?.source === 'measured' || extra?.source === 'mixed' ? extra.source : 'estimate';
 
   usageData.totalMessages += messageCount;
 
@@ -649,35 +645,20 @@ function applyMessageUsage(providerId, rawModel, messageCount, outputTokens, inp
 
   // Track daily (a run can finish on a different day than it started — create
   // the day/provider buckets if missing rather than gating on existence)
+  const record = {
+    messages: messageCount, tokensIn: inputTokens, tokensOut: outputTokens, cacheReadTokens, cacheWriteTokens,
+    // Long-context and speed counts are subsets. A zero adds no key, so a
+    // short/standard turn does not stamp zeros onto an older bucket.
+    ...longCounts,
+    ...speed,
+    source, estimated: extra?.estimated, nativeUsageUnpersisted: extra?.nativeUsageUnpersisted,
+  };
   const bumpDayBucket = (bucket) => {
-    bucket.messages += messageCount;
-    bucket.tokensIn += inputTokens;
-    bucket.tokensOut += outputTokens;
-    // `??= 0` seeds the field on buckets created before it existed, so a
-    // pre-#3124 install starts accumulating cache counts without a migration
-    // pass over its whole history.
-    bucket.cacheReadTokens = (bucket.cacheReadTokens ?? 0) + cacheReadTokens;
-    bucket.cacheWriteTokens = (bucket.cacheWriteTokens ?? 0) + cacheWriteTokens;
-    // Long-context and speed counts are subsets. Write them only when this call
-    // has some, so a short/standard turn does not stamp zeros onto an older bucket.
-    for (const field of LONG_USAGE_FIELDS) {
-      if (longCounts[field] || bucket[field] != null) bucket[field] = (bucket[field] ?? 0) + longCounts[field];
-    }
-    for (const field of SPEED_LEDGER_FIELDS) {
-      if (speed[field] || bucket[field] != null) bucket[field] = (bucket[field] ?? 0) + speed[field];
-    }
-    if (source === 'estimate' || extra.nativeUsageUnpersisted) {
-      const counts = {
-        messages: messageCount, tokensIn: inputTokens, tokensOut: outputTokens, cacheReadTokens, cacheWriteTokens,
-        ...longCounts,
-        ...speed,
-      };
-      if (source === 'estimate') adjustEstimated(bucket, counts, 1);
-      else {
-        adjustCounts(mutableUsageChild(bucket, 'unpersisted'), counts, 1);
-      }
-    }
-    bucket.source = mergeSource(bucket.source, source);
+    // A live write seeds the cache tiers on buckets created before they existed,
+    // so a pre-#3124 install needs no migration over its whole history.
+    bucket.cacheReadTokens ??= 0;
+    bucket.cacheWriteTokens ??= 0;
+    addToBucket(bucket, record);
   };
   const day = todayBucket(at);
   day.messages = (day.messages || 0) + messageCount;
@@ -702,7 +683,7 @@ function applyMessageUsage(providerId, rawModel, messageCount, outputTokens, inp
  *
  * @param {{ providerId: string|null, model: string|null, messages?: number,
  *   tokensIn?: number, tokensOut?: number, cacheReadTokens?: number,
- *   cacheWriteTokens?: number, source?: 'measured'|'estimate' }
+ *   cacheWriteTokens?: number, source?: 'measured'|'estimate'|'mixed', estimated?: object }
  *   | Array<object>} record
  */
 function recordRunUsageDraft(record, { reconciledRunId = null, siblings = false, codexHighWater = null } = {}, at) {
@@ -724,6 +705,7 @@ function recordRunUsageDraft(record, { reconciledRunId = null, siblings = false,
       cacheWriteTokens = 0,
       source = 'estimate',
       nativeUsageUnpersisted = false,
+      estimated,
       repairIds = null,
     } = entry || {};
     if (Array.isArray(repairIds)) rememberRepairIds(repairIds);
@@ -734,7 +716,7 @@ function recordRunUsageDraft(record, { reconciledRunId = null, siblings = false,
       cacheWriteTokens,
       ...longCounts,
       ...speedCounts,
-      source, nativeUsageUnpersisted,
+      source, estimated, nativeUsageUnpersisted,
     }, at);
   }
 
