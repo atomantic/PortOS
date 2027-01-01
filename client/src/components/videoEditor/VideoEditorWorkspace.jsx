@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import { formatTimecode } from '../../lib/formatters.js';
 import { Mic, Square, Trash2 } from '../icons';
@@ -177,8 +177,9 @@ export function TrackHeader({ name, trackKey, layer, onMute, onRemove, onEdit })
 // stay reachable even with the timeline folded or the stage maximized.
 export default function VideoEditorWorkspace({ monitor, recording, ...dock }) {
   const voice = useVoiceover({ ...recording, setSilent: monitor.setSilent });
+  const audioContext = useMemo(() => ({ monitor, voice }), [monitor, voice]);
   return (
-    <EditorAudioContext value={{ monitor, voice }}>
+    <EditorAudioContext value={audioContext}>
       {voice.capturing && (
         <div className={strip}>
           <Mic size={16} className="text-port-error" aria-hidden="true" />

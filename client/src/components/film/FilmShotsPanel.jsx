@@ -2,7 +2,7 @@ import { filmShotLabel } from './filmShotLabel.js';
 import { RemoveTrack } from '../videoEditor/VideoEditorWorkspace.jsx';
 // Shots rail panel, split out of FilmWorkspace.jsx.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatCount, formatDurationSec, plural } from '../../lib/formatters.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import useContainerWidth from '../../hooks/useContainerWidth';
@@ -11,7 +11,7 @@ import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Zap } from '../
 import MediaImage from '../MediaImage.jsx';
 import { videoFramePosterFallbackSrc } from '../../lib/imageThumbnailSrc.js';
 import HouseRulesLine from '../media/HouseRulesLine.jsx';
-import ShotStepper from '../musicVideo/shot/ShotStepper';
+import ShotStepper, { ON_START_SEC, RESTART_SEC } from '../musicVideo/shot/ShotStepper';
 import FilePickerButton from '../ui/FilePickerButton';
 import OverflowMenu from '../ui/OverflowMenu.jsx';
 import { failedClipShots, failedStillShots } from './filmTakes.js';
@@ -62,7 +62,29 @@ function ShotRowPicture({ src }) {
     onError={() => setFailed(src)} loading="lazy" alt="" className="h-full w-full object-cover" />;
 }
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onAddCredits = null, onMerge = null, onRemove = null, textEffect = null, onText = null, onOpenEditor, onOpenEffects = null, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null, startCheck = null }) {
+function coarseStepperState(props) {
+  const t = props.position?.t ?? 0;
+  const startSec = props.shot?.startSec ?? 0;
+  return {
+    atStart: props.atStart ?? (t <= ON_START_SEC),
+    canRestart: props.canRestart ?? (t - startSec > RESTART_SEC),
+  };
+}
+
+function areFilmShotsPanelPropsEqual(prev, next) {
+  const prevStep = coarseStepperState(prev);
+  const nextStep = coarseStepperState(next);
+  if (prevStep.atStart !== nextStep.atStart || prevStep.canRestart !== nextStep.canRestart) return false;
+  const keys = Object.keys(next);
+  if (keys.length !== Object.keys(prev).length) return false;
+  for (const key of keys) {
+    if (key === 'position' || key === 'atStart' || key === 'canRestart') continue;
+    if (!Object.is(prev[key], next[key])) return false;
+  }
+  return true;
+}
+
+function FilmShotsPanelInner({ plan, scenes, shot, position = null, atStart = null, canRestart = null, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onAddCredits = null, onMerge = null, onRemove = null, textEffect = null, onText = null, onOpenEditor, onOpenEffects = null, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null, startCheck = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   const renderScenes = useMemo(() => scenes.filter(item => !item.creditsCard), [scenes]);
@@ -76,32 +98,64 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
     else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
   }, [shot.sceneId, filter]);
   // Status counts saved takes only, so the filter, the chip and the library bar agree. Local auditions never count.
-  const statuses = useMemo(() => new Map(scenes.map(item => [item.sceneId, filmShotStatus(item)])), [scenes]);
-  const statusCount = id => scenes.filter(item => statuses.get(item.sceneId) === id).length;
+  const { statuses, statusCounts, effectCounts, withEffects, notedCount, hasEstimated } = useMemo(() => {
+    const nextStatuses = new Map();
+    const nextStatusCounts = new Map();
+    const nextEffectCounts = new Map();
+    let nextWithEffects = 0;
+    let nextNotedCount = 0;
+    let nextHasEstimated = false;
+    for (const item of scenes) {
+      const status = filmShotStatus(item);
+      nextStatuses.set(item.sceneId, status);
+      nextStatusCounts.set(status, (nextStatusCounts.get(status) ?? 0) + 1);
+      const fx = shotEffectCount(item);
+      nextEffectCounts.set(item.sceneId, fx);
+      if (fx > 0) nextWithEffects += 1;
+      if (item.notes.length > 0) nextNotedCount += 1;
+      if (item.estimated) nextHasEstimated = true;
+    }
+    return {
+      statuses: nextStatuses,
+      statusCounts: nextStatusCounts,
+      effectCounts: nextEffectCounts,
+      withEffects: nextWithEffects,
+      notedCount: nextNotedCount,
+      hasEstimated: nextHasEstimated,
+    };
+  }, [scenes]);
+  const statusCount = (id) => statusCounts.get(id) ?? 0;
   const failedStills = useMemo(() => failedStillShots(scenes, rendering, stills?.failed ?? NO_FAILED_STILLS), [scenes, rendering, stills?.failed]);
   const failedClips = useMemo(() => failedClipShots(scenes, clips?.rendering ?? NO_SHOTS, clips?.failed ?? NO_FAILED_CLIPS), [scenes, clips?.rendering, clips?.failed]);
+  const hasChecklist = Boolean(checklist);
+  const checklistVoiceStatus = checklist?.voiceStatus;
+  const checklistCuts = checklist?.cuts;
+  const checklistShortfalls = checklist?.shortfalls;
+  const checklistRevision = checklist?.revision;
   // `checklist` is `{ voiceStatus, cuts, shortfalls, revision, onOpenPanel }`; the failed renders are the ones the rail already shows.
-  const checklistItems = useMemo(() => (checklist ? filmChecklist({ scenes }, {
-    voiceStatus: checklist.voiceStatus, cuts: checklist.cuts, shortfalls: checklist.shortfalls, revision: checklist.revision,
+  const checklistItems = useMemo(() => (hasChecklist ? filmChecklist({ scenes }, {
+    voiceStatus: checklistVoiceStatus, cuts: checklistCuts, shortfalls: checklistShortfalls, revision: checklistRevision,
     failed: { stills: failedStills, clips: failedClips },
-  }) : null), [checklist, scenes, failedStills, failedClips]);
+  }) : null), [hasChecklist, checklistVoiceStatus, checklistCuts, checklistShortfalls, checklistRevision, scenes, failedStills, failedClips]);
   const onChecklistAction = (action) => {
     if (action.editShot) {
       const target = scenes.find((item) => item.sceneId === action.editShot);
       if (target) select(target);
     } else if (action.anchor) checklist?.onOpenPanel?.(action.anchor);
   };
-  const effectCounts = useMemo(() => new Map(scenes.map(item => [item.sceneId, shotEffectCount(item)])), [scenes]);
-  const withEffects = scenes.filter(item => effectCounts.get(item.sceneId) > 0).length;
-  const notedCount = scenes.filter(item => item.notes.length).length;
-  const matches = scenes.filter(item => {
+  const matches = useMemo(() => (filter === 'all' ? scenes : scenes.filter(item => {
     const status = statuses.get(item.sceneId);
     if (filter === 'picture') return status !== 'none';
     if (filter === 'effects') return effectCounts.get(item.sceneId) > 0;
     if (filter === 'notes') return item.notes.length > 0;
     if (filter === 'voice') return item.narration.length || item.dialogue.length;
-    return filter === 'all' || filter === status;
-  });
+    return filter === status;
+  })), [scenes, filter, statuses, effectCounts]);
+  const onStepperSeek = useCallback((t) => {
+    const next = scenes.findLast((scene) => scene.startSec <= t);
+    if (next) select(next);
+  }, [scenes, select]);
+  const stepperState = coarseStepperState({ position, shot, atStart, canRestart });
   const [panelRef, panelWidth] = useContainerWidth();
   const studyInMenu = panelWidth > 0 && panelWidth < NARROW_PANEL_PX;
   const shotActions = [
@@ -125,12 +179,11 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         <div className="flex min-w-0 flex-auto flex-wrap items-center gap-x-1.5 gap-y-0.5">
           <ShotStepper
             scenes={scenes}
-            time={position.t}
+            activeShotId={shot.sceneId}
+            atStart={stepperState.atStart}
+            canRestart={stepperState.canRestart}
             keys={keys}
-            onSeek={(t) => {
-              const next = scenes.findLast((scene) => scene.startSec <= t);
-              if (next) select(next);
-            }}
+            onSeek={onStepperSeek}
           />
           <select aria-label="Filter shots" className="min-h-7 min-w-0 flex-1 basis-24 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
             <option value="all">All shots ({scenes.length})</option>
@@ -143,7 +196,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         </div>
       </div>
 
-      {scenes.some((scene) => scene.estimated) && (
+      {hasEstimated && (
         <p className="shrink-0 border-b border-port-warning/30 bg-port-warning/10 px-2 py-1 text-[11px] text-port-warning">
           Provisional 8s timing on unnoted scenes.
         </p>
@@ -282,4 +335,6 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
     </div>
   );
 }
+
+export const FilmShotsPanel = memo(FilmShotsPanelInner, areFilmShotsPanelPropsEqual);
 
