@@ -47,6 +47,8 @@ const unreadableError = () => Object.assign(
   { status: 503, code: 'DATABASE_MAINTENANCE' },
 );
 
+const STAT_NO_THROW = Object.freeze({ throwIfNoEntry: false });
+
 /**
  * The backend a verified cutover released admission to, and the one it
  * retired. After release the retired source still holds a complete (now
@@ -60,7 +62,16 @@ export function createDatabaseAuthority(dataDir = PATHS.data) {
 
   const read = () => {
     let stat;
-    try { stat = statSync(recordPath); } catch (err) {
+    try {
+      stat = statSync(recordPath, STAT_NO_THROW);
+      if (!stat) {
+        // statSync(..., { throwIfNoEntry: false }) returns undefined on ENOTDIR as
+        // well as ENOENT; confirm absence with lstatSync (which throws ENOTDIR for
+        // non-directory parents) and re-stat throwing if an entry (e.g. symlink) exists.
+        if (!lstatSync(recordPath, STAT_NO_THROW)) return null;
+        stat = statSync(recordPath);
+      }
+    } catch (err) {
       if (err.code === 'ENOENT') return null;
       throw unreadableError();
     }

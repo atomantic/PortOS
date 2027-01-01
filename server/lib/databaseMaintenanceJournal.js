@@ -236,6 +236,8 @@ function createCoordinatorRegistry(activeDir, read) {
     assertEnteredCoordinatorWorker, recordCoordinatorGroup, readPredecessorWorkers };
 }
 
+const STAT_NO_THROW = Object.freeze({ throwIfNoEntry: false });
+
 /**
  * The DIRECTORY is the fence, not a successfully parsed journal. In particular,
  * a crash between mkdir and journal publication must never reopen admission.
@@ -252,8 +254,7 @@ export function createDatabaseMaintenanceJournal(dataDir = PATHS.data) {
     try {
       // Unlike existsSync, lstat distinguishes missing from unreadable and
       // treats a dangling symlink as a fence, not a missing operation.
-      lstatSync(activeDir);
-      return true;
+      return Boolean(lstatSync(activeDir, STAT_NO_THROW));
     } catch (err) {
       return err.code !== 'ENOENT';
     }
