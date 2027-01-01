@@ -58,7 +58,7 @@ const noStill = (take, frames) => (take?.file && !take.video ? 'Keep this local 
 export default function FilmClipForm({ workId, shot, revision, target, take, videoRef, onKeep, blocked, entry, onPatch, cast, moodBoardId, onSave, savedMotion, onSaveMotion, onSaved, onQueued, onClose, submitting, setSubmitting, retrySeed = null }) {
   const id = useId();
   const retryChanged = retrySeed && (retrySeed.expectedContentHash !== revision?.contentHash || retrySeed.expectedFinishingRevision !== (revision?.finishing?.revision ?? null));
-  const renderBlocked = blocked || (retryChanged ? 'The saved shot changed. Cancel and reopen Prompt used before retrying.' : null);
+  const renderBlocked = blocked || (retryChanged ? 'The saved shot changed. Cancel and open the retry again.' : null);
   const { lane, model, label: laneLabel, modelLabel, ready } = target;
   const [picked, setPicked] = useState(() => retrySeed ? { take: take?.file ?? take?.src, filename: retrySeed.startStill } : null);
   const [motion, setMotion] = useState(null);
