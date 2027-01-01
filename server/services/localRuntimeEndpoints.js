@@ -86,6 +86,10 @@ export async function durableRuntimeModels(runtime) {
     const ids = await readPreparedSplashModels(await readInstalledSplashVersion());
     return ids.map((id) => ({ id, params: null, quantization: null }));
   }
+  if (runtime === 'omlx') {
+    const { installedOmlxModelIds } = await import('./omlxModelManager.js');
+    return (await installedOmlxModelIds()).map((id) => ({ id, params: null, quantization: null }));
+  }
   if (runtime === 'mkserve') {
     const { MKSERVE_MODEL, readMkserveInstall } = await import('./mkserveRuntimeInstall.js');
     return await readMkserveInstall() ? [{ id: MKSERVE_MODEL, params: null, quantization: null }] : [];

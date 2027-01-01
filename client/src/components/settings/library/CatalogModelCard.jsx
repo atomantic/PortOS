@@ -1,3 +1,5 @@
+import { Link } from '../../../lib/router/index.js';
+import { LOCAL_RUNTIME_LABELS, LOCAL_RUNTIME_MANAGE_URLS } from '../../../../../server/lib/modelPinMembership.js';
 import { AlertTriangle, BookOpen, Download, ExternalLink, Lock, RefreshCw, Star } from '../../icons';
 import FormField from '../../ui/FormField';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -265,7 +267,7 @@ export default function CatalogModelCard({
           {isHf && m.license && <span>{m.license}</span>}
           <CapabilityBadges capabilities={m.capabilities} />
         </div>
-        {!isAudio && m.installable !== false && (
+        {!isAudio && m.installable !== false && !m.managedRuntime && (
           <div className="mt-1 flex">
             <ModelScanBadge target={scanTargetFromModelId(selected, chosenId)} request={{ backend: selected, modelId: chosenId }} itemName={m.name} />
           </div>
@@ -275,7 +277,31 @@ export default function CatalogModelCard({
           the name/id column isn't squeezed into a narrow column.
           Desktop keeps them stacked at the card's right edge. */}
       <div className="flex flex-row sm:flex-col items-center sm:items-end gap-2 sm:gap-1.5 shrink-0 justify-end flex-wrap">
-        {chosenInstalled ? (
+        {m.managedRuntime ? (
+          <>
+            <Link
+              to={LOCAL_RUNTIME_MANAGE_URLS[m.managedRuntime]}
+              aria-label={`Set up ${m.name} in ${LOCAL_RUNTIME_LABELS[m.managedRuntime]}`}
+              className="port-studio-btn port-btn-tint px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded flex items-center gap-1"
+            >
+              <Download size={12} />
+              Set up in {LOCAL_RUNTIME_LABELS[m.managedRuntime]}
+            </Link>
+            {repositoryUrl && (
+              <a
+                href={repositoryUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={externalLinkTitle}
+                aria-label={`${externalLinkLabel} ${m.name}`}
+                className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border/60 hover:bg-port-border text-port-text rounded flex items-center gap-1"
+              >
+                <ExternalLink size={12} />
+                {externalLinkLabel}
+              </a>
+            )}
+          </>
+        ) : chosenInstalled ? (
           <>
             <span className="text-xs px-2 py-1 text-port-success">Installed</span>
             {!isAudio && (selected !== 'lmstudio' || /@/.test(chosenId || '')) && (

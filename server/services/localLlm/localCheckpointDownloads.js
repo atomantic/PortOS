@@ -143,6 +143,17 @@ export const slotstreamDownloads = createCheckpointDownloads({
   }),
 });
 
+// oMLX has one progress bar too. A cancelled transfer keeps its partial shards.
+export const omlxDownloads = createCheckpointDownloads({
+  codePrefix: 'OMLX',
+  idleStallEnvVar: 'OMLX_IDLE_STALL_MS',
+  exclusive: true,
+  keepPartialOnCancel: true,
+  removalError: () => new ServerError('Wait for the oMLX model removal to finish.', {
+    status: 409, code: 'OMLX_REMOVAL_IN_PROGRESS',
+  }),
+});
+
 // Presets sharing a resolved GGUF path share one job. Cancelling discards
 // that single file’s partial. Unrelated preset downloads can run together.
 export const specDownloads = createCheckpointDownloads({

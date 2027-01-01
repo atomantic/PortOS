@@ -107,7 +107,7 @@ router.get('/catalog', asyncHandler(async (req, res) => {
   // Native MLX entries are meaningful only on Apple Silicon. Keep this gate at
   // the route boundary so the pure catalog remains useful to tests and other
   // callers while the user-facing picker never offers an un-runnable format.
-  const catalogOptions = { appleSilicon: capabilities.appleSilicon, includeReferences: wantsReferences }
+  const catalogOptions = { appleSilicon: capabilities.appleSilicon, includeReferences: wantsReferences, includeManagedRuntimes: true }
   const catalog = q
     ? searchCatalog(backend, q, installedModels, catalogOptions)
     : getCatalog(backend, installedModels, catalogOptions)

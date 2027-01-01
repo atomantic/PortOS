@@ -8,6 +8,7 @@
 import { z } from './schema/index.js';
 import { isSplashCacheDiskGib, isSplashContextWindow, isSplashSlotModelId } from './splashRuntime.js';
 import { PORTS } from './ports.js';
+import { omlxModelById } from './omlxModels.js';
 import { LOCAL_TUI_AGENT_BENCHMARK_TARGETS } from './localAgentBenchmarkTargets.js';
 import { ASSESSABLE_RUNTIMES } from './localProviderRuntime.js';
 import { BENCHMARK_PROFILE, SWEEP_SCOPES } from './localModelAssessment.js';
@@ -166,6 +167,9 @@ export const localLlmSlotstreamDownloadSchema = z.object({ model: slotstreamMode
 export const localLlmSlotstreamRemoveSchema = z.object({
   model: z.string().refine(isSlotstreamCheckpointId, 'model must be a checkpoint directory name'),
 });
+export const localLlmOmlxModelSchema = z.strictObject({
+  model: z.string().refine((id) => omlxModelById(id) !== null, 'Choose one of the listed oMLX models'),
+});
 // MTPLX model catalog. `mtplx forge discover` is upstream's own index of
 // MTPLX-branded MTP checkpoints; an empty query means its default listing.
 export const localLlmMtplxSearchSchema = z.object({
@@ -251,6 +255,10 @@ export const localLlmDownloadPreflightSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('slotstream'),
     model: slotstreamModelSchema,
+  }),
+  z.object({
+    kind: z.literal('omlx'),
+    ...localLlmOmlxModelSchema.shape,
   }),
   z.object({
     kind: z.literal('install'),

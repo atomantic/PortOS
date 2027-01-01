@@ -192,12 +192,35 @@ OpenTelemetry API can make FastAPI fail even at `/health`. PortOS checks
 `/health` with isolated, empty state before it selects the new bundle, so a
 bad dependency combination leaves the previous selected release intact.
 
-The OpenAI-compatible endpoint is `http://127.0.0.1:8003/v1`. Add an
-OpenAI-compatible provider pointing there after adding a compatible MLX model.
-Place each complete model in its own subdirectory of
+### Ajax 9B
+Under **Models**, **Download** fetches one of two reviewed builds of
+[Ajax 9B](https://huggingface.co/pewdsiepie/Ajax-9B), a Qwen3.5 9B tuned for web
+research and tool-using agents: 4-bit (8.4 GB) or 8-bit (11.3 GB). Both are
+Apache-2.0, have a 262K context and had their refusals removed by the
+publisher. PortOS pins the revision, verifies each weight file, resumes an
+interrupted transfer and moves the model into oMLX only when it is complete.
+oMLX looks for models when it starts, so stop and start it after a download.
+Stop it before **Remove**.
+
+Ajax needs its separate adapter on every request, which is why it runs here:
+Splash has no support for the Qwen3.5 9B architecture, and Ollama and LM Studio do
+not apply the adapter. Before each start PortOS records the adapter and the
+draft head in `state/model_settings.json`, and keeps any other setting saved
+there, including a draft head that you turned off. The published draft head uses
+a different scale for its norms than the rest of the checkpoint, which makes
+oMLX reject most of its drafts, so PortOS converts that one file after download.
+
+To use it, enable **oMLX (local)**, **OpenCode · oMLX (local)** or **OpenCode ·
+oMLX TUI (local)** under **Models → Providers** and choose the build. Both
+builds are also listed in the coding benchmark. Ajax thinks by default, and can
+think at length about small questions.
+
+### Other models
+The OpenAI-compatible endpoint is `http://127.0.0.1:8003/v1`. Place each other
+complete MLX model in its own subdirectory of
 `data/cache/runtimes/omlx/state/models`; the bundled oMLX dashboard (loopback
 port 8003, on the same host) can also manage models. PortOS does not download
-a model automatically. The engine's settings and SSD cache live in the same
+a model when it installs or starts oMLX. The engine's settings and SSD cache live in the same
 stable `state` directory, outside its versioned app bundle. Updating only
 changes which installed bundle is selected; it does not copy or delete the
 models, cache or settings. Compatibility with a previously computed prefix

@@ -75,6 +75,13 @@ it('requires local Ollama weights even when a cloud alias responds on loopback',
   }), 5000);
 });
 
+it('verifies a keyed PortOS server with its key', async () => {
+  localServerKeyForUrl.mockReturnValueOnce('portos-local-example');
+  const fetcher = vi.fn(async () => Response.json({ data: [{ id: 'example-model' }] }));
+  expect(await verifyCodingTrialModel({ endpoint: 'http://127.0.0.1:8003', runtime: 'omlx', model: 'example-model' }, fetcher)).toBe(true);
+  expect(fetcher).toHaveBeenCalledWith('http://127.0.0.1:8003/v1/models', { headers: { Authorization: 'Bearer portos-local-example' } }, 5000);
+});
+
 it('refuses an interpreter wrapper before a coding trial can occupy the accelerator', async () => {
   const root = await mkdtemp(join(tmpdir(), 'portos-trial-cli-test-'));
   try {

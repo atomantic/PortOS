@@ -169,6 +169,50 @@ describe('LocalLlmRuntimesView runtime servers', () => {
     await waitFor(() => expect(pullMtplxModel).toHaveBeenCalledWith(null, { silent: true }));
   });
 
+  it('downloads, cancels and removes a reviewed oMLX model from its runtime page', async () => {
+    const { getManagedInklingRuntimeStatus, downloadOmlxModel, cancelOmlxModelDownload, removeOmlxModel } = await import('../../services/apiLocalLlm.js');
+    const small = { id: 'small', label: 'Small', repo: 'org/small', downloadBytes: 8e9, contextWindow: 262144, license: 'Apache-2.0', installed: false, resumable: false };
+    const ready = { ...small, id: 'ready', label: 'Ready', repo: 'org/ready', installed: true, warning: 'Reduced safeguards.' };
+    let status = { supported: true, installed: true, state: 'stopped', managed: false, models: [small, ready] };
+    getManagedInklingRuntimeStatus.mockImplementation(async () => status);
+    const transfer = Promise.withResolvers();
+    downloadOmlxModel.mockReturnValueOnce(transfer.promise);
+    cancelOmlxModelDownload.mockResolvedValue({ success: true, cancelled: true });
+    removeOmlxModel.mockResolvedValue({ success: true });
+    await renderRuntimes('omlx');
+    expect(screen.getByText('Reduced safeguards.')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download Small' }));
+    expect(downloadOmlxModel).not.toHaveBeenCalled();
+    await clickStartDownload();
+    expect(downloadOmlxModel).toHaveBeenCalledWith('small', { silent: true });
+    const progress = socket.on.mock.calls.filter(([name]) => name === 'omlx:download').at(-1)[1];
+    act(() => progress({ event: 'progress', model: 'small', received: 5, total: 10, message: 'Downloading Small' }));
+    expect(screen.getByRole('progressbar')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Remove Ready' })).toBeDisabled();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })));
+    expect(cancelOmlxModelDownload).toHaveBeenCalledWith('small', { silent: true });
+    status = { ...status, models: [{ ...small, resumable: true }, ready] };
+    await act(async () => transfer.resolve({ canceled: true }));
+    expect(await screen.findByRole('button', { name: 'Resume download of Small' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Ready' }));
+    expect(removeOmlxModel).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Remove model' })));
+    expect(removeOmlxModel).toHaveBeenCalledWith('ready', { silent: true });
+  });
+
+  it('keeps oMLX models from being removed while the server runs', async () => {
+    const { getManagedInklingRuntimeStatus } = await import('../../services/apiLocalLlm.js');
+    getManagedInklingRuntimeStatus.mockResolvedValue({
+      supported: true, installed: true, state: 'running', managed: true,
+      models: [{ id: 'ready', label: 'Ready', repo: 'org/ready', downloadBytes: 1, contextWindow: 262144, license: 'MIT', installed: true }],
+    });
+    await renderRuntimes('omlx');
+    expect(screen.getByRole('button', { name: 'Remove Ready' })).toBeDisabled();
+    expect(screen.getByText(/Stop and start it to serve a model/)).toBeVisible();
+  });
+
   it('confirms Slotstream uninstall and refreshes the runtime row without touching checkpoints', async () => {
     const { getSlotstreamServerStatus, uninstallSlotstream } = await import('../../services/apiLocalLlm.js');
     const idle = { supported: true, installed: true, running: false, cachedModels: ['checkpoint'], canUninstall: true };
@@ -317,7 +361,7 @@ describe('LocalLlmRuntimesView runtime servers', () => {
       downloadSlotstreamModel.mockReturnValueOnce(refused.promise);
       await startSlotstream();
       act(() => listener('slotstream:download')({ event: 'progress', model, received: 5, total: 10 }));
-      await act(async () => refused.reject(Object.assign(new Error('busy'), { code: 'SLOTSTREAM_DOWNLOAD_IN_PROGRESS' })));
+      await act(async () => refused.reject(Object.assign(new Error('busy'), { code: 'SLOTSTREAM_DOWNLOAD_IN_FLIGHT' })));
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Slotstream download failed: busy'));
       expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
     });

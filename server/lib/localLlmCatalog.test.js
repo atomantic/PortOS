@@ -166,6 +166,15 @@ describe('localLlmCatalog', () => {
       });
     });
 
+    it('lists models of another managed runtime only on request, pointing at that runtime', () => {
+      const managed = (options) => getCatalog('ollama', [], options).filter((entry) => entry.managedRuntime);
+      expect(managed()).toEqual([]);
+      expect(managed({ includeManagedRuntimes: true }).map(({ key, managedRuntime, reducedSafeguards }) => ({ key, managedRuntime, reducedSafeguards }))).toEqual([
+        { key: 'ajax-9b-mlx-4bit', managedRuntime: 'omlx', reducedSafeguards: true },
+        { key: 'ajax-9b-mlx-8bit', managedRuntime: 'omlx', reducedSafeguards: true },
+      ]);
+    });
+
     it('keeps every primary and secondary recommendation category known', () => {
       const categories = new Set(LOCAL_LLM_CATEGORIES.map((c) => c.id));
       expect(LOCAL_LLM_CATALOG.every((entry) => categories.has(entry.category))).toBe(true);

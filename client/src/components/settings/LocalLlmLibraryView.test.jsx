@@ -163,6 +163,18 @@ describe('LocalLlmLibraryView information architecture', () => {
     expect(within(entry).queryByRole('button', { name: /install/i })).not.toBeInTheDocument();
   });
 
+  it('sends a model that another managed runtime serves to that runtime instead of installing it here', async () => {
+    getLocalLlmCatalog.mockResolvedValue({ models: [{
+      key: 'managed', name: 'Managed model', category: 'general', recommendedFor: ['general'], capabilities: [],
+      repository: 'org/managed', managedRuntime: 'omlx', size: '8 GB', format: 'mlx',
+    }] });
+    await renderLibrary('recommended');
+    const entry = (await screen.findByText('Managed model')).closest('article, li, div.rounded-lg, div');
+    expect(screen.getByRole('link', { name: 'Set up Managed model in oMLX' })).toHaveAttribute('href', '/models/llms-runtimes/omlx');
+    expect(within(entry).queryByRole('button', { name: /install/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /install managed/i })).not.toBeInTheDocument();
+  });
+
   it('offers terms and retries the download access check without starting a download', async () => {
     checkConversationalGemmaAccess.mockResolvedValueOnce({ status: 'terms-required' })
       .mockResolvedValueOnce({ status: 'ready' });
