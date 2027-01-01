@@ -1106,3 +1106,110 @@ describe('MorseTrainer — unlock banner, verdict counter, and reset confirmatio
     expect(container.textContent).toContain(`Koch level: 2 / ${KOCH_ORDER.length}`);
   });
 });
+
+describe('MorseTrainer — material unlock gates and pre-round speed threshold', () => {
+  beforeEach(() => {
+    window.AudioContext = MockAudioContext;
+    window.localStorage.clear();
+    getMorseProgress.mockResolvedValue({
+      days: 30, kochLevel: 4, kochLevelSet: true, settings: null, totalRounds: 0,
+      series: { copy: [], 'head-copy': [], send: [] }, confusionMatrix: {}, confusionPairs: [], charAccuracy: [],
+    });
+  });
+
+  afterEach(() => {
+    delete window.AudioContext;
+    window.localStorage.clear();
+    getMorseProgress.mockResolvedValue({
+      days: 30, kochLevel: 2, kochLevelSet: false, settings: null, totalRounds: 0,
+      series: { copy: [], 'head-copy': [], send: [] }, confusionMatrix: {}, confusionPairs: [], charAccuracy: [],
+    });
+  });
+
+  it('disables locked material modes with unlock levels at Koch level 4 and enables words at level 8', async () => {
+    const first = await renderMorse({ mode: null, onSelectMode: vi.fn() });
+    const select = screen.getByLabelText('Material');
+    const options = Object.fromEntries([...select.querySelectorAll('option')].map((opt) => [opt.value, opt]));
+
+    expect(options.groups.disabled).toBe(false);
+    expect(options.groups.textContent).toBe('groups');
+    expect(options.words.disabled).toBe(true);
+    expect(options.words.textContent).toContain('8');
+    expect(options.qso.disabled).toBe(true);
+    expect(options.qso.textContent).toContain('13');
+    expect(options.callsigns.disabled).toBe(true);
+    expect(options.callsigns.textContent).toContain('24');
+
+    first.unmount();
+
+    getMorseProgress.mockResolvedValue({
+      days: 30, kochLevel: 8, kochLevelSet: true, settings: null, totalRounds: 0,
+      series: { copy: [], 'head-copy': [], send: [] }, confusionMatrix: {}, confusionPairs: [], charAccuracy: [],
+    });
+    await renderMorse({ mode: null, onSelectMode: vi.fn() });
+    const selectAt8 = screen.getByLabelText('Material');
+    const optionsAt8 = Object.fromEntries([...selectAt8.querySelectorAll('option')].map((opt) => [opt.value, opt]));
+    expect(optionsAt8.groups.disabled).toBe(false);
+    expect(optionsAt8.words.disabled).toBe(false);
+    expect(optionsAt8.words.textContent).toBe('words');
+    expect(optionsAt8.qso.disabled).toBe(true);
+    expect(optionsAt8.qso.textContent).toContain('13');
+    expect(optionsAt8.callsigns.disabled).toBe(true);
+    expect(optionsAt8.callsigns.textContent).toContain('24');
+  });
+
+  it('preserves a saved locked material mode and shows fallback notices in settings, copy, and send views', async () => {
+    window.localStorage.setItem('portos-post-morse-prefs', JSON.stringify({ materialMode: 'words', kochLevel: 4 }));
+
+    const copyRender = await renderMorse({ mode: 'copy', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+    expect(screen.getByLabelText('Material')).toHaveValue('words');
+    expect(JSON.parse(window.localStorage.getItem('portos-post-morse-prefs')).materialMode).toBe('words');
+    // Both settings panel and Copy start screen surface the fallback notice.
+    expect(screen.getAllByText(/words unlocks at Koch level 8 — using groups until then\./i)).toHaveLength(2);
+    copyRender.unmount();
+
+    await renderMorse({ mode: 'send', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+    expect(screen.getAllByText(/words unlocks at Koch level 8 — using groups until then\./i)).toHaveLength(2);
+    expect(JSON.parse(window.localStorage.getItem('portos-post-morse-prefs')).materialMode).toBe('words');
+  });
+
+  it('states the 10 WPM advancement threshold in the Farnsworth hint and flags values below 10 WPM', async () => {
+    await renderMorse({ mode: null, onSelectMode: vi.fn() });
+    const hint = screen.getByText(/Koch advancement needs 10\+ WPM effective speed/i);
+    expect(hint.className).not.toContain('text-port-warning');
+
+    fireEvent.change(screen.getByLabelText('Farnsworth'), { target: { value: '8' } });
+    expect(hint.className).toContain('text-port-warning');
+  });
+
+  it.each(['copy', 'head-copy'])('states 90%% accuracy and 10+ WPM effective speed on the %s start screen', async (mode) => {
+    await renderMorse({ mode, onSelectMode: vi.fn(), onExitMode: vi.fn() });
+    expect(screen.getByText(/Hit 90% at 10\+ WPM effective speed to unlock the next letter/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Set speed to 10 WPM/i })).not.toBeInTheDocument();
+  });
+
+  it('shows a pre-round speed-gate notice below 10 WPM, lets the learner raise both effective and character WPM to 10, and still allows slow practice', async () => {
+    window.localStorage.setItem('portos-post-morse-prefs', JSON.stringify({ wpm: 7, effectiveWpm: 7, kochLevel: 4 }));
+    await renderMorse({ mode: 'copy', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+
+    expect(screen.getByText(/Current effective speed \(7 WPM\) is below 10 WPM/i)).toBeInTheDocument();
+    // Slow practice remains allowed.
+    expect(screen.getByRole('button', { name: /Start Round/i })).not.toBeDisabled();
+
+    // Quick-adjust raises both effectiveWpm and wpm to 10 and clears the notice.
+    fireEvent.click(screen.getByRole('button', { name: /Set speed to 10 WPM/i }));
+    expect(screen.getByLabelText('Farnsworth')).toHaveValue('10');
+    expect(screen.getByLabelText('WPM')).toHaveValue('10');
+    expect(screen.queryByText(/Current effective speed .* is below 10 WPM/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps WPM intact when raising only Farnsworth from below 10 WPM to 10 WPM', async () => {
+    window.localStorage.setItem('portos-post-morse-prefs', JSON.stringify({ wpm: 18, effectiveWpm: 6, kochLevel: 4 }));
+    await renderMorse({ mode: 'head-copy', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+
+    fireEvent.click(screen.getByRole('button', { name: /Set speed to 10 WPM/i }));
+    expect(screen.getByLabelText('Farnsworth')).toHaveValue('10');
+    expect(screen.getByLabelText('WPM')).toHaveValue('18');
+    expect(screen.queryByRole('button', { name: /Set speed to 10 WPM/i })).not.toBeInTheDocument();
+  });
+});

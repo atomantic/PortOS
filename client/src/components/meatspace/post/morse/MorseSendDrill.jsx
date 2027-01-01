@@ -1,6 +1,10 @@
 import { useState, useEffect, useId, useRef, useCallback } from 'react';
 import { CheckCircle, XCircle } from '../../../icons';
-import { selectMorsePrompt } from '../../../../lib/morsePractice.js';
+import {
+  getMorseMaterialAvailability,
+  getMorseMaterialFallbackNotice,
+  selectMorsePrompt,
+} from '../../../../lib/morsePractice.js';
 import useSwapFocus from '../../../../hooks/useSwapFocus.js';
 import PostCompletionActions from '../PostCompletionActions';
 import { startRetryableSaves } from '../completionSave';
@@ -97,6 +101,10 @@ export default function MorseSendDrill({ keying, prefs, progress, onExit, onCont
     promptStartRef.current = Date.now();
   }
 
+  const materialAvailability = getMorseMaterialAvailability({ kochOrder: KOCH_ORDER, kochLevel: prefs.kochLevel });
+  const materialFallbackNotice = getMorseMaterialFallbackNotice({ materialMode: prefs.materialMode, availability: materialAvailability })
+    || (selection?.fallbackUsed ? selection.fallbackReason : null);
+
   return (
     <div className="bg-port-card border border-port-border rounded-lg p-6 space-y-5">
       <div className="text-center">
@@ -107,6 +115,11 @@ export default function MorseSendDrill({ keying, prefs, progress, onExit, onCont
       <p className="text-xs text-gray-500 text-center">
         Hold space (or tap the practice key on the right) to send dits and dahs. Use the reference tabs if you need a hint.
       </p>
+      {materialFallbackNotice && (
+        <p className="text-xs text-port-warning text-center" role="status">
+          {materialFallbackNotice}
+        </p>
+      )}
       <p className="text-xs text-gray-500 text-center">{selection.reason}</p>
 
       <div className="bg-port-bg border border-port-border rounded-lg p-3 min-h-[3rem] flex flex-col items-center justify-center">
