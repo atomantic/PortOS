@@ -20,6 +20,7 @@ import toast from '../ui/Toast';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet, splitFilmPrevizShot } from '../../../../server/lib/film/filmPreviz.js';
 import ShotTimeline from '../musicVideo/shot/ShotTimeline';
+import { ON_START_SEC, RESTART_SEC } from '../musicVideo/shot/ShotStepper';
 import PlanCoveragePanel from '../musicVideo/planCoverage/PlanCoveragePanel.jsx';
 import { filmCoverageInput, filmShotRetimed } from '../../../../server/lib/video/coveragePlanInputs.js';
 import { filmCoverageApply } from '../../../../server/lib/video/coveragePlanApply.js';
@@ -154,7 +155,7 @@ export default function FilmWorkspace({
   useEffect(() => (reading ? () => setEditRequest(null) : undefined), [reading]);
   const [studying, setStudying] = useState(false);
   const studyShots = useMemo(() => linkableShots(plan), [plan]);
-  const startStudy = () => setStudying(true);
+  const startStudy = useCallback(() => setStudying(true), []);
   const [editorSection, setEditorSection] = useState(null);
   const reviewing = editorSection !== null;
   // The shot editor has its own Undo button, so its edits raise no toast over its controls.
@@ -194,12 +195,12 @@ export default function FilmWorkspace({
   const selected = plan.scenes.find((item) => item.sceneId === shotId);
   const staleShot = !reading && ready && Boolean(shotId) && !selected;
 
-  const open = (id, options) => (options ? onView(id, false, options) : onView(id, false));
-  const script = (id) => onView(id, true);
-  function editShot(id) {
+  const open = useCallback((id, options) => (options ? onView(id, false, options) : onView(id, false)), [onView]);
+  const script = useCallback((id) => onView(id, true), [onView]);
+  const editShot = useCallback((id) => {
     setEditRequest(previous => ({ id, sequence: (previous?.sequence ?? 0) + 1 }));
     script(id);
-  }
+  }, [script]);
   const canPromote = !disabled && !saving && !autosaving && !activeDraftTextPending && !plan.issues.length;
   // Ids a removed shot left behind (saved finishing, blocking, render jobs): a new shot reusing one would inherit them.
   const reservedShotIds = () => [
@@ -275,6 +276,8 @@ export default function FilmWorkspace({
       onOpenScript: (id) => recoveryLiveRef.current.openShotInScript(id),
     });
   };
+  recoveryLiveRef.current.showRecoveryError = showRecoveryError;
+  recoveryLiveRef.current.recoveryActionFor = recoveryActionFor;
 
   // Merge persisted film look + per-shot looks & start/mid/end shot effects onto the screenplay scenes.
   const filmProject = useMemo(() => ({
@@ -450,23 +453,15 @@ export default function FilmWorkspace({
     [filmProject, shot],
   );
 
-  const select = (next, options) => {
+  const select = useCallback((next, options) => {
     playback.preview(next.startSec);
     open(next.sceneId, options);
-  };
-  const cameraCueRow = cameraMarkers.length ? [{
-    label: 'Camera',
-    cues: cameraMarkers.map((marker) => ({ ...marker, onSelect: () => select(plan.scenes.find((item) => item.sceneId === marker.sceneId)) })),
-  }] : [];
-  const textCueRow = textCues.length ? [{
-    label: 'Text',
-    cues: textCues.map(({ scene, ...cue }) => ({ ...cue, onSelect: () => { select(scene); openText?.(); } })),
-  }] : [];
+  }, [playback.preview, open]);
   const shotCamera = useMemo(
     () => (currentShotId ? filmShotCamera({ cameras: finishing.cameras, shots: finishing.shots }, currentShotId) : null),
     [finishing.cameras, finishing.shots, currentShotId],
   );
-  const reviewShot = (item, section = 'takes') => {
+  const reviewShot = useCallback((item, section = 'takes') => {
     setEditingStill(null);
     select(item);
     if (section !== 'effects' && item.creditsCard && onSaveCredits) {
@@ -475,7 +470,7 @@ export default function FilmWorkspace({
     } else {
       setEditorSection(section);
     }
-  };
+  }, [select, onSaveCredits]);
   useEffect(() => {
     if (!changeRequest || reading || !ready) return;
     onChangeRequestTaken();
@@ -815,18 +810,18 @@ export default function FilmWorkspace({
     onReplaceBody(next, 'Reorder shot');
   };
   // A new explicit 5s shot follows the open one, then opens in Script for editing.
-  const addShot = (afterSceneId) => {
-    const added = insertFilmShotAfter(bodyRef.current, afterSceneId, { id: `shot-${plan.scenes.length + 1}`, reserved: reservedShotIds() });
+  const addShot = useCallback((afterSceneId) => {
+    const added = insertFilmShotAfter(bodyRef.current, afterSceneId, { id: `shot-${plan.scenes.length + 1}`, reserved: recoveryLiveRef.current.reservedShotIds() });
     if (added === null) {
       toast.error(`Could not add a shot after ${afterSceneId}. Check that the Script has one shot with that ID.`);
       return;
     }
     onReplaceBody(added.body, 'Add shot');
     editShot(added.sceneId);
-  };
+  }, [plan.scenes.length, onReplaceBody, editShot]);
   // Merging removes the other shot's SHOT note: its script text joins this shot and its takes become this shot's
   // alternate takes, so the default take and every later shot's time hold. An ordinary undoable script edit.
-  const mergeShot = (sceneId, side) => {
+  const mergeShot = useCallback((sceneId, side) => {
     const merged = mergeFilmShot(bodyRef.current, sceneId, side);
     if (merged === null) {
       const scenes = filmScript(bodyRef.current).scenes;
@@ -834,28 +829,28 @@ export default function FilmWorkspace({
       const kept = scenes[index];
       const other = scenes[side === 'next' ? index + 1 : index - 1];
       const provisional = [kept, other].find((item) => item?.estimated);
-      showRecoveryError(
+      recoveryLiveRef.current.showRecoveryError(
         provisional
           ? 'Both shots need names before you can merge them.'
           : `Could not merge shot ${sceneId}. Check it in Script.`,
-        recoveryActionFor(provisional?.sceneId ?? sceneId),
+        recoveryLiveRef.current.recoveryActionFor(provisional?.sceneId ?? sceneId),
       );
       return;
     }
     onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot');
     toast.success(`Shot ${merged.removedId} merged into ${sceneId}. Save script to keep it.`);
-  };
+  }, [onReplaceBody]);
   // Removing deletes the shot's note, takes and text (the files stay in the gallery); later shots move up. Undoable.
-  const removeShot = (sceneId) => {
+  const removeShot = useCallback((sceneId) => {
     const at = plan.scenes.findIndex((item) => item.sceneId === sceneId);
     const next = removeFilmShot(bodyRef.current, sceneId);
     if (next === null) {
       const target = filmScript(bodyRef.current).scenes.find((item) => item.sceneId === sceneId);
-      showRecoveryError(
+      recoveryLiveRef.current.showRecoveryError(
         target?.estimated
           ? `Name shot ${sceneId} first before removing it here, or edit it in Script.`
           : `Could not remove shot ${sceneId}. The film must keep at least one shot.`,
-        recoveryActionFor(sceneId),
+        recoveryLiveRef.current.recoveryActionFor(sceneId),
       );
       return;
     }
@@ -863,7 +858,7 @@ export default function FilmWorkspace({
     const remaining = filmScript(next).scenes;
     const neighbour = remaining[Math.min(at, remaining.length - 1)];
     if (neighbour) select(neighbour);
-  };
+  }, [plan.scenes, onReplaceBody, select]);
   const openPanel = useCallback((id) => {
     if (isFilmInspectorSection(id)) {
       setInspectorSection(id);
@@ -878,8 +873,20 @@ export default function FilmWorkspace({
     if (onFocusPanel) onFocusPanel(id, takeFocus);
     else openPanel(id);
   }, [onFocusPanel, openPanel]);
-  const openEffects = () => showPanel('effects');
-  const openText = finishing.available ? () => showPanel('text') : null;
+  const openEffects = useCallback(() => showPanel('effects'), [showPanel]);
+  const openTextAction = useCallback(() => showPanel('text'), [showPanel]);
+  const openText = finishing.available ? openTextAction : null;
+  const openCreditsEditor = useCallback(() => setCreditEditor({}), []);
+  const openShotEffects = useCallback((item) => reviewShot(item, 'effects'), [reviewShot]);
+  const onKeepStart = useCallback((targetShotId, keptStart) => finishing.patchShot(targetShotId, { keptStart }), [finishing.patchShot]);
+  const cameraCueRow = useMemo(() => (cameraMarkers.length ? [{
+    label: 'Camera',
+    cues: cameraMarkers.map((marker) => ({ ...marker, onSelect: () => select(plan.scenes.find((item) => item.sceneId === marker.sceneId)) })),
+  }] : NO_SCENES), [cameraMarkers, plan.scenes, select]);
+  const textCueRow = useMemo(() => (textCues.length ? [{
+    label: 'Text',
+    cues: textCues.map(({ scene, ...cue }) => ({ ...cue, onSelect: () => { select(scene); openText?.(); } })),
+  }] : NO_SCENES), [textCues, select, openText]);
 
   const scriptPane = findPaneForPanel(dockLayout, 'script');
   const stagePane = findPaneForPanel(dockLayout, 'stage');
@@ -1025,6 +1032,38 @@ export default function FilmWorkspace({
     onPromoteShot: canPromote && shot.estimated ? promoteShot : null,
     onOpenScript: openShotInScript,
   };
+
+  const coverageRanges = useMemo(() => [
+    ...(shot ? [{ label: 'Selected shot', startSec: shot.startSec, endSec: shot.endSec }] : []),
+    { label: 'Whole film', startSec: 0, endSec: plan.duration },
+  ], [shot, plan.duration]);
+  const shotsChecklist = useMemo(
+    () => ({ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: showPanel }),
+    [voiceStatus, cuts, clipShortfalls, stillsRevision, showPanel],
+  );
+  const startCheckFinishing = useMemo(
+    () => ({ shots: finishing.shots, frame: finishing.frame }),
+    [finishing.shots, finishing.frame],
+  );
+  const startCheckBlocked = renderBlock('checking start stills') ?? (finishing.busy ? 'Saving the shot settings…' : null);
+  const shotsStartCheck = useMemo(() => (workId && onDraftSaved ? {
+    workId, revision: stillsRevision, stableIds, onSaved: onDraftSaved,
+    finishing: startCheckFinishing,
+    blocked: startCheckBlocked,
+    onKeep: finishing.available ? onKeepStart : null,
+  } : null), [workId, onDraftSaved, stillsRevision, stableIds, startCheckFinishing, startCheckBlocked, finishing.available, onKeepStart]);
+  const stillsBlocked = renderBlock('rendering stills');
+  const shotsStills = useMemo(() => ({
+    workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, waiting: stillJobs.waiting, failed: stillJobs.failed, loadError: stillJobs.loadError,
+    blocked: stillsBlocked,
+  }), [workId, stillsRevision, stableIds, stillJobs.add, stillJobs.waiting, stillJobs.failed, stillJobs.loadError, stillsBlocked]);
+  const clipsBlocked = renderBlock('queueing clips');
+  const shotsClips = useMemo(() => ({
+    workId, revision: stillsRevision, stableIds, onQueued: clipJobs.add, rendering: clipJobs.rendering, waiting: clipJobs.waiting, failed: clipJobs.failed, loadError: clipJobs.loadError,
+    blocked: clipsBlocked,
+  }), [workId, stillsRevision, stableIds, clipJobs.add, clipJobs.rendering, clipJobs.waiting, clipJobs.failed, clipJobs.loadError, clipsBlocked]);
+  const shotsAtStart = playback.position.t <= ON_START_SEC;
+  const shotsCanRestart = shot ? playback.position.t - shot.startSec > RESTART_SEC : false;
 
   const inspectorSections = [
     {
@@ -1179,10 +1218,7 @@ export default function FilmWorkspace({
       icon: Frame,
       content: ready ? (
         <PlanCoveragePanel
-          ranges={[
-            ...(shot ? [{ label: 'Selected shot', startSec: shot.startSec, endSec: shot.endSec }] : []),
-            { label: 'Whole film', startSec: 0, endSec: plan.duration },
-          ]}
+          ranges={coverageRanges}
           position={playback.position.t}
           onJump={playback.preview}
           disabled={disabled}
@@ -1209,7 +1245,8 @@ export default function FilmWorkspace({
           plan={plan}
           scenes={filmProject.scenes}
           shot={shot}
-          position={playback.position}
+          atStart={shotsAtStart}
+          canRestart={shotsCanRestart}
           keys={!reviewing && !studying && !reading && !monitor.silent}
           select={select}
           lines={lines}
@@ -1222,30 +1259,19 @@ export default function FilmWorkspace({
           posters={posters}
           onEdit={editShot}
           onAdd={disabled ? null : addShot}
-          onAddCredits={onSaveCredits ? () => setCreditEditor({}) : null}
+          onAddCredits={onSaveCredits ? openCreditsEditor : null}
           onMerge={disabled ? null : mergeShot}
           onRemove={disabled ? null : removeShot}
           textEffect={finishing.shots[shot.sceneId]?.textEffect}
           onText={openText}
           onOpenEditor={reviewShot}
-          onOpenEffects={finishing.available ? item => reviewShot(item, 'effects') : null}
+          onOpenEffects={finishing.available ? openShotEffects : null}
           onStudy={development.library && studyShots.length ? startStudy : null}
           rendering={stillJobs.rendering}
-          checklist={{ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: showPanel }}
-          startCheck={workId && onDraftSaved ? {
-            workId, revision: stillsRevision, stableIds, onSaved: onDraftSaved,
-            finishing: { shots: finishing.shots, frame: finishing.frame },
-            blocked: renderBlock('checking start stills') ?? (finishing.busy ? 'Saving the shot settings…' : null),
-            onKeep: finishing.available ? (shotId, keptStart) => finishing.patchShot(shotId, { keptStart }) : null,
-          } : null}
-          stills={{
-            workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, waiting: stillJobs.waiting, failed: stillJobs.failed, loadError: stillJobs.loadError,
-            blocked: renderBlock('rendering stills'),
-          }}
-          clips={{
-            workId, revision: stillsRevision, stableIds, onQueued: clipJobs.add, rendering: clipJobs.rendering, waiting: clipJobs.waiting, failed: clipJobs.failed, loadError: clipJobs.loadError,
-            blocked: renderBlock('queueing clips'),
-          }}
+          checklist={shotsChecklist}
+          startCheck={shotsStartCheck}
+          stills={shotsStills}
+          clips={shotsClips}
         />
       ) : (
         <div className="p-3 text-xs text-port-text-muted">
