@@ -166,6 +166,7 @@ const CreativeCommissionDetail = lazyWithReload(() => import('./pages/CreativeCo
 const Game = lazyWithReload(() => import('./pages/Game'));
 const Tabletop = lazyWithReload(() => import('./pages/Tabletop'));
 const Film = lazyWithReload(() => import('./pages/Film'));
+const VideoTimelineEditor = lazyWithReload(() => import('./pages/VideoTimelineEditor'));
 const Sprites = lazyWithReload(() => import('./pages/Sprites'));
 const MoodBoards = lazyWithReload(() => import('./pages/MoodBoards'));
 const MoodBoardDetail = lazyWithReload(() => import('./pages/MoodBoardDetail'));
@@ -410,6 +411,7 @@ const routeContent = (
           <Route path="film/:workId" element={<Film />} />
           <Route path="film/:workId/script/:shotId?" element={<Film script />} />
           <Route path="film/:workId/shot/:shotId" element={<Film />} />
+          <Route path="film/:workId/cut/:projectId" element={<VideoTimelineEditor />} />
           {/* Index (list) hosts the create drawer at /new; `:id` is now a routed
               detail page (editable config + render history), not a sidebar edit
               drawer. The router ranks the static `new` segment above `:id`, so

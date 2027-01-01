@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { BackLink, Link, useParams, useSearchParams } from '../lib/router/index.js';
+import { BackLink, Link, Navigate, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
 import { ArrowLeft, Clapperboard, Loader2, Save, Settings as SettingsIcon, Sparkles, Undo2 } from '../components/icons';
+import TimelineFilmAdoption from '../components/media/TimelineFilmAdoption.jsx';
 import RenderDownloads from '../components/media/RenderDownloads.jsx';
 import VideoTimelineRedoButton from '../components/media/VideoTimelineRedoButton.jsx';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
@@ -35,11 +36,12 @@ const desktopTimelineLayout = () => (
 );
 
 export default function VideoTimelineEditor() {
-  const { projectId } = useParams();
-  return <TimelineProjectEditor key={projectId} projectId={projectId} />;
+  const { projectId, workId } = useParams();
+  return <TimelineProjectEditor key={projectId} projectId={projectId} workId={workId} />;
 }
 
-function TimelineProjectEditor({ projectId }) {
+function TimelineProjectEditor({ projectId, workId }) {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const settingsOpen = searchParams.get('settings') === '1';
   const openSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('settings', '1'); return next; }, { preserveScroll: true });
@@ -172,6 +174,13 @@ function TimelineProjectEditor({ projectId }) {
   }, [ready, selection]);
 
   // Keep the workspace's clock and zoom mounted through same-project reloads.
+  if (ready && workId && (!project.source?.adoptedTimeline || project.source.workId !== workId)) {
+    return <LoadFailedState title="This cut does not belong to this Film." />;
+  }
+  if (ready && !workId && project.source?.adoptedTimeline && !unsaved && !savePending) {
+    return <Navigate replace to={`/film/${encodeURIComponent(project.source.workId)}/cut/${encodeURIComponent(projectId)}`} />;
+  }
+
   return (
     <>
       {loading && (
@@ -188,7 +197,7 @@ function TimelineProjectEditor({ projectId }) {
           {error?.status === 404
             ? <LoadFailedState title="This timeline no longer exists." />
             : <LoadFailedState title="Could not load the timeline" hint={error?.message} onRetry={refresh} />}
-          <BackLink to="/media/timeline" className="port-btn port-btn-primary">Back to projects</BackLink>
+          <BackLink to={workId ? "/film" : "/media/timeline"} className="port-btn port-btn-primary">Back to projects</BackLink>
         </div>
       )}
       <div className={ready ? '@container/timeline space-y-3' : 'hidden'} {...passPointerFocusProps}>
@@ -234,7 +243,7 @@ function TimelineProjectEditor({ projectId }) {
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-port-border">
               <div className="flex flex-wrap items-center gap-2 flex-1 basis-full sm:basis-96 min-w-[120px]">
                 <BackLink
-                  to="/media/timeline"
+                  to={workId ? "/film" : "/media/timeline"}
                   className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-port-text-muted hover:text-port-text"
                   title="Back to projects" aria-label="Back to projects"
                 >
@@ -281,6 +290,9 @@ function TimelineProjectEditor({ projectId }) {
                   </div>
                 )}
               </div>
+              {!project.source && <TimelineFilmAdoption projectId={projectId}
+                disabled={!!(unsaved || savePending || nameChanged || renderJobId || starting)}
+                onAdopted={filmId => navigate(`/film/${encodeURIComponent(filmId)}/cut/${encodeURIComponent(projectId)}`, { replace: true })} />}
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"

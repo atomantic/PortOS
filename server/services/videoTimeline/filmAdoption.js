@@ -1,0 +1,61 @@
+/** A screenplay-free Film owner for an existing, machine-local nonlinear cut. */
+import { createHash } from 'node:crypto';
+import { ServerError } from '../../lib/errorHandler.js';
+import { withTransaction } from '../../lib/db.js';
+import { isFileBackend } from '../../lib/pgFileFacade.js';
+import { writersRoomStore } from '../writersRoom/store.js';
+import { createImportedFilmWork } from '../writersRoom/local.js';
+import { readHistorySnapshot } from '../videoGen/history.js';
+import { adoptProjectOwner, adoptionRevision, getProject, activeTimelineJob } from './local.js';
+
+const digest = value => createHash('sha256').update(value).digest('hex');
+const ownerId = id => 'wr-work-f11e-' + digest(id);
+const draftId = id => 'wr-draft-' + digest(id);
+const body = '';
+const blocked = () => new ServerError('Another Film or deleted work occupies this timeline’s Film identity. Resolve that work before adopting the cut.', { status: 409, code: 'FILM_ADOPTION_CONFLICT' });
+
+async function existingOwner(project) {
+  const work = await writersRoomStore().readWork(ownerId(project.id), { includeDeleted: true });
+  if (work && (work.deleted || work.timelineImport?.projectId !== project.id || work.kind !== 'screenplay'
+    || !work.drafts?.some(draft => draft.id === draftId(project.id) && draft.contentHash === digest(body)))) throw blocked();
+  return work;
+}
+
+function assertAdoptable(project) {
+  if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
+  if (project.source && !project.source.adoptedTimeline) throw new ServerError('This timeline already belongs to a Film.', { status: 409, code: 'FILM_ADOPTION_CONFLICT' });
+}
+
+export async function previewTimelineAdoption(id) {
+  const project = await getProject(id);
+  assertAdoptable(project);
+  const [existing, history] = await Promise.all([existingOwner(project), readHistorySnapshot()]);
+  if (project.source && (!existing || project.source.workId !== existing.id)) throw blocked();
+  return { revision: adoptionRevision(project), filmId: ownerId(id), name: project.name, adopted: !!project.source,
+    rendering: !!activeTimelineJob(id), segments: project.segments.length, overlays: project.overlays.length,
+    audioTracks: project.audio.tracks.length, renders: history.filter(entry => entry.timelineProjectId === id).length };
+}
+
+export async function adoptTimelineAsFilm(id, revision) {
+  const source = await adoptProjectOwner(id, revision, async project => {
+    assertAdoptable(project);
+    let work = await existingOwner(project);
+    if (project.source) {
+      if (!work || project.source.workId !== work.id) throw blocked();
+      return project.source;
+    }
+    if (!work) {
+      const id = draftId(project.id);
+      const timestamp = project.createdAt || new Date().toISOString();
+      const input = { id: ownerId(project.id), title: project.name, kind: 'screenplay', status: 'drafting',
+        activeDraftVersionId: id, drafts: [{ id, label: 'Independent cut', contentFile: `drafts/${id}.md`, body, createdAt: timestamp, createdFromVersionId: null }],
+        bibles: { characters: [], places: [], objects: [] },
+        timelineImport: { projectId: project.id }, timestamp };
+      work = isFileBackend() ? await createImportedFilmWork(input)
+        : await withTransaction(client => createImportedFilmWork({ ...input, client }));
+    }
+    return { kind: 'film', workId: work.id, draftId: draftId(project.id), contentHash: digest(body),
+      chapterId: null, independent: true, adoptedTimeline: true, namedByFilm: false };
+  });
+  return { filmId: source.workId, projectId: id };
+}

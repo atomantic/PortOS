@@ -38,6 +38,7 @@ const FILM_SORTS = [['recent', 'Last updated'], ['title', 'Title A–Z']];
 // Router state a film link carries so the film's "All drafts" link returns to this library view.
 const libraryState = search => ({ filmLibrary: search });
 const filmPath = work => `/film/${encodeURIComponent(work.id)}`;
+const cutPath = work => work.timelineImport?.projectId ? `${filmPath(work)}/cut/${encodeURIComponent(work.timelineImport.projectId)}` : null;
 
 // Only the featured project needs a body. The rest of the library stays on
 // paged summaries, even when a screenplay has hundreds of shots.
@@ -117,14 +118,14 @@ function FilmCard({ work, search, thread }) {
   const meta = [
     film?.text,
     film && formatDurationSec(film.runtimeSec),
-    KIND_LABELS[work.kind],
-    plural(work.wordCount, 'word'),
+    work.timelineImport ? 'Independent cut · Local only' : KIND_LABELS[work.kind],
+    !work.timelineImport && plural(work.wordCount, 'word'),
     formatDateShort(work.updatedAt),
     plural(work.draftCount, 'version'),
   ].filter(Boolean).join(' · ');
   return (
     <ProjectCard
-      to={path}
+      to={cutPath(work) || path}
       linkProps={{ state }}
       title={work.title}
       cover={film?.picture
@@ -139,7 +140,7 @@ function FilmCard({ work, search, thread }) {
       meta={meta}
       pill={<span className="film-status px-2 py-0.5" data-status={work.status}>{STATUS_LABELS[work.status] || 'Unspecified'}</span>}
       menu={[
-        { id: 'script', label: 'Edit script', icon: PencilLine, to: path + '/script', state },
+        work.timelineImport ? { id: 'cut', label: 'Edit cut', icon: PencilLine, to: cutPath(work), state } : { id: 'script', label: 'Edit script', icon: PencilLine, to: path + '/script', state },
         isHttpUrl(work.releaseUrl) && { id: 'watch', label: 'Watch', icon: ExternalLink, href: work.releaseUrl, external: true },
       ].filter(Boolean)}
     >
@@ -171,7 +172,7 @@ export default function FilmLibrary() {
   const changeTerm = value => { setTerm(value); schedule(() => updateParams({ q: value.trim() }, { replace: true }), 220); };
   const empty = library.loaded && !library.items.length && !library.error;
   const initial = !term && !q && kind === 'screenplay' && sort === 'recent' && statusKey === 'in-progress';
-  const feature = initial && (library.items.find(item => item.id === last?.work) || library.items[0]);
+  const feature = initial && (library.items.find(item => item.id === last?.work && !item.timelineImport) || library.items.find(item => !item.timelineImport));
   return <div className="film-library mx-auto max-w-7xl">
     {feature && <FeaturedFilm key={feature.id} work={feature} resume={last?.work === feature.id ? last : null} search={search} />}
     <LibraryToolbar searchLabel="Search projects" placeholder="Search titles and scripts" query={term} onQueryChange={value => {

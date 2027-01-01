@@ -14,6 +14,7 @@
  * from here, so importing it back would close a load-order cycle.
  */
 
+import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js';
 import { existsSync } from 'node:fs';
 import { sha256File, rmGuarded } from '../../lib/fileUtils.js';
 import { deleteSyncBaseHash, withBaseHashFlushBatch } from '../../lib/conflictJournal.js';
@@ -33,12 +34,13 @@ const store = () => writersRoomStore();
 
 /** One work's manifest including a tombstone (for the LWW compare + the push). */
 export async function getWorkForSync(id) {
+  if (isTimelineImportWorkId(id)) return null;
   return store().readWork(id, { includeDeleted: true });
 }
 
 /** Work ids — live only by default, or all (incl. tombstones) when asked. */
 export async function listWorkIdsForSync(options = {}) {
-  return store().listWorkIds(options);
+  return (await store().listWorkIds(options)).filter(id => !isTimelineImportWorkId(id));
 }
 
 /**
@@ -50,7 +52,7 @@ export async function listWorkIdsForSync(options = {}) {
 export async function listWorksForSync() {
   const works = await store().listWorkHeaders();
   return works
-    .filter((w) => w && typeof w.id === 'string')
+    .filter((w) => w && typeof w.id === 'string' && !isTimelineImportWorkId(w.id))
     .map((w) => ({ id: w.id, updatedAt: w.updatedAt }));
 }
 

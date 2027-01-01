@@ -580,6 +580,10 @@ export const listTimelineProjects = ({ view, ...options } = {}) => request(
   view ? `/video-timeline/projects?view=${encodeURIComponent(view)}` : '/video-timeline/projects',
   options,
 );
+export const previewTimelineFilmAdoption = (id, options) => request(`/video-timeline/projects/${encodeURIComponent(id)}/film-adoption`, options);
+export const adoptTimelineAsFilm = (id, revision, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/film-adoption`, {
+  ...options, method: 'POST', body: JSON.stringify({ revision }),
+});
 export const getTimelineProject = (id, options) => request(`/video-timeline/projects/${encodeURIComponent(id)}`, options);
 export const createTimelineProject = (name, options = {}) => request('/video-timeline/projects', {
   method: 'POST',

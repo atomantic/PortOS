@@ -319,6 +319,29 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
   return project;
 }
 
+// Adoption is a source-only write: preserve the raw authored lanes (including
+// compatibility fields), timestamps other than updatedAt, and all asset IDs.
+export const adoptionRevision = project => sha256Text(JSON.stringify(project));
+export function adoptProjectOwner(id, revision, prepareOwner) {
+  return queueProjectWrite(() => withBackupAssetPublication(async () => {
+    const projects = await loadRawProjects();
+    const index = projects.findIndex(project => project.id === id);
+    if (index < 0) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
+    const raw = projects[index];
+    const project = normalizeProject(raw);
+    if (project.source?.adoptedTimeline) return prepareOwner(project);
+    if (project.source || adoptionRevision(project) !== revision || activeTimelineJob(id) || deleting.has(id)) {
+      throw new ServerError('The timeline changed or is rendering. Review the migration again.', { status: 409, code: 'CONFLICT' });
+    }
+    const source = timelineSourceSchema.parse(await prepareOwner(project));
+    projects[index] = { ...raw, source, updatedAt: new Date().toISOString() };
+    await saveProjects(projects);
+    modelLifecycleEvents.emit('video-timeline:changed', { id, updatedAt: projects[index].updatedAt });
+    announceFilmCuts(projects[index]);
+    return source;
+  }));
+}
+
 export const keepProjectRender = (id, historyId, keep) => queueProjectWrite(async () => {
   const projects = await loadRawProjects();
   const project = projects.find(item => item.id === id);

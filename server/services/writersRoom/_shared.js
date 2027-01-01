@@ -74,7 +74,7 @@ export const WORK_SUMMARY_FIELDS = [
 ];
 
 // Manifest keys a summary row carries beyond WORK_SUMMARY_FIELDS, copied only when set.
-export const WORK_SUMMARY_OPTIONAL_FIELDS = ['releaseUrl', 'posterFile'];
+export const WORK_SUMMARY_OPTIONAL_FIELDS = ['releaseUrl', 'posterFile', 'timelineImport'];
 
 // `film` is the active screenplay draft's progress summary; absent until that draft is next saved.
 export function summarizeWork(work, draftCount, wordCount, film) {
