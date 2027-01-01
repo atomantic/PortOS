@@ -30,7 +30,7 @@ async function resolveLocalWriter({ resolveEffectiveModel }) {
     const effective = resolveEffectiveModel(provider, model);
     if (isLocalOnlyModel(provider, effective)) return { provider, model: effective, effort: effort || undefined };
   }
-  throw new ServerError(`This commission has no AI model of its own, so its sketches stay on a local model, and none is set up. Choose an AI model on the commission, or enable a local API provider in ${PROVIDERS_PAGE_BREADCRUMB}.`,
+  throw new ServerError(`This commission has no AI model of its own, so its prompts are written by a local model, and none is set up. Choose an AI model on the commission, or enable a local API provider in ${PROVIDERS_PAGE_BREADCRUMB}.`,
     { status: 409, code: NO_LOCAL_WRITER });
 }
 
@@ -52,7 +52,7 @@ export async function resolveSketchWriter(assignment) {
   const { provider, selectedModel } = await promptRunner.resolveProviderAndModel({ providerId: assignment.providerId, model: assignment.model || undefined });
   promptRunner.assertProvider(provider, { message: 'Choose an AI model to write the sketches.', status: 400, code: 'SKETCH_WRITER' });
   if (!isAuthoringOneShotProvider(provider) && !isMoaProvider(provider)) {
-    throw new ServerError(`${provider.name || provider.id} cannot write without tools, so it cannot make sketches on a schedule. Choose an API provider, or a CLI that can run without tools, for this commission.`,
+    throw new ServerError(`${provider.name || provider.id} cannot write without tools, so it cannot run this commission on a schedule. Choose an API provider, or a CLI that can run without tools, for this commission.`,
       { status: 400, code: 'SKETCH_WRITER' });
   }
   return { provider, model: selectedModel, effort: assignment.effort || undefined };

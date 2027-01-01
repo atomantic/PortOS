@@ -64,13 +64,13 @@ router.get('/music-mood', asyncHandler(async (req, res) => {
 
 router.get('/:id', asyncHandler(async (req, res) => {
   const rec = await svc.getCommission(req.params.id).catch((err) => { throw mapServiceError(err); });
-  res.json(rec);
+  res.json(await svc.withNextRunProblem(rec));
 }));
 
 router.patch('/:id', asyncHandler(async (req, res) => {
   const body = validateRequest(creativeCommissionUpdateSchema, req.body ?? {});
   const rec = await svc.updateCommission(req.params.id, body).catch((err) => { throw mapServiceError(err); });
-  res.json(rec);
+  res.json(await svc.withNextRunProblem(rec));
 }));
 
 // Fire a commission immediately, outside its schedule ("Run Now" — the test

@@ -34,6 +34,7 @@ vi.mock('../services/sharing/buckets.js', () => ({ listBuckets: effects.listBuck
 vi.mock('../services/creativeCommissions/store.js', () => ({
   ERR_NOT_FOUND: 'NOT_FOUND', ERR_VALIDATION: 'VALIDATION_ERROR',
   listCommissions: effects.listCommissions, getCommission: effects.getCommission,
+  withNextRunProblem: async (rec) => rec,
 }));
 vi.mock('../services/creativeSketches/sketchWriter.js', () => ({ describeLocalWriter: effects.describeLocalWriter }));
 vi.mock('../services/review.js', () => ({ reviewEvents: { emit: vi.fn() } }));
