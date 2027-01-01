@@ -53,6 +53,7 @@ const SHIPPED_REFRESHABLE = [
   'splash', 'opencode-splash', 'opencode-splash-tui', 'opencode-splash-glimmer-companion-tui', 'claude-splash',
   'opencode-inkling-splash-tui', 'opencode-qwen4-splash-tui', 'opencode-glimmer-ollama-tui',
   'mkserve', 'opencode-mkserve', 'opencode-mkserve-tui',
+  'omlx', 'opencode-omlx', 'opencode-omlx-tui',
   'llama-server',
 ];
 const SHIPPED_NOT_REFRESHABLE = [

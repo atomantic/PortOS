@@ -140,6 +140,14 @@ describe('buildOpencodeConfig', () => {
     expect(models.custom.limit).toBeUndefined();
   });
 
+  it('declares the context of reviewed oMLX models and keeps a saved limit', () => {
+    const limits = (envVars = {}) => JSON.parse(buildOpencodeEnvVars({ command: 'opencode', omlxBacked: true, models: ['ajax-9b-4bit', 'custom'], envVars }, 'ajax-9b-4bit')
+      .OPENCODE_CONFIG_CONTENT).provider.omlx.models['ajax-9b-4bit'].limit;
+    expect(limits()).toEqual({ context: 262144, output: 32768 });
+    expect(limits({ OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider: { omlx: { models: { 'ajax-9b-4bit': { limit: { context: 50000 } } } } } }) }))
+      .toEqual({ context: 50000, output: 32768 });
+  });
+
   it('sizes default Splash output to a small pin but preserves an explicit output setting', () => {
     const model = 'qwen4-35b-a3b';
     const provider = { command: 'opencode', splashBacked: true, defaultModel: model,

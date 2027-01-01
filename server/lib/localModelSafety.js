@@ -54,10 +54,13 @@ const REVIEWED_SECURITY_MODELS = Object.freeze({
   },
 });
 
+// Refusals were removed from these weights, though neither the name nor the tags say so.
+const UNMARKED_REDUCED_SAFEGUARDS = new Set(['pewdsiepie/ajax-9b-mlx-4bit', 'pewdsiepie/ajax-9b-mlx-8bit']);
+
 export function localModelSafety(repository, tags = []) {
   const repo = String(repository || '').replace(/^(?:https:\/\/huggingface\.co\/|hf\.co\/)/, '').split(/[@:]/)[0];
   const publisher = repo.includes('/') ? repo.split('/')[0].toLowerCase() : null;
-  const reducedSafeguards = /uncensored|abliterat|obliterat|heretic|unbound/i.test(`${repo} ${tags.join(' ')}`);
+  const reducedSafeguards = UNMARKED_REDUCED_SAFEGUARDS.has(repo.toLowerCase()) || /uncensored|abliterat|obliterat|heretic|unbound/i.test(`${repo} ${tags.join(' ')}`);
   const review = REVIEWED_SECURITY_MODELS[repo] || null;
   return {
     reducedSafeguards,

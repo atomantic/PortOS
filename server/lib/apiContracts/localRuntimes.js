@@ -7,7 +7,7 @@
  */
 
 import {
-  localLlmLlamaServerStartSchema, localLlmMtplxStartSchema, localLlmSlotstreamStartSchema,
+  localLlmLlamaServerStartSchema, localLlmMtplxStartSchema, localLlmOmlxModelSchema, localLlmSlotstreamStartSchema,
   managedInklingActionSchema, managedInklingCancelSchema, mkserveInstallSchema,
 } from '../mediaValidation.js';
 import { localRuntimeStatusResponse } from './responseSchemas.js';
@@ -74,5 +74,27 @@ export const LOCAL_RUNTIME_API_CONTRACTS = {
   ...bundleRuntime('/api/local-llm/splash', 'Splash'),
   ...bundleRuntime('/api/local-llm/splash-companion', 'Splash Glimmer companion', { upgrade: false, uninstall: false }),
   ...bundleRuntime('/api/local-llm/omlx', 'oMLX'),
+  '/api/local-llm/omlx/models/download': {
+    post: {
+      ...summarized('Download a reviewed oMLX model', 'Result once the model is ready or cancelled; progress streams on omlx:download', {
+        errors: { ...validationFailure('Unknown model'), ...conflict('A model download or removal is already running') },
+      }),
+      requestBody: jsonBody(localLlmOmlxModelSchema, { io: 'input' }),
+    },
+  },
+  '/api/local-llm/omlx/models/download/cancel': {
+    post: {
+      ...summarized('Cancel an oMLX model download', 'Whether that download was running; its partial files are kept', { errors: validationFailure('Unknown model') }),
+      requestBody: jsonBody(localLlmOmlxModelSchema, { io: 'input' }),
+    },
+  },
+  '/api/local-llm/omlx/models/remove': {
+    post: {
+      ...summarized('Remove a downloaded oMLX model', 'Removal result', {
+        errors: { ...validationFailure('Unknown model'), ...conflict('oMLX is running or the model is downloading') },
+      }),
+      requestBody: jsonBody(localLlmOmlxModelSchema, { io: 'input' }),
+    },
+  },
   ...bundleRuntime('/api/local-llm/mkserve', 'mkserve', { installSchema: mkserveInstallSchema }),
 };

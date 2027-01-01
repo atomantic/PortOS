@@ -614,7 +614,7 @@ function SplashModelPicker({ status, busy, onSave, localModels }) {
   );
 }
 
-export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInProgress, onAction, onRefresh, onSaveContext, onSaveCacheDisk, onSaveModel, localModels = [] }) {
+export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInProgress, onAction, onRefresh, onSaveContext, onSaveCacheDisk, onSaveModel, localModels = [], children }) {
   const { id, label, copy: { requirement, download, model, provider } } = descriptor;
   const operation = status?.operation;
   const cancellable = ['install', 'upgrade', 'repair'].includes(operation?.action);
@@ -676,6 +676,7 @@ export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInPro
           {status.requestedCacheDiskGib != null && <SplashCacheDiskPicker status={status} busy={busy} onSave={onSaveCacheDisk} />}
         </div>
       )}
+      {children}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <details className="min-w-0 text-xs text-port-text-muted">
           <summary className="cursor-pointer content-center min-h-8 pointer-coarse:min-h-11">{companion ? 'Companion Splash instance setup' : 'Requirements and provider setup'}</summary>

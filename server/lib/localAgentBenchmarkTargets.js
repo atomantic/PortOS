@@ -6,6 +6,7 @@
  */
 
 import { MKSERVE_MODEL } from './mkserveRuntime.js';
+import { omlxModelById } from './omlxModels.js';
 import { SPLASH_MODEL, splashModelById } from './splashRuntime.js';
 
 export const LOCAL_TUI_AGENT_BENCHMARK_TARGETS = Object.freeze({
@@ -41,6 +42,22 @@ export const LOCAL_TUI_AGENT_BENCHMARK_TARGETS = Object.freeze({
     modelId: splashModelById('muse-glimmer-1.5-30b').id,
     aliases: Object.freeze([]),
     runtime: 'splash',
+    pinModel: true,
+  }),
+  'omlx-ajax-4bit': Object.freeze({
+    providerId: 'opencode-omlx-tui',
+    command: 'opencode',
+    modelId: omlxModelById('ajax-9b-4bit').id,
+    aliases: Object.freeze([]),
+    runtime: 'omlx',
+    pinModel: true,
+  }),
+  'omlx-ajax-8bit': Object.freeze({
+    providerId: 'opencode-omlx-tui',
+    command: 'opencode',
+    modelId: omlxModelById('ajax-9b-8bit').id,
+    aliases: Object.freeze([]),
+    runtime: 'omlx',
     pinModel: true,
   }),
   mkserve: Object.freeze({

@@ -110,14 +110,14 @@ describe('provider sample generator', () => {
       'opencode-mtplx', 'opencode-mtplx-tui', 'opencode-llama-tui',
       'opencode-vllm', 'opencode-vllm-tui', 'opencode-sglang', 'opencode-sglang-tui',
       'claude-sglang', 'claude-sglang-tui', 'opencode-splash', 'opencode-splash-tui', 'opencode-splash-glimmer-companion-tui',
-      'opencode-inkling-splash-tui', 'opencode-qwen4-splash-tui', 'opencode-glimmer-ollama-tui', 'opencode-mkserve', 'opencode-mkserve-tui', 'claude-splash',
+      'opencode-inkling-splash-tui', 'opencode-qwen4-splash-tui', 'opencode-glimmer-ollama-tui', 'opencode-mkserve', 'opencode-mkserve-tui', 'opencode-omlx', 'opencode-omlx-tui', 'claude-splash',
       'orcarouter', 'opencode-orcarouter', 'openrouter', 'opencode-openrouter', 'opencode-openrouter-tui',
       'nvidia-nim', 'opencode-nvidia-nim', 'opencode-nvidia-nim-tui', 'atlara', 'opencode-atlara', 'opencode-atlara-tui', 'opencode-orcarouter-tui',
       'opencode-zen', 'opencode-zen-cli', 'opencode-zen-tui',
       'codex', 'codex-tui', 'codex-ollama', 'codex-lmstudio',
       'claude-code-tui', 'claude-code-tui-bedrock',
       'antigravity-tui', 'antigravity-cli',
-      'cerebras', 'lmstudio', 'ollama', 'mtplx', 'mkserve', 'splash', 'slotstream', 'llama-server',
+      'cerebras', 'lmstudio', 'ollama', 'mtplx', 'mkserve', 'omlx', 'splash', 'slotstream', 'llama-server',
       'grok', 'grok-cli', 'grok-tui', 'kimi-cli', 'kimi-tui', 'cursor-cli', 'cursor-tui',
     ];
     expect([...PROVIDER_ORDER].sort()).toEqual([...SHIPPED_IDS].sort());

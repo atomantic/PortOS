@@ -12,6 +12,7 @@ import { PORTS } from '../lib/ports.js';
 import { isPortInUse } from '../lib/platform.js';
 import { usesInstallSidecars, ISOLATED_SIDECARS_REASON } from '../lib/runtimeEnv.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { listOmlxModels, writeOmlxModelSettings } from './omlxModelManager.js';
 import { clearJlistCache, execPm2, getAppStatusStrict } from './pm2.js';
 import {
   installPinnedOmlx, listOmlxReleaseDirectories, omlxData, omlxExecutable, omlxRelease,
@@ -93,7 +94,7 @@ export async function getOmlxRuntimeStatus({ includeLogs = false } = {}) {
     canUninstall: Boolean(!operation && nameAvailable && !occupied && (version || (await listOmlxReleaseDirectories()).length)),
     canInstall: nameAvailable, canStart: nameAvailable,
     managed, installing: operation === 'install',
-    operation, endpoint: `${ENDPOINT}/v1`,
+    operation, endpoint: `${ENDPOINT}/v1`, models: await listOmlxModels(),
     state, recentLogs: includeLogs ? await daemon.recentLogs(status) : [],
     ...(state === 'error' ? { reason: 'oMLX exited unexpectedly. Check the recent logs, then use Start to retry or Install to repair.' } : {}),
   };
@@ -131,6 +132,7 @@ export function startOmlxServer() {
       const state = omlxData();
       await mkdir(join(state, 'models'), { recursive: true, mode: 0o700 });
       await mkdir(join(state, 'paged-cache'), { recursive: true, mode: 0o700 });
+      await writeOmlxModelSettings();
       await publishLocalServerKey('omlx', await closeToWebPages(state));
       await daemon.launch(omlxLaunchArgs(version), { killTimeoutMs: 15_000, force: true });
     }
@@ -140,6 +142,15 @@ export function startOmlxServer() {
       timedOut: () => fail('oMLX did not answer its readiness check.', 504),
     });
     return { endpoint: `${ENDPOINT}/v1`, online: true };
+  });
+}
+
+/** Run `work` while no managed oMLX process can have model files open. */
+export function withStoppedOmlx(work) {
+  return perform('change-model', async () => {
+    const status = await daemon.requireStatus(await readInstalledOmlxVersion());
+    if (status.owned && status.active) throw fail('Stop oMLX before changing its model files.');
+    return work();
   });
 }
 

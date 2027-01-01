@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -46,7 +46,8 @@ vi.mock('./omlxManagedRuntime.js', () => ({
 
 import { composeProviderEnv } from '../lib/cliChildEnv.js';
 import { localServerKeyForUrl } from '../lib/localServerKeys.js';
-import { getOmlxRuntimeStatus, installOmlxRuntime, probeOmlxEndpoint, startOmlxServer, stopOmlxServer, uninstallOmlxRuntime } from './omlxServerManager.js';
+import { omlxModelById } from '../lib/omlxModels.js';
+import { getOmlxRuntimeStatus, installOmlxRuntime, probeOmlxEndpoint, startOmlxServer, stopOmlxServer, uninstallOmlxRuntime, withStoppedOmlx } from './omlxServerManager.js';
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -157,6 +158,28 @@ describe('oMLX settings at start', () => {
     const chosen = { server: { cors_origins: ['http://127.0.0.1:3000'] }, auth: { api_key: 'operator-key', allow_unauthenticated_inference: false, skip_api_key_verification: false } };
     expect(await startWith(JSON.stringify(chosen))).toEqual(chosen);
     expect(localServerKeyForUrl('http://127.0.0.1:8003/v1')).toBe('operator-key');
+  });
+
+  it('tells oMLX about the adapter of a downloaded model before it launches', async () => {
+    const reviewed = omlxModelById('ajax-9b-8bit');
+    const model = join(mocks.state, 'models', reviewed.id);
+    await mkdir(join(model, 'ajax-adapter'), { recursive: true });
+    for (const file of ['config.json', 'model.safetensors', 'mtp.safetensors', 'ajax-adapter/adapter_config.json', 'ajax-adapter/adapters.safetensors']) await writeFile(join(model, file), 'x');
+    await writeFile(join(model, '.portos-model.json'), JSON.stringify({ repo: reviewed.repo, revision: reviewed.revision, files: ['model.safetensors'] }));
+    mocks.daemon.launch.mockImplementation(async () => {
+      const { models } = JSON.parse(await readFile(join(mocks.state, 'model_settings.json'), 'utf8'));
+      expect(models).toEqual({ 'ajax-9b-8bit': { mtp_enabled: true, lora_adapter: join(model, 'ajax-adapter') } });
+    });
+    await startWith();
+    expect(mocks.daemon.launch).toHaveBeenCalledOnce();
+  });
+
+  it('runs a model removal only while its server is stopped', async () => {
+    const work = vi.fn(async () => 'removed');
+    mocks.daemon.requireStatus.mockResolvedValueOnce({ active: true, owned: true });
+    await expect(withStoppedOmlx(work)).rejects.toThrow('Stop oMLX before changing its model files.');
+    expect(work).not.toHaveBeenCalled();
+    await expect(withStoppedOmlx(work)).resolves.toBe('removed');
   });
 
   it('does not start over a settings file it cannot read', async () => {

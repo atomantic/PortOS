@@ -17,6 +17,7 @@ const CACHED_MODEL_PROBES = {
       .then((version) => version ? readPreparedSplashModels(version) : null)
       .catch(() => null);
   },
+  omlx: async () => (await import('./omlxModelManager.js')).installedOmlxModelIds().catch(() => null),
 };
 
 /**

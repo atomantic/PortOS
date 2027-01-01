@@ -6,7 +6,7 @@ import { validateRequest } from '../lib/validateRequest.js'
 import {
   localLlmLlamaAutoStartSchema, localLlmLlamaServerStartSchema, localLlmMtplxStartSchema, localLlmSlotstreamStartSchema,
   managedInklingActionSchema, managedInklingCancelSchema, mkserveInstallSchema, splashContextSchema, splashCacheDiskSchema, splashModelSchema, localLlmSpecModelDownloadSchema,
-  localLlmMtplxSearchSchema, localLlmMtplxPullSchema, localLlmMtplxRemoveSchema, localLlmSlotstreamDownloadSchema, localLlmSlotstreamRemoveSchema,
+  localLlmMtplxSearchSchema, localLlmMtplxPullSchema, localLlmMtplxRemoveSchema, localLlmOmlxModelSchema, localLlmSlotstreamDownloadSchema, localLlmSlotstreamRemoveSchema,
 } from '../lib/mediaValidation.js'
 import {
   getLlamaServerStatus,
@@ -24,6 +24,7 @@ import { getSplashRuntimeStatus } from '../services/splashRuntimeStatus.js'
 import { getSplashBundleOperation, getSplashSlots, saveSplashSlot, removeSplashSlot, prepareSplashSlot, startSplashSlot, stopSplashSlot, getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, installSplashRuntime, upgradeSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, startSplashServer, stopSplashServer, uninstallSplashRuntime } from '../services/splashServerManager.js'
 import { getMkserveRuntimeStatus, installMkserve, startMkserveServer, stopMkserveServer, uninstallMkserve } from '../services/mkserveRuntimeManager.js'
 import { getSlotstreamServerStatus, startSlotstreamServer, stopSlotstreamServer, installSlotstream, uninstallSlotstream, waitForSlotstreamReady } from '../services/slotstreamServerManager.js'
+import { cancelOmlxModelDownload, downloadOmlxModel, removeOmlxModel } from '../services/omlxModelManager.js'
 import { cancelSlotstreamModelDownload, downloadSlotstreamModel, removeSlotstreamModel } from '../services/slotstreamModelManager.js'
 import { searchMtplxCatalog, pullMtplxModel, cancelMtplxModelPull, removeMtplxModel } from '../services/mtplxModelManager.js'
 import { saveProcessList } from '../services/pm2.js'
@@ -464,6 +465,33 @@ router.post('/omlx/cancel', bundleCancelRoute('omlx'))
 router.post('/omlx/start', bundleActionRoute('omlx', 'start'))
 router.post('/omlx/stop', bundleActionRoute('omlx', 'stop'))
 router.post('/omlx/uninstall', bundleActionRoute('omlx', 'uninstall'))
+
+// The transfer outlives the request, so `omlx:download` frames drive the progress bar. Starting oMLX never downloads.
+router.post('/omlx/models/download', asyncHandler(async (req, res) => {
+  const { model } = validateRequest(localLlmOmlxModelSchema, req.body)
+  const io = req.app.get('io')
+  const result = await downloadOmlxModel({ model, onProgress: (frame) => emitToOperatorsOn(io, 'omlx:download', frame) })
+  if (result.cancelled) return res.json({ status: 'canceled', canceled: true, model })
+  if (!result.success) {
+    throw new ServerError(result.error, { status: result.status, code: result.code || 'OMLX_DOWNLOAD_FAILED' })
+  }
+  resetProviderReadinessCache()
+  res.json(result)
+  refreshRuntimeModels(req, 'omlx')
+}))
+
+router.post('/omlx/models/download/cancel', asyncHandler(async (req, res) => {
+  const { model } = validateRequest(localLlmOmlxModelSchema, req.body)
+  res.json({ success: true, cancelled: cancelOmlxModelDownload({ model }) })
+}))
+
+router.post('/omlx/models/remove', asyncHandler(async (req, res) => {
+  const { model } = validateRequest(localLlmOmlxModelSchema, req.body)
+  const result = await removeOmlxModel({ model })
+  resetProviderReadinessCache()
+  res.json(result)
+  refreshRuntimeModels(req, 'omlx')
+}))
 
 router.get('/mkserve/status', statusRoute('mkserve'))
 router.post('/mkserve/install', bundleActionRoute('mkserve', 'install'))

@@ -1,13 +1,14 @@
 /** Resolve eligible configured local coding presets and their effective harness settings. */
 
 import { LOCAL_TUI_AGENT_BENCHMARK_TARGETS } from '../lib/localAgentBenchmarkTargets.js';
+import { localServerKeyForUrl } from '../lib/localServerKeys.js';
 import { PORTS } from '../lib/ports.js';
 import { OPENCODE_LOCAL_BASE_PROVIDERS } from '../lib/opencodeLocalProviders.js';
 import { bareLocalModelId, isClaudeCommand, isOpencodeCommand, localRuntimeNamespace, parseOpencodeConfigContent, resolveCliEffort } from '../lib/provider/providerModels.js';
 import { pinnedHttpRequest } from '../lib/pinnedHttpRequest.js';
 import { listProviders, listSelectableProviders } from './provider/providers.js';
 
-const supported = new Set(['splash', 'mtplx', 'ollama', 'llama', 'mkserve']);
+const supported = new Set(['splash', 'mtplx', 'ollama', 'llama', 'mkserve', 'omlx']);
 const validModel = (model) => typeof model === 'string' && /^[a-zA-Z0-9][\w./:@+-]{0,199}$/.test(model) && !/[:/-]cloud(?:$|[:/])/i.test(model);
 const modelId = (entry) => typeof entry === 'string' ? entry : entry?.id;
 
@@ -91,9 +92,11 @@ export async function resolveCodingTrialCandidates(ids) {
 // before Ollama receives fixture prompts, including through the Claude API.
 export async function verifyCodingTrialModel({ endpoint, runtime, model }, fetcher = pinnedHttpRequest) {
   const ollama = runtime === 'ollama';
+  const key = localServerKeyForUrl(endpoint);
   try {
     const response = await fetcher(`${endpoint}${ollama ? '/api/show' : '/v1/models'}`, {
       ...(ollama ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) } : {}),
+      ...(key ? { headers: { Authorization: `Bearer ${key}` } } : {}),
     }, 5_000);
     if (!response.ok) {
       await response.body?.cancel();
