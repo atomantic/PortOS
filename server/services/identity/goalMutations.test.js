@@ -18,13 +18,15 @@ vi.mock('../../lib/fileUtils.js', () => ({
     return { ok: true, value };
   },
   readJSONFile: async () => structuredClone(h.document),
-  atomicWrite: vi.fn(async (_path, value) => { h.document = structuredClone(value); })
+  // Only the goals document is stored; the other files a goals write keeps are not under test.
+  atomicWrite: vi.fn(async (path, value) => { if (path.endsWith('goals.json')) h.document = structuredClone(value); })
 }));
 vi.mock('../mortalLoomStore.js', () => ({
   mlGetProfileIfEnabled: async () => null,
   isMortalLoomEnabled: async () => h.mirror !== null,
   mlArrayIfEnabled: async () => structuredClone(h.mirror),
-  mlApplyGoalChanges: vi.fn(async (_before, goals) => { h.mirror = structuredClone(goals); })
+  mlApplyGoalChanges: vi.fn(async (_before, goals) => { h.mirror = structuredClone(goals); }),
+  mlStorePath: async () => 'scratch-store'
 }));
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'instance-a', UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../askConversations.js', () => ({ eraseSourceIds: async () => 0 }));
