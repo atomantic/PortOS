@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Minus, RefreshCw, TrendingDown, TrendingUp } from '../icons';
+import useMounted from '../../hooks/useMounted.js';
 import { getPortosMetrics } from '../../services/apiSystem.js';
 import { formatCount, formatPercent, timeAgo } from '../../lib/formatters';
 import ListLoadError from '../ui/ListLoadError';
@@ -8,6 +9,13 @@ import PortosMetricsOutputs from './PortosMetricsOutputs';
 import StitchReportingCard from './StitchReportingCard';
 import PostFunnel from '../meatspace/post/PostFunnel';
 import { WORKSPACES } from '../../../../server/lib/ui/copyGlossary.js';
+import {
+  formatBenchmarkMetadata,
+  formatDomainLabel,
+  formatDrillLabel,
+  formatPartialNotice,
+  formatUnavailableNotice,
+} from './portosMetricsFormatters';
 
 const pct = (value) => formatPercent(value, { decimals: 0 });
 const isFiniteNumber = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -20,20 +28,12 @@ const formatReviewSampleHint = (sample) => {
   return `${formatCount(sample.reviewsTaken)} rev`;
 };
 
-const formatPartialDetail = (section, defaultReason) => {
-  const reason = section?.reason || defaultReason;
-  if (isFiniteNumber(section?.unreconstructableCount) && section.unreconstructableCount > 0) {
-    return `${reason} · ${formatCount(section.unreconstructableCount)} unreconstructable`;
-  }
-  return reason;
-};
-
 function Stat({ label, value, hint }) {
   return (
     <div className="rounded-lg border border-port-border bg-port-card px-3 py-2 min-w-0">
-      <div className="text-xs text-gray-400">{label}</div>
-      <div className="text-xl font-semibold text-white">{value}</div>
-      {hint && <div className="text-xs text-gray-500 truncate">{hint}</div>}
+      <div className="text-xs text-port-text-muted">{label}</div>
+      <div className="text-xl font-semibold text-port-text">{value}</div>
+      {hint && <div className="text-xs text-port-text-muted truncate">{hint}</div>}
     </div>
   );
 }
@@ -41,17 +41,17 @@ function Stat({ label, value, hint }) {
 function Section({ title, children }) {
   return (
     <section className="space-y-2">
-      <h3 className="text-sm font-medium text-gray-300">{title}</h3>
+      <h3 className="text-sm font-medium text-port-text">{title}</h3>
       {children}
     </section>
   );
 }
 
 function Change({ value }) {
-  if (value == null) return <span className="text-gray-500">—</span>;
+  if (value == null) return <span className="text-port-text-muted">—</span>;
   if (value > 0) return <span className="inline-flex items-center gap-1 text-port-success"><TrendingUp size={14} aria-hidden="true" />+{value}</span>;
   if (value < 0) return <span className="inline-flex items-center gap-1 text-port-error"><TrendingDown size={14} aria-hidden="true" />{value}</span>;
-  return <span className="inline-flex items-center gap-1 text-gray-400"><Minus size={14} aria-hidden="true" />0</span>;
+  return <span className="inline-flex items-center gap-1 text-port-text-muted"><Minus size={14} aria-hidden="true" />0</span>;
 }
 
 // One cell per local day: filled when POST was used, so missed days read at a glance.
@@ -139,7 +139,7 @@ function DrillDifficulty({ drills, difficulty }) {
               const ladder = drillLadderLookup(difficulty, entry.drill);
               return (
                 <li key={entry.drill} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
-                  <span className="min-w-0 truncate text-port-text">{entry.drill}</span>
+                  <span className="min-w-0 truncate text-port-text">{formatDrillLabel(entry.drill)}</span>
                   <span className="flex items-center gap-3 shrink-0">
                     {ladder && (
                       <span className="text-xs text-port-text-muted">{formatLadderLevel(ladder)}</span>
@@ -159,7 +159,7 @@ function DrillDifficulty({ drills, difficulty }) {
             {ladderRows.map(([name, ladder]) => (
               <Stat
                 key={name}
-                label={name}
+                label={formatDrillLabel(name)}
                 value={
                   ladder.status === 'disabled'
                     ? 'Disabled'
@@ -184,6 +184,7 @@ function RecallHorizons({ recallHorizons }) {
   const { skills, learn, memory } = recallHorizons;
   const skillsReadable = skills?.status === 'ok' || skills?.status === 'partial';
   const learnReadable = learn?.status === 'ok' || learn?.status === 'partial';
+  const memoryReadable = memory?.status === 'ok' || memory?.status === 'partial';
   const learnStateParts = learnReadable
     ? [
       isFiniteNumber(learn.totalCards) ? `Total ${formatCount(learn.totalCards)}` : null,
@@ -202,13 +203,22 @@ function RecallHorizons({ recallHorizons }) {
           <p className="text-sm text-port-text-muted">Skill recall horizons: Disabled in {WORKSPACES.brainTraining.label} config.</p>
         ) : skills?.status === 'unavailable' ? (
           <p className="text-sm text-port-warning" role="status">
-            Skill review schedule could not be read ({skills.reason}). This is not zero retention.
+            {formatUnavailableNotice({
+              subject: 'Skill review schedule',
+              reason: skills.reason,
+              reassurance: 'This is not zero retention.',
+            })}
           </p>
         ) : skillsReadable ? (
           <div className="space-y-2">
             {skills.status === 'partial' && (
               <p className="text-sm text-port-warning" role="status">
-                Skill recall horizons are partial ({formatPartialDetail(skills, 'truncated-review-history')}).
+                {formatPartialNotice({
+                  subject: 'Skill recall horizons',
+                  section: skills,
+                  defaultReason: 'truncated-review-history',
+                  verb: 'are',
+                })}
               </p>
             )}
             <div className="flex flex-wrap gap-3 text-xs text-port-text-muted">
@@ -250,13 +260,22 @@ function RecallHorizons({ recallHorizons }) {
           <p className="text-sm text-port-text-muted">Learn recall horizons: Disabled in {WORKSPACES.brainTraining.label} config.</p>
         ) : learn?.status === 'unavailable' ? (
           <p className="text-sm text-port-warning" role="status">
-            Learn recall horizons could not be read ({learn.reason}). This is not zero progress.
+            {formatUnavailableNotice({
+              subject: 'Learn recall horizons',
+              reason: learn.reason,
+              reassurance: 'This is not zero progress.',
+            })}
           </p>
         ) : learnReadable ? (
           <div className="space-y-2">
             {learn.status === 'partial' && (
               <p className="text-sm text-port-warning" role="status">
-                Learn recall horizons are partial ({formatPartialDetail(learn, 'historical-state-partial')}).
+                {formatPartialNotice({
+                  subject: 'Learn recall horizons',
+                  section: learn,
+                  defaultReason: 'historical-state-partial',
+                  verb: 'are',
+                })}
               </p>
             )}
             {learnStateParts.length > 0 && (
@@ -283,19 +302,35 @@ function RecallHorizons({ recallHorizons }) {
         {memory?.status === 'disabled' ? (
           <p className="text-sm text-port-text-muted">Memory recall checks: Disabled in {WORKSPACES.brainTraining.label} config.</p>
         ) : memory?.status === 'unavailable' ? (
-          <p className="text-sm text-port-warning">
-            Memory recall checks could not be read ({memory.reason}). This is not zero retention.
+          <p className="text-sm text-port-warning" role="status">
+            {formatUnavailableNotice({
+              subject: 'Memory recall checks',
+              reason: memory.reason,
+              reassurance: 'This is not zero retention.',
+            })}
           </p>
-        ) : memory?.status === 'ok' ? (
-          <div className="grid grid-cols-2 gap-2">
-            {(memory.horizons || []).map((horizon) => (
-              <Stat
-                key={`memory-${horizon.windowDays}`}
-                label={`Memory recall (${horizon.windowDays}d)`}
-                value={pct(horizon.recallPct)}
-                hint={`${formatCount(horizon.reviews, { fallback: '0' })} checks`}
-              />
-            ))}
+        ) : memoryReadable ? (
+          <div className="space-y-2">
+            {memory.status === 'partial' && (
+              <p className="text-sm text-port-warning" role="status">
+                {formatPartialNotice({
+                  subject: 'Memory recall checks',
+                  section: memory,
+                  defaultReason: 'truncated-recall-history',
+                  verb: 'are',
+                })}
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              {(memory.horizons || []).map((horizon) => (
+                <Stat
+                  key={`memory-${horizon.windowDays}`}
+                  label={`Memory recall (${horizon.windowDays}d)`}
+                  value={pct(horizon.recallPct)}
+                  hint={`${formatCount(horizon.reviews, { fallback: '0' })} checks`}
+                />
+              ))}
+            </div>
           </div>
         ) : null}
       </div>
@@ -316,16 +351,16 @@ function BenchmarkTrend({ benchmark }) {
     return (
       <Section title="Benchmark trend">
         <p className="text-sm text-port-warning" role="status">
-          Benchmark trend could not be read ({benchmark.reason || 'benchmark-series-unavailable'}). This is not zero progress.
+          {formatUnavailableNotice({
+            subject: 'Benchmark trend',
+            reason: benchmark.reason || 'benchmark-series-unavailable',
+            reassurance: 'This is not zero progress.',
+          })}
         </p>
       </Section>
     );
   }
-  const protocolMeta = [
-    benchmark.protocolId,
-    benchmark.protocolVersion != null ? `v${benchmark.protocolVersion}` : null,
-    benchmark.scorerVersion,
-  ].filter(Boolean).join(' · ');
+  const protocolMeta = formatBenchmarkMetadata(benchmark);
   const domainEntries = benchmark.sessions > 0 && benchmark.byDomain && typeof benchmark.byDomain === 'object'
     ? Object.entries(benchmark.byDomain)
     : [];
@@ -342,7 +377,7 @@ function BenchmarkTrend({ benchmark }) {
         <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
           {domainEntries.map(([domain, stats]) => (
             <li key={domain} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
-              <span className="min-w-0 truncate text-port-text">{domain}</span>
+              <span className="min-w-0 truncate text-port-text">{formatDomainLabel(domain)}</span>
               <span className="flex items-center gap-3 shrink-0">
                 <span className="text-xs text-port-text-muted">
                   {formatCount(stats?.sessions, { fallback: '0' })} {stats?.sessions === 1 ? 'session' : 'sessions'}
@@ -388,7 +423,11 @@ function CrossDomainTransfer({ transfer }) {
     return (
       <Section title="Cross-domain transfer">
         <p className="text-sm text-port-warning" role="status">
-          Cross-domain transfer could not be read ({transfer.reason || 'benchmark-series-unavailable'}). This is not zero progress.
+          {formatUnavailableNotice({
+            subject: 'Cross-domain transfer',
+            reason: transfer.reason || 'benchmark-series-unavailable',
+            reassurance: 'This is not zero progress.',
+          })}
         </p>
       </Section>
     );
@@ -436,7 +475,15 @@ function PostMetrics({ post, daily, dailyStatus }) {
     return <p className="text-sm text-port-text-muted">{WORKSPACES.brainTraining.label} is turned off on this install, so it is not measured.</p>;
   }
   if (post.status !== 'ok') {
-    return <p className="text-sm text-port-warning" role="status">{WORKSPACES.brainTraining.label} history could not be read ({post.reason}). This is not zero activity.</p>;
+    return (
+      <p className="text-sm text-port-warning" role="status">
+        {formatUnavailableNotice({
+          subject: `${WORKSPACES.brainTraining.label} history`,
+          reason: post.reason,
+          reassurance: 'This is not zero activity.',
+        })}
+      </p>
+    );
   }
   const learning = post.learning;
   const memoryDisabled = learning?.memory?.status === 'disabled';
@@ -461,7 +508,11 @@ function PostMetrics({ post, daily, dailyStatus }) {
       </div>
       {dailyStatus?.status === 'unavailable' ? (
         <p className="text-sm text-port-warning" role="status">
-          Daily activity strip could not be read ({dailyStatus.reason || 'unknown'}). This is not zero activity.
+          {formatUnavailableNotice({
+            subject: 'Daily activity strip',
+            reason: dailyStatus.reason || 'unknown',
+            reassurance: 'This is not zero activity.',
+          })}
         </p>
       ) : (
         <DailyStrip daily={daily} />
@@ -471,7 +522,11 @@ function PostMetrics({ post, daily, dailyStatus }) {
         <>
           {configUnavailable && (
             <p className="text-sm text-port-warning" role="status">
-              {WORKSPACES.brainTraining.label} config could not be read ({learning.configStatus.reason || 'post-config-read-failed'}). Enabled/disabled drill states are unknown.
+              {formatUnavailableNotice({
+                subject: `${WORKSPACES.brainTraining.label} config`,
+                reason: learning.configStatus.reason || 'post-config-read-failed',
+                reassurance: 'Enabled/disabled drill states are unknown.',
+              })}
             </p>
           )}
           {learning.domains.length > 0 && (
@@ -479,7 +534,7 @@ function PostMetrics({ post, daily, dailyStatus }) {
               <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
                 {learning.domains.map((domain) => (
                   <li key={domain.domain} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                    <span className="min-w-0 truncate text-port-text capitalize">{domain.domain}</span>
+                    <span className="min-w-0 truncate text-port-text">{formatDomainLabel(domain.domain)}</span>
                     <span className="flex items-center gap-3 shrink-0">
                       <span className="text-port-text">{domain.recentScore ?? '—'}</span>
                       <Change value={domain.change} />
@@ -520,7 +575,11 @@ function PostMetrics({ post, daily, dailyStatus }) {
           )}
           {skillRetentionPartial && (
             <p className="text-sm text-port-warning" role="status">
-              Skill retention is partial ({formatPartialDetail(learning.skillRetention, 'truncated-review-history')}).
+              {formatPartialNotice({
+                subject: 'Skill retention',
+                section: learning.skillRetention,
+                defaultReason: 'truncated-review-history',
+              })}
             </p>
           )}
           <RecallHorizons recallHorizons={learning.recallHorizons} />
@@ -599,25 +658,38 @@ export default function PortosMetricsTab() {
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
+  const mountedRef = useMounted();
+  const requestIdRef = useRef(0);
 
   const load = useCallback(() => {
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
     setLoading(true);
     setError(null);
     getPortosMetrics({ silent: true })
-      .then(setReport)
-      .catch(setError)
-      .finally(() => setLoading(false));
-  }, []);
+      .then((data) => {
+        if (!mountedRef.current || requestIdRef.current !== requestId) return;
+        setReport(data);
+      })
+      .catch((err) => {
+        if (!mountedRef.current || requestIdRef.current !== requestId) return;
+        setError(err);
+      })
+      .finally(() => {
+        if (!mountedRef.current || requestIdRef.current !== requestId) return;
+        setLoading(false);
+      });
+  }, [mountedRef]);
 
   useEffect(() => { load(); }, [load]);
 
-  if (error) return <ListLoadError what="PortOS metrics" error={error} onRetry={load} retrying={loading} />;
-  if (!report) return <p className="text-sm text-gray-400">Loading metrics…</p>;
+  if (!report && error) return <ListLoadError what="PortOS metrics" error={error} onRetry={load} retrying={loading} />;
+  if (!report) return <p className="text-sm text-port-text-muted">Loading metrics…</p>;
 
   return (
     <div className="max-w-4xl space-y-6">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-port-text-muted">
           Counts and scores only. The Persistent Mind and agents read this same report.
         </p>
         <button
@@ -631,6 +703,15 @@ export default function PortosMetricsTab() {
           Refresh
         </button>
       </div>
+      {error && (
+        <ListLoadError
+          what="PortOS metrics"
+          verb="refresh"
+          error={error}
+          onRetry={load}
+          retrying={loading}
+        />
+      )}
       <Section title={`${WORKSPACES.brainTraining.label} (daily brain exercise)`}>
         <PostMetrics post={report.post} daily={report.daily} dailyStatus={report.dailyStatus} />
       </Section>
