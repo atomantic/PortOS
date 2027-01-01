@@ -362,30 +362,46 @@ export async function detectArm64Python() {
   return firstArchMatch(present, (a) => a === 'arm64');
 }
 
+// Build a cached binary resolver for a PortOS-managed venv under ~/.portos or
+// data/python. Re-validates the cached hit with existsSync on every call so a
+// deleted venv falls through to the next candidate or null.
+function createVenvResolver(venvName) {
+  const candidates = Object.freeze(
+    IS_WIN
+      ? [
+          join(HOME, '.portos', venvName, 'Scripts', 'python.exe'),
+          join(PATHS.data, 'python', venvName, 'Scripts', 'python.exe'),
+        ]
+      : [
+          join(HOME, '.portos', venvName, 'bin', 'python3'),
+          join(PATHS.data, 'python', venvName, 'bin', 'python3'),
+        ],
+  );
+  let cached = null;
+  return {
+    candidates,
+    defaultPath: candidates[0],
+    resolve() {
+      if (cached && existsSync(cached)) return cached;
+      cached = null;
+      for (const p of candidates) {
+        if (existsSync(p)) { cached = p; return p; }
+      }
+      return null;
+    },
+    invalidate() {
+      cached = null;
+    },
+  };
+}
+
 // FLUX.2 runs in its own venv because mflux (MLX) and torch+diffusers-from-git
 // have hostile dependency trees. Bootstrap with `INSTALL_FLUX2=1
 // scripts/setup-image-video.sh`. We probe a small candidate list rather than
 // asking the user to configure it separately — first match wins.
-const FLUX2_VENV_CANDIDATES = IS_WIN
-  ? [
-      join(HOME, '.portos', 'venv-flux2', 'Scripts', 'python.exe'),
-      join(PATHS.data, 'python', 'venv-flux2', 'Scripts', 'python.exe'),
-    ]
-  : [
-      join(HOME, '.portos', 'venv-flux2', 'bin', 'python3'),
-      join(PATHS.data, 'python', 'venv-flux2', 'bin', 'python3'),
-    ];
-
-export const FLUX2_VENV_DEFAULT = FLUX2_VENV_CANDIDATES[0];
-
-let cachedFlux2Python = null;
-export function resolveFlux2Python() {
-  if (cachedFlux2Python && existsSync(cachedFlux2Python)) return cachedFlux2Python;
-  for (const p of FLUX2_VENV_CANDIDATES) {
-    if (existsSync(p)) { cachedFlux2Python = p; return p; }
-  }
-  return null;
-}
+const flux2Venv = createVenvResolver('venv-flux2');
+export const FLUX2_VENV_DEFAULT = flux2Venv.defaultPath;
+export const resolveFlux2Python = flux2Venv.resolve;
 
 // Whether the venv can actually run the FLUX.2 pipeline. Distinct from
 // resolveFlux2Python() which only confirms the python binary exists — a
@@ -458,7 +474,7 @@ export async function isFlux2InstallSatisfied(pipelineClass = '') {
 }
 
 export function invalidateFlux2Health() {
-  cachedFlux2Python = null;
+  flux2Venv.invalidate();
   flux2Health.clear();
 }
 
@@ -467,15 +483,7 @@ export function invalidateFlux2Health() {
 // externally-managed). macOS/Linux only in practice (mflux is MLX/Apple-Silicon),
 // but the candidate list stays Windows-shaped for symmetry with the other
 // resolvers. Listed directly in NUMPY_PYTHON_RESOLVERS below.
-const MFLUX_VENV_CANDIDATES = IS_WIN
-  ? [
-      join(HOME, '.portos', 'venv-mflux', 'Scripts', 'python.exe'),
-      join(PATHS.data, 'python', 'venv-mflux', 'Scripts', 'python.exe'),
-    ]
-  : [
-      join(HOME, '.portos', 'venv-mflux', 'bin', 'python3'),
-      join(PATHS.data, 'python', 'venv-mflux', 'bin', 'python3'),
-    ];
+const MFLUX_VENV_CANDIDATES = createVenvResolver('venv-mflux').candidates;
 
 // MusicGen (Pipeline Audio Phase 4c.2) runs in its own venv at
 // ~/.portos/venv-musicgen — mlx + numpy + transformers, kept apart from the
@@ -483,31 +491,14 @@ const MFLUX_VENV_CANDIDATES = IS_WIN
 // `INSTALL_MUSICGEN=1 bash scripts/setup-image-video.sh` also clones
 // ml-explore/mlx-examples to ~/.portos/mlx-examples; the sidecar imports
 // `MusicGen` from its `musicgen/` directory (see MUSICGEN_RUNTIME_DIR).
-const MUSICGEN_VENV_CANDIDATES = IS_WIN
-  ? [
-      join(HOME, '.portos', 'venv-musicgen', 'Scripts', 'python.exe'),
-      join(PATHS.data, 'python', 'venv-musicgen', 'Scripts', 'python.exe'),
-    ]
-  : [
-      join(HOME, '.portos', 'venv-musicgen', 'bin', 'python3'),
-      join(PATHS.data, 'python', 'venv-musicgen', 'bin', 'python3'),
-    ];
-
-export const MUSICGEN_VENV_DEFAULT = MUSICGEN_VENV_CANDIDATES[0];
+const musicgenVenv = createVenvResolver('venv-musicgen');
+export const MUSICGEN_VENV_DEFAULT = musicgenVenv.defaultPath;
 
 // The mlx-examples clone's musicgen package directory — passed to the sidecar
 // as --runtime-dir so it can `from musicgen import MusicGen`. The default
 // mirrors the setup script's clone target.
 export const MUSICGEN_RUNTIME_DIR = join(HOME, '.portos', 'mlx-examples', 'musicgen');
-
-let cachedMusicgenPython = null;
-export function resolveMusicgenPython() {
-  if (cachedMusicgenPython && existsSync(cachedMusicgenPython)) return cachedMusicgenPython;
-  for (const p of MUSICGEN_VENV_CANDIDATES) {
-    if (existsSync(p)) { cachedMusicgenPython = p; return p; }
-  }
-  return null;
-}
+export const resolveMusicgenPython = musicgenVenv.resolve;
 
 // AudioLDM2 (Pipeline Audio Phase 4c.2 — second music backend) runs in its own
 // venv at ~/.portos/venv-audioldm2 — torch + diffusers + transformers, kept
@@ -515,17 +506,8 @@ export function resolveMusicgenPython() {
 // pip package), so unlike MusicGen there's no clone to import from; the sidecar
 // has an optional --runtime-dir for parity but normally just imports diffusers.
 // `INSTALL_AUDIOLDM2=1 bash scripts/setup-image-video.sh` provisions the venv.
-const AUDIOLDM2_VENV_CANDIDATES = IS_WIN
-  ? [
-      join(HOME, '.portos', 'venv-audioldm2', 'Scripts', 'python.exe'),
-      join(PATHS.data, 'python', 'venv-audioldm2', 'Scripts', 'python.exe'),
-    ]
-  : [
-      join(HOME, '.portos', 'venv-audioldm2', 'bin', 'python3'),
-      join(PATHS.data, 'python', 'venv-audioldm2', 'bin', 'python3'),
-    ];
-
-export const AUDIOLDM2_VENV_DEFAULT = AUDIOLDM2_VENV_CANDIDATES[0];
+const audioldm2Venv = createVenvResolver('venv-audioldm2');
+export const AUDIOLDM2_VENV_DEFAULT = audioldm2Venv.defaultPath;
 
 // Optional dir prepended to the sidecar's sys.path before importing diffusers.
 // AudioLDM2 normally imports straight from the venv's diffusers, so this is an
@@ -533,15 +515,7 @@ export const AUDIOLDM2_VENV_DEFAULT = AUDIOLDM2_VENV_CANDIDATES[0];
 // argv parity with the MusicGen sidecar and so a vendored diffusers build can
 // be pointed at later without a contract change.
 export const AUDIOLDM2_RUNTIME_DIR = '';
-
-let cachedAudioldm2Python = null;
-export function resolveAudioldm2Python() {
-  if (cachedAudioldm2Python && existsSync(cachedAudioldm2Python)) return cachedAudioldm2Python;
-  for (const p of AUDIOLDM2_VENV_CANDIDATES) {
-    if (existsSync(p)) { cachedAudioldm2Python = p; return p; }
-  }
-  return null;
-}
+export const resolveAudioldm2Python = audioldm2Venv.resolve;
 
 // ACE-Step (third music backend — full-song generation with vocals) runs in its
 // own venv at ~/.portos/venv-acestep — the `acestep` pip package + torch, kept
@@ -551,100 +525,37 @@ export function resolveAudioldm2Python() {
 // vendored checkout if ever needed. `INSTALL_ACESTEP=1 bash
 // scripts/setup-image-video.sh` provisions the venv. ACE-Step resolves its own
 // model checkpoints (auto-download to ~/.cache/ace-step/checkpoints).
-const ACESTEP_VENV_CANDIDATES = IS_WIN
-  ? [
-      join(HOME, '.portos', 'venv-acestep', 'Scripts', 'python.exe'),
-      join(PATHS.data, 'python', 'venv-acestep', 'Scripts', 'python.exe'),
-    ]
-  : [
-      join(HOME, '.portos', 'venv-acestep', 'bin', 'python3'),
-      join(PATHS.data, 'python', 'venv-acestep', 'bin', 'python3'),
-    ];
-
-export const ACESTEP_VENV_DEFAULT = ACESTEP_VENV_CANDIDATES[0];
+const acestepVenv = createVenvResolver('venv-acestep');
+export const ACESTEP_VENV_DEFAULT = acestepVenv.defaultPath;
 
 // Optional dir prepended to the sidecar's sys.path before importing acestep.
 // Empty sentinel (the sidecar's --runtime-dir is a no-op when blank) — ACE-Step
 // imports from the venv's installed package; kept for argv parity with the other
 // music sidecars and so a vendored checkout can be pointed at later.
 export const ACESTEP_RUNTIME_DIR = '';
-
-let cachedAcestepPython = null;
-export function resolveAcestepPython() {
-  if (cachedAcestepPython && existsSync(cachedAcestepPython)) return cachedAcestepPython;
-  for (const p of ACESTEP_VENV_CANDIDATES) {
-    if (existsSync(p)) { cachedAcestepPython = p; return p; }
-  }
-  return null;
-}
+export const resolveAcestepPython = acestepVenv.resolve;
 
 // ACE-Step 1.5 has a different runtime from v1: its installed package supplies
 // the multi-component Transformers pipeline that loads the fixed HF snapshot
 // with trust_remote_code. Keep it in a sibling venv so v1 renders remain
 // reproducible even when the two packages need different torch stacks.
-const ACESTEP15_VENV_CANDIDATES = IS_WIN
-  ? [
-      join(HOME, '.portos', 'venv-acestep15', 'Scripts', 'python.exe'),
-      join(PATHS.data, 'python', 'venv-acestep15', 'Scripts', 'python.exe'),
-    ]
-  : [
-      join(HOME, '.portos', 'venv-acestep15', 'bin', 'python3'),
-      join(PATHS.data, 'python', 'venv-acestep15', 'bin', 'python3'),
-    ];
-
-export const ACESTEP15_VENV_DEFAULT = ACESTEP15_VENV_CANDIDATES[0];
+const acestep15Venv = createVenvResolver('venv-acestep15');
+export const ACESTEP15_VENV_DEFAULT = acestep15Venv.defaultPath;
 export const ACESTEP15_RUNTIME_DIR = '';
+export const resolveAcestep15Python = acestep15Venv.resolve;
 
-let cachedAcestep15Python = null;
-export function resolveAcestep15Python() {
-  if (cachedAcestep15Python && existsSync(cachedAcestep15Python)) return cachedAcestep15Python;
-  for (const p of ACESTEP15_VENV_CANDIDATES) {
-    if (existsSync(p)) { cachedAcestep15Python = p; return p; }
-  }
-  return null;
-}
-
-const MINIMAX_MUSIC3_VENV_CANDIDATES = IS_WIN
-  ? [
-      join(HOME, '.portos', 'venv-minimax-music3', 'Scripts', 'python.exe'),
-      join(PATHS.data, 'python', 'venv-minimax-music3', 'Scripts', 'python.exe'),
-    ]
-  : [
-      join(HOME, '.portos', 'venv-minimax-music3', 'bin', 'python3'),
-      join(PATHS.data, 'python', 'venv-minimax-music3', 'bin', 'python3'),
-    ];
-
-export const MINIMAX_MUSIC3_VENV_DEFAULT = MINIMAX_MUSIC3_VENV_CANDIDATES[0];
+const minimaxMusic3Venv = createVenvResolver('venv-minimax-music3');
+export const MINIMAX_MUSIC3_VENV_DEFAULT = minimaxMusic3Venv.defaultPath;
 export const MINIMAX_MUSIC3_RUNTIME_DIR = '';
-
-let cachedMinimaxMusic3Python = null;
-export function resolveMinimaxMusic3Python() {
-  if (cachedMinimaxMusic3Python && existsSync(cachedMinimaxMusic3Python)) return cachedMinimaxMusic3Python;
-  for (const p of MINIMAX_MUSIC3_VENV_CANDIDATES) {
-    if (existsSync(p)) { cachedMinimaxMusic3Python = p; return p; }
-  }
-  return null;
-}
+export const resolveMinimaxMusic3Python = minimaxMusic3Venv.resolve;
 
 // MiniMax Music 3's native MLX port runs in a separate venv from the CUDA
 // Diffusers runtime above. Keeping the stacks isolated prevents a torch/
 // diffusers upgrade from changing the MLX install (and vice versa).
-const MINIMAX_MUSIC3_MLX_VENV_CANDIDATES = [
-  join(HOME, '.portos', 'venv-minimax-music3-mlx', 'bin', 'python3'),
-  join(PATHS.data, 'python', 'venv-minimax-music3-mlx', 'bin', 'python3'),
-];
-
-export const MINIMAX_MUSIC3_MLX_VENV_DEFAULT = MINIMAX_MUSIC3_MLX_VENV_CANDIDATES[0];
+const minimaxMusic3MlxVenv = createVenvResolver('venv-minimax-music3-mlx');
+export const MINIMAX_MUSIC3_MLX_VENV_DEFAULT = minimaxMusic3MlxVenv.defaultPath;
 export const MINIMAX_MUSIC3_MLX_RUNTIME_DIR = '';
-
-let cachedMinimaxMusic3MlxPython = null;
-export function resolveMinimaxMusic3MlxPython() {
-  if (cachedMinimaxMusic3MlxPython && existsSync(cachedMinimaxMusic3MlxPython)) return cachedMinimaxMusic3MlxPython;
-  for (const p of MINIMAX_MUSIC3_MLX_VENV_CANDIDATES) {
-    if (existsSync(p)) { cachedMinimaxMusic3MlxPython = p; return p; }
-  }
-  return null;
-}
+export const resolveMinimaxMusic3MlxPython = minimaxMusic3MlxVenv.resolve;
 
 // Every venv PortOS provisions with `huggingface_hub` installed, in preference
 // order. hfDownload.js falls back through these to find an interpreter that can
@@ -694,26 +605,9 @@ export const NUMPY_PYTHON_RESOLVERS = Object.freeze([
 // auto-download from HuggingFace on first transcription (small/medium/large).
 // `INSTALL_MUSCRIPTOR=1 bash scripts/setup-image-video.sh` provisions the venv;
 // the sidecar is `scripts/ml/transcribe_muscriptor.py`.
-const MUSCRIPTOR_VENV_CANDIDATES = IS_WIN
-  ? [
-      join(HOME, '.portos', 'venv-muscriptor', 'Scripts', 'python.exe'),
-      join(PATHS.data, 'python', 'venv-muscriptor', 'Scripts', 'python.exe'),
-    ]
-  : [
-      join(HOME, '.portos', 'venv-muscriptor', 'bin', 'python3'),
-      join(PATHS.data, 'python', 'venv-muscriptor', 'bin', 'python3'),
-    ];
-
-export const MUSCRIPTOR_VENV_DEFAULT = MUSCRIPTOR_VENV_CANDIDATES[0];
-
-let cachedMuscriptorPython = null;
-export function resolveMuscriptorPython() {
-  if (cachedMuscriptorPython && existsSync(cachedMuscriptorPython)) return cachedMuscriptorPython;
-  for (const p of MUSCRIPTOR_VENV_CANDIDATES) {
-    if (existsSync(p)) { cachedMuscriptorPython = p; return p; }
-  }
-  return null;
-}
+const muscriptorVenv = createVenvResolver('venv-muscriptor');
+export const MUSCRIPTOR_VENV_DEFAULT = muscriptorVenv.defaultPath;
+export const resolveMuscriptorPython = muscriptorVenv.resolve;
 
 // A killed-mid-install run (e.g. the user cancels the in-app installer during
 // pip) leaves the venv's python binary but no `muscriptor` package.
@@ -746,7 +640,7 @@ export async function isMuscriptorRuntimeReady() {
 }
 
 export function invalidateMuscriptorPython() {
-  cachedMuscriptorPython = null;
+  muscriptorVenv.invalidate();
   cachedMuscriptorReady = false;
 }
 
