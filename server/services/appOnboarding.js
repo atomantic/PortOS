@@ -94,13 +94,18 @@ export async function inspectAppOnboarding(app, deps = {}) {
   const port = app.uiPort || app.devUiPort;
   if (!Number.isInteger(port) || port < 1024 || port > 65535 || port >= 5553 && port <= 5569 || isBrowserUnsafePort(port))
     return manual('Configure one non-PortOS browser UI port before private launch.');
+  // In the managed runner, process.env.PORT belongs to the app, not PortOS.
+  // The approval records the trusted PortOS listener overrides; the runtime
+  // uses that set together with the current registry and reserved constants.
+  const portosRuntimePorts = [...new Set((deps.portosRuntimePorts ?? [process.env.PORT, process.env.PORTOS_HTTP_PORT])
+    .map(Number).filter(value => Number.isSafeInteger(value) && value > 0 && value <= 65535))].sort((a, b) => a - b);
   const registered = await (deps.getApps || (await import('./apps.js')).getAllApps)();
   if (registered.some(row => row.id !== app.id && row.pm2ProcessNames?.includes(launch.name) && (row.pm2Home || null) === (app.pm2Home || null))) return manual('The PM2 process name is also registered to another app. Choose a unique name first.');
   const otherPorts = registered.filter(row => row.id !== app.id).flatMap(row => [
     row.uiPort, row.devUiPort, row.apiPort, row.tlsPort,
     ...(row.processes || []).flatMap(proc => [proc.port, ...Object.values(proc.ports || {})]),
   ]);
-  if ([...Object.values(PORTS), process.env.PORT, process.env.PORTOS_HTTP_PORT, ...otherPorts].some(value => Number(value) === port)) return manual('The selected port is reserved by PortOS or another managed app. Choose a unique app port first.');
+  if ([...Object.values(PORTS), ...portosRuntimePorts, ...otherPorts].some(value => Number(value) === port)) return manual('The selected port is reserved by PortOS or another managed app. Choose a unique app port first.');
   if (isAbsolute(launch.cwd)) return manual('The process working directory is not a portable relative path.');
   const workDir = await realpath(resolve(root, launch.cwd)).catch(() => null);
   if (!workDir || !(workDir === root || isPathInsideDir(root, workDir))) return manual('The process working directory is outside the repository.');
@@ -131,8 +136,8 @@ export async function inspectAppOnboarding(app, deps = {}) {
   }
   const revision = await (deps.readRevision || readPrivateRepoRevision)(root, [existing[0], join(launch.cwd, 'package.json'), entrypoint]);
   if (!revision) return manual('Private launch requires a current Git revision with no unrelated checkout edits. Commit or resolve those changes before approving remote access.');
-  const token = sha256Text(JSON.stringify([revision, root, workDir, app.id, app.pm2Home || null, existing[0], config, packageSource, source, launch.name, port, binding]));
-  const policy = { processName: launch.name, kind: launcher.kind, repoKey: sha256Text(root), workDirKey: sha256Text(workDir), bindHost: binding.host, port, token };
+  const token = sha256Text(JSON.stringify([revision, portosRuntimePorts, root, workDir, app.id, app.pm2Home || null, existing[0], config, packageSource, source, launch.name, port, binding]));
+  const policy = { processName: launch.name, kind: launcher.kind, repoKey: sha256Text(root), workDirKey: sha256Text(workDir), bindHost: binding.host, port, portosRuntimePorts, token };
   const configured = !app.privateLaunchPolicy?.revoking && app.privateLaunchPolicy?.repoKey === policy.repoKey && app.privateLaunchPolicy?.processName === policy.processName
     && app.privateLaunchPolicy?.kind === policy.kind && app.privateLaunchPolicy?.token === token;
   return { status: configured ? 'configured' : 'ready', token, policy, host: binding.host, dnsName: binding.dnsName, port, url: 'http://' + binding.host + ':' + port + '/',
@@ -306,8 +311,10 @@ export async function resolvePrivateAppRuntime(appId, token, deps = {}) {
   const getRegistry = deps.readRegistry || (() => readPrivateLaunchRegistry(APP_REGISTRY_PATH));
   const registered = await getRegistry();
   const app = registered?.find(row => row.id === appId);
-  if (!privateLaunchPolicyMatches(app, token)) return null;
-  const plan = await inspectAppOnboarding(app, { ...deps, getApps: getRegistry, force: true, includeRuntime: true });
+  if (!privateLaunchPolicyMatches(app, token) || !Array.isArray(app.privateLaunchPolicy.portosRuntimePorts)
+    || app.privateLaunchPolicy.portosRuntimePorts.some(port => !Number.isInteger(port) || port < 1 || port > 65535)) return null;
+  const plan = await inspectAppOnboarding(app, { ...deps, portosRuntimePorts: app.privateLaunchPolicy.portosRuntimePorts,
+    getApps: getRegistry, force: true, includeRuntime: true });
   if (plan.status !== 'configured' || plan.token !== token) return null;
   const current = (await getRegistry())?.find(row => row.id === appId);
   if (!privateLaunchPolicyMatches(current, token) || current.repoPath !== app.repoPath || current.pm2Home !== app.pm2Home

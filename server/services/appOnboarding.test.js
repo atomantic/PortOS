@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, writeFile, rm, readFile, symlink, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { EventEmitter } from 'node:events';
+import { runPrivateAppLaunch } from '../scripts/privateAppLaunch.js';
 import { PRIVATE_LAUNCH_RUNNER_PATH } from '../lib/privateLaunchState.js';
 import {
   verifiedPrivateBinding, inspectAppOnboarding, configureAppOnboarding, privateLaunchOptions,
@@ -35,7 +37,7 @@ beforeEach(async () => {
     apps: { getAppById: vi.fn(async () => app), updateApp: vi.fn(async () => app), notifyAppsChanged: vi.fn() },
   };
 });
-afterEach(async () => rm(root, { recursive: true, force: true }));
+afterEach(async () => { vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); });
 
 async function setup() {
   await writeFile(join(root, 'ecosystem.config.cjs'), config);
@@ -227,4 +229,39 @@ it('pins an actual local Git revision and allows only the inspected uncommitted 
   await git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-qm', 'New revision');
   expect((await inspectAppOnboarding(app, deps)).status).toBe('ready');
   await expect(privateLaunchOptions(app, deps)).rejects.toThrow('refreshed onboarding plan');
+});
+
+
+it('starts the approved app through the runner even with inherited app PORT, but refuses PortOS listener overrides', async () => {
+  vi.stubEnv('PORT', '5555');
+  vi.stubEnv('PORTOS_HTTP_PORT', '5709');
+  const plan = await configured();
+  expect(plan.policy.portosRuntimePorts).toEqual([5555, 5709]);
+  vi.stubEnv('PORT', String(port)); // PM2 app environment, not the PortOS API port.
+  vi.stubEnv('PORTOS_HTTP_PORT', String(port));
+  const readRegistry = async () => [app];
+  const resolved = await resolvePrivateAppRuntime(app.id, plan.token, { ...deps, readRegistry });
+  expect(resolved?.runtime.port).toBe(port);
+  const runtimeProcess = Object.assign(new EventEmitter(), {
+    env: { PORT: String(port) }, platform: 'darwin', execPath: '/fixture/node', send: vi.fn(),
+  });
+  const child = Object.assign(new EventEmitter(), { pid: 123 });
+  const launch = vi.fn(() => child);
+  const check = vi.fn(async () => { setTimeout(() => child.emit('close', 0), 5); return 'ready'; });
+  expect(await runPrivateAppLaunch(app.id, plan.token, {
+    runtimeProcess, launch, check, acquireGate: deps.acquireGate, waitGroup: vi.fn(async () => true),
+    resolveRuntime: (id, token) => resolvePrivateAppRuntime(id, token, { ...deps, readRegistry }),
+  })).toBe(0);
+  expect(launch).toHaveBeenCalledWith('/fixture/node', [join(root, 'serve.js')], expect.objectContaining({
+    env: { HOST: address, PORT: String(port) },
+  }));
+  expect(runtimeProcess.send).toHaveBeenCalledWith('ready');
+  // The real PortOS API-side inspection, unlike the runner, must still
+  // reserve its current override. A changed host port requires reapproval.
+  expect((await inspectAppOnboarding(app, deps)).status).toBe('manual');
+  vi.stubEnv('PORT', '5555');
+  vi.stubEnv('PORTOS_HTTP_PORT', '5709');
+  deps.getApps.mockResolvedValue([app, { id: 'portos-default', uiPort: port }]);
+  expect((await inspectAppOnboarding(app, deps)).status).toBe('manual');
+  expect(await resolvePrivateAppRuntime(app.id, plan.token, { ...deps, readRegistry: async () => [app, { id: 'portos-default', uiPort: port }] })).toBeNull();
 });
