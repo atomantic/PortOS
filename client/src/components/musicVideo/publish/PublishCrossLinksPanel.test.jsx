@@ -20,6 +20,8 @@ describe('PublishCrossLinksPanel', () => {
     render(<PublishCrossLinksPanel project={project({ posts })} publishing={publishing} />);
     expect(screen.getByText('Links every other post')).toBeInTheDocument(); // YouTube already links X
     expect(screen.getByText('Music video: https://youtu.be/abc')).toBeInTheDocument();
+    expect(screen.getByText(/X drafts use only your configured post and replies/)).toBeInTheDocument();
+    expect(publishing.prepareCrossLinks).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Fill reply' }));
     expect(await screen.findByAltText('X reply with the links filled in')).toBeInTheDocument();
     expect(publishing.prepareCrossLinks).toHaveBeenCalledWith('x');

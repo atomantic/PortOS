@@ -440,6 +440,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
           </>
         ) : (
           <>
+            <p className="text-port-text-muted">Only your hook, story reply, and optional prompt reply are filled. No links or extra replies are added.</p>
             {area('prompt', 'Prompt reply (optional, e.g. the prompt that started it)')}
             {/* A frame and a gallery image are one choice: picking either clears the other. */}
             <StoryImagePicker idFor={idFor} thumbnails={kit.thumbnails || []} frame={options.storyImage || ''} galleryFile={options.storyImageFile || ''}

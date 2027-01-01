@@ -742,6 +742,34 @@ describe('publish drafts (#9282)', () => {
     expect(connect).not.toHaveBeenCalled();
   });
 
+  it.each(['', 'My story: https://youtu.be/abc'])('previews and fills only configured X content (%s)', async story => {
+    const id = await readyProject();
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current, publishKit: {
+      ...current.publishKit, crossLinks: true,
+      exports: [{ kind: 'x-1080p', filename: 'x-explicit.mp4' }],
+      copy: { x: { hook: 'My hook', story } },
+      posts: { stackerNews: { url: 'https://stacker.news/items/7' } },
+    } } }));
+    await mkdir(PATHS.videos, { recursive: true });
+    await writeFile(join(PATHS.videos, 'x-explicit.mp4'), 'x');
+    const { connect } = fakeBrowser();
+    const x = adapter({ label: 'X', prepare: vi.fn(async () => ({ account: 'antic' })) });
+    const deps = { connect, adapters: { x }, platforms };
+    const options = { prompt: story ? 'My prompt' : '' };
+    const expected = story ? ['My hook', story, 'My prompt'] : ['My hook'];
+    const preview = await previewPublishPost(id, 'x', options, deps);
+    expect(preview.ready).toBe(true);
+    expect(preview.parts.map(part => part.text)).toEqual(expected);
+    const draft = await preparePublishDraft(id, 'x', options, deps);
+    const payload = x.prepare.mock.calls[0][1];
+    expect(payload.posts.map(post => post.text)).toEqual(expected);
+    expect(payload.crossLinks).toEqual(story ? ['youtube'] : []);
+    expect(x.submit).not.toHaveBeenCalled();
+    const { post } = await recordPublishPost(id, 'x', { url: 'https://x.com/example/status/123' });
+    expect(post.links).toEqual(story ? ['youtube'] : []);
+    await discardPublishDraft(id, draft.draftId);
+  });
+
   it('closes a draft filled while signed in to the wrong account', async () => {
     const id = await readyProject();
     await projects.mutateProjectRecord(id, (current) => ({ project: { ...current, publishKit: { ...current.publishKit, exports: [{ kind: 'x-1080p', filename: 'x.mp4' }], copy: { x: { hook: 'hi' } } } } }));
