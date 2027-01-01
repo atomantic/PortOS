@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from '../../../lib/router/index.js';
+import { buildPostLauncherLink } from '../../../lib/returnPath.js';
 
 // `?start=one` from the prompt link to the saved result, through the real launcher,
 // session hook and drill runner. Only the HTTP wrappers are stubbed.
@@ -834,5 +835,165 @@ describe('PostTab one-tap drill', () => {
 
     await answer('54');
     expect(api.reportPostFunnelStep.mock.calls).toEqual([['started']]);
+  });
+
+  it('starts an untimed drill once for ?mode=train&drill=applied-numeracy, clears drill from URL, logs training, and returns to /post/explore', async () => {
+    api.generatePostDrill.mockResolvedValueOnce({
+      type: 'applied-numeracy',
+      config: { count: 1 },
+      questions: [{ prompt: '10% of 200', expected: 20 }],
+      trials: [],
+    });
+
+    await open('/post/launcher?mode=train&drill=applied-numeracy&returnTo=%2Fpost%2Fexplore');
+    await waitFor(() => expect(loc()).toBe('/post/session/run?returnTo=%2Fpost%2Fexplore'));
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('applied-numeracy');
+    expect(screen.getByText(/Applied Numeracy — Training/)).toBeInTheDocument();
+
+    // Going Back lands on /post/launcher?mode=train&returnTo=... (drill cleared) and does not restart the drill.
+    fireEvent.click(screen.getByRole('button', { name: 'browser back' }));
+    await settle();
+    expect(loc()).toBe('/post/launcher?mode=train&returnTo=%2Fpost%2Fexplore');
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Train' })).toHaveAttribute('aria-pressed', 'true');
+
+    // Resume, answer in untimed training mode, log training, and return to /post/explore.
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run?returnTo=%2Fpost%2Fexplore'));
+    fireEvent.change(screen.getByLabelText('Your numeric answer'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(api.submitTrainingRun).toHaveBeenCalledTimes(1));
+    expect(api.submitPostSession).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(loc()).toBe('/post/explore'));
+  });
+
+  it('guards ?mode=train&drill=<type> with overwrite confirmation when an active run exists and clears drill on confirm or cancel', async () => {
+    localStorage.setItem('post.activeRun', JSON.stringify({
+      runId: 'active-run-train-guard',
+      state: 'between-drills',
+      drills: [
+        { type: 'multiplication', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+        { type: 'powers', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+      ],
+      currentDrillIndex: 0,
+      drillResults: [{ type: 'multiplication', domain: 'mental-math', score: 90, accuracy: 1 }],
+      isTraining: false,
+      benchmark: null,
+      runStartedAt: new Date().toISOString(),
+    }));
+
+    const { unmount } = await open('/post/launcher?mode=train&drill=applied-numeracy&returnTo=%2Fpost%2Fexplore');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/replace your saved Scored run/i);
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+
+    // Cancelling clears `drill` while preserving `mode=train` and `returnTo`.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(loc()).toBe('/post/launcher?mode=train&returnTo=%2Fpost%2Fexplore'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+    unmount();
+
+    // Confirming overwrite replaces the active run with the requested untimed drill.
+    await open('/post/launcher?mode=train&drill=applied-numeracy&returnTo=%2Fpost%2Fexplore');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/replace your saved Scored run/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run?returnTo=%2Fpost%2Fexplore'));
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('applied-numeracy');
+  });
+
+  it('launches the exact untimed drill and logs training-only when opened via buildPostLauncherLink({ mode: train, drill, returnTo })', async () => {
+    api.generatePostDrill.mockResolvedValueOnce({
+      type: 'applied-numeracy',
+      config: { count: 1 },
+      questions: [{ prompt: '15% of 200', expected: 30 }],
+      trials: [],
+    });
+
+    const url = buildPostLauncherLink({
+      mode: 'train',
+      drill: 'applied-numeracy',
+      returnTo: '/post/explore',
+    });
+    expect(url).toBe('/post/launcher?mode=train&drill=applied-numeracy&returnTo=%2Fpost%2Fexplore');
+
+    await open(url);
+    await waitFor(() => expect(loc()).toBe('/post/session/run?returnTo=%2Fpost%2Fexplore'));
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('applied-numeracy');
+    expect(screen.getByText(/Applied Numeracy — Training/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Your numeric answer'), { target: { value: '30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(api.submitTrainingRun).toHaveBeenCalledTimes(1));
+    expect(api.submitPostSession).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(loc()).toBe('/post/explore'));
+  });
+
+  it('prioritizes the requested untimed drill on conflicting ?start=one&mode=train&drill=<type> deep links and clears both intents so Back/reload never launches scored work', async () => {
+    api.generatePostDrill.mockResolvedValueOnce({
+      type: 'applied-numeracy',
+      config: { count: 1 },
+      questions: [{ prompt: '25% of 80', expected: 20 }],
+      trials: [],
+    });
+
+    await open('/post/launcher?start=one&mode=train&drill=applied-numeracy&returnTo=%2Fpost%2Fexplore');
+    await waitFor(() => expect(loc()).toBe('/post/session/run?returnTo=%2Fpost%2Fexplore'));
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('applied-numeracy');
+    expect(screen.getByText(/Applied Numeracy — Training/)).toBeInTheDocument();
+
+    // Back lands on /post/launcher with BOTH `drill` and `start` stripped, so neither intent replays.
+    fireEvent.click(screen.getByRole('button', { name: 'browser back' }));
+    await settle();
+    expect(loc()).toBe('/post/launcher?mode=train&returnTo=%2Fpost%2Fexplore');
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+
+    // Resuming and completing logs training only and never submits a scored session.
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run?returnTo=%2Fpost%2Fexplore'));
+    fireEvent.change(screen.getByLabelText('Your numeric answer'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(api.submitTrainingRun).toHaveBeenCalledTimes(1));
+    expect(api.submitPostSession).not.toHaveBeenCalled();
+  });
+
+  it('clears both drill and conflicting start=one when cancelling overwrite on a conflicting deep link', async () => {
+    localStorage.setItem('post.activeRun', JSON.stringify({
+      runId: 'active-run-conflict-cancel',
+      state: 'between-drills',
+      drills: [
+        { type: 'multiplication', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+        { type: 'powers', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+      ],
+      currentDrillIndex: 0,
+      drillResults: [{ type: 'multiplication', domain: 'mental-math', score: 90, accuracy: 1 }],
+      isTraining: false,
+      benchmark: null,
+      runStartedAt: new Date().toISOString(),
+    }));
+
+    await open('/post/launcher?start=one&mode=train&drill=applied-numeracy&returnTo=%2Fpost%2Fexplore');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/replace your saved Scored run/i);
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(loc()).toBe('/post/launcher?mode=train&returnTo=%2Fpost%2Fexplore'));
+    await settle();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+    expect(api.submitPostSession).not.toHaveBeenCalled();
   });
 });
