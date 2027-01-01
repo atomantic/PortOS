@@ -81,14 +81,17 @@ describe('ShotTimeline', () => {
     const previous = screen.getByRole('button', { name: 'Merge with previous' });
     expect(previous).toHaveAttribute('title', 'Shot s2: Remove the previous shot');
     expect(previous).toHaveClass('text-port-error');
-    expect(within(previous).getByText('Merge with previous')).not.toHaveClass('@max-[60rem]:sr-only');
+    expect(within(previous).getByText('Merge', { exact: true })).not.toHaveClass('@max-[60rem]:sr-only');
     const next = screen.getByRole('button', { name: 'Merge with next' });
     expect(next).toBeDisabled();
     expect(next).toHaveClass('text-port-error');
-    expect(within(next).getByText('Merge with next')).not.toHaveClass('@max-[60rem]:sr-only');
+    expect(within(next).getByText('Merge', { exact: true })).not.toHaveClass('@max-[60rem]:sr-only');
     expect(screen.getByRole('button', { name: 'Remove shot' })).toHaveClass('text-port-error');
     expect(screen.getByRole('button', { name: 'Move earlier' })).toHaveAttribute('title', 'Move shot earlier in the timeline');
     expect(screen.getByRole('button', { name: 'Move later' })).toHaveAttribute('title', 'Move shot later in the timeline');
+    for (const name of ['Move earlier', 'Move later']) {
+      expect(within(screen.getByRole('button', { name })).getByText('Move', { exact: true })).toBeVisible();
+    }
     expect(screen.getByRole('group', { name: 'Reorder shot' })).toBeInTheDocument();
   });
 

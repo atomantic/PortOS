@@ -72,8 +72,8 @@ export default function ShotTimelineToolbar({
       {shotActions?.map(({ id, label, icon: Icon, title, disabled, onSelect, tone }) => {
         const merge = id === 'merge-previous' || id === 'merge-next';
         return (
-          <button key={id} type="button" className={`${tone === 'danger' ? dangerButtonCls : zoomButtonCls} ${merge ? labeledEditButtonCls : 'gap-1 text-xs @min-[38rem]:px-2'}`} onClick={onSelect} disabled={disabled} title={title}>
-            <Icon size={14} aria-hidden="true" className={merge ? '@max-[38rem]:hidden' : undefined} /><span className={merge ? undefined : labelCls}>{label}</span>
+          <button key={id} type="button" className={`${tone === 'danger' ? dangerButtonCls : zoomButtonCls} ${merge ? labeledEditButtonCls : 'gap-1 text-xs @min-[38rem]:px-2'}`} onClick={onSelect} disabled={disabled} title={title} aria-label={merge ? label : undefined}>
+            <Icon size={14} aria-hidden="true" /><span className={merge ? undefined : labelCls}>{merge ? 'Merge' : label}</span>
           </button>
         );
       })}
@@ -110,12 +110,12 @@ export default function ShotTimelineToolbar({
         <div role="group" aria-label="Reorder shot" className="flex max-w-full flex-wrap items-center gap-1">
           <span className={`mr-1 text-xs font-medium text-port-text-muted ${labelCls}`}>Reorder shot</span>
           <button type="button" className={moveButtonCls} onClick={() => onReorder(activeIndex, activeIndex - 1)}
-            disabled={!canReorderShot(savedShots, activeIndex, activeIndex - 1)} title="Move shot earlier in the timeline">
-            <ArrowLeft size={14} aria-hidden="true" /><Film size={14} aria-hidden="true" />Move earlier
+            disabled={!canReorderShot(savedShots, activeIndex, activeIndex - 1)} aria-label="Move earlier" title="Move shot earlier in the timeline">
+            <ArrowLeft size={14} aria-hidden="true" /><Film size={14} aria-hidden="true" /><span>Move</span>
           </button>
           <button type="button" className={moveButtonCls} onClick={() => onReorder(activeIndex, activeIndex + 1)}
-            disabled={!canReorderShot(savedShots, activeIndex, activeIndex + 1)} title="Move shot later in the timeline">
-            Move later<Film size={14} aria-hidden="true" /><ArrowRight size={14} aria-hidden="true" />
+            disabled={!canReorderShot(savedShots, activeIndex, activeIndex + 1)} aria-label="Move later" title="Move shot later in the timeline">
+            <span>Move</span><Film size={14} aria-hidden="true" /><ArrowRight size={14} aria-hidden="true" />
           </button>
         </div>
       )}
