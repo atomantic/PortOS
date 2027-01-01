@@ -378,6 +378,7 @@ export default function FilmShotEditor({
     roles: takeRoles(item, frameRoles),
     durationSec: item.src ? clipDurations[item.src] ?? null : null,
     raw: item,
+    newlyRendered: Boolean(item.filename && inlineRender?.clipJobs?.recentCompleted?.shotId === shot.sceneId && inlineRender.clipJobs.recentCompleted.filename === item.filename),
   }));
 
   const isPreviewingAlternate = Boolean(preview && current && (preview.file || preview.src !== current.src));
@@ -587,6 +588,7 @@ export default function FilmShotEditor({
                 )}
                 <ShotTakeBin
                   takes={normalizedTakes}
+                  pendingClips={inlineRender?.clipJobs?.inFlight?.filter(job => job.shotId === shot.sceneId)}
                   group={group}
                   onGroupChange={setGroup}
                   aspect={frameRatio(frameAspect)}

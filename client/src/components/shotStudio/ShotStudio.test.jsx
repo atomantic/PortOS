@@ -42,6 +42,31 @@ describe('ShotTakeBin', () => {
     fireEvent.doubleClick(badBtn);
     expect(onUse).toHaveBeenCalledTimes(1);
   });
+
+  it('shows queued and running clips in All and Clips, never as selectable saved takes', () => {
+    const onPreview = vi.fn();
+    const onUse = vi.fn();
+    const job = { jobId: 'pending', status: 'queued' };
+    const view = (jobs, items = takes) => <ShotTakeBin takes={items} pendingClips={jobs} onPreview={onPreview} onUse={onUse} />;
+    const { rerender } = render(view([job, job]));
+    expect(screen.getByRole('button', { name: 'All · 4' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Frames · 1' })).toBeVisible();
+    expect(screen.getAllByText('Clip queued')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Clip queued/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Frames · 1' }));
+    expect(screen.queryByText('Clip queued')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clips · 3' }));
+    expect(screen.getByText('Clip queued')).toBeVisible();
+    rerender(view([{ ...job, status: 'running' }]));
+    expect(screen.getByText('Clip rendering')).toBeVisible();
+    expect(screen.queryByText('Clip queued')).toBeNull();
+    rerender(view([], [...takes, { key: 'new', name: 'Finished clip', video: true, src: '/data/videos/new.mp4' }]));
+    expect(screen.getByRole('button', { name: 'Clips · 3' })).toBeVisible();
+    expect(screen.queryByText('Clip rendering')).toBeNull();
+    expect(screen.getByRole('button', { name: /Finished clip/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(onUse).not.toHaveBeenCalled();
+  });
 });
 
 describe('ShotTakeBin frame columns', () => {

@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { formatCount, formatDurationSec } from '../../lib/formatters.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
-import { Check, Film, Image as ImageIcon } from '../icons';
+import { Check, Clock, Film, Image as ImageIcon, Loader2 } from '../icons';
 import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
 import MediaImage from '../MediaImage.jsx';
 
@@ -116,9 +116,27 @@ function ShotTakeCard({ item, aspect, compact, onPreview, onUse, useDisabled, re
         {item.video ? 'Clip' : 'Frame'}
         {item.local ? ' · Local' : ''}
         {approved ? ' · Approved' : rejected ? ' · Rejected' : ''}
+        {item.newlyRendered ? ' · New render' : ''}
         {item.tierLabel ? ` · ${item.tierLabel}` : ''}
       </span>
     </button>
+  );
+}
+
+/** A render has no media or selection until the saved take arrives. */
+function PendingClipCard({ job, aspect, compact }) {
+  const queued = job.status === 'queued';
+  const Icon = queued ? Clock : Loader2;
+  return (
+    <div role="status" className="flex min-w-0 flex-col rounded-lg border border-dashed border-port-border bg-port-bg/30 p-1">
+      <div style={{ aspectRatio: aspect }} className="flex w-full items-center justify-center rounded bg-port-bg text-port-accent">
+        <Icon size={22} aria-hidden="true" className={queued ? undefined : 'motion-safe:animate-spin'} />
+      </div>
+      <span className={`mt-1 block px-0.5 font-medium text-port-text ${compact ? 'text-[11px]' : 'text-xs'}`}>
+        {queued ? 'Clip queued' : 'Clip rendering'}
+      </span>
+      <span className="px-0.5 text-[10px] text-port-text-muted">{queued ? 'Waiting for renderer' : 'Waiting for clip'}</span>
+    </div>
   );
 }
 
@@ -150,6 +168,7 @@ function FrameColumns({ takes, card }) {
  */
 export default function ShotTakeBin({
   takes = [],
+  pendingClips = [],
   group: controlledGroup,
   onGroupChange,
   aspect = 16 / 9,
@@ -166,10 +185,14 @@ export default function ShotTakeBin({
   const group = controlledGroup ?? internalGroup;
   const setGroup = onGroupChange ?? setInternalGroup;
   const visible = takes.filter((item) => matchesGroup(item, group));
+  const newlyRendered = takes.find(item => item.newlyRendered);
   const hasFrames = takes.some((item) => !item.video);
-  const hasClips = takes.some((item) => item.video);
-  const columns = visible.length > 0 && visible.every((item) => !item.video && item.roles);
-  const showFilters = !compact || (takes.length > 2 && hasFrames && hasClips);
+  const pending = [...new Map(pendingClips.map(job => [job.jobId, job])).values()];
+  const visiblePending = group === 'frame' ? [] : pending;
+  const total = takes.length + pending.length;
+  const hasClips = pending.length > 0 || takes.some((item) => item.video);
+  const columns = visiblePending.length === 0 && visible.length > 0 && visible.every((item) => !item.video && item.roles);
+  const showFilters = !compact || group !== 'all' || ((pending.length > 0 || total > 2) && hasFrames && hasClips);
 
   const card = (item) => (
     <ShotTakeCard
@@ -186,7 +209,8 @@ export default function ShotTakeBin({
 
   return (
     <section aria-label={ariaLabel} className="min-w-0 space-y-2">
-      {takes.length > 0 && showFilters && (
+      {newlyRendered && <p role="status" className="text-xs text-port-success">New clip ready: {newlyRendered.name}</p>}
+      {total > 0 && showFilters && (
         <div role="group" aria-label="Media type" className="flex flex-wrap gap-1">
           {GROUPS.map(([id, label]) => (
             <button
@@ -196,13 +220,13 @@ export default function ShotTakeBin({
               className={`port-studio-btn ${group === id ? 'port-studio-btn-primary' : ''}`}
               onClick={() => setGroup(id)}
             >
-              {compact && id === 'all' ? 'All takes' : label} · {formatCount(takes.filter((item) => matchesGroup(item, id)).length, { fallback: '0' })}
+              {compact && id === 'all' ? 'All takes' : label} · {formatCount(takes.filter((item) => matchesGroup(item, id)).length + (id === 'frame' ? 0 : pending.length), { fallback: '0' })}
             </button>
           ))}
         </div>
       )}
 
-      {visible.length > 0 ? (
+      {visible.length > 0 || visiblePending.length > 0 ? (
         <div
           className={`gap-2 overflow-y-auto p-0.5 ${columns ? `@container ${compact ? 'max-h-72' : 'max-h-96'}` : `grid ${
             compact
@@ -210,11 +234,11 @@ export default function ShotTakeBin({
               : 'max-h-96 grid-cols-[repeat(auto-fit,minmax(min(8rem,100%),1fr))]'
           }`}`}
         >
-          {columns ? <FrameColumns takes={visible} card={card} /> : visible.map(card)}
+          {columns ? <FrameColumns takes={visible} card={card} /> : <>{visiblePending.map(job => <PendingClipCard key={job.jobId} job={job} aspect={aspect} compact={compact} />)}{visible.map(card)}</>}
         </div>
       ) : (
         <p className="rounded border border-dashed border-port-border p-3 text-center text-xs text-port-text-muted">
-          {takes.length ? emptyFilteredMessage : emptyMessage}
+          {total ? emptyFilteredMessage : emptyMessage}
         </p>
       )}
     </section>
