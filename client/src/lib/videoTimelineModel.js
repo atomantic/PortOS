@@ -194,8 +194,10 @@ export const overlayOpacityAt = (overlay, t, limitSec = Infinity) => {
   const start = overlay.startSec || 0;
   const end = Math.min(start + Math.max(0, overlay.durationSec || 0), limitSec);
   const dur = end - start;
-  // The end is excluded: the export's last overlay frame is the one before it.
-  if (dur <= 0 || t < start || t >= end) return 0;
+  // The end is excluded, as in the export, except at the end of the cut: a playhead
+  // parked there shows the last frame, which still has the overlay.
+  const atCutEnd = t === end && end >= limitSec;
+  if (dur <= 0 || t < start || (t >= end && !atCutEnd)) return 0;
   const base = overlay.opacity == null ? 1 : overlay.opacity;
   // Refit against the VISIBLE span, exactly as the export does: a clamped
   // window can be shorter than the fades authored for the full one, and the
