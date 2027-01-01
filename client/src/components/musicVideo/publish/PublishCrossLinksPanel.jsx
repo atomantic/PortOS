@@ -64,8 +64,8 @@ function BackfillRow({ row, publishing }) {
 }
 
 /**
- * Cross-links between the release's posts: new drafts list the posts already
- * made (a switch), and a post that went up before the others can take their
+ * Cross-links between the release's posts: supported new drafts list the posts
+ * already made (a switch), and a post that went up before the others can take their
  * links afterwards. Fill opens its edit form, or a reply/comment under it, in
  * the PortOS Browser with the links added; the director saves it there and
  * presses Saved here. PortOS never saves, posts or deletes on a platform.
@@ -81,8 +81,9 @@ export default function PublishCrossLinksPanel({ project, publishing }) {
       summary={pending ? `${pending} post${pending === 1 ? '' : 's'} missing links` : ''} defaultOpen={pending > 0}>
       <label htmlFor={`mv-cross-links-${project.id}`} className="flex items-center gap-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
         <input id={`mv-cross-links-${project.id}`} type="checkbox" checked={enabled} onChange={(e) => publishing.setCrossLinks(e.target.checked)} />
-        New drafts link the posts already made (YouTube, Suno, X, Stacker News, Substack)
+        New drafts link the posts already made (YouTube, Suno, Stacker News, Substack)
       </label>
+      <p className="text-port-text-muted">X drafts use only your configured post and replies. Add cross-links to an existing X post here only when you want them.</p>
       {rows.length ? (
         <ul className="space-y-2">{rows.map((row) => <BackfillRow key={row.target} row={row} publishing={publishing} />)}</ul>
       ) : (

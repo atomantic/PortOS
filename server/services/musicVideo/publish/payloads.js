@@ -272,23 +272,16 @@ const BUILDERS = {
     if (xScheduleAt && (!single || !(Date.parse(xScheduleAt) > Date.now()) || Date.parse(xScheduleAt) % 60000)) {
       throw missing('Choose a future time to the minute for a single X post.');
     }
-    if (single) return { posts: [first], crossLinks: [], ...(xScheduleAt ? { xScheduleAt } : {}) };
-    const writing = [hook, text(kit.copy?.x?.story), text(options.prompt)].join('\n');
-    const others = otherPosts(kit, options, writing, { exclude: ['suno', 'youtube', 'x'] });
-    const links = [
-      songUrl(kit, options) ? `The song: ${songUrl(kit, options)}` : '',
-      ...others.lines,
-      // X builds a post's link card from its LAST link, so the full video goes last.
-      fullVideoUrl(kit) ? `Full video: ${fullVideoUrl(kit)}` : '',
-    ].filter(Boolean).join('\n');
-    const crossLinks = [...(songUrl(kit, options) ? ['suno'] : []), ...others.carried, ...(fullVideoUrl(kit) ? ['youtube'] : [])];
-    const posts = [
+    const posts = single ? [first] : [
       first,
       text(kit.copy?.x?.story) ? { text: text(kit.copy.x.story), media: storyImageMedia(options) } : null,
       text(options.prompt) ? { text: text(options.prompt), media: null } : null,
-      links ? { text: links, media: null } : null,
     ].filter(Boolean);
-    return { posts, crossLinks };
+    // X sends only the configured hook and replies, even when other platforms
+    // automatically cross-link. Record links actually present in that copy.
+    const links = releaseLinks(kit, { exclude: ['x'], songUrl: text(options.songUrl) });
+    const crossLinks = crossLinkLines(links, posts.map(post => post.text).join('\n')).carried;
+    return { posts, crossLinks, ...(xScheduleAt ? { xScheduleAt } : {}) };
   },
   linkedin: socialPost('linkedin', 'LinkedIn', LINKEDIN_POST_MAX),
   facebook: socialPost('facebook', 'Facebook', FACEBOOK_POST_MAX),

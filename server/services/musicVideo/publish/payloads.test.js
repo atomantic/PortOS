@@ -217,14 +217,38 @@ describe('buildPublishPayload (#9282)', () => {
     expect(() => buildPublishPayload('x', project(), { singlePost: true, xScheduleAt: '2000-01-01T17:30:00Z' })).toThrow(/future time/);
   });
 
-  it('threads X: hook with the 1080p encode, story, prompt, then links with the full video last', () => {
+  it('threads X using only the configured hook, story and prompt with the selected media', () => {
     const { posts } = buildPublishPayload('x', project(), { prompt: 'the prompt', storyImage: 'still.png' });
-    expect(posts.map((p) => p.text)).toEqual(['Watch this', 'How it was made', 'the prompt', 'The song: https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc\nFull video: https://youtu.be/abc']);
+    expect(posts.map((p) => p.text)).toEqual(['Watch this', 'How it was made', 'the prompt']);
     expect(posts[0].media).toEqual({ dir: 'videos', name: 'x.mp4' });
     expect(posts[1].media).toEqual({ dir: 'videoThumbnails', name: 'still.png' });
     // A gallery image (the director's own artwork) wins over a video frame.
     expect(buildPublishPayload('x', project(), { storyImage: 'still.png', storyImageFile: 'artwork.png' }).posts[1].media).toEqual({ dir: 'images', name: 'artwork.png' });
     expect(() => buildPublishPayload('x', project({ exports: [] }))).toThrow(/1080p/);
+  });
+
+  it.each([true, false])('keeps explicitly typed X links and records only carried links (cross-links: %s)', crossLinks => {
+    const story = 'Watch the full cut: https://youtu.be/abc';
+    const typedPrompt = 'Prompt and source: https://stacker.news/items/1';
+    const p = project({ crossLinks, posts: { stackerNews: { url: 'https://stacker.news/items/1' } },
+      copy: { x: { hook: 'This is my hook', story } } });
+    const payload = buildPublishPayload('x', p, { prompt: typedPrompt });
+    expect(payload.posts.map(post => post.text)).toEqual(['This is my hook', story, typedPrompt]);
+    expect(payload.crossLinks).toEqual(['youtube', 'stackerNews']);
+  });
+
+  it('leaves X as one video post when both configured replies are empty, ignoring stored release links', () => {
+    const p = project({ copy: { x: { hook: 'Only this', story: '  ' } }, posts: { youtube: { url: 'https://youtu.be/posted' } } });
+    const payload = buildPublishPayload('x', p, { prompt: '  ', storyImage: 'still.png' });
+    expect(payload).toEqual({ posts: [{ text: 'Only this', media: { dir: 'videos', name: 'x.mp4' } }], crossLinks: [] });
+    expect(publishPreviewParts('x', p, payload).filter(part => part.label.startsWith('Reply'))).toEqual([]);
+  });
+
+  it('records only the explicitly typed link in a single post, not links from excluded configured replies', () => {
+    const p = project({ copy: { x: { hook: 'Watch: https://youtu.be/abc', story: 'https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc' } } });
+    expect(buildPublishPayload('x', p, { singlePost: true })).toEqual({
+      posts: [{ text: 'Watch: https://youtu.be/abc', media: { dir: 'videos', name: 'x.mp4' } }], crossLinks: ['youtube'],
+    });
   });
 
   it('prefers the recorded YouTube post over the kit link', () => {
@@ -322,10 +346,10 @@ describe('buildPublishPayload (#9282)', () => {
     const yt = buildPublishPayload('youtube', project({ posts }), { includeChapters: true });
     expect(yt.description).toContain('The story.\n\nMore.\n\nSong: https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc\nX: https://x.com/example/status/1\nStacker News: https://stacker.news/items/1\n\nChapters');
     expect(yt.crossLinks).toEqual(['suno', 'x', 'stackerNews']);
-    // X keeps the full video last (its link card) with the others between.
+    // X never appends other release links, even with automatic cross-links on.
     const x = buildPublishPayload('x', project({ posts }));
-    expect(x.posts.at(-1).text).toBe('The song: https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc\nStacker News: https://stacker.news/items/1\nFull video: https://youtu.be/abc');
-    expect(x.crossLinks).toEqual(['suno', 'stackerNews', 'youtube']);
+    expect(x.posts.map(post => post.text)).toEqual(['Watch this', 'How it was made']);
+    expect(x.crossLinks).toEqual([]);
     const suno = buildPublishPayload('suno', project({ posts }));
     expect(suno.caption).toBe('The story. Music video: https://youtu.be/abc\nX: https://x.com/example/status/1\nStacker News: https://stacker.news/items/1');
     expect(suno.crossLinks).toEqual(['youtube', 'x', 'stackerNews']);
@@ -409,7 +433,7 @@ describe('buildPublishPayload (#9282)', () => {
     const x = rows('x');
     expect(x['Post · with X / social up to 1080p (12 Mbps) · dimensions unknown']).toBe('Watch this');
     expect(x['Reply 1']).toBe('How it was made');
-    expect(x['Reply 2']).toBe('The song: https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc\nFull video: https://youtu.be/abc');
+    expect(x).not.toHaveProperty('Reply 2');
     expect(rows('suno').Caption).toBe('The story. Music video: https://youtu.be/abc');
     expect(rows('tiktok')).toMatchObject({ Video: '9:16 cut 0:10–0:30', Caption: 'tt caption' });
   });

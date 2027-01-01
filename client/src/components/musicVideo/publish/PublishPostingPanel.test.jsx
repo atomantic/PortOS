@@ -486,7 +486,7 @@ describe('PublishPostingPanel (#9282)', () => {
   it('shows what each platform will post, or what is missing, before Fill draft', async () => {
     vi.useFakeTimers();
     const preview = vi.fn(async (target) => (target === 'x'
-      ? { ready: true, parts: [{ label: 'Post · with the 1080p video', text: 'The hook' }, { label: 'Reply 1', text: 'Full video: https://youtu.be/example' }] }
+      ? { ready: true, parts: [{ label: 'Post · with the 1080p video', text: 'The hook' }, { label: 'Reply 1', text: 'My story, with https://youtu.be/example' }] }
       : { ready: false, problem: 'Write the TikTok caption first' }));
     render(<PublishPostingPanel project={project()} publishing={hook({ enabledTargets: ['x', 'tiktok'], preview })} />);
     expandAll();
@@ -494,7 +494,8 @@ describe('PublishPostingPanel (#9282)', () => {
     vi.useRealTimers();
     expect(preview).toHaveBeenCalledWith('x', {});
     expect(within(row('X thread')).getByText('What gets posted to X thread')).toBeInTheDocument();
-    expect(within(row('X thread')).getByText('Full video: https://youtu.be/example')).toBeInTheDocument();
+    expect(within(row('X thread')).getByText('My story, with https://youtu.be/example')).toBeInTheDocument();
+    expect(within(row('X thread')).getByText(/No links or extra replies are added/)).toBeInTheDocument();
     expect(within(row('TikTok')).getByRole('status')).toHaveTextContent('Not ready to fill: Write the TikTok caption first');
   });
 
