@@ -269,6 +269,7 @@ export default function XPage() {
   const [followUpContext, setFollowUpContext] = useState(null);
   const [draftDeletion, setDraftDeletion] = useState(null);
   const selectedLoadRef = useRef({ posts: 0, drafts: 0, growth: 0 });
+  const latestLoadRef = useRef({ posts: null, drafts: null, growth: null });
   const accountsLoadRef = useRef(0);
   const accountsLoadedRef = useRef(false);
   const currentAccountIdRef = useRef(null);
@@ -350,32 +351,52 @@ export default function XPage() {
     }
   }, []);
 
-  const loadResource = useCallback(async (kind, refresh = false) => {
+  const loadResource = useCallback((kind, refresh = false) => {
     const requestedAccountId = accountId;
+    if (currentAccountIdRef.current !== requestedAccountId) {
+      return Promise.resolve({ ok: false, stale: true, error: '' });
+    }
     const requestId = ++selectedLoadRef.current[kind];
     const setRead = kind === 'posts' ? setPostRead : kind === 'drafts' ? setDraftRead : setGrowthRead;
     const read = kind === 'posts' ? getXPosts : kind === 'drafts' ? getXDrafts : getXGrowth;
     if (!refresh) setRead({ status: 'loading', error: '' });
-    if (!requestedAccountId) return { ok: false, error: '' };
-    try {
-      const result = await read(requestedAccountId, { silent: true });
-      if (selectedLoadRef.current[kind] !== requestId || currentAccountIdRef.current !== requestedAccountId) {
-        return { ok: true, stale: true };
-      }
-      if (kind === 'posts') setPosts(result.posts || []);
-      else if (kind === 'drafts') setDrafts(result.drafts || []);
-      else setGrowth(result || null);
-      setRead({ status: 'ready', error: '' });
-      return { ok: true };
-    } catch (err) {
-      if (selectedLoadRef.current[kind] !== requestId || currentAccountIdRef.current !== requestedAccountId) {
-        return { ok: true, stale: true };
-      }
-      const message = err.message || `Could not load X ${kind}.`;
-      // A silent reload keeps items already shown; the error replaces only a read with no data.
-      setRead((previous) => (refresh && previous.status === 'ready' ? previous : { status: 'error', error: message }));
-      return { ok: false, error: message };
+    if (!requestedAccountId) {
+      latestLoadRef.current[kind] = null;
+      return Promise.resolve({ ok: false, error: '' });
     }
+    const settleSuperseded = () => {
+      if (currentAccountIdRef.current !== requestedAccountId) {
+        return { ok: false, stale: true, error: '' };
+      }
+      const latest = latestLoadRef.current[kind];
+      if (latest && latest.accountId === requestedAccountId && latest.requestId > requestId) {
+        return latest.promise;
+      }
+      return { ok: false, stale: true, error: `Could not verify refreshed X ${kind}.` };
+    };
+    const promise = (async () => {
+      try {
+        const result = await read(requestedAccountId, { silent: true });
+        if (selectedLoadRef.current[kind] !== requestId || currentAccountIdRef.current !== requestedAccountId) {
+          return settleSuperseded();
+        }
+        if (kind === 'posts') setPosts(result.posts || []);
+        else if (kind === 'drafts') setDrafts(result.drafts || []);
+        else setGrowth(result || null);
+        setRead({ status: 'ready', error: '' });
+        return { ok: true };
+      } catch (err) {
+        if (selectedLoadRef.current[kind] !== requestId || currentAccountIdRef.current !== requestedAccountId) {
+          return settleSuperseded();
+        }
+        const message = err.message || `Could not load X ${kind}.`;
+        // A silent reload keeps items already shown; the error replaces only a read with no data.
+        setRead((previous) => (refresh && previous.status === 'ready' ? previous : { status: 'error', error: message }));
+        return { ok: false, error: message };
+      }
+    })();
+    latestLoadRef.current[kind] = { accountId: requestedAccountId, requestId, promise };
+    return promise;
   }, [accountId]);
 
   const loadSelected = useCallback((refresh = false) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 const addXObservation = vi.hoisted(() => vi.fn());
 vi.mock('../../services/apiX', () => ({ addXObservation }));
@@ -141,5 +141,61 @@ describe('X age growth panel', () => {
     await user.click(screen.getByRole('button', { name: 'Record first observation' }));
     expect(screen.getByLabelText('Original post')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record first observation' })).not.toBeInTheDocument();
+  });
+
+  it('ignores a late retry from an earlier observation after a newer observation refresh fails', async () => {
+    const user = userEvent.setup();
+    let resolveRetryA;
+    const onSaved = vi.fn()
+      .mockResolvedValueOnce({ ok: false, error: 'Refresh A failed' })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRetryA = resolve; }))
+      .mockResolvedValueOnce({ ok: false, error: 'Refresh B failed' });
+    addXObservation
+      .mockResolvedValueOnce({ ...sample, id: 'obs-a', observedAt: '2026-01-02T12:00:00Z' })
+      .mockResolvedValueOnce({ ...sample, id: 'obs-b', observedAt: '2026-01-03T12:00:00Z' });
+    render(<XAgeGrowthPanel accountId="a" ageGrowth={{ posts, cohorts: [cohort], recent: [sample], postLimit: 100 }} onSaved={onSaved} />);
+
+    // Save observation A (refresh fails).
+    await user.click(screen.getByRole('button', { name: 'Record analytics' }));
+    await user.selectOptions(screen.getByLabelText('Original post'), '123');
+    fireEvent.change(screen.getByLabelText('Observed at (local time)'), { target: { value: '2026-01-02T12:00:00' } });
+    await user.type(screen.getByLabelText('Impressions'), '100');
+    await user.click(screen.getByRole('button', { name: 'Record observation' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refresh A failed');
+
+    // Start retrying A (stays pending).
+    await user.click(screen.getByRole('button', { name: 'Retry refresh' }));
+    expect(screen.getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+
+    // Save observation B while A's retry is still in flight; B's refresh fails.
+    fireEvent.change(screen.getByLabelText('Observed at (local time)'), { target: { value: '2026-01-03T12:00:00' } });
+    await user.type(screen.getByLabelText('Impressions'), '200');
+    await user.click(screen.getByRole('button', { name: 'Record observation' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refresh B failed');
+    expect(screen.getByRole('button', { name: 'Retry refresh' })).toBeEnabled();
+
+    // Late resolution of A's retry must not clear B's warning.
+    await act(async () => { resolveRetryA({ ok: true }); });
+    expect(screen.getByRole('alert')).toHaveTextContent('Refresh B failed');
+    expect(screen.getByRole('button', { name: 'Retry refresh' })).toBeEnabled();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('treats a stale refresh result as unverified and keeps Retry refresh available', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn().mockResolvedValueOnce({ ok: false, stale: true, error: '' });
+    addXObservation.mockResolvedValueOnce(sample);
+    render(<XAgeGrowthPanel accountId="a" ageGrowth={{ posts, cohorts: [cohort], recent: [sample], postLimit: 100 }} onSaved={onSaved} />);
+
+    await user.click(screen.getByRole('button', { name: 'Record analytics' }));
+    await user.selectOptions(screen.getByLabelText('Original post'), '123');
+    fireEvent.change(screen.getByLabelText('Observed at (local time)'), { target: { value: '2026-01-02T12:00:00' } });
+    await user.type(screen.getByLabelText('Impressions'), '100');
+    await user.click(screen.getByRole('button', { name: 'Record observation' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/Could not verify refreshed growth metrics/);
+    expect(screen.getByRole('button', { name: 'Retry refresh' })).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

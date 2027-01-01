@@ -874,4 +874,187 @@ describe('X page', () => {
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Breakout post follow-up reference' })).not.toBeInTheDocument());
   });
 
+  it('keeps retry warning when a socket x:changed refresh supersedes a post-save reload and both fail, then clears when a superseding refresh succeeds', async () => {
+    const user = userEvent.setup();
+    const initialObservation = {
+      id: 'obs-1',
+      remoteId: '123',
+      source: 'manual',
+      ageHours: 1,
+      observedAt: '2026-01-01T01:00:00.000Z',
+      impressions: 100,
+      bookmarks: 2,
+      replies: 1,
+      reposts: 0,
+    };
+    const growthWithAge = {
+      ...emptyGrowth,
+      ageGrowth: {
+        postLimit: 100,
+        posts: [{ remoteId: '123', remoteCreatedAt: '2026-01-01T00:00:00.000Z', body: 'Captured post', sourceUrl: 'https://x.com/example_user/status/123' }],
+        cohorts: [{
+          source: 'manual',
+          targetHours: 1,
+          toleranceHours: 0.5,
+          sampleCount: 1,
+          impressionsCount: 1,
+          medianImpressions: 100,
+          rates: { bookmarks: { median: 2, count: 1 }, replies: { median: 1, count: 1 }, reposts: { median: 0, count: 1 } },
+          samples: [initialObservation],
+        }],
+        recent: [initialObservation],
+      },
+    };
+    const updatedGrowth = {
+      ...growthWithAge,
+      ageGrowth: {
+        ...growthWithAge.ageGrowth,
+        cohorts: [{ ...growthWithAge.ageGrowth.cohorts[0], sampleCount: 2, impressionsCount: 2, medianImpressions: 250 }],
+      },
+    };
+    let rejectExplicit;
+    let rejectSocket;
+    let rejectRetryExplicit;
+    let resolveRetrySocket;
+    api.getXGrowth
+      .mockResolvedValueOnce(growthWithAge)
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectExplicit = reject; }))
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectSocket = reject; }))
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectRetryExplicit = reject; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRetrySocket = resolve; }));
+    api.addXObservation.mockResolvedValueOnce({
+      ...initialObservation,
+      id: 'obs-2',
+      observedAt: '2026-01-02T12:00:00.000Z',
+      impressions: 400,
+    });
+
+    renderPage(`/x/${account.id}/health`);
+    expect(await screen.findByText(/1 post\(s\) · median impressions 100/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Record analytics' }));
+    await user.selectOptions(screen.getByLabelText('Original post'), '123');
+    fireEvent.change(screen.getByLabelText('Observed at (local time)'), { target: { value: '2026-01-02T12:00:00' } });
+    await user.type(screen.getByLabelText('Impressions'), '400');
+    await user.click(screen.getByRole('button', { name: 'Record observation' }));
+
+    await waitFor(() => expect(api.getXGrowth).toHaveBeenCalledTimes(2));
+    const [, onChanged] = socket.on.mock.calls.find(([name]) => name === 'x:changed');
+    await act(async () => { onChanged({ accountId: account.id }); });
+    await waitFor(() => expect(api.getXGrowth).toHaveBeenCalledTimes(3));
+
+    await act(async () => { rejectExplicit(new Error('Explicit refresh failed')); });
+    await act(async () => { rejectSocket(new Error('Socket refresh failed')); });
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/Observation saved for .+, but growth metrics failed to refresh \(Socket refresh failed\)/);
+    expect(screen.getByRole('button', { name: 'Retry refresh' })).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByText(/1 post\(s\) · median impressions 100/)).toBeInTheDocument();
+
+    // When a retry is superseded by an x:changed refresh that succeeds, wait for it and clear the warning.
+    await user.click(screen.getByRole('button', { name: 'Retry refresh' }));
+    await waitFor(() => expect(api.getXGrowth).toHaveBeenCalledTimes(4));
+    await act(async () => { onChanged({ accountId: account.id }); });
+    await waitFor(() => expect(api.getXGrowth).toHaveBeenCalledTimes(5));
+
+    await act(async () => { rejectRetryExplicit(new Error('Superseded retry failed')); });
+    await act(async () => { resolveRetrySocket(updatedGrowth); });
+
+    expect(screen.getByText(/2 post\(s\) · median impressions 250/)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Observation saved');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does not leave a newly selected account stuck loading when an older account observation POST settles after switching', async () => {
+    const user = userEvent.setup();
+    const secondAccount = {
+      ...account,
+      id: '00000000-0000-4000-8000-000000000002',
+      label: 'Studio X',
+      username: 'studio_user',
+    };
+    const obsA = {
+      id: 'obs-a',
+      remoteId: '123',
+      source: 'manual',
+      ageHours: 1,
+      observedAt: '2026-01-01T01:00:00.000Z',
+      impressions: 100,
+      bookmarks: 2,
+      replies: 1,
+      reposts: 0,
+    };
+    const growthA = {
+      ...emptyGrowth,
+      accountId: account.id,
+      ageGrowth: {
+        postLimit: 100,
+        posts: [{ remoteId: '123', remoteCreatedAt: '2026-01-01T00:00:00.000Z', body: 'Account A post', sourceUrl: 'https://x.com/example_user/status/123' }],
+        cohorts: [{
+          source: 'manual',
+          targetHours: 1,
+          toleranceHours: 0.5,
+          sampleCount: 1,
+          impressionsCount: 1,
+          medianImpressions: 100,
+          rates: { bookmarks: { median: 2, count: 1 }, replies: { median: 1, count: 1 }, reposts: { median: 0, count: 1 } },
+          samples: [obsA],
+        }],
+        recent: [obsA],
+      },
+    };
+    const growthB = {
+      ...emptyGrowth,
+      accountId: secondAccount.id,
+      originalsCount: 5,
+      medianImpressions: 350,
+      ageGrowth: {
+        postLimit: 100,
+        posts: [{ remoteId: '999', remoteCreatedAt: '2026-01-01T00:00:00.000Z', body: 'Account B post', sourceUrl: 'https://x.com/studio_user/status/999' }],
+        cohorts: [{
+          source: 'manual',
+          targetHours: 1,
+          toleranceHours: 0.5,
+          sampleCount: 1,
+          impressionsCount: 1,
+          medianImpressions: 350,
+          rates: { bookmarks: { median: 1, count: 1 }, replies: { median: 0, count: 1 }, reposts: { median: 0, count: 1 } },
+          samples: [{ ...obsA, id: 'obs-b', remoteId: '999', impressions: 350 }],
+        }],
+        recent: [{ ...obsA, id: 'obs-b', remoteId: '999', impressions: 350 }],
+      },
+    };
+    let resolvePostA;
+    let resolveGrowthB;
+    api.getXAccounts.mockResolvedValue({ accounts: [account, secondAccount] });
+    api.getXGrowth
+      .mockResolvedValueOnce(growthA)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveGrowthB = resolve; }));
+    api.addXObservation.mockImplementationOnce(() => new Promise((resolve) => { resolvePostA = resolve; }));
+
+    renderPage(`/x/${account.id}/health`);
+    expect(await screen.findByText(/1 post\(s\) · median impressions 100/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Record analytics' }));
+    await user.selectOptions(screen.getByLabelText('Original post'), '123');
+    fireEvent.change(screen.getByLabelText('Observed at (local time)'), { target: { value: '2026-01-02T12:00:00' } });
+    await user.type(screen.getByLabelText('Impressions'), '200');
+    await user.click(screen.getByRole('button', { name: 'Record observation' }));
+    await waitFor(() => expect(api.addXObservation).toHaveBeenCalledTimes(1));
+
+    // Switch to account B while account A's observation POST is still pending.
+    await user.selectOptions(screen.getByLabelText('X account in scope'), secondAccount.id);
+    expect(await screen.findByLabelText('Loading growth metrics…')).toBeInTheDocument();
+
+    // Account A's POST now resolves; its stale onSaved callback must not invalidate account B's pending load.
+    await act(async () => { resolvePostA({ ...obsA, id: 'obs-a-2', observedAt: '2026-01-02T12:00:00.000Z', impressions: 200 }); });
+    expect(api.getXGrowth).toHaveBeenCalledTimes(2);
+
+    // Resolving account B's growth load renders B's metrics instead of staying stuck loading.
+    await act(async () => { resolveGrowthB(growthB); });
+    expect(screen.getByText(/1 post\(s\) · median impressions 350/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Loading growth metrics…')).not.toBeInTheDocument();
+  });
+
 });

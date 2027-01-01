@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { formatCount, formatDateTime, formatPercent } from '../../lib/formatters';
 import { addXObservation } from '../../services/apiX';
 
@@ -121,19 +121,21 @@ function RecordObservation({ accountId, posts, onSaved, onSubmitting }) {
 export default function XAgeGrowthPanel({ accountId, ageGrowth, onSaved }) {
   const [showForm, setShowForm] = useState(false);
   const [selected, setSelected] = useState(null);
+  const noticeIdRef = useRef(0);
   const [saveNotice, setSaveNotice] = useState(null);
-  const [retryingRefresh, setRetryingRefresh] = useState(false);
+  const [retryingNoticeId, setRetryingNoticeId] = useState(null);
   if (!ageGrowth) return null;
   const { posts = [], cohorts = [], recent = [], postLimit } = ageGrowth;
   const selectedCohort = cohorts.find(cohort => `${cohort.source}-${cohort.targetHours}` === selected);
   const hasObservations = recent.length > 0 || cohorts.some(cohort => cohort.sampleCount > 0);
+  const retryingRefresh = Boolean(saveNotice && retryingNoticeId === saveNotice.id);
 
   const runRefresh = async () => {
     if (!onSaved) return { ok: true };
     try {
       const result = await onSaved();
-      if (result && result.ok === false) {
-        return { ok: false, error: result.error || 'Could not refresh growth metrics.' };
+      if (result && (result.ok === false || result.stale)) {
+        return { ok: false, error: result.error || 'Could not verify refreshed growth metrics.' };
       }
       return { ok: true };
     } catch (err) {
@@ -141,20 +143,31 @@ export default function XAgeGrowthPanel({ accountId, ageGrowth, onSaved }) {
     }
   };
 
+  const handleSubmitting = () => {
+    noticeIdRef.current += 1;
+    setSaveNotice(null);
+    setRetryingNoticeId(null);
+  };
+
   const handleObservationSaved = async observation => {
+    const noticeId = ++noticeIdRef.current;
     const refresh = await runRefresh();
+    if (noticeIdRef.current !== noticeId) return;
     setSaveNotice({
+      id: noticeId,
       observedAt: observation.observedAt,
       refreshError: refresh.ok ? '' : refresh.error,
     });
   };
 
   const retryRefresh = async () => {
-    if (retryingRefresh) return;
-    setRetryingRefresh(true);
+    const targetId = saveNotice?.id;
+    if (!targetId || retryingNoticeId === targetId) return;
+    setRetryingNoticeId(targetId);
     const refresh = await runRefresh();
-    setRetryingRefresh(false);
-    setSaveNotice(prev => (prev ? { ...prev, refreshError: refresh.ok ? '' : refresh.error } : prev));
+    setRetryingNoticeId(prev => (prev === targetId ? null : prev));
+    if (noticeIdRef.current !== targetId) return;
+    setSaveNotice(prev => (prev && prev.id === targetId ? { ...prev, refreshError: refresh.ok ? '' : refresh.error } : prev));
   };
 
   return (
@@ -165,7 +178,7 @@ export default function XAgeGrowthPanel({ accountId, ageGrowth, onSaved }) {
         </div>
         <button type="button" className="port-btn port-btn-secondary" onClick={() => setShowForm(prev => !prev)} aria-expanded={showForm}>{showForm ? 'Close observation form' : 'Record analytics'}</button>
       </div>
-      {showForm && <RecordObservation accountId={accountId} posts={posts} onSaved={handleObservationSaved} onSubmitting={() => setSaveNotice(null)} />}
+      {showForm && <RecordObservation accountId={accountId} posts={posts} onSaved={handleObservationSaved} onSubmitting={handleSubmitting} />}
       {saveNotice && !saveNotice.refreshError && (
         <p role="status" className="text-sm text-port-success">Observation saved for {formatDateTime(saveNotice.observedAt)}.</p>
       )}
