@@ -178,6 +178,128 @@ describe('useLockedEntryList', () => {
       { id: '2', label: 'B', prompt: 'q', locked: false },
     ]);
   });
+
+  it('keeps active edit bound to the original entry when an earlier sibling row is removed', () => {
+    let entries = [
+      { id: 'e1', label: 'First', prompt: 'p1', locked: true },
+      { id: 'e2', label: 'Second', prompt: 'p2', locked: true, imageRefs: ['img.png'] },
+      { id: 'e3', label: 'Third', prompt: 'p3', locked: false },
+    ];
+    const onChange = vi.fn((next) => { entries = next; });
+    const { result, rerender } = renderHook(
+      ({ list }) => useLockedEntryList({ entries: list, onChange, promptLimit: 200 }),
+      { initialProps: { list: entries } },
+    );
+
+    act(() => result.current.startEdit(1, entries[1]));
+    expect(result.current.editKey).toBe('id:e2');
+    expect(result.current.editIdx).toBe(1);
+
+    act(() => {
+      result.current.setEditLabel('Second (edited)');
+      result.current.setEditPrompt('updated p2');
+    });
+
+    // Remove the earlier row while Second is still open for editing.
+    act(() => result.current.removeAt(0));
+    rerender({ list: entries });
+
+    expect(result.current.editKey).toBe('id:e2');
+    expect(result.current.editIdx).toBe(0);
+
+    act(() => result.current.saveEdit());
+    rerender({ list: entries });
+
+    expect(entries).toEqual([
+      { id: 'e2', label: 'Second (edited)', prompt: 'updated p2', locked: true, imageRefs: ['img.png'] },
+      { id: 'e3', label: 'Third', prompt: 'p3', locked: false },
+    ]);
+    expect(result.current.editKey).toBeNull();
+    expect(result.current.editIdx).toBeNull();
+  });
+
+  it('clears edit state cleanly when the actively edited row is removed', () => {
+    let entries = [
+      { id: 'e1', label: 'First', prompt: 'p1', locked: true },
+      { id: 'e2', label: 'Second', prompt: 'p2', locked: true },
+    ];
+    const onChange = vi.fn((next) => { entries = next; });
+    const { result, rerender } = renderHook(
+      ({ list }) => useLockedEntryList({ entries: list, onChange, promptLimit: 200 }),
+      { initialProps: { list: entries } },
+    );
+
+    act(() => result.current.startEdit(0, entries[0]));
+    expect(result.current.editKey).toBe('id:e1');
+
+    act(() => result.current.removeAt(0));
+    rerender({ list: entries });
+
+    expect(result.current.editKey).toBeNull();
+    expect(result.current.editIdx).toBeNull();
+    expect(entries).toEqual([{ id: 'e2', label: 'Second', prompt: 'p2', locked: true }]);
+
+    // Subsequent saveEdit is a no-op and never touches remaining entries.
+    const callsBefore = onChange.mock.calls.length;
+    act(() => result.current.saveEdit());
+    expect(onChange).toHaveBeenCalledTimes(callsBefore);
+  });
+
+  it('edits newly added entries without a server id safely while other rows are removed without adding extra keys', () => {
+    let entries = [
+      { id: 'e1', label: 'Persisted', prompt: 'p1', locked: true },
+    ];
+    const onChange = vi.fn((next) => { entries = next; });
+    const { result, rerender } = renderHook(
+      ({ list }) => useLockedEntryList({ entries: list, onChange, promptLimit: 200 }),
+      { initialProps: { list: entries } },
+    );
+
+    // Add two unsaved entries without server ids.
+    act(() => {
+      result.current.setNewLabel('Unsaved A');
+      result.current.setNewPrompt('prompt a');
+    });
+    act(() => result.current.addEntry());
+    rerender({ list: entries });
+
+    act(() => {
+      result.current.setNewLabel('Unsaved B');
+      result.current.setNewPrompt('prompt b');
+    });
+    act(() => result.current.addEntry());
+    rerender({ list: entries });
+
+    const unsavedB = entries[2];
+    expect(unsavedB).toEqual({ label: 'Unsaved B', prompt: 'prompt b', locked: true });
+    expect(Object.keys(unsavedB).sort()).toEqual(['label', 'locked', 'prompt']);
+    const initialKeyB = result.current.getEntryKey(unsavedB, 2);
+
+    // Start editing Unsaved B, then remove Persisted and Unsaved A above it.
+    act(() => result.current.startEdit(2, unsavedB));
+    act(() => {
+      result.current.setEditLabel('Unsaved B renamed');
+      result.current.setEditPrompt('prompt b v2');
+    });
+
+    act(() => result.current.removeAt(0));
+    rerender({ list: entries });
+    act(() => result.current.removeAt(0));
+    rerender({ list: entries });
+
+    expect(result.current.editKey).toBe(initialKeyB);
+    expect(result.current.editIdx).toBe(0);
+
+    act(() => result.current.saveEdit());
+    rerender({ list: entries });
+
+    expect(entries).toEqual([
+      { label: 'Unsaved B renamed', prompt: 'prompt b v2', locked: true },
+    ]);
+    // Fallback identity is preserved across the edit so the row does not remount.
+    expect(result.current.getEntryKey(entries[0], 0)).toBe(initialKeyB);
+    expect(Object.keys(entries[0]).sort()).toEqual(['label', 'locked', 'prompt']);
+  });
 });
 
 describe('LockedEntryPrimitives', () => {

@@ -45,8 +45,8 @@ export function CategoryEditor({
   const requiresTargetKind = !TRUNK_BY_KIND[bucketKind];
   const {
     adding, setAdding, newLabel, setNewLabel, newPrompt, setNewPrompt,
-    editIdx, editLabel, setEditLabel, editPrompt, setEditPrompt,
-    allLocked,
+    editKey, editLabel, setEditLabel, editPrompt, setEditPrompt,
+    allLocked, getEntryKey,
     addEntry: addVariation, cancelAdd, removeAt, toggleLockAt,
     setAllLocked, startEdit, saveEdit, cancelEdit,
   } = useLockedEntryList({
@@ -259,38 +259,41 @@ export function CategoryEditor({
         <p className="text-xs text-gray-500">No variations yet — expand the starter prompt or add one manually.</p>
       ) : (
         <ul className="flex flex-col gap-1.5 max-h-72 overflow-y-auto">
-          {variations.map((v, idx) => (
-            <VariationCard
-              key={`${v.label}-${idx}`}
-              variation={v}
-              idx={idx}
-              editMode={editIdx === idx}
-              editLabel={editLabel}
-              editPrompt={editPrompt}
-              setEditLabel={setEditLabel}
-              setEditPrompt={setEditPrompt}
-              saveEdit={saveEdit}
-              cancelEdit={cancelEdit}
-              startEdit={() => startEdit(idx, v)}
-              toggleLock={() => toggleLockAt(idx)}
-              remove={() => removeAt(idx)}
-              onPromote={onPromote}
-              canPromote={canPromote}
-              requiresTargetKind={requiresTargetKind}
-              promotingIdx={promotingIdx}
-              pickerIdx={pickerIdx}
-              setPickerIdx={setPickerIdx}
-              pickerWrapRef={pickerWrapRef}
-              pickerTriggerRef={pickerTriggerRef}
-              runPromote={runPromote}
-              onRenderVariation={onRenderVariation}
-              canRender={canRender}
-              onPreviewVariation={onPreviewVariation}
-              inFlightJobId={pendingByEntryId[v.id] || null}
-              onJobCompleted={onJobCompleted}
-              onJobFailed={onJobFailed}
-            />
-          ))}
+          {variations.map((v, idx) => {
+            const entryKey = getEntryKey(v, idx);
+            return (
+              <VariationCard
+                key={entryKey}
+                variation={v}
+                idx={idx}
+                editMode={editKey === entryKey}
+                editLabel={editLabel}
+                editPrompt={editPrompt}
+                setEditLabel={setEditLabel}
+                setEditPrompt={setEditPrompt}
+                saveEdit={saveEdit}
+                cancelEdit={cancelEdit}
+                startEdit={() => startEdit(idx, v)}
+                toggleLock={() => toggleLockAt(idx)}
+                remove={() => removeAt(idx)}
+                onPromote={onPromote}
+                canPromote={canPromote}
+                requiresTargetKind={requiresTargetKind}
+                promotingIdx={promotingIdx}
+                pickerIdx={pickerIdx}
+                setPickerIdx={setPickerIdx}
+                pickerWrapRef={pickerWrapRef}
+                pickerTriggerRef={pickerTriggerRef}
+                runPromote={runPromote}
+                onRenderVariation={onRenderVariation}
+                canRender={canRender}
+                onPreviewVariation={onPreviewVariation}
+                inFlightJobId={pendingByEntryId[v.id] || null}
+                onJobCompleted={onJobCompleted}
+                onJobFailed={onJobFailed}
+              />
+            );
+          })}
         </ul>
       )}
     </div>

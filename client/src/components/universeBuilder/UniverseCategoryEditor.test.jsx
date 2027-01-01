@@ -1,4 +1,4 @@
-import { StrictMode, useEffect } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -433,5 +433,36 @@ describe('CategoryEditor inline edit validation', () => {
     expect(screen.queryByRole('button', { name: /Preview/i })).toBeNull();
     expect(onRenderVariation).not.toHaveBeenCalled();
     expect(onPreviewVariation).not.toHaveBeenCalled();
+  });
+
+  it('preserves stable row identity and active edit target across sibling removals and label edits', async () => {
+    const user = userEvent.setup();
+    function StatefulCategory() {
+      const [variations, setVariations] = useState([
+        { id: 'v1', label: 'Fedora', prompt: 'a felt fedora', locked: true },
+        { id: 'v2', label: 'Beret', prompt: 'a wool beret', locked: true },
+      ]);
+      return <CategoryEditor category="hats" variations={variations} onChange={setVariations} />;
+    }
+
+    render(<StatefulCategory />);
+    const beretRow = screen.getByText('Beret').closest('li');
+    expect(beretRow).not.toBeNull();
+
+    // Open edit mode on Beret, edit its label, then delete Fedora above it.
+    await user.click(screen.getAllByRole('button', { name: 'Edit' })[1]);
+    const labelInput = screen.getByLabelText('Entry label');
+    expect(labelInput).toHaveValue('Beret');
+    await user.clear(labelInput);
+    await user.type(labelInput, 'Velvet Beret');
+
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(screen.getByLabelText('Entry label')).toHaveValue('Velvet Beret');
+    expect(screen.getByLabelText('Entry label').closest('li')).toBe(beretRow);
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Velvet Beret')).toBeInTheDocument();
+    expect(screen.queryByText('Fedora')).toBeNull();
+    expect(screen.getByText('Velvet Beret').closest('li')).toBe(beretRow);
   });
 });

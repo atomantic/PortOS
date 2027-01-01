@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 
 export const ENTRY_LABEL_MAX = 120;
@@ -18,6 +18,11 @@ export function isEntryFormInvalid(label, prompt, promptLimit) {
  * - edits preserve `id`, `locked`, `imageRefs`, and any other existing keys
  * - optional editor-specific fields are injected via callbacks so this hook
  *   stays decoupled from composite-board or category schemas
+ *
+ * Edit state and row identity are keyed by stable entry identity (`entry.id`
+ * when persisted, or a non-mutating WeakMap-backed local key for freshly added
+ * unsaved entries) so removing sibling rows never shifts an active edit onto
+ * another entry and never pollutes serialized payloads or dirty baselines.
  */
 export default function useLockedEntryList({
   entries = [],
@@ -31,9 +36,48 @@ export default function useLockedEntryList({
   const [adding, setAdding] = useState(false);
   const [newLabel, setNewLabel] = useState('');
   const [newPrompt, setNewPrompt] = useState('');
-  const [editIdx, setEditIdx] = useState(null);
+  const [editKey, setEditKey] = useState(null);
   const [editLabel, setEditLabel] = useState('');
   const [editPrompt, setEditPrompt] = useState('');
+
+  // Stable client-only fallback identity for unsaved entries that do not yet
+  // have a server-assigned `id`. Kept out-of-band in a WeakMap so we never
+  // mutate entry objects or leak synthetic keys into API payloads / dirty
+  // snapshots, staying compatible with `adoptServerEntryIds`.
+  const fallbackKeysRef = useRef(new WeakMap());
+  const nextFallbackKeyRef = useRef(0);
+
+  const getEntryKey = useCallback((entry, fallbackIdx = 0) => {
+    if (entry?.id) return `id:${entry.id}`;
+    if (entry && typeof entry === 'object') {
+      let key = fallbackKeysRef.current.get(entry);
+      if (!key) {
+        nextFallbackKeyRef.current += 1;
+        key = `local:${nextFallbackKeyRef.current}`;
+        fallbackKeysRef.current.set(entry, key);
+      }
+      return key;
+    }
+    return `idx:${fallbackIdx}`;
+  }, []);
+
+  const copyFallbackKey = useCallback((fromEntry, toEntry) => {
+    if (!fromEntry || !toEntry || typeof fromEntry !== 'object' || typeof toEntry !== 'object') return;
+    if (fromEntry.id || toEntry.id) return;
+    const key = getEntryKey(fromEntry);
+    fallbackKeysRef.current.set(toEntry, key);
+  }, [getEntryKey]);
+
+  const resolvedEditIdx = editKey === null
+    ? -1
+    : entries.findIndex((entry, idx) => getEntryKey(entry, idx) === editKey);
+  const editIdx = resolvedEditIdx >= 0 ? resolvedEditIdx : null;
+
+  useEffect(() => {
+    if (editKey !== null && resolvedEditIdx === -1) {
+      setEditKey(null);
+    }
+  }, [editKey, resolvedEditIdx]);
 
   const addEntry = () => {
     const label = newLabel.trim();
@@ -65,47 +109,63 @@ export default function useLockedEntryList({
     onResetAdd?.();
   };
 
-  const removeAt = (idx) => onChange(entries.filter((_, i) => i !== idx));
+  const removeAt = (idx) => {
+    const target = entries[idx];
+    if (editKey !== null && target !== undefined && getEntryKey(target, idx) === editKey) {
+      setEditKey(null);
+    }
+    onChange(entries.filter((_, i) => i !== idx));
+  };
 
   // Entries default to locked at the sanitizer (locked-by-default contract),
   // so an unlock must persist as explicit `false` — not as an absent key —
   // otherwise the next read would re-lock the entry the user just unlocked.
   const toggleLockAt = (idx) => onChange(entries.map((entry, i) => {
     if (i !== idx) return entry;
-    return { ...entry, locked: !entry.locked };
+    const updated = { ...entry, locked: !entry.locked };
+    copyFallbackKey(entry, updated);
+    return updated;
   }));
 
   // Bulk lock/unlock everything in the list with the same explicit `false`
   // persistence contract.
   const setAllLocked = (nextLocked) =>
-    onChange(entries.map((entry) => (entry?.locked === nextLocked ? entry : { ...entry, locked: nextLocked })));
+    onChange(entries.map((entry) => {
+      if (entry?.locked === nextLocked) return entry;
+      const updated = { ...entry, locked: nextLocked };
+      copyFallbackKey(entry, updated);
+      return updated;
+    }));
 
-  const startEdit = (idx, entry) => {
-    setEditIdx(idx);
+  const startEdit = (idx, entry = entries[idx]) => {
+    setEditKey(getEntryKey(entry, idx));
     setEditLabel(entry?.label || '');
     setEditPrompt(entry?.prompt || '');
     onStartEdit?.(entry, idx);
   };
 
   const saveEdit = () => {
-    if (editIdx === null || editIdx < 0 || editIdx >= entries.length) return;
+    if (resolvedEditIdx < 0 || resolvedEditIdx >= entries.length) return;
     const label = editLabel.trim();
     const prompt = editPrompt.trim();
     if (!label || !prompt || isTextOverLimit(editPrompt, promptLimit)) return;
     const next = [...entries];
+    const current = next[resolvedEditIdx];
     // Preserve `id`, `locked`, `imageRefs`, and any unowned metadata so edits
     // never re-mint entry ids or drop accrued render history.
-    next[editIdx] = {
-      ...next[editIdx],
+    const updated = {
+      ...current,
       ...(getEditFields ? getEditFields() : null),
       label: label.slice(0, ENTRY_LABEL_MAX),
       prompt,
     };
+    copyFallbackKey(current, updated);
+    next[resolvedEditIdx] = updated;
     onChange(next);
-    setEditIdx(null);
+    setEditKey(null);
   };
 
-  const cancelEdit = () => setEditIdx(null);
+  const cancelEdit = () => setEditKey(null);
 
   const lockedCount = entries.filter((entry) => entry?.locked === true).length;
   const allLocked = entries.length > 0 && lockedCount === entries.length;
@@ -117,14 +177,16 @@ export default function useLockedEntryList({
     setNewLabel,
     newPrompt,
     setNewPrompt,
+    editKey,
+    setEditKey,
     editIdx,
-    setEditIdx,
     editLabel,
     setEditLabel,
     editPrompt,
     setEditPrompt,
     lockedCount,
     allLocked,
+    getEntryKey,
     addEntry,
     cancelAdd,
     removeAt,
