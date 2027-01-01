@@ -96,7 +96,7 @@ describe('estimateDepthLocal', () => {
 });
 
 // Synthetic inset silhouette (head, torso and legs) on neutral solid or alpha background.
-async function silhouette(file, { width = 120, height = 180, type = 'source', scale = 1, offset = 0, alpha = false, textured = false } = {}) {
+async function silhouette(file, { width = 120, height = 180, type = 'source', scale = 1, offset = 0, alpha = false, textured = false, highKey = false } = {}) {
   const pixels = Buffer.alloc(width * height * 4);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -107,7 +107,7 @@ async function silhouette(file, { width = 120, height = 180, type = 'source', sc
         || (u > .31 && u < .45 || u > .55 && u < .69) && v >= .58 && v < .86;
       const rgb = type === 'mask' ? (foreground ? [255,255,255] : [0,0,0])
         : type === 'normals' ? (foreground ? [52,128,229] : [128,128,255])
-          : foreground ? [55, 65, 90] : textured ? [(x*31+y*13)%255,(x*7+y*19)%255,(x*11+y*3)%255] : [220,220,220];
+          : foreground && !(highKey && v < .58) ? [55, 65, 90] : textured ? [(x*31+y*13)%255,(x*7+y*19)%255,(x*11+y*3)%255] : [220,220,220];
       pixels.set([...rgb, alpha && !foreground ? 0 : 255], (y*width+x)*4);
     }
   }
@@ -117,7 +117,7 @@ async function silhouette(file, { width = 120, height = 180, type = 'source', sc
 
 describe('checkSurfaceMap registration', () => {
   it.each(['mask', 'normals'])('rejects a same-aspect zoomed / cropped %s even when format passes', async (type) => {
-    const source = await silhouette(join(dir, 'source-inset.png'));
+    const source = await silhouette(join(dir, 'source-inset.png'), { alpha: true });
     const map = await silhouette(join(dir, `crop-${type}.png`), { type, scale: 1.7 });
     const result = await checkSurfaceMap({ type, imagePath: source, mapPath: map });
     expect(result.ok).toBe(true);
@@ -130,12 +130,22 @@ describe('checkSurfaceMap registration', () => {
     expect(await checkSurfaceMap({ type, imagePath: source, mapPath: map })).toMatchObject({ ok: true, registration: { status: 'aligned' } });
   });
 
+  it.each(['mask', 'normals'])('keeps a correctly aligned %s advisory when pale source foreground blends into its opaque backdrop', async (type) => {
+    const source = await silhouette(join(dir, 'high-key.png'), { highKey: true });
+    const map = await silhouette(join(dir, `high-key-${type}.png`), { type });
+    expect(await checkSurfaceMap({ type, imagePath: source, mapPath: map })).toMatchObject({
+      ok: true, registration: { status: 'uncertain', reasons: [expect.stringContaining('foreground that matches its background')] },
+    });
+  });
+
   it('detects horizontal shift and wrong aspect without interpreting opaque textured reference as ground truth', async () => {
     const source = await silhouette(join(dir, 'source-solid.png'));
     const shifted = await silhouette(join(dir, 'shifted.png'), { type: 'mask', offset: .22 });
+    const shiftedNormals = await silhouette(join(dir, 'shifted-normal.png'), { type: 'normals', offset: .22 });
     const wide = await silhouette(join(dir, 'wide.png'), { type: 'mask', width: 180 });
     const textured = await silhouette(join(dir, 'textured.png'), { textured: true });
     expect(await checkSurfaceMap({ type: 'mask', imagePath: source, mapPath: shifted })).toMatchObject({ ok: true, registration: { status: 'mismatch' } });
+    expect(await checkSurfaceMap({ type: 'normals', imagePath: source, mapPath: shiftedNormals })).toMatchObject({ ok: true, registration: { status: 'mismatch' } });
     expect(await checkSurfaceMap({ type: 'mask', imagePath: source, mapPath: wide })).toMatchObject({ ok: false, registration: { status: 'mismatch' } });
     expect(await checkSurfaceMap({ type: 'mask', imagePath: textured, mapPath: shifted })).toMatchObject({ registration: { status: 'uncertain' } });
   });

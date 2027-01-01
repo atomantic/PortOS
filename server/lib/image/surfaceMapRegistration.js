@@ -88,6 +88,7 @@ export function assessFrameRegistration({ type, source, candidate, width, height
   const overlap = both / (reference.count + mapped.count - both);
   const delta = Math.max(...referenceBox.map((v, i) => Math.abs(v - mappedBox[i])));
   const extra = (mapped.count - both) / mapped.count;
+  const missing = (reference.count - both) / reference.count;
   const method = `normalized-frame-v1:${reference.method}:${mapped.method}`;
   if (overlap >= 0.88 && delta <= 0.035) {
     return { status: 'aligned', method, reasons: ['The measurable foreground contours agree in the original image frame. Interior geometry is not verified.'] };
@@ -96,8 +97,18 @@ export function assessFrameRegistration({ type, source, candidate, width, height
   // alone are not evidence of a crop. A displaced contour outside the source
   // is stronger evidence; binary/alpha maps explicitly declare foreground.
   const explicit = mapped.method !== 'uniform-border';
-  if (overlap < 0.72 && delta >= 0.08 && (explicit || extra >= 0.22)) {
+  // A uniform border is not an explicit segmentation. Foreground matching
+  // the background color can disappear (e.g. pale clothing on a white
+  // studio backdrop). A larger declared mask that contains the inferred
+  // source may be perfectly aligned, so demand two-sided displacement
+  // evidence for an inferred source. Explicit source alpha retains the
+  // stronger one-sided extent test.
+  const sourceEvidence = reference.method === 'alpha' || (missing >= 0.15 && extra >= 0.22);
+  if (overlap < 0.72 && delta >= 0.08 && sourceEvidence && (explicit || extra >= 0.22)) {
     return { status: 'mismatch', method, reasons: [`Foreground outline disagrees with the source frame (overlap ${Math.round(overlap * 100)}%, largest edge displacement ${Math.round(delta * 100)}%). The subject may be cropped, zoomed or shifted.`] };
+  }
+  if (!sourceEvidence && reference.method === 'uniform-border') {
+    return { status: 'uncertain', method, reasons: ['The inferred source contour may omit foreground that matches its background. One-sided outline differences do not establish a crop or shift. Compare visually.'] };
   }
   return { status: 'uncertain', method, reasons: ['The measurable contours differ; there is not enough evidence to establish alignment or a crop. Compare visually.'] };
 }
