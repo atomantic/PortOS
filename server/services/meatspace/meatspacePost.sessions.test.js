@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
-import { submitPostSession, updatePostConfig, generateDrill, getSessionSkillContext, getPostReviewReps, deriveTaskCompletion, getPostProgress, benchmarkCompatibility } from './meatspacePost.js';
+import { submitPostSession, updatePostConfig, generateDrill, getSessionSkillContext, getPostReviewReps, deriveTaskCompletion, getPostProgress, benchmarkCompatibility, POST_BENCHMARK_PROTOCOL } from './meatspacePost.js';
 import { getPostStats } from './meatspacePostStats.js';
 import { createMemoryItem, generateMemoryDrill, submitPractice } from './meatspacePostMemory.js';
 import { memoryItemCreateSchema, memoryPracticeSchema, postSessionSubmitSchema } from '../../lib/post/postValidation.js';
@@ -1228,5 +1228,126 @@ describe('memory-sequence end-to-end generated long-line submission', () => {
     });
     const practiced = await submitPractice(item.id, practicePayload);
     expect(practiced).toBeTruthy();
+  });
+});
+
+describe('benchmark session review-schedule isolation', () => {
+  const formA = POST_BENCHMARK_PROTOCOL.forms.find((f) => f.formId === 'a');
+
+  it('getSessionSkillContext returns empty results for compatible and legacy benchmark sessions', () => {
+    const baseTasks = [
+      {
+        module: 'mental-math',
+        type: 'doubling-chain',
+        config: { startValue: 5, steps: 8 },
+        accuracy: 1,
+        completion: 1,
+        questions: [{ answered: 10, correct: true }],
+      },
+      {
+        module: 'cognitive',
+        type: 'task-switching',
+        config: { level: 1, reviewSkillId: 'cognitive:task-switching:L1' },
+        accuracy: 0.4,
+        completion: 1,
+        questions: [{ answered: 'a', correct: false }],
+      },
+    ];
+
+    const compatible = {
+      benchmark: {
+        protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+        protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+        scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+        formId: 'a',
+      },
+      tasks: baseTasks,
+    };
+    const legacy = {
+      benchmark: {
+        ...compatible.benchmark,
+        scorerVersion: 'post-deterministic-v1',
+      },
+      tasks: baseTasks,
+    };
+
+    expect(getSessionSkillContext(compatible)).toEqual({ practicedSkillIds: [], practiceResults: [], reviewResults: [] });
+    expect(getSessionSkillContext(legacy)).toEqual({ practicedSkillIds: [], practiceResults: [], reviewResults: [] });
+  });
+
+  it('submitting a Foundation Benchmark leaves a due math:doubling-chain:L2 review untouched', async () => {
+    vi.clearAllMocks();
+    const dueReviewBefore = {
+      skillId: 'math:doubling-chain:L2',
+      kind: 'math-ladder',
+      label: 'doubling-chain 8 steps',
+      drillType: 'doubling-chain',
+      module: 'mental-math',
+      level: 2,
+      config: { steps: 8 },
+      masteredAt: '2026-12-01T10:00:00.000Z',
+      lastPracticedAt: '2026-12-10T10:00:00.000Z',
+      lastReviewedAt: null,
+      reviewStage: 0,
+      nextReviewAt: '2026-12-20T10:00:00.000Z',
+      status: 'fresh',
+      reviewsPassed: 0,
+      reviewsTaken: 0,
+      verificationPasses: 0,
+      reviewHistory: [],
+    };
+    let sessionsStore = { sessions: [] };
+    let reviewStore = {
+      skills: {
+        'math:doubling-chain:L2': structuredClone(dueReviewBefore),
+      },
+    };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve(sessionsStore);
+      if (p.includes('post-review-schedule')) return Promise.resolve(reviewStore);
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) sessionsStore = data;
+      if (p.includes('post-review-schedule')) reviewStore = data;
+      return Promise.resolve(undefined);
+    });
+
+    const mathTaskSpec = formA.tasks[0];
+    const cogTaskSpec = formA.tasks[1];
+    const mathDrill = generateDrill(mathTaskSpec.type, mathTaskSpec.config);
+    const cogDrill = generateDrill(cogTaskSpec.type, cogTaskSpec.config);
+
+    const saved = await submitPostSession({
+      modules: ['mental-math', 'cognitive'],
+      benchmark: {
+        protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+        protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+        scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+        formId: 'a',
+      },
+      tasks: [
+        {
+          module: 'mental-math',
+          type: mathTaskSpec.type,
+          config: mathTaskSpec.config,
+          questions: mathDrill.questions.map((q) => ({ ...q, answered: q.expected, responseMs: 1200 })),
+          totalMs: 9600,
+        },
+        {
+          module: 'cognitive',
+          type: cogTaskSpec.type,
+          config: cogTaskSpec.config,
+          drillData: cogDrill,
+          questions: (cogDrill.trials || []).map((_, idx) => ({ index: idx, answered: 'left', responseMs: 700 })),
+          totalMs: 8400,
+        },
+      ],
+    });
+
+    expect(saved.benchmark?.formId).toBe('a');
+    expect(reviewStore.skills['math:doubling-chain:L2']).toEqual(dueReviewBefore);
   });
 });
