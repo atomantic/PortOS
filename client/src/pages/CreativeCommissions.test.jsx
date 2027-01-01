@@ -125,6 +125,17 @@ describe('CreativeCommissions run outcome', () => {
     expect(screen.getByText(/Set it to Execute in/)).toHaveTextContent('Set it to Execute in Chief of Staff → Config.');
     expect(screen.getByRole('link', { name: 'Chief of Staff → Config' })).toHaveAttribute('href', '/cos/config');
   });
+
+  it('warns before the slot that an enabled commission will be skipped, and not for a paused one', async () => {
+    const row = (id, enabled) => ({
+      id, name: id, enabled, schedule: {}, runs: [], lastOutcome: null,
+      nextRunProblem: `${id} cannot write without tools. Turn it on in AI Assignments.`,
+    });
+    listCommissions.mockResolvedValue([row('Active example', true), row('Paused example', false)]);
+    await renderPage();
+    expect(await screen.findAllByText(/The next run will be skipped:/)).toHaveLength(1);
+    expect(screen.getByText(/The next run will be skipped:/)).toHaveTextContent('Active example cannot write without tools.');
+  });
 });
 
 describe('CreativeCommissions live updates', () => {

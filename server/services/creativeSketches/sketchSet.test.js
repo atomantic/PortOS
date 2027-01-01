@@ -9,7 +9,8 @@ const f = vi.hoisted(() => ({
 }));
 const records = vi.hoisted(() => new Map());
 vi.mock('../../lib/collectionStore.js', () => ({ createCollectionStore: ({ type }) => ({
-  saveTypeIndex: async () => {}, loadAll: async () => [], loadOne: async (id) => records.get(`${type}:${id}`) ?? null,
+  saveTypeIndex: async () => {}, loadOne: async (id) => records.get(`${type}:${id}`) ?? null,
+  loadAll: async () => [...records].filter(([key]) => key.startsWith(`${type}:`)).map(([, record]) => record),
   saveOne: async (id, record) => { records.set(`${type}:${id}`, record); }, saveOneNow: async (id, record) => { records.set(`${type}:${id}`, record); },
 }) }));
 vi.mock('../sharing/recordEvents.js', () => ({
@@ -81,7 +82,7 @@ vi.mock('./store.js', () => ({
   },
 }));
 
-const { createCommission, deleteCommission, getCommission, updateCommission } = await import('../creativeCommissions/store.js');
+const { createCommission, deleteCommission, getCommission, listCommissionSummaries, updateCommission } = await import('../creativeCommissions/store.js');
 const { runCommissionNow, runScheduledCommission } = await import('../creativeCommissions/scheduler.js');
 const { surfaceCommissionBlocked, surfaceCommissionSetFailed } = await import('../creativeCommissions/surface.js');
 const { buildSketchSetPrompt } = await import('./sketchPrompt.js');
@@ -528,10 +529,10 @@ describe('a commission without an AI model of its own', () => {
     expect(f.run).not.toHaveBeenCalled();
     expect(f.usage).not.toHaveBeenCalled();
     const { runs, sketchSet } = await getCommission(id);
-    expect(runs).toEqual([expect.objectContaining({ status: 'skipped', skippedCount: 2, reason: expect.stringMatching(/stay on a local model, and none is set up\. Choose an AI model on the commission/) })]);
+    expect(runs).toEqual([expect.objectContaining({ status: 'skipped', skippedCount: 2, reason: expect.stringMatching(/written by a local model, and none is set up\. Choose an AI model on the commission/) })]);
     expect(sketchSet.notes).toEqual(['A slow bell.', 'Two organs.']);
     expect(surfaceCommissionBlocked).toHaveBeenCalledOnce();
-    await expect(createCommission({ ...input({ text: 1 }), assignment: undefined })).rejects.toMatchObject({ status: 409, code: 'SKETCH_NO_LOCAL_MODEL' });
+    await expect(createCommission({ ...input({ text: 1 }), assignment: undefined })).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('written by a local model') });
   });
 
   it.each([
@@ -579,12 +580,42 @@ describe('the provider of a sketch set', () => {
 
   it('is refused at the save when it needs tools or an operator', async () => {
     f.provider = TUI;
-    await expect(createCommission(input({ image: 1 }))).rejects.toMatchObject({ code: 'SKETCH_WRITER', message: expect.stringContaining('Example TUI cannot write without tools') });
+    await expect(createCommission(input({ image: 1 }))).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('Example TUI cannot write without tools') });
     f.provider = API;
     const { id } = await createCommission(input({ image: 1 }));
     f.provider = TUI;
-    await expect(updateCommission(id, { assignment: { providerId: 'tui' } })).rejects.toBeInstanceOf(ServerError);
-    await expect(updateCommission(id, { enabled: true })).resolves.toMatchObject({ enabled: true });
+    await expect(updateCommission(id, { assignment: { providerId: 'tui' } })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(updateCommission(id, { enabled: true })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+});
+
+describe('the provider of a video commission', () => {
+  const TUI = { id: 'tui', name: 'Example TUI', type: 'tui', command: 'claude' };
+  const video = (patch) => {
+    const { sketchSet: _sketchSet, ...rest } = input({});
+    return { ...rest, targetAbility: 'video', ...patch };
+  };
+
+  it('is refused at the save and at the switch on, and a typo fix still saves', async () => {
+    f.provider = TUI;
+    await expect(createCommission(video({ enabled: true }))).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('cannot run this commission') });
+    f.provider = API;
+    const { id, assignment } = await createCommission(video());
+    f.provider = TUI;
+    await expect(updateCommission(id, { name: 'Fixed', assignment })).resolves.toMatchObject({ name: 'Fixed' });
+    await expect(updateCommission(id, { enabled: true })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  it('warns in the list with the reason the run gives, only while enabled', async () => {
+    const { id } = await createCommission(video({ enabled: true }));
+    const row = async () => (await listCommissionSummaries()).find((commission) => commission.id === id);
+    expect((await row()).nextRunProblem).toBeNull();
+    f.provider = TUI;
+    const { nextRunProblem } = await row();
+    expect(await runCommissionNow(id)).toMatchObject({ status: 'skipped', reason: nextRunProblem });
+    expect(nextRunProblem).toContain('Example TUI');
+    await updateCommission(id, { enabled: false });
+    expect((await row()).nextRunProblem).toBeNull();
   });
 });
 

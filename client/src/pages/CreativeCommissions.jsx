@@ -35,7 +35,7 @@ import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import CommissionConfigForm from '../components/creative-commission/CommissionConfigForm.jsx';
 import { toastRunOutcome } from '../components/creative-commission/runOutcomeToast.jsx';
 import { PROJECT_STATE } from '../components/creative-commission/RenderHistory.jsx';
-import RunReason from '../components/creative-commission/RunReason.jsx';
+import RunReason, { NextRunProblem } from '../components/creative-commission/RunReason.jsx';
 import {
   blankForm, dailySketchSetForm, toPayload, patchFormState, validateForm, describeOutput, describeSchedule, describeWriter,
   commissionStopCopy,
@@ -344,6 +344,7 @@ export default function CreativeCommissions() {
                 )}
                 {/* Its own row, outside the button: the reason is a sentence that can hold a link. */}
                 {c.runs?.length > 0 && <p className="basis-full break-words text-xs text-port-text-muted"><LastOutcome commission={c} /></p>}
+                <NextRunProblem commission={c} className="basis-full text-xs" />
               </div>
             ))}
           </div>

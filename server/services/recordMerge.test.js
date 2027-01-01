@@ -15,6 +15,8 @@ vi.mock('./sharing/peerSync.js', () => mockNoPeerSync());
 // The catalog links live in PostgreSQL only (recordMerge.db.test.js moves them for real).
 const moveUniversePrimitives = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('./catalog/catalogPrimitives.js', () => ({ moveUniversePrimitives }));
+// No AI provider is set up here, and a video commission is refused without one.
+vi.mock('./creativeDirector/agentBridge.js', () => ({ getStageAssignment: async () => ({}), stageProviderProblem: async () => null }));
 
 let uuidCounter = 0;
 vi.mock('node:crypto', async () => {
