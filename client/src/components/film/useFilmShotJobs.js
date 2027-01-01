@@ -58,13 +58,18 @@ export default function useFilmShotJobs(workId, kind, drafts = NO_JOBS, activeDr
   const failedJobs = data?.failed || NO_FAILED;
   // A terminal event can beat the queue response that `add` receives (a still that fails at once), so each one is kept briefly for `add` to apply.
   const [ended] = useState(createOrphanTerminalBuffer);
+  const [lastCompleted, setLastCompleted] = useState(null);
   const onCompleted = useCallback((payload) => {
     ended.note(payload?.generationId, null);
+    const completed = jobs.find(item => item.jobId === payload?.generationId);
+    if (kind === 'clip' && completed && payload?.filename) {
+      setLastCompleted({ workId, ...completed, filename: payload.filename });
+    }
     updateData((previous) => {
       const job = previous?.jobs?.find((item) => item.jobId === payload?.generationId);
       return job ? settleJob(previous, job.jobId) : previous;
     }, RECONCILE);
-  }, [updateData, ended]);
+  }, [updateData, ended, jobs, kind, workId]);
   const onFailed = useCallback((payload) => {
     const failure = { status: 'failed', error: payload?.error || payload?.message || null };
     ended.note(payload?.generationId, failure);
@@ -113,5 +118,6 @@ export default function useFilmShotJobs(workId, kind, drafts = NO_JOBS, activeDr
     const target = draftLineage(drafts, draftId);
     return jobs.filter((job) => !target.includes(job.draftId)).length;
   }, [jobs, drafts]);
-  return { rendering, waiting, failed, loadError, add, strandedBy };
+  const recentCompleted = lastCompleted && lastCompleted.workId === workId && lineage.includes(lastCompleted.draftId) ? lastCompleted : null;
+  return { rendering, inFlight, waiting, failed, loadError, add, strandedBy, recentCompleted };
 }

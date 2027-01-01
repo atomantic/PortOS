@@ -287,6 +287,7 @@ export function FilmTakesPromptPanel({
     poster: Boolean(posterFile && item.filename === posterFile),
     roles: takeRoles(item, frameRoles),
     raw: item,
+    newlyRendered: Boolean(item.filename && inlineRender?.clipJobs?.recentCompleted?.shotId === shot.sceneId && inlineRender.clipJobs.recentCompleted.filename === item.filename),
   }));
 
   const previewItem = (normalized) => {
@@ -323,9 +324,10 @@ export function FilmTakesPromptPanel({
         videoRef={videoRef} onKeep={onKeep} onSave={onSave} promptContext={promptContext}
         onGenerate={onGenerate} generateBlocked={generateBlocked} />
 
-      {choices.length > 0 && (
+      {(choices.length > 0 || inlineRender?.clipJobs?.inFlight?.some(job => job.shotId === shot.sceneId)) && (
         <ShotTakeBin
           takes={normalizedTakes}
+          pendingClips={inlineRender?.clipJobs?.inFlight?.filter(job => job.shotId === shot.sceneId)}
           aspect={frameRatio(frameAspect)}
           compact
           ariaLabel="Shot takes"

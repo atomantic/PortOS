@@ -83,6 +83,79 @@ describe('Film changes made elsewhere', () => {
     expect(motionTake(editor)).toHaveTextContent('Rejected');
   });
 
+  it.each([false, true])('shows a single-clip queue receipt in the take bin, follows status, and settles it (custom: %s)', async (custom) => {
+    const work = rendering();
+    const job = { jobId: 'pending-clip', shotId: 'pier', draftId: SAVED.id, status: 'queued' };
+    let queue = { jobs: [], failed: [] };
+    const originalList = listFilmClips.getMockImplementation();
+    const originalPreview = previewFilmClips.getMockImplementation();
+    try {
+      listFilmClips.mockImplementation(async () => queue);
+      previewFilmClips.mockImplementation(async (_id, input) => ({ lane: 'grok', estimateUsd: null, shots: [
+        { shotId: 'pier', still: 'pier.png', clipSec: 6, prompt: input.motionOverride ?? 'Light fades', sentPrompt: input.motionOverride ?? 'Light fades', promptAdditions: [] },
+      ] }));
+      queueFilmClips.mockImplementationOnce(async () => {
+        queue = { jobs: [job], failed: [] };
+        return { jobs: [{ jobId: job.jobId, shotId: job.shotId }] };
+      });
+      await openFilm(work, '/film/example/shot/pier');
+      const dock = panel('takes');
+      fireEvent.click(promptTools());
+      await dock.findByRole('option', { name: 'Grok' });
+      fireEvent.change(dock.getByLabelText('Render on'), { target: { value: 'grok' } });
+      if (custom) {
+        fireEvent.click(dock.getByRole('button', { name: 'Customize render prompt' }));
+        fireEvent.change(dock.getByRole('textbox', { name: 'Motion for this render only' }), { target: { value: 'A lantern tilts.' } });
+      }
+      await dock.findByText(/Queueing accepts this render/);
+      fireEvent.click(dock.getByRole('button', { name: 'Queue clip' }));
+      const bin = within(dock.getByRole('region', { name: 'Shot takes' }));
+      expect(await bin.findByText('Clip queued')).toBeVisible();
+      expect(bin.getAllByText('Clip queued')).toHaveLength(1);
+      expect(bin.queryByRole('button', { name: /Clip queued/ })).toBeNull();
+      queue = { jobs: [{ ...job, status: 'running' }], failed: [] };
+      await pushSocket('media-jobs:changed', {});
+      expect(await bin.findByText('Clip rendering')).toBeVisible();
+      // Open the full editor while the job is active; its bin sees the same job, not a second take.
+      fireEvent.click(dock.getByRole('button', { name: 'Shot editor' }));
+      const editor = within(await screen.findByRole('dialog', { name: 'Shot editor' }));
+      const editorBin = within(editor.getByRole('region', { name: 'Shot takes' }));
+      expect(await editorBin.findByText('Clip rendering')).toBeVisible();
+      if (custom) {
+        queue = { jobs: [], failed: [{ ...job, status: 'failed', error: 'Provider refused' }] };
+        await pushSocket('video-gen:failed', { generationId: job.jobId, error: 'Provider refused' });
+      } else {
+        queue = { jobs: [], failed: [] };
+        const filed = work.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion]]\n[[TAKE new.mp4 | New clip]]');
+        getWritersRoomWork.mockResolvedValue({ ...work, activeDraftBody: filed, drafts: [{ ...work.drafts[0], contentHash: 'c'.repeat(64) }] });
+        await pushSocket('video-gen:completed', { generationId: job.jobId, filename: 'new.mp4' });
+        await pushWorkChanged({ draftId: SAVED.id, part: 'body' });
+        expect(await editorBin.findByRole('button', { name: /New clip/ })).toBeVisible();
+        expect(editorBin.getAllByRole('button', { name: /New clip/ })).toHaveLength(1);
+        expect(editorBin.getByText('New clip ready: New clip')).toBeVisible();
+        expect(editorBin.getByRole('button', { name: /New clip/ })).toHaveAttribute('aria-pressed', 'false');
+      }
+      await waitFor(() => expect(editorBin.queryByText('Clip rendering')).toBeNull());
+      expect(editorBin.queryByText('Clip queued')).toBeNull();
+    } finally {
+      listFilmClips.mockImplementation(originalList);
+      previewFilmClips.mockImplementation(originalPreview);
+    }
+  });
+
+  it('restores the pending card from a fresh queue read without showing other shots or versions', async () => {
+    listFilmClips.mockResolvedValueOnce({ jobs: [
+      { jobId: 'one', shotId: 'pier', draftId: SAVED.id, status: 'running' },
+      { jobId: 'other-shot', shotId: 'cabin', draftId: SAVED.id, status: 'queued' },
+      { jobId: 'other-version', shotId: 'pier', draftId: 'unrelated', status: 'queued' },
+    ], failed: [] });
+    await openFilm(rendering(), '/film/example/shot/pier');
+    const bin = within(panel('takes').getByRole('region', { name: 'Shot takes' }));
+    expect(await bin.findByText('Clip rendering')).toBeVisible();
+    expect(bin.getAllByText('Clip rendering')).toHaveLength(1);
+    expect(bin.queryByText('Clip queued')).toBeNull();
+  });
+
   it('tells the director why a Film Look edit was refused on a page with unsaved text and saves the next one against the refreshed revision', async () => {
     const toastError = vi.spyOn(toast, 'error').mockImplementation(() => 'toast');
     saveWritersRoomFinishing.mockRejectedValueOnce(Object.assign(new Error('This film finishing changed elsewhere. Reload the draft to get the latest look and effects.'), { status: 409 }));
