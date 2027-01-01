@@ -27,7 +27,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import bpy  # noqa: E402
-from mathutils import Vector  # noqa: E402
+from mathutils import Matrix, Vector  # noqa: E402
 
 from portos_review_light import aim_camera, flat_light  # noqa: E402
 
@@ -40,6 +40,8 @@ MAX_MESHES = 100
 MAX_NAMES = 200
 MAX_MATERIALS = 200
 MAX_NAME = 200
+# Each look: degrees the sun leaves the view direction, its strength and the surround's, as a share of the flat review light.
+LOOKS = {"textured": (0.0, 1.0, 1.0), "clay": (45.0, 1.5, 0.3), "grazing": (65.0, 3.0, 0.15)}
 # A shape that moves no vertex further than this does nothing anyone could see.
 STILL_METERS = 1e-5
 
@@ -234,6 +236,36 @@ def render_settings(scene, job):
     scene.view_settings.view_transform = "Standard"
 
 
+def clay_material():
+    """One matte neutral material for every surface, so the pictures show shape and no texture or normal map."""
+    clay = bpy.data.materials.new("portos_clay")
+    clay.use_nodes = True
+    shader = next(node for node in clay.node_tree.nodes if node.type == "BSDF_PRINCIPLED")
+    shader.inputs["Base Color"].default_value = (0.5, 0.5, 0.5, 1.0)
+    shader.inputs["Roughness"].default_value = 0.9
+    return clay
+
+
+def look_switch(scene, lamp):
+    """`(look) -> None`: shade and light the next picture. The camera is not touched, so the looks of a view match pixel for pixel."""
+    clay = clay_material()
+    # The flat surround is the only background the camera does not see; clay needs less of it for the sun to show relief.
+    surround = max((node.inputs["Strength"] for node in scene.world.node_tree.nodes if node.type == "BACKGROUND" and node.inputs["Strength"].default_value < 1.0),
+                   key=lambda strength: strength.default_value)
+    flat, head_on = surround.default_value, lamp.data.energy
+
+    def switch(look):
+        tilt, energy, share = LOOKS[look]
+        bpy.context.view_layer.material_override = None if look == "textured" else clay
+        surround.default_value = flat * share
+        lamp.data.energy = head_on * energy
+        # aim_camera has just pointed the sun along the view. From there it climbs, a little to one side: light from
+        # above skims both cheeks and the profile, where light from the side would leave half the face dark.
+        lamp.matrix_world = lamp.matrix_world @ Matrix.Rotation(math.radians(tilt / 6), 4, "Z") @ Matrix.Rotation(math.radians(-tilt), 4, "X")
+
+    return switch
+
+
 def stand_still():
     """The rest pose with every shape off, so the pictures show the asset and not a frame of its animation."""
     for obj in bpy.context.scene.objects:
@@ -298,14 +330,19 @@ def main():
         everything = [corner for entry in points.values() for corner in entry]
         face, report["faceFraming"] = face_points(points)
 
-        def shoot(name, view):
+        set_look = look_switch(scene, lamp)
+
+        def shoot(name, view, look="textured"):
             aim_camera(camera, lamp, view)
+            set_look(look)
             scene.render.filepath = os.path.join(OUT, name + ".png")
             bpy.ops.render.render(write_still=True)
             emit("view", name=name)
 
         for name in job["views"]:
-            shoot(name, view_of(name, face if name == "face" else everything))
+            view = view_of(name, face if name == "face" else everything)
+            for look in job["looks"]:
+                shoot(name if look == "textured" else name + "-" + look, view, look)
             report["views"].append(name)
         for expression in job["expressions"]:
             facts = apply_expression(expression, points)

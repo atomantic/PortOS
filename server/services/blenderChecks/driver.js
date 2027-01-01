@@ -48,7 +48,7 @@ const ENDINGS = { canceled: 'canceled', time: 'timed-out', memory: 'memory-limit
 const withoutFolders = (message) => message.replace(/(?:\/[^\s/'":]+)+\/(?=[^\s/'":]+)/g, '');
 
 /**
- * Check `asset` (`{ format, bytes }`) with `recipe` (`{ views, expressions, size }`).
+ * Check `asset` (`{ format, bytes }`) with `recipe` (`{ views, looks, expressions, size }`).
  * `onOutput(dir, outputs)` runs only for a completed run. Resolves `{ failure }`:
  * null, or `{ code, stage, message }`.
  */
@@ -57,7 +57,7 @@ export async function runBlenderCheckDriver({ tool, driver, asset, recipe, limit
   let worker = null;
   let reported = false;
   const job = {
-    format: asset.format, views: recipe.views, expressions: recipe.expressions.map(blenderCheckExpression),
+    format: asset.format, views: recipe.views, looks: recipe.looks, expressions: recipe.expressions.map(blenderCheckExpression),
     size: recipe.size, samples: BLENDER_CHECK_SAMPLES, threads: Math.min(8, availableParallelism()),
   };
   const run = await runBlenderDriverScript({

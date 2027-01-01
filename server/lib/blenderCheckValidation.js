@@ -2,11 +2,12 @@
  * Schemas for native Blender checks: the request (a staged file and named operations, never a path, script or setting) and the worker's report.
  */
 import { z } from './schema/index.js';
-import { BLENDER_CHECK_EXPRESSIONS, BLENDER_CHECK_VIEWS } from './blenderCheckRecipes.js';
+import { BLENDER_CHECK_EXPRESSIONS, BLENDER_CHECK_LOOKS, BLENDER_CHECK_VIEWS } from './blenderCheckRecipes.js';
 
 const once = (list) => new Set(list).size === list.length;
 const recipe = {
   views: z.array(z.enum(BLENDER_CHECK_VIEWS)).max(BLENDER_CHECK_VIEWS.length).refine(once, 'name each view once').default([...BLENDER_CHECK_VIEWS]),
+  looks: z.array(z.enum(BLENDER_CHECK_LOOKS)).min(1).max(BLENDER_CHECK_LOOKS.length).refine(once, 'name each look once').default(['textured']),
   expressions: z.array(z.enum(BLENDER_CHECK_EXPRESSIONS)).max(BLENDER_CHECK_EXPRESSIONS.length).refine(once, 'name each expression once').default([]),
   size: z.number().int().min(128).max(1024).default(512),
 };
