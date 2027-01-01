@@ -1,3 +1,5 @@
+import { formatPercent } from '../../lib/formatters.js';
+
 const METRICS = {
   'landmark-mean': 'Mean landmark distance',
   'landmark-rmse': 'Landmark RMS distance',
@@ -8,7 +10,7 @@ const NORMALIZERS = {
   'face-width': 'reference face width',
   'body-height': 'reference body height',
 };
-const percent = value => `${(value * 100).toFixed(2)}%`;
+const percent = value => formatPercent(value * 100, { decimals: 2 });
 
 export default function CastFitEvidence({ evidence }) {
   if (!evidence) return null;

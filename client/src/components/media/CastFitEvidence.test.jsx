@@ -11,7 +11,7 @@ describe('Cast fitting evidence', () => {
     }} />);
     expect(screen.getByText(/not independently verified by the importer/)).toBeInTheDocument();
     expect(screen.getByText('Jaw · Holdout · 4 samples')).toBeInTheDocument();
-    expect(screen.getByText('Landmark RMS distance: 6.00% → 2.50% of reference face width')).toBeInTheDocument();
+    expect(screen.getByText('Landmark RMS distance: 6% → 2.5% of reference face width')).toBeInTheDocument();
     expect(screen.getByText('Source intrinsics are estimated.')).toBeInTheDocument();
   });
 
