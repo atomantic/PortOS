@@ -88,7 +88,7 @@ export default function FilmShotInlineRender({ workId, shot, revision, take, vid
         <FilmFrameLoop workId={workId} shot={shot} revision={revision} entry={entry} moodBoardId={moodBoardId} blocked={reason} onSaved={onSaved} onClose={() => setPanel(null)} />
       )}
       {panel === 'clip' && (
-        <FilmClipForm workId={workId} shot={shot} revision={revision} target={target}
+        <FilmClipForm key={`${workId}:${shot.sceneId}`} workId={workId} shot={shot} revision={revision} target={target}
           take={take} videoRef={videoRef} onKeep={stable ? onKeep : null} onSave={stable ? onSave : null}
           savedMotion={savedMotion} onSaveMotion={onSaveMotion} onSaved={onSaved}
           entry={entry} onPatch={stable ? onPatch : null} cast={cast} moodBoardId={moodBoardId}

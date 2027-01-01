@@ -99,8 +99,8 @@ function clipSize({ width, height }) {
 const clipReferencesOnly = ({ referenceFiles, references, picked, ...shot }) => ({ ...shot, references: picked ? references : [] });
 
 // The clip as composed, plus the saved choice that changes its request: a failed clip queued without it is not retried.
-function composeFilmClip(work, active, shot, cast) {
-  const composed = composeFilmShot(work, active, shot, { ...cast, clip: true });
+function composeFilmClip(work, active, shot, cast, motionOverride = null) {
+  const composed = composeFilmShot(work, active, shot, { ...cast, clip: true, motionOverride });
   const startFrameLayout = active.finishing?.shots?.[shot.sceneId]?.startFrameLayout === true;
   return startFrameLayout ? { ...composed, startFrameLayout, inputs: [...composed.inputs, 'layout'] } : composed;
 }
@@ -172,9 +172,10 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
     frame: frameSize(generationFrame(active.finishing?.frame)),
     houseRules: input.houseRules,
     pinnedStill: Boolean(input.startStill),
+    motionOverride: input.motionOverride,
     skipped,
     shots: eligible.slice(0, FILM_CLIPS_MAX_BATCH).map(shot => ({
-      ...clipReferencesOnly(composeFilmClip(work, active, shot, { characters, places })),
+      ...clipReferencesOnly(composeFilmClip(work, active, shot, { characters, places }, input.motionOverride)),
       hasClip: hasUsableFilmClip(shot),
       ...clipNeed(shot, active.finishing),
       still: startFrame(shot, input.startStill).filename,
@@ -386,7 +387,7 @@ function clipRequest(plan, shot, target, workId) {
     ...fields,
     filmShot: {
       workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules,
-      ...(plan.pinnedStill ? { pinnedStill: true } : {}), expected: plannedExpectation(shot),
+      ...(plan.pinnedStill ? { pinnedStill: true } : {}), ...(plan.motionOverride !== undefined ? { motionOverride: plan.motionOverride } : {}), expected: plannedExpectation(shot),
     },
   };
   const parsed = generateBodySchema.safeParse(body);
@@ -408,7 +409,7 @@ async function loadClipsInput(workId, input) {
   const planned = new Map(plan.shots.map(shot => [shot.shotId, shot]));
   const lineage = draftLineage(manifest.drafts || [], plan.draftId);
   const accepted = input.shotIds ? new Map() : await collectableFilmShotJobs(jobs, ({ params: { filmShot } }) => lineage.includes(filmShot.draftId)
-    && planned.has(filmShot.shotId) && !expectationChanged(filmShot.expected, plannedExpectation(planned.get(filmShot.shotId))));
+    && filmShot.motionOverride === undefined && planned.has(filmShot.shotId) && !expectationChanged(filmShot.expected, plannedExpectation(planned.get(filmShot.shotId))));
   const shots = [];
   const collect = [];
   for (const shot of plan.shots) {
@@ -474,7 +475,7 @@ const clipExpectation = (shot, { work, active, characters, places, filmShot }) =
 } : {
   seconds: clipNeed(shot, active.finishing).seconds,
   still: startFrame(shot, filmShot.pinnedStill ? filmShot.expected?.still : undefined)?.filename,
-  promptHash: shotPromptHash(composeFilmClip(work, active, shot, { characters, places })),
+  promptHash: shotPromptHash(composeFilmClip(work, active, shot, { characters, places }, filmShot.motionOverride)),
 });
 
 /** This work's clips: see `listFilmShotJobs`. */

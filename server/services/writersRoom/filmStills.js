@@ -72,7 +72,7 @@ export function checkedFilmScript(work, body, input) {
  * `picked` says the references are the director's own. `inputs` names those, the start or end frame and a refine's
  * source for the prompt hash, so a failed render is not retried with files the shot no longer uses.
  */
-export function composeFilmShot(work, active, shot, { characters, places, clip = false, end = false, refine = null }) {
+export function composeFilmShot(work, active, shot, { characters, places, clip = false, end = false, refine = null, motionOverride = null }) {
   const finishing = active.finishing?.shots?.[shot.sceneId];
   const visual = end ? { text: finishing?.endFramePrompt?.trim() ?? '', composed: false } : shotVisual(shot, finishing?.prompt);
   const picked = (clip ? finishing?.clipReferences : finishing?.frameReferences) ?? null;
@@ -81,7 +81,7 @@ export function composeFilmShot(work, active, shot, { characters, places, clip =
     title: work.title, shot, text: visual.text, worldStyle: work.imageStyle?.prompt || '', characters, places, screenTravel: finishing?.screenTravel ?? null,
     // The panel's own inputs: Mirror asks for screen travel the other way, and the shot's effective camera setup.
     mirrored: finishing?.mirror === true, camera: filmShotCamera(active.finishing, shot.sceneId),
-    motion: clip ? shotMotionText(shot, finishing) : null,
+    motion: clip ? (motionOverride ?? shotMotionText(shot, finishing)) : null,
   });
   const start = end ? filmDefaultTake(shot, { kind: 'still' })?.filename ?? null : null;
   const lead = refine ? { name: 'Still to refine', filename: refine.source } : start ? { name: 'Start frame', filename: start } : null;

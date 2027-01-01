@@ -6,6 +6,7 @@
  */
 import { z } from '../schema/index.js';
 import { FILM_SHOT_ID_PATTERN } from './filmPrevizVocabulary.js';
+import { FILM_SHOT_PROMPT_MAX } from './shotEffectsValidation.js';
 
 // One still edited by a written change: the take to edit, what to change and whether the shot's references go with it.
 export const filmStillRefineSchema = z.object({
@@ -27,6 +28,8 @@ const filmShotTagSchema = z.object({
   // What the job was queued for: its `promptHash` (a clip's from #25114), and a clip's planned `seconds` and start `still`. "Retry failed" skips a job whose shot no longer matches.
   // A hand-picked start frame stays valid for collection while it is still usable on this shot.
   pinnedStill: z.boolean().optional(),
+  // The one-render motion override is retained for exact expectation checks and retries.
+  motionOverride: z.string().min(1).max(FILM_SHOT_PROMPT_MAX).refine(text => Boolean(text.trim())).optional(),
   expected: z.object({
     promptHash: z.string().max(100).optional(),
     seconds: z.number().positive().optional(),

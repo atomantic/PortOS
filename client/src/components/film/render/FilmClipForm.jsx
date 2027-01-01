@@ -66,7 +66,8 @@ export default function FilmClipForm({ workId, shot, revision, target, take, vid
   const preferred = take && !take.video ? take : filmDefaultTake(shot, { kind: 'still' });
   const source = picked && picked.take === identity ? picked.filename : preferred?.filename;
   const still = frames.find((frame) => frame.filename === source);
-  const [accepted, setAccepted] = useState(false);
+  const [motionOverride, setMotionOverride] = useState(null);
+  const overrideValid = motionOverride === null || (Boolean(motionOverride.trim()) && motionOverride.length <= FILM_SHOT_PROMPT_MAX);
   const [rulesOn, setRulesOn] = useState(true);
   const rulesRevision = useHouseRulesRevision();
   const [preview, setPreview] = useState(null);
@@ -86,8 +87,9 @@ export default function FilmClipForm({ workId, shot, revision, target, take, vid
     workId, shot, revision, startStill, endFrame: endFrame?.filename, disabled: Boolean(blocked) || submitting || capturing,
     onSaved, onTraded: (filename) => setPicked({ take: identity, filename }),
   });
-  const input = useMemo(() => (!blocked && !capturing && !editing && startStill && revision?.id && revision.contentHash && ready ? {
+  const input = useMemo(() => (!blocked && !capturing && !editing && overrideValid && startStill && revision?.id && revision.contentHash && ready ? {
     startStill,
+    ...(motionOverride !== null ? { motionOverride } : {}),
     draftVersionId: revision.id,
     expectedContentHash: revision.contentHash,
     shotIds: [shot.sceneId],
@@ -97,10 +99,9 @@ export default function FilmClipForm({ workId, shot, revision, target, take, vid
     ...(rulesOn ? {} : { houseRules: false }),
     // Speed and start offset set the length and price. An unseen finishing change requires a new preview.
     expectedFinishingRevision: revision.finishing?.revision ?? null,
-  } : null), [blocked, capturing, editing, startStill, revision?.id, revision?.contentHash, revision?.finishing?.revision, shot.sceneId, lane, model, ready, rulesOn]);
+  } : null), [blocked, capturing, editing, overrideValid, motionOverride, startStill, revision?.id, revision?.contentHash, revision?.finishing?.revision, shot.sceneId, lane, model, ready, rulesOn]);
 
   useEffect(() => {
-    setAccepted(false);
     if (!input) return undefined;
     let current = true;
     previewFilmClips(workId, input, { silent: true })
@@ -117,7 +118,7 @@ export default function FilmClipForm({ workId, shot, revision, target, take, vid
   const item = data?.shots?.[0];
   const skipped = data?.skipped?.[0];
   const unpriced = data?.estimateUsd === null;
-  const canQueue = Boolean(item) && !submitting && (!unpriced || accepted);
+  const canQueue = Boolean(item) && !submitting;
   const submit = async () => {
     if (!canQueue || !input) return;
     setSubmitting(true);
@@ -158,7 +159,12 @@ export default function FilmClipForm({ workId, shot, revision, target, take, vid
       unsentText: endFrame && !lastItem?.endFrameSkipped ? 'This renderer cannot send every reference beside the end frame. Set End frame to None or choose another renderer.' : undefined,
       onSave: (clipReferences) => onPatch({ clipReferences }),
     }) : null,
-    prompt: editing ? motionPrompt({ id, motion, setMotion, onSaveMotion }) : null,
+    prompt: editing ? motionPrompt({ id, motion, setMotion, onSaveMotion }) : motionOverride !== null ? {
+      id: `${id}-override`, label: 'Motion for this render only', value: motionOverride, rows: 5, limit: FILM_SHOT_PROMPT_MAX,
+      disabled: submitting, onType: setMotionOverride,
+      notices: [{ id: 'scope', text: 'This replaces the motion for this clip only. Your shot prompt and other takes stay unchanged.' }],
+      actions: [{ id: 'reset', label: 'Use shot prompt', disabled: submitting, onClick: () => setMotionOverride(null) }],
+    } : null,
     request: still && !editing ? {
       prompt: item?.prompt, preview: { preview: item ?? null, error: quote?.error }, busy: input && !quote ? 'Preparing clip…' : null,
       facts: [
@@ -172,16 +178,18 @@ export default function FilmClipForm({ workId, shot, revision, target, take, vid
       houseRules: { on: rulesOn, onChange: setRulesOn, disabled: submitting },
       onRetry: () => setAttempt((n) => n + 1),
     } : null,
-    notices: [blocked && (onSave
+    notices: [unpriced && item && { id: 'unknown-price', text: 'Price unknown. Queueing accepts this render without a price estimate.', tone: 'warning', boxed: true, role: 'status' }, blocked && (onSave
       ? { id: 'blocked', action: { label: 'Save script to preview', onClick: () => onSave() } } : { id: 'blocked', text: blocked })],
     price: item ? {
       text: `Queue ${round3(item.clipSec)} s clip${item.lengthReason ? `, because ${item.lengthReason},` : ''} on ${laneLabel}${modelLabel ? ` · ${modelLabel}` : ''}. ${unpriced ? 'Price unknown for this renderer.' : `About ${formatUsd(data.estimateUsd)}.`}`,
       badge: item.hasClip ? 'Another take' : null,
-      accept: unpriced ? { id: `${id}-accept`, label: 'I accept queueing this clip without a price estimate.', checked: accepted, onChange: setAccepted } : null,
     } : null,
     actions: [
       { id: 'queue', label: submitting ? 'Queueing…' : 'Queue clip', emphasis: 'primary', disabled: !canQueue, onClick: submit },
-      onSaveMotion && still && !editing && {
+      still && !editing && motionOverride === null && {
+        id: 'override', label: 'Customize render prompt', disabled: submitting, onClick: () => setMotionOverride(savedMotion?.motionPrompt ?? suggestedMotionPrompt(shot)),
+      },
+      onSaveMotion && still && !editing && motionOverride === null && {
         id: 'motion', label: 'Edit motion', disabled: submitting, onClick: () => setMotion(savedMotion?.motionPrompt ?? suggestedMotionPrompt(shot)),
       },
       { id: 'cancel', label: 'Cancel', disabled: submitting || editing, onClick: onClose },
