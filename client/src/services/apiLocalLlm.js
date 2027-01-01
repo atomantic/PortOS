@@ -250,11 +250,12 @@ export const controlManagedInklingRuntime = (runtime, action, options) =>
   managedRuntimeRequests[runtime][action](options);
 
 // The id comes from the oMLX status `models`. Byte progress arrives on the `omlx:download` socket event.
-const omlxModelRequest = (path) => (model, options) =>
-  request(`/local-llm/omlx/models/${path}`, { method: 'POST', body: JSON.stringify({ model }), ...options });
-export const downloadOmlxModel = omlxModelRequest('download');
-export const cancelOmlxModelDownload = omlxModelRequest('download/cancel');
-export const removeOmlxModel = omlxModelRequest('remove');
+export const downloadOmlxModel = (model, options) =>
+  request('/local-llm/omlx/models/download', { method: 'POST', body: JSON.stringify({ model }), ...options });
+export const cancelOmlxModelDownload = (model, options) =>
+  request('/local-llm/omlx/models/download/cancel', { method: 'POST', body: JSON.stringify({ model }), ...options });
+export const removeOmlxModel = (model, options) =>
+  request('/local-llm/omlx/models/remove', { method: 'POST', body: JSON.stringify({ model }), ...options });
 
 export const getMtplxServerStatus = managedRuntimeRequests.mtplx.status;
 export const startMtplxServer = managedRuntimeRequests.mtplx.start;
