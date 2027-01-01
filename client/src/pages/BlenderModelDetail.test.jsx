@@ -2,10 +2,12 @@
  * One Blender model's page through the real hook, tabs and film Files/Jobs tabs:
  * only the API module, the socket and the WebGL viewer are doubled.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../components/meatspace/post/RenderPracticeOffer.jsx';
 
 const socketHandlers = vi.hoisted(() => new Map());
 vi.mock('../services/socket', () => ({ default: {
@@ -33,6 +35,21 @@ vi.mock('../services/apiBlenderModels.js', () => ({
 }));
 vi.mock('../services/apiCodeAnimation.js', () => ({ createShowcaseFilm: vi.fn(), getCodeAnimationExecution: vi.fn(async () => ({ tools: { blender: {} } })) }));
 vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async () => []), getMoodBoard: vi.fn() }));
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
+}));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
+}));
 import * as api from '../services/apiBlenderModels.js';
 import { createShowcaseFilm } from '../services/apiCodeAnimation.js';
 import { copyToClipboard } from '../lib/clipboard.js';
@@ -75,12 +92,22 @@ const serve = (state) => api.getBlenderModel.mockResolvedValue(state);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
+  __resetInstanceFeatureCache();
+  __resetRenderPracticeOfferCache();
   socketHandlers.clear();
   serve(modelState());
+  postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: false }] });
+  postMock.getPostStats.mockResolvedValue({ completedToday: false });
+  postMock.reportPostFunnelStep.mockResolvedValue({ ok: true });
   api.cancelBlenderModelBuild.mockResolvedValue({ ok: true });
   api.getBlenderModelBuildReport.mockImplementation(async (_id, buildId) => reportOf(buildId));
   api.listBlenderModelFiles.mockResolvedValue({ files: [{ path: 'model.py', bytes: 10, mtime: 1, text: true }] });
   api.readBlenderModelFile.mockResolvedValue({ content: 'SIDES = 8\n' });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe('BlenderModelDetail', () => {
@@ -644,6 +671,46 @@ describe('BlenderModelDetail', () => {
       expect(img).toHaveAttribute('src', '/data/image-refs/sheet.png');
       fireEvent.load(img);
       expect(link).toHaveAttribute('href', '/data/image-refs/sheet.png');
+    });
+  });
+
+  describe('RenderPracticeOffer', () => {
+    beforeEach(() => {
+      vi.stubGlobal('IntersectionObserver', class {
+        constructor(callback) { this.callback = callback; }
+        observe() { this.callback([{ isIntersecting: true }]); }
+        disconnect() {}
+      });
+      postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+      postMock.getPostStats.mockResolvedValue({ completedToday: false });
+    });
+
+    it('shows RenderPracticeOffer while building and hides it once the build settles', async () => {
+      serve(modelState({ status: 'building', builds: [build(A, { status: 'running', counts: null, publishable: false, finishedAt: null })] }));
+      renderAt();
+      const offerLink = await screen.findByRole('link', { name: 'One-minute drill' });
+      expect(offerLink).toHaveAttribute('target', '_blank');
+      expect(offerLink).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+      serve(modelState({ status: 'draft', builds: [build(A)] }));
+      await changed();
+      await waitFor(() => expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull());
+    });
+
+    it('shows RenderPracticeOffer while making a showcase film and hides it when idle', async () => {
+      let resolveFilm;
+      createShowcaseFilm.mockImplementationOnce(() => new Promise((resolve) => { resolveFilm = resolve; }));
+      serve(modelState({ status: 'published', publishedBuildId: A, builds: [build(A)] }));
+      renderAt();
+      const makeFilmButton = await screen.findByRole('button', { name: 'Make showcase film' });
+      expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+
+      fireEvent.click(makeFilmButton);
+      expect(await screen.findByRole('link', { name: 'One-minute drill' })).toBeInTheDocument();
+
+      await act(async () => { resolveFilm(null); });
+      expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
     });
   });
 });

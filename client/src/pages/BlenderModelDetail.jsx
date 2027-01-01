@@ -30,6 +30,7 @@ import toast from '../components/ui/Toast';
 import { BLENDER_MODEL_TABS, blenderModelAgentBrief, blenderModelBuilds, blenderModelStatusMeta, shownBlenderModelBuild } from '../lib/blenderModels.js';
 import { copyToClipboard } from '../lib/clipboard.js';
 import useSwapFocus from '../hooks/useSwapFocus.js';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 
 const TABS = [
   { id: 'model', label: 'Model', icon: Box },
@@ -131,6 +132,7 @@ function BlenderModelPage({ id }) {
           <button type="button" className={buttonCls} disabled={!!buildBlocker} onClick={() => model.build('full')}>Build full</button>
         </>
       )}
+      {(building || makingFilm) && <RenderPracticeOffer />}
     </>
   );
 

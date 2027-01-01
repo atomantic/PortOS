@@ -60,29 +60,31 @@ describe('buildPostLauncherLink', () => {
 });
 
 describe('appendReturnPath', () => {
-  it('appends validated returnTo while preserving destination query params and hash', () => {
+  it('appends returnTo to any same-origin path while preserving existing params and hash', () => {
     expect(appendReturnPath('/post/config?tab=ai-drills', '/review?view=today#notes'))
       .toBe('/post/config?tab=ai-drills&returnTo=%2Freview%3Fview%3Dtoday%23notes');
-    expect(appendReturnPath('/post/learn', '/review?view=today'))
-      .toBe('/post/learn?returnTo=%2Freview%3Fview%3Dtoday');
+    expect(appendReturnPath('/post/memory/raven/spaced', '/review?view=today'))
+      .toBe('/post/memory/raven/spaced?returnTo=%2Freview%3Fview%3Dtoday');
+    expect(appendReturnPath('/post/morse/copy?ref=tree#section', '/'))
+      .toBe('/post/morse/copy?ref=tree&returnTo=%2F#section');
     expect(appendReturnPath('/post/memory#top', '/post/explore'))
       .toBe('/post/memory?returnTo=%2Fpost%2Fexplore#top');
+    expect(appendReturnPath('/post/launcher', '/cos/tasks?tab=active'))
+      .toBe('/post/launcher?returnTo=%2Fcos%2Ftasks%3Ftab%3Dactive');
   });
 
-  it('rejects off-origin or invalid returnTo values and leaves destination intact', () => {
-    expect(appendReturnPath('/post/config?tab=ai-drills', 'https://evil.example/phish'))
-      .toBe('/post/config?tab=ai-drills');
-    expect(appendReturnPath('/post/config?tab=ai-drills', '//evil.example/phish'))
-      .toBe('/post/config?tab=ai-drills');
-    expect(appendReturnPath('/post/config?tab=ai-drills', '/.//evil.example/phish'))
-      .toBe('/post/config?tab=ai-drills');
-    expect(appendReturnPath('/post/config?tab=ai-drills', null))
-      .toBe('/post/config?tab=ai-drills');
+  it('returns the original target unchanged when returnTo is absent or invalid', () => {
+    expect(appendReturnPath('/post/morse/copy?ref=tree', null)).toBe('/post/morse/copy?ref=tree');
+    expect(appendReturnPath('/post/morse/copy?ref=tree', '')).toBe('/post/morse/copy?ref=tree');
+    expect(appendReturnPath('/post/morse/copy?ref=tree', 'https://example.com/evil')).toBe('/post/morse/copy?ref=tree');
+    expect(appendReturnPath('/post/morse/copy?ref=tree', '//example.com/evil')).toBe('/post/morse/copy?ref=tree');
+    expect(appendReturnPath('/post/config?tab=ai-drills', '/.//evil.example/phish')).toBe('/post/config?tab=ai-drills');
   });
 
-  it('leaves external destination URLs unchanged', () => {
-    expect(appendReturnPath('https://example.com/post/config', '/review'))
-      .toBe('https://example.com/post/config');
+  it('returns the original target unchanged when target is off-origin or invalid', () => {
+    expect(appendReturnPath('https://example.com/post/morse/copy', '/review')).toBe('https://example.com/post/morse/copy');
+    expect(appendReturnPath('//example.com/post/morse/copy', '/review')).toBe('//example.com/post/morse/copy');
+    expect(appendReturnPath('post/morse/copy', '/review')).toBe('post/morse/copy');
   });
 });
 

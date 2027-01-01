@@ -111,6 +111,7 @@ export default function PostDrillRunner({ session, onPracticeStart = null }) {
   }, [onPracticeStart]);
 
   const isLearnDrill = LEARN_DRILL_TYPES.includes(currentDrill?.type);
+  const isMemoryDrill = MEMORY_DRILL_TYPES.includes(currentDrill?.type);
   const isSequenceDrill = currentDrill?.type === 'memory-sequence';
   // Training and self-paced drills run untimed and show the answer after each question.
   const selfPaced = isTraining || (isSequenceDrill ? isMemorySequenceSelfPaced(currentDrill) : currentDrill?.selfPaced === true);
@@ -129,7 +130,7 @@ export default function PostDrillRunner({ session, onPracticeStart = null }) {
   const isFillBlankQuestion = currentDrill?.type === 'memory-fill-blank'
     && Array.isArray(question?.answers)
     && question.answers.length > 0;
-  const spotCheckDue = isSequenceDrill && currentDrill?.spotCheckDue === true;
+  const spotCheckDue = isMemoryDrill && currentDrill?.spotCheckDue === true;
   const effectiveHintLevel = spotCheckDue
     ? 3
     : (Number.isFinite(question?.hintLevel) ? Math.max(0, Math.floor(question.hintLevel)) : 0);
@@ -277,6 +278,7 @@ export default function PostDrillRunner({ session, onPracticeStart = null }) {
   const isAppliedNumeracy = currentDrill.type === 'applied-numeracy';
   const isEstimation = currentDrill.type === 'estimation';
   const canFinishEarly = !benchmark && (answers.length > 0 || drillResults.length > 0);
+  const showEarlyExitAuditWarning = canFinishEarly && spotCheckDue && answers.length < totalQuestions;
   const inputCopy = INPUT_COPY[currentDrill.type] || DEFAULT_INPUT_COPY;
   const timePct = timeLimitMs > 0 ? (timeLeft / timeLimitMs) * 100 : 0;
   const progressPct = totalQuestions > 0 ? ((currentQuestionIndex + 1) / totalQuestions) * 100 : 0;
@@ -398,6 +400,11 @@ export default function PostDrillRunner({ session, onPracticeStart = null }) {
             >
               Finish and save
             </button>
+            {showEarlyExitAuditWarning && (
+              <p className="mt-2 text-center text-xs text-port-warning">
+                Exiting early leaves this retention audit due; seen prompts still count toward mastery.
+              </p>
+            )}
           </div>
         )}
 
@@ -629,12 +636,19 @@ export default function PostDrillRunner({ session, onPracticeStart = null }) {
           </button>
         )}
       </div>
-      {isSequenceDrill && question?.expected && (
-        spotCheckDue ? (
-          <p className="text-center text-xs text-port-text-muted">
-            Recall check due — hints are hidden so your first attempt counts cleanly.
-          </p>
-        ) : effectiveHintLevel >= 3 ? (
+      {showEarlyExitAuditWarning && (
+        <p className="text-center text-xs text-port-warning">
+          Exiting early leaves this retention audit due; seen prompts still count toward mastery.
+        </p>
+      )}
+      {spotCheckDue ? (
+        <p className="text-center text-xs text-port-text-muted">
+          {isSequenceDrill
+            ? 'Recall check due — hints are hidden so your first attempt counts cleanly.'
+            : 'Recall check due — complete every prompt so this retention audit settles cleanly.'}
+        </p>
+      ) : isSequenceDrill && question?.expected && (
+        effectiveHintLevel >= 3 ? (
           <p className="text-center text-xs text-port-text-muted">
             Mastered chunk — hints are off for unaided recall.
           </p>

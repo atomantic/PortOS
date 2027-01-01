@@ -80,10 +80,18 @@ vi.mock('../post/RhetoricTrainer', () => ({
 // PostTab's remaining imports are unreachable on the routes exercised here, but
 // they still have to resolve — stub the ones that pull in heavy dependencies.
 vi.mock('../../RapidReader', () => ({ RapidReaderModal: () => null }));
+vi.mock('../post/PostSessionLauncher', () => ({
+  default: ({ autoStartRecommendationId, onAutoStartConsumed }) => (
+    <div>
+      <div data-testid="autostart-id">{autoStartRecommendationId || ''}</div>
+      <button onClick={() => onAutoStartConsumed?.()}>Consume AutoStart</button>
+    </div>
+  ),
+}));
 
 function LocationProbe() {
   const loc = useLocation();
-  return <div data-testid="loc">{loc.pathname}{loc.search}</div>;
+  return <div data-testid="loc">{loc.pathname}{loc.search}{loc.hash}</div>;
 }
 
 const renderAt = (path, props) => render(
@@ -419,5 +427,114 @@ describe('PostTab continueDailyRoutine', () => {
 
     expect(screen.getByTestId('loc').textContent).toBe('/post/launcher');
     expect(toastSuccess).toHaveBeenCalledWith("That's everything in today's routine — nice work");
+  });
+
+  describe('returnTo preservation', () => {
+    it('preserves returnTo when the routine is complete (no recommendations)', async () => {
+      renderAt('/post/morse/copy?returnTo=%2Freview%3Fview%3Dtoday', { tab: 'morse', subtab: 'copy' });
+      await settle();
+
+      await finishAndContinue('Morse');
+
+      expect(screen.getByTestId('loc').textContent).toBe('/post/launcher?returnTo=%2Freview%3Fview%3Dtoday');
+    });
+
+    it('preserves returnTo when the top recommendation was already practiced today', async () => {
+      recommend('/post/morse/copy', { practicedToday: true });
+      renderAt('/post/morse/copy?returnTo=%2F', { tab: 'morse', subtab: 'copy' });
+      await settle();
+
+      await finishAndContinue('Morse');
+
+      expect(screen.getByTestId('loc').textContent).toBe('/post/launcher?returnTo=%2F');
+      expect(toastSuccess).toHaveBeenCalledWith(expect.stringMatching(/today's routine/i));
+    });
+
+    it('preserves returnTo when navigating to a standalone trainer deepLink without query params', async () => {
+      recommend('/post/memory/raven/spaced');
+      renderAt('/post/morse/copy?returnTo=%2Freview%3Fview%3Dtoday', { tab: 'morse', subtab: 'copy' });
+      await settle();
+
+      await finishAndContinue('Morse');
+
+      expect(screen.getByTestId('loc').textContent).toBe('/post/memory/raven/spaced?returnTo=%2Freview%3Fview%3Dtoday');
+    });
+
+    it('preserves existing query params and hash when appending returnTo to a standalone trainer deepLink', async () => {
+      recommend('/post/morse/copy?ref=tree#drill');
+      renderAt('/post/wordplay/anagram?returnTo=%2Freview%3Fview%3Dtoday', { tab: 'wordplay', subtab: 'anagram' });
+      await settle();
+
+      await finishAndContinue('Wordplay');
+
+      expect(screen.getByTestId('loc').textContent).toBe('/post/morse/copy?ref=tree&returnTo=%2Freview%3Fview%3Dtoday#drill');
+    });
+
+    it('preserves returnTo on launcher continuation (?continue=...)', async () => {
+      recommend('/post/launcher');
+      renderAt('/post/morse/copy?returnTo=%2Freview%3Fview%3Dtoday', { tab: 'morse', subtab: 'copy' });
+      await settle();
+
+      await finishAndContinue('Morse');
+
+      expect(screen.getByTestId('loc').textContent).toBe('/post/launcher?continue=rec-1&returnTo=%2Freview%3Fview%3Dtoday');
+    });
+
+    it('preserves returnTo and ?ref when restarting in place', async () => {
+      recommend('/post/morse/copy');
+      renderAt('/post/morse/copy?ref=list&returnTo=%2Freview', { tab: 'morse', subtab: 'copy' });
+      await settle();
+
+      await finishAndContinue('Morse');
+
+      expect(screen.getByText('Finish Morse')).toBeInTheDocument();
+      expect(screen.getByTestId('loc').textContent).toBe('/post/morse/copy?ref=list&returnTo=%2Freview&run=1');
+    });
+
+    it('drops invalid or cross-origin returnTo values across all continueDailyRoutine branches', async () => {
+      // Routine complete fallback
+      const first = renderAt('/post/morse/copy?returnTo=https%3A%2F%2Fevil.example%2Fpwn', { tab: 'morse', subtab: 'copy' });
+      await settle();
+      await finishAndContinue('Morse');
+      expect(screen.getByTestId('loc').textContent).toBe('/post/launcher');
+      first.unmount();
+
+      // Standalone trainer branch
+      recommend('/post/memory/raven/spaced');
+      const second = renderAt('/post/morse/copy?returnTo=%2F%2Fevil.example%2Fpwn', { tab: 'morse', subtab: 'copy' });
+      await settle();
+      await finishAndContinue('Morse');
+      expect(screen.getByTestId('loc').textContent).toBe('/post/memory/raven/spaced');
+      second.unmount();
+
+      // Launcher continuation branch
+      recommend('/post/launcher');
+      renderAt('/post/morse/copy?returnTo=javascript%3Aalert(1)', { tab: 'morse', subtab: 'copy' });
+      await settle();
+      await finishAndContinue('Morse');
+      expect(screen.getByTestId('loc').textContent).toBe('/post/launcher?continue=rec-1');
+    });
+
+    it('preserves returnTo when onAutoStartConsumed clears ?continue= on the launcher', async () => {
+      renderAt('/post/launcher?continue=rec-1&returnTo=%2Freview%3Fview%3Dtoday', { tab: 'launcher' });
+      await settle();
+
+      expect(screen.getByTestId('autostart-id').textContent).toBe('rec-1');
+      fireEvent.click(screen.getByText('Consume AutoStart'));
+      await settle();
+
+      expect(screen.getByTestId('loc').textContent).toBe('/post/launcher?returnTo=%2Freview%3Fview%3Dtoday');
+      expect(screen.getByTestId('autostart-id').textContent).toBe('');
+    });
+
+    it('navigates to bare /post/launcher when onAutoStartConsumed clears ?continue= without returnTo', async () => {
+      renderAt('/post/launcher?continue=rec-1', { tab: 'launcher' });
+      await settle();
+
+      fireEvent.click(screen.getByText('Consume AutoStart'));
+      await settle();
+
+      expect(screen.getByTestId('loc').textContent).toBe('/post/launcher');
+    });
   });
 });

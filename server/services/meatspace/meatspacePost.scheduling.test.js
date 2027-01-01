@@ -473,14 +473,12 @@ describe('submitPostSession — memory drill schedule advance', () => {
     expect(memoryWrite).toBeUndefined();
   });
 
-  // Regression (issue #2099, fix #1): memory-fill-blank used to be ABSENT from
-  // POST_SUPPORTED_MEMORY_TYPES, so submitPostSession forced its score to 0
-  // (treating it as an "unsupported memory drill") and the schedule/mastery
-  // advance loop below skipped it entirely — any fill-blank work done inside a
-  // scored session was silently unrecorded. It must now behave exactly like
-  // memory-sequence/memory-element-flash: trust the client-computed score and
-  // advance the drilled item's schedule + mastery.
-  it('trusts the client score and advances schedule/mastery for a memory-fill-blank task (issue #2099/#2116)', async () => {
+  // Regression (issue #2099, fix #1) + server-deterministic scoring:
+  // memory-fill-blank is in POST_SUPPORTED_MEMORY_TYPES, recomputes score and
+  // separated metrics deterministically on the server (ignoring tampered client
+  // score/correct flags), stamps scorerProvenance: 'server-deterministic', and
+  // advances the drilled item's schedule + mastery.
+  it('recomputes score deterministically and advances schedule/mastery for a memory-fill-blank task (issue #2099/#2116)', async () => {
     const session = await submitPostSession({
       cadence: 'daily',
       modules: ['memory'],
@@ -489,16 +487,25 @@ describe('submitPostSession — memory drill schedule advance', () => {
         type: 'memory-fill-blank',
         memoryItemId: 'song-1',
         questions: [
-          { prompt: 'a ____ line', expected: 'test', answered: 'test', correct: true, responseMs: 500, chunkId: 'verse-1' },
+          { prompt: 'a ____ line', expected: 'test', answered: 'test', correct: false, responseMs: 500, chunkId: 'verse-1' },
         ],
-        score: 85,
+        score: 12,
         totalMs: 500,
       }],
       tags: {},
     });
 
-    // Client-computed score is trusted for this now-supported type, not forced to 0.
-    expect(session.tasks[0].score).toBe(85);
+    // Server recomputes score and correctness from raw answers instead of trusting client score=12.
+    expect(session.tasks[0]).toMatchObject({
+      score: 100,
+      accuracy: 1,
+      completion: 1,
+      avgResponseMs: 500,
+      answeredCount: 1,
+      totalCount: 1,
+      scorerProvenance: 'server-deterministic',
+    });
+    expect(session.tasks[0].questions[0].correct).toBe(true);
 
     const memoryWrites = atomicWrite.mock.calls.filter(([path]) => String(path).includes('post-memory-items'));
     expect(memoryWrites.length).toBe(1); // consolidated write: schedule advance + mastery merge (issue #2098)
@@ -508,6 +515,36 @@ describe('submitPostSession — memory drill schedule advance', () => {
     const masteryWrite = memoryWrites[memoryWrites.length - 1];
     const updatedMastery = masteryWrite[1].items.find(i => i.id === 'song-1');
     expect(updatedMastery.mastery.chunks['verse-1']).toEqual({ correct: 1, attempts: 1, lastPracticed: expect.any(String), recent: [1] });
+  });
+
+  it('overrides tampered client score and correct flags on memory-element-flash with server-deterministic scoring', async () => {
+    const session = await submitPostSession({
+      cadence: 'daily',
+      modules: ['memory'],
+      tasks: [{
+        module: 'memory',
+        type: 'memory-element-flash',
+        memoryItemId: 'song-1',
+        questions: [
+          { prompt: 'Hydrogen', expected: 'H', answered: 'h', correct: false, responseMs: 800, element: 'H' },
+          { prompt: 'Helium', expected: 'He', answered: 'Li', correct: true, responseMs: 1200, element: 'He' },
+        ],
+        score: 100,
+        totalMs: 2000,
+      }],
+      tags: {},
+    });
+
+    expect(session.tasks[0]).toMatchObject({
+      score: 50,
+      accuracy: 0.5,
+      completion: 1,
+      avgResponseMs: 1000,
+      answeredCount: 2,
+      totalCount: 2,
+      scorerProvenance: 'server-deterministic',
+    });
+    expect(session.tasks[0].questions.map((q) => q.correct)).toEqual([true, false]);
   });
 
   it('scores each generated fill-blank independently and never promotes from one partial match', async () => {
@@ -568,9 +605,26 @@ describe('submitPostSession — weighted scoring (issue #2099)', () => {
   });
 
   const llmTask = (score) => llmTaskResult(score);
-  const memoryTask = (score) => ({
-    module: 'memory', type: 'memory-fill-blank', questions: [], score, totalMs: 500,
-  });
+  const memoryTask = (score) => {
+    // Build a deterministic self-paced fill-blank task that scores `score` (0 or 80).
+    const questions = score === 80
+      ? [
+        { prompt: 'q1', expected: 'a', answered: 'a', responseMs: 100 },
+        { prompt: 'q2', expected: 'b', answered: 'b', responseMs: 100 },
+        { prompt: 'q3', expected: 'c', answered: 'c', responseMs: 100 },
+        { prompt: 'q4', expected: 'd', answered: 'd', responseMs: 100 },
+        { prompt: 'q5', expected: 'e', answered: 'wrong', responseMs: 100 },
+      ]
+      : [{ prompt: 'q1', expected: 'a', answered: 'wrong', responseMs: 100 }];
+    return {
+      module: 'memory',
+      type: 'memory-fill-blank',
+      config: { selfPaced: true },
+      questions,
+      score,
+      totalMs: 500,
+    };
+  };
 
   it('uniform default weights reproduce the plain unweighted mean', async () => {
     readJSONFile.mockImplementation((path, defaultValue) => {

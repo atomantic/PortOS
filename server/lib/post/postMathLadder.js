@@ -18,6 +18,7 @@ export const MATH_LADDER_MASTERY_DEFAULTS = {
   minCompletion: 0.75,
   windowDays: 30,
   responseMsCap: 120000,
+  recentRunRecovery: true,
 };
 
 function buildLadderValues(spec) {

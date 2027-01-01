@@ -218,6 +218,14 @@ function resolveRecoveryState({ mainLevel, mainRung, mainStat, recoveryStat, opt
   };
 }
 
+function hasRecentPassingStreak(runs, options) {
+  if (!options.recentRunRecovery || !Array.isArray(runs) || runs.length < options.minSamples) {
+    return false;
+  }
+  const recent = runs.slice(-options.minSamples);
+  return recent.every(run => Number.isFinite(run?.accuracy) && run.accuracy >= options.targetAccuracy);
+}
+
 /**
  * Build a progression resolver from a ladder definition.
  *
@@ -242,14 +250,6 @@ export function createProgression(def) {
   const speedTargetMs = (level, opts = masteryDefaults) => {
     if (!speedTargetForLevel) return null;
     return speedTargetForLevel(clamp(level), { ...masteryDefaults, ...opts });
-  };
-
-  const hasRecentPassingStreak = (runs, options) => {
-    if (!options.recentRunRecovery || !Array.isArray(runs) || runs.length < options.minSamples) {
-      return false;
-    }
-    const recent = runs.slice(-options.minSamples);
-    return recent.every(run => Number.isFinite(run?.accuracy) && run.accuracy >= options.targetAccuracy);
   };
 
   const isLevelMastered = (stat, level, opts = masteryDefaults) => {
@@ -402,6 +402,7 @@ export const COGNITIVE_MASTERY_DEFAULTS = {
   minCompletion: 0.75,
   windowDays: 30,
   responseMsCap: 120000,
+  recentRunRecovery: true,
 };
 
 export const COGNITIVE_LADDERS = {
@@ -549,41 +550,46 @@ export function resolveCognitiveProgression(type, levelStats = {}, floorLevel = 
   const prog = cognitiveProgression(type);
   if (!prog) return null;
   const res = prog.resolveLevel(levelStats, {}, floorLevel);
-  const levels = res.levels.map(rung => ({
-    ...rung,
-    criteria: {
-      samples: {
-        actual: rung.samples,
-        target: COGNITIVE_MASTERY_DEFAULTS.minSamples,
-        met: rung.samples >= COGNITIVE_MASTERY_DEFAULTS.minSamples,
+  const levels = res.levels.map(rung => {
+    const stat = levelStats?.[rung.level] || levelStats?.[String(rung.level)] || {};
+    const accuracyMet = rung.accuracy >= COGNITIVE_MASTERY_DEFAULTS.targetAccuracy
+      || hasRecentPassingStreak(stat.runs, COGNITIVE_MASTERY_DEFAULTS);
+    return {
+      ...rung,
+      criteria: {
+        samples: {
+          actual: rung.samples,
+          target: COGNITIVE_MASTERY_DEFAULTS.minSamples,
+          met: rung.samples >= COGNITIVE_MASTERY_DEFAULTS.minSamples,
+        },
+        accuracy: {
+          actual: rung.accuracy,
+          target: COGNITIVE_MASTERY_DEFAULTS.targetAccuracy,
+          met: accuracyMet,
+        },
+        completion: {
+          actual: rung.completion,
+          target: COGNITIVE_MASTERY_DEFAULTS.minCompletion,
+          excluded: rung.incompleteSamples,
+        },
+        speed: rung.targetMs == null ? null : {
+          actualMs: rung.avgResponseMs,
+          targetMs: rung.targetMs,
+          timedSamples: rung.timedSamples,
+          met: rung.timedSamples >= COGNITIVE_MASTERY_DEFAULTS.minSamples
+            && rung.avgResponseMs > 0
+            && rung.avgResponseMs <= rung.targetMs,
+        },
       },
-      accuracy: {
-        actual: rung.accuracy,
-        target: COGNITIVE_MASTERY_DEFAULTS.targetAccuracy,
-        met: rung.accuracy >= COGNITIVE_MASTERY_DEFAULTS.targetAccuracy,
-      },
-      completion: {
-        actual: rung.completion,
-        target: COGNITIVE_MASTERY_DEFAULTS.minCompletion,
-        excluded: rung.incompleteSamples,
-      },
-      speed: rung.targetMs == null ? null : {
-        actualMs: rung.avgResponseMs,
-        targetMs: rung.targetMs,
-        timedSamples: rung.timedSamples,
-        met: rung.timedSamples >= COGNITIVE_MASTERY_DEFAULTS.minSamples
-          && rung.avgResponseMs > 0
-          && rung.avgResponseMs <= rung.targetMs,
-      },
-    },
-  }));
+    };
+  });
   const current = levels[res.level];
   const reasons = [];
   if (res.recovery.active) {
     reasons.push('accuracy');
   } else {
     if (current.samples < COGNITIVE_MASTERY_DEFAULTS.minSamples) reasons.push('samples');
-    if (current.accuracy < COGNITIVE_MASTERY_DEFAULTS.targetAccuracy) reasons.push('accuracy');
+    if (!current.criteria.accuracy.met) reasons.push('accuracy');
     if (current.targetMs != null && !current.criteria.speed.met) {
       if (current.timedSamples < COGNITIVE_MASTERY_DEFAULTS.minSamples || current.avgResponseMs <= 0) {
         reasons.push('timed_samples');

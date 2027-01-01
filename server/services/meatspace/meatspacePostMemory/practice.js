@@ -121,6 +121,36 @@ function filterFirstAttempts(results) {
   return (Array.isArray(results) ? results : []).filter(result => result && result.retry !== true);
 }
 
+/**
+ * Shared spot-check policy for standalone retrieval practice and session
+ * settlement. Evaluates whether a due spot check was compromised by passive
+ * study (`studiedWhileDueAt`), forcing a 0 audit ratio and 0-credit mastery
+ * attempts so primed answers can never certify or re-verify mastery.
+ */
+function resolveSpotCheckPolicy(item, ratio, now, { skipSpotCheck = false } = {}) {
+  const normalizedRatio = normalizeAccuracy(ratio);
+  const spotCheckDue = isMemorySpotCheckDue(item, now);
+  const studiedWhileDue = spotCheckDue && typeof item.mastery?.retention?.studiedWhileDueAt === 'string';
+  const settleSpotCheck = spotCheckDue && !skipSpotCheck;
+  const effectiveRatio = studiedWhileDue ? 0 : normalizedRatio;
+  const passedSpotCheck = settleSpotCheck && meetsAccuracyThreshold(effectiveRatio, MASTERY_TARGET_ACCURACY);
+  return {
+    spotCheckDue,
+    settleSpotCheck,
+    studiedWhileDue,
+    effectiveRatio,
+    passedSpotCheck,
+  };
+}
+
+function zeroMasteryAttemptCredit(attempts) {
+  return attempts.map(({ wordCredit: _wordCredit, ...attempt }) => ({
+    ...attempt,
+    correct: false,
+    answered: '',
+  }));
+}
+
 function recordChunkResults(item, chunkId, results, nowIso) {
   if (!results.length) return;
   if (!item.mastery.chunks[chunkId]) {
@@ -290,23 +320,22 @@ async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now
   const ratio = meanUnhintedRecallCredit(firstAttempts);
   // Reading/exposing the text while a spot check is due invalidates unaided
   // recall credit for the audit verdict, matching `recordRecallCheck`.
-  const studiedWhileDue = spotCheckDue && typeof item.mastery?.retention?.studiedWhileDueAt === 'string';
-  const spotCheckRatio = studiedWhileDue ? 0 : ratio;
-  if (spotCheckDue) {
+  const policy = resolveSpotCheckPolicy(item, ratio, nowDate);
+  if (policy.spotCheckDue) {
     recordRecallCheck(item, firstAttempts, nowDate);
   } else if (isMemoryItemDue(item, nowDate)) {
     const delayedResults = collectDelayedRecallResults(item, firstAttempts, nowDate, chunkId);
     if (delayedResults.length) recordRecallCheck(item, delayedResults, nowDate);
   }
-  if (spotCheckDue && !meetsAccuracyThreshold(spotCheckRatio, MASTERY_TARGET_ACCURACY)) {
+  if (policy.settleSpotCheck && !policy.passedSpotCheck) {
     resumeTrainingAfterFailedSpotCheck(item, nowDate);
   }
 
   // Update chunk and element mastery. When answers followed passive study while
   // a spot check was due, record 0-credit attempts so lapsed units do not fall
   // back to cumulative accuracy or re-verify mastery from post-study answers.
-  const masteryAttempts = studiedWhileDue
-    ? firstAttempts.map(r => ({ ...r, correct: false, answered: '' }))
+  const masteryAttempts = policy.studiedWhileDue
+    ? zeroMasteryAttemptCredit(firstAttempts)
     : firstAttempts;
   if (chunkId) {
     recordChunkResults(item, chunkId, masteryAttempts, now);
@@ -339,12 +368,12 @@ async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now
   // staying due today. `mergeScheduleAdvance` gates interval growth to once per
   // day so the per-chunk submits of a spaced session don't compound the interval,
   // while a miss anywhere still resets the item to due-now.
-  if (spotCheckDue && meetsAccuracyThreshold(spotCheckRatio, MASTERY_TARGET_ACCURACY)) {
+  if (policy.passedSpotCheck) {
     completeSpotCheck(item, nowDate);
-  } else if (!spotCheckDue && promoteCompletedMastery(item, nowDate)) {
+  } else if (!policy.spotCheckDue && promoteCompletedMastery(item, nowDate)) {
     item.mastery.overallPct = computeOverallMastery(item);
   } else if (!['attested', 'mastered'].includes(item.mastery.retention?.status)) {
-    const advanced = advanceSchedule(item.schedule, spotCheckDue ? spotCheckRatio : ratio, nowDate);
+    const advanced = advanceSchedule(item.schedule, policy.effectiveRatio, nowDate);
     item.schedule = mergeScheduleAdvance(item.schedule, advanced, nowDate, timezone);
   }
 
@@ -388,10 +417,10 @@ async function advanceScheduleFromSessionLocked(memoryItemId, ratio, now, timezo
 // and applySessionToMemoryItems (one load+save for the WHOLE session). Keeping a
 // single core guarantees the consolidated one-pass path produces byte-identical
 // schedule results to the legacy per-task path.
-function applyScheduleAdvanceToItem(item, ratio, now, timezone) {
-  const normalizedRatio = normalizeAccuracy(ratio);
-  if (isMemorySpotCheckDue(item, now)) {
-    if (meetsAccuracyThreshold(normalizedRatio, MASTERY_TARGET_ACCURACY)) completeSpotCheck(item, now);
+function applyScheduleAdvanceToItem(item, ratio, now, timezone, { spotCheckPolicy } = {}) {
+  const policy = spotCheckPolicy ?? resolveSpotCheckPolicy(item, ratio, now);
+  if (policy.settleSpotCheck) {
+    if (policy.passedSpotCheck) completeSpotCheck(item, now);
     else resumeTrainingAfterFailedSpotCheck(item, now);
     item.updatedAt = now.toISOString();
     return item.schedule;
@@ -400,7 +429,7 @@ function applyScheduleAdvanceToItem(item, ratio, now, timezone) {
     item.updatedAt = now.toISOString();
     return item.schedule;
   }
-  const advanced = advanceSchedule(item.schedule, normalizedRatio, now);
+  const advanced = advanceSchedule(item.schedule, policy.effectiveRatio, now);
   item.schedule = mergeScheduleAdvance(item.schedule, advanced, now, timezone);
   item.updatedAt = now.toISOString();
   return item.schedule;
@@ -409,14 +438,18 @@ function applyScheduleAdvanceToItem(item, ratio, now, timezone) {
 // In-place mastery merge shared by mergeMasteryFromSession and
 // applySessionToMemoryItems — same single-core-of-truth rationale as
 // applyScheduleAdvanceToItem above.
-function applyMasteryMergeToItem(item, questions, now, { skipSpotCheck = false } = {}) {
+function applyMasteryMergeToItem(item, questions, now, { skipSpotCheck = false, spotCheckPolicy } = {}) {
   const nowIso = now.toISOString();
   const ratio = meanUnhintedRecallCredit(questions);
-  const spotCheckDue = !skipSpotCheck && isMemorySpotCheckDue(item, now);
-  if (spotCheckDue && !meetsAccuracyThreshold(ratio, MASTERY_TARGET_ACCURACY)) {
+  const policy = spotCheckPolicy ?? resolveSpotCheckPolicy(item, ratio, now, { skipSpotCheck });
+  const shouldSettleSpotCheck = policy.settleSpotCheck && isMemorySpotCheckDue(item, now);
+  if (shouldSettleSpotCheck && !policy.passedSpotCheck) {
     resumeTrainingAfterFailedSpotCheck(item, now);
   }
-  for (const q of questions) {
+  const masteryAttempts = policy.studiedWhileDue
+    ? zeroMasteryAttemptCredit(questions)
+    : questions;
+  for (const q of masteryAttempts) {
     const credit = unhintedRecallCredit(q);
     if (q.chunkId) {
       if (!item.mastery.chunks[q.chunkId]) {
@@ -435,9 +468,9 @@ function applyMasteryMergeToItem(item, questions, now, { skipSpotCheck = false }
   }
 
   item.mastery.overallPct = computeOverallMastery(item);
-  if (spotCheckDue && meetsAccuracyThreshold(ratio, MASTERY_TARGET_ACCURACY)) {
+  if (shouldSettleSpotCheck && policy.passedSpotCheck) {
     completeSpotCheck(item, now);
-  } else if (!spotCheckDue && promoteCompletedMastery(item, now)) {
+  } else if (!policy.spotCheckDue && promoteCompletedMastery(item, now)) {
     item.mastery.overallPct = computeOverallMastery(item);
   }
   item.updatedAt = nowIso;
@@ -542,14 +575,15 @@ async function applySessionToMemoryItemsLocked(memoryTasks, now, timezone) {
     // recording a recall check, or advancing the schedule.
     const partialSpotCheck = spotCheckDue && hasUnseen;
     const ratio = meanUnhintedRecallCredit(questions);
-    if (spotCheckDue) {
+    const spotCheckPolicy = resolveSpotCheckPolicy(item, ratio, now, { skipSpotCheck: partialSpotCheck });
+    if (spotCheckPolicy.spotCheckDue) {
       if (!partialSpotCheck) recordRecallCheck(item, questions, now);
     } else if (itemDue) {
       const delayedResults = collectDelayedRecallResults(item, questions, now);
       if (delayedResults.length) recordRecallCheck(item, delayedResults, now);
     }
-    if (!partialSpotCheck) applyScheduleAdvanceToItem(item, ratio, now, timezone);
-    applyMasteryMergeToItem(item, questions, now, { skipSpotCheck: partialSpotCheck });
+    if (!partialSpotCheck) applyScheduleAdvanceToItem(item, ratio, now, timezone, { spotCheckPolicy });
+    applyMasteryMergeToItem(item, questions, now, { skipSpotCheck: partialSpotCheck, spotCheckPolicy });
     updated += 1;
     console.log(`🧠 POST session reviewed ${item.id} → next review in ${item.schedule.intervalDays}d`);
   }

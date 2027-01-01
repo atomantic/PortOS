@@ -236,6 +236,22 @@ export function scoreSequenceRecall(answered, expected, { hintUsed = false } = {
 }
 
 /**
+ * Resolve whether a supported memory drill, task, or training attempt uses
+ * self-paced (untimed) mode. Explicit boolean markers on the object or its
+ * `config`/`difficulty` always win. Missing markers default to `true` for
+ * `memory-element-flash` (untimed pure accuracy) and `false` for
+ * `memory-sequence` / `memory-fill-blank` (preserving legacy timed behavior).
+ */
+export function isMemoryDrillSelfPaced(drillType, source) {
+  const defaultSelfPaced = drillType === 'memory-element-flash';
+  if (!source || typeof source !== 'object') return defaultSelfPaced;
+  if (typeof source.selfPaced === 'boolean') return source.selfPaced;
+  if (typeof source.config?.selfPaced === 'boolean') return source.config.selfPaced;
+  if (typeof source.difficulty?.selfPaced === 'boolean') return source.difficulty.selfPaced;
+  return defaultSelfPaced;
+}
+
+/**
  * Resolve whether a memory-sequence drill, task, or training attempt uses
  * self-paced (untimed) mode. Explicit boolean markers on the object or its
  * `config`/`difficulty` win; missing markers default to `false` (legacy timed)
@@ -243,11 +259,28 @@ export function scoreSequenceRecall(answered, expected, { hintUsed = false } = {
  * runner UI, client scoring, and server rescoring.
  */
 export function isMemorySequenceSelfPaced(source) {
-  if (!source || typeof source !== 'object') return false;
-  if (typeof source.selfPaced === 'boolean') return source.selfPaced;
-  if (typeof source.config?.selfPaced === 'boolean') return source.config.selfPaced;
-  if (typeof source.difficulty?.selfPaced === 'boolean') return source.difficulty.selfPaced;
-  return false;
+  return isMemoryDrillSelfPaced('memory-sequence', source);
+}
+
+function hasMemoryAnsweredValue(value) {
+  if (Array.isArray(value)) {
+    return value.some((entry) => entry?.value != null && String(entry.value).trim() !== '');
+  }
+  if (typeof value === 'string') return value.trim() !== '';
+  return value !== null && value !== undefined;
+}
+
+function computeMemoryDrillScore(accuracy, answered, limitMs, selfPaced) {
+  const totalResponseMs = answered.reduce((sum, q) => sum + (Number.isFinite(q?.responseMs) ? q.responseMs : 0), 0);
+  const avgResponseMs = answered.length > 0 ? Math.round(totalResponseMs / answered.length) : null;
+  const effectiveAvgMs = answered.length > 0 ? totalResponseMs / answered.length : limitMs;
+  const speedBonus = Math.max(0, 1 - effectiveAvgMs / limitMs);
+  const score = accuracy <= 0
+    ? 0
+    : selfPaced
+      ? Math.min(100, Math.max(0, Math.round(accuracy * 100)))
+      : Math.min(100, Math.max(0, Math.round(accuracy * (0.8 + speedBonus * 0.2) * 100)));
+  return { score, avgResponseMs };
 }
 
 /**
@@ -284,17 +317,9 @@ export function scoreMemorySequenceDrill(questions = [], timeLimitMs = 120000, {
   const accuracy = total > 0 ? creditSum / total : 0;
   const answered = rescoredQuestions.filter(q => typeof q?.answered === 'string' && q.answered.trim() !== '');
   const completion = total > 0 ? answered.length / total : 0;
-  const totalResponseMs = answered.reduce((sum, q) => sum + (Number.isFinite(q?.responseMs) ? q.responseMs : 0), 0);
-  const avgResponseMs = answered.length > 0 ? Math.round(totalResponseMs / answered.length) : null;
-  const effectiveAvgMs = answered.length > 0 ? totalResponseMs / answered.length : limitMs;
-  const speedBonus = Math.max(0, 1 - effectiveAvgMs / limitMs);
   // Self-paced sequence recall is untimed, so score is pure word-credit accuracy.
   // Legacy timed runs scale the 20% speed bonus by accuracy so 0% accuracy yields 0.
-  const score = accuracy <= 0
-    ? 0
-    : selfPaced
-      ? Math.min(100, Math.max(0, Math.round(accuracy * 100)))
-      : Math.min(100, Math.max(0, Math.round(accuracy * (0.8 + speedBonus * 0.2) * 100)));
+  const { score, avgResponseMs } = computeMemoryDrillScore(accuracy, answered, limitMs, selfPaced);
 
   return {
     questions: rescoredQuestions,
@@ -305,6 +330,129 @@ export function scoreMemorySequenceDrill(questions = [], timeLimitMs = 120000, {
     answeredCount: answered.length,
     totalCount: total,
   };
+}
+
+/**
+ * Score a completed memory-fill-blank drill deterministically from its questions.
+ * Normalizes multi-blank structured answers using `isRecallMatch`, recomputes
+ * per-blank and question-level `correct` flags (never trusting client `correct`),
+ * and preserves legacy scalar fallback behavior.
+ */
+export function scoreMemoryFillBlankDrill(questions = [], timeLimitMs = 120000, { selfPaced = false } = {}) {
+  const list = Array.isArray(questions) ? questions : [];
+  const limitMs = Number.isFinite(timeLimitMs) && timeLimitMs > 0 ? timeLimitMs : 120000;
+
+  let correctUnits = 0;
+  let totalUnits = 0;
+
+  const rescoredQuestions = list.map((q) => {
+    const { correct: _qCorrect, ...qRest } = q || {};
+    if (Array.isArray(q?.answered)) {
+      const entries = q.answered.map((answer) => {
+        const { correct: _aCorrect, ...answerRest } = answer || {};
+        const raw = answer?.value;
+        const value = raw == null || String(raw).trim() === '' ? null : String(raw).trim();
+        const expected = answer?.expected ?? (
+          q.answered.length === 1 && typeof q.expected === 'string'
+            ? q.expected
+            : undefined
+        );
+        const correct = typeof expected === 'string' ? isRecallMatch(value, expected) : false;
+        totalUnits += 1;
+        if (correct) correctUnits += 1;
+        return {
+          ...answerRest,
+          value,
+          ...(expected !== undefined ? { expected } : {}),
+          correct,
+          ...(answer?.element !== undefined ? { element: answer.element } : {}),
+        };
+      });
+      return {
+        ...qRest,
+        answered: entries,
+        correct: entries.length > 0 && entries.every((entry) => entry.correct),
+      };
+    }
+
+    const correct = typeof q?.expected === 'string' ? isRecallMatch(q.answered, q.expected) : false;
+    totalUnits += 1;
+    if (correct) correctUnits += 1;
+    return {
+      ...qRest,
+      correct,
+    };
+  });
+
+  const total = rescoredQuestions.length;
+  const accuracy = totalUnits > 0 ? correctUnits / totalUnits : 0;
+  const answered = rescoredQuestions.filter((q) => hasMemoryAnsweredValue(q?.answered));
+  const completion = total > 0 ? answered.length / total : 0;
+  const { score, avgResponseMs } = computeMemoryDrillScore(accuracy, answered, limitMs, selfPaced);
+
+  return {
+    questions: rescoredQuestions,
+    score,
+    accuracy: totalUnits > 0 ? Math.round(accuracy * 10000) / 10000 : null,
+    completion: total > 0 ? Math.round(completion * 10000) / 10000 : null,
+    avgResponseMs,
+    answeredCount: answered.length,
+    totalCount: total,
+  };
+}
+
+/**
+ * Score a completed memory-element-flash drill deterministically from its questions.
+ * Evaluates each answer against `expected` using normalized text matching
+ * (`isRecallMatch`) and computes pure-accuracy self-paced scores by default.
+ */
+export function scoreMemoryElementFlashDrill(questions = [], timeLimitMs = 120000, { selfPaced = true } = {}) {
+  const list = Array.isArray(questions) ? questions : [];
+  const limitMs = Number.isFinite(timeLimitMs) && timeLimitMs > 0 ? timeLimitMs : 120000;
+
+  let correctCount = 0;
+  const rescoredQuestions = list.map((q) => {
+    const { correct: _qCorrect, ...qRest } = q || {};
+    const correct = typeof q?.expected === 'string' ? isRecallMatch(q.answered, q.expected) : false;
+    if (correct) correctCount += 1;
+    return {
+      ...qRest,
+      correct,
+    };
+  });
+
+  const total = rescoredQuestions.length;
+  const accuracy = total > 0 ? correctCount / total : 0;
+  const answered = rescoredQuestions.filter((q) => hasMemoryAnsweredValue(q?.answered));
+  const completion = total > 0 ? answered.length / total : 0;
+  const { score, avgResponseMs } = computeMemoryDrillScore(accuracy, answered, limitMs, selfPaced);
+
+  return {
+    questions: rescoredQuestions,
+    score,
+    accuracy: total > 0 ? Math.round(accuracy * 10000) / 10000 : null,
+    completion: total > 0 ? Math.round(completion * 10000) / 10000 : null,
+    avgResponseMs,
+    answeredCount: answered.length,
+    totalCount: total,
+  };
+}
+
+/**
+ * Dispatch deterministic scoring for any supported POST memory drill type.
+ * Returns `null` for unsupported drill types.
+ */
+export function scoreMemoryDrill(drillType, questions = [], timeLimitMs = 120000, options = {}) {
+  switch (drillType) {
+    case 'memory-sequence':
+      return scoreMemorySequenceDrill(questions, timeLimitMs, options);
+    case 'memory-fill-blank':
+      return scoreMemoryFillBlankDrill(questions, timeLimitMs, options);
+    case 'memory-element-flash':
+      return scoreMemoryElementFlashDrill(questions, timeLimitMs, options);
+    default:
+      return null;
+  }
 }
 
 /**
