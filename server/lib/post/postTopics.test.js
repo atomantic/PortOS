@@ -5,7 +5,10 @@ import {
   resolveTopicForDrillType,
   getTopic,
   isTopicEnabled,
+  isMentalMathEnabled,
+  isCognitiveEnabled,
   isBenchmarkEnabled,
+  isSkillReviewEnabled,
   isMemoryItemEnabled,
 } from './postTopics.js';
 import { LLM_DRILL_TYPES, MATH_DRILL_TYPES, MEMORY_DRILL_TYPES, COGNITIVE_DRILL_TYPES, MORSE_DRILL_TYPES } from './postValidation.js';
@@ -102,10 +105,88 @@ describe('isBenchmarkEnabled', () => {
     expect(isBenchmarkEnabled({ topics: { memory: { enabled: false }, learn: { enabled: false } } })).toBe(true);
   });
 
-  it('disables benchmarks when math, cognitive, or both topics are disabled', () => {
+  it('disables benchmarks when math, cognitive, mentalMath, or cognitive module flags are disabled', () => {
     expect(isBenchmarkEnabled({ topics: { math: { enabled: false } } })).toBe(false);
     expect(isBenchmarkEnabled({ topics: { cognitive: { enabled: false } } })).toBe(false);
     expect(isBenchmarkEnabled({ topics: { math: { enabled: false }, cognitive: { enabled: false } } })).toBe(false);
+    expect(isBenchmarkEnabled({ mentalMath: { enabled: false } })).toBe(false);
+    expect(isBenchmarkEnabled({ cognitive: { enabled: false } })).toBe(false);
+    expect(isBenchmarkEnabled({ mentalMath: { enabled: false }, cognitive: { enabled: true } })).toBe(false);
+    expect(isBenchmarkEnabled({ mentalMath: { enabled: true }, cognitive: { enabled: false } })).toBe(false);
+    expect(isBenchmarkEnabled({ mentalMath: { enabled: true }, cognitive: { enabled: true } })).toBe(true);
+  });
+});
+
+describe('isMentalMathEnabled / isCognitiveEnabled', () => {
+  it('require both topic and module enabled flags with absent = enabled', () => {
+    expect(isMentalMathEnabled(undefined)).toBe(true);
+    expect(isMentalMathEnabled({})).toBe(true);
+    expect(isMentalMathEnabled({ topics: { math: { enabled: false } } })).toBe(false);
+    expect(isMentalMathEnabled({ mentalMath: { enabled: false } })).toBe(false);
+    expect(isMentalMathEnabled({ topics: { math: { enabled: true } }, mentalMath: { enabled: true } })).toBe(true);
+
+    expect(isCognitiveEnabled(undefined)).toBe(true);
+    expect(isCognitiveEnabled({})).toBe(true);
+    expect(isCognitiveEnabled({ topics: { cognitive: { enabled: false } } })).toBe(false);
+    expect(isCognitiveEnabled({ cognitive: { enabled: false } })).toBe(false);
+    expect(isCognitiveEnabled({ topics: { cognitive: { enabled: true } }, cognitive: { enabled: true } })).toBe(true);
+  });
+});
+
+describe('isSkillReviewEnabled', () => {
+  it('preserves absent = enabled under empty or nullish configs', () => {
+    expect(isSkillReviewEnabled(undefined, { drillType: 'multiplication', kind: 'multiplication' })).toBe(true);
+    expect(isSkillReviewEnabled(null, { drillType: 'n-back', kind: 'cognitive' })).toBe(true);
+    expect(isSkillReviewEnabled({}, { drillType: 'multiplication', kind: 'multiplication' })).toBe(true);
+    expect(isSkillReviewEnabled({}, { drillType: 'n-back', kind: 'cognitive' })).toBe(true);
+  });
+
+  it('gates by topic, module, and per-drill flags for mentalMath and cognitive entries', () => {
+    const mulEntry = { skillId: 'multiplication:L0', kind: 'multiplication', drillType: 'multiplication' };
+    const powEntry = { skillId: 'powers:L0', kind: 'powers', drillType: 'powers' };
+    const nBackEntry = { skillId: 'cognitive:n-back:L0', kind: 'cognitive', drillType: 'n-back' };
+    const stroopEntry = { skillId: 'cognitive:stroop:L0', kind: 'cognitive', drillType: 'stroop' };
+
+    expect(isSkillReviewEnabled({ topics: { math: { enabled: false } } }, mulEntry)).toBe(false);
+    expect(isSkillReviewEnabled({ mentalMath: { enabled: false } }, mulEntry)).toBe(false);
+    expect(isSkillReviewEnabled({ mentalMath: { enabled: false } }, nBackEntry)).toBe(true);
+
+    expect(isSkillReviewEnabled({ topics: { cognitive: { enabled: false } } }, nBackEntry)).toBe(false);
+    expect(isSkillReviewEnabled({ cognitive: { enabled: false } }, nBackEntry)).toBe(false);
+    expect(isSkillReviewEnabled({ cognitive: { enabled: false } }, mulEntry)).toBe(true);
+
+    const perDrillConfig = {
+      mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: false }, powers: { enabled: true } } },
+      cognitive: { enabled: true, drillTypes: { 'n-back': { enabled: false }, stroop: { enabled: true } } },
+    };
+    expect(isSkillReviewEnabled(perDrillConfig, mulEntry)).toBe(false);
+    expect(isSkillReviewEnabled(perDrillConfig, powEntry)).toBe(true);
+    expect(isSkillReviewEnabled(perDrillConfig, nBackEntry)).toBe(false);
+    expect(isSkillReviewEnabled(perDrillConfig, stroopEntry)).toBe(true);
+  });
+
+  it('supports legacy kind fallbacks when drillType is absent', () => {
+    expect(isSkillReviewEnabled({ mentalMath: { drillTypes: { multiplication: { enabled: false } } } }, { kind: 'multiplication' })).toBe(false);
+    expect(isSkillReviewEnabled({ mentalMath: { drillTypes: { powers: { enabled: false } } } }, { kind: 'powers' })).toBe(false);
+    expect(isSkillReviewEnabled({ mentalMath: { drillTypes: { 'applied-numeracy': { enabled: false } } } }, { kind: 'applied-numeracy' })).toBe(false);
+    expect(isSkillReviewEnabled({ mentalMath: { enabled: false } }, { kind: 'math-ladder' })).toBe(false);
+    expect(isSkillReviewEnabled({ topics: { math: { enabled: false } } }, { kind: 'math-ladder' })).toBe(false);
+    expect(isSkillReviewEnabled({ mentalMath: { enabled: true } }, { kind: 'math-ladder' })).toBe(true);
+    expect(isSkillReviewEnabled({ cognitive: { enabled: false } }, { kind: 'cognitive' })).toBe(false);
+    expect(isSkillReviewEnabled({ topics: { cognitive: { enabled: false } } }, { kind: 'cognitive' })).toBe(false);
+    expect(isSkillReviewEnabled({ cognitive: { enabled: true } }, { kind: 'cognitive' })).toBe(true);
+  });
+
+  it('fails open for unmapped or unknown drill types and malformed entries', () => {
+    const strictConfig = {
+      topics: { math: { enabled: false }, cognitive: { enabled: false } },
+      mentalMath: { enabled: false },
+      cognitive: { enabled: false },
+    };
+    expect(isSkillReviewEnabled(strictConfig, { drillType: 'future-drill', kind: 'cognitive' })).toBe(true);
+    expect(isSkillReviewEnabled(strictConfig, { kind: 'unknown-legacy-kind' })).toBe(true);
+    expect(isSkillReviewEnabled(strictConfig, {})).toBe(true);
+    expect(isSkillReviewEnabled(strictConfig, null)).toBe(true);
   });
 });
 

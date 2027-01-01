@@ -85,7 +85,7 @@ export const MEMORY_PRACTICE_MODES = [
   { id: 'learn', label: 'Learn', desc: 'Progressive reveal — read and absorb line by line' },
   { id: 'fill-blank', label: 'Fill in the Blank', desc: 'Fill missing words in partially shown lines' },
   { id: 'sequence', label: 'Sequence Recall', desc: 'Given a line, type what comes next' },
-  { id: 'speed-run', label: 'Speed Run', desc: 'Recite the full sequence as fast as possible' },
+  { id: 'speed-run', label: 'Speed Run', desc: 'Timed typed recall of the full sequence from memory' },
   { id: 'spaced', label: 'Spaced Repetition', desc: 'Focus on your weakest chunks with graduated hints' },
 ];
 

@@ -762,6 +762,179 @@ describe('execGh rate limit and call accounting', () => {
     await second;
     expect(console.log).toHaveBeenCalledWith(expect.stringMatching(/📊 gh calls 0 api, 1 pr, 0 issue/));
   });
+
+  it('bounds read-only gh api GET calls to 4 concurrent spawns without single-flight coalescing', async () => {
+    const activeChildren = Array.from({ length: 10 }, makeChild);
+    for (const child of activeChildren) spawn.mockReturnValueOnce(child);
+    const args = ['api', '--hostname', 'github.com', '--method', 'GET', 'repos/example/widget/collaborators/alice/permission'];
+    const pending = Array.from({ length: 10 }, () => execGh(args, 5000));
+    expect(spawn).toHaveBeenCalledTimes(4);
+
+    let completed = 0;
+    while (completed < 10) {
+      const child = activeChildren[completed];
+      expect(spawn.mock.calls.length - completed).toBeLessThanOrEqual(4);
+      child.stdout.emit('data', Buffer.from(`{"n":${completed}}`));
+      child.emit('close', 0);
+      completed++;
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    const results = await Promise.all(pending);
+    expect(spawn).toHaveBeenCalledTimes(10);
+    expect(results).toHaveLength(10);
+  });
+
+  it('bypasses ghReadBudget for mutating gh api calls, rate-limit probes, and local commands', async () => {
+    const heldReads = Array.from({ length: 4 }, makeChild);
+    for (const child of heldReads) spawn.mockReturnValueOnce(child);
+    const reads = Array.from({ length: 4 }, (_, index) => execGh([
+      'api', '--hostname', 'github.com', `repos/example/widget/issues/${index + 1}`,
+    ], 5000));
+    expect(spawn).toHaveBeenCalledTimes(4);
+
+    const bypassCases = [
+      [['api', '--method', 'POST', 'repos/o/r/issues'], {}],
+      [['api', '-X', 'PATCH', 'repos/o/r/issues/1'], {}],
+      [['api', '--method=PUT', 'repos/o/r/subscription'], {}],
+      [['api', '-XDELETE', 'repos/o/r/subscription'], {}],
+      [['api', 'repos/o/r/issues', '--field', 'title=hi'], {}],
+      [['api', 'repos/o/r/issues', '-f', 'title=hi'], {}],
+      [['api', 'repos/o/r/issues', '-F', 'num=1'], {}],
+      [['api', 'repos/o/r/issues', '--raw-field', 'title=hi'], {}],
+      [['api', '--input', '-', 'repos/o/r/pulls/1/reviews'], { input: '{"event":"APPROVE"}' }],
+      [['api', 'rate_limit', '--hostname', 'github.com'], {}],
+      [['api', '--method', 'GET', 'rate_limit', '--hostname', 'github.com'], {}],
+      [['auth', 'token'], {}],
+      [['api', '--method', 'POST', 'repos/o/r/issues'], { coalesceRead: true }],
+    ];
+
+    for (const [args, opts] of bypassCases) {
+      const child = makeChild();
+      spawn.mockReturnValueOnce(child);
+      const before = spawn.mock.calls.length;
+      const call = execGh(args, 5000, opts);
+      expect(spawn).toHaveBeenCalledTimes(before + 1);
+      child.stdout.emit('data', Buffer.from('ok'));
+      child.emit('close', 0);
+      await expect(call).resolves.toBe('ok');
+    }
+
+    for (const child of heldReads) child.emit('close', 0);
+    await Promise.all(reads);
+  });
+
+  it('penalizes ghReadBudget concurrency on secondary rate limit from a collaborator lookup', async () => {
+    const env = { GH_TOKEN: 'fixture-secondary-penalty' };
+    const rateLimited = makeChild();
+    spawn.mockReturnValueOnce(rateLimited);
+    const lookup = execGh([
+      'api', '--hostname', 'github.com', '--method', 'GET', 'repos/example/widget/collaborators/alice/permission',
+    ], 5000, { env });
+    rateLimited.stderr.emit('data', Buffer.from('HTTP 429: You have exceeded a secondary rate limit\nRetry-After: 5'));
+    rateLimited.emit('close', 1);
+    await expect(lookup).rejects.toMatchObject({ code: 'GITHUB_QUOTA_WAIT' });
+
+    vi.advanceTimersByTime(6000);
+    const nextChildren = Array.from({ length: 4 }, makeChild);
+    for (const child of nextChildren) spawn.mockReturnValueOnce(child);
+    const batch = Array.from({ length: 4 }, (_, index) => execGh([
+      'api', '--hostname', 'github.com', '--method', 'GET', `repos/example/widget/collaborators/user-${index}/permission`,
+    ], 5000, { env }));
+    // Penalized from MAX_READS (4) down to 2 concurrent reads for this credential scope.
+    expect(spawn).toHaveBeenCalledTimes(3);
+    nextChildren[0].emit('close', 0);
+    nextChildren[1].emit('close', 0);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(spawn).toHaveBeenCalledTimes(5);
+    nextChildren[2].emit('close', 0);
+    nextChildren[3].emit('close', 0);
+    await Promise.all(batch);
+  });
+
+  it('prioritizes interactive gh api reads ahead of queued background gh api reads', async () => {
+    const active = Array.from({ length: 4 }, makeChild);
+    const queuedInteractive = makeChild();
+    const queuedBackground = makeChild();
+    spawn
+      .mockReturnValueOnce(active[0])
+      .mockReturnValueOnce(active[1])
+      .mockReturnValueOnce(active[2])
+      .mockReturnValueOnce(active[3])
+      .mockReturnValueOnce(queuedInteractive)
+      .mockReturnValueOnce(queuedBackground);
+
+    const running = active.map((_, i) => execGh(['api', `repos/o/r/issues/${i + 1}`], 5000));
+    const background = execGh(['api', 'repos/o/r/collaborators/bg/permission'], 5000);
+    const interactive = execGh(['api', 'repos/o/r/collaborators/ui/permission'], 5000, { interactive: true });
+    expect(spawn).toHaveBeenCalledTimes(4);
+
+    active[0].emit('close', 0);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(spawn).toHaveBeenCalledTimes(5);
+    expect(spawn.mock.calls[4][1]).toContain('repos/o/r/collaborators/ui/permission');
+
+    queuedInteractive.emit('close', 0);
+    for (const child of active.slice(1)) child.emit('close', 0);
+    await Promise.resolve();
+    await Promise.resolve();
+    queuedBackground.emit('close', 0);
+    await Promise.all([...running, background, interactive]);
+  });
+
+  it('preserves AbortSignal cancellation on read-only gh api calls without spawning', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(execGh(['api', '--method', 'GET', 'repos/o/r/collaborators/alice/permission'], 5000, {
+      signal: controller.signal,
+    })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('caps concurrent gh processes at 4 across an 8-app x 50-author batch', async () => {
+    vi.useRealTimers();
+    const { mapWithConcurrency } = await import('../../lib/mapWithConcurrency.js');
+    const { createGithubActorTrust } = await import('../forgeActorTrust.js');
+    let inFlight = 0;
+    let peakInFlight = 0;
+    spawn.mockImplementation((_cmd, args) => {
+      const child = makeChild();
+      inFlight++;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      const endpoint = args.at(-1);
+      const login = endpoint.split('/').at(-2);
+      setTimeout(() => {
+        inFlight--;
+        child.stdout.emit('data', Buffer.from(JSON.stringify({ permission: 'read', user: { login } })));
+        child.emit('close', 0);
+      }, 1);
+      return child;
+    });
+
+    try {
+      const apps = Array.from({ length: 8 }, (_, index) => `app-${index + 1}`);
+      const authors = Array.from({ length: 50 }, (_, index) => `contributor-${index + 1}`);
+      const results = await mapWithConcurrency(apps, 4, async (appId) => {
+        const trust = await createGithubActorTrust({
+          runGh: (args) => execGh(args, 5000, { interactive: true }),
+          host: 'github.com',
+          repoFullName: `acme/${appId}`,
+          currentUser: 'maintainer',
+        });
+        return mapWithConcurrency(authors, 4, (author) => trust.isTrusted(author));
+      });
+
+      expect(peakInFlight).toBeLessThanOrEqual(4);
+      expect(peakInFlight).toBe(4);
+      expect(results).toHaveLength(8);
+      expect(results.every(appVerdicts => appVerdicts.length === 50 && appVerdicts.every(v => v === false))).toBe(true);
+      expect(spawn).toHaveBeenCalledTimes(400);
+    } finally {
+      spawn.mockReset();
+    }
+  });
 });
 
 // The merge-follow-up reaper turns "the forge says this PR is OPEN" into a

@@ -1123,6 +1123,109 @@ describe('getRetentionReport', () => {
     expect(live.unreconstructableCount).toBeUndefined();
     expect(live.states).toEqual({ fresh: 0, due: 2, 'needs-refresh': 0, permanent: 0 });
   });
+
+  it('filters disabled modules and drills when a readable postConfig is provided without mutating stored entries', async () => {
+    const masteredAt = new Date('2026-07-01T00:00:00.000Z');
+    const now = new Date('2026-07-15T00:00:00.000Z');
+    await applySessionToReviewSchedule({
+      masteredSkills: [
+        skill({ skillId: 'multiplication:L0', kind: 'multiplication', drillType: 'multiplication', label: 'Mul L0' }),
+        skill({ skillId: 'powers:L0', kind: 'powers', drillType: 'powers', label: 'Powers L0' }),
+        skill({ skillId: 'cognitive:n-back:L0', kind: 'cognitive', drillType: 'n-back', label: 'N-Back L0' }),
+      ],
+      now: masteredAt,
+    });
+    // Multiplication: due, 1 passed + 1 failed scheduled review + 1 passed refresh.
+    store.skills['multiplication:L0'].reviewHistory = [
+      { date: '2026-07-08T00:00:00.000Z', passed: false, stage: 0, intervalDays: 7 },
+      { date: '2026-07-11T00:00:00.000Z', passed: true, refresh: true, intervalDays: 3 },
+      { date: '2026-07-14T00:00:00.000Z', passed: true, stage: 0, intervalDays: 7 },
+    ];
+    store.skills['multiplication:L0'].nextReviewAt = '2026-07-14T00:00:00.000Z';
+    // Powers: fresh, 1 passed scheduled review.
+    store.skills['powers:L0'].reviewHistory = [
+      { date: '2026-07-09T00:00:00.000Z', passed: true, stage: 0, intervalDays: 7 },
+    ];
+    store.skills['powers:L0'].reviewStage = 1;
+    store.skills['powers:L0'].nextReviewAt = '2026-08-08T00:00:00.000Z';
+    // N-Back: needs-refresh, 1 failed scheduled review.
+    store.skills['cognitive:n-back:L0'].status = 'needs-refresh';
+    store.skills['cognitive:n-back:L0'].nextReviewAt = '2026-07-13T00:00:00.000Z';
+    store.skills['cognitive:n-back:L0'].reviewHistory = [
+      { date: '2026-07-10T00:00:00.000Z', passed: false, stage: 0, intervalDays: 7 },
+    ];
+
+    const storedSnapshot = structuredClone(store.skills);
+
+    // Disable cognitive module: only multiplication and powers remain.
+    const noCognitive = await getRetentionReport(now, {
+      postConfig: { mentalMath: { enabled: true }, cognitive: { enabled: false } },
+    });
+    expect(noCognitive).toMatchObject({
+      storedCount: 3,
+      trackedCount: 2,
+      dueCount: 1,
+      reviewsTaken: 3,
+      reviewsPassed: 2,
+      retentionPct: 67,
+      states: { fresh: 1, due: 1, 'needs-refresh': 0, permanent: 0 },
+      refresh: { reviewsTaken: 1, reviewsPassed: 1, retentionPct: 100 },
+      unattributed: { reviewsTaken: 0, reviewsPassed: 0 },
+    });
+    expect(noCognitive.skills.map(s => s.skillId)).toEqual(['multiplication:L0', 'powers:L0']);
+    expect(noCognitive.stages[0]).toMatchObject({ tracked: 1, due: 1, reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 });
+    expect(noCognitive.stages[1]).toMatchObject({ tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null });
+
+    // Disable specific drills (multiplication + n-back): only powers remains.
+    const onlyPowers = await getRetentionReport(now, {
+      postConfig: {
+        mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: false }, powers: { enabled: true } } },
+        cognitive: { enabled: true, drillTypes: { 'n-back': { enabled: false } } },
+      },
+    });
+    expect(onlyPowers).toMatchObject({
+      storedCount: 3,
+      trackedCount: 1,
+      dueCount: 0,
+      reviewsTaken: 1,
+      reviewsPassed: 1,
+      retentionPct: 100,
+      states: { fresh: 1, due: 0, 'needs-refresh': 0, permanent: 0 },
+      refresh: { reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+    });
+    expect(onlyPowers.skills.map(s => s.skillId)).toEqual(['powers:L0']);
+
+    // Disable every tracked drill while keeping modules enabled: storedCount stays 3, trackedCount becomes 0.
+    const allDrillsDisabled = await getRetentionReport(now, {
+      postConfig: {
+        mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: false }, powers: { enabled: false } } },
+        cognitive: { enabled: true, drillTypes: { 'n-back': { enabled: false } } },
+      },
+    });
+    expect(allDrillsDisabled).toMatchObject({
+      storedCount: 3,
+      trackedCount: 0,
+      dueCount: 0,
+      reviewsTaken: 0,
+      reviewsPassed: 0,
+      retentionPct: null,
+      states: { fresh: 0, due: 0, 'needs-refresh': 0, permanent: 0 },
+    });
+    expect(allDrillsDisabled.skills).toEqual([]);
+
+    // Omitted or unavailable postConfig keeps unfiltered backwards-compatible behavior.
+    const unfilteredOmitted = await getRetentionReport(now);
+    const unfilteredUnavailable = await getRetentionReport(now, {
+      postConfig: { status: 'unavailable', reason: 'post-config-read-failed' },
+    });
+    expect(unfilteredOmitted.trackedCount).toBe(3);
+    expect(unfilteredOmitted.storedCount).toBe(3);
+    expect(unfilteredUnavailable.trackedCount).toBe(3);
+    expect(unfilteredUnavailable.storedCount).toBe(3);
+
+    // Stored review schedule is never mutated or deleted.
+    expect(store.skills).toEqual(storedSnapshot);
+  });
 });
 
 describe('removeMemoryReviewEntries (#27601)', () => {

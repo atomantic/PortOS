@@ -39,6 +39,7 @@ import { reviewerConfigMetadata } from '../../lib/cos/cosTaskMetadata.js';
 import { claimSafeReviewers, normalizeReviewers } from '../../lib/reviewerConfig.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { parsePullRequestUrl, sameGithubPullRequestUrl } from '../../lib/gitForge.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { WORKSPACES } from '../../lib/ui/copyGlossary.js';
 import { canResolvePullRequestOnHost, canRunHostPrRemediation, resolvePullRequestWriteAccess } from '../../lib/prHandbackPolicy.js';
 import { PR_COMPLETIONS, isSelfReviewMode } from '../../lib/prDisposition.js';
@@ -131,15 +132,17 @@ const isDoReviewTaskFor = (task, appId, pullRequest) => {
 // buttons the routes answer with 409 — actions that are guaranteed to fail. Only
 // worth the extra `gh repo view` when the forge is GitHub; no other forge is
 // reviewable, and Resolve & merge asks nothing about its authors.
-async function readAuthorVerdicts(app, result, { refresh = false } = {}) {
-  const scope = result.forge !== 'github' ? null : await resolvePrReviewerTargetScopeCached(app, { refresh }).catch(err => {
+const AUTHOR_VERDICT_CONCURRENCY = 4;
+
+async function readAuthorVerdicts(app, result, { refresh = false, interactive = false } = {}) {
+  const scope = result.forge !== 'github' ? null : await resolvePrReviewerTargetScopeCached(app, { refresh, interactive }).catch(err => {
     console.error(`❌ app-pull-requests: could not resolve pr-reviewer scope: ${err.message}`);
     return null;
   });
-  return new Map(await Promise.all(result.pullRequests.map(async pullRequest => [pullRequest.number, {
+  return new Map(await mapWithConcurrency(result.pullRequests, AUTHOR_VERDICT_CONCURRENCY, async pullRequest => [pullRequest.number, {
     reviewEligible: await isReviewablePullRequest(scope, pullRequest),
     resolveEligible: await canResolvePullRequestOnHost(result.forge, pullRequest, () => scope?.actorTrust),
-  }])));
+  }]));
 }
 
 // Per-row Do:Review eligibility. Deliberately NOT an authorship test — that is
@@ -166,7 +169,7 @@ async function resolveDoReviewDelivery(app, result, pullRequest) {
   if (!parsed || parsed.number !== pullRequest.number || !/^[a-z0-9_.-]+$/i.test(parsed.owner)
     || !/^[a-z0-9_.-]+$/i.test(parsed.repo) || !/^[a-z0-9.-]+$/i.test(parsed.host)
     || `${parsed.owner}/${parsed.repo}`.toLowerCase() !== result.fullName?.toLowerCase()) return null;
-  const scope = await resolvePrReviewerTargetScope(app).catch(() => null);
+  const scope = await resolvePrReviewerTargetScope(app, { interactive: true }).catch(() => null);
   if (!scope?.ok || scope.hostname?.toLowerCase() !== parsed.host.toLowerCase()
     || scope.repoFullName?.toLowerCase() !== result.fullName?.toLowerCase()
     || scope.defaultBranch !== pullRequest.baseBranch
@@ -209,6 +212,7 @@ export async function listWithActionState(app, {
   list = app => listAppPullRequests(app, { interactive: true }),
   reads = createActionStateReads(),
   refresh = false,
+  interactive = true,
 } = {}) {
   const result = await list(app);
   const pullRequests = Array.isArray(result?.pullRequests) ? result.pullRequests : [];
@@ -217,7 +221,7 @@ export async function listWithActionState(app, {
   const [tasks, requests, authorVerdicts] = await Promise.all([
     reads.tasks(),
     reads.requests(),
-    readAuthorVerdicts(app, result, { refresh }),
+    readAuthorVerdicts(app, result, { refresh, interactive }),
   ]);
   return {
     result: {
@@ -314,7 +318,7 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
   }
 
   // Asks the forge again: the row's own verdict may come from a remembered scope.
-  const readActorTrust = () => resolvePrReviewerTargetScope(app).then(scope => scope?.actorTrust, () => null);
+  const readActorTrust = () => resolvePrReviewerTargetScope(app, { interactive: true }).then(scope => scope?.actorTrust, () => null);
   if (!await canResolvePullRequestOnHost(result.forge, pullRequest, readActorTrust)) {
     throw new ServerError(`PortOS could not confirm that pull request #${number} comes from someone with write access to this repository, so it will not run that code on this machine. Use Untrusted:Review, which scans and reviews the change in containment, or Resolve with agent for screened repair when eligible. Otherwise read the change yourself and use Merge.`, {
       status: 409, code: 'PULL_REQUEST_FORK_UNTRUSTED',
@@ -446,7 +450,7 @@ router.post('/:id/pull-requests/:number/repair-resolution', loadApp, asyncHandle
   if (pullRequest.headSha !== settings.expectedHeadSha) {
     throw new ServerError('The pull request head changed. Refresh the list and try again.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
   }
-  const verdicts = await readAuthorVerdicts(app, { ...result, pullRequests: [pullRequest] }, { refresh: true });
+  const verdicts = await readAuthorVerdicts(app, { ...result, pullRequests: [pullRequest] }, { refresh: true, interactive: true });
   if (!isPrRepairProposalEligible(result, pullRequest, verdicts.get(number))) {
     throw new ServerError('Screened resolution requires an eligible outside GitHub contribution with failed checks, requested changes or a branch conflict.', { status: 409, code: 'PR_REPAIR_UNAVAILABLE' });
   }
@@ -473,7 +477,7 @@ router.post('/:id/pull-requests/:number/repair-proposal', loadApp, asyncHandler(
   if (pullRequest.headSha !== expectedHeadSha) {
     throw new ServerError('The pull request head changed. Refresh the list and try again.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
   }
-  const verdicts = await readAuthorVerdicts(app, { ...result, pullRequests: [pullRequest] }, { refresh: true });
+  const verdicts = await readAuthorVerdicts(app, { ...result, pullRequests: [pullRequest] }, { refresh: true, interactive: true });
   if (!isPrRepairProposalEligible(result, pullRequest, verdicts.get(number))) {
     throw new ServerError('A screened repair proposal is available for an outside GitHub contribution with failing checks, requested changes or a branch conflict.', { status: 409, code: 'PR_REPAIR_UNAVAILABLE' });
   }

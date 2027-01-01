@@ -28,8 +28,8 @@ const hrefs = (container) => [...container.querySelectorAll('a')].map(a => a.get
 describe('PracticeLibrary', () => {
   it('renders every catalogued practice entry', () => {
     const { container } = renderLibrary();
-    // Session-only drills render as plain cards; standalone ones render as
-    // links. Both must be on the page.
+    // Session-only drills link to untimed training on the launcher; standalone
+    // ones link to their own routes. Both must be on the page.
     expect(screen.getByText('Multiplication')).toBeInTheDocument();
     expect(screen.getByText('Schulte Table')).toBeInTheDocument();
     expect(screen.getByText('Iambic Pentameter')).toBeInTheDocument();
@@ -39,8 +39,26 @@ describe('PracticeLibrary', () => {
     expect([...new Set(missing)]).toEqual([]);
 
     const registered = new Set(NAV_COMMANDS.filter(command => command.section === WORKSPACES.brainTraining.label).map(command => command.path));
-    const unregistered = [...linked].filter(to => to?.startsWith('/post/') && !registered.has(to));
+    const isRegistered = (to) => registered.has(to) || (to.startsWith('/post/launcher?') && registered.has('/post/launcher'));
+    const unregistered = [...linked].filter(to => to?.startsWith('/post/') && !isRegistered(to));
     expect(unregistered).toEqual([]);
+  });
+
+  it('links session-only Mental Math and Cognitive cards to untimed training with returnTo=/post/explore', () => {
+    renderLibrary();
+    const mathSection = screen.getByText('Mental Math').closest('section');
+    const appliedLink = within(mathSection).getByText('Applied Numeracy').closest('a');
+    expect(appliedLink).toHaveAttribute(
+      'href',
+      '/post/launcher?mode=train&drill=applied-numeracy&returnTo=%2Fpost%2Fexplore',
+    );
+
+    const cognitiveSection = screen.getByText('Cognitive').closest('section');
+    const schulteLink = within(cognitiveSection).getByText('Schulte Table').closest('a');
+    expect(schulteLink).toHaveAttribute(
+      'href',
+      '/post/launcher?mode=train&drill=schulte-table&returnTo=%2Fpost%2Fexplore',
+    );
   });
 
   it('states how many practice surfaces exist', () => {

@@ -959,6 +959,54 @@ describe('memoryPracticeSchema mode enums', () => {
     expect(memoryPracticeSchema.parse({ mode: 'learn', results: [] }).results).toEqual([]);
     expect(memoryPracticeSchema.parse({ mode: 'element-study', results: [] }).results).toEqual([]);
   });
+
+  it('validates typed speed-run protocol payloads while keeping legacy speed-run payloads valid', () => {
+    // Legacy reveal-and-self-mark speed-run (no protocol, no lineIndex) stays valid so the service can treat it as exposure.
+    expect(memoryPracticeSchema.safeParse({
+      mode: 'speed-run',
+      chunkId: null,
+      results: [{ correct: true, expected: 'First line', answered: 'First line' }],
+      totalMs: 3000,
+    }).success).toBe(true);
+
+    // Typed speed-run protocol v1 with canonical lineIndex, expected, and answered string.
+    expect(memoryPracticeSchema.safeParse({
+      mode: 'speed-run',
+      protocol: 'typed-v1',
+      chunkId: null,
+      results: [
+        { lineIndex: 0, correct: true, expected: 'First line', answered: 'first line' },
+        { lineIndex: 1, correct: false, expected: 'Second line', answered: '' },
+      ],
+      totalMs: 5000,
+    }).success).toBe(true);
+
+    // Unknown protocol or protocol on non-speed-run mode rejected.
+    expect(memoryPracticeSchema.safeParse({
+      mode: 'speed-run',
+      protocol: 'typed-v99',
+      results: [{ lineIndex: 0, correct: true, expected: 'First line', answered: 'First line' }],
+    }).success).toBe(false);
+    expect(memoryPracticeSchema.safeParse({
+      mode: 'sequence',
+      protocol: 'typed-v1',
+      results: [{ lineIndex: 0, correct: true, expected: 'First line', answered: 'First line' }],
+    }).success).toBe(false);
+
+    // Typed speed-run rejects top-level chunkId, missing lineIndex/expected/answered, hints, and retries.
+    const validTyped = {
+      mode: 'speed-run',
+      protocol: 'typed-v1',
+      chunkId: null,
+      results: [{ lineIndex: 0, correct: true, expected: 'First line', answered: 'First line' }],
+    };
+    expect(memoryPracticeSchema.safeParse({ ...validTyped, chunkId: 'verse-1' }).success).toBe(false);
+    expect(memoryPracticeSchema.safeParse({ ...validTyped, results: [{ correct: true, expected: 'First line', answered: 'First line' }] }).success).toBe(false);
+    expect(memoryPracticeSchema.safeParse({ ...validTyped, results: [{ lineIndex: 0, correct: true, answered: 'First line' }] }).success).toBe(false);
+    expect(memoryPracticeSchema.safeParse({ ...validTyped, results: [{ lineIndex: 0, correct: true, expected: 'First line' }] }).success).toBe(false);
+    expect(memoryPracticeSchema.safeParse({ ...validTyped, results: [{ lineIndex: 0, correct: true, expected: 'First line', answered: 'First line', hintUsed: true }] }).success).toBe(false);
+    expect(memoryPracticeSchema.safeParse({ ...validTyped, results: [{ lineIndex: 0, correct: true, expected: 'First line', answered: 'First line', retry: true }] }).success).toBe(false);
+  });
 });
 
 describe('postSessionSubmitSchema client-generated id (issue #2098)', () => {

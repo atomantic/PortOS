@@ -6,7 +6,7 @@ const BUDGET_BUCKETS = new Set(['core', 'graphql', 'search', 'code_search']);
 const MAX_RESET_MS = 65 * 60_000;
 const MAX_SCOPES = 64;
 
-export function createGhReadBudget({ quotaFor, quotaError, now = Date.now, concurrency = MAX_READS } = {}) {
+export function createGhReadBudget({ quotaFor, quotaError, now = () => Date.now(), concurrency = MAX_READS } = {}) {
   const scopes = new Map();
   const scopeFor = (key) => {
     const state = scopes.get(key) || { buckets: new Map(), limit: MAX_READS, successes: 0 };

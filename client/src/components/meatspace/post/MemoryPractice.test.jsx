@@ -9,6 +9,7 @@ import MemoryPractice, {
   findChunkForLine,
   checkFillBlank,
   checkSequenceAnswer,
+  checkSpeedRunAnswer,
   checkSpacedAnswer,
 } from './MemoryPractice';
 import { memoryPracticeSchema } from '../../../../../server/lib/post/postValidation.js';
@@ -150,6 +151,31 @@ describe('checkSequenceAnswer', () => {
   it('treats a skipped answer as incorrect with an empty `answered`', () => {
     const result = checkSequenceAnswer('the quick brown fox', 'the quick brown fox', true);
     expect(result).toEqual({ correct: false, expected: 'the quick brown fox', answered: '', element: null });
+  });
+});
+
+describe('checkSpeedRunAnswer', () => {
+  it('marks correct when the typed line matches via isRecallMatch (case, punctuation, and bracketed ad-libs ignored)', () => {
+    expect(checkSpeedRunAnswer('paper boats', 'Paper boats! (oh, oh)')).toEqual({
+      correct: true,
+      expected: 'Paper boats! (oh, oh)',
+      answered: 'paper boats',
+      element: null,
+    });
+  });
+
+  it('rejects partial-word answers that do not pass isRecallMatch (no fuzzy relaxation)', () => {
+    // 4 of 5 words matches fuzzyMatch (80%), but speed-run requires isRecallMatch.
+    expect(checkSpeedRunAnswer('the quick brown fox', 'the quick brown fox jumps').correct).toBe(false);
+  });
+
+  it('treats a skipped answer as incorrect with an empty answered string', () => {
+    expect(checkSpeedRunAnswer('paper boats', 'Paper boats', true)).toEqual({
+      correct: false,
+      expected: 'Paper boats',
+      answered: '',
+      element: null,
+    });
   });
 });
 
@@ -1065,5 +1091,272 @@ describe('ChunkMasteryOverview windowed accuracy', () => {
     expect(screen.getByRole('meter', { name: 'Fractional mastery' })).toHaveAttribute('aria-valuetext', '85%');
     expect(screen.getByRole('meter', { name: 'Legacy mastery' })).toHaveAttribute('aria-valuetext', '75%');
     expect(screen.getByRole('meter', { name: 'Mastered mastery' })).toHaveAttribute('aria-valuetext', '100%');
+  });
+});
+
+describe('MemoryPractice speed-run mode', () => {
+  const speedRunItem = {
+    id: 'elements-song',
+    title: 'The Elements Song',
+    content: {
+      elementMap: {
+        H: { name: 'Hydrogen', atomicNumber: 1 },
+        He: { name: 'Helium', atomicNumber: 2 },
+        Li: { name: 'Lithium', atomicNumber: 3 },
+      },
+      lines: [
+        { text: 'Hydrogen intro', elements: ['H'] },
+        { text: 'Helium and Lithium', elements: ['He', 'Li'] },
+        { text: 'Plain bridge line', elements: [] },
+      ],
+      chunks: [
+        { id: 'chunk-1', label: 'Part 1', lineRange: [0, 1] },
+        { id: 'chunk-2', label: 'Part 2', lineRange: [2, 2] },
+      ],
+    },
+    mastery: { overallPct: 0, chunks: {}, elements: {}, retention: { status: 'learning' } },
+  };
+
+  it('runs sequential typed recall with live timer, line progress, no hints, Review mistakes, and mapped speed-run payload', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-31T12:00:00.000Z'));
+      const onPracticeStart = vi.fn();
+      render(
+        <MemoryPractice
+          itemId={speedRunItem.id}
+          item={speedRunItem}
+          mode="speed-run"
+          onSelectMode={() => {}}
+          onExitMode={() => {}}
+          onBack={() => {}}
+          onContinue={() => {}}
+          onPracticeStart={onPracticeStart}
+        />
+      );
+
+      expect(screen.getByText('1 / 3')).toBeInTheDocument();
+      expect(screen.getByText('Line 1 of 3')).toBeInTheDocument();
+      expect(screen.getByTestId('speed-run-timer')).toHaveTextContent('0:00');
+      expect(screen.queryByRole('button', { name: 'Show hint' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Tap to reveal/i)).not.toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(screen.getByTestId('speed-run-timer')).toHaveTextContent('0:05');
+
+      // Line 1: exact normalized match via Enter
+      const input1 = screen.getByLabelText('Your answer');
+      fireEvent.change(input1, { target: { value: 'hydrogen intro' } });
+      fireEvent.keyDown(input1, { key: 'Enter' });
+      expect(onPracticeStart).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('status')).toHaveTextContent('Correct!');
+      // Finish & save appears after first answer when not a due spot check
+      expect(screen.getByRole('button', { name: 'Finish & save' })).toBeInTheDocument();
+
+      // Second Enter advances from verdict to line 2
+      fireEvent.keyDown(screen.getByRole('status'), { key: 'Enter' });
+      expect(screen.getByText('2 / 3')).toBeInTheDocument();
+      expect(screen.getByText('Hydrogen intro')).toBeInTheDocument();
+
+      // Line 2: wrong answer
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Helium only' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+      expect(screen.getByRole('status')).toHaveTextContent('Expected: Helium and Lithium');
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+      // Line 3: correct answer
+      expect(screen.getByText('3 / 3')).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Plain bridge line' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+      // All lines answered — Finish & save is hidden on final verdict
+      expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      // Completion screen shows score, elapsed time, and Review mistakes
+      expect(screen.getByText('67%')).toBeInTheDocument();
+      expect(screen.getByText('2 of 3 correct')).toBeInTheDocument();
+      expect(screen.getByText('5s elapsed')).toBeInTheDocument();
+      expect(screen.getByText('Review mistakes')).toBeInTheDocument();
+      expect(screen.getByText('Your answer: Helium only')).toBeInTheDocument();
+      expect(screen.getByText('Expected: Helium and Lithium')).toBeInTheDocument();
+
+      expect(submitMemoryPractice).toHaveBeenCalledTimes(1);
+      const [, payload] = submitMemoryPractice.mock.calls[0];
+      expect(memoryPracticeSchema.safeParse(payload).success).toBe(true);
+      expect(payload).toMatchObject({
+        mode: 'speed-run',
+        protocol: 'typed-v1',
+        chunkId: null,
+        totalMs: 5000,
+      });
+      expect(payload.results).toEqual([
+        {
+          lineIndex: 0,
+          chunkId: 'chunk-1',
+          correct: true,
+          word: 'Hydrogen',
+          element: null,
+          elements: ['H'],
+          expected: 'Hydrogen intro',
+          answered: 'hydrogen intro',
+        },
+        {
+          lineIndex: 1,
+          chunkId: 'chunk-1',
+          correct: false,
+          word: 'Helium',
+          element: null,
+          elements: ['He', 'Li'],
+          expected: 'Helium and Lithium',
+          answered: 'Helium only',
+        },
+        {
+          lineIndex: 2,
+          chunkId: 'chunk-2',
+          correct: true,
+          word: 'Plain',
+          element: null,
+          expected: 'Plain bridge line',
+          answered: 'Plain bridge line',
+        },
+      ]);
+      expect(Object.hasOwn(payload.results[2], 'elements')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('freezes round duration on completion and reuses it across display and failed-save retries', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-31T12:00:00.000Z'));
+      submitMemoryPractice
+        .mockRejectedValueOnce(new Error('Network offline'))
+        .mockResolvedValueOnce({ mastery: speedRunItem.mastery });
+      const onBack = vi.fn();
+
+      const shortItem = {
+        ...speedRunItem,
+        content: {
+          ...speedRunItem.content,
+          lines: [
+            { text: 'Hydrogen intro', elements: ['H'] },
+            { text: 'Plain bridge line', elements: [] },
+          ],
+          chunks: [{ id: 'chunk-1', label: 'Part 1', lineRange: [0, 1] }],
+        },
+      };
+
+      render(
+        <MemoryPractice
+          itemId={shortItem.id}
+          item={shortItem}
+          mode="speed-run"
+          onSelectMode={() => {}}
+          onExitMode={() => {}}
+          onBack={onBack}
+          onContinue={() => {}}
+        />
+      );
+
+      // Answer line 1 at 2s and line 2 (last answer) at 5s.
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Hydrogen intro' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Plain bridge line' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+
+      // Waiting 4s on the final verdict must not drift the frozen timer.
+      act(() => {
+        vi.advanceTimersByTime(4000);
+      });
+      expect(screen.getByTestId('speed-run-timer')).toHaveTextContent('0:05');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Network offline');
+      expect(screen.getByText('5s elapsed')).toBeInTheDocument();
+      expect(submitMemoryPractice).toHaveBeenCalledTimes(1);
+      expect(submitMemoryPractice.mock.calls[0][1].totalMs).toBe(5000);
+
+      // Retry 12 seconds later: both display and retried payload must keep 5000ms, not 17000ms.
+      act(() => {
+        vi.advanceTimersByTime(12000);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save Progress' }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(screen.getByText('5s elapsed')).toBeInTheDocument();
+      expect(submitMemoryPractice).toHaveBeenCalledTimes(2);
+      expect(submitMemoryPractice.mock.calls[1][1].totalMs).toBe(5000);
+      expect(onBack).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('disables Finish & save during a due spot check so the full speed-run sequence must be completed', async () => {
+    const dueItem = {
+      ...speedRunItem,
+      mastery: {
+        overallPct: 100,
+        chunks: {},
+        elements: {},
+        retention: {
+          status: 'mastered',
+          spotCheckAt: '2020-01-01T00:00:00.000Z',
+          spotCheckCompletedAt: null,
+        },
+      },
+    };
+
+    render(
+      <MemoryPractice
+        itemId={dueItem.id}
+        item={dueItem}
+        mode="speed-run"
+        onSelectMode={() => {}}
+        onExitMode={() => {}}
+        onBack={() => {}}
+        onContinue={() => {}}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Hydrogen intro' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+    expect(submitMemoryPractice).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Helium and Lithium' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Plain bridge line' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
+
+    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
+    expect(submitMemoryPractice.mock.calls[0][1].mode).toBe('speed-run');
+    expect(submitMemoryPractice.mock.calls[0][1].protocol).toBe('typed-v1');
+    expect(submitMemoryPractice.mock.calls[0][1].results).toHaveLength(3);
   });
 });

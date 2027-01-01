@@ -457,4 +457,43 @@ describe('canonical action previews', () => {
     await waitFor(() => expect(mock.reportPostFunnelStep).toHaveBeenCalledTimes(1));
     expect(mock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
   });
+
+  it('shows the Benchmark due link across all four preview surfaces when benchmarkDue is true and closes the dropdown on selection', async () => {
+    const duePost = { ...optional, benchmarkDue: true };
+    mock.getReviewQueue.mockResolvedValue(envelope([required, duePost]));
+    show(['/dashboard?tab=today']);
+
+    const bell = await screen.findByRole('button', { name: 'Notifications (1 required action)' });
+    fireEvent.click(bell);
+    const panel = screen.getByRole('dialog', { name: 'Notifications' });
+
+    const benchmarkLinks = screen.getAllByRole('link', { name: 'Benchmark due', hidden: true });
+    expect(benchmarkLinks).toHaveLength(4);
+    expect(benchmarkLinks.map((link) => link.getAttribute('href'))).toEqual([
+      '/post/launcher?start=benchmark&from=dashboard&returnTo=%2Fdashboard%3Ftab%3Dtoday',
+      '/post/launcher?start=benchmark&from=dashboard&returnTo=%2Fdashboard%3Ftab%3Dtoday',
+      '/post/launcher?start=benchmark&from=dashboard&returnTo=%2Fdashboard%3Ftab%3Dtoday',
+      '/post/launcher?start=benchmark&from=review&returnTo=%2Fdashboard%3Ftab%3Dtoday',
+    ]);
+    for (const link of benchmarkLinks) {
+      expect(link).toHaveClass('min-h-[44px]');
+      expect(link.closest('li')).toHaveClass('flex-wrap');
+    }
+
+    const dropdownBenchmark = within(panel).getByRole('link', { name: 'Benchmark due' });
+    expect(dropdownBenchmark).toHaveAttribute('href', '/post/launcher?start=benchmark&from=review&returnTo=%2Fdashboard%3Ftab%3Dtoday');
+    fireEvent.click(dropdownBenchmark);
+    expect(screen.queryByRole('dialog', { name: 'Notifications' })).not.toBeInTheDocument();
+  });
+
+  it('omits the Benchmark due link across all four preview surfaces when benchmarkDue is false', async () => {
+    const notDuePost = { ...optional, benchmarkDue: false };
+    mock.getReviewQueue.mockResolvedValue(envelope([required, notDuePost]));
+    show();
+
+    const bell = await screen.findByRole('button', { name: 'Notifications (1 required action)' });
+    fireEvent.click(bell);
+    expect(screen.getAllByRole('link', { name: 'Daily POST One drill, about a minute', hidden: true })).toHaveLength(4);
+    expect(screen.queryAllByRole('link', { name: 'Benchmark due', hidden: true })).toHaveLength(0);
+  });
 });

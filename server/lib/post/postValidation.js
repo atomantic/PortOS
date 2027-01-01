@@ -9,7 +9,7 @@ import { CACHEABLE_TYPES, COGNITIVE_DRILL_TYPES, LEARN_DRILL_TYPES, LLM_DRILL_TY
 import { validateCognitivePair } from './postCognitiveConfig.js';
 import { TOPIC_IDS } from './postTopics.js';
 import { LEARN_COLOR, LEARN_LIMITS } from './postLearnCards.js';
-import { memoryLineText } from './postMemoryText.js';
+import { SPEED_RUN_TYPED_PROTOCOL, memoryLineText } from './postMemoryText.js';
 import { HHMM_STRICT_RE } from '../timezone.js';
 import { POST_LLM_MAX_SEMANTIC_CANDIDATES, postLlmEvaluationSchema, postLlmGeneratorProvenanceSchema } from './postLlmContracts.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
@@ -668,6 +668,7 @@ export const memoryItemUpdateSchema = z.object({
 });
 
 const practiceResultSchema = z.object({
+  lineIndex: z.number().int().min(0).optional(),
   correct: z.boolean(),
   word: z.string().optional(),
   element: masteryKeySchema.nullable().optional(),
@@ -686,6 +687,9 @@ export const memoryPracticeSchema = z.object({
   // logged like `learn` and intentionally does not advance mastery. It is NOT a
   // POST-session drill type (no server generator, see generateMemoryDrill).
   mode: z.enum(['fill-blank', 'sequence', 'element-flash', 'element-study', 'learn', 'speed-run']),
+  // Typed Speed Run sets `protocol: 'typed-v1'` so legacy reveal-and-self-mark
+  // Speed Run clients (which omit `protocol`) stay passive exposure.
+  protocol: z.literal(SPEED_RUN_TYPED_PROTOCOL).optional(),
   chunkId: masteryKeySchema.nullable().optional(),
   // Learn mode is an exposure event and legitimately has no scored results.
   // Every retrieval mode still needs at least one result.
@@ -700,6 +704,59 @@ export const memoryPracticeSchema = z.object({
       origin: 'array',
       path: ['results'],
       message: 'Retrieval practice requires at least one result',
+    });
+  }
+  if (value.protocol !== undefined && value.mode !== 'speed-run') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['protocol'],
+      message: 'Practice protocol is only supported for speed-run mode',
+    });
+  }
+  if (value.mode === 'speed-run' && value.protocol === SPEED_RUN_TYPED_PROTOCOL) {
+    if (value.chunkId != null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['chunkId'],
+        message: 'Typed speed-run does not accept a top-level chunkId',
+      });
+    }
+    value.results.forEach((result, index) => {
+      if (!Number.isInteger(result.lineIndex)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['results', index, 'lineIndex'],
+          message: 'Typed speed-run results require an integer lineIndex',
+        });
+      }
+      if (typeof result.expected !== 'string' || !result.expected.trim()) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['results', index, 'expected'],
+          message: 'Typed speed-run results require expected line text',
+        });
+      }
+      if (typeof result.answered !== 'string') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['results', index, 'answered'],
+          message: 'Typed speed-run results require a typed answered string',
+        });
+      }
+      if (result.hintUsed === true) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['results', index, 'hintUsed'],
+          message: 'Typed speed-run does not support hints',
+        });
+      }
+      if (result.retry === true) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['results', index, 'retry'],
+          message: 'Typed speed-run does not support retries',
+        });
+      }
     });
   }
 });

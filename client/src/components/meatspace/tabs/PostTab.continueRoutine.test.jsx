@@ -330,4 +330,94 @@ describe('PostTab continueDailyRoutine', () => {
     expect(screen.getByTestId('loc').textContent).toBe('/post/launcher');
     expect(toastSuccess).not.toHaveBeenCalled();
   });
+
+  it('routes to the launcher without auto-starting and notes the optional Foundation Benchmark when daily drills are exhausted while a benchmark is due', async () => {
+    getPostRecommendations.mockResolvedValueOnce({
+      recommendations: [
+        {
+          id: 'benchmark:foundation',
+          kind: 'benchmark-due',
+          title: 'Run baseline benchmark',
+          deepLink: '/post/launcher?start=benchmark',
+          drillType: null,
+          priority: 0,
+          practicedToday: false,
+        },
+        {
+          id: 'rec-done',
+          kind: 'memory-due',
+          title: 'Practice this again',
+          deepLink: '/post/morse/copy',
+          drillType: 'morse-copy',
+          priority: 1,
+          practicedToday: true,
+        },
+      ],
+      benchmark: { due: true, ranToday: false },
+    });
+    renderAt('/post/morse/copy', { tab: 'morse', subtab: 'copy' });
+    await settle();
+
+    await finishAndContinue('Morse');
+
+    expect(screen.getByTestId('loc').textContent).toBe('/post/launcher');
+    expect(toastSuccess).toHaveBeenCalledWith(expect.stringMatching(/Foundation Benchmark is due/i));
+  });
+
+  it('notes the optional Foundation Benchmark when benchmark.due is true even if not present in the recommendations slice', async () => {
+    getPostRecommendations.mockResolvedValueOnce({
+      recommendations: [
+        {
+          id: 'rec-done',
+          kind: 'memory-due',
+          title: 'Practice this again',
+          deepLink: '/post/morse/copy',
+          drillType: 'morse-copy',
+          priority: 0,
+          practicedToday: true,
+        },
+      ],
+      benchmark: { due: true, ranToday: false },
+    });
+    renderAt('/post/morse/copy', { tab: 'morse', subtab: 'copy' });
+    await settle();
+
+    await finishAndContinue('Morse');
+
+    expect(screen.getByTestId('loc').textContent).toBe('/post/launcher');
+    expect(toastSuccess).toHaveBeenCalledWith(expect.stringMatching(/Foundation Benchmark is due/i));
+  });
+
+  it('uses the standard routine-complete toast when the benchmark was already completed today', async () => {
+    getPostRecommendations.mockResolvedValueOnce({
+      recommendations: [
+        {
+          id: 'rec-done',
+          kind: 'memory-due',
+          title: 'Practice this again',
+          deepLink: '/post/morse/copy',
+          drillType: 'morse-copy',
+          priority: 0,
+          practicedToday: true,
+        },
+        {
+          id: 'benchmark:foundation',
+          kind: 'benchmark-due',
+          title: 'Run baseline benchmark',
+          deepLink: '/post/launcher?start=benchmark',
+          drillType: null,
+          priority: 1,
+          practicedToday: true,
+        },
+      ],
+      benchmark: { due: false, ranToday: true },
+    });
+    renderAt('/post/morse/copy', { tab: 'morse', subtab: 'copy' });
+    await settle();
+
+    await finishAndContinue('Morse');
+
+    expect(screen.getByTestId('loc').textContent).toBe('/post/launcher');
+    expect(toastSuccess).toHaveBeenCalledWith("That's everything in today's routine — nice work");
+  });
 });
