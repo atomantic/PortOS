@@ -35,7 +35,7 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
           load(id) {
             if (id === '\0picker-stub') return 'export default () => null;';
             if (id === '\0api-stub') return `
-              export const saveCatalogGreybox = async (id, greybox) => ({id, payload: {greybox}});
+              export const saveCatalogGreybox = async (id, greybox) => { await window.saveHold; return {id, payload: {greybox}}; };
               export const detachCatalogIngredientMedia = async () => ({});
               export const uploadCatalogIngredientMediaFile = async () => ({});
               export const captureCatalogGreyboxShot = async (...args) => { window.capturedShot = args.slice(0, 3); return {}; };
@@ -163,7 +163,8 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
       expect(geometry.rows).toBeGreaterThan(1);
       const plateSelected = plates.getByRole('button', { pressed: true });
       expect(await plateSelected.count()).toBe(1);
-      expect(await plateSelected.evaluate(button => {
+      // The reveal is a passive effect, so it can trail the first paint on a loaded runner.
+      await expect.poll(() => plateSelected.evaluate(button => {
         const list = button.closest('ul');
         const a = button.getBoundingClientRect(), b = list.getBoundingClientRect();
         return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
@@ -178,16 +179,22 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
       const saved = page.getByRole('list', { name: 'Saved shots' });
       const selected = saved.getByRole('button', { pressed: true });
       expect(await selected.count()).toBe(1);
-      const selectedInList = await selected.evaluate(button => {
+      await expect.poll(() => selected.evaluate(button => {
         const list = button.closest('[role=list]');
         const a = button.getBoundingClientRect(), b = list.getBoundingClientRect();
         return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
-      });
-      expect(selectedInList).toBe(true);
+      })).toBe(true);
       const first = plates.getByRole('button', { name: 'Reference 0', exact: true });
       await first.focus();
+      // Hold the save open across rendered frames: keyboard focus must outlast the busy state.
+      await page.evaluate(() => { window.saveHold = new Promise(resolve => { window.releaseSave = resolve; }); });
       await first.press('Enter');
+      await expect.poll(() => first.getAttribute('aria-disabled')).toBe('true');
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      expect(await first.evaluate(button => button === document.activeElement)).toBe(true);
+      await page.evaluate(() => window.releaseSave());
       await page.waitForFunction(() => window.savedScene?.shots.find(shot => shot.id === 'shot-23')?.plate === 'reference-0.png');
+      await expect.poll(() => first.getAttribute('aria-disabled')).toBe(null);
       expect(await first.getAttribute('aria-pressed')).toBe('true');
       expect(await first.evaluate(button => button === document.activeElement)).toBe(true);
       expect(await first.evaluate(button => getComputedStyle(button).outlineOffset)).toBe('-2px');

@@ -150,21 +150,23 @@ export default function GreyboxShotsSidebar({
           )}
           {shot && <p className="text-[11px] text-port-text-muted">Captures attach to this environment as a reference image tagged for this shot, ready to pick as an input to shot image generation.</p>}
           {shot && (plateChoices.length > 0 || shot.plate) && (
-            <fieldset className="min-w-0 max-w-full space-y-2" disabled={blocked}>
+            // aria-disabled, not disabled: disabling the pressed plate while it saves drops keyboard focus.
+            // `setPlate` ignores presses while another action runs.
+            <fieldset className="min-w-0 max-w-full space-y-2">
               <legend className="max-w-full text-xs text-port-text-muted [overflow-wrap:anywhere]">Photo plate for “{shot.label}”</legend>
               <p className="text-xs text-port-text-muted">The selected plate replaces the flat capture when a shot uses this camera.</p>
               {shot.plate && !plateChoices.some(m => m.mediaKey === shot.plate) && <p role="status" className="text-xs text-port-warning">The selected plate is unavailable. Choose another or clear it.</p>}
               <ul ref={plateList} className="grid max-h-80 min-w-0 max-w-full grid-cols-[repeat(auto-fill,minmax(min(6rem,100%),1fr))] gap-2 overflow-y-auto overflow-x-hidden p-0.5" aria-label="Photo plate choices">
                 <li className="min-w-0">
-                  <button type="button" ref={!shot.plate ? selectedPlate : null} aria-pressed={!shot.plate} onClick={() => setPlate(null)}
-                    className={`flex h-full min-h-[44px] w-full items-center justify-center rounded border p-2 text-xs focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-port-accent ${!shot.plate ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-port-text-muted'}`}>None</button>
+                  <button type="button" ref={!shot.plate ? selectedPlate : null} aria-pressed={!shot.plate} aria-disabled={blocked || undefined} onClick={() => setPlate(null)}
+                    className={`aria-disabled:opacity-40 flex h-full min-h-[44px] w-full items-center justify-center rounded border p-2 text-xs focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-port-accent ${!shot.plate ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-port-text-muted'}`}>None</button>
                 </li>
                 {plateChoices.map((m) => {
                   const chosen = shot.plate === m.mediaKey;
                   const label = m.caption || m.mediaKey;
                   return <li key={m.mediaKey} className="min-w-0">
-                    <button type="button" ref={chosen ? selectedPlate : null} aria-pressed={chosen} aria-label={label} title={label} onClick={() => setPlate(m.mediaKey)}
-                      className={`block min-w-0 w-full rounded border p-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-port-accent ${chosen ? 'border-port-accent bg-port-accent/10' : 'border-port-border'}`}>
+                    <button type="button" ref={chosen ? selectedPlate : null} aria-pressed={chosen} aria-label={label} title={label} aria-disabled={blocked || undefined} onClick={() => setPlate(m.mediaKey)}
+                      className={`aria-disabled:opacity-40 block min-w-0 w-full rounded border p-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-port-accent ${chosen ? 'border-port-accent bg-port-accent/10' : 'border-port-border'}`}>
                       <MediaImage thumbnail src={`/data/images/${encodeURIComponent(m.mediaKey)}`} alt="" loading="lazy" decoding="async" className="aspect-video w-full rounded object-cover" />
                       <span className="mt-1 block truncate px-0.5 text-[11px] text-port-text">{label}</span>
                       {chosen && <span className="block px-0.5 text-[10px] font-medium text-port-accent">Selected</span>}
