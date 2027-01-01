@@ -12,6 +12,8 @@ vi.mock('../services/apiReview.js', async (importOriginal) => ({
   promoteAskReviewQueueItem: vi.fn(() => Promise.resolve({})),
 }));
 
+vi.mock('../components/ui/Toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }));
+
 vi.mock('../services/socket', () => ({
   onSocketReconnect: () => vi.fn(),
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() }
@@ -20,6 +22,8 @@ vi.mock('../services/socket', () => ({
 import Review from './Review';
 import { getReviewQueue, updateReviewItem, resolveReviewQueueItem } from '../services/apiReview.js';
 import { __resetActionQueue } from '../hooks/useActionQueue';
+import { ACTION_QUEUE_CHANGED } from '../constants/events';
+import toast from '../components/ui/Toast';
 
 const item = {
   id: 'todo:example', source: 'todo', sourceRef: 'example', title: 'Example commitment', drillTo: '/brain/todos',
@@ -188,6 +192,110 @@ describe('unsaved commitment edits in the Actions drawer', () => {
     expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
     await act(async () => write.resolve({ title: item.title, description: 'Unsaved draft' }));
     expect(router.state.location).toBe(start);
+  });
+
+  // Another tab, agent or peer moves the row, and this page reads the queue again.
+  const refreshWith = async (...items) => {
+    getReviewQueue.mockResolvedValue(queue(...items));
+    await act(async () => { window.dispatchEvent(new Event(ACTION_QUEUE_CHANGED)); });
+  };
+  const NOTICE = 'This commitment is no longer in this view. Save or discard your edits.';
+  const WARNING = 'Action unavailable in this view';
+
+  it('keeps the drawer and the draft when a refresh removes the row, until it returns', async () => {
+    const { drawer, notes } = await openDrawer();
+    type(notes);
+    await refreshWith();
+
+    expect(screen.getByRole('dialog', { name: item.title })).toContainElement(notes);
+    expect(notes).toHaveValue('Unsaved draft');
+    expect(drawer.getByText(NOTICE)).toBeInTheDocument();
+    for (const control of gatedControls(drawer)) expect(control).toBeDisabled();
+    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+
+    await refreshWith(item);
+    expect(notes).toHaveValue('Unsaved draft');
+    expect(drawer.queryByText(NOTICE)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['Save', 'Save changes', 'Unsaved draft'],
+    ['a whitespace-only Save', 'Save changes', '   '],
+    ['Discard', 'Discard edits', 'Unsaved draft'],
+  ])('returns to the list after %s on a removed row', async (_case, button, text) => {
+    if (text.trim() && button === 'Save changes') updateReviewItem.mockResolvedValueOnce({ title: item.title, description: text });
+    const { router, drawer, notes } = await openDrawer();
+    fireEvent.change(notes, { target: { value: text } });
+    await refreshWith();
+    await act(async () => fireEvent.click(drawer.getByRole('button', { name: button })));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/review'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a sidebar link', '/brain/todos', '/brain/todos'],
+    ['another action', '/review/todo%3Aother?view=today', '/review/todo%3Aother'],
+  ])('keeps the destination of %s when the removed row\'s edits are discarded', async (_exit, to, pathname) => {
+    const { router, drawer, notes } = await openDrawer();
+    type(notes);
+    await refreshWith();
+
+    await act(() => router.navigate(to));
+    await act(async () => fireEvent.click(drawer.getByRole('button', { name: 'Discard' })));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(pathname));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('does not show the kept item under another action while the save is still settling', async () => {
+    updateReviewItem.mockResolvedValueOnce({ title: item.title, description: 'Unsaved draft' });
+    const { router, drawer, notes } = await openDrawer();
+    type(notes);
+    await refreshWith();
+    const read = Promise.withResolvers();
+    getReviewQueue.mockReturnValueOnce(read.promise);
+    await act(async () => fireEvent.click(drawer.getByRole('button', { name: 'Save changes' })));
+
+    await act(() => router.navigate('/review/todo%3Aother?view=today'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await act(async () => read.resolve(queue()));
+    expect(router.state.location.pathname).toBe('/review/todo%3Aother');
+  });
+
+  it('does not bring a left draft or its row back for a later visit', async () => {
+    const { router, drawer, notes } = await openDrawer();
+    type(notes);
+    await refreshWith();
+    await act(async () => fireEvent.click(drawer.getByRole('button', { name: 'Close action' })));
+    await act(async () => fireEvent.click(drawer.getByRole('button', { name: 'Discard' })));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/review'));
+
+    await act(() => router.navigate(`/review/${encodeURIComponent(item.id)}?view=today`));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText(WARNING)).toBeInTheDocument();
+  });
+
+  it('closes a clean drawer with the stale-link warning when its row leaves', async () => {
+    await openDrawer();
+    await refreshWith();
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText(WARNING)).toBeInTheDocument();
+  });
+
+  it('keeps the text on screen when the save of a removed row fails', async () => {
+    updateReviewItem.mockRejectedValueOnce(new Error('Commitment not found'));
+    const { drawer, notes } = await openDrawer();
+    type(notes);
+    await refreshWith();
+    await act(async () => fireEvent.click(drawer.getByRole('button', { name: 'Save changes' })));
+
+    expect(toast.error).toHaveBeenCalledWith('Commitment not found');
+    expect(notes).toHaveValue('Unsaved draft');
+    expect(drawer.getByText(NOTICE)).toBeInTheDocument();
   });
 
   it('locks the fields while a footer action is running', async () => {
