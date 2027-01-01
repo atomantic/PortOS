@@ -953,6 +953,11 @@ export default function HumanoidAvatarEditor() {
                 </div>
                 <CastSelector cast={cast} value={draftSpec.castIngredientId} onAttach={handleAttachToCast}
                   onChange={value => patchDraft(null, 'castIngredientId', value || null, { needsSave: !value })} />
+                {isMetaHuman && selectedAvatar?.castMediaKey && selectedAvatar.spec.castIngredientId === draftSpec.castIngredientId && !dirty && (
+                  <Link to={`/casting/${encodeURIComponent(draftSpec.castIngredientId)}/3d`} className="block text-xs text-port-accent-text underline">
+                    Refine this model on the Cast 3D tab
+                  </Link>
+                )}
               </div>
             )}
 
@@ -1278,6 +1283,7 @@ export default function HumanoidAvatarEditor() {
                     {selectedAvatar.build.castReferenceBuild && (
                       <details className="rounded border border-port-border p-2 text-xs text-port-text-muted">
                         <summary className="cursor-pointer font-medium text-port-text">Cast modeling report</summary>
+                        {selectedAvatar.build.castReferenceBuild.refinement && <p className="mt-1">Refinement {selectedAvatar.build.castReferenceBuild.refinement.iteration} · previous model preserved.</p>}
                         <p className="mt-1 whitespace-pre-wrap break-words">{selectedAvatar.build.castReferenceBuild.report}</p>
                         <p className="mt-1">
                           {selectedAvatar.build.castReferenceBuild.references?.length ?? 0} reference attachments
@@ -1286,7 +1292,7 @@ export default function HumanoidAvatarEditor() {
                         </p>
                         {selectedAvatar.build.castReferenceBuild.baseAvatarId && (
                           <Link to={`/3d/avatars/${encodeURIComponent(selectedAvatar.build.castReferenceBuild.baseAvatarId)}`}
-                            className="text-port-accent-text underline">Open source base avatar</Link>
+                            className="text-port-accent-text underline">{selectedAvatar.build.castReferenceBuild.refinement ? 'Open previous model' : 'Open source base avatar'}</Link>
                         )}
                       </details>
                     )}
