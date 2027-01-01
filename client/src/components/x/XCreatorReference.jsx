@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { formatCount, formatDateTime } from '../../lib/formatters';
+import { toDateTimeInput } from '../../lib/dateTimeInput';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea';
 import { creatorReferenceMetrics } from '../../../../server/lib/xSavedPosts.js';
 
@@ -11,12 +12,6 @@ export const AGE_LABELS = Object.freeze({
 });
 
 const field = 'w-full min-w-0 rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text';
-const localInput = value => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return '';
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
-};
 const toInstant = value => value ? new Date(value).toISOString() : null;
 const validCount = value => value === '' || (/^\d+$/.test(value) && Number.isSafeInteger(Number(value)));
 const fromCount = value => value === '' ? null : Number(value);
@@ -32,8 +27,8 @@ function makeDraft(post) {
     source: saved?.source ?? 'x-public',
     views: saved?.views == null ? '' : String(saved.views),
     followers: saved?.followers == null ? '' : String(saved.followers),
-    publishedAt: localInput(saved ? saved.publishedAt : post.remoteCreatedAt),
-    observedAt: localInput(saved ? saved.observedAt : Date.now()),
+    publishedAt: toDateTimeInput(saved ? saved.publishedAt : post.remoteCreatedAt, { seconds: true }),
+    observedAt: toDateTimeInput(saved ? saved.observedAt : Date.now(), { seconds: true }),
   };
 }
 

@@ -17,10 +17,12 @@ function makeUpstream(root, files) {
   const repo = join(root, 'upstream');
   mkdirSync(repo, { recursive: true });
   for (const [name, text] of Object.entries(files)) writeFileSync(join(repo, name), text);
-  const identity = ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid'];
+  // No auto maintenance: `git commit` detaches it, and callers cpSync this repo
+  // while it may still create and remove .git/objects/maintenance.lock (#28187).
+  const config = ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0'];
   execFileSync('git', ['init', '-q'], { cwd: repo });
-  execFileSync('git', [...identity, 'add', '-A'], { cwd: repo });
-  execFileSync('git', [...identity, 'commit', '-q', '-m', 'upstream'], { cwd: repo });
+  execFileSync('git', [...config, 'add', '-A'], { cwd: repo });
+  execFileSync('git', [...config, 'commit', '-q', '-m', 'upstream'], { cwd: repo });
   return repo;
 }
 
