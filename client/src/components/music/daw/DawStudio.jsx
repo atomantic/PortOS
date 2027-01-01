@@ -33,7 +33,7 @@ const DawWorkspace = lazyWithReload(() => import('./DawWorkspace'));
 function DawProjectStart() {
   const navigate = useNavigate();
   const openSession = (id, options = {}) => {
-    navigate(dawSessionPath(id), options.focusPanel ? { state: { focusPanel: options.focusPanel } } : undefined);
+    navigate(dawSessionPath(id), options.focusPanel ? { state: { focusPanel: options.focusPanel, pendingTake: options.pendingTake } } : undefined);
   };
   return <DawProjectBrowser embedded onOpenSession={openSession} />;
 }
@@ -54,7 +54,8 @@ function TrackProjectLoader({ trackId, renderId = null, focusPanel = null }) {
       .then((opened) => {
         if (!live) return;
         const panel = focusPanel || (opened.lanes?.some(isCodeLane) ? 'code' : undefined);
-        navigate(dawSessionPath(opened.id), { replace: true, ...(panel ? { state: { focusPanel: panel } } : {}) });
+        const state = { ...(panel ? { focusPanel: panel } : {}), ...(opened.pendingTake ? { pendingTake: opened.pendingTake } : {}) };
+        navigate(dawSessionPath(opened.id), { replace: true, state });
       })
       .catch((err) => { if (live) setError(err?.message || 'Could not open the project'); });
     return () => { live = false; };
@@ -100,9 +101,11 @@ function CodeRouteLoader({ languageParam }) {
     let live = true;
     setError('');
 
+    let pendingTake = null;
     const run = async () => {
       if (trackId) {
         const opened = await openDawTrackProject(trackId, { ...(renderId ? { renderId } : {}), silent: true });
+        pendingTake = opened.pendingTake ?? null;
         return opened.id;
       }
       if (demo && LANGUAGES.synth.demo) {
@@ -150,7 +153,7 @@ function CodeRouteLoader({ languageParam }) {
 
     run()
       .then((id) => {
-        if (live) navigate(dawSessionPath(id), { replace: true, state: { focusPanel: 'code' } });
+        if (live) navigate(dawSessionPath(id), { replace: true, state: { focusPanel: 'code', ...(pendingTake ? { pendingTake } : {}) } });
       })
       .catch((err) => { if (live) setError(err?.message || 'Could not open code project in DAW'); });
 
@@ -204,9 +207,16 @@ function NewHandoffLoader() {
 export default function DawStudio({ initialPanel = null }) {
   const { id, language, trackId } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
   if (id === 'code' || language) return <CodeRouteLoader languageParam={language} />;
-  if (trackId) return <TrackProjectLoader key={trackId} trackId={trackId} focusPanel={initialPanel || location.state?.focusPanel || null} />;
+  if (trackId) return <TrackProjectLoader key={trackId} trackId={trackId} renderId={params.get('renderId')} focusPanel={initialPanel || location.state?.focusPanel || null} />;
   if (id === 'new') return <NewHandoffLoader />;
   if (!id) return <DawProjectStart />;
-  return <DawWorkspace key={id} sessionId={id} initialPanel={initialPanel || location.state?.focusPanel || null} />;
+  // The offered take rides in history state, so a reload keeps it until it is added or dismissed.
+  const clearPendingTake = () => navigate(`${location.pathname}${location.search}`, { replace: true, state: { ...location.state, pendingTake: undefined } });
+  return (
+    <DawWorkspace key={id} sessionId={id} initialPanel={initialPanel || location.state?.focusPanel || null}
+      pendingTake={location.state?.pendingTake ?? null} onPendingTakeDone={clearPendingTake} />
+  );
 }
