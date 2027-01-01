@@ -21,9 +21,12 @@ const fitMetricSchema = z.object({
   metric: z.enum(['landmark-mean', 'landmark-rmse', 'contour-mean-absolute']),
   normalizer: z.enum(['image-height', 'face-width', 'body-height']),
   split: z.enum(['fit', 'holdout']),
-  sampleCount: z.number().int().positive(),
-  before: z.number().nonnegative(),
-  after: z.number().nonnegative(),
+  // Distances are normalized by a visible reference dimension. These very
+  // generous bounds reject malformed telemetry, not ordinary poor fits, and
+  // keep percent display and counts finite and meaningful.
+  sampleCount: z.number().int().positive().max(10_000_000),
+  before: z.number().nonnegative().max(1000),
+  after: z.number().nonnegative().max(1000),
 }).strict();
 const method = z.string().trim().min(1).max(1000);
 const limitations = z.string().trim().min(1).max(2000);

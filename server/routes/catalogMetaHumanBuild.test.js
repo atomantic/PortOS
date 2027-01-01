@@ -199,6 +199,10 @@ describe('Cast MetaHuman modeling routes', () => {
       metrics: [{ ...fitEvidence.metrics[0], sourceMediaKey: 'new-front.png' }] } })).status).toBe(422);
     expect((await post(complete, { ...report, fitEvidence: { ...fitEvidence,
       metrics: [{ ...fitEvidence.metrics[0], before: -1 }] } })).status).toBe(400);
+    for (const invalid of [{ before: 1e308 }, { after: 1000.01 }, { sampleCount: 10_000_001 }]) {
+      expect((await post(complete, { ...report, fitEvidence: { ...fitEvidence,
+        metrics: [{ ...fitEvidence.metrics[0], ...invalid }] } })).status).toBe(400);
+    }
     const delivered = await post(complete, { ...report, fitEvidence });
     expect(delivered.status, JSON.stringify(delivered.body)).toBe(200);
     expect(delivered.body.avatar.id).not.toBe(baseAvatarId);
