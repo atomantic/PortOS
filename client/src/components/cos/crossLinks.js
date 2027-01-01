@@ -9,3 +9,6 @@ export const taskPath = (taskId) => {
   if (String(taskId).startsWith('sys-')) params.set('source', 'internal');
   return `/cos/tasks?${params}`;
 };
+// A task queued from an app page is not on the Agents page until an agent
+// spawns, so a just-queued link names the task, or the task list without an id.
+export const queuedTaskPath = (taskId) => (taskId ? taskPath(taskId) : '/cos/tasks');

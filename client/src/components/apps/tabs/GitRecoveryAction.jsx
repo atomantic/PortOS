@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { addCosTask } from '../../../services/apiAgents.js';
+import { queuedTaskPath } from '../../cos/crossLinks.js';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import AgentJobProviderFields, { hasRunnableAgentProvider } from '../../cos/AgentJobProviderFields';
 import Modal from '../../ui/Modal';
@@ -14,7 +15,8 @@ export default function GitRecoveryAction({ appId, appName, disabled }) {
   const [activeProviderId, setActiveProviderId] = useState('');
   const [selection, setSelection] = useState({ providerId: '', model: '', effort: '' });
   const [error, setError] = useState('');
-  const [queued, setQueued] = useState(false);
+  // null until queued; then { taskId }, with taskId null when the response names no task.
+  const [queued, setQueued] = useState(null);
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -29,7 +31,7 @@ export default function GitRecoveryAction({ appId, appName, disabled }) {
   const runnable = hasRunnableAgentProvider(providers, selection.providerId, activeProviderId);
   const [queue, queueing] = useAsyncAction(async () => {
     if (!runnable || queued || disabled) return;
-    await addCosTask({
+    const task = await addCosTask({
       description: `Preserve pending work and reconcile the application checkout for ${appName}`,
       prompt: `Investigate and resolve pending Git work in this app's configured checkout so it can safely update to the latest origin default branch (normally main).
 Work in this app's actual configured checkout, not a fresh worktree that hides its dirty state. Read its repository instructions and discover its path, origin, default branch and branch protections first. Respect forks: origin is the target, never substitute upstream. Keep scope to this selected app's checkout; inspect other managed or companion repositories only when this app's own repository configuration directly depends on them. Inspect linked worktrees and active agents only to protect ownership, and do not modify or remove unrelated worktrees.
@@ -48,11 +50,11 @@ Finally fetch again and verify the actual app checkout is on the default branch,
       openPR: false,
       priority: 'high',
     }, { silent: true });
-    setQueued(true);
+    setQueued({ taskId: task?.id || null });
     setOpen(false);
   }, { errorMessage: 'Could not queue Git recovery' });
   return <>
-    {queued ? <Link to="/cos/agents" className="text-sm text-port-accent underline">Recovery queued · View agents</Link> :
+    {queued ? <Link to={queuedTaskPath(queued.taskId)} className="text-sm text-port-accent underline">Recovery queued · View task</Link> :
       <button disabled={disabled} onClick={() => setOpen(true)} className="port-btn port-btn-primary min-h-[40px]">Resolve with agent</button>}
     <Modal open={open} onClose={() => !queueing && setOpen(false)} ariaLabelledBy="git-recovery-title" panelClassName="bg-port-card border border-port-border rounded-xl" backdropClassName="bg-black/50">
       <div className="p-4 space-y-4">

@@ -704,7 +704,7 @@ describe('PortOS self-update restart handoff', () => {
   await awaitEnabled(start);
   fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'example-model' } });
   fireEvent.click(start);
-  await screen.findByRole('link', { name: 'Recovery queued · View agents' });
+  expect((await screen.findByRole('link', { name: 'Recovery queued · View task' })).getAttribute('href')).toBe('/cos/tasks?task=task-example');
   expect(addCosTask).toHaveBeenCalledWith(expect.objectContaining({ app: 'app-example', provider: 'example-cli', model: 'example-model', useWorktree: false, openPR: false, workflow: 'app-checkout-recovery', prompt: expect.stringMatching(/including untracked files and the index[\s\S]*never an acceptable resting place[\s\S]*empty stash list/) }), { silent: true });
   expect(useAppOperation().startUpdate).not.toHaveBeenCalled();
  });

@@ -113,6 +113,39 @@ it('clears the stale pause banner when automation has already resumed elsewhere'
   expect(screen.queryByText('Scheduled automation is globally paused')).not.toBeInTheDocument();
 });
 
+describe('AutomationTab app cadence', () => {
+  const TASKS = {
+    nightly: { type: 'cron', cronExpression: '0 7 * * *', taskMetadata: {} },
+    audit: { type: 'on-demand', taskMetadata: {} },
+    drain: { type: 'on-demand', perpetual: true, taskMetadata: {} },
+  };
+
+  it('reads an inherited cron as its time, never as the word cron', async () => {
+    await renderTab({}, undefined, undefined, { tasks: TASKS });
+    const row = rowFor('nightly');
+    expect(within(row).getByText('at 07:00 (global schedule)')).toBeInTheDocument();
+    expect(within(row).getByRole('switch', { name: 'Enable nightly for this app' })).toBeInTheDocument();
+    expect(within(row).getByText('Runs on schedule for this app')).toBeInTheDocument();
+    expect(within(row).queryByText('cron')).toBeNull();
+  });
+
+  it('does not say a manual-only task runs on schedule, and explains how to give it one', async () => {
+    await renderTab({}, undefined, undefined, { tasks: TASKS });
+    const row = rowFor('audit');
+    expect(within(row).getByText('Manual trigger only')).toBeInTheDocument();
+    expect(within(row).getByText('Allow automatic runs for this app')).toBeInTheDocument();
+    expect(within(row).getByText('This task has no schedule. Choose Scheduled below to give it one.')).toBeInTheDocument();
+    expect(within(row).queryByText('Runs on schedule for this app')).toBeNull();
+  });
+
+  it('says an inherited perpetual task drains on its own', async () => {
+    await renderTab({}, undefined, undefined, { tasks: TASKS });
+    const row = rowFor('drain');
+    expect(within(row).getByText('runs until its work is done')).toBeInTheDocument();
+    expect(within(row).getByText('Runs on schedule for this app')).toBeInTheDocument();
+  });
+});
+
 describe('AutomationTab per-app options', () => {
   it.each([true, false])('names the bulk switch the same whether every task is on or off (on: %s)', async (enabled) => {
     await renderTab(Object.fromEntries(Object.keys(SCHEDULE.tasks).map((type) => [type, { enabled }])));
@@ -203,7 +236,8 @@ describe('AutomationTab per-app options', () => {
     expect(within(row).getByRole('button', { name: 'Run Now' })).toBeEnabled();
     expect(within(row).queryByText('Never run')).toBeNull();
     expect(within(row).queryByText('App coverage')).toBeNull();
-    expect(within(row).getByText('on-demand')).toBeInTheDocument();
+    expect(within(row).getByText('Manual trigger only')).toBeInTheDocument();
+    expect(within(row).queryByText('Runs on schedule for this app')).toBeNull();
   });
 
   it('saves the selected app toggle before permitting a run and preserves state on failure', async () => {

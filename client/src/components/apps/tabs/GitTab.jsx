@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import BrailleSpinner from '../../BrailleSpinner';
+import ListLoadError from '../../ui/ListLoadError';
 import useMounted from '../../../hooks/useMounted';
 import useSingleFlight from '../../../hooks/useSingleFlight';
 import { createCommit } from '../../../services/apiGit.js';
@@ -16,13 +17,13 @@ import GitHistoryPanel from './git/GitHistoryPanel';
 import LocalBranchesPanel from './git/LocalBranchesPanel';
 import RemoteBranchesPanel from './git/RemoteBranchesPanel';
 
-// A managed app's Git tab. This component owns only what outlives the panels:
-// the repo reads (a reload swaps every panel below the header for a spinner),
-// branch-row state, and the cross-panel busy flags that gate Rebase & push.
-// Each panel under `./git/` owns the state only it uses.
+// A managed app's Git tab. This component owns the repo reads, branch-row
+// state, and the cross-panel busy flags that gate Rebase & push. A reload keeps
+// the panels mounted, so list scroll and focus survive it. Each panel under
+// `./git/` owns the state only it uses.
 export default function GitTab({ appId, app, appName, repoPath, onRefresh }) {
   const repo = useGitRepoData(repoPath);
-  const { gitInfo, loading, branches, loadGitData, loadGitInfo, loadRemoteBranches } = repo;
+  const { gitInfo, gitInfoError, loading, branches, loadGitData, loadGitInfo, loadRemoteBranches } = repo;
   const branchActions = useBranchActions({
     appId,
     appName,
@@ -34,9 +35,13 @@ export default function GitTab({ appId, app, appName, repoPath, onRefresh }) {
   const [rebasingAndPushing, setRebasingAndPushing] = useState(false);
   const [committing, setCommitting] = useState(false);
   // The unsent commit message, kept in a ref so typing re-renders only the
-  // composer while the draft still survives the composer's remounts.
+  // composer. The composer unmounts when nothing is staged, and the draft must
+  // survive that.
   const commitDraftRef = useRef('');
   const mountedRef = useMounted();
+  const statusError = gitInfoError
+    ? <ListLoadError what="git status" error={gitInfoError} onRetry={loadGitInfo} retrying={loading} />
+    : null;
   // A draft belongs to one repo: switching repos in place must not carry the
   // previous repo's unsent message into the next commit.
   useEffect(() => { commitDraftRef.current = ''; }, [repoPath]);
@@ -95,10 +100,11 @@ export default function GitTab({ appId, app, appName, repoPath, onRefresh }) {
         bumpSourceRefresh={repo.bumpSourceRefresh}
       />
 
-      {loading ? (
-        <div className="text-center py-8"><BrailleSpinner text="Loading git info" /></div>
-      ) : gitInfo && gitInfo.isRepo ? (
+      {!gitInfo ? (
+        statusError || <div className="text-center py-8"><BrailleSpinner text="Loading git info" /></div>
+      ) : gitInfo.isRepo ? (
         <div className="space-y-6">
+          {statusError}
           <ReleaseStatusPanel
             appId={appId}
             appName={appName}
@@ -140,7 +146,7 @@ export default function GitTab({ appId, app, appName, repoPath, onRefresh }) {
         </div>
       ) : (
         <div className="bg-port-card border border-port-border rounded-xl p-8 text-center text-gray-500">
-          {gitInfo ? 'Not a git repository' : 'Unable to load git status'}
+          Not a git repository
         </div>
       )}
     </fieldset>

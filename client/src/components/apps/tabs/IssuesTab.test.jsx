@@ -354,17 +354,17 @@ describe('IssuesTab', () => {
     await renderTab();
 
     fireEvent.click(await screen.findByRole('button', { name: /Claim/ }));
-    expect(await screen.findByRole('link', { name: /Queued/ })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /Queued/ })).toHaveAttribute('href', '/cos/tasks?task=task-1');
 
     act(() => socketHandlers.get('cos:tasks:changed')({
       task: { id: 'task-1', status: 'in_progress' }
     }));
-    expect(await screen.findByRole('link', { name: /Active/ })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /Active/ })).toHaveAttribute('href', '/cos/tasks?task=task-1');
 
     act(() => socketHandlers.get('cos:tasks:changed')({
       task: { id: 'task-1', status: 'completed' }
     }));
-    expect(await screen.findByRole('link', { name: /Completed/ })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /Completed/ })).toHaveAttribute('href', '/cos/tasks?task=task-1');
   });
 
   it('does not treat a failed agent completion as a completed task', async () => {
