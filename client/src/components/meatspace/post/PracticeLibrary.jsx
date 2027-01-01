@@ -21,7 +21,7 @@ const TAG_TONE = { session: 'muted', standalone: 'accent', ai: 'warning', refere
 const EntryCard = memo(function EntryCard({ entry, inPlan }) {
   const target = entry.to || (
     entry.drillType
-      ? buildPostLauncherLink({ start: null, mode: 'train', drill: entry.drillType, returnTo: '/post/explore' })
+      ? buildPostLauncherLink({ mode: 'train', drill: entry.drillType, returnTo: '/post/explore' })
       : null
   );
   const body = (

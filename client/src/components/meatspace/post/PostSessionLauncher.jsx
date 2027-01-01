@@ -224,20 +224,25 @@ export default function PostSessionLauncher({
     benchmarkLoadingRef.current = false;
   }, []);
 
+  const hasStartDrill = Boolean(startDrill);
+  const effectiveStartOne = !hasStartDrill && startOne;
+  const effectiveStartBenchmark = !hasStartDrill && startBenchmark;
+  const effectiveAutoStartRecommendationId = hasStartDrill ? null : autoStartRecommendationId;
+
   useEffect(() => {
     if (urlMode === 'train') setMode('train');
     else if (urlMode === 'test') setMode('test');
   }, [urlMode]);
 
   useEffect(() => {
-    if (startOne || startDrill || autoStartRecommendationId) {
+    if (effectiveStartOne || startDrill || effectiveAutoStartRecommendationId) {
       invalidatePendingBenchmark();
     }
-  }, [startOne, startDrill, autoStartRecommendationId]);
+  }, [effectiveStartOne, startDrill, effectiveAutoStartRecommendationId]);
 
   useEffect(() => {
-    if (!startOne) oneDrillDispatchedRef.current = false;
-  }, [startOne]);
+    if (!effectiveStartOne) oneDrillDispatchedRef.current = false;
+  }, [effectiveStartOne]);
 
   useEffect(() => {
     if (!startDrill) drillDispatchedRef.current = false;
@@ -250,13 +255,13 @@ export default function PostSessionLauncher({
       setDismissedStartBenchmark(false);
       setDismissedStartDrill(false);
     } else {
-      if (!startOne) setDismissedStartOne(false);
-      if (!startBenchmark) setDismissedStartBenchmark(false);
+      if (!effectiveStartOne) setDismissedStartOne(false);
+      if (!effectiveStartBenchmark) setDismissedStartBenchmark(false);
       if (!startDrill) setDismissedStartDrill(false);
     }
-  }, [activeRun, startOne, startBenchmark, startDrill]);
+  }, [activeRun, effectiveStartOne, effectiveStartBenchmark, startDrill]);
 
-  if (startOne && !(config && drillSourcesSettled)) return STARTING_ONE;
+  if (effectiveStartOne && !(config && drillSourcesSettled)) return STARTING_ONE;
   if (!config) {
     return (
       <SkeletonRegion label="Loading Brain Training configuration" className="space-y-4">
@@ -274,10 +279,10 @@ export default function PostSessionLauncher({
     domainCount, hasSessionDrills, compositionExcludesAll, showLearnSetup,
   } = drillCatalog;
   const needsHowTo = (type) => hasDrillTutorial(type) && !hasSeenDrillTutorial(type);
-  const oneDrillPick = startOne
+  const oneDrillPick = effectiveStartOne
     ? buildOneDrill(drillCatalog, { recentSessions, recommendations, recentPractice, needsHowTo })
     : null;
-  if (startOne && !activeRun) {
+  if (effectiveStartOne && !activeRun) {
     if (oneDrillDispatchedRef.current) return STARTING_ONE;
     return (
       <StartOneDrill
@@ -312,9 +317,9 @@ export default function PostSessionLauncher({
   const effectivePendingStart = pendingStart || (
     activeRun && externalPendingStart
       ? externalPendingStart
-      : (startOne && activeRun && !dismissedStartOne && oneDrillPick?.drill
+      : (effectiveStartOne && activeRun && !dismissedStartOne && oneDrillPick?.drill
         ? { kind: 'one', pick: oneDrillPick }
-        : (startBenchmark && activeRun && !dismissedStartBenchmark
+        : (effectiveStartBenchmark && activeRun && !dismissedStartBenchmark
           ? { kind: 'benchmark' }
           : (startDrill && activeRun && !dismissedStartDrill && requestedDrill?.status === 'ready'
             ? { kind: 'drill', drillConfig: requestedDrill.drillConfig }
@@ -583,7 +588,7 @@ export default function PostSessionLauncher({
       ? { onClick: handleStart, label: `Start: ${mode === 'train' ? 'Full Training' : 'Full Test'}`, detail: null }
       : null);
 
-  if (startBenchmark && !activeRun) {
+  if (effectiveStartBenchmark && !activeRun) {
     return (
       <AutoStartBenchmark
         onConsumed={onBenchmarkStartConsumed}
@@ -617,8 +622,8 @@ export default function PostSessionLauncher({
   // item pool is known before deciding whether its session is runnable.
   // Optional benchmark recommendations are deliberate opt-ins and never auto-start
   // via routine continuation (`?continue=`).
-  if (autoStartRecommendationId && !activeRun && recommendationsLoaded && memoryItemsState.status !== 'loading' && learnDecksState.status !== 'loading') {
-    const recommendation = recommendations.find(rec => rec.id === autoStartRecommendationId);
+  if (effectiveAutoStartRecommendationId && !activeRun && recommendationsLoaded && memoryItemsState.status !== 'loading' && learnDecksState.status !== 'loading') {
+    const recommendation = recommendations.find(rec => rec.id === effectiveAutoStartRecommendationId);
     const autoAction = recommendation?.kind === 'benchmark-due' ? null : recAction(recommendation);
     return (
       <AutoStartRecommendation

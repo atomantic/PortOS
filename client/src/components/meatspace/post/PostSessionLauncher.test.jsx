@@ -2392,4 +2392,35 @@ describe('PostSessionLauncher untimed launch actions and URL mode', () => {
       drills: [expect.objectContaining({ type: 'applied-numeracy' })],
     });
   });
+
+  it('prioritizes startDrill over conflicting startOne without invoking onStartOne', async () => {
+    const onStart = vi.fn();
+    const onStartOne = vi.fn();
+    const onDrillStartConsumed = vi.fn();
+
+    render(
+      <MemoryRouter initialEntries={['/post/launcher?start=one&mode=train&drill=applied-numeracy']}>
+        <PostSessionLauncher
+          config={launcherConfig}
+          recentSessions={[]}
+          stats={null}
+          statsWeek={null}
+          startOne
+          onStartOne={onStartOne}
+          startDrill="applied-numeracy"
+          onDrillStartConsumed={onDrillStartConsumed}
+          onStart={onStart}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(onStartOne).not.toHaveBeenCalled();
+    expect(onDrillStartConsumed).toHaveBeenCalledTimes(1);
+    expect(onStart.mock.calls[0][0]).toMatchObject({
+      training: true,
+      drills: [expect.objectContaining({ type: 'applied-numeracy' })],
+    });
+  });
 });

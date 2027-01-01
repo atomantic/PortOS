@@ -39,11 +39,19 @@ describe('buildPostLauncherLink', () => {
     expect(buildPostLauncherLink({ start: '' })).toBe('/post/launcher');
   });
 
-  it('supports optional mode and drill parameters while preserving start=one default', () => {
+  it('emits mutually exclusive launch intents for mode=train + drill while preserving start=one defaults otherwise', () => {
     expect(buildPostLauncherLink({ mode: 'train', returnTo: '/post/explore' }))
       .toBe('/post/launcher?start=one&mode=train&returnTo=%2Fpost%2Fexplore');
+    expect(buildPostLauncherLink({ mode: 'train', drill: 'applied-numeracy', returnTo: '/post/explore' }))
+      .toBe('/post/launcher?mode=train&drill=applied-numeracy&returnTo=%2Fpost%2Fexplore');
+    expect(buildPostLauncherLink({ start: 'one', mode: 'train', drill: 'applied-numeracy', returnTo: '/post/explore' }))
+      .toBe('/post/launcher?mode=train&drill=applied-numeracy&returnTo=%2Fpost%2Fexplore');
+    expect(buildPostLauncherLink({ start: 'benchmark', mode: 'train', drill: 'applied-numeracy' }))
+      .toBe('/post/launcher?mode=train&drill=applied-numeracy');
     expect(buildPostLauncherLink({ start: null, mode: 'train', drill: 'applied-numeracy', returnTo: '/post/explore' }))
       .toBe('/post/launcher?mode=train&drill=applied-numeracy&returnTo=%2Fpost%2Fexplore');
+    expect(buildPostLauncherLink({ mode: 'test', drill: 'applied-numeracy' }))
+      .toBe('/post/launcher?start=one&mode=test');
     expect(buildPostLauncherLink({ start: null, mode: 'test' }))
       .toBe('/post/launcher?mode=test');
     expect(buildPostLauncherLink({ start: null, mode: 'invalid', drill: '   ' }))

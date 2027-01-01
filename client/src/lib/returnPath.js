@@ -17,12 +17,16 @@ export function readReturnPath(search) {
   return normalizeReturnPath(new URLSearchParams(search).get('returnTo'));
 }
 
-/** Builds a same-origin `/post/launcher` link with `start`, `mode`, `drill`, `from`, and a validated `returnTo`. */
-export function buildPostLauncherLink({ from, returnTo, start = 'one', mode, drill } = {}) {
+/** Builds a same-origin `/post/launcher` link with mutually exclusive launch intents (`start` or `mode=train&drill`), `from`, and a validated `returnTo`. */
+export function buildPostLauncherLink({ from, returnTo, start, mode, drill } = {}) {
   const params = new URLSearchParams();
-  if (start) params.set('start', start);
-  if (mode === 'train' || mode === 'test') params.set('mode', mode);
-  if (typeof drill === 'string' && drill.trim()) params.set('drill', drill.trim());
+  const normalizedMode = mode === 'train' || mode === 'test' ? mode : null;
+  const normalizedDrill = typeof drill === 'string' && drill.trim() ? drill.trim() : null;
+  const isUntimedDrillIntent = normalizedMode === 'train' && Boolean(normalizedDrill);
+  const effectiveStart = isUntimedDrillIntent ? null : (start === undefined ? 'one' : start);
+  if (effectiveStart) params.set('start', effectiveStart);
+  if (normalizedMode) params.set('mode', normalizedMode);
+  if (isUntimedDrillIntent) params.set('drill', normalizedDrill);
   if (from) params.set('from', from);
   const safeReturnTo = normalizeReturnPath(returnTo);
   if (safeReturnTo) params.set('returnTo', safeReturnTo);

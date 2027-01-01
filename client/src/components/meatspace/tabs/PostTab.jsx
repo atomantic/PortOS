@@ -74,22 +74,24 @@ const deepLinkPath = (deepLink) => String(deepLink || '').split(/[?#]/)[0];
 // Query param carrying the restart nonce (see `restartInPlace` below).
 const RUN_PARAM = 'run';
 
-// `?start=one` runs one short drill straight away and saves it by itself
-// (lapsed runs with recorded answers auto-save as lapsed; zero-answer lapsed
-// runs stay manual). The run keeps the params in its URL, so a reload still
-// saves and still knows `?returnTo=`.
-const isOneDrillRun = (search) => new URLSearchParams(search).get('start') === 'one';
-// `?start=benchmark` launches the next alternating fixed benchmark form once;
-// the launcher consumes and clears the param before starting so reload/Back never restarts it.
-const isBenchmarkRun = (search) => new URLSearchParams(search).get('start') === 'benchmark';
 // `?mode=train&drill=<type>` launches one untimed drill once; the launcher consumes
-// and clears `drill` before starting so reload/Back never restarts it.
+// and clears `drill` (plus any conflicting `start`/`continue` launch intents) before
+// starting so reload/Back never restarts it or falls through to scored work.
 function readStartTrainingDrill(search) {
   const params = new URLSearchParams(search);
   if (params.get('mode') !== 'train') return null;
   const drill = params.get('drill')?.trim();
   return drill || null;
 }
+// `?start=one` runs one short drill straight away and saves it by itself
+// (lapsed runs with recorded answers auto-save as lapsed; zero-answer lapsed
+// runs stay manual). The run keeps the params in its URL, so a reload still
+// saves and still knows `?returnTo=`. Yields to `?mode=train&drill=<type>` so
+// conflicting deep links never accidentally launch scored work.
+const isOneDrillRun = (search) => !readStartTrainingDrill(search) && new URLSearchParams(search).get('start') === 'one';
+// `?start=benchmark` launches the next alternating fixed benchmark form once;
+// the launcher consumes and clears the param before starting so reload/Back never restarts it.
+const isBenchmarkRun = (search) => !readStartTrainingDrill(search) && new URLSearchParams(search).get('start') === 'benchmark';
 // Optional fixed benchmark recommendations are deliberate opt-ins and must never
 // be launched automatically by routine continuation.
 const isOptionalBenchmarkRec = (rec) => rec?.kind === 'benchmark-due' || rec?.id === 'benchmark:foundation';
@@ -774,10 +776,12 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
               onDrillStartConsumed={() => {
                 const params = new URLSearchParams(location.search);
                 params.delete('drill');
+                params.delete('start');
+                params.delete('continue');
                 const rest = params.toString();
                 navigate(`${location.pathname}${rest ? `?${rest}` : ''}`, { replace: true });
               }}
-              autoStartRecommendationId={new URLSearchParams(location.search).get('continue')}
+              autoStartRecommendationId={readStartTrainingDrill(location.search) ? null : new URLSearchParams(location.search).get('continue')}
               onAutoStartConsumed={() => navigate('/post/launcher', { replace: true })}
               onNavigate={navigate}
             />
