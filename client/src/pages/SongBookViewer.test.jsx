@@ -121,7 +121,7 @@ describe('SongBookViewer', () => {
       expect(within(target).getByRole('option', { name: 'Example Round' })).toBeTruthy();
 
       fireEvent.change(type, { target: { value: 'track' } });
-      expect(within(screen.getByLabelText('Record to link')).getByRole('option', { name: 'Example Track' })).toBeTruthy();
+      expect(within(screen.getByLabelText('Record to link')).getByRole('option', { name: /^Example Track · / })).toBeTruthy();
     });
   });
 

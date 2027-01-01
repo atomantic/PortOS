@@ -6,6 +6,7 @@ import { listTrackSummaries } from '../../services/apiTracks.js';
 import useMounted from '../../hooks/useMounted';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { Link } from '../../lib/router/index.js';
+import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
 import Banner from '../ui/Banner.jsx';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import InlineStatus from '../ui/InlineStatus.jsx';
@@ -77,6 +78,7 @@ export default function LiveAccompaniment() {
   const baseId = useId();
   const [health, setHealth] = useState(null);
   const [tracks, setTracks] = useState(null);
+  const trackLabels = trackOptionLabels(tracks ?? []);
   const [filename, setFilename] = useState('');
   const [role, setRole] = useState('bass');
   const [style, setStyle] = useState('Warm upright bass');
@@ -130,7 +132,7 @@ export default function LiveAccompaniment() {
       if (result.ready) {
         const list = await listTrackSummaries({ silent: true });
         if (!mountedRef.current) return;
-        setTracks(list.filter(track => track.audioFilename));
+        setTracks(list);
       }
     } catch (err) {
       if (!mountedRef.current) return;
@@ -462,8 +464,8 @@ export default function LiveAccompaniment() {
                     }}
                   >
                     <option value="">Microphone / line in</option>
-                    {tracks?.map(track => (
-                      <option key={track.id} value={track.audioFilename}>{track.title}</option>
+                    {tracks?.filter(track => track.audioFilename).map(track => (
+                      <option key={track.id} value={track.audioFilename}>{trackLabels.get(track.id)}</option>
                     ))}
                   </select>
                 </div>

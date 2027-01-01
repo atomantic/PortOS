@@ -22,6 +22,7 @@ import { listPipelineSeriesNames } from '../../services/apiPipeline.js';
 import { listCatalogIngredients } from '../../services/apiCatalog.js';
 import { listMusicEngines } from '../../services/apiMusic.js';
 import { listTrackSummaries } from '../../services/apiTracks.js';
+import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
 import { listVideoModels } from '../../services/apiImageVideo.js';
 import { Clapperboard, FileText, Library } from '../icons';
 
@@ -46,6 +47,7 @@ export default function VideoDraftDrawer({ open, onClose, project, onSaved, cata
   const { items: models } = modelsRes;
   const { items: engines } = enginesRes;
   const { items: tracks } = tracksRes;
+  const trackLabels = trackOptionLabels(tracks);
   const [sourceOptions, setSourceOptions] = useState({});
   const [sourceKind, setSourceKind] = useState('universe');
   const [sourceId, setSourceId] = useState('');
@@ -134,7 +136,7 @@ export default function VideoDraftDrawer({ open, onClose, project, onSaved, cata
         </> : select('transition', 'Shot joins', [['cut', 'Straight cuts'], ['fade', 'Fade through black (no overlap)']])}
         <h3 className="font-medium">Soundtrack</h3>
         {select('audioMode', 'Audio contract', [['silent', 'Silent (remove audio)'], ['native', 'Native audio from every clip'], ['imported', 'Existing Music track'], ['generated', 'Generate one soundtrack bed']])}
-        {form.audioMode === 'imported' && select('trackId', 'Soundtrack track', [['', 'Choose a track'], ...tracks.filter(track => track.audioFilename).map(track => [track.id, track.title || track.id])], loadError(tracksRes, 'soundtrack tracks'))}
+        {form.audioMode === 'imported' && select('trackId', 'Soundtrack track', [['', 'Choose a track'], ...tracks.filter(track => track.audioFilename).map(track => [track.id, trackLabels.get(track.id)])], loadError(tracksRes, 'soundtrack tracks'))}
         {form.audioMode === 'generated' && input('audioPrompt', 'Soundtrack description', { maxLength: 1000 })}
         <p className="text-sm text-port-text-muted">Native audio requires audio in every clip; it does not guarantee dialogue or lip sync. Soundtracks replace clip audio and repeat to fill the cut. Generated audio uses one bounded job unless you authorize a retry.</p>
         {form.audioMode === 'generated' && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><div><label htmlFor="video-draft-audioProvider" className="block text-sm">Audio engine<select id="video-draft-audioProvider" className={fieldClass} value={form.audioProvider || ''} onChange={e => { change('audioProvider', e.target.value); change('audioModel', ''); }}><option value="">Choose before production</option>{sortByLabel(engines, (engine) => engine.name || engine.id).map(engine => <option key={engine.id} value={engine.id}>{engine.name || engine.id}</option>)}</select></label>{loadError(enginesRes, 'audio engines')}</div>{select('audioModel', 'Audio model', [['', 'Engine default'], ...(engines.find(e => e.id === form.audioProvider)?.models || []).map(m => [m.id, m.name || m.id])])}</div>}
