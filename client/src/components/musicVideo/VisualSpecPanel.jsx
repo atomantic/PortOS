@@ -1,7 +1,7 @@
 import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Plus, Palette } from '../icons';
-import useFieldDraft from '../../hooks/useFieldDraft.js';
+import useFieldDraft, { refuseFailed } from '../../hooks/useFieldDraft.js';
 
 const MAX_PALETTE = 12;
 
@@ -19,8 +19,8 @@ export default function VisualSpecPanel({ project, onSave }) {
   const spec = project.visualSpec || {};
   const palette = spec.palette || [];
   const [color, setColor] = useState('#336699');
-  const typography = useFieldDraft(spec.typography, (v) => onSave({ typography: v }));
-  const cameraRules = useFieldDraft(spec.cameraRules, (v) => onSave({ cameraRules: v }));
+  const typography = useFieldDraft(spec.typography, (v) => refuseFailed(onSave({ typography: v })));
+  const cameraRules = useFieldDraft(spec.cameraRules, (v) => refuseFailed(onSave({ cameraRules: v })));
   const idFor = (suffix) => `mv-spec-${project.id}-${suffix}`;
 
   return (

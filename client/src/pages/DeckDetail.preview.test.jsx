@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from '../lib/router/index.js';
 import DeckDetail from './DeckDetail';
 
@@ -11,6 +11,7 @@ import DeckDetail from './DeckDetail';
 const getDeck = vi.fn();
 const getGalleryImages = vi.fn();
 const getVideoHistoryItem = vi.fn();
+const updateDeck = vi.fn();
 let previewProps = null;
 
 vi.mock('../services/apiDecks.js', () => ({
@@ -22,7 +23,7 @@ vi.mock('../services/apiDecks.js', () => ({
   removeDeckSample: vi.fn(),
   renderDeckCard: vi.fn(),
   renderDeckCards: vi.fn(),
-  updateDeck: vi.fn(),
+  updateDeck: (...a) => updateDeck(...a),
   updateDeckCard: vi.fn(),
 }));
 vi.mock('../services/apiUniverseBuilder.js', () => ({
@@ -81,6 +82,18 @@ describe('DeckDetail preview items', () => {
     getDeck.mockReset().mockResolvedValue(deck);
     getGalleryImages.mockReset();
     getVideoHistoryItem.mockReset();
+  });
+
+  it('keeps a typed deck name after a failed save, and sends it again on the next blur', async () => {
+    updateDeck.mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(async (_id, patch) => ({ ...deck, ...patch }));
+    await renderPage();
+    const name = screen.getByDisplayValue('Test Deck');
+    fireEvent.change(name, { target: { value: 'Gilded Deck' } });
+    await act(async () => fireEvent.blur(name));
+    expect(name).toHaveValue('Gilded Deck');
+    await act(async () => fireEvent.blur(name));
+    expect(updateDeck.mock.calls.map(([, patch]) => patch)).toEqual([{ name: 'Gilded Deck' }, { name: 'Gilded Deck' }]);
+    expect(name).toHaveValue('Gilded Deck');
   });
 
   it('reads no sidecars until a card is actually opened', async () => {

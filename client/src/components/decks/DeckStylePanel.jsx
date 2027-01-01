@@ -5,7 +5,7 @@ import MediaImage from '../MediaImage';
 import InfluenceChipsInput from '../universeBuilder/InfluenceChipsInput';
 import DeckSampleModal from './DeckSampleModal';
 import DeckStyleSources from './DeckStyleSources';
-import useFieldDraft from '../../hooks/useFieldDraft';
+import useFieldDraft, { refuseFailed } from '../../hooks/useFieldDraft';
 import {
   DECK_CARD_ORIENTATION, DECK_CARD_ORIENTATION_LABELS, DECK_CARD_ORIENTATIONS, DECK_KIND_LABELS,
   DEFAULT_DECK_CARD_ORIENTATION, deckCardAspectStyle, defaultDeckCardOrientationPrompt,
@@ -20,14 +20,15 @@ const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3
  */
 export default function DeckStylePanel({ deck, universes, onPatch, onDeckReplaced, onRemoveSample }) {
   const [sampleOpen, setSampleOpen] = useState(false);
-  const description = useFieldDraft(deck.description, (v) => onPatch({ description: v }));
-  const styleNotes = useFieldDraft(deck.styleNotes, (v) => onPatch({ styleNotes: v }));
-  const layoutPrompt = useFieldDraft(deck.layoutPrompt, (v) => onPatch({ layoutPrompt: v }));
+  const commit = (patch) => refuseFailed(onPatch(patch));
+  const description = useFieldDraft(deck.description, (v) => commit({ description: v }));
+  const styleNotes = useFieldDraft(deck.styleNotes, (v) => commit({ styleNotes: v }));
+  const layoutPrompt = useFieldDraft(deck.layoutPrompt, (v) => commit({ layoutPrompt: v }));
   const orientation = deck.cardOrientation || DEFAULT_DECK_CARD_ORIENTATION[deck.kind] || DECK_CARD_ORIENTATIONS[0];
   const builtInOrientationPrompt = defaultDeckCardOrientationPrompt({ ...deck, cardOrientation: orientation, cardOrientationPrompt: null });
   const orientationPrompt = useFieldDraft(
     deck.cardOrientationPrompt || builtInOrientationPrompt,
-    (value) => onPatch({ cardOrientationPrompt: value.trim() === builtInOrientationPrompt ? null : (value.trim() || null) }),
+    (value) => commit({ cardOrientationPrompt: value.trim() === builtInOrientationPrompt ? null : (value.trim() || null) }),
   );
   const influences = deck.influences || { embrace: [], avoid: [] };
   const samples = Array.isArray(deck.samples) ? deck.samples : [];

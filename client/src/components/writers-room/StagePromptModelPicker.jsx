@@ -3,7 +3,7 @@ import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { FormField } from '../ui/FormField';
-import useFieldDraft from '../../hooks/useFieldDraft';
+import useFieldDraft, { REFUSED } from '../../hooks/useFieldDraft';
 import { filterSelectableModels } from '../../lib/providers/providerModels';
 import { getProviderTimeout } from '../../lib/providers/providerAssignments';
 import {
@@ -93,6 +93,7 @@ export default function StagePromptModelPicker({ stageName, label = 'Stage LLM',
       // provider/model that wasn't actually persisted server-side.
       setStage(prevStage);
       toast.error(`Failed to save ${label}: ${errMsg}`);
+      return REFUSED;
     }
   };
 
@@ -200,7 +201,7 @@ function StageTimeoutInput({ value, providerFallback, onCommit }) {
     // garbage by leaving `value` unchanged — useFieldDraft will snap the
     // input back to persisted on the next render.
     if (raw.trim() !== '' && ms == null) return;
-    if (ms !== value) onCommit(ms);
+    if (ms !== value) return onCommit(ms);
   });
 
   // Hint precedence: explicit override > provider fallback > nothing.

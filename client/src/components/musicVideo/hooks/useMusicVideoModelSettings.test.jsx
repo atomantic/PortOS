@@ -91,3 +91,18 @@ it('tags a self-applied settings save and applies the server timestamp', async (
   expect(updateMusicVideoProject).toHaveBeenLastCalledWith('p', { videoSettings: { backend: 'fal' } }, { silent: true, headers: { 'X-PortOS-Origin': 'example-socket' } });
   expect(onProjectPatch).toHaveBeenLastCalledWith('p', saved);
 });
+
+it('answers false for a frame renderer that was not saved, so a typed model stays in its field', async () => {
+  api.getVideoGenModelContext.mockResolvedValue({ models: [] });
+  const onProjectPatch = vi.fn();
+  let fail;
+  updateMusicVideoProject.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; })).mockResolvedValueOnce({ imageMode: 'codex', imageModelId: 'b' });
+  const { result } = renderHook(() => useMusicVideoModelSettings({ project: { id: 'p', imageMode: 'codex', videoSettings: {} }, onProjectPatch }));
+  let first;
+  await act(async () => { first = result.current.changeFramePin({ imageMode: 'codex', imageModelId: 'a' }); });
+  expect(result.current.changeFramePin({ imageMode: 'codex', imageModelId: 'b' })).toBe(false);
+  await act(async () => { fail(new Error('offline')); });
+  await expect(first).resolves.toBe(false);
+  expect(onProjectPatch).toHaveBeenLastCalledWith('p', { imageMode: 'codex', imageModelId: null });
+  await act(async () => { await expect(result.current.changeFramePin({ imageMode: 'codex', imageModelId: 'b' })).resolves.not.toBe(false); });
+});

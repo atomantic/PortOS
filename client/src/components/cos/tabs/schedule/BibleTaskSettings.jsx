@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import useFieldDraft, { REFUSED } from '../../../../hooks/useFieldDraft';
+import useFieldDraft, { REFUSED, refuseFailed } from '../../../../hooks/useFieldDraft';
 import useListResource from '../../../../hooks/useListResource';
 import { commitOnEnter } from '../../../../lib/a11yKeyboard';
 import { listUniverseNames } from '../../../../services/apiNavNames';
@@ -36,7 +36,7 @@ export default function BibleTaskSettings({ taskType, metadata, onChange, onDirt
   const entries = useFieldDraft(values.maxEntries, (text) => {
     const count = Math.round(Number(text));
     if (!text.trim() || !Number.isFinite(count)) return REFUSED;
-    return onChange('maxEntries', Math.min(max, Math.max(min, count)));
+    return refuseFailed(onChange('maxEntries', Math.min(max, Math.max(min, count))));
   });
   useEffect(() => {
     onDirtyChange(entries.isDirty);

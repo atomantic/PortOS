@@ -13,6 +13,7 @@
 import { useCallback, useRef } from 'react';
 import toast from '../components/ui/Toast';
 import { patchUniverseCanonEntry } from '../services/apiUniverseBuilder';
+import { REFUSED } from './useFieldDraft';
 
 // Optimistic field edits for UniverseCanonSection and NounsStage. Accepted
 // writes finish in click order, including after navigation; only their UI
@@ -81,6 +82,8 @@ export function useCanonPatch({ universe, apply, mountedRef }) {
     ).then(result => { settle(result); }).catch(err => {
       settle(null);
       toast.error(`Save failed: ${err.message}`);
+      // The rolled-back field keeps what the user typed.
+      return REFUSED;
     });
   }, [mountedRef]);
 

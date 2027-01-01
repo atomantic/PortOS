@@ -1,4 +1,5 @@
-import useFieldDraft from '../../../../hooks/useFieldDraft';
+import { useEffect } from 'react';
+import useFieldDraft, { refuseFailed } from '../../../../hooks/useFieldDraft';
 import { ISSUE_AUTHOR_FILTER_OPTIONS, ISSUE_MIN_AGE_DEFAULT, ISSUE_MIN_AGE_OPTIONS } from '../../constants';
 import TaskOverrides from './TaskOverrides';
 
@@ -7,12 +8,16 @@ const splitList = (text) => text.split(',').map((s) => s.trim()).filter(Boolean)
 // `onMetadataChange(field, value)` writes one taskMetadata key through the
 // parent's save queue, so every control here gates Run Now and Esc, and a text
 // field that saves on blur does not switch off the control tapped next.
-export default function IssueFilterSection({ taskType, config, activeCount, onMetadataChange }) {
+export default function IssueFilterSection({ taskType, config, activeCount, onMetadataChange, onDirtyChange }) {
   // Comma-separated free text, committed as an array on blur.
   const excludeLabelsDraft = useFieldDraft(
     (config.taskMetadata?.issueExcludeLabels || []).join(', '),
-    (next) => onMetadataChange('issueExcludeLabels', splitList(next))
+    (next) => refuseFailed(onMetadataChange('issueExcludeLabels', splitList(next)))
   );
+  useEffect(() => {
+    onDirtyChange(excludeLabelsDraft.isDirty);
+    return () => onDirtyChange(false);
+  }, [excludeLabelsDraft.isDirty, onDirtyChange]);
 
   return (
     <TaskOverrides label="Issue filters" activeCount={activeCount}>

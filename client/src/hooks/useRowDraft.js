@@ -10,11 +10,13 @@
 // payload lets A's in-flight edit ride along on B's commit.
 import { useRef, useState } from 'react';
 import { useDraftCommitMode } from './useDraftCommitMode';
+import { commitDraft } from './useFieldDraft';
 
 export default function useRowDraft(row, onChange) {
   const immediate = useDraftCommitMode() === 'change';
   const [drafts, setDrafts] = useState({});
   const pending = useRef({});
+  const inFlight = useRef({});
   const previousRow = useRef(row);
   if (previousRow.current !== row) { previousRow.current = row; pending.current = {}; }
 
@@ -27,23 +29,21 @@ export default function useRowDraft(row, onChange) {
     } else setDrafts((p) => ({ ...p, [col]: v }));
   };
 
-  const clearDraft = (col) => setDrafts((prev) => {
-    const next = { ...prev };
-    delete next[col];
-    return next;
-  });
-
   const commit = (col) => {
     if (immediate) return;
     if (!(col in drafts)) return;
-    const v = drafts[col];
-    if (v === (row[col] || '')) {
-      clearDraft(col);
-      return;
-    }
-    const nextRow = { ...row, ...drafts, [col]: v };
-    clearDraft(col);
-    onChange(nextRow);
+    inFlight.current[col] ??= { current: null };
+    commitDraft({
+      inFlight: inFlight.current[col],
+      text: drafts[col],
+      persisted: row[col] || '',
+      send: () => onChange({ ...row, ...drafts }),
+      clear: (text) => setDrafts((prev) => {
+        if (prev[col] !== text) return prev;
+        const { [col]: _saved, ...rest } = prev;
+        return rest;
+      }),
+    });
   };
 
   return { draftFor, setDraft, commit };

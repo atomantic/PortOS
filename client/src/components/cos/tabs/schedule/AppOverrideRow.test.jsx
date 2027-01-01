@@ -270,7 +270,10 @@ describe('AppOverrideRow — a press that leaves the labels field', () => {
     const { labels, sent, finish } = await typeLabelThenSimplify();
     await finish(false);
     expect(sent()[1]).toEqual({ issueAuthorFilter: 'any', simplify: true });
-    expect(labels).toHaveValue('');
+    // The typed label stays in the field, and the next blur sends it again.
+    expect(labels).toHaveValue('help wanted');
+    await act(async () => { fireEvent.blur(labels); });
+    expect(sent()[2]).toEqual({ issueAuthorFilter: 'any', issueExcludeLabels: ['help wanted'], simplify: true });
   });
 });
 

@@ -99,7 +99,10 @@ describe('Game page write failures', () => {
     fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Taken' } });
     fireEvent.blur(screen.getByLabelText('Game name'));
     await waitFor(() => expect(errorToast).toHaveBeenCalledWith('Could not rename the Game: That name is taken'));
-    expect(screen.getByLabelText('Game name')).toHaveValue('Renamed Game');
+    // The refused name stays in the field to correct, and the next blur sends it again.
+    expect(screen.getByLabelText('Game name')).toHaveValue('Taken');
+    fireEvent.blur(screen.getByLabelText('Game name'));
+    await waitFor(() => expect(calls).toEqual([{ name: 'Renamed Game' }, { name: 'Taken' }, { name: 'Taken' }]));
   });
 
   it('deletes a Game only after inline confirmation and returns to the index', async () => {

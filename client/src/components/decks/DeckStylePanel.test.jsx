@@ -57,3 +57,20 @@ describe('DeckStylePanel face orientation', () => {
     expect(onPatch).toHaveBeenCalledWith({ cardOrientationPrompt: null });
   });
 });
+
+describe('DeckStylePanel after a failed save', () => {
+  it.each(['Concept', 'Art direction', 'Shared card layout (Playing cards)', 'Face-orientation prompt (built-in, overridable)'])('keeps what was typed in %s and sends it again on the next blur', async (label) => {
+    const user = userEvent.setup();
+    const { onPatch } = renderPanel();
+    onPatch.mockResolvedValueOnce(false).mockResolvedValue(true);
+    const field = screen.getByLabelText(label);
+    await user.clear(field);
+    await user.type(field, 'gilded edges');
+    await user.tab();
+    expect(field).toHaveValue('gilded edges');
+    await user.click(field);
+    await user.tab();
+    expect(onPatch).toHaveBeenCalledTimes(2);
+    expect(onPatch.mock.calls[1]).toEqual(onPatch.mock.calls[0]);
+  });
+});

@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import useFieldDraft from '../../hooks/useFieldDraft';
+import useFieldDraft, { refuseFailed } from '../../hooks/useFieldDraft';
 import { useSaveQueue } from '../../hooks/useSaveQueue';
 
 export const ERAS = ['child', 'teen', 'adult', 'elder'];
@@ -18,17 +18,17 @@ export default function CatalogReferenceDetails({ media, forms, disabled, fieldC
   });
   const variant = library?.variant || {};
   const tags = library?.tags || [];
-  const edit = (change) => { onEdit(); save(change); };
+  const edit = (change) => { onEdit(); return refuseFailed(save(change)); };
   const editVariant = (patch) => edit((current) => ({ variant: { ...current?.variant, ...patch } }));
 
   const title = useFieldDraft(variant.label, (text) => {
     const label = text.trim() || undefined;
-    if (label !== variant.label) editVariant({ label });
+    if (label !== variant.label) return editVariant({ label });
   });
   const age = useFieldDraft(variant.age, (text) => editVariant({ age: text === '' ? undefined : Number(text) }));
   const tagList = useFieldDraft(tags.join(', '), (text) => {
     const next = splitTags(text);
-    if (next.join(',') !== tags.join(',')) edit(() => ({ tags: next }));
+    if (next.join(',') !== tags.join(',')) return edit(() => ({ tags: next }));
   });
 
   return (
@@ -45,6 +45,7 @@ export default function CatalogReferenceDetails({ media, forms, disabled, fieldC
               onChange={(e) => {
                 const form = forms.find((f) => f.id === e.target.value);
                 const formAge = /^\d+$/.test(String(form?.age).trim()) ? Number(form.age) : undefined;
+                if (formAge !== undefined) age.reset();
                 editVariant({ formId: e.target.value || undefined, ...(formAge !== undefined ? { age: formAge, era: undefined } : {}) });
               }}>
               <option value="">Canonical</option>

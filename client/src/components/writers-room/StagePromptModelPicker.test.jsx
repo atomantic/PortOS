@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { act, fireEvent, render, screen, cleanup } from '@testing-library/react';
 
 vi.mock('../../services/apiPrompts', () => ({
   getPrompt: vi.fn(),
@@ -13,7 +13,7 @@ vi.mock('../../services/apiProviders', () => ({
 vi.mock('../ui/Toast');
 
 import StagePromptModelPicker from './StagePromptModelPicker';
-import { getPrompt } from '../../services/apiPrompts';
+import { getPrompt, savePrompt } from '../../services/apiPrompts';
 import { getProviders } from '../../services/apiProviders';
 
 describe('StagePromptModelPicker', () => {
@@ -58,5 +58,19 @@ describe('StagePromptModelPicker', () => {
     expect(specificBtn.className).toContain('flex');
     expect(specificBtn.className).toContain('items-center');
     expect(specificBtn.className).toContain('justify-center');
+  });
+
+  it('keeps a typed timeout after a failed save, and sends it again on the next blur', async () => {
+    getPrompt.mockResolvedValue({ provider: null, model: 'default', timeout: null });
+    getProviders.mockResolvedValue({ activeProvider: null, providers: [] });
+    savePrompt.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
+    render(<StagePromptModelPicker stageName="adapt" />);
+    const timeout = await screen.findByLabelText(/Timeout override/);
+    fireEvent.change(timeout, { target: { value: '90000' } });
+    await act(async () => fireEvent.blur(timeout));
+    expect(timeout).toHaveValue(90000);
+    await act(async () => fireEvent.blur(timeout));
+    expect(savePrompt.mock.calls.map(([, body]) => body)).toEqual([{ timeout: 90000 }, { timeout: 90000 }]);
+    expect(timeout).toHaveValue(90000);
   });
 });

@@ -316,4 +316,20 @@ describe('TreatmentPanel brief and direction', () => {
     expect(treatmentSummary({})).toBe('Optional · not used');
     expect(treatmentSummary(PROJECT)).toBe('rev 3 · 0 directed shots · not applied · 1 capability gap');
   });
+
+  it.each([
+    ['Audience', { brief: { audience: 'night owls' } }],
+    ['Objective for Intro', { beats: [{ id: 'beat-1', objective: 'night owls' }] }],
+    ['Focal subject', { shotDirections: [{ sceneId: 's1', focalSubject: 'night owls' }] }],
+  ])('keeps typed %s text after a failed save, and sends it again on the next blur', async (label, patch) => {
+    api.updateMusicVideoTreatment.mockRejectedValue(new Error('offline'));
+    const shotDirections = [{ sceneId: 's1', medium: 'still', mode: 'cutaway', route: 'generated', typographyRole: 'none', negativeSpace: 'none', focalSubject: '' }];
+    render(<Harness initial={{ ...PROJECT, treatment: { ...TREATMENT, shotDirections } }} />);
+    const field = screen.getByLabelText(label);
+    fireEvent.change(field, { target: { value: 'night owls' } });
+    await act(async () => fireEvent.blur(field));
+    expect(field).toHaveValue('night owls');
+    await act(async () => fireEvent.blur(field));
+    expect(api.updateMusicVideoTreatment.mock.calls.map(([, body]) => body)).toEqual([expect.objectContaining(patch), expect.objectContaining(patch)]);
+  });
 });

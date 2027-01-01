@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render as renderUI, screen, fireEvent } from '@testing-library/react';
+import { useState } from 'react';
+import { act, render as renderUI, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
 const render = (ui) => renderUI(ui, { wrapper: MemoryRouter });
@@ -19,7 +20,13 @@ vi.mock('./MediaJobThumb', () => ({
   default: () => null,
 }));
 
+const patchUniverseCanonEntry = vi.hoisted(() => vi.fn());
+vi.mock('../../services/apiUniverseBuilder', async (importOriginal) => ({ ...(await importOriginal()), patchUniverseCanonEntry }));
+vi.mock('../ui/Toast');
+
 import CanonCard from './CanonCard';
+import { useCanonPatch } from '../../hooks/useCanonPatch';
+import useMounted from '../../hooks/useMounted';
 
 const kind = {
   key: 'characters',
@@ -293,5 +300,46 @@ describe('CanonCard — wardrobe pending-row promotion', () => {
     expect(patch.wardrobes).toHaveLength(1);
     expect(patch.wardrobes[0].name).toBe('Wedding');
     expect(patch.wardrobes[0].description).toBe('Cream linen');
+  });
+});
+
+describe('CanonCard — an edit that could not be saved', () => {
+  const descKind = { ...kind, singular: 'character', descField: 'physicalDescription' };
+  // The universe page's own patch channel: the edit shows at once and rolls back when the save fails.
+  function Owner() {
+    const [universe, apply] = useState({ id: 'u1', characters: [{ ...baseEntry, physicalDescription: 'Tall', wardrobes: [] }] });
+    const { patchEntry } = useCanonPatch({ universe, apply, mountedRef: useMounted() });
+    return <CanonCard kind={descKind} entry={universe.characters[0]} onRender={() => {}} onPatchEntry={(id, patch) => patchEntry(descKind, id, patch)} />;
+  }
+  const edit = async (field, text) => {
+    fireEvent.change(field, { target: { value: text } });
+    await act(async () => fireEvent.blur(field));
+  };
+  const mountOffline = () => {
+    patchUniverseCanonEntry.mockReset().mockRejectedValue(new Error('offline'));
+    render(<Owner />);
+  };
+  const sent = () => patchUniverseCanonEntry.mock.calls.map(([, , , patch]) => patch);
+
+  it('keeps a typed description, and sends it again on the next blur', async () => {
+    mountOffline();
+    const field = screen.getByDisplayValue('Tall');
+    await edit(field, 'Tall, scarred');
+    expect(field).toHaveValue('Tall, scarred');
+    await act(async () => fireEvent.blur(field));
+    expect(sent()).toEqual([{ physicalDescription: 'Tall, scarred' }, { physicalDescription: 'Tall, scarred' }]);
+  });
+
+  it('keeps a new outfit whose first save failed, and sends it again on the next blur', async () => {
+    mountOffline();
+    fireEvent.click(screen.getByRole('button', { name: /Outfits/ }));
+    fireEvent.click(screen.getByText(/Add outfit/i));
+    const name = screen.getByPlaceholderText(/outfit name/i);
+    await edit(name, 'Wedding');
+    expect(name).toBeInTheDocument();
+    expect(name).toHaveValue('Wedding');
+    await act(async () => fireEvent.blur(name));
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]).toEqual(sent()[0]);
   });
 });

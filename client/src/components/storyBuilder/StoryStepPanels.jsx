@@ -8,7 +8,7 @@ import toast from '../ui/Toast';
 import EntryThumbSlot from '../universe/EntryThumbSlot';
 import StyleProbeImage from '../universe/StyleProbeImage';
 import ArcCanvas from '../pipeline/ArcCanvas';
-import useFieldDraft from '../../hooks/useFieldDraft';
+import useFieldDraft, { REFUSED } from '../../hooks/useFieldDraft';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import useSingleImageRender from '../../hooks/useSingleImageRender';
 import { composeCanonStyledPrompt } from '../../lib/composeStyledPrompt';
@@ -200,7 +200,8 @@ function CharacterDescriptionField({ character, universeId, onUniverseUpdate }) 
   const draft = useFieldDraft(character.physicalDescription, async (text) => {
     const result = await patchUniverseCanonEntry(universeId, 'character', character.id, { physicalDescription: text.trim() }, { silent: true })
       .catch((err) => { toast.error(err?.message || 'Save failed'); return null; });
-    if (result?.universe) onUniverseUpdate?.(result.universe);
+    if (!result) return REFUSED;
+    if (result.universe) onUniverseUpdate?.(result.universe);
   });
   const fallback = Array.isArray(character.descriptor) ? character.descriptor.map((d) => d.value).join(', ') : '';
   return (
@@ -497,20 +498,22 @@ export default function StepPanel({
   );
 
   // Inline edits write straight to the owning record (no AI call) and fold the
-  // server's answer into local state. A rejected write toasts and leaves the
-  // persisted value showing, so the field visibly snaps back.
+  // server's answer into local state. A rejected write toasts and keeps the typed
+  // text in the field, so the next blur sends it again.
   const commitSession = (key) => async (text) => {
     const next = text.trim();
     if (key === 'title' && !next) { toast.error('Title cannot be empty'); return; }
     const updated = await updateStorySession(session.id, { [key]: next }, { silent: true })
       .catch((err) => { toast.error(err?.message || 'Save failed'); return null; });
-    if (updated) onSessionFields?.({ [key]: updated[key] ?? next });
+    if (!updated) return REFUSED;
+    onSessionFields?.({ [key]: updated[key] ?? next });
   };
   const saveUniverse = async (patch) => {
     if (!universe?.id) return;
     const updated = await updateUniverse(universe.id, patch, { silent: true })
       .catch((err) => { toast.error(err?.message || 'Save failed'); return null; });
-    if (updated) onUniverseUpdate?.(updated);
+    if (!updated) return REFUSED;
+    onUniverseUpdate?.(updated);
   };
   const commitInfluences = (key) => (text) => saveUniverse({
     influences: { embrace: universe?.influences?.embrace || [], avoid: universe?.influences?.avoid || [], [key]: splitList(text) },

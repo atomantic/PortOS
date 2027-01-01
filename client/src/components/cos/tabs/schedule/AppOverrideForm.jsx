@@ -3,7 +3,7 @@ import CronInput from '../../../CronInput';
 import ToggleSwitch from '../../../ToggleSwitch';
 import InfoTooltip from '../../../ui/InfoTooltip';
 import { Pencil } from '../../../icons';
-import useFieldDraft, { REFUSED } from '../../../../hooks/useFieldDraft';
+import useFieldDraft, { REFUSED, refuseFailed } from '../../../../hooks/useFieldDraft';
 import { DEFAULT_CRON, describeCron, isCronExpression } from '../../../../lib/cronHelpers';
 import AppProviderPin from '../../AppProviderPin';
 import { ISSUE_AUTHOR_FILTER_TASK_TYPES } from '../../constants';
@@ -80,7 +80,7 @@ function SkippedLabelsField({ own, globalList, onSave }) {
       return REFUSED;
     }
     setEmptyPrompt(false);
-    onSave(labels);
+    return refuseFailed(onSave(labels));
   });
   const choice = listing || own?.length ? 'custom' : own ? 'none' : '';
   const choose = (next) => {

@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
+import { useState } from 'react';
 import { renderHook, act } from '@testing-library/react';
 import usePendingListRows from './usePendingListRows';
+import { REFUSED } from './useFieldDraft';
 
 const WARDROBE_BLANK = () => ({ name: '', description: '' });
 
@@ -147,5 +149,64 @@ describe('usePendingListRows', () => {
       /^wd-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     );
     spy.mockRestore();
+  });
+
+  it('updateRow answers with the result of onChange, so a row draft can see a failed save', async () => {
+    const persisted = [{ id: 'wd-1', name: 'Casual', description: 'jeans' }];
+    const { result } = renderHook(() => usePendingListRows({
+      persisted, requiredColumn: 'name', idPrefix: 'wd-', blankRow: WARDROBE_BLANK, onChange: async () => REFUSED,
+    }));
+    await act(async () => {
+      expect(await result.current.updateRow(0, { ...persisted[0], description: 'denim' })).toBe(REFUSED);
+    });
+  });
+
+  describe('promoting through an onChange that returns a promise', () => {
+    // An optimistic owner, as the canon editors are: the row shows at once and goes away again on failure.
+    const setup = () => {
+      const saves = [];
+      const view = renderHook(() => {
+        const [persisted, setPersisted] = useState([]);
+        const onChange = (next) => {
+          const before = persisted;
+          setPersisted(next);
+          return new Promise((resolve) => {
+            saves.push((answer) => {
+              if (answer === REFUSED) setPersisted(before);
+              resolve(answer);
+            });
+          });
+        };
+        return usePendingListRows({ persisted, requiredColumn: 'name', idPrefix: 'wd-', blankRow: WARDROBE_BLANK, onChange });
+      });
+      act(() => view.result.current.addRow());
+      const { id } = view.result.current.merged[0];
+      act(() => { view.result.current.updateRow(0, { id, name: 'Casual', description: '' }); });
+      return { ...view, saves, id };
+    };
+
+    it('keeps the new row when its first save fails', async () => {
+      const { result, saves, id } = setup();
+      expect(result.current.merged).toEqual([{ id, name: 'Casual', description: '' }]);
+      await act(async () => saves[0](REFUSED));
+      expect(result.current.merged.map((row) => row.id)).toEqual([id]);
+      expect(result.current.isPending(0)).toBe(true);
+    });
+
+    it('does not bring a saved row back after it is removed', async () => {
+      const { result, saves } = setup();
+      await act(async () => saves[0]());
+      expect(result.current.merged).toHaveLength(1);
+      expect(result.current.isPending(0)).toBe(false);
+      act(() => result.current.removeRow(0));
+      expect(result.current.merged).toEqual([]);
+    });
+
+    it('does not bring a row back when it is removed before its first save fails', async () => {
+      const { result, saves } = setup();
+      act(() => result.current.removeRow(0));
+      await act(async () => saves[0](REFUSED));
+      expect(result.current.merged).toEqual([]);
+    });
   });
 });
