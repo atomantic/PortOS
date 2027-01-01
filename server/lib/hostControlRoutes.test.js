@@ -439,4 +439,20 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('GET', '/api/video-timeline/projects/example')).toBe(false);
     expect(isHostControlRoute('GET', '/api/video-timeline/releases')).toBe(false);
   });
+
+  it('gates app forge issue/PR and repair-resolution GET routes on GET and HEAD while keeping /api/apps open', () => {
+    for (const [path, route] of [
+      ['/api/apps/example-app/fork-issues', 'GET /api/apps/:id/fork-issues'],
+      ['/api/apps/example-app/upstream-issues', 'GET /api/apps/:id/upstream-issues'],
+      ['/api/apps/example-app/upstream-pull-requests', 'GET /api/apps/:id/upstream-pull-requests'],
+      ['/api/apps/example-app/pull-requests/1/repair-resolution', 'GET /api/apps/:id/pull-requests/:number/repair-resolution'],
+    ]) {
+      expect(hostControlGetRouteFor('GET', path), path).toBe(route);
+      expect(hostControlGetRouteFor('HEAD', `${path.toUpperCase()}/`), path).toBe(route);
+      expect(isHostControlRoute('GET', path), path).toBe(true);
+      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
+      expect(isHostControlRoute('OPTIONS', path), path).toBe(false);
+    }
+    expect(isHostControlRoute('GET', '/api/apps')).toBe(false);
+  });
 });
