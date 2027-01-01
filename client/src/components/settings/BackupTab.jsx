@@ -285,6 +285,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
       setLastAttempt(attemptFrom(status));
       setLastSuccessfulRun(status?.lastSuccessfulRun);
       setRestoreWarning(status?.restoreWarning ?? null);
+      setRestoreRecovery(status?.restoreRecovery?.pending ? status.restoreRecovery : null);
       setFileRestore(status?.fileRestore ?? null);
     }).catch((err) => { console.warn(`⚠️ Failed to refresh backup status: ${err?.message || err}`); });
     backupChangedRef.current = true;
