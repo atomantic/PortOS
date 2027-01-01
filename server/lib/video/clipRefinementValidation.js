@@ -47,6 +47,7 @@ const takeFile = z.string().min(1).max(256).regex(/^[^/\\]+\.(mp4|mov)$/i, 'must
 
 export const filmShotIdParamSchema = z.string().min(1).max(64).regex(/^[\w-]+$/);
 export const filmClipRefinementQuerySchema = z.object({ source: takeFile }).strict();
+export const filmClipProvenanceQuerySchema = z.object({ source: z.string().min(1).max(256).regex(/^[^/\\]+\.(mp4|mov|m4v|webm)$/i) }).strict();
 
 export const filmClipRefinementSchema = z.object({
   ...clipRefinementRequestFields,

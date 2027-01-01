@@ -262,7 +262,7 @@ export function ShotNotes({ shot, onAddNote, onDoneNote }) {
  */
 export function FilmTakesPromptPanel({
   shotLength = null,
-  workId, shot, take, choices, shortfalls, travel = null, savedFinishing, clipSec = null, frameAspect = null,
+  workId, shot, take, choices, shortfalls, takeModels, travel = null, savedFinishing, clipSec = null, frameAspect = null,
   onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked,
   onReview, onRemove, onDelete = null, onNote = null, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onStartFrame = null, onEndFrame = null, onKeep, onStoryboardTake,
   moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null, onTrimTake = null,
@@ -288,6 +288,7 @@ export function FilmTakesPromptPanel({
     roles: takeRoles(item, frameRoles),
     raw: item,
     newlyRendered: Boolean(item.filename && inlineRender?.clipJobs?.recentCompleted?.shotId === shot.sceneId && inlineRender.clipJobs.recentCompleted.filename === item.filename),
+    rendererLabel: item.video ? takeModels?.get(item.filename) : null,
   }));
 
   const previewItem = (normalized) => {

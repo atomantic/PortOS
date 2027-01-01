@@ -80,6 +80,7 @@ export const cancelQueuedFilmStills = (id, options = {}) => request(`/writers-ro
 export const retryFailedFilmStills = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills/retry-failed`, { ...options, method: 'POST' });
 // Film clips batch (#24730): `input` is { draftVersionId, expectedContentHash, lane, model?, onlyApproved?, fromShot?, toShot?, acceptUnpriced? }.
 export const listFilmClips = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/clips`, options);
+export const getFilmClipProvenance = (id, shotId, source, options = {}) => request(`/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/clip-provenance?${new URLSearchParams({ source })}`, options);
 export const previewFilmClips = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/clips/preview`, {
   ...options, method: 'POST', body: JSON.stringify(input),
 });

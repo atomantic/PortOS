@@ -9,15 +9,15 @@ vi.mock('../../services/apiImageVideo.js', () => ({
 }));
 
 const { default: FilmShotEditor } = await import('./FilmShotEditor.jsx');
-const { default: useFilmTakeShortfalls } = await import('./useFilmTakeShortfalls.js');
+const { useFilmTakeFacts } = await import('./useFilmTakeShortfalls.js');
 
 const shot = { sceneId: 'door', startSec: 0, endSec: 4, estimated: false, direction: '', heading: 'door', action: '', takes: [] };
 const still = { name: 'Still', filename: 'door.png', src: '/data/images/door.png', video: false };
 const clip = { name: 'Clip', filename: 'door.mp4', src: '/data/videos/door.mp4', video: true };
 
 function Editor({ choices }) {
-  const shortfalls = useFilmTakeShortfalls(choices);
-  return <FilmShotEditor shot={shot} scenes={[shot]} choices={choices} shortfalls={shortfalls}
+  const { shortfalls, models } = useFilmTakeFacts(choices);
+  return <FilmShotEditor shot={shot} scenes={[shot]} choices={choices} shortfalls={shortfalls} takeModels={models}
     onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />;
 }
 
@@ -40,6 +40,13 @@ describe('Film take delivery shortfall (#24706)', () => {
     render(<Editor choices={[clip]} />);
     await waitFor(() => expect(screen.getAllByTestId('film-take-delivery-shortfall')[0]).toHaveTextContent('8 s asked · 5 s delivered'));
     expect(getVideoHistoryByIds).toHaveBeenCalledWith(['door'], { silent: true });
+  });
+
+  it('shows a verified model badge for the exact saved file, preserving its take label', async () => {
+    getVideoHistoryByIds.mockResolvedValue([{ id: 'door', filename: 'door.mp4', modelId: 'grok' }]);
+    render(<Editor choices={[clip]} />);
+    expect(await screen.findByText('Grok')).toBeVisible();
+    expect(screen.getByRole('button', { name: /Grok/ })).toBeInTheDocument();
   });
 
   it('shows no chip for a clean delivery or a failed lookup', async () => {

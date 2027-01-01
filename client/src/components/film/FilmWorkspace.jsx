@@ -51,7 +51,7 @@ import useFilmPromptCast from './useFilmPromptCast.js';
 import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
 import useFilmTakeDelete from './useFilmTakeDelete.js';
-import useFilmTakeShortfalls from './useFilmTakeShortfalls.js';
+import useFilmTakeShortfalls, { useFilmTakeFacts } from './useFilmTakeShortfalls.js';
 import useClipTravelAdvice from '../../hooks/useClipTravelAdvice.js';
 import { FilmTakesPromptPanel, filmTakeTravelEntries } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
@@ -435,7 +435,7 @@ export default function FilmWorkspace({
     ? filmProject.scenes[shotIndex + 1] ?? null : null;
   const nextTake = nextShot ? shotChoices(nextShot, previewTakes)[0] : null;
   const take = choices[0] ?? null;
-  const shortfalls = useFilmTakeShortfalls(choices);
+  const { shortfalls, models: takeModels } = useFilmTakeFacts(choices);
   const screenTravel = shot ? finishing.shots?.[shot.sceneId]?.screenTravel ?? null : null;
   const mirrored = shot ? finishing.shots?.[shot.sceneId]?.mirror === true : false;
   const travel = useClipTravelAdvice(filmTakeTravelEntries(choices), { screenTravel, mirrored });
@@ -1078,7 +1078,7 @@ export default function FilmWorkspace({
           shot={shot}
           take={take}
           choices={choices}
-          shortfalls={shortfalls}
+          shortfalls={shortfalls} takeModels={takeModels}
           travel={travel}
           savedFinishing={finishing.shots[shot.sceneId]}
           frameAspect={finishing.frame?.aspect}
@@ -1502,7 +1502,7 @@ export default function FilmWorkspace({
           onClose={() => setStudying(false)} blocked={dirty || saving || disabled} />
       </Suspense>}
       {reviewing && shot && !reading && (
-        <FilmShotEditor key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} editStill={editingStill} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} travel={travel}
+        <FilmShotEditor key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} editStill={editingStill} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} takeModels={takeModels} travel={travel}
           projectFit={finishing.frame?.fit}
           cutAudio={audioUrl || placedTracks.length ? playback.cutAudio : null} clipMuted={monitor.quiet('clips')}
           effectsOpen={editorSection === 'effects'} onToggleEffects={() => setEditorSection(editorSection === 'effects' ? 'takes' : 'effects')}
