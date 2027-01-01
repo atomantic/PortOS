@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import LiveAccompaniment from './LiveAccompaniment.jsx';
+import { Link, MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 import { liveMusic } from '../../services/apiMusic.js';
 import { createMrtSession } from './mrtSession.js';
 import { createAudioSave } from './daw/dawAudioSave.js';
@@ -15,10 +16,61 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// A second link stands in for the DAW tab, outside the panel.
+const renderPanel = () => render(
+  <MemoryRouter initialEntries={['/music/generate']}>
+    <Link to="/music/daw">Leave for DAW</Link>
+    <Link to="/music/generate/lyrics">Next step</Link>
+    <Routes>
+      <Route path="/music/:tab" element={<LiveAccompaniment />} />
+      <Route path="/music/:tab/:id" element={<LiveAccompaniment />} />
+      <Route path="/music/daw" element={<p>DAW page</p>} />
+    </Routes>
+  </MemoryRouter>,
+);
+
 describe('LiveAccompaniment', () => {
+  it('asks before leaving during a recording or with a take waiting, and not otherwise', async () => {
+    liveMusic.mockResolvedValueOnce({ supported: true, ready: true, installed: true });
+    createAudioSave.mockReturnValue({ run: vi.fn(), drop: vi.fn() });
+    const stop = vi.fn();
+    let finishSession;
+    createMrtSession.mockImplementation(({ onState, finish }) => {
+      finishSession = finish;
+      return { mix: vi.fn(), start: async () => onState('recording'), stop };
+    });
+    renderPanel();
+    fireEvent.click(screen.getByText(/Live accompaniment · Magenta/));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start and record' }));
+    await screen.findByRole('button', { name: 'Stop' });
+
+    fireEvent.click(screen.getByRole('link', { name: 'Leave for DAW' }));
+    expect(await screen.findByText('Leave and lose this unsaved take?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Stay' }));
+    expect(stop).not.toHaveBeenCalled();
+
+    act(() => finishSession(new Blob(['RIFF'])));
+    fireEvent.change(screen.getByLabelText('Track title'), { target: { value: 'Midnight brush kit' } });
+    fireEvent.click(screen.getByRole('link', { name: 'Next step' }));
+    expect(screen.queryByText('Leave and lose this unsaved take?')).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: 'Leave for DAW' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stay' }));
+    expect(screen.getByLabelText('Track title').value).toBe('Midnight brush kit');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Leave for DAW' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard and leave' }));
+    expect(await screen.findByText('DAW page')).toBeTruthy();
+  });
+
+  it('leaves without a question when nothing is unsaved', async () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole('link', { name: 'Leave for DAW' }));
+    expect(await screen.findByText('DAW page')).toBeTruthy();
+  });
+
   it('shows platform support on demand without checking on mount or installing', async () => {
     liveMusic.mockResolvedValueOnce({ supported: false });
-    render(<LiveAccompaniment />);
+    renderPanel();
     expect(liveMusic).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText(/Live accompaniment/));
     expect(await screen.findByText(/Requires an Apple Silicon/)).toBeTruthy();
@@ -43,7 +95,7 @@ describe('LiveAccompaniment', () => {
       },
     }));
 
-    render(<LiveAccompaniment />);
+    renderPanel();
     fireEvent.click(screen.getByText(/Live accompaniment/));
     const startBtn = await screen.findByRole('button', { name: 'Start and record' });
     fireEvent.click(startBtn);
@@ -66,7 +118,7 @@ describe('LiveAccompaniment', () => {
       .mockResolvedValueOnce({ supported: true, ready: true, installed: true })
       .mockImplementationOnce(() => new Promise(resolve => { resolveRemove = resolve; }));
 
-    render(<LiveAccompaniment />);
+    renderPanel();
     fireEvent.click(screen.getByText(/Live accompaniment/));
     const removeBtn = await screen.findByRole('button', { name: 'Remove runtime and weights' });
     fireEvent.click(removeBtn);
@@ -95,7 +147,7 @@ describe('LiveAccompaniment', () => {
     liveMusic.mockResolvedValueOnce({ supported: true, ready: true, installed: true });
     const wavBlob = new File(['RIFF'], 'accompaniment.wav', { type: 'audio/wav' });
     const makeFile = vi.fn(() => wavBlob);
-    const run = vi.fn(async (_title, _file, done) => done());
+    const run = vi.fn(async (_title, _file, done) => done('track-9'));
     const drop = vi.fn();
     createAudioSave.mockReturnValue({ run, drop });
 
@@ -117,7 +169,7 @@ describe('LiveAccompaniment', () => {
       };
     });
 
-    render(<LiveAccompaniment />);
+    renderPanel();
     fireEvent.click(screen.getByText(/Live accompaniment/));
 
     // Human-readable role labels map to protocol values.
@@ -153,7 +205,8 @@ describe('LiveAccompaniment', () => {
 
     // Save uploads with edited title and revokes object URL.
     fireEvent.click(screen.getByRole('button', { name: 'Save as new track' }));
-    expect(await screen.findByText(/Saved as a new track/)).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Open in DAW' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open in DAW' })).toHaveAttribute('href', '/music/daw/track/track-9');
     expect(run).toHaveBeenCalledWith('Midnight brush kit', expect.any(Function), expect.any(Function));
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:take-1');
   });
@@ -174,7 +227,7 @@ describe('LiveAccompaniment', () => {
       stop: (msg) => finish(null, msg),
     }));
 
-    render(<LiveAccompaniment />);
+    renderPanel();
     fireEvent.click(screen.getByText(/Live accompaniment/));
     fireEvent.click(await screen.findByRole('button', { name: 'Start and record' }));
 
@@ -192,7 +245,7 @@ describe('LiveAccompaniment', () => {
     const makeFile = vi.fn(() => wavBlob);
     const run = vi.fn()
       .mockRejectedValueOnce(new Error('Disk full'))
-      .mockImplementationOnce(async (_title, _file, done) => done());
+      .mockImplementationOnce(async (_title, _file, done) => done('track-9'));
     const drop = vi.fn();
     createAudioSave.mockReturnValue({ run, drop });
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:partial-take');
@@ -212,7 +265,7 @@ describe('LiveAccompaniment', () => {
       };
     });
 
-    render(<LiveAccompaniment />);
+    renderPanel();
     fireEvent.click(screen.getByText(/Live accompaniment/));
     fireEvent.click(await screen.findByRole('button', { name: 'Start and record' }));
     expect(await screen.findByRole('button', { name: 'Stop' })).toBeTruthy();
@@ -235,7 +288,7 @@ describe('LiveAccompaniment', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save as new track' }));
     expect(await screen.findByText('Disk full')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText(/Saved as a new track/)).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Open in DAW' })).toBeTruthy();
     expect(run).toHaveBeenCalledTimes(2);
     expect(createMrtSession).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:partial-take');
