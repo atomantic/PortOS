@@ -44,8 +44,6 @@ const SPEED_FIELDS = [
   'fastInput', 'fastOutput', 'fastCacheRead', 'fastCacheWrite',
   'ultrafastInput', 'ultrafastOutput', 'ultrafastCacheRead', 'ultrafastCacheWrite',
 ];
-const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
-const dayStartMs = (day) => Date.parse(`${day}T00:00:00.000Z`);
 const yieldToEventLoop = () => new Promise((resolve) => setImmediate(resolve));
 
 /** Fold one model's parsed buckets (ledger field names) into a store day. */
@@ -79,17 +77,8 @@ function addBuckets(days, day, model, buckets) {
   }
 }
 
-/** Add one cached per-file day map into the scan's days. */
-function mergeDays(into, from) {
-  for (const [day, models] of Object.entries(from)) {
-    for (const [model, counts] of Object.entries(models)) {
-      const row = (into[day] ??= {})[model] ??= {};
-      for (const [field, value] of Object.entries(counts)) row[field] = (row[field] || 0) + value;
-    }
-  }
-}
-
-// Per-file day buckets, valid while the file revision (and `from`) is unchanged.
+// Per-file dated turns or steps, valid while the file revision is unchanged. The day is
+// worked out per scan, because it depends on the configured timezone.
 const grokFileCache = createRevisionCache();
 const agyFileCache = createRevisionCache();
 
@@ -166,13 +155,12 @@ async function loadCodexSessions(sources, wanted = null) {
   return sessions;
 }
 
-export async function scanCodexUsageDays({ from = null, home = homedir(), roots, signal } = {}) {
-  const modifiedSince = from ? dayStartMs(from) : null;
+export async function scanCodexUsageDays({ fromMs = null, dayOf, home = homedir(), roots, signal }) {
   const { inventory, incomplete } = roots
     ? await readCodexAccountingSources({ roots, cache: false, signal }).then(inventory => ({
       inventory, incomplete: Object.keys(inventory.coverage.issues).join(', '),
     }))
-    : await readCodexInventory(home, modifiedSince);
+    : await readCodexInventory(home, fromMs);
   if (incomplete) return { incomplete, filesScanned: inventory.coverage.filesInspected };
   const sessions = await loadCodexSessions(inventory.sessions);
   // An incremental pass skips an unchanged parent while still reading its new
@@ -180,7 +168,7 @@ export async function scanCodexUsageDays({ from = null, home = homedir(), roots,
   // max-merge would keep it), so read the missing parents from the full inventory.
   const known = new Set(sessions.map((session) => session.id));
   const missing = new Set(sessions.map((session) => session.forkedFrom).filter((id) => id && !known.has(id)));
-  if (missing.size && modifiedSince != null) {
+  if (missing.size && fromMs != null) {
     const full = await readCodexInventory(home, null);
     if (full.incomplete) return { incomplete: full.incomplete, filesScanned: full.inventory.coverage.filesInspected };
     const parents = await loadCodexSessions(full.inventory.sessions, missing);
@@ -193,7 +181,7 @@ export async function scanCodexUsageDays({ from = null, home = homedir(), roots,
   // Some older forks replay the parent's events under new timestamps; those
   // calls are the parent's and are already counted there.
   const signatures = new Map(sessions.map((session) => [session.id, new Set(session.calls.map((call) => call.signature))]));
-  const floor = from ? dayStartMs(from) : -Infinity;
+  const floor = fromMs ?? -Infinity;
   const days = {};
   for (const session of sessions) {
     if (session.signaturesOnly) continue;
@@ -226,9 +214,8 @@ async function listSubdirs(dir) {
   return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
 }
 
-async function scanGrok({ from, home = homedir() }) {
+async function scanGrok({ fromMs, dayOf, home = homedir() }) {
   const root = join(home, '.grok', 'sessions');
-  const floor = from ? dayStartMs(from) : null;
   const days = {};
   let filesScanned = 0;
   for (const dirName of await listSubdirs(root)) {
@@ -236,21 +223,19 @@ async function scanGrok({ from, home = homedir() }) {
     for (const sessionId of await listSubdirs(join(root, dirName))) {
       const path = join(root, dirName, sessionId, 'updates.jsonl');
       const info = await stat(path).catch(() => null);
-      if (!info || (floor != null && info.mtimeMs < floor)) continue;
-      const revision = `${from ?? ''}|${revisionFromStat(info)}`;
-      let fileDays = grokFileCache.get(path, revision);
-      if (!fileDays) {
-        const read = await readGrokTurnsFromFile(path);
-        if (!read) continue;
-        fileDays = {};
-        for (const [day, parsed] of billGrokTurnsByDay(read.turns, dayOf, floor)) {
-          for (const [model, buckets] of Object.entries(parsed.byModel || {})) addBuckets(fileDays, day, model, buckets);
-        }
-        grokFileCache.set(path, revision, fileDays);
+      if (!info || (fromMs != null && info.mtimeMs < fromMs)) continue;
+      const revision = revisionFromStat(info);
+      let turns = grokFileCache.get(path, revision);
+      if (!turns) {
+        turns = (await readGrokTurnsFromFile(path))?.turns;
+        if (!turns) continue;
+        grokFileCache.set(path, revision, turns);
         await yieldToEventLoop();
       }
       filesScanned += 1;
-      mergeDays(days, fileDays);
+      for (const [day, parsed] of billGrokTurnsByDay(turns, dayOf, fromMs)) {
+        for (const [model, buckets] of Object.entries(parsed.byModel || {})) addBuckets(days, day, model, buckets);
+      }
     }
   }
   return { days, filesScanned };
@@ -309,20 +294,19 @@ async function readAgyTranscriptSteps(path) {
  * `PLANNER_RESPONSE` steps hold the same counts only from mid-October, so it
  * is read only for a conversation without a readable DB. Neither names a model.
  */
-async function scanAgy({ from, home = homedir() }) {
+async function scanAgy({ fromMs, dayOf, home = homedir() }) {
   const root = join(home, '.gemini', 'antigravity-cli');
-  const floor = from ? dayStartMs(from) : null;
   const days = {};
   let filesScanned = 0;
   const add = (ms, { input, output, cacheRead, cacheWrite }) => {
-    if (!Number.isFinite(ms) || (floor != null && ms < floor)) return;
+    if (!Number.isFinite(ms) || (fromMs != null && ms < fromMs)) return;
     addBuckets(days, dayOf(ms), UNKNOWN_MODEL, {
       messages: 1, tokensIn: Math.max(0, input || 0), tokensOut: Math.max(0, output || 0),
       cacheReadTokens: Math.max(0, cacheRead || 0), cacheWriteTokens: Math.max(0, cacheWrite || 0),
     });
   };
 
-  // Conversations a DB answers for, read or unchanged since `from`.
+  // Conversations a DB answers for, read or unchanged since `fromMs`.
   const fromDatabase = new Set();
   const databases = join(root, 'conversations');
   const names = (await readdir(databases).catch(() => [])).filter((name) => name.endsWith('.db'));
@@ -333,7 +317,7 @@ async function scanAgy({ from, home = homedir() }) {
       const conversation = name.slice(0, -3);
       const current = await sqliteStatAndRevision(path);
       if (!current) continue;
-      if (floor != null && current.mtimeMs < floor) { fromDatabase.add(conversation); continue; }
+      if (fromMs != null && current.mtimeMs < fromMs) { fromDatabase.add(conversation); continue; }
       // Unchanged DB + WAL: reuse the decoded steps, no copy, open or decode.
       const { revision } = current;
       let steps = agyFileCache.get(path, revision);
@@ -362,7 +346,7 @@ async function scanAgy({ from, home = homedir() }) {
     if (fromDatabase.has(conversation)) continue;
     const path = join(brain, conversation, '.system_generated', 'logs', 'transcript.jsonl');
     const info = await stat(path).catch(() => null);
-    if (!info || !info.size || (floor != null && info.mtimeMs < floor)) continue;
+    if (!info || !info.size || (fromMs != null && info.mtimeMs < fromMs)) continue;
     const revision = revisionFromStat(info);
     let steps = agyFileCache.get(path, revision);
     if (!steps) {
@@ -411,7 +395,7 @@ async function loadNativeUsageSnapshot() {
   return snapshot;
 }
 
-/** Last loaded stores, `{ [family]: { days, updatedAt, coverageStart } | null }`, or `{}` before the first load. */
+/** Last loaded stores, `{ [family]: { days, updatedAt, coverageStart, dayZone } | null }`, or `{}` before the first load. */
 function getNativeUsageSnapshot() {
   return snapshot || {};
 }

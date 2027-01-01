@@ -36,8 +36,9 @@ const FAMILY_READERS = Object.assign(Object.create(null), {
  * @returns {Promise<null|{ source: 'measured'|'estimate'|'mixed', family: string,
  *   sessions: number, model: string|null, messages: number, tokensIn: number,
  *   tokensOut: number, cacheReadTokens: number, cacheWriteTokens: number,
- *   byModel: object }>} The source reflects all folded sessions, including
- *   estimates when the transcript lacks measured counts.
+ *   byModel: object, estimated?: object }>} The source reflects all folded
+ *   sessions, including estimates when the transcript lacks measured counts.
+ *   `estimated` (also per model) is the part those estimates make up.
  */
 export async function readMeasuredUsage({ workspacePath, startTime, endTime, family, home = homedir(), seenUntil = null, onCodexClaims = null } = {}) {
   if (!workspacePath || !family) return null;
@@ -70,6 +71,8 @@ export async function readMeasuredUsage({ workspacePath, startTime, endTime, fam
     sourcesSeen.add(source);
     totals.sessions += 1;
     addBuckets(totals, parsed);
+    // Kept beside the totals so a `mixed` result still says which part is estimated.
+    if (source === 'estimate') addBuckets(totals.estimated ??= {}, parsed);
     if (parsed.longTurns?.length) {
       totals.longTurns ??= [];
       totals.longTurns.push(...parsed.longTurns);
@@ -90,6 +93,7 @@ export async function readMeasuredUsage({ workspacePath, startTime, endTime, fam
         byModel.set(model, {});
       }
       addBuckets(byModel.get(model), bucket);
+      if (source === 'estimate') addBuckets(byModel.get(model).estimated ??= {}, bucket);
     }
   };
 

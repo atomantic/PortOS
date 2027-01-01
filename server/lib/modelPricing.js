@@ -48,10 +48,15 @@ const MODEL_RATE_AS_OF = Object.freeze({
   'claude-opus-5-6': '2026-12-23',
   'claude-sonnet-5-6': '2026-12-23',
   'claude-opus-5-5': '2026-09-23',
-  'gemini-4-argon': '2026-10-17',
-  'gemini-4-hydrogen': '2026-11-12',
-  'gemini-4-neon': '2026-11-19',
-  'gemini-helium': '2026-12-18',
+  'gemini-4-argon': '2027-01-01',
+  'gemini-4-carbon': '2027-01-01',
+  'gemini-4-hydrogen': '2027-01-01',
+  'gemini-4-neon': '2027-01-01',
+  'gemini-helium': '2027-01-01',
+  'gpt-6.3-astra': '2027-01-01',
+  'gpt-6.2-astra': '2027-01-01',
+  'gpt-6.2-sol': '2027-01-01',
+  'gpt-5.6-terra': '2027-01-01',
   'gpt-6.1-sol': '2026-09-29',
   'gpt-6.1-terra': '2026-10-27',
   'gpt-6-sol': '2026-09-22',
@@ -83,14 +88,18 @@ export const GROK_LONG_CONTEXT_PROMPT_TOKENS = 200_000;
 
 /**
  * Extra factor on top of the standard rate for one service tier. 1 prices the
- * subset once more (2×). 1.5 is gpt-5.5 Fast (2.5×). 5 is Ultrafast (6×) on
- * the two models that publish it. 0 means the tier was recorded and no Fast
- * schedule exists for that rate model — the subset stays on the row and is
- * not given an invented price. Unpublished models (gpt-5.4-nano, gpt-5.5-pro,
- * grok-4.6 and older, grok-build-0.1) are absent on purpose.
- * https://developers.openai.com/api/docs/pricing (2026-11-11).
+ * subset once more (2×). 1.5 is gpt-5.5 Fast (2.5×). 5 is Ultrafast (6×).
+ * 0 means the tier was recorded and no Fast schedule exists for that rate
+ * model — the subset stays on the row and is not given an invented price.
+ * Unpublished models (gpt-5.4-nano, gpt-5.5-pro, grok-4.6 and older,
+ * grok-build-0.1) are absent on purpose.
+ * https://developers.openai.com/api/docs/pricing (2026-11-11; GPT-6.2 and
+ * 6.3 rows 2027-01-01).
  */
 const FAST_EXTRA_BY_RATE_MODEL = Object.freeze({
+  'gpt-6.3-astra': 1,
+  'gpt-6.2-astra': 1,
+  'gpt-6.2-sol': 1,
   'gpt-6-astra': 1,
   'gpt-6.1-sol': 1,
   'gpt-6.1-terra': 1,
@@ -106,9 +115,17 @@ const FAST_EXTRA_BY_RATE_MODEL = Object.freeze({
   'grok-4.7': 1,
 });
 const ULTRAFAST_EXTRA_BY_RATE_MODEL = Object.freeze({
+  'gpt-6.2-astra': 5,
+  'gpt-6.2-sol': 5,
   'gpt-6-astra': 5,
   'gpt-6.1-sol': 5,
 });
+// GPT-6.2 Ultrafast is 3× through 2027-02-28 Pacific, then the 6× in the map.
+// Like every price here, it follows the date the report is read.
+// https://developers.openai.com/api/docs/pricing
+const ULTRAFAST_PROMO_MODELS = new Set(['gpt-6.2-astra', 'gpt-6.2-sol']);
+const ULTRAFAST_PROMO_EXTRA = 2;
+const ULTRAFAST_PROMO_ENDS_MS = Date.parse('2027-03-01T00:00:00-08:00');
 
 /**
  * Increment over the standard rate for `tier` ('fast' or 'ultrafast') on a
@@ -122,7 +139,10 @@ const ULTRAFAST_EXTRA_BY_RATE_MODEL = Object.freeze({
 export function serviceTierExtra(rateModel, tier) {
   const id = typeof rateModel === 'string' ? rateModel : '';
   if (tier === 'fast') return FAST_EXTRA_BY_RATE_MODEL[id] || 0;
-  if (tier === 'ultrafast') return ULTRAFAST_EXTRA_BY_RATE_MODEL[id] || 0;
+  if (tier === 'ultrafast') {
+    if (ULTRAFAST_PROMO_MODELS.has(id) && Date.now() < ULTRAFAST_PROMO_ENDS_MS) return ULTRAFAST_PROMO_EXTRA;
+    return ULTRAFAST_EXTRA_BY_RATE_MODEL[id] || 0;
+  }
   return 0;
 }
 
@@ -260,7 +280,8 @@ const EXACT_RATES = {
   'gpt-6-sol': [2.0, 10.0],
   'gpt-6-luna': [0.1, 0.5],
   'gpt-5.6-sol': [4.0, 20.0],
-  'gpt-5.6-terra': [2.5, 15.0],
+  // https://developers.openai.com/api/docs/pricing
+  'gpt-5.6-terra': [2.0, 12.0],
   'gpt-5.6-luna': [0.2, 1.2],
   'gpt-5.5': [5.0, 30.0],
   'gpt-5.5-pro': [30.0, 180.0],
@@ -268,6 +289,12 @@ const EXACT_RATES = {
   'gpt-5.4-mini': [0.75, 4.5],
   'gpt-5.4-nano': [0.2, 1.25],
   'gpt-5.3-codex': [1.75, 14.0],
+  // https://developers.openai.com/api/docs/models/gpt-6.3-astra
+  'gpt-6.3-astra': [8.0, 40.0],
+  // https://developers.openai.com/api/docs/models/gpt-6.2-astra
+  'gpt-6.2-astra': [8.0, 40.0],
+  // https://developers.openai.com/api/docs/models/gpt-6.2-sol
+  'gpt-6.2-sol': [2.0, 10.0],
   // xAI. Short-context (prompt <200k) rates. The ≥200k doubling is
   // GROK_LONG_CONTEXT_PROMPT_TOKENS, applied per request by the usage report.
   // Verified 2026-10-24: https://docs.x.ai/docs/models
@@ -277,9 +304,10 @@ const EXACT_RATES = {
   'grok-4.3': [1.25, 2.5],
   'grok-build-0.1': [1.0, 2.0],
   // Google (Antigravity)
-  // Introductory standard rate through 2026-11-30; doubles to $4/$20 on 2026-12-01.
-  'gemini-4-argon': [2.0, 10.0],
-  // First-party standard rates, sourced per observation in data.reference/model-comparison.json.
+  // First-party standard rates: https://ai.google.dev/gemini-api/docs/pricing
+  // Argon's introductory 2/10 ended 2026-11-30 (https://ai.google.dev/gemini-api/docs/changelog).
+  'gemini-4-argon': [4.0, 20.0],
+  'gemini-4-carbon': [4.0, 20.0],
   'gemini-4-hydrogen': [1.5, 7.5],
   'gemini-4-neon': [3.0, 15.0],
   'gemini-helium': [1.5, 7.5],
@@ -323,6 +351,8 @@ const FAMILY_RULES = [
   { test: /grok-build/i, rateModel: 'grok-build-0.1' },
   { test: /grok-4\.20/i, rateModel: 'grok-4.3' },
   { test: /grok/i, rateModel: 'grok-4.7' },
+  // agy picks the model itself; price it as the shipped default line.
+  { test: /antigravity-configured-default/i, rateModel: 'gemini-4-neon' },
   { test: /gemini|antigravity/i, rateModel: 'gemini-3.1-pro-preview' },
 ];
 
@@ -331,7 +361,7 @@ const PROVIDER_DEFAULT_RULES = [
   { test: /claude/i, rateModel: 'claude-sonnet-4-5' },
   { test: /codex|openai/i, rateModel: 'gpt-5.3-codex' },
   { test: /grok|xai/i, rateModel: 'grok-4.7' },
-  { test: /antigravity|agy|gemini|google/i, rateModel: 'gemini-3.1-pro-preview' },
+  { test: /antigravity|agy|gemini|google/i, rateModel: 'gemini-4-neon' },
   // Cerebras hosts a small, uniformly cheap catalog; its flagship beats the generic fallback.
   { test: /cerebras/i, rateModel: 'gpt-oss-120b (cerebras)' },
 ];
@@ -359,7 +389,8 @@ const FALLBACK_RATES = { rateModel: null, inputPer1M: 3.0, outputPer1M: 15.0 };
  *     $1.25). xAI publishes no cache-write product; creation is ordinary
  *     input, so every Grok write multiplier is 1. An unknown grok* id uses
  *     the grok-4.7 pair.
- *   - Google: 0.1x cached input, plus an hourly storage fee we do not model
+ *   - Google: 0.1x cached input by default (0.05x on the Gemini 4 Argon,
+ *     Carbon, Neon, Hydrogen and Helium rows), plus any hourly storage fee we do not model
  *     (PortOS records no cache duration to price it against).
  *
  * The default matches Anthropic/OpenAI; Claude Code and Codex are the only CLIs
@@ -371,6 +402,10 @@ const FALLBACK_RATES = { rateModel: null, inputPer1M: 3.0, outputPer1M: 15.0 };
  */
 const DEFAULT_CACHE_MULTIPLIERS = { read: 0.1, write: 1.25 };
 const CACHE_MULTIPLIER_RULES = [
+  // https://developers.openai.com/api/docs/pricing
+  { test: /^gpt-6\.(2-sol|[23]-astra)$/, read: 0.05, write: 1.25 },
+  // https://ai.google.dev/gemini-api/docs/pricing
+  { test: /^gemini-(4-(argon|carbon|neon|hydrogen)|helium)$/, read: 0.05, write: 1.25 },
   // GPT-6.1 Sol cached input is $0.10/MTok against a $2 input rate.
   { test: /^gpt-6\.1-sol$/, read: 0.05, write: 1.25 },
   // GPT-6.1 Terra cached input is $0.05/MTok against a $1 input rate.

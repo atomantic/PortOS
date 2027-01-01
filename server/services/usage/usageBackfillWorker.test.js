@@ -107,7 +107,8 @@ describe('historical usage worker', () => {
     expect(result.corrections[0]).toMatchObject({
       runId: 'run-example-1',
       providerId: 'claude-code-tui',
-      day: '2026-07-01'
+      day: '2026-07-01',
+      endTime: '2026-07-01T10:10:00.000Z'
     });
     expect(result.corrections[0].measured[0]).toMatchObject({
       providerId: 'claude-code-tui',

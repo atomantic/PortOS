@@ -21,7 +21,7 @@ import {
   GROK_IMAGINE_VIDEO_MODEL,
   GROK_LONG_CONTEXT_PROMPT_TOKENS,
 } from '../lib/modelPricing.js';
-import { dayFromIso, galleryImageUsageEvent as buildGalleryEvent } from './usage/galleryUsageRepair.js';
+import { usageDayAt, galleryImageUsageEvent as buildGalleryEvent } from './usage/galleryUsageRepair.js';
 
 // callName lowercases, so the unified CLI's GenerateImage matches as 'generateimage' (#21493).
 const IMAGINE_IMAGE_TOOLS = new Set(['image_gen', 'image_edit', 'generateimage']);
@@ -38,11 +38,6 @@ export function grokFastRepairId(sessionId, key) {
 
 function isPortosGrokScratch(cwd) {
   return String(cwd || '').includes('portos-grok-');
-}
-
-function dayFromMs(ms) {
-  if (typeof ms !== 'number' || !Number.isFinite(ms)) return null;
-  return new Date(ms).toISOString().slice(0, 10);
 }
 
 function callName(call) {
@@ -158,13 +153,13 @@ export function imagineEventsFromGrokSession({
   return eventsFromToolText(updatesText, { sessionId, day });
 }
 
-export function galleryImageUsageEvent(meta) {
-  return buildGalleryEvent(meta, { family: 'grok', imageModel: GROK_IMAGINE_IMAGE_MODEL });
+export function galleryImageUsageEvent(meta, timezone) {
+  return buildGalleryEvent(meta, { family: 'grok', imageModel: GROK_IMAGINE_IMAGE_MODEL, timezone });
 }
 
-export function videoHistoryUsageEvents(entry) {
+export function videoHistoryUsageEvents(entry, timezone) {
   if (!entry || entry.modelId !== 'grok' || !entry.id) return [];
-  const day = dayFromIso(entry.createdAt);
+  const day = usageDayAt(entry.createdAt, timezone);
   if (!day) return [];
   const delivered = (typeof entry.deliveredSec === 'number' || (typeof entry.deliveredSec === 'string' && entry.deliveredSec.trim()))
     && Number.isFinite(Number(entry.deliveredSec)) && Number(entry.deliveredSec) > 0 ? Number(entry.deliveredSec) : null;
@@ -197,12 +192,12 @@ export function videoHistoryUsageEvents(entry) {
 }
 
 /**
- * @param {{ turns?: object[], media?: object[], repairIds?: string[], watermarkMs?: number|null, providerId?: string }} input
+ * @param {{ turns?: object[], media?: object[], repairIds?: string[], watermarkMs?: number|null, providerId?: string, timezone: string }} input
  * @returns {{ additions: object[], notes: string[] }}
  */
 export function planGrokUsageRepair({
-  turns = [], fastTurns = [], media = [], repairIds = [], watermarkMs = null, providerId = 'grok',
-} = {}) {
+  turns = [], fastTurns = [], media = [], repairIds = [], watermarkMs = null, providerId = 'grok', timezone,
+}) {
   const known = new Set(repairIds.filter((id) => typeof id === 'string' && id));
   const additions = [];
   const notes = [];
@@ -215,7 +210,7 @@ export function planGrokUsageRepair({
     const id = grokTurnRepairId(turn.sessionId, turn.key);
     if (known.has(id)) continue;
     if (watermarkMs == null || turn.ms == null || turn.ms > watermarkMs) continue;
-    const day = dayFromMs(turn.ms);
+    const day = usageDayAt(turn.ms, timezone);
     if (!day) continue;
     known.add(id);
     additions.push({
@@ -239,7 +234,7 @@ export function planGrokUsageRepair({
     // Same watermark as the long-context premium: a turn the scan has not
     // billed yet must not gain a fast subset whose base is still absent.
     if (watermarkMs == null || turn.ms == null || turn.ms > watermarkMs) continue;
-    const day = dayFromMs(turn.ms);
+    const day = usageDayAt(turn.ms, timezone);
     if (!day) continue;
     known.add(id);
     additions.push({

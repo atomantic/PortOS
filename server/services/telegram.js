@@ -6,6 +6,7 @@
  */
 
 import { noteReadinessChanged } from './readinessSignal.js';
+import { resolveBackupConfig } from '../lib/backupConfig.js';
 
 import { createTelegramBot } from '../lib/telegramClient.js';
 import { isValidTelegramBotToken } from '../lib/telegramTokenFormat.js';
@@ -384,7 +385,9 @@ async function handleStatusCommand(msg) {
   lines.push(`<b>Unread notifications:</b> ${await getUnreadCount()}`);
 
   const settings = await getSettings();
-  lines.push(`<b>Backup:</b> ${settings.backup?.enabled ? 'enabled' : 'disabled'}`);
+  const backup = resolveBackupConfig(settings.backup);
+  const backupState = backup.scheduled ? 'enabled' : backup.enabled ? 'no destination' : 'disabled';
+  lines.push(`<b>Backup:</b> ${backupState}`);
 
   await bot.sendMessage(chatId, lines.join('\n'), { parse_mode: 'HTML' });
 }

@@ -16,6 +16,25 @@ describe('BackupTab', () => {
     expect(screen.getByText('Default schedule at 00:00. Times use the configured timezone.')).toBeVisible();
   });
 
+  describe('database recovery banner from socket updates', () => {
+    const recovery = { pending: true, id: '00000000-0000-4000-8000-000000000002', stage: 'replaying', snapshotId: 'snap-1' };
+    const emitBackupChanged = () => act(async () => { socket.listeners('backup:changed').forEach(listener => listener()); });
+
+    it('shows the recovery banner when a change reports a pending recovery, and clears it when none is pending', async () => {
+      await renderTab({ openExclusions: false, openSnapshots: false });
+      expect(screen.queryByText('Database restore needs recovery')).toBeNull();
+
+      getBackupStatus.mockResolvedValue({ status: 'ok', defaultExcludes: [], pgBackup: null, restoreRecovery: recovery });
+      await emitBackupChanged();
+      expect(await screen.findByText('Database restore needs recovery')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Resume recovery/i })).toBeEnabled();
+
+      getBackupStatus.mockResolvedValue({ status: 'ok', defaultExcludes: [], pgBackup: null, restoreRecovery: { pending: false } });
+      await emitBackupChanged();
+      await waitFor(() => expect(screen.queryByText('Database restore needs recovery')).toBeNull());
+    });
+  });
+
   describe('task-first workspace', () => {
     it('keeps the saved schedule summary separate from an unsaved draft', async () => {
       await renderTab({ openExclusions: false, openSnapshots: false });

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { claudeProjectsRoot, previewClaudeUsageDays } from '../claudeCodeTranscriptUsage.js';
+import { usageDayKeyer } from '../nativeUsageDayStore.js';
 import { NATIVE_USAGE_STORES, scanCodexUsageDays } from '../nativeUsageHistory.js';
 
 async function directory(path) {
@@ -48,10 +49,12 @@ export async function previewHarnessBackupUsage({ family, backupPath, signal, li
       return { complete: false, reason: 'unreadable_live_root' };
     }
     const roots = [source, ...(live ? [live] : [])];
-    const result = family === 'claude' ? await previewClaudeUsageDays(roots, signal) : await scanCodexUsageDays({ roots, signal });
-    if (result.incomplete) return { complete: false, reason: result.incomplete, filesScanned: result.filesScanned };
+    // Read first: the backup is filed under the days the saved history uses.
     const saved = await (savedStore ?? NATIVE_USAGE_STORES[family]).read().catch(() => null);
-    if (!saved) return { complete: false, reason: 'unreadable_saved_usage', filesScanned: result.filesScanned };
+    if (!saved) return { complete: false, reason: 'unreadable_saved_usage' };
+    const scan = family === 'claude' ? previewClaudeUsageDays : scanCodexUsageDays;
+    const result = await scan({ roots, signal, dayOf: usageDayKeyer(saved) });
+    if (result.incomplete) return { complete: false, reason: result.incomplete, filesScanned: result.filesScanned };
     const comparison = compareDays(result.days, saved.days);
     if (comparison.incomplete) return { complete: false, reason: comparison.incomplete, filesScanned: result.filesScanned };
     return { complete: true, filesScanned: result.filesScanned, includesLive: Boolean(live), ...comparison };

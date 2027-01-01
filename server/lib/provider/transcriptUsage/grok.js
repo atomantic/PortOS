@@ -192,7 +192,7 @@ export async function readGrokTurnsFromFile(path) {
 }
 
 /**
- * One pass over a session's turns: bucket by UTC day (`dayOf(ms)`, ≥ `floorMs`)
+ * One pass over a session's turns: bucket by day (`dayOf(ms)`, ≥ `floorMs`)
  * and bill each day's turns, returning `[day, { byModel }]` pairs.
  */
 export function billGrokTurnsByDay(turns, dayOfMs, floorMs = null) {

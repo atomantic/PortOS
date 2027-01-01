@@ -8,6 +8,7 @@
  */
 
 import { familyForProvider, familyLabel } from './provider/providerFamilies.js';
+import { todayInTimezone } from './timezone.js';
 import {
   ALL_TOKEN_FIELDS as TOKEN_FIELDS,
   BASE_TOKEN_FIELDS as BILLED_FIELDS,
@@ -33,7 +34,7 @@ import {
  * session could not be found), so it is kept. API providers, local models and
  * every non-token counter (sessions, images, video seconds) are untouched.
  *
- * Which days:
+ * Both sides key their days in the user's configured timezone. Which days:
  *   - from the store's `coverageStart` to the day it was last refreshed, the
  *     store is complete: always replace.
  *   - before `coverageStart` the app may already have pruned some files, so the
@@ -167,13 +168,13 @@ function applyFamilyDay(day, nativeModels, { ids, target }, mode) {
 
 /**
  * @param {object} dailyActivity the ledger's `day -> { byProvider }` map
- * @param {{ stores?: Record<string, { days: object, updatedAt: string|null, coverageStart: string|null }|null>, providers?: object[] }} options
+ * @param {{ stores?: Record<string, { days: object, updatedAt: string|null, coverageStart: string|null, dayZone?: string }|null>, providers?: object[] }} options
  * @returns {object} a new dailyActivity
  */
 export function overlayNativeUsage(dailyActivity, { stores = {}, providers = [] } = {}) {
   const families = Object.entries(stores || {})
     .filter(([, store]) => store?.updatedAt && store.coverageStart && Object.keys(store.days || {}).length)
-    .map(([family, store]) => ({ family, store, through: store.updatedAt.slice(0, 10), members: nativeFamilyProviders(providers, family) }));
+    .map(([family, store]) => ({ family, store, through: todayInTimezone(store.dayZone ?? 'UTC', new Date(store.updatedAt)), members: nativeFamilyProviders(providers, family) }));
   if (!families.length) return dailyActivity || {};
   const out = structuredClone(dailyActivity || {});
   const dayKeys = new Set(Object.keys(out));

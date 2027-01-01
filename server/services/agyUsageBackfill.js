@@ -10,6 +10,7 @@
 import { resolve } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { agyUsageProviderIdFromList } from './agyMediaUsage.js';
+import { getUserTimezone } from './userTimezone.js';
 import {
   galleryAgyImageUsageEvent,
   planAgyUsageRepair,
@@ -20,7 +21,9 @@ import { addDatedUsageBatch, backupUsageRepairLedger, loadUsage, readUsageRepair
 
 const LABEL = 'Antigravity';
 
-const collectAgyGallery = (dataDir) => collectGallery(dataDir, { toEvent: galleryAgyImageUsageEvent, label: LABEL });
+const collectAgyGallery = (dataDir, timezone) => collectGallery(dataDir, {
+  toEvent: (meta) => galleryAgyImageUsageEvent(meta, timezone), label: LABEL,
+});
 
 const providerIdFromAgyFile = (dataDir) => providerIdFromFile(dataDir, {
   family: 'agy', fromList: agyUsageProviderIdFromList, label: LABEL,
@@ -37,7 +40,7 @@ export async function planAgyUsageRepairFromDisk({
   providerId = null,
 } = {}) {
   const storedIds = repairIds ?? (await readUsageRepairLedger(dataDir))?.grokRepairIds;
-  const gallery = await collectAgyGallery(dataDir);
+  const gallery = await collectAgyGallery(dataDir, await getUserTimezone());
   return planAgyUsageRepair({
     media: gallery,
     repairIds: Array.isArray(storedIds) ? storedIds : [],

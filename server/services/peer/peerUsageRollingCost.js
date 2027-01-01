@@ -5,6 +5,8 @@ import { buildUsageReport, getUsage } from '../usage/usage.js';
 import { readLocalTranscriptUsage } from '../claudeCodeTranscriptUsage.js';
 import { summarizeTranscriptDays, mergeModelRows } from '../claudeCodeModelReport.js';
 import { getProviderBillingClasses } from '../provider/providerBillingClasses.js';
+import { todayInTimezone } from '../../lib/timezone.js';
+import { getUserTimezone } from '../userTimezone.js';
 import { nativeUsageSignature, withNativeUsage } from '../nativeUsageHistory.js';
 import { entriesWithSelf, readStoredPeerEntries } from './peerUsageSync.js';
 import {
@@ -50,7 +52,7 @@ let rollingMemo = null;
 
 /**
  * Rolling 30-day estimated API cost summed across EVERY known instance, one
- * point per UTC day over `range` (see ROLLING_COST_RANGES). API-billed
+ * point per local day over `range` (see ROLLING_COST_RANGES). API-billed
  * instances count here: this is total spend at API rates, not the
  * subscription-covered subset the Across Instances total reports. Peers are as
  * fresh as their last sync.
@@ -58,7 +60,7 @@ let rollingMemo = null;
 export async function getFleetRollingCost({ providers = [], range = '3m', now = new Date() } = {}) {
   const sources = await usageHistorySources(providers);
 
-  const todayMs = dayMs(utcDay(now.getTime()));
+  const todayMs = dayMs(todayInTimezone(await getUserTimezone(), now));
   const rangeId = Object.hasOwn(ROLLING_COST_RANGES, range) ? range : '3m';
   const fixed = ROLLING_COST_RANGES[rangeId];
   const first = earliestDay(sources);

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-cc-transcripts-' });
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
+vi.mock('./userTimezone.js', async (importOriginal) => ({ ...(await importOriginal()), getUserTimezone: vi.fn(async () => 'UTC') }));
 afterAll(cleanup);
 
 const line = (id, model, timestamp, usage) => JSON.stringify({
