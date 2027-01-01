@@ -16,7 +16,7 @@ vi.mock('../services/socket', () => ({ default: {
 } }));
 
 const api = vi.hoisted(() => ({
-  getMediaRelease: vi.fn(), listMediaReleases: vi.fn(), setMediaReleaseTrack: vi.fn(), setMediaReleaseArchived: vi.fn(),
+  carryEarlierMediaRelease: vi.fn(), getMediaRelease: vi.fn(), listMediaReleases: vi.fn(), setMediaReleaseTrack: vi.fn(), setMediaReleaseArchived: vi.fn(),
   previewMusicVideoPublishPost: vi.fn(async () => ({ ready: true, parts: [] })),
   getMusicVideoPublishDrafts: vi.fn(async () => ({ drafts: [] })),
   getMusicVideoPublishPlatforms: vi.fn(async () => ({
@@ -222,6 +222,18 @@ describe('Media Publish', () => {
     expect(screen.getByDisplayValue('Saved title')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Post again…' })).toBeVisible();
     expect(screen.getByLabelText('Include YouTube')).toHaveFocus();
+  });
+
+  it('fills a new release from the last one in one click and shows the carried words', async () => {
+    api.getMediaRelease.mockResolvedValue({ ...project, earlierRelease: { id: 'mp-old', name: 'First cut', renderedAt: '2026-01-01T12:00:00Z' } });
+    api.carryEarlierMediaRelease.mockResolvedValue({ ...project, publishKit: { skippedTargets: ['suno'], copy: { youtube: { title: 'Carried title' } } } });
+    open('/media/publish/mp-final');
+    expect(await screen.findByText(/First cut · Rendered/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Use text and artwork from the last release' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Use text and artwork from the last release' })).toBeNull());
+    expect(api.carryEarlierMediaRelease).toHaveBeenCalledWith('mp-final');
+    fireEvent.change(await screen.findByLabelText('Jump to destination'), { target: { value: 'youtube' } });
+    expect(screen.getByDisplayValue('Carried title')).toBeVisible();
   });
 
   it('offers no link to a deleted timeline', async () => {
