@@ -102,13 +102,15 @@ export const splashServiceSlug = (port) => `splash-${port}`;
 /** Harnesses whose Splash routes default to following the Splash runtime's context window. */
 export const SPLASH_FOLLOW_RUNTIME_HARNESSES = Object.freeze(['claude', 'opencode']);
 
+/** Claude Code model-slot env keys a Splash launch points at the one served model. */
+export const SPLASH_CLAUDE_MODEL_ENV_KEYS = Object.freeze([
+  'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL',
+  'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL',
+]);
+
 /** Claude Code env overrides that pin every model tier to a single Splash model and disable cloud side-traffic. */
 export const splashClaudeEnvVars = (model) => ({
-  ANTHROPIC_MODEL: model,
-  ANTHROPIC_DEFAULT_OPUS_MODEL: model,
-  ANTHROPIC_DEFAULT_SONNET_MODEL: model,
-  ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
-  ANTHROPIC_SMALL_FAST_MODEL: model,
+  ...Object.fromEntries(SPLASH_CLAUDE_MODEL_ENV_KEYS.map((key) => [key, model])),
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
 });
 

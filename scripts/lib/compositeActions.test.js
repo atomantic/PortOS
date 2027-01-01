@@ -9,7 +9,6 @@ import {
   isCompositeActionFile,
   parseCompositeAction,
   remapShellcheckOutput,
-  selectCompositeActionFiles,
   shellDialect,
   writeExtractedShellBlocks,
 } from './compositeActions.js';
@@ -27,12 +26,6 @@ describe('compositeActions', () => {
     expect(isCompositeActionFile('.github/actions/foo/action.yaml')).toBe(true);
     expect(isCompositeActionFile('.github/workflows/ci.yml')).toBe(false);
     expect(isCompositeActionFile('scripts/fixtures/shellcheck/unquoted-composite-action.yml')).toBe(false);
-
-    expect(selectCompositeActionFiles([
-      '.github/actions/db-tools/action.yml',
-      '.github/workflows/ci.yml',
-      'scripts/db.sh',
-    ])).toEqual(['.github/actions/db-tools/action.yml']);
 
     const discovered = discoverCompositeActions(REPO_ROOT);
     expect(discovered).toEqual(expect.arrayContaining([

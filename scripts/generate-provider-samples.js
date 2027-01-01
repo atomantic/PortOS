@@ -66,7 +66,7 @@ import { LOCAL_RUNTIME_MARKER_KEYS } from '../server/lib/aiToolkit/internal/loca
 import { MKSERVE_MODEL, MKSERVE_ORIGIN } from '../server/lib/mkserveRuntime.js';
 import { OMLX_DEFAULT_MODEL, OMLX_MODELS, OMLX_ORIGIN } from '../server/lib/omlxModels.js';
 import { LOCAL_TUI_AGENT_BENCHMARK_TARGETS } from '../server/lib/localAgentBenchmarkTargets.js';
-import { SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN, SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN } from '../server/lib/splashRuntime.js';
+import { SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN, SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN, splashClaudeEnvVars } from '../server/lib/splashRuntime.js';
 
 const HERE = import.meta.dirname;
 export const REPO_ROOT = resolve(HERE, '..');
@@ -514,14 +514,7 @@ const TUPLES = [
     overrides: {
       ...SPLASH_SEED.overrides,
       name: 'Claude Code · Splash (local)',
-      envVars: {
-        ANTHROPIC_MODEL: SPLASH_MODEL,
-        ANTHROPIC_DEFAULT_OPUS_MODEL: SPLASH_MODEL,
-        ANTHROPIC_DEFAULT_SONNET_MODEL: SPLASH_MODEL,
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: SPLASH_MODEL,
-        ANTHROPIC_SMALL_FAST_MODEL: SPLASH_MODEL,
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      },
+      envVars: splashClaudeEnvVars(SPLASH_MODEL),
     },
   },
 
