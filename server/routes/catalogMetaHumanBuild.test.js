@@ -155,6 +155,9 @@ describe('Cast MetaHuman modeling routes', () => {
       prompt: expect.stringContaining(`/ingredients/cast-example/media/metahuman-build/${runId}/complete`),
     }), 'user');
 
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('MEASURE BEFORE EDITING');
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('Freeze those estimated cameras');
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('Do not use raw RGB pixel difference');
     const hook = await getTaskOutputHook('cast-metahuman-build');
     expect(await hook({ task })).toMatchObject({ accepted: false });
     const output = join(directory, 'candidate.glb');
@@ -187,11 +190,20 @@ describe('Cast MetaHuman modeling routes', () => {
     // The operator can replace a view while an agent runs. The result must still attest to the queued inputs, not the live selection.
     const updatedRefs = refs.map(row => row.mediaKey === 'front.png' ? img('new-front.png', { view: { slot: 'front' } }) : row);
     mocks.media.mockResolvedValue(updatedRefs);
-    const delivered = await post(complete, report);
+    const fitEvidence = { status: 'measured', method: 'Synthetic fixed-camera annotation and local fit', metrics: [{
+      sourceMediaKey: 'front.png', region: 'Jaw', metric: 'landmark-rmse', normalizer: 'face-width',
+      split: 'holdout', sampleCount: 4, before: 0.06, after: 0.025,
+    }], limitations: 'Synthetic fixture; not independently verified.' };
+    // Evidence belongs to the queued references, not a replacement view selected mid-run.
+    expect((await post(complete, { ...report, fitEvidence: { ...fitEvidence,
+      metrics: [{ ...fitEvidence.metrics[0], sourceMediaKey: 'new-front.png' }] } })).status).toBe(422);
+    expect((await post(complete, { ...report, fitEvidence: { ...fitEvidence,
+      metrics: [{ ...fitEvidence.metrics[0], before: -1 }] } })).status).toBe(400);
+    const delivered = await post(complete, { ...report, fitEvidence });
     expect(delivered.status, JSON.stringify(delivered.body)).toBe(200);
     expect(delivered.body.avatar.id).not.toBe(baseAvatarId);
     expect(delivered.body.avatar.build).toMatchObject({ backend: 'metahuman', voiceLipSyncReady: true, castReferenceBuild: {
-      runId, baseAvatarId, castIngredientId: 'cast-example', manifestSha256: sha(manifestText), builtFrom: manifest.builtFrom, report: report.report,
+      runId, baseAvatarId, castIngredientId: 'cast-example', manifestSha256: sha(manifestText), builtFrom: manifest.builtFrom, report: report.report, fitEvidence,
     } });
     expect(mocks.attachMedia).toHaveBeenCalledWith(expect.objectContaining({ ingredientId: 'cast-example', role: 'humanoid-avatar',
       library: expect.objectContaining({ builtFrom: manifest.builtFrom, humanoidAvatar: expect.objectContaining({ voiceLipSyncReady: true }) }),
@@ -308,10 +320,14 @@ describe('Cast MetaHuman modeling routes', () => {
     await writeFile(join(second.directory, 'candidate.glb'), parentBytes);
     expect((await post(second.complete, { report: 'Unchanged' })).status).toBe(422);
     await writeFile(join(second.directory, 'candidate.glb'), buildProceduralHumanoidGlb(AVATAR_PRESETS[2].spec).glb);
-    const refined = await post(second.complete, { report: 'Second modeling pass' });
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('MEASURE BEFORE EDITING');
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('or explain concretely');
+    const unavailable = { status: 'unavailable', reason: 'No reliable semantic landmarks for this synthetic rig.' };
+    const refined = await post(second.complete, { report: 'Second modeling pass', fitEvidence: unavailable });
     expect(refined.status, JSON.stringify(refined.body)).toBe(200);
     expect(refined.body.avatar.id).not.toBe(parent.id);
     expect(refined.body.avatar.build.castReferenceBuild.refinement).toEqual(second.manifest.refinement);
+    expect(refined.body.avatar.build.castReferenceBuild.fitEvidence).toEqual(unavailable);
     expect(refined.body.avatar.spec.name).toContain('refinement 1');
     expect(await readFile(join(PATHS.models, parent.castMediaKey))).toEqual(parentBytes);
     expect(await readFile(await getHumanoidAvatarGlbPath(parent.id))).toEqual(parentBytes);

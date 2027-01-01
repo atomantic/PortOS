@@ -13,6 +13,28 @@ export const catalogMetaHumanBuildSchema = createCosTaskSchema.pick({ provider: 
 }).strict();
 
 export const catalogMetaHumanBuildRunSchema = z.string().refine(isCastMetaHumanBuildRunId, 'Invalid MetaHuman modeling run id');
+// Optional, bounded agent-reported diagnostics. A renderer or an importer
+// passing its tests does not independently verify the numerical fit.
+const fitMetricSchema = z.object({
+  sourceMediaKey: z.string().min(1).max(512),
+  region: z.string().trim().min(1).max(120),
+  metric: z.enum(['landmark-mean', 'landmark-rmse', 'contour-mean-absolute']),
+  normalizer: z.enum(['image-height', 'face-width', 'body-height']),
+  split: z.enum(['fit', 'holdout']),
+  sampleCount: z.number().int().positive(),
+  before: z.number().nonnegative(),
+  after: z.number().nonnegative(),
+}).strict();
+const method = z.string().trim().min(1).max(1000);
+const limitations = z.string().trim().min(1).max(2000);
+const metrics = z.array(fitMetricSchema).max(40);
+export const catalogMetaHumanFitEvidenceSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('measured'), method, metrics: metrics.min(1), limitations: limitations.optional() }).strict(),
+  z.object({ status: z.literal('limited'), method, limitations, metrics }).strict(),
+  z.object({ status: z.literal('unavailable'), reason: limitations }).strict(),
+]);
+
 export const catalogMetaHumanBuildCompleteSchema = z.object({
   report: z.string().trim().min(1).max(4000),
+  fitEvidence: catalogMetaHumanFitEvidenceSchema.optional(),
 }).strict();
