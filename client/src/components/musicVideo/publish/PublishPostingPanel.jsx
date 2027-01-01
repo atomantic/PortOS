@@ -5,6 +5,7 @@ import useTrackRecord from '../../../hooks/useTrackRecord.js';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { ACCOUNT_OPTION } from '../../../../../server/lib/musicVideo/musicVideoPublishAccount.js';
 import { copyToClipboard } from '../../../lib/clipboard.js';
+import { toDateTimeInput } from '../../../lib/dateTimeInput.js';
 import { inputXsFullClass as inputCls } from '../controlClasses.js';
 import { useEffect, useRef, useState } from 'react';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
@@ -18,7 +19,7 @@ import JobProgress from '../../ui/JobProgress.jsx';
 import { DISTROKID_GENRES, DISTROKID_REMEMBERED_OPTIONS, suggestDistrokidGenres } from '../../../../../server/lib/distrokidGenres.js';
 import { publishRowAnchor } from '../../../lib/musicVideoStages.js';
 import { onRadioGroupKeyDown } from '../../../lib/a11yKeyboard.js';
-import { formatCount, formatDateTime, localDateKey, formatDurationSec as fmtSec } from '../../../lib/formatters.js';
+import { formatCount, formatDateTime, formatDurationSec as fmtSec } from '../../../lib/formatters.js';
 
 // Where the release goes, in posting order: the full video first so every
 // other post can link to it.
@@ -384,9 +385,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
   if (target === 'x') {
     const portrait = options.xAspect === '9:16';
     const scheduled = new Date(options.xScheduleAt);
-    const localTime = Number.isFinite(scheduled.getTime())
-      ? `${localDateKey(scheduled)}T${String(scheduled.getHours()).padStart(2, '0')}:${String(scheduled.getMinutes()).padStart(2, '0')}`
-      : '';
+    const localTime = toDateTimeInput(options.xScheduleAt);
     return (
       <div className="space-y-2">
         <div className="min-w-0 space-y-1">

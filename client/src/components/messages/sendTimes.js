@@ -9,13 +9,6 @@ export function tomorrowMorning(now = Date.now()) {
   return new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, 8, 0);
 }
 
-/** An ISO instant as the value of a `datetime-local` input. */
-export function toLocalInput(sendAt) {
-  const date = new Date(sendAt);
-  const [hours, minutes] = [date.getHours(), date.getMinutes()].map(part => String(part).padStart(2, '0'));
-  return `${localDateKey(date)}T${hours}:${minutes}`;
-}
-
 /** "today at 9:30 AM", "tomorrow at 8:00 AM" or "Fri, Jan 8 at 8:00 AM". */
 export function describeSendTime(sendAt, now = Date.now()) {
   const date = new Date(sendAt);

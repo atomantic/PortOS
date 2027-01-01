@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { formatCount, formatDateTime, formatPercent } from '../../lib/formatters';
 import { addXObservation } from '../../services/apiX';
+import { toDateTimeInput } from '../../lib/dateTimeInput';
 
 const metrics = [['impressions', 'Impressions'], ['bookmarks', 'Saves (bookmarks)'], ['replies', 'Replies'], ['reposts', 'Reposts']];
 const blankCounts = () => Object.fromEntries(metrics.map(([key]) => [key, '']));
@@ -9,7 +10,6 @@ const sourceLabel = source => ({ manual: 'Manual analytics', browser: 'Public vi
 const formatAge = hours => hours < 2 ? `${Math.round(hours * 60)} min` : `${hours.toFixed(1)}h`;
 const formatRate = rate => rate > 0 && rate < 0.01 ? '<0.01%' : formatPercent(rate, { decimals: 2 });
 const fieldClass = 'w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text';
-const localInputTime = date => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
 const formatRequirementList = items => (
   items.length <= 1 ? (items[0] || '') : items.length === 2 ? `${items[0]} and ${items[1]}` : `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`
 );
@@ -98,7 +98,7 @@ function RecordObservation({ accountId, posts, onSaved, onSubmitting }) {
         <label htmlFor={`${id}-when`} className="block text-sm text-port-text">Observed at (local time)</label>
         <div className="flex flex-wrap items-center gap-2">
           <input id={`${id}-when`} type="datetime-local" step="1" className={`${fieldClass} flex-1 basis-40`} value={when} onChange={event => { setWhen(event.target.value); setError(''); }} disabled={saving} aria-invalid={invalidTime} aria-describedby={whenDetail ? `${id}-when-detail` : undefined} />
-          <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => { setWhen(localInputTime(new Date())); setError(''); }} disabled={saving}>Use current time</button>
+          <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => { setWhen(toDateTimeInput(new Date(), { seconds: true })); setError(''); }} disabled={saving}>Use current time</button>
         </div>
         {whenDetail && <p id={`${id}-when-detail`} role={invalidTime ? 'alert' : 'status'} className={`mt-1 text-xs ${invalidTime ? 'text-port-error' : 'text-port-text-muted'}`}>{whenDetail}</p>}
       </div>
