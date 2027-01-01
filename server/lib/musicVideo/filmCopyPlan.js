@@ -144,7 +144,7 @@ function shotReferences(scene, { conditioning, castMedia, hasFile, warnings }) {
   return picks;
 }
 
-function shotSettings(shot, played, edit, video, endFrame, context) {
+function shotSettings(shot, played, edit, video, plainStill, endFrame, context) {
   const { project, history, planned, warnings, report } = context;
   const { scene, number } = shot;
   const camera = shotCamera(project, scene);
@@ -172,6 +172,10 @@ function shotSettings(shot, played, edit, video, endFrame, context) {
     ...shotReferences(scene, context),
     endFrame, endFramePrompt: scene.endFramePrompt?.slice(0, FILM_SHOT_PROMPT_MAX),
   };
+  // Music Video zooms a still, and a `fill` clip (the default), over the frame; Film pads them unless the shot crops.
+  // Only another shape is cropped, because the editor export re-renders every cropped shot. An unknown size is cropped.
+  const otherShape = size => !(Math.abs(size?.width / size?.height - frameRatio(musicVideoAspect(project))) < 0.002);
+  const centredCrop = { fit: 'crop', x: 50, y: 50 };
   if (video) {
     const inSec = round3((edit?.inSec ?? 0) + clipOffsetSec(scene));
     if (inSec < 0) report.blockers.push(`Shot ${number} holds its first frame. Trim the clip before copying.`);
@@ -182,10 +186,7 @@ function shotSettings(shot, played, edit, video, endFrame, context) {
     if (sound) warnings.add("A shot's own sound keeps its volume. Set the song's dip and the sound fades again in Film.");
     settings.reverse = clipReversed(scene);
     const entry = history.get(played.videoHistoryId);
-    // Music Video zooms a `fill` clip (the default) over the frame; Film pads it unless the shot crops. Only a clip of
-    // another shape is cropped, because the editor export re-renders every cropped shot. An unknown size is cropped.
-    const otherShape = !(Math.abs(entry?.width / entry?.height - frameRatio(musicVideoAspect(project))) < 0.002);
-    if (otherShape && !['black', 'still', 'vhs'].includes(scene.frameFit)) settings.framing = { fit: 'crop', x: 50, y: 50 };
+    if (otherShape(entry) && !['black', 'still', 'vhs'].includes(scene.frameFit)) settings.framing = centredCrop;
     const duration = historySourceDuration(entry);
     if (duration == null) warnings.add('Some clip lengths are unknown. Check their ends in Film.');
     else {
@@ -200,7 +201,7 @@ function shotSettings(shot, played, edit, video, endFrame, context) {
         warnings.add('Where a clip falls short by a frame or less, Film holds the last frame to keep the cut on time.');
       }
     }
-  }
+  } else if (plainStill && otherShape(context.imageSize(plainStill))) settings.framing = centredCrop;
   return cleanShotFinishing(settings);
 }
 
@@ -244,8 +245,9 @@ function addEffects(cues, layers, anchor, durationSec, context) {
 /**
  * Read-only. The service supplies the current music-library and video-history records and checks media files.
  * Picked references resolve against `conditioning` (the project with its catalog check-in) and `castMedia`.
+ * `imageSize` answers a gallery picture's displayed `{ width, height }`, or nothing when unmeasurable.
  */
-export function planMusicVideoFilmCopy(project, { history = [], tracks = [], hasFile = () => true, conditioning = project, castMedia = null } = {}) {
+export function planMusicVideoFilmCopy(project, { history = [], tracks = [], hasFile = () => true, imageSize = () => null, conditioning = project, castMedia = null } = {}) {
   const timeline = filmTimeline(project);
   const { shots, off, songCue, songDurationSec, songStartSec } = timeline;
   const endings = endingParts(project);
@@ -255,7 +257,7 @@ export function planMusicVideoFilmCopy(project, { history = [], tracks = [], has
   const blockers = [], warnings = new Set();
   const report = { title, shotCount: shots.length, clipCount: 0, stillCount: 0, takeCount: 0, approvedCount: 0,
     songStartSec, creditsSec, durationSec: round3(timeline.durationSec + creditsSec), blockers };
-  const context = { project, conditioning, castMedia, hasFile, report, warnings, ratings: {}, effects: [], stills: [], unavailable: new Set(),
+  const context = { project, conditioning, castMedia, hasFile, imageSize, report, warnings, ratings: {}, effects: [], stills: [], unavailable: new Set(),
     planned: plannedTransitions(project.productionReview?.draft?.storyboard),
     history: new Map(history.filter(entry => entry?.id).map(entry => [entry.id, entry])),
     tracks: new Map(tracks.filter(track => track && !track.deletedAt).map(track => [track.id, track])) };
@@ -304,7 +306,9 @@ export function planMusicVideoFilmCopy(project, { history = [], tracks = [], has
     if (!selection || (!resolved && isContinuingScene(scene))) blockers.push(`Choose an available, usable ${video ? 'clip' : 'still'} for shot ${number}.`);
     selections.push(selection);
     const edit = resolved ?? selectedPerformanceInstruction(scene)?.edit;
-    const finish = shotSettings(shot, played, edit, video, endFrame, context);
+    // A stamped copy is already rendered at the project's shape, so only a plain picture is measured.
+    const plainStill = !video && selection === sourceSelection ? selection : null;
+    const finish = shotSettings(shot, played, edit, video, plainStill, endFrame, context);
     if (finish) settings.push([sceneId, finish]);
     addEffects(cues, normalizePreMusic(scene.preMusic)?.layers, { anchorShotId: sceneId, anchorAtSec: startSec }, seconds, context);
     // Keep the music edit navigable in Film even when the same section title recurs.
