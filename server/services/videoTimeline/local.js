@@ -728,8 +728,8 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
   // Overlay lane. Each overlay input is looped for the WHOLE timeline rather
   // than just its own window: overlay() blocks waiting on a secondary frame
   // when the secondary stream starts late, so we keep it always-available and
-  // gate visibility with enable=between(). The alpha fades therefore run on
-  // the shared timeline clock, not an overlay-local one.
+  // gate visibility with enable=between() on the output frame number. The alpha
+  // fades therefore run on the shared timeline clock, not an overlay-local one.
   let overlayIn = '[cv]';
   overlays.forEach((ov, j) => {
     const oIdx = inputIdx++;
@@ -754,8 +754,11 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
     }
     filters.push(`[${oIdx}:v]${chain.join(',')}[ov${j}]`);
     const out = j === overlays.length - 1 ? videoOut : `[ovc${j}]`;
+    // Chosen by frame number: `between` includes its end, and a rounded time can miss the first frame.
+    const first = Math.round(ov.startSec * fps);
+    const last = Math.max(first, Math.round(end * fps) - 1);
     filters.push(
-      `${overlayIn}[ov${j}]overlay=x=${x}:y=${y}:eof_action=pass:enable='between(t,${fmt(ov.startSec)},${fmt(end)})'${out}`
+      `${overlayIn}[ov${j}]overlay=x=${x}:y=${y}:eof_action=pass:enable='between(n,${first},${last})'${out}`
     );
     overlayIn = out;
   });
