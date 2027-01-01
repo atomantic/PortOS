@@ -24,7 +24,7 @@ import {
 
 const SELF_IMPROVE_STAGE = 'fableloom-editorial-self-improve';
 
-export const FABLELOOM_EDITORIAL_SELF_IMPROVE_AREAS = Object.freeze([
+const FABLELOOM_EDITORIAL_SELF_IMPROVE_AREAS = Object.freeze([
   'editorial-check', 'pipeline-step', 'prompt', 'runner', 'config', 'ui',
 ]);
 

@@ -16,7 +16,7 @@
  */
 
 export const LOOM_FORMATS = Object.freeze(['prose', 'teleplay']);
-export const LOOM_FORMAT_DEFAULT = 'prose';
+const LOOM_FORMAT_DEFAULT = 'prose';
 
 export const isLoomFormat = (value) => LOOM_FORMATS.includes(value);
 
