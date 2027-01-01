@@ -31,6 +31,7 @@ vi.mock('./store.js', () => ({
   getCommission: (...a) => getCommissionMock(...a),
   recordCommissionRun: (...a) => recordRunMock(...a),
   commissionEvents,
+  updateCommissionSlot: async () => {},
   // Real value from store.js — the scheduler branches on this to keep a
   // confirmed deletion a quiet no-op (#7528).
   ERR_NOT_FOUND: 'NOT_FOUND',
