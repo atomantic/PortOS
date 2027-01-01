@@ -29,7 +29,8 @@ const optionalString = (value) => (typeof value === 'string' ? value : undefined
 // directory, or host-local probes and subscriptions. Every `shell:*` and
 // `iterm:*` event is included by prefix, as is every `generated-preview:*`
 // event except `close` (open launches a headless browser/ffmpeg; command can
-// record into the gallery). Command, log, process, codex-account,
+// record into the gallery) and every `browser-live:*` event except `close`
+// (frames show signed-in tabs). Command, log, process, codex-account,
 // readiness, voice-readiness, fleet-host, browser and Eidoverse travel subscriptions
 // stream host output or arm host CDP/PM2 probes and peer fan-out, and the
 // operator CoS, loop, notification, instance and error subscriptions stream
@@ -80,11 +81,13 @@ export const HOST_CONTROL_SOCKET_PREFIXES = Object.freeze([
   'shell:',
   'iterm:',
   'generated-preview:',
+  'browser-live:',
 ]);
 
-// Closing only stops work, so a refused socket can always tear down its own preview.
+// Closing only stops work, so a refused socket can always tear down its own preview or live view.
 export const HOST_CONTROL_SOCKET_EXEMPT_EVENTS = new Set([
   'generated-preview:close',
+  'browser-live:close',
 ]);
 
 export const isHostControlSocketEvent = (event) => typeof event === 'string'
@@ -114,6 +117,7 @@ export function resolveSocketErrorChannel(event, payload) {
       sessionId: optionalString(payload?.sessionId),
     }];
   }
+  if (name.startsWith('browser-live:')) return ['browser-live:error', { viewId: optionalString(payload?.viewId) }];
   if (name.startsWith('voice:realtime:')) return ['voice:realtime:state', { active: false }];
   if (name === 'voice:turn' || name === 'voice:text') {
     const stage = name === 'voice:turn' ? 'turn' : 'text';

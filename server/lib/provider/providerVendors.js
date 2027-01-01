@@ -11,6 +11,8 @@ export {
   isToolFreeOneShotProvider,
   imageReadOneShotArgs,
   canReadImagesOneShot,
+  webOnlyOneShotArgs,
+  isWebOnlyOneShotProvider,
   isAuthoringOneShotProvider,
   toolFreeOneShotRefusal
 } from './providerOneShotArgs.js';

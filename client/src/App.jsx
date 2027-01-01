@@ -198,6 +198,7 @@ const ApiExplorer = lazyWithReload(() => import('./pages/ApiExplorer'));
 const LocalLlmPlayground = lazyWithReload(() => import('./pages/LocalLlmPlayground'));
 const Shell = lazyWithReload(() => import('./pages/Shell'));
 const BrowserPage = lazyWithReload(() => import('./pages/Browser'));
+const BrowserLive = lazyWithReload(() => import('./pages/BrowserLive'));
 const DataManager = lazyWithReload(() => import('./pages/DataManager'));
 const Insights = lazyWithReload(() => import('./pages/Insights'));
 const Instances = lazyWithReload(() => import('./pages/Instances'));
@@ -337,6 +338,7 @@ const routeContent = (
           <Route path="cos/:tab" element={<ChiefOfStaff />} />
           <Route path="calendar/:tab" element={<CalendarPage />} />
           <Route path="brain/links/:id/scan-report" element={<BrainScanReport />} />
+          <Route path="brain/research/:reportId" element={<Brain tab="research" />} />
           <Route path="brain/:tab/:recordType/:recordId" element={<Brain />} />
           <Route path="brain/:tab" element={<Brain />} />
           <Route path="digital-twin/:tab" element={<DigitalTwin />} />
@@ -364,6 +366,7 @@ const routeContent = (
           <Route path="shell/iterm/:itermSessionId" element={<Shell />} />
           <Route path="shell/:sessionId" element={<Shell />} />
           <Route path="browser" element={<BrowserPage />} />
+          <Route path="browser/live/:targetId" element={<BrowserLive />} />
           <Route path="insights/:tab" element={<Insights />} />
           <Route path="instances" element={<Instances />} />
           <Route path="workspace-contexts" element={<WorkspaceContexts />} />

@@ -215,6 +215,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.brain.memory', path: '/brain/memory', label: 'Memory', section: 'Brain', tabGroup: 'brain', tabId: 'memory', navGroup: 'Knowledge' },
   { id: 'nav.brain.notes', path: '/brain/notes', label: 'Notes', section: 'Brain', tabGroup: 'brain', tabId: 'notes', navGroup: 'Knowledge' },
   { id: 'nav.brain.graph', path: '/brain/graph', label: 'Memory Graph', tabLabel: 'Graph', section: 'Brain', tabGroup: 'brain', tabId: 'graph', navGroup: 'Knowledge' },
+  { id: 'nav.brain.research', path: '/brain/research', label: 'Research', section: 'Brain', tabGroup: 'brain', tabId: 'research', navGroup: 'Knowledge', feature: 'brain-research' },
   { id: 'nav.brain.feeds', path: '/brain/feeds', label: 'Feeds', section: 'Brain', tabGroup: 'brain', tabId: 'feeds', navGroup: 'Sources' },
   { id: 'nav.brain.trust', path: '/brain/trust', label: 'Trust', section: 'Brain', tabGroup: 'brain', tabId: 'trust', navGroup: 'System' },
   { id: 'nav.brain.import', path: '/brain/import', label: 'Import', section: 'Brain', tabGroup: 'brain', tabId: 'import', navGroup: 'System' },
@@ -255,6 +256,7 @@ const RAW_NAV_COMMANDS = [
 
   { id: 'nav.messages.inbox', path: '/messages/inbox', label: 'Inbox', section: 'Comms', tabGroup: 'messages', tabId: 'inbox', navGroup: 'Messages' },
   { id: 'nav.messages.drafts', path: '/messages/drafts', label: 'Drafts', section: 'Comms', tabGroup: 'messages', tabId: 'drafts', navGroup: 'Messages' },
+  { id: 'nav.messages.newsletters', path: '/messages/newsletters', label: 'Newsletters', section: 'Comms', tabGroup: 'messages', tabId: 'newsletters', navGroup: 'Messages' },
   // Comms feature group (#40): iMessage and Signal join the existing FaceTime
   // Audio toggle under the `comms` group in instanceFeatureRegistry.js. The
   // `<Route>` itself keeps resolving with the feature off, so bookmarks, direct

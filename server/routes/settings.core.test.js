@@ -47,6 +47,8 @@ vi.mock('../services/settings.js', async () => {
 let peers = [];
 vi.mock('../services/instances.js', () => ({ getPeers: vi.fn(async () => peers) }));
 
+vi.mock('../services/research/runs.js', () => ({ reconcileResearch: vi.fn(async () => undefined) }));
+
 // Rigging installs/removes its runtime on toggle; what that does is covered by
 // services/rigging/runtimeInstall.test.js.
 vi.mock('../services/rigging/runtimeInstall.js', () => ({
@@ -65,6 +67,7 @@ import { buildReviewWithArgs } from '../lib/reviewerConfig.js';
 import codeReviewRoutes from './codeReview.js';
 import { reconcileItermBridge } from '../services/itermBridge.js';
 import { reconcileDockerContainment } from '../services/dockerContainment.js';
+import { reconcileResearch } from '../services/research/runs.js';
 import { updateSettingsWith } from '../services/settings.js';
 import { hasConfiguredInstances as hasConfiguredDatadogInstances } from '../services/datadog.js';
 import { hasConfiguredInstances as hasConfiguredJiraInstances } from '../services/jira.js';
@@ -470,6 +473,20 @@ describe('Settings routes — instance feature participation', () => {
 
     expect(res.status).toBe(200);
     expect(reconcileDockerContainment).toHaveBeenCalledWith({ enabled: true, reason: 'feature-toggle' });
+  });
+
+  it('stops web research when its feature is turned off, from either save, without failing the save', async () => {
+    const app = buildApp();
+    reconcileResearch.mockRejectedValueOnce(new Error('stop failed'));
+    expect((await request(app).put('/api/settings/features/brain-research').send({ enabled: false })).status).toBe(200);
+    expect(reconcileResearch).toHaveBeenCalledExactlyOnceWith({ enabled: false });
+
+    store = { instanceFeatures: { 'brain-research': { enabled: true } } };
+    reconcileResearch.mockClear();
+    expect((await request(app).put('/api/settings').send({ timezone: 'UTC' })).status).toBe(200);
+    expect(reconcileResearch).not.toHaveBeenCalled();
+    expect((await request(app).put('/api/settings').send({ instanceFeatures: { 'brain-research': { enabled: false } } })).status).toBe(200);
+    expect(reconcileResearch).toHaveBeenCalledExactlyOnceWith({ enabled: false });
   });
 
   it('installs the rigging runtime when rigging is turned on, and removes it when turned off', async () => {

@@ -393,6 +393,26 @@ export const localLlmCompareSchema = z.object({
   options: localLlmPlaygroundOptionsSchema.optional().default({}),
 });
 
+// One blind Playground vote (services/modelPreferenceVotes.js). `models` are the
+// answers that succeeded; no prompt or answer text is accepted.
+export const modelPreferenceVoteSchema = z.strictObject({
+  outcome: z.enum(['winner', 'tie', 'none']),
+  models: z.array(z.strictObject({
+    backend: localLlmRuntimeSchema,
+    modelId: localLlmModelIdSchema,
+    runId: z.string().min(1).max(200).optional(),
+  })).min(2).max(6),
+  winner: z.strictObject({ backend: localLlmRuntimeSchema, modelId: localLlmModelIdSchema }).nullable().optional(),
+}).superRefine(({ outcome, models, winner }, ctx) => {
+  const keys = models.map((model) => `${model.backend}\n${model.modelId}`);
+  if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', path: ['models'], message: 'models must be distinct' });
+  if (outcome !== 'winner') {
+    if (winner) ctx.addIssue({ code: 'custom', path: ['winner'], message: 'only a winner vote may name a winner' });
+  } else if (!winner || !keys.includes(`${winner.backend}\n${winner.modelId}`)) {
+    ctx.addIssue({ code: 'custom', path: ['winner'], message: 'winner must be one of the compared models' });
+  }
+});
+
 // =============================================================================
 // MEDIA COLLECTIONS — join collections and bulk add/remove items
 // =============================================================================

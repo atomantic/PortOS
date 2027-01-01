@@ -134,3 +134,32 @@ two change each day), plus a search over every open idea in both stores. In the 
 video form the idea's text becomes the concept, which you can edit before creating. In
 Film, one click makes the screenplay; **Undo** removes it and leaves the idea open. Both record the link described above. No model
 runs. The row is absent when no idea is open.
+
+## Research a question on the web
+
+Turn on **Settings → Features → Web research**, which is off on a new install. Then open **Brain → Research**, write a question, choose a depth and an agent, and select **Start research**. **Quick** gives the agent up to 8 minutes and about 10 lookups, **Thorough** up to 30 minutes and about 40. The time limit is enforced. The number of lookups is advice in the prompt.
+
+The run continues when you leave the page, and its result appears without a reload. One run per question and two runs in total are allowed at the same time. Nothing runs when PortOS starts or when you open the page, and a failed run is not repeated on another provider.
+
+**Preview prompt** shows the exact text the agent receives: your question as written, then the PortOS instructions, which open from their own chip. PortOS adds no personal records. The prompt is saved with the report.
+
+| State | Meaning |
+|---|---|
+| Complete | The answer has numbered citations and a source list, each source with a title, an address and a quote. |
+| Partial | The answer did not have that form. PortOS keeps the raw text and the reason, and lists no sources. |
+| Failed | The agent gave no answer, or its run ended with an error or at the time limit. |
+| Cancelled | You cancelled it, stopped it on the Runs page, or turned the feature off. |
+| Interrupted | PortOS restarted during the run. It is not started again. |
+
+PortOS does not check the sources. A quote is what the agent says the page contains, so open the source before you rely on it. Reports show no images or HTML, and their links open only http and https addresses. Reports stay on this machine, in its database and in its backups, and do not sync to your other machines. Deleting a report keeps the run record under **Chief of Staff → Runs**.
+
+### What the agent can do
+
+A web page can contain instructions meant for the agent. The agent therefore gets web search and page reading, and no shell, file, MCP, plugin, browser or subagent tool. Arguments and most environment variables saved on the provider are dropped for these runs, because they could switch a tool back on. The run works in an empty temporary folder, which is removed afterwards.
+
+Only CLIs with a documented switch for this are offered, and the server refuses every other provider. At present that is the **Claude Code CLI**, version 2.1.248 or later. An older version stops with an error instead of running with its tools on. A Claude Code provider on a local model, a hosted gateway or Amazon Bedrock is not offered, because web search does not work there. If Bedrock is turned on in Claude Code's own settings instead of on the provider, the run starts but cannot search. `webOnlyOneShotArgs` in `server/lib/provider/providerOneShotArgs.js` records why each other CLI is left out.
+
+Two limits remain:
+
+- **Private addresses.** Claude Code reads pages from this machine. PortOS denies page reads of loopback, private, link-local and tailnet addresses, and of names such as `*.local` and `*.ts.net`. These rules match the name in the address. A public name that points to a private address is not blocked.
+- **Managed settings.** Settings an organization installs for Claude Code on this machine still apply, including its hooks.

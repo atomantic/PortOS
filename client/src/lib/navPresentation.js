@@ -71,6 +71,7 @@ const ListMusic = lazyNavIcon('ListMusic');
 const ListOrdered = lazyNavIcon('ListOrdered');
 const ListTodo = lazyNavIcon('ListTodo');
 const Lock = lazyNavIcon('Lock');
+const MailX = lazyNavIcon('MailX');
 const MessageCircle = lazyNavIcon('MessageCircle');
 const MessageSquare = lazyNavIcon('MessageSquare');
 const MessageSquareText = lazyNavIcon('MessageSquareText');
@@ -141,6 +142,7 @@ export const NAV_PRESENTATION = {
   '/brain/memory': { icon: Database },
   '/brain/notes': { icon: FileText },
   '/brain/question': { icon: MessageCircle },
+  '/brain/research': { icon: Telescope },
   '/brain/spotify': { icon: Music },
   '/brain/threads': { icon: ListTodo },
   '/brain/youtube': { icon: Video },
@@ -180,6 +182,7 @@ export const NAV_PRESENTATION = {
   '/messages/drafts': { icon: FilePen },
   '/messages/imessage': { icon: MessageSquare },
   '/messages/inbox': { icon: Inbox },
+  '/messages/newsletters': { icon: MailX },
   '/messages/signal': { icon: MessageSquare },
   '/stacker-news': { icon: Newspaper },
   '/messages/sync': { icon: RefreshCw },

@@ -433,7 +433,7 @@ export async function executeCliRun(options) {
 
 async function executeAdmittedCliRun({
   runId, provider, prompt, workspacePath, screenshots = [], onData, onComplete, timeout, stallTimeoutMs = 0,
-  reportFailure = true, toolFree = false, isolateMtplxOpenCode = false, beforeExecute, maxTokens, captureClaudeOutputLimit = false,
+  reportFailure = true, toolFree = false, webOnly = false, isolateMtplxOpenCode = false, beforeExecute, maxTokens, captureClaudeOutputLimit = false,
 }, permit, prelaunch) {
   const toolkit = requireToolkit();
   await patchRunMetadata(runId, runOwnership('cli'));
@@ -456,6 +456,8 @@ async function executeAdmittedCliRun({
   // Track the stdout reply separately from the combined run transcript.
   let assistantOutput = '';
   const isClaude = isClaudeProvider(provider);
+  // Screenshots and tool-free runs build their argv elsewhere, without the web-only recipe.
+  if (webOnly && (toolFree || screenshots.length)) throw new Error('A web-only run takes text only');
   const toolFreeOpenCode = toolFree && isOpencodeCommand(provider.command);
   if (isolateMtplxOpenCode && (!toolFreeOpenCode || screenshots.length)) {
     throw new Error('The isolated MTPLX recipe requires a tool-free OpenCode text request');
@@ -538,7 +540,7 @@ async function executeAdmittedCliRun({
   // running with its tools on.
   let builtArgs = vision
     ? (toolFree ? (imageReadOneShotArgs(provider, vision.invocation.args) ?? toolFreeOneShotArgs(provider, vision.invocation.args)).args : vision.invocation.args)
-    : buildCliArgs(provider, { toolFree });
+    : buildCliArgs(provider, { toolFree, webOnly });
   const launchModel = extractBakedModel(builtArgs) || provider.defaultModel;
   const useClaudeMessages = captureClaudeOutputLimit && toolFree && !vision
     && splashHarnessTarget(provider, launchModel)?.kind === 'claude';
@@ -580,9 +582,9 @@ async function executeAdmittedCliRun({
   // CLAUDECODE strip) — see buildCliChildEnv. `guard: true` prepends the pm2
   // shim onto the final PATH so an unrestricted agent can't `pm2 kill` the
   // shared daemon.
-  // Restricted Claude image reads ignore settings files. Carry only the user's
+  // Restricted Claude runs (image reads, web-only) ignore settings files. Carry only the user's
   // configured environment forward so Bedrock/gateway authentication still works.
-  const visionSettingsEnv = vision && toolFree && isClaude
+  const restrictedSettingsEnv = ((vision && toolFree) || webOnly) && isClaude
     ? await getClaudeSettingsEnv()
     : null;
   const launchProvider = await resolveSplashHarnessContext(provider, launchModel);
@@ -598,9 +600,10 @@ async function executeAdmittedCliRun({
   if (restrictedOpenCodeCommand) openCodeCwd = await mkdtemp(join(tmpdir(), 'portos-opencode-run-'));
   runCwd = openCodeCwd || vision?.invocation.cwd || effectiveCwd;
   const childEnv = buildCliChildEnv({
-    before: visionSettingsEnv, provider: launchProvider, cwd: runCwd, guard: true,
+    before: restrictedSettingsEnv, provider: launchProvider, cwd: runCwd, guard: true,
     model: launchModel,
     ...(toolFreeOpenCode ? { toolFree: true } : {}),
+    ...(webOnly ? { webOnly: true } : {}),
     ...(toolFree && maxTokens != null ? { splashClaudeMaxTokens: maxTokens } : {}),
     ...(isolateMtplxOpenCode ? {
       openCodeIsolationDir: resolve(runDir, 'opencode'),
@@ -612,7 +615,8 @@ async function executeAdmittedCliRun({
   const runCommand = restrictedOpenCodeCommand || vision?.invocation.command || provider.command;
   const launch = resolveCliSpawn(provider, runCommand, args, childEnv);
   spawnCommand = launch.command;
-  processGroup = needsProcessGroup(launch.wrapped);
+  // A web-only run is stopped as a group too, so nothing the CLI started outlives a cancel.
+  processGroup = needsProcessGroup(launch.wrapped || webOnly);
   if (beforeExecute) {
     try { await beforeExecute(); }
     catch (error) {

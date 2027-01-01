@@ -17,6 +17,7 @@ const effects = vi.hoisted(() => ({
   approve: vi.fn(async (id) => ({ id, status: 'approved' })),
   update: vi.fn(async (id, changes) => ({ id, ...changes })),
   sendDraft: vi.fn(async () => ({ success: true })),
+  requestUnsubscribe: vi.fn(async () => ({ status: 'requested' })),
   scheduleDraft: vi.fn(async (id, sendAt) => ({ id, status: 'approved', sendAt })),
   cancelDraftSend: vi.fn(async (id) => ({ id, status: 'approved' })),
   resolveQueueItem: vi.fn(async () => ({ resolved: true })),
@@ -31,6 +32,7 @@ vi.mock('../services/settings.js', () => ({
 vi.mock('../services/messageDrafts.js', async (importOriginal) => ({
   ...await importOriginal(), approveDraft: effects.approve, updateDraft: effects.update, cancelDraftSend: effects.cancelDraftSend,
 }));
+vi.mock('../services/messageNewsletters.js', () => ({ requestUnsubscribe: effects.requestUnsubscribe }));
 vi.mock('../services/messageSender.js', () => ({ sendDraft: effects.sendDraft, scheduleDraft: effects.scheduleDraft }));
 // Service graphs the mounted routers import; their handlers are not reached.
 vi.mock('../services/messageSync.js', () => ({}));
@@ -52,6 +54,7 @@ const operatorOnly = [
   ['post', `/api/messages/drafts/${DRAFT}/approve`, {}, effects.approve, 200],
   ['put', `/api/messages/drafts/${DRAFT}`, { status: 'approved' }, effects.update, 200],
   ['post', `/api/messages/drafts/${DRAFT}/send`, {}, effects.sendDraft, 200],
+  ['post', '/api/messages/newsletters/unsubscribe', { accountId: DRAFT, listKey: 'list:news.example.com', messageId: 'example' }, effects.requestUnsubscribe, 200],
   ['put', `/api/messages/drafts/${DRAFT}/schedule`, { sendAt: '2027-03-14T12:00:00.000Z' }, effects.scheduleDraft, 200],
   ['post', '/api/review/queue/resolve', { id: `drafts:${DRAFT}` }, effects.resolveQueueItem, 200],
 ];

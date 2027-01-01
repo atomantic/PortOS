@@ -36,7 +36,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `catalog/`, `catalogDB/`, `catalogIdentity/`, `universeBuilder/` | Creative catalog, ingredients and universe records. |
 | `voice/` | Voice pipeline (STT/TTS, tools, config). |
 | `provider/`, `backup/`, `sharing/`, `identity/`, `worktree/`, `branchReconcile/` | Provider execution, backups, sharing, identity, worktree and branch maintenance. |
-| `browser/` | PortOS Browser CDP client base layer, pinned (SSRF-checked) navigation and downloads directory operations, re-exported from `browserService.js`. |
+| `browser/` | PortOS Browser CDP client base layer, pinned (SSRF-checked) navigation and downloads directory operations, re-exported from `browserService.js`, and the live tab view. |
 | `agentTuiSpawning/` | Agent PTY lifecycle, invocation configuration, output spooling, and completion sentinels. |
 | `trackAudioIntel/` | Local per-render audio measurements, file freshness, manual tempo and section edits, and Synth reference evidence. |
 | `lyricAlignment/` | File-level lyric forced alignment (MMS_FA CTC, Whisper fallback) shared by Music Video projects and Tracks. |
@@ -53,6 +53,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `continuityAudit/` | Media continuity audits, render inputs, and audit completion records. |
 | `creative/` | Creative tool registry and run ledger. |
 | `creativeCommissions/` | Commission style inputs, ability adapters, storage, and feedback. |
+| `research/` | Web research questions: the prompt, the web-only agent run, the strict report reader and the report store. |
 | `creativeSketches/` | The store for small creative drafts from Brain ideas, commissions and the Persistent Mind. |
 | `dataSync/` | Federation data categories, snapshots, checksums, merges, peer sync executors, and orchestrator scheduling. |
 | `federatedMedia/` | Peer media routing, remote submission, and execution. |

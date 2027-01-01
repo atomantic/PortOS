@@ -13,6 +13,7 @@ import { withLocalConcurrencyGate } from '../../lib/localLlmConcurrency.js';
 import { isGenerationModel, isVisionCapableCliProvider } from '../../lib/localModelHeuristics.js';
 import { resolveProviderRunTimeout } from '../../lib/provider/localCliTimeout.js';
 import { providerCatalogListsModel } from '../../lib/modelPinReconcile.js';
+import { isWebOnlyOneShotProvider } from '../../lib/provider/providerVendors.js';
 import { createRun, executeApiRun, executeCliRun, extractBakedModel, hasModelFlag, stopRun, patchRunMetadata, finalizeRunRecord } from '../runner.js';
 import { assertRequestFitsContext, buildRequestCapabilities, refusalCapabilities, resolveLocalOutputBudget } from './localBudget.js';
 
@@ -98,6 +99,24 @@ function firstGenerationModel(provider) {
 }
 
 /**
+ * The record a web-only run (#28167) executes, or a refusal. Its saved argv and
+ * execution options never reach the CLI, so they are dropped here as well: a
+ * model baked into them would otherwise win over the one the caller chose.
+ */
+function requireWebOnlyProvider(provider, { allowFallback, toolFree, screenshots }) {
+  if (allowFallback || toolFree || screenshots.length) {
+    throw new Error('A web-only run needs a pinned provider and a text prompt');
+  }
+  if (!isWebOnlyOneShotProvider(provider)) {
+    throw new ServerError(`Provider "${provider.id}" has no enforced web-only mode.`, { status: 422, code: 'PROVIDER_NOT_WEB_ONLY' });
+  }
+  const pinned = { ...provider, args: [], executionOptions: undefined, executionSelectionDefaults: undefined, executionSelectionOptions: undefined };
+  // A gateway key is non-enumerable, so the spread drops it.
+  if (!pinned.apiKey && provider.apiKey) Object.defineProperty(pinned, 'apiKey', { value: provider.apiKey, enumerable: false, configurable: true });
+  return pinned;
+}
+
+/**
  * Inner helper: execute one attempt against `rawArgs.provider`. Returns
  * { text, runId, model } on success. On failure, throws an Error with
  * `effectiveProvider` and `effectiveModel` attached so the retry path
@@ -135,9 +154,11 @@ export async function executeProviderRunOnce({
   allowFallback = true,
   reportFailure = true,
   toolFree = false,
+  webOnly = false,
   isolateMtplxOpenCode = false,
   captureClaudeOutputLimit = false,
 }, onProactiveFallback) {
+  if (webOnly) provider = requireWebOnlyProvider(provider, { allowFallback, toolFree, screenshots });
   if (apiResponseFormat && (allowFallback || provider.type !== PROVIDER_TYPES.API)) {
     throw new Error('A native API response format needs a pinned API provider');
   }
@@ -371,7 +392,7 @@ export async function executeProviderRunOnce({
     }
     return dispatchProviderRun({
       runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
-      prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort: effectiveEffort, toolFree, allowFallback,
+      prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort: effectiveEffort, toolFree, webOnly, allowFallback,
       maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, allowExtendedAbsoluteTimeout, stallTimeoutMs: effectiveStallTimeout, onRunReady, source, reportFailure, persistContent,
       apiResponseFormat: proactivelySwapped ? undefined : apiResponseFormat,
     }).finally(() => ollamaRun?.release());
@@ -380,7 +401,7 @@ export async function executeProviderRunOnce({
 
 function dispatchProviderRun({
   runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
-  prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort, toolFree, allowFallback,
+  prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort, toolFree, webOnly, allowFallback,
   maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, allowExtendedAbsoluteTimeout, stallTimeoutMs = 0, onRunReady, source, reportFailure, persistContent, apiResponseFormat,
 }) {
   return new Promise((resolve, reject) => {
@@ -515,6 +536,7 @@ function dispatchProviderRun({
         runId, provider: providerForRun, prompt, workspacePath: effectiveCwd, screenshots,
         onData, onComplete, timeout: effectiveTimeout, stallTimeoutMs: effectiveTimeout > 0 ? 0 : stallTimeoutMs, toolFree, reportFailure,
         ...(toolFree && !allowFallback && maxTokens != null ? { maxTokens } : {}),
+        ...(webOnly ? { webOnly } : {}),
         ...(isolateMtplxOpenCode ? { isolateMtplxOpenCode } : {}),
         ...(captureClaudeOutputLimit && toolFree && !allowFallback ? { captureClaudeOutputLimit } : {}),
         ...(admitDispatch ? { beforeExecute: admitDispatch } : {}),

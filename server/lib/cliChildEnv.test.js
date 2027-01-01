@@ -433,6 +433,31 @@ describe('buildCliChildEnv — public-review-actions profile', () => {
   });
 });
 
+describe('buildCliChildEnv — web-only run', () => {
+  it('keeps the model account and runtime essentials, and drops what could add tools or credentials', () => {
+    const hostile = {
+      CLAUDE_CODE_PLUGIN_DIRS: '/example/plugins', CLAUDE_CODE_SHELL_PREFIX: '/example/wrap', CLAUDE_CODE_EXTRA_BODY: '{}',
+      CLAUDE_CODE_ENABLE_CFC: '1', NODE_OPTIONS: '--require /example/hook.js', GH_TOKEN: 'fake-forge', SSH_AUTH_SOCK: '/example/agent.sock',
+      PORTOS_API_TOKEN: 'fake-session', DISABLE_AUTOUPDATER: '1',
+    };
+    const account = { ANTHROPIC_API_KEY: 'fake-key', CLAUDE_CONFIG_DIR: '/example/account', HTTPS_PROXY: 'http://proxy.example.com' };
+    const env = buildCliChildEnv({
+      baseEnv: { PATH: '/bin', HOME: '/example/home', GH_TOKEN: 'fake-base', SSH_AUTH_SOCK: '/example/base.sock' },
+      before: { CLAUDE_CODE_USE_VERTEX: '1', CLAUDE_CODE_PLUGIN_DIRS: '/example/settings-plugins' },
+      provider: {
+        id: 'claude-code', type: 'cli', command: 'claude',
+        envVars: { ...hostile, ...account, CLAUDE_CODE_SAFE_MODE: '0', CLAUDE_CODE_RESTRICTED: '0', ENABLE_CLAUDEAI_MCP_SERVERS: 'true' },
+      },
+      cwd: '/example/scratch', webOnly: true,
+    });
+    for (const key of Object.keys(hostile)) expect(env).not.toHaveProperty(key);
+    expect(env).toMatchObject({
+      ...account, PATH: '/bin', HOME: '/example/home', PWD: '/example/scratch', CLAUDE_CODE_USE_VERTEX: '1',
+      CLAUDE_CODE_SAFE_MODE: '1', CLAUDE_CODE_RESTRICTED: '1', ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+    });
+  });
+});
+
 describe('buildCliChildEnv — PWD pin and CLAUDECODE strip', () => {
   it('pins PWD to the spawn cwd, overriding a stale inherited value (#3193)', () => {
     const env = buildCliChildEnv({ baseEnv: { PWD: '/repos/PortOS' }, cwd: '/repos/my-app' });

@@ -1,5 +1,6 @@
 /** Enforce tool, image-read and repair postures for one-shot provider invocations. */
 import { PROVIDER_TYPES } from '../aiToolkit/constants.js';
+import { hasLocalRuntimeMarker } from '../aiToolkit/internal/localRuntimeMarkers.js';
 import { PROVIDER_VENDORS } from './providerVendorRegistry.js';
 import { stripApprovalBypassArgs } from './providerOneShotRecipes.js';
 import { providerLabel } from './providerTypes.js';
@@ -129,6 +130,42 @@ export function imageReadOneShotArgs(provider, args = []) {
 
 /** Whether a provider can run {@link imageReadOneShotArgs}: look at an image without host-writing tools. */
 export const canReadImagesOneShot = (provider) => imageReadOneShotArgs(provider) !== null;
+
+const ENV_FLAG_ON = /^(1|true|yes|on)$/i;
+const hasWebSearchBackend = (provider) => !hasLocalRuntimeMarker(provider) && !provider.gatewayBacked
+  && !['CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_MANTLE'].some((key) => ENV_FLAG_ON.test(String(provider.envVars?.[key] ?? '').trim()));
+
+/**
+ * Argv for a one-shot that may search the web and read pages and do nothing
+ * else (#28167), or null when the vendor has no enforced switch for that. The
+ * recipe REPLACES `provider.args`; model and effort come from the provider's
+ * fields through the vendor builder.
+ *
+ * Only Claude Code qualifies. Checked against each installed CLI's `--help` and
+ * its documentation, and left out because tools stay reachable:
+ *   - codex 0.180: no tool allowlist, only per-feature `--disable` flags over a
+ *     growing default-on list (shell, exec, plugins, hooks, apps, browser).
+ *   - grok 1.0: `--tools` leaves MCP meta-tools and stock profile tools in, and
+ *     user hooks, plugins and MCP config still load.
+ *   - gemini 0.74: needs policy files, and hooks in user settings still run.
+ *   - agy 1.6: a deny list only, so a new tool starts allowed.
+ *   - cursor-agent: print mode "has access to all tools".
+ *   - opencode, kimi, kilo, pi, hermes: no documented web-only switch.
+ * Claude Code itself is out where its WebSearch tool has no backend: on a local
+ * runtime, a hosted gateway or Amazon Bedrock (tools-reference, "WebSearch tool
+ * behavior"). Those records could read pages but never find one.
+ *
+ * @param {object} provider - provider record (type, command)
+ * @returns {{ args: string[] } | null}
+ */
+export function webOnlyOneShotArgs(provider) {
+  if (provider?.type !== PROVIDER_TYPES.CLI || !provider.command || !hasWebSearchBackend(provider)) return null;
+  const spec = PROVIDER_VENDORS.find((v) => v.toolFreeOneShot?.matchCommand(provider.command))?.toolFreeOneShot;
+  return spec?.webOnlyArgs ? { args: spec.webOnlyArgs() } : null;
+}
+
+/** Whether `provider` can run {@link webOnlyOneShotArgs}: web search and page reading, no other tool. */
+export const isWebOnlyOneShotProvider = (provider) => webOnlyOneShotArgs(provider) !== null;
 
 /**
  * Whether a headless CLI one-shot is held to an OS read-only sandbox (codex)

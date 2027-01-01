@@ -81,6 +81,11 @@ export const SOFTWARE_SOCKET_CONTRACTS = {
     summary: 'Invalidate automatic software maintenance status after runtime or configuration changes.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  'localLlm:preference-votes:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate the blind Playground vote tally after a vote is saved, undone or cleared.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
   'localLlm:coding-trials:changed': Object.freeze({
     direction: 'server-to-client',
     summary: 'Local coding trial progress and scored fixtures for the operator.',

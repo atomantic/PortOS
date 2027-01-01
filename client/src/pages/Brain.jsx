@@ -21,6 +21,7 @@ const TAB_LOADERS = {
   meditation: () => import('../components/brain/tabs/MeditationTab'),
   ideas: () => import('../components/brain/tabs/IdeasTab'),
   question: () => import('../components/brain/tabs/QuestionTab'),
+  research: () => import('../components/brain/tabs/ResearchTab'),
   feeds: () => import('../components/brain/tabs/FeedsTab'),
   trust: () => import('../components/brain/tabs/TrustTab'),
   notes: () => import('../components/brain/tabs/NotesTab'),
@@ -41,6 +42,7 @@ const MemoryTab = lazyWithReload(TAB_LOADERS.memory);
 const MeditationTab = lazyWithReload(TAB_LOADERS.meditation);
 const IdeasTab = lazyWithReload(TAB_LOADERS.ideas);
 const QuestionTab = lazyWithReload(TAB_LOADERS.question);
+const ResearchTab = lazyWithReload(TAB_LOADERS.research);
 const FeedsTab = lazyWithReload(TAB_LOADERS.feeds);
 const TrustTab = lazyWithReload(TAB_LOADERS.trust);
 const NotesTab = lazyWithReload(TAB_LOADERS.notes);
@@ -54,8 +56,10 @@ const ThreadsTab = lazyWithReload(TAB_LOADERS.threads);
 
 const BRAIN_EVENTS = ['brain:changed'];
 
-export default function Brain() {
-  const activeTab = useValidTab(TABS, 'inbox');
+// `tab` names the tab of a route that has no `:tab` segment (/brain/research/:reportId).
+export default function Brain({ tab }) {
+  const urlTab = useValidTab(TABS, 'inbox');
+  const activeTab = tab ?? urlTab;
   const { isFeatureEnabled } = useInstanceFeatures();
   const navGroups = buildPageNavGroups(TABS, isFeatureEnabled);
   // Start downloading the active tab chunk while summary/settings load.
@@ -112,6 +116,8 @@ export default function Brain() {
         return <BrainGraph />;
       case 'question':
         return <QuestionTab />;
+      case 'research':
+        return <ResearchTab />;
       case 'feeds':
         return <FeedsTab onRefresh={refetch} />;
       case 'trust':

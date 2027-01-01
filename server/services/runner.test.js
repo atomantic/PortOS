@@ -434,6 +434,43 @@ it('confines an untrusted Claude image read while preserving configured authenti
   await flushMicrotasks();
 });
 
+it('starts a web-only run with the fixed argv, a reduced env and its own process group', async () => {
+  const child = makeChild();
+  spawn.mockReturnValueOnce(child);
+  await executeCliRun({ runId: 'web-only', prompt: 'Example question', workspacePath: TEST_WORKSPACE, webOnly: true,
+    provider: { id: 'claude-code', type: 'cli', command: 'claude', args: ['--dangerously-skip-permissions', '--add-dir=/example'], envVars: { GH_TOKEN: 'fake-forge' } } });
+  const [, args, options] = spawn.mock.calls[0];
+  expect(args[args.indexOf('--tools') + 1]).toBe('WebSearch,WebFetch');
+  expect(args).not.toContain('--dangerously-skip-permissions');
+  expect(args).not.toContain('--add-dir=/example');
+  expect(options.env).not.toHaveProperty('GH_TOKEN');
+  expect(options.env.CLAUDE_CODE_SAFE_MODE).toBe('1');
+  expect(options.detached).toBe(process.platform !== 'win32');
+  child.emit('close', 0);
+  await flushMicrotasks();
+});
+
+it.skipIf(process.platform === 'win32')('cancels a web-only run by stopping its whole process group', async () => {
+  const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
+  const child = makeChild();
+  child.pid = 626262;
+  spawn.mockReturnValueOnce(child);
+  const run = executeCliRun({ runId: 'web-only-cancel', prompt: 'Example question', workspacePath: TEST_WORKSPACE, webOnly: true,
+    provider: { id: 'claude-code', type: 'cli', command: 'claude', args: [] } });
+  await vi.waitFor(async () => expect(await runner.stopRun('web-only-cancel')).toBeTruthy());
+  expect(killSpy).toHaveBeenCalledWith(-626262, 'SIGTERM');
+  expect(child.kill).not.toHaveBeenCalled();
+  child.emit('close', null);
+  await run;
+  killSpy.mockRestore();
+});
+
+it('refuses a web-only run on a provider without that mode, and spawns nothing', async () => {
+  await expect(executeCliRun({ runId: 'web-only-refused', prompt: 'Example question', workspacePath: TEST_WORKSPACE, webOnly: true,
+    provider: { id: 'codex', type: 'cli', command: 'codex' } })).rejects.toThrow(/no enforced web-only mode/);
+  expect(spawn).not.toHaveBeenCalled();
+});
+
 it('settles the run record when an image cannot be cleaned, and spawns nothing', async () => {
   const { prepareCliVisionRun } = await import('./visionCli.js');
   prepareCliVisionRun.mockRejectedValueOnce(Object.assign(new Error('Image is missing or unreadable'), { code: 'INVALID_IMAGE' }));

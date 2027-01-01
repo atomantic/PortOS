@@ -384,6 +384,34 @@ describe('resolvePublicUrl', () => {
   });
 });
 
+describe('fetchPublicResponse — POST', () => {
+  const post = (url, options) => fetchPublicResponse(url, { method: 'POST', body: 'a=b', headers: { 'x-example': '1' }, blockPrivate: true, ...options });
+
+  it('sends the method and body once, pinned to the vetted address', async () => {
+    fetchMock.mockResolvedValue(res({ status: 202 }));
+    expect((await post('https://example.com/leave')).status).toBe(202);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://example.com/leave');
+    expect(options).toMatchObject({ method: 'POST', body: 'a=b', headers: { 'x-example': '1' } });
+    options.lookup('rebound.example.com', {}, (_error, address) => expect(address).toBe('93.184.216.34'));
+  });
+
+  it.each([301, 302, 303, 307, 308])('returns a %s redirect instead of sending the write again', async (status) => {
+    fetchMock.mockResolvedValue(res({ ok: false, status, headers: { location: 'https://other.example.com/' } }));
+    expect((await post('https://example.com/leave')).status).toBe(status);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a name that resolves to a private address, and reports a lost reply as null', async () => {
+    lookupMock.mockResolvedValueOnce({ address: '192.168.1.5', family: 4 });
+    await expect(post('https://example.com/leave')).rejects.toMatchObject({ code: 'UNSAFE_URL' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockRejectedValueOnce(new Error('socket hang up'));
+    expect(await post('https://example.com/leave')).toBeNull();
+  });
+});
+
 describe('IP literal canonicalization (#27760)', () => {
   const privateLiterals = [
     '::1', '::', '::0', '0:0:0:0:0:0:0:1', 'fe80::1', 'FE80::1%en0', 'fc00::1', 'fd00:ec2::254',

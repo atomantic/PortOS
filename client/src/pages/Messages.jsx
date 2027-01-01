@@ -1,6 +1,6 @@
 import ListLoadError from '../components/ui/ListLoadError';
 import { useNavigate, useParams } from '../lib/router/index.js';
-import { Mail, RefreshCw, Settings, MessageSquare, Users } from '../components/icons';
+import { Mail, MailX, RefreshCw, Settings, MessageSquare, Users } from '../components/icons';
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { getMessageAccounts } from '../services/apiMessages.js';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -21,16 +21,18 @@ const TAB_LOADERS = {
   inbox: () => import('../components/messages/InboxTab'),
   config: () => import('../components/messages/ConfigTab'),
   drafts: () => import('../components/messages/DraftsTab'),
+  newsletters: () => import('../components/messages/NewslettersTab'),
   sync: () => import('../components/messages/SyncTab'),
   imessage: () => import('../components/messages/IMessageTab'),
   signal: () => import('../components/messages/SignalTab'),
   contacts: () => import('../components/messages/ContactsTab'),
 };
 
-// Each tab is its own chunk so the first view downloads one tab, not all eight.
+// Each tab is its own chunk so the first view downloads one tab, not all of them.
 const InboxTab = lazyWithReload(TAB_LOADERS.inbox);
 const ConfigTab = lazyWithReload(TAB_LOADERS.config);
 const DraftsTab = lazyWithReload(TAB_LOADERS.drafts);
+const NewslettersTab = lazyWithReload(TAB_LOADERS.newsletters);
 const SyncTab = lazyWithReload(TAB_LOADERS.sync);
 const IMessageTab = lazyWithReload(TAB_LOADERS.imessage);
 const SignalTab = lazyWithReload(TAB_LOADERS.signal);
@@ -50,6 +52,7 @@ const ContactsTab = lazyWithReload(TAB_LOADERS.contacts);
 const TAB_PRESENTATION = {
   inbox: { icon: Mail, needsAccounts: true },
   drafts: { icon: Mail, needsAccounts: true },
+  newsletters: { icon: MailX },
   imessage: { icon: MessageSquare, fullBleed: true, recordParam: true },
   signal: { icon: MessageSquare },
   contacts: { icon: Users },
@@ -144,6 +147,8 @@ export default function Messages() {
         return <DraftsTab accounts={accountList} />;
       case 'sync':
         return <SyncTab accounts={accountList} onRefresh={fetchAccounts} accountsUnavailable={accountsUnavailable} />;
+      case 'newsletters':
+        return <NewslettersTab />;
       case 'imessage':
         return <IMessageTab />;
       case 'signal':

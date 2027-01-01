@@ -3,6 +3,7 @@ import { useNavigate } from '../../lib/router/index.js';
 import { Brain, Code2 } from '../icons';
 import PageSkeleton from '../ui/PageSkeleton';
 import TabPills, { TabPanel } from '../ui/TabPills';
+import PreferenceVotes from '../localLlm/PreferenceVotes';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 
 const GeneralComparison = lazyWithReload(() => import('./ModelComparison'));
@@ -23,5 +24,6 @@ export default function ModelComparisonWorkspace({ view }) {
         {active === 'coding' ? <CodingBenchmarkComparison /> : <GeneralComparison />}
       </Suspense>
     </TabPanel>
+    <div className="px-3 pb-3 md:px-5 md:pb-5"><PreferenceVotes /></div>
   </div>;
 }

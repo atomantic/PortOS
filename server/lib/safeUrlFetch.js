@@ -190,9 +190,9 @@ export function buildPinnedLookup(address, family) {
   };
 }
 
-function pinnedFetch(url, resolved, headers, timeoutMs, signal) {
+function pinnedFetch(url, resolved, { headers, method, body }, timeoutMs, signal) {
   const lookup = resolved.address ? buildPinnedLookup(resolved.address, resolved.family) : undefined;
-  return pinnedHttpRequest(url, { headers, lookup, signal }, timeoutMs).catch(() => null);
+  return pinnedHttpRequest(url, { headers, lookup, signal, method, body }, timeoutMs).catch(() => null);
 }
 
 function discardBody(res) {
@@ -222,15 +222,17 @@ export async function assertPublicHttpUrl(target, { blockPrivate = false } = {})
 // want that); `throwOnUnsafe: false` makes it fail closed to null instead — for
 // callers (RSS feeds) whose own contract is a friendly "couldn't fetch" result
 // rather than a bubbled error.
-async function fetchGuarded(url, { timeoutMs = DEFAULT_TIMEOUT_MS, headers, blockPrivate = false, throwOnUnsafe = true, signal, dispatchRequest = start => start() } = {}) {
+// A `method` other than GET sends one request and no more: its redirect is returned
+// to the caller, because following it would send the write to an address nobody chose.
+async function fetchGuarded(url, { timeoutMs = DEFAULT_TIMEOUT_MS, headers, method = 'GET', body, blockPrivate = false, throwOnUnsafe = true, signal, dispatchRequest = start => start() } = {}) {
   signal?.throwIfAborted();
   const first = await awaitWithAbort(resolvePublicHttpUrl(url, { blockPrivate }), signal);
   if (!first.safe) {
     if (throwOnUnsafe) throwUnsafeUrl();
     return null;
   }
-  const res = await dispatchRequest(() => pinnedFetch(url, first, headers, timeoutMs, signal));
-  if (res && res.status >= 300 && res.status < 400) {
+  const res = await dispatchRequest(() => pinnedFetch(url, first, { headers, method, body }, timeoutMs, signal));
+  if (method === 'GET' && res && res.status >= 300 && res.status < 400) {
     const location = res.headers.get('location');
     await discardBody(res);
     if (!location) return null;
@@ -241,7 +243,7 @@ async function fetchGuarded(url, { timeoutMs = DEFAULT_TIMEOUT_MS, headers, bloc
     try { redirectUrl = new URL(location, url).href; } catch { return null; }
     const hop = await awaitWithAbort(resolvePublicHttpUrl(redirectUrl, { blockPrivate }), signal);
     if (!hop.safe) return null;
-    const next = await dispatchRequest(() => pinnedFetch(redirectUrl, hop, headers, timeoutMs, signal));
+    const next = await dispatchRequest(() => pinnedFetch(redirectUrl, hop, { headers }, timeoutMs, signal));
     // A second Fetch redirect used to reject via redirect: 'error'.
     if (next && [301, 302, 303, 307, 308].includes(next.status)) {
       await discardBody(next);
@@ -272,7 +274,7 @@ export async function resolvePublicUrl(url, {
     const resolved = await resolvePublicHttpUrl(target.href, { blockPrivate });
     const remainingMs = deadline - Date.now();
     if (!resolved.safe || remainingMs <= 0) return null;
-    const res = await pinnedFetch(target.href, resolved, headers, remainingMs);
+    const res = await pinnedFetch(target.href, resolved, { headers }, remainingMs);
     if (!res) return null;
     // Headers are all we need; do not download a Pinterest page (or retain a
     // redirect response's socket) just to learn its destination.
@@ -336,9 +338,11 @@ export async function readBodyCapped(res, maxBytes) {
  * status (3xx without a followable Location excluded) so callers that classify
  * on status (privacy scan) keep it. Returns null on a network error or a
  * blocked/invalid redirect. The caller owns reading the body.
+ * `method: 'POST'` with a `body` sends once, never follows a redirect (the 3xx
+ * response is returned), and a null result means the outcome is unknown.
  */
-export async function fetchPublicResponse(url, { timeoutMs, headers, blockPrivate = false, throwOnUnsafe = true, signal, dispatchRequest } = {}) {
-  const result = await fetchGuarded(url, { timeoutMs, headers, blockPrivate, throwOnUnsafe, signal, dispatchRequest });
+export async function fetchPublicResponse(url, { timeoutMs, headers, method, body, blockPrivate = false, throwOnUnsafe = true, signal, dispatchRequest } = {}) {
+  const result = await fetchGuarded(url, { timeoutMs, headers, method, body, blockPrivate, throwOnUnsafe, signal, dispatchRequest });
   return result?.response ?? null;
 }
 

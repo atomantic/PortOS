@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Download, FolderOpen, Monitor, Trash2 } from '../icons';
+import { ChevronDown, ChevronRight, Download, Eye, FolderOpen, Monitor, Trash2 } from '../icons';
+import { Link } from '../../lib/router/index.js';
 import { browserDownloadUrl } from '../../services/apiSystem.js';
 import { formatBytes, formatCount, formatDateTime } from '../../lib/formatters';
 import { focusGroup } from '../../lib/a11yKeyboard';
@@ -51,9 +52,19 @@ export function BrowserPagesSection({ status, isConnected, showPages, setShowPag
                         {page.url}
                       </div>
                     </div>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-port-border text-gray-400 shrink-0">
-                      {page.type}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-port-border text-port-text-muted">
+                        {page.type}
+                      </span>
+                      <Link
+                        to={`/browser/live/${encodeURIComponent(page.id)}`}
+                        aria-label={`View ${page.title} live`}
+                        className="port-btn port-btn-secondary gap-1.5"
+                      >
+                        <Eye size={14} aria-hidden="true" />
+                        View
+                      </Link>
+                    </div>
                   </div>
                 </div>
               ))}

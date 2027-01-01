@@ -1,0 +1,19 @@
+/** Limits, depths and states of a web research question, shared by the server and the Brain page. */
+
+export const RESEARCH_QUESTION_MAX_CHARS = 4000;
+
+/** What a depth gives the agent: its time limit, and the number of lookups PortOS advises (not enforced). */
+export const RESEARCH_DEPTHS = Object.freeze({
+  quick: Object.freeze({ label: 'Quick', minutes: 8, lookups: 10 }),
+  thorough: Object.freeze({ label: 'Thorough', minutes: 30, lookups: 40 }),
+});
+export const RESEARCH_DEPTH_IDS = Object.freeze(Object.keys(RESEARCH_DEPTHS));
+
+/** Runs at the same time on this machine. */
+export const RESEARCH_MAX_ACTIVE = 2;
+
+/**
+ * `partial` is an answer whose format could not be read: its raw text is kept and it has no
+ * sources. `interrupted` is a run a restart ended; it is never started again on its own.
+ */
+export const RESEARCH_STATUSES = Object.freeze(['running', 'complete', 'partial', 'failed', 'cancelled', 'interrupted']);

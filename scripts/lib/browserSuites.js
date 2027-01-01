@@ -18,6 +18,7 @@ const BROWSER_SUITE_OWNERS = {
   'server/services/federatedMedia/sourceAudio.browser.test.js': 1,
   'server/services/film/codePage.browser.test.js': 6,
   'server/services/browserVaultFill.browser.test.js': 4,
+  'server/services/browser/liveView.browser.test.js': 4,
   'server/services/stitchBrowser/browser.browser.test.js': 2,
   'server/services/greyboxRender.browser.test.js': 2,
   'server/services/htmlComposition/index.test.js': 7,

@@ -27,6 +27,16 @@ export const MESSAGE_TOKEN_PROVIDERS = ['outlook', 'teams'];
 export const messageSyncBodySchema = z.object({ mode: z.enum(['unread', 'full']).optional() });
 export const messageFetchFullBodySchema = z.object({ force: z.boolean().default(false) });
 export const messageActionBodySchema = z.object({ action: z.enum(['archive', 'delete']) });
+export const newsletterScanSchema = z.object({ accountId: z.string().guid() });
+const newsletterListSchema = z.object({ accountId: z.string().guid(), listKey: z.string().min(1).max(600) });
+export const newsletterUnsubscribeSchema = newsletterListSchema.extend({
+  messageId: z.string().min(1).max(200),
+  previousRequestId: z.string().guid().nullish(),
+});
+export const newsletterClearSchema = newsletterListSchema.extend({
+  action: z.enum(['archive', 'trash']),
+  messageIds: z.array(z.string().min(1).max(200)).min(1).max(10_000),
+});
 export const messageTokenProviderBodySchema = z.object({ provider: z.enum(MESSAGE_TOKEN_PROVIDERS).optional() });
 
 const slackAppProfileSchema = z.string().trim().regex(/^[a-zA-Z0-9_-]{1,40}$/);

@@ -13,6 +13,7 @@ import { startReferenceWatchCompletionListener } from '../cos/referenceWatchComp
 import { startSeriesAutopilotScheduler } from '../seriesAutopilotScheduler.js';
 import { startCommissionScheduler } from '../creativeCommissions/scheduler.js';
 import { failInterruptedSketches, takeMediaRating } from '../creativeSketches/store.js';
+import { settleInterruptedResearch } from '../research/runs.js';
 import { onMediaRating } from '../mediaAnnotations.js';
 import { startEidoverseControllerSupervisor } from '../eidoverse/eidoverseControllerRuntime.js';
 import { startImessageScheduler } from '../imessageScheduler.js';
@@ -140,6 +141,8 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   });
   onMediaRating(takeMediaRating);
   failInterruptedSketches().catch(err => logBootstrapFailure('❌ Interrupted sketches could not be settled', err));
+  // A database write only: an interrupted research run is never started again.
+  settleInterruptedResearch().catch(err => logBootstrapFailure('❌ Interrupted research could not be settled', err));
   // Executable Eidoverse world controllers (#7456) — arm the supervisor only
   // when this install has at least one ARMED controller, so a world nobody has
   // built in registers nothing and logs nothing. Boot arms a timer and nothing

@@ -290,6 +290,45 @@ export function buildPublicReviewActionsCliEnv(env = {}) {
   return result;
 }
 
+// A web-only run reads untrusted pages (#28167), so its env is an allowlist:
+// runtime essentials, the model account and its routing, proxy and CA settings.
+// Everything else a provider saved is dropped, such as `CLAUDE_CODE_PLUGIN_DIRS`,
+// `CLAUDE_CODE_EXTRA_BODY`, `CLAUDE_CODE_SHELL_PREFIX`, `NODE_OPTIONS` or a forge
+// token, because those add tools, run code or carry a credential it cannot need.
+const WEB_ONLY_ENV_KEYS = new Set([
+  'PATH', 'Path', 'HOME', 'USER', 'LOGNAME', 'PWD', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LANGUAGE', 'TERM', 'TZ',
+  'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME',
+  'SystemRoot', 'SystemDrive', 'ComSpec', 'PATHEXT', 'USERPROFILE', 'APPDATA',
+  'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'HOMEDRIVE', 'HOMEPATH',
+  'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
+  'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS',
+  'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_REFRESH_TOKEN', 'CLAUDE_CODE_OAUTH_SCOPES',
+  'CLAUDE_CODE_CERT_STORE', 'CLAUDE_CODE_CLIENT_CERT', 'CLAUDE_CODE_CLIENT_KEY', 'CLAUDE_CODE_CLIENT_KEY_PASSPHRASE',
+  'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_VERTEX',
+  'CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH', 'CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH', 'CLAUDE_CODE_SKIP_BEDROCK_AUTH',
+  'CLAUDE_CODE_SKIP_FOUNDRY_AUTH', 'CLAUDE_CODE_SKIP_MANTLE_AUTH', 'CLAUDE_CODE_SKIP_VERTEX_AUTH',
+  'CLAUDE_CODE_MAX_OUTPUT_TOKENS', 'CLAUDE_CODE_MAX_CONTEXT_TOKENS',
+  'AWS_REGION', 'AWS_DEFAULT_REGION', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN',
+  'AWS_BEARER_TOKEN_BEDROCK', 'AWS_PROFILE', 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE',
+  'AWS_ROLE_ARN', 'AWS_ROLE_SESSION_NAME', 'AWS_WEB_IDENTITY_TOKEN_FILE',
+  'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT', 'CLOUD_ML_REGION',
+]);
+// Keys, endpoints and model aliases of the Claude account itself.
+const WEB_ONLY_ENV_PREFIXES = ['ANTHROPIC_', 'LC_'];
+
+/** The env half of the web-only posture (`webOnlyOneShotArgs` is the argv half). */
+function buildWebOnlyCliEnv(env = {}) {
+  return {
+    ...Object.fromEntries(Object.entries(env).filter(([key, value]) => value != null
+      && (WEB_ONLY_ENV_KEYS.has(key) || WEB_ONLY_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))))),
+    CLAUDE_CODE_RESTRICTED: '1',
+    CLAUDE_CODE_SAFE_MODE: '1',
+    // Connectors of a claude.ai sign-in arrive from the account, not from a config file.
+    ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+  };
+}
+
 /**
  * Compose the complete environment an AI-CLI child process is spawned with.
  *
@@ -310,6 +349,7 @@ export function buildPublicReviewActionsCliEnv(env = {}) {
  * @param {object|null} [options.extra] - see `composeProviderEnv`.
  * @param {object|null} [options.bootstrapEnv] - Explicit credential-command output; only recognized auth keys pass, in ordinary runs or an opted-in no-tool review.
  * @param {boolean} [options.toolFree=false] - see `composeProviderEnv`.
+ * @param {boolean} [options.webOnly=false] - keep only what `buildWebOnlyCliEnv` allows.
  * @param {number} [options.splashClaudeMaxTokens] - output allowance for a managed Splash Claude launch.
  * @param {string} [options.openCodeIsolationDir] - private per-run directory for the restricted MTPLX OpenCode recipe.
  * @param {boolean} [options.guard=false] - prepend the pm2 guard shim onto the
@@ -328,6 +368,7 @@ export function buildCliChildEnv({
   bootstrapEnv = null,
   safetyProfile = null,
   toolFree = false,
+  webOnly = false,
   splashClaudeMaxTokens,
   openCodeIsolationDir,
   openCodeNpmCache,
@@ -338,7 +379,9 @@ export function buildCliChildEnv({
     cwd,
   ), join(resolve(cwd || process.cwd()), '.cache'));
 
-  const env = isPublicReviewNoToolProfile(safetyProfile)
+  const env = webOnly
+    ? buildWebOnlyCliEnv(composed)
+    : isPublicReviewNoToolProfile(safetyProfile)
     ? buildPublicReviewCliEnv(composed)
     : isPublicReviewRestrictedProfile(safetyProfile)
       ? buildPublicReviewActionsCliEnv(composed)

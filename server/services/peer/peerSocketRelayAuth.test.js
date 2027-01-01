@@ -53,6 +53,14 @@ vi.mock('../generatedPreview/sessions.js', () => ({
   closeGeneratedPreviewsForSocket: previewSessions.closeForSocket,
 }));
 
+// The live view itself runs; only the browser behind it is a stand-in.
+const liveTab = vi.hoisted(() => ({ listeners: new Map(), close: vi.fn(), open: vi.fn(), send: vi.fn(async () => ({})) }));
+vi.mock('../browser/cdpClient.js', async () => ({
+  ...(await vi.importActual('../browser/cdpClient.js')),
+  listCdpPages: async () => [{ id: 'TAB1', type: 'page', url: 'https://example.com/', title: 'Example' }],
+  openCdpSession: liveTab.open,
+}));
+
 const PEER_ID = 'peer-example-instance';
 const PAIR_SECRET = 'p'.repeat(40);
 const instanceRegistry = vi.hoisted(() => ({ data: { self: null, peers: [] } }));
@@ -129,6 +137,7 @@ const startServer = async (engineOptions = {}, app) => {
   const { socketAuthGate } = await stage('import authGate.js', import('../authGate.js'));
   const { __testing } = await stage('import socket.js', import('../socket.js'));
   const { registerModelObservationSocket } = await import('../modelObservation.js');
+  const { registerBrowserLiveHandlers } = await import('../browser/liveView.js');
   httpServer = createServer(app);
   ioServer = new Server(httpServer, engineOptions);
   ioServer.engine.on('connection_error', (error) => {
@@ -154,6 +163,7 @@ const startServer = async (engineOptions = {}, app) => {
     __testing.registerAuthHandlers(socket, ioServer);
     __testing.registerSubscriptionHandlers(socket, ioServer);
     registerModelObservationSocket(socket);
+    registerBrowserLiveHandlers(socket);
     // Stand-in for a host-control-shaped event (server/sockets/shell.js);
     // never actually reached by a peer-authenticated socket once the auth
     // middleware above disconnects it first.
@@ -691,6 +701,89 @@ describe('host-control socket events need operator authority (#8708)', () => {
     client.emit('generated-preview:open', {});
     expect(await previewed).toEqual({ action: 'open' });
     expect(reached).toEqual([['shell:start', undefined], ['generated-preview:open']]);
+  });
+
+  describe('live browser view', () => {
+    const viewId = '33333333-3333-4333-8333-333333333333';
+    const sendFrame = () => liveTab.listeners.get('Page.screencastFrame')({ data: 'QUJD', sessionId: 1 });
+    const openLive = async (headers) => {
+      const client = connectClient(headers);
+      await waitFor(client, 'connect');
+      const attached = waitFor(client, 'browser-live:state');
+      client.emit('browser-live:open', { viewId, targetId: 'TAB1' });
+      await attached;
+      const frame = waitFor(client, 'browser-live:frame');
+      sendFrame();
+      expect(await frame).toMatchObject({ viewId, data: 'QUJD' });
+      return client;
+    };
+
+    beforeEach(() => {
+      liveTab.listeners.clear();
+      liveTab.close.mockReset();
+      liveTab.send.mockClear();
+      liveTab.open.mockReset().mockImplementation(async () => ({
+        send: liveTab.send, on: (method, fn) => liveTab.listeners.set(method, fn), onClose: () => {}, close: liveTab.close,
+      }));
+    });
+
+    it('auth off: a remote caller is refused and never reaches the browser; a local one gets frames', async () => {
+      await startServer();
+      const remote = connectClient(REMOTE_VIA_DEV_PROXY);
+      await waitFor(remote, 'connect');
+      const refused = waitFor(remote, 'browser-live:error');
+      remote.emit('browser-live:open', { viewId, targetId: 'TAB1' });
+      expect(await refused).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN', viewId });
+      expect(liveTab.open).not.toHaveBeenCalled();
+      await openLive({});
+    });
+
+    it('auth on: a Basic-authenticated relay is disconnected before it reaches the browser', async () => {
+      await setInstancePassword();
+      await startServer();
+      const client = connectClient({ Authorization: `Basic ${Buffer.from(':instance-secret').toString('base64')}` });
+      await waitFor(client, 'connect');
+      const disconnected = waitFor(client, 'disconnect');
+      client.emit('browser-live:open', { viewId, targetId: 'TAB1' });
+      await disconnected;
+      expect(liveTab.open).not.toHaveBeenCalled();
+    });
+
+    it('auth on: revoking the session ends the open view', async () => {
+      const auth = await stage('import auth.js', import('../auth.js'));
+      const { token } = await stage('set instance password', auth.setPassword({ newPassword: 'instance-secret' }));
+      await startServer();
+      const { __testing } = await import('../socket.js');
+      __testing.registerAuthRevocationHandler(ioServer);
+      const client = await openLive({ cookie: `portos_auth=${token}`, ...REMOTE_VIA_DEV_PROXY });
+      const disconnected = waitFor(client, 'disconnect');
+      await auth.revokeAllSessions();
+      await disconnected;
+      expect(liveTab.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('auth on: a session that stopped being valid gets no further frame, without sending an event itself', async () => {
+      const auth = await stage('import auth.js', import('../auth.js'));
+      const { token } = await stage('set instance password', auth.setPassword({ newPassword: 'instance-secret' }));
+      await startServer();
+      const client = await openLive({ cookie: `portos_auth=${token}` });
+      // The next frame proves the first one was acknowledged, so nothing else holds back the one after it.
+      const second = waitFor(client, 'browser-live:frame');
+      sendFrame();
+      client.emit('browser-live:ack', { viewId, seq: 1 });
+      await second;
+      client.emit('browser-live:ack', { viewId, seq: 2 });
+      await vi.waitFor(() => expect(liveTab.send.mock.calls.filter(([method]) => method === 'Page.screencastFrameAck')).toHaveLength(2));
+      const frames = vi.fn();
+      client.on('browser-live:frame', frames);
+      // No revocation handler is wired here, so the session goes invalid as silently as an expiry.
+      await auth.revokeSession(token);
+      const closed = waitFor(client, 'browser-live:closed');
+      sendFrame();
+      expect(await closed).toEqual({ viewId, reason: 'forbidden' });
+      expect(frames).not.toHaveBeenCalled();
+      expect(liveTab.close).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('preserves detection for local callers and authenticated remote operators', async () => {
