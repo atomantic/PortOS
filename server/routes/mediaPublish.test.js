@@ -6,7 +6,7 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 import { timelineCutHash } from '../lib/video/timelineRenders.js';
 
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('media-publish-') }));
-const state = vi.hoisted(() => ({ records: new Map(), history: [], timelines: [], platforms: {}, corruptSettings: false, emit: vi.fn() }));
+const state = vi.hoisted(() => ({ records: new Map(), history: [], currentHistory: null, timelines: [], platforms: {}, corruptSettings: false, emit: vi.fn() }));
 vi.mock('../lib/db.js', async original => {
   const query = async (sql, [id, json] = []) => {
     if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
@@ -27,7 +27,7 @@ vi.mock('../services/settings.js', async original => ({
 }));
 vi.mock('../services/videoGen/history.js', async original => ({
   ...await original(), readHistorySnapshot: async () => state.history,
-  getHistoryItem: async id => state.history.find(item => item.id === id),
+  getHistoryItem: async id => (state.currentHistory ?? state.history).find(item => item.id === id),
 }));
 vi.mock('../services/videoTimeline/local.js', async original => ({
   ...await original(), listProjects: async () => state.timelines, getProject: async id => state.timelines.find(t => t.id === id),
@@ -61,6 +61,7 @@ beforeEach(async () => {
   state.platforms = {};
   state.corruptSettings = false;
   state.history = [{ ...master }];
+  state.currentHistory = null;
   state.timelines = [{ ...cut }];
   state.emit.mockClear();
   await mkdir(PATHS.videos, { recursive: true });
@@ -196,6 +197,30 @@ describe('publishing a Film or Timeline render', () => {
     expect(await previous()).toMatchObject({ total: 1, items: [{ id: 'mp-original', thumbnail: 'old-render.jpg' }] });
     state.history[0].filename = 'replacement.mp4';
     expect(await previous()).toMatchObject({ total: 1, items: [{ id: 'mp-original', thumbnail: null, unavailable: true }] });
+  });
+
+  it.each([false, true])('withholds a stale history preview while retaining saved receipts (orphan: %s)', async orphan => {
+    state.history[0].thumbnail = 'old-render.jpg';
+    await request(app).patch(copy).send({ x: { hook: 'Draft' } });
+    state.records.get('mp-original').publishKit.posts = { youtube: { url: 'https://example.org/video' } };
+    if (orphan) state.timelines = [];
+    await writeFile(join(PATHS.videos, 'replacement.mp4'), 'replacement cut');
+    state.currentHistory = [{ ...master, filename: 'replacement.mp4', thumbnail: 'replacement.jpg' }];
+    expect((await request(app).get(releases)).body.items).toMatchObject([{
+      id: 'mp-original', source: { filename: 'full.mp4' }, unavailable: true,
+      thumbnail: null, renderMedia: null,
+      progress: { posted: [{ target: 'youtube', url: 'https://example.org/video' }] },
+    }]);
+    expect((await request(app).get(releases + '/mp-original')).status).toBe(404);
+  });
+
+  it('uses the latest preview only when the render identity still matches', async () => {
+    state.history[0].thumbnail = 'old-render.jpg';
+    state.history.push({ ...master, thumbnail: 'duplicate.jpg' });
+    state.currentHistory = [{ ...master, thumbnail: 'replacement.jpg' }];
+    expect((await request(app).get(releases)).body.items).toMatchObject([{ id: 'mp-original', thumbnail: 'replacement.jpg', unavailable: false }]);
+    state.currentHistory[0].timelineProjectId = 'other-cut';
+    expect((await request(app).get(releases)).body.items).toMatchObject([{ id: 'mp-original', thumbnail: null, unavailable: true }]);
   });
 
   it('summarizes current included destinations and keeps historical receipts when settings change', async () => {

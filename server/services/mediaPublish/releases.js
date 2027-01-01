@@ -168,6 +168,16 @@ function releaseProgress(row, platforms) {
   return { status, included, posted, done };
 }
 
+// Resolve against the current history too: a reused ID must not validate a
+// stale snapshot's file. Project and filename are part of the release binding.
+async function availablePreview(entry) {
+  const current = (await resolveRenderVideoFile(entry.id))?.entry;
+  if (!current || current.id !== entry.id || current.timelineProjectId !== entry.timelineProjectId || current.filename !== entry.filename) {
+    return { unavailable: true, thumbnail: null, renderMedia: null };
+  }
+  return { unavailable: false, thumbnail: previewThumbnail(current), renderMedia: renderMediaOf(current) };
+}
+
 export async function listReleases({ archived = false, search = '' } = {}) {
   const [timelines, history, { rows }, platforms] = await Promise.all([
     listProjects(), readHistorySnapshot(), query(`SELECT id, data->>'name' AS name, data->'source' AS source, data->>'archivedAt' AS "archivedAt",
@@ -189,17 +199,18 @@ export async function listReleases({ archived = false, search = '' } = {}) {
     const timeline = cuts.get(entry.timelineProjectId);
     if (!entry.timelineProjectId || !entry.id || !entry.filename) continue;
     const id = releaseId(entry);
+    if (seen.has(id)) continue;
     const row = saved.get(id);
     if (!timeline) {
-      if (row && savedFor(row.source, entry)) add({ id, name: row.name, source: orphanedSource(row.source), older: true, started: true, thumbnail: previewThumbnail(entry), renderMedia: renderMediaOf(entry), unavailable: !await resolveRenderVideoFile(entry.id) }, row);
+      if (row && savedFor(row.source, entry)) add({ id, name: row.name, source: orphanedSource(row.source), older: true, started: true, ...await availablePreview(entry) }, row);
       continue;
     }
     const older = earlier.has(timeline.id) || latest.get(timeline.id)?.id !== entry.id || !!lastRenderOf(entry, timeline).lastRender.olderCut;
     if (row && !savedFor(row.source, entry)) continue;
     if (older && !row) continue;
-    const unavailable = !await resolveRenderVideoFile(entry.id);
-    if (!row && timeline.source?.managed && unavailable) continue;
-    add({ id, name: row?.name ?? timeline.name, source: sourceOf(timeline, entry), older, started: !!row, thumbnail: previewThumbnail(entry), renderMedia: renderMediaOf(entry), unavailable }, row);
+    const preview = await availablePreview(entry);
+    if (!row && timeline.source?.managed && preview.unavailable) continue;
+    add({ id, name: row?.name ?? timeline.name, source: sourceOf(timeline, entry), older, started: !!row, ...preview }, row);
   }
   // Keep saved releases reachable under their stored source, even if history was retired
   // or its current entry no longer matches the immutable release binding.
