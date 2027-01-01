@@ -948,6 +948,110 @@ describe('submitPractice', () => {
     expect(trainingWrite[1].entries.at(-1)).not.toHaveProperty('total');
   });
 
+  it('scores speed-run as retrieval, updating chunk/element mastery, overallPct, schedule, and stored training run', async () => {
+    const saveRunSpy = vi.spyOn(postRunStore, 'saveStoredTrainingRun');
+    try {
+      const result = await submitPractice('elements-song', {
+        mode: 'speed-run',
+        chunkId: null,
+        results: [
+          { chunkId: 'verse-1', correct: true, expected: 'There is antimony', answered: 'There is antimony', elements: ['Sb'] },
+          { chunkId: 'verse-1', correct: true, expected: 'Antimony again', answered: 'Antimony again', elements: ['Sb'] },
+          { chunkId: 'verse-1', correct: true, expected: 'Antimony and arsenic', answered: 'Antimony and arsenic', elements: ['Sb', 'As'] },
+        ],
+        totalMs: 9500,
+      });
+
+      expect(result).toBeTruthy();
+      expect(result.mastery.chunks['verse-1']).toMatchObject({
+        correct: 3,
+        attempts: 3,
+        recent: [1, 1, 1],
+      });
+      expect(result.mastery.elements.Sb).toMatchObject({ correct: 3, attempts: 3 });
+      expect(result.mastery.elements.As).toMatchObject({ correct: 1, attempts: 1 });
+      expect(result.mastery.overallPct).toBeGreaterThan(0);
+      expect(result.schedule.intervalDays).toBeGreaterThan(0);
+      expect(result.schedule.lastReviewed).toEqual(expect.any(String));
+
+      expect(saveRunSpy).toHaveBeenCalledTimes(1);
+      const savedRun = saveRunSpy.mock.calls[0][0];
+      expect(savedRun.attempts[0]).toMatchObject({
+        module: 'memory',
+        drillType: 'speed-run',
+        correct: true,
+        score: 100,
+        latencyMs: 9500,
+        completion: 1,
+        hintUsed: false,
+      });
+      expect(savedRun.attempts[0].data).toMatchObject({
+        mode: 'speed-run',
+        correct: 3,
+        total: 3,
+        totalMs: 9500,
+      });
+      expect(JSON.stringify(savedRun.attempts[0].data)).not.toContain('There is antimony');
+    } finally {
+      saveRunSpy.mockRestore();
+    }
+  });
+
+  it('records a real recall check during a due spot check on speed-run without stamping studiedWhileDueAt', async () => {
+    const dueItem = {
+      id: 'due-speed-poem',
+      title: 'Due Speed Poem',
+      type: 'poem',
+      builtin: false,
+      content: {
+        lines: [{ text: 'First line' }, { text: 'Second line' }],
+        chunks: [{ id: 'verse-1', label: 'Verse 1', lineRange: [0, 1] }],
+      },
+      mastery: {
+        overallPct: 100,
+        chunks: {
+          'verse-1': {
+            correct: 3,
+            attempts: 3,
+            recent: [1, 1, 1],
+            masteredAt: '2026-06-01T00:00:00.000Z',
+            lastPracticed: '2026-06-01T00:00:00.000Z',
+          },
+        },
+        elements: {},
+        retention: {
+          status: 'mastered',
+          masteredAt: '2026-06-01T00:00:00.000Z',
+          spotCheckAt: '2026-06-15T00:00:00.000Z',
+          spotCheckCompletedAt: null,
+          lapsedAt: null,
+        },
+      },
+      schedule: { ease: 2.5, intervalDays: 30, nextReview: '2026-06-15T00:00:00.000Z', lastReviewed: '2026-06-01T00:00:00.000Z' },
+    };
+
+    readJSONFile.mockReset();
+    readJSONFile
+      .mockResolvedValueOnce({ items: [dueItem] })
+      .mockResolvedValueOnce({ entries: [] });
+
+    const result = await submitPractice('due-speed-poem', {
+      mode: 'speed-run',
+      chunkId: null,
+      results: [
+        { chunkId: 'verse-1', correct: true, expected: 'First line', answered: 'First line' },
+        { chunkId: 'verse-1', correct: true, expected: 'Second line', answered: 'Second line' },
+      ],
+      totalMs: 4200,
+    });
+
+    expect(result).toBeTruthy();
+    expect(result.mastery.retention.studiedWhileDueAt).toBeUndefined();
+    expect(result.mastery.retention.spotCheckCompletedAt).toEqual(expect.any(String));
+    expect(result.mastery.recallChecks).toHaveLength(1);
+    expect(result.mastery.recallChecks[0]).toMatchObject({ correct: 2, total: 2 });
+  });
+
   it('stamps the training-log entry date in the user local timezone (issue #2681)', async () => {
     // 2026-07-16T05:00Z = 2026-07-15 22:00 PDT — UTC day July 16, LA day July 15.
     // The logged practice must key off the local day so it counts toward today's

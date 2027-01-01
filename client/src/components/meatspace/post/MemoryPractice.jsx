@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { ChevronLeft, Check, X, SkipForward, RotateCcw, Target, ChevronDown, ShieldCheck } from '../../icons';
+import { ChevronLeft, Check, SkipForward, RotateCcw, Target, ChevronDown, ShieldCheck, Timer } from '../../icons';
 import {
   submitMemoryPractice,
   getChunkMastery,
@@ -198,6 +198,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   const [showResult, setShowResult] = useState(null); // null | 'correct' | 'wrong'
   const [done, setDone] = useState(false);
   const [startTime] = useState(Date.now());
+  const [elapsedMs, setElapsedMs] = useState(0);
   const inputRef = useRef(null);
   const verdictRef = useRef(null);
   const spacedSavesRef = useRef([]);
@@ -268,8 +269,22 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
     if (mode && inputRef.current) inputRef.current.focus();
   }, [mode, currentIdx, spacedLineIdx]);
 
+  useEffect(() => {
+    if (mode !== 'speed-run' || done) return undefined;
+    // biome-ignore lint/plugin/lint-no-view-interval: Elapsed-time clock tick; no I/O.
+    const tickId = setInterval(() => {
+      setElapsedMs(Date.now() - startTime);
+    }, 1000);
+    return () => clearInterval(tickId);
+  }, [mode, done, startTime]);
+
   // The answer field unmounts on submit; hand focus to the verdict region (a non-button, so the still-down Enter cannot activate Next) and let a second Enter advance.
-  const answerAdvance = { spaced: advanceSpaced, sequence: nextSequenceQuestion, 'fill-blank': nextFillBlank }[mode];
+  const answerAdvance = {
+    spaced: advanceSpaced,
+    sequence: nextSequenceQuestion,
+    'fill-blank': nextFillBlank,
+    'speed-run': nextSpeedRunLine,
+  }[mode];
   const hasAnswerAdvance = Boolean(answerAdvance);
   const answerAdvanceRef = useRef(answerAdvance);
   answerAdvanceRef.current = answerAdvance;
@@ -310,6 +325,8 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
         setHintRevealed(false);
       }
     } else if (mode === 'sequence' && !lines[currentIdx + 1]) {
+      setDone(true);
+    } else if (mode === 'speed-run' && !lines[currentIdx]) {
       setDone(true);
     }
   }, [mode, chunkMastery, chunkMasteryState, spacedChunkIdx, spacedLineIdx, currentIdx, done]);
@@ -692,36 +709,54 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
     );
   }
 
-  // SPEED RUN mode — show all lines, check how many you can recite (reading view, widened)
+  // SPEED RUN mode — timed sequential typed recall of the full sequence with no hints
   if (mode === 'speed-run') {
+    const currentLine = lines[currentIdx];
+
+    if (!currentLine) {
+      // Saved + marked done by the terminal-transition effect.
+      return null;
+    }
+
+    const recentLines = lines.slice(Math.max(0, currentIdx - 2), currentIdx);
+    const submitSpeedRun = (skipped = false) => handleCheckSpeedRunAnswer(currentLine.text, skipped);
+
     return (
-      <div className="space-y-6 max-w-4xl">
-        <ModeHeader title={`Speed Run — ${item.title}`} onBack={onExitMode} onFinishEarly={canFinishEarly && results.length < lines.length ? finishEarly : undefined} />
-
-        <div className="bg-port-card border border-port-border rounded-lg p-6">
-          <p className="text-gray-400 text-sm mb-4">
-            Try to recite the full text from memory. Tap each line to reveal it and check yourself.
-          </p>
-          <div className="space-y-1">
-            {lines.map((line, i) => (
-              <SpeedRunLine key={i} line={line} index={i} onResult={(correct) => {
-                notifyPracticeStart();
-                setResults(prev => [...prev, { correct, expected: line.text, answered: correct ? line.text : '(wrong)' }]);
-              }} />
-            ))}
+      <RecallSessionShell
+        {...recallBase}
+        onFinishEarly={canFinishEarly && results.length < lines.length ? finishEarly : undefined}
+        title={`Speed Run — ${item.title}`}
+        status={`${currentIdx + 1} / ${lines.length}`}
+        progress={[currentIdx + 1, lines.length]}
+        subHeader={(
+          <div className="flex items-center justify-between text-xs text-port-text-muted">
+            <span>Line {currentIdx + 1} of {lines.length}</span>
+            <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-port-text" data-testid="speed-run-timer">
+              <Timer size={14} aria-hidden="true" />
+              {formatElapsed(elapsedMs)}
+            </span>
           </div>
-        </div>
-
-        {results.length === lines.length && (
-          <button
-            onClick={() => setDone(true)}
-            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-port-success hover:bg-port-success/80 text-white rounded-lg transition-colors"
-          >
-            <Check size={16} />
-            Finish ({results.filter(r => r.correct).length}/{results.length} correct)
-          </button>
         )}
-      </div>
+        promptContent={(
+          <>
+            {recentLines.length > 0 && (
+              <div className="mb-4 space-y-1">
+                {recentLines.map((l, i) => (
+                  <div key={currentIdx - recentLines.length + i} className="text-port-text-muted text-sm">{l.text}</div>
+                ))}
+              </div>
+            )}
+            <div className="text-port-text-muted text-xs uppercase tracking-wide mb-2">
+              Type line {currentIdx + 1} from memory:
+            </div>
+          </>
+        )}
+        verdictContent={<LineVerdict showResult={showResult} answer={answer} expected={currentLine.text} />}
+        inputControl={<AnswerTextarea inputRef={inputRef} value={answer} onChange={setAnswer} onSubmit={() => submitSpeedRun(false)} placeholder="Type the line..." />}
+        nextLabel={currentIdx + 1 < lines.length ? 'Next' : 'Finish'}
+        onNext={nextSpeedRunLine}
+        onSubmit={submitSpeedRun}
+      />
     );
   }
 
@@ -787,6 +822,8 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   function nextSequenceQuestion() { advanceLinearQuestion(lines.length - 1); }
   function handleCheckFillBlank(blankWords, skipped = false) { submitRecallCheck(checkFillBlank(answer, blankWords, skipped), skipped); }
   function nextFillBlank() { advanceLinearQuestion(lines.length); }
+  function handleCheckSpeedRunAnswer(expected, skipped = false) { submitRecallCheck(checkSpeedRunAnswer(answer, expected, skipped), skipped); }
+  function nextSpeedRunLine() { advanceLinearQuestion(lines.length); }
 
   function handleCheckSpacedAnswer(expected, { id: chunkId, hintLevel }, skipped = false) {
     // Say when a hint was revealed on screen: the server never counts that as unaided recall.
@@ -836,7 +873,9 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
       chunkId: null,
       results: practiceResults.map((r, line) => {
         const targetIndex = practiceMode === 'sequence' ? line + 1 : line;
-        const targetElements = practiceMode === 'sequence' ? normalizeTargetElements(item, lines[targetIndex]?.elements) : null;
+        const targetElements = (practiceMode === 'sequence' || practiceMode === 'speed-run')
+          ? normalizeTargetElements(item, lines[targetIndex]?.elements)
+          : null;
         return {
           chunkId: findChunkForLine(item, targetIndex) ?? undefined,
           correct: r.correct,
@@ -977,44 +1016,11 @@ function ChunkMasteryOverview({ item }) {
   );
 }
 
-function SpeedRunLine({ line, index, onResult }) {
-  const [revealed, setRevealed] = useState(false);
-  const [marked, setMarked] = useState(null);
-
-  function reveal() {
-    if (!revealed) setRevealed(true);
-  }
-
-  function mark(correct) {
-    setMarked(correct);
-    onResult(correct);
-  }
-
-  return (
-    <div className="flex items-center gap-2">
-      <span className="text-gray-600 text-xs w-6 text-right shrink-0">{index + 1}</span>
-      {!revealed ? (
-        <button
-          onClick={reveal}
-          className="flex-1 text-left px-3 py-1.5 bg-port-bg border border-port-border rounded text-gray-600 hover:text-gray-400 hover:border-port-accent/30 transition-colors text-sm"
-        >
-          Tap to reveal...
-        </button>
-      ) : (
-        <div className="flex-1 flex items-center gap-2">
-          <span className={`text-sm flex-1 ${marked === true ? 'text-port-success' : marked === false ? 'text-port-error' : 'text-white'}`}>
-            {line.text}
-          </span>
-          {marked === null && (
-            <div className="flex gap-2 shrink-0">
-              <button onClick={() => mark(true)} aria-label={`Mark line ${index + 1} correct`} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-success hover:bg-port-success/10 rounded"><Check size={14} /></button>
-              <button onClick={() => mark(false)} aria-label={`Mark line ${index + 1} incorrect`} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-error hover:bg-port-error/10 rounded"><X size={14} /></button>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
+function formatElapsed(ms) {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
 // The name stays generic rather than "line 3 of 12": the spaced mode measures a
@@ -1100,6 +1106,13 @@ export function checkFillBlank(answer, blankWords, skipped = false) {
 // shape parity with the results list consumed elsewhere).
 export function checkSequenceAnswer(answer, expected, skipped = false) {
   const isCorrect = !skipped && fuzzyMatch(answer, expected);
+  return { correct: isCorrect, expected, answered: skipped ? '' : answer, element: null };
+}
+
+// Pure speed-run answer checking: exact normalized recall match via
+// `isRecallMatch` with no hints or fuzzy relaxation.
+export function checkSpeedRunAnswer(answer, expected, skipped = false) {
+  const isCorrect = !skipped && isRecallMatch(answer, expected);
   return { correct: isCorrect, expected, answered: skipped ? '' : answer, element: null };
 }
 

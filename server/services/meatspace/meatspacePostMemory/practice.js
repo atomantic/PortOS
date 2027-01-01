@@ -30,7 +30,7 @@ import {
 // Only these modes are scored retrieval. Learn, flash-card study, and other
 // non-scored surfaces may record time/activity, but must never promote mastery
 // or move the spaced-repetition schedule from a self-reported exposure.
-const RETRIEVAL_PRACTICE_MODES = new Set(['spaced', 'sequence', 'fill-blank', 'element-flash']);
+const RETRIEVAL_PRACTICE_MODES = new Set(['spaced', 'sequence', 'fill-blank', 'element-flash', 'speed-run']);
 
 function roundCredit(value) {
   return Math.round(value * 10000) / 10000;
