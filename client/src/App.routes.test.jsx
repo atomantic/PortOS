@@ -67,6 +67,12 @@ describe('page shells', () => {
     expect(page.closest('main')?.dataset.shell).toBe('full');
   });
 
+  it('opens a live browser tab from its own address', async () => {
+    const page = await renderAt('/browser/live/TAB1');
+    expect(page.dataset.page).toBe('BrowserLive');
+    expect(page.closest('main')?.dataset.shell).toBe('full');
+  });
+
   it('opens General from the Settings root', async () => {
     const page = await renderAt('/settings');
     expect(page.dataset.page).toBe('Settings');

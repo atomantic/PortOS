@@ -54,6 +54,8 @@ describe('socketAccessPolicy', () => {
       ['iterm:attach', { id: 'iterm-1' }, ['iterm:error', { id: 'iterm-1' }]],
       ['iterm:input', { id: 99 }, ['iterm:error', { id: undefined }]],
       ['generated-preview:open', { requestId: 'r1', sessionId: 's1' }, ['generated-preview:error', { requestId: 'r1', sessionId: 's1' }]],
+      ['browser-live:open', { viewId: 'v1' }, ['browser-live:error', { viewId: 'v1' }]],
+      ['browser-live:ack', { viewId: 7 }, ['browser-live:error', { viewId: undefined }]],
       ['voice:realtime:start', {}, ['voice:realtime:state', { active: false }]],
       ['voice:call:attach', {}, ['voice:error', { stage: 'call' }]],
       ['voice:capture:start', {}, ['voice:error', { stage: 'capture' }]],

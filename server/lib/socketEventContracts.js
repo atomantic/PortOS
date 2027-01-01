@@ -2,6 +2,7 @@
 
 import { APPS_SOCKET_CONTRACTS } from './socketContracts/apps.js';
 import { BRAIN_SOCKET_CONTRACTS } from './socketContracts/brain.js';
+import { BROWSER_LIVE_SOCKET_CONTRACTS } from './socketContracts/browserLive.js';
 import { CATALOG_SOCKET_CONTRACTS } from './socketContracts/catalog.js';
 import { COMMUNICATIONS_SOCKET_CONTRACTS } from './socketContracts/communications.js';
 import { COS_SOCKET_CONTRACTS } from './socketContracts/cos.js';
@@ -24,6 +25,7 @@ import { VOICE_TURN_SOCKET_CONTRACTS } from './socketContracts/voiceTurns.js';
 export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   ...APPS_SOCKET_CONTRACTS,
   ...BRAIN_SOCKET_CONTRACTS,
+  ...BROWSER_LIVE_SOCKET_CONTRACTS,
   ...CATALOG_SOCKET_CONTRACTS,
   ...COMMUNICATIONS_SOCKET_CONTRACTS,
   ...COS_SOCKET_CONTRACTS,
