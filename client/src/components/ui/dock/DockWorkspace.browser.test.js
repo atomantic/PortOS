@@ -655,15 +655,20 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       expect(layout.laneBottom).toBeLessThanOrEqual(layout.bottomLimit + 0.5);
       const moves = page.getByRole('group', { name: 'Reorder shot' });
       // Screen-reader-only labels still have accessible names and a 1px bounding box.
-      const earlier = await moves.getByText('Move earlier').boundingBox();
-      const later = await moves.getByText('Move later').boundingBox();
+      const earlier = await moves.getByRole('button', { name: 'Move earlier', exact: true }).boundingBox();
+      const later = await moves.getByRole('button', { name: 'Move later', exact: true }).boundingBox();
       expect(earlier.width).toBeGreaterThan(40);
       expect(later.width).toBeGreaterThan(40);
       expect(earlier.y).toBe(later.y);
       expect(earlier.x + earlier.width).toBeLessThanOrEqual(later.x);
+      for (const name of ['Move earlier', 'Move later']) {
+        const label = await moves.getByRole('button', { name, exact: true }).getByText('Move', { exact: true }).boundingBox();
+        expect(label.width).toBeGreaterThan(20);
+      }
       for (const name of ['Merge with previous', 'Merge with next']) {
         const button = page.getByRole('button', { name, exact: true });
-        const label = await button.getByText(name).boundingBox();
+        const label = await button.getByText('Merge', { exact: true }).boundingBox();
+        expect((await button.locator('svg').boundingBox()).width).toBeGreaterThan(10);
         expect(label.width).toBeGreaterThan(20);
         expect(label.x).toBeGreaterThanOrEqual(layout.sidebarLeft);
         expect(label.x + label.width).toBeLessThanOrEqual(width);
