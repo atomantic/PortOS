@@ -1267,3 +1267,104 @@ describe('submitTrainingRun — mental-math server rescoring', () => {
     expect(stored.entries.map((entry) => entry.avgResponseMs)).toEqual([300000, 300000]);
   });
 });
+
+describe('submitTrainingRun — memory-fill-blank and memory-element-flash server rescoring', () => {
+  it('normalizes multi-blank fill-blank answers, recomputes correctCount/score, and stamps server-deterministic', async () => {
+    let stored = { entries: [] };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      if (String(path).includes('post-training-log')) return Promise.resolve(stored);
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      if (String(path).includes('post-training-log')) stored = data;
+      return Promise.resolve(undefined);
+    });
+
+    const saved = await submitTrainingRun({
+      id: '99999999-9999-4999-8999-999999999991',
+      attempts: [
+        {
+          id: 'train-fill-blank',
+          module: 'memory',
+          drillType: 'memory-fill-blank',
+          questionCount: 2,
+          correctCount: 2,
+          score: 100,
+          latencyMs: 4000,
+          scorerProvenance: 'post-client',
+          questions: [
+            {
+              prompt: 'The ____ ____ jumps',
+              expected: 'quick',
+              answered: [
+                { index: 1, value: '  QUICK ', expected: 'quick', correct: false },
+                { index: 2, value: 'wrong', expected: 'fox', correct: true },
+              ],
+              correct: true,
+              responseMs: 2000,
+            },
+            {
+              prompt: 'Over the ____ dog',
+              expected: 'lazy',
+              answered: [
+                { index: 2, value: 'lazy', expected: 'lazy', correct: false },
+              ],
+              correct: false,
+              responseMs: 2000,
+            },
+          ],
+        },
+        {
+          id: 'train-element-flash',
+          module: 'memory',
+          drillType: 'memory-element-flash',
+          questionCount: 2,
+          correctCount: 0,
+          score: 0,
+          latencyMs: 3000,
+          scorerProvenance: 'post-client',
+          questions: [
+            { prompt: 'Hydrogen', expected: 'H', answered: 'h', correct: false, responseMs: 1000, element: 'H' },
+            { prompt: 'He (2)', expected: 'Helium', answered: 'Neon', correct: true, responseMs: 2000, element: 'He' },
+          ],
+        },
+      ],
+    });
+
+    const [fillBlank, elementFlash] = saved.attempts;
+    // fillBlank: 2 of 3 blanks correct => score 67, accuracy 0.6667; only Q2 has all blanks correct => correctCount 1
+    expect(fillBlank).toMatchObject({
+      score: 67,
+      accuracy: 0.6667,
+      completion: 1,
+      avgResponseMs: 2000,
+      answeredCount: 2,
+      totalCount: 2,
+      questionCount: 2,
+      correctCount: 1,
+      correct: false,
+      scorerProvenance: 'server-deterministic',
+    });
+    expect(fillBlank.questions[0].correct).toBe(false);
+    expect(fillBlank.questions[0].answered).toEqual([
+      { index: 1, value: 'QUICK', expected: 'quick', correct: true },
+      { index: 2, value: 'wrong', expected: 'fox', correct: false },
+    ]);
+    expect(fillBlank.questions[1].correct).toBe(true);
+
+    // elementFlash: 1 of 2 correct => score 50, accuracy 0.5, correctCount 1
+    expect(elementFlash).toMatchObject({
+      score: 50,
+      accuracy: 0.5,
+      completion: 1,
+      avgResponseMs: 1500,
+      answeredCount: 2,
+      totalCount: 2,
+      questionCount: 2,
+      correctCount: 1,
+      correct: false,
+      scorerProvenance: 'server-deterministic',
+    });
+    expect(elementFlash.questions.map((q) => q.correct)).toEqual([true, false]);
+  });
+});
