@@ -79,18 +79,16 @@ describe('GitHubAutomationsTab', () => {
   const prefillUrl = '/devtools/github/automations?ruleAccount=acct-1&ruleKind=ci-activity&ruleRepo=example%2Frepo';
   const renderPrefilled = (outside) => render(<MemoryRouter initialEntries={[prefillUrl]}>{outside}<GitHubAutomationsTab /></MemoryRouter>);
 
-  it.each([/Add rule/, /^Override default/])('leaves Cancel on Add rule after "%s" opens a new rule', async (opener) => {
+  it.each(['Add rule', /^Override default/])('moves focus into the new rule that "%s" opens, and to Add rule on Cancel', async (opener) => {
     const user = userEvent.setup();
     withRules();
     renderTab();
     (await screen.findByRole('button', { name: opener })).focus();
     await user.keyboard('{Enter}');
     const form = screen.getByRole('form', { name: 'New automation rule' });
-    if (opener.test('Add rule')) {
-      expect(form).toHaveFocus();
-      await user.tab();
-      expect(within(form).getByRole('combobox', { name: 'When I get' })).toHaveFocus();
-    }
+    expect(form).toHaveFocus();
+    await user.tab();
+    expect(within(form).getByRole('combobox', { name: 'When I get' })).toHaveFocus();
     within(form).getByRole('button', { name: 'Cancel' }).focus();
     await user.keyboard('{Enter}');
     expect(screen.getByRole('button', { name: 'Add rule' })).toHaveFocus();

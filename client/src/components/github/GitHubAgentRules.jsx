@@ -224,14 +224,16 @@ export default function GitHubAgentRules({ account, onSave, saving, prefill = nu
       {defaults.length > 0 && (
         <ul className="divide-y divide-port-border" aria-label="Default rules">
           {defaults.map((rule) => (
-            <li key={rule.id} className="flex min-w-0 items-center gap-2 py-2">
+            <li key={rule.id} className="flex min-h-[60px] min-w-0 items-center gap-2 py-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm text-white">{kindLabel(rule.kind)} · {repoLabel(rule.repo)}</p>
                 <p className="truncate text-xs text-port-success">{actionLabel(rule.action)} · default</p>
               </div>
-              <button type="button" onClick={() => setEditing({ id: null, kind: rule.kind, repo: rule.repo, action: rule.action })} disabled={Boolean(editing)} className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded px-2 text-xs text-gray-400 hover:text-white disabled:opacity-40" aria-label={`Override default ${kindLabel(rule.kind)} rule`}>
-                Override
-              </button>
+              {!editing && (
+                <button type="button" onClick={() => setEditing({ id: null, kind: rule.kind, repo: rule.repo, action: rule.action })} className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded px-2 text-xs text-gray-400 hover:text-white" aria-label={`Override default ${kindLabel(rule.kind)} rule`}>
+                  Override
+                </button>
+              )}
             </li>
           ))}
         </ul>
