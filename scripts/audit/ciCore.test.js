@@ -150,6 +150,8 @@ describe('audit:ci core', () => {
     expect(md).toContain('## Job-seconds share by job family');
     expect(md).toContain('## Queue wait');
     expect(md).toContain('## Server test shards ("Run server tests" step, 1 full runs)');
+    expect(md).toContain('## Client test shards, pushes and pull requests ("Run client tests" step, 0 full runs)');
+    expect(md).toContain('No full runs with 3 shards in this window.');
     expect(md).toContain('Max/min shard ratio: p50 2.00x, p90 2.00x, median-to-median 2.00x.');
   });
 
@@ -236,12 +238,54 @@ describe('audit:ci core', () => {
     expect(report.clientShards.shards[5]).toMatchObject({ shard: 6, runs: 1, p50s: 120, maxs: 120 });
     expect(report.serverShards.fullRuns).toBe(0);
     const md = renderCiAuditMarkdown(report);
-    expect(md).toContain('## Client test shards ("Run client tests" step, 1 full runs)');
+    expect(md).toContain('## Client test shards, complete matrix ("Run client tests" step, 1 full runs)');
     expect(md).toContain('| 6/6 | 1 | 120.0s | 120.0s | 120.0s |');
+    expect(md).toContain('## Client test shards, pushes and pull requests ("Run client tests" step, 0 full runs)');
 
     // A partial matrix (one shard missing its step) is not a full run and yields no ratio.
     const partial = new Map([[1, steps.slice(0, 5).map((sec, i) => mkShard(i + 1, sec))]]);
     expect(buildCiAuditReport({ runs, jobsByRunId: partial }).clientShards.fullRuns).toBe(0);
+  });
+
+  it('reports 3-shard and 6-shard client runs of one window in separate tables', () => {
+    const mkClient = (width, index, stepSec) => ({
+      name: `Client tests (${index}/${width})`,
+      conclusion: 'success',
+      created_at: '2026-12-19T00:00:00Z',
+      started_at: '2026-12-19T00:00:10Z',
+      completed_at: '2026-12-19T00:03:00Z',
+      steps: [{
+        name: 'Run client tests',
+        started_at: '2026-12-19T00:00:20Z',
+        completed_at: new Date(Date.parse('2026-12-19T00:00:20Z') + stepSec * 1000).toISOString(),
+      }],
+    });
+    const run = (id) => ({ id, event: 'push', conclusion: 'success', run_started_at: '2026-12-19T00:00:00Z', updated_at: '2026-12-19T00:05:00Z' });
+    const runs = [run(1), run(2), run(3)];
+    const jobsByRunId = new Map([
+      [1, [40, 90, 60].map((sec, i) => mkClient(3, i + 1, sec))],
+      [2, [40, 50, 60, 80, 100, 120].map((sec, i) => mkClient(6, i + 1, sec))],
+      [3, [30, 60, 90].map((sec, i) => mkClient(3, i + 1, sec))],
+    ]);
+    const report = buildCiAuditReport({ runs, jobsByRunId });
+    expect(report.clientPrShards).toMatchObject({ shardCount: 3, fullRuns: 2 });
+    expect(report.clientPrShards.shards.map((entry) => entry.runs)).toEqual([2, 2, 2]);
+    expect(report.clientShards).toMatchObject({ shardCount: 6, fullRuns: 1 });
+    expect(report.clientShards.shards.map((entry) => entry.runs)).toEqual([1, 1, 1, 1, 1, 1]);
+    // A run of only 3-shard jobs leaves the 6-shard table empty, and the reverse.
+    const only3 = buildCiAuditReport({ runs: [run(1)], jobsByRunId: new Map([[1, jobsByRunId.get(1)]]) });
+    expect(only3.clientShards.fullRuns).toBe(0);
+    expect(only3.clientPrShards.fullRuns).toBe(1);
+    const md = renderCiAuditMarkdown(report);
+    const prTable = md.split('## Client test shards, pushes and pull requests ("Run client tests" step, 2 full runs)')[1].split('\n## ')[0];
+    expect(prTable.match(/^\| \d\/\d .*/gm)).toEqual([
+      '| 1/3 | 2 | 35.0s | 39.0s | 40.0s |',
+      '| 2/3 | 2 | 75.0s | 87.0s | 90.0s |',
+      '| 3/3 | 2 | 75.0s | 87.0s | 90.0s |',
+    ]);
+    expect(prTable).toContain('Max/min shard ratio: p50 2.63x');
+    expect(md).toContain('## Client test shards, complete matrix ("Run client tests" step, 1 full runs)');
+    expect(md).not.toContain('No full runs with 6 shards');
   });
 
   it('returns unverified with next-step guidance and exits 2 when gh is unavailable', async () => {

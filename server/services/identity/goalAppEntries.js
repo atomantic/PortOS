@@ -1,7 +1,7 @@
 /**
- * Which milestones and check-ins the companion app's goal store held at the last goal write (#28246).
- * An entry deleted in the app is missing from that store, but so is one that came from a peer and
- * never reached it; only this memory tells the two apart.
+ * Which goals, milestones and check-ins the companion app's goal store held at the last goal write
+ * (#28246, #28252). One deleted in the app is missing from that store, but so is one that came from a
+ * peer and never reached it; only this memory tells the two apart.
  *
  * Storage: `file-primary`, machine-local. It describes this machine's view of one store, so it is
  * never federated, backed up or restored. Without a usable copy nothing is inferred.
@@ -94,15 +94,17 @@ export function stampAppEdits(store, local, next) {
 
 /**
  * Keep what the store holds after a goal write: `pushed` when the write changed it, else `read`.
- * An entry that was read and is still saved stays remembered even if the app dropped it while the
- * write ran, so the next write sees that deletion.
+ * A goal or entry that was read and is still saved stays remembered even if the app dropped it while
+ * the write ran, so the next write sees that deletion. `keptIds` are goals to remember as before.
  */
-export async function rememberAppEntries(storePath, previous, { read, pushed, saved }) {
+export async function rememberAppEntries(storePath, previous, { read, pushed, saved, keptIds = [] }) {
   const readGoals = byNativeId(read);
   const savedGoals = byNativeId(saved);
   const goals = {};
-  for (const row of pushed) {
-    const id = nativeGoalId(row.id);
+  // A goal that the app dropped while the write ran has no entries of its own left, only saved ones.
+  const dropped = read.filter((row) => savedGoals.has(nativeGoalId(row.id)))
+    .map((row) => [nativeGoalId(row.id), { milestones: row.milestones && [], checkIns: row.checkIns && [] }]);
+  for (const [id, row] of new Map([...dropped, ...pushed.map((held) => [nativeGoalId(held.id), held])])) {
     goals[id] = {};
     for (const field of Object.keys(APP_LISTS)) {
       if (!Array.isArray(row[field])) continue;
@@ -111,6 +113,7 @@ export async function rememberAppEntries(storePath, previous, { read, pushed, sa
       goals[id][field] = [...new Set([...idsOf(row[field]), ...stillSaved])];
     }
   }
+  for (const id of keptIds) goals[id] = previous[id];
   if (!isDeepStrictEqual(goals, previous)) await writeAppEntries(storePath, goals);
 }
 
@@ -145,6 +148,7 @@ export async function narrowAppEntries(storePath, restored) {
   if (!remembered) return;
   const restoredGoals = byNativeId(restored);
   for (const [id, lists] of Object.entries(remembered)) {
+    if (!restoredGoals.has(id)) delete remembered[id];
     for (const field of Object.keys(lists)) {
       const held = idsOf(restoredGoals.get(id)?.[field]);
       lists[field] = lists[field].filter((key) => held.has(key));
