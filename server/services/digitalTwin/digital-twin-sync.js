@@ -21,7 +21,9 @@
  *   - *.md documents       — content shipped by filename; a missing file is
  *                            added, an existing body is replaced only when the
  *                            peer's text is strictly newer (#14160) MINUS
- *                            anything either side tombstoned (see below)
+ *                            anything either side tombstoned (see below);
+ *                            Enrich answers that the newer text never had are
+ *                            added to it on both peers (answerBlocks.js)
  *   - autobiography/        — stories union by id (LWW) MINUS anything either
  *                            side tombstoned (see below); config (the prompt
  *                            schedule) is NOT synced — it's machine-local
@@ -67,6 +69,7 @@ import {
   mergeChronotype, mergeLongevity, mergeObjectLWW, mergeTaste, mergeTasteObserved, mergeChronotypeObserved,
   mergeMeta, mergeSocialAccounts, mergeAutobiographyStories, newerStamp, documentContentStamp, safeMdName, withoutDocumentAttestation,
 } from '../../lib/digitalTwin/syncMerge.js';
+import { mergeAnswerBlocks, mergeAnswerDocuments } from '../../lib/digitalTwin/answerBlocks.js';
 import { liveEntries } from '../../lib/digitalTwin/tasteMemory.js';
 import { meatspaceEvents } from '../meatspace/meatspaceEvents.js';
 import { basename, join } from 'node:path';
@@ -160,6 +163,10 @@ export async function getDigitalTwinSnapshot() {
   if (Array.isArray(wireMeta?.documents)) {
     wireMeta = { ...wireMeta, documents: wireMeta.documents.map(withoutDocumentAttestation) };
   }
+  // Sent also when empty: it tells a peer that this machine records its answers and has had none of the peer's.
+  if (isPlainObject(wireMeta?.enrichment)) {
+    wireMeta = { ...wireMeta, enrichment: { ...wireMeta.enrichment, answerBlocks: wireMeta.enrichment.answerBlocks ?? {} } };
+  }
   const data = { identity, chronotype, longevity, taste, tasteObserved, chronotypeObserved, meta: wireMeta, documents, autobiography: { stories }, socialAccounts, productionRules };
   // A field already present on one peer may be appended by the other on merge.
   return { data, checksum: canonicalSnapshotChecksum(data) };
@@ -241,24 +248,44 @@ function documentStamps(meta) {
 // Equal or older stamps keep the local file. A tombstoned filename is skipped:
 // the user deleted it and the peer is simply behind. An empty remote body never
 // replaces a file: no document write produces one, so it is not an edit.
-// Returns the names it wrote, and the replaced files' previous bodies so a failed
-// meta write can put them back instead of leaving new bytes under the old stamp.
-async function applyDocuments(documents, { suppressed, localStamps, remoteStamps }) {
-  const result = { written: [], replaced: [] };
+// When both sides record their Enrich answers, each answer that the newer text has never
+// had is added to it, also when that is the local one (`mergeAnswerDocuments`). Both
+// records must be from before `mergeMeta` joins them, or an answer that is only new
+// there reads as one the user deleted.
+// Returns the names it wrote, those that took the peer's text, the stamps of the joined
+// texts, and the replaced files' previous bodies so a failed meta write can put them back
+// instead of leaving new bytes under the old stamp.
+async function applyDocuments(documents, { suppressed, localMeta, remoteMeta }) {
+  const result = { written: [], received: [], replaced: [], joinedStamps: new Map() };
   if (!isPlainObject(documents)) return result;
+  const localStamps = documentStamps(localMeta);
+  const remoteStamps = documentStamps(remoteMeta);
+  // With a peer from before the record, the newer text wins whole.
+  const recorded = isPlainObject(remoteMeta?.enrichment?.answerBlocks);
+  const [localRecord, remoteRecord] = [localMeta, remoteMeta].map((meta) => (recorded ? mergeAnswerBlocks(meta.enrichment?.answerBlocks) : {}));
   for (const [rawName, content] of Object.entries(documents)) {
     const name = safeMdName(rawName);
     if (!name || typeof content !== 'string') continue;
     if (suppressed.has(name)) continue;
     const filePath = join(DIR, name);
     if (existsSync(filePath)) {
-      if (!content || !compareNewerWins(remoteStamps.get(name), localStamps.get(name))) continue;
+      if (!content) continue;
+      const hasAnswers = localRecord[name] || remoteRecord[name];
+      if (!hasAnswers && !compareNewerWins(remoteStamps.get(name), localStamps.get(name))) continue;
       const previous = await readFile(filePath, 'utf-8');
-      if (previous === content) continue;
-      await atomicWrite(filePath, content, { mode: 0o600, dirMode: 0o700 });
+      const { text, stamp, fromPeer } = mergeAnswerDocuments(
+        { text: previous, stamp: localStamps.get(name), blocks: localRecord[name] ?? {} },
+        { text: content, stamp: remoteStamps.get(name), blocks: remoteRecord[name] ?? {} },
+      );
+      // Also when the text is here already: a sync that stopped before meta.json left it under the old stamp.
+      if (stamp) result.joinedStamps.set(name, stamp);
+      if (previous === text) continue;
+      await atomicWrite(filePath, text, { mode: 0o600, dirMode: 0o700 });
       result.replaced.push({ filePath, previous });
+      if (fromPeer) result.received.push(name);
     } else {
       await atomicWrite(filePath, content, { mode: 0o600, dirMode: 0o700 });
+      result.received.push(name);
     }
     result.written.push(name);
   }
@@ -306,12 +333,24 @@ async function applyChronotypeObserved(remote) {
   return (await applyChronotypeObservedMerge((local) => mergeChronotypeObserved(local, remote))) ? 1 : 0;
 }
 
-async function applyMeta(remoteMeta) {
+// The record of a document whose text did not arrive would make its answers read as deleted here.
+function withRecordOfReceived(meta, documents) {
+  const record = meta?.enrichment?.answerBlocks;
+  if (!isPlainObject(record)) return meta;
+  const answerBlocks = Object.fromEntries(Object.entries(record).filter(([name]) => documents?.[name]));
+  return { ...meta, enrichment: { ...meta.enrichment, answerBlocks } };
+}
+
+async function applyMeta(remoteMeta, joinedStamps) {
   if (!isPlainObject(remoteMeta)) return 0;
   const { loadMeta, saveMeta } = await import('./digital-twin-meta.js');
   const local = await loadMeta();
   const { merged, changed } = mergeMeta(local, remoteMeta);
-  if (!changed) return 0;
+  if (!changed && !joinedStamps.size) return 0;
+  if (joinedStamps.size) {
+    merged.documents = merged.documents.map((doc) =>
+      (joinedStamps.has(doc.filename) ? { ...doc, contentUpdatedAt: joinedStamps.get(doc.filename) } : doc));
+  }
   await saveMeta(merged); // updates the meta cache + emits `meta:changed`
   return 1;
 }
@@ -422,26 +461,25 @@ export async function applyDigitalTwinRemote(remoteData) {
     // Load before copying: a missing meta file is rebuilt from local markdown,
     // and must not manufacture defaults for the peer's not-yet-published files.
     const local = await loadMeta();
-    const prepared = isPlainObject(remoteData.meta) ? mergeMeta(local, remoteData.meta).merged : local;
+    const remoteMeta = withRecordOfReceived(remoteData.meta, remoteData.documents);
+    const prepared = isPlainObject(remoteMeta) ? mergeMeta(local, remoteMeta).merged : local;
     // A failed file write must leave the durable metadata unchanged, and a
     // failed meta write puts replaced bodies back. Persist tombstones before
     // removing their bytes, so failure cannot strand a live document reference
     // pointing at an already-reaped file.
-    const { written, replaced } = await applyDocuments(remoteData.documents, {
-      suppressed: suppressedDocuments(prepared),
-      localStamps: documentStamps(local),
-      remoteStamps: documentStamps(remoteData.meta),
+    const { written, received, replaced, joinedStamps } = await applyDocuments(remoteData.documents, {
+      suppressed: suppressedDocuments(prepared), localMeta: local, remoteMeta,
     });
     let documentCount = written.length;
     try {
-      documentCount += await applyMeta(remoteData.meta);
+      documentCount += await applyMeta(remoteMeta, joinedStamps);
     } catch (err) {
       await restoreReplacedDocuments(replaced);
       throw err;
     }
     reaped = await reapTombstonedDocuments(suppressedDocuments(await loadMeta()));
     documentCount += reaped;
-    return { documentCount, documentReceived: written.includes('AESTHETICS.md') };
+    return { documentCount, documentReceived: received.includes('AESTHETICS.md') };
   });
   count += await withBackupAssetPublication(async () => {
     const { documentCount: documentsChanged, documentReceived } = await applyMetaAndDocuments();
