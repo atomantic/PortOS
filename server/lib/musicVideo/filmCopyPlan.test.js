@@ -197,6 +197,19 @@ describe('shot and video settings in a Film copy', () => {
     }
   });
 
+  it.each([
+    ['another shape, by default', { width: 768, height: 512 }, {}, true],
+    ['another shape, set to fill', { width: 768, height: 512 }, { frameFit: 'fill' }, true],
+    ['an unrecorded size', {}, {}, true],
+    ['the project shape', { width: 1280, height: 720 }, {}, false],
+    ['black bars', { width: 768, height: 512 }, { frameFit: 'black' }, false],
+    ['a still fit', { width: 768, height: 512 }, { frameFit: 'still' }, false],
+  ])('crops a clip as Music Video zooms it: %s', (_name, size, change, cropped) => {
+    const { finishing } = planMusicVideoFilmCopy({ ...base, scenes: [{ ...scene, ...change }] },
+      { history: history.map(entry => ({ ...entry, ...size })), tracks });
+    expect(finishing.shots[scene.sceneId]?.framing).toEqual(cropped ? { fit: 'crop', x: 50, y: 50 } : undefined);
+  });
+
   it('uses the first photo of a sequence and says so', () => {
     const photoSequence = { imageIds: ['one.png', 'two.png', 'three.png'], intervalFrames: 6 };
     const { body, report } = composed({ scenes: [{ ...still, photoSequence }] });
@@ -232,8 +245,8 @@ describe('shot and video settings in a Film copy', () => {
       'sourceTake', 'frameReferenceIds', 'clipReferenceIds', 'omittedCatalogSubjectIds', 'visualLayer', 'offsetFrames', 'speedFps',
       'reverse', 'mirror', 'holdLastFrame', 'filmLook', 'transitionIn', 'transitionOut', 'wipeIn', 'wipeOut', 'glitches', 'cutEffect',
       'screenTravel', 'imageTreatments', 'preMusic', 'clipSound', 'finalApproval', 'referenceImageId', 'videoHistoryId', 'endImageId',
-      'endFramePrompt', 'endFrameOff'];
-    const warned = ['camera', 'stillMove', 'frameFit', 'imageEffect', 'imageEffectSec', 'photoSequence',
+      'endFramePrompt', 'endFrameOff', 'frameFit'];
+    const warned = ['camera', 'stillMove', 'imageEffect', 'imageEffectSec', 'photoSequence',
       'shotSheet', 'textZone', 'lyricRole', 'lyricSize', 'lyricText'];
     // Planning, generation and review records, card fields (a card shot blocks the copy), and template
     // effects, which only a document render draws and a document video cannot be copied.
