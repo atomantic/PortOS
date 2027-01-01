@@ -12,7 +12,7 @@
  *                 `detail`, so it names the cause and the remedy.
  */
 
-import { CI_WORKFLOW_FILE } from '../../scripts/ci-base-sha.js';
+import { CI_WORKFLOW_FILE } from '../../scripts/lib/ciWorkflowIdentity.js';
 import { execGit } from '../lib/execGit.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
