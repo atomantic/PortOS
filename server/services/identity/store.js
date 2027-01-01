@@ -3,17 +3,17 @@
  *
  * PortOS-only planning data is file-primary (`data/digital-twin/goals.json`) and
  * federated through the dataSync `goals` category. Shared fields use MortalLoom
- * when enabled. Progress entries may carry an optional daily-review `sourceKey`; mutations replace only matching entries, and
+ * when enabled, for local edits and accepted peer changes. Progress entries may carry an optional daily-review `sourceKey`; mutations replace only matching entries, and
  * legacy entries get no backfill because their provenance cannot be assigned safely.
  */
 import { meatspaceEvents } from '../meatspace/meatspaceEvents.js';
 import { dashboardEvents } from '../dashboardEvents.js';
 import { join } from 'node:path';
 import { atomicWrite, PATHS, ensureDir, readJSONFileStrict, readJSONFile } from '../../lib/fileUtils.js';
-import { isMortalLoomEnabled, mlArrayIfEnabled, mlApplyGoalChanges, mlStorePath } from '../mortalLoomStore.js';
+import { isMortalLoomEnabled, mlArrayIfEnabled, mlApplyGoalChanges, mlApplyPeerGoalChanges, mlStorePath } from '../mortalLoomStore.js';
 import { nativeGoalId, overlayMortalLoomGoals } from '../mortalLoomGoals.js';
 import { stampGoalEntries } from './goalEntries.js';
-import { forgetAppEntries, readAppEntries, rememberAppEntries, stampAppEntries } from './goalAppEntries.js';
+import { forgetAppEntries, notePeerPush, readAppEntries, rememberAppEntries, stampAppEdits, stampAppEntries } from './goalAppEntries.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 
@@ -216,9 +216,9 @@ async function stampDateInstance(before, next) {
  *   loaded goals document (post any earlier slow work in the caller) and returns
  *   the document to persist. Run serialized against every other `mutateGoals`
  *   call so two in-flight mutations can't race a load/save pair.
- * Unchanged documents are not written. `localOnly` is for imports and
- * federation, neither of which owns a native iCloud edit.
- * With MortalLoom sync on, a write also records the entries deleted in the app since the last one.
+ * Unchanged documents are not written. `localOnly` is for imports and derived
+ * metadata, which own no native iCloud edit. Peer sync uses `mergePeerGoals`.
+ * With MortalLoom sync on, a write also records what was edited or deleted in the app since the last one.
  * @returns {Promise<object>} the saved goals document.
  */
 export function mutateGoals(fn, { localOnly = false } = {}) {
@@ -239,7 +239,10 @@ export function mutateGoals(fn, { localOnly = false } = {}) {
       stampGoalEntries(before.goals, next.goals);
       await stampDateInstance(before.goals, next.goals);
     }
-    if (appGoals) stampAppEntries(remembered, appGoals, local.goals, next.goals);
+    if (appGoals) {
+      stampAppEntries(remembered, appGoals, local.goals, next.goals);
+      stampAppEdits(appGoals, local.goals, next.goals);
+    }
     let pushed = false;
     if (JSON.stringify(next) !== JSON.stringify(before)) {
       const goalsChanged = JSON.stringify(before.goals) !== JSON.stringify(next.goals);
@@ -249,6 +252,28 @@ export function mutateGoals(fn, { localOnly = false } = {}) {
     // Only after the goals write: a crash in between leaves the older memory, which repeats the check.
     if (appGoals) await rememberAppEntries(storePath, remembered, { read: appGoals, pushed: pushed || appGoals, saved: next.goals });
     return next;
+  });
+}
+
+/**
+ * Merge a peer's goals into goals.json. `merge` edits the document in place and its result is returned.
+ * With MortalLoom sync on, the app's store takes the same changes first (#28251): goal reads show the
+ * store, so without them the next write here would undo the peer's change. When the store refuses,
+ * this throws and saves nothing, and the next sync tries again.
+ */
+export function mergePeerGoals(merge) {
+  return goalsQueue('goals', async () => {
+    const goals = await readJSONFile(GOALS_FILE, structuredClone(DEFAULT_GOALS), { strict: true });
+    const enabled = await isMortalLoomEnabled();
+    if (!enabled) await forgetAppEntries();
+    const before = structuredClone(goals);
+    const result = await merge(goals);
+    if (JSON.stringify(goals) === JSON.stringify(before)) return result;
+    const storePath = enabled && await mlStorePath();
+    const pushed = enabled && await mlApplyPeerGoalChanges(before.goals, goals.goals);
+    await saveJSON(GOALS_FILE, goals);
+    if (pushed) await notePeerPush(storePath, pushed);
+    return result;
   });
 }
 

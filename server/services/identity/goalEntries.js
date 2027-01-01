@@ -126,6 +126,16 @@ export function stampAppChanges(goal, gone, back, now = new Date().toISOString()
   writeRemovals(goal, removals);
 }
 
+/**
+ * Put `record` just past the copy of it that peers have, so that an edit from the companion app wins
+ * there. Just past, not now: a machine that shares the store and sees the edit too must not outrank
+ * the machine that made it. A `record` that is already newer keeps its stamp. Mutates `record`.
+ */
+export function stampAppEdit(record, saved) {
+  const known = ownStamp(saved);
+  if (!compareNewerWins(ownStamp(record), known)) record.updatedAt = supersedingTimestamp(known, known ?? undefined);
+}
+
 // === Merging two copies ===
 
 const ownText = (record) => canonicalStringify(isPlainObject(record)

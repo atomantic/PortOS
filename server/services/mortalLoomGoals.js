@@ -2,7 +2,9 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { storeFailure } from './mortalLoomCommit.js';
-import { NATIVE_CATEGORIES, NATIVE_GOAL_STATUSES, NATIVE_GOAL_TYPES, NATIVE_HORIZONS } from './mortalLoomSchema.js';
+import {
+  NATIVE_CATEGORIES, NATIVE_GOAL_STATUSES, NATIVE_GOAL_TYPES, NATIVE_HORIZONS, nativeCheckIn, nativeGoal, nativeMilestone,
+} from './mortalLoomSchema.js';
 
 const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const knownPrefix = /^(?:goal|ms|ci)-/;
@@ -29,8 +31,9 @@ function wireId(id) {
   return nativeId;
 }
 
+// PortOS sets only `completedAt`; the `completed` in its copy is what the store last said.
 function milestoneWire(row) {
-  const out = { id: wireId(row.id), title: row.title, completed: Boolean(row.completedAt || row.completed) };
+  const out = { id: wireId(row.id), title: row.title, completed: Boolean(has(row, 'completedAt') ? row.completedAt : row.completed) };
   const completedDate = dateOnly(row.completedAt ?? row.completedDate);
   if (out.completed && completedDate) out.completedDate = completedDate;
   return out;
@@ -54,6 +57,12 @@ function goalWire(goal) {
   }, goal, explicitGoalFields);
 }
 
+// In a row of the store itself the app's own fields count, not what an older PortOS left beside them.
+const withoutCompletedAt = ({ completedAt: _completedAt, ...milestone }) => milestone;
+const nativeRow = row => ({
+  ...row, description: row.notes ?? row.description, milestones: (row.milestones ?? []).map(withoutCompletedAt),
+});
+
 function localByWire(rows) {
   const byId = new Map();
   for (const row of rows) {
@@ -76,6 +85,15 @@ function mergeNativeMilestones(native, local) {
   });
 }
 
+// A check-in comes whole from the store, except for the stamp that tells peers it was edited.
+function mergeNativeCheckIns(native, local) {
+  const edited = new Map((local ?? []).filter(row => row.updatedAt && isNativeCheckIn(row)).map(row => [nativeGoalId(row.id), row.updatedAt]));
+  return (native ?? []).map(row => {
+    const updatedAt = edited.get(nativeGoalId(row.id));
+    return updatedAt ? { ...row, updatedAt } : row;
+  });
+}
+
 export function overlayMortalLoomGoals(native, local) {
   const byId = localByWire(local ?? []);
   const aliases = new Map(native.map(row => {
@@ -93,7 +111,7 @@ export function overlayMortalLoomGoals(native, local) {
       parentId: aliases.get(nativeGoalId(row.parentId)) ?? row.parentId ?? null,
       milestones: mergeNativeMilestones(row.milestones, extra?.milestones),
       checkIns: [
-        ...(row.checkIns ?? []),
+        ...mergeNativeCheckIns(row.checkIns, extra?.checkIns),
         ...(extra?.checkIns ?? []).filter(e => !isNativeCheckIn(e) && !(row.checkIns ?? []).some(native => native.id === e.id)),
       ],
     };
@@ -163,7 +181,7 @@ const normalizedEquality = row => Object.fromEntries(Object.entries(row).filter(
 // result. Item-level merging preserves independently added children/check-ins.
 function patchGoal(current, before, after) {
   // Project known defaults from the actual cloud row exactly as the read side did.
-  const comparable = goalWire({ ...current, description: current.notes ?? current.description });
+  const comparable = goalWire(nativeRow(current));
   return {
     ...current,
     ...Object.fromEntries(scalarFields.filter(field => !same(before[field], after[field])).map(field => {
@@ -171,7 +189,7 @@ function patchGoal(current, before, after) {
       return [field, after[field]];
     })),
     ...(isDeepStrictEqual(before.milestones, after.milestones) ? {} : { milestones: reconcileRows(
-      current.milestones ?? [], before.milestones, after.milestones, milestoneWire,
+      current.milestones ?? [], before.milestones, after.milestones, row => milestoneWire(withoutCompletedAt(row)),
       (row, old, next) => changedFields(row, old, next, milestoneFields),
     ) }),
     ...(isDeepStrictEqual(before.checkIns, after.checkIns) ? {} : { checkIns: reconcileRows(
@@ -206,10 +224,110 @@ export function applyMortalLoomGoalChanges(native, previous, desired) {
   }
   const current = native;
   const merged = reconcileRows(current, old, next,
-    row => normalizedEquality(goalWire({ ...row, milestones: row.milestones, checkIns: row.checkIns })),
+    row => normalizedEquality(goalWire(nativeRow(row))),
     patchGoal,
   );
   if (isDeepStrictEqual(merged, current)) return false;
   native.splice(0, native.length, ...merged);
   return true;
+}
+
+// === Changes from another machine (#28251) ===
+//
+// An edit made here fails when the app changed the same value, and the user repeats it. Nobody repeats
+// a sync, so a peer change yields instead of failing, and skips what the store can't hold.
+
+const ENTRY_LISTS = {
+  milestones: { schema: nativeMilestone, wire: milestoneWire, accepts: () => true, fields: milestoneFields },
+  checkIns: { schema: nativeCheckIn, wire: checkInWire, accepts: isNativeCheckIn, fields: checkInPatch },
+};
+const entryLists = build => Object.fromEntries(Object.entries(ENTRY_LISTS).map(([field, list]) => [field, build(field, list)]));
+
+function keyed(rows, { wire, accepts }) {
+  const byId = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const id = nativeGoalId(row?.id);
+    if (id && accepts(row)) byId.set(id, normalizedEquality(wire(row)));
+  }
+  return byId;
+}
+
+/** What the app shares of a goal, with its entries by wire ID. Rows without an ID the store can hold are left out. */
+const sharedGoal = goal => ({
+  ...normalizedEquality(goalWire({ ...goal, parentId: nativeGoalId(goal.parentId), milestones: [], checkIns: [] })),
+  ...entryLists((field, list) => keyed(goal[field], list)),
+});
+const sharedGoals = goals => new Map((goals ?? []).filter(goal => nativeGoalId(goal?.id)).map(goal => [nativeGoalId(goal.id), sharedGoal(goal)]));
+
+const holds = (schema, field, value) => schema.shape[field].safeParse(value).success;
+
+/** A row for the store without the values it can't hold, or `null` when a required one is among them. */
+function newRow(schema, row) {
+  const held = Object.fromEntries(Object.entries(row).filter(([field, value]) => holds(schema, field, value)));
+  return schema.safeParse(held).success ? held : null;
+}
+const newGoal = goal => newRow(nativeGoal, {
+  ...goal, ...entryLists((field, { schema }) => [...goal[field].values()].map(row => newRow(schema, row)).filter(Boolean)),
+});
+
+/** `app` is `row` as the comparison sees it. The app's value stands where it is no longer the peer's old one. */
+function takePeerFields(row, app, old, next, fields, schema) {
+  const taken = fields.filter(field => !same(old[field], next[field]) && same(app[field], old[field]) && holds(schema, field, next[field]));
+  return { ...row, ...Object.fromEntries(taken.map(field => [field, next[field]])) };
+}
+
+// A deletion wins over an edit that the app made meanwhile: the store has no time of that edit to
+// compare, and it may have waited there for days. The commit keeps a recovery copy.
+function takePeerRows(current, old, next, create, merge) {
+  const result = localByWire(current);
+  for (const id of old.keys()) if (!next.has(id)) result.delete(id);
+  for (const [id, desired] of next) {
+    const prior = old.get(id);
+    const actual = result.get(id);
+    if (isDeepStrictEqual(prior, desired)) continue;
+    if (!actual) {
+      const fresh = create(desired);
+      if (fresh) result.set(id, fresh);
+    } else if (prior) {
+      // Without a prior copy the store got it some other way, such as from a peer that shares the store.
+      result.set(id, merge(actual, prior, desired));
+    }
+  }
+  return [...result.values()];
+}
+
+function takePeerGoal(row, old, next) {
+  const app = sharedGoal(nativeRow(row));
+  // The day of completion belongs to the status: take both or neither.
+  const closing = same(app.status, old.status) || same(app.status, next.status);
+  const merged = takePeerFields(row, app, old, next, scalarFields.filter(field => closing || field !== 'completedDate'), nativeGoal);
+  for (const [field, { schema, fields }] of Object.entries(ENTRY_LISTS)) {
+    const current = row[field] ?? [];
+    const rows = takePeerRows(current, old[field], next[field], entry => newRow(schema, entry),
+      (entry, prior, desired) => takePeerFields(entry, app[field].get(prior.id) ?? entry, prior, desired, fields, schema));
+    if (!isDeepStrictEqual(rows, current)) merged[field] = rows;
+  }
+  return merged;
+}
+
+/** Progress has no say: the store only has it as check-ins, and a new one per machine would repeat it. */
+export const hasPeerGoalChanges = (before, after) => !isDeepStrictEqual(sharedGoals(before), sharedGoals(after));
+
+/** The store's goals with what a peer changed between two states of the PortOS list. Pure. */
+export const mergePeerGoalChanges = (native, before, after) => (
+  takePeerRows(native, sharedGoals(before), sharedGoals(after), newGoal, takePeerGoal)
+);
+
+/** What the app edited since PortOS last saved the goal: the goal's own fields, and entries by wire ID. */
+export function findAppEdits(row, saved) {
+  const app = sharedGoal(nativeRow(row));
+  const ours = sharedGoal(saved);
+  const differs = (a, b, fields) => fields.some(field => !same(a[field], b[field]));
+  return {
+    goal: differs(app, ours, scalarFields),
+    ...entryLists((field, { fields }) => new Set([...app[field].values()]
+      .filter(({ id }) => ours[field].has(id))
+      .filter(entry => differs(entry, ours[field].get(entry.id), fields))
+      .map(({ id }) => id))),
+  };
 }
