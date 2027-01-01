@@ -5,7 +5,7 @@ import { exec, execFile } from '../lib/childProcess.js';
 import { pathExists } from '../lib/fileCore.js';
 import { XCODE_SCRIPT_NAME } from '../lib/xcodeScriptNames.js';
 import { promisify } from 'node:util';
-import { activateAppLine, osascriptSystemEvents } from './xcodeScriptBuilders.js';
+import { activateAppLine, buildDeployPlatformBlock, osascriptSystemEvents } from './xcodeScriptBuilders.js';
 
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
@@ -48,6 +48,51 @@ APPSTORE_API_KEY_ID=YOUR_KEY_ID
 APPSTORE_ISSUER_ID=YOUR_ISSUER_ID
 APPSTORE_API_PRIVATE_KEY_PATH="~/Library/Mobile Documents/com~apple~CloudDocs/AppDev/AuthKey_XXXXXXXXXX.p8"
 `;
+
+const DEPLOY_PLATFORM_BLOCKS = [
+  buildDeployPlatformBlock({
+    label: 'iOS',
+    exportLabel: 'iOS IPA',
+    varPrefix: 'IOS',
+    destination: 'generic/platform=iOS',
+    archiveSigningFlags: [
+      'CODE_SIGNING_ALLOWED=NO',
+      'CODE_SIGN_IDENTITY=""',
+      'CODE_SIGNING_REQUIRED=NO'
+    ],
+    artifactVar: 'IPA_PATH',
+    artifactGlob: '*.ipa',
+    missingArtifactMessage: '❌ iOS IPA not found in $EXPORT_IOS',
+    altoolType: 'ios',
+    altoolTransport: 'DAV'
+  }),
+  buildDeployPlatformBlock({
+    label: 'macOS',
+    exportLabel: 'macOS pkg',
+    varPrefix: 'MACOS',
+    destination: 'generic/platform=macOS',
+    artifactVar: 'PKG_PATH',
+    artifactGlob: '*.pkg',
+    missingArtifactMessage: '❌ macOS package not found in $EXPORT_MACOS',
+    altoolType: 'macos'
+  }),
+  buildDeployPlatformBlock({
+    label: 'watchOS',
+    varPrefix: 'WATCH',
+    destination: 'generic/platform=watchOS',
+    artifactVar: 'WATCH_IPA',
+    artifactGlob: '*.ipa',
+    missingArtifactMessage: 'ℹ️  No standalone watchOS IPA (bundled with iOS app) — skipping upload',
+    optionalArtifact: true,
+    altoolType: 'ios',
+    altoolTransport: 'DAV',
+    altoolComment: '# altool --type for standalone watchOS is still "ios" (Apple types: ios, macos, appletvos, visionos)',
+    headerComments: [
+      '# Only applies to STANDALONE watch apps (no iOS companion). Watch extensions',
+      '# bundled with an iOS app ship inside the iOS IPA.'
+    ]
+  })
+].join('\n\n');
 
 /**
  * Generate the generic deploy.sh script content.
@@ -316,175 +361,7 @@ inter_upload_delay() {
     fi
 }
 
-# --- iOS Build & Upload ---
-if $BUILD_IOS; then
-    ARCHIVE_IOS="$BUILD_DIR/\${APP_NAME}_iOS.xcarchive"
-    EXPORT_IOS="$BUILD_DIR/export_ios"
-
-    echo "📦 Archiving iOS..."
-    xcodebuild archive \\
-        -project "$PROJECT" \\
-        -scheme "$SCHEME_IOS" \\
-        -configuration Release \\
-        -destination 'generic/platform=iOS' \\
-        -archivePath "$ARCHIVE_IOS" \\
-        CODE_SIGNING_ALLOWED=NO \\
-        CODE_SIGN_IDENTITY="" \\
-        CODE_SIGNING_REQUIRED=NO \\
-        -quiet
-    echo "✅ iOS archive complete"
-
-    echo "📤 Exporting iOS IPA..."
-    xcodebuild -exportArchive \\
-        -archivePath "$ARCHIVE_IOS" \\
-        -exportOptionsPlist "$EXPORT_PLIST" \\
-        -exportPath "$EXPORT_IOS" \\
-        -allowProvisioningUpdates \\
-        -authenticationKeyPath "$KEY_PATH" \\
-        -authenticationKeyID "$APPSTORE_API_KEY_ID" \\
-        -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \\
-        -quiet
-
-    IPA_PATH=$(find "$EXPORT_IOS" -name "*.ipa" | head -1)
-    if [ -z "$IPA_PATH" ]; then
-        echo "❌ iOS IPA not found in $EXPORT_IOS"
-        ls -la "$EXPORT_IOS/"
-        exit 1
-    fi
-
-    inter_upload_delay
-    echo "🚀 Uploading iOS to TestFlight..."
-    IOS_UPLOAD_LOG="$BUILD_DIR/ios_upload.log"
-    set +e
-    xcrun altool --upload-app \\
-        --file "$IPA_PATH" \\
-        --type ios \\
-        --apiKey "$APPSTORE_API_KEY_ID" \\
-        --apiIssuer "$APPSTORE_ISSUER_ID" \\
-        --transport DAV 2>&1 | tee "$IOS_UPLOAD_LOG"
-    IOS_UPLOAD_STATUS=\${PIPESTATUS[0]}
-    set -e
-    if [ "$IOS_UPLOAD_STATUS" -ne 0 ] || grep -qE "$FAIL_MARKERS" "$IOS_UPLOAD_LOG"; then
-        echo "❌ iOS upload failed — see errors above"
-        exit 1
-    fi
-    echo "✅ iOS upload complete!"
-    UPLOADED_ONE=true
-fi
-
-# --- macOS Build & Upload ---
-if $BUILD_MACOS; then
-    ARCHIVE_MACOS="$BUILD_DIR/\${APP_NAME}_macOS.xcarchive"
-    EXPORT_MACOS="$BUILD_DIR/export_macos"
-
-    echo "📦 Archiving macOS..."
-    xcodebuild archive \\
-        -project "$PROJECT" \\
-        -scheme "$SCHEME_MACOS" \\
-        -configuration Release \\
-        -destination 'generic/platform=macOS' \\
-        -archivePath "$ARCHIVE_MACOS" \\
-        -allowProvisioningUpdates \\
-        -authenticationKeyPath "$KEY_PATH" \\
-        -authenticationKeyID "$APPSTORE_API_KEY_ID" \\
-        -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \\
-        -quiet
-    echo "✅ macOS archive complete"
-
-    echo "📤 Exporting macOS pkg..."
-    xcodebuild -exportArchive \\
-        -archivePath "$ARCHIVE_MACOS" \\
-        -exportOptionsPlist "$EXPORT_PLIST" \\
-        -exportPath "$EXPORT_MACOS" \\
-        -allowProvisioningUpdates \\
-        -authenticationKeyPath "$KEY_PATH" \\
-        -authenticationKeyID "$APPSTORE_API_KEY_ID" \\
-        -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \\
-        -quiet
-
-    PKG_PATH=$(find "$EXPORT_MACOS" -name "*.pkg" | head -1)
-    if [ -z "$PKG_PATH" ]; then
-        echo "❌ macOS package not found in $EXPORT_MACOS"
-        ls -la "$EXPORT_MACOS/"
-        exit 1
-    fi
-
-    inter_upload_delay
-    echo "🚀 Uploading macOS to TestFlight..."
-    MACOS_UPLOAD_LOG="$BUILD_DIR/macos_upload.log"
-    set +e
-    xcrun altool --upload-app \\
-        --file "$PKG_PATH" \\
-        --type macos \\
-        --apiKey "$APPSTORE_API_KEY_ID" \\
-        --apiIssuer "$APPSTORE_ISSUER_ID" 2>&1 | tee "$MACOS_UPLOAD_LOG"
-    MACOS_UPLOAD_STATUS=\${PIPESTATUS[0]}
-    set -e
-    if [ "$MACOS_UPLOAD_STATUS" -ne 0 ] || grep -qE "$FAIL_MARKERS" "$MACOS_UPLOAD_LOG"; then
-        echo "❌ macOS upload failed — see errors above"
-        exit 1
-    fi
-    echo "✅ macOS upload complete!"
-    UPLOADED_ONE=true
-fi
-
-# --- watchOS Build & Upload ---
-# Only applies to STANDALONE watch apps (no iOS companion). Watch extensions
-# bundled with an iOS app ship inside the iOS IPA.
-if $BUILD_WATCH; then
-    ARCHIVE_WATCH="$BUILD_DIR/\${APP_NAME}_watchOS.xcarchive"
-    EXPORT_WATCH="$BUILD_DIR/export_watchos"
-
-    echo "📦 Archiving watchOS..."
-    xcodebuild archive \\
-        -project "$PROJECT" \\
-        -scheme "$SCHEME_WATCH" \\
-        -configuration Release \\
-        -destination 'generic/platform=watchOS' \\
-        -archivePath "$ARCHIVE_WATCH" \\
-        -allowProvisioningUpdates \\
-        -authenticationKeyPath "$KEY_PATH" \\
-        -authenticationKeyID "$APPSTORE_API_KEY_ID" \\
-        -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \\
-        -quiet
-    echo "✅ watchOS archive complete"
-
-    echo "📤 Exporting watchOS..."
-    xcodebuild -exportArchive \\
-        -archivePath "$ARCHIVE_WATCH" \\
-        -exportOptionsPlist "$EXPORT_PLIST" \\
-        -exportPath "$EXPORT_WATCH" \\
-        -allowProvisioningUpdates \\
-        -authenticationKeyPath "$KEY_PATH" \\
-        -authenticationKeyID "$APPSTORE_API_KEY_ID" \\
-        -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \\
-        -quiet
-
-    WATCH_IPA=$(find "$EXPORT_WATCH" -name "*.ipa" | head -1)
-    if [ -z "$WATCH_IPA" ]; then
-        echo "ℹ️  No standalone watchOS IPA (bundled with iOS app) — skipping upload"
-    else
-        inter_upload_delay
-        echo "🚀 Uploading watchOS to TestFlight..."
-        WATCH_UPLOAD_LOG="$BUILD_DIR/watchos_upload.log"
-        set +e
-        # altool --type for standalone watchOS is still "ios" (Apple types: ios, macos, appletvos, visionos)
-        xcrun altool --upload-app \\
-            --file "$WATCH_IPA" \\
-            --type ios \\
-            --apiKey "$APPSTORE_API_KEY_ID" \\
-            --apiIssuer "$APPSTORE_ISSUER_ID" \\
-            --transport DAV 2>&1 | tee "$WATCH_UPLOAD_LOG"
-        WATCH_UPLOAD_STATUS=\${PIPESTATUS[0]}
-        set -e
-        if [ "$WATCH_UPLOAD_STATUS" -ne 0 ] || grep -qE "$FAIL_MARKERS" "$WATCH_UPLOAD_LOG"; then
-            echo "❌ watchOS upload failed — see errors above"
-            exit 1
-        fi
-        echo "✅ watchOS upload complete!"
-        UPLOADED_ONE=true
-    fi
-fi
+${DEPLOY_PLATFORM_BLOCKS}
 
 echo "✅ Build $NEW_BUILD submitted to TestFlight."
 
