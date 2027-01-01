@@ -35,7 +35,7 @@ export default function ReleaseStatusPanel({ appId, appName, repoPath, gitInfo, 
     }).catch(() => null);
     setReleasing(false);
     if (result) {
-      toast.success(`Release task queued for ${appName} — check Chief of Staff → Agents`);
+      toast.success(`Release task queued for ${appName} — check Chief of Staff → Tasks`);
       await forceCosEvaluate({ silent: true, hostControlOptional: true }).catch(() => null);
     }
   };
