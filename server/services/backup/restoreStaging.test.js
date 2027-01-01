@@ -72,6 +72,29 @@ describe.skipIf(!rsyncAvailable)('stageFileRestore', () => {
     expect(await getFileRestoreStatus({ detailed: true })).toEqual({ waiting: null, result: null });
   });
 
+  it('restores a replaced computer\'s snapshot with its identity across the restart', async () => {
+    // The live computer has its own federation identity; the snapshot is from the computer it replaced.
+    put(live('instances.json'), JSON.stringify({ self: { instanceId: 'new-machine' } }));
+    const old = join(destination(), 'snapshots', 'old-machine', SNAPSHOT);
+    put(join(old, 'data/notes/note.md'), 'old computer note');
+    put(join(old, 'data/instances.json'), JSON.stringify({ self: { instanceId: 'old-machine' } }));
+    put(join(old, 'manifest.json'), JSON.stringify({
+      generatedAt: '2026-01-02T03:04:05.000Z', fileCount: 2,
+      files: {
+        'notes/note.md': createHash('sha256').update('old computer note').digest('hex'),
+        'instances.json': createHash('sha256').update(JSON.stringify({ self: { instanceId: 'old-machine' } })).digest('hex'),
+      },
+    }));
+
+    const staged = await stage({ source: 'old-machine', adoptIdentity: true, subdirFilter: null });
+    expect(staged.staged).toBe(true);
+    await applyWaitingFileRestore();
+
+    expect(readFileSync(live('notes/note.md'), 'utf8')).toBe('old computer note');
+    expect(JSON.parse(readFileSync(live('instances.json'), 'utf8')).self.instanceId).toBe('old-machine');
+    expect((await getFileRestoreStatus({ detailed: true })).result).toMatchObject({ id: staged.id, outcome: 'completed' });
+  });
+
   it('keeps one restore at a time, also while the first is still checked', async () => {
     const [first, second] = await Promise.allSettled([stage(), stage({ subdirFilter: 'notes' })]);
     expect(first.status).toBe('fulfilled');

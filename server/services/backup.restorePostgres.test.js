@@ -2,7 +2,7 @@
 import { poolConfig, catalogRepair, reconcileMediaAssets, executionRestore, rewindPostgresSyncCursors, machineHost, fakeProc, flush, assertPoolToolSpawn, DUMP_HEADER, DUMP_TABLES, DUMP_TRAILER, COMPLETE_DUMP, realFsSync, mockDumpStream, RECOVERY_JOURNAL, readRecoveryJournal, restoreDbAnswer } from './backup.test.fixture.js';
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { createReadStream, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { ensureSchema, query, withDatabaseMaintenance, checkHealth, getServerMajorVersion } from '../lib/db.js';
+import { ensureSchema, query, withDatabaseMaintenance, checkHealth, getServerMajorVersion, databaseRestoreRecovery } from '../lib/db.js';
 import { runDbMigrations } from '../scripts/run-db-migrations.js';
 import { createHash } from 'node:crypto';
 import { spawn as spawnChild } from 'node:child_process';
@@ -412,6 +412,18 @@ describe('restorePostgres', () => {
       expect(await resumeDatabaseRestore(current.id)).toMatchObject({ status: 'ok', outcome: 'rolled_back' });
       expect(executionRestore.finish).toHaveBeenCalledWith(current.id, { rolledBack: true });
       expect(readRecoveryJournal()).toBeNull();
+    });
+
+    it('never spawns replay when the recovery journal cannot be written on a full disk', async () => {
+      const begin = vi.spyOn(databaseRestoreRecovery, 'begin').mockImplementationOnce(() => {
+        throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+      });
+      const result = await restorePostgres('/dest', 'snap-1', { dryRun: false });
+      expect(result).toMatchObject({ status: 'failed', reason: 'restore_journal' });
+      expect(begin).toHaveBeenCalledOnce();
+      expect(spawn).not.toHaveBeenCalled();
+      expect(readRecoveryJournal()).toBeNull();
+      begin.mockRestore();
     });
 
     it('keeps committed restore fenced through execution reconciliation failure and retries without replay', async () => {
