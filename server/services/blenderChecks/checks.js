@@ -19,6 +19,7 @@ import { blenderCheckIdSchema, blenderCheckReportSchema } from '../../lib/blende
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { atomicWrite, sha256File, sha256Text } from '../../lib/fileCore.js';
 import { fileRevision } from '../../lib/fileRevisionCache.js';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { readGlbDocument } from '../../lib/humanoidAvatars/glbContainer.js';
 import { PATHS } from '../../lib/paths.js';
 import { MAX_VOICE_RIG_BYTES } from '../../lib/voice/riggedAvatar.js';
@@ -40,7 +41,7 @@ const NOTE = 'Measured in Blender. MetaHuman import and rig validation are separ
 const OWNER = { emit: () => {} };
 const registry = createBlenderJobRegistry({ keyOf: () => 'checks', label: 'Blender check', keptPerOwner: KEPT, targetOf: ({ id }) => id });
 const inFlight = trackedRenderMap('blender-check', { noun: 'Blender check' });
-let lane = Promise.resolve();
+const queueRun = createFileWriteQueue();
 
 const checkDir = (id) => join(PATHS.blenderChecks, id);
 const notFound = () => blenderRefusal('That Blender check is not on this machine', 'NOT_FOUND', 404);
@@ -188,9 +189,8 @@ export async function startBlenderCheckOfBytes({ bytes, input }, { views, expres
   const entry = registry.create(OWNER, { kind: 'check', stage: 'queued', ...described });
   inFlight.set(entry.job.id, true);
   const queued = shown({ ...entry.job });
-  lane = lane.then(() => runCheck(entry, { tool, driver, asset: { format, bytes }, recipe, limits }))
-    .catch((error) => console.error(`❌ Blender check ${entry.job.id} failed: ${error.message}`))
-    .finally(() => inFlight.delete(entry.job.id));
+  void queueRun(() => runCheck(entry, { tool, driver, asset: { format, bytes }, recipe, limits }).finally(() => inFlight.delete(entry.job.id)))
+    .catch((error) => console.error(`❌ Blender check ${entry.job.id} failed: ${error.message}`));
   return queued;
 }
 
@@ -231,4 +231,4 @@ export async function resolveBlenderCheckPreview(id, file) {
 }
 
 /** Test seam: wait for every queued check. */
-export const blenderChecksSettled = () => lane;
+export const blenderChecksSettled = () => queueRun.idle();
