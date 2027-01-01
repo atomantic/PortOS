@@ -39,6 +39,7 @@ vi.mock('../services/mediaWaveform.js', () => ({ readWaveform: vi.fn(async () =>
 import * as svc from '../services/videoTimeline/local.js';
 import { validateSegments } from '../services/videoTimeline/segments.js';
 import videoTimelineRoutes from './videoTimeline.js';
+import { filmLookPreset } from '../lib/film/filmLook.js';
 import { readWaveform } from '../services/mediaWaveform.js';
 
 describe('videoTimeline routes', () => {
@@ -156,6 +157,22 @@ describe('videoTimeline routes', () => {
   });
 
   describe('PATCH /projects/:id', () => {
+    it('fills a film look sent by preset name from the preset (#28422)', async () => {
+      const look = { preset: 'vhs' };
+      const r = await request(app).patch('/api/video-timeline/projects/p1').send({
+        segments: [
+          { type: 'clip', clipId: '11111111-1111-4111-8111-111111111111', inSec: 0, outSec: 1, filmLook: look },
+          { type: 'still', assetKind: 'images', assetFile: 'a.png', durationSec: 1, filmLook: look },
+        ],
+        finishing: { filmLook: look, scenes: [{ startSec: 0, endSec: 1, filmLook: look }] },
+      });
+      expect(r.status).toBe(200);
+      const saved = svc.updateProject.mock.calls.at(-1)[1];
+      const filled = filmLookPreset('vhs');
+      expect(saved.segments.map((segment) => segment.filmLook)).toEqual([filled, filled]);
+      expect(saved.finishing).toEqual({ filmLook: filled, scenes: [{ startSec: 0, endSec: 1, filmLook: filled }] });
+    });
+
     it('rejects clip with negative inSec', async () => {
       const r = await request(app).patch('/api/video-timeline/projects/p1').send({
         clips: [{ clipId: '11111111-1111-4111-8111-111111111111', inSec: -1, outSec: 2 }],

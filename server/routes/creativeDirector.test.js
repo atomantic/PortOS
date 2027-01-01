@@ -96,7 +96,10 @@ vi.mock('../services/creativeDirector/videoReview.js', () => ({ reviewVideo: vi.
 import { reviewVideo } from '../services/creativeDirector/videoReview.js';
 vi.mock('../services/creativeDirector/videoExecution.js', () => ({ getVideoExecutionPreview: vi.fn(async () => ({ canStart: true })), startVideoExecution: vi.fn(async () => ({ status: 'planning' })), pauseVideoExecution: vi.fn(async () => ({})) }));
 const { getVideoExecutionPreview, startVideoExecution, pauseVideoExecution } = await import('../services/creativeDirector/videoExecution.js');
+vi.mock('../services/creativeDirector/videoComposition.js', () => ({ startVideoComposition: vi.fn(async () => ({ status: 'rendering' })) }));
+const { startVideoComposition } = await import('../services/creativeDirector/videoComposition.js');
 import creativeDirectorRoutes from './creativeDirector.js';
+import { filmLookPreset } from '../lib/film/filmLook.js';
 
 describe('creativeDirector routes', () => {
   let app;
@@ -106,6 +109,15 @@ describe('creativeDirector routes', () => {
     app.use(express.json());
     app.use('/api/creative-director', creativeDirectorRoutes);
     vi.clearAllMocks();
+  });
+
+  it('fills a composition look sent by preset name from the preset (#28422)', async () => {
+    const res = await request(app).post('/api/creative-director/cd-1/composition/generate').send({
+      providerId: 'example-provider', model: 'example-model', filmLook: { preset: 'vhs' }, shotLooks: { 'shot-1': { preset: 'vhs' } },
+    });
+    expect(res.status).toBe(202);
+    const filled = filmLookPreset('vhs');
+    expect(startVideoComposition).toHaveBeenCalledWith('cd-1', expect.objectContaining({ filmLook: filled, shotLooks: { 'shot-1': filled } }));
   });
 
   it('leaves the directive goal and plan step args out of every project read for another device (#26473)', async () => {

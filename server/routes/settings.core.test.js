@@ -5,6 +5,8 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { sendErrorResponse } from '../lib/errorHandler.js';
 
+import { filmLookPreset } from '../lib/film/filmLook.js';
+
 registerLateBoundService('eidoverse', () => import('../services/eidoverse/eidoverse.js'));
 registerLateBoundService('eidoverseRuntime', () => import('../services/eidoverse/eidoverseRuntime.js'));
 
@@ -239,6 +241,15 @@ it('stores a positive whole audio track limit and rejects invalid replacements',
     expect((await request(app).put('/api/settings').send({ videoAudioTrackLimit: invalid })).status).toBe(400);
   }
   expect((await request(app).get('/api/settings')).body.videoAudioTrackLimit).toBe(450);
+});
+
+describe('Settings routes — saved film looks', () => {
+  it('fills a saved look sent by preset name from the preset (#28422)', async () => {
+    const res = await request(buildApp()).put('/api/settings')
+      .send({ filmLookPresets: [{ id: 'tape', label: 'Tape', look: { preset: 'vhs' } }] });
+    expect(res.status).toBe(200);
+    expect(store.filmLookPresets[0].look).toEqual(filmLookPreset('vhs'));
+  });
 });
 
 describe('Settings routes — theme mode', () => {

@@ -6,7 +6,7 @@
  */
 
 import { z } from '../schema/index.js';
-import { FILM_LOOK_CONTROLS, FILM_LOOK_PRESET_IDS } from './filmLook.js';
+import { FILM_LOOK_CONTROLS, FILM_LOOK_PRESET_IDS, filmLookFromInput } from './filmLook.js';
 
 /**
  * The film-look record a project stores and a gallery bake receives, derived
@@ -28,6 +28,9 @@ export const filmLookSchema = z.object({
   ...controlShape,
 }).strict();
 
+/** A look an API write stores: a preset sent by name starts from that preset's values. */
+export const filmLookWriteSchema = filmLookSchema.transform(filmLookFromInput);
+
 /** Body of `POST /api/image-gen/:filename/film-look`: the look to bake into a new copy. */
 export const filmLookBakeSchema = z.object({
   look: filmLookSchema,
@@ -41,5 +44,5 @@ const FILM_LOOK_SAVED_PRESETS_MAX = 50;
 export const filmLookSavedPresetsSchema = z.array(z.object({
   id: z.string().regex(/^[a-z0-9-]{1,64}$/),
   label: z.string().trim().min(1).max(60),
-  look: filmLookSchema,
+  look: filmLookWriteSchema,
 }).strict()).max(FILM_LOOK_SAVED_PRESETS_MAX);
