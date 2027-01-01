@@ -10,7 +10,6 @@ export const liveGenerations = new Map();
  * Boot-time recovery: the in-memory run map is lost on restart, so any series
  * whose persisted marker still says `running` is demoted to `paused` (the user
  * can click Run to resume from the next missing step). Defined here;
- * can click Run to resume from the next missing step). Defined here;
  * autoRunner.js re-exports it. A failed list rejects so the boot caller logs
  * it; the caller does not await, so this never blocks boot.
  */
