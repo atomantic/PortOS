@@ -326,12 +326,7 @@ export function createBrowserSupervisor(options = {}) {
     return shutdownPromise;
   }
 
-  let resolveReady;
-  let rejectReady;
-  const ready = new Promise((resolve, reject) => {
-    resolveReady = resolve;
-    rejectReady = reject;
-  });
+  const { promise: ready, resolve: resolveReady, reject: rejectReady } = Promise.withResolvers();
 
   async function main() {
     try {

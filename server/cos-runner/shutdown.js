@@ -72,8 +72,7 @@ export function createRunnerShutdown({
     if (lease) lease.handedOff = true;
     const ownership = { agentId, agent };
     owned.add(ownership);
-    let finish;
-    const completed = new Promise(resolve => { finish = resolve; });
+    const { promise: completed, resolve: finish } = Promise.withResolvers();
     pending.add(completed);
     let finalization;
     return (...args) => {

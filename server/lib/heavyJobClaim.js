@@ -39,8 +39,7 @@ let exitCleanupInstalled = false;
 // The on-disk claim still provides exclusion between separate processes.
 const tryLockMutation = claimPath => {
   if (localMutations.has(claimPath)) return null;
-  let done;
-  const finished = new Promise(resolve => { done = resolve; });
+  const { promise: finished, resolve: done } = Promise.withResolvers();
   localMutations.set(claimPath, finished);
   let released = false;
   return () => {

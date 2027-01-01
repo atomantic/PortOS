@@ -114,8 +114,8 @@ async function getResidentModelContext(model) {
  * `withContextLock`, so the gate is never overwritten or cleared by another caller.
  */
 async function withReloadGate(work) {
-  let openGate
-  reloadGate = new Promise((resolve) => { openGate = resolve })
+  const { promise, resolve: openGate } = Promise.withResolvers()
+  reloadGate = promise
   try {
     return await work()
   } finally {

@@ -124,8 +124,7 @@ export async function encodeComposition(page, contract, outputPath, { musicPath,
   finished.catch(() => {});
   // One watcher for the whole job. A per-frame `.then` on `finished` piles up
   // handlers for a song-length capture (600s at 12fps is 7200 of them).
-  let failEncoder;
-  const encoderStopped = new Promise((_, reject) => { failEncoder = reject; });
+  const { promise: encoderStopped, reject: failEncoder } = Promise.withResolvers();
   encoderStopped.catch(() => {});
   finished.then(
     () => failEncoder(new Error('ffmpeg exited before capture completed')),

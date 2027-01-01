@@ -454,15 +454,10 @@ export async function startServeProcess({
   let stderrTail = '';
   let settled = false;
   let resolvedAddr = null;
-  let resolveReady;
-  let rejectReady;
   let timer;
   let poller;
 
-  const ready = new Promise((resolve, reject) => {
-    resolveReady = resolve;
-    rejectReady = reject;
-  });
+  const { promise: ready, resolve: resolveReady, reject: rejectReady } = Promise.withResolvers();
 
   const finish = (error) => {
     if (settled) return;

@@ -70,8 +70,7 @@ const acquireOperatorSlot = () => {
   if (operatorProbeQueue.length >= MAX_QUEUED_OPERATOR_PROBES) {
     return { admitted: false, retryAfterMs: BUSY_RETRY_AFTER_MS };
   }
-  let release;
-  const ready = new Promise((resolve) => { release = resolve; });
+  const { promise: ready, resolve: release } = Promise.withResolvers();
   operatorProbeQueue.push(release);
   return { admitted: true, ready };
 };

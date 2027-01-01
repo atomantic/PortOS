@@ -901,4 +901,28 @@ describe('cooperative preview public runtime lifecycle', () => {
     expect(p.writes).toBe(writes);
     expect(p.video.paused).toBe(true);
   });
+
+  it('plays serialized preview runtime without depending on Promise.withResolvers', async () => {
+    expect(layeredPreviewPlaybackSource).not.toContain('withResolvers');
+    const originalDescriptor = Object.getOwnPropertyDescriptor(Promise, 'withResolvers');
+    Object.defineProperty(Promise, 'withResolvers', {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+    let p;
+    try {
+      p = player();
+      await p.api.prepare({ epoch: 1, t: 0 });
+      expect(await p.api.play({ epoch: 1, sequence: 1, t: 0, workerTime: 0 })).toMatchObject({ status: 'playing' });
+      expect(p.video.paused).toBe(false);
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(Promise, 'withResolvers', originalDescriptor);
+      } else {
+        delete Promise.withResolvers;
+      }
+      await p?.api.dispose();
+    }
+  });
 });
