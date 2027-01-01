@@ -18,11 +18,15 @@ computer for sign-in. The connection is encrypted and machine-local.
   credits. Each click submits one request; Suno may return multiple
   variations. They are new songs in your Suno library, not replacements for
   the source. PortOS never publishes them or resubmits automatically.
-- Audition the results with **Open result on Suno**. This feature neither
-  downloads nor imports audio, requests no download scope, and cannot call
-  Suno's download tool. If you decide to download a keeper through Suno,
-  Suno's separate [download allowance](https://help.suno.com/en/articles/13926209)
-  applies.
+- Audition the results with **Open result on Suno**, then choose **Import
+  result** to add one to the draft track as a take. The draft keeps your title
+  and lyrics. You stay on the page, so the other result can be imported as a
+  second take; **Open in DAW** opens the track. An import runs as described in
+  [Import a song by its link](#import-a-song-by-its-link), shows why if it
+  fails, and can be cancelled. The MCP connection itself requests no download
+  scope and never calls Suno's download tool; Suno's separate
+  [download allowance](https://help.suno.com/en/articles/13926209) applies to
+  what you download from Suno.
 
 If submission returns an uncertain result, check your Suno library before
 requesting another generation. Within the same open form, explicitly retrying
