@@ -3416,4 +3416,64 @@ describe('weak-skill fallback and severity-aware progression priority', () => {
     });
     expect(stillBlocked.detail).toContain('Hit 90% accuracy to re-probe 8 steps');
   });
+
+  it('does not treat non-lapsed activityEvidence: false runs as completed daily activity in practicedTodayFromActivity or getPostRecommendations', async () => {
+    const todayStr = '2026-12-23';
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(`${todayStr}T12:00:00.000Z`));
+    try {
+      const zeroSession = {
+        id: 'empty-session-today',
+        date: todayStr,
+        startedAt: `${todayStr}T09:00:00.000Z`,
+        completedAt: `${todayStr}T09:02:00.000Z`,
+        durationMs: 120000,
+        score: 0,
+        activityEvidence: false,
+        tasks: [{ module: 'mental-math', type: 'multiplication', score: 0, answeredCount: 0, questions: [] }],
+      };
+      const zeroTraining = {
+        id: 'empty-training-today',
+        date: todayStr,
+        timestamp: `${todayStr}T10:00:00.000Z`,
+        module: 'cognitive',
+        drillType: 'stroop',
+        totalMs: 60000,
+        score: 0,
+        activityEvidence: false,
+      };
+
+      const practiced = practicedTodayFromActivity([zeroSession], [zeroTraining], todayStr, 'UTC');
+      expect(practiced.completedSession).toBe(false);
+      expect(practiced.drillTypes.size).toBe(0);
+      expect(practiced.memoryItemIds.size).toBe(0);
+
+      const priorWeakSession = {
+        id: 'prior-weak-session',
+        date: '2026-12-21',
+        startedAt: '2026-12-21T09:00:00.000Z',
+        completedAt: '2026-12-21T09:02:00.000Z',
+        durationMs: 120000,
+        score: 50,
+        activityEvidence: true,
+        tasks: [{
+          module: 'mental-math',
+          type: 'multiplication',
+          score: 50,
+          accuracy: 0.5,
+          completion: 1,
+          answeredCount: 4,
+        }],
+      };
+      state.sessions = [priorWeakSession, zeroSession];
+      state.training = [zeroTraining];
+      const recResult = await getPostRecommendations({ limit: 5 });
+      const mulRec = recResult.recommendations.find((rec) => rec.drillType === 'multiplication');
+      expect(mulRec).toBeDefined();
+      expect(mulRec.practicedToday).toBe(false);
+      expect(recResult.recommendations.every((rec) => rec.practicedToday === false)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -2090,3 +2090,77 @@ describe('POST sub-store shape guards and clean ENOENT defaults', () => {
     }
   });
 });
+
+describe('buildPortosMetricsReport — unified zero-evidence filtering', () => {
+  it('aligns daily[].postActive counts with post.activeDaysLast30 and excludes zero-evidence minutes', async () => {
+    const [{ summarizePostEngagement }, { getPostProgress }] = await Promise.all([
+      import('../portosProductMetrics.js'),
+      import('../meatspace/postProgress.js'),
+    ]);
+    const history = {
+      sessions: [
+        {
+          id: 'real-day',
+          date: '2026-08-28',
+          startedAt: '2026-08-28T10:00:00.000Z',
+          completedAt: '2026-08-28T10:03:00.000Z',
+          durationMs: 180000,
+          score: 88,
+          activityEvidence: true,
+          tasks: [{ module: 'mental-math', type: 'multiplication', score: 88, answeredCount: 5 }],
+        },
+        {
+          id: 'zero-evidence-session',
+          date: '2026-08-29',
+          startedAt: '2026-08-29T10:00:00.000Z',
+          completedAt: '2026-08-29T10:04:00.000Z',
+          durationMs: 240000,
+          score: 0,
+          activityEvidence: false,
+          tasks: [{ module: 'mental-math', type: 'multiplication', score: 0, answeredCount: 0, questions: [] }],
+        },
+      ],
+      training: [
+        {
+          id: 'zero-evidence-training',
+          date: today,
+          timestamp: `${today}T09:00:00.000Z`,
+          module: 'cognitive',
+          drillType: 'stroop',
+          totalMs: 120000,
+          score: 0,
+          activityEvidence: false,
+        },
+      ],
+    };
+
+    const postEngagement = summarizePostEngagement({
+      sessions: history.sessions,
+      trainingEntries: history.training,
+      today,
+      timezone: 'UTC',
+    });
+    const progress = await getPostProgress({
+      days: 30,
+      now: `${today}T12:00:00.000Z`,
+      timezone: 'UTC',
+      history,
+      postConfig: { mentalMath: { enabled: true }, cognitive: { enabled: true } },
+    });
+    const report = buildPortosMetricsReport({
+      engagement: { today, post: postEngagement, creativeCommissions: creative },
+      progress,
+      outputs: { status: 'ok' },
+      generatedAt: `${today}T12:00:00.000Z`,
+      postConfig: { mentalMath: { enabled: true }, cognitive: { enabled: true } },
+    });
+
+    const activeDailyRows = report.daily.filter((row) => row.postActive);
+    expect(report.post.activeDaysLast30).toBe(1);
+    expect(activeDailyRows).toHaveLength(report.post.activeDaysLast30);
+    expect(activeDailyRows.map((row) => row.date)).toEqual(['2026-08-28']);
+    expect(report.daily.find((row) => row.date === '2026-08-29')).toMatchObject({ postActive: false, postMinutes: 0 });
+    expect(report.daily.find((row) => row.date === today)).toMatchObject({ postActive: false, postMinutes: 0 });
+    expect(report.post.learning.minutesLast30).toBe(3);
+  });
+});

@@ -95,8 +95,13 @@ export function isCausalPostDate(date, todayStr) {
 
 export const isLapsedPostRecord = (record) => record?.status === 'lapsed';
 
+/**
+ * Filter stored POST records to those with actual completion/activity evidence
+ * (excluding lapsed records and provably zero-evidence timed runs, while
+ * preserving compact historical records and scores).
+ */
 export function filterPostEvidenceRecords(records) {
-  return Array.isArray(records) ? records.filter((record) => !isLapsedPostRecord(record)) : [];
+  return Array.isArray(records) ? records.filter((record) => hasPostRecordEvidence(record)) : [];
 }
 
 export function filterPostEvidenceHistory(history) {
@@ -106,20 +111,12 @@ export function filterPostEvidenceHistory(history) {
   };
 }
 
-/**
- * Filter stored POST records to those with actual completion/activity evidence
- * (excluding lapsed records and provably zero-evidence timed runs, while
- * preserving compact historical records and scores).
- */
 export function filterPostActivityRecords(records) {
-  return Array.isArray(records) ? records.filter((record) => hasPostRecordEvidence(record)) : [];
+  return filterPostEvidenceRecords(records);
 }
 
 export function filterPostActivityHistory(history) {
-  return {
-    sessions: filterPostActivityRecords(history?.sessions),
-    training: filterPostActivityRecords(history?.training),
-  };
+  return filterPostEvidenceHistory(history);
 }
 
 /**
