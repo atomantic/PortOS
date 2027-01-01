@@ -401,11 +401,11 @@ export default function XSavedPanel({ account }) {
     const { watch, posts, counts, signalsVersion, nextBefore } = await getXSaved(accountId, query, { silent: true, signal });
     return { items: posts.map((post) => ({ ...post, id: post.remoteId })), meta: { watch, counts, signalsVersion }, nextCursor: nextBefore };
   }, [accountId, viewQuery]);
-  const { items, meta, loaded, loading, error: listError, hasMore, loadMore, refreshFirst, setItems } = usePagedCollection(fetchPage, {
+  const { items, meta, loaded, loading, error: listError, hasMore, loadMore, refreshFirst, syncFirst, setItems } = usePagedCollection(fetchPage, {
     replaceOnRefresh: true,
   });
-  const activeView = useRef({ filter, viewQuery, refreshFirst });
-  activeView.current = { filter, viewQuery, refreshFirst };
+  const activeView = useRef({ filter, viewQuery, refreshFirst, syncFirst });
+  activeView.current = { filter, viewQuery, refreshFirst, syncFirst };
 
   useEffect(() => {
     if (meta) {
@@ -473,9 +473,15 @@ export default function XSavedPanel({ account }) {
     return promise
       .then(onSuccess, (err) => {
         const message = err?.message || 'Action failed.';
-        if (postId) setCardErrors((prev) => ({ ...prev, [postId]: { scope, message } }));
-        else setError(message);
-        void activeView.current.refreshFirst();
+        if (postId) {
+          setCardErrors((prev) => ({ ...prev, [postId]: { scope, message } }));
+          // Keep loaded older pages on transient per-card failure; syncFirst still
+          // prunes departed cards when the fresh first page is the whole collection.
+          void activeView.current.syncFirst();
+        } else {
+          setError(message);
+          void activeView.current.refreshFirst();
+        }
       })
       .finally(() => setBusyKeys((prev) => {
         const next = new Set(prev);

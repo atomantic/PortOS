@@ -786,5 +786,80 @@ describe('XSavedPanel', () => {
     await act(async () => removeDeferred.resolve({ ...videoPost, creatorReference: null }));
     expect(await refSection.findByRole('button', { name: 'Add creator reference' })).toBeInTheDocument();
   });
+
+  it('keeps an older loaded card, its draft inputs, and its inline error after a per-card failure recovery read', async () => {
+    const user = userEvent.setup();
+    const nextBefore = '2026-01-02T00:00:00.000900Z/42';
+    const olderPost = { ...videoPost, remoteId: '41', body: 'older loaded post' };
+    const counts = { pending: 2, baseline: 0, done: 0, all: 2 };
+    const doneRecovery = Promise.withResolvers();
+    const boardRecovery = Promise.withResolvers();
+    api.getXSaved
+      .mockResolvedValueOnce({ watch, posts: [videoPost], counts, nextBefore })
+      .mockResolvedValueOnce({ watch, posts: [olderPost], counts, nextBefore: null })
+      .mockReturnValueOnce(doneRecovery.promise)
+      .mockReturnValueOnce(boardRecovery.promise);
+    api.updateXSavedPost.mockRejectedValueOnce(new Error('Could not mark older post done'));
+    api.runXSavedAction.mockRejectedValueOnce(new Error('Mood board service unavailable'));
+
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Load older' }));
+    expect(await screen.findByText('older loaded post')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load older' })).not.toBeInTheDocument();
+
+    const cards = screen.getAllByRole('article');
+    const firstCard = within(cards[0]);
+    const olderCard = within(cards[1]);
+    const noteField = olderCard.getByPlaceholderText('Optional note…');
+
+    await user.type(noteField, 'Keep older note');
+    await user.click(olderCard.getByRole('button', { name: 'Mark done' }));
+    await waitFor(() => expect(api.getXSaved).toHaveBeenCalledTimes(3));
+    await act(async () => doneRecovery.resolve({ watch, posts: [videoPost], counts, nextBefore }));
+
+    expect(screen.getByText('older loaded post')).toBeInTheDocument();
+    expect(screen.getByText('a short film')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load older' })).not.toBeInTheDocument();
+    expect(olderCard.getByPlaceholderText('Optional note…')).toHaveValue('Keep older note');
+    expect(olderCard.getByRole('alert')).toHaveTextContent('Could not mark older post done');
+    expect(firstCard.queryByRole('alert')).not.toBeInTheDocument();
+
+    await user.click(olderCard.getByRole('button', { name: 'Add to a mood board' }));
+    await user.type(olderCard.getByLabelText('New mood board name'), 'Older board draft');
+    await user.click(olderCard.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(api.getXSaved).toHaveBeenCalledTimes(4));
+    await act(async () => boardRecovery.resolve({ watch, posts: [videoPost], counts, nextBefore }));
+
+    expect(screen.getByText('older loaded post')).toBeInTheDocument();
+    expect(olderCard.getByLabelText('New mood board name')).toHaveValue('Older board draft');
+    expect(olderCard.getByRole('alert')).toHaveTextContent('Mood board service unavailable');
+    expect(firstCard.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  it('prunes a failing older card and its error when the recovery read shows it left the collection', async () => {
+    const user = userEvent.setup();
+    const nextBefore = '2026-01-02T00:00:00.000900Z/42';
+    const olderPost = { ...videoPost, remoteId: '41', body: 'older loaded post' };
+    const recovery = Promise.withResolvers();
+    api.getXSaved
+      .mockResolvedValueOnce({ watch, posts: [videoPost], counts: { pending: 2, baseline: 0, done: 0, all: 2 }, nextBefore })
+      .mockResolvedValueOnce({ watch, posts: [olderPost], counts: { pending: 2, baseline: 0, done: 0, all: 2 }, nextBefore: null })
+      .mockReturnValueOnce(recovery.promise);
+    api.updateXSavedPost.mockRejectedValueOnce(new Error('Already moved'));
+
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Load older' }));
+    expect(await screen.findByText('older loaded post')).toBeInTheDocument();
+
+    const olderCard = within(screen.getAllByRole('article')[1]);
+    await user.click(olderCard.getByRole('button', { name: 'Mark done' }));
+    await waitFor(() => expect(api.getXSaved).toHaveBeenCalledTimes(3));
+    await act(async () => recovery.resolve({ watch, posts: [videoPost], counts: { pending: 1, baseline: 0, done: 1, all: 2 }, nextBefore: null }));
+
+    await waitFor(() => expect(screen.queryByText('older loaded post')).not.toBeInTheDocument());
+    expect(screen.getByText('a short film')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });
 
