@@ -48,6 +48,7 @@ export default function ActionDetailDrawer({
   onTriage,
   triagePending = false,
   onSaved,
+  onRefresh,
   onGitHubUpdated,
   onDrill,
 }) {
@@ -162,7 +163,7 @@ export default function ActionDetailDrawer({
     >
       <div className="space-y-5">
         {item.actionKind === 'github.required-ci-migration' && item.meta?.notificationId && (
-          <RequiredCiMigrationApproval key={item.meta.notificationId} notificationId={item.meta.notificationId} onApplied={onSaved} />
+          <RequiredCiMigrationApproval key={item.meta.notificationId} notificationId={item.meta.notificationId} onApplied={onRefresh} />
         )}
 
         {item.source === 'github' && item.githubNotification ? (
