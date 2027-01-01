@@ -178,7 +178,7 @@ export function translateExtensionLibraryError(err) {
   const library = LIBDIR_FILE.exec(err.message || '')?.[1];
   if (!library) return err;
   return Object.assign(
-    new Error(`PostgreSQL cannot load the "${library}" extension library, so database features that use it are unavailable. This usually follows a Homebrew upgrade; run: npm run setup:db`),
+    new Error(`PostgreSQL cannot load the "${library}" extension library, so database features that use it are unavailable. This usually follows a Homebrew upgrade. Use Check & repair under Homebrew in Settings → Software. On a machine without Homebrew, run npm run setup:db.`),
     { status: 503, code: 'DB_EXTENSION_UNAVAILABLE', library, cause: err },
   );
 }
@@ -203,7 +203,7 @@ function isConnectionError(err) {
 function translateConnectionError(err) {
   if (!isConnectionError(err) && !(err instanceof AggregateError && err.errors.some(isConnectionError))) return err;
   return Object.assign(new Error(
-    'PostgreSQL is not reachable, so features that use the database are unavailable. Check that the database is running (npm run setup:db), then retry.',
+    'PostgreSQL is not reachable, so features that use the database are unavailable. Start or repair it in Settings → Database, then retry.',
     { cause: err },
   ), { status: 503, code: 'DATABASE_UNAVAILABLE' });
 }

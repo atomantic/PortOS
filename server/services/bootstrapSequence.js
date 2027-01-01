@@ -189,7 +189,9 @@ export const waitForDatabase = async ({
 };
 
 const logUnbootableDatabase = (health) => {
-  const reason = health.connected ? 'required schema missing' : `unreachable (${health.error || 'connection failed'})`;
+  // An unreachable DB is named by its code at startup: the code's message points at Settings, which is not reachable while the server refuses to start.
+  const detail = health.code === 'DATABASE_UNAVAILABLE' ? health.code : health.error;
+  const reason = health.connected ? 'required schema missing' : `unreachable (${detail || 'connection failed'})`;
   console.error(`❌ PostgreSQL is required but ${reason} — refusing to start.`);
   console.error('   Set up the database with: npm run setup:db');
   console.error('   Dev/test only: set PGMODE=file in .env to boot without PostgreSQL (unsupported for production).');

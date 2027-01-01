@@ -574,7 +574,8 @@ describe('PostgreSQL row', () => {
     const native = postgresRow(pg({ version: '17.11' }), now);
     expect(native).toMatchObject({ state: 'update', latest: '17.12', action: null });
     expect(native.summary).toContain('Upgrade postgresql@17 and pgvector in the Homebrew section');
-    expect(postgresRow(pg({ version: '17.9', mode: 'docker' }), now).summary).toContain('npm run setup:db');
+    expect(postgresRow(pg({ version: '17.9', mode: 'docker' }), now).summary).toContain('Update PortOS. The update brings the pinned image');
+    expect(postgresRow(pg({ version: '17.9', mode: 'docker' }), now).summary).not.toMatch(/setup:db/);
   });
 
   it('warns a year before end of life and treats an ended line as a security risk', () => {
