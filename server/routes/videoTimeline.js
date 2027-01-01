@@ -35,9 +35,9 @@ router.use(videoTimelineProposals);
 // Publishing reads one immutable history item. The existing kit, artwork and browser routes
 // use that same owner id, so no parallel path can skip their posting and review checks.
 router.get('/releases', asyncHandler(async (req, res) => {
-  const { archived, search, ...page } = validateRequest(releaseListQuerySchema, req.query);
+  const { archived, view, search, ...page } = validateRequest(releaseListQuerySchema, req.query);
   const { listReleases } = await import('../services/mediaPublish/releases.js');
-  res.json(paginateArray(await listReleases({ archived: archived === 'true', search }), page, { defaultLimit: 50, maxLimit: 100 }));
+  res.json(paginateArray(await listReleases({ archived: archived === 'true', view, search }), page, { defaultLimit: 50, maxLimit: 100 }));
 }));
 
 router.get('/releases/:id', asyncHandler(async (req, res) => {
@@ -51,9 +51,9 @@ router.get('/releases/:id', asyncHandler(async (req, res) => {
 }));
 
 router.patch('/releases/:id/archive', asyncHandler(async (req, res) => {
-  const { archived } = validateRequest(releaseArchiveSchema, req.body);
+  const { archived, source } = validateRequest(releaseArchiveSchema, req.body);
   const { setReleaseArchived } = await import('../services/mediaPublish/releases.js');
-  res.json(await setReleaseArchived(req.params.id, archived));
+  res.json(await setReleaseArchived(req.params.id, archived, source));
 }));
 
 router.patch('/releases/:id/song', asyncHandler(async (req, res) => {
