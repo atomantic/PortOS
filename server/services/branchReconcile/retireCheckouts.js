@@ -633,11 +633,13 @@ export async function gatherRecoveryWorktrees(repoPath, preloadedTrees = null, m
   if (!trees?.length) return null;
   const roots = reconcileWorktreeRoots(repoPath);
   const verified = new Map(mergedDetached.map(tree => [tree.path, tree.head]));
-  return trees.slice(1).filter(tree => !tree.bare).map(tree => {
+  return Promise.all(trees.slice(1).filter(tree => !tree.bare).map(async tree => {
+    const checkoutMissing = tree.prunable && await lstat(tree.path).then(() => false, error => error.code === 'ENOENT');
     const managed = worktreeOwnershipReason({ path: tree.path, roots, allowLiveClaim: true }) !== 'worktree-unmanaged-location'
       || (!tree.branch && isExternalDetached(tree.path, roots));
     return {
       path: tree.path,
+      ...(checkoutMissing && { checkoutMissing: true }),
       observedAt: new Date().toISOString(),
       ...(tree.branch && { branch: tree.branch.replace(/^refs\/heads\//, '') }),
       head: tree.head ?? null,
@@ -648,7 +650,7 @@ export async function gatherRecoveryWorktrees(repoPath, preloadedTrees = null, m
       reason: recoveryWorktreeReason({ prunable: tree.prunable, locked: tree.locked, managed,
         detachedUnverified: !tree.branch && (!verified.has(tree.path) || verified.get(tree.path) !== tree.head) }),
     };
-  });
+  }));
 }
 
 const isStillDetachedOnMerged = async (repoPath, treePath, defaultBranch) => {

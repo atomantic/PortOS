@@ -12,7 +12,8 @@ const STATUS_LABELS = { drained: 'No remaining work in last scan', incomplete: '
 const isInventoriedCheckout = entry => Boolean(!entry.checkoutMissing && entry.path && entry.head && typeof entry.locked === 'boolean');
 // A held checkout whose uncommitted edits a SUPERSEDED verdict covers (#21425).
 // The row only describes it; the server re-proves the verdict before removal.
-const isPrunableHold = entry => entry.reason === 'worktree-prunable' && Boolean(entry.path && entry.head && entry.locked === false);
+const isPrunableHold = entry => entry.reason === 'worktree-prunable';
+const canArchivePrunable = entry => isPrunableHold(entry) && Boolean(entry.path && entry.head && entry.locked === false);
 const isSupersededHold = entry => entry.delivery === 'superseded' && Boolean(entry.supersededVerdict) && Boolean(entry.branch) && entry.locked === false;
 const checkoutKey = (appId, entry) => `${appId}\0${entry.path}\0${entry.head}`;
 const NONE = new Set();
@@ -30,8 +31,8 @@ function InventoryEntry({ appId, entry, onRetired }) {
       {entry.locked && <p>Lock: {entry.lockReason || 'No reason recorded'}</p>}
       {entry.managed === false && <p>Outside managed worktree roots</p>}
       {isSupersededHold(entry) && <SupersededVerdict verdict={entry.supersededVerdict} />}
-      {appId !== 'null' && (isInventoriedCheckout(entry) || isPrunableHold(entry)) && (isPrunableHold(entry)
-        ? !entry.locked && <RetireCheckout prunable key={JSON.stringify([appId, entry.path, entry.head, entry.branch, entry.reason])} appId={appId} entry={entry} onRetired={onRetired} />
+      {appId !== 'null' && (isInventoriedCheckout(entry) || canArchivePrunable(entry)) && (isPrunableHold(entry)
+        ? canArchivePrunable(entry) && <RetireCheckout prunable key={JSON.stringify([appId, entry.path, entry.head, entry.branch, entry.reason])} appId={appId} entry={entry} onRetired={onRetired} />
         : isSupersededHold(entry)
         ? <RetireCheckout superseded key={JSON.stringify([appId, entry.path, entry.head, entry.branch, entry.locked, entry.lockReason, entry.reason, 'superseded'])} appId={appId} entry={entry} onRetired={onRetired} />
         : <RetireCheckout key={JSON.stringify([appId, entry.path, entry.head, entry.branch, entry.locked, entry.lockReason, entry.reason])} appId={appId} entry={entry} onRetired={onRetired} />)}

@@ -157,6 +157,7 @@ describe('CoS Schedule Routes', () => {
     expect(archivePrunable).toHaveBeenCalledWith({ appId: 'app-1', release: tuple });
     archivePrunable.mockClear();
     expect((await request(app).post('/api/cos/schedule/branch-reconcile/checkouts/archive-prunable').send({ appId: 'app-1', ...tuple, head: 'bad' })).status).toBe(400);
+    expect((await request(app).post('/api/cos/schedule/branch-reconcile/checkouts/archive-prunable').send({ appId: 'app-1', ...tuple, directoryPresent: 'false' })).status).toBe(400);
     expect(archivePrunable).not.toHaveBeenCalled();
     archivePrunable.mockResolvedValue({ ok: false, reason: 'prunable-recovery-incomplete', archiveDir: '/synthetic/archive' });
     app.use(errorMiddleware);

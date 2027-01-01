@@ -47,6 +47,14 @@ describe('BranchReconcileOutcome checkout retirement', () => {
     expect(retire).not.toHaveBeenCalled();
   });
 
+  it('offers no retirement action for a broken registration that is locked', () => {
+    const row = { path: '/fixture/locked', branch: 'fix/widget', head: 'b'.repeat(40), locked: true, lockReason: 'owner', reason: 'worktree-prunable' };
+    render(<BranchReconcileOutcome apps={[]} outcomes={{ app: { status: 'incomplete', remaining: [row] } }} />);
+    fireEvent.click(screen.getByText('app · 1 remaining'));
+    expect(screen.queryByRole('button', { name: 'Retire checkout…' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Archive broken checkout…' })).toBeNull();
+  });
+
   it('binds absence explicitly for an inventoried missing prunable registration', async () => {
     const row = { path: '/fixture/absent', detached: true, head: 'b'.repeat(40), locked: false, reason: 'worktree-prunable', checkoutMissing: true };
     archivePrunable.mockResolvedValue({ ok: true, archiveDir: '/fixture/archive', branchDeleted: false });

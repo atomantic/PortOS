@@ -21,7 +21,7 @@ import { buildActiveOwnerIds, resolveLiveOwnerReason } from './branchRetirementD
 import { readClaimOwnershipAgents, withClaimOwnershipLock } from './cos/cosClaimOwnership.js';
 import { queueWorktreeCreate } from './worktree/mutationQueue.js';
 import { listWorktrees } from './worktree/status.js';
-import { repoObservationEnv } from './repoBranchSnapshot.js';
+import { preservePrunableHead, preservePrunableAdminObjects } from './prunableRecoveryObjects.js';
 
 const SHA = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const refuse = (reason, archiveDir) => ({ ok: false, reason, ...(archiveDir && { archiveDir }) });
@@ -36,7 +36,6 @@ const smallFile = async path => {
   const info = await lstat(path).catch(() => null);
   return info?.isFile() && !info.isSymbolicLink() && info.size <= 8192 ? readFile(path, 'utf8').catch(() => null) : null;
 };
-const noReplace = () => ({ ignoreExitCode: true, env: { ...repoObservationEnv(), GIT_NO_REPLACE_OBJECTS: '1' } });
 const match = (tree, release) => tree?.prunable && !tree.bare && !tree.locked && release.locked === false
   && (release.lockReason ?? null) === null && tree.head === release.head && branchOf(tree) === (release.branch ?? null)
   && tree.path === release.path;
@@ -131,7 +130,7 @@ async function adminFingerprint(root) {
   try { await visit(root, ''); return hash.digest('hex'); } catch { return null; }
 }
 
-async function checkoutOwner(repoPath, release, readAgents, runtimeIds, probe) {
+async function checkoutOwner(repoPath, release, readAgents, runtimeIds, probe, processPath = release.path) {
   const agents = await readAgents().catch(() => null);
   if (!Array.isArray(agents)) return 'claim-ownership-unreadable';
   const claim = claimCheckoutOwnerReason({ branchName: release.branch || 'HEAD', holderPath: release.path, sourceWorkspace: repoPath, agents });
@@ -140,18 +139,9 @@ async function checkoutOwner(repoPath, release, readAgents, runtimeIds, probe) {
   if (!(ids instanceof Set)) return 'claim-ownership-unreadable';
   const live = resolveLiveOwnerReason({ branch: release.branch, path: release.path, locked: false, activeAgentIds: ids });
   if (live) return live;
-  return await probe(release.path, { requireComplete: true }) === false ? null : 'checkout-process-unverified';
+  return await probe(processPath, { requireComplete: true }) === false ? null : 'checkout-process-unverified';
 }
 
-async function preserveHead(repoPath, head) {
-  const type = await execGit(['cat-file', '-t', head], repoPath, noReplace()).catch(() => null);
-  if (type?.exitCode !== 0 || type.stdout.trim() !== 'commit') return null;
-  const ref = `refs/portos/recovered/${head}`;
-  const existing = await execGit(['rev-parse', '--verify', ref], repoPath, noReplace()).catch(() => null);
-  if (existing?.exitCode === 0) return existing.stdout.trim() === head ? ref : null;
-  const write = await execGit(['update-ref', ref, head, '0'.repeat(head.length)], repoPath, noReplace()).catch(() => null);
-  return write?.exitCode === 0 ? ref : null;
-}
 
 export async function archivePrunableCheckout({ repoPath, release, inventoryCurrent }, {
   archiveRoot = join(PATHS.cos, 'held-checkout-archives'),
@@ -201,16 +191,17 @@ export async function archivePrunableCheckout({ repoPath, release, inventoryCurr
     };
     const admin = await inspectRegistration(repoPath, release, common);
     if (!admin || !await mountedSafe(admin) || !await inventoryCurrent()) return refuse('prunable-registration-changed');
-    const owner = await checkoutOwner(repoPath, release, readAgents, runtimeIds, probe);
+    const owner = await checkoutOwner(repoPath, release, readAgents, runtimeIds, probe, expectedPresent ? source : physicalParent);
     if (owner) return refuse(owner);
-    const recoveryRef = await preserveHead(repoPath, release.head);
+    const recoveryRef = await preservePrunableHead(repoPath, release.head);
     if (!recoveryRef) return refuse('recovery-ref-failed');
 
     let archiveDir;
     let moved = false;
     let retired = false;
+    let recoveryObjectRefs = [];
     const manifest = () => ({ version: 1, repoPath, checkoutPath: release.path, head: release.head,
-      branch: release.branch ?? null, recoveryRef, adminPath: admin,
+      branch: release.branch ?? null, recoveryRef, recoveryObjectRefs, adminPath: admin,
       directoryPresent: expectedPresent, state: retired ? 'retired' : moved ? 'archived' : 'prepared' });
     try {
       const expectedRoot = canonicalizePath(archiveRoot);
@@ -227,12 +218,15 @@ export async function archivePrunableCheckout({ repoPath, release, inventoryCurr
       // not recursively copied or traversed, and cannot cross filesystems.
       const adminHash = await adminFingerprint(admin);
       if (!adminHash) return refuse('prunable-admin-unverified', archiveDir);
+      const retained = await preservePrunableAdminObjects(repoPath, admin, release.head);
+      if (!retained) return refuse('prunable-admin-objects-unverified', archiveDir);
+      recoveryObjectRefs = retained;
       await cp(admin, join(archiveDir, 'git-admin'), { recursive: true, dereference: false, verbatimSymlinks: true, errorOnExist: true, force: false });
       if (await adminFingerprint(join(archiveDir, 'git-admin')) !== adminHash) return refuse('prunable-admin-changed', archiveDir);
       await atomicWrite(join(archiveDir, 'manifest.json'), manifest());
       if (!await sourceCurrent(expectedPresent) || await inspectRegistration(repoPath, release, common) !== admin
         || !await inventoryCurrent()) return refuse('prunable-registration-changed', archiveDir);
-      const latestOwner = await checkoutOwner(repoPath, release, readAgents, runtimeIds, probe);
+      const latestOwner = await checkoutOwner(repoPath, release, readAgents, runtimeIds, probe, expectedPresent ? source : physicalParent);
       if (latestOwner) return refuse(latestOwner, archiveDir);
       if (expectedPresent) {
         await rename(source, join(archiveDir, 'checkout'));
@@ -245,18 +239,18 @@ export async function archivePrunableCheckout({ repoPath, release, inventoryCurr
       // resides in the archive. Git can remove this precise stale registration
       // without force; never invoke worktree prune (which affects siblings).
       if (!await sourceCurrent(false) || await inspectRegistration(repoPath, release, common) !== admin
-        || !await inventoryCurrent()) throw new Error('prunable-registration-changed');
-      const stillOwned = await checkoutOwner(repoPath, release, readAgents, runtimeIds, probe);
+        || !await inventoryCurrent(moved)) throw new Error('prunable-registration-changed');
+      const stillOwned = await checkoutOwner(repoPath, release, readAgents, runtimeIds, probe, moved ? join(archiveDir, 'checkout') : physicalParent);
       if (stillOwned || (expectedPresent && await probe(join(archiveDir, 'checkout'), { requireComplete: true }) !== false)) throw new Error(stillOwned || 'checkout-process-unverified');
       if (!await mountedSafe(admin) || await adminFingerprint(admin) !== adminHash || await probe(admin, { requireComplete: true }) !== false) throw new Error('prunable-admin-changed');
-      if (!await sourceCurrent(false) || await inspectRegistration(repoPath, release, common) !== admin || !await inventoryCurrent()) throw new Error('prunable-registration-changed');
+      if (!await sourceCurrent(false) || await inspectRegistration(repoPath, release, common) !== admin || !await inventoryCurrent(moved)) throw new Error('prunable-registration-changed');
       const removed = await execGit(['worktree', 'remove', release.path], repoPath, { ignoreExitCode: true }).catch(() => null);
       if (removed?.exitCode !== 0) throw new Error('prunable-registration-remove-failed');
       const remaining = await listWorktrees(repoPath).catch(() => null);
       if (!remaining || remaining.some(tree => sameCheckoutPath(tree.path, release.path))) throw new Error('prunable-registration-unverified');
       retired = true;
       await atomicWrite(join(archiveDir, 'manifest.json'), manifest()).catch(() => null);
-      return { ok: true, branchDeleted: false, archiveDir, recoveryRef };
+      return { ok: true, branchDeleted: false, archiveDir, recoveryRef, recoveryObjectRefs };
     } catch {
       // A partial recovery retains the archive, commit and manifest. Do not
       // rename back: another process may recreate the original path at any
@@ -275,7 +269,7 @@ export async function archiveInventoriedPrunableCheckout({ appId, release }, opt
     const runtime = await readContributionRuntimeBranches(app.repoPath).catch(() => null);
     if (!runtime || runtime.includes(release.branch)) return refuse('protected-branch');
   }
-  const inventoryCurrent = async () => {
+  const inventoryCurrent = async (moved = false) => {
     const current = await getAppById(appId);
     if (current?.repoPath !== app.repoPath || current.contributionMode !== app.contributionMode) return false;
     const { readPendingMergeBranches } = await import('./reconcileOwnership.js');
@@ -283,8 +277,12 @@ export async function archiveInventoriedPrunableCheckout({ appId, release }, opt
     if (pending === null || (release.branch ? pending?.has(release.branch) : pending?.size > 0)) return false;
     return (await outcomes.getBranchReconcileOutcome(appId))?.remaining?.some(row => row.reason === 'worktree-prunable'
       && row.path === release.path && row.head === release.head && (row.branch ?? null) === (release.branch ?? null)
-      && row.locked === release.locked && (row.lockReason ?? null) === (release.lockReason ?? null)) === true;
+      && row.locked === release.locked && (row.lockReason ?? null) === (release.lockReason ?? null)
+      && (moved || Boolean(row.checkoutMissing) === !release.directoryPresent)) === true;
   };
+  // Only the persisted inventory observation authorizes presence. If a read
+  // merely annotated a newly missing directory, require a fresh inventory
+  // refresh before accepting that different operator confirmation.
   if (!await inventoryCurrent()) return refuse('release-not-in-inventory');
   const result = await archivePrunableCheckout({ repoPath: app.repoPath, release, inventoryCurrent }, opts);
   if (result.ok) await outcomes.recordHeldCheckoutRetirement(appId, {
