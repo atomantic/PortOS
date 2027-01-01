@@ -203,6 +203,29 @@ function keepManualWords(old, fresh) {
 }
 
 /**
+ * Keep a line start a person set (`startSet`) whatever the model heard. Words the model put
+ * wholly before it are dropped: they were measured somewhere the line is not.
+ */
+export function keepHandStart(old, fresh) {
+  if (old?.startSet !== true || typeof old.startSec !== 'number') return fresh;
+  const { startSec } = old;
+  const next = { ...fresh, startSet: true, startSec };
+  const first = fresh.words?.[0];
+  if (first && first.startSec < startSec && !fresh.words.some((word) => word.conf === 'manual')) {
+    if (first.endSec > startSec) next.words = [{ ...first, startSec }, ...fresh.words.slice(1)];
+    else {
+      delete next.words;
+      delete next.matched;
+      delete next.suspect;
+      delete next.unconfirmed;
+      delete next.silentWords;
+    }
+  }
+  if (!(next.endSec > startSec)) next.endSec = null;
+  return next;
+}
+
+/**
  * Apply a `runLyricAlignment` result to `cues` (the list current when the run
  * ended). `cueId` re-aligns that line only. Returns `{ cues, silentWords }`.
  */
@@ -234,7 +257,10 @@ export function applyLyricAlignment(raw, cues, { cueId = null } = {}) {
   // A whole-song pass keeps hand-set words; a line asked for by id is replaced outright.
   if (!cueId) {
     const oldById = new Map(cues.map((entry) => [entry.id, entry]));
-    nextCues = nextCues.map((entry) => keepManualWords(oldById.get(entry.id), entry));
+    nextCues = nextCues.map((entry) => {
+      const old = oldById.get(entry.id);
+      return keepHandStart(old, keepManualWords(old, entry));
+    });
   }
   // Words placed where the vocal stem is silent are flagged on their line, not
   // refused: the caller needs the timings saved to hear and fix them.

@@ -245,7 +245,12 @@ export const trackLyricsAlignSchema = z.object({
   renderId: lyricRenderId.optional(),
 }).strict();
 
-/** `PUT /:id/lyrics/cues`: the whole edited list replaces the stored cues. */
+/**
+ * `PUT /:id/lyrics/cues`: the edited list replaces the stored cues, or only line `lineId` of it
+ * does. `startSet` marks a line start set by hand, which a new alignment keeps; it is not part of
+ * a Music Video cue.
+ */
 export const trackLyricsCuesSchema = z.object({
-  cues: z.array(musicVideoLyricCueSchema).max(MAX_TRACK_LYRIC_CUES),
+  cues: z.array(musicVideoLyricCueSchema.extend({ startSet: z.boolean().optional() }).strict()).max(MAX_TRACK_LYRIC_CUES),
+  lineId: z.string().min(1).max(64).optional(),
 }).strict();

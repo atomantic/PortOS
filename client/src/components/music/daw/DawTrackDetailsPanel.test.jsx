@@ -8,6 +8,7 @@ import {
   createTrack, deleteTrack, deleteTrackRender, getTrack, getTrackUsage, listMusicLibrary, listTrackStems, separateTrackStems, updateTrack, updateTrackRender,
 } from '../../../services/apiTracks.js';
 import { formatDateTime } from '../../../lib/formatters';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
 
 vi.mock('../../../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn() }));
 vi.mock('../../../hooks/useMediaAnnotations', () => ({ useAnnotationMap: () => ({ annotations: {}, updateAnnotation: vi.fn() }) }));
@@ -297,5 +298,19 @@ describe('DawTrackDetailsPanel keyboard focus', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save track' })); });
     expect(updateTrack).toHaveBeenCalledWith('track-1', { title: 'New name' }, { silent: true });
     expect(screen.getByDisplayValue('Words from the other tab')).toBeInTheDocument();
+  });
+
+  it('shows lyrics corrected in the lyrics lane and keeps a title still being typed', async () => {
+    getTrackUsage.mockResolvedValue(noUsage);
+    getTrack.mockResolvedValue({ ...track, lyrics: 'under nylon' });
+    updateTrack.mockImplementation(async (id, patch) => ({ ...track, lyrics: 'under neon', ...patch, id }));
+    renderPanel();
+    fireEvent.change(await screen.findByDisplayValue('Example Song'), { target: { value: 'New name' } });
+    getTrack.mockResolvedValue({ ...track, lyrics: 'under neon' });
+    const [, changed] = useSocketEvent.mock.calls.findLast(([event]) => event === 'track:changed');
+    await act(async () => { await changed(); });
+    expect(await screen.findByDisplayValue('under neon')).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save track' })); });
+    expect(updateTrack).toHaveBeenCalledWith('track-1', { title: 'New name' }, { silent: true });
   });
 });

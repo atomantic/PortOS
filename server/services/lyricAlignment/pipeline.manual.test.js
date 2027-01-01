@@ -44,6 +44,23 @@ describe('applyLyricAlignment hand-set words', () => {
   });
 });
 
+describe('applyLyricAlignment hand-set line starts', () => {
+  const line = (startSec) => [{ id: 'a', text: 'one two three four', startSec, endSec: null, startSet: true }];
+  it('begins the first word at a start set inside it', () => {
+    const [cue] = applyLyricAlignment(raw(fresh), line(1.2)).cues;
+    expect(cue).toMatchObject({ startSec: 1.2, endSec: 3.3, startSet: true });
+    expect(cue.words[0]).toEqual(w('one', 1.2, 1.5));
+    expect(cue.words.slice(1)).toEqual(fresh[0].slice(1));
+  });
+
+  it('drops words the model heard before the line starts', () => {
+    const [cue] = applyLyricAlignment(raw(fresh), line(8)).cues;
+    expect(cue).toMatchObject({ startSec: 8, endSec: null, startSet: true });
+    expect(cue.words).toBeUndefined();
+    expect(cue.suspect).toBeUndefined();
+  });
+});
+
 describe('applyLyricAlignment unconfirmed lines', () => {
   const lines = [{ id: 'a', text: 'one two three four', startSec: 1, endSec: 3.3, unconfirmed: true },
     { id: 'b', text: 'one two three four', startSec: 5, endSec: 7.3, unconfirmed: true }];

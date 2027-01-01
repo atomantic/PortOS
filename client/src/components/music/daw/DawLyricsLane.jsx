@@ -3,8 +3,9 @@
  *
  * Section bands and chord labels from the take's analysis, and its synced lyric lines, all placed on the
  * timeline through the clip that plays the take. The line being sung follows the playhead, a click on a
- * line seeks to it, the pencil edits its text or moves its start to the playhead (saved to the track),
- * and LRC / SRT / WebVTT download from the header. Rendered inside `DawTimeline`'s scrolling area.
+ * line seeks to it, the pencil edits its text (also in the track's lyrics) or moves its start to the
+ * playhead (kept by a later Re-align), and LRC / SRT / WebVTT download from the header. Rendered inside
+ * `DawTimeline`'s scrolling area.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -108,11 +109,11 @@ export default function DawLyricsLane({ engine, playing, pxPerSec, seconds, revi
     const end = typeof entry.cue.endSec === 'number' ? mapper.toTimeline(entry.cue.endSec) : (next?.startSec ?? entry.startSec + 2);
     return Math.max(end, entry.startSec + LINE_MIN_PX / pxPerSec);
   };
-  const saveText = (index, text) => intel.saveCues(editCue(cues, index, () => ({ text })));
+  const saveText = (index, text) => intel.saveCues(editCue(cues, index, () => ({ text })), cues[index].id);
   const startAtPlayhead = (index) => intel.saveCues(editCue(cues, index, (cue) => {
     const startSec = Math.max(0, Math.round(mapper.toSource(engine?.position() ?? 0) * 100) / 100);
-    return { startSec, endSec: typeof cue.endSec === 'number' && cue.endSec > startSec ? cue.endSec : null };
-  }));
+    return { startSet: true, startSec, endSec: typeof cue.endSec === 'number' && cue.endSec > startSec ? cue.endSec : null };
+  }), cues[index].id);
 
   return (
     <div className="flex border-t border-port-border" data-daw-lyrics-lane>

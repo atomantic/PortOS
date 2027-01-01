@@ -4,7 +4,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 
 vi.mock('../services/tracks/requireTrack.js', () => ({ requireTrack: vi.fn() }));
-vi.mock('../services/tracks/lyricCuesStore.js', () => ({ getLyricCues: vi.fn(), saveLyricCues: vi.fn() }));
+vi.mock('../services/tracks/lyricCuesStore.js', () => ({ getLyricCues: vi.fn(), saveLyricEdit: vi.fn() }));
 vi.mock('../services/tracks/trackLyricAlignJob.js', () => ({
   startTrackLyricAlign: vi.fn(),
   attachTrackLyricAlignSseClient: vi.fn(),
@@ -12,7 +12,7 @@ vi.mock('../services/tracks/trackLyricAlignJob.js', () => ({
 }));
 
 const { requireTrack } = await import('../services/tracks/requireTrack.js');
-const { getLyricCues, saveLyricCues } = await import('../services/tracks/lyricCuesStore.js');
+const { getLyricCues, saveLyricEdit } = await import('../services/tracks/lyricCuesStore.js');
 const { startTrackLyricAlign, attachTrackLyricAlignSseClient, cancelTrackLyricAlign } = await import('../services/tracks/trackLyricAlignJob.js');
 const { default: router } = await import('./trackLyrics.js');
 
@@ -41,10 +41,10 @@ describe('track lyric routes', () => {
     expect(read.body).toEqual({ lyricCues: stored });
     expect(getLyricCues).toHaveBeenCalledWith('track-1', 'r1');
 
-    saveLyricCues.mockResolvedValue(stored);
+    saveLyricEdit.mockResolvedValue(stored);
     const put = await request(app).put('/api/tracks/track-1/lyrics/cues').send({ cues: stored.cues });
     expect(put.status).toBe(200);
-    expect(saveLyricCues).toHaveBeenCalledWith('track-1', undefined, { cues: stored.cues });
+    expect(saveLyricEdit).toHaveBeenCalledWith('track-1', undefined, { cues: stored.cues, lineId: undefined });
 
     const bad = await request(app).put('/api/tracks/track-1/lyrics/cues').send({ cues: [{ text: 'x', startSec: -4 }] });
     expect(bad.status).toBe(400);

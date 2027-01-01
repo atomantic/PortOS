@@ -81,17 +81,18 @@ export default function TrackSyncedLyricsPanel({ trackId, audioFilename, hasLyri
     audio.play?.()?.catch?.(() => {});
   };
 
-  // Manual timing fix: the line starts where the playhead is now. Its word timings were
-  // measured against the old start, so they are dropped rather than left to disagree.
+  // Manual timing fix: the line starts where the playhead is now, and `startSet` makes a later
+  // Re-align keep it. Its word timings were measured against the old start, so they are dropped
+  // rather than left to disagree.
   const retime = async (index) => {
     const startSec = Math.round((audioRef.current?.currentTime ?? 0) * 100) / 100;
     const next = cues.map((cue, i) => {
       if (i !== index) return cue;
       const { words, matched, suspect, unconfirmed, silentWords, ...rest } = cue;
-      return { ...rest, startSec, endSec: typeof cue.endSec === 'number' && cue.endSec > startSec ? cue.endSec : null };
+      return { ...rest, startSet: true, startSec, endSec: typeof cue.endSec === 'number' && cue.endSec > startSec ? cue.endSec : null };
     });
     try {
-      const res = await saveTrackLyricCues(trackId, undefined, next, { silent: true });
+      const res = await saveTrackLyricCues(trackId, undefined, next, cues[index].id, { silent: true });
       setLyricCues(res.lyricCues);
     } catch (err) {
       toast.error(err?.message || 'Could not save the line timing');
