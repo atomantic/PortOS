@@ -201,7 +201,10 @@ export async function checkOpenReads(port, root) {
     'GET /api/meatspace/birth-date': [named[BIRTH_DATE]],
     'GET /api/character': [`${SEED}character`, named[age]],
     'GET /api/cos/templates/popular': ['template.name', 'template', 'template.context'].map((name) => `${SEED}${name}`),
-    'GET /api/apps': privateValues(JSON.stringify(privateApp())),
+    // The stored launch host is deliberately untrusted: the app list replaces it
+    // with a verified runtime-derived host or null. An independent presentation
+    // test verifies an actual positive receipt, without exposing a smoke listener.
+    'GET /api/apps': privateValues(JSON.stringify(privateApp())).filter(value => value !== appText('privateLaunchHost')),
     'GET /api/artists': ['contactEmail', 'location', 'submissionNotes'].map((name) => `${SEED}artist.${name}`),
     [`GET ${film}`]: [named[basename(root)]],
     [`GET ${seededPath('/api/catalog/ingredients/:id/photoreal')}`]: [named[basename(root)]],
@@ -211,6 +214,7 @@ export async function checkOpenReads(port, root) {
   };
   for (const [route, expected] of Object.entries(readable)) {
     const found = privateValues(await operator(route));
+    if (route === 'GET /api/apps' && found.includes(appText('privateLaunchHost'))) throw new Error('Open read check: GET /api/apps trusts an unverified stored private launch host.');
     const missing = expected.filter((value) => !found.includes(value));
     if (missing.length) throw new Error(`Open read check: ${route} no longer shows ${missing.join(', ')} to this machine. Update the seeds in scripts/lib/openReadPrivacy.js.`);
   }
