@@ -81,6 +81,9 @@ function downloadDataUrl(url, filename) {
 const DEFAULT_BACKGROUND = '#050505';
 const ENVIRONMENT_HDRI = '/hdri/studio-small-08-1k.hdr';
 const ENVIRONMENT_BACKGROUND_BLUR = 0.2;
+// Canvas beside the inspector on wide containers. The inspector stops growing
+// once its controls fit, so extra width goes to the model.
+const SIDE_DOCK_GRID = '@2xl:grid @2xl:grid-cols-[minmax(0,1fr)_clamp(18rem,40%,26rem)] @2xl:grid-rows-[minmax(0,1fr)]';
 const MAX_POSE_UNDO = 25;
 const REST_QUATERNION = [0, 0, 0, 1];
 const INSPECTOR_TABS = [
@@ -469,16 +472,20 @@ export default function GlbViewer({
   // browser then scrolls a focused preset into view, which pushes the canvas
   // off the top and leaves only the model's feet showing. Bring the viewer back
   // to the top of its scroll area; the panel scrolls on its own below the canvas.
+  // Beside the canvas (the grid layout) the panel pushes nothing, so the page
+  // only moves when part of the viewer is out of view.
   useEffect(() => {
     if (!panelOpen || fill) return undefined;
+    const reveal = () => {
+      const root = rootRef.current;
+      if (!root) return;
+      const sideDocked = getComputedStyle(root.firstElementChild).display === 'grid';
+      root.scrollIntoView({ block: sideDocked ? 'nearest' : 'start', behavior: 'instant' });
+    };
     // After the panel has laid out and the browser has scrolled the focused
     // control into view, so this correction is the last scroll.
-    const frame = requestAnimationFrame(() => {
-      rootRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
-    });
-    const timer = setTimeout(() => {
-      rootRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
-    }, 250);
+    const frame = requestAnimationFrame(reveal);
+    const timer = setTimeout(reveal, 250);
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
@@ -562,22 +569,23 @@ export default function GlbViewer({
       ? 'overflow-clip'
       : 'overflow-hidden';
   const layoutClass = fill
-    ? `flex h-full min-h-0 flex-col ${inspectorSplit ? '@2xl:grid @2xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,1fr)]' : ''}`
+    ? `flex h-full min-h-0 flex-col ${inspectorSplit ? SIDE_DOCK_GRID : ''}`
     : inspectorSplit
-      ? 'flex max-h-[calc(100dvh-7rem)] flex-col @2xl:grid @2xl:max-h-none @2xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,1fr)] @2xl:items-start'
+      ? `flex max-h-[calc(100dvh-7rem)] flex-col ${SIDE_DOCK_GRID} @2xl:h-[max(24rem,calc(100dvh-10rem))] @2xl:max-h-none`
       : 'flex flex-col';
   const viewportColumnClass = inspectorSplit
     ? (fill
       ? 'flex h-[62%] shrink-0 min-w-0 flex-col @2xl:h-full @2xl:min-h-0 @2xl:border-r @2xl:border-port-border'
-      : 'flex min-w-0 flex-col @2xl:sticky @2xl:top-0 @2xl:self-start @2xl:border-r @2xl:border-port-border')
+      : 'flex min-w-0 flex-col @2xl:min-h-0 @2xl:border-r @2xl:border-port-border')
     : 'contents';
   const surfaceClass = fill
     ? (inspectorSplit
       ? 'relative min-h-[200px] w-full flex-1 @2xl:min-h-[260px]'
       : 'relative min-h-[260px] w-full flex-1')
     : inspectorSplit
-      ? 'relative aspect-square max-h-[min(52dvh,520px)] w-full @2xl:max-h-none'
-      : 'relative aspect-square w-full';
+      ? 'relative aspect-square max-h-[min(52dvh,520px)] w-full @2xl:aspect-auto @2xl:max-h-none @2xl:min-h-0 @2xl:flex-1'
+      // Square until that would be taller than the screen; a wide container then gets a wide canvas.
+      : 'relative aspect-square max-h-[max(20rem,calc(100dvh-14rem))] w-full';
 
   return (
     <div
@@ -823,7 +831,7 @@ export default function GlbViewer({
       </div>
       {panelOpen && !loadError && (
         <div
-          className={`flex min-h-0 flex-1 flex-col ${inspectorSplit ? (fill ? '@2xl:h-full' : '@2xl:max-h-[calc(100dvh-7rem)]') : ''}`}
+          className="flex min-h-0 flex-1 flex-col @2xl:h-full"
         >
           {bothPanelsOpen && (
             <div className="shrink-0 border-t border-port-border bg-port-card px-2 py-1.5 @2xl:border-t-0 @2xl:border-b">

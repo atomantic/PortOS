@@ -67,7 +67,7 @@ function AccordionSection({ title, summary, open, onToggle, children }) {
         )}
       </button>
       {open && (
-        <div id={panelId} className="grid gap-3 px-3 py-3">
+        <div id={panelId} className="grid grid-cols-1 gap-3 px-3 py-3">
           {children}
         </div>
       )}
@@ -116,7 +116,7 @@ function LightEditor({ light, onChange, onRemove, onDuplicate, canDuplicate, sol
   const update = (patch) => onChange({ ...light, ...patch });
   const roleInfo = LIGHT_ROLE_INFO[light.role];
   return (
-    <div className="grid gap-2.5 rounded-md border border-port-border bg-port-bg p-2.5" data-testid="studio-light-editor">
+    <div className="grid grid-cols-1 gap-2.5 rounded-md border border-port-border bg-port-bg p-2.5" data-testid="studio-light-editor">
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5">
           <input type="checkbox" checked={light.on} onChange={(event) => update({ on: event.target.checked })} className="accent-port-accent" aria-label={`${light.name} on`} />
@@ -163,7 +163,7 @@ function LightEditor({ light, onChange, onRemove, onDuplicate, canDuplicate, sol
         />
       )}
       {learn && <p className="text-port-text-muted"><span className="font-medium text-port-text">{roleInfo.label}:</span> {roleInfo.text}</p>}
-      <div className="grid gap-y-2">
+      <div className="grid grid-cols-1 gap-y-2">
         <Slider label="Intensity" value={light.intensity} min={LIGHT_LIMITS.intensity[0]} max={LIGHT_LIMITS.intensity[1]} step={0.1} onChange={(intensity) => update({ intensity })} format={(v) => v.toFixed(1)} />
         <Slider label="Softness" value={light.softness} min={0} max={1} step={0.05} onChange={(softness) => update({ softness })} format={(v) => `${Math.round(v * 100)}%`} />
         <Slider label="Azimuth" value={light.azimuth} min={-180} max={180} step={1} onChange={(azimuth) => update({ azimuth })} format={(v) => `${Math.round(v)}°`} />
@@ -275,7 +275,7 @@ export default function StudioLightingPanel({
           open={openSections.presets}
           onToggle={() => toggleSection('presets')}
         >
-          <div className="grid gap-1.5">
+          <div className="grid grid-cols-1 gap-1.5">
             {categories.map((category) => (
               <div key={category} className="flex flex-wrap items-center gap-1.5">
                 <span className="w-16 shrink-0 text-port-text-muted">{category}</span>
@@ -365,7 +365,7 @@ export default function StudioLightingPanel({
           open={openSections.scene}
           onToggle={() => toggleSection('scene')}
         >
-          <div className="grid gap-y-2">
+          <div className="grid grid-cols-1 gap-y-2">
             <Slider label="Ambient" value={setup.ambient} min={0} max={2} step={0.05} onChange={(ambient) => onSetupChange({ ...setup, ambient })} format={(v) => v.toFixed(2)} />
             <Slider label="Environment" value={setup.environment} min={0} max={2} step={0.05} onChange={(environment) => onSetupChange({ ...setup, environment })} format={(v) => v.toFixed(2)} />
             <Slider label="Exposure" value={setup.exposure} min={0.2} max={3} step={0.05} onChange={(exposure) => onSetupChange({ ...setup, exposure })} format={(v) => `${v.toFixed(2)}×`} />
