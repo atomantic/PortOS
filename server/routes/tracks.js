@@ -19,7 +19,7 @@
  *   GET    /api/tracks/:id              → Track
  *   PATCH  /api/tracks/:id              → Track
  *   DELETE /api/tracks/:id              → { id }     (soft delete)
- *   GET    /api/tracks/:id/usage        → { musicVideos: [{ id, name }], games: [{ id, name }] } (what would lose its song if the track were deleted)
+ *   GET    /api/tracks/:id/usage        → { users: [{ kind, id, name }] } (Music Videos and games that use the track; ?all=1 names every dependent, releases included)
  *   GET    /api/tracks/:id/intel        → local cached audio intelligence or null
  *   POST   /api/tracks/:id/analyze      → measure the active take (or ?renderId=); { refresh: true } recomputes it
  *   POST   /api/tracks/:id/analyze/manual → set { bpm, offsetSec } on the selected take
