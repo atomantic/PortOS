@@ -43,6 +43,7 @@ vi.mock('../../../services/apiSystem.js', () => ({
 import PostSessionLauncher, { buildCleanConditions, cognitiveSummary, interleaveByDomain } from './PostSessionLauncher';
 import toast from '../../ui/Toast';
 import { buildOneDrill, buildFullSessionDrills, buildLauncherQuickPlan, collectLauncherDrills } from './postLauncherBuilders';
+import { getProviders } from '../../../services/apiProviders.js';
 import {
   getPostRecommendations,
   getMorseProgress,
@@ -2422,5 +2423,267 @@ describe('PostSessionLauncher untimed launch actions and URL mode', () => {
       training: true,
       drills: [expect.objectContaining({ type: 'applied-numeracy' })],
     });
+  });
+});
+
+describe('PostSessionLauncher unavailable drill banner', () => {
+  const launcherConfig = {
+    mentalMath: {
+      enabled: true,
+      drillTypes: {
+        multiplication: { enabled: true, count: 10, timeLimitSec: 120 },
+      },
+    },
+    llmDrills: {
+      enabled: true,
+      drillTypes: {
+        'wit-comeback': { enabled: true, count: 3 },
+      },
+    },
+    cognitive: { enabled: false, drillTypes: {} },
+    memory: { enabled: true, drillTypes: { 'memory-sequence': { enabled: true } } },
+    learn: { enabled: true, drillTypes: { 'learn-cards': { enabled: true, count: 10 } } },
+  };
+
+  const renderWithProps = (props = {}, initialEntry = '/post/launcher?mode=train') => render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <PostSessionLauncher
+        config={launcherConfig}
+        recentSessions={[]}
+        stats={null}
+        statsWeek={null}
+        onStart={vi.fn()}
+        {...props}
+      />
+    </MemoryRouter>,
+  );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getProviders.mockResolvedValue({
+      activeProvider: 'openai',
+      providers: [{ id: 'openai', name: 'OpenAI', type: 'api', enabled: true, defaultModel: 'gpt-4' }],
+    });
+    getPostRecommendations.mockResolvedValue({ recommendations: [] });
+    getPostReviewReps.mockResolvedValue({ reps: [] });
+    getMorseProgress.mockResolvedValue({ settings: { wpm: 18, farnsworthWpm: 12 } });
+    getPostProgress.mockResolvedValue({ series: { byDay: [] } });
+    getPostCognitiveProgress.mockResolvedValue({});
+    getMemoryItems.mockResolvedValue([{ id: 'example-memory' }]);
+    getLearnDecks.mockResolvedValue([]);
+  });
+
+  it('shows a persistent dismissible alert with /post/config?tab=ai-drills link when no LLM provider is configured', async () => {
+    getProviders.mockResolvedValue({ activeProvider: null, providers: [] });
+    const onStart = vi.fn();
+    const onDrillStartConsumed = vi.fn();
+
+    const { rerender } = renderWithProps({
+      startDrill: 'wit-comeback',
+      onDrillStartConsumed,
+      onStart,
+    }, '/post/launcher?mode=train&drill=wit-comeback');
+
+    await waitFor(() => expect(onDrillStartConsumed).toHaveBeenCalledTimes(1));
+    expect(onStart).not.toHaveBeenCalled();
+
+    // Simulate PostTab stripping ?drill from the URL after onDrillStartConsumed.
+    rerender(
+      <MemoryRouter initialEntries={['/post/launcher?mode=train']}>
+        <PostSessionLauncher
+          config={launcherConfig}
+          recentSessions={[]}
+          stats={null}
+          statsWeek={null}
+          startDrill={null}
+          onDrillStartConsumed={onDrillStartConsumed}
+          onStart={onStart}
+        />
+      </MemoryRouter>,
+    );
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/Cannot start Wit & Comeback/i);
+    expect(alert).toHaveTextContent(/no AI provider is configured/i);
+    const link = screen.getByRole('link', { name: /Configure AI provider/i });
+    expect(link).toHaveAttribute('href', '/post/config?tab=ai-drills');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows memory-load-failed reason and /post/memory link when memory items fail to load', async () => {
+    getMemoryItems.mockRejectedValue(new Error('network down'));
+    const onDrillStartConsumed = vi.fn();
+
+    const { rerender } = renderWithProps({
+      startDrill: 'memory-sequence',
+      onDrillStartConsumed,
+    }, '/post/launcher?mode=train&drill=memory-sequence');
+
+    await waitFor(() => expect(onDrillStartConsumed).toHaveBeenCalledTimes(1));
+    rerender(
+      <MemoryRouter initialEntries={['/post/launcher?mode=train']}>
+        <PostSessionLauncher
+          config={launcherConfig}
+          recentSessions={[]}
+          stats={null}
+          statsWeek={null}
+          startDrill={null}
+          onDrillStartConsumed={onDrillStartConsumed}
+          onStart={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/Cannot start Memory Sequence/i);
+    expect(alert).toHaveTextContent(/memory items could not be loaded/i);
+    expect(screen.getByRole('link', { name: /Open Memory/i })).toHaveAttribute('href', '/post/memory');
+  });
+
+  it('shows no-memory-items reason and /post/memory link when no compatible memory items are enabled', async () => {
+    getMemoryItems.mockResolvedValue([]);
+    const onDrillStartConsumed = vi.fn();
+
+    renderWithProps({
+      startDrill: 'memory-sequence',
+      onDrillStartConsumed,
+    }, '/post/launcher?mode=train&drill=memory-sequence');
+
+    await waitFor(() => expect(onDrillStartConsumed).toHaveBeenCalledTimes(1));
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/Cannot start Memory Sequence/i);
+    expect(alert).toHaveTextContent(/no compatible memory items are enabled/i);
+    expect(screen.getByRole('link', { name: /Open Memory/i })).toHaveAttribute('href', '/post/memory');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows no-learn-cards reason and /post/learn link when zero Learn cards are available', async () => {
+    getLearnDecks.mockResolvedValue([{ id: 'deck-1', title: 'Spanish', dueCount: 0, newCount: 0 }]);
+    const onDrillStartConsumed = vi.fn();
+
+    renderWithProps({
+      startDrill: 'learn-cards',
+      onDrillStartConsumed,
+    }, '/post/launcher?mode=train&drill=learn-cards');
+
+    await waitFor(() => expect(onDrillStartConsumed).toHaveBeenCalledTimes(1));
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/Cannot start Learn Cards/i);
+    expect(alert).toHaveTextContent(/no Learn cards are due or available today/i);
+    expect(screen.getByRole('link', { name: /Open Learn/i })).toHaveAttribute('href', '/post/learn');
+  });
+
+  it('shows unknown-drill reason and /post/explore link for unknown or non-session drills', async () => {
+    const onDrillStartConsumed = vi.fn();
+
+    renderWithProps({
+      startDrill: 'not-a-real-drill',
+      onDrillStartConsumed,
+    }, '/post/launcher?mode=train&drill=not-a-real-drill');
+
+    await waitFor(() => expect(onDrillStartConsumed).toHaveBeenCalledTimes(1));
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/Cannot start not-a-real-drill/i);
+    expect(alert).toHaveTextContent(/not available as a launcher session/i);
+    expect(screen.getByRole('link', { name: /Browse Practice Library/i })).toHaveAttribute('href', '/post/explore');
+  });
+
+  it('clears the unavailable notice when starting another session or opening a valid startDrill link', async () => {
+    const onStart = vi.fn();
+    const onDrillStartConsumed = vi.fn();
+
+    const { rerender } = renderWithProps({
+      startDrill: 'not-a-real-drill',
+      onDrillStartConsumed,
+      onStart,
+    }, '/post/launcher?mode=train&drill=not-a-real-drill');
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/not-a-real-drill/i));
+
+    // Starting another session clears the banner.
+    fireEvent.click(screen.getByRole('button', { name: 'Full Training' }));
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    // Trigger another unavailable notice, then navigate to a valid startDrill link.
+    onStart.mockClear();
+    rerender(
+      <MemoryRouter initialEntries={['/post/launcher?mode=train&drill=morse-copy']}>
+        <PostSessionLauncher
+          config={launcherConfig}
+          recentSessions={[]}
+          stats={null}
+          statsWeek={null}
+          startDrill="morse-copy"
+          onDrillStartConsumed={onDrillStartConsumed}
+          onStart={onStart}
+        />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Cannot start Morse Copy/i));
+
+    rerender(
+      <MemoryRouter initialEntries={['/post/launcher?mode=train&drill=multiplication']}>
+        <PostSessionLauncher
+          config={launcherConfig}
+          recentSessions={[]}
+          stats={null}
+          statsWeek={null}
+          startDrill="multiplication"
+          onDrillStartConsumed={onDrillStartConsumed}
+          onStart={onStart}
+        />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows the unavailable banner alongside an activeRun without blocking Resume/Discard or triggering overwrite', async () => {
+    const onDrillStartConsumed = vi.fn();
+    const onResumeRun = vi.fn();
+
+    renderWithProps({
+      activeRun: { state: 'between-drills', completedCount: 1, totalCount: 3, runType: 'Scored' },
+      startDrill: 'learn-cards',
+      onDrillStartConsumed,
+      onResumeRun,
+    }, '/post/launcher?mode=train&drill=learn-cards');
+
+    await waitFor(() => expect(onDrillStartConsumed).toHaveBeenCalledTimes(1));
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent(/Cannot start Learn Cards/i);
+    expect(screen.queryByRole('button', { name: 'Replace & start' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(onResumeRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not flash the unavailable banner while prerequisite data is still loading', async () => {
+    let resolveMemory;
+    getMemoryItems.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveMemory = resolve;
+    }));
+    const onDrillStartConsumed = vi.fn();
+
+    renderWithProps({
+      startDrill: 'memory-sequence',
+      onDrillStartConsumed,
+    }, '/post/launcher?mode=train&drill=memory-sequence');
+
+    await act(async () => {});
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(onDrillStartConsumed).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveMemory([]);
+    });
+    await waitFor(() => expect(onDrillStartConsumed).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('alert')).toHaveTextContent(/Cannot start Memory Sequence/i);
   });
 });

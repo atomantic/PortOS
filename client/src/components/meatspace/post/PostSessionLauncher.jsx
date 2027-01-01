@@ -6,7 +6,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import { SkeletonCard, SkeletonRegion } from '../../ui/Skeleton';
 import toast from '../../ui/Toast';
 import {
-  DOMAINS, DRILL_TO_DOMAIN, EXECUTIVE_CONTROL_TYPES,
+  DOMAINS, DRILL_LABELS, DRILL_TO_DOMAIN, EXECUTIVE_CONTROL_TYPES,
   resolveTopicForDrillType, selectMemoryItemForDrill,
 } from './constants';
 import useMounted from '../../../hooks/useMounted.js';
@@ -77,14 +77,43 @@ function AutoStartDrill({ onConsumed, onStart }) {
   return STARTING_UNTIMED_DRILL;
 }
 
-function ConsumeStartDrill({ onConsumed }) {
+const UNAVAILABLE_DRILL_REASON_META = {
+  'no-llm-provider': {
+    message: (label) => `Cannot start ${label}: no AI provider is configured.`,
+    actionLabel: 'Configure AI provider',
+    actionTo: '/post/config?tab=ai-drills',
+  },
+  'memory-load-failed': {
+    message: (label) => `Cannot start ${label}: your memory items could not be loaded.`,
+    actionLabel: 'Open Memory',
+    actionTo: '/post/memory',
+  },
+  'no-memory-items': {
+    message: (label) => `Cannot start ${label}: no compatible memory items are enabled.`,
+    actionLabel: 'Open Memory',
+    actionTo: '/post/memory',
+  },
+  'no-learn-cards': {
+    message: (label) => `Cannot start ${label}: no Learn cards are due or available today.`,
+    actionLabel: 'Open Learn',
+    actionTo: '/post/learn',
+  },
+  'unknown-drill': {
+    message: (label) => `Cannot start ${label}: this drill is not available as a launcher session.`,
+    actionLabel: 'Browse Practice Library',
+    actionTo: '/post/explore',
+  },
+};
+
+function ConsumeStartDrill({ onConsumed, onRecordUnavailable }) {
   const consumedRef = useRef(false);
 
   useEffect(() => {
     if (consumedRef.current) return;
     consumedRef.current = true;
+    onRecordUnavailable?.();
     onConsumed?.();
-  }, [onConsumed]);
+  }, [onConsumed, onRecordUnavailable]);
 
   return null;
 }
@@ -99,13 +128,15 @@ function resolveRequestedTrainingDrill(
   if (enabledEntry) {
     if (enabledEntry.source === 'llm') {
       if (!drillCatalog.llmProviderId && providersLoading) return { status: 'loading' };
-      if (!hasLlmProvider) return { status: 'unavailable' };
+      if (!hasLlmProvider) return { status: 'unavailable', reason: 'no-llm-provider' };
     }
     return { status: 'ready', drillConfig: buildFocusDrillConfig(enabledEntry, drillCatalog) };
   }
 
   const topic = resolveTopicForDrillType(type);
-  if (!topic || topic.surface !== 'session' || !topic.module) return { status: 'unavailable' };
+  if (!topic || topic.surface !== 'session' || !topic.module) {
+    return { status: 'unavailable', reason: 'unknown-drill' };
+  }
 
   if (topic.module === 'mental-math') {
     const cfg = config.mentalMath?.drillTypes?.[type] || {};
@@ -117,26 +148,28 @@ function resolveRequestedTrainingDrill(
   }
   if (topic.module === 'llm-drills') {
     if (!drillCatalog.llmProviderId && providersLoading) return { status: 'loading' };
-    if (!hasLlmProvider) return { status: 'unavailable' };
+    if (!hasLlmProvider) return { status: 'unavailable', reason: 'no-llm-provider' };
     const cfg = config.llmDrills?.drillTypes?.[type] || {};
     return { status: 'ready', drillConfig: buildFocusDrillConfig({ type, cfg, source: 'llm' }, drillCatalog) };
   }
   if (topic.module === 'memory') {
     if (memoryItemsState.status === 'loading') return { status: 'loading' };
-    if (memoryItemsState.status !== 'ready') return { status: 'unavailable' };
-    if (!selectMemoryItemForDrill(drillCatalog.enabledMemoryItems, type)) return { status: 'unavailable' };
+    if (memoryItemsState.status !== 'ready') return { status: 'unavailable', reason: 'memory-load-failed' };
+    if (!selectMemoryItemForDrill(drillCatalog.enabledMemoryItems, type)) {
+      return { status: 'unavailable', reason: 'no-memory-items' };
+    }
     const cfg = config.memory?.drillTypes?.[type] || {};
     return { status: 'ready', drillConfig: buildFocusDrillConfig({ type, cfg, source: 'memory' }, drillCatalog) };
   }
   if (topic.module === 'learn') {
     if (learnDecksState.status === 'loading') return { status: 'loading' };
     const available = (drillCatalog.learnDueCount || 0) + (drillCatalog.learnNewAvailableToday || 0);
-    if (available <= 0) return { status: 'unavailable' };
+    if (available <= 0) return { status: 'unavailable', reason: 'no-learn-cards' };
     const stored = config.learn?.drillTypes?.[type] || {};
     const cfg = { ...stored, count: Math.min(stored.count || 10, available) };
     return { status: 'ready', drillConfig: buildFocusDrillConfig({ type, cfg, source: 'learn' }, drillCatalog) };
   }
-  return { status: 'unavailable' };
+  return { status: 'unavailable', reason: 'unknown-drill' };
 }
 
 /** Hands the picked drill (null when none can run) to `onReady` once; the page stays on the starting line until the run opens. */
@@ -205,6 +238,7 @@ export default function PostSessionLauncher({
   const [dismissedStartOne, setDismissedStartOne] = useState(false);
   const [dismissedStartBenchmark, setDismissedStartBenchmark] = useState(false);
   const [dismissedStartDrill, setDismissedStartDrill] = useState(false);
+  const [unavailableDrillNotice, setUnavailableDrillNotice] = useState(null);
   const oneDrillDispatchedRef = useRef(false);
   const drillDispatchedRef = useRef(false);
   const {
@@ -288,6 +322,7 @@ export default function PostSessionLauncher({
       <StartOneDrill
         pick={oneDrillPick}
         onReady={(drill) => {
+          setUnavailableDrillNotice(null);
           invalidatePendingBenchmark();
           onStartOne?.(drill);
         }}
@@ -306,6 +341,7 @@ export default function PostSessionLauncher({
     : null;
 
   function requestStart(options) {
+    setUnavailableDrillNotice(null);
     if (activeRun) {
       onClearExternalPendingStart?.();
       setPendingStart({ kind: 'session', options });
@@ -328,6 +364,7 @@ export default function PostSessionLauncher({
 
   function handleConfirmOverwrite() {
     if (!effectivePendingStart) return;
+    setUnavailableDrillNotice(null);
     const toStart = effectivePendingStart;
     setPendingStart(null);
     onClearExternalPendingStart?.();
@@ -370,6 +407,7 @@ export default function PostSessionLauncher({
       setDismissedStartBenchmark(true);
       onBenchmarkStartConsumed?.();
     } else if (effectivePendingStart?.kind === 'drill') {
+      setUnavailableDrillNotice(null);
       setDismissedStartDrill(true);
       onDrillStartConsumed?.();
     }
@@ -436,6 +474,7 @@ export default function PostSessionLauncher({
 
   function launchBenchmarkSession({ confirmedOverwrite = false } = {}) {
     if (benchmarkLoadingRef.current) return;
+    setUnavailableDrillNotice(null);
     const intent = launchIntentRef.current + 1;
     launchIntentRef.current = intent;
     benchmarkLoadingRef.current = true;
@@ -653,10 +692,52 @@ export default function PostSessionLauncher({
     : '';
   const activeRunDrillWord = activeRun?.totalCount === 1 ? 'drill' : 'drills';
 
+  const activeUnavailableNotice = unavailableDrillNotice && !(startDrill && requestedDrill?.status === 'ready')
+    ? unavailableDrillNotice
+    : null;
+  const unavailableNoticeMeta = activeUnavailableNotice
+    ? (UNAVAILABLE_DRILL_REASON_META[activeUnavailableNotice.reason] || UNAVAILABLE_DRILL_REASON_META['unknown-drill'])
+    : null;
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
       {startDrill && requestedDrill?.status === 'unavailable' && (
-        <ConsumeStartDrill key={startDrill} onConsumed={onDrillStartConsumed} />
+        <ConsumeStartDrill
+          key={startDrill}
+          onRecordUnavailable={() => setUnavailableDrillNotice({
+            type: startDrill,
+            label: DRILL_LABELS[startDrill] || startDrill,
+            reason: requestedDrill.reason,
+          })}
+          onConsumed={onDrillStartConsumed}
+        />
+      )}
+      {activeUnavailableNotice && unavailableNoticeMeta && (
+        <div
+          role="alert"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-port-warning/40 bg-port-warning/10 px-4 py-3 text-sm"
+        >
+          <div className="flex items-start gap-2 text-port-warning min-w-0">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span>{unavailableNoticeMeta.message(activeUnavailableNotice.label)}</span>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <Link
+              to={unavailableNoticeMeta.actionTo}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-port-accent hover:underline"
+            >
+              {unavailableNoticeMeta.actionLabel}
+              <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+            <button
+              type="button"
+              onClick={() => setUnavailableDrillNotice(null)}
+              className="port-btn port-btn-secondary px-3 py-1.5 text-xs"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
       )}
       {activeRun && (
         <section
