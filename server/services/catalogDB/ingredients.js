@@ -651,6 +651,43 @@ export async function deleteIngredient(id, { hard = false } = {}) {
 }
 
 /**
+ * Undo a soft delete. Only the tombstone fields change, so name, payload, tags,
+ * media, links and history stay as they were; the row's change clock moves
+ * forward by trigger, so peers that applied the delete accept the live row.
+ * Returns `null` when no deleted row has this id.
+ */
+export async function restoreIngredient(id) {
+  id = await assertCatalogIdentityWritable(id);
+  const result = await query(
+    `UPDATE catalog_ingredients SET deleted = false, deleted_at = NULL
+      WHERE id = $1 AND deleted = true
+      RETURNING *`,
+    [id],
+  );
+  if (!result.rows.length) return null;
+  invalidateProjectCards();
+  return rowToIngredient(result.rows[0]);
+}
+
+/** One page of soft-deleted ingredients, most recently deleted first. */
+export async function listDeletedIngredients({ limit = 50, offset = 0 } = {}) {
+  const where = `WHERE deleted = true AND ${survivingIngredientPredicate('catalog_ingredients')}`;
+  const [page, count] = await Promise.all([
+    query(
+      `SELECT id, type, name, deleted_at FROM catalog_ingredients ${where}
+        ORDER BY deleted_at DESC NULLS LAST, id LIMIT $1 OFFSET $2`,
+      [limit, offset],
+    ),
+    query(`SELECT COUNT(*)::int AS total FROM catalog_ingredients ${where}`),
+  ]);
+  return {
+    items: page.rows.map((row) => ({ id: row.id, type: row.type, name: row.name, deletedAt: row.deleted_at?.toISOString() ?? null })),
+    total: count.rows[0].total,
+    nextOffset: offset + page.rows.length,
+  };
+}
+
+/**
  * Un-delete a soft-deleted ingredient row at a deterministic id and replace
  * its `name`/`payload`/`tags`/`type` with the current values. Used only by
  * the bible→catalog backfill — `getIngredient(id)` filters `deleted = false`,

@@ -16,6 +16,8 @@ vi.mock('../services/apiCatalog', () => ({
   listCatalogIngredients: vi.fn(),
   createCatalogIngredient: vi.fn(),
   deleteCatalogIngredient: vi.fn(),
+  restoreCatalogIngredient: vi.fn(),
+  listDeletedCatalogIngredients: vi.fn(),
   linkCatalogIngredient: vi.fn(),
   getCatalogStats: vi.fn(),
   getCatalogFacets: vi.fn(),
@@ -58,6 +60,8 @@ import {
   listCatalogIngredients,
   createCatalogIngredient,
   deleteCatalogIngredient,
+  restoreCatalogIngredient,
+  listDeletedCatalogIngredients,
   linkCatalogIngredient,
   getCatalogStats,
   getCatalogFacets,
@@ -399,6 +403,37 @@ describe('Catalog page', () => {
     await waitFor(() => expect(screen.queryByText('Echo Saint')).toBeNull());
     expect(screen.getByText('Old Harbor')).toBeTruthy();
     expect(deleteCatalogIngredient).toHaveBeenCalledWith('i-1', { silent: true });
+  });
+
+  it('offers Undo after a delete and brings the card back without blanking the grid', async () => {
+    deleteCatalogIngredient.mockResolvedValue({ success: true });
+    restoreCatalogIngredient.mockResolvedValue({ id: 'i-1' });
+    listCatalogIngredients.mockResolvedValueOnce({ items: sample }).mockResolvedValue({ items: sample });
+    renderCatalog();
+    await screen.findByText('Echo Saint');
+    fireEvent.click(screen.getByLabelText(/Delete Echo Saint/i));
+    const yesBtn = await screen.findByRole('button', { name: /^Delete$/i });
+    await act(async () => { fireEvent.click(yesBtn); });
+    await waitFor(() => expect(screen.queryByText('Echo Saint')).toBeNull());
+
+    render(toast.mock.calls.at(-1)[0]({ id: 'toast-1' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo' })); });
+
+    expect(restoreCatalogIngredient).toHaveBeenCalledWith('i-1', { silent: true });
+    expect(screen.getByText('Old Harbor')).toBeTruthy();
+    expect(await screen.findByText('Echo Saint')).toBeTruthy();
+  });
+
+  it('lists recently deleted items from the URL and restores one', async () => {
+    listDeletedCatalogIngredients
+      .mockResolvedValueOnce({ items: [{ id: 'i-9', name: 'Lost Lamp', type: 'object', deletedAt: '2026-01-02T00:00:00.000Z' }], total: 1 })
+      .mockResolvedValue({ items: [], total: 0 });
+    restoreCatalogIngredient.mockResolvedValue({ id: 'i-9' });
+    renderCatalog('/catalog?view=deleted');
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Restore Lost Lamp' })); });
+
+    expect(restoreCatalogIngredient).toHaveBeenCalledWith('i-9', { silent: true });
+    expect(await screen.findByText('No deleted items.')).toBeTruthy();
   });
 
   it('restores the row when delete fails', async () => {

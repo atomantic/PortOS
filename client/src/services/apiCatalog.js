@@ -210,6 +210,16 @@ export const updateCatalogIngredient = (id, patch, options) =>
 export const deleteCatalogIngredient = (id, options) =>
   request(`/catalog/ingredients/${enc(id)}`, { method: 'DELETE', ...options });
 
+export const restoreCatalogIngredient = (id, options) =>
+  request(`/catalog/ingredients/${enc(id)}/restore`, { method: 'POST', ...options });
+
+export const listDeletedCatalogIngredients = ({ limit, offset, ...options } = {}) => {
+  const params = new URLSearchParams();
+  if (limit) params.set('limit', String(limit));
+  if (offset) params.set('offset', String(offset));
+  return request(`/catalog/ingredients/deleted${params.toString() ? `?${params}` : ''}`, options);
+};
+
 // --- Revision history ---------------------------------------------------
 
 export const listCatalogIngredientRevisions = (id, { limit, offset, ...options } = {}) => {
