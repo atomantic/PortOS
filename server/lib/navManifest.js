@@ -367,6 +367,7 @@ const RAW_NAV_COMMANDS = [
 
   { id: 'nav.post.launcher', path: '/post/launcher', label: 'Launcher', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'launcher', navGroup: 'Practice' },
   { id: 'nav.post.config', path: '/post/config', label: 'Training Config', tabLabel: 'Config', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'config', navGroup: 'Tracking' },
+  { id: 'nav.post.config.ai-drills', path: '/post/config?tab=ai-drills', label: 'AI Drills Config', section: WORKSPACES.brainTraining.label },
   { id: 'nav.post.explore', path: '/post/explore', label: 'Explore', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'explore', navGroup: 'Practice' },
   { id: 'nav.post.history', path: '/post/history', label: 'History', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'history', navGroup: 'Tracking' },
   { id: 'nav.post.learn', path: '/post/learn', label: 'Learn', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'learn', navGroup: 'Trainers' },
