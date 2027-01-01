@@ -19,6 +19,7 @@ export const catalogMetaHumanBuildRunSchema = z.string().refine(isCastMetaHumanB
 const fitMetricSchema = z.object({
   sourceMediaKey: z.string().min(1).max(512),
   region: z.string().trim().min(1).max(120),
+  regionScope: z.enum(['face', 'body']).optional(),
   metric: z.enum(['landmark-mean', 'landmark-rmse', 'contour-mean-absolute']),
   normalizer: z.enum(['image-height', 'face-width', 'body-height']),
   split: z.enum(['fit', 'holdout']),
