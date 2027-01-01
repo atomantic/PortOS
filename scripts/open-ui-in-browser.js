@@ -17,6 +17,7 @@
 // (there's no HTTP hop to gate) while still applying the same SSRF pinning
 // (`assertPublicHttpUrl` + `verifyRemoteIp`) the route applies.
 import { join, dirname } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { hasTailscaleCert } from '../lib/tailscale-https.js';
 import { certPaths } from '../lib/certPaths.js';
 import { isLoopbackHostname } from '../lib/portosAuthCore.js';
@@ -60,7 +61,7 @@ async function poll(checkFn, label, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (await checkFn()) return true;
-    await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
+    await delay(POLL_INTERVAL_MS);
   }
   console.warn(`⚠️  open UI: ${label} didn't respond within ${timeoutMs / 1000}s — skipping auto-open. Check \`npm run pm2:logs -- portos-server\` for startup errors.`);
   return false;
@@ -189,7 +190,7 @@ export async function navigateWithRetry({
   navigateFn,
   totalTimeoutMs,
   intervalMs,
-  sleep = (ms) => new Promise(r => setTimeout(r, ms)),
+  sleep = (ms) => delay(ms),
 }) {
   const deadline = Date.now() + totalTimeoutMs;
   let lastError = new Error('navigate was never attempted');

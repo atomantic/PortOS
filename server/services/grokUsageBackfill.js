@@ -15,6 +15,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { PATHS } from '../lib/fileUtils.js';
 import { parseGrokTurns } from '../lib/provider/providerTranscriptUsage.js';
 import { grokUsageProviderIdFromList } from './grokMediaUsage.js';
@@ -29,8 +30,6 @@ import {
   collectGallery, faultLabel, listNames, oneLine, providerIdFromFile, readJson,
 } from './usage/galleryUsageRepair.js';
 import { addDatedUsageBatch, backupUsageRepairLedger, loadUsage, readUsageRepairLedger } from './usage/usage.js';
-
-const yieldToEventLoop = () => new Promise((done) => setImmediate(done));
 
 const LABEL = 'Grok';
 const SCOPE = 'Grok usage repair';

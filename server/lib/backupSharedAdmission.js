@@ -8,6 +8,7 @@ import * as fsPromises from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { type as hostOsType, uptime } from 'node:os';
+import { setImmediate as nextTickYield } from 'node:timers/promises';
 import { PATHS } from './paths.js';
 import { assertNotRealDataWrite } from './testDataIsolation.js';
 import { isProbeablePid } from './processLiveness.js';
@@ -20,8 +21,6 @@ const BOOT_MARGIN_MS = 60_000;
 const CUT_REMAINS_MS = 60 * 60_000;
 const PROBE_CONCURRENCY = 4;
 const LEASE_SCAN_CONCURRENCY = 4;
-
-const nextTickYield = () => new Promise(resolve => setImmediate(resolve));
 
 async function mapBounded(items, fn, concurrency) {
   if (!items.length) return [];

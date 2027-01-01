@@ -9,6 +9,7 @@
  * recorded positions and the inbound cursor rewind. A committed replay is never
  * replayed again; an unknown outcome is resolved only from the receipt.
  */
+import { setTimeout as delay } from 'node:timers/promises';
 import { databaseRestoreRecovery, ensureSchema, query, withDatabaseMaintenance } from '../lib/db.js';
 import { syncFeedTables, syncFeedSequenceName } from '../lib/db/schema/syncFeed.js';
 import { restoreReceiptsDdl } from '../lib/db/schema/core.js';
@@ -107,7 +108,7 @@ async function inspectReplayOutcome(record) {
     // absence proves a rollback only once no session of that replay remains.
     let sessions = 1;
     for (let attempt = 0; attempt < SESSION_SETTLE_ATTEMPTS && sessions > 0; attempt++) {
-      if (attempt) await new Promise(resolve => setTimeout(resolve, SESSION_SETTLE_MS));
+      if (attempt) await delay(SESSION_SETTLE_MS);
       const { rows } = await query(
         `SELECT (SELECT count(*) FROM pg_stat_activity WHERE application_name = $1)::int AS sessions,
            to_regclass('public.restore_receipts') IS NOT NULL AS has_receipts`,
