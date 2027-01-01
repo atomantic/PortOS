@@ -29,6 +29,7 @@ import * as convs from '../services/askConversations.js';
 import { CONTENT_OVER_WINDOW_CODE } from '../lib/contextBudget.js';
 import { resolveAskProvider, runAsk } from '../services/askService.js';
 import { promoteTurnById } from '../services/askPromote.js';
+import { reviewEvents } from '../services/reviewEvents.js';
 import { idSchema, askBodySchema, promoteBodySchema, promoteTurnBodySchema } from '../lib/askValidation.js';
 
 const router = Router();
@@ -52,6 +53,7 @@ router.delete('/:id', asyncHandler(async (req, res) => {
   const id = validateRequest(idSchema, String(req.params.id));
   const removed = await convs.deleteConversation(id);
   if (!removed) throw new ServerError('Conversation not found', { status: 404, code: 'NOT_FOUND' });
+  reviewEvents.emit('queue:changed');
   res.json({ ok: true });
 }));
 
@@ -60,6 +62,7 @@ router.post('/:id/promote', asyncHandler(async (req, res) => {
   const { promoted } = validateRequest(promoteBodySchema, req.body ?? {});
   const conv = await convs.setPromoted(id, promoted);
   if (!conv) throw new ServerError('Conversation not found', { status: 404, code: 'NOT_FOUND' });
+  reviewEvents.emit('queue:changed');
   res.json({ conversation: conv });
 }));
 
@@ -99,6 +102,9 @@ router.post('/:id/turns/:turnId/promote', asyncHandler(async (req, res) => {
     priority: body.priority,
     goalId: body.goalId,
   });
+  // promoteTurnById pins the conversation; emit here only, not in the helper,
+  // so the shared promote path can't notify twice.
+  reviewEvents.emit('queue:changed');
   res.json({ ok: true, ...result });
 }));
 
@@ -280,6 +286,9 @@ async function streamAnswer(res, { body, provider, conversation, userTurn, signa
         ...providerInfo,
       });
       persistedAssistantTurn = result.turn;
+      // One refresh per saved answer. Deltas stream without emitting, and a
+      // partial answer kept after a disconnect also lands here.
+      reviewEvents.emit('queue:changed');
     }
 
     if (!signal.aborted) {
