@@ -184,6 +184,20 @@ describe('publishing a Film or Timeline render', () => {
     expect((await request(app).get(`${releases}/mp-original`)).status).toBe(404);
   });
 
+  it('searches names before pagination and only exposes the matched render thumbnail', async () => {
+    state.history[0].thumbnail = 'old-render.jpg';
+    await request(app).patch(copy).send({ x: { hook: 'First draft' } });
+    state.timelines[0] = { ...cut, name: 'New cut' };
+    state.history.push({ ...master, id: 'later', filename: 'next.mp4', thumbnail: '../wrong.jpg', createdAt: '2026-01-02T00:00:00Z' });
+    await writeFile(join(PATHS.videos, 'next.mp4'), 'new cut');
+    const first = (await request(app).get(releases + '?limit=1&search=new')).body;
+    expect(first).toMatchObject({ total: 1, items: [{ id: 'mp-later', thumbnail: null }] });
+    const previous = async () => (await request(app).get(releases + '?limit=1&search=FULL')).body;
+    expect(await previous()).toMatchObject({ total: 1, items: [{ id: 'mp-original', thumbnail: 'old-render.jpg' }] });
+    state.history[0].filename = 'replacement.mp4';
+    expect(await previous()).toMatchObject({ total: 1, items: [{ id: 'mp-original', thumbnail: null, unavailable: true }] });
+  });
+
   it('summarizes current included destinations and keeps historical receipts when settings change', async () => {
     state.platforms = { youtube: { enabled: true }, x: { enabled: true }, suno: { enabled: true } };
     const list = async (query = '') => (await request(app).get(releases + query)).body.items;

@@ -34,7 +34,7 @@ export const waveformQuerySchema = z.object({
 });
 
 export const releaseArchiveSchema = z.object({ archived: z.boolean() }).strict();
-export const releaseListQuerySchema = paginationQuerySchema.extend({ archived: z.enum(['true', 'false']).optional() });
+export const releaseListQuerySchema = paginationQuerySchema.extend({ archived: z.enum(['true', 'false']).optional(), search: z.string().trim().max(120).optional() });
 export const releaseSongSchema = z.object({ trackId: z.string().trim().min(1).max(160).nullable() }).strict();
 
 // Lane schemas mirror server/services/videoTimeline/segments.js. Zod is the
