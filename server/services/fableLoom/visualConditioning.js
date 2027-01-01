@@ -30,7 +30,7 @@ import { findLinkedSeries, findLoomUniverse } from './linkedRecords.js';
 import { getLoom } from './records.js';
 import { assertReactorNegativePromptSupported } from '../videoGen/negativePrompt.js';
 
-export const FABLELOOM_VISUAL_COMPILER_VERSION = '1.2.0';
+const FABLELOOM_VISUAL_COMPILER_VERSION = '1.2.0';
 
 const byId = (list) => new Map((Array.isArray(list) ? list : []).filter((item) => item?.id).map((item) => [item.id, item]));
 const text = (value) => (typeof value === 'string' ? value.trim() : '');

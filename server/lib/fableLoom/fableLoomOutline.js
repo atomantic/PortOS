@@ -19,7 +19,7 @@ import { trimTo, isNonBlankStr } from '../textUtils.js';
 
 const isNonNullObject = (value) => value && typeof value === 'object';
 
-export const OUTLINE_ISSUE_CODES = Object.freeze({
+const OUTLINE_ISSUE_CODES = Object.freeze({
   NO_SCENES: 'NO_SCENES',
   WRONG_EPISODE_PLOT_POINT: 'WRONG_EPISODE_PLOT_POINT',
   MISSING_START: 'MISSING_START',
@@ -52,7 +52,7 @@ export const OUTLINE_ISSUE_CODES = Object.freeze({
   CHALLENGE_DECISION_INVALID: 'CHALLENGE_DECISION_INVALID',
 });
 
-export const STORY_OUTLINE_TELEPLAY_SYNC_CODES = Object.freeze([
+const STORY_OUTLINE_TELEPLAY_SYNC_CODES = Object.freeze([
   OUTLINE_ISSUE_CODES.TELEPLAY_SCENE_MEMBERSHIP_MISMATCH,
   OUTLINE_ISSUE_CODES.TELEPLAY_START_MISMATCH,
   OUTLINE_ISSUE_CODES.TELEPLAY_SCENE_CONTRACT_MISMATCH,
@@ -84,7 +84,7 @@ export const fableLoomPlotPointKind = (item) => (
     : 'beat'
 );
 
-export const fableLoomEpisodeChallenges = (loom, episodeId) => asArray(loom?.seriesPlan?.plotPoints)
+const fableLoomEpisodeChallenges = (loom, episodeId) => asArray(loom?.seriesPlan?.plotPoints)
   .filter((item) => item?.episodeId === episodeId && fableLoomPlotPointKind(item) === 'challenge');
 
 const uniqueKey = (candidate, index, seen) => {

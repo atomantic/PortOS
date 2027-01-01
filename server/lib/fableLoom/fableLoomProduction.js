@@ -32,7 +32,7 @@ export const FABLELOOM_RENDER_FORMATS = Object.freeze([
 export const FABLELOOM_RENDER_FORMAT_IDS = Object.freeze(
   FABLELOOM_RENDER_FORMATS.map((format) => format.formatId),
 );
-export const FABLELOOM_DEFAULT_RENDER_FORMAT_ID = 'landscape-16-9';
+const FABLELOOM_DEFAULT_RENDER_FORMAT_ID = 'landscape-16-9';
 
 // These preferences are intentionally part of the loom's persisted render
 // settings rather than the production panel's transient request controls. A

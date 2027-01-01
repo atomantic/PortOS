@@ -25,7 +25,7 @@ import { requireLoom } from './weaveShared.js';
 import { analyzeSeriesStoryOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
 
-export const FABLELOOM_EDITORIAL_AUTOPILOT_LIMITS = Object.freeze({
+const FABLELOOM_EDITORIAL_AUTOPILOT_LIMITS = Object.freeze({
   DEFAULT_ROUNDS: 3,
   MAX_ROUNDS: LOOM_LIMITS.EDITORIAL_AUTOPILOT_ROUNDS_MAX,
   MAX_RESPONSE_CORRECTIONS: 2,

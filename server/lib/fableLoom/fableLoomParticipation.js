@@ -17,14 +17,14 @@ export const FABLELOOM_PARTICIPATION_MODES = Object.freeze(['helper', 'protagoni
 export const FABLELOOM_LEGACY_PARTICIPATION_MODE = 'protagonist';
 
 export const FABLELOOM_AUDIENCE_CONNECTION_STATES = Object.freeze(['disconnected', 'connected']);
-export const FABLELOOM_AUDIENCE_CONNECTION_DEFAULT = 'disconnected';
+const FABLELOOM_AUDIENCE_CONNECTION_DEFAULT = 'disconnected';
 
-export const isFableLoomParticipationMode = (value) => FABLELOOM_PARTICIPATION_MODES.includes(value);
+const isFableLoomParticipationMode = (value) => FABLELOOM_PARTICIPATION_MODES.includes(value);
 export const asFableLoomParticipationMode = (value) => (
   isFableLoomParticipationMode(value) ? value : FABLELOOM_LEGACY_PARTICIPATION_MODE
 );
 
-export const isFableLoomAudienceConnection = (value) => FABLELOOM_AUDIENCE_CONNECTION_STATES.includes(value);
+const isFableLoomAudienceConnection = (value) => FABLELOOM_AUDIENCE_CONNECTION_STATES.includes(value);
 export const asFableLoomAudienceConnection = (value) => (
   isFableLoomAudienceConnection(value) ? value : FABLELOOM_AUDIENCE_CONNECTION_DEFAULT
 );

@@ -17,7 +17,7 @@ export function sanitizeShot(raw) {
 export const isShotSpeakerCue = (text) => typeof text === 'string' && !/^(?:INT\.|EXT\.|INT\/EXT\.|EST\.|CUT TO|FADE|TELEPLAY)/.test(text) && /^[\p{Lu}\d][\p{Lu}\d .’'()—\-/:&]{0,69}$/u.test(text);
 
 /** Fountain-style cues; action and parentheticals consume no spoken-word budget. */
-export function shotDialogueWords(prose = '') {
+function shotDialogueWords(prose = '') {
   let speaking = false;
   let words = 0;
   for (const line of prose.split('\n')) {
