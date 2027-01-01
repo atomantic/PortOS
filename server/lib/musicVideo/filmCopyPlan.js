@@ -29,13 +29,12 @@ import { sceneFinalApproved } from './musicVideoFinalApproval.js';
 import { normalizeMusicVideoGrade } from './musicVideoGrade.js';
 import { scenePhotoSequence } from './musicVideoImageEffects.js';
 import { shotImageTreatment } from './musicVideoImageTreatments.js';
-import { clipOffsetSec, clipReversed, clipSpeedRate, isLayeredComposition, MUSIC_VIDEO_FRAME_FITS, sceneVisualLayer } from './musicVideoLayers.js';
+import { clipOffsetSec, clipReversed, clipSpeedRate, isLayeredComposition, sceneVisualLayer } from './musicVideoLayers.js';
 import { authoredShotPrompt } from './musicVideoShotPrompt.js';
 import { selectedPerformanceInstruction } from './musicVideoShotTiming.js';
 import { songAudioChange } from './musicVideoSongAudio.js';
 import { songSourceFilename } from './musicVideoSongSource.js';
 import { isContinuingScene, resolveSourceTake } from './musicVideoSourceTake.js';
-import { DEFAULT_NEW_PROJECT_TEMPLATE_EFFECTS, normalizeTemplateEffects } from './musicVideoTemplateEffects.js';
 import { applyCameraCutDefaults } from './musicVideoTransitions.js';
 
 const note = value => String(value ?? '').replace(/[|[\]#\s]+/g, ' ').trim().slice(0, 120);
@@ -157,10 +156,13 @@ function shotSettings(shot, played, edit, video, endFrame, context) {
   if (scene.imageEffect || (!video && (scene.stillMove || stillMoveForCamera(scene.camera) || 'hold') !== 'hold')) {
     warnings.add('Animated stills become still images.');
   }
-  if (video && scene.frameFit !== 'fill' && MUSIC_VIDEO_FRAME_FITS.includes(scene.frameFit)) {
+  // Black bars are what Film already does with a clip of another shape.
+  if (video && ['still', 'vhs'].includes(scene.frameFit)) {
     warnings.add('Frame fit settings stay in Music Video. Set how each clip fills the frame in Film.');
   }
-  if (activeShotColorMatch(project, scene)) warnings.add('Shot color matching stays in Music Video.');
+  // Only a composed render draws color matching and the grade.
+  const composed = project.composition?.mode === 'composed';
+  if (composed && activeShotColorMatch(project, scene)) warnings.add('Shot color matching stays in Music Video.');
   const settings = {
     ...shotDefaults, camera: null, filmLook: scene.filmLook ?? camera?.filmLook,
     cutEffect: sceneCutEffect(shotDefaults, planned.get(scene.sceneId)),
@@ -173,7 +175,8 @@ function shotSettings(shot, played, edit, video, endFrame, context) {
     const inSec = round3((edit?.inSec ?? 0) + clipOffsetSec(scene));
     if (inSec < 0) report.blockers.push(`Shot ${number} holds its first frame. Trim the clip before copying.`);
     settings.clipStartSec = inSec;
-    const sound = songClipSound(scene);
+    // Music Video plays a reversed or re-timed clip silent.
+    const sound = clipReversed(scene) || clipSpeedRate(scene) !== 1 ? null : songClipSound(scene);
     settings.clipVolume = scene.preMusic ? scene.preMusic.clipVolume : sound?.volume;
     if (sound) warnings.add("A shot's own sound keeps its volume. Set the song's dip and the sound fades again in Film.");
     settings.reverse = clipReversed(scene);
@@ -196,18 +199,13 @@ function shotSettings(shot, played, edit, video, endFrame, context) {
   return cleanShotFinishing(settings);
 }
 
-// The video-wide grade and additions, which Film has no setting for.
-function projectLookWarnings(project, shots, warnings) {
-  const grade = normalizeMusicVideoGrade(project.composition?.grade);
+// The video-wide grade, which Film has no setting for.
+function gradeWarning(project, shots, warnings) {
+  if (project.composition?.mode !== 'composed') return;
+  const grade = normalizeMusicVideoGrade(project.composition.grade);
   const presets = new Map(grade?.sections.map(section => [section.sceneId, section.preset]));
   if (grade && shots.some(({ sceneId }) => (presets.get(sceneId) ?? grade.preset) !== 'neutral')) {
     warnings.add('The video grade stays in Music Video.');
-  }
-  // Every new video is stamped with the default additions, so only a changed amount counts for the video.
-  const added = (value, defaults = {}) => Object.entries(normalizeTemplateEffects(value) ?? {})
-    .some(([id, amount]) => amount > 0 && amount !== defaults[id]);
-  if (added(project.templateEffects, DEFAULT_NEW_PROJECT_TEMPLATE_EFFECTS) || shots.some(({ scene }) => added(scene.templateEffects))) {
-    warnings.add('Template effects stay in Music Video.');
   }
 }
 
@@ -270,7 +268,7 @@ export function planMusicVideoFilmCopy(project, { history = [], tracks = [], has
   if (project.lyricCues?.length && project.lyricOverlayEnabled !== false) warnings.add('Lyric overlays stay in Music Video.');
   if (project.titleCard?.enabled !== false && project.titleCard) warnings.add('The title overlay stays in Music Video.');
   if (project.soundBed) warnings.add('The sound bed mix stays in Music Video. Film plays the linked song.');
-  projectLookWarnings(project, shots, warnings);
+  gradeWarning(project, shots, warnings);
   const anchor = { anchorShotId: songCue.anchorShotId, anchorAtSec: songStartSec };
   const cues = [{ ...anchor, role: 'score', id: 'song', label: 'Song', filename: song,
     offsetSec: 0, durationSec: songDurationSec, endSec: songDurationSec, gain: 1, muted: false }];
