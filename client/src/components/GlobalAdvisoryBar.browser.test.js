@@ -24,7 +24,7 @@ async function loadAdvisoryBar(page, origin) {
   await page.route('**/api/**', (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname.endsWith('/capabilities')) return route.fulfill({ json: INCOMPLETE_SETUP });
-    if (pathname.endsWith('/database/status')) return route.fulfill({ json: { connected: false } });
+    if (pathname.endsWith('/system/health/details')) return route.fulfill({ json: { database: { connected: false } } });
     return route.fulfill({ json: {} });
   });
   await page.goto(`${origin}${fixturePath}`, { waitUntil: 'domcontentloaded' });
