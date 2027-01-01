@@ -2,6 +2,8 @@
 
 Open **Digital Twin** to capture identity and calibrate how a model represents different contexts. Start with Overview and Identity, then add documents, autobiography, values, taste or goals as needed. In Documents, manage soul Markdown such as `SOUL.md` and `VALUES.md`. Use Interview and Enrich to collect more context, then review the resulting documents before exporting them. A document's text, title, category, weight and on/off switch sync to your other machines. The last change of the text and the last change of the settings each win on their own.
 
+You can work on the same goal on more than one of your machines, also while they are offline. When they sync, every machine has the progress entries, to-dos, milestones and check-ins that you added on any of them. If you changed the same entry on two machines, the last change wins. An entry that you deleted stays deleted, unless another machine changed it after that. For the goal's own fields, such as the title, horizon and target date, the copy of the goal that changed last wins. A machine with an older PortOS version still replaces the whole goal until you update it.
+
 A goal or an open milestone with a target date gives one notification on the morning of that day, on the machine where you set the date.
 
 ## Calibrate and test

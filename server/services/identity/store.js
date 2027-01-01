@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { atomicWrite, PATHS, ensureDir, readJSONFileStrict, readJSONFile } from '../../lib/fileUtils.js';
 import { isMortalLoomEnabled, mlArrayIfEnabled, mlApplyGoalChanges } from '../mortalLoomStore.js';
 import { nativeGoalId, overlayMortalLoomGoals } from '../mortalLoomGoals.js';
+import { stampGoalEntries } from './goalEntries.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 
@@ -220,7 +221,10 @@ export function mutateGoals(fn, { localOnly = false } = {}) {
     const goals = synced ? await loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true }) : local;
     const before = structuredClone(goals);
     const next = await fn(goals);
-    if (!localOnly) await stampDateInstance(before.goals, next.goals);
+    if (!localOnly) {
+      stampGoalEntries(before.goals, next.goals);
+      await stampDateInstance(before.goals, next.goals);
+    }
     if (JSON.stringify(next) !== JSON.stringify(before)) {
       const goalsChanged = JSON.stringify(before.goals) !== JSON.stringify(next.goals);
       if (synced && goalsChanged) await mlApplyGoalChanges(before.goals, next.goals);
