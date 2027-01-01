@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import DeckCardDrawer from './DeckCardDrawer';
 
 const deck = {
@@ -15,7 +17,8 @@ const card = {
   primaryImageRef: null, render: null, canonRef: null,
 };
 
-const renderDrawer = (over = {}) => render(
+const renderInRouter = (ui) => render(ui, { wrapper: MemoryRouter });
+const renderDrawer = (over = {}) => renderInRouter(
   <DeckCardDrawer
     deck={deck}
     card={card}
@@ -113,3 +116,97 @@ describe('DeckCardDrawer review', () => {
   });
 });
 
+
+describe('DeckCardDrawer unsaved text', () => {
+  const other = { ...card, id: 'c2', name: 'The Magician', prompt: 'a table of tools' };
+  const QUESTION = 'Discard your unsaved changes to this card?';
+
+  // The open card comes from `?card=`, as it does on the deck page.
+  function Harness({ onSave }) {
+    const [params, setParams] = useSearchParams();
+    const navigate = useNavigate();
+    const location = useLocation();
+    const [cards, setCards] = useState([card, other]);
+    const [saving, setSaving] = useState(false);
+    const selected = cards.find((c) => c.id === params.get('card')) || null;
+    const save = async (patch) => {
+      setSaving(true);
+      const next = await onSave(patch);
+      setSaving(false);
+      setCards((prev) => prev.map((c) => (c.id === next.id ? next : c)));
+    };
+    return (
+      <>
+        <Link to="/elsewhere">Sidebar link</Link>
+        <button type="button" onClick={() => navigate(-1)}>Back</button>
+        <button type="button" onClick={() => setParams({ card: 'c2' })}>Other card</button>
+        <output data-testid="search">{location.search}</output>
+        <DeckCardDrawer deck={deck} card={selected} open={!!selected} inFlight={null} saving={saving}
+          onClose={() => setParams({})} onSave={save} onRender={vi.fn()} onPreview={vi.fn()} />
+      </>
+    );
+  }
+
+  const open = (onSave = vi.fn()) => render(
+    <MemoryRouter initialEntries={['/deck', '/deck?card=c1']} initialIndex={1}>
+      <Routes>
+        <Route path="/deck" element={<Harness onSave={onSave} />} />
+        <Route path="/elsewhere" element={<p>Another page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  const prompt = () => screen.getByLabelText('Subject prompt');
+  const type = (value) => fireEvent.change(prompt(), { target: { value } });
+  // The drawer makes the rest of the page inert, hence `hidden`.
+  const click = (name, role = 'button') => act(async () => { fireEvent.click(screen.getByRole(role, { name, hidden: true })); });
+  const pressEscape = () => act(async () => { fireEvent.keyDown(window, { key: 'Escape' }); });
+  const clickOutside = () => act(async () => { fireEvent.click(document.querySelector('[aria-hidden="true"].absolute.inset-0')); });
+
+  it.each([['Escape', pressEscape], ['a click outside', clickOutside]])('ignores %s while dirty', async (_name, dismiss) => {
+    open();
+    type('an unsaved idea');
+    await dismiss();
+    expect(prompt()).toHaveValue('an unsaved idea');
+    expect(screen.queryByText(QUESTION)).toBeNull();
+  });
+
+  it.each([['Escape', pressEscape], ['a click outside', clickOutside]])('closes a clean drawer on %s', async (_name, dismiss) => {
+    open();
+    await dismiss();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([['Close card', 'button'], ['Back', 'button'], ['Sidebar link', 'link'], ['Other card', 'button']])(
+    'asks once on %s, keeps the text, and leaves on Discard',
+    async (name, role) => {
+      open();
+      type('an unsaved idea');
+      await click(name, role);
+      expect(screen.getAllByText(QUESTION)).toHaveLength(1);
+      await click('Keep editing');
+      expect(screen.queryByText(QUESTION)).toBeNull();
+      expect(prompt()).toHaveValue('an unsaved idea');
+
+      await click(name, role);
+      await click('Discard');
+      expect(screen.queryByText(QUESTION)).toBeNull();
+      if (name === 'Sidebar link') expect(screen.getByText('Another page')).toBeInTheDocument();
+      else if (name === 'Other card') expect(prompt()).toHaveValue('a table of tools');
+      else expect(screen.queryByRole('dialog')).toBeNull();
+    },
+  );
+
+  it('never asks about a save, even when the server trims the text and Close is clicked mid-save', async () => {
+    let finish;
+    open(vi.fn(() => new Promise((resolve) => { finish = resolve; })));
+    // Trailing space: the server stores the trimmed text.
+    type('a youth at a cliff edge, dawn ');
+    await click('Save prompt');
+    await click('Close card');
+    expect(screen.queryByText(QUESTION)).toBeNull();
+    await act(async () => { finish({ ...card, prompt: 'a youth at a cliff edge, dawn' }); });
+    expect(screen.queryByText(QUESTION)).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('search').textContent).toBe('');
+  });
+});
