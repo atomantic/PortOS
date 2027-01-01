@@ -10,9 +10,10 @@ import { meatspaceEvents } from '../meatspace/meatspaceEvents.js';
 import { dashboardEvents } from '../dashboardEvents.js';
 import { join } from 'node:path';
 import { atomicWrite, PATHS, ensureDir, readJSONFileStrict, readJSONFile } from '../../lib/fileUtils.js';
-import { isMortalLoomEnabled, mlArrayIfEnabled, mlApplyGoalChanges } from '../mortalLoomStore.js';
+import { isMortalLoomEnabled, mlArrayIfEnabled, mlApplyGoalChanges, mlStorePath } from '../mortalLoomStore.js';
 import { nativeGoalId, overlayMortalLoomGoals } from '../mortalLoomGoals.js';
 import { stampGoalEntries } from './goalEntries.js';
+import { forgetAppEntries, readAppEntries, rememberAppEntries, stampAppEntries } from './goalAppEntries.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 
@@ -126,7 +127,12 @@ export async function ensureIdentityDir() {
  *   (#2726). A genuinely absent file (never written) still returns `defaultVal`
  *   under strict — that IS a trustworthy empty.
  */
-export async function loadJSON(filePath, defaultVal, { strict = false } = {}) {
+export async function loadJSON(filePath, defaultVal, options) {
+  return (await loadWithAppGoals(filePath, defaultVal, options)).data;
+}
+
+/** `appGoals` is the companion app's own list, or `null` when it did not supply one. */
+async function loadWithAppGoals(filePath, defaultVal, { strict = false } = {}) {
   // `readJSONFileStrict` rather than tryReadFile+safeJSONParse: both of those
   // swallow, so together they can't tell "no goals yet" from "goals.json is
   // corrupt" — and this is the read the Strategist skill counts. Passing `null` as
@@ -159,7 +165,7 @@ export async function loadJSON(filePath, defaultVal, { strict = false } = {}) {
       responseMessage: 'Durable data store is unreadable',
     });
   }
-  return data;
+  return { data, appGoals: mlGoals };
 }
 
 export async function saveJSON(filePath, data) {
@@ -212,24 +218,36 @@ async function stampDateInstance(before, next) {
  *   call so two in-flight mutations can't race a load/save pair.
  * Unchanged documents are not written. `localOnly` is for imports and
  * federation, neither of which owns a native iCloud edit.
+ * With MortalLoom sync on, a write also records the entries deleted in the app since the last one.
  * @returns {Promise<object>} the saved goals document.
  */
 export function mutateGoals(fn, { localOnly = false } = {}) {
   return goalsQueue('goals', async () => {
     const local = await readJSONFile(GOALS_FILE, structuredClone(DEFAULT_GOALS), { strict: true });
-    const synced = !localOnly && (await isMortalLoomEnabled());
-    const goals = synced ? await loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true }) : local;
+    const enabled = await isMortalLoomEnabled();
+    // Edits made with sync off never reach the app's store, so what it held is stale afterwards.
+    if (!enabled) await forgetAppEntries();
+    const synced = !localOnly && enabled;
+    const { data: goals, appGoals } = synced
+      ? await loadWithAppGoals(GOALS_FILE, DEFAULT_GOALS, { strict: true })
+      : { data: local, appGoals: null };
+    const storePath = appGoals && await mlStorePath();
+    const remembered = appGoals && await readAppEntries(storePath);
     const before = structuredClone(goals);
     const next = await fn(goals);
     if (!localOnly) {
       stampGoalEntries(before.goals, next.goals);
       await stampDateInstance(before.goals, next.goals);
     }
+    if (appGoals) stampAppEntries(remembered, appGoals, local.goals, next.goals);
+    let pushed = false;
     if (JSON.stringify(next) !== JSON.stringify(before)) {
       const goalsChanged = JSON.stringify(before.goals) !== JSON.stringify(next.goals);
-      if (synced && goalsChanged) await mlApplyGoalChanges(before.goals, next.goals);
+      if (synced && goalsChanged) pushed = await mlApplyGoalChanges(before.goals, next.goals);
       await saveJSON(GOALS_FILE, synced ? retainedLocalGoals(local, before, next) : next);
     }
+    // Only after the goals write: a crash in between leaves the older memory, which repeats the check.
+    if (appGoals) await rememberAppEntries(storePath, remembered, { read: appGoals, pushed: pushed || appGoals, saved: next.goals });
     return next;
   });
 }

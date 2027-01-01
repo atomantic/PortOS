@@ -41,6 +41,7 @@ import {
   verifyMortalLoomStore,
 } from './mortalLoomSchema.js';
 import { applyMortalLoomGoalChanges, hasMortalLoomGoalChanges } from './mortalLoomGoals.js';
+import { narrowAppEntries } from './identity/goalAppEntries.js';
 import {
   normalizePath,
   withTransientRetry,
@@ -75,6 +76,9 @@ const ARRAY_KEYS = [
   'epigeneticTests', 'eyeExams', 'goals', 'habits', 'healthMetrics',
   'nicotineEntries', 'nicotinePresets', 'saunaPresets', 'saunaSessions'
 ];
+
+/** The file that goal reads and writes use, so a remembered read is never compared with another store. */
+export { resolvePath as mlStorePath };
 
 export async function readStore() {
   return readStoreAtPath(await resolvePath());
@@ -177,10 +181,16 @@ export function updateStore(mutator) {
   });
 }
 
-/** Project only changed shared fields; never copy PortOS's goal model wholesale. */
+/**
+ * Project only changed shared fields; never copy PortOS's goal model wholesale.
+ * Resolves the goals the store holds afterwards, or `false` when there was nothing to project.
+ */
 export async function mlApplyGoalChanges(before, after) {
   if (!hasMortalLoomGoalChanges(before, after)) return false;
-  return updateStore(base => applyMortalLoomGoalChanges(base.goals, before, after));
+  return updateStore(base => {
+    applyMortalLoomGoalChanges(base.goals, before, after);
+    return base.goals;
+  });
 }
 
 /** An explicit user-confirmed recovery; the preview's exact revision is required. */
@@ -191,6 +201,8 @@ export function restoreMortalLoomSnapshot({ id, expectedRevision }) {
     if (mortalLoomRevision(raw) !== expectedRevision) throw storeFailure('revisionChanged');
     const { data: candidate } = await getVerifiedRecoveryCopy(path, id);
     candidate._mortalLoomSync = { version: 1, parentSHA256: expectedRevision, kind: 'replace' };
+    // Before the commit: a crash in between can then only miss a deletion, not invent one.
+    await narrowAppEntries(path, candidate.goals);
     await commitStore(path, raw, candidate);
     invalidateMortalLoomChanges(null, candidate);
     return { ok: true };

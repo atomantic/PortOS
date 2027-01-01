@@ -9,7 +9,7 @@ it('settles only tools writing this interrupted snapshot and verifies exit after
     `"/Program Files/postgres/pg_dump.exe" -h localhost -f "${dir}/portos-db.sql"`,
     `node script.js ${dir}/data`,
     `rsync --archive ${dir}/data/ /install/data`,
-    `pg_dump -f /other${dir}/portos-db.sql`,
+    `pg_dump -h localhost -f /other${dir}/portos-db.sql`,
   ];
   let rows = commands.map((command, i) => ({ pid: 110 + i, startedAt: 10, command, state: 'S' }));
   const signals = [];
@@ -36,4 +36,48 @@ it('holds an ambiguous writer and never signals a PID reused between inventory r
     snapshot: async () => ++samples === 1 ? [writer] : [{ ...writer, startedAt: 20, command: 'node unrelated.js' }],
   });
   expect(signals).toEqual([]);
+});
+
+const OP = { id: '00000000-0000-4000-8000-000000000001', resource: '2026-01-01T00-00-00' };
+const DIR = `/external volume/snapshots/example/${OP.resource}`;
+const OWNER = `00000000-0000-4000-8000-000000000002:${OP.id}`;
+const settleOptions = (rows, signal) => ({
+  dataDir: '/install/data', snapshot: async () => rows.current, marker: async () => OWNER, wait: async () => {}, signal,
+});
+
+it('signals only pg_dump and rsync writers, never another tool that names this snapshot', async () => {
+  const rows = { current: [{ pid: 120, startedAt: 10, state: 'S', command: `node tool.js /install/data/ ${DIR}/data` }] };
+  const signals = [];
+  await settleBackupProcesses(OP, settleOptions(rows, (pid, action) => signals.push([pid, action])));
+  expect(signals).toEqual([]);
+});
+
+it('refuses to report the run settled while a writer survives SIGKILL', async () => {
+  const rows = { current: [{ pid: 130, startedAt: 10, state: 'S', command: `rsync --archive /install/data/ ${DIR}/data` }] };
+  const signals = [];
+  await expect(settleBackupProcesses(OP, settleOptions(rows, (pid, action) => signals.push(action))))
+    .rejects.toThrow('An interrupted backup writer is still running');
+  expect(signals).toEqual(['SIGTERM', 'SIGKILL']);
+});
+
+it('refuses a writer whose start time is unknown before signalling it', async () => {
+  const rows = { current: [{ pid: 131, startedAt: null, state: 'S', command: `rsync --archive /install/data/ ${DIR}/data` }] };
+  const signals = [];
+  await expect(settleBackupProcesses(OP, settleOptions(rows, (pid, action) => signals.push(action))))
+    .rejects.toThrow('Backup writer start time is unavailable');
+  expect(signals).toEqual([]);
+});
+
+it('treats a writer that exits as the signal lands as settled, but rethrows other signal failures', async () => {
+  const exited = { current: [{ pid: 132, startedAt: 10, state: 'S', command: `rsync --archive /install/data/ ${DIR}/data` }] };
+  const gone = Object.assign(new Error('no such process'), { code: 'ESRCH' });
+  await expect(settleBackupProcesses(OP, settleOptions(exited, (pid) => {
+    exited.current = [];
+    throw gone;
+  }))).resolves.toBeUndefined();
+
+  const denied = { current: [{ pid: 133, startedAt: 10, state: 'S', command: `rsync --archive /install/data/ ${DIR}/data` }] };
+  const eperm = Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+  await expect(settleBackupProcesses(OP, settleOptions(denied, () => { throw eperm; })))
+    .rejects.toBe(eperm);
 });

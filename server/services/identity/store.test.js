@@ -24,6 +24,7 @@ vi.mock('../mortalLoomStore.js', () => ({
   isMortalLoomEnabled: vi.fn(async () => ml.goals !== null),
   mlArrayIfEnabled: vi.fn(async (key) => (key === 'goals' ? ml.goals : null)),
   mlApplyGoalChanges: vi.fn(async () => {}),
+  mlStorePath: async () => 'scratch-store',
 }));
 
 // getIdentityStatus is the real strict `status === 'active'` consumer these tests reach through

@@ -159,6 +159,18 @@ describe('snapshot restore rehearsal', () => {
     expect(mocks.replayDb).not.toHaveBeenCalled();
   });
 
+  it('refuses a complete dump whose rows changed after the backup, before replay', async () => {
+    // The manifest still records the original dump, so only the dump checksum can catch the altered row.
+    await writeFile(join(snapshot, 'portos-db.sql'), sql.replace(text, 'altered record value'));
+    const report = await start().completion;
+    expect(report).toMatchObject({
+      status: 'failed', cleanupStatus: 'cleaned',
+      errors: [expect.objectContaining({ code: 'dump_checksum_mismatch' })],
+      checks: { dbReplay: 'skipped', schemaSmoke: 'skipped' },
+    });
+    expect(mocks.replayDb).not.toHaveBeenCalled();
+  });
+
   it('refuses dump transaction control before replay', async () => {
     const changed = sql.replace('-- PostgreSQL database dump\n', '-- PostgreSQL database dump\nCOMMIT;\n');
     await writeFile(join(snapshot, 'portos-db.sql'), changed);

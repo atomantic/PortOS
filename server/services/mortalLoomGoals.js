@@ -36,7 +36,7 @@ function milestoneWire(row) {
   return out;
 }
 
-const isNativeCheckIn = row => nativeGoalId(row.id) && !row.id.startsWith('ci-') && (has(row, 'progressPct') || has(row, 'note'));
+export const isNativeCheckIn = row => nativeGoalId(row.id) && !row.id.startsWith('ci-') && (has(row, 'progressPct') || has(row, 'note'));
 function checkInWire(row) {
   return addOptional({ id: wireId(row.id), date: row.date }, row, checkInFields);
 }
