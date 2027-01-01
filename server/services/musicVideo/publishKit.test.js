@@ -193,7 +193,7 @@ describe('publishing kit build (#9281)', () => {
     const filename = `dimensions-${id}.mp4`;
     const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=s=${width}x${height}:r=1:d=1`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(PATHS.videos, filename)] });
     expect(made.ok).toBe(true);
-    await saveHistory([{ id: `render-${id}`, filename, durationSec: 1 }]);
+    await saveHistory([{ id: `render-${id}`, filename, durationSec: 2 }]);
     await projects.mutateProjectRecord(id, current => ({ project: { ...current, renderHistoryId: `render-${id}` } }));
     const { jobId } = await kit.startPublishKitBuild(id);
     expect((await buildEnded(jobId)).type).toBe('complete');

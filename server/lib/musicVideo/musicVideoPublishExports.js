@@ -26,10 +26,15 @@ const pinnedMaster = (project) => {
   return master;
 };
 
-/** Prefer probed dimensions for the exact current master; legacy kits can use the render record. */
+/** Resolve frame and runtime from the exact current master, then its render record. */
 export function releaseFrameMedia(project) {
   const master = pinnedMaster(project);
-  return hasDimensions(master) ? master : project?.renderMedia;
+  const record = project?.source?.timelineId ? project.renderMedia : null;
+  const media = hasDimensions(master) ? master : record;
+  return {
+    width: media?.width, height: media?.height,
+    durationSec: hasDuration(master) ? master.durationSec : record?.durationSec,
+  };
 }
 
 /** A fresh, square-or-taller final render up to three minutes is a Short without reframing.
@@ -40,9 +45,8 @@ export function releaseFrameMedia(project) {
 export function shortsMasterChoice(project) {
   const master = pinnedMaster(project);
   if (!master) return null;
-  const renderMedia = project.source?.timelineId ? project.renderMedia : null;
-  const media = hasDimensions(master) ? master : renderMedia;
-  const durationSec = hasDuration(master) ? master.durationSec : renderMedia?.durationSec;
+  const media = releaseFrameMedia(project);
+  const { durationSec } = media;
   if (!hasDimensions(media) || media.height < media.width
       || !Number.isFinite(durationSec) || durationSec <= 0 || durationSec > 180) return null;
   return { filename: master.filename, width: media.width, height: media.height, durationSec };

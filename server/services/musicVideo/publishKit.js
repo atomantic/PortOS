@@ -215,7 +215,8 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
     await ensureDir(PATHS.videoThumbnails);
     const lead = finalLeadSec(entry);
     const songSec = finalSongSec(entry);
-    const durationSec = Number(entry.durationSec) > 0 ? Number(entry.durationSec) : await probeVideoDuration(masterPath);
+    const probedDurationSec = await probeVideoDuration(masterPath);
+    const durationSec = Number(entry.durationSec) > 0 ? Number(entry.durationSec) : probedDurationSec;
     const stem = `music-video-${projectId.slice(3, 11)}-${Date.now()}-${tag}`;
     // The vertical cut follows the teaser's hook unless the director posts Suno Hooks and that hook opens too late for one.
     const { teaser, vertical: hookVertical } = cropPlan?.windows ?? publishWindows(project, await readPublishPlatforms(), lead);
@@ -366,7 +367,8 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
           ...kit,
           builtAt: new Date().toISOString(),
           master: { filename: entry.filename, renderHistoryId: project.renderHistoryId,
-            width: masterSize?.width, height: masterSize?.height, durationSec },
+            width: masterSize?.width, height: masterSize?.height,
+            durationSec: probedDurationSec > 0 ? probedDurationSec : durationSec },
           exports: encodes.map(({ kind, label, filename, width, height, window, layout, fitReason, loudness }) => ({ kind, label, filename, width, height, ...(window ? { startSec: window.startSec, endSec: window.endSec } : {}), ...(layout ? { layout } : {}), ...(layout === 'fit' && fitReason ? { fitReason } : {}), ...(loudness ? { loudness } : {}) })),
           thumbnails,
           thumbnail: thumbnails.includes(kit.thumbnail) ? kit.thumbnail : (thumbnails[0] || null),

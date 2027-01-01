@@ -87,9 +87,12 @@ describe('Media Publish', () => {
   });
 
   it('shows fresh master-probed dimensions when the legacy history omitted them', async () => {
-    api.getMediaRelease.mockResolvedValue({ ...project, renderMedia: {}, publishKit: { ...project.publishKit, master: { filename: project.source.filename, renderHistoryId: project.renderHistoryId, width: 960, height: 720 } } });
+    api.getMediaRelease.mockResolvedValue({ ...project, renderMedia: { durationSec: 200 }, audioAnalysis: { durationSec: 200 }, publishKit: { ...project.publishKit, master: { filename: project.source.filename, renderHistoryId: project.renderHistoryId, width: 960, height: 720, durationSec: 90 } } });
     open('/media/publish/mp-final');
-    expect(await screen.findByText(/4:3 · 960 × 720/)).toBeVisible();
+    const frame = await screen.findByText(/4:3 · 960 × 720/);
+    expect(frame).toBeVisible();
+    expect(frame).toHaveTextContent('1:30');
+    expect(frame).not.toHaveTextContent('3:20');
   });
 
   it('identifies missing render dimensions rather than guessing an aspect from the project', async () => {
