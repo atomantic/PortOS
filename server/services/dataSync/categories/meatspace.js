@@ -1,6 +1,6 @@
 /** Merges and snapshots the explicitly federated MeatSpace files under their local write queues. */
 
-import { invalidateMeatspace, meatspaceEvents } from '../../meatspace/meatspaceEvents.js';
+import { invalidateMeatspace, notifyMeatspaceProfileChange } from '../../meatspace/meatspaceEvents.js';
 import { join } from 'node:path';
 import { atomicWrite, readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { canonicalStringify, isEmptyScalar, isPlainObject } from '../../../lib/objects.js';
@@ -478,7 +478,7 @@ export async function applyMeatspaceRemote(remoteData) {
         return true;
       });
       if (written) {
-        if (filename === 'config.json') meatspaceEvents.emit('death-clock:changed', {});
+        notifyMeatspaceProfileChange();
         totalApplied++;
       }
     } else {

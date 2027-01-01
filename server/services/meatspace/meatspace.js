@@ -5,7 +5,7 @@
  * and LEV 2045 tracker. Reads genome/longevity data from Digital Twin.
  */
 
-import { meatspaceEvents, invalidateMeatspace } from './meatspaceEvents.js';
+import { notifyMeatspaceProfileChange } from './meatspaceEvents.js';
 import { join } from 'node:path';
 import { atomicWrite, PATHS, ensureDir, readJSONFile, readJSONFileStrict } from '../../lib/fileUtils.js';
 import { queueConfigWrite } from './meatspaceWriteQueues.js';
@@ -64,8 +64,7 @@ async function loadConfig() {
 async function saveConfig(config) {
   await ensureMeatspaceDir();
   await atomicWrite(CONFIG_FILE, config, { mode: 0o600, dirMode: 0o700 });
-  meatspaceEvents.emit('death-clock:changed', {});
-  invalidateMeatspace(['overview', 'alcohol', 'calendar']);
+  notifyMeatspaceProfileChange();
 }
 
 // === Sex Detection ===
@@ -261,21 +260,6 @@ export async function updateConfig(updates) {
   const mlLifestyle = pickMortalLoomLifestyle(updates.lifestyle);
   if (mlLifestyle) mlPatch.lifestyle = mlLifestyle;
   if (Object.keys(mlPatch).length) await mlPatchProfileIfEnabled(mlPatch);
-
-  return overlayMortalLoomProfile(config, await mlGetProfileIfEnabled());
-}
-
-export async function updateLifestyle(updates) {
-  const config = await queueConfigWrite(async () => {
-    const config = await loadConfig();
-    config.lifestyle = { ...config.lifestyle, ...updates };
-    stampProfileFields(config, patchedProfileFields({ lifestyle: updates }));
-    await saveConfig(config);
-    return config;
-  });
-
-  const mlLifestyle = pickMortalLoomLifestyle(updates);
-  if (mlLifestyle) await mlPatchProfileIfEnabled({ lifestyle: mlLifestyle });
 
   return overlayMortalLoomProfile(config, await mlGetProfileIfEnabled());
 }

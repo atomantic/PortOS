@@ -66,7 +66,7 @@ describe('meatspace config write serialization (#4913)', () => {
     const listener = payload => snapshots.push({ payload, config: structuredClone(store.config) });
     meatspaceEvents.on('death-clock:changed', listener);
     await meatspace.updateBirthDate('1980-01-01', { syncGoals: false });
-    await meatspace.updateLifestyle({ sleepHoursPerNight: 8 });
+    await meatspace.updateConfig({ lifestyle: { sleepHoursPerNight: 8 } });
     meatspaceEvents.off('death-clock:changed', listener);
     expect(snapshots).toHaveLength(2);
     expect(snapshots[0]).toMatchObject({ payload: {}, config: { birthDate: '1980-01-01' } });
@@ -76,7 +76,7 @@ describe('meatspace config write serialization (#4913)', () => {
   it('retains simultaneous config and lifestyle patches', async () => {
     await Promise.all([
       meatspace.updateConfig({ sex: 'female', sexSource: 'manual' }),
-      meatspace.updateLifestyle({ sleepHoursPerNight: 8 })
+      meatspace.updateConfig({ lifestyle: { sleepHoursPerNight: 8 } })
     ]);
 
     expect(store.config).toMatchObject({
@@ -118,7 +118,7 @@ describe('meatspace config write serialization (#4913)', () => {
     expect(store.config).not.toHaveProperty('sex');
 
     await meatspace.updateConfig({ lifestyle: { smokingStatus: 'never' } });
-    await meatspace.updateLifestyle({ sleepHoursPerNight: 8 });
+    await meatspace.updateConfig({ lifestyle: { sleepHoursPerNight: 8 } });
     expect(Object.keys(store.config.fieldUpdatedAt).sort()).toEqual([
       'birthDate', 'lifestyle.sleepHoursPerNight', 'lifestyle.smokingStatus', 'sex'
     ]);

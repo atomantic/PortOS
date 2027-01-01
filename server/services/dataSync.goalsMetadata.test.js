@@ -63,6 +63,20 @@ describe('dataSync goals — metadata LWW on the document clock', () => {
     });
   });
 
+  it.each([
+    ['older', '2026-01-05T00:00:00.000Z'],
+    ['equally new', '2026-01-10T00:00:00.000Z'],
+  ])('fills a missing birth date from an %s document and keeps its own other values', async (_label, updatedAt) => {
+    await seedLocal({ ...NEW_META, birthDate: null, goals: [], updatedAt: '2026-01-10T00:00:00.000Z' });
+    const remote = { ...OLD_META, goals: [], updatedAt };
+
+    expect((await dataSync.applyRemote('goals', remote)).applied).toBe(true);
+    expect(await readLocal()).toEqual({
+      ...NEW_META, birthDate: OLD_META.birthDate, goals: [], updatedAt: '2026-01-10T00:00:00.000Z'
+    });
+    expect((await dataSync.applyRemote('goals', remote)).applied).toBe(false);
+  });
+
   it('applies a newer metadata-only snapshot when both goal arrays are empty, carries its clock, and a replay is a no-op', async () => {
     const remote = { ...NEW_META, goals: [], updatedAt: '2026-02-10T00:00:00.000Z' };
 

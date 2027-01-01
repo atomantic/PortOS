@@ -566,6 +566,19 @@ describe('applyRemote meatspace config.json between two machines (#28236)', () =
     }
   });
 
+  it('refreshes the same screens as a local save when a sync changes the profile', async () => {
+    const a = await answeredMachine();
+    const { data } = await snapshotOf(a);
+    const changed = vi.fn();
+    meatspaceEvents.on('changed', changed);
+    await onMachine({}, async () => {
+      await dataSync.applyRemote('meatspace', data);
+      await dataSync.applyRemote('meatspace', data);
+    });
+    meatspaceEvents.off('changed', changed);
+    expect(changed).toHaveBeenCalledExactlyOnceWith({ resources: ['overview', 'alcohol', 'calendar'] });
+  });
+
   it('keeps changes to different fields, including a deliberate change back to a default', async () => {
     const a = await answeredMachine();
     const b = {};

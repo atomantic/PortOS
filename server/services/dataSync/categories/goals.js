@@ -76,12 +76,15 @@ export async function applyGoalsRemote(remoteData) {
     const winning = {};
     if (remoteWins) {
       for (const field of GOALS_METADATA_FIELDS) winning[field] = Object.hasOwn(remoteData, field) && remoteData[field] !== undefined ? remoteData[field] : local[field];
-      // A birth date cannot be cleared on purpose, so a null comes from a peer that never had one.
-      if (remoteData.birthDate === null) winning.birthDate = local.birthDate;
       // Carry the winning clock itself — restamping on receipt would out-date the peer's
       // next edit, and leaving ours would let the same snapshot win again.
       if (parseTsMs(remoteData.updatedAt) !== null) winning.updatedAt = remoteData.updatedAt;
     }
+    // A birth date cannot be cleared on purpose, so a missing one never had a value:
+    // the known date stands on both machines, whichever document is newer.
+    const [newer, older] = remoteWins ? [remoteData, local] : [local, remoteData];
+    const birthDate = newer.birthDate || older.birthDate;
+    if (birthDate) winning.birthDate = birthDate;
     const metaChanged = Object.entries(winning).some(([field, value]) => !isDeepStrictEqual(value, local[field]));
 
     if (goalsChanged || tombstonesChanged || metaChanged) {
