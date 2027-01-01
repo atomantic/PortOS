@@ -129,6 +129,29 @@ describe('buildPublishPayload (#9282)', () => {
     expect(() => buildPublishPayload('tiktok', project({}, []))).toThrow(/9:16 social cut in the Final render step/);
   });
 
+  it.each([[1080, 1080, 112], [1080, 1920, 180], [720, 960, 30]])('preserves a fresh %s × %s master lasting %s seconds for Shorts', (width, height, durationSec) => {
+    const p = { ...project({ master: { filename: 'master.mp4', renderHistoryId: 'r1', width, height, durationSec },
+      exports: [{ kind: 'vertical-9x16', filename: 'cropped.mp4', layout: 'crop', startSec: 0, endSec: 30 }] }, []), renderHistoryId: 'r1' };
+    const result = buildPublishPayload('shorts', p);
+    expect(result.video.name).toBe('master.mp4');
+    expect(publishPreviewParts('shorts', p, result)).toContainEqual({ label: 'Video', text: `Original master · ${width} × ${height} · no crop` });
+    expect(buildPublishPayload('shorts', p, { cutId: 'kit-vertical' }).video.name).toBe('cropped.mp4');
+    expect(buildPublishPayload('tiktok', p).video.name).toBe('cropped.mp4');
+    expect(buildPublishPayload('instagram', p).video.name).toBe('cropped.mp4');
+    expect(() => buildPublishPayload('shorts', p, { cutId: 'obsolete' })).toThrow(/no longer exists/);
+  });
+
+  it.each([[1920, 1080, 90], [1080, 1080, 180.1], [1080, 1080, undefined], [undefined, 1080, 90]])('does not classify an incompatible or unknown %s × %s master with duration %s as Shorts', (width, height, durationSec) => {
+    const p = { ...project({ master: { filename: 'master.mp4', renderHistoryId: 'r1', width, height, durationSec } }), renderHistoryId: 'r1' };
+    expect(buildPublishPayload('shorts', p).video.name).toBe('cut-a.mp4');
+  });
+
+  it('does not use a stale master or infer eligibility from the mutable song/brief', () => {
+    const p = { ...project({ master: { filename: 'master.mp4', renderHistoryId: 'old', width: 1080, height: 1080, durationSec: 90 } }), renderHistoryId: 'r1', audioAnalysis: { durationSec: 90 }, treatment: { brief: { aspectRatio: '1:1' } } };
+    expect(() => buildPublishPayload('shorts', p)).toThrow(expect.objectContaining({ code: 'PUBLISH_CUT_STALE' }));
+    expect(() => buildPublishPayload('shorts', { ...p, excerpts: [], publishKit: { ...p.publishKit, master: { filename: 'master.mp4', renderHistoryId: 'r1' } } })).toThrow(expect.objectContaining({ code: 'PUBLISH_ASSET_MISSING' }));
+  });
+
   it('tells a release to build the kit, and posts its kit vertical in either layout', () => {
     const release = (exports) => ({ ...project({ exports }, []), source: { kind: 'film', timelineId: 't1' } });
     for (const target of ['shorts', 'tiktok', 'instagram']) {

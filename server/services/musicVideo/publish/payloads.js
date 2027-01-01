@@ -5,7 +5,7 @@
  * out (the service resolves names to paths), or a 422 naming what is missing.
  */
 import { round3 } from '../../../lib/primitives/roundNumber.js';
-import { publishExportLabel } from '../../../lib/musicVideo/musicVideoPublishExports.js';
+import { publishExportLabel, shortsMasterChoice, shortsMasterLabel } from '../../../lib/musicVideo/musicVideoPublishExports.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { chaptersText } from '../../../lib/primitives/chapterTimes.js';
 import { musicVideoDependencyChanges } from '../../../lib/musicVideo/musicVideoDependencies.js';
@@ -238,7 +238,7 @@ const BUILDERS = {
     };
   },
   shorts: (project, kit, options = {}) => {
-    const cut = pickVerticalCut(project, options);
+    const cut = (!text(options.cutId) && shortsMasterChoice(project)) || pickVerticalCut(project, options);
     const url = fullVideoUrl(kit);
     const description = [text(kit.copy?.shorts?.description), url && !text(kit.copy?.shorts?.description).includes(url) ? `Full video: ${url}` : ''].filter(Boolean).join('\n\n');
     return { video: { dir: 'videos', name: cut.filename }, title: requireTitle('shorts', text(kit.copy?.shorts?.title)), description, ...youtubeCategory(project), ...youtubeDisclosure(options), tags: [], thumbnail: null, captions: null };
@@ -495,9 +495,12 @@ export function publishPreviewParts(platform, project, payload) {
       add('Thumbnail', p.thumbnail ? (p.thumbnail.made ? 'The one made under YouTube thumbnail' : 'The video frame picked under YouTube thumbnail') : 'None');
       add('Captions', p.captions ? 'Lyric captions (SRT)' : 'None');
       break;
-    case 'shorts':
-      add('Video', cutLabel(project, p.video)); add('Title', p.title); add('Description', p.description);
+    case 'shorts': {
+      const master = shortsMasterChoice(project);
+      add('Video', master && master.filename === p.video?.name ? shortsMasterLabel(master) : cutLabel(project, p.video));
+      add('Title', p.title); add('Description', p.description);
       break;
+    }
     case 'tiktok':
     case 'instagram':
       add('Video', cutLabel(project, p.video)); add('Caption', p.caption || '(empty)');

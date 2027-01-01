@@ -197,7 +197,9 @@ describe('publishing kit build (#9281)', () => {
     await projects.mutateProjectRecord(id, current => ({ project: { ...current, renderHistoryId: `render-${id}` } }));
     const { jobId } = await kit.startPublishKitBuild(id);
     expect((await buildEnded(jobId)).type).toBe('complete');
-    const social = (await projects.getProject(id)).publishKit.exports.find(e => e.kind === 'x-1080p');
+    const published = (await projects.getProject(id)).publishKit;
+    expect(published.master).toMatchObject({ width, height, durationSec: 1 });
+    const social = published.exports.find(e => e.kind === 'x-1080p');
     expect(social).toMatchObject({ width: outWidth, height: outHeight, label: 'X / social up to 1080p (12 Mbps)' });
     expect(await ffmpegService.probeVideoStreamInfo(join(PATHS.videos, social.filename))).toMatchObject({ width: outWidth, height: outHeight });
   });
@@ -740,7 +742,7 @@ describe('publishing kit build (#9281)', () => {
     const { jobId } = await kit.startPublishKitBuild(id, { crop });
     expect((await buildEnded(jobId)).type).toBe('complete');
     const saved = (await projects.getProject(id)).publishKit;
-    expect(saved.master).toEqual({ filename, renderHistoryId });
+    expect(saved.master).toEqual({ filename, renderHistoryId, width: 320, height: 180, durationSec: 34 });
     const vertical = saved.exports.find(e => e.kind === 'vertical-9x16');
     expect(vertical).toMatchObject({ layout: 'crop', width: 1080, height: 1920, startSec: preview.startSec, endSec: preview.endSec });
 

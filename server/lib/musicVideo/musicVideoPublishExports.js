@@ -15,3 +15,21 @@ export function publishExportLabel(asset) {
   const layout = asset?.layout === 'crop' ? ' · Custom crop' : asset?.layout === 'framed' ? ' · Framed 16:9' : '';
   return `${label || 'Video export'}${layout} · ${publishExportDimensions(asset)}`;
 }
+
+/** A fresh, square-or-taller final render up to three minutes is a Short without reframing.
+ * Use actual render dimensions and duration, never mutable composition or song length.
+ * Older Film/Timeline kits can resolve these facts from the exact render record.
+ * https://support.google.com/youtube/answer/15424877
+ */
+export function shortsMasterChoice(project) {
+  const master = project?.publishKit?.master;
+  if (!master?.filename || !project.renderHistoryId || master.renderHistoryId !== project.renderHistoryId) return null;
+  if (project.source?.timelineId && project.source.filename !== master.filename) return null;
+  const media = project.source?.timelineId ? project.renderMedia : master;
+  const { width, height, durationSec } = media || {};
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height < width
+      || !Number.isFinite(durationSec) || durationSec <= 0 || durationSec > 180) return null;
+  return { filename: master.filename, width, height, durationSec };
+}
+
+export const shortsMasterLabel = (master) => `Original master · ${master.width} × ${master.height} · no crop`;

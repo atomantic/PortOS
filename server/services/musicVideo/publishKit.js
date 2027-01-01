@@ -229,7 +229,7 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
     if (songOnly && !(songSeconds > 0)) throw new Error('Cannot determine the song length for the vertical export.');
     const vertical = songOnly ? { startSec: lead, endSec: lead + songSeconds } : fullVertical ? { startSec: 0, endSec: durationSec } : hookVertical;
     // Judged from the file: a release calls every portrait render 9:16, and a brief can change after the final.
-    const masterSize = vertical && !landscape ? await probeVideoStreamInfo(masterPath) : null;
+    const masterSize = await probeVideoStreamInfo(masterPath);
     const portraitMaster = matchesMusicVideoAspect(masterSize?.width, masterSize?.height, '9:16');
     const verticalFade = !fromStart || (songOnly && songSeconds === VERTICAL_SONG_LIMIT_SEC && durationSec > vertical.endSec);
     const verticalLabel = vertical
@@ -243,7 +243,7 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
       ...(teaser ? [{ kind: 'teaser', label: `Teaser ${Math.round(teaser.endSec - teaser.startSec)}s`, filename: `${stem}-teaser.mp4`, window: teaser,
         args: ['-ss', String(teaser.startSec), '-t', String(teaser.endSec - teaser.startSec), '-i', masterPath, ...SOCIAL_VIDEO_ARGS,
           '-af', `asetpts=PTS-STARTPTS${edgeFadeFilter(teaser.endSec - teaser.startSec)}`, ...AUDIO_ARGS] }] : []),
-      // #10150: Shorts/TikTok/Reels need 9:16, whatever shape the master is. A 16:9 master supports framed (header +
+      // #10150: TikTok/Reels and optional Shorts cuts use 9:16. A 16:9 master supports framed (header +
       // footer inside TikTok safe zone), custom horizontal crop, or native 9:16 composition reflow; a 9:16 master is
       // used as it is, and every other case is fitted over a blurred fill (#10377).
       ...(vertical ? [{
@@ -365,7 +365,8 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
         return { project: { ...current, publishKit: {
           ...kit,
           builtAt: new Date().toISOString(),
-          master: { filename: entry.filename, renderHistoryId: project.renderHistoryId },
+          master: { filename: entry.filename, renderHistoryId: project.renderHistoryId,
+            width: masterSize?.width, height: masterSize?.height, durationSec },
           exports: encodes.map(({ kind, label, filename, width, height, window, layout, fitReason, loudness }) => ({ kind, label, filename, width, height, ...(window ? { startSec: window.startSec, endSec: window.endSec } : {}), ...(layout ? { layout } : {}), ...(layout === 'fit' && fitReason ? { fitReason } : {}), ...(loudness ? { loudness } : {}) })),
           thumbnails,
           thumbnail: thumbnails.includes(kit.thumbnail) ? kit.thumbnail : (thumbnails[0] || null),
