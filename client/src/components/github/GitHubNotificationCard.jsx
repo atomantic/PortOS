@@ -138,6 +138,8 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
   const trust = TRUST_VIEW[notification.trust];
   const decision = DECISION_VIEW[notification.decision];
   const kind = kindOf(notification);
+  // Every card has the same buttons, so each name adds the thread after the visible text.
+  const named = (label) => `${label}: ${notification.title}`;
   const why = REASON_WHY[notification.reason];
   const reasonLabel = REASON_LABELS[notification.reason] || notification.reason;
   const audienceLabel = notificationAudienceLabel(notification);
@@ -175,7 +177,7 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
     <article className={`flex min-w-0 gap-3 border-l-4 px-3 py-3 @3xl/page:px-4 ${TONE_EDGE[handled ? 'muted' : why?.tone] || TONE_EDGE.muted}`}>
       <span className="relative mt-0.5 shrink-0">
         <kind.icon size={18} className={kind.className} aria-label={kind.label} role="img" />
-        {notification.unread && <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-port-accent ring-2 ring-port-card" aria-label="Unread" />}
+        {notification.unread && <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-port-accent ring-2 ring-port-card" role="img" aria-label="Unread" />}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-2 @3xl/page:grid @3xl/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] @3xl/page:items-start">
         <div className="min-w-0 flex-1">
@@ -212,6 +214,7 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
                 onClick={() => (suggestion.action === 'agent' ? pickAgent(true) : onAction(notification, suggestion.action))}
                 aria-describedby={suggestion.action === 'agent' && agent?.refused ? refusedId : undefined}
                 className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium hover:brightness-125 disabled:opacity-50 ${SUGGESTION_TONES[decision.tone] || SUGGESTION_TONES.muted}`}
+                aria-label={named(suggestion.label)}
               >
                 <suggestion.icon size={12} aria-hidden="true" /> {suggestion.label}
               </button>
@@ -262,6 +265,7 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
               disabled={busy}
               onClick={() => setReviewing(true)}
               className="port-studio-btn port-studio-btn-primary min-h-[36px] gap-1"
+              aria-label={named('Review deployment')}
             >
               <Rocket size={13} aria-hidden="true" /> Review deployment
             </button>
@@ -279,6 +283,7 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
               className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${canResolve
                 ? 'bg-port-accent text-port-on-accent'
                 : 'border border-port-border text-gray-400'}`}
+              aria-label={named('Resolve with agent')}
             >
               <Bot size={13} aria-hidden="true" /> Resolve with agent
             </button>
@@ -290,6 +295,7 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
               disabled={busy}
               onClick={() => onAction(notification, action)}
               className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-port-border px-3 py-1.5 text-xs text-gray-200 hover:border-gray-500 disabled:opacity-50"
+              aria-label={named(label)}
             >
               {action === 'done' && <Check size={13} aria-hidden="true" />}
               {label}
@@ -301,6 +307,7 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-port-border px-3 py-1.5 text-xs text-gray-300 hover:border-gray-500"
+              aria-label={named('Open')}
             >
               <ExternalLink size={12} aria-hidden="true" /> Open
             </a>

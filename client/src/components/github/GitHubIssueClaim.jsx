@@ -34,6 +34,7 @@ export default function GitHubIssueClaim({ notification, busy, runMutation }) {
   return (
     <button ref={swapRef} type="button" disabled={busy} onClick={() => setPicking(true)}
       className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-port-border px-3 py-1.5 text-xs font-medium text-gray-200 hover:border-gray-500 disabled:opacity-50"
+      aria-label={`Claim issue: ${notification.title}`}
     >
       <ListPlus size={13} aria-hidden="true" /> Claim issue
     </button>

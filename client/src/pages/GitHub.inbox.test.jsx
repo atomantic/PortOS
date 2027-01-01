@@ -174,16 +174,16 @@ describe('GitHub inbox tab', () => {
     mock.actOnGitHubNotificationPullRequest.mockResolvedValue({ merged: true,
       notification: { ...notification, pullRequest: null, decision: 'suggest-mark-read' } });
     await renderInbox();
-    expect(screen.getByRole('button', { name: 'Do:Review' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Resolve with agent' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(screen.getByRole('button', { name: 'Do:Review: Example change' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Resolve with agent: Example change' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Merge: Example change' }));
     expect(mock.actOnGitHubNotificationPullRequest).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Merge method for #7'), { target: { value: 'squash' } });
     fireEvent.click(screen.getByRole('button', { name: 'Merge #7' }));
     await waitFor(() => expect(mock.actOnGitHubNotificationPullRequest).toHaveBeenCalledWith('github-com', '101',
       { action: 'merge', method: 'squash', deleteBranch: false }, { silent: true }));
-    expect(await screen.findByRole('button', { name: 'Mark done' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Mark done: Example change' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Merge: Example change' })).toBeNull();
   });
 
   it('keeps a refused merge visible and offers screened review only where the server allows it', async () => {
@@ -191,9 +191,9 @@ describe('GitHub inbox tab', () => {
       pullRequest: { number: 7, mergeEligible: true, doReviewEligible: false, reviewEligible: true } }], sync: {} });
     mock.actOnGitHubNotificationPullRequest.mockRejectedValue(new Error('Checks are still pending'));
     await renderInbox();
-    expect(screen.getByRole('button', { name: 'Untrusted:Review' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Do:Review' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(screen.getByRole('button', { name: 'Untrusted:Review: Example change' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Do:Review: Example change' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Merge: Example change' }));
     fireEvent.click(screen.getByRole('button', { name: 'Merge #7' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Checks are still pending');
     expect(screen.getByRole('button', { name: 'Merge #7' })).toBeTruthy();
@@ -205,13 +205,13 @@ describe('GitHub inbox tab', () => {
     let finishMerge;
     mock.actOnGitHubNotificationPullRequest.mockImplementationOnce(() => new Promise(resolve => { finishMerge = resolve; }));
     await renderInbox();
-    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Merge: Example change' }));
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: 'Merge #7' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Done: Example change' }));
     });
     try {
-      expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Done: Example change' })).toBeDisabled();
       expect(mock.applyGitHubNotificationAction).not.toHaveBeenCalled();
     } finally {
       await act(async () => { finishMerge({ merged: true, notification: { ...notification, pullRequest: null } }); });
@@ -224,9 +224,9 @@ describe('GitHub inbox tab', () => {
     let finishDone;
     mock.applyGitHubNotificationAction.mockImplementationOnce(() => new Promise(resolve => { finishDone = resolve; }));
     await renderInbox();
-    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Merge: Example change' }));
     act(() => {
-      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Done: Example change' }));
       fireEvent.click(screen.getByRole('button', { name: 'Merge #7' }));
     });
     try {
@@ -256,7 +256,7 @@ describe('GitHub inbox tab', () => {
       .toHaveAttribute('href', '/cos/tasks?task=user-review&source=user');
     expect(screen.getByRole('link', { name: 'Review: Active — view' }))
       .toHaveAttribute('href', '/cos/tasks?task=system-review&source=internal');
-    expect(screen.getByRole('button', { name: 'Do:Review' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Do:Review: Example change' })).toBeTruthy();
   });
 
   it('hides Do:Review while a review is active and restores it after completion', async () => {
@@ -265,10 +265,10 @@ describe('GitHub inbox tab', () => {
       pullRequestAction: { action: 'do-review', taskId: 'user-review', status: 'active', at: 'review-start' } }], sync: {} });
     await renderInbox();
     expect(screen.getByRole('link', { name: 'Review: Active — view' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Do:Review' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Do:Review: Example change' })).toBeNull();
 
     act(() => { socket.emit('cos:tasks:changed', { task: { id: 'user-review', status: 'completed' } }); });
-    expect(screen.getByRole('button', { name: 'Do:Review' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Do:Review: Example change' })).toBeTruthy();
   });
 
   it('opens by default, syncs on arrival, and links only to the stored GitHub page', async () => {
@@ -276,7 +276,7 @@ describe('GitHub inbox tab', () => {
     expect(await screen.findByText('Example change')).toBeTruthy();
     expect(screen.getByText('Review requested')).toBeTruthy();
     expect(screen.getByText('Your repo')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open' }).getAttribute('href')).toBe(NOTIFICATION.htmlUrl);
+    expect(screen.getByRole('link', { name: 'Open: Example change' }).getAttribute('href')).toBe(NOTIFICATION.htmlUrl);
     expect(mock.syncGitHubNotifications).toHaveBeenCalledWith(null, { silent: true });
     expect(mock.getGitHubRepos).not.toHaveBeenCalled();
   });
@@ -301,7 +301,7 @@ describe('GitHub inbox tab', () => {
     await renderInbox();
     expect(await screen.findByText('Deploy approval')).toBeTruthy();
     expect(screen.getByText('Deploy (prod)')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open' }).getAttribute('href')).toBe(runUrl);
+    expect(screen.getByRole('link', { name: 'Open: Someone requested your review to deploy to an environment' }).getAttribute('href')).toBe(runUrl);
   });
 
   it('shows the server message and a Retry when a deployment review fails', async () => {
@@ -317,7 +317,7 @@ describe('GitHub inbox tab', () => {
     mock.reviewGitHubDeployment.mockRejectedValueOnce(new Error('GitHub refused the review'));
     mock.reviewGitHubDeployment.mockResolvedValue({ ...NOTIFICATION, state: 'done' });
     await renderInbox();
-    fireEvent.click(await screen.findByRole('button', { name: 'Review deployment' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review deployment: Example change' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Approve and deploy' }));
     expect(await screen.findByText('GitHub refused the review')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -340,7 +340,7 @@ describe('GitHub inbox tab', () => {
     });
     mock.reviewGitHubDeployment.mockResolvedValue({ ...NOTIFICATION, state: 'done' });
     await renderInbox();
-    fireEvent.click(await screen.findByRole('button', { name: 'Review deployment' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review deployment: Example change' }));
     expect((await screen.findByLabelText(/^prod$/)).checked).toBe(true);
     expect(screen.getByLabelText(/prod-eu/).disabled).toBe(true);
     expect(screen.getByText(/only release-team can approve/)).toBeTruthy();
@@ -360,10 +360,10 @@ describe('GitHub inbox tab', () => {
     });
     mock.applyGitHubNotificationAction.mockImplementation(async (_account, threadId) => ({ ...NOTIFICATION, threadId, state: 'muted' }));
     await renderInbox();
-    fireEvent.click(await screen.findByRole('button', { name: 'Mute' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Mute: Quiet thread' }));
     expect(mock.applyGitHubNotificationAction).toHaveBeenCalledWith('github-com', '201', 'mute');
     // A suggestion whose lane is refused is a disabled button that says why.
-    const review = screen.getByRole('button', { name: 'Untrusted:Review' });
+    const review = screen.getByRole('button', { name: 'Untrusted:Review: Outside PR' });
     expect(review.disabled).toBe(true);
     expect(document.getElementById(review.getAttribute('aria-describedby'))).toBeTruthy();
     // "Worth a look" is information, not an action.
@@ -377,7 +377,7 @@ describe('GitHub inbox tab', () => {
       sync: {},
     });
     await renderInbox();
-    fireEvent.click(await screen.findByRole('button', { name: 'Do:Review' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Do:Review: Example change' }));
     expect(await screen.findByRole('button', { name: 'Start agent' })).toBeTruthy();
   });
 
@@ -437,8 +437,8 @@ describe('GitHub inbox tab', () => {
     mock.getProviders.mockResolvedValue({ providers: [] });
     mock.claimGitHubNotificationIssue.mockResolvedValue({ taskId: 'task-42', duplicate: false });
     await renderInbox();
-    const claim = await screen.findByRole('button', { name: 'Claim issue' });
-    expect(screen.getAllByRole('button', { name: 'Claim issue' })).toHaveLength(1);
+    const claim = await screen.findByRole('button', { name: 'Claim issue: Open issue' });
+    expect(screen.getAllByRole('button', { name: /^Claim issue/ })).toHaveLength(1);
     fireEvent.click(claim);
     expect(mock.claimGitHubNotificationIssue).not.toHaveBeenCalled();
     const queue = await screen.findByRole('button', { name: 'Queue claim' });
@@ -455,7 +455,7 @@ describe('GitHub inbox tab', () => {
     mock.getGitHubNotifications.mockResolvedValue({ notifications: [NOTIFICATION], sync: SYNCED });
     mock.applyGitHubNotificationAction.mockResolvedValue({ ...NOTIFICATION, state: 'done', unread: false });
     await renderInbox();
-    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Done: Example change' }));
     expect(mock.applyGitHubNotificationAction).toHaveBeenCalledWith('github-com', '101', 'done');
     expect(await screen.findByText('Your inbox is clear.')).toBeTruthy();
   });
@@ -485,7 +485,7 @@ describe('GitHub inbox tab', () => {
     // The inbox mirrors GitHub's, so a folded duplicate is listed with its pill.
     expect(await screen.findByText('Folded CI notice')).toBeTruthy();
     // Its suggestion is the action itself.
-    expect(screen.getAllByRole('button', { name: 'Mark done' }).length).toBe(1);
+    expect(screen.getAllByRole('button', { name: /^Mark done/ }).map((button) => button.getAttribute('aria-label'))).toEqual(['Mark done: Folded CI notice']);
     fireEvent.click(screen.getByRole('button', { name: 'Mark 3 finished or read done' }));
     await waitFor(() => expect(mock.clearFinishedGitHubNotifications).toHaveBeenCalledWith(null));
   });
@@ -526,7 +526,7 @@ describe('GitHub inbox tab', () => {
       mock.getGitHubNotifications.mockResolvedValue({ notifications: [newest, middle], nextCursor: null, sync: {} });
       mock.applyGitHubNotificationAction.mockResolvedValue({ ...middle, state: 'done', unread: false });
       await renderInbox();
-      fireEvent.click((await screen.findAllByRole('button', { name: 'Done' }))[1]);
+      fireEvent.click(await screen.findByRole('button', { name: 'Done: Middle change' }));
       mock.getGitHubNotifications.mockResolvedValue({ notifications: [newest], nextCursor: null, sync: {} });
       await changed();
       await waitFor(() => expect(screen.queryByText('Middle change')).toBeNull());
@@ -547,7 +547,7 @@ describe('GitHub inbox tab', () => {
       // The server moved the later-page row out of the view; acting on it fails, then the row is re-read.
       mock.applyGitHubNotificationAction.mockRejectedValue(new Error('Notification already done'));
       mock.getGitHubNotification.mockResolvedValue({ ...oldest, state: 'done', unread: false });
-      fireEvent.click(screen.getAllByRole('button', { name: 'Done' }).at(-1));
+      fireEvent.click(screen.getByRole('button', { name: 'Done: Oldest change' }));
       await waitFor(() => expect(screen.queryByText('Oldest change')).toBeNull());
       expect(mock.getGitHubNotification).toHaveBeenCalledWith('github-com', '101', expect.objectContaining({ silent: true }));
       expect(screen.getByText('Newest change')).toBeTruthy();
@@ -568,7 +568,8 @@ describe('GitHub inbox tab', () => {
     await renderInbox();
     expect(await screen.findByText('Add this repo as a PortOS app to resolve it with an agent')).toBeTruthy();
     expect(screen.getByText(/Outside content goes only to the screened/)).toBeTruthy();
-    const buttons = screen.getAllByRole('button', { name: 'Resolve with agent' });
+    const buttons = ['Example change', 'Alert elsewhere', 'Outside thread']
+      .map((title) => screen.getByRole('button', { name: `Resolve with agent: ${title}` }));
     expect(buttons.map((button) => button.disabled)).toEqual([false, true, true]);
     fireEvent.click(buttons[0]);
     // The picker starts from the rule pin or account defaults the server sent.
@@ -590,7 +591,7 @@ describe('GitHub inbox tab', () => {
     });
     await renderInbox();
     expect((await screen.findByText('Agent failed')).closest('a').getAttribute('href')).toBe('/cos/agents/agent-7');
-    expect(screen.getByRole('button', { name: 'Resolve with agent' }).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Resolve with agent: Example change' }).disabled).toBe(false);
   });
 
   it('undoes Done locally and a mute by re-subscribing', async () => {
@@ -601,8 +602,8 @@ describe('GitHub inbox tab', () => {
     mock.applyGitHubNotificationAction.mockImplementation(async (_account, threadId) => ({ ...NOTIFICATION, threadId, state: 'open' }));
     await renderInbox();
     fireEvent.click(await screen.findByRole('button', { name: /^Handled/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Back to inbox' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to inbox: Example change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Unmute: Muted change' }));
     await waitFor(() => expect(mock.applyGitHubNotificationAction).toHaveBeenCalledTimes(2));
     expect(mock.applyGitHubNotificationAction).toHaveBeenCalledWith('github-com', '101', 'reopen');
     expect(mock.applyGitHubNotificationAction).toHaveBeenCalledWith('github-com', '102', 'resubscribe');
@@ -649,7 +650,7 @@ describe('GitHub inbox triage', () => {
       sync: {},
     });
     renderTab('inbox');
-    expect(await screen.findByRole('button', { name: 'Untrusted:Review' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Untrusted:Review: Example change' })).toBeTruthy();
     expect(screen.getByText('Outside')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /^Suspect/ }));

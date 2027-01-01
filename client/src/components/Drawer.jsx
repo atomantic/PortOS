@@ -133,7 +133,7 @@ export default function Drawer({
         aria-hidden="true"
       />
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: click is only contained, not an action; the dialog stays keyboard-operable through its own controls */}
-      <aside
+      <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
@@ -189,7 +189,7 @@ export default function Drawer({
           {children}
         </TabPanel>
         {footer && <footer className="shrink-0 border-t border-port-border p-4">{footer}</footer>}
-      </aside>
+      </div>
     </div>
   );
 

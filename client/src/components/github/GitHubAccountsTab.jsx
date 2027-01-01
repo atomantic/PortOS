@@ -37,6 +37,7 @@ const STATUS_VIEW = {
   unreachable: { tone: 'error', label: 'Unreachable' },
   error: { tone: 'error', label: 'Check failed' },
 };
+const statusView = (status) => STATUS_VIEW[status.status] || STATUS_VIEW.error;
 
 const defaultTrustForHost = (host) => (host.trim().toLowerCase() === GITHUB_DOT_COM ? 'public' : 'private');
 const isEnterpriseHost = (host) => Boolean(host.trim()) && host.trim().toLowerCase() !== GITHUB_DOT_COM;
@@ -187,25 +188,25 @@ function AccountForm({ form, setForm, onSubmit, onCancel, saving, submitLabel })
   );
 }
 
-function AccountStatus({ status, onRecheck }) {
+function AccountStatus({ accountLabel, status, onRecheck }) {
   if (!status) return <p className="text-xs text-gray-500">Checking sign-in…</p>;
-  const view = STATUS_VIEW[status.status] || STATUS_VIEW.error;
+  const view = statusView(status);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <Pill tone={view.tone}>{view.label}</Pill>
         {status.login && <span className="min-w-0 truncate font-mono text-xs text-gray-300">@{status.login}</span>}
-        <button type="button" onClick={onRecheck} className="ml-auto inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-400 hover:text-white" aria-label="Recheck sign-in">
+        <button type="button" onClick={onRecheck} className="ml-auto inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-400 hover:text-white" aria-label={`Recheck sign-in: ${accountLabel}`}>
           <RefreshCw size={12} aria-hidden="true" /> Recheck
         </button>
       </div>
       {status.remedy && <p className="text-xs text-gray-400 break-words">{status.remedy}</p>}
       {status.status === 'wrong-account' && (
         <div className="max-w-xs rounded border border-port-border">
-          <GitHubAccountSwitch host={status.host} onSwitched={onRecheck} />
+          <GitHubAccountSwitch host={status.host} itemLabel={accountLabel} onSwitched={onRecheck} />
         </div>
       )}
-      {status.canSignIn && <GitHubSignIn host={status.host} onSignedIn={onRecheck} className="port-studio-btn port-studio-btn-primary inline-block" />}
+      {status.canSignIn && <GitHubSignIn host={status.host} itemLabel={accountLabel} onSignedIn={onRecheck} className="port-studio-btn port-studio-btn-primary inline-block" />}
     </div>
   );
 }
@@ -219,13 +220,25 @@ export default function GitHubAccountsTab() {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(null);
+  // The last rechecked sign-in, for screen readers.
+  const [outcome, setOutcome] = useState('');
 
   const checkStatus = useCallback((id) => {
     setStatuses((prev) => ({ ...prev, [id]: null }));
-    getGitHubAccountStatus(id, { silent: true })
-      .then((status) => setStatuses((prev) => ({ ...prev, [id]: status })))
-      .catch((err) => setStatuses((prev) => ({ ...prev, [id]: { id, status: 'error', remedy: err.message } })));
+    return getGitHubAccountStatus(id, { silent: true })
+      .catch((err) => ({ id, status: 'error', remedy: err.message }))
+      .then((status) => {
+        setStatuses((prev) => ({ ...prev, [id]: status }));
+        return status;
+      });
   }, []);
+
+  const recheck = async (account) => {
+    // Cleared first, so the same result twice is read twice.
+    setOutcome('');
+    const status = await checkStatus(account.id);
+    setOutcome(`${account.label}: ${statusView(status).label}${status.login ? `, @${status.login}` : ''}`);
+  };
 
   const load = useCallback(async () => {
     setLoadFailed(false);
@@ -280,6 +293,7 @@ export default function GitHubAccountsTab() {
 
   return (
     <div className="min-w-0 space-y-4">
+      <p role="status" className="sr-only">{outcome}</p>
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-gray-400">Each account is one login on one GitHub host.</p>
         {!adding && !editingId && (
@@ -333,7 +347,7 @@ export default function GitHubAccountsTab() {
                   {account.trustInstanceUsers && account.trustInstanceBots === false && <Pill tone="muted">Listed bots only</Pill>}
                   <Pill tone="muted">{MODE_LABELS[account.mode] || account.mode}</Pill>
                 </div>
-                <AccountStatus status={statuses[account.id]} onRecheck={() => checkStatus(account.id)} />
+                <AccountStatus accountLabel={account.label} status={statuses[account.id]} onRecheck={() => recheck(account)} />
                 {confirmingDelete === account.id ? (
                   <InlineConfirmRow
                     question={`Remove ${account.label}? Its stored notifications and history are deleted. gh keeps its sign-in.`}
@@ -347,6 +361,7 @@ export default function GitHubAccountsTab() {
                       type="button"
                       onClick={() => { setAdding(false); setForm(formFromAccount(account)); setEditingId(account.id); }}
                       disabled={adding || Boolean(editingId)}
+                      aria-label={`Edit: ${account.label}`}
                       className="rounded border border-port-border px-3 py-1.5 text-xs text-gray-300 disabled:opacity-50"
                     >
                       Edit
@@ -354,6 +369,7 @@ export default function GitHubAccountsTab() {
                     <button
                       type="button"
                       onClick={() => setConfirmingDelete(account.id)}
+                      aria-label={`Remove: ${account.label}`}
                       className="rounded border border-port-border px-3 py-1.5 text-xs text-gray-300"
                     >
                       Remove

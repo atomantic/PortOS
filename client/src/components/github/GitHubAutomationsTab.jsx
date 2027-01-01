@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from '../../lib/router/index.js';
 import { Bot, Pencil, Play, Undo2, X } from '../icons';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
@@ -6,7 +6,7 @@ import Pill from '../ui/Pill';
 import ListLoadError from '../ui/ListLoadError';
 import LoadFailedState from '../ui/LoadFailedState';
 import PageSkeleton from '../ui/PageSkeleton';
-import { timeAgo } from '../../lib/formatters';
+import { formatCount, timeAgo } from '../../lib/formatters';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import {
   deleteGitHubLearnedRule,
@@ -63,7 +63,7 @@ function AgentAccess({ account, onAllow, saving }) {
         type="button"
         onClick={() => onAllow(account.id, !allowed)}
         disabled={saving}
-        aria-pressed={allowed}
+        aria-label={`${allowed ? 'Stop allowing agents' : 'Allow agents on this account'}: ${account.label}`}
         className={`shrink-0 rounded px-3 py-1.5 text-xs disabled:opacity-50 ${allowed ? 'border border-port-border text-gray-300' : 'bg-port-accent text-port-on-accent'}`}
       >
         {allowed ? 'Stop allowing agents' : 'Allow agents on this account'}
@@ -89,7 +89,7 @@ function AgentDefaults({ account, onSave, saving }) {
       <div className="flex items-center justify-between gap-2">
         <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400"><Bot size={12} aria-hidden="true" /> Agent defaults</h4>
         {!editing && (
-          <button ref={swapRef} type="button" onClick={() => setEditing(true)} className="inline-flex min-h-[36px] items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
+          <button ref={swapRef} type="button" onClick={() => setEditing(true)} aria-label={`Edit agent defaults: ${account.label}`} className="inline-flex min-h-[36px] items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
             <Pencil size={12} aria-hidden="true" /> Edit
           </button>
         )}
@@ -149,6 +149,7 @@ function AccountCard({ account, running, onRun, onMode, savingMode, onAllowAgent
         <label htmlFor={selectId} className="text-xs text-gray-400">Mode</label>
         <select
           id={selectId}
+          aria-label={`Mode: ${account.label}`}
           value={account.mode}
           onChange={(event) => onMode(account.id, event.target.value)}
           disabled={savingMode}
@@ -168,6 +169,7 @@ function AccountCard({ account, running, onRun, onMode, savingMode, onAllowAgent
         type="button"
         onClick={() => guardedRun(account.id)}
         disabled={running || !account.enabled || !!runBlockedReason}
+        aria-label={`${running ? 'Checking…' : 'Run now'}: ${account.label}`}
         className="inline-flex items-center gap-1.5 rounded border border-port-border px-3 py-1.5 text-xs text-gray-300 disabled:opacity-50"
       >
         <Play size={12} aria-hidden="true" /> {running ? 'Checking…' : 'Run now'}
@@ -197,8 +199,9 @@ function ActivityList({ actions, onUndo, undoingId }) {
           {action.undoable && (
             <button
               type="button"
-              onClick={() => onUndo(action.id)}
+              onClick={() => onUndo(action)}
               disabled={undoingId === action.id}
+              aria-label={`Undo: ${action.title}`}
               className="inline-flex shrink-0 items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-gray-300 disabled:opacity-50"
             >
               <Undo2 size={12} aria-hidden="true" /> Undo
@@ -222,7 +225,7 @@ function RuleList({ rules, onDelete }) {
             {rule.hits > 1 ? ` (${rule.hits}×)` : ''}
             {learnedRulePending(rule) && <span className="text-port-warning"> · after one more</span>}
           </p>
-          <button type="button" onClick={() => onDelete(rule.id)} className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded text-gray-400 hover:text-white" aria-label={`Forget rule for ${rule.repoFullName}`}>
+          <button type="button" onClick={() => onDelete(rule)} className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded text-gray-400 hover:text-white" aria-label={`Forget rule for ${rule.repoFullName}: ${rule.reason}${rule.actor ? `, @${rule.actor}` : ''}`}>
             <X size={14} aria-hidden="true" />
           </button>
         </li>
@@ -265,6 +268,10 @@ export default function GitHubAutomationsTab() {
   const [savingModeId, setSavingModeId] = useState(null);
   const [savingRulesId, setSavingRulesId] = useState(null);
   const [undoingId, setUndoingId] = useState(null);
+  // The last finished action, for screen readers. Each action clears it first, so the same result twice is read twice.
+  const [outcome, setOutcome] = useState('');
+  // The account whose finished check still has to be announced, with the open count from the read that follows it.
+  const checkedIdRef = useRef(null);
 
   // Every github:notifications:changed event reloads, and one check emits once
   // per account; useSocketResource single-flights and drops stale reads.
@@ -276,6 +283,9 @@ export default function GitHubAutomationsTab() {
     const { result, activity, learned } = loaded;
     const activityOk = Array.isArray(activity?.actions);
     const rulesOk = Array.isArray(learned?.rules);
+    const checked = result?.accounts.find((account) => account.id === checkedIdRef.current);
+    checkedIdRef.current = null;
+    if (checked) setOutcome(`Checked ${checked.label}: ${formatCount(checked.needsYou)} open`);
     setFailed({ activity: !activityOk, rules: !rulesOk });
     if (activityOk) setActions(activity.actions);
     if (rulesOk) setRules(learned.rules);
@@ -293,9 +303,11 @@ export default function GitHubAutomationsTab() {
 
   const runNow = async (accountId) => {
     setRunningId(accountId);
+    setOutcome('');
     // A failed check is recorded on the account and shown on its card.
-    await syncGitHubNotifications(accountId).catch(() => null);
+    const synced = await syncGitHubNotifications(accountId).catch(() => null);
     setRunningId(null);
+    if (synced) checkedIdRef.current = accountId;
     await load();
   };
 
@@ -326,17 +338,23 @@ export default function GitHubAutomationsTab() {
     return true;
   };
 
-  const undo = async (id) => {
-    setUndoingId(id);
-    const undone = await undoGitHubAutomationAction(id).catch(() => null);
+  const undo = async (action) => {
+    setUndoingId(action.id);
+    setOutcome('');
+    const undone = await undoGitHubAutomationAction(action.id).catch(() => null);
     setUndoingId(null);
-    if (undone) await load();
+    if (!undone) return;
+    setOutcome(`Undone: ${action.title}`);
+    await load();
   };
 
-  const forgetRule = async (id) => {
+  const forgetRule = async ({ id, repoFullName }) => {
+    setOutcome('');
     const removed = await deleteGitHubLearnedRule(id).catch(() => null);
-    if (removed) supersedeReads();
-    if (removed) setRules((prev) => prev.filter((rule) => rule.id !== id));
+    if (!removed) return;
+    supersedeReads();
+    setRules((prev) => prev.filter((rule) => rule.id !== id));
+    setOutcome(`Forgot the rule for ${repoFullName}`);
   };
 
   const toggleCadence = async () => {
@@ -352,6 +370,7 @@ export default function GitHubAutomationsTab() {
 
   return (
     <div className="min-w-0 space-y-4">
+      <p role="status" className="sr-only">{outcome}</p>
       {loadFailed && <ListLoadError what="the latest GitHub automation status" onRetry={load} />}
       <section className="space-y-2 rounded-lg border border-port-border bg-port-card p-4" aria-label="Notification check schedule">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -363,7 +382,6 @@ export default function GitHubAutomationsTab() {
             type="button"
             onClick={toggleCadence}
             disabled={savingCadence || overview.cadence === 'custom'}
-            aria-pressed={overview.cadence === 'weekdays-15m'}
             className="port-studio-btn port-studio-btn-primary shrink-0"
           >
             {overview.cadence === 'weekdays-15m' ? 'Turn off schedule' : 'Check every 15 min on weekdays'}

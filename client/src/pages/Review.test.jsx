@@ -304,12 +304,12 @@ describe('GitHub alerts in central Actions', () => {
     expect(screen.getByText('GitHub alerts')).toBeInTheDocument();
     expect(screen.getByText(/1 required/)).toBeInTheDocument();
     const card = title.closest('article');
-    expect(within(card).getByRole('link', { name: 'Open' })).toHaveAttribute('href', GITHUB_NOTIFICATION.htmlUrl);
+    expect(within(card).getByRole('link', { name: 'Open: Example GitHub review' })).toHaveAttribute('href', GITHUB_NOTIFICATION.htmlUrl);
     fireEvent.click(within(card).getByRole('button', { name: /More actions/ }));
     expect(screen.getByRole('menuitem', { name: 'Mute' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Unsubscribe' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Add automation rule/ })).toHaveAttribute('href', expect.stringContaining('/devtools/github/automations?'));
-    fireEvent.click(within(card).getByRole('button', { name: 'Done' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Done: Example GitHub review' }));
     await waitFor(() => expect(screen.queryByRole('link', { name: GITHUB_NOTIFICATION.title })).not.toBeInTheDocument());
     expect(applyGitHubNotificationAction).toHaveBeenCalledWith('example-account', '42', 'done');
     expect(resolveReviewQueueItem).not.toHaveBeenCalled();
@@ -338,8 +338,8 @@ describe('GitHub alerts in central Actions', () => {
     applyGitHubNotificationAction.mockRejectedValueOnce(new Error('Unavailable'));
     render(<Review />);
     await screen.findByRole('link', { name: GITHUB_NOTIFICATION.title });
-    expect(screen.getByRole('button', { name: 'Resolve with agent' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('button', { name: 'Resolve with agent: Example GitHub review' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Done: Example GitHub review' }));
     await waitFor(() => expect(applyGitHubNotificationAction).toHaveBeenCalled());
     expect(screen.getByRole('link', { name: GITHUB_NOTIFICATION.title })).toBeInTheDocument();
   });
@@ -353,14 +353,14 @@ describe('GitHub alerts in central Actions', () => {
       notification: { ...notification, pullRequest: null, decision: 'suggest-mark-read' },
     });
     render(<Review />);
-    expect(await screen.findByRole('button', { name: 'Do:Review' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Resolve with agent' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(await screen.findByRole('button', { name: 'Do:Review: Example GitHub review' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Resolve with agent: Example GitHub review' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Merge: Example GitHub review' }));
     fireEvent.click(screen.getByRole('button', { name: 'Merge #42' }));
     await waitFor(() => expect(actOnGitHubNotificationPullRequest).toHaveBeenCalledWith('example-account', '42',
       { action: 'merge', method: 'merge', deleteBranch: false }, { silent: true }));
-    expect(await screen.findByRole('button', { name: 'Mark done' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Merge' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Mark done: Example GitHub review' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Merge: Example GitHub review' })).not.toBeInTheDocument();
   });
 
   it('offers the full deployment review from a notification deep link', async () => {
@@ -370,7 +370,7 @@ describe('GitHub alerts in central Actions', () => {
     getGitHubDeploymentReview.mockResolvedValue({ environments: [{ environmentId: 7, name: 'Staging', canApprove: true, reviewers: [] }] });
     reviewGitHubDeployment.mockResolvedValue({ ...notification, state: 'done', unread: false });
     render(<Review />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Review deployment' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review deployment: Example GitHub review' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Approve and deploy' }));
     await waitFor(() => expect(reviewGitHubDeployment).toHaveBeenCalledWith('example-account', '42', { state: 'approved', environmentIds: [7] }, { silent: true }));
     expect(routerState.navigate).toHaveBeenCalledWith('/review?view=today', { replace: true });

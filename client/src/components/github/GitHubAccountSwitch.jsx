@@ -1,6 +1,7 @@
 /**
  * Switch the GitHub login gh uses on a host, from the account menu: lists the logins gh holds (on demand,
  * since the listing checks each token with GitHub) and makes the picked one active. `onSwitched()` fires after.
+ * `itemLabel` names the record in the accessible name, for lists that show one switch per record.
  */
 import { useState } from 'react';
 import toast from '../ui/Toast';
@@ -9,7 +10,7 @@ import BrailleSpinner from '../BrailleSpinner';
 
 const ITEM_CLASS = 'flex min-h-[44px] w-full items-center rounded px-3 py-2 text-left text-sm text-port-text-muted hover:bg-port-border/50 hover:text-port-text disabled:opacity-50';
 
-export default function GitHubAccountSwitch({ host = 'github.com', onSwitched }) {
+export default function GitHubAccountSwitch({ host = 'github.com', onSwitched, itemLabel }) {
   const [logins, setLogins] = useState(null);
   const [busy, setBusy] = useState(null);
 
@@ -32,7 +33,7 @@ export default function GitHubAccountSwitch({ host = 'github.com', onSwitched })
 
   if (logins === null) {
     return (
-      <button type="button" onClick={load} disabled={busy === 'list'} className={ITEM_CLASS}>
+      <button type="button" onClick={load} disabled={busy === 'list'} aria-label={itemLabel && busy !== 'list' ? `Switch GitHub account: ${itemLabel}` : undefined} className={ITEM_CLASS}>
         {busy === 'list' ? <><BrailleSpinner /> <span className="ml-2">Loading accounts…</span></> : 'Switch GitHub account'}
       </button>
     );
