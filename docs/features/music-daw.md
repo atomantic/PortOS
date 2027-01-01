@@ -65,9 +65,11 @@ projects, create a new project, or import and export project bundles.
   Video**, which opens Generate Video in audio-to-video mode), stems, synced lyrics, and MIDI transcription right inside the DAW.
 - **One track per idea.** Each take takes a thumb, a note and a name.
   **Compare** plays two takes from the same second with one switch. **Merge into
-  another track** moves every take, repoints albums and DAW projects, and
-  deletes the emptied track; it refuses while a Music Video, game, video project
-  or Code Animation plays that track. A rating or note syncs with the track.
+  another track** moves every take, repoints albums, DAW projects and release
+  songs, and deletes the emptied track; it refuses while a Music Video (as song or
+  sound bed), game, video project or Code Animation plays that track. **Delete**
+  names all of these and every release that uses the track, and still lets you
+  delete. A rating or note syncs with the track.
 - **AI code editor** in a PortOS Synth, SuperCollider, Tone.js, or Strudel lane
   writes or revises its source through the selected model writer. Review the
   proposed source and choose **Apply to lane** to replace it in one undoable

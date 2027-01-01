@@ -15,6 +15,7 @@ import ProgressBar from '../../ui/ProgressBar';
 import { JobStage } from '../../ui/JobProgress.jsx';
 import { Link } from '../../../lib/router/index.js';
 import { formatLoudness, formatTimecode } from '../../../lib/formatters';
+import { trackOptionLabels } from '../../../lib/trackOptionLabels.js';
 import useCurrentSseRun from '../../../hooks/useCurrentSseRun.js';
 import { isTerminalSseFrame } from '../../../hooks/useSseProgress';
 import { bounceDawSession, cancelDawBounce, dawBounceEventsUrl } from '../../../services/apiDaw.js';
@@ -55,6 +56,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
   const songId = session.trackId ?? '';
   const song = tracks?.find((track) => track.id === songId);
   const songDeleted = !!tracks && !!songId && !song;
+  const trackLabels = trackOptionLabels(tracks ?? []);
   // A loop range is a fragment, so it does not default to the song's playing take.
   const destination = options.destination ?? (songId && !songDeleted && options.range === 'full' ? 'existing' : 'new');
   const trackId = options.trackId ?? (songDeleted ? '' : songId);
@@ -188,7 +190,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
             {/* Choosing a track also chooses the destination, so a later range change keeps both. */}
             <select id="daw-bounce-track" className={FIELD_CLASS} value={trackId} onChange={(event) => set({ destination: 'existing', trackId: event.target.value })}>
               <option value="">{tracks ? 'Choose a track' : 'Loading tracks…'}</option>
-              {(tracks ?? []).map((track) => <option key={track.id} value={track.id}>{track.title}</option>)}
+              {(tracks ?? []).map((track) => <option key={track.id} value={track.id}>{trackLabels.get(track.id)}</option>)}
             </select>
             <p id="daw-bounce-take-note" className="mt-1 text-[11px] text-port-text-muted">
               {song && trackId === songId ? `This song (${song.title}). ` : ''}Becomes the take this song plays. Older takes stay.

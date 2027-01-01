@@ -21,8 +21,9 @@ export const measureTrackBeats = (filename, options = {}) => request(`/tracks/li
 export const listTrackSummaries = (options = {}) => request('/tracks', options);
 export const searchTrackSummaries = (page, options = {}) => request(`/tracks${queryString(page)}`, options);
 export const getTrack = (id, options = {}) => request(`/tracks/${encodeURIComponent(id)}`, options);
-// What would lose its song if this track were deleted: `{ musicVideos: [{ id, name }], games: [{ id, name }] }`.
-export const getTrackUsage = (id, options = {}) => request(`/tracks/${encodeURIComponent(id)}/usage`, options);
+// What uses this track: `{ users: [{ kind, id, name }] }`. Music Videos and games by default;
+// `all` reads every dependent, which is slower and is for the delete confirm.
+export const getTrackUsage = (id, { all, ...options } = {}) => request(`/tracks/${encodeURIComponent(id)}/usage${all ? '?all=1' : ''}`, options);
 export const createTrack = (data, requestOptions = {}) => request('/tracks', {
   method: 'POST',
   body: JSON.stringify(data),

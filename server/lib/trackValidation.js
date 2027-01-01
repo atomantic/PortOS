@@ -209,6 +209,8 @@ export const trackListQuerySchema = paginationQuerySchema.extend({
   q: z.string().trim().max(200).optional(),
 });
 
+// `all=1` adds every other dependent to the usage read, for the delete confirm.
+export const trackUsageQuerySchema = z.strictObject({ all: z.literal('1').optional() });
 export const trackRenderQuerySchema = z.object({ renderId: z.string().trim().min(1).max(tracks.RENDER_ID_MAX).optional() }).strict();
 export const trackAnalyzeSchema = z.object({ refresh: z.boolean().optional() }).strict();
 // The session tempo lets a mix check report loudness section by section.

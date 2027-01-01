@@ -190,18 +190,18 @@ describe('DawSunoDrawer', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Import to lane' })).toHaveFocus());
 
     await start('Import to lane');
-    await act(async () => end({ type: 'complete', trackId: 'track-s', track: { title: 'Suno take' } }));
+    await act(async () => end({ type: 'complete', trackId: 'track-s', track: { id: 'track-s', title: 'Suno take' } }));
     await waitFor(() => expect(link).toHaveFocus());
     expect(link).toHaveValue('');
 
     await start(/^Import to lane, /);
-    await act(async () => end({ type: 'complete', trackId: 'track-s', track: { title: 'Suno take' } }));
+    await act(async () => end({ type: 'complete', trackId: 'track-s', track: { id: 'track-s', title: 'Suno take' } }));
     await waitFor(() => expect(screen.getByRole('button', { name: /^Import to lane, / })).toHaveFocus());
   });
 
   it('imports a Suno result as a tempo-matched lane, then splits its vocals', async () => {
     importTrackFromSuno.mockResolvedValue({ jobId: 'import-1' });
-    frames.set('/import/import-1', { type: 'complete', trackId: 'track-s', track: { title: 'Suno take' } });
+    frames.set('/import/import-1', { type: 'complete', trackId: 'track-s', track: { id: 'track-s', title: 'Suno take' } });
     analyzeTrack.mockResolvedValue({ audioAnalysis: { bpm: 100 } });
     separateTrackStems.mockResolvedValue({ jobId: 'stems-1', cached: true, stems: { vocals: 'v.wav', instrumental: 'i.wav' } });
     const onImportTake = vi.fn(async (take, current) => ({
@@ -227,11 +227,11 @@ describe('DawSunoDrawer', () => {
   it('preselects a new take of the open track and lays that take on a lane', async () => {
     listTrackSummaries.mockResolvedValue([{ id: 'track-open', title: 'Tides' }]);
     importTrackFromSuno.mockResolvedValue({ jobId: 'job-take' });
-    frames.set('/import/job-take', { type: 'complete', trackId: 'track-open', renderId: 'render-new', track: { title: 'Tides' } });
+    frames.set('/import/job-take', { type: 'complete', trackId: 'track-open', renderId: 'render-new', track: { id: 'track-open', title: 'Tides' } });
     analyzeTrack.mockResolvedValue(null);
     const onImportTake = vi.fn(async (_take, session) => session);
     render(<Harness initial={baseSession()} openTrackId="track-open" onImportTake={onImportTake} />);
-    await screen.findByRole('option', { name: 'New take of “Tides”' });
+    await screen.findByRole('option', { name: /^New take of “Tides · / });
     expect(screen.getByLabelText('Import as')).toHaveValue('track-open');
 
     fireEvent.change(screen.getByLabelText('Any Suno song link'), { target: { value: `https://suno.com/song/${SONG}` } });
@@ -244,7 +244,7 @@ describe('DawSunoDrawer', () => {
   it('offers to move a new song into the track it looks like, once, and merges only on request', async () => {
     importTrackFromSuno.mockResolvedValue({ jobId: 'job-new' });
     frames.set('/import/job-new', {
-      type: 'complete', trackId: 'track-new', renderId: 'render-new', track: { title: 'Tides 2' },
+      type: 'complete', trackId: 'track-new', renderId: 'render-new', track: { id: 'track-new', title: 'Tides 2' },
       takeCandidate: { id: 'track-open', title: 'Tides' },
     });
     analyzeTrack.mockResolvedValue(null);

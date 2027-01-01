@@ -4,7 +4,7 @@
  */
 
 import { z } from '../../schema/index.js';
-import { filmLookSchema } from '../filmLookValidation.js';
+import { filmLookWriteSchema } from '../filmLookValidation.js';
 import { FILM_LOOK_CONTROLS } from '../filmLook.js';
 import { LOOK_LIST_MAX, LOOK_OBSERVED_AXES, LOOK_TEXT_MAX, LOOK_TEXTURE_CONTROLS } from './lookDevelopment.js';
 
@@ -35,9 +35,9 @@ export const lookDevelopmentPreviewSchema = z.object({
     notes: z.string().trim().max(2000).optional(),
   }).strict().default({}),
   current: z.object({
-    filmLook: filmLookSchema.nullable().optional(),
-    shotLook: filmLookSchema.nullable().optional(),
-    inheritedLook: filmLookSchema.nullable().optional(),
+    filmLook: filmLookWriteSchema.nullable().optional(),
+    shotLook: filmLookWriteSchema.nullable().optional(),
+    inheritedLook: filmLookWriteSchema.nullable().optional(),
   }).strict().default({}),
   scope: z.object({
     kind: z.enum(['film', 'shot']),

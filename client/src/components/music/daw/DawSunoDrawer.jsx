@@ -22,6 +22,7 @@ import JobProgress, { JobStage } from '../../ui/JobProgress.jsx';
 import { copyToClipboard } from '../../../lib/clipboard';
 import { focusGroup } from '../../../lib/a11yKeyboard';
 import { formatDateTime, formatTimecode } from '../../../lib/formatters';
+import { trackOptionLabels } from '../../../lib/trackOptionLabels.js';
 import { uuidv4 } from '../../../lib/uuid.js';
 import { bounceDawSession, dawBounceEventsUrl } from '../../../services/apiDaw.js';
 import { listDawSunoSources, prepareDawIngredient, submitDawSuno } from '../../../services/apiDawSuno.js';
@@ -132,6 +133,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onS
     return () => { live = false; };
   }, [open]);
   const titleOf = (trackId) => library.find((track) => track.id === trackId)?.title;
+  const libraryLabels = trackOptionLabels(library);
 
   async function act(name, task) {
     if (busy) return;
@@ -404,7 +406,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onS
             <select id="daw-suno-target" className={FIELD_CLASS} value={target} disabled={!!busy} onChange={(event) => setTakeOf(event.target.value)}>
               <option value="">New song</option>
               {target && !titleOf(target) && <option value={target}>New take of the open track</option>}
-              {library.map((track) => <option key={track.id} value={track.id}>New take of “{track.title}”</option>)}
+              {library.map((track) => <option key={track.id} value={track.id}>New take of “{libraryLabels.get(track.id)}”</option>)}
             </select>
           </div>
           {songs.length > 0 && (

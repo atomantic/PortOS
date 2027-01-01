@@ -19,7 +19,7 @@
  *   GET    /api/tracks/:id              → Track
  *   PATCH  /api/tracks/:id              → Track
  *   DELETE /api/tracks/:id              → { id }     (soft delete)
- *   GET    /api/tracks/:id/usage        → { musicVideos: [{ id, name }], games: [{ id, name }] } (what would lose its song if the track were deleted)
+ *   GET    /api/tracks/:id/usage        → { users: [{ kind, id, name }] } (Music Videos and games that use the track; ?all=1 names every dependent, releases included)
  *   GET    /api/tracks/:id/intel        → local cached audio intelligence or null
  *   POST   /api/tracks/:id/analyze      → measure the active take (or ?renderId=); { refresh: true } recomputes it
  *   POST   /api/tracks/:id/analyze/manual → set { bpm, offsetSec } on the selected take
@@ -59,6 +59,7 @@
 
 import {
   trackRenderQuerySchema,
+  trackUsageQuerySchema,
   trackListQuerySchema,
   trackAnalyzeSchema,
   trackMixCheckSchema,
@@ -166,10 +167,10 @@ async function requireTrack(id) {
 
 router.use(trackMidiRoutes);
 
-// Dependents of a track, for the delete confirm and the track page's "Used in" list.
+// Dependents of a track: the track page's "Used in" list, or with `all=1` the delete confirm's.
 router.get('/:id/usage', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  res.json(await getTrackUsage(req.params.id));
+  const { all } = validateRequest(trackUsageQuerySchema, req.query);
+  res.json(await getTrackUsage(req.params.id, { all: all === '1' }));
 }));
 
 router.get('/:id/intel', asyncHandler(async (req, res) => {
