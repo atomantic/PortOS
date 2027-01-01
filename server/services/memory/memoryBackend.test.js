@@ -79,12 +79,29 @@ describe('memoryBackend backend selection', () => {
 
   it('answers an unreachable DB with 503 DATABASE_UNAVAILABLE on first use', async () => {
     process.env.NODE_ENV = 'production';
-    checkHealth.mockResolvedValue({ connected: false, hasSchema: false, code: 'DATABASE_UNAVAILABLE', error: 'PostgreSQL is not reachable' });
+    checkHealth.mockResolvedValue({ connected: false, hasSchema: false, code: 'DATABASE_UNAVAILABLE', error: 'PostgreSQL is not reachable, so features that use the database are unavailable. Start or repair it in Settings → Database, then retry.' });
     const mod = await loadFresh();
     const error = await mod.ensureBackend().catch((e) => e);
     expect(error.status).toBe(503);
     expect(error.code).toBe('DATABASE_UNAVAILABLE');
-    expect(error.message).toMatch(/PostgreSQL is required/);
+    expect(error.message).toBe('PostgreSQL is not reachable, so features that use the database are unavailable. Start or repair it in Settings → Database, then retry.');
+    expect(error.message).not.toMatch(/setup:db|PGMODE/);
+  });
+
+  it('logs an unreachable DB at startup by its code, with the setup command and no Settings pointer', async () => {
+    process.env.NODE_ENV = 'production';
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      checkHealth.mockResolvedValue({ connected: false, hasSchema: false, code: 'DATABASE_UNAVAILABLE', error: 'PostgreSQL is not reachable, so features that use the database are unavailable. Start or repair it in Settings → Database, then retry.' });
+      const mod = await loadFresh();
+      await mod.ensureBackend().catch(() => {});
+      const lines = errorSpy.mock.calls.map(([line]) => String(line));
+      expect(lines).toContainEqual(expect.stringContaining('unreachable (DATABASE_UNAVAILABLE)'));
+      expect(lines).toContainEqual(expect.stringContaining('npm run setup:db'));
+      expect(lines.join('\n')).not.toMatch(/Settings/);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('answers a restore in progress with 503 DATABASE_MAINTENANCE and no setup advice', async () => {
