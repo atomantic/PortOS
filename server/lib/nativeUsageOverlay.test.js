@@ -123,6 +123,18 @@ describe('overlayNativeUsage', () => {
     expect(out['2026-06-01'].byProvider.codex.byModel['model-c']).toMatchObject({ tokensIn: 120, fastTokensIn: 0, ultrafastTokensIn: 100 });
   });
 
+  it.each([
+    // Refreshed at 22:30Z on the 14th: already the 15th in Sydney, still the 14th in Los Angeles.
+    ['Australia/Sydney', '2026-12-15', '2026-12-16'],
+    ['America/Los_Angeles', '2026-12-14', '2026-12-15'],
+  ])('replaces the ledger through the local day of the last refresh in %s', (dayZone, today, tomorrow) => {
+    const day = () => ({ byProvider: { 'claude-code': { name: 'Claude Code', ...counts(0, 100), source: 'measured', byModel: { 'model-a': { ...counts(0, 100), source: 'measured' } } } } });
+    const claude = { ...store({ [today]: { 'model-a': native(0, 130) } }, { updatedAt: '2026-12-14T22:30:00.000Z' }), dayZone };
+    const out = overlayNativeUsage({ [today]: day(), [tomorrow]: day() }, { stores: { claude }, providers });
+    expect(out[today].byProvider['claude-code'].tokensOut).toBe(130);
+    expect(out[tomorrow].byProvider['claude-code'].tokensOut).toBe(100);
+  });
+
   it('keeps the ledger after the last refresh, and ignores a store with no history', () => {
     const ledger = { '2026-07-25': { byProvider: { 'claude-code': { name: 'Claude Code', ...counts(10, 10), source: 'measured', byModel: {} } } } };
     const later = overlayNativeUsage(ledger, { stores: { claude: store({ '2026-07-10': { 'model-a': native(1, 1) } }) }, providers });

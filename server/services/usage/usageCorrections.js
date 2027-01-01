@@ -14,6 +14,17 @@ const recordTotals = (records) => (Array.isArray(records) ? records : [records])
 
 const BACKFILL_YIELD_INTERVAL = 25;
 
+/**
+ * The ledger day of a scanned run: its local day, or its UTC day when only that
+ * one holds the estimate to replace (days written before #15371 keep UTC keys).
+ */
+function correctionDay(usageData, { day, endTime, estimate, providerId }, timezone) {
+  if (!endTime) return day;
+  const localDay = todayInTimezone(timezone, new Date(endTime));
+  const holdsProvider = (key) => Boolean(usageData.dailyActivity?.[key]?.byProvider?.[providerId]);
+  return estimate && !holdsProvider(localDay) && holdsProvider(day) ? day : localDay;
+}
+
 const isParentCorrectionPending = (usageData, correction) => Boolean(correction?.measured)
   && !usageData.reconciledRuns[correction.runId]
   && (correction.unrecorded === true || Boolean(usageData.dailyActivity?.[correction.day]?.byProvider?.[correction.providerId]));
@@ -151,8 +162,10 @@ export async function correctUsageDraft(usageData, corrections, {
   // Additive: absent on every install that predates the sibling scan, which
   // reads as "no run has had its nested sessions attributed yet".
   usageData.siblingReconciledRuns ??= {};
-  const eligible = corrections.filter((correction) => isEligibleCorrection(usageData, correction));
-  const timezone = eligible.some((correction) => correction.unrecorded) ? await refreshDayKeyTimezone() : null;
+  const timezone = corrections.some((correction) => correction?.endTime) ? await refreshDayKeyTimezone() : null;
+  const eligible = corrections.filter(Boolean)
+    .map((correction) => ({ ...correction, day: correctionDay(usageData, correction, timezone) }))
+    .filter((correction) => isEligibleCorrection(usageData, correction));
   const scopes = await collectEstimateScopes(usageData, eligible);
   const correctedRunIds = [];
 
@@ -161,8 +174,7 @@ export async function correctUsageDraft(usageData, corrections, {
     const { runId } = correction;
     const applyParent = isParentCorrectionPending(usageData, correction);
     const applySiblings = isSiblingCorrectionPending(usageData, correction);
-    const day = datedUsageDay(usageData, correction.unrecorded
-      ? todayInTimezone(timezone, new Date(correction.endTime)) : correction.day);
+    const day = datedUsageDay(usageData, correction.day);
 
     if (applyParent) {
       if (correction.unrecorded) {

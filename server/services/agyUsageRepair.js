@@ -8,8 +8,8 @@
 import { AGY_IMAGEGEN_IMAGE_MODEL } from '../lib/image/imageGenCapabilities.js';
 import { galleryImageUsageEvent as buildGalleryEvent } from './usage/galleryUsageRepair.js';
 
-export function galleryAgyImageUsageEvent(meta) {
-  return buildGalleryEvent(meta, { family: 'agy', imageModel: AGY_IMAGEGEN_IMAGE_MODEL, metaModel: true });
+export function galleryAgyImageUsageEvent(meta, timezone) {
+  return buildGalleryEvent(meta, { family: 'agy', imageModel: AGY_IMAGEGEN_IMAGE_MODEL, metaModel: true, timezone });
 }
 
 /**

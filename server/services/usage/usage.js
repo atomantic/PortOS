@@ -755,7 +755,7 @@ function recordRunUsageDraft(record, { reconciledRunId = null, siblings = false,
 }
 
 /**
- * Add counts on a specific UTC day, optionally guarded by a repair id so the
+ * Add counts on a specific day, optionally guarded by a repair id so the
  * same image, video, or long-context turn cannot be added twice. `flush: false`
  * leaves the write to the batch caller so a backfill is one save.
  * @returns {Promise<boolean>} false when the id was already recorded or the day is unusable.

@@ -1,3 +1,4 @@
+import { todayInTimezone } from '../lib/timezone.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // The real settings store writes data/settings.json; this suite only cares
@@ -170,6 +171,17 @@ describe('getSubscriptionSavings', () => {
     });
     expect(savings.unmatchedApiCost).toBe(12.5);
     expect(savings.totals.savings).toBe(0);
+  });
+
+  it.each([
+    ['Australia/Sydney', '2026-12-15'],
+    ['America/Los_Angeles', '2026-12-14'],
+  ])('prices only today as one plan day in %s, whatever the UTC date', async (timezone, day) => {
+    await saveSubscriptionCosts({ claude: 200 });
+    const today = todayInTimezone(timezone, new Date('2026-12-14T22:30:00Z'));
+    const savings = await getSubscriptionSavings({ report: { providers: [] }, providers, from: day, to: day, today });
+    expect(savings.range).toEqual({ start: day, end: day, days: 1 });
+    expect(savings.totals.periodCost).toBeGreaterThan(0);
   });
 
   it('prorates an unbounded range from the first recorded activity', async () => {
