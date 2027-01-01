@@ -13,6 +13,7 @@
  */
 
 import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
+import { spawn } from '../lib/childProcess.js';
 import { existsSync } from 'node:fs';
 import { bufferedSpawn, spawnFailureDetail } from '../lib/bufferedSpawn.js';
 import { whichFirst } from '../lib/processEnv.js';
@@ -63,6 +64,54 @@ function createDockerCli(bin, { globalArgs = [], stream = null } = {}) {
       bufferedSpawn(bin, [...globalArgs, ...args], { env, timeoutMs, processGroup, killGraceMs: 2_000, shell: false }),
     ...(stream ? { stream } : {}),
   };
+}
+
+/**
+ * Spawn one long docker command with line streaming, a bounded output tail and
+ * a wall-time limit. `onTerminate` runs before the CLI is killed on timeout or
+ * cancel (the CLI dying does not stop a container, so the caller force-removes it there).
+ */
+export function runDocker(cli, args, { timeoutMs = 0, signal, onLine, onTerminate, maxBytes = 64 * 1024, spawnImpl = spawn } = {}) {
+  return new Promise((resolve) => {
+    let tail = '';
+    let truncated = false;
+    let terminated = null;
+    let settled = false;
+    const child = spawnImpl(cli.bin, [...(cli.globalArgs ?? []), ...args], { env: cli.env ?? withoutServerSecretsEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    const finish = (exitCode, error = null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', onAbort);
+      resolve({ exitCode, error, tail, truncated, terminated });
+    };
+    const append = (chunk) => {
+      const text = chunk.toString();
+      tail += text;
+      if (tail.length > maxBytes) { tail = tail.slice(-maxBytes); truncated = true; }
+      if (typeof onLine === 'function') {
+        for (const line of text.split(/\r?\n/)) {
+          if (!line) continue;
+          try { onLine(line); } catch (err) { console.error(`⚠️ contained-run output hook failed: ${err.message}`); }
+        }
+      }
+    };
+    const terminate = (reason) => {
+      if (terminated || settled) return;
+      terminated = reason;
+      Promise.resolve(onTerminate?.(reason))
+        .catch((err) => console.error(`❌ Contained run cleanup on ${reason} failed: ${err.message}`))
+        .finally(() => { try { child.kill('SIGKILL'); } catch { /* already gone */ } });
+    };
+    const onAbort = () => terminate('cancelled');
+    child.stdout?.on('data', append);
+    child.stderr?.on('data', append);
+    child.on('error', (err) => finish(-1, err.message));
+    child.on('close', (code) => finish(code ?? -1));
+    const timer = timeoutMs > 0 ? setTimeout(() => terminate('timeout'), timeoutMs) : null;
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener?.('abort', onAbort, { once: true });
+  });
 }
 
 /** Path of the local docker CLI, or null when it is not installed. */

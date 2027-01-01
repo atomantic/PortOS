@@ -13,9 +13,7 @@
  * package can import it. Settings and the feature flag are the caller's input.
  */
 
-import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { spawn } from '../lib/childProcess.js';
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm, chmod, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -50,7 +48,7 @@ import {
   selectDockerContainmentNodeMajor,
 } from '../lib/dockerContainment.js';
 import { DOCKER_EGRESS_PROXY_READY, DOCKER_EGRESS_PROXY_SOURCE } from '../lib/dockerEgressProxy.js';
-import { clipDiagnostic, resolveDockerEngine } from './dockerEngine.js';
+import { clipDiagnostic, resolveDockerEngine, runDocker } from './dockerEngine.js';
 
 export const CONTAINMENT_UNAVAILABLE = 'CONTAINMENT_UNAVAILABLE';
 const SHARED = 'shared';
@@ -118,54 +116,6 @@ export async function pullDockerContainmentImage({ major, settings = {}, engine:
   if (!engine.ready) return { ok: false, error: engine.message, state: engine.state };
   const result = await runDocker(engine.cli, ['pull', image], { timeoutMs: PULL_TIMEOUT_MS, onLine });
   return result.exitCode === 0 ? { ok: true, image } : { ok: false, image, error: clipDiagnostic(result.tail || 'docker pull failed') };
-}
-
-/**
- * Spawn one long docker command with line streaming, a bounded output tail and
- * a wall-time limit. `onTimeout` runs before the CLI is killed (the CLI dying
- * does not stop a container, so the caller force-removes it there).
- */
-function runDocker(cli, args, { timeoutMs = 0, signal, onLine, onTerminate, maxBytes = 64 * 1024, spawnImpl = spawn } = {}) {
-  return new Promise((resolve) => {
-    let tail = '';
-    let truncated = false;
-    let terminated = null;
-    let settled = false;
-    const child = spawnImpl(cli.bin, [...(cli.globalArgs ?? []), ...args], { env: cli.env ?? withoutServerSecretsEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
-    const finish = (exitCode, error = null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal?.removeEventListener?.('abort', onAbort);
-      resolve({ exitCode, error, tail, truncated, terminated });
-    };
-    const append = (chunk) => {
-      const text = chunk.toString();
-      tail += text;
-      if (tail.length > maxBytes) { tail = tail.slice(-maxBytes); truncated = true; }
-      if (typeof onLine === 'function') {
-        for (const line of text.split(/\r?\n/)) {
-          if (!line) continue;
-          try { onLine(line); } catch (err) { console.error(`⚠️ contained-run output hook failed: ${err.message}`); }
-        }
-      }
-    };
-    const terminate = (reason) => {
-      if (terminated || settled) return;
-      terminated = reason;
-      Promise.resolve(onTerminate?.(reason))
-        .catch((err) => console.error(`❌ Contained run cleanup on ${reason} failed: ${err.message}`))
-        .finally(() => { try { child.kill('SIGKILL'); } catch { /* already gone */ } });
-    };
-    const onAbort = () => terminate('cancelled');
-    child.stdout?.on('data', append);
-    child.stderr?.on('data', append);
-    child.on('error', (err) => finish(-1, err.message));
-    child.on('close', (code) => finish(code ?? -1));
-    const timer = timeoutMs > 0 ? setTimeout(() => terminate('timeout'), timeoutMs) : null;
-    if (signal?.aborted) onAbort();
-    else signal?.addEventListener?.('abort', onAbort, { once: true });
-  });
 }
 
 async function readHint(worktree, name) {

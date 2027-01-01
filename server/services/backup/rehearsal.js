@@ -158,7 +158,12 @@ async function runChecks({ snapshotId, snapshotDir, stagingPath, database, signa
       });
       if (dump) {
         const replay = await check('dbReplay', 'replay_failed', async () => {
-          const engine = await prepareRehearsalDb(dirname(PATHS.data));
+          let pulled = false;
+          const engine = await prepareRehearsalDb(dirname(PATHS.data), {
+            signal,
+            onPull: () => { pulled = true; onProgress('databaseImage'); },
+          });
+          if (pulled) onProgress('dbReplay');
           if (engine.error) failure(engine.error);
           if (!await sweepRehearsalDbs(engine)) report.warnings.push('orphan_cleanup_failed');
           const replayPath = await prepareDatabaseReplay(join(stagingDir, 'dump.sql'), dump.extensionMetadata, { signal });
