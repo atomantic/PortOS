@@ -23,17 +23,54 @@ const isHelper = (object) => {
   return false;
 };
 
-/** Bounds of the model's meshes, ignoring the studio's own helpers. */
-function measureSubject(scene) {
-  scene.updateWorldMatrix(true, true);
+// Skinned geometry can live in entirely different units from the displayed
+// mesh. Cache its deformed bounds, refreshing only when a pose, morph or
+// transform changes. This avoids evaluating every vertex on every UI render.
+function changedValues(previous, current) {
+  return !previous || previous.length !== current.length || current.some((value, index) => value !== previous[index]);
+}
+
+function deformedBounds(mesh, cache, skeletons) {
+  const skeleton = mesh.skeleton;
+  let pose = skeletons.get(skeleton);
+  if (!pose) {
+    const matrices = skeleton.bones.flatMap(bone => bone.matrixWorld.elements);
+    const previous = cache.get(skeleton);
+    pose = changedValues(previous?.matrices, matrices) ? { matrices } : previous;
+    cache.set(skeleton, pose);
+    skeletons.set(skeleton, pose);
+  }
+  const matrix = mesh.matrixWorld.elements;
+  const morphs = mesh.morphTargetInfluences ?? [];
+  const previous = cache.get(mesh);
+  if (!previous || previous.pose !== pose || changedValues(previous.matrix, matrix) || changedValues(previous.morphs, morphs)) {
+    mesh.computeBoundingBox();
+    cache.set(mesh, { pose, matrix: [...matrix], morphs: [...morphs], box: mesh.boundingBox.clone() });
+  }
+  return cache.get(mesh).box;
+}
+
+const visibleMesh = object => {
+  for (let node = object; node; node = node.parent) if (!node.visible) return false;
+  return true;
+};
+
+/** Bounds of actually rendered model meshes, ignoring the studio's own helpers. */
+function measureSubject(scene, cache) {
+  // Unlike updateWorldMatrix, updateMatrixWorld invokes SkinnedMesh's override
+  // which updates the inverse bind transform before we sample its vertices.
+  scene.updateMatrixWorld(true);
+  const skeletons = new Map();
   const min = new Vector3(Infinity, Infinity, Infinity);
   const max = new Vector3(-Infinity, -Infinity, -Infinity);
   const corner = new Vector3();
   let meshes = 0;
   scene.traverse((object) => {
-    if (!object.isMesh || !object.geometry || isHelper(object)) return;
+    if (!object.isMesh || !object.geometry || isHelper(object) || !visibleMesh(object)) return;
     if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
-    const box = object.geometry.boundingBox;
+    const box = object.isSkinnedMesh && object.skeleton
+      ? deformedBounds(object, cache, skeletons)
+      : object.geometry.boundingBox;
     if (!box || box.isEmpty()) return;
     meshes += 1;
     for (const x of [box.min.x, box.max.x]) {
@@ -60,9 +97,10 @@ function useSubject(sceneKey) {
   const scene = useThree((state) => state.scene);
   const [subject, setSubject] = useState(null);
   const flagged = useRef(new Map());
+  const boundsCache = useRef(new WeakMap());
 
   const refresh = () => {
-    const next = measureSubject(scene);
+    const next = measureSubject(scene, boundsCache.current);
     setSubject((previous) => (sameSubject(previous, next) ? previous : next));
     scene.traverse((object) => {
       if (!object.isMesh || isHelper(object) || flagged.current.has(object)) return;
