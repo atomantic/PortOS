@@ -385,10 +385,10 @@ it('loses no time over several cuts, so the clock stays with the music', () => {
   step(400);
   step(400);
   step(400);
-  step(700);
+  step(600);
   step(200);
   // The sum of all the frames.
-  expect(props.playheadRef.current).toBeCloseTo(4.5);
+  expect(props.playheadRef.current).toBeCloseTo(4.4);
 });
 
 const head = { ...clip, _key: 'head', fadeInSec: 0, inSec: 0, outSec: 2 };
@@ -411,22 +411,73 @@ it('plays the second part of a split when the first is removed during playback',
 it('plays a clip muted, and says so, when the browser refuses its sound', async () => {
   const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[head, tail]} total={4} />);
   const [, incoming] = container.querySelectorAll('video');
+  let refused = true;
+  // Whether the incoming clip was muted each time it was asked to play.
+  const asked = [];
   HTMLMediaElement.prototype.play.mockImplementation(function play() {
-    return this === incoming && !this.muted ? Promise.reject(new DOMException('', 'NotAllowedError')) : Promise.resolve();
+    if (this !== incoming) return Promise.resolve();
+    asked.push(this.muted);
+    return refused && !this.muted ? Promise.reject(new DOMException('', 'NotAllowedError')) : Promise.resolve();
   });
+  const blocked = () => screen.queryByText('The browser blocked the clip’s sound.');
+  const press = (name) => fireEvent.click(screen.getByRole('button', { name }));
   const step = fakeFrames();
-  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
-  step(2100);
-  await act(async () => {});
+  const playAcrossTheCut = async () => {
+    asked.length = 0;
+    press('Play');
+    step(2100);
+    await act(async () => {});
+  };
+
+  await playAcrossTheCut();
+  expect(asked).toEqual([false, true]);
   expect(incoming.muted).toBe(true);
-  expect(HTMLMediaElement.prototype.play.mock.contexts.filter((el) => el === incoming)).toHaveLength(2);
-  expect(screen.getByText('The browser blocked the clip’s sound.')).toHaveAttribute('role', 'status');
+  expect(blocked()).toHaveAttribute('role', 'status');
   // Neither a frame nor the mute button gives it the sound back, which would pause it.
   step(500);
-  fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
+  press('Mute');
+  press('Unmute');
   expect(incoming.muted).toBe(true);
   expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('2.6');
+
+  // A press of Play on the clip itself is allowed.
+  press('Pause');
+  refused = false;
+  press('Play');
+  expect(incoming.muted).toBe(false);
+  expect(blocked()).toBeNull();
+
+  // The next pass over the cut is refused again, and the clip still plays.
+  refused = true;
+  seekTo(0);
+  await playAcrossTheCut();
+  expect(asked).toEqual([false, true]);
+  expect(blocked()).toBeInTheDocument();
+
+  // With the player muted it is never asked to play with sound, so the browser has nothing to refuse.
+  seekTo(0);
+  press('Mute');
+  await playAcrossTheCut();
+  expect(asked).toEqual([true]);
+  expect(blocked()).toBeNull();
+});
+
+it('restarts clock, picture and sound at a cut after a long gap', () => {
+  const long = { ...tail, outSec: 6 };
+  const song = { ...bed, startSec: 0, durationSec: 6 };
+  const props = { ...fixture(), playSegments: [head, long], playTracks: [song], total: 6, lanes: { segments: [head, long], overlays: [], audio: { clipVolume: 1, tracks: [song] } } };
+  const { container } = render(<VideoTimelineWorkspace {...props} />);
+  const audio = container.querySelector('audio');
+  const step = fakeFrames();
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  step(1900);
+  // The tab was hidden for 3 s, and the music played on. Its source starts 4 s in.
+  audio.currentTime = 8.9;
+  step(3000);
+  expect(props.playheadRef.current).toBe(2);
+  expect(audio.currentTime).toBe(6);
+  step(100);
+  expect(props.playheadRef.current).toBeCloseTo(2.1);
 });
 
 it('does not wait for a clip the browser will not start', async () => {
