@@ -49,6 +49,18 @@ beforeEach(() => {
 });
 
 describe('GreyboxPanel', () => {
+  it('shows when the saved photo plate is unavailable and can clear the assignment', async () => {
+    const withPlate = { ...record, payload: { ...record.payload, greybox: { ...scene, shots: scene.shots.map(shot => ({ ...shot, plate: 'missing.png' })) } } };
+    show({ record: withPlate });
+    expect(screen.getByText('The selected plate is unavailable. Choose another or clear it.')).toBeVisible();
+    const choices = within(screen.getByRole('list', { name: 'Photo plate choices' }));
+    expect(choices.getByRole('button', { name: 'None' })).toHaveAttribute('aria-pressed', 'false');
+    expect(saveCatalogGreybox).not.toHaveBeenCalled();
+    fireEvent.click(choices.getByRole('button', { name: 'None' }));
+    await waitFor(() => expect(saveCatalogGreybox).toHaveBeenCalledTimes(1));
+    expect(saveCatalogGreybox.mock.calls[0][1].shots[0].plate).toBeUndefined();
+  });
+
   it('attaches a Blender export, preserves shots, switches sources and detaches the model', async () => {
     uploadCatalogIngredientMediaFile.mockResolvedValue({ mediaKey: 'example.glb', kind: 'model', role: 'greybox-model' });
     detachCatalogIngredientMedia.mockResolvedValue({});

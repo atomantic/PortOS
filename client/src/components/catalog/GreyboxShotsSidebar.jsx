@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Camera, Loader2, Plus, Trash2 } from '../icons';
 import { captureForShot } from '../../lib/greybox';
 import { formatCount } from '../../lib/formatters';
@@ -7,7 +7,16 @@ import MediaImage from '../MediaImage';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 
-const iconActionButton = 'min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-port-border text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';
+const iconActionButton = 'min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-port-border text-sm text-port-text hover:border-port-accent/60 disabled:opacity-40';
+
+// Reveal the selected row within its own scroller without moving the page/canvas.
+function revealSelected(list, button) {
+  if (!list || !button) return;
+  const outer = list.getBoundingClientRect();
+  const row = button.getBoundingClientRect();
+  if (row.top < outer.top) list.scrollTop -= outer.top - row.top;
+  else if (row.bottom > outer.bottom) list.scrollTop += row.bottom - outer.bottom;
+}
 
 function ShotRemoval({ label, blocked, deleting, onRemove }) {
   const [confirm, setConfirm] = useState(false);
@@ -26,6 +35,12 @@ export default function GreyboxShotsSidebar({
 }) {
   const nameId = `${useId()}-new-shot`;
   const [newShotName, setNewShotName] = useState('');
+  const shotList = useRef(null);
+  const selectedShot = useRef(null);
+  const plateList = useRef(null);
+  const selectedPlate = useRef(null);
+  useEffect(() => { revealSelected(shotList.current, selectedShot.current); }, [shot?.id]);
+  useEffect(() => { revealSelected(plateList.current, selectedPlate.current); }, [shot?.id, shot?.plate]);
   const [confirmRecapture, setConfirmRecapture] = useState(false);
   const [exitingShots, setExitingShots] = useState([]);
   const selectedCapture = shot ? captureForShot(media, shot.id) : null;
@@ -53,22 +68,22 @@ export default function GreyboxShotsSidebar({
 
   return (
     <div className="space-y-3 min-w-0">
-      <h3 className="text-sm font-medium text-white">Shots</h3>
-      {visibleShots.length === 0 && <p className="text-xs text-gray-400">No shots yet. Frame the view, name it, and save.</p>}
-      <div role="list" aria-label="Saved shots">
+      <div className="flex items-baseline justify-between gap-2"><h3 className="text-sm font-medium text-port-text">Shots</h3><span className="text-xs text-port-text-muted">{formatCount(shots.length)} saved</span></div>
+      {visibleShots.length === 0 && <p className="text-xs text-port-text-muted">No shots yet. Frame the view, name it, and save.</p>}
+      <div ref={shotList} role="list" aria-label="Saved shots" className="max-h-72 min-w-0 overflow-y-auto overflow-x-hidden p-0.5">
         {visibleShots.map((s) => {
           const capture = captureForShot(media, s.id);
           return (
             <CollapsibleListItem key={s.id} role="listitem" spacing="0.25rem"
               removing={exitingShots.some((item) => item.shot.id === s.id)}
               onExited={() => setExitingShots((previous) => previous.filter((item) => item.shot.id !== s.id))}>
-              <button type="button" aria-pressed={s.id === shot?.id} onClick={() => selectShot(s.id)}
-                className={`w-full min-h-[44px] flex items-center gap-2 rounded-lg border px-2 text-left text-sm ${s.id === shot?.id ? 'border-port-accent text-port-text bg-port-accent/10' : 'border-port-border text-gray-300 hover:text-white'}`}>
+              <button type="button" ref={s.id === shot?.id ? selectedShot : null} aria-pressed={s.id === shot?.id} onClick={() => selectShot(s.id)} title={s.label}
+                className={`w-full min-w-0 min-h-[44px] flex items-center gap-2 rounded-lg border px-2 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-port-accent ${s.id === shot?.id ? 'border-port-accent text-port-text bg-port-accent/10' : 'border-port-border text-port-text hover:border-port-accent/60'}`}>
                 {capture
-                  ? <MediaImage thumbnail src={`/data/images/${encodeURIComponent(capture.mediaKey)}`} alt="" loading="lazy" decoding="async" className="h-8 w-12 object-cover rounded" />
-                  : <span className="h-8 w-12 rounded bg-port-bg border border-port-border flex items-center justify-center text-gray-500"><Camera size={14} aria-hidden="true" /></span>}
+                  ? <MediaImage thumbnail src={`/data/images/${encodeURIComponent(capture.mediaKey)}`} alt="" loading="lazy" decoding="async" className="h-8 w-12 shrink-0 object-cover rounded" />
+                  : <span className="h-8 w-12 shrink-0 rounded bg-port-bg border border-port-border flex items-center justify-center text-port-text-muted"><Camera size={14} aria-hidden="true" /></span>}
                 <span className="min-w-0 flex-1 truncate">{s.label}</span>
-                <span className="text-[11px] text-gray-500">{s.focalLengthMm}mm · {s.aspect}</span>
+                <span className="shrink-0 text-[11px] text-port-text-muted">{s.focalLengthMm}mm · {s.aspect}</span>
               </button>
             </CollapsibleListItem>
           );
@@ -80,17 +95,17 @@ export default function GreyboxShotsSidebar({
         <div className="space-y-2">
           {saved?.source === 'spec' && saved.shots.length > 0 && (confirmRecapture
             ? <div className="space-y-2">
-              <p className="text-xs text-gray-400">Saved shots: {formatCount(saved.shots.length)}. Existing reference images to replace: {formatCount(saved.shots.filter((s) => captureForShot(media, s.id)).length)}. Saved camera angles will be used.</p>
+              <p className="text-xs text-port-text-muted">Saved shots: {formatCount(saved.shots.length)}. Existing reference images to replace: {formatCount(saved.shots.filter((s) => captureForShot(media, s.id)).length)}. Saved camera angles will be used.</p>
               <ConfirmButtonPair confirmText="Re-capture all shots" onConfirm={confirmRecaptureAll} onCancel={() => setConfirmRecapture(false)}
                 busy={blocked} busyText={busy === 'recapture' ? 'Capturing…' : undefined} tone="warning" className="flex-wrap" />
             </div>
             : <button type="button" className={actionButton} disabled={blocked} onClick={() => setConfirmRecapture(true)}>
               <Camera size={14} aria-hidden="true" />Re-capture all shots ({formatCount(saved.shots.length)})
             </button>)}
-          <label htmlFor={nameId} className="block text-xs text-gray-400">New shot name</label>
-          <div className="flex gap-2">
+          <label htmlFor={nameId} className="block text-xs text-port-text-muted">New shot name</label>
+          <div className="flex min-w-0 flex-wrap gap-2">
             <input id={nameId} value={newShotName} onChange={(e) => setNewShotName(e.target.value)} maxLength={120} placeholder="e.g. DJ booth, low angle"
-              className="min-w-0 flex-1 min-h-[40px] rounded-lg bg-port-bg border border-port-border px-2 text-sm text-white" />
+              className="min-w-0 flex-1 basis-28 min-h-[40px] rounded-lg bg-port-bg border border-port-border px-2 text-sm text-port-text" />
             <button type="button" className={actionButton} onClick={saveView} disabled={blocked}>
               {busy === 'shot' ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />} Save view
             </button>
@@ -105,23 +120,29 @@ export default function GreyboxShotsSidebar({
               <ShotRemoval key={shot.id} label={shot.label} blocked={blocked} deleting={busy === 'removeShot'} onRemove={deleteSelectedShot} />
             </div>
           )}
-          {shot && <p className="text-[11px] text-gray-500">Captures attach to this environment as a reference image tagged for this shot, ready to pick as an input to shot image generation.</p>}
-          {shot && plateChoices.length > 0 && (
-            <fieldset className="space-y-1" disabled={blocked}>
-              <legend className="text-xs text-gray-400">Photo plate for “{shot.label}”: music video shots that pick this camera send it in place of the flat capture.</legend>
-              <ul className="flex gap-1.5 overflow-x-auto pb-1" aria-label="Photo plate choices">
-                <li className="shrink-0">
-                  <button type="button" aria-pressed={!shot.plate} onClick={() => setPlate(null)}
-                    className={`h-12 px-2 rounded border text-[11px] ${!shot.plate ? 'border-port-accent text-white' : 'border-port-border text-gray-400'}`}>None</button>
+          {shot && <p className="text-[11px] text-port-text-muted">Captures attach to this environment as a reference image tagged for this shot, ready to pick as an input to shot image generation.</p>}
+          {shot && (plateChoices.length > 0 || shot.plate) && (
+            <fieldset className="min-w-0 max-w-full space-y-2" disabled={blocked}>
+              <legend className="max-w-full text-xs text-port-text-muted [overflow-wrap:anywhere]">Photo plate for “{shot.label}”</legend>
+              <p className="text-xs text-port-text-muted">The selected plate replaces the flat capture when a shot uses this camera.</p>
+              {shot.plate && !plateChoices.some(m => m.mediaKey === shot.plate) && <p role="status" className="text-xs text-port-warning">The selected plate is unavailable. Choose another or clear it.</p>}
+              <ul ref={plateList} className="grid max-h-80 min-w-0 max-w-full grid-cols-[repeat(auto-fill,minmax(min(6rem,100%),1fr))] gap-2 overflow-y-auto overflow-x-hidden p-0.5" aria-label="Photo plate choices">
+                <li className="min-w-0">
+                  <button type="button" ref={!shot.plate ? selectedPlate : null} aria-pressed={!shot.plate} onClick={() => setPlate(null)}
+                    className={`flex h-full min-h-[44px] w-full items-center justify-center rounded border p-2 text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-port-accent ${!shot.plate ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-port-text-muted'}`}>None</button>
                 </li>
-                {plateChoices.map((m) => (
-                  <li key={m.mediaKey} className="shrink-0">
-                    <button type="button" aria-pressed={shot.plate === m.mediaKey} aria-label={m.caption || m.mediaKey} onClick={() => setPlate(m.mediaKey)}
-                      className={`block h-12 w-20 rounded overflow-hidden border ${shot.plate === m.mediaKey ? 'border-port-accent ring-1 ring-port-accent' : 'border-port-border'}`}>
-                      <MediaImage thumbnail src={`/data/images/${encodeURIComponent(m.mediaKey)}`} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                {plateChoices.map((m) => {
+                  const chosen = shot.plate === m.mediaKey;
+                  const label = m.caption || m.mediaKey;
+                  return <li key={m.mediaKey} className="min-w-0">
+                    <button type="button" ref={chosen ? selectedPlate : null} aria-pressed={chosen} aria-label={label} title={label} onClick={() => setPlate(m.mediaKey)}
+                      className={`block min-w-0 w-full rounded border p-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-port-accent ${chosen ? 'border-port-accent bg-port-accent/10' : 'border-port-border'}`}>
+                      <MediaImage thumbnail src={`/data/images/${encodeURIComponent(m.mediaKey)}`} alt="" loading="lazy" decoding="async" className="aspect-video w-full rounded object-cover" />
+                      <span className="mt-1 block truncate px-0.5 text-[11px] text-port-text">{label}</span>
+                      {chosen && <span className="block px-0.5 text-[10px] font-medium text-port-accent">Selected</span>}
                     </button>
-                  </li>
-                ))}
+                  </li>;
+                })}
               </ul>
             </fieldset>
           )}

@@ -55,9 +55,20 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
               const scene = blankGreybox();
               scene.anchors = [{id:'figure', label:'Example figure', kind:'figure', position:[0,0,0], facingDegrees:0, heightMeters:1.7}];
               scene.shots[0].figures = [{anchorId:'figure'}];
+              const dense = new URLSearchParams(location.search).has('dense');
+              const media = dense ? Array.from({length: 36}, (_, index) => ({
+                mediaKey: 'reference-' + index + '.png', kind:'reference',
+                caption: index === 35 ? 'A very long reference caption ' + 'x'.repeat(100) : 'Reference ' + index,
+              })) : [];
+              if (dense) {
+                scene.shots = Array.from({length: 24}, (_, index) => ({
+                  ...scene.shots[0], id: 'shot-' + index, label: index === 23 ? 'Selected camera with a very long unbroken label ' + 'x'.repeat(100) : 'Camera ' + index,
+                  ...(index === 23 ? {plate:'reference-35.png'} : {}),
+                }));
+              }
               function Fixture() {
                 const [record, setRecord] = useState({id:'example', payload:{greybox:scene}});
-                return React.createElement(MemoryRouter, {initialEntries:['/?shot=wide']}, React.createElement(GreyboxPanel, {record, media:[], onSaved:next => {window.saveCount=(window.saveCount||0)+1;window.savedScene=next.payload.greybox;setRecord(next);}}));
+                return React.createElement(MemoryRouter, {initialEntries:[dense ? '/?shot=shot-23' : '/?shot=wide']}, React.createElement(GreyboxPanel, {record, media, onSaved:next => {window.saveCount=(window.saveCount||0)+1;window.savedScene=next.payload.greybox;setRecord(next);}}));
               }
               window.figurePoint = () => {
                 const rect = document.querySelector('canvas').getBoundingClientRect();
@@ -66,6 +77,7 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
                 const p = new Vector3(0,.85,0).project(camera);
                 return {x:rect.x+(p.x+1)*rect.width/2,y:rect.y+(1-p.y)*rect.height/2};
               };
+              if (dense && innerWidth >= 1024) { Object.assign(document.getElementById('root').style, {marginLeft:'248px',width:'calc(100% - 248px)',minWidth:'0'}); }
               createRoot(document.getElementById('root')).render(React.createElement(Fixture));
             `;
           },
@@ -122,6 +134,54 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
       expect(png.readUInt32BE(20)).toBe(720);
       await scout.press('Escape');
       expect(await page.getByRole('button', { name: 'Scout camera', exact: true }).getAttribute('aria-pressed')).toBe('false');
+    } finally { await page.close(); }
+  }, 30000);
+
+  it.each([320, 768, 1100, 1440])('keeps many photo plates and cameras inside a %spx viewport', async width => {
+    const page = await fixture.browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await page.route('**/*', route => {
+        if (/\/data\/images\//.test(route.request().url())) return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#123456"/></svg>' });
+        return isolate(fixture.origin)(route);
+      });
+      await page.goto(`${fixture.origin}greybox-test?dense`);
+      await page.getByTestId('greybox-viewer').locator('.port-media-overlay-strong').waitFor();
+      const plates = page.getByRole('list', { name: 'Photo plate choices' });
+      expect(await plates.getByRole('button').count()).toBe(37);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      const geometry = await plates.evaluate(list => ({ width: list.clientWidth, scrollWidth: list.scrollWidth, rows: new Set([...list.children].map(item => item.offsetTop)).size }));
+      expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width + 1);
+      expect(geometry.rows).toBeGreaterThan(1);
+      const plateSelected = plates.getByRole('button', { pressed: true });
+      expect(await plateSelected.count()).toBe(1);
+      expect(await plateSelected.evaluate(button => {
+        const list = button.closest('ul');
+        const a = button.getBoundingClientRect(), b = list.getBoundingClientRect();
+        return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+      })).toBe(true);
+      const surface = await page.getByTestId('greybox-viewer').boundingBox();
+      const sidebar = await plates.boundingBox();
+      expect(surface.x).toBeGreaterThanOrEqual(width >= 1024 ? 248 : 0);
+      expect(surface.x + surface.width).toBeLessThanOrEqual(width);
+      expect(sidebar.x + sidebar.width).toBeLessThanOrEqual(width);
+      if (width === 1440) expect(sidebar.x).toBeGreaterThanOrEqual(surface.x + surface.width);
+      else expect(sidebar.y).toBeGreaterThan(surface.y + surface.height);
+      const saved = page.getByRole('list', { name: 'Saved shots' });
+      const selected = saved.getByRole('button', { pressed: true });
+      expect(await selected.count()).toBe(1);
+      const selectedInList = await selected.evaluate(button => {
+        const list = button.closest('[role=list]');
+        const a = button.getBoundingClientRect(), b = list.getBoundingClientRect();
+        return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+      });
+      expect(selectedInList).toBe(true);
+      const first = plates.getByRole('button', { name: 'Reference 0', exact: true });
+      await first.focus();
+      await first.press('Enter');
+      await page.waitForFunction(() => window.savedScene?.shots.find(shot => shot.id === 'shot-23')?.plate === 'reference-0.png');
+      expect(await first.getAttribute('aria-pressed')).toBe('true');
+      expect(await first.evaluate(button => button === document.activeElement)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     } finally { await page.close(); }
   }, 30000);
 

@@ -16,7 +16,7 @@ import InlineStatus from '../ui/InlineStatus';
 // three.js stays out of the main chunk: the viewer loads when the tab opens.
 const GreyboxViewer = lazyWithReload(() => import('./GreyboxViewer'));
 
-const actionButton = 'min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';
+const actionButton = 'min-h-[40px] min-w-0 max-w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-port-text hover:border-port-accent/60 disabled:opacity-40 pointer-coarse:min-h-11 whitespace-normal [overflow-wrap:anywhere]';
 
 function ModelRemoval({ disabled, removing, onRemove }) {
   const [confirm, setConfirm] = useState(false);
@@ -105,14 +105,14 @@ export default function GreyboxPanel({ record, media, readOnly = false, disabled
     .map(([list, word]) => `${list.length} ${word}${list.length === 1 ? '' : 's'}`).join(' · ') : '';
 
   return (
-    <section className="space-y-4" aria-label="Greybox">
+    <section className="@container min-w-0 space-y-4" aria-label="Greybox">
       <div className="flex flex-wrap items-center gap-2 justify-between">
         <div>
-          <h2 className="text-base font-semibold text-white">Greybox layout</h2>
-          <p className="text-xs text-gray-400">Scout a 3D environment, save camera angles, and capture backplates for shot generation.</p>
+          <h2 className="text-base font-semibold text-port-text">Greybox layout</h2>
+          <p className="text-xs text-port-text-muted">Scout a 3D environment, save camera angles, and capture backplates for shot generation.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {counts && <span className="text-xs text-gray-400">{counts}</span>}
+          {counts && <span className="text-xs text-port-text-muted">{counts}</span>}
           {saved && !locked && (confirmRemove
             ? <ConfirmButtonPair prompt="Remove the greybox?" confirmText="Remove" onConfirm={confirmRemoveGreybox} onCancel={() => setConfirmRemove(false)} busy={busy === 'remove'} busyText="Removing…" />
             : <button type="button" className={`${actionButton} pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-port-accent`} onClick={() => setConfirmRemove(true)} disabled={blocked || !!manual}>Remove greybox</button>)}
@@ -120,23 +120,23 @@ export default function GreyboxPanel({ record, media, readOnly = false, disabled
       </div>
 
       {!scene && (
-        <div className="rounded-lg border border-dashed border-port-border p-4 text-sm text-gray-300 space-y-3">
+        <div className="rounded-lg border border-dashed border-port-border p-4 text-sm text-port-text space-y-3">
           <p>No greybox yet. Choose a starter, start from a blank room, or describe it below and let a model draft it.</p>
           <button type="button" className={actionButton} onClick={startBlank} disabled={locked || blocked}>
             {busy === 'blank' ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />} Start from a blank room
           </button>
           <div className="space-y-2" role="group" aria-label="Start from a starter">
-            <h3 className="text-sm font-medium text-white">Start from a starter</h3>
-            <p className="text-xs text-gray-400">Ready-made layouts and camera shots. No AI call needed.</p>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <h3 className="text-sm font-medium text-port-text">Start from a starter</h3>
+            <p className="text-xs text-port-text-muted">Ready-made layouts and camera shots. No AI call needed.</p>
+            <div className="grid min-w-0 gap-2 @min-[42rem]:grid-cols-3">
               {GREYBOX_STARTERS.map((starter) => (
                 <button key={starter.id} type="button" onClick={() => startStarter(starter)} disabled={locked || blocked}
                   className="min-h-[44px] min-w-0 rounded-lg border border-port-border p-3 text-left hover:border-port-accent/60 disabled:opacity-40">
-                  <span className="flex items-center gap-2 text-sm font-medium text-white">
+                  <span className="flex items-center gap-2 text-sm font-medium text-port-text">
                     {busy === starter.id && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
                     {starter.label}
                   </span>
-                  <span className="mt-1 block text-xs text-gray-400">{starter.description}</span>
+                  <span className="mt-1 block text-xs text-port-text-muted">{starter.description}</span>
                 </button>
               ))}
             </div>
@@ -154,8 +154,8 @@ export default function GreyboxPanel({ record, media, readOnly = false, disabled
         {model && <>
           <ModelRemoval key={`${record.id}:${model.mediaKey}`} disabled={blocked || !!manual || !!draft}
             removing={busy === 'removeModel'} onRemove={removeModel} />
-          {saved && <label htmlFor={`${id}-source`} className="text-xs text-gray-400">Layout source
-            <select id={`${id}-source`} value={saved.source} disabled={blocked || !!manual || !!draft} className="ml-2 min-h-[40px] rounded-lg bg-port-bg border border-port-border px-2 text-sm text-white"
+          {saved && <label htmlFor={`${id}-source`} className="text-xs text-port-text-muted">Layout source
+            <select id={`${id}-source`} value={saved.source} disabled={blocked || !!manual || !!draft} className="ml-2 min-h-[40px] min-w-0 max-w-full rounded-lg bg-port-bg border border-port-border px-2 text-sm text-port-text"
               onChange={(event) => setSource(event.target.value)}>
               <option value="spec">Layout parts</option><option value="glb">Imported 3D scene</option>
             </select>
@@ -165,7 +165,7 @@ export default function GreyboxPanel({ record, media, readOnly = false, disabled
       {scene?.source === 'glb' && !model && <p role="status" className="text-sm text-port-warning">The 3D scene is missing or hasn’t synced yet. Attach the GLB export to render this layout.</p>}
 
       {scene && (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid min-w-0 gap-4 @min-[62rem]:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
           <div className="space-y-3 min-w-0">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <button type="button" ref={scoutButton} aria-pressed={scout} className={actionButton} onClick={() => setScout((value) => !value)}>Scout camera</button>
@@ -183,7 +183,7 @@ export default function GreyboxPanel({ record, media, readOnly = false, disabled
                 </select>
               </label>}
             </div>
-            <Suspense fallback={<InlineStatus as="div" iconSize={16} className="h-64 flex items-center justify-center text-sm text-gray-400">Loading viewer…</InlineStatus>}>
+            <Suspense fallback={<InlineStatus as="div" iconSize={16} className="h-64 flex items-center justify-center text-sm text-port-text-muted">Loading viewer…</InlineStatus>}>
               <GreyboxViewer key={record.id} ref={viewerRef} scene={editErrors.length ? saved : scene} modelSrc={modelSrc} scout={scout} sceneMaterials={sceneMaterials} showStandIns={showStandIns} onModelCameras={setModelCameras}
                 onExitScout={() => { setScout(false); scoutButton.current?.focus(); }} aspect={aspect} focalLengthMm={lens} shotView={shotView}
                 activeShot={shot} selected={selected} onSelect={selectItem} onMoveAnchor={!locked && !blocked && !draft && !confirmRemove ? moveAnchor : undefined} />
@@ -191,20 +191,20 @@ export default function GreyboxPanel({ record, media, readOnly = false, disabled
             {scout && <div role="group" aria-label="Move scout camera" className="flex flex-wrap gap-1.5">
               {SCOUT_STEPS.map(([, label, step]) => <button key={label} type="button" className={actionButton} onClick={() => viewerRef.current?.moveScout(step)}>{label}</button>)}
             </div>}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label htmlFor={`${id}-lens`} className="text-xs text-gray-400">
+            <div className="grid min-w-0 gap-3 @min-[32rem]:grid-cols-2">
+              <label htmlFor={`${id}-lens`} className="text-xs text-port-text-muted">
                 Lens: {Math.round(lens)} mm
                 <input id={`${id}-lens`} type="range" min="14" max="135" step="1" value={lens} onChange={(e) => setLens(Number(e.target.value))} className="w-full" />
               </label>
-              <label htmlFor={`${id}-aspect`} className="text-xs text-gray-400">
+              <label htmlFor={`${id}-aspect`} className="text-xs text-port-text-muted">
                 Frame
-                <select id={`${id}-aspect`} value={aspect} onChange={(e) => setAspect(e.target.value)} className="mt-1 block w-full min-h-[40px] rounded-lg bg-port-bg border border-port-border px-2 text-sm text-white">
+                <select id={`${id}-aspect`} value={aspect} onChange={(e) => setAspect(e.target.value)} className="mt-1 block w-full min-h-[40px] rounded-lg bg-port-bg border border-port-border px-2 text-sm text-port-text">
                   {GREYBOX_ASPECTS.map((a) => <option key={a} value={a}>{a}</option>)}
                 </select>
               </label>
             </div>
-            <p className="text-xs text-gray-500">{scout ? 'Focus the view. Drag to look; use W/A/S/D to move and Q/E to lower or raise the camera. Esc exits. Lens changes framing without moving the camera.' : 'Drag to orbit, scroll to zoom, or right-drag to pan. Drag a stand-in to adjust its floor mark.'} Grid, pins and the crosshair are never captured.</p>
-            {usesModel && <p className="text-xs text-gray-500">Use a self-contained GLB export from Blender or Three.js. Scene materials preserve exported colors and textures; the preview does not reproduce Blender’s render engine.</p>}
+            <p className="text-xs text-port-text-muted">{scout ? 'Focus the view. Drag to look; use W/A/S/D to move and Q/E to lower or raise the camera. Esc exits. Lens changes framing without moving the camera.' : 'Drag to orbit, scroll to zoom, or right-drag to pan. Drag a stand-in to adjust its floor mark.'} Grid, pins and the crosshair are never captured.</p>
+            {usesModel && <p className="text-xs text-port-text-muted">Use a self-contained GLB export from Blender or Three.js. Scene materials preserve exported colors and textures; the preview does not reproduce Blender’s render engine.</p>}
           </div>
 
           <GreyboxShotsSidebar key={record.id} shots={scene.shots} shot={shot} saved={saved} media={media} canEdit={!draft && !manual && !locked}
@@ -217,7 +217,7 @@ export default function GreyboxPanel({ record, media, readOnly = false, disabled
       {saved && !draft && !locked && (
         <div className="space-y-3">
           {manual && <div className="rounded-lg border border-port-accent p-3 space-y-2" role="status">
-            <p className="text-sm text-gray-200">Unsaved layout edits. Save before capturing a shot or using AI.</p>
+            <p className="text-sm text-port-text">Unsaved layout edits. Save before capturing a shot or using AI.</p>
             {editErrors.length > 0 && <ul className="text-sm text-port-warning" aria-label="Layout errors">{editErrors.map((error) => <li key={error}>{error}</li>)}</ul>}
             <div className="flex flex-wrap gap-2">
               <button type="button" className={actionButton} onClick={saveManual} disabled={blocked || editErrors.length > 0}>Save layout edits</button>
