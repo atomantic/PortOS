@@ -386,6 +386,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music-video/:id/bundle-check',
   'GET /api/music-video/:id/film-copy',
   'GET /api/music-video/:id/bundle-stream',
+  // Uncached in-memory ZIP compression of up to 1,024 composition document files (128 MiB).
+  'GET /api/music-video/:id/composition/document/export',
   // Stages scene .glb models into a temp directory and streams a ZIP archive.
   'GET /api/world-builder/projects/:id/scene/asset-pack',
   // Private performance directions and their saved briefs.
