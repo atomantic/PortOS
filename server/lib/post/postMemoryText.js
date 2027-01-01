@@ -285,18 +285,22 @@ export function scoreMemorySequenceDrill(questions = [], timeLimitMs = 120000, {
 
 /**
  * Format an on-demand initial-letter hint for a target lyric line.
- * Reveals the first letter of each word followed by underscores for the
- * remaining word characters while preserving trailing punctuation.
+ * Reveals the first letter/number of each token and masks all remaining
+ * letters/numbers with underscores while preserving punctuation (including
+ * internal apostrophes/hyphens), standalone punctuation, and one-letter tokens.
  */
 export function formatSequenceFirstLetterHint(expected) {
   const text = String(expected ?? '').trim();
   if (!text) return '';
   return text.split(/\s+/).map((token) => {
-    const match = token.match(/^([^\p{L}\p{N}]*)([\p{L}\p{N}]+)([^\p{L}\p{N}]*)$/u);
-    if (!match) return token;
-    const [, lead, core, trail] = match;
-    if (core.length <= 1) return token;
-    return `${lead}${core[0]}${'_'.repeat(core.length - 1)}${trail}`;
+    let revealedFirst = false;
+    return token.replace(/[\p{L}\p{N}]/gu, (char) => {
+      if (!revealedFirst) {
+        revealedFirst = true;
+        return char;
+      }
+      return '_';
+    });
   }).join(' ');
 }
 
@@ -322,13 +326,10 @@ export function formatSequenceGraduatedHint(expected, hintLevel = 0) {
   if (level === 1) {
     return words.map((token, index) => {
       if (index % 2 !== 0) return '____';
-      const match = token.match(/^([^\p{L}\p{N}]*)([\p{L}\p{N}]+)([^\p{L}\p{N}]*)$/u);
-      if (match) {
-        const [, lead, core] = match;
-        return core.length > 1 ? `${lead}${core[0]}___` : token;
-      }
-      const clean = token.replace(/[^\p{L}\p{N}]/gu, '');
-      return clean.length > 1 ? `${token[0]}___` : token;
+      const wordChars = token.match(/[\p{L}\p{N}]/gu);
+      if (!wordChars || wordChars.length <= 1) return token;
+      const firstWordIndex = token.search(/[\p{L}\p{N}]/u);
+      return `${token.slice(0, firstWordIndex)}${wordChars[0]}___`;
     }).join(' ');
   }
 

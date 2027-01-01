@@ -178,8 +178,14 @@ describe('generateHint', () => {
     expect(generateHint('the quick, brown fox.', 0)).toBe('t__ q____, b____ f__.');
   });
 
-  it('hintLevel 0 leaves single-character words untouched', () => {
-    expect(generateHint('a b cat', 0)).toBe('a b c__');
+  it('hintLevel 0 leaves single-character words and standalone punctuation untouched', () => {
+    expect(generateHint('a b cat — ...', 0)).toBe('a b c__ — ...');
+  });
+
+  it('hintLevel 0 masks remaining letters of contractions and hyphenated words while preserving punctuation', () => {
+    const compoundLine = "I don't miss a well-known line, I'm sure!";
+    expect(generateHint(compoundLine, 0)).toBe("I d__'_ m___ a w___-_____ l___, I'_ s___!");
+    expect(generateHint(compoundLine, 0)).toBe(formatSequenceGraduatedHint(compoundLine, 0));
   });
 
   it('hintLevel 1 shows first letter of every other word (0-indexed), blanks the rest', () => {
