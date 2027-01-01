@@ -521,7 +521,7 @@ export default function ModelCapabilityTests({ report, loading, error, onReload,
             <p className="text-xs text-gray-500">No models match this filter.</p>
           ) : (
             <div className="border border-port-border rounded overflow-x-auto">
-          <table className="w-full min-w-[42rem] text-left">
+          <table aria-label="Capability tests" className="w-full min-w-[42rem] text-left">
             <thead>
               <tr className="bg-port-bg/60 border-b border-port-border">
                 <th scope="col" className="px-3 py-2 text-[11px] font-normal text-gray-500">Model</th>
@@ -534,7 +534,7 @@ export default function ModelCapabilityTests({ report, loading, error, onReload,
             <tbody>
               {visibleModels.map((m) => (
                 <tr key={modelKey(m.backend, m.modelId)} className="border-b border-port-border/60 last:border-b-0">
-                  <td className="px-3 py-2 align-top">
+                  <th scope="row" className="px-3 py-2 align-top text-left font-normal">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xs text-gray-200 font-mono break-all">{m.modelId}</span>
                       <span className="text-[10px] text-gray-500">{m.runtimeLabel}</span>
@@ -547,11 +547,13 @@ export default function ModelCapabilityTests({ report, loading, error, onReload,
                     <div className="flex items-center gap-1 mt-1 flex-wrap">
                       <CapabilityBadges capabilities={m.capabilities} />
                     </div>
-                  </td>
+                  </th>
                   {visibleTests.map((t) => (
                     <td key={t.id} className="px-3 py-2 align-top">
                       <TestCell
                         slot={m.tests.find((s) => s.testId === t.id)}
+                        testName={t.label}
+                        modelName={m.modelId}
                         disabled={busy}
                         onOpen={() => openTest(m.backend, m.modelId, t.id)}
                       />

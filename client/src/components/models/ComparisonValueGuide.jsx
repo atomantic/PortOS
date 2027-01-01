@@ -63,7 +63,7 @@ export default function ComparisonValueGuide({ rows, onConfigureResearch }) {
       <h4 className="font-medium break-all">{model}</h4>
       {!pick ? <>
         <p className="mt-2 text-sm text-port-text-muted">{pricing.length ? 'Partial comparison data: token pricing is available, but no selected effort has both a sourced intelligence score and benchmark task cost. Reloading preserves these gaps until supporting evidence is added.' : 'Research needed: no selected effort has both a sourced score and task cost.'}</p>
-        {pricing.length > 0 && <div className="mt-2 space-y-3 text-sm" aria-label={`${model} token pricing`}>
+        {pricing.length > 0 && <div className="mt-2 space-y-3 text-sm" role="group" aria-label={`${model} token pricing`}>
           <p>API token prices · USD per 1M tokens. These rates do not establish benchmark task cost or subscription usage.</p>
           {pricing.map(row => <div key={row.id} className="space-y-1">
             {pricing.length > 1 && <p className="text-xs break-words">{row.configurations.join(', ')}</p>}

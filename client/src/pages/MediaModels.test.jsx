@@ -250,7 +250,7 @@ describe('MediaModels catalog/cache join', () => {
 
   it('arms a separate confirm for removing a custom catalog entry', async () => {
     render(<MediaModels />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Remove$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Remove / }));
     expect(removeCustomMediaModel).not.toHaveBeenCalled();
     expect(screen.getByText('Remove from catalog?')).toBeInTheDocument();
 
@@ -266,10 +266,10 @@ describe('MediaModels catalog/cache join', () => {
     setMediaModelEnabled.mockResolvedValue({ enabled: false });
     requestMediaModelSupport.mockResolvedValue({ id: 'task-support' });
     render(<MediaModels />);
-    const disable = await screen.findAllByRole('button', { name: /^Disable / });
+    const disable = await screen.findAllByRole('button', { name: /^Enabled — disable / });
     expect(disable[0].className).toContain('text-port-success');
     fireEvent.click(disable[0]);
-    const enable = await screen.findByRole('button', { name: /^Enable / });
+    const enable = await screen.findByRole('button', { name: /^Disabled — enable / });
     expect(enable.className).toContain('text-port-warning');
     fireEvent.click(screen.getByRole('button', { name: 'Add Model' }));
     fireEvent.click(screen.getByText('Request new model or method support'));

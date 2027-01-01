@@ -83,7 +83,6 @@ const UNNAMED_TABLES_ALLOWLIST = new Set([
   'src/components/models/GuardCandidateCard.jsx',
   'src/components/models/JevPanel.jsx',
   'src/components/musicVideo/shot/ShotSheetPanel.jsx',
-  'src/components/settings/ModelCapabilityTests.jsx',
   'src/components/settings/ModelThroughputReport.jsx',
   'src/components/universe/CastIntegrityPanel.jsx',
   'src/components/usage/ClaudeCodeModelTokensCard.jsx',

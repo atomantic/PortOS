@@ -70,7 +70,7 @@ export default function PlaygroundModelSidebar({
   }, [installedTargets, selectedTargets]);
 
   return (
-    <aside className="bg-port-card border border-port-border rounded-lg p-4 space-y-4">
+    <aside aria-label="Models" className="bg-port-card border border-port-border rounded-lg p-4 space-y-4">
       {/* One header slot holding both breakpoints' variants, so the
           aside's `space-y-4` doesn't put a gap above the narrow toggle
           for the desktop heading that is display:none beside it.
@@ -137,6 +137,7 @@ export default function PlaygroundModelSidebar({
                       <button
                         key={localLlmTargetKey(target)}
                         onClick={() => toggleTarget(target)}
+                        aria-pressed={selected}
                         className={`w-full min-h-12 flex items-start gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${selected ? 'border-port-accent/60 bg-port-accent/10' : 'border-port-border bg-port-bg hover:border-gray-600'}`}
                       >
                         <span className={`w-5 h-5 mt-0.5 rounded border flex items-center justify-center shrink-0 ${selected ? 'border-port-accent bg-port-accent/20 text-port-accent' : 'border-gray-600 text-transparent'}`}>
@@ -209,7 +210,7 @@ export default function PlaygroundModelSidebar({
                 <span className="text-gray-400">{runtime.label}</span>
                 <span>{runtime.offline ? 'not running' : 'serves no models'}</span>
                 {runtime.error && !/^not reachable/.test(runtime.error) && <span className="text-port-warning">({runtime.error})</span>}
-                <Link to={`/models/llms-runtimes/${encodeURIComponent(runtime.id)}`} className="text-port-accent hover:underline">
+                <Link to={`/models/llms-runtimes/${encodeURIComponent(runtime.id)}`} aria-label={`${getNavPageForPath('/models/llms-runtimes')?.breadcrumb || 'Runtimes'} ${runtime.label}`} className="text-port-accent hover:underline">
                   {getNavPageForPath('/models/llms-runtimes')?.breadcrumb || 'Runtimes'}
                 </Link>
               </div>

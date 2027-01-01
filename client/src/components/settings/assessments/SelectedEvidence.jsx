@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react';
 import { Link } from '../../../lib/router/index.js';
+import { questionTakesFocus } from '../../../lib/keyboardControl.js';
 import BrailleSpinner from '../../BrailleSpinner';
 import { formatContextTokens, formatDurationMs, timeAgo, throughputLabel } from '../../../lib/formatters';
 import { entryKey, PERFORMANCE_PATH } from './assessmentDetails';
@@ -8,7 +10,14 @@ import { StalePill, VerdictPill } from './AssessmentBadges';
 // see it; on wide screens it is a sticky side column.
 const PANEL = 'order-first xl:order-none xl:sticky xl:top-2 bg-port-card border border-port-accent/60 rounded-lg p-3';
 
-export default function SelectedEvidence({ entry, report, runtimeLabelFor, loading, selected, search }) {
+export default function SelectedEvidence({ entry, report, runtimeLabelFor, loading, selected, search, evidenceFocus }) {
+  const heading = useRef(null);
+  // No dependency list: the request is a ref, and the heading can arrive a render later than the route.
+  useEffect(() => {
+    if (!heading.current || !entry || evidenceFocus?.current.opened !== entryKey(entry)) return;
+    evidenceFocus.current.opened = null;
+    heading.current.focus();
+  });
   // Nothing selected: the column stays out of the way so the ranked list gets
   // the full width. Each row's evidence button opens this panel.
   if (!selected) return null;
@@ -58,7 +67,7 @@ export default function SelectedEvidence({ entry, report, runtimeLabelFor, loadi
     <aside className={`${PANEL} space-y-3`} aria-label="Selected evidence">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-xs font-medium text-gray-300">Selected evidence</h3>
+          <h3 ref={heading} tabIndex={-1} className="text-xs font-medium text-gray-300">Selected evidence</h3>
           <p className="text-sm text-white font-mono break-all mt-1">{entry.modelId}</p>
           <p className="text-[11px] text-gray-500">{runtimeLabelFor(entry.backend)}</p>
         </div>
@@ -85,6 +94,7 @@ export default function SelectedEvidence({ entry, report, runtimeLabelFor, loadi
       <Link
         className="inline-flex items-center px-2 py-1 text-xs rounded border border-port-border text-gray-300 hover:border-port-accent hover:text-white transition-colors pointer-coarse:min-h-11"
         to={{ pathname: `${PERFORMANCE_PATH}/results`, search }}
+        onClick={() => { if (evidenceFocus && questionTakesFocus()) evidenceFocus.current.closed = entryKey(entry); }}
       >
         Close
       </Link>
