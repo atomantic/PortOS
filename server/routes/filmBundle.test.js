@@ -43,7 +43,7 @@ const { planFilmBundleImport } = await import('../services/writersRoom/filmBundl
 const { default: routes } = await import('./writersRoom.js');
 const { filmScript } = await import('../lib/film/filmScript.js');
 const { saveFilmCreditsShot } = await import('../services/writersRoom/filmCredits.js');
-const { readHistorySnapshot } = await import('../services/videoGen/history.js');
+const { mutateVideoHistory, readHistorySnapshot } = await import('../services/videoGen/history.js');
 const { publishFilmBundleVideoHistory } = await import('../services/writersRoom/filmBundleVideoHistory.js');
 const { renameFilmFinishingPictures } = await import('../services/writersRoom/filmBundleReferences.js');
 const { filmStartInputs, filmStartSignature } = await import('../lib/film/filmStartCheck.js');
@@ -533,6 +533,17 @@ it('keeps one row, under the filename id, for a take that is also a collection v
   expect(await publish()).toEqual(new Map([['source-row', 'film-shared']]));
   expect((await readHistorySnapshot()).filter(row => row.filename === 'film-shared.mp4'))
     .toEqual([expect.objectContaining({ id: 'film-shared', prompt: 'fictional prompt', numFrames: 96 })]);
+});
+
+it('refuses to reuse a collection video row that was changed after import', async () => {
+  const published = new Map([['videos\u0000source.mp4', { filename: 'film-collected.mp4' }]]);
+  const publish = () => publishFilmBundleVideoHistory([{ id: 'source-row', filename: 'source.mp4', prompt: 'fictional prompt' }],
+    published, () => 'collected-id', '2000-01-01T00:00:00.000Z');
+  await publish();
+  await mutateVideoHistory(rows => rows.map(row => row.id === 'collected-id' ? { ...row, prompt: 'changed prompt' } : row), { stampOrigin: false });
+  const before = await readHistorySnapshot();
+  await expect(publish()).rejects.toMatchObject({ status: 409, code: 'FILM_BUNDLE_CONFLICT' });
+  expect(await readHistorySnapshot()).toEqual(before);
 });
 
 it('keeps a kept start kept after its clip and still are renamed', () => {

@@ -1,5 +1,6 @@
 /** Publish deterministic, nonexecuting playback rows without replacing history. */
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
 import { generateThumbnail, probeVideoDuration, probeVideoGeometry } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
@@ -52,12 +53,16 @@ export async function publishFilmBundleVideoHistory(rows, published, stableId, t
   });
   await mutateVideoHistory(history => {
     let changed = false;
+    const conflict = () => new ServerError('Film video identity conflicts with existing history', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
     for (const { sourceId, row: candidate } of candidates) {
+      // A collection video's own row must be unchanged; a take may reuse whichever row holds its file.
+      if (!takes.has(candidate.filename)) {
+        const matches = history.filter(item => item?.id === candidate.id);
+        if (matches.length > 1 || (matches.length && !isDeepStrictEqual(matches[0], candidate))) throw conflict();
+      }
       let row = history.find(item => item?.id && item.filename === candidate.filename);
       if (!row) {
-        if (history.some(item => item?.id === candidate.id)) {
-          throw new ServerError('Film video identity conflicts with existing history', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
-        }
+        if (history.some(item => item?.id === candidate.id)) throw conflict();
         history.push(candidate);
         changed = true;
         row = candidate;
