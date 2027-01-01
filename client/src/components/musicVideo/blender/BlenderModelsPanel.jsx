@@ -120,7 +120,8 @@ export default function BlenderModelsPanel({ projectId, onChanged }) {
                     : <Box size={18} aria-hidden="true" />}
                 </span>
                 <span className="min-w-0 flex-1 break-words text-xs">{item.name} <span className="text-port-text-muted">· {item.detail}</span>
-                  {item.publishPath && <Link to={item.publishPath} className="block w-fit py-1 text-port-accent hover:underline">Publish it first</Link>}
+                  {item.unavailableReason && <span className="block text-port-warning">{item.unavailableReason}</span>}
+                  {item.publishPath &&<Link to={item.publishPath} className="block w-fit py-1 text-port-accent hover:underline">Publish it first</Link>}
                 </span>
                 <button type="button" className={`${buttonCls} shrink-0`} disabled={busy !== null || item.available === false} onClick={() => add(item)}>
                   {busy === sourceKey(item) ? 'Copying…' : item.available === false ? 'Unavailable' : 'Add'}
@@ -135,7 +136,11 @@ export default function BlenderModelsPanel({ projectId, onChanged }) {
           {models.map((model) => (
             <li key={model.slug} className="flex min-w-0 items-center gap-2 px-2 py-1.5">
               <span className="min-w-0 flex-1 break-all font-mono text-xs">{model.slug}
-                {model.sourceMissing && <span className="ml-1 font-sans text-[11px] text-port-warning">source removed</span>}
+                {model.sourceProblem && (
+                  <span className="block break-words font-sans text-[11px] text-port-warning">
+                    {model.sourceProblem === 'missing' ? 'source missing' : 'source cannot be used'}: {model.sourceProblemMessage}
+                  </span>
+                )}
               </span>
               {model.updateAvailable && (
                 <button type="button" className={`${buttonCls} shrink-0`} disabled={busy !== null} onClick={() => run(`update:${model.slug}`, () => api.updateMusicVideoBlenderModel(projectId, model.slug, { silent: true }))}>

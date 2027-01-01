@@ -520,7 +520,8 @@ async function sceneOf(project, owner) {
         copied: copies.has(asset.slug),
         // An item that left the world is offered no update: its model is not used until it is added again.
         updateAvailable: Boolean(concept) && copyBehind(copies.get(asset.slug), concept.blenderModelId),
-        sourceMissing: copies.get(asset.slug)?.sourceMissing === true,
+        sourceProblem: copies.get(asset.slug)?.sourceProblem ?? null,
+        sourceProblemMessage: copies.get(asset.slug)?.sourceProblemMessage ?? null,
       };
     }),
     anchors: data.anchors,
