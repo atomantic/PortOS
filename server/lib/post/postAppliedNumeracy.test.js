@@ -61,7 +61,8 @@ describe('Applied Numeracy', () => {
       expect(rejected.questions[0].correct, `seed=${seed} outOfBand=${outOfBand}`).toBe(false);
     }
 
-    // Confirm 1-decimal guesses and neighboring candidate fractions are never accepted.
+    // Confirm neighboring candidate fractions are separated by more than 0.005 and
+    // coarse 1-decimal approximations of repeating fractions (unlike exact answers such as 0.4) are rejected.
     const sorted = [...distinctExpected].sort((a, b) => a - b);
     for (let i = 1; i < sorted.length; i += 1) {
       expect(sorted[i] - sorted[i - 1]).toBeGreaterThan(0.005);
