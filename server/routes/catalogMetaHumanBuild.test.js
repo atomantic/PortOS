@@ -286,6 +286,20 @@ describe('Cast MetaHuman modeling routes', () => {
     await writeFile(join(PATHS.models, parent.castMediaKey), parentBytes);
     const second = await start({ baseAvatarId: parent.id, refinement, direction: 'Improve facial detail', provider: 'codex', model: 'example-model', effort: 'max' });
     expect(await readFile(join(second.directory, 'base.glb'))).toEqual(parentBytes);
+    expect(second.manifest.comparison).toMatchObject({ sheet: 'comparison.png', receipt: 'comparison.json' });
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('Before making changes, read comparison.json');
+    // A refused renderer never holds the agent or changes its selected snapshot.
+    blender.mode = 'contained';
+    try {
+      const task = queuedTasks.get(second.queued.body.taskId);
+      expect(await prepareCastMetaHumanBuildWorkspace(task)).toBe(second.directory);
+      expect(JSON.parse(await readFile(join(second.directory, 'comparison.json')))).toMatchObject({
+        status: 'unavailable', reason: expect.stringMatching(/Trusted local/), model: { avatarId: parent.id, sha256: sha(parentBytes) },
+      });
+      await expect(readFile(join(second.directory, 'comparison.png'))).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      blender.mode = 'trusted-local';
+    }
     expect(second.manifest).toMatchObject({ direction: 'Improve facial detail', builtFrom: { front: 'next-front.png' },
       base: { avatarId: parent.id, sha256: sha(parentBytes) }, refinement: {
         ...refinement, avatarId: parent.id, rootAvatarId: baseAvatarId, iteration: 1, runId: first.queued.body.runId,

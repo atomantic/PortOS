@@ -16,7 +16,7 @@
  * Unexpected errors propagate to the spawn caller.
  */
 
-import { isCastMetaHumanBuildTask } from '../../lib/catalog/catalogMetaHumanBuildContract.js';
+import { CAST_METAHUMAN_BUILD_STALE, isCastMetaHumanBuildTask } from '../../lib/catalog/catalogMetaHumanBuildContract.js';
 import { isAuditTaskType } from '../../lib/auditCatalog.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { isStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
@@ -85,7 +85,9 @@ export async function prepareAgentWorkspace({ agentId, task, inboxEnv, onPrepare
         jiraTicket: null, jiraBranchName: null, explicitWorktree: false });
     } catch (error) {
       const reason = `Cast MetaHuman modeling workspace is unavailable: ${error.message}`;
-      await blockTask(task, reason, 'workspace-invalid');
+      // A canceled/replaced task must not be revived as blocked because its
+      // comparison preflight noticed that the queued binding is now stale.
+      if (error.code !== CAST_METAHUMAN_BUILD_STALE) await blockTask(task, reason, 'workspace-invalid');
       return onPrepared({ outcome: 'blocked', reason });
     }
   }
