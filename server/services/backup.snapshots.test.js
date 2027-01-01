@@ -1673,6 +1673,7 @@ describe('restoreSnapshot subdirFilter guard', () => {
 describe('getState and saveState', () => {
   let tmpRoot;
   let backup;
+  let saveState;
   let writeLog;
 
   beforeEach(async () => {
@@ -1715,6 +1716,7 @@ describe('getState and saveState', () => {
       });
     });
     backup = await import('./backup.js');
+    ({ saveState } = await import('../lib/backup/state.js'));
   });
 
   afterEach(async () => {
@@ -1771,8 +1773,8 @@ describe('getState and saveState', () => {
   });
 
   it('merges a patch into existing state and persists it to disk', async () => {
-    await backup.saveState({ lastRun: '2026-01-01T00:00:00Z', status: 'ok', filesChanged: 7 });
-    const updated = await backup.saveState({ status: 'degraded', error: 'pg dump failed' });
+    await saveState({ lastRun: '2026-01-01T00:00:00Z', status: 'ok', filesChanged: 7 });
+    const updated = await saveState({ status: 'degraded', error: 'pg dump failed' });
 
     // The second patch must not drop the first patch's untouched fields.
     expect(updated).toEqual({
@@ -1789,8 +1791,8 @@ describe('getState and saveState', () => {
 
   it('serializes concurrent saveState calls so neither patch is clobbered', async () => {
     const [first, second] = await Promise.all([
-      backup.saveState({ status: 'running', filesChanged: 10 }),
-      backup.saveState({ status: 'ok', lastSnapshotId: 'snap-2' })
+      saveState({ status: 'running', filesChanged: 10 }),
+      saveState({ status: 'ok', lastSnapshotId: 'snap-2' })
     ]);
 
     // Queue order is call order: the first write sees only its own patch...
@@ -1817,12 +1819,12 @@ describe('getState and saveState', () => {
     // ENOTDIR, so the first saveState rejects mid-queue.
     await writeFile(join(tmpRoot, 'backup'), 'not a directory');
 
-    await expect(backup.saveState({ status: 'running' })).rejects.toThrow();
+    await expect(saveState({ status: 'running' })).rejects.toThrow();
 
     const { rm } = await import('node:fs/promises');
     await rm(join(tmpRoot, 'backup'));
     // The queue tail must still accept work after the rejection.
-    const after = await backup.saveState({ status: 'ok' });
+    const after = await saveState({ status: 'ok' });
     expect(after).toEqual({ ...DEFAULTS, status: 'ok' });
     expect(await readStateFile()).toEqual(after);
   });
