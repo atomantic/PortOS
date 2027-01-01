@@ -63,8 +63,10 @@ describe('take repair pin in the Film shot editor (#25126)', () => {
     renderFilm();
     fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
     const left = screen.getByRole('region', { name: 'Left take' });
-    await waitFor(() => expect(within(left).getByRole('button', { name: 'Use as baseline' })).toBeEnabled());
-    await act(async () => { fireEvent.click(within(left).getByRole('button', { name: 'Use as baseline' })); });
+    fireEvent.click(within(left).getByRole('button', { name: 'More actions for left take' }));
+    const baselineItem = () => within(screen.getByRole('menu', { name: 'More actions for left take' })).getByRole('menuitem', { name: 'Use as baseline' });
+    await waitFor(() => expect(baselineItem()).toBeEnabled());
+    await act(async () => { fireEvent.click(baselineItem()); });
     expect(store.calls.find(([kind]) => kind === 'write')[3]).toMatchObject({
       baseRevision: null, pin: { media: { kind: 'still', id: 'take-2.png', label: 'Take 2' }, version: 'wr-draft-1', request: {} },
     });
