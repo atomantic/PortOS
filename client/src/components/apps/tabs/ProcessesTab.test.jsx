@@ -131,6 +131,14 @@ describe('ProcessesTab', () => {
     readBack(full, 70);
   });
 
+  it('pins the name cell beside the row actions below sm', () => {
+    render(<ProcessesTab appId="app-1" />);
+
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveClass('max-sm:sticky', 'max-sm:left-0');
+    expect(screen.getByRole('rowheader', { name: 'example-api' })).toHaveClass('max-sm:sticky', 'max-sm:left-0');
+    expect(screen.getByText('example-api', { selector: 'th span' })).toHaveClass('max-sm:w-28', 'max-sm:wrap-anywhere');
+  });
+
   it('stops processes for other managed apps immediately', async () => {
     const user = userEvent.setup();
     render(<ProcessesTab appId="app-1" />);

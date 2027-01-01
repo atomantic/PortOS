@@ -26,6 +26,11 @@ const getStatusClasses = (status) => {
   }
 };
 
+// Below sm the Name column stays at the left edge while the table scrolls, so
+// Restart and Stop are never shown without the process they act on. The fill is
+// opaque in every theme; port-opaque-surface cannot be scoped below sm.
+const NAME_CELL_STICKY = 'max-sm:sticky max-sm:left-0 max-sm:z-10 max-sm:bg-[rgb(var(--port-card))]';
+
 // Stop and Start take each other's place when the process changes state.
 function ProcessActions({ proc, busy, onAction, onStop }) {
   const online = proc.status === 'online';
@@ -157,7 +162,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
                 <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400 w-8">
                   <span className="sr-only">Details</span>
                 </th>
-                <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">Name</th>
+                <th scope="col" className={`px-4 py-3 text-left text-sm font-medium text-gray-400 ${NAME_CELL_STICKY}`}>Name</th>
                 <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">Status</th>
                 <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">PID</th>
                 <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">CPU</th>
@@ -182,7 +187,10 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
                         <span className={`inline-block transition-transform ${expandedProcess === proc.name ? 'rotate-90' : ''}`} aria-hidden="true">▶</span>
                       </button>
                     </td>
-                    <th scope="row" className="px-4 py-3 text-left font-medium text-white">{proc.name}</th>
+                    <th scope="row" className={`px-4 py-3 text-left font-medium text-white ${NAME_CELL_STICKY}`}>
+                      {/* A width on the cell is only a hint, and wrapping anywhere would let it shrink to one letter. */}
+                      <span className="max-sm:block max-sm:w-28 max-sm:wrap-anywhere">{proc.name}</span>
+                    </th>
                     <td className="px-4 py-3">
                       {(() => { const sc = getStatusClasses(proc.status); return (
                         <span className={`inline-flex items-center gap-2 px-2 py-1 rounded text-xs ${sc.badge}`}>
