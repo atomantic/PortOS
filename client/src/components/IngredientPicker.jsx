@@ -52,7 +52,8 @@ export default function IngredientPicker({
   const checkboxIdPrefix = useId();
   const [searchInput, setSearchInput] = useState('');
   const [q, setQ] = useState('');
-  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  // Holds the ticked records, not only ids: a new search drops the earlier rows from `items`.
+  const [selected, setSelected] = useState(() => new Map());
   const fetchPage = useCallback(async ({ cursor, signal }) => {
     const offset = cursor || 0;
     const data = await listCatalogIngredients({ type: type || undefined, q: q || undefined, limit: 50, offset, signal, silent: true });
@@ -75,7 +76,7 @@ export default function IngredientPicker({
     if (!open) return;
     setSearchInput('');
     setQ('');
-    setSelectedIds(new Set());
+    setSelected(new Map());
   }, [open]);
 
   // Exclusion set lookup — Set is O(1), array .includes is O(n) per row.
@@ -104,13 +105,15 @@ export default function IngredientPicker({
     return { filtered: [...byName([...leading.values()]), ...byName(visible.filter((it) => !leading.has(it.id)))], leadingCount: leading.size };
   }, [items, excludeSet, preferUniverseId, universeEntries, q, type]);
 
-  const toggleSelected = (id) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
+  const toggleSelected = (it) => {
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (next.has(it.id)) next.delete(it.id); else next.set(it.id, it);
       return next;
     });
   };
+  // A record the parent attaches while the picker is open is no longer a pick.
+  const picked = [...selected.values()].filter((it) => !excludeSet.has(it.id));
 
   const handleSingleSelect = (it) => {
     onSelect?.(it);
@@ -118,7 +121,6 @@ export default function IngredientPicker({
   };
 
   const handleAddSelected = () => {
-    const picked = filtered.filter((it) => selectedIds.has(it.id));
     if (picked.length === 0) return;
     onSelect?.(picked);
     onClose?.();
@@ -193,7 +195,7 @@ export default function IngredientPicker({
             {filtered.map((it, index) => {
               const badge = CATALOG_BADGE_BY_ID[it.type] || 'bg-gray-500/20 text-gray-300 border-gray-500/40';
               const checkboxId = `${checkboxIdPrefix}-${it.id}`;
-              const checked = selectedIds.has(it.id);
+              const checked = selected.has(it.id);
               const rowBase = 'w-full text-left p-3 rounded border bg-port-bg/40 transition-colors';
               const rowClass = multi
                 ? `${rowBase} ${checked ? 'border-port-accent' : 'border-port-border hover:border-gray-500'}`
@@ -207,8 +209,8 @@ export default function IngredientPicker({
                           id={checkboxId}
                           type="checkbox"
                           checked={checked}
-                          disabled={!checked && selectedIds.size >= maxSelected}
-                          onChange={() => toggleSelected(it.id)}
+                          disabled={!checked && picked.length >= maxSelected}
+                          onChange={() => toggleSelected(it)}
                           className="accent-port-accent"
                           aria-label={`Select ${it.name || it.id}`}
                         />
@@ -260,9 +262,27 @@ export default function IngredientPicker({
           onLoadMore={page.loadMore} autoLoad={false} label="Load more ingredients" />}
       </div>
 
+      {multi && picked.length > 0 && (
+        <ul aria-label="Selected ingredients" className="flex flex-wrap gap-2 px-4 py-2 border-t border-port-border max-h-28 overflow-y-auto shrink-0">
+          {picked.map((it) => (
+            <li key={it.id} className="inline-flex items-center gap-1 max-w-full rounded border border-port-border bg-port-bg pl-2 text-xs text-port-text">
+              <span className="truncate">{it.name || '(untitled)'}</span>
+              <button
+                type="button"
+                onClick={() => toggleSelected(it)}
+                aria-label={`Remove ${it.name || it.id}`}
+                className="inline-flex shrink-0 items-center justify-center min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-text-muted hover:text-port-text"
+              >
+                <X size={12} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
       {multi && (
         <div className="p-4 border-t border-port-border flex items-center justify-between shrink-0">
-          <span className="text-xs text-gray-400">{selectedIds.size} selected{Number.isFinite(maxSelected) ? ` of up to ${maxSelected}` : ''}</span>
+          <span className="text-xs text-gray-400">{picked.length} selected{Number.isFinite(maxSelected) ? ` of up to ${maxSelected}` : ''}</span>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -274,7 +294,7 @@ export default function IngredientPicker({
             <button
               type="button"
               onClick={handleAddSelected}
-              disabled={selectedIds.size === 0}
+              disabled={picked.length === 0}
               className="port-btn port-btn-primary gap-2"
             >
               <Plus size={14} aria-hidden="true" />
