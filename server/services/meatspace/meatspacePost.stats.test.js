@@ -691,7 +691,7 @@ describe('progressive cognitive drills', () => {
     expect(progression.levels[0]).toMatchObject({ attempts: 3, samples: 0, incompleteSamples: 3, completion: 0.25 });
   });
 
-  it('keeps fully unanswered timed-out runs visible as excluded attempts', async () => {
+  it('excludes fully unanswered timed-out runs as zero-evidence attempts', async () => {
     const timedOut = {
       date: today,
       tasks: [{
@@ -708,7 +708,7 @@ describe('progressive cognitive drills', () => {
 
     const { progression } = await resolveDrillConfig('stroop', {});
     expect(progression.level).toBe(0);
-    expect(progression.levels[0]).toMatchObject({ attempts: 3, samples: 0, incompleteSamples: 3, completion: 0 });
+    expect(progression.levels[0]).toMatchObject({ attempts: 0, samples: 0, incompleteSamples: 0, completion: 0 });
   });
 
   it('speed-gated cognitive rungs require enough fast exact-rung runs', async () => {

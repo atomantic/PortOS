@@ -3950,4 +3950,86 @@ describe('untimed Train response time isolation via timedSamples', () => {
       mastered: false,
     });
   });
+
+  it('excludes non-lapsed activityEvidence: false sessions, benchmarks, and training entries from getPostProgress while preserving compact legacy records', async () => {
+    const benchmarkMeta = {
+      protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+      protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+      scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+      formId: 'a',
+    };
+    const zeroOnlyHistory = {
+      sessions: [
+        {
+          id: 'empty-bench-1',
+          date: '2026-08-20',
+          startedAt: '2026-08-20T09:00:00.000Z',
+          completedAt: '2026-08-20T09:05:00.000Z',
+          durationMs: 300000,
+          score: 0,
+          activityEvidence: false,
+          benchmark: benchmarkMeta,
+          tasks: [
+            { module: 'mental-math', type: 'multiplication', score: 0, answeredCount: 0, questions: [] },
+            { module: 'cognitive', type: 'stroop', score: 0, answeredCount: 0, questions: [] },
+          ],
+        },
+        {
+          id: 'empty-bench-2',
+          date: day,
+          startedAt: `${day}T09:00:00.000Z`,
+          completedAt: `${day}T09:05:00.000Z`,
+          durationMs: 300000,
+          score: 0,
+          activityEvidence: false,
+          benchmark: benchmarkMeta,
+          tasks: [
+            { module: 'mental-math', type: 'multiplication', score: 0, answeredCount: 0, questions: [] },
+            { module: 'cognitive', type: 'stroop', score: 0, answeredCount: 0, questions: [] },
+          ],
+        },
+      ],
+      training: [
+        {
+          id: 'empty-train-1',
+          date: '2026-08-25',
+          timestamp: '2026-08-25T10:00:00.000Z',
+          module: 'mental-math',
+          drillType: 'multiplication',
+          totalMs: 180000,
+          score: 0,
+          activityEvidence: false,
+        },
+      ],
+    };
+
+    const emptyProgress = await getPostProgress({
+      days: 30,
+      now: `${day}T12:00:00.000Z`,
+      timezone: 'UTC',
+      history: zeroOnlyHistory,
+    });
+    expect(emptyProgress.totals).toEqual({ minutesTrained: 0, sessions: 0, practiceEntries: 0 });
+    expect(emptyProgress.streak).toEqual({ current: 0, longest: 0, lastActiveDate: null, completedToday: false });
+    expect(emptyProgress.series.byDay).toEqual([]);
+    expect(emptyProgress.series.byDomain).toEqual({});
+    expect(emptyProgress.series.byDrill).toEqual({});
+    expect(emptyProgress.series.benchmark.byDay).toEqual([]);
+    expect(emptyProgress.series.benchmark.byDomain).toEqual({});
+    expect(emptyProgress.series.benchmark.trainingExposure).toBeNull();
+
+    // Compact legacy records without activityEvidence remain included.
+    const legacyProgress = await getPostProgress({
+      days: 30,
+      now: `${day}T12:00:00.000Z`,
+      timezone: 'UTC',
+      history: {
+        sessions: [{ id: 'legacy-1', date: day, durationMs: 120000, score: 82 }],
+        training: [{ id: 'legacy-t1', date: '2026-08-29', module: 'morse', drillType: 'morse-copy', totalMs: 60000, score: 75 }],
+      },
+    });
+    expect(legacyProgress.totals).toEqual({ minutesTrained: 3, sessions: 1, practiceEntries: 1 });
+    expect(legacyProgress.streak).toEqual({ current: 2, longest: 2, lastActiveDate: day, completedToday: true });
+    expect(legacyProgress.series.byDay.map((row) => row.date)).toEqual(['2026-08-29', day]);
+  });
 });

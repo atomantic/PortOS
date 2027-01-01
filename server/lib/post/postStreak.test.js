@@ -2,8 +2,11 @@ import { describe, it, expect } from 'vitest';
 import {
   computePostStreaks,
   computeUnifiedStreak,
+  filterPostEvidenceHistory,
+  filterPostEvidenceRecords,
   hasPostActivityOnDay,
   isCausalPostDate,
+  isLapsedPostRecord,
   recordDayKey,
   withDerivedDayKeys,
   ymdShift,
@@ -288,6 +291,36 @@ describe('hasPostActivityOnDay', () => {
       longestStreak: 2,
       lastDate: '2026-07-18',
       todayScore: 0,
+    });
+  });
+});
+
+describe('filterPostEvidenceRecords / filterPostEvidenceHistory / isLapsedPostRecord', () => {
+  it('excludes non-lapsed activityEvidence: false and lapsed records while keeping real and compact legacy records', () => {
+    const validSession = { id: 'valid-s', date: '2026-07-18', activityEvidence: true, score: 88 };
+    const zeroEvidenceSession = { id: 'empty-s', date: '2026-07-18', activityEvidence: false, score: 0 };
+    const lapsedSession = { id: 'lapsed-s', date: '2026-07-18', status: 'lapsed', score: 0 };
+    const legacySession = { id: 'legacy-s', date: '2026-07-17', score: 75 };
+
+    const validTraining = { id: 'valid-t', date: '2026-07-18', activityEvidence: true, drillType: 'multiplication' };
+    const zeroEvidenceTraining = { id: 'empty-t', date: '2026-07-18', activityEvidence: false, drillType: 'stroop' };
+    const lapsedTraining = { id: 'lapsed-t', date: '2026-07-18', status: 'lapsed', drillType: 'stroop' };
+    const legacyTraining = { id: 'legacy-t', date: '2026-07-17', drillType: 'morse-copy' };
+
+    expect(isLapsedPostRecord(lapsedSession)).toBe(true);
+    expect(isLapsedPostRecord(zeroEvidenceSession)).toBe(false);
+    expect(isLapsedPostRecord(validSession)).toBe(false);
+
+    expect(filterPostEvidenceRecords([validSession, zeroEvidenceSession, lapsedSession, legacySession])).toEqual([
+      validSession,
+      legacySession,
+    ]);
+    expect(filterPostEvidenceHistory({
+      sessions: [validSession, zeroEvidenceSession, lapsedSession, legacySession],
+      training: [validTraining, zeroEvidenceTraining, lapsedTraining, legacyTraining],
+    })).toEqual({
+      sessions: [validSession, legacySession],
+      training: [validTraining, legacyTraining],
     });
   });
 });
