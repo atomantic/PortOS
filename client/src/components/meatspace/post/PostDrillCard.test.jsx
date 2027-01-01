@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { ProgressiveBadge } from './PostDrillCard';
+import { resolveCognitiveProgression } from '../../../../../server/lib/post/postProgression.js';
+import { resolveMultiplicationLevel } from '../../../../../server/lib/post/postMultiplicationLadder.js';
 
 const BASE_INFO = {
   type: 'powers',
@@ -144,5 +146,31 @@ describe('ProgressiveBadge', () => {
     );
     expect(screen.queryByText(/timed Test/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Untimed Train runs/)).not.toBeInTheDocument();
+  });
+
+  it('suppresses timed-Test unlock instructions during active accuracy-only recovery (real resolver output)', () => {
+    const recoveryInfo = resolveCognitiveProgression(
+      'stroop',
+      {
+        0: { samples: 3, timedSamples: 0, accuracy: 1, avgResponseMs: 0 },
+        1: { samples: 3, timedSamples: 3, accuracy: 0.2, avgResponseMs: 6000 },
+      },
+      1
+    );
+    render(<ProgressiveBadge info={recoveryInfo} speedGated managedLabel="Stroop Settings" />);
+    expect(screen.getByText('Soft recovery')).toBeInTheDocument();
+    expect(screen.queryByText(/timed Test/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Untimed Train runs do not count/)).not.toBeInTheDocument();
+  });
+
+  it('explains missing valid response timing without a bare dash or fabricated count when timedSamples >= minSamples and avgResponseMs === 0', () => {
+    const missingTimingInfo = resolveMultiplicationLevel({
+      0: { samples: 12, timedSamples: 12, accuracy: 1, avgResponseMs: 0 },
+    });
+    render(<ProgressiveBadge info={missingTimingInfo} speedGated managedLabel="Max Digits" />);
+    expect(screen.getByText(/No response timing recorded \(≤4\.4s target\)/)).toBeInTheDocument();
+    expect(screen.getByText(/missing valid response timing — run timed Test mode/)).toBeInTheDocument();
+    expect(screen.queryByText(/—\/4\.4s speed/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/0\/12 timed Test/)).not.toBeInTheDocument();
   });
 });

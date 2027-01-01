@@ -3818,4 +3818,76 @@ describe('untimed Train response time isolation via timedSamples', () => {
       });
     }
   });
+
+  it('excludes timed-mode math answers with missing or zero responseMs from timedSamples and avgResponseMs', async () => {
+    const missingTimingMulQuestions = Array.from({ length: 12 }, () => ({
+      prompt: '6 x 7',
+      answered: 42,
+      correct: true,
+    }));
+    const missingTimingPowersQuestions = Array.from({ length: 12 }, () => ({
+      prompt: '2^3',
+      answered: 8,
+      correct: true,
+      responseMs: 0,
+    }));
+    const history = {
+      sessions: [{
+        date: day,
+        startedAt: `${day}T10:00:00.000Z`,
+        completedAt: `${day}T10:05:00.000Z`,
+        durationMs: 60000,
+        score: 100,
+        tasks: [
+          {
+            module: 'mental-math',
+            type: 'multiplication',
+            config: { level: 0 },
+            score: 100,
+            questions: missingTimingMulQuestions,
+          },
+          {
+            module: 'mental-math',
+            type: 'powers',
+            config: { level: 0 },
+            score: 100,
+            questions: missingTimingPowersQuestions,
+          },
+        ],
+      }],
+      training: [],
+    };
+
+    const { stats: mulStats } = await getMultiplicationLevelStats(30, history, opts);
+    expect(mulStats[0]).toMatchObject({
+      samples: 12,
+      timedSamples: 0,
+      accuracy: 1,
+      avgResponseMs: 0,
+    });
+    const mulProg = await getMultiplicationProgress(history, opts);
+    expect(mulProg.level).toBe(0);
+    expect(mulProg.levels[0]).toMatchObject({
+      samples: 12,
+      timedSamples: 0,
+      avgResponseMs: 0,
+      mastered: false,
+    });
+
+    const { stats: powersStats } = await getPowersLevelStats(30, history, opts);
+    expect(powersStats[0]).toMatchObject({
+      samples: 12,
+      timedSamples: 0,
+      accuracy: 1,
+      avgResponseMs: 0,
+    });
+    const powersProg = await getPowersProgress(history, opts);
+    expect(powersProg.level).toBe(0);
+    expect(powersProg.levels[0]).toMatchObject({
+      samples: 12,
+      timedSamples: 0,
+      avgResponseMs: 0,
+      mastered: false,
+    });
+  });
 });

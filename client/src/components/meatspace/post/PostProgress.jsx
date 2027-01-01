@@ -10,6 +10,7 @@ import useChartColors from '../../../hooks/useChartColors.js';
 import { formatDurationMin } from '../../../lib/formatters';
 import { DRILL_LABELS, DRILL_TO_DOMAIN, domainLabel } from './constants';
 import { describeRecovery } from './postRecovery';
+import { describeTimingGate } from './postTimingGate';
 import { streakGlyph } from '../../../lib/streakGlyph.js';
 import ListLoadError from '../../ui/ListLoadError';
 import StatCard from '../../ui/StatCard';
@@ -540,10 +541,7 @@ function LadderGroupCard({ title, ladders }) {
           const targetAccuracy = info.thresholds?.targetAccuracy ?? 0;
           const minSamples = info.thresholds?.minSamples ?? 0;
           const sampleUnitLabel = info.sampleUnit === 'questions' ? 'answered questions' : 'exact-rung runs';
-          const timedSamples = Number.isFinite(current.timedSamples)
-            ? current.timedSamples
-            : (current.avgResponseMs > 0 ? (current.samples || 0) : 0);
-          const needsTimedSamples = current.targetMs != null && minSamples > 0 && timedSamples < minSamples;
+          const timingGate = describeTimingGate(info);
           const label = info.label || info.description || '';
           const recovery = describeRecovery(info);
           const action = info.decision?.action || (info.currentMastered ? 'mastered' : 'hold');
@@ -578,24 +576,13 @@ function LadderGroupCard({ title, ladders }) {
                   <span>{Math.round((current.completion || 0) * 100)}% avg completion (≥{Math.round(info.thresholds.minCompletion * 100)}% qualifies)</span>
                 )}
                 {current.incompleteSamples > 0 && <span>{current.incompleteSamples} incomplete excluded</span>}
-                {current.targetMs != null && (
-                  current.avgResponseMs > 0 ? (
-                    <>
-                      <span>{(current.avgResponseMs / 1000).toFixed(1)}s / ≤{(current.targetMs / 1000).toFixed(1)}s</span>
-                      {needsTimedSamples && <span>{timedSamples}/{minSamples} timed Test</span>}
-                    </>
-                  ) : (
-                    <span>
-                      {needsTimedSamples
-                        ? `${timedSamples}/${minSamples} timed Test (≤${(current.targetMs / 1000).toFixed(1)}s target)`
-                        : `— / ≤${(current.targetMs / 1000).toFixed(1)}s`}
-                    </span>
-                  )
-                )}
+                {timingGate?.progressParts.map(part => (
+                  <span key={part}>{part}</span>
+                ))}
               </div>
-              {needsTimedSamples && (
+              {timingGate?.progressNote && (
                 <p className="mt-1.5 text-xs text-port-text-muted">
-                  Timed Test mode is needed to unlock the speed check (untimed Train runs do not count).
+                  {timingGate.progressNote}
                 </p>
               )}
               {recovery && (

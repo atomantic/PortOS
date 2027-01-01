@@ -1111,11 +1111,11 @@ export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.
         bucket.correct += 1;
         taskCorrect += 1;
       }
-      if (isTimed) {
+      if (isTimed && typeof q.responseMs === 'number' && Number.isFinite(q.responseMs) && q.responseMs > 0) {
         bucket.timedSamples += 1;
         // Clamp so one walked-away answer can't inflate avgResponseMs and block
         // mastery (mirrors scoreDrill's per-question clamp).
-        bucket.totalResponseMs += Math.min(Math.max(0, q.responseMs || 0), MASTERY_DEFAULTS.responseMsCap);
+        bucket.totalResponseMs += Math.min(q.responseMs, MASTERY_DEFAULTS.responseMsCap);
       }
     }
     if (taskSamples > 0) {
@@ -1167,10 +1167,10 @@ export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.w
       const bucket = byLevel[sampleLevel] || (byLevel[sampleLevel] = { samples: 0, timedSamples: 0, correct: 0, totalResponseMs: 0, runs: [] });
       bucket.samples += 1;
       if (question.correct) bucket.correct += 1;
-      if (isTimed) {
+      if (isTimed && typeof question.responseMs === 'number' && Number.isFinite(question.responseMs) && question.responseMs > 0) {
         bucket.timedSamples += 1;
         bucket.totalResponseMs += Math.min(
-          Math.max(0, question.responseMs || 0),
+          question.responseMs,
           POWERS_MASTERY_DEFAULTS.responseMsCap
         );
       }

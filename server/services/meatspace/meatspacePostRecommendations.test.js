@@ -516,6 +516,31 @@ describe('stalledProgressions', () => {
     });
   });
 
+  it('classifies timedSamples >= minSamples with avgResponseMs === 0 as timed_samples without fabricating a missing count', () => {
+    const historicalMul = {
+      level: 0,
+      atHardest: false,
+      currentMastered: false,
+      thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+      levels: [
+        { level: 0, label: '1×1-digit', samples: 12, timedSamples: 12, accuracy: 1, avgResponseMs: 0, targetMs: 4400, mastered: false },
+        { level: 1, label: '1×2-digit', samples: 0, timedSamples: 0, mastered: false },
+      ],
+    };
+    const out = stalledProgressions(historicalMul, null, {}, {});
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({
+      drillType: 'multiplication',
+      remainingSamples: 0,
+      remainingTimedSamples: 0,
+      blockingGates: ['timed_samples'],
+      targetMs: 4400,
+    });
+    const detail = formatStalledProgressionDetail(out[0]);
+    expect(detail).toBe('Complete timed Test answered questions to unlock the speed check and reach 1×2-digit');
+    expect(detail).not.toMatch(/\b\d+\s+timed Test/);
+  });
+
   it('derives blockingGates cleanly for minimal fixtures omitting sampleUnit, accuracy, targetMs, and decision', () => {
     const minimal = {
       level: 0,

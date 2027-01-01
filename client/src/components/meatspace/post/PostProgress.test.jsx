@@ -282,6 +282,42 @@ describe('PostProgress', () => {
     expect(screen.getAllByText(/Timed Test mode is needed to unlock the speed check/)).toHaveLength(2);
   });
 
+  it('suppresses timed-Test note during active recovery and explains missing valid response timing in LadderGroupCard', async () => {
+    const { resolveCognitiveProgression } = await import('../../../../../server/lib/post/postProgression.js');
+    const { resolveMultiplicationLevel } = await import('../../../../../server/lib/post/postMultiplicationLadder.js');
+    const recoveryStroop = resolveCognitiveProgression(
+      'stroop',
+      {
+        0: { samples: 3, timedSamples: 0, accuracy: 1, avgResponseMs: 0 },
+        1: { samples: 3, timedSamples: 3, accuracy: 0.2, avgResponseMs: 6000 },
+      },
+      1
+    );
+    const missingTimingMul = resolveMultiplicationLevel({
+      0: { samples: 12, timedSamples: 12, accuracy: 1, avgResponseMs: 0 },
+    });
+
+    getPostProgress.mockResolvedValue({
+      ...PROGRESS,
+      mastery: {
+        ...PROGRESS.mastery,
+        multiplication: missingTimingMul,
+        powers: null,
+        cognitive: {
+          stroop: recoveryStroop,
+        },
+      },
+    });
+    renderProgress();
+    await waitFor(() => expect(screen.getByText('Soft recovery')).toBeInTheDocument());
+    expect(screen.queryByText(/0\/3 timed Test/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Timed Test mode is needed to unlock the speed check/)).not.toBeInTheDocument();
+    expect(screen.getByText('No response timing recorded (≤4.4s target)')).toBeInTheDocument();
+    expect(screen.getByText(/missing valid response timing — run timed Test mode/)).toBeInTheDocument();
+    expect(screen.queryByText('— / ≤4.4s')).not.toBeInTheDocument();
+    expect(screen.queryByText(/0\/12 timed Test/)).not.toBeInTheDocument();
+  });
+
   it('offers a per-domain trend selector', async () => {
     renderProgress();
     await waitFor(() => expect(screen.getByText('Trend focus:')).toBeInTheDocument());
