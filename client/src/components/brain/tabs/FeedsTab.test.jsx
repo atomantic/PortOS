@@ -19,6 +19,7 @@ vi.mock('../../../services/socket', async () => {
   return { default: new EventEmitter() };
 });
 import socket from '../../../services/socket';
+import { MemoryRouter } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiMessages.js', () => api);
 vi.mock('../../ui/Toast', () => ({ default: toast }));
@@ -213,7 +214,7 @@ it('configures a feed watch, previews without saving and updates its status afte
   };
   watchApi.previewSourceWatch.mockResolvedValue({ baseline: [], matches: [{ key: 'match', text: 'Release v2.1' }], matchCount: 1 });
   watchApi.saveSourceWatch.mockResolvedValue(watch);
-  render(<FeedsTab />);
+  render(<FeedsTab />, { wrapper: MemoryRouter });
 
   fireEvent.click(await screen.findByRole('button', { name: 'Watch for changes for Example Feed' }));
   fireEvent.change(await screen.findByLabelText('Include keywords'), { target: { value: 'v2.' } });

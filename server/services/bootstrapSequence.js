@@ -68,7 +68,10 @@ export const gateStepsForSmokeBoot = (steps, phase, smokeBoot) => {
  * Pre-route boot ordering (`bootstrapServices`).
  *
  * Load-bearing points, in order:
- *   1. `applyDataMigrations` runs FIRST and is awaited — the toolkit reads
+ *   0. `awaitDatabase` runs before everything and is awaited. Later steps, CoS
+ *      init and the post-route recovery steps read PostgreSQL once and are not
+ *      retried, so a boot that outruns the database would leave them undone.
+ *   1. `applyDataMigrations` runs next and is awaited — the toolkit reads
  *      stage-config.json / providers.json, so a pull-and-restart that skipped
  *      `npm run migrations` must still land new prompt stages before then.
  *   2. `loadUsage` runs after file migrations so it sees the normalized
@@ -88,6 +91,7 @@ export const gateStepsForSmokeBoot = (steps, phase, smokeBoot) => {
  * Returns `{ aiToolkit, spawnerReady }`.
  */
 export const runPreRouteSequence = async ({
+  awaitDatabase,
   applyDataMigrations,
   loadUsage,
   verifyCollections,
@@ -100,6 +104,8 @@ export const runPreRouteSequence = async ({
   initTaskLearning,
   startSpawner
 }) => {
+  // Not best-effort: nothing below may run without the database.
+  await awaitDatabase();
   await bestEffort(applyDataMigrations(), logFailureWithStack('Migration run failed at startup'));
   await bestEffort(loadUsage(), logFailureWithStack('Usage load failed at startup'));
   await bestEffort(verifyCollections(), logFailureWithStack('Collection version check failed at startup'));
@@ -150,35 +156,21 @@ export const armCommissionScheduler = ({
 };
 
 /**
- * PostgreSQL health gate. An EXISTING install can be reachable but lag the
- * current schema, so a connected-but-incomplete DB gets one `ensureSchema()`
- * upgrade + re-probe BEFORE we declare it unbootable. Both the memory schema and
- * the creative-catalog schema are required — the catalog has no file-backed
- * equivalent.
- *
- * When the DB is unreachable (health.connected === false), retry with capped
- * exponential backoff (1 s → 2 s → 4 s … capped at 10 s) for up to 120 s before
- * giving up. This handles transient DB delays on host reboot or slow Postgres
- * startup. The schema-missing path (connected but incomplete schema) still fails
- * immediately — that is a setup error, not a transient one.
- *
- * `escapeHatch` (MEMORY_BACKEND=file / NODE_ENV=test, dev+test only) downgrades
- * the fail-fast to a warning and skips retry. `onUnbootable` defaults to exiting
- * the process; it is injected so the gate can be exercised without killing the
- * test runner. `sleep`, `now`, and `retryWindowMs` are injected for testing.
+ * Probe PostgreSQL and, while it is unreachable, retry with capped exponential
+ * backoff (1 s → 2 s → 4 s … capped at 10 s) for up to `retryWindowMs`. This
+ * handles transient DB delays on host reboot or slow Postgres startup. Only
+ * connectivity is retried; returns the last health result. `escapeHatch`
+ * probes once. `sleep`, `now`, and `retryWindowMs` are injected for testing.
  */
-export const gateOnDatabase = async ({
+export const waitForDatabase = async ({
   checkHealth,
-  ensureSchema,
   escapeHatch,
-  onUnbootable = () => process.exit(1),
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = () => Date.now(),
   retryWindowMs = 120000
 }) => {
   let health = await checkHealth();
 
-  // Retry if unreachable. Keep schema-missing path fail-fast (it's a setup error).
   if (!health.connected && !escapeHatch) {
     const deadline = now() + retryWindowMs;
     let delayMs = 1000;
@@ -193,6 +185,56 @@ export const gateOnDatabase = async ({
       attempt += 1;
     }
   }
+  return health;
+};
+
+const logUnbootableDatabase = (health) => {
+  const reason = health.connected ? 'required schema missing' : `unreachable (${health.error || 'connection failed'})`;
+  console.error(`❌ PostgreSQL is required but ${reason} — refusing to start.`);
+  console.error('   Set up the database with: npm run setup:db');
+  console.error('   Dev/test only: set PGMODE=file in .env to boot without PostgreSQL (unsupported for production).');
+};
+
+/**
+ * The first pre-route step: hold boot until PostgreSQL connects, or refuse to
+ * start when the retry window ends. The schema is not checked here; that is
+ * `gateOnDatabase`'s job, after the file migrations. `escapeHatch` skips the
+ * probe entirely (the gate still probes and warns).
+ */
+export const requireDatabaseConnection = async ({ escapeHatch, onUnbootable = () => process.exit(1), ...wait }) => {
+  if (escapeHatch) return;
+  const health = await waitForDatabase(wait);
+  if (health.connected) return;
+  logUnbootableDatabase(health);
+  await onUnbootable();
+};
+
+/**
+ * PostgreSQL health gate. An EXISTING install can be reachable but lag the
+ * current schema, so a connected-but-incomplete DB gets one `ensureSchema()`
+ * upgrade + re-probe BEFORE we declare it unbootable. Both the memory schema and
+ * the creative-catalog schema are required — the catalog has no file-backed
+ * equivalent.
+ *
+ * An unreachable DB is retried by `waitForDatabase`. The schema-missing path
+ * (connected but incomplete schema) still fails immediately — that is a setup
+ * error, not a transient one.
+ *
+ * `escapeHatch` (MEMORY_BACKEND=file / NODE_ENV=test, dev+test only) downgrades
+ * the fail-fast to a warning and skips retry. `onUnbootable` defaults to exiting
+ * the process; it is injected so the gate can be exercised without killing the
+ * test runner. `sleep`, `now`, and `retryWindowMs` are passed to the retry loop.
+ */
+export const gateOnDatabase = async ({
+  checkHealth,
+  ensureSchema,
+  escapeHatch,
+  onUnbootable = () => process.exit(1),
+  sleep,
+  now,
+  retryWindowMs
+}) => {
+  let health = await waitForDatabase({ checkHealth, escapeHatch, sleep, now, retryWindowMs });
 
   // If connected, try to upgrade an incomplete schema.
   if (health.connected && (!health.hasSchema || !health.hasCatalogSchema)) {
@@ -209,10 +251,7 @@ export const gateOnDatabase = async ({
 
   const dbReady = Boolean(health.connected && health.hasSchema && health.hasCatalogSchema);
   if (!escapeHatch && !dbReady) {
-    const reason = health.connected ? 'required schema missing' : `unreachable (${health.error || 'connection failed'})`;
-    console.error(`❌ PostgreSQL is required but ${reason} — refusing to start.`);
-    console.error('   Set up the database with: npm run setup:db');
-    console.error('   Dev/test only: set PGMODE=file in .env to boot without PostgreSQL (unsupported for production).');
+    logUnbootableDatabase(health);
     onUnbootable();
   } else if (escapeHatch && !dbReady) {
     console.warn(`⚠️  PostgreSQL unavailable (${health.error || 'no schema'}) — booting via escape hatch; catalog/DB features are disabled.`);
@@ -344,6 +383,10 @@ export const runDatabasePhase = async ({ gate, migrate, warmStores, reconcilePro
 
 /**
  * Post-route boot ordering (`runBootSequence`), ending in `startListening()`.
+ *
+ * PostgreSQL has already connected (the pre-route `awaitDatabase` step), so the
+ * background services and recovery steps here may read it. The database phase
+ * still owns the schema and migrations.
  *
  * Load-bearing points, in order:
  *   1. `startBackgroundServices` first and NOT awaited — every scheduler in it
