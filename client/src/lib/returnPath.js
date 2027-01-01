@@ -17,10 +17,12 @@ export function readReturnPath(search) {
   return normalizeReturnPath(new URLSearchParams(search).get('returnTo'));
 }
 
-/** Builds a same-origin `/post/launcher` link with `start`, `from`, and a validated `returnTo`. */
-export function buildPostLauncherLink({ from, returnTo, start = 'one' } = {}) {
+/** Builds a same-origin `/post/launcher` link with `start`, `mode`, `drill`, `from`, and a validated `returnTo`. */
+export function buildPostLauncherLink({ from, returnTo, start = 'one', mode, drill } = {}) {
   const params = new URLSearchParams();
   if (start) params.set('start', start);
+  if (mode === 'train' || mode === 'test') params.set('mode', mode);
+  if (typeof drill === 'string' && drill.trim()) params.set('drill', drill.trim());
   if (from) params.set('from', from);
   const safeReturnTo = normalizeReturnPath(returnTo);
   if (safeReturnTo) params.set('returnTo', safeReturnTo);

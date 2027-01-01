@@ -82,6 +82,14 @@ const isOneDrillRun = (search) => new URLSearchParams(search).get('start') === '
 // `?start=benchmark` launches the next alternating fixed benchmark form once;
 // the launcher consumes and clears the param before starting so reload/Back never restarts it.
 const isBenchmarkRun = (search) => new URLSearchParams(search).get('start') === 'benchmark';
+// `?mode=train&drill=<type>` launches one untimed drill once; the launcher consumes
+// and clears `drill` before starting so reload/Back never restarts it.
+function readStartTrainingDrill(search) {
+  const params = new URLSearchParams(search);
+  if (params.get('mode') !== 'train') return null;
+  const drill = params.get('drill')?.trim();
+  return drill || null;
+}
 // Optional fixed benchmark recommendations are deliberate opt-ins and must never
 // be launched automatically by routine continuation.
 const isOptionalBenchmarkRec = (rec) => rec?.kind === 'benchmark-due' || rec?.id === 'benchmark:foundation';
@@ -759,6 +767,13 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
               onBenchmarkStartConsumed={() => {
                 const params = new URLSearchParams(location.search);
                 params.delete('start');
+                const rest = params.toString();
+                navigate(`${location.pathname}${rest ? `?${rest}` : ''}`, { replace: true });
+              }}
+              startDrill={readStartTrainingDrill(location.search)}
+              onDrillStartConsumed={() => {
+                const params = new URLSearchParams(location.search);
+                params.delete('drill');
                 const rest = params.toString();
                 navigate(`${location.pathname}${rest ? `?${rest}` : ''}`, { replace: true });
               }}

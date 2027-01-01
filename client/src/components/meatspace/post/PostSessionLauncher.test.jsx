@@ -2261,3 +2261,135 @@ describe('learn-due direct launcher routing', () => {
     expect(disabledTopic.enabledLearnDrills).toEqual([]);
   });
 });
+
+describe('PostSessionLauncher untimed launch actions and URL mode', () => {
+  const launcherConfig = {
+    mentalMath: {
+      enabled: true,
+      drillTypes: {
+        multiplication: { enabled: true, count: 10, timeLimitSec: 120 },
+        'applied-numeracy': { enabled: true, count: 6, timeLimitSec: 120 },
+      },
+    },
+    llmDrills: { enabled: false, drillTypes: {} },
+    cognitive: {
+      enabled: true,
+      drillTypes: { stroop: { enabled: true, count: 20 } },
+    },
+  };
+
+  it('initializes mode from ?mode=train and defaults to test otherwise', async () => {
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/post/launcher?mode=train']}>
+        <PostSessionLauncher
+          config={launcherConfig}
+          recentSessions={[]}
+          stats={null}
+          statsWeek={null}
+          onStart={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+
+    expect(screen.getByRole('button', { name: 'Train' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Test' })).toHaveAttribute('aria-pressed', 'false');
+    unmount();
+
+    render(
+      <MemoryRouter initialEntries={['/post/launcher']}>
+        <PostSessionLauncher
+          config={launcherConfig}
+          recentSessions={[]}
+          stats={null}
+          statsWeek={null}
+          onStart={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+
+    expect(screen.getByRole('button', { name: 'Test' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Train' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('launches a single untimed drill from the sidebar Train button and preserves the activeRun overwrite guard', async () => {
+    const onStart = vi.fn();
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/post/launcher']}>
+        <PostSessionLauncher
+          config={launcherConfig}
+          recentSessions={[]}
+          stats={null}
+          statsWeek={null}
+          onStart={onStart}
+        />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+
+    // Even when Test mode is selected, clicking a sidebar Train button launches with training: true.
+    fireEvent.click(screen.getByRole('button', { name: 'Train Applied Numeracy untimed' }));
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onStart.mock.calls[0][0]).toMatchObject({
+      training: true,
+      drills: [expect.objectContaining({ type: 'applied-numeracy' })],
+    });
+    expect(screen.getByRole('button', { name: 'Test' })).toHaveAttribute('aria-pressed', 'true');
+
+    // When an activeRun exists, clicking sidebar Train opens the overwrite confirmation banner instead of starting immediately.
+    onStart.mockClear();
+    rerender(
+      <MemoryRouter initialEntries={['/post/launcher']}>
+        <PostSessionLauncher
+          config={launcherConfig}
+          recentSessions={[]}
+          stats={null}
+          statsWeek={null}
+          activeRun={{ state: 'between-drills', completedCount: 1, totalCount: 2, runType: 'Scored' }}
+          onStart={onStart}
+        />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+
+    fireEvent.click(screen.getByRole('button', { name: 'Train Stroop untimed' }));
+    expect(onStart).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/replace your saved Scored run/i);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onStart.mock.calls[0][0]).toMatchObject({
+      training: true,
+      drills: [expect.objectContaining({ type: 'stroop' })],
+    });
+    expect(onStart.mock.calls[0][1]).toEqual({ confirmedOverwrite: true });
+  });
+
+  it('auto-starts a requested untimed drill once and calls onDrillStartConsumed', async () => {
+    const onStart = vi.fn();
+    const onDrillStartConsumed = vi.fn();
+
+    render(
+      <MemoryRouter initialEntries={['/post/launcher?mode=train&drill=applied-numeracy']}>
+        <PostSessionLauncher
+          config={launcherConfig}
+          recentSessions={[]}
+          stats={null}
+          statsWeek={null}
+          startDrill="applied-numeracy"
+          onDrillStartConsumed={onDrillStartConsumed}
+          onStart={onStart}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(onDrillStartConsumed).toHaveBeenCalledTimes(1);
+    expect(onStart.mock.calls[0][0]).toMatchObject({
+      training: true,
+      drills: [expect.objectContaining({ type: 'applied-numeracy' })],
+    });
+  });
+});

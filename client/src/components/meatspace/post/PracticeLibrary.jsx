@@ -6,6 +6,7 @@ import Pill from '../../ui/Pill';
 import { filterPracticeGroups, otherPostSections, PRACTICE_ENTRIES, TAG_LABELS } from './practiceCatalog';
 import { postIcon } from './postIcons';
 import { composedSessionDrillTypes } from './constants';
+import { buildPostLauncherLink } from '../../../lib/returnPath.js';
 import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 
 // The rest of POST, minus this page — rendered as a quick-links row so the
@@ -18,13 +19,18 @@ const TAG_TONE = { session: 'muted', standalone: 'accent', ai: 'warning', refere
 // entry once at module load), so a keystroke re-renders only the cards whose
 // membership actually changed rather than all ~55.
 const EntryCard = memo(function EntryCard({ entry, inPlan }) {
+  const target = entry.to || (
+    entry.drillType
+      ? buildPostLauncherLink({ start: null, mode: 'train', drill: entry.drillType, returnTo: '/post/explore' })
+      : null
+  );
   const body = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <span className="text-sm font-medium text-white">{entry.label}</span>
-        {entry.to && <ArrowRight size={14} className="mt-0.5 shrink-0 text-gray-600 group-hover:text-port-accent" />}
+        <span className="text-sm font-medium text-port-text">{entry.label}</span>
+        {target && <ArrowRight size={14} className="mt-0.5 shrink-0 text-port-text-muted group-hover:text-port-accent" />}
       </div>
-      {entry.description && <p className="mt-1 text-xs text-gray-400">{entry.description}</p>}
+      {entry.description && <p className="mt-1 text-xs text-port-text-muted">{entry.description}</p>}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {entry.tags.map(tag => (
           <Pill key={tag} tone={TAG_TONE[tag] || 'context'} size="xs">{TAG_LABELS[tag] || tag}</Pill>
@@ -34,11 +40,9 @@ const EntryCard = memo(function EntryCard({ entry, inPlan }) {
     </>
   );
   const shell = 'block text-left bg-port-bg border border-port-border rounded-lg p-3 min-w-0';
-  // Session-only drills have no standalone surface to open — they run inside a
-  // composed session — so they render as a plain card, not a dead link.
-  if (!entry.to) return <div className={shell}>{body}</div>;
+  if (!target) return <div className={shell}>{body}</div>;
   return (
-    <Link to={entry.to} className={`${shell} group hover:border-port-accent/60 transition-colors`}>
+    <Link to={target} className={`${shell} group hover:border-port-accent/60 transition-colors`}>
       {body}
     </Link>
   );

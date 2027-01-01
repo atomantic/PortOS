@@ -38,6 +38,17 @@ describe('buildPostLauncherLink', () => {
   it('supports omitting optional parameters', () => {
     expect(buildPostLauncherLink({ start: '' })).toBe('/post/launcher');
   });
+
+  it('supports optional mode and drill parameters while preserving start=one default', () => {
+    expect(buildPostLauncherLink({ mode: 'train', returnTo: '/post/explore' }))
+      .toBe('/post/launcher?start=one&mode=train&returnTo=%2Fpost%2Fexplore');
+    expect(buildPostLauncherLink({ start: null, mode: 'train', drill: 'applied-numeracy', returnTo: '/post/explore' }))
+      .toBe('/post/launcher?mode=train&drill=applied-numeracy&returnTo=%2Fpost%2Fexplore');
+    expect(buildPostLauncherLink({ start: null, mode: 'test' }))
+      .toBe('/post/launcher?mode=test');
+    expect(buildPostLauncherLink({ start: null, mode: 'invalid', drill: '   ' }))
+      .toBe('/post/launcher');
+  });
 });
 
 describe('appendPostReturnPath', () => {

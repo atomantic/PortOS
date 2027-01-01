@@ -835,4 +835,74 @@ describe('PostTab one-tap drill', () => {
     await answer('54');
     expect(api.reportPostFunnelStep.mock.calls).toEqual([['started']]);
   });
+
+  it('starts an untimed drill once for ?mode=train&drill=applied-numeracy, clears drill from URL, logs training, and returns to /post/explore', async () => {
+    api.generatePostDrill.mockResolvedValueOnce({
+      type: 'applied-numeracy',
+      config: { count: 1 },
+      questions: [{ prompt: '10% of 200', expected: 20 }],
+      trials: [],
+    });
+
+    await open('/post/launcher?mode=train&drill=applied-numeracy&returnTo=%2Fpost%2Fexplore');
+    await waitFor(() => expect(loc()).toBe('/post/session/run?returnTo=%2Fpost%2Fexplore'));
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('applied-numeracy');
+    expect(screen.getByText(/Applied Numeracy — Training/)).toBeInTheDocument();
+
+    // Going Back lands on /post/launcher?mode=train&returnTo=... (drill cleared) and does not restart the drill.
+    fireEvent.click(screen.getByRole('button', { name: 'browser back' }));
+    await settle();
+    expect(loc()).toBe('/post/launcher?mode=train&returnTo=%2Fpost%2Fexplore');
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Train' })).toHaveAttribute('aria-pressed', 'true');
+
+    // Resume, answer in untimed training mode, log training, and return to /post/explore.
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run?returnTo=%2Fpost%2Fexplore'));
+    fireEvent.change(screen.getByLabelText('Your numeric answer'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(api.submitTrainingRun).toHaveBeenCalledTimes(1));
+    expect(api.submitPostSession).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(loc()).toBe('/post/explore'));
+  });
+
+  it('guards ?mode=train&drill=<type> with overwrite confirmation when an active run exists and clears drill on confirm or cancel', async () => {
+    localStorage.setItem('post.activeRun', JSON.stringify({
+      runId: 'active-run-train-guard',
+      state: 'between-drills',
+      drills: [
+        { type: 'multiplication', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+        { type: 'powers', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+      ],
+      currentDrillIndex: 0,
+      drillResults: [{ type: 'multiplication', domain: 'mental-math', score: 90, accuracy: 1 }],
+      isTraining: false,
+      benchmark: null,
+      runStartedAt: new Date().toISOString(),
+    }));
+
+    const { unmount } = await open('/post/launcher?mode=train&drill=applied-numeracy&returnTo=%2Fpost%2Fexplore');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/replace your saved Scored run/i);
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+
+    // Cancelling clears `drill` while preserving `mode=train` and `returnTo`.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(loc()).toBe('/post/launcher?mode=train&returnTo=%2Fpost%2Fexplore'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+    unmount();
+
+    // Confirming overwrite replaces the active run with the requested untimed drill.
+    await open('/post/launcher?mode=train&drill=applied-numeracy&returnTo=%2Fpost%2Fexplore');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/replace your saved Scored run/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run?returnTo=%2Fpost%2Fexplore'));
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('applied-numeracy');
+  });
 });

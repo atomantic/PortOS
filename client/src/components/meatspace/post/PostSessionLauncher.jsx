@@ -5,7 +5,10 @@ import { getPostReviewReps, getPostBenchmarkProtocol, updatePostConfig } from '.
 import ListLoadError from '../../ui/ListLoadError';
 import { SkeletonCard, SkeletonRegion } from '../../ui/Skeleton';
 import toast from '../../ui/Toast';
-import { DOMAINS, DRILL_TO_DOMAIN, EXECUTIVE_CONTROL_TYPES } from './constants';
+import {
+  DOMAINS, DRILL_TO_DOMAIN, EXECUTIVE_CONTROL_TYPES,
+  resolveTopicForDrillType, selectMemoryItemForDrill,
+} from './constants';
 import useMounted from '../../../hooks/useMounted.js';
 import {
   CognitiveDrillTutorialPreview, hasDrillTutorial, hasSeenDrillTutorial, markDrillTutorialSeen,
@@ -59,6 +62,82 @@ function AutoStartBenchmark({ onConsumed, onStart }) {
 }
 
 const STARTING_ONE = <div role="status" className="text-center text-port-text-muted py-12">Starting one drill…</div>;
+const STARTING_UNTIMED_DRILL = <div role="status" className="text-center text-port-text-muted py-12">Starting untimed drill…</div>;
+
+function AutoStartDrill({ onConsumed, onStart }) {
+  const startedRef = useRef(false);
+
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    onConsumed?.();
+    onStart();
+  }, [onConsumed, onStart]);
+
+  return STARTING_UNTIMED_DRILL;
+}
+
+function ConsumeStartDrill({ onConsumed }) {
+  const consumedRef = useRef(false);
+
+  useEffect(() => {
+    if (consumedRef.current) return;
+    consumedRef.current = true;
+    onConsumed?.();
+  }, [onConsumed]);
+
+  return null;
+}
+
+function resolveRequestedTrainingDrill(
+  type,
+  config,
+  drillCatalog,
+  { hasLlmProvider, providersLoading, memoryItemsState, learnDecksState },
+) {
+  const enabledEntry = drillCatalog.allEnabledDrills.find(d => d.type === type);
+  if (enabledEntry) {
+    if (enabledEntry.source === 'llm') {
+      if (!drillCatalog.llmProviderId && providersLoading) return { status: 'loading' };
+      if (!hasLlmProvider) return { status: 'unavailable' };
+    }
+    return { status: 'ready', drillConfig: buildFocusDrillConfig(enabledEntry, drillCatalog) };
+  }
+
+  const topic = resolveTopicForDrillType(type);
+  if (!topic || topic.surface !== 'session' || !topic.module) return { status: 'unavailable' };
+
+  if (topic.module === 'mental-math') {
+    const cfg = config.mentalMath?.drillTypes?.[type] || {};
+    return { status: 'ready', drillConfig: buildFocusDrillConfig({ type, cfg, source: 'math' }, drillCatalog) };
+  }
+  if (topic.module === 'cognitive') {
+    const cfg = config.cognitive?.drillTypes?.[type] || {};
+    return { status: 'ready', drillConfig: buildFocusDrillConfig({ type, cfg, source: 'cognitive' }, drillCatalog) };
+  }
+  if (topic.module === 'llm-drills') {
+    if (!drillCatalog.llmProviderId && providersLoading) return { status: 'loading' };
+    if (!hasLlmProvider) return { status: 'unavailable' };
+    const cfg = config.llmDrills?.drillTypes?.[type] || {};
+    return { status: 'ready', drillConfig: buildFocusDrillConfig({ type, cfg, source: 'llm' }, drillCatalog) };
+  }
+  if (topic.module === 'memory') {
+    if (memoryItemsState.status === 'loading') return { status: 'loading' };
+    if (memoryItemsState.status !== 'ready') return { status: 'unavailable' };
+    if (!selectMemoryItemForDrill(drillCatalog.enabledMemoryItems, type)) return { status: 'unavailable' };
+    const cfg = config.memory?.drillTypes?.[type] || {};
+    return { status: 'ready', drillConfig: buildFocusDrillConfig({ type, cfg, source: 'memory' }, drillCatalog) };
+  }
+  if (topic.module === 'learn') {
+    if (learnDecksState.status === 'loading') return { status: 'loading' };
+    const available = (drillCatalog.learnDueCount || 0) + (drillCatalog.learnNewAvailableToday || 0);
+    if (available <= 0) return { status: 'unavailable' };
+    const stored = config.learn?.drillTypes?.[type] || {};
+    const cfg = { ...stored, count: Math.min(stored.count || 10, available) };
+    return { status: 'ready', drillConfig: buildFocusDrillConfig({ type, cfg, source: 'learn' }, drillCatalog) };
+  }
+  return { status: 'unavailable' };
+}
 
 /** Hands the picked drill (null when none can run) to `onReady` once; the page stays on the starting line until the run opens. */
 function StartOneDrill({ pick, onReady }) {
@@ -89,6 +168,8 @@ export default function PostSessionLauncher({
   onStartOne,
   startBenchmark = false,
   onBenchmarkStartConsumed,
+  startDrill = null,
+  onDrillStartConsumed,
   autoStartRecommendationId,
   onAutoStartConsumed,
   onNavigate,
@@ -98,13 +179,14 @@ export default function PostSessionLauncher({
   // windows POST records on the configured local day (issue #2681). Deriving it
   // from `new Date().toISOString()` (UTC) would disagree near local/UTC midnight.
   const location = useLocation();
+  const urlMode = new URLSearchParams(location.search).get('mode');
   const timezone = useUserTimezone();
   const [conditions, setConditions] = useState({ sleepQuality: '', caffeine: '', stress: '', note: '' });
   // Conditions is optional metadata, so it starts collapsed and the start
   // buttons stay above the fold (issue #3249). Purely presentational —
   // `conditions` lives above it, so collapsing never discards typed values.
   const [showConditions, setShowConditions] = useState(false);
-  const [mode, setMode] = useState('test'); // 'test' | 'train'
+  const [mode, setMode] = useState(() => (urlMode === 'train' ? 'train' : 'test')); // 'test' | 'train'
   const mountedRef = useMounted();
   const [quickDurationSaveState, setQuickDurationSaveState] = useState('idle');
   const [enablingExecutiveControl, setEnablingExecutiveControl] = useState(false);
@@ -122,9 +204,11 @@ export default function PostSessionLauncher({
   const [pendingStart, setPendingStart] = useState(null);
   const [dismissedStartOne, setDismissedStartOne] = useState(false);
   const [dismissedStartBenchmark, setDismissedStartBenchmark] = useState(false);
+  const [dismissedStartDrill, setDismissedStartDrill] = useState(false);
   const oneDrillDispatchedRef = useRef(false);
+  const drillDispatchedRef = useRef(false);
   const {
-    quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
+    quickDurationMin, setQuickDurationMin, providers, providersLoading, reviewReps, reviewRepsError, loadReviewReps,
     recommendations, recommendationsLoaded, loadRecommendations, benchmarkStatus, recentPractice, morseWpm, todayMinutesTotal,
     memoryItemsState, learnDecksState, cognitiveProgress, drillSourcesSettled,
   } = usePostLauncherData(config, timezone);
@@ -141,25 +225,36 @@ export default function PostSessionLauncher({
   }, []);
 
   useEffect(() => {
-    if (startOne || autoStartRecommendationId) {
+    if (urlMode === 'train') setMode('train');
+    else if (urlMode === 'test') setMode('test');
+  }, [urlMode]);
+
+  useEffect(() => {
+    if (startOne || startDrill || autoStartRecommendationId) {
       invalidatePendingBenchmark();
     }
-  }, [startOne, autoStartRecommendationId]);
+  }, [startOne, startDrill, autoStartRecommendationId]);
 
   useEffect(() => {
     if (!startOne) oneDrillDispatchedRef.current = false;
   }, [startOne]);
 
   useEffect(() => {
+    if (!startDrill) drillDispatchedRef.current = false;
+  }, [startDrill]);
+
+  useEffect(() => {
     if (!activeRun) {
       setPendingStart(null);
       setDismissedStartOne(false);
       setDismissedStartBenchmark(false);
+      setDismissedStartDrill(false);
     } else {
       if (!startOne) setDismissedStartOne(false);
       if (!startBenchmark) setDismissedStartBenchmark(false);
+      if (!startDrill) setDismissedStartDrill(false);
     }
-  }, [activeRun, startOne, startBenchmark]);
+  }, [activeRun, startOne, startBenchmark, startDrill]);
 
   if (startOne && !(config && drillSourcesSettled)) return STARTING_ONE;
   if (!config) {
@@ -195,6 +290,15 @@ export default function PostSessionLauncher({
     );
   }
   const quickPlan = buildLauncherQuickPlan(drillCatalog, { recommendations, quickDurationMin, recentSessions, recentPractice });
+  const hasLlmProvider = Boolean(drillCatalog.llmProviderId || providers.length > 0);
+  const requestedDrill = startDrill
+    ? resolveRequestedTrainingDrill(startDrill, config, drillCatalog, {
+      hasLlmProvider,
+      providersLoading,
+      memoryItemsState,
+      learnDecksState,
+    })
+    : null;
 
   function requestStart(options) {
     if (activeRun) {
@@ -212,7 +316,9 @@ export default function PostSessionLauncher({
         ? { kind: 'one', pick: oneDrillPick }
         : (startBenchmark && activeRun && !dismissedStartBenchmark
           ? { kind: 'benchmark' }
-          : null))
+          : (startDrill && activeRun && !dismissedStartDrill && requestedDrill?.status === 'ready'
+            ? { kind: 'drill', drillConfig: requestedDrill.drillConfig }
+            : null)))
   );
 
   function handleConfirmOverwrite() {
@@ -222,6 +328,7 @@ export default function PostSessionLauncher({
     onClearExternalPendingStart?.();
     setDismissedStartOne(true);
     setDismissedStartBenchmark(true);
+    setDismissedStartDrill(true);
     if (toStart.kind === 'one') {
       oneDrillDispatchedRef.current = true;
       invalidatePendingBenchmark();
@@ -232,6 +339,16 @@ export default function PostSessionLauncher({
     if (toStart.kind === 'benchmark') {
       onBenchmarkStartConsumed?.();
       launchBenchmarkSession({ confirmedOverwrite: true });
+      return;
+    }
+    if (toStart.kind === 'drill') {
+      drillDispatchedRef.current = true;
+      onDrillStartConsumed?.();
+      invalidatePendingBenchmark();
+      onStart(
+        { drills: [toStart.drillConfig], conditions: buildCleanConditions(conditions), training: true },
+        { confirmedOverwrite: true },
+      );
       return;
     }
     invalidatePendingBenchmark();
@@ -247,6 +364,9 @@ export default function PostSessionLauncher({
     } else if (effectivePendingStart?.kind === 'benchmark') {
       setDismissedStartBenchmark(true);
       onBenchmarkStartConsumed?.();
+    } else if (effectivePendingStart?.kind === 'drill') {
+      setDismissedStartDrill(true);
+      onDrillStartConsumed?.();
     }
     setPendingStart(null);
     onClearExternalPendingStart?.();
@@ -368,11 +488,16 @@ export default function PostSessionLauncher({
   // Start a session with exactly ONE recommended drill (issue #2100): an Up next
   // rec that names a specific drill takes the user into THAT drill, not every
   // drill in its domain. No-op if the drill isn't currently enabled.
-  function startDrillByType(type) {
+  function startDrillByType(type, { training = mode === 'train' } = {}) {
     const entry = allEnabledDrills.find(d => d.type === type);
     if (!entry) return;
+    if (entry.source === 'llm' && !hasLlmProvider) return;
     invalidatePendingBenchmark();
-    requestStart({ drills: [buildFocusDrillConfig(entry, drillCatalog)], conditions: buildCleanConditions(conditions), training: mode === 'train' });
+    requestStart({ drills: [buildFocusDrillConfig(entry, drillCatalog)], conditions: buildCleanConditions(conditions), training });
+  }
+
+  function startUntimedDrillByType(type) {
+    startDrillByType(type, { training: true });
   }
 
   // Launch a single due maintenance-review rep from an "Up next" skill-review
@@ -467,6 +592,27 @@ export default function PostSessionLauncher({
     );
   }
 
+  if (startDrill && !activeRun) {
+    if (drillDispatchedRef.current || requestedDrill?.status === 'loading') return STARTING_UNTIMED_DRILL;
+    if (requestedDrill?.status === 'ready') {
+      return (
+        <AutoStartDrill
+          key={startDrill}
+          onConsumed={onDrillStartConsumed}
+          onStart={() => {
+            drillDispatchedRef.current = true;
+            invalidatePendingBenchmark();
+            requestStart({
+              drills: [requestedDrill.drillConfig],
+              conditions: buildCleanConditions(conditions),
+              training: true,
+            });
+          }}
+        />
+      );
+    }
+  }
+
   // A default/full recommendation may include memory drills, so wait until the
   // item pool is known before deciding whether its session is runnable.
   // Optional benchmark recommendations are deliberate opt-ins and never auto-start
@@ -504,6 +650,9 @@ export default function PostSessionLauncher({
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
+      {startDrill && requestedDrill?.status === 'unavailable' && (
+        <ConsumeStartDrill key={startDrill} onConsumed={onDrillStartConsumed} />
+      )}
       {activeRun && (
         <section
           aria-label="In-progress session"
@@ -687,6 +836,7 @@ export default function PostSessionLauncher({
           setHowItWorksType={setHowItWorksType}
           onEnableExecutiveControlPack={handleEnableExecutiveControlPack}
           enablingExecutiveControl={enablingExecutiveControl}
+          onTrainDrill={startUntimedDrillByType}
         />
       </div>
 
