@@ -229,7 +229,8 @@ export default function ShotPreviewPlayer({
     setPlaying(false);
     video.pause?.();
     const maxSec = duration != null ? Math.max(0, duration - 0.001) : Infinity;
-    const next = clamp(video.currentTime + delta / fps, 0, maxSec);
+    const base = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+    const next = clamp(base + delta / fps, 0, maxSec);
     video.currentTime = next;
     reportPlayhead(next);
   };
@@ -239,7 +240,9 @@ export default function ShotPreviewPlayer({
     if (!video) return;
     setPlaying(false);
     video.pause?.();
-    const target = reverse && duration != null ? Math.max(cutIn, Math.min(duration - 0.001, cutOut)) : cutIn;
+    const maxSec = duration != null ? Math.max(0, duration - 0.001) : Infinity;
+    const rawTarget = mode === 'cut' && reverse && duration != null ? cutOut : cutIn;
+    const target = clamp(Number.isFinite(rawTarget) ? rawTarget : 0, 0, maxSec);
     video.currentTime = target;
     reportPlayhead(target);
   };
@@ -272,21 +275,23 @@ export default function ShotPreviewPlayer({
               <Video size={12} aria-hidden="true" /> Full source
             </button>
           </div>
-          {mode === 'cut' && (
-            <div className="flex flex-wrap items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
+            {mode === 'cut' && (
               <button type="button" className="port-studio-btn" onClick={togglePlay}>
                 {playing ? <Pause size={12} aria-hidden="true" /> : <Play size={12} aria-hidden="true" />}
                 {playing ? 'Pause' : 'Play cut'}
               </button>
-              <button type="button" className="port-studio-btn px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label="Previous preview frame" onClick={() => stepFrame(-1)}>
-                <ChevronLeft size={13} aria-hidden="true" />
-              </button>
-              <button type="button" className="port-studio-btn px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label="Next preview frame" onClick={() => stepFrame(1)}>
-                <ChevronRight size={13} aria-hidden="true" />
-              </button>
-              <button type="button" className="port-studio-btn px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label="Go to clip start" title="Jump to clip start" onClick={jumpToIn}>
-                <SkipBack size={12} aria-hidden="true" />
-              </button>
+            )}
+            <button type="button" className="port-studio-btn px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label="Previous preview frame" onClick={() => stepFrame(-1)}>
+              <ChevronLeft size={13} aria-hidden="true" />
+            </button>
+            <button type="button" className="port-studio-btn px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label="Next preview frame" onClick={() => stepFrame(1)}>
+              <ChevronRight size={13} aria-hidden="true" />
+            </button>
+            <button type="button" className="port-studio-btn px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label="Go to clip start" title="Jump to clip start" onClick={jumpToIn}>
+              <SkipBack size={12} aria-hidden="true" />
+            </button>
+            {mode === 'cut' && (
               <button
                 type="button"
                 aria-pressed={loop}
@@ -296,11 +301,11 @@ export default function ShotPreviewPlayer({
               >
                 <Repeat size={12} aria-hidden="true" /> Loop
               </button>
-              <span className="ml-1 font-mono text-[11px] tabular-nums text-port-text-muted">
-                {formatTimecode(currentTime)}
-              </span>
-            </div>
-          )}
+            )}
+            <span className="ml-1 font-mono text-[11px] tabular-nums text-port-text-muted">
+              {formatTimecode(currentTime)}
+            </span>
+          </div>
         </div>
       )}
 
