@@ -5,7 +5,7 @@
 import { Router } from '../lib/http/index.js';
 import { cosActivityCalendarQuerySchema, cosCachedHealthQuerySchema } from '../lib/cos/cosValidation.js';
 import { getAgents } from '../services/cos/cosAgentLifecycle.js';
-import { getAllTasks } from '../services/cos/cosTaskStore.js';
+import { getActionableInsightTasks, getQuickSummaryTaskCounts } from '../services/cos/cosTaskStore.js';
 import { getHealthStatus } from '../services/cos/cosHealthMonitor.js';
 import { getRecentTasks, getTodayActivity } from '../services/cos/cosReports.js';
 import { getActivityCalendar } from '../services/cos/cosActivityCalendar.js';
@@ -14,7 +14,7 @@ import * as decisionLog from '../services/decisionLog.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { limitQuerySchema, parsePagination } from '../lib/queryValidation.js';
-import { runningAgentsByTaskId, withoutSpawningTasks } from '../lib/cos/cosSpawnWindow.js';
+import { runningAgentsByTaskId, unclaimedTaskIds, withoutSpawningTasks } from '../lib/cos/cosSpawnWindow.js';
 import { peekIdleLeftoverBranches } from '../services/userActionDetectors.js';
 import { peekSpaceRecovery, STORAGE_PATH } from '../services/spaceRecovery/spaceRecovery.js';
 import { formatBytes } from '../lib/fileCore.js';
@@ -58,7 +58,10 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
   // (active sweeps live exclusively on `POST /api/cos/health/check`).
   validateRequest(cosCachedHealthQuerySchema, req.query);
   const [tasksData, healthCheck, agents] = await Promise.all([
-    getAllTasks().catch(err => { console.error(`❌ Failed to load tasks: ${err.message}`); return { user: null, cos: null }; }),
+    getActionableInsightTasks().catch(err => {
+      console.error(`❌ Failed to load tasks: ${err.message}`);
+      return { awaitingApproval: [], blockedUser: [], blockedCos: [], pendingUser: [] };
+    }),
     getHealthStatus().catch(err => { console.error(`❌ Failed to load health status: ${err.message}`); return null; }),
     // Settles the pending list against live agents — see lib/cos/cosSpawnWindow.js.
     getAgents().catch(err => { console.error(`❌ Failed to load agents: ${err.message}`); return []; })
@@ -69,7 +72,7 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
   const insights = [];
 
   // 1. Pending approvals (highest priority)
-  const pendingApprovals = tasksData.cos?.awaitingApproval || [];
+  const pendingApprovals = tasksData.awaitingApproval || [];
   if (pendingApprovals.length > 0) {
     insights.push({
       type: 'approval',
@@ -84,19 +87,19 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
   }
 
   // 2. Blocked tasks
-  const blockedUser = tasksData.user?.grouped?.blocked || [];
-  const blockedCos = tasksData.cos?.grouped?.blocked || [];
+  const blockedUser = tasksData.blockedUser || [];
+  const blockedCos = tasksData.blockedCos || [];
   const blockedCount = blockedUser.length + blockedCos.length;
   if (blockedCount > 0) {
     const firstBlocked = blockedUser[0] || blockedCos[0];
-    const toBlockedTask = (taskType) => (t) => ({ id: t.id, description: t.description?.substring(0, 80) || 'Unknown task', blocker: t.metadata?.blocker || null, taskType });
+    const toBlockedTask = (taskType) => (t) => ({ id: t.id, description: t.description?.substring(0, 80) || 'Unknown task', blocker: t.blocker || null, taskType });
     const blockedTasks = [...blockedUser.map(toBlockedTask('user')), ...blockedCos.map(toBlockedTask('internal'))];
     insights.push({
       type: 'blocked',
       priority: 'high',
       icon: 'XCircle',
       title: `${blockedCount} blocked task${blockedCount > 1 ? 's' : ''}`,
-      description: firstBlocked?.metadata?.blocker || firstBlocked?.description?.substring(0, 80) || 'Task is blocked',
+      description: firstBlocked?.blocker || firstBlocked?.description?.substring(0, 80) || 'Task is blocked',
       action: { label: 'Unblock', route: '/cos/tasks' },
       count: blockedCount,
       tasks: blockedTasks
@@ -174,7 +177,7 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
   }
 
   // 5. Pending user tasks (informational)
-  const pendingUserTasks = withoutSpawningTasks(tasksData.user?.grouped?.pending, runningAgents);
+  const pendingUserTasks = withoutSpawningTasks(tasksData.pendingUser, runningAgents);
   if (pendingUserTasks.length > 0 && insights.length < 4) {
     insights.push({
       type: 'tasks',
@@ -211,9 +214,9 @@ router.get('/recent-tasks', asyncHandler(async (req, res) => {
 // GET /api/cos/quick-summary - Get at-a-glance dashboard summary
 // Combines today's activity and queue counts into one efficient call.
 router.get('/quick-summary', asyncHandler(async (req, res) => {
-  const [todayActivity, tasksData, agents] = await Promise.all([
+  const [todayActivity, taskCounts, agents] = await Promise.all([
     getTodayActivity(),
-    getAllTasks(),
+    getQuickSummaryTaskCounts(),
     // The dashboard widget renders this queue total beside its own "N agents
     // running" line, so a raw pending count showed the one task already being
     // worked on both — see lib/cos/cosSpawnWindow.js.
@@ -223,10 +226,10 @@ router.get('/quick-summary', asyncHandler(async (req, res) => {
 
   // Count pending approvals from system tasks. Not settled: approval is a
   // pre-spawn gate, so no live agent can hold one.
-  const pendingApprovals = tasksData.cos?.awaitingApproval?.length || 0;
+  const pendingApprovals = taskCounts.awaitingApprovalCount || 0;
 
   // Count pending user tasks
-  const pendingUserTasks = withoutSpawningTasks(tasksData.user?.grouped?.pending, runningAgents).length;
+  const pendingUserTasks = unclaimedTaskIds(taskCounts.pendingUserTaskIds, runningAgents).length;
 
   res.json({
     today: {

@@ -12,6 +12,8 @@ import {
   getPendingTaskIds,
   getCosApprovalView,
   getRecentInternalTaskSummaries,
+  getQuickSummaryTaskCounts,
+  getActionableInsightTasks,
   getTaskDiagnostics,
   getTaskById,
   addTask,
@@ -259,6 +261,121 @@ describe('cosTaskStore working-set cache (#3497)', () => {
     // Writes invalidate the snapshot cache.
     const added = await addTask({ description: 'Fresh task', app: 'portos', approvalRequired: false }, 'internal');
     expect((await getRecentInternalTaskSummaries(1))[0].id).toBe(added.id);
+  });
+
+  it('projects quick-summary task counts without structuredClone, preserves approvalRequired pending user tasks, isolates cache, and refreshes after writes', async () => {
+    expect(await getQuickSummaryTaskCounts()).toEqual({ awaitingApprovalCount: 0, pendingUserTaskIds: [] });
+
+    await seed('user', [
+      task(1, { id: 'task-u-pending', status: 'pending', metadata: { prompt: 'u'.repeat(10_000) } }),
+      task(2, { id: 'task-u-pending-approval', status: 'pending', approvalRequired: true, metadata: { prompt: 'a'.repeat(10_000) } }),
+      task(3, { id: 'task-u-blocked', status: 'blocked', metadata: { blocker: 'Blocked reason' } }),
+      task(4, { id: 'task-u-done', status: 'completed', metadata: { prompt: 'c'.repeat(10_000) } }),
+    ]);
+    await seed('internal', [
+      task(5, { id: 'sys-awaiting-1', status: 'pending', approvalRequired: true, autoApproved: false, metadata: { prompt: 'p'.repeat(10_000) } }),
+      task(6, { id: 'sys-awaiting-2', status: 'pending', approvalRequired: true, autoApproved: false }),
+      task(7, { id: 'sys-auto', status: 'pending', approvalRequired: false, autoApproved: true }),
+      task(8, { id: 'sys-done', status: 'completed', approvalRequired: true, metadata: { prompt: 'd'.repeat(10_000) } }),
+    ]);
+
+    const clone = vi.spyOn(globalThis, 'structuredClone');
+    let first;
+    let second;
+    let loadsAfterFirst;
+    try {
+      first = await getQuickSummaryTaskCounts();
+      loadsAfterFirst = mock.loads;
+      // Mutate caller result to verify cache isolation.
+      first.pendingUserTaskIds.push('caller-only');
+      second = await getQuickSummaryTaskCounts();
+      expect(clone).not.toHaveBeenCalled();
+    } finally {
+      clone.mockRestore();
+    }
+
+    expect(mock.loads).toBe(loadsAfterFirst);
+    expect(second).toEqual({
+      awaitingApprovalCount: 2,
+      pendingUserTaskIds: ['task-u-pending', 'task-u-pending-approval'],
+    });
+
+    // Store writes invalidate cached snapshot projections.
+    await updateTask('task-u-pending', { status: 'completed' }, 'user');
+    await addTask({ description: 'Another awaiting task', approvalRequired: true }, 'internal');
+    expect(await getQuickSummaryTaskCounts()).toEqual({
+      awaitingApprovalCount: 3,
+      pendingUserTaskIds: ['task-u-pending-approval'],
+    });
+
+    // Out-of-band queue updates invalidate cached snapshot projections.
+    await seed('user', []);
+    await seed('internal', []);
+    expect(await getQuickSummaryTaskCounts()).toEqual({ awaitingApprovalCount: 0, pendingUserTaskIds: [] });
+  });
+
+  it('projects actionable insight tasks without structuredClone, isolates cache against mutation, and refreshes after writes and out-of-band updates', async () => {
+    expect(await getActionableInsightTasks()).toEqual({
+      awaitingApproval: [],
+      blockedUser: [],
+      blockedCos: [],
+      pendingUser: [],
+    });
+
+    await seed('user', [
+      task(1, { id: 'task-u-pending', description: 'User pending', status: 'pending', metadata: { prompt: 'x'.repeat(10_000) } }),
+      task(2, { id: 'task-u-blocked', description: 'User blocked', status: 'blocked', metadata: { blocker: 'Missing token', prompt: 'y'.repeat(10_000) } }),
+      task(3, { id: 'task-u-progress', description: 'User running', status: 'in_progress' }),
+      task(4, { id: 'task-u-done', description: 'User done', status: 'completed', metadata: { prompt: 'z'.repeat(10_000) } }),
+    ]);
+    await seed('internal', [
+      task(5, { id: 'sys-approval', description: 'Needs approval', status: 'pending', approvalRequired: true, autoApproved: false, metadata: { prompt: 'p'.repeat(10_000) } }),
+      task(6, { id: 'sys-blocked-reason', description: 'CoS blocked with reason', status: 'blocked', metadata: { blocker: 'CI red' } }),
+      task(7, { id: 'sys-blocked-plain', description: 'CoS blocked plain', status: 'blocked', metadata: {} }),
+      task(8, { id: 'sys-done', description: 'CoS done', status: 'completed', approvalRequired: true, metadata: { prompt: 'q'.repeat(10_000) } }),
+    ]);
+
+    const clone = vi.spyOn(globalThis, 'structuredClone');
+    let first;
+    let second;
+    let loadsAfterFirst;
+    try {
+      first = await getActionableInsightTasks();
+      loadsAfterFirst = mock.loads;
+      // Mutate both arrays and returned items to verify cache isolation.
+      first.awaitingApproval[0].description = 'mutated approval';
+      first.awaitingApproval.push({ id: 'ghost', description: 'ghost' });
+      first.blockedUser[0].blocker = 'mutated blocker';
+      first.blockedCos[0].description = 'mutated cos';
+      first.pendingUser[0].status = 'completed';
+      second = await getActionableInsightTasks();
+      expect(clone).not.toHaveBeenCalled();
+    } finally {
+      clone.mockRestore();
+    }
+
+    expect(mock.loads).toBe(loadsAfterFirst);
+    expect(second).toEqual({
+      awaitingApproval: [{ id: 'sys-approval', description: 'Needs approval' }],
+      blockedUser: [{ id: 'task-u-blocked', description: 'User blocked', blocker: 'Missing token' }],
+      blockedCos: [
+        { id: 'sys-blocked-reason', description: 'CoS blocked with reason', blocker: 'CI red' },
+        { id: 'sys-blocked-plain', description: 'CoS blocked plain', blocker: null },
+      ],
+      pendingUser: [{ id: 'task-u-pending', status: 'pending', description: 'User pending' }],
+    });
+
+    // Store writes invalidate cached snapshot projections.
+    await updateTask('task-u-blocked', { status: 'pending' }, 'user');
+    const afterWrite = await getActionableInsightTasks();
+    expect(afterWrite.blockedUser).toEqual([]);
+    expect(afterWrite.pendingUser.map((t) => t.id)).toEqual(['task-u-pending', 'task-u-blocked']);
+
+    // Out-of-band updates invalidate cached snapshot projections.
+    await seed('internal', (await stored('internal')).map((t) => ({ ...t, status: 'completed' })));
+    const afterExternal = await getActionableInsightTasks();
+    expect(afterExternal.awaitingApproval).toEqual([]);
+    expect(afterExternal.blockedCos).toEqual([]);
   });
 
   it('serves a cached working set while the queue version is unchanged', async () => {

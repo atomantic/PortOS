@@ -4,7 +4,8 @@ import { request } from '../lib/testHelper.js';
 import insightRoutes from './cosInsightRoutes.js';
 
 vi.mock('../services/cos/cosTaskStore.js', () => ({
-  getAllTasks: vi.fn()
+  getActionableInsightTasks: vi.fn(),
+  getQuickSummaryTaskCounts: vi.fn(),
 }));
 vi.mock('../services/cos/cosAgentLifecycle.js', () => ({
   getAgents: vi.fn(async () => [])
@@ -60,7 +61,7 @@ import { gatherBranchState } from '../services/branchReconcile.js';
 import { dashboardEvents } from '../services/dashboardEvents.js';
 import { detectIdleLeftoverBranches, peekIdleLeftoverBranches, __resetLeftoverBranchCache } from '../services/userActionDetectors.js';
 import { getAgents } from '../services/cos/cosAgentLifecycle.js';
-import { getAllTasks } from '../services/cos/cosTaskStore.js';
+import { getActionableInsightTasks, getQuickSummaryTaskCounts } from '../services/cos/cosTaskStore.js';
 import { getHealthStatus, runHealthCheck } from '../services/cos/cosHealthMonitor.js';
 import { getRecentTasks, getTodayActivity } from '../services/cos/cosReports.js';
 import { getActivityCalendar } from '../services/cos/cosActivityCalendar.js';
@@ -138,8 +139,10 @@ describe('CoS Insight Routes', () => {
     const readInsights = (handler = app) => request(handler).get('/api/cos/actionable-insights?cachedHealth=1');
     const leftoverBranch = { branch: 'claim/example', state: 'NEEDS_PR' };
 
+    const emptyActionableTasks = () => ({ awaitingApproval: [], blockedUser: [], blockedCos: [], pendingUser: [] });
+
     beforeEach(() => {
-      getAllTasks.mockResolvedValue({ user: null, cos: null });
+      getActionableInsightTasks.mockResolvedValue(emptyActionableTasks());
       getHealthStatus.mockResolvedValue({ issues: [] });
     });
 
@@ -293,7 +296,7 @@ describe('CoS Insight Routes', () => {
     });
 
     it('offers one-click recovery when space is low, in place of the plain disk issue', async () => {
-      getAllTasks.mockResolvedValue({ user: null, cos: null });
+      getActionableInsightTasks.mockResolvedValue(emptyActionableTasks());
       getHealthStatus.mockResolvedValue({ issues: [{ type: 'warning', category: 'disk', message: 'Low disk space: 2.0 GB free' }] });
       space.state = { level: 'critical', freeBytes: 2 * 1024 ** 3, plan: {
         recommended: [{ id: 'cache:uv', label: 'uv package cache' }], recommendedBytes: 5, review: [{ id: 'hf:big' }],
@@ -313,7 +316,7 @@ describe('CoS Insight Routes', () => {
       ['remote caller without cachedHealth', '192.0.2.10', ''],
       ['remote caller with cachedHealth=1', '192.0.2.10', '?cachedHealth=1'],
     ])('always reads persisted health without running PM2 sweeps (%s)', async (_label, address, query) => {
-      getAllTasks.mockResolvedValue({ user: null, cos: null });
+      getActionableInsightTasks.mockResolvedValue(emptyActionableTasks());
       getHealthStatus.mockResolvedValue({ issues: [] });
       const response = await request(address ? appFor(address) : app).get(`/api/cos/actionable-insights${query}`);
       expect(response.status).toBe(200);
@@ -355,9 +358,11 @@ describe('CoS Insight Routes', () => {
     });
 
     it('should return actionable insights sorted by priority', async () => {
-      getAllTasks.mockResolvedValue({
-        user: { grouped: { pending: [{ id: 't1', description: 'Task' }], blocked: [] } },
-        cos: { awaitingApproval: [{ id: 'a1', description: 'Approve me' }], grouped: { pending: [], blocked: [] } }
+      getActionableInsightTasks.mockResolvedValue({
+        awaitingApproval: [{ id: 'a1', description: 'Approve me' }],
+        blockedUser: [],
+        blockedCos: [],
+        pendingUser: [{ id: 't1', status: 'pending', description: 'Task' }],
       });
 
       const response = await request(app).get('/api/cos/actionable-insights');
@@ -374,11 +379,44 @@ describe('CoS Insight Routes', () => {
       expect(response.body.insights.map((insight) => insight.type)).not.toContain('agent-feedback');
     });
 
-    it('surfaces leftover idle branches as a Run Now insight card', async () => {
-      getAllTasks.mockResolvedValue({
-        user: { grouped: { pending: [], blocked: [] } },
-        cos: { awaitingApproval: [], grouped: { pending: [], blocked: [] } }
+    it('excludes mid-spawn pending user tasks and formats blocked task blockers', async () => {
+      getActionableInsightTasks.mockResolvedValue({
+        awaitingApproval: [],
+        blockedUser: [{ id: 'bu1', description: 'Blocked user task', blocker: 'Waiting on credentials' }],
+        blockedCos: [{ id: 'bc1', description: 'Blocked CoS task', blocker: null }],
+        pendingUser: [
+          { id: 't-spawning', status: 'pending', description: 'Already spawning' },
+          { id: 't-queued', status: 'pending', description: 'Still queued' },
+        ],
       });
+      getAgents.mockResolvedValue([
+        { id: 'agent-1', taskId: 't-spawning', status: 'running', startedAt: new Date().toISOString() },
+      ]);
+
+      const response = await request(app).get('/api/cos/actionable-insights');
+
+      expect(response.status).toBe(200);
+      expect(response.body.insights).toEqual([
+        expect.objectContaining({
+          type: 'blocked',
+          count: 2,
+          description: 'Waiting on credentials',
+          tasks: [
+            { id: 'bu1', description: 'Blocked user task', blocker: 'Waiting on credentials', taskType: 'user' },
+            { id: 'bc1', description: 'Blocked CoS task', blocker: null, taskType: 'internal' },
+          ],
+        }),
+        expect.objectContaining({
+          type: 'tasks',
+          count: 1,
+          title: '1 pending task',
+          description: 'Still queued',
+        }),
+      ]);
+    });
+
+    it('surfaces leftover idle branches as a Run Now insight card', async () => {
+      getActionableInsightTasks.mockResolvedValue(emptyActionableTasks());
       peekIdleLeftoverBranches.mockReturnValueOnce([{
         appId: 'app-acme', appName: 'Acme', leftoverCount: 3, states: { NEEDS_PR: 3 },
         branches: ['claim/one'], lastUserReconcileAt: null, agentsIdle: true,
@@ -406,10 +444,7 @@ describe('CoS Insight Routes', () => {
     // no way to know which app to run branch-reconcile for — the card now names
     // every app and carries the per-app rows the banner runs from.
     it('names each app holding leftover branches in the multi-app card', async () => {
-      getAllTasks.mockResolvedValue({
-        user: { grouped: { pending: [], blocked: [] } },
-        cos: { awaitingApproval: [], grouped: { pending: [], blocked: [] } }
-      });
+      getActionableInsightTasks.mockResolvedValue(emptyActionableTasks());
       peekIdleLeftoverBranches.mockReturnValueOnce([
         { appId: 'app-acme', appName: 'Acme', leftoverCount: 4, states: { NEEDS_PR: 4 }, branches: [], lastUserReconcileAt: null, agentsIdle: true },
         { appId: 'app-beta', appName: 'Beta', leftoverCount: 1, states: { WIP: 1 }, branches: [], lastUserReconcileAt: '2026-08-28T10:00:00.000Z', agentsIdle: true },
@@ -427,7 +462,7 @@ describe('CoS Insight Routes', () => {
     // writes, so a PM2 process that failed to auto-restart banner'd at the same
     // muted `medium` priority as a memory warning.
     it('raises the health insight to critical for an error-type issue', async () => {
-      getAllTasks.mockResolvedValue({ user: null, cos: null });
+      getActionableInsightTasks.mockResolvedValue(emptyActionableTasks());
       getHealthStatus.mockResolvedValue({
         issues: [
           { type: 'warning', category: 'memory', message: 'High memory usage in: example-app (900MB)' },
@@ -449,7 +484,7 @@ describe('CoS Insight Routes', () => {
     });
 
     it('keeps a warning-only health check at medium priority', async () => {
-      getAllTasks.mockResolvedValue({ user: null, cos: null });
+      getActionableInsightTasks.mockResolvedValue(emptyActionableTasks());
       getHealthStatus.mockResolvedValue({
         issues: [{ type: 'warning', category: 'memory', message: 'High memory usage in: example-app (900MB)' }]
       });
@@ -469,9 +504,11 @@ describe('CoS Insight Routes', () => {
     // priority and it sorted LAST. Only reachable now that a health issue can
     // actually be `critical`.
     it('sorts a critical insight first', async () => {
-      getAllTasks.mockResolvedValue({
-        user: { grouped: { pending: [], blocked: [{ id: 'b1', description: 'Blocked task' }] } },
-        cos: { awaitingApproval: [{ id: 'a1', description: 'Approve me' }], grouped: { pending: [], blocked: [] } }
+      getActionableInsightTasks.mockResolvedValue({
+        awaitingApproval: [{ id: 'a1', description: 'Approve me' }],
+        blockedUser: [{ id: 'b1', description: 'Blocked task', blocker: null }],
+        blockedCos: [],
+        pendingUser: [],
       });
       peekIdleLeftoverBranches.mockReturnValueOnce([{ appId: 'app-acme', appName: 'Acme', leftoverCount: 1 }]);
       getHealthStatus.mockResolvedValue({
@@ -487,7 +524,7 @@ describe('CoS Insight Routes', () => {
     });
 
     it('keeps health observation failure visible when parallel calls fail', async () => {
-      getAllTasks.mockRejectedValue(new Error('fail'));
+      getActionableInsightTasks.mockRejectedValue(new Error('fail'));
       getHealthStatus.mockRejectedValue(new Error('fail'));
 
       const response = await request(app).get('/api/cos/actionable-insights');
@@ -500,7 +537,10 @@ describe('CoS Insight Routes', () => {
     });
 
     it.each(['', '?cachedHealth=1'])('retains other insights while health is unavailable on %s', async query => {
-      getAllTasks.mockResolvedValue({ user: null, cos: { awaitingApproval: [{ id: 'a1', description: 'Example approval' }] } });
+      getActionableInsightTasks.mockResolvedValue({
+        ...emptyActionableTasks(),
+        awaitingApproval: [{ id: 'a1', description: 'Example approval' }],
+      });
       runHealthCheck.mockRejectedValue(new Error('private failure details'));
       getHealthStatus.mockRejectedValue(new Error('private failure details'));
 
@@ -544,14 +584,15 @@ describe('CoS Insight Routes', () => {
         lastEvaluation: Date.now(),
         accomplishments: ['Fixed bug']
       });
-      getAllTasks.mockResolvedValue({
-        user: { grouped: { pending: [] } },
-        cos: { awaitingApproval: [], grouped: { pending: [] } }
+      getQuickSummaryTaskCounts.mockResolvedValue({
+        awaitingApprovalCount: 2,
+        pendingUserTaskIds: ['user/1'],
       });
       const response = await request(app).get('/api/cos/quick-summary');
 
       expect(response.status).toBe(200);
       expect(response.body.today.completed).toBe(3);
+      expect(response.body.queue).toEqual({ pendingApprovals: 2, pendingUserTasks: 1, total: 3 });
       expect(response.body).not.toHaveProperty('streak');
       expect(response.body).not.toHaveProperty('nextJob');
       expect(response.body).not.toHaveProperty('weekComparison');
@@ -571,9 +612,9 @@ describe('CoS Insight Routes', () => {
         isPaused: false,
         lastEvaluation: Date.now()
       });
-      getAllTasks.mockResolvedValue({
-        user: { grouped: { pending: [{ id: 'user/42', status: 'pending' }] } },
-        cos: { awaitingApproval: [], grouped: { pending: [] } }
+      getQuickSummaryTaskCounts.mockResolvedValue({
+        awaitingApprovalCount: 0,
+        pendingUserTaskIds: ['user/42'],
       });
       getAgents.mockResolvedValue([{ id: 'agent-1', taskId: 'user/42', status: 'running', startedAt: new Date().toISOString() }]);
 
