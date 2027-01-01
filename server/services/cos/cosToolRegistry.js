@@ -50,6 +50,7 @@ import { maintenanceRefreshTool, mindAdapterHandlers, mindTools, reportTools } f
 import { VOICE_ADAPTERS, voiceAdapterHandlers, voiceTools } from './tools/voiceTools.js';
 import {
   artistProfileTool,
+  browserHelpTool,
   browserVaultTools,
   sandboxTools,
   userActionsQueryTool,
@@ -123,6 +124,7 @@ const staticToolCatalog = [
   userActionsQueryTool,
   artistProfileTool,
   ...browserVaultTools,
+  browserHelpTool,
   maintenanceRefreshTool,
   ...eidoverseTools,
   ...commissionTools,

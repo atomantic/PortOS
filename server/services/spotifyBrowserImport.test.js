@@ -85,7 +85,10 @@ describe('Spotify browser import', () => {
 
     const result = await openSpotifyBrowser();
 
-    expect(result).toMatchObject({ status: 'auth-required', pageId: 'tab-login' });
+    expect(result).toMatchObject({
+      status: 'auth-required', pageId: 'tab-login',
+      livePath: `/browser/live/tab-login?${new URLSearchParams({ site: 'https://www.spotify.com/account/privacy/' })}`,
+    });
     expect(browser.evaluateOnPage).not.toHaveBeenCalled();
     expect(browser.navigateToUrlPinned).not.toHaveBeenCalled();
   });

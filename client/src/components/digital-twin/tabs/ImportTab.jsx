@@ -20,6 +20,7 @@ import {
   importDigitalTwinSpotifyBrowser,
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
+import OpenTabLink from '../../browser/OpenTabLink';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import RunAgainAlert from '../RunAgainAlert';
 import SuggestedDocuments, { SuggestedDocumentsExit } from '../SuggestedDocuments';
@@ -356,7 +357,8 @@ export default function ImportTab() {
                       <span className={spotifyBrowserState.status === 'ready' ? 'text-port-success' : 'text-port-warning'}>
                         {spotifyBrowserState.status === 'ready' ? '● Ready' : `● ${spotifyBrowserState.status}`}
                       </span>{' '}
-                      {spotifyBrowserState.message}
+                      {spotifyBrowserState.message}{' '}
+                      {needsSignIn && <OpenTabLink path={spotifyBrowserState.livePath} />}
                     </div>
                   )}
                 </div>

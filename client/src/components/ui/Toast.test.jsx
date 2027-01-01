@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, cleanup, act, fireEvent, within } from '@testing-library/react';
 
 import { toast, Toaster, COLLAPSE_AFTER_MS } from './Toast.jsx';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 afterEach(() => {
   act(() => toast.dismiss());
@@ -125,6 +126,14 @@ describe('error toast copying', () => {
     expect(writeText).toHaveBeenCalledExactlyOnceWith('Request refused');
     expect(screen.getAllByRole('button', { name: 'Copy error' })).toHaveLength(1);
   });
+});
+
+it('links the PortOS Browser tab that needs the user', () => {
+  render(<MemoryRouter><Toaster /></MemoryRouter>);
+  act(() => { toast.error('Sign in to Example', { livePath: '/browser/live/TAB1' }); });
+  const alert = within(screen.getByRole('alert'));
+  expect(alert.getByText('Sign in to Example')).toBeInTheDocument();
+  expect(alert.getByRole('link', { name: 'Open the tab' })).toHaveAttribute('href', '/browser/live/TAB1');
 });
 
 describe('loading spinner', () => {

@@ -14,6 +14,7 @@ import { atomicWrite, PATHS, readJSONFile, sleep } from '../lib/fileUtils.js';
 import { analyzeImportedData } from './digitalTwin/digital-twin-import.js';
 import { readSpotifyRecords } from './spotifyImport.js';
 import { isCdpTab } from '../lib/cdpOriginMatch.js';
+import { liveTabPath } from '../lib/browser/liveTabPath.js';
 import {
   closeCdpPage,
   deleteDownload,
@@ -165,6 +166,7 @@ async function inspectSpotifyPage(page) {
       status: 'auth-required',
       pageId: page.id,
       url: page.url,
+      livePath: liveTabPath(page.id, { site: SPOTIFY_PRIVACY_URL }),
       message: 'Sign in to Spotify in the PortOS managed browser, then check the connection again.',
     };
   }
@@ -184,6 +186,7 @@ async function inspectSpotifyPage(page) {
       status: 'auth-required',
       pageId: page.id,
       url: page.url,
+      livePath: liveTabPath(page.id, { site: SPOTIFY_PRIVACY_URL }),
       message: 'Sign in to Spotify in the PortOS managed browser, then check the connection again.',
     };
   }

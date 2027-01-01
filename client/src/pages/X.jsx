@@ -32,6 +32,7 @@ import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
 import BrailleSpinner from '../components/BrailleSpinner';
+import OpenTabLink from '../components/browser/OpenTabLink';
 import { useValidTab } from '../hooks/useValidTab';
 import { formatCount, formatDateTime } from '../lib/formatters';
 import { useSocketEvent } from '../hooks/useSocketEvent';
@@ -258,6 +259,7 @@ export default function XPage() {
   const [growthRead, setGrowthRead] = useState({ status: 'loading', error: '' });
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [signInPath, setSignInPath] = useState(null);
   const [notice, setNotice] = useState('');
   const [accountForm, setAccountForm] = useState(emptyAccount);
   const [savedAccountForm, setSavedAccountForm] = useState(emptyAccount);
@@ -456,9 +458,12 @@ export default function XPage() {
   const finish = (key, promise, onSuccess) => {
     setBusy(key);
     setError('');
+    setSignInPath(null);
     setNotice('');
     promise.then(onSuccess, (err) => {
-      if (currentAccountIdRef.current === accountId) setError(err.message);
+      if (currentAccountIdRef.current !== accountId) return;
+      setError(err.message);
+      setSignInPath(err.context?.livePath ?? null);
     }).finally(() => setBusy(''));
   };
 
@@ -852,7 +857,7 @@ export default function XPage() {
         >
           {() => (
             <>
-          {error && <div role="status" className="mb-3 rounded border border-port-error p-3 text-sm text-port-error">{error}</div>}
+          {error && <div role="status" className="mb-3 rounded border border-port-error p-3 text-sm text-port-error">{error} <OpenTabLink path={signInPath} /></div>}
           {notice && <div className="mb-3 rounded border border-port-border p-3 text-sm text-gray-200">{notice}</div>}
           {notFound && <div role="status" className="mb-3 rounded border border-port-error p-4 text-sm text-port-error">This X account was not found. <button type="button" className="underline" onClick={() => navigate(defaultAccount ? xAccountPath(defaultAccount.id, 'accounts') : '/x')}>Return to accounts.</button></div>}
           {activeTab === 'health' && selected && renderHealth()}

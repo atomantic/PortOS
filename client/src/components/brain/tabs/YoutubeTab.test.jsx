@@ -30,6 +30,7 @@ vi.mock('../../../hooks/useVideoDownload.js', () => ({
   default: () => ({ active: false, percent: 0, stage: null, context: null, start: vi.fn(), cancel: vi.fn() }),
 }));
 
+import { MemoryRouter } from '../../../lib/router/index.js';
 import { YoutubeTab } from './YoutubeTab';
 
 describe('YoutubeTab setup check', () => {
@@ -146,6 +147,18 @@ describe('YoutubeTab manual sync', () => {
 
     expect(toast.error).toHaveBeenCalledWith(remediation);
     expect(api.getYoutubePlaylists).toHaveBeenCalledTimes(1);
+  });
+
+  it('links the tab to sign in on after a playlist sync and from the setup check', async () => {
+    api.syncYoutubePlaylists.mockRejectedValueOnce(Object.assign(new Error('Signed out of YouTube'), {
+      context: { needsAuth: true, remediation: 'Log in', livePath: '/browser/live/TAB1' },
+    }));
+    api.getYoutubeSetupCheck.mockResolvedValueOnce({ ok: false, error: 'Signed out of YouTube', remediation: 'Log in', livePath: '/browser/live/TAB1' });
+    render(<MemoryRouter><YoutubeTab /></MemoryRouter>);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sync playlists' })); });
+    expect(toast.error).toHaveBeenCalledWith('Log in', { livePath: '/browser/live/TAB1' });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check setup' })); });
+    expect(screen.getByRole('link', { name: 'Open the tab' })).toHaveAttribute('href', '/browser/live/TAB1');
   });
 
   it('reloads a newly saved snapshot after a playlist sync with warnings', async () => {

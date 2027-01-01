@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { rm } from 'node:fs/promises';
 import vm from 'node:vm';
+import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const chrome = vi.hoisted(() => ({ tabs: [], opened: 0, load: null, evaluated: [], dataRoot: '' }));
@@ -107,6 +108,36 @@ describe('browser message sync, signed out', () => {
       expect((await finish(getAccount(account.id))).lastSyncStatus).toBe('auth-required');
     }
     expect(chrome.tabs).toHaveLength(1);
+  });
+
+  it('links the sign-in tab from a sync, and drops the link once a sync succeeds', async () => {
+    const { createAccount, getAccount } = await import('./messageAccounts.js');
+    const { syncAccount } = await import('./messageSync.js');
+    const account = await finish(createAccount({ name: 'Example', email: 'user@example.com', type: 'teams' }));
+    const io = recordingOperatorIo();
+    const livePath = `/browser/live/tab-1?${new URLSearchParams({ site: 'https://teams.microsoft.com/' })}`;
+
+    expect(await finish(syncAccount(account.id, io))).toMatchObject({ status: 'auth-required', livePath });
+    expect(io.emit).toHaveBeenCalledWith('messages:sync:auth-required', { accountId: account.id, livePath });
+    expect(io.emit).toHaveBeenCalledWith('messages:sync:completed', expect.objectContaining({ status: 'auth-required', livePath }));
+    expect((await finish(getAccount(account.id))).lastSyncLivePath).toBe(livePath);
+
+    chrome.load = tab => ({ url: tab.target, rows: ROWS });
+    expect(await finish(syncAccount(account.id, io))).toMatchObject({ status: 'success' });
+    expect((await finish(getAccount(account.id))).lastSyncLivePath).toBeNull();
+  });
+
+  it('opens a tab to sign in on when a send finds none, and types nothing in it', async () => {
+    chrome.load = () => ({ url: LOGIN });
+    const draft = { id: 'draft-1', sendAttemptId: 'attempt-1', to: ['alice@example.com'], cc: [], subject: '', body: 'Example body' };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await finish(sync.sendPlaywright({ ...teams, email: 'user@example.com' }, draft))).toMatchObject({
+        success: false, code: 'PROVIDER_TAB_UNAVAILABLE',
+        livePath: `/browser/live/tab-1?${new URLSearchParams({ site: 'https://teams.microsoft.com/' })}`,
+      });
+    }
+    expect(chrome.tabs).toHaveLength(1);
+    expect(chrome.evaluated).toEqual([]);
   });
 
   it('keeps one tab per provider although both show the same sign-in site', async () => {

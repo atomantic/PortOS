@@ -1,5 +1,6 @@
 // What a song-link import is doing now, or why it did not finish.
 import { JobStage } from '../ui/JobProgress.jsx';
+import OpenTabLink from '../browser/OpenTabLink';
 
 /**
  * `job` is a `useYoutubeTrackImport` slot. The reason stays on the page until the next import
@@ -17,7 +18,7 @@ export default function TrackImportStatus({ job, className = 'text-xs', children
   if (!job.error) return null;
   return (
     <div className={`space-y-1.5 ${className}`}>
-      <p role="alert" className="break-words text-port-error">{job.error}</p>
+      <p role="alert" className="break-words text-port-error">{job.error} <OpenTabLink path={job.livePath} /></p>
       {children}
     </div>
   );

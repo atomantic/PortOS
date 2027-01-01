@@ -17,6 +17,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Copy, Disc3, Download, ExternalLink, Loader2, Send, Split, Trash2 } from '../../icons';
 import Drawer from '../../Drawer';
 import LimitedTextarea from '../../ui/LimitedTextarea';
+import OpenTabLink from '../../browser/OpenTabLink';
 import JobProgress, { JobStage } from '../../ui/JobProgress.jsx';
 import { copyToClipboard } from '../../../lib/clipboard';
 import { focusGroup } from '../../../lib/a11yKeyboard';
@@ -57,7 +58,7 @@ export function tempoMatchRate(sessionBpm, importedBpm) {
   return Math.abs(rate - 1) <= TEMPO_MATCH_LIMIT ? Math.round(rate * 10000) / 10000 : null;
 }
 
-const failure = (frame, fallback) => new Error(String(frame?.error || frame?.message || fallback));
+const failure = (frame, fallback) => Object.assign(new Error(String(frame?.error || frame?.message || fallback)), { context: { livePath: frame?.livePath } });
 
 export default function DawSunoDrawer({ open, onClose, session, live, flush, onSyncSession, onEdit, onImportTake, openTrackId = null, onMergeTrack }) {
   const lanes = session.lanes.filter((lane) => lane.kind !== 'lyrics');
@@ -87,6 +88,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onS
   const [busy, setBusy] = useState(null);
   const [lastAction, setLastAction] = useState(null);
   const [error, setError] = useState('');
+  const [signInPath, setSignInPath] = useState(null);
   const [notice, setNotice] = useState('');
   const [closeRefused, setCloseRefused] = useState(0); // How often Close was pressed during the current work.
   const [importJobId, setImportJobId] = useState(null);
@@ -136,10 +138,11 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onS
     setBusy(name);
     setLastAction(name);
     setError('');
+    setSignInPath(null);
     setNotice('');
     setCloseRefused(0);
     try { await task(); }
-    catch (err) { setError(err?.message || 'Something went wrong'); }
+    catch (err) { setError(err?.message || 'Something went wrong'); setSignInPath(err?.context?.livePath ?? null); }
     finally { setBusy(null); }
   }
 
@@ -237,7 +240,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onS
   const besideImport = lastAction === 'import' || lastAction === 'merge';
   const status = (
     <>
-      {error && <p role="alert" className="break-words text-port-error">{error}</p>}
+      {error && <p role="alert" className="break-words text-port-error">{error} <OpenTabLink path={signInPath} /></p>}
       {!error && (notice || busy) && (
         <p className="flex items-start gap-2">
           {notice ? <span role="status">{notice}</span>

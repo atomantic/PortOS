@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import useMusicVideoPublishing from './useMusicVideoPublishing.js';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import socket from '../../../services/socket';
 import PublishPostingPanel from '../publish/PublishPostingPanel.jsx';
 import PublishPlatformsPanel from '../publish/PublishPlatformsPanel.jsx';
@@ -165,6 +166,16 @@ describe('music-video publishing project boundary', () => {
     expect(screen.getByText('Example B')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Post to YouTube' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Instance password to prepare YouTube')).toBeNull();
+  });
+
+  it('links the live tab that a sign-in error names', async () => {
+    api.prepareMusicVideoPublishDraft.mockRejectedValueOnce(Object.assign(new Error('Sign in to Example'), {
+      code: 'PUBLISH_LOGIN_REQUIRED', context: { url: 'https://example.com/login', livePath: '/browser/live/TAB1' },
+    }));
+    render(<MemoryRouter><Posting id="project-a" /></MemoryRouter>);
+    await screen.findByText(rowLabel('YouTube'));
+    fireEvent.click(within(row('YouTube')).getByRole('button', { name: 'Fill draft' }));
+    expect(await within(row('YouTube')).findByRole('link', { name: 'Open the tab' })).toHaveAttribute('href', '/browser/live/TAB1');
   });
 
   it('ignores an old-project sign-in error after switching away and back', async () => {

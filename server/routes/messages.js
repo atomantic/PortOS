@@ -420,7 +420,7 @@ router.post('/drafts/:id/send', asyncHandler(async (req, res) => {
   const io = req.app.get('io');
   const result = await messageSender.sendDraft(req.params.id, io);
   if (!result.success) {
-    throw new ServerError(result.error, { status: result.status || 500, code: result.code });
+    throw new ServerError(result.error, { status: result.status || 500, code: result.code, context: { livePath: result.livePath } });
   }
   res.json(result);
 }));
@@ -552,7 +552,7 @@ router.post('/:accountId/:messageId/refresh', asyncHandler(async (req, res) => {
   const result = await messageSync.refreshMessage(accountId, messageId);
   if (result?.error) {
     const status = result.error === 'no-browser' || result.error === 'auth-required' ? 503 : 502;
-    throw new ServerError(result.message || result.error, { status });
+    throw new ServerError(result.message || result.error, { status, context: { livePath: result.livePath } });
   }
   emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
   res.json(result);

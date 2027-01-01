@@ -173,6 +173,7 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
   const recorded = [];
   const promoted = [];
   const errors = [];
+  let signedOut = false;
   for (const source of watch.sources) {
     const checkpoint = baselines.scanFrontiers?.[source];
     // Manual checks and every eighth scheduled check use the full bounded read.
@@ -184,7 +185,7 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
       kind: source, username: account.username,
       ...(frontier.length === X_SAVED_FRONTIER_SIZE ? { frontier } : {}),
     })
-      .catch((error) => { errors.push(error?.message || String(error)); return null; });
+      .catch((error) => { errors.push(error?.message || String(error)); signedOut ||= error?.code === 'X_LOGIN_REQUIRED'; return null; });
     if (!result) continue;
     // Each source baselines on its own first successful read, so a source that
     // failed earlier or was enabled later never floods triage with old saves.
@@ -285,7 +286,7 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
   console.log(`🐦 X saved check account ${accountId} (${trigger}): ${fresh.length} new, ${recorded.length} baseline${errors.length ? ` · ${errors.length} read error(s)` : ''}`);
   const changed = added.length > 0 || recorded.length > 0 || promoted.length > 0 || enriched > 0 || released > 0 || Boolean(triage?.queued);
   if (changed) notify(accountId);
-  if (!succeeded) throw new ServerError(errors[0] || 'Could not read X in the PortOS browser', { status: 502, code: 'X_SAVED_READ_FAILED' });
+  if (!succeeded) throw new ServerError(errors[0] || 'Could not read X in the PortOS browser', { status: 502, code: signedOut ? 'X_LOGIN_REQUIRED' : 'X_SAVED_READ_FAILED' });
   return { added: fresh.length, baseline: recorded.length, errors, triage };
 }
 

@@ -11,6 +11,7 @@ import {
   xSavedUpdateSchema, xSavedWatchSchema,
 } from '../lib/xValidation.js';
 import * as x from '../services/x.js';
+import { signInTabPath } from '../services/browser/signInTab.js';
 import { addManualObservation } from '../services/x/ageMetrics.js';
 import * as xSaved from '../services/xSaved.js';
 
@@ -20,6 +21,12 @@ const requireId = (value, label = 'ID') => {
 };
 const requireAccount = async (id) => {
   if (!(await x.getAccount(id))) throw new ServerError('X account not found', { status: 404 });
+};
+// A read the user started links the tab to sign in on. A scheduled one opens no tab.
+const linkSignIn = async (err) => {
+  if (err?.code !== 'X_LOGIN_REQUIRED') throw err;
+  const livePath = await signInTabPath('https://x.com/i/flow/login');
+  throw new ServerError(err.message, { status: 409, code: err.code, context: { livePath } });
 };
 const emitChanged = (req, accountId) => emitToOperatorsOn(req.app.get('io'), 'x:changed', { accountId });
 
@@ -51,7 +58,7 @@ router.delete('/accounts/:id', asyncHandler(async (req, res) => {
 // view. All four require operator authority via the central host-control gate.
 router.post('/accounts/:id/sync', asyncHandler(async (req, res) => {
   requireId(req.params.id, 'account ID');
-  const result = await x.syncAccount(req.params.id);
+  const result = await x.syncAccount(req.params.id).catch(linkSignIn);
   if (!result) throw new ServerError('X account not found', { status: 404 });
   emitChanged(req, req.params.id);
   res.json(result);
@@ -132,7 +139,7 @@ router.put('/accounts/:id/saved/watch', asyncHandler(async (req, res) => {
 
 router.post('/accounts/:id/saved/check', asyncHandler(async (req, res) => {
   requireSaved(req);
-  const result = await xSaved.checkSavedPosts(req.params.id, { trigger: 'manual' });
+  const result = await xSaved.checkSavedPosts(req.params.id, { trigger: 'manual' }).catch(linkSignIn);
   res.json(result);
 }));
 

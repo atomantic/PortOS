@@ -20,6 +20,7 @@ import MessageDetail from './MessageDetail';
 import { supportedMessageActions } from './messageActionCapabilities';
 import AddToThreadButton from '../threads/AddToThreadButton';
 import { outcome } from '../../hooks/useAccountSyncStatus';
+import { signInToast } from '../../lib/signInToast.js';
 import { messageReadState, partitionAccountsBySyncMode } from '../../lib/messageSyncModes';
 import LoadFailedState from '../ui/LoadFailedState';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
@@ -323,7 +324,7 @@ export default function InboxTab({ accounts }) {
         lastSyncStatus: result.status,
         reason: result.reason,
       };
-      if (terminal.type !== 'success') toast[terminal.type](`${acct.name}: ${terminal.text}`);
+      if (terminal.type !== 'success') signInToast(terminal.type, `${acct.name}: ${terminal.text}`, result.livePath);
       if (!terminal.refresh) continue;
       anySynced = true;
       if (result.newMessages) totalNew += result.newMessages;
@@ -392,7 +393,7 @@ export default function InboxTab({ accounts }) {
     setActionInProgress(msg.id);
     toast(`${action === 'archive' ? 'Archiving' : 'Deleting'}...`, { icon: '📧' });
     const result = await executeMessageAction(msg.accountId, msg.id, action, { silent: true }).catch(err => {
-      toast.error(err?.message || `${action} failed`);
+      signInToast('error', err?.message || `${action} failed`, err?.context?.livePath);
       return null;
     });
     setActionInProgress(null);

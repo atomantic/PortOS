@@ -12,7 +12,10 @@ const mocks = vi.hoisted(() => ({
   findOrOpenPage: vi.fn(),
   getPages: vi.fn(),
   isAuthPage: vi.fn(),
+  requestHelp: vi.fn(async () => {}),
+  completeHelp: vi.fn(async () => []),
 }));
+vi.mock('./browser/helpRequests.js', () => ({ requestTabHelp: mocks.requestHelp, completeTabHelp: mocks.completeHelp }));
 vi.mock('./messageAccounts.js', () => ({ getAccount: mocks.account }));
 vi.mock('./messageSync.js', () => ({ getMessage: mocks.message, removeMessageFromCache: mocks.write }));
 vi.mock('./messagePlaywrightSync.js', () => ({
@@ -194,6 +197,8 @@ it('ensureProviderPage ignores spoofed tabs while polling after an auth redirect
     await vi.advanceTimersByTimeAsync(6000);
     expect(await pending).toMatchObject({ success: true, messageId: message.id });
     expect(mocks.evaluate).toHaveBeenCalledWith(legitPage, expect.any(String));
+    expect(mocks.requestHelp).toHaveBeenCalledExactlyOnceWith({ targetId: 'auth', site: 'https://outlook.office.com/mail/', reason: expect.any(String) });
+    expect(mocks.completeHelp).toHaveBeenCalledExactlyOnceWith('auth');
   } finally {
     vi.useRealTimers();
   }
@@ -243,13 +248,18 @@ describe('message action availability errors', () => {
     vi.useFakeTimers();
     try {
       mocks.account.mockResolvedValue({ type: 'outlook' });
+      mocks.findOrOpenPage.mockResolvedValue({ id: 'auth', url: 'https://login.microsoftonline.com/oauth2' });
       mocks.isAuthPage.mockReturnValue(true);
+      // The action still waits when the notification cannot be saved.
+      mocks.requestHelp.mockRejectedValueOnce(new Error('Store unavailable'));
       const result = expect(executeAction(accountId, message.id, 'archive')).rejects.toMatchObject({
         status: 504, code: 'PROVIDER_LOGIN_TIMEOUT',
+        context: { livePath: `/browser/live/auth?${new URLSearchParams({ site: 'https://outlook.office.com/mail/' })}` },
       });
       await vi.advanceTimersByTimeAsync(120_000);
       await result;
       expect(mocks.evaluate).not.toHaveBeenCalled();
+      expect(mocks.completeHelp).not.toHaveBeenCalled();
       expect(mocks.write).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();

@@ -89,7 +89,7 @@ function pinSnapshotExpression(pinUrl) {
 
 async function readSinglePin(pinUrl) {
   const { url, snapshot } = await readPinterestPage(pinUrl, pinSnapshotExpression(pinUrl));
-  if (snapshot.loginRequired) throw pinterestLoginRequired();
+  if (snapshot.loginRequired) throw await pinterestLoginRequired();
   if ((await resolvePinterestImportUrl(url)).pinUrl !== pinUrl) {
     throw new ServerError('Pinterest opened a different Pin than the one requested', {
       status: 502, code: 'PINTEREST_BOARD_REDIRECTED',

@@ -10,6 +10,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { isBlockedIngestHost } from '../../lib/safeUrlFetch.js';
 import { MAX_ITEMS_PER_BOARD } from '../../lib/moodBoardValidation.js';
 import { getHealthStatus, navigateToUrlPinned } from '../browserService.js';
+import { signInTabPath } from '../browser/signInTab.js';
 import { resolvePinterestImportUrl } from './pinterestUrl.js';
 
 const PAGE_SETTLE_MS = 2500;
@@ -45,9 +46,11 @@ export async function readPinterestPage(url, expression) {
   return { url: page.url, snapshot };
 }
 
-export function pinterestLoginRequired() {
+/** The page that was read is closed by now, so this opens the sign-in page to link to. */
+export async function pinterestLoginRequired() {
+  const livePath = await signInTabPath('https://www.pinterest.com/login/');
   return new ServerError('Sign in to Pinterest in the PortOS browser, then try again', {
-    status: 401, code: 'PINTEREST_LOGIN_REQUIRED',
+    status: 401, code: 'PINTEREST_LOGIN_REQUIRED', ...(livePath && { context: { livePath } }),
   });
 }
 
@@ -139,7 +142,7 @@ export async function readPinterestBoard(boardUrl) {
   const { url, snapshot } = await readPinterestPage(boardUrl, `(${readBoardInPage})(${JSON.stringify(input)})`);
 
   if (!snapshot.opened && !snapshot.redirected) {
-    if (!snapshot.signedIn) throw pinterestLoginRequired();
+    if (!snapshot.signedIn) throw await pinterestLoginRequired();
     throw new ServerError('The Pinterest account in the PortOS browser cannot see this board', {
       status: 403, code: 'PINTEREST_BOARD_UNAVAILABLE',
     });

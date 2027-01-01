@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Download, Eye, FolderOpen, Monitor, Trash2 } from '../icons';
 import { Link } from '../../lib/router/index.js';
+import { liveTabPath } from '../../../../server/lib/browser/liveTabPath.js';
 import { browserDownloadUrl } from '../../services/apiSystem.js';
 import { formatBytes, formatCount, formatDateTime } from '../../lib/formatters';
 import { focusGroup } from '../../lib/a11yKeyboard';
@@ -57,7 +58,7 @@ export function BrowserPagesSection({ status, isConnected, showPages, setShowPag
                         {page.type}
                       </span>
                       <Link
-                        to={`/browser/live/${encodeURIComponent(page.id)}`}
+                        to={liveTabPath(page.id)}
                         aria-label={`View ${page.title} live`}
                         className="port-btn port-btn-secondary gap-1.5"
                       >

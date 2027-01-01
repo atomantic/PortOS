@@ -141,6 +141,9 @@ const SOURCE_ACTIONS = Object.freeze({
   media: Object.freeze({
     complete: async (id) => (await resolveNotificationHold('media', id)).length ? { resolved: true } : null,
   }),
+  'browser-tab': Object.freeze({
+    complete: async (id) => (await resolveNotificationHold('browser-tab', id)).length ? { resolved: true } : null,
+  }),
   review: Object.freeze({
     complete: (id) => reviewService.resolveStoredItem(id),
     dismiss: (id) => reviewService.dismissItem(id),
@@ -208,6 +211,7 @@ const TRIAGE_ACTION_KINDS_BY_SOURCE = Object.freeze({
   autopilot: 'autopilot.resume',
   content: 'content.review',
   media: 'media.render-proposal',
+  'browser-tab': 'browser.help-request',
 });
 
 async function clearQueueTriageMarkersForItem(queueItemId) {

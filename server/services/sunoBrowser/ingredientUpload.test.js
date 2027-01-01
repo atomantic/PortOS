@@ -100,7 +100,8 @@ describe('submitSunoIngredientDraft', () => {
     ['captcha', 'SUNO_CAPTCHA'], ['signIn', 'SUNO_SIGN_IN_REQUIRED'], ['credits', 'SUNO_CREDITS'], ['contentPolicy', 'SUNO_CONTENT_POLICY'],
   ])('stops with a typed error on a visible %s signal before uploading or creating', async (signal, code) => {
     const page = fakePage({ signals: { ...NO_SIGNALS, [signal]: true } });
-    await expect(submitSunoIngredientDraft(fields, deps(page))).rejects.toMatchObject({ code, status: 409, context: { signal } });
+    const context = { platform: 'Suno', signal, ...(signal === 'signIn' && { url: 'https://suno.com/create' }) };
+    await expect(submitSunoIngredientDraft(fields, deps(page))).rejects.toMatchObject({ code, status: 409, context });
     expect(page.state.uploaded).toBeNull();
     expect(page.state.created).toBe(false);
   });

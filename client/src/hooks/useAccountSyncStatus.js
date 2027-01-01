@@ -6,7 +6,7 @@
 
 import { subscribeSocketEvent } from './useSocketEvent';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import toast from '../components/ui/Toast';
+import { signInToast } from '../lib/signInToast.js';
 import useMounted from './useMounted';
 
 const STATUS_TEXT = {
@@ -34,6 +34,8 @@ export function outcome(result, label, successText) {
 /** One per-account cycle joins manual HTTP and socket terminal notifications. */
 export function useAccountSyncStatus({ eventPrefix, label, successText, onRefresh, onStart, onTerminal, isStandaloneCompletion, getAccountName }) {
   const [syncing, setSyncing] = useState({});
+  // accountId -> live view path of the tab to sign in on, after a sync that needs it.
+  const [signInPaths, setSignInPaths] = useState({});
   const mounted = useMounted();
   const cycles = useRef(new Map());
   const callbacks = useRef({});
@@ -62,10 +64,11 @@ export function useAccountSyncStatus({ eventPrefix, label, successText, onRefres
     // Standalone pushes notify independently and cannot settle a manual sync.
     if (!standalone) {
       setSyncing(prev => ({ ...prev, [accountId]: terminal.auth ? 'auth-required' : null }));
+      setSignInPaths(prev => ({ ...prev, [accountId]: (terminal.auth && result.livePath) || null }));
       current.onTerminal?.(accountId);
     }
     const accountName = current.getAccountName?.(accountId);
-    toast[terminal.type](accountName ? `${accountName}: ${terminal.text}` : terminal.text);
+    signInToast(terminal.type, accountName ? `${accountName}: ${terminal.text}` : terminal.text, result?.livePath);
     if (terminal.refresh) current.onRefresh?.();
   }, [mounted]);
 
@@ -81,7 +84,7 @@ export function useAccountSyncStatus({ eventPrefix, label, successText, onRefres
     const completed = ({ accountId, ...result }) =>
       finish(accountId, result, undefined, callbacks.current.isStandaloneCompletion?.(result));
     const failed = ({ accountId, error }) => finish(accountId, { status: 'error', error: error ?? 'unknown error' });
-    const authRequired = ({ accountId }) => finish(accountId, { status: 'auth-required' });
+    const authRequired = ({ accountId, livePath }) => finish(accountId, { status: 'auth-required', livePath });
     const handlers = { started, completed, failed, 'auth-required': authRequired };
     const unsubscribe = Object.entries(handlers).map(([event, handler]) => subscribeSocketEvent(`${eventPrefix}:sync:${event}`, handler));
     return () => {
@@ -99,5 +102,5 @@ export function useAccountSyncStatus({ eventPrefix, label, successText, onRefres
     finish(accountId, result, cycle);
   }, [begin, finish]);
 
-  return { syncing, sync };
+  return { syncing, signInPaths, sync };
 }

@@ -1,4 +1,4 @@
-import { browserStatusQuerySchema, downloadQuerySchema, browserLogsQuerySchema, navigateSchema, restartSchema, updateConfigSchema } from '../lib/browserValidation.js';
+import { browserStatusQuerySchema, downloadQuerySchema, browserLogsQuerySchema, navigateSchema, requestTabHelpSchema, restartSchema, updateConfigSchema } from '../lib/browserValidation.js';
 import express from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -78,6 +78,19 @@ router.post('/restart', asyncHandler(async (req, res) => {
     area: 'software', component: 'PortOS Browser', kind: 'restart-browser', after: status?.runningVersion || null,
   });
   res.json(status);
+}));
+
+// GET /api/browser/help-requests - Tabs an agent asked the user to handle, and whether the user is done
+router.get('/help-requests', asyncHandler(async (_req, res) => {
+  const { listTabHelpRequests } = await import('../services/browser/helpRequests.js');
+  res.json(await listTabHelpRequests());
+}));
+
+// POST /api/browser/help-requests - Ask the user to take over one open tab (the browser.request_human tool over HTTP)
+router.post('/help-requests', asyncHandler(async (req, res) => {
+  const request = validateRequest(requestTabHelpSchema, req.body);
+  const { requestTabHelp } = await import('../services/browser/helpRequests.js');
+  res.json(await requestTabHelp(request));
 }));
 
 // POST /api/browser/navigate - Open a URL in the CDP browser

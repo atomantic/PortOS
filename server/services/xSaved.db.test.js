@@ -686,6 +686,17 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     }
   });
 
+  it('says that X is signed out when no source could be read', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example signed out', 'example_signed_out')", [other]);
+    try {
+      browser.executeXBrowserRead.mockRejectedValue(Object.assign(new Error('Sign in to X'), { code: 'X_LOGIN_REQUIRED' }));
+      await expect(xSaved.checkSavedPosts(other)).rejects.toMatchObject({ code: 'X_LOGIN_REQUIRED', message: 'Sign in to X' });
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
   it('keeps a committed likes baseline and rolls back bookmark writes when a bookmark insert fails', async () => {
     const other = randomUUID();
     await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example transaction', 'example_tx')", [other]);

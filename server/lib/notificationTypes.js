@@ -7,6 +7,7 @@
 const NOTIFICATION_CATALOG = {
   TASK_APPROVAL: { key: 'task_approval', label: 'Task Approvals' },
   PERMISSION_REQUEST: { key: 'permission_request', label: 'Agent Permission Requests' },
+  BROWSER_HELP_REQUEST: { key: 'browser_help_request', label: 'Browser Tabs That Need You' },
   REQUIRED_CI_MIGRATION: { key: 'required_ci_migration', label: 'Required CI Check Changes' },
   CODE_REVIEW: { key: 'code_review', label: 'Code Reviews' },
   HEALTH_ISSUE: { key: 'health_issue', label: 'Health Issues' },
@@ -58,6 +59,16 @@ export const NOTIFICATION_ACTION_POLICY = Object.freeze({
     drillLabel: 'Review permission request',
     operations: [],
     accepts: (notification) => !(Date.parse(notification.metadata?.expiresAt) <= Date.now()),
+  },
+  [NOTIFICATION_TYPES.BROWSER_HELP_REQUEST]: {
+    label: 'Browser tab needs you',
+    category: 'browser-help-request',
+    actionSource: 'browser-tab',
+    actionKind: 'browser.help-request',
+    referenceFields: ['targetId'],
+    required: true,
+    drillLabel: 'Open the tab',
+    operations: [{ id: 'complete', label: 'Done', available: true }],
   },
   [NOTIFICATION_TYPES.REQUIRED_CI_MIGRATION]: {
     label: 'Required CI check change',

@@ -1,4 +1,4 @@
-/** Defines and runs semantic workspace tools for delegation, user actions, artist profiles, the browser vault, and skills. */
+/** Defines and runs semantic workspace tools for delegation, user actions, artist profiles, browser tabs, the browser vault, and skills. */
 
 import { z } from '../../../lib/schema/index.js';
 import { sandboxDelegationRequestSchema } from '../../../lib/sandboxDelegation.js';
@@ -6,6 +6,7 @@ import { zodToOpenApiSchema } from '../../../lib/apiContractSchemas.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { USER_ACTION_ACTORS, USER_ACTION_TYPES } from '../../../lib/userActionTypes.js';
 import { listUserActions } from '../../userActions.js';
+import { requestTabHelpSchema } from '../../../lib/browserValidation.js';
 import { browserVaultFillSchema, browserVaultListInputSchema } from '../../../lib/websiteLoginValidation.js';
 import { scrubSecretTokens, scrubSecretTokensDeep } from '../../../lib/secretText.js';
 import { COS_TOOL_SCHEMA_VERSION, COS_TOOL_OBJECT_OUTPUT_SCHEMA as objectOutputSchema, providerToolName } from '../../../lib/cos/cosToolContracts.js';
@@ -88,6 +89,16 @@ export const browserVaultTools = [
   adapter: { kind: 'browser-vault', operation },
 }));
 
+// The tab is the user's to handle: the result holds no address, title or content of it.
+export const browserHelpTool = Object.freeze({
+  type: 'portos_tool', name: 'browser.request_human', version: COS_TOOL_SCHEMA_VERSION,
+  providerName: 'browser_request_human', aliases: ['browser_request_human'],
+  description: 'Ask the user for help with one managed-browser tab that only they can get past, such as a sign-in page. Pass its targetId (from the browser pages list or a navigate result) and one short reason in plain words. The user gets one notification that opens the tab with your reason above it. A repeat for the same tab replaces that notification. Returns at once and does not wait: keep working on everything that does not need the tab, and read GET /api/browser/help-requests later to see whether the user is done. It does not read the tab, type in it or return its contents.',
+  input_schema: zodToOpenApiSchema(requestTabHelpSchema), output_schema: objectOutputSchema,
+  policy: { scopes: ['agent', 'ui'], requiredCapabilities: ['writePortos'], sideEffect: 'write', idempotent: true, async: false, confirmation: 'none' },
+  adapter: { kind: 'browser-help' },
+});
+
 const runSandboxTool = async (tool, args, context) => {
   const delegation = await import('../../sandboxDelegation.js');
   return tool.adapter.kind === 'sandbox.models'
@@ -150,10 +161,16 @@ const runBrowserVaultTool = async (tool, args) => {
   return fillWebsiteLogin(args);
 };
 
+const requestBrowserHelp = async (_tool, args) => {
+  const { requestTabHelp } = await import('../../browser/helpRequests.js');
+  return requestTabHelp(args);
+};
+
 export const workspaceAdapterHandlers = {
   'sandbox.models': runSandboxTool,
   'sandbox.delegate': runSandboxTool,
   'user-actions': listUserActionEvents,
   'artist-profile': readArtistProfiles,
   'browser-vault': runBrowserVaultTool,
+  'browser-help': requestBrowserHelp,
 };

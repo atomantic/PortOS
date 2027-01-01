@@ -7,15 +7,40 @@ const pw = vi.hoisted(() => ({ connectOverCDP: vi.fn() }));
 vi.mock('../../../lib/runtimeEnv.js', () => ({ isVitestRunner: () => runner.isVitest }));
 vi.mock('../../browserService.js', () => svc);
 vi.mock('playwright-core', () => ({ chromium: pw }));
+const signInTabPath = vi.hoisted(() => vi.fn());
+vi.mock('../../browser/signInTab.js', () => ({ signInTabPath }));
 
 import {
   connectPortosBrowser, serializeBrowserOperation, browserOperationInProgress,
-  step, pageTargetId, landedOnPost, cannotChoose,
+  loginRequired, step, pageTargetId, landedOnPost, cannotChoose,
   pollUntil, waitForPageReady, pasteInto,
 } from './browser.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+
+describe('sign-in errors of a browser operation', () => {
+  const SITE = 'https://studio.example.com/upload';
+  beforeEach(() => signInTabPath.mockReset());
+
+  it('carry the live view of a tab opened after the operation closed its own', async () => {
+    const order = [];
+    signInTabPath.mockImplementation(async () => { order.push('link'); return '/browser/live/TAB1'; });
+    await expect(serializeBrowserOperation(async () => {
+      try { throw loginRequired('Example', SITE); } finally { order.push('closed'); }
+    })).rejects.toMatchObject({ code: 'PUBLISH_LOGIN_REQUIRED', context: { platform: 'Example', url: SITE, livePath: '/browser/live/TAB1' } });
+    expect(order).toEqual(['closed', 'link']);
+    expect(signInTabPath).toHaveBeenCalledExactlyOnceWith(SITE);
+  });
+
+  it('stand without a link when no tab opens, and other errors open none', async () => {
+    signInTabPath.mockResolvedValue(null);
+    const error = await serializeBrowserOperation(async () => { throw loginRequired('Example', SITE); }).catch((err) => err);
+    expect(error.context).toEqual({ platform: 'Example', url: SITE });
+    await expect(serializeBrowserOperation(async () => { throw new Error('Other'); })).rejects.toThrow('Other');
+    expect(signInTabPath).toHaveBeenCalledOnce();
+  });
+});
 
 describe('connectPortosBrowser', () => {
   beforeEach(() => {

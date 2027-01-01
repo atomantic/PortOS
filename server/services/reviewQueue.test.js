@@ -1677,6 +1677,7 @@ describe('reviewQueue triage', () => {
 
   it.each([
     ['media', 'mind_render_proposal', { proposalId: 'mp-1' }, 'media.render-proposal', 'mp-1'],
+    ['browser-tab', 'browser_help_request', { targetId: 'TAB1' }, 'browser.help-request', 'TAB1'],
     ['cos-job', 'agent_warning', { kind: 'autonomous-job-incident', incidentId: 'inc-1', jobId: 'job-1' }, 'cos.job-incident', 'inc-1'],
     ['ci-rules', 'required_ci_migration', { revision: 'rev-1' }, 'github.required-ci-migration', 'rev-1'],
   ])('snoozes and unsnoozes %s rows without a 404', async (source, type, metadata, actionKind, rawId) => {
@@ -1988,6 +1989,16 @@ describe('reviewQueue.resolveQueueItem', () => {
     await expect(resolveQueueItem('media:image:asset', 'complete')).resolves.toMatchObject({ resolved: true });
     const [[matches]] = notifications.completeNotificationActions.mock.calls;
     expect([image, video].filter(matches)).toEqual([image]);
+  });
+
+  it('marks the help request of only the chosen browser tab done', async () => {
+    const row = (targetId) => ({ id: targetId, type: 'browser_help_request', metadata: { targetId }, link: `/browser/live/${targetId}`, title: 'Needs you' });
+    const rows = [row('TAB1'), row('TAB2')];
+    notifications.getNotifications.mockResolvedValue(rows);
+    await expect(resolveQueueItem('browser-tab:TAB1', 'complete')).resolves.toMatchObject({ resolved: true });
+    const [matches] = notifications.completeNotificationActions.mock.lastCall;
+    expect(rows.filter(matches)).toEqual([rows[0]]);
+    await expect(resolveQueueItem('browser-tab:TAB9', 'complete')).rejects.toMatchObject({ status: 404 });
   });
 
   beforeEach(() => {

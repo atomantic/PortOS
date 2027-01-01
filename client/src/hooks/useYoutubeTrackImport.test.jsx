@@ -31,6 +31,15 @@ async function finish(frame) {
 }
 
 describe('useYoutubeTrackImport progress and failure', () => {
+  it('hands on the tab to sign in on until the next import', async () => {
+    const { result } = renderHook(() => useYoutubeTrackImport());
+    await act(async () => { result.current.start(`https://suno.com/song/${ID}`); });
+    await act(async () => { lastEventSource().emit({ type: 'error', error: 'Signed out of Suno', livePath: '/browser/live/TAB1' }); });
+    expect(result.current).toMatchObject({ error: 'Signed out of Suno', livePath: '/browser/live/TAB1' });
+    await act(async () => { result.current.start(`https://suno.com/song/${ID}`); });
+    expect(result.current).toMatchObject({ error: '', livePath: null });
+  });
+
   it('hands on the line of the running step, then keeps the reason in place until the next import', async () => {
     const onError = vi.fn();
     const { result } = renderHook(() => useYoutubeTrackImport({ onError }));
@@ -41,6 +50,7 @@ describe('useYoutubeTrackImport progress and failure', () => {
 
     await act(async () => { lastEventSource().emit({ type: 'error', error: 'The song was not imported: the WAV did not arrive from Suno.' }); });
     expect(result.current).toMatchObject({ active: false, message: '', error: 'The song was not imported: the WAV did not arrive from Suno.' });
+    expect(result.current.livePath).toBeNull();
     expect(onError).toHaveBeenCalledExactlyOnceWith('The song was not imported: the WAV did not arrive from Suno.');
     expect(toast.error).not.toHaveBeenCalled();
 

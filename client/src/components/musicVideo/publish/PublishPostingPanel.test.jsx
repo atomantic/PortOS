@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import { getTrack } from '../../../services/apiTracks.js';
 import PublishPostingPanel, { PUBLISH_TARGETS } from './PublishPostingPanel.jsx';
 
@@ -611,12 +612,13 @@ describe('PublishPostingPanel (#9282)', () => {
   });
 
   it('keeps a sign-in refusal beside its platform', () => {
-    const publishing = hook({ errors: { tiktok: { message: 'Sign in to TikTok in the PortOS Browser', code: 'PUBLISH_LOGIN_REQUIRED', url: 'https://www.tiktok.com/login' } } });
-    render(<PublishPostingPanel project={project()} publishing={publishing} />);
+    const publishing = hook({ errors: { tiktok: { message: 'Sign in to TikTok in the PortOS Browser', code: 'PUBLISH_LOGIN_REQUIRED', url: 'https://www.tiktok.com/login', livePath: '/browser/live/TAB1' } } });
+    render(<MemoryRouter><PublishPostingPanel project={project()} publishing={publishing} /></MemoryRouter>);
     expandAll();
     const alert = within(row('TikTok')).getByRole('alert');
     expect(alert).toHaveTextContent('Sign in to TikTok');
     expect(alert).toHaveTextContent('https://www.tiktok.com/login');
+    expect(within(alert).getByRole('link', { name: 'Open the tab' })).toHaveAttribute('href', '/browser/live/TAB1');
   });
 
   it('offers Upload again anyway beside a partial-fill refusal, and sends uploadAgain', () => {

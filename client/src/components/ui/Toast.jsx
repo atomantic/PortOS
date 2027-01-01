@@ -5,6 +5,7 @@
  * Supports: toast(), toast.success(), toast.error(), toast.loading(), toast.dismiss(), <Toaster />
  * Render-prop toasts: toast((t) => <Component t={t} />, opts) — t has { id }
  * Render-prop errors can supply `copyText` for the Copy button.
+ * `livePath` adds a link to the PortOS Browser tab that needs the user.
  *
  * A `duration: Infinity` toast collapses to a corner pill after
  * COLLAPSE_AFTER_MS so it stops blocking clicks on the page beneath it. Such a
@@ -14,6 +15,7 @@
  */
 
 import { Loader2, X } from '../icons';
+import OpenTabLink from '../browser/OpenTabLink';
 import { useState, useEffect, useRef } from 'react';
 import { writeClipboardSilently } from '../../lib/clipboardCore.js';
 import { uuidv4 } from '../../lib/uuid.js';
@@ -28,6 +30,7 @@ function notify() {
 }
 
 const DEFAULT_DURATION = 4000;
+const LINK_DURATION = 10_000;
 const DEDUP_WINDOW_MS = 1500;
 const MAX_VISIBLE_DESKTOP = 2;
 const MAX_VISIBLE_MOBILE = 1;
@@ -65,7 +68,7 @@ function add(content, opts = {}, type = 'default') {
   // origins (PortOS over plain HTTP via Tailscale), where it threw out of
   // every toast, including the ones the API client raises to report a failure.
   const id = opts.id || uuidv4();
-  const duration = opts.duration !== undefined ? opts.duration : (type === 'loading' ? Infinity : DEFAULT_DURATION);
+  const duration = opts.duration !== undefined ? opts.duration : (type === 'loading' ? Infinity : opts.livePath ? LINK_DURATION : DEFAULT_DURATION);
 
   // Merge into an active identical toast in place (incrementing its repeat
   // count badge and resetting its dismiss timer), or skip if an identical toast
@@ -90,6 +93,7 @@ function add(content, opts = {}, type = 'default') {
           style: opts.style ?? existing.style,
           label: opts.label ?? existing.label,
           copyText: opts.copyText ?? existing.copyText,
+          livePath: opts.livePath ?? existing.livePath,
           collapseAfter: Number.isFinite(opts.collapseAfter) && opts.collapseAfter > 0
             ? opts.collapseAfter
             : existing.collapseAfter,
@@ -121,7 +125,7 @@ function add(content, opts = {}, type = 'default') {
   // entry IN PLACE at its original array index so the stack doesn't jump, so
   // array order alone can't answer "which toast is newest" once an update
   // has happened. The Alt+Shift+N jump below reads this instead of `[last]`.
-  const entry = { id, type, content, icon: opts.icon, duration, style: opts.style, label: opts.label, copyText: opts.copyText, collapseAfter, count: 1, seq: ++toastSeq };
+  const entry = { id, type, content, icon: opts.icon, duration, style: opts.style, label: opts.label, copyText: opts.copyText, livePath: opts.livePath, collapseAfter, count: 1, seq: ++toastSeq };
 
   const idx = toasts.findIndex(t => t.id === id);
   toasts = idx !== -1
@@ -336,7 +340,7 @@ function ToastItem({ t, toastOptions, overflowCollapsed = false, onExpandOverflo
   // The icon is 14px; centering it on the `text-sm` line box keeps it level
   // with the first line of the message rather than riding above it.
   const iconBoxClass = showSpinner ? 'inline-flex h-5 items-center' : '';
-  const hasActions = t.type === 'error' || typeof t.content === 'function';
+  const hasActions = t.type === 'error' || typeof t.content === 'function' || Boolean(t.livePath);
   const unbounded = t.duration === Infinity;
   const [collapsedDuration, setCollapsedDuration] = useState(null);
   const timerCollapsed = collapsedDuration === t.duration;
@@ -493,6 +497,7 @@ function ToastItem({ t, toastOptions, overflowCollapsed = false, onExpandOverflo
         {iconNode && <span className={`shrink-0 ${iconClass} ${iconBoxClass}`} aria-hidden="true">{iconNode}</span>}
         <div className={`flex-1 min-w-0 ${t.type === 'error' ? 'select-text wrap-anywhere whitespace-pre-wrap' : ''}`}>
           {typeof t.content === 'function' ? t.content({ id: t.id }) : <span>{t.content}</span>}
+          {t.livePath && <div><OpenTabLink path={t.livePath} /></div>}
           {t.count > 1 && (
             <span
               data-testid="toast-repeat-count"

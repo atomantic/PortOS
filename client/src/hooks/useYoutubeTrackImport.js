@@ -2,7 +2,7 @@
  * One YouTube-audio-import job slot (#1945): start/cancel + SSE progress + terminal-frame handling via
  * `POST /api/tracks/import/youtube`.
  *
- * Returns `{ active, percent, message, error, start(url, context), cancel, clearError }`;
+ * Returns `{ active, percent, message, error, livePath, start(url, context), cancel, clearError }`;
  * `onComplete(track, context)` fires with the finished Track. Show `message` (what the import is doing)
  * and `error` (why the last one failed) with `TrackImportStatus`. Call once per UI surface that can independently kick off an import — a shared
  * slot would let one surface's kickoff orphan another's in-flight job. Use when: Any picker that lets
@@ -21,6 +21,8 @@ import useSseJobSlot from './useSseJobSlot.js';
  */
 export default function useYoutubeTrackImport({ onComplete, onError } = {}) {
   const [error, setError] = useState('');
+  // The tab to sign in on, when that is why the import failed.
+  const [livePath, setLivePath] = useState(null);
   const { active, percent, latest, start, cancel } = useSseJobSlot({
     startRequest: (url) => (isSunoSongUrl(url) ? importTrackFromSuno : importTrackFromYoutube)(url, { silent: true }),
     eventsUrl: trackImportEventsUrl,
@@ -33,6 +35,7 @@ export default function useYoutubeTrackImport({ onComplete, onError } = {}) {
     onErrorFrame: (frame) => {
       const message = frame.error || 'Audio import failed';
       setError(message);
+      setLivePath(frame.livePath ?? null);
       onError?.(message);
       return true;
     },
@@ -40,9 +43,9 @@ export default function useYoutubeTrackImport({ onComplete, onError } = {}) {
     lostConnectionMessage: 'Lost connection to the audio import — check the music library',
     startErrorFallback: 'Failed to start the audio import',
   });
-  const clearError = () => setError('');
+  const clearError = () => { setError(''); setLivePath(null); };
   return {
-    active, percent, message: latest?.message || '', error, clearError, cancel,
+    active, percent, message: latest?.message || '', error, livePath, clearError, cancel,
     start: (url, context) => { clearError(); start(url, context); },
   };
 }

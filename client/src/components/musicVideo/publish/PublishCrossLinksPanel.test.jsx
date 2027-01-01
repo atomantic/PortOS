@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import PublishCrossLinksPanel from './PublishCrossLinksPanel.jsx';
 
 const project = (kit = {}) => ({ id: 'mv-1', publishKit: { builtAt: '2026-01-01T00:00:00.000Z', ...kit } });
@@ -32,10 +33,11 @@ describe('PublishCrossLinksPanel', () => {
   });
 
   it('keeps a sign-in refusal beside its row and toggles links in new drafts', async () => {
-    const publishing = hook({ prepareCrossLinks: vi.fn(async () => { throw Object.assign(new Error('Sign in to X in the PortOS Browser'), { code: 'PUBLISH_LOGIN_REQUIRED' }); }) });
-    render(<PublishCrossLinksPanel project={project({ posts })} publishing={publishing} />);
+    const publishing = hook({ prepareCrossLinks: vi.fn(async () => { throw Object.assign(new Error('Sign in to X in the PortOS Browser'), { code: 'PUBLISH_LOGIN_REQUIRED', context: { livePath: '/browser/live/TAB1' } }); }) });
+    render(<MemoryRouter><PublishCrossLinksPanel project={project({ posts })} publishing={publishing} /></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Fill reply' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Sign in to X');
+    expect(screen.getByRole('link', { name: 'Open the tab' })).toHaveAttribute('href', '/browser/live/TAB1');
     fireEvent.click(screen.getByLabelText(/New drafts link the posts already made/));
     expect(publishing.setCrossLinks).toHaveBeenCalledWith(false);
   });

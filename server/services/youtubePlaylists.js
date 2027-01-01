@@ -14,6 +14,7 @@ import { dataPath, readJSONFile, sleep } from '../lib/fileUtils.js';
 import { ensureSecureDir, writeSecureJson } from '../lib/secureAuthStore.js';
 import { findOrOpenPage, listCdpPages, isAuthPage, evaluateOnPage } from './browserService.js';
 import { withYoutubeTab } from './youtubeBrowserLock.js';
+import { liveTabPath } from '../lib/browser/liveTabPath.js';
 
 const PLAYLISTS_URL = 'https://www.youtube.com/feed/playlists';
 const PLAYLIST_URL = 'https://www.youtube.com/playlist?list=';
@@ -142,9 +143,13 @@ function buildPlaylistVideosExtractionScript() {
   `;
 }
 
+// Where the user can sign in to YouTube on this tab.
+const signInPath = (page) => liveTabPath(page.id, { site: PLAYLISTS_URL });
+
 async function loadPage(url) {
   let page = await findOrOpenPage(url).catch(() => null);
-  if (!page || isAuthPage(page)) return { page: null, status: page ? 'auth-required' : 'no-browser' };
+  if (!page) return { page: null, status: 'no-browser' };
+  if (isAuthPage(page)) return { page: null, status: 'auth-required', livePath: signInPath(page) };
   if (!/\/feed\/playlists/.test(page.url || '')) {
     // A navigation can tear down the CDP execution context after location.assign
     // runs, which makes evaluateOnPage resolve null even though the page moved.
@@ -153,7 +158,7 @@ async function loadPage(url) {
     const refreshed = (await listCdpPages().catch(() => [])).find((candidate) => candidate.id === page.id);
     if (refreshed) page = refreshed;
   }
-  if (isAuthPage(page)) return { page: null, status: 'auth-required' };
+  if (isAuthPage(page)) return { page: null, status: 'auth-required', livePath: signInPath(page) };
   return { page, status: 'ok' };
 }
 
@@ -173,7 +178,7 @@ async function doSyncYoutubePlaylists() {
   const loaded = await loadPage(PLAYLISTS_URL);
   if (!loaded.page) {
     return loaded.status === 'auth-required'
-      ? { ok: false, status: loaded.status, needsAuth: true, error: 'Signed out of YouTube', remediation: 'Log into YouTube in the managed browser, then sync playlists again.' }
+      ? { ok: false, status: loaded.status, needsAuth: true, error: 'Signed out of YouTube', remediation: 'Log into YouTube in the managed browser, then sync playlists again.', livePath: loaded.livePath }
       : { ok: false, status: loaded.status, error: 'Managed browser is not running', remediation: 'Start the managed browser, then sync playlists again.' };
   }
 
@@ -182,7 +187,7 @@ async function doSyncYoutubePlaylists() {
     return { ok: false, status: 'extraction-failed', error: 'Could not read YouTube playlists — the page layout may have changed.' };
   }
   if (extracted.signedOut) {
-    return { ok: false, status: 'auth-required', needsAuth: true, error: 'Signed out of YouTube', remediation: 'Log into YouTube in the managed browser, then sync playlists again.' };
+    return { ok: false, status: 'auth-required', needsAuth: true, error: 'Signed out of YouTube', remediation: 'Log into YouTube in the managed browser, then sync playlists again.', livePath: signInPath(loaded.page) };
   }
 
   const storedResult = await getStoredYoutubePlaylists()

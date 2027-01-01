@@ -21,6 +21,8 @@ import {
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useAccountSyncStatus } from '../../hooks/useAccountSyncStatus';
 import { accountSupportsSyncMode } from '../../lib/messageSyncModes';
+import { signInToast } from '../../lib/signInToast.js';
+import OpenTabLink from '../browser/OpenTabLink';
 
 // Human-facing summary per `testSelectors()` status — kept out of JSX so the
 // failure-task builder and the toast can share the same wording.
@@ -137,7 +139,7 @@ export default function SyncTab({ accounts, onRefresh, accountsUnavailable = fal
     setProgress(prev => { const next = { ...prev }; delete next[accountId]; return next; });
   }, []);
 
-  const { syncing, sync } = useAccountSyncStatus({
+  const { syncing, signInPaths, sync } = useAccountSyncStatus({
     eventPrefix: 'messages',
     label: 'Sync',
     successText: ({ newMessages }) => `Sync complete: ${newMessages ?? 0} new messages`,
@@ -197,7 +199,7 @@ export default function SyncTab({ accounts, onRefresh, accountsUnavailable = fal
     setTestResults(prev => ({ ...prev, [provider]: result }));
     const summary = TEST_STATUS_TEXT[result.status] || result.error || 'Selector test failed';
     if (result.status === 'ok') toast.success(summary);
-    else toast.error(summary);
+    else signInToast('error', summary, result.livePath);
   };
 
   const handleTestToken = async (provider) => {
@@ -249,6 +251,12 @@ export default function SyncTab({ accounts, onRefresh, accountsUnavailable = fal
                     : 'Never synced'}
                   {account.lastSyncStatus && ` (${account.lastSyncStatus})`}
                 </div>
+                {syncing[account.id] !== 'syncing' && (
+                  <div className="text-xs">
+                    {/* The saved path covers a scheduled sync that this page did not see. */}
+                    <OpenTabLink path={Object.hasOwn(signInPaths, account.id) ? signInPaths[account.id] : account.lastSyncLivePath} />
+                  </div>
+                )}
                 {!accountSupportsSyncMode(account, 'unread') && (
                   <div className="text-xs text-gray-500">
                     Unread-only sync isn&apos;t available — read state can&apos;t be read from this provider yet

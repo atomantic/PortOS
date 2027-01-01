@@ -10,6 +10,8 @@ const xSaved = vi.hoisted(() => ({
   addSavedPost: vi.fn(), updateSavedPost: vi.fn(), refreshSavedPost: vi.fn(), runSavedPostAction: vi.fn(), reportStyleStudyResult: vi.fn(),
 }));
 vi.mock('../services/xSaved.js', () => xSaved);
+const signInTabPath = vi.hoisted(() => vi.fn(async () => '/browser/live/TAB1'));
+vi.mock('../services/browser/signInTab.js', () => ({ signInTabPath }));
 
 import xRoutes from './x.js';
 
@@ -32,6 +34,16 @@ describe('saved X post routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     app = makeApp();
+  });
+
+  it('links the tab to sign in on when a manual check found X signed out, and only then', async () => {
+    xSaved.checkSavedPosts.mockRejectedValueOnce(Object.assign(new Error('Sign in to X in the PortOS browser'), { code: 'X_LOGIN_REQUIRED' }));
+    const signedOut = await request(app).post(`${base}/check`);
+    expect(signedOut.status).toBe(409);
+    expect(signedOut.body).toMatchObject({ error: 'Sign in to X in the PortOS browser', code: 'X_LOGIN_REQUIRED', context: { livePath: '/browser/live/TAB1' } });
+    xSaved.checkSavedPosts.mockRejectedValueOnce(Object.assign(new Error('Unreadable'), { code: 'X_SAVED_READ_FAILED' }));
+    await request(app).post(`${base}/check`);
+    expect(signInTabPath).toHaveBeenCalledOnce();
   });
 
   it('lists posts with the watch, filtered by a validated state', async () => {

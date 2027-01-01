@@ -566,6 +566,7 @@ export const deleteBrowserDownload = (name, options = {}) =>
   request(`/browser/downloads/${encodeURIComponent(name)}`, { method: 'DELETE', ...options });
 export const browserDownloadUrl = (name) =>
   `/api/browser/downloads/${encodeURIComponent(name)}`;
+export const getBrowserHelpRequests = (options) => request('/browser/help-requests', options);
 export const navigateBrowser = (url, options = {}) => request('/browser/navigate', {
   method: 'POST',
   body: JSON.stringify({ url }),

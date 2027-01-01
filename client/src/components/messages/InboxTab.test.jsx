@@ -556,6 +556,16 @@ it('retains the requested inbox row and displays the actionable identity conflic
   expect(rowActions().getByRole('button', { name: 'Delete', exact: true })).not.toBeDisabled();
 });
 
+it('links the tab to sign in on when an action waited for a sign-in', async () => {
+  const row = { id: 'requested', accountId: neverSyncedAccount.id, subject: 'Example message', from: { name: 'Example Sender' }, date: HOUR_AGO, source: 'gmail' };
+  api.getMessageInbox.mockResolvedValue({ messages: [row], total: 1 });
+  api.executeMessageAction.mockRejectedValueOnce(Object.assign(new Error('Login timed out'), { code: 'PROVIDER_LOGIN_TIMEOUT', context: { livePath: '/browser/live/TAB1' } }));
+  renderInbox([neverSyncedAccount]);
+  const rowActions = within((await screen.findByText(row.subject)).closest('.group'));
+  fireEvent.click(rowActions.getByRole('button', { name: 'Delete', exact: true }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Login timed out', { livePath: '/browser/live/TAB1' }));
+});
+
 describe('InboxTab deep-linked message read failures', () => {
   const message = {
     id: 'message-1',

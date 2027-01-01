@@ -171,6 +171,15 @@ describe('X page', () => {
     expect(screen.getByText(/Diagnostic complete/)).toBeInTheDocument();
   });
 
+  it('links the tab to sign in on when the diagnostic finds X signed out', async () => {
+    const user = userEvent.setup();
+    api.syncXAccount.mockRejectedValue(Object.assign(new Error('Sign in to X in the PortOS browser'), { context: { livePath: '/browser/live/TAB1' } }));
+    renderPage(`/x/${account.id}/health`);
+    await user.click(await screen.findByRole('button', { name: 'Run diagnostic' }));
+    expect(await screen.findByText(/Sign in to X in the PortOS browser/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the tab' })).toHaveAttribute('href', '/browser/live/TAB1');
+  });
+
   it('opens the account editor from the accounts index with an id-backed URL', async () => {
     const user = userEvent.setup();
     renderPage('/x');

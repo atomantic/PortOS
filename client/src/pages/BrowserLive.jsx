@@ -1,13 +1,17 @@
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
+import BrowserHelpRequest from '../components/browser/BrowserHelpRequest';
 import { BrowserLiveStatus, BrowserLiveView } from '../components/browser/BrowserLiveView';
 import { ArrowLeft, Monitor } from '../components/icons';
 import useBrowserLiveView from '../hooks/useBrowserLiveView';
-import { Link, useParams } from '../lib/router/index.js';
+import { Link, useParams, useSearchParams } from '../lib/router/index.js';
 
 export default function BrowserLivePage() {
   const { targetId } = useParams();
+  const [query] = useSearchParams();
   const view = useBrowserLiveView(targetId);
+  // A site opened again is in a new tab. Its help request still names the first one.
+  const requestId = query.get('request') || targetId;
 
   return (
     <PageLayout
@@ -24,7 +28,8 @@ export default function BrowserLivePage() {
         />
       )}
     >
-      <BrowserLiveView view={view} />
+      <BrowserHelpRequest key={requestId} targetId={requestId} />
+      <BrowserLiveView view={view} site={query.get('site')} requestId={requestId} />
     </PageLayout>
   );
 }

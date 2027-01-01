@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { Check, Link as LinkIcon, LogIn, X } from '../../icons';
+import OpenTabLink from '../../browser/OpenTabLink';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import { btnCls, inputCls } from './makingOfPostStyles.js';
 
@@ -61,6 +62,7 @@ export default function MakingOfXDraftSection({
             <span>{xDraftError.message}</span>
           </div>
           {xDraftError.url && <div className="text-[11px] text-port-text-muted break-all">Sign-in page: {xDraftError.url}</div>}
+          <OpenTabLink path={xDraftError.livePath} />
         </div>
       )}
 
