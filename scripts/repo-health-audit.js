@@ -37,6 +37,7 @@ const DECLARED_LOADS = [
   }],
   ['', {
     'server/lib/agentGuard/validatePm2.js': 'server/lib/agentGuard/bin/pm2:15',
+    'server/lib/agentPermissionHook/claude/permissionRequest.mjs': 'server/lib/agentPermissionHook/claude/hooks/hooks.json:7',
     'client/src/components/catalog/GreyboxCapture.jsx': 'server/services/greyboxCapturePage.js:25',
   }],
 ];
