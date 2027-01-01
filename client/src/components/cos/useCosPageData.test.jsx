@@ -131,7 +131,30 @@ it('exposes a failed app picker read without requesting a toast', async () => {
   getApps.mockRejectedValueOnce(new Error('Apps unavailable'));
   const { result } = renderHook(() => useCosPageData({ activeTab: 'memory', selectedTask: null }));
   await waitFor(() => expect(result.current.appsStatus).toBe('error'));
-  expect(getApps).toHaveBeenLastCalledWith({ silent: true });
+  expect(getApps).toHaveBeenLastCalledWith({ silent: true, view: 'picker', includeGit: true });
+});
+
+it('keeps the apps reference stable across refreshes when picker projection fields do not change', async () => {
+  socket.reset();
+  const pickerPayload = () => ([
+    { id: 'app-1', name: 'Alpha', archived: false, repoPath: '/example/alpha', isGitRepo: true, jira: { enabled: false } },
+    { id: 'portos-autofixer', name: 'Autofixer', archived: false, repoPath: '/example/autofixer', isGitRepo: true },
+  ]);
+  getApps
+    .mockResolvedValueOnce(pickerPayload())
+    .mockResolvedValueOnce(pickerPayload());
+
+  const { result } = renderHook(() => useCosPageData({ activeTab: 'tasks', selectedTask: null }));
+  await waitFor(() => expect(result.current.appsStatus).toBe('ready'));
+  const initialApps = result.current.apps;
+  expect(initialApps).toHaveLength(1);
+  expect(getApps).toHaveBeenLastCalledWith({ silent: true, view: 'picker', includeGit: true });
+
+  await act(async () => {
+    socket.receive('apps:changed', {});
+  });
+  await waitFor(() => expect(getApps).toHaveBeenCalledTimes(2));
+  expect(result.current.apps).toBe(initialApps);
 });
 
 describe('useCosPageData header pending count', () => {

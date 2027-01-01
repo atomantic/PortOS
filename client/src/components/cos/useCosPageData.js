@@ -305,7 +305,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
 
   const readApps = useCallback(() => {
     if (!appsReadRef.current) setAppsStatus('loading');
-    return readReference(appsReadRef, () => getApps({ silent: true }), applyApps, () => setAppsStatus('error'));
+    return readReference(appsReadRef, () => getApps({ silent: true, view: 'picker', includeGit: true }), applyApps, () => setAppsStatus('error'));
   }, [applyApps]);
 
   const avatar = useCosAvatarState({ status, statusRef, agentsRef, needsRef, healthRef });

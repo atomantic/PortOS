@@ -218,12 +218,13 @@ ${featurePriorityScope(category, priorityScope)}${reachabilityCheck(app)}`;
 
 export const appQualityQuerySchema = z.object({ includeQuality: z.enum(['true', 'false']).optional() });
 
-// The list endpoint has two intentionally narrow projections in addition to
-// its frozen default response: the sidebar/navigation shape and the PM2-backed
-// peer-probe shape. Keep the detail endpoint on appQualityQuerySchema so a
-// view flag cannot silently change its response contract.
+// The list endpoint has intentionally narrow projections in addition to its
+// frozen default response: nav, picker (with optional includeGit), metadata,
+// and the PM2-backed peer-probe shape. Keep the detail endpoint on
+// appQualityQuerySchema so a view flag cannot silently change its response contract.
 export const appListQuerySchema = appQualityQuerySchema.extend({
-  view: z.enum(['nav', 'probe', 'metadata']).optional(),
+  view: z.enum(['nav', 'picker', 'probe', 'metadata']).optional(),
+  includeGit: z.enum(['true', 'false']).optional(),
 });
 
 const scoreSchema = z.number().int().min(0).max(100).nullable();

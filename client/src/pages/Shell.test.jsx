@@ -66,7 +66,7 @@ describe('Shell page source routing (#8114)', () => {
     getApps.mockRejectedValueOnce(new Error('Apps unavailable'));
     renderAt('/shell');
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load app folders');
-    expect(getApps).toHaveBeenLastCalledWith({ silent: true });
+    expect(getApps).toHaveBeenLastCalledWith({ silent: true, view: 'picker' });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
     expect(screen.queryByRole('alert')).toBeNull();
   });

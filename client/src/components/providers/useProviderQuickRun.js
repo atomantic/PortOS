@@ -17,7 +17,7 @@ export default function useProviderQuickRun(providers, activeProviderId) {
   const [runPrompt, setRunPrompt] = useState('');
   const [selectedWorkspace, setSelectedWorkspace] = useState('');
   const loadApps = useCallback(async () => {
-    const list = await getApps({ silent: true });
+    const list = await getApps({ silent: true, view: 'picker' });
     return Array.isArray(list) ? list : [];
   }, []);
   const appsResource = useListResource(loadApps);

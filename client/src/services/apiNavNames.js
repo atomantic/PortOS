@@ -22,12 +22,13 @@ const sharedRead = (endpoint, options) => {
 // so request() doesn't also toast — see AGENTS.md "Custom catch ⇒ silent: true".
 export const listUniverseNames = (options = {}) => sharedRead('/universe-builder/names', options);
 
-// Apps. The default response remains the PM2-enriched list; `view=nav` and
-// `view=probe` are explicit projections for hot name-only and peer callers.
-export const getApps = ({ includeQuality = false, view, ...options } = {}) => {
+// Apps. The default response remains the PM2-enriched list; `view=nav`,
+// `view=picker`, `view=metadata`, and `view=probe` are explicit projections.
+export const getApps = ({ includeQuality = false, includeGit = false, view, ...options } = {}) => {
   const query = new URLSearchParams();
   if (includeQuality) query.set('includeQuality', 'true');
   if (view) query.set('view', view);
+  if (includeGit) query.set('includeGit', 'true');
   const suffix = query.toString() ? `?${query}` : '';
   return includeQuality ? request(`/apps${suffix}`, options) : sharedRead(`/apps${suffix}`, options);
 };

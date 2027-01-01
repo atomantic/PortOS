@@ -103,14 +103,40 @@ router.get('/status', asyncHandler(async (_req, res) => {
   })));
 }));
 
+const projectPickerApp = ({
+  id, name, icon, archived, type, repoPath, jira, workTracker,
+  defaultUseWorktree, defaultOpenPR, defaultPrCompletion,
+  useAutoMerge, autoApprovePR, adminMerge, nativeLaunch,
+}) => ({
+  id, name, icon, archived, type, repoPath,
+  jira: jira == null ? jira : { enabled: jira.enabled },
+  workTracker, defaultUseWorktree, defaultOpenPR, defaultPrCompletion,
+  useAutoMerge, autoApprovePR, adminMerge, nativeLaunch,
+});
+
 // GET /api/apps - List all apps with PM2 status. `view=nav` is the cheap
-// sidebar projection; `view=metadata` serves registered app records without
-// waiting on PM2; `view=probe` returns only the fields the peer UI consumes.
+// sidebar projection; `view=picker` serves static picker fields in memory
+// (with optional `includeGit=true` for task forms); `view=metadata` serves
+// registered app records without waiting on PM2; `view=probe` returns only
+// the fields the peer UI consumes.
 router.get('/', asyncHandler(async (req, res) => {
-  const { includeQuality, view } = validateRequest(appListQuerySchema, req.query);
+  const { includeQuality, includeGit, view } = validateRequest(appListQuerySchema, req.query);
   const rawApps = await appsService.getAllApps();
   if (view === 'nav') {
     res.json(rawApps.map(({ id, name, icon, archived, type }) => ({ id, name, icon, archived, type })));
+    return;
+  }
+
+  if (view === 'picker') {
+    const pickerApps = rawApps.map(projectPickerApp);
+    if (!requestHasHostControl(req)) {
+      res.json(pickerApps.map(openApp));
+      return;
+    }
+    const apps = includeGit === 'true'
+      ? await mapWithConcurrency(pickerApps, GIT_REPO_PROBE_CONCURRENCY, withGitRepoFlag)
+      : pickerApps;
+    res.json(apps);
     return;
   }
 

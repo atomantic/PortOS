@@ -182,7 +182,7 @@ export default function JiraReports() {
 
   const loadApps = async () => {
     // request() toasts a failure; a failed fetch is unknown, not an empty list, so appsLoaded stays false.
-    const allApps = await getApps({ silent: true }).catch(() => null);
+    const allApps = await getApps({ silent: true, view: 'picker' }).catch(() => null);
     if (!allApps) return;
     // The server only reports on active apps, so an archived one is not offered.
     const jiraApps = (allApps || []).filter(a => a.jira?.enabled && !a.archived);
