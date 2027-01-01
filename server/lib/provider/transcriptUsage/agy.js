@@ -24,9 +24,8 @@ function agyStepChars(entry) {
  *
  * Newer transcripts carry token counts on `PLANNER_RESPONSE` and set `measured`;
  * older ones carry none, so their rows are chars/4 ESTIMATES and must never be
- * presented as measured. `PLANNER_RESPONSE`
- * is the model speaking (content + thinking + tool-call arguments → output);
- * every other step type is text handed TO the model — a user turn, a system
+ * presented as measured. `PLANNER_RESPONSE` is the model speaking
+ * (content + thinking + tool-call arguments → output); every other step type is text handed TO the model — a user turn, a system
  * message, or a tool result such as `VIEW_FILE`/`GREP_SEARCH` (→ input). Note
  * those tool-result steps carry `source: 'MODEL'` even though the text is the
  * tool's, which is why the split keys off `type`, not `source`.

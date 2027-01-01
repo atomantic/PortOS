@@ -4,8 +4,8 @@
  * PortOS installs are commonly several machines federated as sync peers, and
  * "how much AI did I burn?" is a question about the FLEET, not about whichever
  * box the user happens to have open. This service is the `usage` sync
- * category's store: each instance publishes a digest of its own
- * the usage ledger (aggregate counters only — see `buildUsageDigest`) and
+ * category's store: each instance publishes a digest of its own usage
+ * ledger (aggregate counters only — see `buildUsageDigest`) and
  * keeps every peer's digest side by side under `data/peer-usage.json`.
  *
  * Two invariants make that safe to run continuously:

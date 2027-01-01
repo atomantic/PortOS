@@ -362,9 +362,9 @@ const FALLBACK_RATES = { rateModel: null, inputPer1M: 3.0, outputPer1M: 15.0 };
  *   - Google: 0.1x cached input, plus an hourly storage fee we do not model
  *     (PortOS records no cache duration to price it against).
  *
- * The default matches Anthropic/OpenAI. Grok, Antigravity and Kimi cache reads
- * are recorded and priced, so these multipliers apply to real counts; Claude
- * Code and Codex write per-message cache counts too.
+ * The default matches Anthropic/OpenAI. Cache reads are recorded and priced for
+ * Grok, Antigravity and Kimi as well as Claude Code and Codex, so a wrong
+ * multiplier misprices real counts.
  *
  * Fable 5.1 cut cache reads to 0.025x while write stayed 1.25x; the override is
  * scoped to its id, not the `/fable/i` family.
