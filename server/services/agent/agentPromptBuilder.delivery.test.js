@@ -1876,6 +1876,8 @@ describe('upstream contribution message handoff', () => {
     expect(systemPrompt).toContain('concise descriptive commit subject');
     expect(systemPrompt).toContain('maintainer-facing commit body');
     expect(systemPrompt).toContain('only actual validation results');
+    expect(systemPrompt).toContain('Review: self-review');
+    expect(systemPrompt).toContain('configured-but-unused reviewers');
     expect(systemPrompt).toContain('Do not include private task, agent, session, credential or machine details');
     expect(systemPrompt).toContain('PortOS alone verifies and publishes');
     expect(systemPrompt).toContain('Never treat an upstream PR as merged.');

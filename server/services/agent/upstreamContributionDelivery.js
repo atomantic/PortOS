@@ -120,7 +120,7 @@ export async function prepareContributionTask({ app, task, sourceWorkspace, issu
   return pin;
 }
 
-export async function publishContribution({ task, pin, workspacePath, agentId, git = execGit, resolve = resolveTarget, verify = readPr, getApp = getAppById, gh = execGh, getForgeEnv = forgeEnv, checkFeature = featureAllowed }) {
+export async function publishContribution({ task, pin, workspacePath, agentId, codingRun = {}, git = execGit, resolve = resolveTarget, verify = readPr, getApp = getAppById, gh = execGh, getForgeEnv = forgeEnv, checkFeature = featureAllowed }) {
   if (!pin?.assignedBranch || !pin.baseSha || !pin.sourceWorkspace || workspacePath === pin.sourceWorkspace) throw new Error('Contribution workspace provenance is missing.');
   const app = await getApp(task.metadata.app);
   if (app?.contributionMode !== 'upstream') throw new Error('Contribution mode changed; work is preserved.');
@@ -194,7 +194,7 @@ export async function publishContribution({ task, pin, workspacePath, agentId, g
   // Follow-ups and recovered PRs keep the maintainer's existing title/body.
   const issue = /^\d+$/.test(String(task.metadata.claimTarget || '')) ? String(task.metadata.claimTarget) : null;
   const summary = pin.followUp ? null : await readContributionSummary({
-    git, workspacePath, baseSha: pin.baseSha, headSha: head, gitOptions: gitOptions(), issue,
+    git, workspacePath, baseSha: pin.baseSha, headSha: head, gitOptions: gitOptions(), issue, codingRun,
   });
   await revalidatePublication();
   await git(['push', '--no-follow-tags', '--recurse-submodules=no', 'origin', head + ':' + remoteRef], workspacePath, { ...gitOptions(), timeout: 240000, processGroup: true })

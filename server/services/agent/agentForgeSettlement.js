@@ -349,7 +349,8 @@ async function verifyForgePrEvidence(ctx, reportedSuccess, reportedOutcome) {
           if (!current || current.branch !== agent.metadata.primaryCheckoutBaseline.branch
             || current.head !== agent.metadata.primaryCheckoutBaseline.head) throw new Error('Managed runtime checkout changed during contribution; publication held.');
           const { publishContribution } = await import('./upstreamContributionDelivery.js');
-          const receipt = await publishContribution({ task, pin: agent.metadata.contributionExecution, workspacePath, agentId });
+          const receipt = await publishContribution({ task, pin: agent.metadata.contributionExecution, workspacePath, agentId,
+            codingRun: { model: agent.metadata.model, effort: agent.metadata.effort } });
           if (receipt.empty) {
             if ((reportedOutcome?.status === 'no-action-needed' || (contribution.issueOnlyAudit && reportedOutcome?.status === 'completed')) && !hasClaimFlowContract(task)) {
               if (Number(task.metadata?.auditDispositionVersion) === 1) await updateAgent(agentId, { metadata: { contributionUnchangedHead: contribution.baseSha } });
