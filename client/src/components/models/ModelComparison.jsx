@@ -127,7 +127,7 @@ function ModelPicker({ models, selectedModels, onSelect, onToggleModel }) {
       <summary className="cursor-pointer select-none text-xs font-medium text-port-text-muted pointer-coarse:min-h-11 flex items-center">
         Select individual models ({formatCount((selectedModels ?? models).length)} / {formatCount(models.length)} selected{query.trim() ? ` · ${formatCount(matches.length)} matching` : ''})
       </summary>
-      {modelPickerOpen && <div className="mt-2 flex max-h-48 flex-wrap gap-1.5 overflow-y-auto pb-1" aria-label="Model toggles">{matches.map(model => {
+      {modelPickerOpen && <div className="mt-2 flex max-h-48 flex-wrap gap-1.5 overflow-y-auto pb-1" role="group" aria-label="Model toggles">{matches.map(model => {
         const isSelected = selectedModels === null || selectedModels.includes(model);
         return <button key={model} type="button" className={`${toggleButtonClass(isSelected)} max-w-full break-all text-left inline-flex items-center gap-1.5`} aria-pressed={isSelected} onClick={() => onToggleModel(model)}><span className="inline-block h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: modelMaker(model).color }} /><span>{isSelected ? '✓ ' : ''}{model}</span></button>;
       })}</div>}

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import ProgressBar from '../../ui/ProgressBar.jsx';
 import ConfirmButtonPair from '../../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
@@ -8,6 +9,8 @@ import CapabilityBadges from '../../models/CapabilityBadges.jsx';
 import { reasoningHiddenTitle } from '../ModelThroughputReport';
 import { formatContextTokens, formatRuntime, throughputLabel } from '../../../lib/formatters';
 import { localModelAssessmentPath } from '../../../lib/localModelAssessmentKey';
+import { questionTakesFocus } from '../../../lib/keyboardControl.js';
+import { entryKey } from './assessmentDetails';
 import { StalePill, VerdictPill } from './AssessmentBadges';
 
 const AXIS_LABEL = { capability: 'Capability', speed: 'Speed', fidelity: 'Context stability', memory: 'Memory headroom' };
@@ -65,6 +68,8 @@ function CapabilityStrip({ capability, backend, modelId, tests, onOpen }) {
           key={slot.testId}
           slot={slot}
           label={labelFor(slot.testId)}
+          testName={labelFor(slot.testId)}
+          modelName={modelId}
           onOpen={() => onOpen(backend, modelId, slot.testId)}
         />
       ))}
@@ -72,8 +77,14 @@ function CapabilityStrip({ capability, backend, modelId, tests, onOpen }) {
   );
 }
 
-export default function RankedAssessmentRow({ entry, rank, runtimeLabel, runtimeUnreachable, onRemeasure, onDelete, onSweepTunings, sweepVariants, busy, capability, capabilityTests, onOpenCapabilityTest, selected, search }) {
+export default function RankedAssessmentRow({ entry, rank, runtimeLabel, runtimeUnreachable, onRemeasure, onDelete, onSweepTunings, sweepVariants, busy, capability, capabilityTests, onOpenCapabilityTest, selected, search, evidenceFocus }) {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+  const evidenceLink = useRef(null);
+  useEffect(() => {
+    if (selected || evidenceFocus?.current.closed !== entryKey(entry)) return;
+    evidenceFocus.current.closed = null;
+    evidenceLink.current?.focus();
+  });
   const perf = entry.performance || {};
   const score = Number.isFinite(entry.score) ? Math.round(entry.score * 100) : null;
   // The score renormalizes over MEASURED axes, so a model with partial
@@ -86,12 +97,12 @@ export default function RankedAssessmentRow({ entry, rank, runtimeLabel, runtime
     <div className={`bg-port-card border rounded-lg p-3 space-y-3 ${selected ? 'border-port-accent ring-1 ring-port-accent/40' : 'border-port-border'}`}>
       <div className="flex items-start gap-3">
         {Number.isFinite(rank) && (
-          <span className="shrink-0 w-7 h-7 rounded-full bg-port-accent/15 text-port-accent text-sm font-bold inline-flex items-center justify-center tabular-nums" aria-label={`Rank ${rank}`}>
+          <span className="shrink-0 w-7 h-7 rounded-full bg-port-accent/15 text-port-accent text-sm font-bold inline-flex items-center justify-center tabular-nums" role="img" aria-label={`Rank ${rank}`}>
             {rank}
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold text-white font-mono break-all">{entry.modelId}</div>
+          <h3 className="text-sm font-semibold text-white font-mono break-all">{entry.modelId}</h3>
           <div className="flex items-center gap-1.5 flex-wrap mt-1">
             <span className="text-[11px] text-gray-400">{runtimeLabel}</span>
             {runtimeUnreachable && (
@@ -205,7 +216,9 @@ export default function RankedAssessmentRow({ entry, rank, runtimeLabel, runtime
         />
         <div className="flex flex-wrap items-center gap-1 ml-auto">
           <Link
+            ref={evidenceLink}
             to={{ pathname: localModelAssessmentPath(entry), search }}
+            onClick={() => { if (evidenceFocus && questionTakesFocus()) evidenceFocus.current.opened = entryKey(entry); }}
             aria-label={`View evidence for ${entry.modelId}`}
             aria-current={selected ? 'page' : undefined}
             className={`${ICON_BUTTON} ${selected ? 'text-port-accent' : 'hover:text-port-accent'}`}

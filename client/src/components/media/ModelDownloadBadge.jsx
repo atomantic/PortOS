@@ -34,6 +34,7 @@ export default function ModelDownloadBadge({
   status,         // { id, repo, cached, sizeBytes, downloading?, progress? }
   onDownload,     // () => void
   onCancel,       // () => void
+  itemName,       // names the model in the Download and Cancel buttons
   estimateLabel,  // e.g. "~8 GB" — caller derives from model entry name
   queued = false, // this pull is committed and waiting for the download lane
   disabled = false,
@@ -82,6 +83,7 @@ export default function ModelDownloadBadge({
             <button
               type="button"
               onClick={onCancel}
+              aria-label={itemName ? `Cancel ${itemName}` : undefined}
               className="text-gray-400 hover:text-white shrink-0"
             >
               Cancel
@@ -146,10 +148,14 @@ export default function ModelDownloadBadge({
   }
 
   // Not cached, not in flight — offer the inline trigger.
+  const downloadLabel = status.status === 'partial'
+    ? `Resume download (${status.missingFileCount} missing ${status.missingFileCount === 1 ? 'file' : 'files'})`
+    : `Download${estimateLabel ? ` (${estimateLabel})` : ''}`;
   return (
     <button
       type="button"
       onClick={onDownload}
+      aria-label={itemName ? `${downloadLabel} ${itemName}` : undefined}
       disabled={disabled}
       aria-describedby={disabled && disabledReason ? disabledReasonId : undefined}
       className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-port-accent hover:text-white border border-port-border hover:border-port-accent rounded px-2 py-1 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-port-accent disabled:hover:border-port-border"
@@ -158,9 +164,7 @@ export default function ModelDownloadBadge({
         : status.repo ? `Pre-download ${status.repo} into ~/.cache/huggingface/hub/` : 'Pre-download model weights'}
     >
       <Download className="w-3.5 h-3.5" />
-      <span>{status.status === 'partial'
-        ? `Resume download (${status.missingFileCount} missing ${status.missingFileCount === 1 ? 'file' : 'files'})`
-        : `Download${estimateLabel ? ` (${estimateLabel})` : ''}`}</span>
+      <span>{downloadLabel}</span>
     </button>
   );
 }

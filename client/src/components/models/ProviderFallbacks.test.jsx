@@ -77,6 +77,30 @@ describe('ProviderFallbacks', () => {
     ]));
   });
 
+  it('announces each move and hands focus to the other arrow at either end', async () => {
+    getProviders.mockResolvedValue({ providers: [{ id: 'preset-a', name: 'Example preset', enabled: true, models: [] }] });
+    getProviderFallbacks.mockResolvedValue({ entries: [{ providerId: 'preset-a' }, { providerId: 'preset-b' }, { providerId: 'preset-c' }] });
+    render(<ProviderFallbacks />);
+    const press = (name) => {
+      const button = screen.getByRole('button', { name });
+      button.focus();
+      fireEvent.click(button);
+    };
+    const focused = (name) => expect(screen.getByRole('button', { name })).toHaveFocus();
+
+    await screen.findByRole('button', { name: 'Move step 1 down' });
+    press('Move step 1 down');
+    expect(screen.getByText(/moved to step/)).toHaveTextContent('Example preset moved to step 2 of 3');
+    focused('Move step 2 down');
+    press('Move step 2 down');
+    expect(screen.getByText(/moved to step/)).toHaveTextContent('Example preset moved to step 3 of 3');
+    focused('Move step 3 up');
+    press('Move step 3 up');
+    press('Move step 2 up');
+    expect(screen.getByText(/moved to step/)).toHaveTextContent('Example preset moved to step 1 of 3');
+    focused('Move step 1 down');
+  });
+
   it('keeps a step that was changed while the save ran', async () => {
     getProviders.mockResolvedValue({ providers: [{ id: 'preset-a', enabled: true, models: [] }] });
     getProviderFallbacks.mockResolvedValue({ entries: [{ providerId: 'preset-a', model: 'one' }, { providerId: 'preset-a', model: 'two' }] });

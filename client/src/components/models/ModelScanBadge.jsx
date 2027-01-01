@@ -128,13 +128,14 @@ function ScanDetails({ scan, busy, onRescan }) {
   );
 }
 
-export default function ModelScanBadge({ target, request }) {
+export default function ModelScanBadge({ target, request, itemName }) {
   const ctx = useModelScans();
   const [open, setOpen] = useState(false);
   if (!ctx || !target?.repo) return null;
   const key = modelScanKey(target);
   const scan = ctx.scans[key];
   const busy = ctx.pending.has(key);
+  const named = (text) => (itemName ? `${text} ${itemName}` : undefined);
   const run = () => ctx.scan(key, target.repo, request || target);
 
   if (!scan) {
@@ -143,6 +144,7 @@ export default function ModelScanBadge({ target, request }) {
         type="button"
         onClick={run}
         disabled={busy}
+        aria-label={named(busy ? 'Scanning' : 'Security scan')}
         title="Check this model's Hugging Face files for hidden data, poisoned chat templates and risky file types, without downloading the weights"
         className={`${btn} border-port-border text-gray-300 hover:bg-port-border/50`}
       >
@@ -158,6 +160,7 @@ export default function ModelScanBadge({ target, request }) {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
+        aria-label={named(meta.label(scan))}
         className={`${btn} ${meta.cls}`}
       >
         {busy ? <BrailleSpinner /> : <meta.Icon size={11} />}

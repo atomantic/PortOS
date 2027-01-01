@@ -52,6 +52,7 @@ import toast from '../ui/Toast';
 import socket from '../../services/socket';
 import { localModelAssessmentPath } from '../../lib/localModelAssessmentKey';
 import LocalModelAssessments from './LocalModelAssessments.jsx';
+import { keepKeyboardControl } from '../../lib/keyboardControl.js';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
 
 // The measure drawer's target lives in the URL, so every render needs a router.
@@ -147,6 +148,28 @@ const rankedEntry = (overrides = {}) => ({
 });
 
 describe('LocalModelAssessments', () => {
+  it('moves keyboard focus into the evidence and back, and leaves a mouse click alone', async () => {
+    getLocalLlmAssessments.mockResolvedValue(report({ ranked: [rankedEntry()], assessments: [{ backend: 'ollama', modelId: 'example-model:7b' }] }));
+    const stop = keepKeyboardControl();
+    const user = userEvent.setup();
+    await renderPanel('/models/performance/results');
+    const link = () => screen.getByRole('link', { name: 'View evidence for example-model:7b' });
+    const heading = () => screen.getByRole('heading', { name: 'Selected evidence' });
+
+    await user.click(link());
+    expect(heading()).not.toHaveFocus();
+    await user.click(screen.getByRole('link', { name: 'Close' }));
+    expect(link()).not.toHaveFocus();
+
+    link().focus();
+    await user.keyboard('{Enter}');
+    expect(heading()).toHaveFocus();
+    screen.getByRole('link', { name: 'Close' }).focus();
+    await user.keyboard('{Enter}');
+    expect(link()).toHaveFocus();
+    stop();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     idleSweep();
@@ -220,7 +243,7 @@ describe('LocalModelAssessments', () => {
     runLocalLlmAssessment.mockResolvedValue({ verdict: 'fits' });
     await renderPanel();
 
-    await user.click(await screen.findByRole('button', { name: 'Measure' }));
+    await user.click(await screen.findByRole('button', { name: /^Measure (?!.* again$)/ }));
     // Nothing has been sent yet — the click opens the ask, it does not run.
     expect(runLocalLlmAssessment).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'Measure this model' })).toBeInTheDocument();
@@ -241,7 +264,7 @@ describe('LocalModelAssessments', () => {
     }));
     await renderPanel();
 
-    await user.click(await screen.findByRole('button', { name: 'Measure' }));
+    await user.click(await screen.findByRole('button', { name: /^Measure (?!.* again$)/ }));
     await user.click(screen.getByRole('button', { name: /cancel/i }));
     expect(runLocalLlmAssessment).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -265,7 +288,7 @@ describe('LocalModelAssessments', () => {
     getLocalLlmAssessmentSweep.mockResolvedValue({ status: 'running', total: 4, completed: 1, current: null, results: [] });
     await renderPanel();
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Measure' })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Measure (?!.* again$)/ })).toBeDisabled());
   });
 
   it('re-reads the ranking once the sweep finishes, so the morning view is current', async () => {
@@ -364,7 +387,7 @@ describe('LocalModelAssessments', () => {
     });
     await renderPanel();
 
-    await user.click(await screen.findByRole('button', { name: 'Measure' }));
+    await user.click(await screen.findByRole('button', { name: /^Measure (?!.* again$)/ }));
     await user.click(screen.getByRole('button', { name: /run assessment/i }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Stop the assessment' })).toBeInTheDocument();
@@ -388,7 +411,7 @@ describe('LocalModelAssessments', () => {
     });
     const { unmount } = await renderPanel();
 
-    await user.click(await screen.findByRole('button', { name: 'Measure' }));
+    await user.click(await screen.findByRole('button', { name: /^Measure (?!.* again$)/ }));
     await user.click(screen.getByRole('button', { name: /run assessment/i }));
     await waitFor(() => expect(capturedSignal).toBeDefined());
 
@@ -499,7 +522,7 @@ describe('LocalModelAssessments', () => {
       // Never resolves during the test — the run stays in flight so progress renders.
       runLocalLlmAssessment.mockImplementation(() => new Promise(() => {}));
       await renderPanel();
-      await user.click(await screen.findByRole('button', { name: 'Measure' }));
+      await user.click(await screen.findByRole('button', { name: /^Measure (?!.* again$)/ }));
       await user.click(await screen.findByRole('button', { name: /run assessment/i }));
       return user;
     };
@@ -614,7 +637,7 @@ describe('LocalModelAssessments — tuning', () => {
     runLocalLlmAssessment.mockResolvedValue({ verdict: 'fits', tuningApplied: true });
     const user = userEvent.setup();
     await renderPanel();
-    await user.click(await screen.findByRole('button', { name: 'Measure' }));
+    await user.click(await screen.findByRole('button', { name: /^Measure (?!.* again$)/ }));
     await user.click(await screen.findByRole('button', { name: /Tuning/ }));
     await user.type(screen.getByLabelText('Micro-batch size'), '512');
     await user.click(screen.getByRole('button', { name: 'Run assessment' }));
@@ -630,7 +653,7 @@ describe('LocalModelAssessments — tuning', () => {
     runLocalLlmAssessment.mockResolvedValue({ verdict: 'fits', tuningApplied: true });
     const user = userEvent.setup();
     await renderPanel();
-    await user.click(await screen.findByRole('button', { name: 'Measure' }));
+    await user.click(await screen.findByRole('button', { name: /^Measure (?!.* again$)/ }));
     await user.click(await screen.findByRole('button', { name: /Tuning/ }));
     await user.click(screen.getByRole('button', { name: 'Run assessment' }));
     await waitFor(() => expect(runLocalLlmAssessment).toHaveBeenCalledWith(
@@ -645,7 +668,7 @@ describe('LocalModelAssessments — tuning', () => {
   it('names the transport that carries each knob to the daemon', async () => {
     const user = userEvent.setup();
     await renderPanel();
-    await user.click(await screen.findByRole('button', { name: 'Measure' }));
+    await user.click(await screen.findByRole('button', { name: /^Measure (?!.* again$)/ }));
     await user.click(await screen.findByRole('button', { name: /Tuning/ }));
     expect(screen.getAllByText(/puts this on the server's launch line/).length).toBe(2);
   });
@@ -656,7 +679,7 @@ describe('LocalModelAssessments — tuning', () => {
     }));
     const user = userEvent.setup();
     await renderPanel();
-    await user.click(await screen.findByRole('button', { name: 'Measure' }));
+    await user.click(await screen.findByRole('button', { name: /^Measure (?!.* again$)/ }));
     await user.click(await screen.findByRole('button', { name: /Tuning/ }));
     expect(screen.getByText(/restarts the server with OLLAMA_CONTEXT_LENGTH set/)).toBeInTheDocument();
   });
@@ -667,7 +690,7 @@ describe('LocalModelAssessments — tuning', () => {
     });
     const user = userEvent.setup();
     await renderPanel();
-    await user.click(await screen.findByRole('button', { name: 'Measure' }));
+    await user.click(await screen.findByRole('button', { name: /^Measure (?!.* again$)/ }));
     await user.click(screen.getByRole('button', { name: 'Run assessment' }));
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(expect.stringMatching(/tuning not applied/)));
     expect(toast.success).not.toHaveBeenCalled();
@@ -887,7 +910,7 @@ describe('LocalModelAssessments — routable measure drawer', () => {
     const user = userEvent.setup();
     await renderPanel();
 
-    await user.click(await screen.findByRole('button', { name: 'Measure' }));
+    await user.click(await screen.findByRole('button', { name: /^Measure (?!.* again$)/ }));
     await waitFor(() => expect(currentUrl()).toBe(
       '/models/performance?measureBackend=ollama&measureModel=example-model%3A7b',
     ));
@@ -927,7 +950,7 @@ describe('LocalModelAssessments — routable measure drawer', () => {
     const user = userEvent.setup();
     await renderPanel();
 
-    await user.click(await screen.findByRole('button', { name: 'Measure' }));
+    await user.click(await screen.findByRole('button', { name: /^Measure (?!.* again$)/ }));
     await user.click(screen.getByRole('button', { name: /cancel/i }));
     await waitFor(() => expect(currentUrl()).toBe('/models/performance'));
     expect(runLocalLlmAssessment).not.toHaveBeenCalled();
@@ -938,7 +961,7 @@ describe('LocalModelAssessments — routable measure drawer', () => {
     const user = userEvent.setup();
     await renderPanel();
 
-    await user.click(await screen.findByRole('button', { name: 'Measure' }));
+    await user.click(await screen.findByRole('button', { name: /^Measure (?!.* again$)/ }));
     await user.click(screen.getByRole('button', { name: 'Run assessment' }));
     await waitFor(() => expect(currentUrl()).toBe('/models/performance'));
   });

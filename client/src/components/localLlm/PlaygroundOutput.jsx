@@ -72,12 +72,14 @@ function CodeBlock({ lang, code, closed }) {
             <div className="flex items-center rounded-md border border-port-border overflow-hidden">
               <button
                 onClick={() => setView('code')}
+                aria-pressed={view === 'code'}
                 className={`flex items-center gap-1 px-2 py-0.5 text-[11px] ${view === 'code' ? 'bg-port-accent/20 text-port-accent' : 'text-gray-400 hover:text-white'}`}
               >
                 <Code2 size={11} /> Code
               </button>
               <button
                 onClick={() => setView('preview')}
+                aria-pressed={view === 'preview'}
                 className={`flex items-center gap-1 px-2 py-0.5 text-[11px] ${view === 'preview' ? 'bg-port-accent/20 text-port-accent' : 'text-gray-400 hover:text-white'}`}
               >
                 <Eye size={11} /> Preview

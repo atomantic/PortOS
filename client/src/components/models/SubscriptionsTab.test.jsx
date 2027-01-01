@@ -138,7 +138,7 @@ describe('SubscriptionsTab', () => {
     expect(screen.queryByText(/No subscriptions to manage/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
-    expect(await screen.findByLabelText('Enable the Codex subscription')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Codex subscription')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -193,13 +193,13 @@ describe('SubscriptionsTab', () => {
   it('toggles a subscription through the family endpoint and re-reads the rows', async () => {
     renderTab();
     await screen.findByText('Codex');
-    fireEvent.click(screen.getByLabelText('Enable the Codex subscription'));
+    fireEvent.click(screen.getByLabelText('Codex subscription'));
     await waitFor(() => expect(api.setSubscriptionEnabled).toHaveBeenCalledWith(
       { family: 'codex', enabled: true },
     ));
     // The handler's own rows are applied, so no follow-up GET is needed to
     // learn the state it just computed.
-    await waitFor(() => expect(screen.getByLabelText('Disable the Codex subscription')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('Codex subscription')).toBeInTheDocument());
     expect(api.getSubscriptions).toHaveBeenCalledTimes(1);
   });
 
@@ -214,7 +214,7 @@ describe('SubscriptionsTab', () => {
     renderTab();
     expect(await screen.findByText('Claude Code')).toBeInTheDocument();
     expect(screen.getByDisplayValue('200')).toBeInTheDocument();
-    expect(screen.getByLabelText('Enable the Claude Code subscription')).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByLabelText('Claude Code subscription')).toHaveAttribute('aria-checked', 'false');
   });
 
   it('saves a changed tier and price in one request', async () => {
@@ -261,7 +261,7 @@ describe('SubscriptionsTab', () => {
     });
     renderTab();
     expect(await screen.findByText(/No provider configured/i)).toBeInTheDocument();
-    expect(screen.getByLabelText('Enable the Grok subscription')).toBeDisabled();
+    expect(screen.getByLabelText('Grok subscription')).toBeDisabled();
   });
 
   // A failed save must keep the typed price on screen so the user can retry;
@@ -283,10 +283,10 @@ describe('SubscriptionsTab', () => {
     api.setSubscriptionEnabled.mockRejectedValue(new Error('server error'));
     renderTab();
     await screen.findByText('Codex');
-    fireEvent.click(screen.getByLabelText('Enable the Codex subscription'));
+    fireEvent.click(screen.getByLabelText('Codex subscription'));
     await waitFor(() => expect(api.setSubscriptionEnabled).toHaveBeenCalled());
     await act(async () => {});
-    expect(screen.getByLabelText('Enable the Codex subscription')).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByLabelText('Codex subscription')).toHaveAttribute('aria-checked', 'false');
   });
 
   it('says so when there is nothing to manage', async () => {
