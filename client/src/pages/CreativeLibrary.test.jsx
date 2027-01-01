@@ -212,7 +212,9 @@ describe('CreativeLibrary', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'New' }));
     await screen.findByRole('option', { name: 'Example Universe' });
-    fireEvent.change(screen.getByLabelText(/Owning universe/), { target: { value: 'u-1' } });
+    const universeSelect = screen.getByLabelText(/Owning universe/);
+    expect(universeSelect).toHaveAttribute('id', 'library-new-universe');
+    fireEvent.change(universeSelect, { target: { value: 'u-1' } });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Example Mother' } });
     fireEvent.change(screen.getByLabelText('Example Mother is the'), { target: { value: 'mother-of' } });
     listCatalogIngredients.mockResolvedValue({ items: [{ id: 'cat-chr-nora', type: 'character', name: 'Nora', payload: {} }] });
