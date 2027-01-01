@@ -18,6 +18,30 @@ function revealSelected(list, button) {
   else if (row.bottom > outer.bottom) list.scrollTop += row.bottom - outer.bottom;
 }
 
+// Reveal again only when the selected item's location becomes known or its scroll box reflows.
+// A user scrolling the unchanged list is never pulled back to the selection by unrelated renders.
+function useRevealSelection(listRef, selectedRef, selectionKey, selectedIndex, visible = true) {
+  useEffect(() => {
+    const list = listRef.current;
+    if (!visible || !list || selectedIndex < 0) return undefined;
+    const reveal = () => revealSelected(list, selectedRef.current);
+    reveal();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    let width = list.clientWidth;
+    let height = list.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const nextWidth = list.clientWidth;
+      const nextHeight = list.clientHeight;
+      if (nextWidth === width && nextHeight === height) return;
+      width = nextWidth;
+      height = nextHeight;
+      reveal();
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [listRef, selectedRef, selectionKey, selectedIndex, visible]);
+}
+
 function ShotRemoval({ label, blocked, deleting, onRemove }) {
   const [confirm, setConfirm] = useState(false);
 
@@ -39,14 +63,18 @@ export default function GreyboxShotsSidebar({
   const selectedShot = useRef(null);
   const plateList = useRef(null);
   const selectedPlate = useRef(null);
-  useEffect(() => { revealSelected(shotList.current, selectedShot.current); }, [shot?.id]);
-  useEffect(() => { revealSelected(plateList.current, selectedPlate.current); }, [shot?.id, shot?.plate]);
   const [confirmRecapture, setConfirmRecapture] = useState(false);
   const [exitingShots, setExitingShots] = useState([]);
   const selectedCapture = shot ? captureForShot(media, shot.id) : null;
   // A finished photo of the place from this camera: music video shots that pick the camera send it.
   const plateChoices = (media || []).filter((m) => !m.deleted && m.kind === 'reference' && !m.role?.startsWith(GREYBOX_SHOT_ROLE_PREFIX)
     && /^[^/\\]+\.(png|jpe?g|webp)$/i.test(m.mediaKey));
+
+  const selectedShotIndex = shots.findIndex(item => item.id === shot?.id);
+  const selectedPlateIndex = !shot?.plate ? 0 : plateChoices.findIndex(item => item.mediaKey === shot.plate) + 1;
+  const plateAvailable = Boolean(shot && (!shot.plate || selectedPlateIndex > 0));
+  useRevealSelection(shotList, selectedShot, shot?.id, selectedShotIndex);
+  useRevealSelection(plateList, selectedPlate, `${shot?.id ?? ''}:${shot?.plate ?? ''}`, plateAvailable ? selectedPlateIndex : -1, canEdit && Boolean(shot) && (plateChoices.length > 0 || Boolean(shot?.plate)));
 
   const saveView = async () => {
     if (await saveNewShot(newShotName)) setNewShotName('');
