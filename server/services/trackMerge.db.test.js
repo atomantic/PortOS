@@ -21,6 +21,7 @@ vi.mock('../lib/pgFileFacade.js', async (importOriginal) => {
 const health = await checkHealth();
 const runDb = requireDbOrSkip('trackMerge.db.test', health.connected, health.error);
 const jobId = `job-${randomUUID()}`;
+const releaseId = `mp-${randomUUID()}`;
 const made = { tracks: [], albums: [], sessions: [], sketches: [] };
 
 describe.skipIf(!runDb)('mergeTracks on PostgreSQL', () => {
@@ -46,6 +47,7 @@ describe.skipIf(!runDb)('mergeTracks on PostgreSQL', () => {
   afterAll(async () => {
     try {
       await query('DELETE FROM code_animation_jobs WHERE id = $1', [jobId]);
+      await query('DELETE FROM media_releases WHERE id = $1', [releaseId]);
       await query('DELETE FROM creative_sketches WHERE id = ANY($1::uuid[])', [made.sketches]);
       await query('DELETE FROM daw_sessions WHERE id = ANY($1::text[])', [made.sessions]);
       await query('DELETE FROM albums WHERE id = ANY($1::text[])', [made.albums]);
@@ -84,7 +86,16 @@ describe.skipIf(!runDb)('mergeTracks on PostgreSQL', () => {
     await expect(merge(extra.id, kept.id)).rejects.toMatchObject({ code: 'TRACK_IN_USE', message: expect.stringContaining('Code Animation "Example animation"') });
     await query('DELETE FROM code_animation_jobs WHERE id = $1', [jobId]);
 
+    // A release whose master cannot be opened still follows the merge instead of blocking it.
+    await query('INSERT INTO media_releases (id, data) VALUES ($1, $2::jsonb)',
+      [releaseId, JSON.stringify({ name: 'Example release', trackId: extra.id, songTitle: extra.title })]);
+    const { getTrackUsage } = await import('./tracks/usage.js');
+    expect((await getTrackUsage(extra.id, { all: true })).users).toContainEqual({ kind: 'release', id: releaseId, name: 'Example release' });
+
     const result = await merge(extra.id, kept.id);
+
+    expect((await query('SELECT data FROM media_releases WHERE id = $1', [releaseId])).rows[0].data)
+      .toEqual({ name: 'Example release', trackId: kept.id, songTitle: 'Example merge kept' });
 
     expect(result.track.renders.map((take) => [take.audioFilename, take.rating])).toEqual([['kept.wav', undefined], ['extra.wav', 'up']]);
     expect(await tracks.getTrack(extra.id)).toBeNull();

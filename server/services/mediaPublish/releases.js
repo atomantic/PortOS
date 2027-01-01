@@ -10,6 +10,7 @@ import { getPublishPlatformsSnapshot } from '../musicVideo/publish/platforms.js'
 import { withReleaseWrite } from './releaseWrite.js';
 import { query, withTransaction } from '../../lib/db.js';
 import { toPgJson } from '../../lib/pgJson.js';
+import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { latestTimelineRenders, lastRenderOf } from '../../lib/video/timelineRenders.js';
 import { currentFilmCut } from '../../lib/film/filmCutStatus.js';
@@ -107,6 +108,28 @@ export async function setReleaseSong(id, trackId) {
     project: { ...current, trackId, songTitle: track?.title ?? null },
   }));
   return project;
+}
+
+/** `[{ id, name }]` of the saved releases whose store song is this track. Releases live only in PostgreSQL. */
+export async function listReleasesWithSong(trackId) {
+  if (isFileBackend()) return [];
+  const { rows } = await query(`SELECT id, data->>'name' AS name FROM media_releases WHERE data->>'trackId' = $1`, [trackId]);
+  return rows;
+}
+
+// A merge moves the song to the kept track. setReleaseSong refuses a release whose
+// master cannot be opened, and a kept track with nothing to play; that row is then
+// written directly, so no release keeps a removed track or blocks the merge.
+export async function repointReleaseSong(fromId, into) {
+  for (const { id } of await listReleasesWithSong(fromId)) {
+    await setReleaseSong(id, into.id).catch(async (error) => {
+      if (!['RELEASE_NOT_FOUND', 'NO_AUDIO'].includes(error.code)) throw error;
+      await withReleaseWrite(id, () => query('UPDATE media_releases SET data = data || $2::jsonb, updated_at = NOW() WHERE id = $1',
+        [id, toPgJson({ trackId: into.id, songTitle: into.title })]));
+      const { emitToOperators } = await import('../socketIo.js');
+      emitToOperators('media-publish:changed', { id });
+    });
+  }
 }
 
 // Each Film target offers one current export, regardless of which timeline rendered most recently.

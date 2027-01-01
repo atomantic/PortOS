@@ -59,6 +59,7 @@
 
 import {
   trackRenderQuerySchema,
+  trackUsageQuerySchema,
   trackListQuerySchema,
   trackAnalyzeSchema,
   trackMixCheckSchema,
@@ -165,10 +166,10 @@ async function requireTrack(id) {
 
 router.use(trackMidiRoutes);
 
-// Dependents of a track, for the delete confirm and the track page's "Used in" list.
+// Dependents of a track: the track page's "Used in" list, or with `all=1` the delete confirm's.
 router.get('/:id/usage', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  res.json(await getTrackUsage(req.params.id));
+  const { all } = validateRequest(trackUsageQuerySchema, req.query);
+  res.json(await getTrackUsage(req.params.id, { all: all === '1' }));
 }));
 
 router.get('/:id/intel', asyncHandler(async (req, res) => {
