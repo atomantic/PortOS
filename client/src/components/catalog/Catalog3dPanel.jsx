@@ -12,13 +12,14 @@ import ModelInputPreview from '../media/ModelInputPreview';
 import toast from '../ui/Toast';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
-import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, setCatalogSurfaceMapOverride, generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
 import { RENDER_TARGET } from '../../lib/imageGenModes';
 import { UNRESOLVED_RENDER_CFG } from '../../lib/pipelineImageDefaults';
 import { snapshotRigPortrait } from '../../../../server/lib/voice/riggedAvatar.js';
 import {
-  DIMENSION_KEYS, DIMENSION_LABELS, LOCAL_SURFACE_MAP_MODE, REFERENCE_SHEET_SLOT, REFERENCE_SLOTS, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES,
-  isMapRole, isModelStale, mapCandidates, modelMedia, normalizeDimensions, staleMaps, viewImages, surfaceMapRegistrationStatus,
+  DIMENSION_KEYS, DIMENSION_LABELS, LOCAL_DERIVED_MAPS, LOCAL_MASK_MODE, LOCAL_NORMALS_MODE, LOCAL_SURFACE_MAP_MODE, REFERENCE_SHEET_SLOT, REFERENCE_SLOTS, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES,
+  OVERRIDABLE_REGISTRATIONS, hasSurfaceMapOverride, isGeometryMapCandidate, isMapRole, isModelStale, mapCandidates, modelMedia, normalizeDimensions,
+  staleMaps, surfaceMapAdvisory, surfaceMapRegistrationStatus, viewImages,
 } from '../../../../server/lib/catalog/catalogSurfaceMaps.js';
 
 const GlbViewer = lazyWithReload(() => import('../media/GlbViewer'));
@@ -48,15 +49,55 @@ function sizeText(record) {
   return typeof payload.size === 'string' ? payload.size.trim() : '';
 }
 
+const percent = (value) => `${Math.round(value * 100)}%`;
+const boxText = ([left, right, top, bottom]) => `${percent(left)} to ${percent(right)} across, ${percent(top)} to ${percent(bottom)} down`;
+const boxStyle = ([left, right, top, bottom]) => ({ left: percent(left), width: percent(right - left), top: percent(top), height: percent(bottom - top) });
+
+// Both full frames on the source's own shape, with where each outline was measured.
+function MapOverlay({ sourceKey, mapKey, evidence }) {
+  const image = (key, props) => <MediaImage src={`/data/images/${encodeURIComponent(key)}`} fallbackSrc={`/data/image-refs/${encodeURIComponent(key)}`} {...props} />;
+  return (
+    <details className="text-[11px]">
+      <summary className="cursor-pointer text-port-accent">Compare with source (overlay)</summary>
+      <div className="relative bg-port-bg">
+        {image(sourceKey, { alt: 'Source frame', className: 'block w-full h-auto' })}
+        {image(mapKey, { alt: 'Map frame overlay', className: 'absolute inset-0 w-full h-full object-contain opacity-50' })}
+        {evidence && <>
+          <div aria-hidden="true" className="absolute border-2 border-port-success" style={boxStyle(evidence.source)} />
+          <div aria-hidden="true" className="absolute border-2 border-dashed border-port-error" style={boxStyle(evidence.map)} />
+        </>}
+      </div>
+      <p className="text-port-text-muted">Full frames overlaid at 50% opacity, without cropping.</p>
+      {evidence && (
+        <ul className="text-port-text-muted">
+          <li>Source outline (solid): {boxText(evidence.source)}</li>
+          <li>Map outline (dashed): {boxText(evidence.map)}</li>
+          <li>Outline overlap: {percent(evidence.overlap)}</li>
+        </ul>
+      )}
+    </details>
+  );
+}
+
+const REGISTRATION_TEXT = {
+  aligned: { label: 'Outline aligned', className: 'text-port-success' },
+  mismatch: { label: 'Alignment mismatch', className: 'text-port-error' },
+  uncertain: { label: 'Alignment uncertain', className: 'text-port-warning' },
+  unchecked: { label: 'Alignment unchecked', className: 'text-port-warning' },
+};
+
 // A failed candidate says why in full and offers to make another of the same view and type.
-function MapTile({ m, sourceImage, onRecheck, missing, onDetach, armedDetach, onArmDetach, onRemake, remakeLabel, disabled = false }) {
+function MapTile({ m, sourceImage, onRecheck, onOverride, missing, onDetach, armedDetach, onArmDetach, onRemake, remakeLabel, disabled = false }) {
   const map = m.library?.map || {};
   const check = map.check;
   const source = map.source?.model || map.source?.mode || '';
   const registration = surfaceMapRegistrationStatus(m);
   const failed = check && !check.ok;
-  const registered = registration === 'aligned';
   const mismatch = registration === 'mismatch';
+  const overridden = hasSurfaceMapOverride(m);
+  const ratedBad = ['bad', 'rejected'].includes(m.library?.review?.status);
+  const advisory = surfaceMapAdvisory(map.source);
+  const canOverride = onOverride && (overridden || (!failed && !ratedBad && OVERRIDABLE_REGISTRATIONS.includes(registration)));
   const registrationReason = registration === 'unchecked' ? 'No alignment check is saved. Compare with the source before modeling.' : map.registration.reasons?.join(' ');
   const badge = check ? (
     <span title={check.ok ? 'Passes the format check (size, encoding, range). It is not proof the map lines up with the outline.' : check.reasons.join(' ')}
@@ -71,21 +112,17 @@ function MapTile({ m, sourceImage, onRecheck, missing, onDetach, armedDetach, on
       extraContent={(
         <div className="px-2 pb-2 space-y-1">
           {failed && <p role="status" className="text-[11px] text-port-error break-words">{check.reasons.join(' ')}</p>}
-          <p role="status" title={registrationReason} className={`text-[11px] break-words ${mismatch ? 'text-port-error' : registered ? 'text-port-success' : 'text-port-warning'}`}>
-            {registered ? 'Outline aligned' : mismatch ? 'Alignment mismatch' : registration === 'uncertain' ? 'Alignment uncertain' : 'Alignment unchecked'}
-          </p>
+          <p role="status" title={registrationReason} className={`text-[11px] break-words ${REGISTRATION_TEXT[registration].className}`}>{REGISTRATION_TEXT[registration].label}</p>
           {registrationReason && <p className="text-[11px] text-port-text-muted break-words">{registrationReason}</p>}
-          {sourceImage && !missing && <details className="text-[11px]">
-            <summary className="cursor-pointer text-port-accent">Compare with source (overlay)</summary>
-            <div className="relative aspect-square bg-port-bg">
-              <MediaImage src={`/data/images/${encodeURIComponent(sourceImage.mediaKey)}`} fallbackSrc={`/data/image-refs/${encodeURIComponent(sourceImage.mediaKey)}`}
-                alt="Source frame" className="absolute inset-0 w-full h-full object-contain" />
-              <MediaImage src={`/data/images/${encodeURIComponent(m.mediaKey)}`} fallbackSrc={`/data/image-refs/${encodeURIComponent(m.mediaKey)}`}
-                alt="Map frame overlay" className="absolute inset-0 w-full h-full object-contain opacity-50" />
-            </div>
-            <p className="text-port-text-muted">Full frames overlaid at 50% opacity, without cropping.</p>
-          </details>}
+          {advisory && <p className="text-[11px] text-port-text-muted break-words">{advisory}</p>}
+          {map.source?.depth && <p title={map.source.depth.mediaKey} className="text-[11px] text-port-text-muted break-words">
+            Made from a depth map whose alignment was {map.source.depth.registration}{map.source.depth.overridden ? ', used by your choice' : ''}.</p>}
+          {ratedBad && !failed && <p className="text-[11px] text-port-warning">Rated bad, so it is left out of modeling.</p>}
+          {overridden && !failed && !ratedBad && <p role="status" className="text-[11px] text-port-warning">Used for modeling by your choice. The alignment verdict still stands.</p>}
+          {sourceImage && !missing && <MapOverlay sourceKey={sourceImage.mediaKey} mapKey={m.mediaKey} evidence={registration === 'unchecked' ? null : map.registration.evidence} />}
           {onRecheck && <button type="button" onClick={onRecheck} disabled={disabled || missing} className="port-btn port-btn-secondary w-full justify-center text-[11px] px-2">Recheck alignment</button>}
+          {canOverride && <button type="button" onClick={onOverride} disabled={disabled} className="port-btn port-btn-secondary w-full justify-center text-[11px] px-2">
+            {overridden ? 'Undo my choice' : mismatch ? 'Use for modeling anyway' : 'Prefer for modeling'}</button>}
           {(failed || mismatch) && onRemake && <button type="button" onClick={onRemake} disabled={disabled} className="port-btn port-btn-secondary w-full justify-center text-[11px] px-2">{remakeLabel}</button>}
         </div>
       )} />
@@ -121,7 +158,8 @@ function CameraFields({ view, disabled, onSave }) {
 /**
  * The 3D tab (#25639): pick or make (#25619) the front, side and back view images, and pick a
  * reference sheet that shows several views at once. Then make candidate depth maps, normal maps
- * and cutout masks for each with any image model (or depth on this machine), or choose existing
+ * and cutout masks for each with any image model (or on this machine: estimated depth, a mask
+ * from the image's own outline, normals from a depth map), or choose existing
  * images as candidates. Every candidate is kept with its check result; the modeling stage chooses
  * among them.
  */
@@ -174,6 +212,13 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
     setBusy(null);
     setPending(null);
     if (!result) return;
+    if (result.filename) {
+      // Derived on this machine: already filed and checked when it answers.
+      onChanged?.();
+      toast.success(result.existing ? `This ${SURFACE_MAP_LABELS[body.type].toLowerCase()} is already here.`
+        : `${SURFACE_MAP_LABELS[body.type]} made on this machine.${result.check?.ok === false ? ` It failed the check: ${result.check.reasons.join(' ')}` : ''}`);
+      return;
+    }
     toast.success(body.slot ? `${SLOT_LABELS[body.slot]} queued. It fills the slot when rendered, if the slot is still empty.`
       : body.mode === LOCAL_SURFACE_MAP_MODE ? 'Making the depth map on this machine. It appears here when done.'
         : `${SURFACE_MAP_LABELS[body.type]} queued. It appears here when rendered.`);
@@ -208,6 +253,16 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
     const result = await recheckCatalogSurfaceMap(record.id, m.mediaKey).catch(() => null);
     setBusy(null);
     if (result) onChanged?.();
+  };
+  // Binds the choice to the source and verdict on screen; the server refuses it when either has changed.
+  const overrideMap = async (m) => {
+    setBusy(`override-map:${m.mediaKey}`);
+    const body = hasSurfaceMapOverride(m) ? { mapKey: m.mediaKey, use: false }
+      : { mapKey: m.mediaKey, use: true, sourceKey: m.library.derivedFrom.mediaKey, status: surfaceMapRegistrationStatus(m) };
+    await setCatalogSurfaceMapOverride(record.id, body).catch(() => null);
+    setBusy(null);
+    // A refusal means this view is out of date, so refresh either way.
+    onChanged?.();
   };
   const sendBar = (working) => (
     <div className="space-y-2 rounded border border-port-border p-2">
@@ -285,30 +340,40 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                     const maps = mapCandidates(list, image.mediaKey, type);
                     const isPending = pending?.source?.mediaKey === image.mediaKey && pending?.type === type;
                     const working = busy === `map:${image.mediaKey}:${type}`;
+                    const derive = type === 'mask' ? { mode: LOCAL_MASK_MODE, label: 'From outline' }
+                      : type === 'normals' ? { mode: LOCAL_NORMALS_MODE, label: 'From depth',
+                        depthKey: mapCandidates(list, image.mediaKey, 'depth').find((m) => isGeometryMapCandidate(m) && !missingMedia?.has?.(m.mediaKey))?.mediaKey } : null;
+                    const needsDepth = derive?.mode === LOCAL_NORMALS_MODE && !derive.depthKey;
                     return (
                       <div key={type} className="space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-1">
                           <h4 className="text-[11px] text-port-text-muted">{SURFACE_MAP_LABELS[type]}{maps.length ? ` · ${maps.length}` : ''}</h4>
                           {!readOnly && (
-                            <div className="flex gap-1">
+                            <div className="flex flex-wrap gap-1">
                               {chosenMode && <button type="button" className="port-btn port-btn-secondary text-[11px] px-2" disabled={busy !== null}
                                 onClick={() => setPending(isPending && pending.mode === chosenMode ? null : { source: image, type, mode: chosenMode })}>Make</button>}
                               {type === 'depth' && <button type="button" title="Estimate depth on this machine with Depth Anything V2 Small"
                                 className="port-btn port-btn-secondary text-[11px] px-2" disabled={busy !== null}
                                 onClick={() => send({ mediaKey: image.mediaKey, kind: image.kind, type, mode: LOCAL_SURFACE_MAP_MODE })}>
                                 {working && !isPending ? <Loader2 size={11} className="animate-spin" aria-hidden="true" /> : <Cpu size={11} aria-hidden="true" />}Local</button>}
+                              {derive && <button type="button" title={`Make on this machine, free. ${LOCAL_DERIVED_MAPS[derive.mode].advisory}`}
+                                className="port-btn port-btn-secondary text-[11px] px-2" disabled={busy !== null || needsDepth}
+                                onClick={() => send({ mediaKey: image.mediaKey, kind: image.kind, type, mode: derive.mode, ...(derive.depthKey && { depthKey: derive.depthKey }) })}>
+                                {working && !isPending ? <Loader2 size={11} className="animate-spin" aria-hidden="true" /> : <Cpu size={11} aria-hidden="true" />}{derive.label}</button>}
                               <button type="button" title={`Add existing images as ${SURFACE_MAP_LABELS[type].toLowerCase()} candidates`}
                                 className="port-btn port-btn-secondary text-[11px] px-2" disabled={busy !== null}
                                 onClick={() => setChoosingMaps({ source: image, type })}>Choose</button>
                             </div>
                           )}
                         </div>
+                        {!readOnly && needsDepth && <p className="text-[11px] text-port-text-muted">From depth needs a usable depth map of this view.</p>}
                         {isPending && pending.mode !== LOCAL_SURFACE_MAP_MODE && sendBar(working)}
                         {maps.length > 0 && (
                           <div className="grid grid-cols-2 gap-1">
                             {maps.map((m) => {
                               const remake = readOnly || m.readOnly ? null : remakeFor(image, type, m);
-                              return <MapTile key={m.mediaKey} m={m} sourceImage={image} onRecheck={readOnly || m.readOnly ? undefined : () => recheckMap(m)} missing={missingMedia?.has?.(m.mediaKey)}
+                              return <MapTile key={m.mediaKey} m={m} sourceImage={image} onRecheck={readOnly || m.readOnly ? undefined : () => recheckMap(m)}
+                                onOverride={readOnly || m.readOnly ? undefined : () => overrideMap(m)} missing={missingMedia?.has?.(m.mediaKey)}
                                 onDetach={readOnly ? undefined : onDetach} armedDetach={armedDetach} onArmDetach={setArmedDetach}
                                 onRemake={remake?.run} remakeLabel={remake?.label} disabled={busy !== null} />;
                             })}

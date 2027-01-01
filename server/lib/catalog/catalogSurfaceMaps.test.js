@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isModelStale, isGeometryMapCandidate, surfaceMapRegistrationStatus, mapCandidates, mapTypeOfRole, modelMedia, normalizeDimensions, normalizeMapInfo, normalizeView, staleMaps, viewImages } from './catalogSurfaceMaps.js';
+import { hasSurfaceMapOverride, isModelStale, isGeometryMapCandidate, surfaceMapAdvisory, surfaceMapRegistrationLabel, surfaceMapRegistrationStatus, mapCandidates, mapTypeOfRole, modelMedia, normalizeDimensions, normalizeMapInfo, normalizeView, staleMaps, viewImages } from './catalogSurfaceMaps.js';
 import { sanitizeCharacter, sanitizeObject, sanitizePlace } from '../story/storyBibleSanitizers.js';
 import { normalizeLibrary } from './catalogMediaLibrary.js';
 
@@ -50,6 +50,43 @@ describe('catalog surface maps', () => {
     expect(isGeometryMapCandidate({ ...good, library: { ...good.library, review: { status: 'rejected' } } })).toBe(false);
     expect(mapCandidates([mismatch, uncertain, good, stale], 'front.png', 'mask').map(m => m.mediaKey))
       .toEqual(['aligned.png', 'uncertain.png', 'stale.png', 'mismatch.png']);
+  });
+
+  it('honors a person\'s override only for the verdict and source it was made about, first among usable maps', () => {
+    const registration = { status: 'mismatch', sourceKey: 'front.png', method: 'normalized-frame-v1', reasons: ['Evidence'] };
+    const override = { status: 'mismatch', sourceKey: 'front.png', method: 'normalized-frame-v1', at: '2026-01-01T00:00:00.000Z' };
+    const row = (key, map_, library = {}) => {
+      const made = map(key, 'mask', 'front.png', true);
+      return { ...made, library: normalizeLibrary({ ...made.library, ...library, map: { ...made.library.map, ...map_ } }) };
+    };
+    const chosen = row('chosen.png', { registration, override });
+    const aligned = row('aligned.png', { registration: { ...registration, status: 'aligned' }, override: { ...override, status: 'aligned' } });
+    expect(hasSurfaceMapOverride(chosen)).toBe(true);
+    expect(isGeometryMapCandidate(chosen)).toBe(true);
+    expect(surfaceMapRegistrationLabel(chosen)).toMatch(/^mismatch, used by the person's explicit choice/);
+    expect(surfaceMapRegistrationLabel(aligned)).toBe('aligned');
+    expect(mapCandidates([aligned, chosen], 'front.png', 'mask').map((m) => m.mediaKey)).toEqual(['chosen.png', 'aligned.png']);
+    // Dropped on the next write after either side changes, and ignored before it.
+    for (const change of [{ status: 'uncertain' }, { sourceKey: 'other.png' }, { method: 'normalized-frame-v2' }]) {
+      expect(row('x.png', { registration: { ...registration, ...change }, override }).library.map.override).toBeUndefined();
+    }
+    const moved = { ...chosen, library: { ...chosen.library, derivedFrom: { mediaKey: 'replaced.png', kind: 'reference' } } };
+    expect(hasSurfaceMapOverride(moved)).toBe(false);
+    // A rejection wins over the choice.
+    expect(isGeometryMapCandidate(row('bad.png', { registration, override }, { review: { status: 'bad' } }))).toBe(false);
+  });
+
+  it('round-trips outline evidence and depth lineage, and reads records from peers that send neither or send junk', () => {
+    const registration = { status: 'mismatch', sourceKey: 'front.png', method: 'normalized-frame-v1', reasons: [] };
+    const evidence = { overlap: 0.4, source: [0.27, 0.73, 0.12, 0.86], map: [0.1, 0.9, 0, 1] };
+    const full = { type: 'normals', source: { mode: 'local-normals', model: 'm', depth: { mediaKey: 'd.png', registration: 'mismatch', overridden: true } }, registration: { ...registration, evidence } };
+    expect(normalizeMapInfo(full)).toEqual(full);
+    expect(normalizeMapInfo({ type: 'normals', registration })).toEqual({ type: 'normals', registration });
+    expect(normalizeMapInfo({ type: 'normals', source: { mode: 'local-normals', depth: { mediaKey: 'd.png', registration: 'great' } }, registration: { ...registration, evidence: { ...evidence, map: [0, 9, 0, 1] } }, override: 'yes' }))
+      .toEqual({ type: 'normals', source: { mode: 'local-normals', depth: { mediaKey: 'd.png', registration: 'unchecked' } }, registration });
+    expect(surfaceMapAdvisory(full.source)).toMatch(/not measured geometry or a tangent-space UV texture/);
+    expect(surfaceMapAdvisory({ mode: 'codex' })).toBeNull();
+    expect(surfaceMapAdvisory(undefined)).toBeNull();
   });
 
   it('keeps a measured size in meters on every 3D type, dropping bad numbers', () => {

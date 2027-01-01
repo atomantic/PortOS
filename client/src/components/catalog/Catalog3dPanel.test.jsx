@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
-vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), recheckCatalogSurfaceMap: vi.fn(), generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), startCatalogMetaHumanBuild: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn() }));
+vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), recheckCatalogSurfaceMap: vi.fn(), setCatalogSurfaceMapOverride: vi.fn(), generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), startCatalogMetaHumanBuild: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn() }));
 vi.mock('../imageGen/GalleryImagePicker', () => ({ default: ({ onSelect, multiple, excluded }) => (
   <div data-testid="picker" data-multiple={String(multiple)} data-excluded={excluded.join(',')}>
     <button type="button" onClick={() => onSelect({ filename: 'a.png' })}>pick a</button>
@@ -30,7 +30,7 @@ vi.mock('../../hooks/useRunWithPicker', () => ({ default: () => ({
 vi.mock('../ProviderModelSelector', () => ({ default: () => <div>Agent model and effort picker</div> }));
 import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars.js';
 import Catalog3dPanel from './Catalog3dPanel';
-import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, generateCatalogSurfaceMap, generateCatalogView, startCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, setCatalogSurfaceMapOverride, generateCatalogSurfaceMap, generateCatalogView, startCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
 
 const ref = (mediaKey, library = {}, extra = {}) => ({ mediaKey, kind: 'reference', library, ...extra });
 const depth = (mediaKey, source, check) => ref(mediaKey, { derivedFrom: { mediaKey: source, kind: 'reference' },
@@ -55,6 +55,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   generateCatalogSurfaceMap.mockResolvedValue({ jobId: 'job' });
   recheckCatalogSurfaceMap.mockResolvedValue({ ok: true, registration: { status: 'mismatch' } });
+  setCatalogSurfaceMapOverride.mockResolvedValue({ override: null });
   generateCatalogView.mockResolvedValue({ jobId: 'job' });
   updateCatalogIngredientMediaLibrary.mockResolvedValue({});
   attachCatalogExistingSurfaceMap.mockResolvedValue({ attached: true, check: { ok: true, reasons: [] } });
@@ -111,6 +112,66 @@ describe('Catalog3dPanel', () => {
     expect(onChanged).toHaveBeenCalled();
     expect(generateCatalogSurfaceMap).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Make another with Codex' })).toBeTruthy();
+  });
+
+  const verdict = (status, extra = {}) => ({ status, sourceKey: 'front.png', method: 'normalized-frame-v1', reasons: ['Outline evidence.'], ...extra });
+  const withMap = (key, map, library = {}) => {
+    const row = depth(key, 'front.png', { ok: true, reasons: [] });
+    return { ...row, library: { ...row.library, ...library, map: { ...row.library.map, ...map } } };
+  };
+
+  it('shows where each outline sits beside the overlay', async () => {
+    await mountReady({ media: [media[0], withMap('m.png', { registration: verdict('mismatch', { evidence: { overlap: 0.41, source: [0.27, 0.73, 0.12, 0.86], map: [0.1, 0.9, 0, 1] } }) }), media[5]] });
+    expect(screen.getByText('Source outline (solid): 27% to 73% across, 12% to 86% down')).toBeTruthy();
+    expect(screen.getByText('Map outline (dashed): 10% to 90% across, 0% to 100% down')).toBeTruthy();
+    expect(screen.getByText('Outline overlap: 41%')).toBeTruthy();
+  });
+
+  it('uses a mismatched map only on an explicit choice about the verdict shown, and can undo it', async () => {
+    const onChanged = vi.fn();
+    const view = await mountReady({ media: [media[0], withMap('m.png', { registration: verdict('mismatch') }), media[5]], onChanged });
+    fireEvent.click(screen.getByRole('button', { name: 'Use for modeling anyway' }));
+    await waitFor(() => expect(setCatalogSurfaceMapOverride).toHaveBeenCalledWith('prop', { mapKey: 'm.png', use: true, sourceKey: 'front.png', status: 'mismatch' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    view.unmount();
+    const { reasons: _reasons, ...override } = verdict('mismatch');
+    await mountReady({ media: [media[0], withMap('m.png', { registration: verdict('mismatch'), override }), media[5]] });
+    expect(screen.getByText('Alignment mismatch')).toBeTruthy();
+    expect(screen.getByText(/Used for modeling by your choice/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo my choice' }));
+    await waitFor(() => expect(setCatalogSurfaceMapOverride).toHaveBeenLastCalledWith('prop', { mapKey: 'm.png', use: false }));
+  });
+
+  it('offers no choice, recheck or local map on a read-only record, and no choice on a map rated bad', async () => {
+    const mismatch = withMap('m.png', { registration: verdict('mismatch') });
+    const view = await mountReady({ media: [media[0], mismatch, media[5]], readOnly: true });
+    for (const name of ['Use for modeling anyway', 'Recheck alignment', 'From outline', 'From depth']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.getByText('Alignment mismatch')).toBeTruthy();
+    view.unmount();
+    await mountReady({ media: [media[0], withMap('m.png', { registration: verdict('mismatch') }, { review: { status: 'bad' } }), media[5]] });
+    expect(screen.getByText('Rated bad, so it is left out of modeling.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Use for modeling anyway' })).toBeNull();
+  });
+
+  it('makes a mask from the outline and normals from the first usable depth map, naming what they are', async () => {
+    const onChanged = vi.fn();
+    generateCatalogSurfaceMap.mockResolvedValue({ local: true, filename: 'made.png', check: { ok: true, reasons: [] } });
+    const normals = ref('n.png', { derivedFrom: { mediaKey: 'front.png', kind: 'reference' }, map: { type: 'normals', check: { ok: true, reasons: [] },
+      source: { mode: 'local-normals', model: 'Screen-space normals from relative depth', depth: { mediaKey: 'good-depth.png', registration: 'uncertain' } } } }, { role: 'map:normals' });
+    await mountReady({ media: [media[0], withMap('shifted-depth.png', { registration: verdict('mismatch') }), ...media.slice(2), normals], onChanged });
+    expect(screen.getByText(/not measured geometry or a tangent-space UV texture/)).toBeTruthy();
+    expect(screen.getByText('Made from a depth map whose alignment was uncertain.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'From outline' }));
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledWith('prop', { mediaKey: 'front.png', kind: 'reference', type: 'mask', mode: 'local-mask' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'From depth' }));
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenLastCalledWith('prop', { mediaKey: 'front.png', kind: 'reference', type: 'normals', mode: 'local-normals', depthKey: 'good-depth.png' }));
+  });
+
+  it('says what local normals are missing when no depth map is usable', async () => {
+    await mountReady({ media: [media[0], withMap('shifted-depth.png', { registration: verdict('mismatch') }), media[5]] });
+    expect(screen.getByRole('button', { name: 'From depth' })).toBeDisabled();
+    expect(screen.getByText('From depth needs a usable depth map of this view.')).toBeTruthy();
   });
 
   it('puts an image in a view slot', async () => {

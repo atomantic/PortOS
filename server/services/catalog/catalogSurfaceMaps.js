@@ -5,7 +5,9 @@
  * cutout mask from a view image. An image model draws it as an edit of the
  * image (any queueable image backend the person picks), filed by the catalog
  * attach hook, which then runs `checkCatalogSurfaceMap`. `local-depth` instead
- * estimates depth on this machine with Depth Anything V2 Small. Every candidate
+ * estimates depth on this machine with Depth Anything V2 Small, `local-mask`
+ * cuts a mask from the image's own reliable outline, and `local-normals` derives
+ * advisory normals from a usable depth map of the same image. Every candidate
  * is kept with its source and check result; the modeling stage chooses among
  * them.
  */
@@ -15,7 +17,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_INSTRUCTIONS, SURFACE_MAP_LABELS, frontViewSource, isMapRole, mapRole, mapTypeOfRole, viewImages, viewInstruction,
+  LOCAL_DERIVED_MAPS, LOCAL_NORMALS_MODE, LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_INSTRUCTIONS, SURFACE_MAP_LABELS, frontViewSource,
+  hasSurfaceMapOverride, isGeometryMapCandidate, isMapRole, mapCandidates, mapRole, mapTypeOfRole, surfaceMapRegistrationStatus, viewImages, viewInstruction,
 } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { universeAestheticLine } from '../../lib/universe/universeVisualStyle.js';
 import { DEPTH_MAP_MODEL } from '../../lib/image/depthMap.js';
@@ -47,6 +50,12 @@ const mapLibrary = (source, type, sourceInfo, check) => ({
   map: { type, source: sourceInfo, ...(check ? mapChecks(source.mediaKey, check) : {}) },
 });
 
+// A map made and checked here is filed with its verdicts: a failing one is kept but rated bad.
+const checkedMapLibrary = (source, type, sourceInfo, check) => ({
+  ...mapLibrary(source, type, sourceInfo, check),
+  ...(check.ok ? {} : { review: { status: 'bad', feedback: check.reasons.join(' ') } }),
+});
+
 // The record and its image a map is made from. Without `kind`, the record's portrait row of that image wins.
 async function viewSource(id, { mediaKey, kind }) {
   await assertCatalogIdentityWritable(id);
@@ -56,12 +65,75 @@ async function viewSource(id, { mediaKey, kind }) {
   const rows = media.filter((m) => !m.deleted && m.mediaKey === mediaKey && (m.kind === 'portrait' || m.kind === 'reference') && !mapTypeOfRole(m.role));
   const source = kind ? rows.find((m) => m.kind === kind) : rows.find((m) => m.kind === 'portrait') || rows[0];
   if (!source) throw new ServerError('Image not found on this record', { status: 404 });
-  return { item, source };
+  return { item, source, media };
 }
 
-/** Queue (or, with `preview`, compose) one candidate surface map for a view image. */
-export async function generateCatalogSurfaceMap(id, { mediaKey, kind, type, mode }, { preview = false, waitLocal = false, signal } = {}) {
+// The depth map local normals come from: the one asked for, or the best usable one. Never a rejected or mismatched map unless the person chose it.
+function usableDepthMap(media, source, depthKey) {
+  const candidates = mapCandidates(media, source.mediaKey, 'depth');
+  const depth = depthKey ? candidates.find((m) => m.mediaKey === depthKey) : candidates.find(isGeometryMapCandidate);
+  if (!depth) {
+    throw new ServerError(depthKey ? 'That is not a depth map of this image' : 'Make or choose a usable depth map of this image first: local normals are derived from it',
+      { status: 409, code: 'SURFACE_MAP_DEPTH_REQUIRED' });
+  }
+  if (!isGeometryMapCandidate(depth)) {
+    throw new ServerError('That depth map failed its check, was rated bad or does not line up with the image. Use another one, or choose to use it for modeling first.', { status: 409, code: 'SURFACE_MAP_DEPTH_UNUSABLE' });
+  }
+  return depth;
+}
+
+// One at a time: each holds a whole frame in memory, and a repeated request finds the first one's map.
+const queueDerivedMap = createFileWriteQueue();
+
+/** Compute one map from pixels the record already has, file it checked and answer with its verdicts and whether modeling may use it. */
+async function makeDerivedMap(id, { mediaKey, kind, type, mode, depthKey }) {
+  const { item, source, media } = await viewSource(id, { mediaKey, kind });
+  const depth = mode === LOCAL_NORMALS_MODE ? usableDepthMap(media, source, depthKey) : null;
+  // The same pixels always give the same map, so an existing one is the answer.
+  const existing = mapCandidates(media, source.mediaKey, type).find((m) => m.library.map?.source?.mode === mode
+    && m.library.map.source.depth?.mediaKey === depth?.mediaKey && resolveImageInputPath(m.mediaKey));
+  if (existing) return { local: true, existing: true, filename: existing.mediaKey, usable: isGeometryMapCandidate(existing), check: existing.library.map.check, registration: existing.library.map.registration };
+  const imagePath = resolveImageInputPath(source.mediaKey);
+  const depthPath = depth && resolveImageInputPath(depth.mediaKey);
+  if (!imagePath || (depth && !depthPath)) throw new ServerError('The image is not available on this machine', { status: 422 });
+  const [{ checkSurfaceMap }, { writeDepthNormals, writeSourceOutlineMask }, { saveUploadedGalleryImage }] = await Promise.all([
+    import('../imageGen/depthMap.js'), import('../imageGen/derivedSurfaceMaps.js'), import('../imageGen/localGallery.js'),
+  ]);
+  const workDir = await mkdtemp(join(tmpdir(), 'portos-catalog-map-'));
+  try {
+    const outPath = join(workDir, `${randomUUID()}.png`);
+    if (depth) await writeDepthNormals({ depthPath, outPath });
+    else {
+      const made = await writeSourceOutlineMask({ imagePath, outPath });
+      if (!made.ok) throw new ServerError(made.reason, { status: 422, code: 'SURFACE_MAP_OUTLINE_UNRELIABLE' });
+    }
+    const check = await checkSurfaceMap({ type, imagePath, mapPath: outPath });
+    // A mask of the source's own outline that does not pass against it was not a reliable outline.
+    if (!depth && !(check.ok && check.registration.status === 'aligned')) {
+      throw new ServerError(`The outline is not reliable enough for a local mask. ${[...check.reasons, ...check.registration.reasons].join(' ')}`, { status: 422, code: 'SURFACE_MAP_OUTLINE_UNRELIABLE' });
+    }
+    const { name } = LOCAL_DERIVED_MAPS[mode];
+    const saved = await saveUploadedGalleryImage(null, outPath, null, { model: name, hidden: true });
+    const sourceInfo = { mode, model: name,
+      ...(depth && { depth: { mediaKey: depth.mediaKey, registration: surfaceMapRegistrationStatus(depth), ...(hasSurfaceMapOverride(depth) && { overridden: true }) } }) };
+    const library = checkedMapLibrary(source, type, sourceInfo, check);
+    await attachGeneratedMedia(item.id, saved.filename, { kind: 'reference', role: mapRole(type), library });
+    catalogEvents.emit('primitive-changed', { ingredientId: item.id });
+    return { local: true, filename: saved.filename, usable: isGeometryMapCandidate({ library }), ...mapChecks(source.mediaKey, check) };
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
+  }
+}
+
+/** Queue (or, with `preview`, compose) one candidate surface map for a view image. A locally derived one is made before it answers. */
+export async function generateCatalogSurfaceMap(id, { mediaKey, kind, type, mode, depthKey }, { preview = false, waitLocal = false, signal } = {}) {
   const { item, source } = await viewSource(id, { mediaKey, kind });
+  const derived = Object.hasOwn(LOCAL_DERIVED_MAPS, mode) ? LOCAL_DERIVED_MAPS[mode] : null;
+  if (derived) {
+    if (type !== derived.type) throw new ServerError(`That local option makes a ${SURFACE_MAP_LABELS[derived.type].toLowerCase()} only`, { status: 400 });
+    if (preview) return { local: true, model: derived.name, prompt: null, promptAdditions: [] };
+    return queueDerivedMap(() => makeDerivedMap(id, { mediaKey, kind, type, mode, depthKey }));
+  }
   if (mode === LOCAL_SURFACE_MAP_MODE) {
     if (type !== 'depth') throw new ServerError('The local model makes depth maps only', { status: 400 });
     if (preview) return { local: true, model: DEPTH_MAP_MODEL.name, prompt: null, promptAdditions: [] };
@@ -202,8 +274,10 @@ export async function checkCatalogSurfaceMap(ingredientId, filename, { rateFailu
   if (!imagePath || !mapPath) return null;
   const { checkSurfaceMap } = await import('../imageGen/depthMap.js');
   const check = await checkSurfaceMap({ type, imagePath, mapPath });
+  // The override is the store's to keep or drop: this copy may be older than the person's last choice.
+  const { override: _override, ...map } = row.library.map;
   const updated = await updateMediaLibrary(ingredientId, filename, row.kind, {
-    map: { ...row.library.map, ...mapChecks(row.library.derivedFrom.mediaKey, check) },
+    map: { ...map, ...mapChecks(row.library.derivedFrom.mediaKey, check) },
     ...(!rateFailure || check.ok || row.library?.review ? {} : { review: { status: 'bad', feedback: check.reasons.join(' ') } }),
   }, { onlyIfMapOf: { mediaKey: row.library.derivedFrom.mediaKey, kind: row.library.derivedFrom.kind, role: row.role } });
   return updated === null ? null : check;
@@ -216,6 +290,32 @@ export async function recheckCatalogSurfaceMap(ingredientId, filename) {
   if (!check) throw new ServerError('The map or its original source is unavailable or changed during the check.', { status: 409, code: 'SURFACE_MAP_CHECK_UNAVAILABLE' });
   catalogEvents.emit('primitive-changed', { ingredientId });
   return { ok: check.ok, reasons: check.reasons, registration: check.registration };
+}
+
+/**
+ * Record (`use: true`) or withdraw a person's choice to model from a map whose
+ * outline is mismatched or uncertain. Bound to the source and verdict they saw:
+ * the store drops it when either has changed. It never lifts a failed format
+ * check or a bad rating.
+ */
+export async function setCatalogSurfaceMapOverride(ingredientId, { mapKey, use, sourceKey, status }) {
+  await assertCatalogIdentityWritable(ingredientId);
+  const row = (await listMediaForIngredient(ingredientId)).find((m) => !m.deleted && m.mediaKey === mapKey && mapTypeOfRole(m.role));
+  if (!row?.library?.map || !row.library.derivedFrom) throw new ServerError('Map not found on this record', { status: 404 });
+  const { map, derivedFrom, review } = row.library;
+  const changed = () => new ServerError('The map, its source or its alignment verdict changed. Review it again before choosing it.', { status: 409, code: 'SURFACE_MAP_VERDICT_CHANGED' });
+  if (use) {
+    if (map.check?.ok === false || ['bad', 'rejected'].includes(review?.status)) {
+      throw new ServerError('This map failed its format check or is rated bad, so it stays out of modeling.', { status: 409, code: 'SURFACE_MAP_REJECTED' });
+    }
+    if (derivedFrom.mediaKey !== sourceKey || surfaceMapRegistrationStatus(row) !== status) throw changed();
+  }
+  const override = use ? { status, sourceKey, method: map.registration.method, at: new Date().toISOString() } : null;
+  const updated = await updateMediaLibrary(ingredientId, mapKey, row.kind, { map: { type: map.type, override } },
+    { onlyIfMapOf: { mediaKey: derivedFrom.mediaKey, kind: derivedFrom.kind, role: row.role } });
+  if (!updated || (use && !hasSurfaceMapOverride(updated))) throw changed();
+  catalogEvents.emit('primitive-changed', { ingredientId });
+  return { override: updated.library.map.override || null };
 }
 
 // One local estimate per source image, and one estimate at a time: each runs a depth model process.
@@ -271,8 +371,7 @@ async function runLocalDepth(item, source) {
     });
     const sourceInfo = { mode: LOCAL_SURFACE_MAP_MODE, model: DEPTH_MAP_MODEL.name };
     await attachGeneratedMedia(item.id, saved.filename, {
-      kind: 'reference', role: mapRole('depth'), library: { ...mapLibrary(source, 'depth', sourceInfo, check),
-        ...(check.ok ? {} : { review: { status: 'bad', feedback: check.reasons.join(' ') } }) },
+      kind: 'reference', role: mapRole('depth'), library: checkedMapLibrary(source, 'depth', sourceInfo, check),
     });
     return { filename: saved.filename, check };
   } finally {

@@ -672,6 +672,19 @@ describe('World Builder asset build (#25620)', () => {
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
 
+  it('gives the modeler a mismatched map only when the person chose it, with the verdict and the choice', async () => {
+    const verdict = { status: 'mismatch', sourceKey: 'front.png', method: 'normalized-frame-v1' };
+    const cropped = { mediaKey: 'cropped.png', kind: 'reference', role: 'map:normals', library: { derivedFrom: { mediaKey: 'front.png' },
+      map: { type: 'normals', source: { mode: 'local-normals' }, check: { ok: true }, registration: { ...verdict, reasons: ['Cropped'] }, override: verdict } } };
+    world.media.lamp.push(cropped);
+    blender.reports = [{ publishable: true, findings: [] }];
+    say(() => answer(MODEL_PY));
+    const started = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    expect(started.body.runs.at(-1).images.map((i) => i.mediaKey)).toContain('cropped.png');
+    await settled();
+    expect(runPromptThroughProvider.mock.calls[0][0].prompt).toMatch(/registration mismatch, used by the person's explicit choice in spite of that verdict\)\. Advisory screen-space normals.* \[cropped\.png\]/);
+  });
+
   it('shows the modeler every view and passing map, fixes a build with errors, then publishes and saves the model on the item', async () => {
     world.media.lamp.push({ mediaKey: 'bad.png', kind: 'reference', role: 'map:depth', library: { derivedFrom: { mediaKey: 'front.png' }, map: { type: 'depth', source: { mode: 'grok' }, check: { ok: false, reasons: ['flat'] } } } },
       { mediaKey: 'cropped.png', kind: 'reference', role: 'map:normals', library: { derivedFrom: { mediaKey: 'front.png' }, map: { type: 'normals', check: { ok: true }, registration: { status: 'mismatch', sourceKey: 'front.png', method: 'normalized-frame-v1', reasons: ['Cropped'] } } } },

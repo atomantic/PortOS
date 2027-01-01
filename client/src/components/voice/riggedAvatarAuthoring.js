@@ -11,13 +11,19 @@ export function formatModelLabel(model, index = 0) {
   return cleanText(model?.caption) || cleanText(model?.label) || cleanText(model?.name) || `3D avatar ${index + 1}`;
 }
 
+// Passed its format check, and not rated bad or measured as misaligned (unless the person chose it).
+export const isUsableSurfaceMap = (map, type) => map.type === type && map.check?.ok === true && map.usable !== false;
+// Left out of the choices for a reason the person can review. A map still being checked is neither.
+export const isHiddenSurfaceMap = (map, type) => map.type === type && (map.check?.ok === false || map.usable === false);
+
 export function formatSurfaceMapLabel(map, index = 0) {
   const mode = cleanText(map?.source?.mode);
   const model = cleanText(map?.source?.model);
   const sourceLabel = mode === LOCAL_SURFACE_MAP_MODE
     ? 'Local depth estimate'
     : model || mode || 'Saved map';
-  return `${sourceLabel} #${index + 1}`;
+  const alignment = map?.registration ? ` · alignment ${map.registration}${map.overridden ? ', used by your choice' : ''}` : '';
+  return `${sourceLabel} #${index + 1}${alignment}`;
 }
 
 const TASK_STATUS_MAP = Object.freeze({
