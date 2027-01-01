@@ -975,7 +975,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
         const readableConfig = Boolean(cfg && typeof cfg === 'object' && cfg.status !== 'unavailable');
         return readableConfig
           ? getRetentionReport(atDate, { postConfig: cfg })
-          : getRetentionReport(atDate);
+          : null;
       })
       .catch((error) => {
         console.log(`⚠️ POST progress: Skill retention unavailable (${scrubHomePath(error?.message || String(error))})`);

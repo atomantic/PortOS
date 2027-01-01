@@ -2677,16 +2677,55 @@ describe('getPostProgress memory filtering and atDate due calculation', () => {
     ]);
   });
 
-  it('degrades memory mastery fields to null when postConfig is unreadable', async () => {
+  it('degrades memory and review mastery fields to null when postConfig is unreadable', async () => {
     state.memoryItems = [
       { id: 'elements-song', title: 'Elements Song', builtin: true, mastery: { overallPct: 50 }, schedule: { nextReview: '2026-08-01T00:00:00.000Z' } },
     ];
+    state.reviewSchedule = {
+      skills: {
+        'mul:L1': {
+          skillId: 'mul:L1',
+          kind: 'multiplication',
+          label: 'Level 1',
+          drillType: 'multiplication',
+          masteredAt: '2026-08-01T12:00:00.000Z',
+          lastPracticedAt: '2026-08-25T12:00:00.000Z',
+          lastReviewedAt: '2026-08-25T12:00:00.000Z',
+          reviewStage: 1,
+          nextReviewAt: '2026-09-24T12:00:00.000Z',
+          status: 'fresh',
+          reviewsPassed: 1,
+          reviewsTaken: 1,
+          verificationPasses: 1,
+          reviewHistory: [
+            { date: '2026-08-25T12:00:00.000Z', passed: true, stage: 0, intervalDays: 7 },
+          ],
+        },
+        'cog:flanker': {
+          skillId: 'cog:flanker',
+          kind: 'cognitive',
+          label: 'Flanker',
+          drillType: 'flanker',
+          masteredAt: '2026-08-01T12:00:00.000Z',
+          lastPracticedAt: '2026-08-25T12:00:00.000Z',
+          lastReviewedAt: null,
+          reviewStage: 0,
+          nextReviewAt: '2026-08-20T12:00:00.000Z',
+          status: 'due',
+          reviewsPassed: 0,
+          reviewsTaken: 0,
+          verificationPasses: 0,
+          reviewHistory: [],
+        },
+      },
+    };
     state.postConfigError = new Error('corrupt post-config.json');
 
     const fromReadError = await getPostProgress({ days: 30, now: new Date('2026-08-30T12:00:00.000Z') });
     expect(fromReadError.mastery.memoryItems).toBeNull();
     expect(fromReadError.mastery.delayedRecall).toBeNull();
     expect(fromReadError.mastery.delayedRecall90).toBeNull();
+    expect(fromReadError.mastery.reviews).toBeNull();
 
     const fromSentinel = await getPostProgress({
       days: 30,
@@ -2696,6 +2735,17 @@ describe('getPostProgress memory filtering and atDate due calculation', () => {
     expect(fromSentinel.mastery.memoryItems).toBeNull();
     expect(fromSentinel.mastery.delayedRecall).toBeNull();
     expect(fromSentinel.mastery.delayedRecall90).toBeNull();
+    expect(fromSentinel.mastery.reviews).toBeNull();
+
+    const fromNullConfig = await getPostProgress({
+      days: 30,
+      now: new Date('2026-08-30T12:00:00.000Z'),
+      postConfig: null,
+    });
+    expect(fromNullConfig.mastery.memoryItems).toBeNull();
+    expect(fromNullConfig.mastery.delayedRecall).toBeNull();
+    expect(fromNullConfig.mastery.delayedRecall90).toBeNull();
+    expect(fromNullConfig.mastery.reviews).toBeNull();
   });
 });
 
