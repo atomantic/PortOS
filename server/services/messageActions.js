@@ -9,7 +9,6 @@ import { UUID_RE, sleep } from '../lib/fileUtils.js';
 import { isCdpTab } from '../lib/cdpOriginMatch.js';
 import { isProviderUrl } from '../lib/messageProviderHosts.js';
 import { liveTabPath } from '../lib/browser/liveTabPath.js';
-import { completeTabHelp, requestTabHelp } from './browser/helpRequests.js';
 
 const PROVIDER_URLS = {
   outlook: 'https://outlook.office.com/mail/',
@@ -39,6 +38,7 @@ async function ensureProviderPage(accountType) {
   }
 
   // Nobody else says that this action waits for a sign-in. The request stays after a timeout: the tab still needs the user.
+  const { completeTabHelp, requestTabHelp } = await import('./browser/helpRequests.js');
   const signInTabId = page.id;
   await requestTabHelp({
     targetId: signInTabId, site: url, reason: 'Sign in to your mail here. PortOS needs it to archive or delete messages.',

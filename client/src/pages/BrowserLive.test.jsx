@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
@@ -165,7 +165,7 @@ describe('opening the site again', () => {
     expect(await screen.findByText('Enter the code')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Open login.example.com again' }));
     expect(navigateBrowser).toHaveBeenCalledExactlyOnceWith(site);
-    expect(sent('open').at(-1).targetId).toBe('TAB2');
+    await waitFor(() => expect(sent('open').at(-1).targetId).toBe('TAB2'));
     expect(await screen.findByText('Enter the code')).toBeInTheDocument();
   });
 
