@@ -37,12 +37,10 @@ class Flux2RevisionContract(unittest.TestCase):
             self.assertIn("revision", {k.arg for k in node.keywords}, f"{name} at line {node.lineno} floats on main")
         self.assertEqual(seen, 5)
 
-    def test_quantized_shim_refuses_unpinned_remote_ids(self):
-        calls = [n for n, name in _calls("flux2_quantized.py") if name == "snapshot_download"]
-        self.assertEqual(len(calls), 1)
-        src = (HERE / "flux2_quantized.py").read_text()
-        self.assertIn('kwargs.get("revision")', src)
-        self.assertLess(src.index('kwargs.get("revision")'), src.index("snapshot_download(pretrained_model_name_or_path"))
+    def test_int8_loader_reads_local_files_only(self):
+        # Every download happens in flux2_macos.py, where the test above pins it.
+        self.assertEqual(list(_calls("flux2_quantized.py")), [])
+        self.assertNotIn("huggingface_hub", (HERE / "flux2_quantized.py").read_text())
 
 
 if __name__ == "__main__":

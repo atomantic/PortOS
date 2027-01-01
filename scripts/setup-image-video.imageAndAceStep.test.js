@@ -162,6 +162,13 @@ describe('FLUX.2 install is hash-pinned on every platform', () => {
     }
   });
 
+  it('omits optimum-quanto and its ninja from every FLUX.2 lock: PortOS loads the int8 checkpoint itself', () => {
+    for (const name of ['mlx', 'cuda-linux', 'cuda-windows']) {
+      const text = readFileSync(join(REQUIREMENTS_DIR, `requirements-flux2-${name}.lock.txt`), 'utf8');
+      expect(text).not.toMatch(/^(?:optimum-quanto|ninja)==/m);
+    }
+  });
+
   it('refuses a Python older than the 3.11 floor the lock was compiled for', () => {
     expect(appleBranch).toContain('sys.version_info[:2] >= (3, 11)');
   });

@@ -1,164 +1,86 @@
-# Copyright 2024 The HuggingFace Team. All rights reserved.
-# Adapted for FLUX.2-klein by adding Flux2Transformer2DModel and Qwen3 support.
-# Vendored from https://github.com/newideas99/ultra-fast-image-gen
-# (quantized_flux2.py) so we can rehydrate aydin99/FLUX.2-klein-4B-int8 without
-# pulling that whole project as a dependency.
 """
-QuantizedFlux2Transformer2DModel — wrapper that loads an int8/optimum-quanto
-quantized Flux2 transformer back into a `Flux2Transformer2DModel` shape that
-`diffusers.Flux2KleinPipeline` accepts as `transformer=...`.
+Loads the pinned int8 FLUX.2-klein checkpoint (aydin99/FLUX.2-klein-4B-int8),
+used for both its transformer and its Qwen3 text encoder.
 
-The shim is needed because optimum-quanto stores its quantization map in a
-`quanto_qmap.json` sidecar instead of the standard diffusers config, so the
-default `from_pretrained` path can't reconstruct the model.
+The checkpoint is in optimum-quanto's weight-only qint8 layout. A
+`quanto_qmap.json` beside each single weights file names the quantized linear
+layers. Each stores `<name>.weight._data` (int8, [out, in]) and
+`<name>.weight._scale` (bfloat16, [out, 1]), plus activation scales that
+weight-only quantization never reads. Anything else is refused.
 """
 
 import json
-import os
 from pathlib import Path
-from typing import Any, List, Optional, Union
 
-from huggingface_hub import ModelHubMixin, snapshot_download
+import torch
+from safetensors.torch import load_file
 
-from optimum.quanto import freeze, qtype, quantization_map, quantize, requantize, Optimizer
-
-from diffusers.models.model_loading_utils import load_state_dict
-from diffusers.models.modeling_utils import ModelMixin
-from diffusers.utils import (
-    CONFIG_NAME,
-    SAFE_WEIGHTS_INDEX_NAME,
-    SAFETENSORS_WEIGHTS_NAME,
-    _get_checkpoint_shard_files,
-    is_accelerate_available,
-)
-from optimum.quanto.models.shared_dict import ShardedStateDict
+_INT8 = {"weights": "qint8", "activations": "none"}
 
 
-class QuantizedDiffusersModel(ModelHubMixin):
-    """Base class for quantized diffusers models."""
+class Int8Linear(torch.nn.Linear):
+    """A bias-free linear layer holding an int8 weight and one scale per output
+    row. It stays a `torch.nn.Linear` so LoRAs attach to it (lora_utils.py)."""
 
-    BASE_NAME = "quanto"
-    base_class: Optional[type] = None
+    def __init__(self, in_features, out_features):
+        torch.nn.Module.__init__(self)  # Linear.__init__ would allocate a float weight
+        self.in_features, self.out_features = in_features, out_features
+        self.register_buffer("weight", torch.empty(out_features, in_features, dtype=torch.int8, device="meta"))
+        self.register_buffer("weight_scale", torch.empty(out_features, 1, dtype=torch.bfloat16, device="meta"))
+        self.register_parameter("bias", None)
 
-    def __init__(self, model: ModelMixin):
-        if not isinstance(model, ModelMixin) or len(quantization_map(model)) == 0:
-            raise ValueError("The source model must be a quantized diffusers model.")
-        self._wrapped = model
+    def forward(self, x):
+        scale = self.weight_scale
+        return torch.nn.functional.linear(x.to(scale.dtype), scale * self.weight)
 
-    def __getattr__(self, name: str) -> Any:
-        try:
-            return super().__getattr__(name)
-        except AttributeError:
-            wrapped = self.__dict__["_wrapped"]
-            return getattr(wrapped, name)
-
-    def forward(self, *args, **kwargs):
-        return self._wrapped.forward(*args, **kwargs)
-
-    def __call__(self, *args, **kwargs):
-        return self._wrapped.forward(*args, **kwargs)
-
-    @staticmethod
-    def _qmap_name():
-        return f"{QuantizedDiffusersModel.BASE_NAME}_qmap.json"
-
-    @classmethod
-    def quantize(
-        cls,
-        model: ModelMixin,
-        weights: Optional[Union[str, qtype]] = None,
-        activations: Optional[Union[str, qtype]] = None,
-        optimizer: Optional[Optimizer] = None,
-        include: Optional[Union[str, List[str]]] = None,
-        exclude: Optional[Union[str, List[str]]] = None,
-    ):
-        if not isinstance(model, ModelMixin):
-            raise ValueError("The source model must be a diffusers model.")
-        quantize(
-            model,
-            weights=weights,
-            activations=activations,
-            optimizer=optimizer,
-            include=include,
-            exclude=exclude,
-        )
-        freeze(model)
-        return cls(model)
-
-    @classmethod
-    def from_pretrained(cls, pretrained_model_name_or_path: Union[str, os.PathLike], **kwargs):
-        if cls.base_class is None:
-            raise ValueError("The `base_class` attribute needs to be configured.")
-
-        if not is_accelerate_available():
-            raise ValueError("Reloading a quantized diffusers model requires the accelerate library.")
-        from accelerate import init_empty_weights
-
-        if os.path.isdir(pretrained_model_name_or_path):
-            working_dir = pretrained_model_name_or_path
-        else:
-            # A remote Hub id must be pinned to an immutable commit; floating `main` is a supply-chain hole.
-            if not kwargs.get("revision"):
-                raise ValueError(
-                    f"Refusing to download {pretrained_model_name_or_path} without an immutable `revision` commit SHA."
-                )
-            working_dir = snapshot_download(pretrained_model_name_or_path, **kwargs)
-
-        qmap_path = os.path.join(working_dir, cls._qmap_name())
-        if not os.path.exists(qmap_path):
-            raise ValueError(
-                f"No quantization map found in {pretrained_model_name_or_path}: is this a quantized model ?"
-            )
-
-        model_config_path = os.path.join(working_dir, CONFIG_NAME)
-        if not os.path.exists(model_config_path):
-            raise ValueError(f"{CONFIG_NAME} not found in {pretrained_model_name_or_path}.")
-
-        with open(qmap_path, "r", encoding="utf-8") as f:
-            qmap = json.load(f)
-
-        with open(model_config_path, "r", encoding="utf-8") as f:
-            original_model_cls_name = json.load(f)["_class_name"]
-        configured_cls_name = cls.base_class.__name__
-        if configured_cls_name != original_model_cls_name:
-            raise ValueError(
-                f"Configured base class ({configured_cls_name}) differs from what was derived from the provided configuration ({original_model_cls_name})."
-            )
-
-        config = cls.base_class.load_config(pretrained_model_name_or_path, **kwargs)
-        with init_empty_weights():
-            model = cls.base_class.from_config(config)
-
-        checkpoint_file = os.path.join(working_dir, SAFE_WEIGHTS_INDEX_NAME)
-        if os.path.exists(checkpoint_file):
-            _, sharded_metadata = _get_checkpoint_shard_files(working_dir, checkpoint_file)
-            state_dict = ShardedStateDict(working_dir, sharded_metadata["weight_map"])
-        else:
-            checkpoint_file = os.path.join(working_dir, SAFETENSORS_WEIGHTS_NAME)
-            if not os.path.exists(checkpoint_file):
-                raise ValueError(f"No safetensor weights found in {pretrained_model_name_or_path}.")
-            state_dict = load_state_dict(checkpoint_file)
-
-        requantize(model, state_dict=state_dict, quantization_map=qmap)
-        model.eval()
-        return cls(model)
-
-    def _save_pretrained(self, save_directory: Path) -> None:
-        self._wrapped.save_pretrained(save_directory)
-        qmap_name = os.path.join(save_directory, self._qmap_name())
-        qmap = quantization_map(self._wrapped)
-        with open(qmap_name, "w", encoding="utf8") as f:
-            json.dump(qmap, f, indent=4)
+    def dequantize(self):
+        """The same layer with a float weight, for code that rewrites weights."""
+        layer = torch.nn.Linear(self.in_features, self.out_features, bias=False, device="meta")
+        layer.weight = torch.nn.Parameter(self.weight_scale * self.weight, requires_grad=False)
+        return layer
 
 
-# Top-level diffusers import. This whole module uses diffusers internals
-# (ModelMixin, load_state_dict, etc.), so it can only be imported with
-# diffusers on the path — that's expected: callers run inside the flux2
-# venv that setup-image-video.sh provisions.
-from diffusers.models.transformers.transformer_flux2 import Flux2Transformer2DModel
+def load_int8(model, weights_path, dtype):
+    """Fill `model`, built on the meta device, from an int8 checkpoint file.
 
+    Every tensor must match: a missing, extra or wrongly shaped one raises and
+    names it. Floating tensors other than the int8 scales are cast to `dtype`.
+    """
+    weights_path = Path(weights_path)
+    index = weights_path.with_name(f"{weights_path.name}.index.json")
+    if index.exists():
+        raise ValueError(f"{index.name}: sharded int8 checkpoints are not supported")
+    qmap = json.loads(weights_path.with_name("quanto_qmap.json").read_text(encoding="utf-8"))
+    state = load_file(weights_path)
 
-class QuantizedFlux2Transformer2DModel(QuantizedDiffusersModel):
-    """Quantized FLUX.2 Transformer model."""
+    layers = dict(model.named_modules())
+    scales = set()
+    for name, config in qmap.items():
+        if config != _INT8:
+            raise ValueError(f"{name}: unsupported quantization {config}; only weight-only qint8 loads")
+        layer = layers.get(name)
+        if not isinstance(layer, torch.nn.Linear):
+            raise ValueError(f"{name}: the quantization map names a linear layer the model does not have")
+        if layer.bias is not None or f"{name}.bias._data" in state:
+            raise ValueError(f"{name}.bias: a quantized layer with a bias is not supported")
+        for stored, loaded in (("weight._data", "weight"), ("weight._scale", "weight_scale")):
+            # A tensor already under the loaded name would pass the strict load unread or unquantized.
+            if f"{name}.{loaded}" in state:
+                raise ValueError(f"{name}.{loaded}: unexpected tensor on a quantized layer")
+            if f"{name}.{stored}" in state:
+                state[f"{name}.{loaded}"] = state.pop(f"{name}.{stored}")
+        weight = state.get(f"{name}.weight")
+        if weight is not None and weight.dtype != torch.int8:
+            raise ValueError(f"{name}.weight._data: expected int8, got {weight.dtype}")
+        scales.add(f"{name}.weight_scale")
+        state.pop(f"{name}.input_scale", None)
+        state.pop(f"{name}.output_scale", None)
+        # A new module also unties a tied head (Qwen3's lm_head), which the checkpoint stores itself.
+        model.set_submodule(name, Int8Linear(layer.in_features, layer.out_features))
 
-    base_class = Flux2Transformer2DModel
+    state = {
+        key: value.to(dtype) if value.is_floating_point() and key not in scales else value
+        for key, value in state.items()
+    }
+    model.load_state_dict(state, strict=True, assign=True)
+    return model.eval()

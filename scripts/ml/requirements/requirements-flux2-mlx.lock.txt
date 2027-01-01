@@ -1,3 +1,4 @@
+# Bounded #28200 regeneration: uv 0.13.7; cutoff 2026-12-08T00:00:00Z; optimum-quanto and ninja removed only.
 # Bounded #28198 regeneration: uv 0.14.0; cutoff 2026-12-08T00:00:00Z; peft removed only.
 # Bounded #22399 regeneration: uv 0.13.7; cutoff 2026-12-08T00:00:00Z; filelock only.
 # Bounded #16047 regeneration: cutoff 2026-11-07T00:00:00Z; Transformers 5.22.2 only; retained companion versions and artifact hashes.
@@ -266,7 +267,7 @@ httpx2==2.16.0 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
 huggingface-hub==2.4.0 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:13a6158b9e3393d9d3f248ce99074d50c2a0a1449fb9d8e2f710751e2084c188 \
     --hash=sha256:42ecfd93ede47bdd333daebbf66a32d7bfe2e18752754fe4d2d4f98a0179d801
-    # via accelerate, diffusers, optimum-quanto, tokenizers, transformers, -r requirements-flux2-mlx.txt
+    # via accelerate, diffusers, tokenizers, transformers, -r requirements-flux2-mlx.txt
 idna==3.20 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44 \
     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
@@ -452,27 +453,6 @@ networkx==3.7 ; python_full_version >= '3.12' and platform_machine == 'arm64' an
     --hash=sha256:e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0 \
     --hash=sha256:fd77a511bd90f39f3d016351345b52cf5319b813bdca01de3f755d3cca62e96a
     # via torch
-ninja==1.13.2 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
-    --hash=sha256:09de9ab04f7352f51570c73fd4913acb1e6c24be0a72cd8b80243d4d3ed04925 \
-    --hash=sha256:0e083700470c02ca154a855ae6d692d03564f5064cae52e113896f9ccc078418 \
-    --hash=sha256:1293f4078278b70d0ee4b6cc8f3a9e030656c9b2f59909970343c4fe76070118 \
-    --hash=sha256:1684c60d031c54c1d049541b64243c0c567dca5463dbd77682a8901780af293d \
-    --hash=sha256:1db9852e528efa7702f5123969f86678663e46d57ff28ab13f5fd84d64a85fb1 \
-    --hash=sha256:227cbc3ae3e5e429692388103cae8c09451df086cd2d342dae0795af0d162547 \
-    --hash=sha256:525bfa3fc88aa30a4467df270fd5be6f9fcae8061d54d4df74ea1dc5abd5a975 \
-    --hash=sha256:59d71c3e15b6b6f3d903eb0c27285544e0747ca59925ada7037bb1af781ad4b3 \
-    --hash=sha256:65a24341b5ac09fcadcc37082660be40a94174e51a937fabf6e2cae26225fa2c \
-    --hash=sha256:6a87bf42b123abe2f37737300185f0a303a891899da85d73a3613ee80547e578 \
-    --hash=sha256:792cadbb9decfd1f776d4d0a6930feb46d08302eb57c176bcf26b09de5748e9f \
-    --hash=sha256:81d95081c0ad7c95f67bf682220361ed2a32659d7861b4766b03433c58f22516 \
-    --hash=sha256:915bd482c4be41c75120fd67a22e0bb3f0fbb3bbc5f95b89787deadd59e27ef2 \
-    --hash=sha256:919572cbc3f233261ecd41fe1f3efc9d44aa02464a4588867e06a8b4f6f416ea \
-    --hash=sha256:aa3d2ae5706a2c4d1e93edc951d1c6cbb45107413c404f8fde1741239efbc9a0 \
-    --hash=sha256:b2f687437fac460b27b7eadc99039b1163016fb4ba7276e2782a192d9f24ee0e \
-    --hash=sha256:d775a5e43e9088f507a6250d57fcf5678eb31268c545feb5064ffeee33735622 \
-    --hash=sha256:f90f84affc441e219f15fe52532806c1c9dbd22fb66c3addddce88a3deaabab7 \
-    --hash=sha256:fd82e26c0706ad4ab88e5fdd26f3fab0a987a90f810160f6c322e752c6af298b
-    # via optimum-quanto
 numpy==2.4.6 ; python_full_version < '3.12' and platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:001fbb8e08d942dd57599e781f2472269ee7f2755fae407b4f67b2f0b17da3f1 \
     --hash=sha256:0280e0356c0829a18d9de1cb7eee50ec22ca639878d7240307ca0943d73cd2c4 \
@@ -546,7 +526,7 @@ numpy==2.4.6 ; python_full_version < '3.12' and platform_machine == 'arm64' and 
     --hash=sha256:f3a3570c4a2a16746ac2c31a7c7c7b0c186b95ce902e33db6f28094ed7387dda \
     --hash=sha256:f407cb6b8e9d6d8c626bc73c945db1706035af8fd632295547bf1c9e46d092d6 \
     --hash=sha256:f74a575920ab21fe304421a3fc28793d82e299cae9eccb37084e9fc7f3617c20
-    # via accelerate, diffusers, optimum-quanto, torchvision, transformers
+    # via accelerate, diffusers, torchvision, transformers
 numpy==2.5.4 ; python_full_version >= '3.12' and platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:067374eb538c34c745436365cf7b0112595c1d326f21ce4ff340f61230239fbb \
     --hash=sha256:0b4724a19de67bea8cfc4970798efa78bcbbe2ac2613cfac16721a42d44de2a5 \
@@ -614,11 +594,7 @@ numpy==2.5.4 ; python_full_version >= '3.12' and platform_machine == 'arm64' and
     --hash=sha256:fbde6962867ee75b48b0ee29b2b9372ec5d617799dbaf38e82dc0596f2f7738a \
     --hash=sha256:fe4d21ab149f15e4e6043dfb0de87e6e5f34ac176cde83060e9802981fca2ac2 \
     --hash=sha256:ffa6ce09a1c6a08e9667dd9c97aa0b14184e8d18f2a14b78b2a2328c9147f076
-    # via accelerate, diffusers, optimum-quanto, torchvision, transformers
-optimum-quanto==0.2.7 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
-    --hash=sha256:1369b1d9a4a197f88c0d1c67e8d950694e5b86ce4c9f3878e178d5be35339f61 \
-    --hash=sha256:91b5c2dc8a9100297dc7924a93747fb77ab010784b5e1f6d0208976ba054dade
-    # via -r requirements-flux2-mlx.txt
+    # via accelerate, diffusers, torchvision, transformers
 packaging==26.3 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:94edc256424af38762eb31306eed28beb9f0efc50a8837492c9d6fd6004aed79 \
     --hash=sha256:d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c
@@ -968,7 +944,7 @@ safetensors==0.8.0 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:fabaf3e0f18a6618d9b36560682562157f77c2b71fcffc7b432be2baed9d753d \
     --hash=sha256:fcdd41ec4628fee5799f807c73c353629130fbd942aa23d83c623dd6c9d52d78 \
     --hash=sha256:fd6f3f93c9a0a7cc2788ee63fb763353d4bd2e89b0751bc78fcf7dda00bea774
-    # via accelerate, diffusers, optimum-quanto, transformers, -r requirements-flux2-mlx.txt
+    # via accelerate, diffusers, transformers, -r requirements-flux2-mlx.txt
 sdnq==0.2.9 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:487b15d85d90fae0b768919f64a76fc4a14d213291e65c4df35dcc542f89157f \
     --hash=sha256:c7854b91766fd7e048c8e3501c624c40ccdc4437da4a072f7a6929b44add128b
@@ -1040,7 +1016,7 @@ torch==2.15.0 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:f2bd0a3709a7493a6ef2ac5a654111242a854439f7558f910b6b653b56f7504d \
     --hash=sha256:fbefd73b521d3c75c5a1d7c77056b2c6339b81468d14d4e33c55f525418a5855 \
     --hash=sha256:fbf74b432a5c1cac0824af3d482ecc64a0a8187a3d58cc6733efe349697daac4
-    # via accelerate, optimum-quanto, sdnq, torchvision, -r requirements-flux2-mlx.txt
+    # via accelerate, sdnq, torchvision, -r requirements-flux2-mlx.txt
 torchvision==0.29.2 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:0875f7a23bd298813240f716c56df44ce72ddb45146589442a38edd0e1f59637 \
     --hash=sha256:5812c312d4401c3587a045fa4c6228d982ebc4faa9b472275d11afe5852e24f9 \

@@ -1634,7 +1634,7 @@ fi
 INSTALL_FLUX2="${INSTALL_FLUX2:-$DEFAULT_INSTALL_FLUX2}"
 
 if [[ "$INSTALL_FLUX2" == "1" ]]; then
-  # FLUX.2-klein needs torch>=2.5 + diffusers + sdnq + optimum-quanto. Mixing
+  # FLUX.2-klein needs torch>=2.5 + diffusers + sdnq. Mixing
   # those into the mflux pip --user pile (mflux pulls older torch) is fragile,
   # so we use a sibling venv. server/lib/pythonSetup.js looks for this venv's
   # interpreter when the active model has runner=='flux2'.
