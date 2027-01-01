@@ -58,190 +58,110 @@ async function handleEntityList(req, res, { type, fetchLegacy, fallbackKey, alwa
   });
 }
 
-// =============================================================================
-// PEOPLE CRUD
-// =============================================================================
+function registerEntityCrudRoutes({
+  type,
+  notFoundLabel,
+  schema,
+  supportsStatusFilter,
+  list,
+  getById,
+  create,
+  update,
+  remove
+}) {
+  const basePath = `/${type}`;
+  const updateSchema = partialWithoutDefaults(schema);
+  const notFound = () => new ServerError(`${notFoundLabel} not found`, { status: 404, code: 'NOT_FOUND' });
 
-router.get('/people', asyncHandler(async (req, res) => {
-  await handleEntityList(req, res, {
-    type: 'people',
-    fetchLegacy: () => brainStorage.getPeople(),
-    fallbackKey: 'people'
-  });
-}));
+  router.get(basePath, asyncHandler(async (req, res) => {
+    await handleEntityList(req, res, {
+      type,
+      fetchLegacy: supportsStatusFilter
+        ? (query) => list(query.status ? { status: query.status } : undefined)
+        : () => list(),
+      fallbackKey: type
+    });
+  }));
 
-router.get('/people/:id', asyncHandler(async (req, res) => {
-  const person = await brainStorage.getPersonById(req.params.id);
-  if (!person) {
-    throw new ServerError('Person not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(person);
-}));
+  router.get(`${basePath}/:id`, asyncHandler(async (req, res) => {
+    const record = await getById(req.params.id);
+    if (!record) throw notFound();
+    res.json(record);
+  }));
 
-router.post('/people', asyncHandler(async (req, res) => {
-  const data = validateRequest(peopleInputSchema, req.body);
-  const person = await brainStorage.createPerson(data);
-  res.status(201).json(person);
-}));
+  router.post(basePath, asyncHandler(async (req, res) => {
+    const data = validateRequest(schema, req.body);
+    const record = await create(data);
+    res.status(201).json(record);
+  }));
 
-router.put('/people/:id', asyncHandler(async (req, res) => {
-  const data = validateRequest(peopleInputSchema.partial(), req.body);
-  const person = await brainStorage.updatePerson(req.params.id, data);
-  if (!person) {
-    throw new ServerError('Person not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(person);
-}));
+  router.put(`${basePath}/:id`, asyncHandler(async (req, res) => {
+    const data = validateRequest(updateSchema, req.body);
+    const record = await update(req.params.id, data);
+    if (!record) throw notFound();
+    res.json(record);
+  }));
 
-router.delete('/people/:id', asyncHandler(async (req, res) => {
-  const deleted = await brainStorage.deletePerson(req.params.id);
-  if (!deleted) {
-    throw new ServerError('Person not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.status(204).send();
-}));
+  router.delete(`${basePath}/:id`, asyncHandler(async (req, res) => {
+    const deleted = await remove(req.params.id);
+    if (!deleted) throw notFound();
+    res.status(204).send();
+  }));
+}
 
-// =============================================================================
-// PROJECTS CRUD
-// =============================================================================
+registerEntityCrudRoutes({
+  type: 'people',
+  notFoundLabel: 'Person',
+  schema: peopleInputSchema,
+  supportsStatusFilter: false,
+  list: () => brainStorage.getPeople(),
+  getById: (id) => brainStorage.getPersonById(id),
+  create: (data) => brainStorage.createPerson(data),
+  update: (id, data) => brainStorage.updatePerson(id, data),
+  remove: (id) => brainStorage.deletePerson(id)
+});
 
-router.get('/projects', asyncHandler(async (req, res) => {
-  await handleEntityList(req, res, {
-    type: 'projects',
-    fetchLegacy: (query) => {
-      const status = query.status;
-      return brainStorage.getProjects(status ? { status } : undefined);
-    },
-    fallbackKey: 'projects'
-  });
-}));
+registerEntityCrudRoutes({
+  type: 'projects',
+  notFoundLabel: 'Project',
+  schema: projectInputSchema,
+  supportsStatusFilter: true,
+  list: (filter) => brainStorage.getProjects(filter),
+  getById: (id) => brainStorage.getProjectById(id),
+  create: (data) => brainStorage.createProject(data),
+  update: (id, data) => brainStorage.updateProject(id, data),
+  remove: (id) => brainStorage.deleteProject(id)
+});
 
-router.get('/projects/:id', asyncHandler(async (req, res) => {
-  const project = await brainStorage.getProjectById(req.params.id);
-  if (!project) {
-    throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(project);
-}));
+registerEntityCrudRoutes({
+  type: 'ideas',
+  notFoundLabel: 'Idea',
+  schema: ideaInputSchema,
+  supportsStatusFilter: true,
+  list: (filter) => brainStorage.getIdeas(filter),
+  getById: (id) => brainStorage.getIdeaById(id),
+  create: (data) => brainStorage.createIdea(data),
+  update: (id, data) => brainStorage.updateIdea(id, data),
+  remove: (id) => brainStorage.deleteIdea(id)
+});
 
-router.post('/projects', asyncHandler(async (req, res) => {
-  const data = validateRequest(projectInputSchema, req.body);
-  const project = await brainStorage.createProject(data);
-  res.status(201).json(project);
-}));
-
-router.put('/projects/:id', asyncHandler(async (req, res) => {
-  const data = validateRequest(partialWithoutDefaults(projectInputSchema), req.body);
-  const project = await brainStorage.updateProject(req.params.id, data);
-  if (!project) {
-    throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(project);
-}));
-
-router.delete('/projects/:id', asyncHandler(async (req, res) => {
-  const deleted = await brainStorage.deleteProject(req.params.id);
-  if (!deleted) {
-    throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.status(204).send();
-}));
-
-// =============================================================================
-// IDEAS CRUD
-// =============================================================================
-
-router.get('/ideas', asyncHandler(async (req, res) => {
-  await handleEntityList(req, res, {
-    type: 'ideas',
-    fetchLegacy: (query) => {
-      const status = query.status;
-      return brainStorage.getIdeas(status ? { status } : undefined);
-    },
-    fallbackKey: 'ideas'
-  });
-}));
-
-router.get('/ideas/:id', asyncHandler(async (req, res) => {
-  const idea = await brainStorage.getIdeaById(req.params.id);
-  if (!idea) {
-    throw new ServerError('Idea not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(idea);
-}));
-
-router.post('/ideas', asyncHandler(async (req, res) => {
-  const data = validateRequest(ideaInputSchema, req.body);
-  const idea = await brainStorage.createIdea(data);
-  res.status(201).json(idea);
-}));
-
-router.put('/ideas/:id', asyncHandler(async (req, res) => {
-  const data = validateRequest(partialWithoutDefaults(ideaInputSchema), req.body);
-  const idea = await brainStorage.updateIdea(req.params.id, data);
-  if (!idea) {
-    throw new ServerError('Idea not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(idea);
-}));
-
-router.delete('/ideas/:id', asyncHandler(async (req, res) => {
-  const deleted = await brainStorage.deleteIdea(req.params.id);
-  if (!deleted) {
-    throw new ServerError('Idea not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.status(204).send();
-}));
-
-// =============================================================================
-// ADMIN CRUD
-// =============================================================================
-
-router.get('/admin', asyncHandler(async (req, res) => {
-  await handleEntityList(req, res, {
-    type: 'admin',
-    fetchLegacy: (query) => {
-      const status = query.status;
-      return brainStorage.getAdminItems(status ? { status } : undefined);
-    },
-    fallbackKey: 'admin'
-  });
-}));
-
-router.get('/admin/:id', asyncHandler(async (req, res) => {
-  const item = await brainStorage.getAdminById(req.params.id);
-  if (!item) {
-    throw new ServerError('Admin item not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(item);
-}));
-
-router.post('/admin', asyncHandler(async (req, res) => {
-  const data = validateRequest(adminInputSchema, req.body);
-  const item = await brainStorage.createAdminItem(data);
-  res.status(201).json(item);
-}));
-
-router.put('/admin/:id', asyncHandler(async (req, res) => {
-  const data = validateRequest(partialWithoutDefaults(adminInputSchema), req.body);
-  const item = await brainStorage.updateAdminItem(req.params.id, data);
-  if (!item) {
-    throw new ServerError('Admin item not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(item);
-}));
-
-router.delete('/admin/:id', asyncHandler(async (req, res) => {
-  const deleted = await brainStorage.deleteAdminItem(req.params.id);
-  if (!deleted) {
-    throw new ServerError('Admin item not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.status(204).send();
-}));
+registerEntityCrudRoutes({
+  type: 'admin',
+  notFoundLabel: 'Admin item',
+  schema: adminInputSchema,
+  supportsStatusFilter: true,
+  list: (filter) => brainStorage.getAdminItems(filter),
+  getById: (id) => brainStorage.getAdminById(id),
+  create: (data) => brainStorage.createAdminItem(data),
+  update: (id, data) => brainStorage.updateAdminItem(id, data),
+  remove: (id) => brainStorage.deleteAdminItem(id)
+});
 
 // =============================================================================
 // MEMORIES CRUD
 // =============================================================================
+
+const memoryUpdateSchema = partialWithoutDefaults(memoryInputSchema);
 
 router.get('/memories', asyncHandler(async (req, res) => {
   if (req.query.yourWriting !== undefined) {
@@ -284,7 +204,7 @@ router.post('/memories', asyncHandler(async (req, res) => {
 }));
 
 router.put('/memories/:id', asyncHandler(async (req, res) => {
-  const data = validateRequest(memoryInputSchema.partial(), req.body);
+  const data = validateRequest(memoryUpdateSchema, req.body);
   const memory = await brainStorage.updateMemoryEntry(req.params.id, data);
   if (!memory) {
     throw new ServerError('Memory not found', { status: 404, code: 'NOT_FOUND' });
