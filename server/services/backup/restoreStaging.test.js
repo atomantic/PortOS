@@ -85,7 +85,6 @@ describe.skipIf(!rsyncAvailable)('stageFileRestore', () => {
         'instances.json': createHash('sha256').update(OLD_IDENTITY).digest('hex'),
       },
     }));
-    return old;
   };
 
   it('restores a replaced computer\'s snapshot with its identity across the restart', async () => {
