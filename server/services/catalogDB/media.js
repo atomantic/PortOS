@@ -12,6 +12,7 @@ import { query, withTransaction } from '../../lib/db.js';
 import { resolveImageInputPath } from '../../lib/fileUtils.js';
 import { announceAssetsChanged, rowToMedia, MEMBERS_CTE } from './shared.js';
 import { MAX_CAST_GUIDES, normalizeLibrary } from '../../lib/catalog/catalogMediaLibrary.js';
+import { viewEditRole } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { assertCatalogIdentityWritable, assertCatalogIdentitiesWritable, assertCatalogAssociationRemovable } from './identityAccess.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { canonicalIngredientMapping } from './identitySql.js';
@@ -462,7 +463,7 @@ export async function listLiveMediaFileKeys() {
 // Casting reference library: merge a variant/tags/guide patch into one live
 // media row. Turning a guide ON is serialized on the owning ingredient row and
 // refused (409) past MAX_CAST_GUIDES so the render picker's cap holds.
-export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {}, { preserveExisting = false, onlyIntoEmptyViewSlot = false, onlyIfMapOf, replaceViewKey, client: transaction } = {}) {
+export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {}, { preserveExisting = false, onlyIntoEmptyViewSlot = false, onlyIfMapOf, replaceViewKey, onlyIfViewEditOf, client: transaction } = {}) {
   ingredientId = await assertCatalogIdentityWritable(ingredientId, { client: transaction });
   const media = await inTransaction({ client: transaction }, async (client) => {
     await lockIngredient(client, ingredientId);
@@ -474,6 +475,14 @@ export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {
       [ingredientId, patch.view.slot]);
       if (replaceViewKey ? held.rows[0]?.media_key !== replaceViewKey : held.rowCount > 0) return null;
     }
+    if (onlyIfViewEditOf) {
+      if (kind !== 'reference' || !patch.view?.slot || mediaKey === onlyIfViewEditOf.mediaKey) return null;
+      const held = await client.query(`SELECT media_key, kind FROM catalog_ingredient_media
+        WHERE ingredient_id = catalog_resolve_ingredient_id($1) AND deleted = false AND library->'view'->>'slot' = $2`,
+      [ingredientId, patch.view.slot]);
+      if (held.rows.length !== 1 || held.rows[0].media_key !== onlyIfViewEditOf.mediaKey
+        || held.rows[0].kind !== onlyIfViewEditOf.kind) return null;
+    }
     const cur = await client.query(
       `SELECT *, (updated_at IS DISTINCT FROM created_at OR updated_at IS NULL OR created_at IS NULL) AS changed_since_creation
          FROM catalog_ingredient_media
@@ -482,11 +491,14 @@ export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {
     );
     const row = cur.rows[0];
     if (!row) {
+      if (onlyIfViewEditOf) return null;
       const err = new Error('Media not attached to this ingredient');
       err.status = 404;
       throw err;
     }
     const prev = normalizeLibrary(row.library);
+    if (onlyIfViewEditOf && (row.role !== viewEditRole(patch.view.slot) || prev.view || prev.map
+      || prev.derivedFrom?.mediaKey !== onlyIfViewEditOf.mediaKey || prev.derivedFrom?.kind !== onlyIfViewEditOf.kind)) return null;
     // A result computed for one map of one source (a map's check) must not land on a
     // row that has since been filed against another source, source kind or map role.
     if (onlyIfMapOf && (prev.derivedFrom?.mediaKey !== onlyIfMapOf.mediaKey || prev.derivedFrom?.kind !== onlyIfMapOf.kind

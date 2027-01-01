@@ -164,6 +164,44 @@ describe.skipIf(!runDb)('atomic local image writes', () => {
     expect(byKey['made-3.png'].view).toBeUndefined();
     expect([byKey['made-1.png'].view, byKey['made-2.png'].view].filter(Boolean)).toEqual([{ slot: 'side' }]);
   });
+  it('uses a contextual edit only while its original view owns the slot, preserving source and maps', async () => {
+    const id = await ingredient();
+    const source = { mediaKey: 'old.png', kind: 'reference' };
+    await catalogDB.attachMedia(id, source.mediaKey, source.kind, { library: { tags: ['keep'], view: { slot: 'front' } } });
+    await catalogDB.attachMedia(id, 'old-depth.png', 'reference', { role: 'map:depth',
+      library: { derivedFrom: source, map: { type: 'depth' } } });
+    for (const key of ['edit-a.png', 'edit-b.png']) {
+      await catalogDB.attachMedia(id, key, 'reference', { role: 'view-edit:front', library: { derivedFrom: source } });
+    }
+    await catalogDB.attachMedia(id, 'unrelated.png', 'reference', { role: 'view-edit:side', library: { derivedFrom: source } });
+    const accept = (key, origin = source) => catalogDB.updateMediaLibrary(id, key, 'reference', { view: { slot: 'front' } }, { onlyIfViewEditOf: origin });
+    expect(await accept('unrelated.png')).toBeNull();
+    expect(await accept('edit-a.png', { ...source, kind: 'portrait' })).toBeNull();
+    const results = await Promise.all([accept('edit-a.png'), accept('edit-b.png')]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const rows = await catalogDB.listMediaForIngredient(id);
+    const original = rows.find(m => m.mediaKey === source.mediaKey);
+    expect(original.library).toEqual({ tags: ['keep'] });
+    expect(rows.find(m => m.mediaKey === 'old-depth.png')).toMatchObject({ library: { derivedFrom: source, map: { type: 'depth' } } });
+    const winner = rows.filter(m => m.library.view?.slot === 'front');
+    expect(winner).toHaveLength(1);
+    expect(winner[0].library).toEqual({ derivedFrom: source, view: { slot: 'front' } });
+    await catalogDB.updateMediaLibrary(id, winner[0].mediaKey, 'reference', { view: null });
+    expect(await accept('edit-b.png')).toBeNull();
+  });
+  it('keeps a late contextual edit after a manual selection without replacing the new view', async () => {
+    const id = await ingredient();
+    const source = { mediaKey: 'frame-a.png', kind: 'reference' };
+    await catalogDB.attachMedia(id, source.mediaKey, source.kind, { library: { view: { slot: 'front' } } });
+    await catalogDB.attachMedia(id, 'frame-b.png', 'reference');
+    await catalogDB.updateMediaLibrary(id, 'frame-b.png', 'reference', { view: { slot: 'front' } });
+    await catalogDB.attachMedia(id, 'late-edit.png', 'reference', { role: 'view-edit:front', library: { derivedFrom: source } });
+    expect(await catalogDB.updateMediaLibrary(id, 'late-edit.png', 'reference', { view: { slot: 'front' } }, { onlyIfViewEditOf: source })).toBeNull();
+    const rows = await catalogDB.listMediaForIngredient(id);
+    expect(rows.filter(m => m.library.view?.slot === 'front').map(m => m.mediaKey)).toEqual(['frame-b.png']);
+    expect(rows.find(m => m.mediaKey === 'late-edit.png').library).toEqual({ derivedFrom: source });
+    expect(rows.find(m => m.mediaKey === 'frame-a.png')).toBeTruthy();
+  });
   it.each([false, true])('serializes generic and dedicated writes (existing portrait: %s)', async (existing) => {
     const id = await ingredient();
     if (existing) await catalogDB.setPortraitMedia(id, 'old.png');

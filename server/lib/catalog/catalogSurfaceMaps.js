@@ -30,6 +30,8 @@ const MAP_ROLE_PREFIX = 'map:';
 // The pseudo image mode for an on-machine estimate (depth only).
 export const LOCAL_SURFACE_MAP_MODE = 'local-depth';
 
+// An edited view is filed as an unassigned candidate until explicitly accepted.
+export const viewEditRole = (slot) => `view-edit:${slot}`;
 export const mapRole = (type) => `${MAP_ROLE_PREFIX}${type}`;
 export const isMapRole = (role) => typeof role === 'string' && role.startsWith(MAP_ROLE_PREFIX);
 export const mapTypeOfRole = (role) => {

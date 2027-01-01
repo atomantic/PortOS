@@ -6,7 +6,7 @@ import { catalogEvents } from '../services/catalog/catalogEvents.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
-  catalogMediaAttachSchema, catalogMediaLibraryPatchSchema, catalogMediaFromMoodBoardSchema,
+  catalogMediaAttachSchema, catalogMediaLibraryPatchSchema, catalogMediaFromMoodBoardSchema, catalogViewEditAcceptSchema,
   catalogMediaLibraryQuerySchema, catalogMediaDetachSchema, catalogMediaFileUploadSchema,
   catalogMediaVoiceMemoSchema, catalogPortraitSetSchema, catalogGeneratedImageAttachSchema, catalogImageHoldersQuerySchema,
 } from '../lib/catalog/catalogValidation.js';
@@ -56,6 +56,21 @@ router.patch('/ingredients/:id/media/library', asyncHandler(async (req, res) => 
     if (err?.status) throw new ServerError(err.message, { status: err.status });
     throw err;
   });
+  res.json(media);
+  catalogEvents.emit('primitive-changed', { ingredientId: ing.id });
+}));
+
+// Explicit acceptance of a generated edit. Compare the current slot owner and
+// the candidate's lineage under the ingredient lock; a stale edit stays in the
+// reference library but cannot displace a more recent choice.
+router.post('/ingredients/:id/media/views/accept-edit', asyncHandler(async (req, res) => {
+  const { slot, mediaKey, sourceMediaKey, sourceKind } = validateRequest(catalogViewEditAcceptSchema, req.body);
+  const ing = await catalogDB.getIngredient(req.params.id);
+  if (!ing) throw new ServerError('Ingredient not found', { status: 404 });
+  if (!resolveImageInputPath(mediaKey)) throw new ServerError('The edited image is not available on this machine', { status: 422 });
+  const media = await catalogDB.updateMediaLibrary(req.params.id, mediaKey, 'reference', { view: { slot } },
+    { onlyIfViewEditOf: { mediaKey: sourceMediaKey, kind: sourceKind } });
+  if (!media) throw new ServerError('The view or edit changed. Your current view was kept.', { status: 409, code: 'CATALOG_VIEW_CHANGED' });
   res.json(media);
   catalogEvents.emit('primitive-changed', { ingredientId: ing.id });
 }));

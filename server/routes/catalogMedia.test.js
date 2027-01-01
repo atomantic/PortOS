@@ -211,3 +211,26 @@ describe('POST /ingredients/:id/media/from-mood-board', () => {
     ]);
   });
 });
+
+describe('accept contextual view edit', () => {
+  const body = { slot: 'front', mediaKey: 'edited.png', sourceMediaKey: 'source.png', sourceKind: 'reference' };
+  const post = value => request(app).post('/ingredients/cat-chr-1/media/views/accept-edit').send(value);
+  it('delegates an explicit replacement to the locked update with exact source key and kind', async () => {
+    updateMediaLibrary.mockResolvedValueOnce({ mediaKey: 'edited.png', library: { view: { slot: 'front' } } });
+    expect((await post(body)).status).toBe(200);
+    expect(updateMediaLibrary).toHaveBeenCalledWith('cat-chr-1', 'edited.png', 'reference', { view: { slot: 'front' } },
+      { onlyIfViewEditOf: { mediaKey: 'source.png', kind: 'reference' } });
+  });
+  it('returns conflict if the slot or candidate lineage has changed', async () => {
+    updateMediaLibrary.mockResolvedValueOnce(null);
+    const response = await post(body);
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('CATALOG_VIEW_CHANGED');
+  });
+  it('rejects missing candidate bytes and invalid slot or source kind before mutating', async () => {
+    expect((await post({ ...body, mediaKey: 'missing.png' })).status).toBe(422);
+    expect((await post({ ...body, slot: 'other' })).status).toBe(400);
+    expect((await post({ ...body, sourceKind: 'video' })).status).toBe(400);
+    expect(updateMediaLibrary).not.toHaveBeenCalled();
+  });
+});

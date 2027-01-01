@@ -108,6 +108,22 @@ describe('catalogImageAttachHook', () => {
     expect(attachedKeys()).toEqual([{ mediaKey: 'ref.png', kind: 'reference' }]);
   });
 
+  it('files a late contextual edit as an unassigned reference without replacing the current view', async () => {
+    const lineage = { mediaKey: 'frame-a.png', kind: 'reference' };
+    rows = [{ mediaKey: 'frame-b.png', kind: 'reference', library: { view: { slot: 'front' } } }];
+    claimEmptyViewSlot.mockClear();
+    await emit({ catalogAttach: { ingredientId: 'ing-view', kind: 'reference', role: 'view-edit:front',
+      library: { guide: false, derivedFrom: lineage } } }, 'late-edit.png');
+    expect(attachGeneratedMedia).toHaveBeenCalledWith('ing-view', 'late-edit.png', expect.objectContaining({
+      kind: 'reference', role: 'view-edit:front', library: { guide: false, derivedFrom: lineage },
+    }));
+    expect(rows).toEqual([
+      { mediaKey: 'frame-b.png', kind: 'reference', library: { view: { slot: 'front' } } },
+      { mediaKey: 'late-edit.png', kind: 'reference', library: { guide: false, derivedFrom: lineage } },
+    ]);
+    expect(claimEmptyViewSlot).not.toHaveBeenCalled();
+  });
+
   // Uniquely catches a reference sheet taking the portrait slot of a record
   // A comparison render belongs to two records: without this hand-off the
   // partner never gets the shared sheet and neither record gets its half.
