@@ -12,10 +12,9 @@
 import { spawnSync } from 'node:child_process';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { writeStepEnv } from './lib/githubOutput.js';
+import { CI_WORKFLOW_FILE } from './lib/ciWorkflowIdentity.js';
+export { CI_WORKFLOW_FILE } from './lib/ciWorkflowIdentity.js';
 
-// Runs listed under this workflow file only: release.yml's workflow_call of
-// ci.yml is recorded under release.yml, so it never appears here.
-export const CI_WORKFLOW_FILE = 'ci.yml';
 // Both run the complete suite on main's tree. workflow_dispatch is left out
 // because it can target any branch's tree under the same workflow.
 const GATED_BASE_EVENTS = new Set(['push', 'schedule']);
