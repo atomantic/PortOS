@@ -278,6 +278,7 @@ export default function PostDrillRunner({ session, onPracticeStart = null }) {
   const isAppliedNumeracy = currentDrill.type === 'applied-numeracy';
   const isEstimation = currentDrill.type === 'estimation';
   const canFinishEarly = !benchmark && (answers.length > 0 || drillResults.length > 0);
+  const showEarlyExitAuditWarning = canFinishEarly && spotCheckDue && answers.length < totalQuestions;
   const inputCopy = INPUT_COPY[currentDrill.type] || DEFAULT_INPUT_COPY;
   const timePct = timeLimitMs > 0 ? (timeLeft / timeLimitMs) * 100 : 0;
   const progressPct = totalQuestions > 0 ? ((currentQuestionIndex + 1) / totalQuestions) * 100 : 0;
@@ -399,7 +400,7 @@ export default function PostDrillRunner({ session, onPracticeStart = null }) {
             >
               Finish and save
             </button>
-            {spotCheckDue && (
+            {showEarlyExitAuditWarning && (
               <p className="mt-2 text-center text-xs text-port-warning">
                 Exiting early leaves this retention audit due; seen prompts still count toward mastery.
               </p>
@@ -635,7 +636,7 @@ export default function PostDrillRunner({ session, onPracticeStart = null }) {
           </button>
         )}
       </div>
-      {canFinishEarly && spotCheckDue && (
+      {showEarlyExitAuditWarning && (
         <p className="text-center text-xs text-port-warning">
           Exiting early leaves this retention audit due; seen prompts still count toward mastery.
         </p>

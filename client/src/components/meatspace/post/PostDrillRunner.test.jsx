@@ -1031,6 +1031,44 @@ describe('PostDrillRunner spotCheckDue notices and early-exit warnings', () => {
     expect(finishEarly).toHaveBeenCalledTimes(1);
   });
 
+  it('hides the early-exit warning on the final self-paced verdict when no unseen prompts remain (multi-question and single-question)', () => {
+    const finishEarly = vi.fn();
+    const { rerender } = render(<PostDrillRunner session={makeElementFlashSession({
+      currentQuestionIndex: 1,
+      answers: [
+        { prompt: 'Hydrogen', expected: 'H', answered: 'H', correct: true, element: 'H' },
+        { prompt: 'He (2)', expected: 'Helium', answered: 'Helium', correct: true, element: 'He' },
+      ],
+      lastAnswer: { prompt: 'He (2)', expected: 'Helium', answered: 'Helium', correct: true, element: 'He' },
+      finishEarly,
+    })} />);
+
+    expect(screen.queryByText(/Exiting early leaves this retention audit due/)).toBeNull();
+    const finalFinishBtn = screen.getByRole('button', { name: 'Finish and save' });
+    expect(finalFinishBtn).not.toBeDisabled();
+    fireEvent.click(finalFinishBtn);
+    expect(finishEarly).toHaveBeenCalledTimes(1);
+
+    // Single-question drill on its final verdict also has no unseen prompts to pad.
+    const singleQuestionDrill = {
+      ...makeElementFlashSession().currentDrill,
+      questions: [makeElementFlashSession().currentDrill.questions[0]],
+    };
+    rerender(<PostDrillRunner session={makeElementFlashSession({
+      currentDrill: singleQuestionDrill,
+      currentQuestionIndex: 0,
+      answers: [{ prompt: 'Hydrogen', expected: 'H', answered: 'H', correct: true, element: 'H' }],
+      lastAnswer: { prompt: 'Hydrogen', expected: 'H', answered: 'H', correct: true, element: 'H' },
+      finishEarly,
+    })} />);
+
+    expect(screen.queryByText(/Exiting early leaves this retention audit due/)).toBeNull();
+    const singleFinishBtn = screen.getByRole('button', { name: 'Finish and save' });
+    expect(singleFinishBtn).not.toBeDisabled();
+    fireEvent.click(singleFinishBtn);
+    expect(finishEarly).toHaveBeenCalledTimes(2);
+  });
+
   it('hides recall-check due notice and early-exit warning when spotCheckDue is false', () => {
     const { rerender } = render(<PostDrillRunner session={makeFillBlankSession({
       currentDrill: { ...makeFillBlankSession().currentDrill, spotCheckDue: false },
