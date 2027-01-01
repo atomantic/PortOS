@@ -22,6 +22,7 @@ const STAGED_DRIVER_FILES = Object.freeze([
   ['portos_model_driver.py', new URL('./py/portos_model_driver.py', import.meta.url)],
   ['portos_model_motion.py', new URL('./py/portos_model_motion.py', import.meta.url)],
   ['portos_model_poses.py', new URL('./py/portos_model_poses.py', import.meta.url)],
+  ['portos_review_light.py', new URL('./py/portos_review_light.py', import.meta.url)],
   ['portos_bake.py', new URL('./py/portos_bake.py', import.meta.url)],
   ['portos_model/bake.py', new URL('./py/portos_model/bake.py', import.meta.url)],
   ['portos_model/package.py', new URL('./py/portos_model/package.py', import.meta.url)],

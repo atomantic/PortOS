@@ -12,7 +12,7 @@ import { query, withTransaction } from '../../lib/db.js';
 import { resolveImageInputPath } from '../../lib/fileUtils.js';
 import { announceAssetsChanged, rowToMedia, MEMBERS_CTE } from './shared.js';
 import { MAX_CAST_GUIDES, normalizeLibrary } from '../../lib/catalog/catalogMediaLibrary.js';
-import { viewEditRole } from '../../lib/catalog/catalogSurfaceMaps.js';
+import { hasSurfaceMapOverride, isGeometryMapCandidate, surfaceMapRegistrationStatus, viewEditRole } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { assertCatalogIdentityWritable, assertCatalogIdentitiesWritable, assertCatalogAssociationRemovable } from './identityAccess.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { canonicalIngredientMapping, survivingIngredientPredicate } from './identitySql.js';
@@ -535,7 +535,8 @@ export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {
       ...(hasOwn(effective, 'review') ? { review: { ...prev.review, ...effective.review } } : {}),
       ...(hasOwn(effective, 'derivedFrom') ? { derivedFrom: effective.derivedFrom } : {}),
       ...(hasOwn(effective, 'view') ? { view: effective.view ?? undefined } : {}),
-      ...(hasOwn(effective, 'map') ? { map: effective.map } : {}),
+      // Merged under the lock: a check must not undo an override saved while it ran, or the reverse.
+      ...(hasOwn(effective, 'map') ? { map: { ...prev.map, ...effective.map } } : {}),
     });
     // One image per view slot (#25639): taking a slot frees it on every other image of the record.
     if (next.view && next.view.slot !== prev.view?.slot) {
@@ -663,7 +664,8 @@ export async function listRecordsHoldingImage(mediaKey) {
     if (!record || row.media_key === mediaKey || !isMap(row)) continue;
     const library = normalizeLibrary(row.library);
     if (!library.map) continue;
-    record.maps.push({ mediaKey: row.media_key, type: library.map.type, source: library.map.source ?? null, check: library.map.check ?? null });
+    record.maps.push({ mediaKey: row.media_key, type: library.map.type, source: library.map.source ?? null, check: library.map.check ?? null,
+      registration: surfaceMapRegistrationStatus({ library }), overridden: hasSurfaceMapOverride({ library }), usable: isGeometryMapCandidate({ library }) });
   }
   return { records: [...records.values()], mapOf };
 }

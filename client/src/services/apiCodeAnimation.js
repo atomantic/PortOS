@@ -121,6 +121,9 @@ export const cancelCodeAnimationStageRun = (id, runId, options) => request(`/cod
 export const getCodeAnimationExecution = (options) => request('/code-animation/execution', options);
 export const findCodeAnimationBlender = (options) => request('/code-animation/execution/blender-candidates', options);
 export const updateCodeAnimationExecutionTools = (tools, options) => request('/code-animation/execution/tools', { method: 'PUT', body: JSON.stringify(tools), ...options });
+// Blender as one agent would start it; no provider means the active one. Reading starts nothing, checking runs Blender.
+export const getAgentBlender = (provider, options) => request(`/code-animation/execution/agent-blender${provider ? `?${new URLSearchParams({ provider })}` : ''}`, options);
+export const checkAgentBlender = (provider, options) => request('/code-animation/execution/agent-blender', { method: 'POST', body: JSON.stringify({ provider: provider || undefined }), ...options });
 export const probeCodeAnimationExecution = (options) => request('/code-animation/execution/probe', { method: 'POST', ...options });
 
 // Explicit production workflows. Preview and final use the stored soundtrack artifact.

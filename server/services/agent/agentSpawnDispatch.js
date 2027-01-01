@@ -305,8 +305,17 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     selectedModel,
     requestedProvider.effort || null,
   );
+  // Checked against the provider as it will launch. An answer, or a failure to get one, never holds the task back.
+  const blender = privateSecurity || publicReview || stitchEvaluation ? null
+    : await import('../blenderWorkspace/agentReadiness.js')
+      .then(({ prepareBlenderAgentPreflight }) => prepareBlenderAgentPreflight({ task, provider: runProvider, headless: d.spawnHeadless, cwd: workspacePath }))
+      .catch((err) => {
+        emitLog('warn', `⚠️ Blender check for task ${task.id} could not run: ${err?.message || err}`, { agentId, taskId: task.id });
+        return null;
+      });
+  if (blender) emitLog('info', `🧊 Agent ${agentId}: ${blender.readiness.summary}`, { agentId, taskId: task.id, blenderStatus: blender.readiness.status });
   let codexArchiveBinding = null;
-  let prompt = unmarkedPrompt;
+  let prompt = blender ? `${unmarkedPrompt}\n\n${blender.guidance}` : unmarkedPrompt;
   if (config?.archiveCompletedCodexChats && isCodexProvider(runProvider) && !privateSecurity && !publicReview && !hasCredentialBootstrap(runProvider)) {
     const { prepareCodexChatBinding, codexArchivePrompt } = await import('./codexCompletedChat.js');
     codexArchiveBinding = await prepareCodexChatBinding({ enabled: true, provider: runProvider, workspacePath, headless: d.spawnHeadless });
@@ -336,7 +345,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
   }
   return {
     dependencyState, codexArchiveBinding, prompt, storedPrompt, systemPrompt, runProvider, selectedModel, taskEffort,
-    executionAttribution, localPromptBudget, leanMode,
+    executionAttribution, localPromptBudget, leanMode, blenderReadiness: blender?.readiness ?? null,
     injectedMemories: promptTrace.injectedMemories || [],
     mergesOwnPr: promptTrace.mergesOwnPr === true,
   };
@@ -436,7 +445,8 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
       publicReviewPosture,
       resolvedAppName,
       injectedMemories,
-    }), ...(runtime.codexArchiveBinding && { codexArchiveBinding: runtime.codexArchiveBinding }) });
+    }), ...(runtime.codexArchiveBinding && { codexArchiveBinding: runtime.codexArchiveBinding }),
+    ...(runtime.blenderReadiness && { blenderReadiness: runtime.blenderReadiness }) });
     return { runId };
   });
   context.registeredRunId = runId;

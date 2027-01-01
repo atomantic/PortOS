@@ -151,7 +151,7 @@ function ItemDetails(props) {
           {item.maps.map((map) => (
             <figure key={`${map.view}-${map.type}`}>
               <img src={pictureUrl(map.mediaKey)} alt="" loading="lazy" className="aspect-square w-full rounded object-contain" />
-              <figcaption>{labels[map.view]} · {map.type === 'normals' ? 'normal' : map.type}{!map.ok && ` · ${map.reasons.join(' ') || 'Unchecked'}`}{map.registration && ` · Alignment: ${map.registration}`}</figcaption>
+              <figcaption>{labels[map.view]} · {map.type === 'normals' ? 'normal' : map.type}{!map.ok && ` · ${map.reasons.join(' ') || 'Unchecked'}`}{map.registration && ` · Alignment: ${map.registration}${map.overridden ? ', used by your choice' : ''}`}</figcaption>
             </figure>
           ))}
         </div>

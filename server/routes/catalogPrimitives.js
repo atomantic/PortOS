@@ -2,8 +2,9 @@ import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { catalogMetaHumanBuildSchema, catalogMetaHumanBuildRunSchema, catalogMetaHumanBuildCompleteSchema } from '../lib/catalog/catalogMetaHumanBuildValidation.js';
+import { catalogMetaHumanCheckSchema } from '../lib/blenderCheckValidation.js';
 import { abortSignalFromResponse } from '../lib/requestAbort.js';
-import { catalogPrimitiveOwnerSchema, catalogPrimitiveForkSchema, catalogRefinementSchema, catalogMediaRefineSchema, catalogSurfaceMapSchema, catalogExistingSurfaceMapSchema, catalogSurfaceMapRecheckSchema, catalogViewSchema, catalogDesignSpreadSchema, catalogDesignRenderSchema } from '../lib/catalog/catalogValidation.js';
+import { catalogPrimitiveOwnerSchema, catalogPrimitiveForkSchema, catalogRefinementSchema, catalogMediaRefineSchema, catalogSurfaceMapSchema, catalogExistingSurfaceMapSchema, catalogSurfaceMapRecheckSchema, catalogSurfaceMapOverrideSchema, catalogViewSchema, catalogDesignSpreadSchema, catalogDesignRenderSchema } from '../lib/catalog/catalogValidation.js';
 import { getIngredient } from '../services/catalogDB/ingredients.js';
 import { getPrimitiveContext, setPrimitiveOwner, forkPrimitive } from '../services/catalog/catalogPrimitives.js';
 
@@ -39,6 +40,10 @@ router.post('/media/maps/recheck', asyncHandler(async (req, res) => {
   const body = validateRequest(catalogSurfaceMapRecheckSchema, req.body);
   res.json(await (await surfaceMaps()).recheckCatalogSurfaceMap(req.params.id, body.mapKey));
 }));
+router.post('/media/maps/override', asyncHandler(async (req, res) => {
+  const body = validateRequest(catalogSurfaceMapOverrideSchema, req.body);
+  res.json(await (await surfaceMaps()).setCatalogSurfaceMapOverride(req.params.id, body));
+}));
 // One view image made to match the front view (or, for the front, the cover image).
 router.post('/media/views/compose', asyncHandler(async (req, res) => {
   const body = validateRequest(catalogViewSchema, req.body);
@@ -55,6 +60,13 @@ router.post('/media/metahuman-build', asyncHandler(async (req, res) => {
   const body = validateRequest(catalogMetaHumanBuildSchema, req.body);
   const { startCatalogMetaHumanBuild } = await import('../services/catalog/catalogMetaHumanBuild.js');
   res.status(202).json(await startCatalogMetaHumanBuild(req.params.id, body));
+}));
+router.post('/media/metahuman-build/:runId/check', asyncHandler(async (req, res) => {
+  (await import('../services/authGate.js')).assertHostControl(req);
+  const runId = validateRequest(catalogMetaHumanBuildRunSchema, req.params.runId);
+  const body = validateRequest(catalogMetaHumanCheckSchema, req.body ?? {});
+  const { checkCatalogMetaHumanBuild } = await import('../services/catalog/catalogMetaHumanBuild.js');
+  res.status(202).json(await checkCatalogMetaHumanBuild(req.params.id, runId, body));
 }));
 router.post('/media/metahuman-build/:runId/complete', asyncHandler(async (req, res) => {
   (await import('../services/authGate.js')).assertHostControl(req);

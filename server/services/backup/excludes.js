@@ -148,6 +148,7 @@ export const DEFAULT_EXCLUDES = [
   { path: '/music-video-stats-outro/', reason: 'In-flight music-video outro page (fonts and floor stills) — removed when its render ends and swept at boot', overridable: false },
   { path: '/music-video-segments/', reason: 'Cached music-video shot segments — the final render re-renders any that are missing', overridable: true },
   { path: '/code-animation/films/*/renders/', reason: 'Regenerable standalone film renders; authored src and accepted Media History videos are backed up', overridable: true },
+  { path: '/blender-checks/', reason: 'Native Blender check results and preview renders — made again by running the check on the same file', overridable: true },
   { path: '/blender-models/*/renders/', reason: 'Regenerable Blender model previews. The model source (src/) and its builds (builds/) ARE backed up', overridable: true },
   { path: '/music-video/*/blender/renders/', reason: 'Blender film renders — shot frames and videos, stills, cuts and job logs. Re-rendered from the film source beside them (blender/src/), which IS backed up', overridable: true },
   { path: '/music-video-song-renders/', reason: 'In-flight music-video composition renders (a staged copy of the document plus scene media) — removed when the render ends and swept at boot', overridable: false },

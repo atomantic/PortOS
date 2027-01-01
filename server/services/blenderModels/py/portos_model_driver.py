@@ -46,10 +46,11 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import bpy  # noqa: E402
-from mathutils import Matrix, Vector  # noqa: E402
+from mathutils import Vector  # noqa: E402
 
 import portos_bake  # noqa: E402
 import portos_model_motion as motion  # noqa: E402
+from portos_review_light import aim_camera, flat_light  # noqa: E402
 
 PREFIX = "PORTOS_MODEL "
 # The most parts and meshes a build reports by name; the rest are still counted.
@@ -331,39 +332,6 @@ def bake_export(job):
     emit("done", sec=round(time.time() - started, 3))
 
 
-def flat_light(scene):
-    """A uniform white surround the camera sees as mid gray, so light and dark models both read."""
-    world = bpy.data.worlds.new("portos_review")
-    world.use_nodes = True
-    tree = world.node_tree
-    tree.nodes.clear()
-    output = tree.nodes.new("ShaderNodeOutputWorld")
-    mix = tree.nodes.new("ShaderNodeMixShader")
-    path = tree.nodes.new("ShaderNodeLightPath")
-    surround = tree.nodes.new("ShaderNodeBackground")
-    backdrop = tree.nodes.new("ShaderNodeBackground")
-    surround.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
-    surround.inputs["Strength"].default_value = 0.55
-    backdrop.inputs["Color"].default_value = (0.12, 0.12, 0.12, 1.0)
-    tree.links.new(path.outputs["Is Camera Ray"], mix.inputs["Fac"])
-    tree.links.new(surround.outputs["Background"], mix.inputs[1])
-    tree.links.new(backdrop.outputs["Background"], mix.inputs[2])
-    tree.links.new(mix.outputs["Shader"], output.inputs["Surface"])
-    scene.world = world
-    for obj in scene.objects:
-        if obj.type in ("LIGHT", "LIGHT_PROBE"):
-            obj.hide_render = True
-    # A shadowless sun along the view direction gives every view the same relief.
-    sun = bpy.data.lights.new("portos_review_sun", "SUN")
-    sun.energy = 1.6
-    sun.use_shadow = False
-    # From there every flat glossy or metal face turned to the camera would mirror it and show white, not its own color.
-    sun.specular_factor = 0.0
-    lamp = bpy.data.objects.new("portos_review_sun", sun)
-    scene.collection.objects.link(lamp)
-    return lamp
-
-
 def clay_material():
     clay = bpy.data.materials.new("portos_review_clay")
     clay.use_nodes = True
@@ -396,23 +364,6 @@ def review_settings(scene, size):
     scene.view_settings.look = "None"
     scene.view_settings.exposure = 0.0
     scene.view_settings.gamma = 1.0
-
-
-def aim_camera(camera, lamp, view):
-    right, up, back = (Vector(view[axis]) for axis in ("right", "up", "back"))
-    rotation = Matrix((right, up, back)).transposed().to_4x4()
-    camera.matrix_world = Matrix.Translation(Vector(view["location"])) @ rotation
-    lamp.matrix_world = rotation
-    data = camera.data
-    data.type = view["projection"]
-    data.sensor_fit = "AUTO"
-    data.sensor_width = 36.0
-    data.clip_start = view["clipStart"]
-    data.clip_end = view["clipEnd"]
-    if view["projection"] == "ORTHO":
-        data.ortho_scale = view["orthoScale"]
-    else:
-        data.lens = view["lens"]
 
 
 def framed(view, corners):

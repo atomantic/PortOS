@@ -11,21 +11,21 @@ import { enabledProcessProviderFilter } from '../../lib/providers/providerTypes.
 import { providerModeSelectionPolicy } from '../../lib/providers/providerSelection.js';
 import { addCosTask, getCosTask } from '../../services/apiAgents.js';
 import {
-  attachCatalogIngredientGeneratedImage, attachCatalogExistingSurfaceMap, createCatalogIngredient, generateCatalogSurfaceMap,
+  attachCatalogIngredientGeneratedImage, createCatalogIngredient, generateCatalogSurfaceMap,
   getCatalogImageHolders, getCatalogIngredientDetails,
 } from '../../services/apiCatalog.js';
 import { isRigMediaKey } from '../../../../server/lib/voice/riggedAvatar.js';
-import { LOCAL_SURFACE_MAP_MODE, modelMedia } from '../../../../server/lib/catalog/catalogSurfaceMaps.js';
+import { LOCAL_NORMALS_MODE, LOCAL_SURFACE_MAP_MODE, modelMedia } from '../../../../server/lib/catalog/catalogSurfaceMaps.js';
 import CatalogPickerPane from '../media/CatalogPickerPane.jsx';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import toast from '../ui/Toast';
-import { uploadGalleryImage } from '../../services/apiImageVideo.js';
-import { makeApproximateNormalsFile } from './riggedAvatarNormals.js';
 import {
   buildRiggedAvatarTask,
   describeRigValidationError,
   formatModelLabel,
   formatSurfaceMapLabel,
+  isHiddenSurfaceMap,
+  isUsableSurfaceMap,
   normalizeModelingTaskState,
 } from './riggedAvatarAuthoring.js';
 
@@ -66,7 +66,7 @@ function ModelingTaskTracker({ taskId, onUpdate }) {
 }
 
 function MapChoice({ maps, value, onChange, type, disabled, allowEmpty = false }) {
-  const candidates = maps.filter((m) => m.type === type && m.check?.ok === true);
+  const candidates = maps.filter((m) => isUsableSurfaceMap(m, type));
   const name = type === 'depth' ? 'Depth map' : 'Normal map';
   return (
     <div className="min-w-0 flex-1 space-y-1">
@@ -85,8 +85,8 @@ function MapChoice({ maps, value, onChange, type, disabled, allowEmpty = false }
           <p className="break-all font-mono text-[11px] text-port-text-muted">{value}</p>
         </div>
       )}
-      {maps.some((m) => m.type === type && m.check?.ok === false) && (
-        <p className="text-xs text-port-warning">Some maps did not pass quality checks and are hidden. Review them in Creative Catalog.</p>
+      {maps.some((m) => isHiddenSurfaceMap(m, type)) && (
+        <p className="text-xs text-port-warning">Some maps did not pass quality or alignment checks and are hidden. Review them in Creative Catalog.</p>
       )}
     </div>
   );
@@ -205,11 +205,11 @@ function Authoring({ avatarFilename, currentRig = null, defaultOpen = false, dis
   };
 
   const characterMaps = character?.maps || [];
-  const passingDepthMaps = characterMaps.filter((m) => m.type === 'depth' && m.check?.ok === true);
-  const failedDepthCount = characterMaps.filter((m) => m.type === 'depth' && m.check?.ok === false).length;
+  const passingDepthMaps = characterMaps.filter((m) => isUsableSurfaceMap(m, 'depth'));
+  const failedDepthCount = characterMaps.filter((m) => isHiddenSurfaceMap(m, 'depth')).length;
   const selectedDepth = passingDepthMaps.find((m) => m.mediaKey === depthKey) || passingDepthMaps[0] || null;
   const effectiveDepthKey = selectedDepth?.mediaKey || '';
-  const selectedNormal = characterMaps.find((m) => m.mediaKey === normalKey && m.type === 'normals' && m.check?.ok === true) || null;
+  const selectedNormal = characterMaps.find((m) => m.mediaKey === normalKey && isUsableSurfaceMap(m, 'normals')) || null;
   const effectiveNormalKey = selectedNormal?.mediaKey || '';
 
   const missing = new Set((media.data?.missingMedia || []).map((m) => m.mediaKey));
@@ -307,8 +307,8 @@ function Authoring({ avatarFilename, currentRig = null, defaultOpen = false, dis
 
   const prepCharacter = depthPrep ? records.find((r) => r.ingredientId === depthPrep.characterId) || null : null;
   const prepCharacterMaps = prepCharacter?.maps || [];
-  const prepPassingDepth = prepCharacterMaps.find((m) => m.type === 'depth' && m.check?.ok === true) || null;
-  const prepFailedDepthCount = prepCharacterMaps.filter((m) => m.type === 'depth' && m.check?.ok === false).length;
+  const prepPassingDepth = prepCharacterMaps.find((m) => isUsableSurfaceMap(m, 'depth')) || null;
+  const prepFailedDepthCount = prepCharacterMaps.filter((m) => isHiddenSurfaceMap(m, 'depth')).length;
 
   // Finish queueing automatically once local 3D shape preparation produces a passing depth map.
   // Keep depthPrep intact while busy/pending so a passing-map event arriving before the initial
@@ -597,16 +597,14 @@ function Authoring({ avatarFilename, currentRig = null, defaultOpen = false, dis
                         className={btn}
                         disabled={blocked || !selectedDepth || selectedDepth.source?.mode !== LOCAL_SURFACE_MAP_MODE}
                         onClick={() => run('normals', async () => {
-                          const file = await makeApproximateNormalsFile(effectiveDepthKey);
-                          const saved = await uploadGalleryImage(file, { silent: true });
-                          const result = await attachCatalogExistingSurfaceMap(character.ingredientId, {
-                            mediaKey: avatarFilename, kind: character.kind, type: 'normals', mapKey: saved.filename,
+                          const result = await generateCatalogSurfaceMap(character.ingredientId, {
+                            mediaKey: avatarFilename, kind: character.kind, type: 'normals', mode: LOCAL_NORMALS_MODE, depthKey: effectiveDepthKey,
                           }, { silent: true });
-                          if (result.check?.ok === true) {
-                            setNormalKey(saved.filename);
+                          if (result.usable) {
+                            setNormalKey(result.filename);
                             toast.success('Approximate normals attached to the portrait.');
                           } else {
-                            toast.error('Normals attached, but the format check did not pass. Review the map in Creative Catalog.');
+                            toast.error('Normals attached, but they failed a check or are rated bad. Review the map in Creative Catalog.');
                           }
                           await holders.refetch();
                         })}

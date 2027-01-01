@@ -13,6 +13,21 @@ imports that GLB into an empty scene and measures it again. Full reference:
 source you did not write or review, and never fetch code at build time. Builds need Blender in Trusted local mode;
 never change the execution mode yourself.
 
+## When Blender will not start for you
+
+Blender can work on this machine and still crash inside your own sandbox (exit 139 before any script runs). A task that
+needs Blender says so at the end of its prompt, from a check made in your sandbox. That is an execution-context
+incompatibility: do not reinstall Blender or change a sandbox, approval or Trusted local setting. Builds run on the
+PortOS host and are unaffected. To inspect any GLB or FBX there, without your own script:
+
+- `POST /api/blender-checks` `{ "source": { "kind": "upload", "filename": "..." }, "views": ["front", "side", "back", "face"], "expressions": ["jaw-open", "blink"], "size": 512 }`.
+  Upload first with `node scripts/portos-api.js upload /api/uploads <file>`, or name a finished build with
+  `{ "kind": "blender-model", "modelId", "buildId" }`. Expressions: `jaw-open`, `blink`, `smile`, `pucker`, `tongue-out`.
+- `GET /api/blender-checks/<id>` until `status` is `done`, `error` or `canceled`. `done` gives `report` (bounds, meshes,
+  skin, morphs, materials, skeletons), `findings`, `previews` and the hashes of the input, Blender and the check itself.
+  Otherwise `failure` has the code, the stage and the message. `POST /api/blender-checks/<id>/cancel` stops it.
+- A refusal is a blocker to report. Say which checks were not run; never claim one that did not finish.
+
 ## Where things are
 
 Call the API with `node scripts/portos-api.js` (see the `portos-api` skill). `GET /api/blender-models/:id` returns

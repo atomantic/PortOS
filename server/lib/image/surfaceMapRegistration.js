@@ -70,13 +70,31 @@ function extents(mask, width, height) {
   return [left / width, (right + 1) / width, top / height, (bottom + 1) / height];
 }
 
+const UNRELIABLE_SOURCE = 'The source has no reliable isolated foreground contour.';
+
+// The only foreground trusted as ground truth: useful alpha, or a subject clear
+// of a nearly uniform border. Null for anything else.
+function sourceContour(source, width, height) {
+  const reference = alphaContour(source, width, height) || borderContour(source, width, height);
+  return !reference || (reference.method === 'uniform-border' && reference.borderAgreement < 0.98) ? null : reference;
+}
+
+/**
+ * A white-on-black mask plane of the contour the alignment check trusts, from
+ * RGBA source pixels, or the reason there is none. Ambiguous edge pixels stay
+ * background: only certain foreground is claimed.
+ */
+export function sourceOutlineMask(source, width, height) {
+  const reference = sourceContour(source, width, height);
+  if (!reference) return { mask: null, reason: `${UNRELIABLE_SOURCE} A local mask needs a transparent background, or a plain one with the whole subject clear of the edges.` };
+  return { mask: reference.mask.map(value => value * 255), method: reference.method };
+}
+
 const uncertain = reason => ({ status: 'uncertain', method: 'normalized-frame-v1', reasons: [reason] });
 
 export function assessFrameRegistration({ type, source, candidate, width, height }) {
-  const reference = alphaContour(source, width, height) || borderContour(source, width, height);
-  if (!reference || reference.method === 'uniform-border' && reference.borderAgreement < 0.98) {
-    return uncertain('The source has no reliable isolated foreground contour. Compare this map with the source visually.');
-  }
+  const reference = sourceContour(source, width, height);
+  if (!reference) return uncertain(`${UNRELIABLE_SOURCE} Compare this map with the source visually.`);
   // Depth intensity encodes distance, not a silhouette. The only reliable
   // contour on depth is genuine transparent background.
   const mapped = type === 'mask' ? maskContour(candidate, width, height)
@@ -91,8 +109,11 @@ export function assessFrameRegistration({ type, source, candidate, width, height
   const extra = (mapped.count - both) / mapped.count;
   const missing = (reference.count - both) / reference.count;
   const method = `normalized-frame-v1:${reference.method}:${mapped.method}`;
+  // Where each outline sits in its own full frame, as [left, right, top, bottom] fractions.
+  const round = value => Math.round(value * 1000) / 1000;
+  const evidence = { overlap: round(overlap), source: referenceBox.map(round), map: mappedBox.map(round) };
   if (overlap >= 0.88 && delta <= 0.035) {
-    return { status: 'aligned', method, reasons: ['The measurable foreground contours agree in the original image frame. Interior geometry is not verified.'] };
+    return { status: 'aligned', method, evidence, reasons: ['The measurable foreground contours agree in the original image frame. Interior geometry is not verified.'] };
   }
   // Flat normals can equal the background encoding, so missing normal pixels
   // alone are not evidence of a crop. A displaced contour outside the source
@@ -106,10 +127,10 @@ export function assessFrameRegistration({ type, source, candidate, width, height
   // stronger one-sided extent test.
   const sourceEvidence = reference.method === 'alpha' || (missing >= 0.15 && extra >= 0.22);
   if (overlap < 0.72 && delta >= 0.08 && sourceEvidence && (explicit || extra >= 0.22)) {
-    return { status: 'mismatch', method, reasons: [`Foreground outline disagrees with the source frame (overlap ${Math.round(overlap * 100)}%, largest edge displacement ${Math.round(delta * 100)}%). The subject may be cropped, zoomed or shifted.`] };
+    return { status: 'mismatch', method, evidence, reasons: [`Foreground outline disagrees with the source frame (overlap ${Math.round(overlap * 100)}%, largest edge displacement ${Math.round(delta * 100)}%). The subject may be cropped, zoomed or shifted.`] };
   }
   if (!sourceEvidence && reference.method === 'uniform-border') {
-    return { status: 'uncertain', method, reasons: ['The inferred source contour may omit foreground that matches its background. One-sided outline differences do not establish a crop or shift. Compare visually.'] };
+    return { status: 'uncertain', method, evidence, reasons: ['The inferred source contour may omit foreground that matches its background. One-sided outline differences do not establish a crop or shift. Compare visually.'] };
   }
-  return { status: 'uncertain', method, reasons: ['The measurable contours differ; there is not enough evidence to establish alignment or a crop. Compare visually.'] };
+  return { status: 'uncertain', method, evidence, reasons: ['The measurable contours differ; there is not enough evidence to establish alignment or a crop. Compare visually.'] };
 }

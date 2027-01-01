@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { BLENDER_MODEL_STAGED_PATHS } from '../../../services/blenderModels/driver.js';
+import { BLENDER_CHECK_STAGED_PATHS } from '../../../services/blenderChecks/driver.js';
 import { REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 // driver.js stages a literal list of driver-side files into Blender (a directory walk would hide its reads from the
@@ -17,8 +18,13 @@ describe('Blender model driver files staged into Blender', () => {
     expect([...BLENDER_MODEL_STAGED_PATHS].sort()).toEqual(onDisk().sort());
   });
 
+  it('stages the check driver and the review light it shares with models', () => {
+    const own = readdirSync(join(PY, '..', '..', 'blenderChecks', 'py')).filter((name) => name.endsWith('.py'));
+    expect([...BLENDER_CHECK_STAGED_PATHS].sort()).toEqual([...own, 'portos_review_light.py'].sort());
+  });
+
   it('stages only names the contained worker accepts (each segment starts with a letter or digit)', () => {
-    for (const path of BLENDER_MODEL_STAGED_PATHS) {
+    for (const path of [...BLENDER_MODEL_STAGED_PATHS, ...BLENDER_CHECK_STAGED_PATHS]) {
       expect(path.split('/').every((part) => /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9_-])?$/i.test(part)), path).toBe(true);
     }
   });

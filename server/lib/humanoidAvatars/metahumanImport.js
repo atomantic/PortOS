@@ -52,7 +52,7 @@ const METAHUMAN_BONE_ALIASES = Object.freeze({
  * - ARKit 52 blendshape names (LiveLink / Blender MetaHuman exports)
  * - MetaHuman RigLogic / DNA `CTRL_expressions_*` curve names
  */
-const OPENXR_MORPH_ALIASES = Object.freeze({
+export const OPENXR_MORPH_ALIASES = Object.freeze({
   jaw_drop: Object.freeze([
     'jaw_drop', 'jawOpen', 'CTRL_expressions_jawOpen', 'CTRL_expressions_mouthJawOpen',
   ]),

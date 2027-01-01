@@ -43,7 +43,7 @@ function MapThumb({ map }) {
       <img src={imageUrl(map.mediaKey)} alt={`${SURFACE_MAP_LABELS[map.type]} by ${sourceLabel(map)}`} loading="lazy"
         className={`w-full aspect-square object-contain rounded border bg-port-bg ${failed ? 'border-port-warning' : 'border-port-border'}`} />
       <figcaption className="text-[10px] text-port-text-muted break-words" title={failed ? map.check.reasons.join(' ') : undefined}>
-        {sourceLabel(map)}{failed ? ' · failed check' : map.check?.ok ? ' · passed' : ''}
+        {sourceLabel(map)}{failed ? ' · failed check' : map.check?.ok ? ' · passed' : ''}{map.registration ? ` · alignment ${map.registration}${map.overridden ? ', used by your choice' : ''}` : ''}
       </figcaption>
     </figure>
   );
@@ -223,7 +223,7 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
               <button type="button" aria-pressed={!local} onClick={() => setUseLocal(false)}
                 className={`text-xs min-h-11 pointer-fine:sm:min-h-0 px-3 rounded border ${!local ? 'border-port-accent text-port-accent' : 'border-port-border text-port-text'}`}>An image model</button>
             </div>
-            {type !== 'depth' && <p className="text-[11px] text-port-text-muted">Depth Anything makes depth only, so normal maps come from an image model.</p>}
+            {type !== 'depth' && <p className="text-[11px] text-port-text-muted">Depth Anything makes depth only. Use an image model here, or make approximate normals from a depth map on the item's 3D tab.</p>}
             {!local && (
               backends.length > 0
                 ? <BackendChipStrip availableBackends={backends} value={imageMode} onChange={setPickedMode} size="sm" ariaLabel="Image model for the map" titlePrefix="Make the map with" />

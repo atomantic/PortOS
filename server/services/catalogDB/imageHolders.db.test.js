@@ -93,6 +93,28 @@ describe.skipIf(!ready)('attachSurfaceMapMedia', () => {
     expect((await live(item.id, m))[0].library.map.check).toEqual({ ok: false, reasons: ['x'] });
   });
 
+  it('merges a check and a person\'s override under the lock, drops a lapsed override, and tells pickers which maps are usable', async () => {
+    const item = await createIngredient({ id: `${P}-choice`, type: 'object', name: 'Chosen map', payload: {} });
+    const [source, m] = [`${P}-choice-src.png`, `${P}-choice-map.png`];
+    await attachMedia(item.id, source, 'reference');
+    await attachSurfaceMapMedia(item.id, m, { role: 'map:depth', library: lib(source) });
+    const only = { onlyIfMapOf: { mediaKey: source, kind: 'reference', role: 'map:depth' } };
+    const write = (map) => updateMediaLibrary(item.id, m, 'reference', { map: { type: 'depth', ...map } }, only);
+    const held = async () => (await listRecordsHoldingImage(source)).records.find((r) => r.ingredientId === item.id).maps[0];
+    const verdict = { sourceKey: source, method: 'normalized-frame-v1', status: 'mismatch' };
+
+    await write({ check: { ok: true, reasons: [] }, registration: { ...verdict, reasons: ['Shifted.'] } });
+    expect(await held()).toMatchObject({ registration: 'mismatch', overridden: false, usable: false });
+    expect((await write({ override: verdict })).library.map).toMatchObject({ source: { mode: 'existing' }, check: { ok: true }, override: verdict });
+    expect(await held()).toMatchObject({ registration: 'mismatch', overridden: true, usable: true });
+    // A late check that never saw the override keeps it while the verdict stands.
+    expect((await write({ registration: { ...verdict, reasons: ['Again.'] } })).library.map.override).toEqual(verdict);
+    expect((await write({ registration: { ...verdict, status: 'uncertain', reasons: [] } })).library.map.override).toBeUndefined();
+    expect((await write({ registration: { ...verdict, reasons: [] } })).library.map.override).toBeUndefined();
+    await write({ override: verdict });
+    expect((await write({ override: null })).library.map.override).toBeUndefined();
+  });
+
   it('adding an image that is already a map to its record keeps its map role and source', async () => {
     const item = await createIngredient({ id: `${P}-keep`, type: 'object', name: 'Keeps maps', payload: {} });
     const [a, m] = [`${P}-ka.png`, `${P}-km.png`];

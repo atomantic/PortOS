@@ -208,6 +208,7 @@ const projectReviewRoutes = createLazyRouter(() => import('./routes/projectRevie
 const codeAnimationRoutes = createLazyRouter(() => import('./routes/codeAnimation.js'));
 const codeAnimationExecutionRoutes = createLazyRouter(() => import('./routes/codeAnimationExecution.js'));
 const imageTo3dRoutes = createLazyRouter(() => import('./routes/imageTo3d.js'));
+const blenderChecksRoutes = createLazyRouter(() => import('./routes/blenderChecks.js'));
 const blenderModelsRoutes = createLazyRouter(() => import('./routes/blenderModels.js'));
 const worldBuilderRoutes = createLazyRouter(() => import('./routes/worldBuilder/projects.js'));
 const riggingRoutes = createLazyRouter(() => import('./routes/rigging.js'), { featureId: 'rigging' });
@@ -508,6 +509,7 @@ app.use('/api/project-reviews', projectReviewRoutes);
 app.use('/api/code-animation/execution', codeAnimationExecutionRoutes);
 app.use('/api/code-animation', codeAnimationRoutes);
 app.use('/api/image-to-3d', imageTo3dRoutes);
+app.use('/api/blender-checks', blenderChecksRoutes);
 app.use('/api/blender-models', blenderModelsRoutes);
 app.use('/api/world-builder', worldBuilderRoutes);
 app.use('/api/rigging', riggingRoutes);

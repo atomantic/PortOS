@@ -28,11 +28,22 @@ vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => '
 vi.mock('../services/provider/pickedProvider.js', () => ({ resolvePickedProvider: mocks.provider }));
 vi.mock('../services/provider/providers.js', () => ({ getActiveProvider: mocks.provider }));
 vi.mock('../services/socketIo.js', () => ({ emitToOperators: vi.fn() }));
+// Only Blender and its OS sandbox are stand-ins: the check's own file admission and hashing run for real.
+const blender = vi.hoisted(() => ({ mode: 'trusted-local', staged: [] }));
+vi.mock('../services/codeAnimation/execution.js', () => ({
+  getCodeAnimationExecution: async () => ({ executionMode: blender.mode }),
+  resolveBlenderTool: async () => ({ executable: process.execPath, version: '5.3.0' }),
+}));
+vi.mock('../services/codeAnimation/containedWorker.js', () => ({
+  currentContainmentMechanism: async () => ({ id: 'macos-seatbelt', supported: true, reason: null }),
+  runContainedWorker: async ({ files }) => { blender.staged.push(files.at(-1)); return { status: 'failed', reason: 'exit', exitCode: null, signal: 'SIGSEGV' }; },
+}));
 
 const { PATHS } = await import('../lib/paths.js');
 const { importMetaHumanAvatar, getHumanoidAvatarGlbPath, listHumanoidAvatars } = await import('../services/humanoidAvatars/humanoidAvatarService.js');
 const { default: router } = await import('./catalogPrimitives.js');
 const { prepareCastMetaHumanBuildWorkspace } = await import('../services/catalog/catalogMetaHumanBuild.js');
+const { blenderChecksSettled, getBlenderCheck } = await import('../services/blenderChecks/checks.js');
 const { buildQueuedTask } = await import('../services/cos/cosTaskIntake.js');
 const { resolveAgentCliCwd } = await import('../lib/spawnCwd.js');
 const { getTaskOutputHook } = await import('../services/taskTypeHooks.js');
@@ -104,6 +115,20 @@ beforeEach(async () => {
 afterAll(cleanupTempDataRoots);
 
 describe('Cast MetaHuman modeling routes', () => {
+  it('hands the agent a mismatched map only when the person chose it, with the verdict and the choice', async () => {
+    const verdict = { status: 'mismatch', sourceKey: 'front.png', method: 'normalized-frame-v1:alpha:binary-mask' };
+    const mismatched = (mediaKey, override) => ({ ...map(mediaKey, 'front.png', 'mask', true), library: {
+      derivedFrom: { mediaKey: 'front.png', kind: 'reference' }, map: { type: 'mask', check: { ok: true }, registration: verdict, ...(override && { override }) },
+    } });
+    mocks.media.mockResolvedValue([refs[0], mismatched('depth.png', verdict), mismatched('mismatch.png')]);
+    const queued = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex' });
+    expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+    const { maps, excludedMaps } = JSON.parse(await readFile(join(runsDir, queued.body.runId, 'manifest.json'), 'utf8'));
+    expect(maps).toEqual([expect.objectContaining({ mediaKey: 'depth.png', map: expect.objectContaining({ registration: verdict, override: verdict }) })]);
+    expect(excludedMaps).toBe(1);
+    expect(mocks.addTask.mock.calls[0][0].prompt).toContain('A map with map.override was chosen by the person in spite of the alignment verdict');
+  });
+
   it('queues a selected agent with the exact local reference/map snapshot; imports a derivative, attaches it with lineage, and does not replace the base', async () => {
     const queued = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex', model: 'example-model', effort: 'max', direction: 'Retain the costume' });
     expect(queued.status, JSON.stringify(queued.body)).toBe(202);
@@ -182,6 +207,52 @@ describe('Cast MetaHuman modeling routes', () => {
     await unlink(join(PATHS.models, 'example-model.glb'));
     expect(await hook({ task })).toMatchObject({ accepted: false });
     expect((await listHumanoidAvatars({ castIngredientId: 'cast-example' })).some(avatar => avatar.id === delivered.body.avatar.id)).toBe(true);
+  });
+
+  it('checks its own candidate or base in PortOS Blender only while its bound task runs, and delivers nothing', async () => {
+    const queued = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex' });
+    const { runId, taskId } = queued.body;
+    const check = `${buildUrl('cast-example')}/${runId}/check`;
+    const { prompt } = mocks.addTask.mock.calls[0][0];
+    expect(prompt).toContain(`/media/metahuman-build/${runId}/check`);
+    expect(prompt).toMatch(/never replaces the native MetaHuman import and rig validation/);
+
+    expect((await request(app).post(check).send({})).status).toBe(403);
+    expect((await post(check, { file: '../manifest.json' })).status).toBe(400);
+    expect((await post(check, { script: 'import os' })).status).toBe(400);
+    expect((await post(`${buildUrl('other-cast')}/${runId}/check`, {})).status).toBe(409);
+    expect((await post(check, {})).status).toBe(404);
+
+    const output = join(runsDir, runId, 'candidate.glb');
+    const elsewhere = join(PATHS.data, 'elsewhere.glb');
+    await writeFile(elsewhere, candidate);
+    await symlink(elsewhere, output);
+    expect((await post(check, {})).status).toBe(400);
+    await unlink(output);
+    await writeFile(output, candidate);
+    blender.mode = 'contained';
+    const blocked = await post(check, {});
+    expect([blocked.status, blocked.body.error]).toEqual([409, expect.stringMatching(/Trusted local/)]);
+    blender.mode = 'trusted-local';
+    expect(blender.staged).toEqual([]);
+
+    const started = await post(check, { expressions: ['jaw-open'] });
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    const manifestSha256 = queuedTasks.get(taskId).metadata.castMetaHumanBuildManifestSha256;
+    expect(started.body).toMatchObject({
+      input: { kind: 'cast-metahuman-build', name: 'candidate.glb', runId, castIngredientId: 'cast-example', manifestSha256, sha256: sha(candidate) },
+      tool: { version: '5.3.0', executableSha256: expect.stringMatching(/^[0-9a-f]{64}$/) },
+    });
+    await post(check, { file: 'base' });
+    await blenderChecksSettled();
+    expect(blender.staged.map(({ path, content }) => [path, sha(content)])).toEqual([['asset.glb', sha(candidate)], ['asset.glb', sha(baseBytes)]]);
+    expect(await getBlenderCheck(started.body.id)).toMatchObject({ status: 'error', failure: { code: 'crashed' }, previews: [] });
+    // A failed check changes neither the run's files nor the Cast.
+    expect(await readFile(output)).toEqual(Buffer.from(candidate));
+    expect(mocks.attachMedia).not.toHaveBeenCalled();
+
+    queuedTasks.set(taskId, { ...queuedTasks.get(taskId), status: 'completed' });
+    expect((await post(check, {})).status).toBe(409);
   });
 
   it('refines the exact saved attachment into an independent candidate with current references and previous lineage, repeatably', async () => {

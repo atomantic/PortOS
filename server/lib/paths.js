@@ -79,6 +79,8 @@ export const PATHS = {
   imageTo3d: join(INSTALL_ROOT, 'data/image-to-3d'),
   // Blender Models (#17874): per-model workspaces (blender-models/<id>/{src,builds,renders}/); records live in Postgres (blender_models).
   blenderModels: join(INSTALL_ROOT, 'data/blender-models'),
+  // Native Blender checks (#28156): one folder of measurements and preview renders per check (blender-checks/<id>/). Regenerable; only the newest are kept.
+  blenderChecks: join(INSTALL_ROOT, 'data/blender-checks'),
   // Persisted audio renders (voice-over lines), distinct from the in-memory voice-agent synthesis path (services/voice/, which streams over Socket.IO).
   audio: join(INSTALL_ROOT, 'data/audio'),
   // Uploaded + generated background music tracks, separate from `audio/` so a track is reusable across issues.

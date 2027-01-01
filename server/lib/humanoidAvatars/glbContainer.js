@@ -53,11 +53,11 @@ export function validateBoundedAccessors(doc, binByteLength) {
 }
 
 /**
- * Parse and security-validate a binary glTF 2.0 (.glb) buffer.
- * Rejects external/data/blob URIs, malformed chunks, and unbounded accessors
- * before any downstream inspection or allocation.
+ * Read a GLB's JSON document and refuse anything that is not one self-contained
+ * file: a bad header, a malformed chunk, or any external, data or blob URI.
+ * Accessors are not checked; `parseGlb` does that for callers that read them.
  */
-export function parseGlb(input) {
+export function readGlbDocument(input) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   if (bytes.byteLength < 20 || bytes.byteLength > MAX_VOICE_RIG_BYTES) {
     throw new Error('GLB file is empty or exceeds the 128 MiB limit.');
@@ -112,12 +112,20 @@ export function parseGlb(input) {
   if (!Number.isSafeInteger(declaredBufLen) || declaredBufLen <= 0 || declaredBufLen > binLen || binLen - declaredBufLen > 3) {
     throw new Error('GLB buffer byteLength does not match embedded binary chunk.');
   }
-  const bin = bytes.slice(jsonEnd + 8, jsonEnd + 8 + declaredBufLen);
-
   if (!Array.isArray(doc.meshes) || doc.meshes.length === 0 || !Array.isArray(doc.nodes)) {
     throw new Error('GLB contains no mesh data.');
   }
+  return { doc, buffer: bytes.subarray(jsonEnd + 8, jsonEnd + 8 + declaredBufLen) };
+}
 
+/**
+ * Parse and security-validate a binary glTF 2.0 (.glb) buffer.
+ * Rejects external/data/blob URIs, malformed chunks, and unbounded accessors
+ * before any downstream inspection or allocation.
+ */
+export function parseGlb(input) {
+  const { doc, buffer } = readGlbDocument(input);
+  const bin = buffer.slice();
   validateBoundedAccessors(doc, bin.byteLength);
 
   return { doc, bin };
