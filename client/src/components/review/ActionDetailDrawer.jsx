@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Check, ExternalLink, Save } from '../icons';
 import Drawer from '../Drawer';
-import InlineConfirmRow from '../ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import BlenderUpdateControl from './BlenderUpdateControl';
 import SuperColliderRebuildControl from './SuperColliderRebuildControl';
 import RequiredCiMigrationApproval from './RequiredCiMigrationApproval';
@@ -9,6 +9,7 @@ import GitHubNotificationCard from '../github/GitHubNotificationCard';
 import XDraftAttachments from '../x/XDraftAttachments';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useMounted from '../../hooks/useMounted';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
 import { localDateKey } from '../../lib/formatters';
 import { dueAtPatch } from '../../lib/brainThreads.js';
@@ -59,8 +60,8 @@ export default function ActionDetailDrawer({
   const [draft, setDraft] = useState(() => (isThread ? threadDraft(item) : todoDraft(item)));
   const savedDraft = isThread ? threadDraft(record) : todoDraft(record);
   const isDirty = Object.keys(savedDraft).some(key => draft[key] !== savedDraft[key]);
-  const [pendingExit, setPendingExit] = useState(null); // 'close' | 'drill' | null
-  if (pendingExit && !isDirty) setPendingExit(null);
+  // The action is the path segment; `view` can drop its row from the queue, which unmounts the draft.
+  const leaveGuard = useUnsavedChangesGuard(isDirty, { searchParam: 'view' });
 
   const [threadLoadState, setThreadLoadState] = useState(() => {
     if (!isThread) return 'idle';
@@ -135,34 +136,25 @@ export default function ActionDetailDrawer({
   const pullRequestUrl = safeExternalHttpUrl(item.meta?.reviewLoopPRUrl);
   const updateDraft = (patch) => setDraft((previous) => ({ ...previous, ...patch }));
   const dismissBlocked = saving || isDirty;
-  const exit = (kind) => {
-    onClose();
-    if (kind === 'drill') onDrill(item);
-  };
-  // Every exit waits out a save (a failed one keeps the edits) and asks before dropping dirty edits.
-  const requestExit = (kind) => {
-    if (saving) return;
-    if (isDirty) setPendingExit(kind);
-    else exit(kind);
-  };
+  // Server actions wait for the saved commitment: one that succeeds removes the row and the draft with it.
+  const actionsBlocked = triagePending || dismissBlocked;
+  const hasGatedActions = operations.length > 0 || hasPromotion
+    || Boolean(item.triageOperations?.some((operation) => operation?.available !== false));
   return (
     <Drawer
       open
-      onClose={() => requestExit('close')}
+      // A save in flight keeps the drawer: a failed one must leave the edits on screen.
+      onClose={() => { if (!saving) onClose(); }}
       closeOnEsc={!dismissBlocked}
       closeOnBackdrop={!dismissBlocked}
-      beforeBody={pendingExit && isDirty && !saving ? (
-        <InlineConfirmRow
-          className="shrink-0"
-          variant="separator"
+      beforeBody={(
+        <UnsavedChangesConfirm
+          guard={leaveGuard}
+          when={!saving}
           question="Discard unsaved commitment edits?"
-          confirmText="Discard"
-          cancelText="Keep editing"
-          onConfirm={() => { setPendingExit(null); exit(pendingExit); }}
-          onCancel={() => setPendingExit(null)}
-          autoFocus
+          onDiscard={() => { setDraft(savedDraft); leaveGuard.proceed(); }}
         />
-      ) : null}
+      )}
       title={item.title}
       subtitle={item.sourceLabel}
       size="md"
@@ -216,7 +208,7 @@ export default function ActionDetailDrawer({
           </div>
         )}
         {(isThread || isTodo) && (
-          <fieldset disabled={!canEdit || saving} className="min-w-0 space-y-3 disabled:opacity-60">
+          <fieldset disabled={!canEdit || saving || triagePending} className="min-w-0 space-y-3 disabled:opacity-60">
             <legend className="mb-3 text-sm font-semibold text-white">Edit commitment</legend>
             <label className="block text-xs text-gray-400" htmlFor="action-detail-title">
               Title
@@ -289,10 +281,18 @@ export default function ActionDetailDrawer({
         )}
         {item.source === 'brain-question' ? (
           <footer className="flex flex-wrap gap-2 border-t border-port-border pt-4">
-            <QueueQuestionActions item={item} onOpen={() => requestExit('drill')} onResolve={onResolve} onTriage={onTriage} disabled={triagePending} />
+            <QueueQuestionActions item={item} onOpen={() => onDrill(item)} onResolve={onResolve} onTriage={onTriage} disabled={actionsBlocked} />
           </footer>
         ) : (operations.length > 0 || item.drillTo || hasPromotion || item.triageOperations?.length > 0) && (
           <footer className="pt-4 border-t border-port-border space-y-3">
+            {isDirty && !saving && hasGatedActions && (
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs text-port-warning">Save or discard your edits first.</p>
+                <button type="button" onClick={() => setDraft(savedDraft)} className="port-btn port-btn-secondary">
+                  Discard edits
+                </button>
+              </div>
+            )}
             {operations.length > 0 && (
               <section className="flex flex-wrap gap-2">
                 {operations.map((operation) => (
@@ -301,7 +301,7 @@ export default function ActionDetailDrawer({
                     type="button"
                     onKeyDown={preventAccidentalEnter}
                     onClick={() => onResolve(item, operation.id)}
-                    disabled={triagePending}
+                    disabled={actionsBlocked}
                     data-voice-guard={item.source === 'drafts' ? 'exclude' : undefined}
                     className="inline-flex items-center gap-2 rounded bg-port-success/10 border border-port-success/30 px-3.5 py-2 text-sm font-medium text-port-success hover:bg-port-success/20 transition-colors disabled:opacity-50"
                   >
@@ -313,7 +313,7 @@ export default function ActionDetailDrawer({
 
             {hasPromotion && (
               <div className="flex flex-wrap items-center gap-2">
-                <QueueAskPromotion item={item} onPromoteAsk={onPromoteAsk} disabled={triagePending} />
+                <QueueAskPromotion item={item} onPromoteAsk={onPromoteAsk} disabled={actionsBlocked} />
               </div>
             )}
 
@@ -321,13 +321,13 @@ export default function ActionDetailDrawer({
               <QueueTriageControls
                 item={item}
                 onTriage={onTriage}
-                disabled={triagePending}
+                disabled={actionsBlocked}
               />
 
               {item.drillTo && (
                 <button
                   type="button"
-                  onClick={() => requestExit('drill')}
+                  onClick={() => onDrill(item)}
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-port-accent hover:text-port-accent/80 hover:underline py-1.5 px-2.5 rounded border border-port-accent/30 hover:bg-port-accent/10 transition-colors"
                 >
                   <ExternalLink size={13} /> {item.drillLabel || (item.source === 'health' ? (item.drillTo?.startsWith('/cos/learning') ? 'Open Learning' : 'View details') : 'Open source')}
