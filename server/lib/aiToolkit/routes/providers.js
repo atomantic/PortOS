@@ -1,6 +1,6 @@
 /** Build AI Toolkit provider management routes and apply model access rules to their responses. */
 
-import { providerSchema, providerActiveSchema, validate } from '../validation.js';
+import { providerSchema, providerCreateRecordSchema, providerActiveSchema, validate } from '../validation.js';
 import { withRefreshCapability, withRefreshCapabilityList } from '../internal/modelFetchers.js';
 import { applyModelAccess, applyModelAccessList } from '../internal/modelAccess.js';
 
@@ -74,7 +74,7 @@ export function createProvidersRoutes(providerService, { Router, asyncHandler, S
   }));
 
   router.post('/', asyncHandler(async (req, res) => {
-    const result = validate(providerSchema, req.body);
+    const result = validate(providerCreateRecordSchema, req.body);
     if (!result.success) {
       throw new ServerError('Invalid provider data', { status: 400, code: 'VALIDATION_ERROR', context: { details: result.errors } });
     }

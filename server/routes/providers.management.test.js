@@ -282,6 +282,58 @@ describe('POST /api/providers — conflict and name validation', () => {
   });
 });
 
+describe('POST /api/providers — a provider must name what it runs', () => {
+  const createProvider = () => vi.fn().mockImplementation(async (record) => record);
+  const send = (service, body) => request(appWith({ createProvider: service })).post('/api/providers').send(body);
+
+  it.each([
+    ['a cli provider without a command', { name: 'Example', type: 'cli' }, 'command'],
+    ['a cli provider with only spaces as its command', { name: 'Example', type: 'cli', command: '   ' }, 'command'],
+    ['a tui provider with an empty command', { name: 'Example', type: 'tui', command: '' }, 'command'],
+    ['an api provider without an endpoint', { name: 'Example', type: 'api' }, 'endpoint'],
+  ])('refuses %s with 400 VALIDATION_ERROR, names the field, and stores nothing', async (_label, body, field) => {
+    const service = createProvider();
+    const res = await send(service, body);
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expect(res.body.context.details).toEqual([expect.objectContaining({ path: field })]);
+    expect(service).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['cli', { name: 'Example', type: 'cli', command: 'example' }],
+    ['tui', { name: 'Example', type: 'tui', command: 'example' }],
+    ['api', { name: 'Example', type: 'api', endpoint: 'https://api.example.com/v1' }],
+  ])('accepts a complete %s provider', async (_type, body) => {
+    const service = createProvider();
+    const res = await send(service, body);
+
+    expect(res.status).toBe(201);
+    expect(service).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts a derived preset body with no command, which the service fills in from its instance', async () => {
+    const service = createProvider();
+    const res = await send(service, { name: 'Example Preset', type: 'cli', harnessId: 'example-harness', method: 'cli', serviceId: 'example-service' });
+
+    expect(res.status).toBe(201);
+    expect(service).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PUT /api/providers/:id — a single-field update needs no command or endpoint', () => {
+  it('applies one changed field to a stored provider that already lacks a command', async () => {
+    const stored = { id: 'example-api', name: 'Example API', type: 'api', endpoint: 'https://api.example.com/v1' };
+    const updateProvider = vi.fn().mockResolvedValue({ ...stored, enabled: false });
+    const res = await request(appWith({ getProviderById: vi.fn().mockResolvedValue(stored), updateProvider }))
+      .put('/api/providers/example-api').send({ enabled: false });
+
+    expect(res.status).toBe(200);
+    expect(updateProvider.mock.calls[0][1]).toEqual({ enabled: false });
+  });
+});
+
 describe('provider configuration invalidation', () => {
   const handleExpectedError = () => {};
   beforeEach(() => errorEvents.on('error', handleExpectedError));
