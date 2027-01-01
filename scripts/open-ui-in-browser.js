@@ -67,13 +67,9 @@ async function poll(checkFn, label, timeoutMs) {
 }
 
 async function ping(url, fetchImpl = fetch) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 1500);
-  const ok = await fetchImpl(url, { signal: controller.signal })
+  return fetchImpl(url, { signal: AbortSignal.timeout(1500) })
     .then(r => r.ok)
     .catch(() => false);
-  clearTimeout(timeout);
-  return ok;
 }
 
 /**
