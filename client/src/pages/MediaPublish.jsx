@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from '../lib/router/index.js';
+import { filmSourceAspect } from '../../../server/lib/film/filmFrame.js';
 import { formatDateTime, formatDurationSec } from '../lib/formatters.js';
 import { useSocketResource } from '../hooks/useSocketResource.js';
 import { getMediaRelease, listMediaReleases } from '../services/apiImageVideo.js';
@@ -12,6 +13,17 @@ import useMusicVideoPublishKit from '../components/musicVideo/stages/useMusicVid
 const DETAIL_EVENTS = ['media-publish:changed'];
 const LIST_EVENTS = [...DETAIL_EVENTS, 'video-timeline:changed', 'media:history:changed'];
 const sourceLabel = source => source.kind === 'film' ? 'Film' : 'Timeline';
+
+function renderFrameLabel(media) {
+  const { width, height } = media || {};
+  const aspect = filmSourceAspect(width, height);
+  if (!aspect) return 'Aspect ratio unknown';
+  if (aspect !== 'other') return `${aspect} · ${width} × ${height}`;
+  // Reduce uncommon sizes rather than labeling every landscape or portrait as 16:9 or 9:16.
+  let a = width, b = height;
+  while (b) [a, b] = [b, a % b];
+  return `${width / a}:${height / a} · ${width} × ${height}`;
+}
 
 function ReleaseIndex() {
   const [offset, setOffset] = useState(0);
@@ -66,7 +78,7 @@ function ReleaseEditor({ project, replaceProject }) {
           src={`/data/videos/${encodeURIComponent(source.filename)}`} />
         <div className="min-w-0 flex-1 basis-56 space-y-2 text-sm">
           <h2 className="break-words text-lg font-semibold">{project.name}</h2>
-          <p className="text-port-text-muted">{sourceLabel(source)} · {formatDurationSec(project.audioAnalysis.durationSec)} · Rendered {formatDateTime(source.renderedAt)}</p>
+          <p className="text-port-text-muted">{sourceLabel(source)} · {formatDurationSec(project.audioAnalysis.durationSec)} · {renderFrameLabel(project.renderMedia)} · Rendered {formatDateTime(source.renderedAt)}</p>
           <p className="break-all text-xs text-port-text-muted">{source.filename}</p>
           <div className="flex flex-wrap gap-4 text-port-accent">
             {!source.timelineMissing && <Link to={`/media/timeline/${encodeURIComponent(source.timelineId)}`}>Open timeline</Link>}

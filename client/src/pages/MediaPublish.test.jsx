@@ -72,6 +72,24 @@ describe('Media Publish', () => {
     expect(api.getMusicVideoPublishDrafts).toHaveBeenCalled();
   });
 
+  it.each([
+    [1080, 1080, '1:1 · 1080 × 1080'], [960, 720, '4:3 · 960 × 720'],
+    [1280, 720, '16:9 · 1280 × 720'], [1080, 1920, '9:16 · 1080 × 1920'],
+    [1000, 800, '5:4 · 1000 × 800'],
+  ])('shows the exact release frame for %s × %s alongside its duration', async (width, height, label) => {
+    api.getMediaRelease.mockResolvedValue({ ...project, renderMedia: { width, height, durationSec: 90 }, treatment: { brief: { aspectRatio: '16:9' } } });
+    open('/media/publish/mp-final');
+    const metadata = await screen.findByText((_, element) => element?.tagName === 'P' && element.textContent.includes(label));
+    expect(metadata).toHaveTextContent('1:30');
+    expect(metadata).toHaveTextContent('Rendered');
+  });
+
+  it('identifies missing render dimensions rather than guessing an aspect from the project', async () => {
+    api.getMediaRelease.mockResolvedValue({ ...project, treatment: { brief: { aspectRatio: '16:9' } } });
+    open('/media/publish/mp-final');
+    expect(await screen.findByText(/Aspect ratio unknown/)).toBeVisible();
+  });
+
   it('jumps to a finished destination and opens its copy beside its posting controls', async () => {
     api.getMediaRelease.mockResolvedValue({ ...project, publishKit: {
       ...project.publishKit, builtAt: '2026-01-01', posts: { youtube: { url: 'https://example.org/video' } }, copy: { youtube: { title: 'Saved title' } },
