@@ -1,5 +1,6 @@
 /** PM2-owned private runtime: revalidate local authority before every child launch, including restart and resurrection. */
 import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { spawn } from '../lib/childProcess.js';
 import { terminateWithEscalation, waitForGroupExit, confirmWindowsProcessTreeExit } from '../lib/bufferedSpawn.js';
 import { acquirePrivateLaunchGate } from '../lib/privateLaunchState.js';
@@ -7,7 +8,6 @@ import { inspectOwnedPrivateListeners } from '../lib/privateListener.js';
 import { resolvePrivateAppRuntime } from '../services/appOnboarding.js';
 import { isDirectlyInvoked } from '../../scripts/lib/directInvocation.js';
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const START_TIMEOUT_MS = 15000;
 
 /** Attach termination before any async inspection; a disable racing startup
