@@ -12,8 +12,14 @@ import {
 } from '../../lib/universeBuilderShared';
 import EntryCard from '../universe/EntryCard';
 import EntryThumbSlot from '../universe/EntryThumbSlot';
+import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import useLockedEntryList from './useLockedEntryList.js';
-import { BulkLockButton, EntryRowActions, LockedEntryForm } from './LockedEntryPrimitives.jsx';
+import {
+  BulkLockButton,
+  EntryRemoveConfirmRow,
+  EntryRowActions,
+  LockedEntryForm,
+} from './LockedEntryPrimitives.jsx';
 
 const VARIATION_PROMPT_LIMIT = 2000;
 
@@ -46,14 +52,17 @@ export function CategoryEditor({
   const {
     adding, setAdding, newLabel, setNewLabel, newPrompt, setNewPrompt,
     editIdx, editLabel, setEditLabel, editPrompt, setEditPrompt,
-    allLocked,
-    addEntry: addVariation, cancelAdd, removeAt, toggleLockAt,
-    setAllLocked, startEdit, saveEdit, cancelEdit,
+    confirmRemoveIdx, lockedCount, allLocked,
+    addEntry: addVariation, cancelAdd, removeAt, confirmRemove, cancelRemove,
+    toggleLockAt, setAllLocked, startEdit, saveEdit, cancelEdit,
   } = useLockedEntryList({
     entries: variations,
     onChange,
     promptLimit: VARIATION_PROMPT_LIMIT,
+    resetKey: category,
   });
+  const [confirmRemoveCategoryKey, setConfirmRemoveCategoryKey] = useState(null);
+  const confirmRemoveCategory = confirmRemoveCategoryKey !== null && confirmRemoveCategoryKey === category;
   const [genOpen, setGenOpen] = useState(false);
   const [genCustom, setGenCustom] = useState('');
   const [generating, setGenerating] = useState(false);
@@ -67,6 +76,13 @@ export function CategoryEditor({
   const genTriggerRef = useRef(null);
   const pickerTriggerRef = useRef(null);
   const assignTriggerRef = useRef(null);
+  const removeCategoryBtnRef = useRef(null);
+
+  useEffect(() => {
+    if (confirmRemoveCategoryKey !== null && confirmRemoveCategoryKey !== category) {
+      setConfirmRemoveCategoryKey(null);
+    }
+  }, [category, confirmRemoveCategoryKey]);
 
   useDismissablePopover(genOpen, () => setGenOpen(false), { triggerRef: genTriggerRef, ref: genWrapRef });
   useDismissablePopover(pickerIdx !== null, () => setPickerIdx(null), { triggerRef: pickerTriggerRef, ref: pickerWrapRef });
@@ -97,11 +113,19 @@ export function CategoryEditor({
     }
   };
 
+  const categoryLabel = humanizeCategory(category);
+  const variationCountLabel = variations.length === 1 ? '1 variation' : `${variations.length} variations`;
+  const categoryRemoveDescription = variations.length === 0
+    ? 'This category has 0 variations.'
+    : lockedCount > 0
+      ? `${variationCountLabel} (${lockedCount} locked) will be removed.`
+      : `${variationCountLabel} will be removed.`;
+
   return (
     <div className="bg-port-card border border-port-border rounded p-3">
       <div className="flex items-center justify-between mb-2">
         <h3 className="text-sm font-semibold text-white capitalize">
-          {humanizeCategory(category)}
+          {categoryLabel}
           <span className="ml-2 text-xs text-gray-500">{variations.length}</span>
         </h3>
         <div className="flex items-center gap-2">
@@ -220,23 +244,57 @@ export function CategoryEditor({
               actionLabel="Expand / Generate"
             />
           )}
-          {canRemove && (
-            <button
-              onClick={onRemove}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-error rounded"
-              title="Remove category" aria-label="Remove category"
-            >
-              <Trash2 size={14} />
-            </button>
-          )}
           <button
+            type="button"
             onClick={() => setAdding((v) => !v)}
-            className="port-btn port-btn-tint text-xs px-2 py-1 rounded flex items-center gap-1 min-h-[40px] sm:min-h-0"
+            className="port-btn port-btn-tint text-xs px-2 py-1 rounded flex items-center gap-1 min-h-[44px] pointer-fine:sm:min-h-0"
           >
             <Plus size={12} /> Add
           </button>
+          {canRemove && (
+            <>
+              <span aria-hidden="true" className="h-5 w-px bg-port-border mx-0.5" />
+              <button
+                ref={removeCategoryBtnRef}
+                type="button"
+                onClick={() => {
+                  cancelRemove();
+                  setConfirmRemoveCategoryKey(category);
+                }}
+                className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 rounded ${
+                  confirmRemoveCategory
+                    ? 'text-port-error bg-port-error/10'
+                    : 'text-port-text-muted hover:text-port-error'
+                }`}
+                title="Remove category"
+                aria-label="Remove category"
+                aria-expanded={confirmRemoveCategory}
+              >
+                <Trash2 size={14} />
+              </button>
+            </>
+          )}
         </div>
       </div>
+      {canRemove && confirmRemoveCategory && (
+        <InlineConfirmRow
+          className="mb-2"
+          tone="error"
+          autoFocus
+          dismissOnEscape
+          returnFocusRef={removeCategoryBtnRef}
+          question={`Remove category "${categoryLabel}"?`}
+          description={categoryRemoveDescription}
+          confirmText="Remove category"
+          onConfirm={() => {
+            const confirmedCategory = confirmRemoveCategoryKey;
+            setConfirmRemoveCategoryKey(null);
+            if (confirmedCategory !== category) return;
+            onRemove?.();
+          }}
+          onCancel={() => setConfirmRemoveCategoryKey(null)}
+        />
+      )}
       {adding && (
         <LockedEntryForm
           variant="add"
@@ -271,9 +329,18 @@ export function CategoryEditor({
               setEditPrompt={setEditPrompt}
               saveEdit={saveEdit}
               cancelEdit={cancelEdit}
-              startEdit={() => startEdit(idx, v)}
+              startEdit={() => {
+                setConfirmRemoveCategoryKey(null);
+                startEdit(idx, v);
+              }}
               toggleLock={() => toggleLockAt(idx)}
-              remove={() => removeAt(idx)}
+              remove={() => {
+                setConfirmRemoveCategoryKey(null);
+                removeAt(idx);
+              }}
+              confirmingRemove={confirmRemoveIdx === idx}
+              confirmRemove={confirmRemove}
+              cancelRemove={cancelRemove}
               onPromote={onPromote}
               canPromote={canPromote}
               requiresTargetKind={requiresTargetKind}
@@ -303,6 +370,7 @@ function VariationCard({
   variation: v, idx, editMode,
   editLabel, editPrompt, setEditLabel, setEditPrompt,
   saveEdit, cancelEdit, startEdit, toggleLock, remove,
+  confirmingRemove = false, confirmRemove = null, cancelRemove = null,
   onPromote, canPromote, requiresTargetKind, promotingIdx,
   pickerIdx, setPickerIdx, pickerWrapRef, pickerTriggerRef, runPromote,
   onRenderVariation, canRender,
@@ -310,6 +378,7 @@ function VariationCard({
   inFlightJobId = null, onJobCompleted = null, onJobFailed = null,
 }) {
   const locked = !!v.locked;
+  const removeBtnRef = useRef(null);
   // Hooks MUST run unconditionally and in stable order — calling them after
   // the editMode early-return below would change the hook count between
   // display ↔ edit toggles and crash React with "Rendered more hooks than
@@ -455,11 +524,23 @@ function VariationCard({
       renderButtonLabel="Generate image"
       itemLabel="variation"
       locked={locked}
+      imageRefs={renders}
+      confirmingRemove={confirmingRemove}
+      removeButtonRef={removeBtnRef}
       onToggleLock={toggleLock}
       onStartEdit={startEdit}
       onRemove={remove}
     />
   );
+  const footer = confirmingRemove ? (
+    <EntryRemoveConfirmRow
+      entry={v}
+      itemLabel="variation"
+      returnFocusRef={removeBtnRef}
+      onConfirm={confirmRemove}
+      onCancel={cancelRemove}
+    />
+  ) : null;
 
-  return <EntryCard locked={locked} thumbnail={thumbnail} title={title} body={body} actions={actions} />;
+  return <EntryCard locked={locked} thumbnail={thumbnail} title={title} body={body} actions={actions} footer={footer} />;
 }
