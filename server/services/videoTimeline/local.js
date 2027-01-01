@@ -1021,11 +1021,14 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false, 
             if (managed) {
               const { probeVideoStreamInfo } = await import('../../lib/ffmpeg.js');
               const video = await probeVideoStreamInfo(outputPath);
+              // A film edit made during the encode cannot reach the resolved timeline, so only the
+              // output and its source files are checked here. Currency decides retirement below.
               if (video.width !== canonW || video.height !== canonH || !video.frameCount
                 || Math.abs(video.frameCount - frameBounds.at(-1)) > 1 || !video.fps || Math.abs(video.fps - fps) > 0.01
                 || !await hasAudioStream(outputPath)
-                || !await isStillCurrent(project, inputStamp, timeline)) {
-                throw new Error('The Film changed or its output could not be verified. The previous MP4 is still available.');
+                || inputStamp !== await filmInputStamp(timeline)) {
+                const earlier = latestTimelineRenders(await loadHistory()).has(projectId);
+                throw new Error(`The new MP4 could not be verified.${earlier ? ' The previous MP4 is still available.' : ''}`);
               }
             }
             const thumb = await generateThumbnail(outputPath, jobId, { atSec: posterSec });
@@ -1064,7 +1067,11 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false, 
           onWait: () => console.log(`⏸️ Timeline render [${jobId.slice(0, 8)}] waiting for the backup to finish before saving`),
         });
         if (managed) await queueProjectWrite(async () => {
-          if (!await isStillCurrent(project, inputStamp, timeline)) return;
+          // An MP4 of an earlier edit never moves another export to Trash.
+          if (!await isStillCurrent(project, inputStamp, timeline)) {
+            notes.push('The film changed while this rendered. This MP4 shows the earlier edit.');
+            return;
+          }
           const { retireRenders } = await import('./renderStorage.js');
           await retireRenders(await getProject(project.id), { replacementId: jobId });
         }).catch(error => {
