@@ -14,7 +14,7 @@ import { enforceCodeAnimationProvider } from './providerPolicy.js';
 const promptSchema = z.string().trim().min(1).max(8000);
 const modeSchema = z.string().trim().min(1).max(64).default('local');
 
-export const CODE_ANIMATION_CREATIVE_TOOLS = Object.freeze([
+const CODE_ANIMATION_CREATIVE_TOOLS = Object.freeze([
   Object.freeze({
     name: 'music_create',
     description: 'Queue a song on a music engine (ACE-Step, MusicGen, AudioLDM, Gemini on your Google account). Suno is music_import_suno.',

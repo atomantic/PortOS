@@ -21,10 +21,10 @@ import { assertInsideWithoutSymlinks, blenderWorkspaceDir, resolveBlenderSourceF
 import { codeAnimationFilmOwner, createFilmProject } from './films.js';
 import { deleteProjectRecord } from './projectStore.js';
 
-export const SHOWCASE_FPS = 24;
-export const SHOWCASE_MAX_CLOSEUPS = 6;
+const SHOWCASE_FPS = 24;
+const SHOWCASE_MAX_CLOSEUPS = 6;
 // Natural seconds per kind of shot; mirrored by kit/plan.py DEFAULT_TIMINGS, which reads them from showcase.json.
-export const SHOWCASE_TIMINGS = Object.freeze({ turn: 8, assembly: 6, control: 2.5, closeup: 3, reference: 4 });
+const SHOWCASE_TIMINGS = Object.freeze({ turn: 8, assembly: 6, control: 2.5, closeup: 3, reference: 4 });
 const SHEET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 const round = (value) => Number(value.toFixed(6));
 

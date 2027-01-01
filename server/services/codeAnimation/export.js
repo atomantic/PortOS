@@ -28,10 +28,10 @@ import { CODE_ANIMATION_SONG_GLOBAL } from './prompt.js';
 import { importsThree, injectThreeImportMap, threeStagedFiles } from './threeVendor.js';
 
 // The frames the composition renderer accepts (htmlCompositionContractSchema).
-export const EXPORT_FRAME_SIZES = Object.freeze(['1920x1080', '1080x1920', '1080x1080', '1280x720']);
+const EXPORT_FRAME_SIZES = Object.freeze(['1920x1080', '1080x1920', '1080x1080', '1280x720']);
 // The composition renderer's duration cap; longer films export their first 120s.
-export const EXPORT_MAX_DURATION_SEC = 120;
-export const EXPORT_DIRECTORY_ROOT = 'code-animation-exports';
+const EXPORT_MAX_DURATION_SEC = 120;
+const EXPORT_DIRECTORY_ROOT = 'code-animation-exports';
 // A staged export older than this has long since been snapshotted by its render.
 const STALE_STAGING_MS = 24 * 60 * 60 * 1000;
 // Upper bound on waiting for a visible page's paint; only stops a wedged page hanging a seek.
