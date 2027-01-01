@@ -4617,3 +4617,347 @@ describe('multi-drill per-item session grouping', () => {
     expect(written.mastery.elements.H.recent).toEqual([1, 1, 1, 1, 0]);
   });
 });
+
+describe('studiedWhileDueAt enforcement across session settlement', () => {
+  const now = new Date('2026-08-01T00:00:00.000Z');
+  const attestedAt = '2026-06-01T00:00:00.000Z';
+  const spotCheckDueAt = '2026-07-01T00:00:00.000Z';
+  const studiedWhileDueAt = '2026-07-31T23:55:00.000Z';
+
+  const makeCompromisedPoem = (status = 'attested') => ({
+    id: 'compromised-poem',
+    title: 'Compromised Poem',
+    type: 'poem',
+    builtin: false,
+    content: {
+      lines: [{ text: 'First line' }, { text: 'Second line' }, { text: 'Third line' }],
+      chunks: [
+        { id: 'verse-1', label: 'Verse 1', lineRange: [0, 1] },
+        { id: 'verse-2', label: 'Verse 2', lineRange: [2, 2] },
+      ],
+    },
+    mastery: {
+      overallPct: 100,
+      chunks: {
+        'verse-1': {
+          correct: 3,
+          attempts: 3,
+          recent: [1, 1, 1],
+          lastPracticed: attestedAt,
+          masteredAt: attestedAt,
+          masterySource: status === 'attested' ? 'attested' : 'verified',
+        },
+        'verse-2': {
+          correct: 3,
+          attempts: 3,
+          recent: [1, 1, 1],
+          lastPracticed: attestedAt,
+          masteredAt: attestedAt,
+          masterySource: status === 'attested' ? 'attested' : 'verified',
+        },
+      },
+      elements: {},
+      retention: {
+        status,
+        ...(status === 'attested' ? { attestedAt } : { masteredAt: attestedAt }),
+        spotCheckAt: spotCheckDueAt,
+        spotCheckCompletedAt: null,
+        lapsedAt: null,
+        studiedWhileDueAt,
+      },
+    },
+    schedule: { ease: 2.5, intervalDays: 30, nextReview: spotCheckDueAt, lastReviewed: attestedAt },
+  });
+
+  const makeCompromisedElementsSong = () => ({
+    ...ELEMENTS_SONG,
+    mastery: {
+      overallPct: 100,
+      chunks: {
+        'verse-1': {
+          correct: 3,
+          attempts: 3,
+          recent: [1, 1, 1],
+          lastPracticed: attestedAt,
+          masteredAt: attestedAt,
+          masterySource: 'verified',
+        },
+      },
+      elements: {
+        H: {
+          correct: 3,
+          attempts: 3,
+          recent: [1, 1, 1],
+          lastPracticed: attestedAt,
+          masteredAt: attestedAt,
+          masterySource: 'verified',
+        },
+        He: {
+          correct: 3,
+          attempts: 3,
+          recent: [1, 1, 1],
+          lastPracticed: attestedAt,
+          masteredAt: attestedAt,
+          masterySource: 'verified',
+        },
+      },
+      retention: {
+        status: 'mastered',
+        masteredAt: attestedAt,
+        spotCheckAt: spotCheckDueAt,
+        spotCheckCompletedAt: null,
+        lapsedAt: null,
+        studiedWhileDueAt,
+      },
+    },
+    schedule: { ease: 2.5, intervalDays: 30, nextReview: spotCheckDueAt, lastReviewed: attestedAt },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('applySessionToMemoryItems lapses a full compromised spot check, records 0% recall, resets schedule, and zeroes chunk/element mastery credit', async () => {
+    readJSONFile.mockResolvedValueOnce({ items: [makeCompromisedPoem('attested'), makeCompromisedElementsSong()] });
+
+    const res = await applySessionToMemoryItems([
+      {
+        type: 'memory-sequence',
+        memoryItemId: 'compromised-poem',
+        questions: [
+          { chunkId: 'verse-1', expected: 'First line', answered: 'First line', correct: true, wordCredit: 1 },
+          { chunkId: 'verse-1', expected: 'Second line', answered: 'Second line', correct: true, wordCredit: 0.9 },
+          { chunkId: 'verse-2', expected: 'Third line', answered: 'Third line', correct: true },
+        ],
+      },
+      {
+        type: 'memory-element-flash',
+        memoryItemId: 'elements-song',
+        questions: [
+          { element: 'H', correct: true },
+          { chunkId: 'verse-1', elements: ['H', 'He'], expected: 'Hydrogen Helium', answered: 'Hydrogen Helium', correct: true },
+        ],
+      },
+    ], now);
+
+    expect(res).toEqual({ updated: 2 });
+    expect(readJSONFile).toHaveBeenCalledTimes(1);
+    expect(atomicWrite).toHaveBeenCalledTimes(1);
+
+    const writtenItems = atomicWrite.mock.calls[0][1].items;
+    const poem = writtenItems.find(i => i.id === 'compromised-poem');
+    expect(poem.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 0, total: 3 }]);
+    expect(summarizeDelayedRecall([poem], now)).toEqual({ reviews: 1, recallPct: 0 });
+    expect(poem.mastery.retention).toEqual({
+      status: 'lapsed',
+      masteredAt: null,
+      spotCheckAt: null,
+      spotCheckCompletedAt: null,
+      lapsedAt: now.toISOString(),
+    });
+    expect(poem.schedule).toEqual({
+      ease: 2.5,
+      intervalDays: 0,
+      nextReview: now.toISOString(),
+      lastReviewed: null,
+    });
+    expect(poem.mastery.chunks['verse-1']).toMatchObject({
+      correct: 3,
+      attempts: 5,
+      recent: [0, 0],
+      lastPracticed: now.toISOString(),
+    });
+    expect(poem.mastery.chunks['verse-1'].masteredAt).toBeUndefined();
+    expect(poem.mastery.chunks['verse-1'].masterySource).toBeUndefined();
+    expect(poem.mastery.chunks['verse-2']).toMatchObject({
+      correct: 3,
+      attempts: 4,
+      recent: [0],
+      lastPracticed: now.toISOString(),
+    });
+    expect(poem.mastery.chunks['verse-2'].masteredAt).toBeUndefined();
+    expect(poem.mastery.chunks['verse-2'].masterySource).toBeUndefined();
+    expect(poem.mastery.overallPct).toBe(0);
+    expect(isMemoryItemDue(poem, now)).toBe(true);
+
+    const song = writtenItems.find(i => i.id === 'elements-song');
+    expect(song.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 0, total: 2 }]);
+    expect(song.mastery.retention).toEqual({
+      status: 'lapsed',
+      masteredAt: null,
+      spotCheckAt: null,
+      spotCheckCompletedAt: null,
+      lapsedAt: now.toISOString(),
+    });
+    expect(song.schedule.intervalDays).toBe(0);
+    expect(song.schedule.nextReview).toBe(now.toISOString());
+    expect(song.mastery.elements.H).toMatchObject({
+      correct: 3,
+      attempts: 5,
+      recent: [0, 0],
+      lastPracticed: now.toISOString(),
+    });
+    expect(song.mastery.elements.H.masteredAt).toBeUndefined();
+    expect(song.mastery.elements.H.masterySource).toBeUndefined();
+    expect(song.mastery.elements.He).toMatchObject({
+      correct: 3,
+      attempts: 4,
+      recent: [0],
+      lastPracticed: now.toISOString(),
+    });
+    expect(song.mastery.elements.He.masteredAt).toBeUndefined();
+    expect(song.mastery.elements.He.masterySource).toBeUndefined();
+    expect(song.mastery.chunks['verse-1']).toMatchObject({
+      correct: 3,
+      attempts: 4,
+      recent: [1, 1, 1, 0],
+      lastPracticed: now.toISOString(),
+    });
+    expect(song.mastery.overallPct).toBe(0);
+  });
+
+  it('applySessionToMemoryItems keeps a partial early-finish compromised spot check due, preserves studiedWhileDueAt, and records 0-credit seen attempts', async () => {
+    readJSONFile.mockResolvedValueOnce({ items: [makeCompromisedPoem('mastered')] });
+
+    const res = await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'compromised-poem',
+      questions: [
+        { chunkId: 'verse-1', expected: 'First line', answered: 'First line', correct: true, wordCredit: 1 },
+        { chunkId: 'verse-2', expected: 'Third line', answered: null, correct: false, unseen: true },
+      ],
+    }], now);
+
+    expect(res).toEqual({ updated: 1 });
+    const poem = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'compromised-poem');
+    expect(poem.mastery.retention).toEqual({
+      status: 'mastered',
+      masteredAt: attestedAt,
+      spotCheckAt: spotCheckDueAt,
+      spotCheckCompletedAt: null,
+      lapsedAt: null,
+      studiedWhileDueAt,
+    });
+    expect(poem.schedule).toEqual({
+      ease: 2.5,
+      intervalDays: 30,
+      nextReview: spotCheckDueAt,
+      lastReviewed: attestedAt,
+    });
+    expect(poem.mastery.recallChecks).toBeUndefined();
+    expect(isMemorySpotCheckDue(poem, now)).toBe(true);
+    // Seen chunk gets a 0-credit attempt; unseen chunk stays untouched.
+    expect(poem.mastery.chunks['verse-1']).toMatchObject({
+      correct: 3,
+      attempts: 4,
+      recent: [1, 1, 1, 0],
+      lastPracticed: now.toISOString(),
+      masteredAt: attestedAt,
+      masterySource: 'verified',
+    });
+    expect(poem.mastery.chunks['verse-2']).toEqual({
+      correct: 3,
+      attempts: 3,
+      recent: [1, 1, 1],
+      lastPracticed: attestedAt,
+      masteredAt: attestedAt,
+      masterySource: 'verified',
+    });
+  });
+
+  it('advanceScheduleFromSession fails a due spot check and resets schedule when studiedWhileDueAt is set', async () => {
+    readJSONFile.mockResolvedValueOnce({ items: [makeCompromisedPoem('mastered')] });
+
+    const schedule = await advanceScheduleFromSession('compromised-poem', 1, now);
+
+    expect(schedule).toEqual({
+      ease: 2.5,
+      intervalDays: 0,
+      nextReview: now.toISOString(),
+      lastReviewed: null,
+    });
+    const poem = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'compromised-poem');
+    expect(poem.mastery.retention).toEqual({
+      status: 'lapsed',
+      masteredAt: null,
+      spotCheckAt: null,
+      spotCheckCompletedAt: null,
+      lapsedAt: now.toISOString(),
+    });
+    expect(poem.mastery.chunks['verse-1'].masteredAt).toBeUndefined();
+    expect(poem.mastery.chunks['verse-1'].masterySource).toBeUndefined();
+    expect(poem.mastery.chunks['verse-2'].masteredAt).toBeUndefined();
+    expect(poem.mastery.chunks['verse-2'].masterySource).toBeUndefined();
+  });
+
+  it('mergeMasteryFromSession lapses a full compromised spot check with 0-credit mastery and preserves due state on partial early finish', async () => {
+    // Full compromised spot check
+    readJSONFile.mockResolvedValueOnce({ items: [makeCompromisedPoem('attested')] });
+
+    const fullMastery = await mergeMasteryFromSession('compromised-poem', [
+      { chunkId: 'verse-1', expected: 'First line', answered: 'First line', correct: true, wordCredit: 1 },
+      { chunkId: 'verse-1', expected: 'Second line', answered: 'Second line', correct: true },
+      { chunkId: 'verse-2', expected: 'Third line', answered: 'Third line', correct: true },
+    ], now);
+
+    expect(fullMastery.retention).toEqual({
+      status: 'lapsed',
+      masteredAt: null,
+      spotCheckAt: null,
+      spotCheckCompletedAt: null,
+      lapsedAt: now.toISOString(),
+    });
+    expect(fullMastery.chunks['verse-1']).toMatchObject({
+      correct: 3,
+      attempts: 5,
+      recent: [0, 0],
+      lastPracticed: now.toISOString(),
+    });
+    expect(fullMastery.chunks['verse-1'].masteredAt).toBeUndefined();
+    expect(fullMastery.chunks['verse-1'].masterySource).toBeUndefined();
+    expect(fullMastery.chunks['verse-2']).toMatchObject({
+      correct: 3,
+      attempts: 4,
+      recent: [0],
+      lastPracticed: now.toISOString(),
+    });
+    expect(fullMastery.overallPct).toBe(0);
+    const writtenFull = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'compromised-poem');
+    expect(writtenFull.schedule).toEqual({
+      ease: 2.5,
+      intervalDays: 0,
+      nextReview: now.toISOString(),
+      lastReviewed: null,
+    });
+
+    // Partial early-finish compromised spot check
+    vi.clearAllMocks();
+    readJSONFile.mockResolvedValueOnce({ items: [makeCompromisedPoem('mastered')] });
+
+    const partialMastery = await mergeMasteryFromSession('compromised-poem', [
+      { chunkId: 'verse-1', expected: 'First line', answered: 'First line', correct: true, wordCredit: 0.95 },
+      { chunkId: 'verse-2', expected: 'Third line', answered: null, correct: false, unseen: true },
+    ], now);
+
+    expect(partialMastery.retention).toEqual({
+      status: 'mastered',
+      masteredAt: attestedAt,
+      spotCheckAt: spotCheckDueAt,
+      spotCheckCompletedAt: null,
+      lapsedAt: null,
+      studiedWhileDueAt,
+    });
+    expect(partialMastery.chunks['verse-1']).toMatchObject({
+      correct: 3,
+      attempts: 4,
+      recent: [1, 1, 1, 0],
+      lastPracticed: now.toISOString(),
+      masteredAt: attestedAt,
+      masterySource: 'verified',
+    });
+    expect(partialMastery.chunks['verse-2'].attempts).toBe(3);
+    const writtenPartial = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'compromised-poem');
+    expect(writtenPartial.schedule.intervalDays).toBe(30);
+    expect(isMemorySpotCheckDue(writtenPartial, now)).toBe(true);
+  });
+});
