@@ -44,6 +44,7 @@ vi.mock('../../../services/apiTrackMidi.js', async (importOriginal) => ({
 vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getTrack: vi.fn(),
+  listTrackSummaries: vi.fn(async () => []),
   listMusicLibrary: vi.fn(async () => ({ tracks: [] })),
   trackAudioUrl: (name) => `/data/music/${name}`,
   createTrack: vi.fn(),

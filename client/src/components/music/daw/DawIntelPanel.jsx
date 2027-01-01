@@ -7,16 +7,14 @@
  */
 
 import { useEffect, useState } from 'react';
-import { useNavigate } from '../../../lib/router/index.js';
-import { Film, Loader2, X } from '../../icons';
+import { Loader2, X } from '../../icons';
 import MidiGatedModal from '../../install/MidiGatedModal.jsx';
 import MidiInstallModal from '../../install/MidiInstallModal.jsx';
-import toast from '../../ui/Toast';
 import JobProgress from '../../ui/JobProgress';
 import ListLoadError from '../../ui/ListLoadError';
 import { MUSCRIPTOR_MODELS } from '../../../lib/muscriptorModels.js';
-import { createMusicVideoFromTrack } from '../../../services/apiMusicVideoProjects.js';
 import { getTrack } from '../../../services/apiTracks.js';
+import DawCreateMusicVideoButton from './DawCreateMusicVideoButton.jsx';
 import { GHOST_BTN } from '../designerStyles';
 import { useDawIntel } from './DawIntelProvider';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
@@ -99,8 +97,6 @@ function MixReport({ report }) {
 
 // `loaded` is the panel's clip track, reused when it is also the song.
 function CreateMusicVideo({ trackId, loaded }) {
-  const navigate = useNavigate();
-  const [busy, setBusy] = useState(false);
   const [fetched, setFetched] = useState(null);
   const own = loaded?.id === trackId ? loaded : null;
   useEffect(() => {
@@ -112,26 +108,10 @@ function CreateMusicVideo({ trackId, loaded }) {
     return () => { live = false; };
   }, [trackId, own]);
   const song = own ?? (fetched?.id === trackId ? fetched : null);
-  const create = async () => {
-    setBusy(true);
-    try {
-      const { project, seeded } = await createMusicVideoFromTrack({ trackId }, { silent: true });
-      const reused = Object.entries({ analysis: seeded.analysis, 'aligned lyrics': seeded.lyricsAligned, 'vocal stem': seeded.vocalStem, MIDI: seeded.midi })
-        .filter(([, present]) => present).map(([name]) => name);
-      toast.success(reused.length ? `Music Video created with the track's ${reused.join(', ')}` : 'Music Video created');
-      navigate(`/music-video/${encodeURIComponent(project.id)}/setup`);
-    } catch (err) {
-      toast.error(err?.message || 'Could not create the Music Video');
-      setBusy(false);
-    }
-  };
   return (
     <>
       <span className="min-w-0 max-w-full truncate text-xs text-port-text-muted">Uses {song?.title || "the project's song"}</span>
-      <button type="button" className={BTN} disabled={busy} onClick={create}
-        title="Start a Music Video from this song with its cached analysis, aligned lyrics, vocal stem and MIDI already in place">
-        {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Film className="h-3 w-3" />} Create Music Video
-      </button>
+      <DawCreateMusicVideoButton trackId={trackId} className={BTN} />
     </>
   );
 }

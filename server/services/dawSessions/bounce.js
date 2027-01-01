@@ -17,7 +17,7 @@ import { planDawLaneGraph, planDawMixGraph } from '../../lib/daw/dawMixGraph.js'
 import { renderDawSynthScore } from '../../lib/songSynth/songSynthLocalRenderer.js';
 import { audioGenEvents } from '../audioGen/events.js';
 import { dawAudioInputOptions, resolveDawAudio } from './importTrack.js';
-import { buildRenderAppend, createTrack, mutateTrackRenders } from '../tracks/index.js';
+import { buildRenderAppend, createTrack, getTrack, mutateTrackRenders } from '../tracks/index.js';
 import { requireTrack } from '../tracks/requireTrack.js';
 import { resolveDawBounceLanes } from './synthScores.js';
 import { patchDawSession, prepareDawSessionsBackend } from './index.js';
@@ -70,7 +70,7 @@ async function stageReverbInputs({ impulses, scratch, bin, signal }) {
   return { args, afirOptions };
 }
 
-async function publishTrack(options, audioFilename, durationSec) {
+async function publishTrack(options, audioFilename, durationSec, songTrackId) {
   const take = { audioFilename, durationSec: Math.max(1, Math.round(durationSec)), engine: 'daw-bounce', source: 'daw-bounce' };
   let render;
   const append = (current) => {
@@ -79,7 +79,10 @@ async function publishTrack(options, audioFilename, durationSec) {
     return result.renders;
   };
   if (options.createTrackTitle) {
-    const track = await createTrack({ ...take, title: options.createTrackTitle, renders: append(null) });
+    // The new track is the same song, so it keeps the song's words and credit. Album order stays the user's choice.
+    const song = songTrackId ? await getTrack(songTrackId) : null;
+    const { artist, artistId, lyrics, prompt, concept } = song ?? {};
+    const track = await createTrack({ ...take, artist, artistId, lyrics, prompt, concept, title: options.createTrackTitle, renders: append(null) });
     return { trackId: track.id, renderId: render.id };
   }
   if (options.saveToTrackId) {
@@ -90,7 +93,7 @@ async function publishTrack(options, audioFilename, durationSec) {
   return {};
 }
 
-async function publishBounce({ scratch, outputs, options, job, jobId, sessionId, durationSec, range, lanes }) {
+async function publishBounce({ scratch, outputs, options, job, jobId, sessionId, songTrackId, durationSec, range, lanes }) {
   for (const output of outputs) await syncAudio(join(scratch, output.path));
   return withBackupAssetPublication(async () => {
     job.controller.signal.throwIfAborted();
@@ -113,7 +116,7 @@ async function publishBounce({ scratch, outputs, options, job, jobId, sessionId,
     // share the music transaction on PostgreSQL.
     if (sessionId) await prepareDawSessionsBackend();
     return withMusicMutation(async () => {
-      const trackFields = await publishTrack(options, outputs[0].audioFilename, durationSec);
+      const trackFields = await publishTrack(options, outputs[0].audioFilename, durationSec, songTrackId);
       if (sessionId) {
         const entry = { id: jobId, audioFilename: outputs[0].audioFilename, durationSec, format: options.format, scope: options.scope,
           range, laneIds: lanes.map(lane => lane.id), createdAt: new Date().toISOString(), ...trackFields,
@@ -122,7 +125,8 @@ async function publishBounce({ scratch, outputs, options, job, jobId, sessionId,
           const bounces = current.bounces ?? [];
           if (bounces.length >= 512) throw new ServerError('This session has reached its bounce history limit', { status: 409, code: 'DAW_BOUNCE_HISTORY_FULL' });
           if (bounces.some(item => item.id === jobId)) throw new ServerError('DAW bounce already exists', { status: 409, code: 'DAW_BOUNCE_CONFLICT' });
-          return { bounces: [...bounces, entry], ...(trackFields.trackId ? { trackId: trackFields.trackId } : {}) };
+          // A loop range is a fragment: it does not become the project's song.
+          return { bounces: [...bounces, entry], ...(trackFields.trackId && !options.range ? { trackId: trackFields.trackId } : {}) };
         }, { client: musicMutationClient() });
       }
       return trackFields;
@@ -221,7 +225,7 @@ async function renderBounce({ jobId, job, session, options, sessionId }) {
       loudness = await reportMasteredLoudness({ bin, outputPath: outputs[0].path, before, targetLufs, signal, run });
     }
     progress(jobId, 0.97, 'Saving audio to the music library');
-    const trackFields = await publishBounce({ scratch, outputs, options, job, jobId, sessionId, durationSec, range, lanes });
+    const trackFields = await publishBounce({ scratch, outputs, options, job, jobId, sessionId, songTrackId: session.trackId, durationSec, range, lanes });
     return {
       audioFilename: outputs[0].audioFilename, durationSec, ...trackFields,
       ...(needsMastering ? { loudness } : {}),
