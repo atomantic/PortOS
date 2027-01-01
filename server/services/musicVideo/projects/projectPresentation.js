@@ -79,14 +79,14 @@ export function presentProjectRecord(project, { film = null, songAudioChange = n
 // heal under the project store lock, loading artwork services only for projects with a pending render.
 // `catalogCheckinResolved`: the project came from getProject in this request, which already
 // resolved its catalog check-in; resolving it again only repeats every linked catalog read (#16210).
-export async function presentProjectForRead(project, { catalogCheckinResolved = false } = {}) {
+export async function presentProjectForRead(project, { catalogCheckinResolved = false, reads = null } = {}) {
   let current = await reconcileInterruptedImageRenders(project);
   if (current?.songRevision?.status === 'generating' || current?.songRevision?.retime?.status === 'running') {
     const { reconcileInterruptedSongRevision } = await import('../songRevision.js');
     current = await reconcileInterruptedSongRevision(current);
   }
   if (current?.castAndSets?.source === 'catalog' && !(catalogCheckinResolved && current.castAndSets.catalogCheckin)) {
-    current = await withCatalogCheckin(current);
+    current = await withCatalogCheckin(current, reads ? { reads } : undefined);
   }
   return presentProjectRecord(current, await readPresentationInputs(current));
 }

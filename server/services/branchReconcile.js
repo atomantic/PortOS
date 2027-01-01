@@ -21,6 +21,7 @@
  */
 
 import { isHostShuttingDown } from '../lib/hostShutdown.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { getBranches, getDefaultBranch } from './git/status.js';
 import { hasBranchMergeEvidence } from './git/branchEvidence.js';
 import { deleteMergedRemoteBranches } from './git/cleanup.js';
@@ -104,6 +105,10 @@ export { readBranchUnshipped };
 
 // Bound the gh query (single-user repos never realistically truncate at 200).
 const PR_LIST_LIMIT = 200;
+
+// Cap concurrent per-branch / per-orphan git and forge probes so interactive
+// refreshes stay fast without overloading subprocesses during multi-app sweeps.
+const BRANCH_INSPECTION_CONCURRENCY = 5;
 
 /** A no-PR claim closed as not planned should not consume another coordinator.
  * GitHub's typed state is evidence to stand down, never authority to delete.
@@ -299,14 +304,22 @@ export async function gatherDivergence(repoPath, branch, defaultBranch, dirtyPat
   const mergeBase = (base?.stdout || '').trim();
   if (!mergeBase || mergeBase === defaultBranch) return { behind, ahead, collisionPaths: [] };
 
-  let defaultSet = observed.defaultChanges?.get(mergeBase);
-  if (!defaultSet) {
-    const diff = await execGit(['diff', '--name-only', mergeBase, defaultBranch], repoPath, { ignoreExitCode: true }).catch(() => null);
-    if (!diff || diff.exitCode !== 0) return { behind, ahead, collisionPaths: [] };
-    defaultSet = new Set(gitLines(diff.stdout));
-    observed.defaultChanges?.set(mergeBase, defaultSet);
+  let defaultSetPromise = observed.defaultChanges?.get(mergeBase);
+  if (!defaultSetPromise) {
+    const pending = execGit(['diff', '--name-only', mergeBase, defaultBranch], repoPath, { ignoreExitCode: true })
+      .then((diff) => (diff && diff.exitCode === 0 ? new Set(gitLines(diff.stdout)) : null))
+      .catch(() => null)
+      .then((result) => {
+        if (!result && observed.defaultChanges?.get(mergeBase) === pending) {
+          observed.defaultChanges.delete(mergeBase);
+        }
+        return result;
+      });
+    defaultSetPromise = pending;
+    observed.defaultChanges?.set(mergeBase, pending);
   }
-  if (!defaultSet.size) return { behind, ahead, collisionPaths: [] };
+  const defaultSet = await defaultSetPromise;
+  if (!defaultSet || !defaultSet.size) return { behind, ahead, collisionPaths: [] };
 
   const branchChanged = await execGit(['diff', '--name-only', mergeBase, branch], repoPath, { ignoreExitCode: true }).catch(() => null);
   const touched = new Set([...gitLines(branchChanged?.stdout), ...dirtyPaths]);
@@ -395,8 +408,16 @@ export async function reapOrphanedRemotes(repoPath, defaultBranch, { reap = fals
   const reaped = [];
   const reported = [];
   const candidates = [];
-  for (const { branch, sha } of orphans) {
-    const hasMergeEvidence = await hasBranchMergeEvidence(repoPath, sha, defaultBranch).catch(() => false);
+  const observedTips = new Map();
+  const verdicts = await mapWithConcurrency(
+    orphans,
+    BRANCH_INSPECTION_CONCURRENCY,
+    async ({ branch, sha }) => ({
+      branch,
+      hasMergeEvidence: await hasBranchMergeEvidence(repoPath, sha, defaultBranch, observedTips).catch(() => false),
+    }),
+  );
+  for (const { branch, hasMergeEvidence } of verdicts) {
     if (!hasMergeEvidence) {
       reported.push({ branch, reason: 'unmerged-remote-only' });
       continue;
@@ -501,8 +522,7 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
 
   const defaultTip = tips.get(defaultBranch);
   const defaultChanges = new Map();
-  const inputs = [];
-  for (const b of candidates) {
+  return mapWithConcurrency(candidates, BRANCH_INSPECTION_CONCURRENCY, async (b) => {
     // Enumeration captured the commit paired with this name. Retirement reads
     // the local ref and holder again under its mutation guards.
     const tip = b.tip ?? null;
@@ -513,20 +533,24 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
     // Ownership asks whether the lock still stands for somebody. Removal asks
     // whether Git has one, so the row keeps `worktreeLocked` as listed.
     const lockHeld = Boolean(wt?.lockHeld);
-    const worktreeAge = worktreePath ? await worktreeAgeMs(worktreePath) : null;
-    const observedPaths = worktreePath ? await worktreeDirtyPaths(worktreePath) : [];
+    // Run independent worktree and merge-evidence probes together; getBranches'
+    // `merged` is ancestor-based (misses squash/rebase), so short-circuit when
+    // the cheap check already proved it merged.
+    const [worktreeAge, observedPaths, hasMergeEvidence] = await Promise.all([
+      worktreePath ? worktreeAgeMs(worktreePath) : null,
+      worktreePath ? worktreeDirtyPaths(worktreePath) : [],
+      b.merged ? true : hasBranchMergeEvidence(repoPath, b.name, defaultBranch, tips),
+    ]);
     const worktreeStatusUnavailable = observedPaths === null;
     const dirtyPaths = observedPaths || [];
     const worktreeDirty = dirtyPaths.length > 0;
-    const divergence = tip && defaultTip
-      ? await gatherDivergence(repoPath, tip, defaultTip, dirtyPaths, { counts: counts.get(b.name), defaultChanges })
-      : await gatherDivergence(repoPath, b.name, defaultBranch, dirtyPaths);
-    // getBranches' `merged` is ancestor-based (misses squash/rebase); confirm
-    // the harder cases via hasBranchMergeEvidence (covers squash + rebase). Short
-    // -circuit when the cheap check already proved it merged.
-    const hasMergeEvidence = b.merged || await hasBranchMergeEvidence(repoPath, b.name, defaultBranch, tips);
     const claimOwnerReason = resolveClaimOwnerReason({ branch: b.name, path: worktreePath, claimOwners, sourceWorkspace: repoPath });
-    const completionHold = await readBranchCompletionHoldDetail({ repoPath, branch: b.name, prUrl: prsByHead.get(b.name)?.url, tip, policyIndex, retirement: hasMergeEvidence });
+    const [divergence, completionHold] = await Promise.all([
+      tip && defaultTip
+        ? gatherDivergence(repoPath, tip, defaultTip, dirtyPaths, { counts: counts.get(b.name), defaultChanges })
+        : gatherDivergence(repoPath, b.name, defaultBranch, dirtyPaths),
+      readBranchCompletionHoldDetail({ repoPath, branch: b.name, prUrl: prsByHead.get(b.name)?.url, tip, policyIndex, retirement: hasMergeEvidence }),
+    ]);
     const completionPolicyReason = completionHold.reason;
     // The scan and the coordinator's recheck (cosClaimOwnership) must agree on
     // which review branches are unshipped, so both ask the same forge question.
@@ -540,7 +564,7 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
       && !completionReviewUnshipped && !liveOwnerReason && !worktreeLocked && !worktreeStatusUnavailable
       && !prsByHead.has(b.name) && !prStateUnavailable
       ? await readClosedClaimReplacement(repoPath, b.name, { origin, forgeExec, forgeAccount, defaultBranch }) : null;
-    inputs.push({
+    return {
       branch: b.name,
       ...(closedClaimReplacement && { closedClaimReplacement }),
       tip,
@@ -601,9 +625,8 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
       abandonedClaimWorktree: isAbandonedClaimWorktree({ path: worktreePath, locked: lockHeld, worktreeDirty, activeAgentIds }),
       openPr: prsByHead.get(b.name) || null,
       prStateUnavailable
-    });
-  }
-  return inputs;
+    };
+  });
 }
 
 /**

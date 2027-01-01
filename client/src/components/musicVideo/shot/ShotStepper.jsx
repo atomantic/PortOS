@@ -5,9 +5,9 @@ import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import { isPreMusicShot } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 
 // Back within this far into a shot goes to the shot before it; further in, to its own start.
-const RESTART_SEC = 1;
+export const RESTART_SEC = 1;
 // A seek lands a hair off the start it aimed at; this much counts as being on it.
-const ON_START_SEC = 0.05;
+export const ON_START_SEC = 0.05;
 
 // The film's frame rate: a shot shows from the first whole frame at or after its start.
 const FPS = 24;
@@ -53,6 +53,15 @@ function findShotIndex(shots, t, precise = false) {
   return current;
 }
 
+function shotStepsFromShot(shots, activeShotId, canRestart) {
+  const current = shots.findIndex((scene) => scene.sceneId === activeShotId);
+  const back = current < 0
+    ? null
+    : shotStartFrameSec(canRestart || current === 0 ? shots[current].startSec : shots[current - 1].startSec);
+  const next = current + 1 < shots.length ? shotStartFrameSec(shots[current + 1].startSec) : null;
+  return { back, next, index: current + 1, count: shots.length, scene: current < 0 ? null : shots[current] };
+}
+
 function shotStepsFromSorted(shots, t, precise = false) {
   const current = findShotIndex(shots, t, precise);
   const back = current < 0
@@ -91,7 +100,7 @@ const buttonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-
  * With `onEditShot(sceneId)`, an Edit shot button opens the shot on screen.
  * `precise` keeps the last frame before a cut on its own shot, without seek tolerance.
  */
-export default function ShotStepper({ scenes, time, onSeek, onEditShot = null, range = null, disabled = false, keys = false, precise = false, className = '' }) {
+export default function ShotStepper({ scenes, time, activeShotId = null, canRestart = null, atStart = null, onSeek, onEditShot = null, range = null, disabled = false, keys = false, precise = false, className = '' }) {
   const allShots = useMemo(() => shotsIn(scenes, null), [scenes]);
   const hasRange = range != null;
   const rangeStart = range?.startSec;
@@ -102,9 +111,14 @@ export default function ShotStepper({ scenes, time, onSeek, onEditShot = null, r
       : allShots),
     [allShots, hasRange, rangeStart, rangeEnd],
   );
-  const { back, next, index, count, scene: stepScene } = shotStepsFromSorted(shots, time, precise);
-  const onScreen = hasRange ? (allShots[findShotIndex(allShots, time, precise)] ?? null) : stepScene;
+  const { back, next, index, count, scene: stepScene } = activeShotId != null
+    ? shotStepsFromShot(shots, activeShotId, Boolean(canRestart))
+    : shotStepsFromSorted(shots, time, precise);
+  const onScreen = hasRange
+    ? (activeShotId != null ? (allShots.find((scene) => scene.sceneId === activeShotId) ?? null) : (allShots[findShotIndex(allShots, time, precise)] ?? null))
+    : stepScene;
   const start = range?.startSec ?? 0;
+  const startDisabled = atStart != null ? atStart : time <= start + (precise ? 0 : ON_START_SEC);
   const dialogRef = useContext(FocusTrapParent);
   const latest = useRef({ back, next, onSeek, disabled });
   latest.current = { back, next, onSeek, disabled };
@@ -131,7 +145,7 @@ export default function ShotStepper({ scenes, time, onSeek, onEditShot = null, r
   if (!count) return null;
   return (
     <div className={`flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-port-text-muted ${className}`}>
-      <button type="button" onClick={() => onSeek(start)} disabled={disabled || time <= start + (precise ? 0 : ON_START_SEC)} aria-label="Jump to start" title="Jump to start" className={buttonCls}>
+      <button type="button" onClick={() => onSeek(start)} disabled={disabled || startDisabled} aria-label="Jump to start" title="Jump to start" className={buttonCls}>
         <ChevronFirst size={14} aria-hidden="true" />
       </button>
       <button type="button" onClick={() => onSeek(back)} disabled={disabled || back == null} aria-label="Previous shot" title="Previous shot" className={buttonCls}>

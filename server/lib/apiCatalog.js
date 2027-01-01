@@ -14,6 +14,7 @@ import { ALWAYS_PUBLIC_API_PATHS } from './apiAccessPolicy.js';
 import { modeledApiOperationKeys } from './apiOperationContracts.js';
 import { API_REGISTRY, resolveApiAccess } from './apiRegistry.js';
 import { getApiRouteCatalog, getApiRouteInputs } from './apiRouteGraph.js';
+import { OPENAPI_VERSION } from './openapiDowngrade.js';
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const PROCESS_ACTION_RE = /\/(start|stop|restart|launch|open|install|uninstall|execute|run|cancel|interrupt|resume|pause|reload|sync|update)(?:\/|$)/i;
@@ -76,7 +77,7 @@ export const pathParametersFor = (path) => {
 const isModeled = (key, routeInputs) => modeledOperationKeys.has(key)
   || (routeInputs.get(key)?.some((input) => input.module) ?? false);
 
-export const buildApiCatalog = (settings = {}) => {
+export const buildApiCatalog = (settings = {}, { version = null } = {}) => {
   const routeManifest = getApiRouteCatalog();
   const routeInputs = getApiRouteInputs();
   const operations = routeManifest.routes.map((route) => {
@@ -101,7 +102,14 @@ export const buildApiCatalog = (settings = {}) => {
   return {
     schemaVersion: 2,
     derivedFrom: routeManifest.derivedFrom,
-    stats: { ...routeManifest.stats, domains: domains.length, modeled, generated: operations.length - modeled },
+    stats: {
+      ...routeManifest.stats,
+      domains: domains.length,
+      modeled,
+      generated: operations.length - modeled,
+      specVersion: version,
+      openApiVersion: OPENAPI_VERSION,
+    },
     domains,
     externallyExposableApis: resolveApiAccess(settings),
     operations,

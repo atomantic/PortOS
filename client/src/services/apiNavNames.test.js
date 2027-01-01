@@ -72,4 +72,23 @@ describe('shared nav reads', () => {
     await getApps();
     expect(globalThis.fetch).toHaveBeenCalledTimes(4);
   });
+
+  it('deduplicates getApps reads per query string and invalidates all views on apps:changed', async () => {
+    await getApps({ silent: true, view: 'picker' });
+    await getApps({ silent: true, view: 'picker' });
+    await getApps({ silent: true, view: 'picker', includeGit: true });
+    await getApps({ silent: true, view: 'picker', includeGit: true });
+    await getApps({ silent: true, view: 'nav' });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    expect(globalThis.fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/apps?view=picker',
+      '/api/apps?view=picker&includeGit=true',
+      '/api/apps?view=nav',
+    ]);
+
+    handlers['apps:changed']();
+    await getApps({ silent: true, view: 'picker' });
+    await getApps({ silent: true, view: 'picker', includeGit: true });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(5);
+  });
 });

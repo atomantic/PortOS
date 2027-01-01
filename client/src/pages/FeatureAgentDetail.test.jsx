@@ -95,7 +95,7 @@ describe('FeatureAgentDetail load race', () => {
       </MemoryRouter>,
     );
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load managed apps');
-    expect(getApps).toHaveBeenLastCalledWith({ silent: true });
+    expect(getApps).toHaveBeenLastCalledWith({ silent: true, view: 'nav' });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('tabpanel')).toBeNull();

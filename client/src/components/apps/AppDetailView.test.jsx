@@ -821,3 +821,175 @@ describe('AppDetailView touch targets and QualityTab refresh wiring', () => {
     expect(getApp.mock.calls.filter(([, options]) => !options?.includeQuality)).toHaveLength(1);
   });
 });
+
+describe('AppDetailView upstream repository scope toggles', () => {
+  const UPSTREAM_APP = { ...APP, contributionMode: 'upstream' };
+  const sampleIssue = (number, title) => ({
+    number,
+    title,
+    body: '',
+    labels: [],
+    assignees: [],
+    author: 'octocat',
+    url: `https://github.com/example/repo/issues/${number}`,
+    createdAt: '2026-10-01T12:00:00Z',
+    updatedAt: '2026-10-01T12:00:00Z',
+  });
+  const samplePr = (number, title) => ({
+    number,
+    title,
+    url: `https://github.com/example/repo/pull/${number}`,
+    headRefName: `branch-${number}`,
+    baseRefName: 'main',
+    author: 'octocat',
+    isDraft: false,
+    mergeable: 'MERGEABLE',
+    reviewDecision: 'APPROVED',
+    createdAt: '2026-10-01T12:00:00Z',
+    updatedAt: '2026-10-01T12:00:00Z',
+    labels: [],
+  });
+
+  it('keeps IssuesTab panels mounted, preserves filters, avoids redundant fetches, and marks hidden sections inaccessible', async () => {
+    getApp.mockResolvedValue(UPSTREAM_APP);
+    const counts = { upstream: 0, fork: 0 };
+    const transport = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url, options) => {
+      const { pathname } = new URL(url, 'https://example.com');
+      if (pathname === '/api/apps/app-1/upstream-issues') {
+        counts.upstream += 1;
+        return Response.json({ forge: 'github', fullName: 'upstream/widget', issues: [sampleIssue(10, 'Upstream issue alpha')] });
+      }
+      if (pathname === '/api/apps/app-1/fork-issues') {
+        counts.fork += 1;
+        return Response.json({ forge: 'github', fullName: 'example/fork', issues: [sampleIssue(20, 'Fork issue beta'), sampleIssue(21, 'Fork issue gamma')] });
+      }
+      return transport(url, options);
+    });
+
+    const user = userEvent.setup();
+    renderDetail('/apps/app-1/issues');
+    await act(() => vi.dynamicImportSettled());
+
+    const upstreamSection = await screen.findByRole('region', { name: 'Upstream repository' });
+    const forkSection = await screen.findByRole('region', { name: 'Fork repository' });
+    expect(await within(upstreamSection).findByText('Upstream issue alpha')).toBeInTheDocument();
+    expect(await within(forkSection).findByText('Fork issue beta')).toBeInTheDocument();
+    expect(counts).toEqual({ upstream: 1, fork: 1 });
+
+    const forkSearch = within(forkSection).getByRole('searchbox', { name: 'Filter issues' });
+    await user.type(forkSearch, 'beta');
+    expect(forkSearch).toHaveValue('beta');
+    expect(within(forkSection).queryByText('Fork issue gamma')).toBeNull();
+
+    const scopeSelect = screen.getByLabelText('Repositories');
+    await user.selectOptions(scopeSelect, 'upstream');
+    expect(screen.queryByRole('region', { name: 'Fork repository' })).toBeNull();
+    expect(forkSection).toHaveAttribute('hidden');
+    expect(forkSection).toHaveAttribute('aria-hidden', 'true');
+    expect(forkSection).toHaveAttribute('inert');
+    expect(upstreamSection).not.toHaveAttribute('hidden');
+    expect(upstreamSection).not.toHaveAttribute('inert');
+
+    await user.selectOptions(scopeSelect, 'origin');
+    expect(screen.queryByRole('region', { name: 'Upstream repository' })).toBeNull();
+    expect(upstreamSection).toHaveAttribute('hidden');
+    expect(upstreamSection).toHaveAttribute('aria-hidden', 'true');
+    expect(upstreamSection).toHaveAttribute('inert');
+    expect(forkSection).not.toHaveAttribute('hidden');
+    expect(forkSection).not.toHaveAttribute('inert');
+    expect(within(forkSection).getByRole('searchbox', { name: 'Filter issues' })).toHaveValue('beta');
+    expect(within(forkSection).queryByText('Fork issue gamma')).toBeNull();
+
+    await user.selectOptions(scopeSelect, 'both');
+    expect(upstreamSection).not.toHaveAttribute('hidden');
+    expect(forkSection).not.toHaveAttribute('hidden');
+    expect(counts).toEqual({ upstream: 1, fork: 1 });
+  });
+
+  it('keeps PullRequestsTab and UpstreamContributions mounted across scope toggles without duplicate fetches', async () => {
+    getApp.mockResolvedValue(UPSTREAM_APP);
+    const counts = { contributions: 0, upstreamPrs: 0, forkPrs: 0 };
+    const headSha = 'a'.repeat(40);
+    const transport = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url, options) => {
+      const { pathname } = new URL(url, 'https://example.com');
+      const method = options?.method ?? 'GET';
+      if (pathname === '/api/local-llm/decision-classifiers') {
+        return Response.json({ classifiers: [] });
+      }
+      if (pathname === '/api/apps/app-1/upstream-contributions' && method === 'GET') {
+        counts.contributions += 1;
+        return Response.json({
+          enabled: true,
+          origin: 'example/fork',
+          upstream: 'upstream/widget',
+          originRepo: 'github.com/example/fork',
+          upstreamRepo: 'github.com/upstream/widget',
+          originRepositoryId: 1,
+          upstreamRepositoryId: 2,
+          contributions: [{
+            number: 7,
+            title: 'Upstream contribution PR',
+            url: 'https://github.com/upstream/widget/pull/7',
+            state: 'open',
+            isDraft: false,
+            headSha,
+            headBranch: 'fix',
+            baseBranch: 'main',
+            reviewDecision: 'CHANGES_REQUESTED',
+            checkState: 'FAILURE',
+            followUpEligible: true,
+            updatedAt: '2026-10-01T12:00:00Z',
+          }],
+          nextCursor: null,
+        });
+      }
+      if (pathname === '/api/apps/app-1/upstream-contributions/7/follow-up' && method === 'POST') {
+        return Response.json({ task: { id: 'task-7' }, started: true });
+      }
+      if (pathname === '/api/apps/app-1/upstream-pull-requests') {
+        counts.upstreamPrs += 1;
+        return Response.json({ forge: 'github', fullName: 'upstream/widget', pullRequests: [samplePr(30, 'Upstream PR delta')] });
+      }
+      if (pathname === '/api/apps/app-1/pull-requests') {
+        counts.forkPrs += 1;
+        return Response.json({ forge: 'github', fullName: 'example/fork', pullRequests: [samplePr(40, 'Fork PR epsilon')] });
+      }
+      return transport(url, options);
+    });
+
+    const user = userEvent.setup();
+    renderDetail('/apps/app-1/pull-requests');
+    await act(() => vi.dynamicImportSettled());
+
+    const upstreamSection = await screen.findByRole('region', { name: 'Upstream repository' });
+    const forkSection = await screen.findByRole('region', { name: 'Fork repository' });
+    expect(await within(upstreamSection).findByRole('link', { name: '#7 Upstream contribution PR' })).toBeInTheDocument();
+    expect(await within(upstreamSection).findByText('Upstream PR delta')).toBeInTheDocument();
+    expect(await within(forkSection).findByText('Fork PR epsilon')).toBeInTheDocument();
+    expect(counts).toEqual({ contributions: 1, upstreamPrs: 1, forkPrs: 1 });
+
+    await user.click(within(upstreamSection).getByRole('button', { name: 'Follow up on fork' }));
+    expect(await within(upstreamSection).findByRole('link', { name: 'View follow-up task' })).toHaveAttribute('href', '/cos/tasks?task=task-7&source=user');
+
+    const scopeSelect = screen.getByLabelText('Repositories');
+    await user.selectOptions(scopeSelect, 'origin');
+    expect(upstreamSection).toHaveAttribute('hidden');
+    expect(upstreamSection).toHaveAttribute('aria-hidden', 'true');
+    expect(upstreamSection).toHaveAttribute('inert');
+    expect(forkSection).not.toHaveAttribute('hidden');
+
+    await user.selectOptions(scopeSelect, 'upstream');
+    expect(forkSection).toHaveAttribute('hidden');
+    expect(forkSection).toHaveAttribute('aria-hidden', 'true');
+    expect(forkSection).toHaveAttribute('inert');
+    expect(within(upstreamSection).getByRole('link', { name: 'View follow-up task' })).toHaveAttribute('href', '/cos/tasks?task=task-7&source=user');
+
+    await user.selectOptions(scopeSelect, 'both');
+    expect(upstreamSection).not.toHaveAttribute('hidden');
+    expect(forkSection).not.toHaveAttribute('hidden');
+    expect(within(upstreamSection).getByRole('link', { name: 'View follow-up task' })).toHaveAttribute('href', '/cos/tasks?task=task-7&source=user');
+    expect(counts).toEqual({ contributions: 1, upstreamPrs: 1, forkPrs: 1 });
+  });
+});

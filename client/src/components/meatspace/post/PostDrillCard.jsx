@@ -6,6 +6,7 @@ import { COGNITIVE_PAIR_CONSTRAINTS, dependentMin } from '../../../../../server/
 import { CognitiveDrillHowItWorksButton } from './CognitiveDrillTutorial';
 import { describeAdaptive } from './PostDrillConfigMeta';
 import { describeRecovery } from './postRecovery';
+import { describeTimingGate } from './postTimingGate';
 
 function AdaptiveBadge({ info }) {
   const status = describeAdaptive(info);
@@ -42,10 +43,11 @@ export function ProgressiveBadge({ info, speedGated = false, managedLabel = 'Man
     gateParts.push(`${Math.round((current.completion || 0) * 100)}% avg completion`);
     if (current.incompleteSamples > 0) gateParts.push(`${current.incompleteSamples} incomplete excluded`);
   }
-  if (current.targetMs != null) {
-    gateParts.push(`${current.avgResponseMs > 0 ? `${(current.avgResponseMs / 1000).toFixed(1)}s` : '—'}/${(current.targetMs / 1000).toFixed(1)}s speed`);
+  const timingGate = describeTimingGate(info);
+  if (timingGate) {
+    gateParts.push(...timingGate.badgeParts);
   }
-  const hasSpeedGate = speedGated || current.targetMs != null;
+  const hasSpeedGate = speedGated || timingGate != null;
   const recovery = describeRecovery(info);
   return (
     <div className="mt-3 space-y-1.5">
@@ -84,7 +86,7 @@ export function ProgressiveBadge({ info, speedGated = false, managedLabel = 'Man
         </p>
       )}
       <p className="text-xs text-port-text-muted">
-        {gateParts.join(' · ')}. Advances after {hasSpeedGate ? `≥${pct}% accuracy and the speed target` : `sustained ≥${pct}% accuracy`} at this exact rung. {managedLabel} {managedVerb(managedLabel)} ignored while progressive is on.
+        {gateParts.join(' · ')}. Advances after {hasSpeedGate ? `≥${pct}% accuracy and the speed target` : `sustained ≥${pct}% accuracy`} at this exact rung.{timingGate?.badgeNote ? ` ${timingGate.badgeNote}` : ''} {managedLabel} {managedVerb(managedLabel)} ignored while progressive is on.
       </p>
     </div>
   );

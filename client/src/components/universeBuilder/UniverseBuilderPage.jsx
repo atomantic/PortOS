@@ -764,6 +764,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
             <>
               <CompositeSheetsEditor
                 sheets={draft.compositeSheets || []}
+                resetKey={selectedId ?? 'new'}
                 onChange={updateCompositeSheets}
                 canRender={canRender}
                 onRender={(sheet) => runRender({ promptMode: 'sheets', sheetSelection: [sheet.label] })}

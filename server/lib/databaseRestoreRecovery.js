@@ -57,6 +57,8 @@ export const databaseRestoreRecoveryError = () => Object.assign(
   { status: 503, code: 'DATABASE_RESTORE_RECOVERY' },
 );
 
+const STAT_NO_THROW = Object.freeze({ throwIfNoEntry: false });
+
 export function createDatabaseRestoreRecovery(dataDir = PATHS.data, { onChange } = {}) {
   const recordPath = join(dataDir, DATABASE_RESTORE_RECOVERY_FILE);
   let pendingRelease = null;
@@ -68,8 +70,7 @@ export function createDatabaseRestoreRecovery(dataDir = PATHS.data, { onChange }
   const isFenced = () => {
     if (pendingRelease) return true;
     try {
-      lstatSync(recordPath);
-      return true;
+      return Boolean(lstatSync(recordPath, STAT_NO_THROW));
     } catch (err) {
       return err.code !== 'ENOENT';
     }

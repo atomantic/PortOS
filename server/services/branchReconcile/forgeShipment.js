@@ -14,6 +14,27 @@ import { safeJSONParse } from '../../lib/fileUtils.js';
 
 const isCommit = value => /^[a-f0-9]{40,64}$/.test(value || '');
 
+// Deduplicate concurrent default-branch fetches across parallel claim checks
+// for the same repository so two workers missing the same commit don't race git fetch.
+const inFlightDefaultFetches = new Map();
+
+function fetchDefaultBranch(repoPath, defaultBranch) {
+  const key = `${repoPath}\0${defaultBranch}`;
+  let pending = inFlightDefaultFetches.get(key);
+  if (!pending) {
+    pending = (async () => execGit(
+      ['fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', 'origin', `refs/heads/${defaultBranch}`],
+      repoPath,
+    ))().finally(() => {
+      if (inFlightDefaultFetches.get(key) === pending) {
+        inFlightDefaultFetches.delete(key);
+      }
+    });
+    inFlightDefaultFetches.set(key, pending);
+  }
+  return pending;
+}
+
 /**
  * Whether the forge shows `branch` never shipped: no open PR, and none closed
  * unmerged (a deliberate decision, e.g. superseded, that a second PR must not
@@ -60,7 +81,7 @@ export async function readClosedClaimReplacement(repoPath, branch, { origin, for
     const checkCommit = () => execGit(['cat-file', '-e', `${baseTip}^{commit}`], repoPath, { ignoreExitCode: true });
     if ((await checkCommit())?.exitCode !== 0) {
       // Acquire comparison objects without switching a worktree or moving refs.
-      await execGit(['fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', 'origin', `refs/heads/${defaultBranch}`], repoPath);
+      await fetchDefaultBranch(repoPath, defaultBranch);
       if ((await checkCommit())?.exitCode !== 0) return null;
     }
     const ancestor = await execGit(['merge-base', '--is-ancestor', delivery.mergeCommit, baseTip], repoPath, { ignoreExitCode: true });

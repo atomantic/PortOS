@@ -263,6 +263,83 @@ describe('ShotPreviewPlayer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to cut take' }));
     expect(onBackToActive).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps frame-step, clip start, and timecode controls working in Full source mode while hiding Cut-only controls', () => {
+    const onPlayheadChange = vi.fn();
+    render(
+      <ShotPreviewPlayer
+        take={clip}
+        shotSec={3}
+        startSec={1}
+        reverse
+        onPlayheadChange={onPlayheadChange}
+      />,
+    );
+
+    const video = screen.getByLabelText('Chase');
+    Object.defineProperties(video, { readyState: { value: 2 }, duration: { value: 8 } });
+    fireEvent.loadedMetadata(video);
+
+    // Cut window mode shows Play cut and Loop alongside shared transport controls.
+    expect(screen.getByRole('button', { name: 'Play cut' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Loop' })).toBeInTheDocument();
+
+    // Switch to Full source mode: Play cut and Loop hide, shared controls stay visible.
+    fireEvent.click(screen.getByRole('button', { name: /Full source/ }));
+    expect(screen.queryByRole('button', { name: 'Play cut' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Loop' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Previous preview frame' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next preview frame' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go to clip start' })).toBeInTheDocument();
+
+    // Set a known playhead position and step forward/backward by 1 frame (1/24 s).
+    video.currentTime = 2;
+    fireEvent.timeUpdate(video);
+    expect(screen.getByText('0:02.00')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next preview frame' }));
+    expect(video.currentTime).toBeCloseTo(2 + 1 / 24, 6);
+    expect(screen.getByText('0:02.04')).toBeInTheDocument();
+    expect(onPlayheadChange).toHaveBeenLastCalledWith(expect.closeTo(2 + 1 / 24, 6));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous preview frame' }));
+    expect(video.currentTime).toBeCloseTo(2, 6);
+    expect(screen.getByText('0:02.00')).toBeInTheDocument();
+    expect(onPlayheadChange).toHaveBeenLastCalledWith(expect.closeTo(2, 6));
+
+    // Even with reverse enabled, Go to clip start seeks to cutIn (1 s) in Full source mode.
+    fireEvent.click(screen.getByRole('button', { name: 'Go to clip start' }));
+    expect(video.currentTime).toBe(1);
+    expect(screen.getByText('0:01.00')).toBeInTheDocument();
+    expect(onPlayheadChange).toHaveBeenLastCalledWith(1);
+  });
+
+  it('clamps jumpToIn and stepFrame to valid bounds when startSec exceeds duration or duration is missing', () => {
+    const onPlayheadChange = vi.fn();
+    const { rerender } = render(
+      <ShotPreviewPlayer take={clip} shotSec={3} startSec={12} onPlayheadChange={onPlayheadChange} />,
+    );
+
+    const video = screen.getByLabelText('Chase');
+    fireEvent.click(screen.getByRole('button', { name: /Full source/ }));
+
+    // Before metadata loads (duration is null), stepping and jumping avoid NaN.
+    fireEvent.click(screen.getByRole('button', { name: 'Next preview frame' }));
+    expect(Number.isFinite(video.currentTime)).toBe(true);
+    expect(video.currentTime).toBeCloseTo(1 / 24, 6);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go to clip start' }));
+    expect(video.currentTime).toBe(12);
+    expect(onPlayheadChange).toHaveBeenLastCalledWith(12);
+
+    // Once duration (8 s) is known, jumpToIn clamps startSec (12 s) to duration - 0.001.
+    Object.defineProperties(video, { readyState: { value: 2 }, duration: { value: 8 } });
+    fireEvent.loadedMetadata(video);
+    rerender(<ShotPreviewPlayer take={clip} shotSec={3} startSec={12} onPlayheadChange={onPlayheadChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Go to clip start' }));
+    expect(video.currentTime).toBeCloseTo(7.999, 6);
+    expect(onPlayheadChange).toHaveBeenLastCalledWith(expect.closeTo(7.999, 6));
+  });
 });
 
 describe('Shot length in the clip timing bar', () => {

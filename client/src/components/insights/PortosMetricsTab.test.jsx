@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { getPortosMetrics } from '../../services/apiSystem.js';
@@ -45,7 +45,9 @@ it('shows adherence, domain trends and creative coverage from one report', async
 it('never shows an unreadable POST history as zero activity', async () => {
   getPortosMetrics.mockResolvedValue(report({ status: 'unavailable', reason: 'post-read-failed' }));
   renderTab();
-  expect(await screen.findByText(/could not be read \(post-read-failed\)/)).toBeTruthy();
+  const notice = await screen.findByText(/Brain Training history could not be read — the training history store could not be read\. This is not zero activity\./);
+  expect(notice).toBeTruthy();
+  expect(notice.textContent).not.toContain('post-read-failed');
   expect(screen.queryByText('Adherence (30 days)')).toBeNull();
 });
 
@@ -194,7 +196,9 @@ it('renders drill difficulty, recall horizons, and benchmark trends when data is
   expect(screen.getByText('L1 (floor L0)')).toBeTruthy();
   expect(screen.getAllByText('+7')).toHaveLength(2);
   expect(screen.getByText('Difficulty ladders')).toBeTruthy();
-  expect(screen.getByText('estimation')).toBeTruthy();
+  expect(screen.getByText('Estimation')).toBeTruthy();
+  expect(screen.getByText('Applied Numeracy')).toBeTruthy();
+  expect(screen.getByText('N-Back')).toBeTruthy();
   expect(screen.getByText('L4')).toBeTruthy();
   expect(screen.getByText('Recall horizons')).toBeTruthy();
   expect(screen.getByText('Skill 7d')).toBeTruthy();
@@ -202,11 +206,11 @@ it('renders drill difficulty, recall horizons, and benchmark trends when data is
   expect(screen.getByText('Memory recall (90d)')).toBeTruthy();
   expect(screen.getByText('82%')).toBeTruthy();
   expect(screen.getByText('Benchmark trend')).toBeTruthy();
-  expect(screen.getByText('post-foundation-battery · v1 · post-deterministic-v2')).toBeTruthy();
+  expect(screen.getByText('Foundation battery v1 · Deterministic scorer v2')).toBeTruthy();
   expect(screen.getByText('+12')).toBeTruthy();
-  expect(screen.getByText('mental-math')).toBeTruthy();
+  expect(screen.getByText('Mental Math')).toBeTruthy();
   expect(screen.getByText('+14')).toBeTruthy();
-  const cognitiveRow = screen.getByText('cognitive').closest('li');
+  const cognitiveRow = screen.getByText('Cognitive').closest('li');
   expect(cognitiveRow?.textContent).toContain('86');
   expect(cognitiveRow?.textContent).toContain('—');
 });
@@ -246,13 +250,13 @@ it('renders unavailable warnings and null dashes cleanly for recall horizons and
     },
   }));
   renderTab();
-  expect(await screen.findByText(/Skill review schedule could not be read \(review-schedule-read-failed\)/)).toBeTruthy();
-  expect(screen.getByText(/Learn recall horizons could not be read \(learn-cards-read-failed\)/)).toBeTruthy();
-  expect(screen.getByText(/Memory recall checks could not be read \(memory-items-read-failed\)/)).toBeTruthy();
+  expect(await screen.findByText(/Skill review schedule could not be read — the review schedule store could not be read\. This is not zero retention\./)).toBeTruthy();
+  expect(screen.getByText(/Learn recall horizons could not be read — the Learn cards store could not be read\. This is not zero progress\./)).toBeTruthy();
+  expect(screen.getByText(/Memory recall checks could not be read — the memory items store could not be read\. This is not zero retention\./)).toBeTruthy();
   expect(screen.getByText('Latest benchmark').nextSibling.textContent).toBe('—');
   expect(screen.getByText('Delta from first').nextSibling.textContent).toBe('—');
-  expect(screen.queryByText('mental-math')).toBeNull();
-  expect(screen.queryByText('cognitive')).toBeNull();
+  expect(screen.queryByText('Mental Math')).toBeNull();
+  expect(screen.queryByText('Cognitive')).toBeNull();
 });
 
 it('shows unavailable memory and skill retention as dashes instead of zero', async () => {
@@ -381,9 +385,9 @@ it('renders disabled labels for disabled ladders/modules and an unavailable warn
   });
 
   renderTab();
-  expect(await screen.findByText(/Daily activity strip could not be read \(post-progress-read-failed\)/)).toBeTruthy();
-  expect(statCard('flanker')).toEqual({ value: 'Disabled', hint: 'Off in Brain Training config' });
-  expect(statCard('n-back')).toEqual({ value: 'L0', hint: 'Floor L0' });
+  expect(await screen.findByText(/Daily activity strip could not be read — progress data could not be loaded\. This is not zero activity\./)).toBeTruthy();
+  expect(statCard('Flanker Control')).toEqual({ value: 'Disabled', hint: 'Off in Brain Training config' });
+  expect(statCard('N-Back')).toEqual({ value: 'L0', hint: 'Floor L0' });
   expect(statCard('Memory items')).toEqual({ value: 'Disabled', hint: 'Off in Brain Training config' });
   expect(screen.getByText('Learn recall horizons: Disabled in Brain Training config.')).toBeTruthy();
   expect(screen.getByText('Memory recall checks: Disabled in Brain Training config.')).toBeTruthy();
@@ -420,8 +424,8 @@ it('renders Morse Koch difficulty in the difficulty grid and beside morse-* dril
   }));
   const activeView = renderTab();
   await screen.findByText('Difficulty ladders');
-  expect(statCard('morse')).toEqual({ value: 'Koch 12/41', hint: 'Koch ladder' });
-  for (const drill of ['morse-copy', 'morse-head-copy', 'morse-send']) {
+  expect(statCard('Morse')).toEqual({ value: 'Koch 12/41', hint: 'Koch ladder' });
+  for (const drill of ['Morse Copy', 'Morse Head Copy', 'Morse Send']) {
     expect(screen.getByText(drill).closest('li')?.textContent).toContain('Koch 12/41');
   }
   activeView.unmount();
@@ -443,7 +447,7 @@ it('renders Morse Koch difficulty in the difficulty grid and beside morse-* dril
   }));
   const freshView = renderTab();
   await screen.findByText('Difficulty ladders');
-  expect(statCard('morse')).toEqual({ value: 'Koch 2/41', hint: 'Default Koch start' });
+  expect(statCard('Morse')).toEqual({ value: 'Koch 2/41', hint: 'Default Koch start' });
   freshView.unmount();
 
   // Disabled Morse retains config hint and inline Disabled label.
@@ -463,8 +467,8 @@ it('renders Morse Koch difficulty in the difficulty grid and beside morse-* dril
   }));
   const disabledView = renderTab();
   await screen.findByText('Difficulty ladders');
-  expect(statCard('morse')).toEqual({ value: 'Disabled', hint: 'Off in Brain Training config' });
-  expect(screen.getByText('morse-copy').closest('li')?.textContent).toContain('Disabled');
+  expect(statCard('Morse')).toEqual({ value: 'Disabled', hint: 'Off in Brain Training config' });
+  expect(screen.getByText('Morse Copy').closest('li')?.textContent).toContain('Disabled');
   disabledView.unmount();
 
   // Unreadable Morse progress store distinguishes Morse store failure from config failure.
@@ -484,8 +488,8 @@ it('renders Morse Koch difficulty in the difficulty grid and beside morse-* dril
   }));
   renderTab();
   await screen.findByText('Difficulty ladders');
-  expect(statCard('morse')).toEqual({ value: '—', hint: 'Morse progress unavailable' });
-  expect(screen.getByText('morse-copy').closest('li')?.textContent).toContain('Unavailable');
+  expect(statCard('Morse')).toEqual({ value: '—', hint: 'Morse progress unavailable' });
+  expect(screen.getByText('Morse Copy').closest('li')?.textContent).toContain('Unavailable');
 });
 
 it('shows Ladder progress unavailable distinct from Config unavailable and surfaces recovering states', async () => {
@@ -527,14 +531,14 @@ it('shows Ladder progress unavailable distinct from Config unavailable and surfa
   renderTab();
   await screen.findByText('Difficulty ladders');
 
-  expect(statCard('multiplication')).toEqual({ value: '—', hint: 'Config unavailable' });
-  expect(statCard('serial-subtraction')).toEqual({ value: '—', hint: 'Ladder progress unavailable' });
-  expect(statCard('doubling-chain')).toEqual({ value: 'L1', hint: 'Floor L2 · Recovering' });
-  expect(statCard('n-back')).toEqual({ value: 'L2', hint: 'Recovering' });
+  expect(statCard('Multiplication')).toEqual({ value: '—', hint: 'Config unavailable' });
+  expect(statCard('Serial Subtraction')).toEqual({ value: '—', hint: 'Ladder progress unavailable' });
+  expect(statCard('Doubling Chain')).toEqual({ value: 'L1', hint: 'Floor L2 · Recovering' });
+  expect(statCard('N-Back')).toEqual({ value: 'L2', hint: 'Recovering' });
 
-  expect(screen.getByText('doubling-chain', { selector: 'li span' }).closest('li')?.textContent).toContain('L1 (floor L2 · recovering)');
-  expect(screen.getByText('n-back', { selector: 'li span' }).closest('li')?.textContent).toContain('L2 (recovering)');
-  expect(screen.getByText('stroop', { selector: 'li span' }).closest('li')?.textContent).toContain('Unavailable');
+  expect(screen.getByText('Doubling Chain', { selector: 'li span' }).closest('li')?.textContent).toContain('L1 (floor L2 · recovering)');
+  expect(screen.getByText('N-Back', { selector: 'li span' }).closest('li')?.textContent).toContain('L2 (recovering)');
+  expect(screen.getByText('Stroop', { selector: 'li span' }).closest('li')?.textContent).toContain('Unavailable');
 });
 
 it('renders benchmark and cross-domain transfer ok, disabled, and unavailable states with role="status" warnings', async () => {
@@ -685,8 +689,8 @@ it('renders benchmark and cross-domain transfer ok, disabled, and unavailable st
   const unavailableView = renderTab();
   const statusBanners = await screen.findAllByRole('status');
   const statusTexts = statusBanners.map((el) => el.textContent);
-  expect(statusTexts.some((text) => /Benchmark trend could not be read \(benchmark-series-unavailable\)\. This is not zero progress\./.test(text))).toBe(true);
-  expect(statusTexts.some((text) => /Cross-domain transfer could not be read \(benchmark-series-unavailable\)\. This is not zero progress\./.test(text))).toBe(true);
+  expect(statusTexts.some((text) => /Benchmark trend could not be read — benchmark history is currently unavailable\. This is not zero progress\./.test(text))).toBe(true);
+  expect(statusTexts.some((text) => /Cross-domain transfer could not be read — benchmark history is currently unavailable\. This is not zero progress\./.test(text))).toBe(true);
   unavailableView.unmount();
 
   // Disabled benchmark and transfer -> muted notices.
@@ -989,7 +993,194 @@ it('renders partial skill retention and partial skills/learn recall horizons alo
   expect(screen.getByText('Learn:').parentElement?.textContent).toContain('Total 12');
 
   const statusTexts = screen.getAllByRole('status').map((el) => el.textContent);
-  expect(statusTexts).toContain('Skill retention is partial (truncated-review-history · 2 unreconstructable).');
-  expect(statusTexts).toContain('Skill recall horizons are partial (truncated-review-history · 2 unreconstructable).');
-  expect(statusTexts).toContain('Learn recall horizons are partial (historical-state-partial · 3 unreconstructable).');
+  expect(statusTexts).toContain('Skill retention is partial — older review history is truncated (2 older records could not be rebuilt). Missing history is not zero progress.');
+  expect(statusTexts).toContain('Skill recall horizons are partial — older review history is truncated (2 older records could not be rebuilt). Missing history is not zero progress.');
+  expect(statusTexts).toContain('Learn recall horizons are partial — some older history is incomplete (3 older records could not be rebuilt). Missing history is not zero progress.');
+  for (const text of statusTexts) {
+    expect(text).not.toContain('truncated-review-history');
+    expect(text).not.toContain('historical-state-partial');
+    expect(text).not.toContain('unreconstructable');
+  }
+});
+
+it('formats domain rows, unknown slugs, unknown reason codes, and benchmark metadata without raw kebab-case tokens', async () => {
+  getPortosMetrics.mockResolvedValue({
+    ...report({
+      status: 'ok',
+      completedToday: true,
+      learning: {
+        status: 'ok',
+        configStatus: { status: 'unavailable', reason: 'future-config-error' },
+        minutesLast30: 20,
+        domains: [
+          { domain: 'mental-math', recentScore: 91, priorScore: 85, change: 6, recentDays: 3 },
+          { domain: 'llm-drills', recentScore: 84, priorScore: 80, change: 4, recentDays: 2 },
+          { domain: 'rhetoric', recentScore: 78, priorScore: null, change: null, recentDays: 1 },
+          { domain: 'custom-domain-slug', recentScore: 70, priorScore: null, change: null, recentDays: 1 },
+        ],
+        drills: [
+          { drill: 'applied-numeracy', recentScore: 88, priorScore: 82, change: 6, recentDays: 2 },
+          { drill: 'future-custom-drill', recentScore: 75, priorScore: null, change: null, recentDays: 1 },
+        ],
+        difficulty: {
+          appliedNumeracy: { status: 'ok', level: 2, floorLevel: 1 },
+          morse: { status: 'ok', level: 6, maxLevel: 41, levelSet: true },
+        },
+        memory: { status: 'ok', items: 1, due: 0, averageMasteryPct: 80, delayedRecallPct: 80 },
+        skillRetention: {
+          status: 'partial',
+          reason: 'mystery-partial-code',
+          unreconstructableCount: 1,
+          reviewsTaken: 4,
+          reviewsPassed: 3,
+          retentionPct: 75,
+        },
+        recallHorizons: {
+          skills: { status: 'unavailable', reason: 'unknown-skills-error' },
+          learn: { status: 'unavailable', reason: 'unknown-learn-error' },
+          memory: {
+            status: 'partial',
+            reason: 'truncated-recall-history',
+            horizons: [{ windowDays: 30, reviews: 2, recallPct: 80 }],
+          },
+        },
+        benchmark: {
+          status: 'ok',
+          protocolId: 'post-extended-battery',
+          protocolVersion: 2,
+          scorerVersion: 'post-adaptive-v3',
+          sessions: 2,
+          latestScore: 85,
+          deltaFromFirst: 5,
+          excludedCount: 0,
+          byDomain: {
+            'mental-math': { sessions: 2, latestScore: 87, deltaFromFirst: 7 },
+            cognitive: { sessions: 2, latestScore: 83, deltaFromFirst: 3 },
+          },
+        },
+        transfer: { status: 'unavailable', reason: 'mystery-transfer-error' },
+      },
+    }),
+    daily: [],
+    dailyStatus: { status: 'unavailable', reason: 'unknown-daily-error' },
+  });
+
+  const { container } = renderTab();
+  await screen.findByText('Extended Battery v2 · Adaptive v3 scorer');
+
+  expect(screen.getAllByText('Mental Math').length).toBeGreaterThanOrEqual(2);
+  expect(screen.getByText('Wit & Memory (AI)')).toBeTruthy();
+  expect(screen.getByText('Rhetoric')).toBeTruthy();
+  expect(screen.getByText('Custom Domain Slug')).toBeTruthy();
+  expect(screen.getByText('Future Custom Drill')).toBeTruthy();
+  expect(screen.getAllByText('Applied Numeracy')).toHaveLength(2);
+  expect(screen.getByText('Morse')).toBeTruthy();
+
+  const statusTexts = screen.getAllByRole('status').map((el) => el.textContent);
+  expect(statusTexts).toContain('Daily activity strip could not be read — the underlying data is temporarily unavailable. This is not zero activity.');
+  expect(statusTexts).toContain('Brain Training config could not be read — the underlying data is temporarily unavailable. Enabled/disabled drill states are unknown.');
+  expect(statusTexts).toContain('Skill retention is partial — some historical records are incomplete (1 older record could not be rebuilt). Missing history is not zero progress.');
+  expect(statusTexts).toContain('Skill review schedule could not be read — the underlying data is temporarily unavailable. This is not zero retention.');
+  expect(statusTexts).toContain('Learn recall horizons could not be read — the underlying data is temporarily unavailable. This is not zero progress.');
+  expect(statusTexts).toContain('Memory recall checks are partial — older recall history is truncated. Missing history is not zero progress.');
+  expect(statusTexts).toContain('Cross-domain transfer could not be read — the underlying data is temporarily unavailable. This is not zero progress.');
+
+  for (const rawToken of [
+    'future-config-error',
+    'mystery-partial-code',
+    'unknown-skills-error',
+    'unknown-learn-error',
+    'mystery-transfer-error',
+    'unknown-daily-error',
+    'truncated-recall-history',
+    'custom-domain-slug',
+    'future-custom-drill',
+    'post-extended-battery',
+    'post-adaptive-v3',
+    'unreconstructable',
+  ]) {
+    expect(container.textContent).not.toContain(rawToken);
+  }
+});
+
+it('preserves the loaded dashboard and shows an inline retry alert when manual refresh fails', async () => {
+  const initialReport = report({
+    status: 'ok',
+    completedToday: false,
+    adherenceLast30Percent: 67,
+    activeDaysLast30: 2,
+    activeDaysLast7: 2,
+    currentStreak: 1,
+    longestStreak: 4,
+    learning: {
+      status: 'ok',
+      minutesLast30: 42,
+      domains: [{ domain: 'mental-math', recentScore: 85, priorScore: 75, change: 10, recentDays: 2 }],
+      memory: { status: 'ok', items: 2, due: 1, averageMasteryPct: 60 },
+      skillRetentionPct: 75,
+    },
+  });
+  const refreshedReport = report({
+    status: 'ok',
+    completedToday: true,
+    adherenceLast30Percent: 73,
+    activeDaysLast30: 3,
+    activeDaysLast7: 3,
+    currentStreak: 2,
+    longestStreak: 4,
+    learning: {
+      status: 'ok',
+      minutesLast30: 55,
+      domains: [{ domain: 'mental-math', recentScore: 90, priorScore: 75, change: 15, recentDays: 3 }],
+      memory: { status: 'ok', items: 2, due: 0, averageMasteryPct: 70 },
+      skillRetentionPct: 80,
+    },
+  });
+
+  getPortosMetrics
+    .mockResolvedValueOnce(initialReport)
+    .mockRejectedValueOnce(new Error('Server temporarily unreachable'))
+    .mockResolvedValueOnce(refreshedReport);
+
+  renderTab();
+  expect(await screen.findByText('67%')).toBeTruthy();
+  expect(screen.getByText('Mental Math')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain('Could not refresh PortOS metrics');
+  expect(alert.textContent).toContain('Server temporarily unreachable');
+  // Existing dashboard remains visible.
+  expect(screen.getByText('67%')).toBeTruthy();
+  expect(screen.getByText('Mental Math')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('73%')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('renders full ListLoadError on initial load failure when no report exists and recovers on Retry', async () => {
+  getPortosMetrics
+    .mockRejectedValueOnce(new Error('Network offline'))
+    .mockResolvedValueOnce(report({
+      status: 'ok',
+      completedToday: true,
+      adherenceLast30Percent: 80,
+      activeDaysLast30: 4,
+      activeDaysLast7: 4,
+      currentStreak: 4,
+      longestStreak: 4,
+      learning: { status: 'ok', minutesLast30: 30, domains: [], memory: { status: 'ok', items: 0, due: 0 } },
+    }));
+
+  renderTab();
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain('Could not load PortOS metrics');
+  expect(alert.textContent).toContain('Network offline');
+  expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('80%')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
 });

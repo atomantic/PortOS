@@ -357,6 +357,17 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('GET', '/api/music-video/mv-example/shot-code')).toBe(false);
   });
 
+  it('gates Music Video composition document export on GET and HEAD while keeping document manifest reads open', () => {
+    const path = '/api/music-video/mv-example/composition/document/export';
+    expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/music-video/:id/composition/document/export');
+    expect(hostControlGetRouteFor('HEAD', `${path.toUpperCase()}/`)).toBe('GET /api/music-video/:id/composition/document/export');
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('GET', '/API/Music-Video/mv-example/Composition/Document/Export/')).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    expect(isHostControlRoute('OPTIONS', path)).toBe(false);
+    expect(isHostControlRoute('GET', '/api/music-video/mv-example/composition/document')).toBe(false);
+  });
+
   it('gates Music Video publish-kit ffprobe reads on GET and HEAD while keeping project reads open', () => {
     for (const [path, route] of [
       ['/api/music-video/mv-example/publish-kit/crop-preview', 'GET /api/music-video/:id/publish-kit/crop-preview'],
@@ -438,5 +449,21 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('GET', '/api/video-timeline/projects')).toBe(false);
     expect(isHostControlRoute('GET', '/api/video-timeline/projects/example')).toBe(false);
     expect(isHostControlRoute('GET', '/api/video-timeline/releases')).toBe(false);
+  });
+
+  it('gates app forge issue/PR and repair-resolution GET routes on GET and HEAD while keeping /api/apps open', () => {
+    for (const [path, route] of [
+      ['/api/apps/example-app/fork-issues', 'GET /api/apps/:id/fork-issues'],
+      ['/api/apps/example-app/upstream-issues', 'GET /api/apps/:id/upstream-issues'],
+      ['/api/apps/example-app/upstream-pull-requests', 'GET /api/apps/:id/upstream-pull-requests'],
+      ['/api/apps/example-app/pull-requests/1/repair-resolution', 'GET /api/apps/:id/pull-requests/:number/repair-resolution'],
+    ]) {
+      expect(hostControlGetRouteFor('GET', path), path).toBe(route);
+      expect(hostControlGetRouteFor('HEAD', `${path.toUpperCase()}/`), path).toBe(route);
+      expect(isHostControlRoute('GET', path), path).toBe(true);
+      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
+      expect(isHostControlRoute('OPTIONS', path), path).toBe(false);
+    }
+    expect(isHostControlRoute('GET', '/api/apps')).toBe(false);
   });
 });

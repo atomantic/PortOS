@@ -408,14 +408,16 @@ export const DRILL_PRACTICE_LINKS = {
   'morse-send': '/post/morse/send',
 };
 
+const APPLIED_NUMERACY_ANSWER_PATTERN = /^(-?(?:\d+\s*\/\s*-?\d+|(?:[1-9]\d{0,2}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+))\s*([a-zA-Z]+)?$/;
+
 function parseAppliedNumeracyInput(value, question) {
   const text = String(value ?? '').trim();
-  const match = text.match(/^(-?(?:\d+|\d+\.\d+|\d+\s*\/\s*-?\d+))\s*([a-zA-Z]+)?$/);
+  const match = text.match(APPLIED_NUMERACY_ANSWER_PATTERN);
   if (!match) return null;
   const fraction = match[1].match(/^(-?\d+)\s*\/\s*(-?\d+)$/);
   const numeric = fraction
     ? Number(fraction[1]) / Number(fraction[2])
-    : Number(match[1]);
+    : Number(match[1].replaceAll(',', ''));
   if (!Number.isFinite(numeric) || (fraction && Number(fraction[2]) === 0)) return null;
   const suppliedUnit = match[2]?.toLowerCase() || null;
   const unit = suppliedUnit ? (question.unitAliases?.[suppliedUnit] || suppliedUnit) : null;

@@ -2015,6 +2015,65 @@ describe('buildPortosMetricsReport', () => {
       ],
     });
   });
+
+  it('reconciles sum(daily[].postMinutes) with post.learning.minutesLast30 when fed from getPostProgress', async () => {
+    const { getPostProgress } = await import('../meatspace/postProgress.js');
+    const asOf = new Date('2026-08-30T12:00:00.000Z');
+    const history = {
+      sessions: [
+        {
+          date: '2026-08-25',
+          durationMs: 40000,
+          score: 80,
+          tasks: [{ module: 'mental-math', type: 'multiplication', score: 80, questions: [{ correct: true, responseMs: 2000 }] }],
+        },
+        {
+          date: '2026-08-26',
+          durationMs: 40000,
+          score: 85,
+          tasks: [{ module: 'mental-math', type: 'multiplication', score: 85, questions: [{ correct: true, responseMs: 2000 }] }],
+        },
+        {
+          date: '2026-08-27',
+          durationMs: 0,
+          actualDurationMs: 18000,
+          score: 100,
+          tasks: [{ module: 'mental-math', type: 'multiplication', score: 100, questions: [{ correct: true, responseMs: 1500 }] }],
+        },
+        {
+          date: '2026-08-28',
+          durationMs: 0,
+          score: 90,
+          tasks: [{ module: 'mental-math', type: 'multiplication', score: 90, questions: [{ correct: true, responseMs: 1800 }] }],
+        },
+      ],
+      training: [
+        {
+          date: '2026-08-29',
+          module: 'morse',
+          drillType: 'morse-copy',
+          questionCount: 5,
+          correctCount: 5,
+          totalMs: 90000,
+        },
+      ],
+    };
+
+    const liveProgress = await getPostProgress({ days: 30, history, now: asOf, postConfig: {} });
+    const report = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: liveProgress,
+      generatedAt: asOf.toISOString(),
+      postConfig: {},
+    });
+
+    const dailySum = report.daily.reduce((sum, day) => sum + day.postMinutes, 0);
+    expect(report.daily.find((day) => day.date === '2026-08-27')).toMatchObject({ postActive: true, postMinutes: 1 });
+    expect(report.daily.find((day) => day.date === '2026-08-28')).toMatchObject({ postActive: true, postMinutes: 0 });
+    expect(report.daily.find((day) => day.date === '2026-08-29')).toMatchObject({ postActive: true, postMinutes: 2 });
+    expect(dailySum).toBe(5);
+    expect(report.post.learning.minutesLast30).toBe(dailySum);
+  });
 });
 
 describe('POST sub-store shape guards and clean ENOENT defaults', () => {

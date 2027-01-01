@@ -50,6 +50,7 @@ import { associateAdoptedFinal, resolveRenderVideoFile } from '../../services/mu
 import { labelProjectReferences } from '../../services/musicVideo/referenceLabels.js';
 import { getActiveMidiTranscriptionJobId } from '../../services/audioMidiTranscription.js';
 import { getActivePublishKitBuild } from '../../services/musicVideo/publishKit.js';
+import { createCatalogReads } from '../../services/musicVideo/catalogCheckin.js';
 import { presentProjectForRead } from '../../services/musicVideo/projects/projectPresentation.js';
 import { openProjectView, withoutReviewHistory } from '../../services/musicVideo/projects/openProjectView.js';
 import { listProjectCards, listProjectCardPage, listProjectNavRows } from '../../services/musicVideo/projects/projectCards.js';
@@ -137,9 +138,13 @@ router.get('/', asyncHandler(async (req, res) => {
   }
   if (isPaginationRequested(query)) {
     const page = await listProjectPage(projectPaging(query, false));
-    return res.json({ ...page, items: await Promise.all(page.items.map((project) => presentProjectForRead(project))) });
+    const reads = createCatalogReads();
+    return res.json({ ...page, items: await Promise.all(page.items.map((project) => presentProjectForRead(project, { reads }))) });
   }
-  if (query.view === 'full') return res.json(await Promise.all((await listProjects()).map((project) => presentProjectForRead(project))));
+  if (query.view === 'full') {
+    const reads = createCatalogReads();
+    return res.json(await Promise.all((await listProjects()).map((project) => presentProjectForRead(project, { reads }))));
+  }
   res.json(await listProjectCards());
 }));
 

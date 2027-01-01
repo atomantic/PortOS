@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const fixture = vi.hoisted(() => ({
@@ -7,6 +7,7 @@ const fixture = vi.hoisted(() => ({
   lstatGate: null,
   lstatGatePath: null,
   fsErrorForPath: null,
+  syncErrorForPath: null,
   syncCalls: [],
   asyncCalls: [],
 }));
@@ -14,7 +15,9 @@ const fixture = vi.hoisted(() => ({
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   const track = (name, fn) => (...args) => {
-    fixture.syncCalls.push({ name, path: String(args[0]) });
+    const target = String(args[0]);
+    fixture.syncCalls.push({ name, path: target, options: args[1] });
+    if (fixture.syncErrorForPath?.path === target) throw fixture.syncErrorForPath.error;
     return fn(...args);
   };
   return {
@@ -96,6 +99,7 @@ beforeEach(() => {
   fixture.lstatGate = null;
   fixture.lstatGatePath = null;
   fixture.fsErrorForPath = null;
+  fixture.syncErrorForPath = null;
   fixture.syncCalls.length = 0;
   fixture.asyncCalls.length = 0;
   vi.clearAllMocks();
@@ -144,6 +148,84 @@ describe('coalesced async database admission', () => {
     expect(fixture.syncCalls.filter(c => c.path === restoreRecoveryFile && c.name === 'lstatSync')).toHaveLength(2000);
     expect(fixture.syncCalls.filter(c => c.name === 'readFileSync')).toEqual([]);
     expect(pool.query).toHaveBeenCalledTimes(2000);
+  });
+
+  it('uses { throwIfNoEntry: false } on hot-path sync fence checks and still fails closed on non-ENOENT sync errors', async () => {
+    await expect(query('SELECT 1')).resolves.toEqual({ rows: [{ ok: 1 }] });
+    const maintSync = fixture.syncCalls.filter(c => c.path === maintenanceDir && c.name === 'lstatSync');
+    const authSync = fixture.syncCalls.filter(c => c.path === authorityFile && c.name === 'statSync');
+    const restoreSync = fixture.syncCalls.filter(c => c.path === restoreRecoveryFile && c.name === 'lstatSync');
+    expect(maintSync).toHaveLength(1);
+    expect(authSync).toHaveLength(1);
+    expect(restoreSync).toHaveLength(1);
+    expect(maintSync[0].options).toEqual({ throwIfNoEntry: false });
+    expect(authSync[0].options).toEqual({ throwIfNoEntry: false });
+    expect(restoreSync[0].options).toEqual({ throwIfNoEntry: false });
+
+    const eacces = Object.assign(new Error('permission denied'), { code: 'EACCES' });
+    fixture.syncErrorForPath = { path: maintenanceDir, error: eacces };
+    await expect(query('SELECT 1')).rejects.toMatchObject({ status: 503, code: 'DATABASE_MAINTENANCE' });
+
+    fixture.syncErrorForPath = { path: authorityFile, error: eacces };
+    await expect(query('SELECT 1')).rejects.toMatchObject({ status: 503, code: 'DATABASE_MAINTENANCE' });
+
+    fixture.syncErrorForPath = { path: restoreRecoveryFile, error: eacces };
+    await expect(query('SELECT 1')).rejects.toMatchObject({ status: 503, code: 'DATABASE_RESTORE_RECOVERY' });
+    expect(pool.query).toHaveBeenCalledOnce();
+  });
+
+  it('fails closed on real ENOTDIR authority paths (symlink through regular file and non-directory parent)', async () => {
+    const regularFile = join(fixture.dataRoot, 'regular-file');
+    writeFileSync(regularFile, 'not-a-directory');
+    try {
+      // 1. Parent path component is a regular file -> real ENOTDIR on authority read()
+      const parentNotDirAuthority = createDatabaseAuthority(regularFile);
+      expect(() => parentNotDirAuthority.read()).toThrow(expect.objectContaining({
+        status: 503,
+        code: 'DATABASE_MAINTENANCE',
+      }));
+
+      // 2. database-authority.json symlinked through a regular file -> real ENOTDIR
+      //    while both other fence files are absent.
+      symlinkSync(join(regularFile, 'child'), authorityFile);
+      const authority = createDatabaseAuthority(fixture.dataRoot);
+      expect(() => authority.read()).toThrow(expect.objectContaining({
+        status: 503,
+        code: 'DATABASE_MAINTENANCE',
+      }));
+      await expect(query('SELECT direct_enotdir')).rejects.toMatchObject({
+        status: 503,
+        code: 'DATABASE_MAINTENANCE',
+      });
+      rmSync(authorityFile, { force: true });
+
+      // 3. Same ENOTDIR symlink appearing between the async probe and final sync check
+      //    must still fail closed before fn() runs.
+      fixture.lstatGate = Promise.withResolvers();
+      const midProbeQuery = query('SELECT mid_probe_enotdir');
+      await vi.waitFor(() => {
+        expect(fixture.asyncCalls.some(c => c.path === maintenanceDir && c.name === 'lstat')).toBe(true);
+        expect(fixture.asyncCalls.some(c => c.path === authorityFile && c.name === 'stat')).toBe(true);
+      });
+      await new Promise(resolve => setImmediate(resolve));
+
+      symlinkSync(join(regularFile, 'child'), authorityFile);
+      fixture.lstatGate.resolve();
+
+      await expect(midProbeQuery).rejects.toMatchObject({
+        status: 503,
+        code: 'DATABASE_MAINTENANCE',
+      });
+      expect(pool.query).not.toHaveBeenCalled();
+      rmSync(authorityFile, { force: true });
+
+      // 4. Dangling symlink (ENOENT target) still behaves identically to plain statSync -> null.
+      symlinkSync(join(fixture.dataRoot, 'missing-target'), authorityFile);
+      expect(authority.read()).toBeNull();
+    } finally {
+      rmSync(authorityFile, { force: true });
+      rmSync(regularFile, { force: true });
+    }
   });
 
   it('rejects subsequent query() and withTransaction() with exact 503 codes when fences appear', async () => {

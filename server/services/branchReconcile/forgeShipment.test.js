@@ -57,6 +57,36 @@ describe('closed claim replacement', () => {
     execGh.mockRejectedValueOnce(new Error('offline'));
     expect(await read()).toBeNull();
   });
+
+  it('deduplicates concurrent git fetch calls when multiple claims miss the same default commit', async () => {
+    let fetchCalls = 0;
+    let fetched = false;
+    let releaseFetch;
+    const fetchGate = new Promise((resolve) => { releaseFetch = resolve; });
+
+    execGit.mockImplementation(async (args) => {
+      if (args[0] === 'cat-file') return { exitCode: fetched ? 0 : 1, stdout: '' };
+      if (args[0] === 'fetch') {
+        fetchCalls += 1;
+        await fetchGate;
+        fetched = true;
+        return { exitCode: 0, stdout: '' };
+      }
+      if (args[0] === 'merge-base') return { exitCode: 0, stdout: '' };
+      return { exitCode: 0, stdout: baseTip };
+    });
+
+    const p1 = readClosedClaimReplacement('/repo', 'claim/issue-9', ctx);
+    const p2 = readClosedClaimReplacement('/repo', 'claim/issue-10', ctx);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fetchCalls).toBe(1);
+    releaseFetch();
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(fetchCalls).toBe(1);
+    expect(r1).toEqual({ issue: 9, closedPrs: [24], mergedPr: 18, mergeCommit, baseTip });
+    expect(r2).toEqual({ issue: 10, closedPrs: [24], mergedPr: 18, mergeCommit, baseTip });
+  });
 });
 
 it.each([0, 1, 128])('compares only local touched paths after a default fast-forward (git exit %i)', async (exitCode) => {

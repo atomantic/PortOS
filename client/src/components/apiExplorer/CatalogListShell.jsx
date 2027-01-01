@@ -36,19 +36,28 @@ export default function CatalogListShell({
   onClearFilters,
   actions,
   emptyMessage,
+  unfilteredEmptyMessage,
+  emptyAction,
   remaining = 0,
   onShowMore,
   pageSize = PAGE_SIZE,
   layout = 'divided',
   children,
 }) {
+  const resolvedEmptyMessage = filtersActive ? emptyMessage : (unfilteredEmptyMessage ?? emptyMessage);
   const emptyContent = (
     <>
-      <p>{emptyMessage}</p>
-      {filtersActive && (
+      <p>{resolvedEmptyMessage}</p>
+      {filtersActive ? (
         <div className="mt-3 flex justify-center">
           <ClearFiltersButton onClick={onClearFilters} />
         </div>
+      ) : (
+        emptyAction && (
+          <div className="mt-3 flex justify-center">
+            {emptyAction}
+          </div>
+        )
       )}
     </>
   );

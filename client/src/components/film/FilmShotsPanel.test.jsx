@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { downloadBlob } from '../../lib/downloadBlob.js';
+import * as filmChecklistModule from '../../lib/filmChecklist.js';
+import * as filmShotLabelModule from './filmShotLabel.js';
 import { approveFilmTake, filmScript, filmSrt } from '../../lib/filmScript.js';
 import { shotPosters } from './filmTakes.js';
 import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -241,5 +243,68 @@ describe('FilmShotsPanel narrow panel', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Scene Study' }));
     expect(onStudy).toHaveBeenCalledTimes(1);
     rect.mockRestore();
+  });
+});
+
+describe('FilmShotsPanel playback memoization', () => {
+  it('skips re-rendering and filmChecklist scans across whole-second ticks within the same shot while preserving ShotStepper thresholds', () => {
+    const longScenes = [
+      { ...scene('door', 0), endSec: 10 },
+      { ...scene('table', 10), endSec: 20 },
+    ];
+    const plan = { sections: [], duration: 20, issues: [] };
+    const blockedShots = new Set();
+    const posters = new Map();
+    const select = vi.fn();
+    const setRecording = vi.fn();
+    const onEdit = vi.fn();
+    const onOpenEditor = vi.fn();
+    const cuts = [];
+    const shortfalls = new Map();
+    const onOpenPanel = vi.fn();
+    const checklist = { voiceStatus: 'current', cuts, shortfalls, revision: null, onOpenPanel };
+    const checklistSpy = vi.spyOn(filmChecklistModule, 'filmChecklist');
+    const rowRenderSpy = vi.spyOn(filmShotLabelModule, 'filmShotLabel');
+    const baseProps = {
+      plan, scenes: longScenes, shot: longScenes[1], select, keys: false, lines: '',
+      recording: null, setRecording, preview: null, read: false, blockedShots, posters,
+      onEdit, onOpenEditor, checklist,
+    };
+    try {
+      // At t=10.2 (within 1s of shot 2's 10s start), Back jumps to previous shot (door at 0s).
+      const { rerender } = render(<FilmShotsPanel {...baseProps} position={{ t: 10.2 }} />);
+      expect(checklistSpy).toHaveBeenCalledTimes(1);
+      expect(rowRenderSpy).toHaveBeenCalledTimes(longScenes.length);
+      fireEvent.click(screen.getByRole('button', { name: 'Previous shot' }));
+      expect(select).toHaveBeenLastCalledWith(longScenes[0]);
+
+      // Crossing the 1s restart threshold updates ShotStepper so Back restarts shot 2, without re-running filmChecklist.
+      rowRenderSpy.mockClear();
+      rerender(<FilmShotsPanel {...baseProps} position={{ t: 11.5 }} />);
+      expect(rowRenderSpy).toHaveBeenCalledTimes(longScenes.length);
+      expect(checklistSpy).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Previous shot' }));
+      expect(select).toHaveBeenLastCalledWith(longScenes[1]);
+
+      // Subsequent whole-second ticks within the same shot skip FilmShotsPanel re-render completely.
+      rowRenderSpy.mockClear();
+      checklistSpy.mockClear();
+      for (const t of [12.5, 13.5, 14.5, 15.5, 16.5]) {
+        rerender(<FilmShotsPanel {...baseProps} position={{ t }} />);
+      }
+      expect(rowRenderSpy).not.toHaveBeenCalled();
+      expect(checklistSpy).not.toHaveBeenCalled();
+
+      // Even if a parent passes a fresh checklist wrapper with identical field values and forces a re-render,
+      // checklistItems stays memoized on primitive/stable fields.
+      rerender(
+        <FilmShotsPanel {...baseProps} position={{ t: 16.5 }} keys checklist={{ voiceStatus: 'current', cuts, shortfalls, revision: null, onOpenPanel }} />,
+      );
+      expect(rowRenderSpy).toHaveBeenCalledTimes(longScenes.length);
+      expect(checklistSpy).not.toHaveBeenCalled();
+    } finally {
+      checklistSpy.mockRestore();
+      rowRenderSpy.mockRestore();
+    }
   });
 });

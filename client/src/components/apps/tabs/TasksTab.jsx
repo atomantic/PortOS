@@ -32,7 +32,7 @@ function statusFor(agent) {
 }
 
 const fetchProviders = () => getProviders({ silent: true }).then(d => d?.providers ?? []);
-const fetchApps = () => getApps({ silent: true }).then(a => (a ?? []).filter(app => app.id !== 'portos-autofixer'));
+const fetchApps = () => getApps({ silent: true, view: 'picker', includeGit: true }).then(a => (a ?? []).filter(app => app.id !== 'portos-autofixer'));
 
 export default function TasksTab({ appId }) {
   // The tab owns its error UI, so the request is silent (no auto-toast).

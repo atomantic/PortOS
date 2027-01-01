@@ -36,6 +36,32 @@ describe('Applied Numeracy', () => {
     expect(parseAppliedNumeracyAnswer('3/0')).toBe(null);
   });
 
+  it('accepts thousands-grouped numbers and leading-dot decimals while rejecting malformed patterns', () => {
+    expect(parseAppliedNumeracyAnswer('4,000')).toEqual({ value: 4000, unit: null });
+    expect(parseAppliedNumeracyAnswer('4,000 m')).toEqual({ value: 4000, unit: 'm' });
+    expect(parseAppliedNumeracyAnswer('1,250.5')).toEqual({ value: 1250.5, unit: null });
+    expect(parseAppliedNumeracyAnswer('-1,250.5 meters')).toEqual({ value: -1250.5, unit: 'm' });
+    expect(parseAppliedNumeracyAnswer('1,000,000')).toEqual({ value: 1000000, unit: null });
+    expect(parseAppliedNumeracyAnswer('.25')).toEqual({ value: 0.25, unit: null });
+    expect(parseAppliedNumeracyAnswer('-.5')).toEqual({ value: -0.5, unit: null });
+    expect(parseAppliedNumeracyAnswer('.5 km')).toEqual({ value: 0.5, unit: 'km' });
+
+    for (const invalid of ['1,2', ',500', '1,,000', '1,2345', '1234,567', '0,25', '0,250', '.', '-.', '1,000.']) {
+      expect(parseAppliedNumeracyAnswer(invalid), invalid).toBe(null);
+    }
+
+    const unitDrill = generateAppliedNumeracyDrill({ seed: 10, family: 'unit', count: 1, difficulty: 1 });
+    const unitQuestion = unitDrill.questions[0];
+    const formattedUnit = `${unitQuestion.expected.toLocaleString('en-US')} ${unitQuestion.unit}`;
+    expect(scoreAppliedNumeracyDrill([{ answered: formattedUnit, responseMs: 1000 }], 120000, unitDrill.config).questions[0].correct).toBe(true);
+
+    const ratioDrill = generateAppliedNumeracyDrill({ seed: 8, family: 'ratio', count: 1, difficulty: 3 });
+    const ratioExpected = ratioDrill.questions[0].expected;
+    const leadingDotDecimal = String(ratioExpected).replace(/^0/, '');
+    expect(leadingDotDecimal.startsWith('.')).toBe(true);
+    expect(scoreAppliedNumeracyDrill([{ answered: leadingDotDecimal, responseMs: 1000 }], 120000, ratioDrill.config).questions[0].correct).toBe(true);
+  });
+
   it('reads a bare number as the requested unit while still converting named units', () => {
     const drill = generateAppliedNumeracyDrill({ seed: 10, family: 'unit', count: 1, difficulty: 1 });
     const question = drill.questions[0];

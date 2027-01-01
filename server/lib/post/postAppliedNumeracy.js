@@ -211,6 +211,9 @@ export function generateAppliedNumeracyDrill(config = {}) {
   return { type: APPLIED_NUMERACY_DRILL_TYPE, config: resolved, questions };
 }
 
+const DECIMAL_NUMBER_PATTERN = /^-?(?:(?:[1-9]\d{0,2}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)$/;
+const APPLIED_NUMERACY_ANSWER_PATTERN = /^(-?(?:\d+\s*\/\s*-?\d+|(?:[1-9]\d{0,2}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+))\s*([a-zA-Z]+)?$/;
+
 function parseNumber(raw) {
   const text = String(raw ?? '').trim();
   if (!text) return null;
@@ -221,8 +224,8 @@ function parseNumber(raw) {
     if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator === 0) return null;
     return numerator / denominator;
   }
-  if (!/^-?(?:\d+|\d+\.\d+)$/.test(text)) return null;
-  const value = Number(text);
+  if (!DECIMAL_NUMBER_PATTERN.test(text)) return null;
+  const value = Number(text.replaceAll(',', ''));
   return Number.isFinite(value) ? value : null;
 }
 
@@ -230,7 +233,7 @@ function parseNumber(raw) {
 export function parseAppliedNumeracyAnswer(raw) {
   const text = String(raw ?? '').trim();
   if (!text) return null;
-  const match = text.match(/^(-?(?:\d+|\d+\.\d+|\d+\s*\/\s*-?\d+))\s*([a-zA-Z]+)?$/);
+  const match = text.match(APPLIED_NUMERACY_ANSWER_PATTERN);
   if (!match) return null;
   const value = parseNumber(match[1]);
   if (value == null) return null;

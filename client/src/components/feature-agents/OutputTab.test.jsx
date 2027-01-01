@@ -71,6 +71,13 @@ describe('OutputTab staleness', () => {
     });
 
     const { rerender } = render(<OutputTab agent={{ id: 'agent-a', currentAgentId: 'run-a' }} />);
+    // Settle the initial load so the refresh button is enabled before clicking.
+    await act(async () => {
+      aResolvers.shift()({ output: 'initial A', agentId: 'run-a' });
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/initial A/)).toBeInTheDocument();
+
     // Refresh fires outside the fetch effect, so it is not covered by the
     // effect cleanup — the guard has to key on the current selection.
     await act(async () => { fireEvent.click(screen.getByLabelText('Refresh output')); });
@@ -334,5 +341,158 @@ describe('OutputTab run transcript', () => {
 
     expect(screen.getByText(/run-2 line/)).toBeInTheDocument();
     expect(screen.queryByText(/run-1 transcript/)).not.toBeInTheDocument();
+  });
+});
+
+describe('OutputTab loading, error, and refresh states', () => {
+  const deferred = () => {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+
+  it('shows a loading spinner for an idle agent while fetching, then No Active Run when empty', async () => {
+    const first = deferred();
+    getFeatureAgentOutput.mockReturnValueOnce(first.promise);
+
+    render(<OutputTab agent={{ id: 'agent-a', currentAgentId: null }} />);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading output');
+    expect(screen.queryByText('No Active Run')).not.toBeInTheDocument();
+
+    await act(async () => { first.resolve({ agentId: null, output: '' }); });
+
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByText('No Active Run')).toBeInTheDocument();
+  });
+
+  it('shows a retryable error for an idle fetch failure and recovers on retry', async () => {
+    const first = deferred();
+    const retry = deferred();
+    getFeatureAgentOutput
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(retry.promise);
+
+    render(<OutputTab agent={{ id: 'agent-a', currentAgentId: null }} />);
+
+    await act(async () => { first.reject(new Error('Network down')); });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load output — Network down');
+    expect(screen.queryByText('No Active Run')).not.toBeInTheDocument();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    expect(screen.getByRole('status')).toHaveTextContent('Loading output');
+
+    await act(async () => { retry.resolve({ agentId: 'run-9', output: 'recovered transcript' }); });
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText(/recovered transcript/)).toBeInTheDocument();
+  });
+
+  it('disables the refresh button with spinner feedback while manual refresh is pending', async () => {
+    const refresh = deferred();
+    getFeatureAgentOutput
+      .mockResolvedValueOnce({ agentId: 'run-1', output: 'initial line' })
+      .mockReturnValueOnce(refresh.promise);
+
+    render(<OutputTab agent={{ id: 'agent-a', currentAgentId: null }} />);
+    await act(async () => {});
+
+    const refreshBtn = screen.getByRole('button', { name: 'Refresh output' });
+    expect(refreshBtn).toHaveAttribute('type', 'button');
+    expect(refreshBtn).not.toBeDisabled();
+    expect(refreshBtn).toHaveAttribute('aria-busy', 'false');
+    expect(refreshBtn.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(refreshBtn.querySelector('svg')).not.toHaveClass('animate-spin');
+
+    await act(async () => { fireEvent.click(refreshBtn); });
+
+    expect(refreshBtn).toBeDisabled();
+    expect(refreshBtn).toHaveAttribute('aria-busy', 'true');
+    expect(refreshBtn.querySelector('svg')).toHaveClass('animate-spin');
+    expect(screen.getByText(/initial line/)).toBeInTheDocument();
+
+    await act(async () => { refresh.resolve({ agentId: 'run-1', output: 'initial line\nupdated line' }); });
+
+    expect(refreshBtn).not.toBeDisabled();
+    expect(refreshBtn).toHaveAttribute('aria-busy', 'false');
+    expect(refreshBtn.querySelector('svg')).not.toHaveClass('animate-spin');
+    expect(screen.getByText(/updated line/)).toBeInTheDocument();
+  });
+
+  it('shows an inline refresh error while preserving visible lines and recovers on retry', async () => {
+    const failedRefresh = deferred();
+    const retryRefresh = deferred();
+    getFeatureAgentOutput
+      .mockResolvedValueOnce({ agentId: 'run-1', output: 'existing line' })
+      .mockReturnValueOnce(failedRefresh.promise)
+      .mockReturnValueOnce(retryRefresh.promise);
+
+    render(<OutputTab agent={{ id: 'agent-a', currentAgentId: null }} />);
+    await act(async () => {});
+    expect(screen.getByText(/existing line/)).toBeInTheDocument();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh output' })); });
+    await act(async () => { failedRefresh.reject(new Error('Gateway timeout')); });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh output — Gateway timeout');
+    expect(screen.getByText(/existing line/)).toBeInTheDocument();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    await act(async () => { retryRefresh.resolve({ agentId: 'run-1', output: 'existing line\nfresh line' }); });
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText(/fresh line/)).toBeInTheDocument();
+  });
+
+  it('keeps the transcript pane visible for live lines when a running agent snapshot fetch fails', async () => {
+    const snapshot = deferred();
+    getFeatureAgentOutput.mockReturnValueOnce(snapshot.promise);
+
+    render(<OutputTab agent={{ id: 'agent-a', currentAgentId: 'run-live' }} />);
+    await act(async () => { snapshot.reject(new Error('Snapshot unavailable')); });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh output — Snapshot unavailable');
+
+    const handler = mockSocketOn.mock.calls.find(call => call[0] === 'cos:agent:output')?.[1];
+    await act(async () => { handler({ agentId: 'run-live', line: 'streamed live line' }); });
+
+    expect(screen.getByText(/streamed live line/)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
+  it('ignores stale rejections after switching agents so active loading and error states stay intact', async () => {
+    const agentAFetch = deferred();
+    const agentBFetch = deferred();
+    getFeatureAgentOutput.mockImplementation((agentId) => (
+      agentId === 'agent-a' ? agentAFetch.promise : agentBFetch.promise
+    ));
+
+    const { rerender } = render(<OutputTab agent={{ id: 'agent-a', currentAgentId: null }} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading output');
+
+    rerender(<OutputTab agent={{ id: 'agent-b', currentAgentId: null }} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading output');
+
+    // Stale rejection from agent-a must not clear agent-b's loading state or show an error.
+    await act(async () => {
+      agentAFetch.reject(new Error('Stale A failure'));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading output');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await act(async () => {
+      agentBFetch.resolve({ agentId: 'run-b', output: 'B output' });
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText(/B output/)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

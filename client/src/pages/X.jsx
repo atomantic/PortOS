@@ -266,8 +266,10 @@ export default function XPage() {
   const [draftBody, setDraftBody] = useState('');
   const [draftAttachments, setDraftAttachments] = useState([]);
   const [draftTags, setDraftTags] = useState(emptyDraftTags);
+  const [followUpContext, setFollowUpContext] = useState(null);
   const [draftDeletion, setDraftDeletion] = useState(null);
   const selectedLoadRef = useRef({ posts: 0, drafts: 0, growth: 0 });
+  const latestLoadRef = useRef({ posts: null, drafts: null, growth: null });
   const accountsLoadRef = useRef(0);
   const accountsLoadedRef = useRef(false);
   const currentAccountIdRef = useRef(null);
@@ -349,26 +351,52 @@ export default function XPage() {
     }
   }, []);
 
-  const loadResource = useCallback(async (kind, refresh = false) => {
+  const loadResource = useCallback((kind, refresh = false) => {
     const requestedAccountId = accountId;
+    if (currentAccountIdRef.current !== requestedAccountId) {
+      return Promise.resolve({ ok: false, stale: true, error: '' });
+    }
     const requestId = ++selectedLoadRef.current[kind];
     const setRead = kind === 'posts' ? setPostRead : kind === 'drafts' ? setDraftRead : setGrowthRead;
     const read = kind === 'posts' ? getXPosts : kind === 'drafts' ? getXDrafts : getXGrowth;
     if (!refresh) setRead({ status: 'loading', error: '' });
-    if (!requestedAccountId) return;
-    try {
-      const result = await read(requestedAccountId, { silent: true });
-      if (selectedLoadRef.current[kind] !== requestId || currentAccountIdRef.current !== requestedAccountId) return;
-      if (kind === 'posts') setPosts(result.posts || []);
-      else if (kind === 'drafts') setDrafts(result.drafts || []);
-      else setGrowth(result || null);
-      setRead({ status: 'ready', error: '' });
-    } catch (err) {
-      if (selectedLoadRef.current[kind] !== requestId || currentAccountIdRef.current !== requestedAccountId) return;
-      const message = err.message || `Could not load X ${kind}.`;
-      // A silent reload keeps items already shown; the error replaces only a read with no data.
-      setRead((previous) => (refresh && previous.status === 'ready' ? previous : { status: 'error', error: message }));
+    if (!requestedAccountId) {
+      latestLoadRef.current[kind] = null;
+      return Promise.resolve({ ok: false, error: '' });
     }
+    const settleSuperseded = () => {
+      if (currentAccountIdRef.current !== requestedAccountId) {
+        return { ok: false, stale: true, error: '' };
+      }
+      const latest = latestLoadRef.current[kind];
+      if (latest && latest.accountId === requestedAccountId && latest.requestId > requestId) {
+        return latest.promise;
+      }
+      return { ok: false, stale: true, error: `Could not verify refreshed X ${kind}.` };
+    };
+    const promise = (async () => {
+      try {
+        const result = await read(requestedAccountId, { silent: true });
+        if (selectedLoadRef.current[kind] !== requestId || currentAccountIdRef.current !== requestedAccountId) {
+          return settleSuperseded();
+        }
+        if (kind === 'posts') setPosts(result.posts || []);
+        else if (kind === 'drafts') setDrafts(result.drafts || []);
+        else setGrowth(result || null);
+        setRead({ status: 'ready', error: '' });
+        return { ok: true };
+      } catch (err) {
+        if (selectedLoadRef.current[kind] !== requestId || currentAccountIdRef.current !== requestedAccountId) {
+          return settleSuperseded();
+        }
+        const message = err.message || `Could not load X ${kind}.`;
+        // A silent reload keeps items already shown; the error replaces only a read with no data.
+        setRead((previous) => (refresh && previous.status === 'ready' ? previous : { status: 'error', error: message }));
+        return { ok: false, error: message };
+      }
+    })();
+    latestLoadRef.current[kind] = { accountId: requestedAccountId, requestId, promise };
+    return promise;
   }, [accountId]);
 
   const loadSelected = useCallback((refresh = false) => {
@@ -403,6 +431,7 @@ export default function XPage() {
   useEffect(() => {
     if (!selected) {
       selectedAccountIdRef.current = null;
+      setFollowUpContext(null);
       return;
     }
     const next = { label: selected.label, username: selected.username, enabled: selected.enabled, notes: selected.notes || '' };
@@ -411,6 +440,7 @@ export default function XPage() {
       setDraftBody('');
       setDraftAttachments([]);
       setDraftTags(emptyDraftTags);
+      setFollowUpContext(null);
       setDraftDeletion(null);
       setDeleteAccountId(null);
       setAccountFormError('');
@@ -513,6 +543,7 @@ export default function XPage() {
       setDraftBody('');
       setDraftAttachments([]);
       setDraftTags(emptyDraftTags);
+      setFollowUpContext(null);
       void loadResource('growth', true);
       setNotice('Draft saved locally. Submit it for review when you are ready.');
     });
@@ -541,14 +572,49 @@ export default function XPage() {
   };
 
   const handleDraftFollowUp = (breakout) => {
-    if (!accountId) return;
-    setDraftTags({
-      pillar: breakout?.draft?.pillar || '',
-      format: breakout?.draft?.format || '',
-      hookType: '',
+    if (!accountId || !breakout) return;
+    const suggestedPillar = breakout?.draft?.pillar || '';
+    const suggestedFormat = breakout?.draft?.format || '';
+    const hasSuggestedTags = Boolean(suggestedPillar || suggestedFormat);
+    const hasUnsavedComposer = Boolean(
+      draftBody.trim()
+      || draftAttachments.length > 0
+      || !draftTagsEqual(draftTags, emptyDraftTags),
+    );
+    const tagsDiffer = hasSuggestedTags && (
+      (suggestedPillar && draftTags.pillar.trim() !== suggestedPillar)
+      || (suggestedFormat && draftTags.format.trim() !== suggestedFormat)
+    );
+    if (!hasUnsavedComposer) {
+      setDraftTags({
+        pillar: suggestedPillar,
+        format: suggestedFormat,
+        hookType: '',
+      });
+    }
+    setFollowUpContext({
+      remoteId: breakout.remoteId,
+      multiplier: breakout.multiplier,
+      impressions: breakout.impressions,
+      ageHours: breakout.ageHours,
+      body: breakout.body || '',
+      sourceUrl: breakout.sourceUrl || '',
+      pillar: suggestedPillar,
+      format: suggestedFormat,
+      tagsPending: hasUnsavedComposer && tagsDiffer,
     });
+    setNotice('');
     navigate(xAccountPath(accountId, 'drafts'));
-    setNotice(`Drafting a follow-up for breakout post #${breakout.remoteId} (${breakout.multiplier}× median).`);
+  };
+
+  const applyFollowUpTags = () => {
+    if (!followUpContext) return;
+    setDraftTags((previous) => ({
+      pillar: followUpContext.pillar || previous.pillar,
+      format: followUpContext.format || previous.format,
+      hookType: previous.hookType,
+    }));
+    setFollowUpContext((previous) => (previous ? { ...previous, tagsPending: false } : null));
   };
 
   const removeDraft = (draft) => {
@@ -651,6 +717,41 @@ export default function XPage() {
       <section className="rounded border border-port-border bg-port-card p-4">
         <h2 className="font-semibold text-white">Draft a post for review</h2>
         <p className="mt-1 text-sm text-gray-400">Drafts stay local until you submit them to Review Hub. Before posting an approved draft, verify that X compose is signed in as @{selected.username}. PortOS never publishes automatically.</p>
+        {followUpContext && (
+          <aside aria-label="Breakout post follow-up reference" className="mt-3 rounded border border-port-warning/40 bg-port-warning/5 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1 rounded border border-port-warning/50 bg-port-warning/15 px-2 py-0.5 font-semibold text-port-warning">
+                  <Flame size={12} /> {followUpContext.multiplier}× median
+                </span>
+                <span className="text-port-text-muted">
+                  <strong className="text-port-text">{formatCount(followUpContext.impressions)}</strong> impressions
+                </span>
+                {followUpContext.ageHours != null && <span className="text-port-text-muted">{followUpContext.ageHours}h ago</span>}
+                <span className="text-port-text-muted">Post #{followUpContext.remoteId}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {followUpContext.sourceUrl && (
+                  <a className="inline-flex items-center gap-1 text-xs text-port-accent hover:underline" href={followUpContext.sourceUrl} target="_blank" rel="noreferrer">
+                    <ExternalLink size={12} /> Open on X
+                  </a>
+                )}
+                <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => setFollowUpContext(null)}>Dismiss</button>
+              </div>
+            </div>
+            <p className="whitespace-pre-wrap wrap-anywhere text-sm text-port-text">{followUpContext.body || '(no text captured)'}</p>
+            <XDraftTagBadges pillar={followUpContext.pillar} format={followUpContext.format} />
+            {followUpContext.tagsPending && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-port-border bg-port-bg p-2.5 text-xs">
+                <span className="text-port-text-muted">Unsaved draft work detected. Keep your current tags or apply this breakout post’s tags?</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" className="port-btn port-btn-tint text-xs" onClick={applyFollowUpTags}>Apply breakout tags</button>
+                  <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => setFollowUpContext((previous) => (previous ? { ...previous, tagsPending: false } : null))}>Keep current tags</button>
+                </div>
+              </div>
+            )}
+          </aside>
+        )}
         <form className="mt-3 space-y-3" onSubmit={createDraft}>
           <label htmlFor="x-draft-body" className="sr-only">X draft text</label>
           <LimitedTextarea id="x-draft-body" className={fieldClass} rows="5" limit={DRAFT_LIMIT} placeholder="Write something you actually want to say…" value={draftBody} onChange={(event) => setDraftBody(event.target.value)} />

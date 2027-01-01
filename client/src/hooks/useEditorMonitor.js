@@ -1,6 +1,6 @@
 // Coordinate recording silence, preview-only solo and saved layer mutes across the Film and Music Video editors.
 
-import { createContext, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 export const EditorAudioContext = createContext(null);
 export const useEditorAudio = () => useContext(EditorAudioContext);
@@ -18,10 +18,13 @@ export function useEditorMonitor(identity, keys) {
     setMuted([]);
     setSilent(false);
   } else if (solo && !keys.includes(solo)) setSolo(null);
-  return {
-    silent, setSilent, solo, muted,
-    toggleSolo: key => setSolo(active => active === key ? null : key),
-    toggleMute: key => setMuted(list => list.includes(key) ? list.filter(item => item !== key) : [...list, key]),
-    quiet: (key, saved = false) => silent || (solo ? solo !== key : saved || muted.includes(key)),
-  };
+  const toggleSolo = useCallback(key => setSolo(active => active === key ? null : key), []);
+  const toggleMute = useCallback(key => setMuted(list => list.includes(key) ? list.filter(item => item !== key) : [...list, key]), []);
+  const quiet = useCallback(
+    (key, saved = false) => silent || (solo ? solo !== key : saved || muted.includes(key)),
+    [silent, solo, muted],
+  );
+  return useMemo(() => ({
+    silent, setSilent, solo, muted, toggleSolo, toggleMute, quiet,
+  }), [silent, solo, muted, toggleSolo, toggleMute, quiet]);
 }

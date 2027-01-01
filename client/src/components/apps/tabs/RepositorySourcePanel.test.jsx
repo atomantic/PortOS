@@ -1010,3 +1010,240 @@ describe('RepositorySourcePanel request-generation guard', () => {
     expect(screen.queryByText('Checkout 1 behind')).not.toBeInTheDocument();
   });
 });
+
+describe('update error recovery and banner controls', () => {
+  it('releases the update latch on an ordinary error, supports dismiss, and retries with saved options', async () => {
+    const status = canonicalStatus();
+    status.sources[0] = source({
+      id: 'primary',
+      label: 'Example App',
+      branch: 'main',
+      head: '1'.repeat(40),
+      origin: { fullName: 'example-owner/example-app', isUpstream: false, isFork: true, canPush: true },
+      forkVsUpstream: { available: true, ahead: 0, behind: 2, state: 'behind', error: null },
+    });
+    getAppRepositorySources.mockResolvedValue(status);
+    const startUpdate = vi.fn();
+    const dismiss = vi.fn();
+    const operation = {
+      steps: [], isOperating: false, operationType: 'update',
+      error: null, errorCode: null, errorContext: null, completed: false, restarting: false,
+      startUpdate, dismiss,
+    };
+    useAppOperation.mockImplementation(() => operation);
+
+    const { rerender } = render(<RepositorySourcePanel appId="app-example" appName="Example App" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync fork & update app' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sync fork and update' }));
+
+    expect(startUpdate).toHaveBeenCalledWith('app-example', 'Example App', { syncFork: true });
+    expect(screen.getByRole('button', { name: 'Reload to update again' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Check sources' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Sync fork' })).toBeDisabled();
+
+    Object.assign(operation, { error: 'git pull failed: network timeout', errorCode: null });
+    rerender(<RepositorySourcePanel appId="app-example" appName="Example App" />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Check sources' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Sync fork' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Sync fork & update app' })).toBeEnabled();
+    });
+    expect(screen.queryByRole('button', { name: 'Reload to update again' })).not.toBeInTheDocument();
+
+    const dismissButton = screen.getByRole('button', { name: 'Dismiss Example App operation status' });
+    fireEvent.click(dismissButton);
+    expect(dismiss).toHaveBeenCalledWith('app-example');
+
+    const retryButton = screen.getByRole('button', { name: 'Retry update' });
+    expect(retryButton).toBeEnabled();
+    fireEvent.click(retryButton);
+    expect(startUpdate).toHaveBeenCalledTimes(2);
+    expect(startUpdate).toHaveBeenLastCalledWith('app-example', 'Example App', { syncFork: true });
+    expect(screen.getByRole('button', { name: 'Reload to update again' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Retry update' })).toBeDisabled();
+  });
+
+  it('clears stale interruption, backup, and fork acknowledgments on generic Retry update while preserving syncFork', async () => {
+    const status = canonicalStatus();
+    status.sources[0] = source({
+      id: 'primary',
+      label: 'PortOS',
+      branch: 'main',
+      head: '1'.repeat(40),
+      origin: { fullName: 'example-owner/PortOS', isUpstream: false, isFork: true, canPush: true },
+      forkVsUpstream: { available: true, ahead: 0, behind: 2, state: 'behind', error: null },
+    });
+    getAppRepositorySources.mockResolvedValue(status);
+    const startUpdate = vi.fn();
+    const operation = {
+      steps: [], isOperating: false, operationType: 'update',
+      error: null, errorCode: null, errorContext: null, completed: false, restarting: false,
+      startUpdate, dismiss: vi.fn(),
+    };
+    useAppOperation.mockImplementation(() => operation);
+
+    const { rerender } = render(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync fork & update app' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sync fork and update' }));
+    expect(startUpdate).toHaveBeenLastCalledWith('portos-default', 'PortOS', { syncFork: true });
+
+    Object.assign(operation, { error: 'Fork sync required', errorCode: 'FORK_SYNC_REQUIRED' });
+    rerender(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update from fork as-is' }));
+    expect(startUpdate).toHaveBeenLastCalledWith('portos-default', 'PortOS', {
+      syncFork: true,
+      acknowledgeFork: true,
+    });
+
+    Object.assign(operation, { error: 'Images in flight', errorCode: 'PERSISTENT_MIND_IMAGES_IN_FLIGHT' });
+    rerender(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update anyway (back up first)' }));
+    expect(startUpdate).toHaveBeenLastCalledWith('portos-default', 'PortOS', {
+      syncFork: true,
+      acknowledgeFork: true,
+      acknowledgePersistentMindImageBackup: true,
+    });
+
+    Object.assign(operation, { error: 'Active work running', errorCode: 'UPDATE_INTERRUPTION_REQUIRED' });
+    rerender(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update now and interrupt active work' }));
+    expect(startUpdate).toHaveBeenLastCalledWith('portos-default', 'PortOS', {
+      syncFork: true,
+      acknowledgeFork: true,
+      acknowledgePersistentMindImageBackup: true,
+      acknowledgeInterruption: true,
+    });
+
+    Object.assign(operation, { error: 'git pull failed: network timeout', errorCode: null });
+    rerender(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+
+    const retryButton = screen.getByRole('button', { name: 'Retry update' });
+    expect(retryButton).toBeEnabled();
+    fireEvent.click(retryButton);
+    expect(startUpdate).toHaveBeenLastCalledWith('portos-default', 'PortOS', { syncFork: true });
+
+    // A later preflight refusal after the ordinary retry must not resurrect prior acknowledgments.
+    Object.assign(operation, { error: 'Fork sync required', errorCode: 'FORK_SYNC_REQUIRED' });
+    rerender(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update from fork as-is' }));
+    expect(startUpdate).toHaveBeenLastCalledWith('portos-default', 'PortOS', {
+      syncFork: true,
+      acknowledgeFork: true,
+    });
+  });
+
+  it('re-enables GitRecoveryAction when an update fails on a dirty checkout', async () => {
+    const cleanStatus = canonicalStatus();
+    const dirtyStatus = canonicalStatus();
+    dirtyStatus.sources[0].clean = false;
+    getAppRepositorySources
+      .mockResolvedValueOnce(cleanStatus)
+      .mockResolvedValueOnce(dirtyStatus);
+
+    const startUpdate = vi.fn();
+    const operation = {
+      steps: [], isOperating: false, operationType: 'update',
+      error: null, errorCode: null, errorContext: null, completed: false, restarting: false,
+      startUpdate, dismiss: vi.fn(),
+    };
+    useAppOperation.mockImplementation(() => operation);
+
+    const { rerender } = render(<MemoryRouter><RepositorySourcePanel appId="app-example" appName="Example App" refreshKey={0} /></MemoryRouter>);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Update app' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update app' }));
+    expect(screen.getByRole('button', { name: 'Reload to update again' })).toBeDisabled();
+
+    Object.assign(operation, { error: 'Working tree modified during update', errorCode: null });
+    rerender(<MemoryRouter><RepositorySourcePanel appId="app-example" appName="Example App" refreshKey={1} /></MemoryRouter>);
+
+    const recoveryButton = await screen.findByRole('button', { name: 'Resolve with agent' });
+    expect(recoveryButton).toBeEnabled();
+  });
+
+  it.each([
+    {
+      label: 'FORGE_TOKEN_SCOPE_MISSING',
+      op: {
+        error: 'workflow scope missing',
+        errorCode: 'FORGE_TOKEN_SCOPE_MISSING',
+        errorContext: { host: 'ghe.example.com', scopes: ['workflow'], refreshable: true },
+      },
+    },
+    {
+      label: 'Eidoverse save check failure',
+      op: {
+        steps: [{ step: 'eidoverse-world-check', status: 'failed', message: 'Legacy world found' }],
+        error: 'The world needs migration',
+        errorCode: null,
+      },
+    },
+    {
+      label: 'FORK_SYNC_REQUIRED',
+      op: { error: 'Fork sync required', errorCode: 'FORK_SYNC_REQUIRED' },
+    },
+    {
+      label: 'UPDATE_INTERRUPTION_REQUIRED',
+      op: { error: 'Active work running', errorCode: 'UPDATE_INTERRUPTION_REQUIRED' },
+    },
+    {
+      label: 'PERSISTENT_MIND_IMAGES_IN_FLIGHT',
+      op: { error: 'Images in flight', errorCode: 'PERSISTENT_MIND_IMAGES_IN_FLIGHT' },
+    },
+    {
+      label: 'AGENTS_ACTIVE',
+      op: { error: 'CoS agent running', errorCode: 'AGENTS_ACTIVE' },
+    },
+  ])('does not show a duplicate Retry update button for $label', async ({ op }) => {
+    useAppOperation.mockReturnValue({
+      steps: [], isOperating: false, operationType: 'update',
+      completed: false, restarting: false, startUpdate: vi.fn(), dismiss: vi.fn(),
+      ...op,
+    });
+    render(<MemoryRouter><RepositorySourcePanel appId="portos-default" appName="PortOS" /></MemoryRouter>);
+
+    await screen.findByTestId('repository-source-primary');
+    expect(screen.getByRole('button', { name: 'Dismiss PortOS operation status' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry update' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the PortOS self-update reload lock intact while restarting and after completion', async () => {
+    let complete;
+    const dismiss = vi.fn();
+    const operation = {
+      steps: [], isOperating: false, operationType: 'update',
+      error: null, errorCode: null, completed: false, restarting: false,
+      startUpdate: vi.fn(), dismiss,
+    };
+    useAppOperation.mockImplementation(({ onComplete }) => {
+      complete = onComplete;
+      return operation;
+    });
+
+    const { rerender } = render(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Update app' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update app' }));
+    expect(screen.getByRole('button', { name: 'Reload to update again' })).toBeDisabled();
+
+    Object.assign(operation, { isOperating: true, restarting: true });
+    rerender(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+    expect(screen.getByRole('button', { name: 'Check sources' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Dismiss PortOS operation status' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry update' })).not.toBeInTheDocument();
+
+    Object.assign(operation, { isOperating: false, restarting: false, completed: true });
+    act(() => complete());
+    rerender(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+
+    await waitFor(() => expect(getAppRepositorySources).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('button', { name: 'Reload to update again' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Check sources' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Dismiss PortOS operation status' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry update' })).not.toBeInTheDocument();
+  });
+});
+

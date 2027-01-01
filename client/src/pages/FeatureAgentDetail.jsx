@@ -25,7 +25,7 @@ import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffe
 
 const AGENT_EVENTS = ['cos:feature-agent:status', 'cos:feature-agent:run-complete'];
 
-const fetchApps = async () => ((await getApps({ silent: true })) || []).filter(app => !app.archived);
+const fetchApps = async () => ((await getApps({ silent: true, view: 'nav' })) || []).filter(app => !app.archived);
 
 // A late action or save response may patch only the record it was requested for,
 // and never revive a record that is already null (deleted or not found).

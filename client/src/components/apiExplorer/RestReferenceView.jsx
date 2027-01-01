@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from '../../lib/router/index.js';
 import { ExternalLink } from '../icons';
 import LoadFailedState from '../ui/LoadFailedState';
 import { CardGridSkeleton } from '../ui/TabSkeleton';
@@ -101,7 +102,7 @@ export default function RestReferenceView({ catalog, catalogError, onRetryCatalo
           <div className="p-3 sm:p-4 space-y-4 max-w-[1500px] mx-auto">
             <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
               <Stat label="HTTP operations" value={operations.length} hint={`${pathCount} paths`} />
-              <Stat label="OpenAPI" value={isInternal ? '3.1' : (publicSpec?.openapi || '—')} hint={isInternal ? 'PortOS Internal' : (publicSpec?.info?.title || 'PortOS')} />
+              <Stat label="OpenAPI" value={isInternal ? (catalog?.stats?.openApiVersion || '—') : (publicSpec?.openapi || '—')} hint={isInternal ? 'PortOS Internal' : (publicSpec?.info?.title || 'PortOS')} />
               <Stat label="Spec version" value={isInternal ? (catalog?.stats?.specVersion || '—') : (publicSpec?.info?.version || '—')} hint={isInternal ? 'Internal surface' : 'Exposed surface'} />
             </div>
 
@@ -121,6 +122,17 @@ export default function RestReferenceView({ catalog, catalogError, onRetryCatalo
                 </a>
               )}
               emptyMessage="No operations match these filters."
+              unfilteredEmptyMessage={isInternal
+                ? 'No internal REST operations are available.'
+                : 'No REST APIs are exposed externally yet. Enable an API in API access settings to publish its endpoints here.'}
+              emptyAction={isInternal ? null : (
+                <Link
+                  to="/settings/api-access"
+                  className="inline-flex min-h-[44px] pointer-coarse:min-h-11 sm:min-h-0 items-center text-xs text-port-accent hover:underline"
+                >
+                  Configure API access
+                </Link>
+              )}
               remaining={remaining}
               onShowMore={showMore}
             >

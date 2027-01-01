@@ -16,12 +16,13 @@ const loadRecords = ids => ids.length ? getProjectSummariesByIds(ids, { withRevi
 const COMPLETION_BATCH_SIZE = 30;
 
 async function readCards(headers, load = loadRecords) {
+  const reads = createCatalogReads();
   const cards = await readProjectCardValues(headers, 'card', async ids => {
     const records = await load(ids);
     const described = await describeListedProjects(records.map(({ project }) => project));
     return records.map(({ revision }, index) => ({ revision, project: described[index] }));
   }, async project => {
-    const presented = await presentProjectForRead(project);
+    const presented = await presentProjectForRead(project, { reads });
     return {
       value: summarizeMusicVideoProject(presented, presented.productionReadiness),
       cacheable: !hasPendingProjectArtwork(project) && !catalogCheckinUnavailable(presented),

@@ -39,6 +39,8 @@ const runIds = [
   `${nonce}-scrub-mem-sess`,
   `${nonce}-scrub-mem-train`,
   `${nonce}-scrub-unrelated`,
+  `${nonce}-lock-target`,
+  `${nonce}-lock-unrelated`,
 ];
 const db = { query, withTransaction };
 
@@ -570,5 +572,244 @@ describe.skipIf(!runDb)('postRunDb listScoredSessions date pushdown and summary 
     }).catch((error) => {
       if (!error.rollback) throw error;
     });
+  });
+});
+
+describe.skipIf(!runDb)('postRunDb batched writes and Learn lock filtering', () => {
+  function countQueries(client) {
+    let count = 0;
+    const counted = {
+      query(sql, params) {
+        count += 1;
+        return client.query(sql, params);
+      },
+    };
+    return {
+      counted,
+      db: {
+        query: (sql, params) => counted.query(sql, params),
+        withTransaction: (fn) => fn(counted),
+      },
+      getCount: () => count,
+      reset: () => { count = 0; },
+    };
+  }
+
+  it('batches multi-attempt saves into 7 queries and preserves column values, reordering, shrinking, and legacy OR semantics', async () => {
+    const schema = `post_batch_save_${randomUUID().replaceAll('-', '')}`;
+    await withTransaction(async (client) => {
+      await client.query(`CREATE SCHEMA ${schema}`);
+      await client.query(`SET LOCAL search_path TO ${schema}`);
+      for (const statement of postDdl) await client.query(statement);
+
+      const { counted, getCount, reset } = countQueries(client);
+      const initialAttempts = Array.from({ length: 20 }, (_, i) => ({
+        id: `batch-a-${i}`,
+        module: 'mental-math',
+        drillType: 'multiplication',
+        difficulty: i % 2 === 0 ? { level: i + 1 } : null,
+        configVersion: 'v2',
+        correct: i % 2 === 0,
+        score: (i * 5) % 101,
+        latencyMs: 1000 + i * 25,
+        completion: 1,
+        hintUsed: i === 0,
+        confidence: i % 3 === 0 ? 0.75 : null,
+        inputMode: 'keyboard',
+        scorerProvenance: 'post-server',
+        data: { id: `batch-a-${i}`, idx: i },
+        legacy: i === 0,
+      }));
+
+      await saveNormalizedRunWithClient(counted, makeRun('batch-run-1', initialAttempts));
+      expect(getCount()).toBe(7);
+
+      // Re-save with reordered + shrunk set (12 attempts) and legacy=false on batch-a-0.
+      reset();
+      const updatedAttempts = initialAttempts
+        .slice(0, 12)
+        .reverse()
+        .map((a) => ({ ...a, score: 99, legacy: false }));
+      await saveNormalizedRunWithClient(counted, makeRun('batch-run-1', updatedAttempts));
+      expect(getCount()).toBe(7);
+
+      const rows = await client.query(
+        `SELECT id, position, difficulty, score, legacy, hint_used, confidence
+           FROM post_attempts
+          WHERE run_id = 'batch-run-1'
+          ORDER BY position`,
+      );
+      expect(rows.rows).toHaveLength(12);
+      expect(rows.rows[0]).toMatchObject({ id: 'batch-a-11', position: 0, difficulty: null, score: 99, legacy: false });
+      expect(rows.rows[11]).toMatchObject({
+        id: 'batch-a-0',
+        position: 11,
+        difficulty: { level: 1 },
+        score: 99,
+        legacy: true,
+        hint_used: true,
+        confidence: 0.75,
+      });
+
+      throw Object.assign(new Error('rollback'), { rollback: true });
+    }).catch((error) => {
+      if (!error.rollback) throw error;
+    });
+  });
+
+  it('batches multi-row Learn and Memory scrubs into at most 4 queries and skips UPDATE on repeat', async () => {
+    const schema = `post_batch_scrub_${randomUUID().replaceAll('-', '')}`;
+    await withTransaction(async (client) => {
+      await client.query(`CREATE SCHEMA ${schema}`);
+      await client.query(`SET LOCAL search_path TO ${schema}`);
+      for (const statement of postDdl) await client.query(statement);
+
+      for (let i = 0; i < 5; i += 1) {
+        const learnTask = {
+          id: `ls-${i}:learn`,
+          module: 'learn',
+          type: 'learn-cards',
+          score: 50,
+          totalMs: 2000,
+          questions: [
+            { cardId: 'card-del', prompt: 'Secret', expected: 'A', answered: 'A', correct: true, responseMs: 1000 },
+            { cardId: 'card-keep', prompt: 'Keep', expected: 'B', answered: 'wrong', correct: false, responseMs: 1000 },
+          ],
+        };
+        await saveNormalizedRunWithClient(client, {
+          id: `ls-${i}`,
+          mode: 'test',
+          localDay: '2026-08-20',
+          startedAt: '2026-08-20T10:00:00.000Z',
+          completedAt: '2026-08-20T10:05:00.000Z',
+          status: 'completed',
+          planned: {},
+          data: { id: `ls-${i}`, date: '2026-08-20', tasks: [learnTask] },
+          attempts: [{ id: learnTask.id, module: 'learn', drillType: 'learn-cards', score: 50, latencyMs: 2000, completion: 1, data: learnTask }],
+        });
+
+        const memTask = {
+          id: `ms-${i}:mem`,
+          module: 'memory',
+          type: 'memory-fill-blank',
+          memoryItemId: 'mem-del',
+          memoryItemTitle: 'Secret Title',
+          score: 100,
+          totalMs: 1000,
+          questions: [{ prompt: 'Line ___', expected: 'one', answered: 'one', correct: true, responseMs: 1000 }],
+        };
+        await saveNormalizedRunWithClient(client, {
+          id: `ms-${i}`,
+          mode: 'test',
+          localDay: '2026-08-21',
+          startedAt: '2026-08-21T10:00:00.000Z',
+          completedAt: '2026-08-21T10:05:00.000Z',
+          status: 'completed',
+          planned: {},
+          data: { id: `ms-${i}`, date: '2026-08-21', tasks: [memTask] },
+          attempts: [{ id: memTask.id, module: 'memory', drillType: 'memory-fill-blank', score: 100, latencyMs: 1000, completion: 1, data: memTask }],
+        });
+      }
+
+      const { db: countedDb, getCount, reset } = countQueries(client);
+
+      const learnFirst = await scrubLearnCardContent(countedDb, { cardIds: ['card-del'] });
+      expect(learnFirst).toEqual({ sessionsUpdated: 5, attemptsUpdated: 5 });
+      expect(getCount()).toBeLessThanOrEqual(4);
+
+      reset();
+      const learnSecond = await scrubLearnCardContent(countedDb, { cardIds: ['card-del'] });
+      expect(learnSecond).toEqual({ sessionsUpdated: 0, attemptsUpdated: 0 });
+      expect(getCount()).toBe(2);
+
+      reset();
+      const memFirst = await scrubMemoryItemContent(countedDb, { memoryItemId: 'mem-del' });
+      expect(memFirst).toEqual({ sessionsUpdated: 5, attemptsUpdated: 5 });
+      expect(getCount()).toBeLessThanOrEqual(4);
+
+      reset();
+      const memSecond = await scrubMemoryItemContent(countedDb, { memoryItemId: 'mem-del' });
+      expect(memSecond).toEqual({ sessionsUpdated: 0, attemptsUpdated: 0 });
+      expect(getCount()).toBe(2);
+
+      throw Object.assign(new Error('rollback'), { rollback: true });
+    }).catch((error) => {
+      if (!error.rollback) throw error;
+    });
+  });
+
+  it('does not lock unrelated Learn rows in post_runs or post_attempts during scrubLearnCardContent', async () => {
+    const targetRunId = `${nonce}-lock-target`;
+    const unrelatedRunId = `${nonce}-lock-unrelated`;
+    const targetCardId = `${nonce}-lock-card-del`;
+    const unrelatedCardId = `${nonce}-lock-card-keep`;
+
+    const targetTask = {
+      id: `${targetRunId}:learn`,
+      module: 'learn',
+      type: 'learn-cards',
+      score: 100,
+      totalMs: 1000,
+      questions: [{ cardId: targetCardId, prompt: 'Del', expected: 'A', answered: 'A', correct: true, responseMs: 1000 }],
+    };
+    const unrelatedTask = {
+      id: `${unrelatedRunId}:learn`,
+      module: 'learn',
+      type: 'learn-cards',
+      score: 100,
+      totalMs: 1000,
+      questions: [{ cardId: unrelatedCardId, prompt: 'Keep', expected: 'B', answered: 'B', correct: true, responseMs: 1000 }],
+    };
+
+    await saveNormalizedRun(db, {
+      id: targetRunId,
+      mode: 'test',
+      localDay: '2026-08-22',
+      startedAt: '2026-08-22T10:00:00.000Z',
+      completedAt: '2026-08-22T10:05:00.000Z',
+      status: 'completed',
+      planned: {},
+      data: { id: targetRunId, date: '2026-08-22', tasks: [targetTask] },
+      attempts: [{ id: targetTask.id, module: 'learn', drillType: 'learn-cards', score: 100, latencyMs: 1000, completion: 1, data: targetTask }],
+    });
+    await saveNormalizedRun(db, {
+      id: unrelatedRunId,
+      mode: 'test',
+      localDay: '2026-08-22',
+      startedAt: '2026-08-22T11:00:00.000Z',
+      completedAt: '2026-08-22T11:05:00.000Z',
+      status: 'completed',
+      planned: {},
+      data: { id: unrelatedRunId, date: '2026-08-22', tasks: [unrelatedTask] },
+      attempts: [{ id: unrelatedTask.id, module: 'learn', drillType: 'learn-cards', score: 100, latencyMs: 1000, completion: 1, data: unrelatedTask }],
+    });
+
+    // Hold FOR UPDATE row locks on the unrelated Learn rows in tx1 while tx2 scrubs targetCardId.
+    let releaseLocks;
+    const locksReleased = new Promise((resolve) => { releaseLocks = resolve; });
+    let notifyLocked;
+    const locksAcquired = new Promise((resolve) => { notifyLocked = resolve; });
+
+    const lockHolder = withTransaction(async (lockClient) => {
+      await lockClient.query(`SELECT id FROM post_runs WHERE id = $1 FOR UPDATE`, [unrelatedRunId]);
+      await lockClient.query(`SELECT id FROM post_attempts WHERE id = $1 FOR UPDATE`, [unrelatedTask.id]);
+      notifyLocked();
+      await locksReleased;
+    });
+
+    await locksAcquired;
+    try {
+      const scrubResult = await withTransaction(async (scrubClient) => {
+        await scrubClient.query(`SET LOCAL lock_timeout = '500ms'`);
+        return scrubLearnCardContent(
+          { withTransaction: (fn) => fn(scrubClient) },
+          { cardIds: [targetCardId] },
+        );
+      });
+      expect(scrubResult).toEqual({ sessionsUpdated: 1, attemptsUpdated: 1 });
+    } finally {
+      releaseLocks();
+      await lockHolder;
+    }
   });
 });

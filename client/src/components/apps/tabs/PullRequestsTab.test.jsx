@@ -825,7 +825,7 @@ describe('PullRequestsTab', () => {
     expect(screen.queryByRole('button', { name: /^Merge$/ })).not.toBeInTheDocument();
   });
 
-  it('keeps forge failures distinct from a healthy empty list', async () => {
+  it('keeps forge failures distinct from a healthy empty list without exposing raw reason slugs', async () => {
     getAppPullRequests.mockResolvedValue({
       forge: 'github',
       fullName: 'acme/widget',
@@ -839,7 +839,54 @@ describe('PullRequestsTab', () => {
     await renderTab();
 
     expect(await screen.findByText(/Couldn't reach GitHub/)).toBeInTheDocument();
+    expect(screen.queryByText(/gh-unauthenticated/)).not.toBeInTheDocument();
     expect(screen.queryByText('No open pull requests or merge requests.')).not.toBeInTheDocument();
+  });
+
+  it('omits raw kebab-case slugs when headline explains the failure and maps known slugs when headline is absent', async () => {
+    getAppPullRequests.mockResolvedValueOnce({
+      forge: 'github',
+      fullName: 'acme/widget',
+      pullRequests: [],
+      reason: 'unreadable-response',
+      transient: true,
+      headline: 'The forge returned an unreadable pull-request list',
+      remedy: 'retry the request after checking the forge CLI version',
+    });
+
+    const { unmount } = await renderTab();
+    expect(await screen.findByText(/The forge returned an unreadable pull-request list/)).toBeInTheDocument();
+    expect(screen.queryByText(/unreadable-response/)).not.toBeInTheDocument();
+    unmount();
+
+    getAppPullRequests.mockResolvedValueOnce({
+      forge: 'github',
+      fullName: 'acme/widget',
+      pullRequests: [],
+      reason: 'gh-not-authenticated',
+      transient: true,
+      headline: null,
+      remedy: 'run gh auth login',
+    });
+
+    const second = await renderTab();
+    expect(await screen.findByText(/GitHub CLI is not authenticated/)).toBeInTheDocument();
+    expect(screen.queryByText(/gh-not-authenticated/)).not.toBeInTheDocument();
+    second.unmount();
+
+    getAppPullRequests.mockResolvedValueOnce({
+      forge: 'github',
+      fullName: 'acme/widget',
+      pullRequests: [],
+      reason: 'fetch-failed',
+      transient: true,
+      headline: null,
+      remedy: null,
+    });
+
+    await renderTab();
+    expect(await screen.findByText(/Couldn't reach GitHub \(request failed\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/fetch-failed/)).not.toBeInTheDocument();
   });
 
   it('shows a healthy empty state when the forge answers with no open requests', async () => {
