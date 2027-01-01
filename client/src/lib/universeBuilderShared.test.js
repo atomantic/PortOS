@@ -3,7 +3,7 @@ import {
   TRUNK_TABS, TRUNK_BY_ID, TRUNK_BY_KIND, BUCKET_CANON,
   groupBucketsByKind, normalizeCategoryKey, humanizeCategory,
   ensureDraftCategories, getCategoryKeys, compositeKindLabel, COMPOSITE_BOARD_KINDS,
-  adoptServerEntryIds, adoptServerCategoryIds,
+  adoptServerEntryIds, adoptServerCategoryIds, getAdoptedEntrySource,
 } from './universeBuilderShared.js';
 
 describe('universeBuilderShared — trunk maps', () => {
@@ -158,6 +158,26 @@ describe('adoptServerEntryIds', () => {
   it('leaves an entry alone when no server entry shares its label', () => {
     const local = [{ label: 'Missing' }];
     expect(adoptServerEntryIds(local, [{ label: 'Other', id: 'x' }])).toBe(local);
+  });
+
+  it('tracks out-of-band source lineage for adopted entries without adding enumerable keys', () => {
+    const idLess = { label: 'New', prompt: 'p' };
+    const transient = { id: 'transient-1', label: 'Legacy', prompt: 'q' };
+    const kept = { id: 'real-1', label: 'Kept', prompt: 'r' };
+    const next = adoptServerEntryIds(
+      [idLess, transient, kept],
+      [
+        { id: 'server-new', label: 'New' },
+        { id: 'persisted-1', label: 'Legacy' },
+        { id: 'real-1', label: 'Kept' },
+      ],
+    );
+    expect(getAdoptedEntrySource(next[0])).toBe(idLess);
+    expect(getAdoptedEntrySource(next[1])).toBe(transient);
+    expect(getAdoptedEntrySource(next[2])).toBeNull();
+    expect(getAdoptedEntrySource(null)).toBeNull();
+    expect(Object.keys(next[0]).sort()).toEqual(['id', 'label', 'prompt']);
+    expect(Object.keys(next[1]).sort()).toEqual(['id', 'label', 'prompt']);
   });
 });
 

@@ -167,6 +167,18 @@ export const compositeKindLabel = (kind) =>
 // onto the first match. Returns the SAME array when nothing changed (the common
 // case, since the sanitizer has already stamped ids on anything round-tripped)
 // so callers can skip the write.
+// Out-of-band lineage from an entry produced by `adoptServerEntryIds` back to
+// the pre-adoption entry object it replaced. Kept in a WeakMap so adopted
+// entries carry zero extra enumerable/serialized keys (preserving dirty-check
+// snapshots and API payloads) while letting list editors preserve row and edit
+// identity across id backfills (id-less -> server id) and legacy migrations
+// (transient id -> persisted id) without falling back to index or label matching.
+const adoptedEntrySource = new WeakMap();
+
+export const getAdoptedEntrySource = (entry) => (
+  entry && typeof entry === 'object' ? adoptedEntrySource.get(entry) ?? null : null
+);
+
 export const adoptServerEntryIds = (local, server) => {
   if (!Array.isArray(local) || !Array.isArray(server)) return local;
   const serverIds = new Set(server.map((entry) => entry?.id).filter(Boolean));
@@ -186,7 +198,9 @@ export const adoptServerEntryIds = (local, server) => {
     const id = idsByLabel.get(entry.label)?.shift();
     if (!id || id === entry.id) return entry;
     changed = true;
-    return { ...entry, id };
+    const adopted = { ...entry, id };
+    adoptedEntrySource.set(adopted, entry);
+    return adopted;
   });
   return changed ? next : local;
 };

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getAdoptedEntrySource } from '../../lib/universeBuilderShared';
 import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 
 export const ENTRY_LABEL_MAX = 120;
@@ -46,9 +47,51 @@ export default function useLockedEntryList({
   // snapshots, staying compatible with `adoptServerEntryIds`.
   const fallbackKeysRef = useRef(new WeakMap());
   const nextFallbackKeyRef = useRef(0);
+  // Maps a server-assigned or migrated `entry.id` back to the stable identity
+  // key the record already held before `adoptServerEntryIds` replaced it, so
+  // active inline edits and row keys survive ID adoption (and subsequent
+  // clones/refreshes carrying that adopted id) without matching by index/label.
+  const idAliasesRef = useRef(new Map());
+
+  const resolveAdoptedKey = useCallback((entry) => {
+    const visited = new Set();
+    const chain = [];
+    let cursor = entry;
+    let deepestSourceIdKey = null;
+    while (cursor && typeof cursor === 'object' && !visited.has(cursor)) {
+      visited.add(cursor);
+      const source = getAdoptedEntrySource(cursor);
+      if (!source) break;
+      chain.push(cursor);
+      const existingFallback = fallbackKeysRef.current.get(source);
+      if (existingFallback) {
+        for (const node of chain) {
+          if (node.id) idAliasesRef.current.set(node.id, existingFallback);
+        }
+        return existingFallback;
+      }
+      if (source.id) {
+        deepestSourceIdKey = idAliasesRef.current.get(source.id) || `id:${source.id}`;
+      }
+      cursor = source;
+    }
+    if (deepestSourceIdKey) {
+      for (const node of chain) {
+        if (node.id) idAliasesRef.current.set(node.id, deepestSourceIdKey);
+      }
+      return deepestSourceIdKey;
+    }
+    return null;
+  }, []);
 
   const getEntryKey = useCallback((entry, fallbackIdx = 0) => {
-    if (entry?.id) return `id:${entry.id}`;
+    if (entry?.id) {
+      const aliased = idAliasesRef.current.get(entry.id);
+      if (aliased) return aliased;
+      const adoptedKey = resolveAdoptedKey(entry);
+      if (adoptedKey) return adoptedKey;
+      return `id:${entry.id}`;
+    }
     if (entry && typeof entry === 'object') {
       let key = fallbackKeysRef.current.get(entry);
       if (!key) {
@@ -59,7 +102,7 @@ export default function useLockedEntryList({
       return key;
     }
     return `idx:${fallbackIdx}`;
-  }, []);
+  }, [resolveAdoptedKey]);
 
   const copyFallbackKey = useCallback((fromEntry, toEntry) => {
     if (!fromEntry || !toEntry || typeof fromEntry !== 'object' || typeof toEntry !== 'object') return;
