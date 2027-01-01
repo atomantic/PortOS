@@ -1184,3 +1184,201 @@ it('renders full ListLoadError on initial load failure when no report exists and
   expect(await screen.findByText('80%')).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it('renders partial banners with unreconstructable counts on Memory and New Material alongside aggregate stats', async () => {
+  const statCard = (label) => {
+    const labelEl = screen.getByText(label);
+    return {
+      value: labelEl.nextSibling?.textContent,
+      hint: labelEl.nextSibling?.nextSibling?.textContent ?? null,
+    };
+  };
+
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 30,
+      domains: [],
+      memory: {
+        status: 'partial',
+        reason: 'deleted-history-unreconstructable',
+        unreconstructableCount: 4,
+        items: 5,
+        due: 2,
+        averageMasteryPct: 78,
+        delayedRecallPct: 65,
+      },
+      skillRetention: { status: 'ok', retentionPct: 85, reviewsTaken: 4, reviewsPassed: 3 },
+      newMaterial: {
+        status: 'partial',
+        reason: 'truncated-review-history,deleted-history-unreconstructable',
+        unreconstructableCount: 3,
+        windowDays: 30,
+        deckCount: 2,
+        totalCards: 40,
+        newCards: 10,
+        dueCards: 5,
+        learnedCards: 25,
+        cardsAdded: 6,
+        reviews: 18,
+        recallPct: 83,
+        cardsCheckedAt7Days: 8,
+        cardsRetainedAt7Days: 7,
+      },
+    },
+  }));
+
+  const { container } = renderTab();
+  await screen.findByText('Cards added');
+
+  expect(statCard('Memory items')).toEqual({ value: '5', hint: '2 due' });
+  expect(statCard('Memory mastery')).toEqual({ value: '78%', hint: null });
+  expect(statCard('Delayed recall (30 days)')).toEqual({ value: '65%', hint: 'First try on due items' });
+  expect(statCard('Cards added')).toEqual({ value: '6', hint: null });
+  expect(statCard('Total cards')).toEqual({ value: '40', hint: '10 new · 5 due' });
+
+  const statusTexts = screen.getAllByRole('status').map((el) => el.textContent);
+  expect(statusTexts).toContain('Memory items are partial — some deleted history cannot be rebuilt (4 older records could not be rebuilt). Missing history is not zero progress.');
+  expect(statusTexts).toContain('New material is partial — older review history is truncated and some deleted history cannot be rebuilt (3 older records could not be rebuilt). Missing history is not zero progress.');
+  for (const rawToken of ['deleted-history-unreconstructable', 'truncated-review-history', 'unreconstructable']) {
+    expect(container.textContent).not.toContain(rawToken);
+  }
+});
+
+it('routes all five previously hardcoded unavailable panels through formatUnavailableNotice with role="status"', async () => {
+  getPortosMetrics.mockResolvedValue({
+    ...report({
+      status: 'ok',
+      completedToday: false,
+      learning: {
+        status: 'ok',
+        minutesLast30: 12,
+        domains: [],
+        memory: { status: 'unavailable', reason: 'memory-items-read-failed' },
+        skillRetention: { status: 'unavailable', reason: 'truncated-review-history' },
+        newMaterial: { status: 'unavailable', reason: 'incomplete-review-history,deleted-history-unreconstructable,incomplete-review-history' },
+      },
+    }),
+    creativeCommissions: { status: 'unavailable', reason: 'creative-read-failed' },
+  });
+
+  const view = renderTab();
+  const statusTexts = (await screen.findAllByRole('status')).map((el) => el.textContent);
+  expect(statusTexts).toContain('Memory items could not be read — the memory items store could not be read. This is not zero progress.');
+  expect(statusTexts).toContain('Skill retention could not be read — older review history is truncated. This is not zero progress.');
+  expect(statusTexts).toContain('Learn cards could not be read — review history is incomplete and deleted history cannot be rebuilt. This is not zero progress.');
+  expect(statusTexts).toContain('Creative commissions could not be read — creative commission data could not be loaded. This is not zero activity.');
+  for (const rawToken of ['memory-items-read-failed', 'truncated-review-history', 'incomplete-review-history', 'deleted-history-unreconstructable', 'creative-read-failed']) {
+    expect(view.container.textContent).not.toContain(rawToken);
+  }
+  view.unmount();
+
+  // Learning-level unavailable banner also uses formatUnavailableNotice with role="status".
+  getPortosMetrics.mockResolvedValue({
+    ...report({
+      status: 'ok',
+      completedToday: false,
+      learning: { status: 'unavailable', reason: 'post-progress-read-failed' },
+    }),
+    creativeCommissions: { status: 'unavailable', reason: 'creative-read-failed' },
+  });
+
+  const learningView = renderTab();
+  const learningStatusTexts = (await screen.findAllByRole('status')).map((el) => el.textContent);
+  expect(learningStatusTexts).toContain('Learning progress could not be read — progress data could not be loaded. This is not zero progress.');
+  expect(learningStatusTexts).toContain('Creative commissions could not be read — creative commission data could not be loaded. This is not zero activity.');
+  expect(learningView.container.textContent).not.toContain('post-progress-read-failed');
+});
+
+it('translates incomplete-review-history, truncated-koch-level-history, and deduplicated compound reasons without generic fallback', async () => {
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 20,
+      domains: [],
+      memory: { status: 'ok', items: 1, due: 0, averageMasteryPct: 90, delayedRecallPct: 90 },
+      skillRetention: {
+        status: 'partial',
+        reason: 'incomplete-review-history, incomplete-review-history',
+        unreconstructableCount: 1,
+        reviewsTaken: 2,
+        reviewsPassed: 2,
+        retentionPct: 100,
+      },
+      recallHorizons: {
+        skills: { status: 'unavailable', reason: 'truncated-koch-level-history' },
+        learn: {
+          status: 'partial',
+          reason: 'incomplete-review-history,deleted-history-unreconstructable,post-cutoff-mutation',
+          unreconstructableCount: 2,
+          windowDays: 30,
+          intervals: [{ intervalDays: 1, cards: 1, reviews: 1, passed: 1, recallPct: 100 }],
+        },
+        memory: { status: 'ok', horizons: [{ windowDays: 30, reviews: 1, recallPct: 90 }] },
+      },
+    },
+  }));
+
+  const { container } = renderTab();
+  const statusTexts = (await screen.findAllByRole('status')).map((el) => el.textContent);
+  expect(statusTexts).toContain('Skill retention is partial — some review history is incomplete (1 older record could not be rebuilt). Missing history is not zero progress.');
+  expect(statusTexts).toContain('Skill review schedule could not be read — Koch level history is truncated. This is not zero retention.');
+  expect(statusTexts).toContain('Learn recall horizons are partial — some review history is incomplete, some deleted history cannot be rebuilt, and some records changed after the report cutoff (2 older records could not be rebuilt). Missing history is not zero progress.');
+  for (const rawToken of ['incomplete-review-history', 'truncated-koch-level-history', 'deleted-history-unreconstructable', 'post-cutoff-mutation']) {
+    expect(container.textContent).not.toContain(rawToken);
+  }
+});
+
+it('distinguishes Morse historical Koch level gaps from config errors in difficulty ladder hints', async () => {
+  const statCard = (label) => {
+    const labelEl = screen.getByText(label, { selector: 'div' });
+    return {
+      value: labelEl.nextSibling?.textContent,
+      hint: labelEl.nextSibling?.nextSibling?.textContent ?? null,
+    };
+  };
+
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: false,
+    learning: {
+      status: 'ok',
+      minutesLast30: 0,
+      domains: [],
+      drills: [{ drill: 'morse-copy', recentScore: 80, priorScore: null, change: null, recentDays: 1 }],
+      difficulty: {
+        morse: { status: 'unavailable', reason: 'untracked-koch-level-history', level: null, maxLevel: null, levelSet: null },
+      },
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null },
+    },
+  }));
+  const untrackedView = renderTab();
+  await screen.findByText('Difficulty ladders');
+  expect(statCard('Morse')).toEqual({ value: '—', hint: 'Koch history untracked' });
+  expect(untrackedView.container.textContent).not.toContain('Config unavailable');
+  untrackedView.unmount();
+
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: false,
+    learning: {
+      status: 'ok',
+      minutesLast30: 0,
+      domains: [],
+      drills: [{ drill: 'morse-copy', recentScore: 80, priorScore: null, change: null, recentDays: 1 }],
+      difficulty: {
+        morse: { status: 'unavailable', reason: 'truncated-koch-level-history', level: null, maxLevel: null, levelSet: null },
+      },
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null },
+    },
+  }));
+  const truncatedView = renderTab();
+  await screen.findByText('Difficulty ladders');
+  expect(statCard('Morse')).toEqual({ value: '—', hint: 'Koch history truncated' });
+  expect(truncatedView.container.textContent).not.toContain('Config unavailable');
+  truncatedView.unmount();
+});

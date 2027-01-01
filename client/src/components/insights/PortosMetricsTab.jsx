@@ -14,6 +14,7 @@ import {
   formatDomainLabel,
   formatDrillLabel,
   formatPartialNotice,
+  formatUnavailableLadderHint,
   formatUnavailableNotice,
 } from './portosMetricsFormatters';
 
@@ -44,6 +45,26 @@ function Section({ title, children }) {
       <h3 className="text-sm font-medium text-port-text">{title}</h3>
       {children}
     </section>
+  );
+}
+
+function StatusNotice({ children }) {
+  return <p className="text-sm text-port-warning" role="status">{children}</p>;
+}
+
+function UnavailableNotice({ subject, reason, reassurance }) {
+  return (
+    <StatusNotice>
+      {formatUnavailableNotice({ subject, reason, reassurance })}
+    </StatusNotice>
+  );
+}
+
+function PartialNotice({ subject, section, defaultReason, verb, reassurance }) {
+  return (
+    <StatusNotice>
+      {formatPartialNotice({ subject, section, defaultReason, verb, reassurance })}
+    </StatusNotice>
   );
 }
 
@@ -91,9 +112,7 @@ const formatLadderLevel = (ladder) => {
 const formatLadderHint = (ladder) => {
   if (ladder.status === 'disabled') return `Off in ${WORKSPACES.brainTraining.label} config`;
   if (ladder.status === 'unavailable') {
-    if (ladder.reason === 'morse-progress-read-failed') return 'Morse progress unavailable';
-    if (ladder.reason === 'ladder-progress-unavailable') return 'Ladder progress unavailable';
-    return 'Config unavailable';
+    return formatUnavailableLadderHint(ladder.reason);
   }
   if (ladder.maxLevel != null) {
     return ladder.levelSet === false ? 'Default Koch start' : 'Koch ladder';
@@ -202,24 +221,20 @@ function RecallHorizons({ recallHorizons }) {
         {skills?.status === 'disabled' ? (
           <p className="text-sm text-port-text-muted">Skill recall horizons: Disabled in {WORKSPACES.brainTraining.label} config.</p>
         ) : skills?.status === 'unavailable' ? (
-          <p className="text-sm text-port-warning" role="status">
-            {formatUnavailableNotice({
-              subject: 'Skill review schedule',
-              reason: skills.reason,
-              reassurance: 'This is not zero retention.',
-            })}
-          </p>
+          <UnavailableNotice
+            subject="Skill review schedule"
+            reason={skills.reason}
+            reassurance="This is not zero retention."
+          />
         ) : skillsReadable ? (
           <div className="space-y-2">
             {skills.status === 'partial' && (
-              <p className="text-sm text-port-warning" role="status">
-                {formatPartialNotice({
-                  subject: 'Skill recall horizons',
-                  section: skills,
-                  defaultReason: 'truncated-review-history',
-                  verb: 'are',
-                })}
-              </p>
+              <PartialNotice
+                subject="Skill recall horizons"
+                section={skills}
+                defaultReason="truncated-review-history"
+                verb="are"
+              />
             )}
             <div className="flex flex-wrap gap-3 text-xs text-port-text-muted">
               <span>Skills:</span>
@@ -259,24 +274,20 @@ function RecallHorizons({ recallHorizons }) {
         {learn?.status === 'disabled' ? (
           <p className="text-sm text-port-text-muted">Learn recall horizons: Disabled in {WORKSPACES.brainTraining.label} config.</p>
         ) : learn?.status === 'unavailable' ? (
-          <p className="text-sm text-port-warning" role="status">
-            {formatUnavailableNotice({
-              subject: 'Learn recall horizons',
-              reason: learn.reason,
-              reassurance: 'This is not zero progress.',
-            })}
-          </p>
+          <UnavailableNotice
+            subject="Learn recall horizons"
+            reason={learn.reason}
+            reassurance="This is not zero progress."
+          />
         ) : learnReadable ? (
           <div className="space-y-2">
             {learn.status === 'partial' && (
-              <p className="text-sm text-port-warning" role="status">
-                {formatPartialNotice({
-                  subject: 'Learn recall horizons',
-                  section: learn,
-                  defaultReason: 'historical-state-partial',
-                  verb: 'are',
-                })}
-              </p>
+              <PartialNotice
+                subject="Learn recall horizons"
+                section={learn}
+                defaultReason="historical-state-partial"
+                verb="are"
+              />
             )}
             {learnStateParts.length > 0 && (
               <div className="flex flex-wrap gap-3 text-xs text-port-text-muted">
@@ -302,24 +313,20 @@ function RecallHorizons({ recallHorizons }) {
         {memory?.status === 'disabled' ? (
           <p className="text-sm text-port-text-muted">Memory recall checks: Disabled in {WORKSPACES.brainTraining.label} config.</p>
         ) : memory?.status === 'unavailable' ? (
-          <p className="text-sm text-port-warning" role="status">
-            {formatUnavailableNotice({
-              subject: 'Memory recall checks',
-              reason: memory.reason,
-              reassurance: 'This is not zero retention.',
-            })}
-          </p>
+          <UnavailableNotice
+            subject="Memory recall checks"
+            reason={memory.reason}
+            reassurance="This is not zero retention."
+          />
         ) : memoryReadable ? (
           <div className="space-y-2">
             {memory.status === 'partial' && (
-              <p className="text-sm text-port-warning" role="status">
-                {formatPartialNotice({
-                  subject: 'Memory recall checks',
-                  section: memory,
-                  defaultReason: 'truncated-recall-history',
-                  verb: 'are',
-                })}
-              </p>
+              <PartialNotice
+                subject="Memory recall checks"
+                section={memory}
+                defaultReason="truncated-recall-history"
+                verb="are"
+              />
             )}
             <div className="grid grid-cols-2 gap-2">
               {(memory.horizons || []).map((horizon) => (
@@ -350,13 +357,11 @@ function BenchmarkTrend({ benchmark }) {
   if (benchmark.status === 'unavailable') {
     return (
       <Section title="Benchmark trend">
-        <p className="text-sm text-port-warning" role="status">
-          {formatUnavailableNotice({
-            subject: 'Benchmark trend',
-            reason: benchmark.reason || 'benchmark-series-unavailable',
-            reassurance: 'This is not zero progress.',
-          })}
-        </p>
+        <UnavailableNotice
+          subject="Benchmark trend"
+          reason={benchmark.reason || 'benchmark-series-unavailable'}
+          reassurance="This is not zero progress."
+        />
       </Section>
     );
   }
@@ -422,13 +427,11 @@ function CrossDomainTransfer({ transfer }) {
   if (transfer.status === 'unavailable') {
     return (
       <Section title="Cross-domain transfer">
-        <p className="text-sm text-port-warning" role="status">
-          {formatUnavailableNotice({
-            subject: 'Cross-domain transfer',
-            reason: transfer.reason || 'benchmark-series-unavailable',
-            reassurance: 'This is not zero progress.',
-          })}
-        </p>
+        <UnavailableNotice
+          subject="Cross-domain transfer"
+          reason={transfer.reason || 'benchmark-series-unavailable'}
+          reassurance="This is not zero progress."
+        />
       </Section>
     );
   }
@@ -476,18 +479,17 @@ function PostMetrics({ post, daily, dailyStatus }) {
   }
   if (post.status !== 'ok') {
     return (
-      <p className="text-sm text-port-warning" role="status">
-        {formatUnavailableNotice({
-          subject: `${WORKSPACES.brainTraining.label} history`,
-          reason: post.reason,
-          reassurance: 'This is not zero activity.',
-        })}
-      </p>
+      <UnavailableNotice
+        subject={`${WORKSPACES.brainTraining.label} history`}
+        reason={post.reason}
+        reassurance="This is not zero activity."
+      />
     );
   }
   const learning = post.learning;
   const memoryDisabled = learning?.memory?.status === 'disabled';
   const memoryUnavailable = learning?.memory?.status === 'unavailable';
+  const memoryPartial = learning?.memory?.status === 'partial';
   const skillRetentionDisabled = learning?.skillRetention?.status === 'disabled';
   const skillRetentionUnavailable = learning?.skillRetention?.status === 'unavailable';
   const skillRetentionPartial = learning?.skillRetention?.status === 'partial';
@@ -507,13 +509,11 @@ function PostMetrics({ post, daily, dailyStatus }) {
         <Stat label="Minutes (30 days)" value={learning?.status === 'ok' ? formatCount(learning.minutesLast30) : '—'} />
       </div>
       {dailyStatus?.status === 'unavailable' ? (
-        <p className="text-sm text-port-warning" role="status">
-          {formatUnavailableNotice({
-            subject: 'Daily activity strip',
-            reason: dailyStatus.reason || 'unknown',
-            reassurance: 'This is not zero activity.',
-          })}
-        </p>
+        <UnavailableNotice
+          subject="Daily activity strip"
+          reason={dailyStatus.reason || 'unknown'}
+          reassurance="This is not zero activity."
+        />
       ) : (
         <DailyStrip daily={daily} />
       )}
@@ -521,13 +521,11 @@ function PostMetrics({ post, daily, dailyStatus }) {
       {learning?.status === 'ok' ? (
         <>
           {configUnavailable && (
-            <p className="text-sm text-port-warning" role="status">
-              {formatUnavailableNotice({
-                subject: `${WORKSPACES.brainTraining.label} config`,
-                reason: learning.configStatus.reason || 'post-config-read-failed',
-                reassurance: 'Enabled/disabled drill states are unknown.',
-              })}
-            </p>
+            <UnavailableNotice
+              subject={`${WORKSPACES.brainTraining.label} config`}
+              reason={learning.configStatus.reason || 'post-config-read-failed'}
+              reassurance="Enabled/disabled drill states are unknown."
+            />
           )}
           {learning.domains.length > 0 && (
             <Section title="Score by domain (last 14 days vs 14 before)">
@@ -568,19 +566,33 @@ function PostMetrics({ post, daily, dailyStatus }) {
             />
           </div>
           {memoryUnavailable && (
-            <p className="text-sm text-port-warning" role="status">Memory items could not be read. This is not zero progress.</p>
+            <UnavailableNotice
+              subject="Memory items"
+              reason={learning.memory.reason}
+              reassurance="This is not zero progress."
+            />
+          )}
+          {memoryPartial && (
+            <PartialNotice
+              subject="Memory items"
+              section={learning.memory}
+              defaultReason="historical-state-partial"
+              verb="are"
+            />
           )}
           {skillRetentionUnavailable && (
-            <p className="text-sm text-port-warning" role="status">Skill retention could not be read. This is not zero progress.</p>
+            <UnavailableNotice
+              subject="Skill retention"
+              reason={learning.skillRetention.reason}
+              reassurance="This is not zero progress."
+            />
           )}
           {skillRetentionPartial && (
-            <p className="text-sm text-port-warning" role="status">
-              {formatPartialNotice({
-                subject: 'Skill retention',
-                section: learning.skillRetention,
-                defaultReason: 'truncated-review-history',
-              })}
-            </p>
+            <PartialNotice
+              subject="Skill retention"
+              section={learning.skillRetention}
+              defaultReason="truncated-review-history"
+            />
           )}
           <RecallHorizons recallHorizons={learning.recallHorizons} />
           <BenchmarkTrend benchmark={learning.benchmark} />
@@ -588,7 +600,11 @@ function PostMetrics({ post, daily, dailyStatus }) {
           <NewMaterial learn={learning.newMaterial} />
         </>
       ) : (
-        <p className="text-sm text-port-warning" role="status">Learning progress could not be read. This is not zero progress.</p>
+        <UnavailableNotice
+          subject="Learning progress"
+          reason={learning?.reason}
+          reassurance="This is not zero progress."
+        />
       )}
     </div>
   );
@@ -603,7 +619,13 @@ function NewMaterial({ learn }) {
     );
   }
   if (learn?.status === 'unavailable') {
-    return <p className="text-sm text-port-warning" role="status">Learn cards could not be read. This is not zero progress.</p>;
+    return (
+      <UnavailableNotice
+        subject="Learn cards"
+        reason={learn.reason}
+        reassurance="This is not zero progress."
+      />
+    );
   }
   if (!learn) return null;
   const inventoryParts = [
@@ -619,6 +641,13 @@ function NewMaterial({ learn }) {
   ].filter(Boolean);
   return (
     <Section title={`New material (last ${learn.windowDays} days)`}>
+      {learn.status === 'partial' && (
+        <PartialNotice
+          subject="New material"
+          section={learn}
+          defaultReason="historical-state-partial"
+        />
+      )}
       {inventoryParts.length > 0 && (
         <div className="flex flex-wrap gap-3 text-xs text-port-text-muted">
           <span>Inventory:</span>
@@ -643,7 +672,13 @@ function NewMaterial({ learn }) {
 
 function CreativeMetrics({ creative }) {
   if (creative?.status !== 'ok') {
-    return <p className="text-sm text-port-warning">Creative commissions could not be read. This is not zero activity.</p>;
+    return (
+      <UnavailableNotice
+        subject="Creative commissions"
+        reason={creative?.reason}
+        reassurance="This is not zero activity."
+      />
+    );
   }
   return (
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
