@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
+import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { scrubbedInstallEnv } from '../../lib/runtimeInstallJob.js';
@@ -39,7 +40,8 @@ function getWorker(size) {
   if (active?.size === size) return active;
   stop();
   const child = spawn(zonosPython, ['-I', zonosScript, size], safeChildProcessOptions({
-    cwd: zonosRoot, env: scrubbedInstallEnv({ HF_HUB_OFFLINE: '1' }, { network: false }), stdio: ['pipe', 'pipe', 'pipe'],
+    cwd: zonosRoot, env: withSpawnCwdEnv(scrubbedInstallEnv({ HF_HUB_OFFLINE: '1' }, { network: false }), zonosRoot),
+    stdio: ['pipe', 'pipe', 'pipe'],
   }));
   const worker = { child, size, pending: null };
   active = worker;

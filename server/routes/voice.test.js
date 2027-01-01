@@ -961,13 +961,27 @@ describe('Voice Studio HTTP contract', () => {
       const response = await request(app).post(endpoint).send({ text: line, ...controls });
       expect(response.status).toBe(200);
       expect(response.headers['content-type']).toContain('audio/wav');
-      expect(tts.synthesize).toHaveBeenLastCalledWith(line, { ...controls, rate: 1 });
+      expect(tts.synthesize).toHaveBeenLastCalledWith(line, { ...controls, rate: 1, signal: expect.any(AbortSignal) });
     }
     for (const bad of [{ engine: 'other' }, { engine: 'piper', referenceAudio: 'example.wav' },
       { engine: 'qwen3-tts', voice: 'missing' }]) {
       expect((await request(app).post(endpoint).send({ text: line, voice: 'example', ...bad })).status).toBe(400);
     }
     expect(tts.synthesize).toHaveBeenCalledTimes(3);
+  });
+  it('keeps acting notes out of the script and rejects unconfirmed references and local paths', async () => {
+    const endpoint = '/api/voice/studio/render';
+    const app = buildApp();
+    const body = { text: 'Come back.', instructions: 'Low alto', direction: 'Barely audible', seed: 7 };
+    tts.synthesize.mockResolvedValue({ wav: Buffer.from('example') });
+    expect((await request(app).post(endpoint).send({ ...body, engine: 'qwen-design' })).status).toBe(200);
+    expect(tts.synthesize).toHaveBeenCalledWith(body.text, { engine: 'qwen3-tts', instructions: 'Low alto\nBarely audible',
+      seed: 7, signal: expect.any(AbortSignal), rate: 1 });
+    for (const reference of [{ referenceId: 'local-voice' }, { referenceId: '../other.wav', rightsConfirmed: true },
+      { reference: 'other.wav', rightsConfirmed: true }]) {
+      expect((await request(app).post(endpoint).send({ ...body, engine: 'zonos-small', ...reference })).status).toBe(400);
+    }
+    expect(tts.synthesize).toHaveBeenCalledOnce();
   });
   it('validates sample edits, renames, clips and identifiers and emits only an invalidation', async () => {
     const samples = await import('../services/voice/studioSamples.js');

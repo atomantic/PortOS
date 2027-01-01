@@ -34,6 +34,7 @@ it('keeps the prompt and reference on stdin, validates the WAV and reuses a warm
     expect(take.modelRevision).toBe('small-revision');
   }
   expect(mocks.spawn).toHaveBeenCalledOnce();
+  expect(mocks.spawn.mock.calls[0][2]).toMatchObject({ cwd: '/fixture', env: { PWD: '/fixture' } });
   expect(mocks.spawn.mock.calls[0][1]).toEqual(['-I', 'worker.py', 'small']);
 });
 
