@@ -536,6 +536,21 @@ describe('MediaCollectionDetail — kind filter', () => {
     await user.click(screen.getByRole('button', { name: 'Remove' }));
     expect(screen.getByText('Remove 1 selected?')).toBeInTheDocument();
   });
+
+  it('drops them when Back changes the filter', async () => {
+    const user = userEvent.setup();
+    const path = '/media/collections/col-real';
+    const router = createMemoryRouter([{ path: '/media/collections/:id', element: <MediaCollectionDetail /> }],
+      { initialEntries: [`${path}?kind=video`, path] });
+    render(<RouterProvider router={router} />);
+    await user.click(await screen.findByRole('button', { name: 'Select' }));
+    await user.click(screen.getByText('a.png'));
+    await user.click(screen.getByText('video:vid-c'));
+    await act(async () => { await router.navigate(-1); });
+    await waitFor(() => expect(pill(/^Videos\s*1$/)).toHaveAttribute('aria-pressed', 'true'));
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(screen.getByText('Remove 1 selected?')).toBeInTheDocument();
+  });
 });
 
 describe('MediaCollectionDetail — a read that fails', () => {

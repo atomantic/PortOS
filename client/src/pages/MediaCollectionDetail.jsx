@@ -186,11 +186,12 @@ function MediaCollectionDetailContent() {
   const stubCount = galleryRows.length - page.items.length;
   const countOf = { all: counts && counts.all + stubCount, image: counts && counts.image + stubCount, video: counts?.video };
   const itemCount = countOf.all ?? page.total;
-  const showKind = (next) => {
-    updateParams({ kind: next === 'all' ? null : next }, { replace: true });
-    // A bulk action must not reach items that the filter hides.
-    if (next !== 'all') setSelected(current => new Map([...current].filter(([, item]) => item.kind === next)));
-  };
+  // A bulk action must not reach items that the filter hides, whether a tap or Back changed it.
+  const [selectionKind, setSelectionKind] = useState(kind);
+  if (selectionKind !== kind) {
+    setSelectionKind(kind);
+    if (kind !== 'all') setSelected(current => new Map([...current].filter(([, item]) => item.kind === kind)));
+  }
   const remoteKeys = useMemo(() => (collection?.items || []).filter(item => item.location === 'remote').map(item => `${item.kind}:${item.ref}`), [collection]);
   const [runLocalize, localizing] = useAsyncAction(async () => {
     const result = await localizeMediaCollection(id, remoteKeys, { silent: true });
@@ -493,7 +494,7 @@ function MediaCollectionDetailContent() {
           ariaLabel="Show"
           tabs={GALLERY_KINDS.map(option => ({ ...option, count: countOf[option.id] }))}
           activeTab={kind}
-          onChange={showKind}
+          onChange={next => updateParams({ kind: next === 'all' ? null : next }, { replace: true })}
           className="w-fit"
         />
       )}
