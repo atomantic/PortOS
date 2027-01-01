@@ -3,6 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import { Box, Check, Cpu, Loader2, X } from '../icons';
 import CatalogMediaTile from './CatalogMediaTile';
+import CastMetaHumanBuild from './CastMetaHumanBuild';
 import UseInVoiceCall from '../voice/UseInVoiceCall.jsx';
 import FilePickerButton from '../ui/FilePickerButton';
 import BackendChipStrip from '../media/BackendChipStrip';
@@ -308,6 +309,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
               </FilePickerButton>
           )}
         </div>
+        {!readOnly && record?.type === 'character' && <CastMetaHumanBuild key={record.id} record={record} media={list} missingMedia={missingMedia} />}
         {models.length === 0 ? <p className="text-xs text-port-text-muted">No 3D model yet. World Builder saves the one it builds here; you can also upload a GLB.</p> : (
           <div className="grid gap-2 sm:grid-cols-2">
             {models.map((m) => (
@@ -316,6 +318,9 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                 <Suspense fallback={<div className="aspect-square bg-port-bg" />}>
                   <GlbViewer src={`/data/models/${encodeURIComponent(m.mediaKey)}`} downloadHref={`/data/models/${encodeURIComponent(m.mediaKey)}`} className="w-full aspect-square" />
                 </Suspense>
+                {record?.type === 'character' && m.library?.humanoidAvatar?.avatarId && (
+                  <Link to={`/3d/avatars/${encodeURIComponent(m.library.humanoidAvatar.avatarId)}`} className="text-xs text-port-accent-text underline">Open saved avatar</Link>
+                )}
                 {!readOnly && record?.type === 'character' && (m.role === 'humanoid-avatar' || m.library?.humanoidAvatar) && !missingMedia?.has(m.mediaKey) && (
                   <CastVoiceCall mediaKey={m.mediaKey} avatar={m.library?.humanoidAvatar} />
                 )}

@@ -16,6 +16,7 @@
  * Unexpected errors propagate to the spawn caller.
  */
 
+import { isCastMetaHumanBuildTask } from '../../lib/catalog/catalogMetaHumanBuildContract.js';
 import { isAuditTaskType } from '../../lib/auditCatalog.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { isStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
@@ -74,6 +75,21 @@ export async function prepareAgentWorkspace({ agentId, task, inboxEnv, onPrepare
       return onPrepared({ outcome: 'blocked', reason: error.message });
     }
   }
+  // The Cast modeling run already carries a server-owned local workspace
+  // and snapshot digest. Never route it through app checkout/pull/worktree.
+  if (isCastMetaHumanBuildTask(task)) {
+    try {
+      const { prepareCastMetaHumanBuildWorkspace } = await import('../catalog/catalogMetaHumanBuild.js');
+      const workspacePath = await prepareCastMetaHumanBuildWorkspace(task);
+      return onPrepared({ outcome: 'ready', workspacePath, resolvedApp: null, resolvedAppName: null, worktreeInfo: null,
+        jiraTicket: null, jiraBranchName: null, explicitWorktree: false });
+    } catch (error) {
+      const reason = `Cast MetaHuman modeling workspace is unavailable: ${error.message}`;
+      await blockTask(task, reason, 'workspace-invalid');
+      return onPrepared({ outcome: 'blocked', reason });
+    }
+  }
+
   if (isPrivateSecurityTask(task) || isStitchEvaluationTask(task)) {
     const { privateSecurityScratchCwd } = await import('../../lib/privateSecuritySandbox.js');
     const workspacePath = privateSecurityScratchCwd(agentId);
