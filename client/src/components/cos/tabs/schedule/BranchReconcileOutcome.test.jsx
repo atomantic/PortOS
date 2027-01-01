@@ -4,10 +4,12 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 const retire = vi.hoisted(() => vi.fn());
 const refresh = vi.hoisted(() => vi.fn());
 const retireSuperseded = vi.hoisted(() => vi.fn());
+const archivePrunable = vi.hoisted(() => vi.fn());
 const loadOutcomes = vi.hoisted(() => vi.fn());
 vi.mock('../../../../services/apiAgents.js', () => ({
   retireBranchReconcileCheckout: retire,
   retireSupersededBranchReconcileCheckout: retireSuperseded,
+  archivePrunableBranchReconcileCheckout: archivePrunable,
   refreshBranchReconcileInventory: refresh,
   getBranchReconcileOutcomes: loadOutcomes,
 }));
@@ -29,7 +31,49 @@ function open() {
 }
 
 describe('BranchReconcileOutcome checkout retirement', () => {
-  beforeEach(() => { retire.mockReset(); refresh.mockReset(); retireSuperseded.mockReset(); });
+  beforeEach(() => { retire.mockReset(); refresh.mockReset(); retireSuperseded.mockReset(); archivePrunable.mockReset(); });
+
+  it('requires explicit archive confirmation for a broken registration and does not offer ordinary retirement', async () => {
+    const row = { path: '/fixture/broken', branch: 'fix/widget', head: 'b'.repeat(40), locked: false, lockReason: null, reason: 'worktree-prunable' };
+    archivePrunable.mockResolvedValue({ ok: true, archiveDir: '/fixture/archive', branchDeleted: false });
+    render(<BranchReconcileOutcome apps={[]} outcomes={{ app: { status: 'incomplete', remaining: [row] } }} />);
+    fireEvent.click(screen.getByText('app · 1 remaining'));
+    expect(screen.queryByRole('button', { name: 'Retire checkout…' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive broken checkout…' }));
+    expect(archivePrunable).not.toHaveBeenCalled();
+    expect(screen.getByText(/Its branch, if any, is kept/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, archive broken checkout' }));
+    await waitFor(() => expect(archivePrunable).toHaveBeenCalledWith({ appId: 'app', path: row.path, head: row.head, branch: row.branch, locked: false, lockReason: null, directoryPresent: true }, { silent: true }));
+    expect(retire).not.toHaveBeenCalled();
+  });
+
+  it('offers no retirement action for a broken registration that is locked', () => {
+    const row = { path: '/fixture/locked', branch: 'fix/widget', head: 'b'.repeat(40), locked: true, lockReason: 'owner', reason: 'worktree-prunable' };
+    render(<BranchReconcileOutcome apps={[]} outcomes={{ app: { status: 'incomplete', remaining: [row] } }} />);
+    fireEvent.click(screen.getByText('app · 1 remaining'));
+    expect(screen.queryByRole('button', { name: 'Retire checkout…' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Archive broken checkout…' })).toBeNull();
+  });
+
+  it('binds absence explicitly for an inventoried missing prunable registration', async () => {
+    const row = { path: '/fixture/absent', detached: true, head: 'b'.repeat(40), locked: false, reason: 'worktree-prunable', checkoutMissing: true };
+    archivePrunable.mockResolvedValue({ ok: true, archiveDir: '/fixture/archive', branchDeleted: false });
+    render(<BranchReconcileOutcome apps={[]} outcomes={{ app: { status: 'incomplete', remaining: [row] } }} />);
+    fireEvent.click(screen.getByText(/app · Incomplete · 0 remaining · 1 unresolved missing checkouts/));
+    fireEvent.click(screen.getByText('Missing checkouts · 1 unresolved'));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive missing registration…' }));
+    expect(screen.getByText(/original directory is not currently present/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, archive missing registration' }));
+    await waitFor(() => expect(archivePrunable).toHaveBeenCalledWith({ appId: 'app', path: row.path, head: row.head, branch: null, locked: false, lockReason: null, directoryPresent: false }, { silent: true }));
+  });
+
+  it('keeps recovery archive history discoverable even after the last checkout is retired', () => {
+    render(<BranchReconcileOutcome apps={[]} outcomes={{ app: { status: 'drained', observedAt: '2026-10-01T00:00:00Z',
+      remaining: [], retired: [{ path: '/fixture/broken', retiredAt: '2026-10-01T00:00:00Z', archiveDir: '/fixture/archive' }] } }} />);
+    fireEvent.click(screen.getByText(/app · No remaining work in last scan · 0 remaining · 1 recovery archives/));
+    fireEvent.click(screen.getByText('Recently retired · 1'));
+    expect(screen.getByText('Recovery archive: /fixture/archive')).toBeVisible();
+  });
 
   describe('superseded dirty checkout (#21425)', () => {
     const superseded = {

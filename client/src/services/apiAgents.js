@@ -399,6 +399,11 @@ export const retireBranchReconcileCheckout = ({ appId, path, head, branch = null
   ...options
 });
 
+// Archive a broken linked checkout and its exact local Git registration.
+export const archivePrunableBranchReconcileCheckout = ({ appId, path, head, branch = null, locked, lockReason = null, directoryPresent }, options = {}) => request('/cos/schedule/branch-reconcile/checkouts/archive-prunable', {
+  method: 'POST', body: JSON.stringify({ appId, path, head, branch, locked, lockReason, directoryPresent }), ...options
+});
+
 // Back up, then retire, a dirty held checkout whose uncommitted edits a SUPERSEDED verdict covers.
 export const retireSupersededBranchReconcileCheckout = ({ appId, path, head, branch = null, locked, lockReason = null }, options = {}) => request('/cos/schedule/branch-reconcile/checkouts/retire-superseded', {
   method: 'POST',

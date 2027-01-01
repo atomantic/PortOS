@@ -112,12 +112,14 @@ function summarizeOutcome({
   ...rest
 }) {
   const rows = Array.isArray(remaining) ? remaining : null;
+  const archiveCount = Array.isArray(retired) ? retired.filter(row => row.archiveDir).length : 0;
   return {
     ...rest,
     remainingCount: rows ? rows.filter(row => !isHistoricalRow(row) && row.reason !== 'remote-branch-held').length : null,
     historicalCount: rows ? rows.filter(isHistoricalRow).length : 0,
     remoteCount: (remoteInventory?.reported?.length ?? 0) + (rows ? rows.filter(row => row.reason === 'remote-branch-held').length : 0),
     retiredCount: Array.isArray(retired) ? retired.length : 0,
+    ...(archiveCount > 0 && { archiveCount }),
   };
 }
 
@@ -152,8 +154,14 @@ export async function recordHeldCheckoutRetirement(appId, receipt) {
     const { branch, ...details } = receipt;
     const row = { ...details, ...(branch && { branch }), archiveDir: receipt.archiveDir ?? null, retiredAt };
     record.branchReconcileOutcome = { ...previous, updatedAt: retiredAt,
-      remaining: (previous.remaining || []).filter(entry => receipt.branchDeleted !== true && Boolean(receipt.branch)
-        || !sameRetirementCheckout(entry, receipt)),
+      remaining: (previous.remaining || []).flatMap(entry => {
+        if (!sameRetirementCheckout(entry, receipt)) return [entry];
+        if (receipt.branchDeleted !== true && receipt.branch) {
+          return receipt.checkoutOnly ? [{ branch: receipt.branch, head: receipt.head, locked: false, lockReason: null,
+            reason: 'branch-cleanup-pending' }] : [entry];
+        }
+        return [];
+      }),
       retired: [row, ...(previous.retired || [])].slice(0, RETIRED_CHECKOUTS_KEPT) };
     return { result: record.branchReconcileOutcome, changed: true };
   });

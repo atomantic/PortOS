@@ -17,6 +17,14 @@ export async function reconcileInventoryRows(repoPath, rows) {
   for (const [index, row] of rows.entries()) {
     if (row?.reason === 'remote-branch-held' || (!row?.path && !row?.branch)) { current.push(row); continue; }
     const pathPresent = pathPresences[index];
+    // A missing directory is not proof that its Git admin registration or
+    // detached object has been preserved (an external volume may be offline).
+    if (row.reason === 'worktree-prunable') {
+      if (pathPresent === false) current.push({ ...row, checkoutMissing: true });
+      else if (pathPresent === true && row.checkoutMissing) { const presentRow = { ...row }; delete presentRow.checkoutMissing; current.push(presentRow); }
+      else current.push(row);
+      continue;
+    }
     if (pathPresent !== false) { current.push(row); continue; }
     if (!row.branch) continue;
     if (snapshot === undefined) snapshot = await readLocalBranchHeads(repoPath);

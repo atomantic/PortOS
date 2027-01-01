@@ -111,6 +111,7 @@ const INHERITED_ENV = {
   WORLDS_DIR: 'Eidoverse child process launch environment; checked to protect an existing exported save location, not a PortOS .env setting',
   HF_HOME: 'Hugging Face toolchain convention, shared with the Python side',
   HF_HUB_CACHE: 'Hugging Face toolchain convention, shared with the Python side',
+  GIT_ALTERNATE_OBJECT_DIRECTORIES: 'Git-provided object store convention; broken checkout recovery refuses borrowed objects that its local recovery refs cannot protect from another repository’s garbage collection',
 
   // Test-harness only — setting any of these on a real install is meaningless.
   VITEST: 'set by the vitest runner',
