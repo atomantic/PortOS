@@ -224,6 +224,33 @@ export function createDefaultCharacter() {
   };
 }
 
+// --- Typed identity across federated copies ---
+//
+// The fields a person types carry their own edit time. `updatedAt` moves on every write,
+// including creating the blank default record on a new machine, so ordering identity by it
+// would let that blank record erase a typed name.
+const IDENTITY_FIELDS = ['name', 'class', 'avatarPath'];
+
+// When the typed identity was last set. A record without `identityUpdatedAt` counts as set at
+// `updatedAt` only if it holds a value; '' means never.
+function identityTime(record) {
+  if (typeof record?.identityUpdatedAt === 'string' && record.identityUpdatedAt) return record.identityUpdatedAt;
+  return IDENTITY_FIELDS.some((field) => record?.[field]) ? record.updatedAt || '' : '';
+}
+
+// Whether the peer's typed identity beats the local one. The answer must not depend on which
+// machine asks, so equal identity times fall to `updatedAt` (an older peer renames without
+// moving the identity time) and then to the values themselves.
+function remoteIdentityWins(local, remote) {
+  const values = (record) => JSON.stringify(IDENTITY_FIELDS.map((field) => record[field] ?? ''));
+  for (const key of [identityTime, (record) => record.updatedAt || '', values]) {
+    const localKey = key(local);
+    const remoteKey = key(remote);
+    if (localKey !== remoteKey) return remoteKey > localKey;
+  }
+  return false;
+}
+
 // ONE singleton mutation queue for character.json (#9817). Every read-modify-write — local
 // edits, XP/damage/rest/events, JIRA/task imports, first-run initialization — and the
 // federation merge (applyRemoteSnapshot) enter it BEFORE reading, so two overlapping writers
@@ -270,7 +297,16 @@ async function persistRaw(data) {
 async function mutateCharacter(mutate) {
   const { persisted, result } = await withCharacterLock(async () => {
     const character = await readOrInitRaw();
+    const before = { ...character };
+    const priorIdentityTime = identityTime(character);
     const result = await mutate(character);
+    if (IDENTITY_FIELDS.some((field) => (character[field] ?? '') !== (before[field] ?? ''))) {
+      character.identityUpdatedAt = new Date().toISOString();
+    } else if (priorIdentityTime) {
+      // Pin an unstamped identity before persistRaw moves `updatedAt`, so an XP grant or a
+      // rest can't make an old name look newly typed.
+      character.identityUpdatedAt = priorIdentityTime;
+    }
     return { persisted: await persistRaw(character), result };
   });
   return { saved: await enrichCharacter(persisted), result };
@@ -380,8 +416,8 @@ function mergeEventsById(localEvents, remoteEvents) {
 
 // Federation apply for the `character` sync category (called from dataSync.js). Reads local
 // state INSIDE the character queue so it can't interleave with a local mutation: events and
-// synced ticket/task ids are unioned, `xp` is reconciled from the event ledger (#9819), other scalars follow the newer
-// `updatedAt` (LWW). Derived fields are stripped from both the accepted-remote and merged
+// synced ticket/task ids are unioned, `xp` is reconciled from the event ledger (#9819), the typed identity follows the
+// newer identity time, and other scalars follow the newer `updatedAt` (LWW). Derived fields are stripped from both the accepted-remote and merged
 // records so a stale age-level / per-machine skills set never lands on disk or re-federates.
 export async function applyRemoteSnapshot(remoteData) {
   if (!remoteData) return { applied: false, count: 0 };
@@ -413,11 +449,12 @@ export async function applyRemoteSnapshot(remoteData) {
     const remoteTs = remoteData.updatedAt || '';
     const scalarSource = remoteTs > localTs ? remoteData : local;
 
+    const [identitySource, identityOther] = remoteIdentityWins(local, remoteData)
+      ? [remoteData, local]
+      : [local, remoteData];
+
     const merged = {
       ...local,
-      name: scalarSource.name ?? local.name,
-      class: scalarSource.class ?? local.class,
-      avatarPath: scalarSource.avatarPath ?? local.avatarPath,
       // Reconciled from the merged event ledger, not Math.max: independent grants taken on
       // different machines each survive in the event union and must each be counted (#9819).
       xp: reconcileXp([local, remoteData], mergedEvents),
@@ -430,9 +467,23 @@ export async function applyRemoteSnapshot(remoteData) {
       updatedAt: remoteTs > localTs ? remoteTs : localTs
     };
 
+    // A field the winner never had is filled from the other side, whichever machine is merging.
+    for (const field of IDENTITY_FIELDS) {
+      const value = identitySource[field] ?? identityOther[field];
+      if (value !== undefined) merged[field] = value;
+    }
+    // Record the winning time, even a derived one: the merged `updatedAt` may be newer than it.
+    const identityUpdatedAt = identityTime(identitySource);
+    if (identityUpdatedAt) merged.identityUpdatedAt = identityUpdatedAt;
+
     const persisted = stripDerivedFields(merged);
+    // Writing down the time an unstamped record already implies is not a change by itself,
+    // unless the peer carries the stamp: then copy it so both records match.
+    const identityChanged = IDENTITY_FIELDS.some((field) => persisted[field] !== local[field])
+      || identityTime(persisted) !== identityTime(local)
+      || (Boolean(remoteData.identityUpdatedAt) && persisted.identityUpdatedAt !== local.identityUpdatedAt);
     // A baseline-only change (no new event, older peer timestamp) still moves the counter.
-    if (eventsChanged || remoteTs > localTs || persisted.xp !== local.xp) {
+    if (eventsChanged || identityChanged || remoteTs > localTs || persisted.xp !== local.xp) {
       await atomicWrite(CHARACTER_FILE, persisted);
       console.log(`🔄 Character sync: merged ${mergedEvents.length} events`);
       return { applied: true, count: mergedEvents.length };
