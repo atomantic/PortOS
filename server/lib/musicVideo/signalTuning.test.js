@@ -83,6 +83,25 @@ describe('Signal tuning', () => {
     }
   });
 
+  it.skipIf(!ffmpeg)('clips shifted windows, stacks effects, and preserves untouched pixels and timing', () => {
+    const red = { ...preset('green'), color: '#ff0000' };
+    const shots = scenes([
+      effect(red, { atSec: 0, lengthSec: 0.125, placement: { x: -50, y: -50 } }),
+      effect(red, { atSec: 0.25, lengthSec: 0.125, placement: { x: 25, y: 25, width: 50, height: 50 } }),
+      effect(preset('green'), { atSec: 0.25, lengthSec: 0.125, placement: { x: 25, y: 25, width: 25, height: 25 } }),
+    ]);
+    const output = render(shots, 0, 10);
+    const original = render(scenes([]), 0, 10);
+    const top = rgb(output, 0, 30, 30);
+    expect(top[0]).toBeGreaterThan(top[1] + 20);
+    expect(rgb(output, 0, 90, 90)).toEqual(rgb(original, 0, 90, 90));
+    expect(rgb(output, 6, 30, 30)).toEqual(rgb(original, 6, 30, 30));
+    expect(rgb(output, 6, 68, 68)[0]).toBeGreaterThan(rgb(output, 6, 68, 68)[1]);
+    expect(rgb(output, 6, 90, 90)[1]).toBeGreaterThan(rgb(output, 6, 90, 90)[0]);
+    for (const f of [3, 4, 5, 9]) expect(output.subarray(f * bytes, (f + 1) * bytes).equals(original.subarray(f * bytes, (f + 1) * bytes))).toBe(true);
+    expect(render(shots, 6, 3).equals(output.subarray(6 * bytes, 9 * bytes))).toBe(true);
+  });
+
   it('compiles one moving pass per layer even for a long shot', () => {
     const shots = [{ ...scenes([effect({}, { wholeShot: true }), effect(preset('green'), { wholeShot: true })])[0], endSec: 60 }];
     expect(finish(shots, 0, 60).match(/geq=/g)).toHaveLength(2);

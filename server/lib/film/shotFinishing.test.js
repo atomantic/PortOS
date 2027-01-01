@@ -48,6 +48,17 @@ describe('Film signal treatments', () => {
     expect(second.glitches).toEqual([signal, { ...timed, atSec: 1 }]);
   });
 
+  it('keeps placement on the outer cuts when splitting a shot and on both copies of a whole-shot effect', () => {
+    const top = { y: -30, height: 40 };
+    const side = { x: 25, width: 50 };
+    const placed = { ...signal, placement: side };
+    const shot = { transitionIn: 'shutter', transitionInPlacement: top, transitionOut: 'vhs-tear', transitionOutPlacement: side, glitches: [placed] };
+    const parsed = writersRoomFinishingSchema.parse({ baseRevision: null, shots: { A1: shot } });
+    const [first, second] = splitShotEffects(cleanShotFinishing(parsed.shots.A1), 1).map(cleanShotFinishing);
+    expect(first).toEqual({ transitionIn: 'shutter', transitionInPlacement: top, glitches: [placed] });
+    expect(second).toEqual({ transitionOut: 'vhs-tear', transitionOutPlacement: side, glitches: [placed] });
+  });
+
   it('accepts each dial at both limits and refuses invalid or unknown settings', () => {
     const valid = patch => shotFinishingSchema.safeParse({ glitches: [{ ...signal, ...patch }] }).success;
     for (const [key, [min, max]] of Object.entries(TUNING_RANGES)) {

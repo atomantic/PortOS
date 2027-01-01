@@ -69,6 +69,8 @@ const shotFinish = (frame, settings, pictureOnly) => {
     ...(filmLook ? { filmLook } : {}),
     ...(visibleText ? { textEffect: visibleText } : {}),
     ...(cutEffect ? { cutEffect } : {}), ...(transitionIn ? { transitionIn } : {}),
+    ...(transitionIn && settings.transitionInPlacement ? { transitionInPlacement: settings.transitionInPlacement } : {}),
+    ...(transitionOut && settings.transitionOutPlacement ? { transitionOutPlacement: settings.transitionOutPlacement } : {}),
     ...(wipeIn ? { wipeIn } : {}), ...(wipeOut ? { wipeOut } : {}),
     ...(transitionOut ? { transitionOut } : {}), ...(glitches ? { glitches } : {}),
   };

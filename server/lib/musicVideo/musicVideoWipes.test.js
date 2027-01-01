@@ -135,16 +135,18 @@ describe.skipIf(!ffmpeg)('the final render paints the definition', () => {
   // Wide enough that the mask grid (a quarter of the width) resolves the narrow blinds.
   const [W, H, N] = [320, 180, 6];
   const classify = (r, g, b) => (r > 128 && g < 100 ? 'out' : b > 128 && g < 100 ? 'in' : g > 128 ? 'edge' : r + g + b < 120 ? 'black' : '?');
-  it('holds a translucent slit over the outgoing frame before opening fully', () => {
-    const wipe = { style: 'horizontal-slit', frames: N, slit: { height: 40, opacity: 50 } };
+  it.each([0, 25])('holds a translucent slit at offset %i before opening fully', offsetY => {
+    const wipe = { style: 'horizontal-slit', frames: N, slit: { height: 40, opacity: 50, offsetY } };
     const filters = musicVideoWipeFilter(wipe, { width: W, height: H, fps: FPS, outgoing: '0:v', incoming: '1:v', out: 'o', key: 's' });
     const raw = execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error',
       '-f', 'lavfi', '-i', `color=black:s=${W}x${H}:r=${FPS}:d=1`, '-f', 'lavfi', '-i', `color=white:s=${W}x${H}:r=${FPS}:d=1`,
       '-filter_complex', filters.join(';'), '-map', '[o]', '-pix_fmt', 'gray', '-f', 'rawvideo', '-'], { maxBuffer: 2e6 });
     const pixel = (frame, y) => raw[(frame * H + y) * W + W / 2];
     expect(pixel(0, 10)).toBeLessThan(5);
-    expect(pixel(2, 60)).toBeGreaterThan(120);
-    expect(pixel(2, 60)).toBeLessThan(135);
+    if (offsetY) expect(pixel(2, 60)).toBeLessThan(5);
+    const middle = pixel(2, H / 2 + H * offsetY / 100);
+    expect(middle).toBeGreaterThan(120);
+    expect(middle).toBeLessThan(135);
     expect(pixel(N, 10)).toBeGreaterThan(245);
   });
 

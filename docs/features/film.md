@@ -213,6 +213,15 @@ black surround. It crops the center of the picture. Keep faces within the
 middle 61% of a widescreen frame. The aperture stays put when the signal
 rolls. Set it to zero in a shot's own look to let the picture fill the frame.
 
+Open **Position & size** on an in-shot effect or a glitch at either cut.
+Drag the crosshair or use **Horizontal** and **Vertical** to move the effect.
+Negative values move left or up. **Top**, **Bottom**, **Left** and **Right**
+start with half the picture. Adjust **Width** and **Height** to narrow the
+affected area. The picture stays in place and the frame clips any overhang.
+**Center** keeps the size. **Reset placement** restores the whole frame and
+keeps your timing, strength and other settings. A **Horizontal slit** wipe
+has its own vertical offset and opens to the full picture.
+
 Choose **Signal tuning** under **In-shot effects** to adjust the moving
 picture on Stage or in the shot editor's cut window. Drag a dial up or
 down, or use its arrow keys. Sliders preview as you drag and save on release.

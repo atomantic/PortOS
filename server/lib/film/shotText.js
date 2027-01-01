@@ -143,7 +143,7 @@ export function splitShotEffects(effects, firstSec) {
     .map((glitch) => isWholeShotSignal(glitch) ? glitch : { ...glitch, atSec: Math.round((glitch.atSec - firstSec) * 1000) / 1000 });
   const [firstText, secondText] = splitShotText(textEffect, firstSec);
   return [
-    { transitionIn, transitionOut: undefined, wipeIn, wipeOut: undefined, cutEffect: undefined, glitches: earlier.length ? earlier : undefined, textEffect: firstText },
-    { transitionIn: undefined, transitionOut, wipeIn: undefined, wipeOut, cutEffect, glitches: later.length ? later : undefined, textEffect: secondText },
+    { transitionIn, transitionOut: undefined, transitionInPlacement: effects.transitionInPlacement, transitionOutPlacement: undefined, wipeIn, wipeOut: undefined, cutEffect: undefined, glitches: earlier.length ? earlier : undefined, textEffect: firstText },
+    { transitionIn: undefined, transitionOut, transitionInPlacement: undefined, transitionOutPlacement: effects.transitionOutPlacement, wipeIn: undefined, wipeOut, cutEffect, glitches: later.length ? later : undefined, textEffect: secondText },
   ];
 }

@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import useFieldDraft from '../../../hooks/useFieldDraft.js';
 import { SIGNAL_EFFECT_HINTS } from '../../../lib/musicVideoShotEffects.js';
 import { glitchesWithEdit } from '../../../lib/musicVideoTimelineEffects.js';
+import EffectPlacement from './EffectPlacement.jsx';
 import EffectBeats from './EffectBeats.jsx';
 import SignalTuningControls from './SignalTuningControls.jsx';
 import { isWholeShotSignal, signalStylePatch } from '../../../../../server/lib/musicVideo/signalTuning.js';
@@ -146,6 +147,9 @@ function GlitchRow({ fieldId, index, glitch, selected, spanSec, onCommit, onPrev
           </>
         )}
       </div>
+      <EffectPlacement placement={glitch.placement} label={`Effect ${index + 1}`} disabled={disabled}
+        onCommit={placement => onCommit({ placement })}
+        onPreview={placement => onPreview?.(placement === null ? null : { placement })} />
       {hint && <p id={id('hint')} className="text-port-text-muted">{hint}</p>}
       {tuning && (
         <SignalTuningControls glitch={glitch} index={index} disabled={disabled} onCommit={onCommit} onPreview={onPreview} />

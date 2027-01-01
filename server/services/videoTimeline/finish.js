@@ -43,6 +43,8 @@ export function planTimelineFinish(segments, { bounds, fps, width, height }) {
       ...(segment.cutEffect ? { cutEffect: segment.cutEffect } : {}),
       ...(segment.transitionIn ? { transitionIn: segment.transitionIn } : {}),
       ...(segment.transitionOut ? { transitionOut: segment.transitionOut } : {}),
+      ...(segment.transitionInPlacement ? { transitionInPlacement: segment.transitionInPlacement } : {}),
+      ...(segment.transitionOutPlacement ? { transitionOutPlacement: segment.transitionOutPlacement } : {}),
       ...(segment.wipeIn ? { wipeIn: segment.wipeIn } : {}),
       ...(segment.wipeOut ? { wipeOut: segment.wipeOut } : {}),
       // A glitch set past the segment's end has no frame in it; never let it land on the cut.

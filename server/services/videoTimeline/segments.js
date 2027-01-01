@@ -37,7 +37,7 @@ import { clamp } from '../../lib/vectorMath.js';
 import { fitFades } from '../../lib/video/videoTimelineFades.js';
 import { normalizeFilmLook, isFilmLookNeutral } from '../../lib/film/filmLook.js';
 import { normalizeShotText } from '../../lib/film/shotText.js';
-import { shotGlitchSchema, shotWipeSchema } from '../../lib/film/shotEffectsValidation.js';
+import { effectPlacementSchema, shotGlitchSchema, shotWipeSchema } from '../../lib/film/shotEffectsValidation.js';
 import { CLIP_SPEED_FPS_RANGE, clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
 import { sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../../lib/musicVideo/musicVideoTransitions.js';
@@ -70,7 +70,13 @@ export const segmentEffects = (raw) => {
   const out = {};
   const cutEffect = raw?.cutEffect ? sceneCutEffect({ cutEffect: raw.cutEffect }) : null;
   if (cutEffect) out.cutEffect = cutEffect;
-  for (const side of ['transitionIn', 'transitionOut']) if (MUSIC_VIDEO_TRANSITIONS.includes(raw?.[side])) out[side] = raw[side];
+  for (const side of ['transitionIn', 'transitionOut']) {
+    if (!MUSIC_VIDEO_TRANSITIONS.includes(raw?.[side])) continue;
+    out[side] = raw[side];
+    const key = side + 'Placement';
+    const value = raw[key] && effectPlacementSchema.safeParse(raw[key]);
+    if (value?.success) out[key] = value.data;
+  }
   for (const side of ['wipeIn', 'wipeOut']) {
     if (!raw?.[side]) continue;
     const wipe = shotWipeSchema.safeParse(raw[side]);

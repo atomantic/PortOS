@@ -10,6 +10,8 @@ const FINISHING_FIELD_VERSIONS = [
   ['filmLook', 1],
   ['transitionIn', 1],
   ['transitionOut', 1],
+  ['transitionInPlacement', 19],
+  ['transitionOutPlacement', 19],
   ['wipeIn', 1],
   ['wipeOut', 1],
   ['glitches', 1],
@@ -72,6 +74,15 @@ describe('finishingWireVersion', () => {
     expect(finishingWireVersion({ shots: { a: {}, b: { clipVolume: 1.5 } } })).toBe(8);
     expect([undefined, {}, { shots: { a: null, b: { clipVolume: 1 } } }].map(finishingWireVersion)).toEqual([1, 1, 1]);
     expect(finishingWireVersion({ shots: { a: null, b: 1, c: 'bad', d: [], e: { clipVolume: 1, textEffect: null, prompt: 'wide' } } })).toBe(1);
+  });
+
+  it('validates effect placement and protects it from older edits', () => {
+    const shot = placement => ({ glitches: [{ style: 'color-block', atSec: 0, placement }] });
+    expect(shotFinishingSchema.safeParse(shot({ x: -50, y: 35, width: 25 })).success).toBe(true);
+    for (const invalid of [{ y: 51 }, { width: 0 }, { x: '0' }, { left: 25 }]) {
+      expect(shotFinishingSchema.safeParse(shot(invalid)).success).toBe(false);
+    }
+    expect(finishingWireVersion({ shots: { a: shot({ x: 20 }) } })).toBe(19);
   });
 
   it('protects hidden or repositioned titles from edits by pre-v18 peers', () => {

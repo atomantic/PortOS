@@ -1,4 +1,5 @@
 import { selectXsShrinkClass as FIELD } from '../controlClasses.js';
+import EffectPlacement from './EffectPlacement.jsx';
 import { useState } from 'react';
 import { SIGNAL_EFFECT_HINTS } from '../../../lib/musicVideoShotEffects.js';
 import {
@@ -37,6 +38,7 @@ export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes
     <div className="space-y-1 text-xs" data-testid="scene-transitions">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {SIDES.map(([side, glitchKey, wipeKey, label, title]) => {
+          const placementKey = glitchKey + 'Placement';
           const wipe = MUSIC_VIDEO_WIPES.includes(scene[wipeKey]?.style) ? scene[wipeKey] : null;
           const explicit = MUSIC_VIDEO_TRANSITIONS.includes(scene[glitchKey]) ? scene[glitchKey] : null;
           // Absent inherits the camera. Null is Off and stays off.
@@ -47,9 +49,10 @@ export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes
             // A cut has a glitch or a wipe: choosing one clears the other when it is set.
             if (MUSIC_VIDEO_WIPES.includes(style)) {
               onChange({ [wipeKey]: { style, ...(wipe?.lengthSec ? { lengthSec: wipe.lengthSec } : {}), ...(wipe?.color && MUSIC_VIDEO_EDGED_WIPES.includes(style) ? { color: wipe.color } : {}) },
+                ...(scene[placementKey] ? { [placementKey]: null } : {}),
                 ...(scene[glitchKey] ? { [glitchKey]: null } : {}) });
             } else {
-              onChange({ [glitchKey]: style || null, ...(scene[wipeKey] ? { [wipeKey]: null } : {}) });
+              onChange({ [glitchKey]: style || null, ...(!style && scene[placementKey] ? { [placementKey]: null } : {}), ...(scene[wipeKey] ? { [wipeKey]: null } : {}) });
             }
           };
           const length = wipe?.lengthSec ?? MUSIC_VIDEO_WIPE_SEC.default;
@@ -72,6 +75,10 @@ export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes
                   </optgroup>
                 ))}
               </select>
+              {!wipe && value && (
+                <EffectPlacement placement={scene[placementKey]} label={label} disabled={disabled}
+                  onCommit={placement => onChange({ [glitchKey]: value, [placementKey]: placement ?? null })} />
+              )}
               {wipe && (
                 <>
                   <label htmlFor={fieldId(`wipe-${side}-length`)} className="sr-only">{label} wipe length</label>
@@ -92,6 +99,16 @@ export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes
                       </label>
                     );
                   }))}
+                  {wipe.style === 'horizontal-slit' && (
+                    <label className="inline-flex items-center gap-1">
+                      <span className="sr-only">{label} </span>Slit vertical offset
+                      <select className={FIELD} value={wipe.slit?.offsetY ?? 0} disabled={disabled}
+                        onChange={e => onChange({ [wipeKey]: { ...wipe, slit: { ...(wipe.slit ?? SLIT_DEFAULT), offsetY: Number(e.target.value) } } })}>
+                        {[...new Set([...Array.from({ length: 21 }, (_, i) => i * 5 - 50), wipe.slit?.offsetY ?? 0])].sort((a, b) => a - b)
+                          .map(v => <option key={v} value={v}>{v === 0 ? 'Center' : `${Math.abs(v)}% ${v < 0 ? 'up' : 'down'}`}</option>)}
+                      </select>
+                    </label>
+                  )}
                   {MUSIC_VIDEO_EDGED_WIPES.includes(wipe.style) && (
                     <span className="flex items-center gap-1">
                       <label htmlFor={fieldId(`wipe-${side}-edge`)} className="text-port-text-muted">Edge</label>

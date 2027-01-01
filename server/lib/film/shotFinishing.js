@@ -21,6 +21,8 @@ export function cleanShotFinishing(entry) {
   if (textEffect) cleaned.textEffect = textEffect;
   if (entry.transitionIn) cleaned.transitionIn = entry.transitionIn;
   if (entry.transitionOut) cleaned.transitionOut = entry.transitionOut;
+  if (entry.transitionIn && entry.transitionInPlacement) cleaned.transitionInPlacement = entry.transitionInPlacement;
+  if (entry.transitionOut && entry.transitionOutPlacement) cleaned.transitionOutPlacement = entry.transitionOutPlacement;
   if (entry.wipeIn) cleaned.wipeIn = entry.wipeIn;
   if (entry.wipeOut) cleaned.wipeOut = entry.wipeOut;
   if (entry.cutEffect) cleaned.cutEffect = entry.cutEffect;

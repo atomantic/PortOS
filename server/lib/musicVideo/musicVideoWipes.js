@@ -70,8 +70,9 @@ export const MUSIC_VIDEO_WIPE_SEC = Object.freeze({ min: 0.04, max: 2, default: 
 export const SLIT_DEFAULT = { height: 18, opacity: 100 };
 function slitOptions(wipe) {
   if (wipe.style !== 'horizontal-slit') return {};
-  const { height, opacity } = wipe.slit ?? SLIT_DEFAULT;
+  const { height, opacity, offsetY } = wipe.slit ?? SLIT_DEFAULT;
   return { slit: {
+    ...(Number.isFinite(offsetY) && offsetY !== 0 ? { offsetY: Math.max(-50, Math.min(50, offsetY)) } : {}),
     height: Number.isFinite(height) ? Math.max(1, Math.min(100, height)) : SLIT_DEFAULT.height,
     opacity: Number.isFinite(opacity) ? Math.max(0, Math.min(100, opacity)) : SLIT_DEFAULT.opacity,
   } };
@@ -310,9 +311,10 @@ export function wipeDefinition(style, aspect = 16 / 9) {
 }
 
 // Hold a narrow window into the incoming picture, then open fully in the second half.
-function slitMask(wipe, level, p) {
-  const { height, opacity } = slitOptions(wipe).slit;
+function slitMask(wipe, p) {
+  const { height, opacity, offsetY = 0 } = slitOptions(wipe).slit;
   const open = `max(0,2*${p}-1)`;
+  const level = `abs(2*(Y+0.5)/H-1-(${literal(offsetY / 50)})*(1-${open}))`;
   const gap = `(${literal(height / 100)}+${literal(1 - height / 100)}*${open})`;
   return `255*if(lt(${level},${gap}),${literal(1 - opacity / 100)}*(1-${open}),1)`;
 }
@@ -424,7 +426,7 @@ export function musicVideoWipeHeldMask(spans, { width, height, fps, offsetSec = 
     const e = (node) => wipeNodeExpr(node, { u: '((X+0.5)/W)', v: '((Y+0.5)/H)', a: literal(aspect), p: 'ld(0)' });
     // The frame the page drew, as it picks it: floor(t * fps + 1e-6) on the wipe's clock.
     const p = `st(0,(floor((T+${offsetSec})*${wipeFps}+0.000001)-${wipe.cutFrame}+1)/${wipe.frames + 1});`;
-    if (wipe.style === 'horizontal-slit') return `${p}${slitMask(wipe, e(definition.level), 'ld(0)')}`;
+    if (wipe.style === 'horizontal-slit') return `${p}${slitMask(wipe, 'ld(0)')}`;
     if (definition.kind === 'level') {
       const thr = `(ld(0)*${literal(definition.top)})`;
       return `${p}255*gte(${e(definition.level)},${definition.edged && wipe.color ? `(${thr}*${EDGE_GROWTH}+${EDGE_BASE})` : thr})`;
@@ -476,7 +478,7 @@ export function musicVideoWipeFilter(wipe, { width, height, fps, outgoing, incom
     const edged = definition.edged && typeof wipe.color === 'string' && HEX.test(`#${wipe.color}`);
     const outer = edged ? `(${thr}*${EDGE_GROWTH}+${EDGE_BASE})` : thr;
     // The outgoing shot stays where the level has not reached its threshold (or the edge band past it).
-    const mask = wipe.style === 'horizontal-slit' ? slitMask(wipe, level, p) : `255*gte(${level},${outer})`;
+    const mask = wipe.style === 'horizontal-slit' ? slitMask(wipe, p) : `255*gte(${level},${outer})`;
     filters.push(grid('gray', mask, id('mo')));
     filters.push(`[${outgoing}]${span},format=yuv420p,setsar=1[${id('o')}]`, `[${id('o')}][${id('mo')}]alphamerge[${id('oa')}]`);
     let base = incoming;
@@ -561,7 +563,7 @@ export function createMusicVideoWipePainter({ definitions, compile }) {
       env.v = (y + 0.5) / mh;
       for (let x = 0; x < mw; x++) {
         env.u = (x + 0.5) / mw;
-        const level = d.f(env);
+        const level = slit ? Math.abs(2 * env.v - 1 - (slit.offsetY || 0) / 50 * (1 - open)) : d.f(env);
         const i = (y * mw + x) * 4 + 3;
         if (level < thr) inData.data[i] = alpha;
         else if (edged && level < thr * 1.08 + 0.006) { edgeData.data[i] = 255; anyEdge = true; }
