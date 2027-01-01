@@ -22,7 +22,7 @@ import { normalizeBuiltFrom, normalizeMapInfo, normalizeView } from './catalogSu
 
 export const MAX_CAST_GUIDES = 4;
 export const CAST_ERAS = Object.freeze(['child', 'teen', 'adult', 'elder']);
-export const MAX_LIBRARY_TAGS = 20;
+const MAX_LIBRARY_TAGS = 20;
 // Ratings a reference can be given. "Rejected" (wrong for this context) is a
 // music video take state; outside shots a wrong reference is removed from the
 // record instead. A legacy or older-peer 'rejected' still reads (and stays

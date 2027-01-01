@@ -55,7 +55,7 @@ function entrySchema(type) {
   }).strict();
 }
 
-export const catalogExtractionDraftSchema = z.object({
+const catalogExtractionDraftSchema = z.object({
   ...Object.fromEntries(CATALOG_DRAFT_TYPES.map(type => [type.key, z.array(entrySchema(type)).max(200)])),
   relationships: z.array(catalogDraftRelationshipSchema.extend({ fromDraftId: draftId, toDraftId: draftId })).max(1000),
 }).strict();

@@ -9,7 +9,7 @@
 // carrying its variation line as review feedback. Pure helpers only, shared
 // by the server service and the Design tab.
 
-export const DESIGN_ROLE_PREFIX = 'design:';
+const DESIGN_ROLE_PREFIX = 'design:';
 export const DESIGN_MAX_TAKES = 12;
 export const DESIGN_LINE_MAX = 1000;
 export const DESIGN_NOTE_MAX = 2000;

@@ -20,7 +20,7 @@
 
 export const LEGACY_UNIVERSE_MARKER_TAG = 'from-universe';
 
-export const LEGACY_UNIVERSE_ID_TAG_PREFIX = 'universe:';
+const LEGACY_UNIVERSE_ID_TAG_PREFIX = 'universe:';
 
 /** True for `from-universe` or any `universe:<anything>` (prefix match; case-insensitive). */
 export function isLegacyUniverseTag(tag) {
