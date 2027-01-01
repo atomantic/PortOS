@@ -30,9 +30,9 @@ async function tipCommitAgeMs(repoPath, ref) {
  * @param {{ probeProcess?: (dir: string) => Promise<boolean|null> }} [options] one shared process listing for a scan of many branches
  * @returns {Promise<{ reason: string, retryAt: string }|null>}
  */
-export async function readBranchHandoverHold({ repoPath, branch, checkoutPath = null, agents, tipRef = `refs/heads/${branch}` }, { probeProcess = probeProcessCwdInside } = {}) {
+export async function readBranchHandoverHold({ repoPath, branch, checkoutPath = null, agents, manualReconcile = false, tipRef = `refs/heads/${branch}` }, { probeProcess = probeProcessCwdInside } = {}) {
   const endedRunAt = endedOwnerAt({ agents, branchName: branch, holderPath: checkoutPath, sourceWorkspace: repoPath });
-  const decision = await decideWith(facts => decideBranchHandover({ checkoutPath, endedRunAt, facts }), {
+  const decision = await decideWith(facts => decideBranchHandover({ checkoutPath, endedRunAt, manualReconcile, facts }), {
     checkoutPresent: () => readCheckoutPresence(checkoutPath),
     checkoutProcess: () => probeProcess(checkoutPath),
     idleMs: () => checkoutIdleMs(checkoutPath),

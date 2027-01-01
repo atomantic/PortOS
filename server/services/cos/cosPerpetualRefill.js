@@ -35,6 +35,7 @@ export function isPerpetualRefillCandidate(agent, schedule) {
   // A manual branch reconciliation owns a bounded sweep even when recurring
   // dispatch is off. Other task types retain their saved perpetual policy.
   const manualBranchSweep = analysisType === 'branch-reconcile' && agent?.metadata?.taskOnDemand;
+  if (taskDef && manualBranchSweep && agent.metadata.taskManualReconcile === true) return true;
   return Boolean(taskDef?.enabled) && (taskDef?.perpetual === true || Boolean(manualBranchSweep));
 }
 
@@ -147,7 +148,8 @@ export async function refillPerpetualForCompletedAgent(agent) {
     // the drain engines must leave the park, convergence signature, and dispatch
     // counter intact. Without that pair the refill wipes its own convergence
     // state on every hop and the drain never parks while one actionable item remains.
-    const refill = await taskScheduleMod.queuePerpetualRefill(plan.taskType, plan.appId).catch(async (err) => {
+    const manualReconcile = branchSweep && agent.metadata.taskManualReconcile === true;
+    const refill = await taskScheduleMod.queuePerpetualRefill(plan.taskType, plan.appId, ...(manualReconcile ? [true] : [])).catch(async (err) => {
       await interrupted('refill-failed');
       throw err;
     });

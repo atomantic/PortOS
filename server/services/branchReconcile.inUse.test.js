@@ -121,9 +121,40 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branches somebody still works on (real 
         if (name === 'clean') expect(worktrees).not.toContain(path);
         else expect(worktrees).toContain(path);
       }
+      const manual = await reconcile(repo, { manualReconcile: true, activeAgentIds: new Set(), claimOwners: { agents: [], readAgents: async () => [] } });
+      expect(manual.cleaned.sort()).toEqual([paths.manual, paths.recent].sort());
+      expect(manual.worktreeInventory.map(tree => tree.path).sort()).toEqual(
+        [paths.busy, paths.dirty, paths.ignored, paths.ignoredNested, paths.unmerged].sort());
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it('hands off unowned external branches and removes only integrated, inactive checkouts on an explicit run', async () => {
+    const recent = await unfinished('outside/recent');
+    const occupied = await unfinished('outside/busy');
+    injected.occupied.add(occupied);
+    const paths = {};
+    for (const name of ['edit', 'integrated', 'locked', 'working', 'owner']) {
+      paths[name] = join(scratch, name);
+      await git(['worktree', 'add', '-b', 'outside/' + name, paths[name], 'main']);
+    }
+    await git(['worktree', 'lock', paths.locked]);
+    injected.occupied.add(paths.working);
+    await writeFile(join(paths.edit, 'notes.txt'), 'unfinished');
+    await writeFile(join(paths.edit, 'package-lock.json'), '{}');
+    const agents = [{ id: 'agent-owner', status: 'running', workspacePath: paths.owner }];
+    const result = await reconcile(repo, { manualReconcile: true, activeAgentIds: new Set(['owner']),
+      claimOwners: { agents, readAgents: async () => agents } });
+    expect(result.inFlight.map(row => [row.branch, row.state])).toEqual([
+      ['outside/edit', 'ABANDONED_WIP'], ['outside/recent', 'NEEDS_PR'],
+    ]);
+    expect(result.inFlight[0].dirtyPaths).toContain('package-lock.json');
+    expect(result.cleaned).toEqual(['outside/integrated']);
+    expect(result.worktreeInventory.map(tree => tree.path).sort()).toEqual(
+      [recent, occupied, paths.edit, paths.locked, paths.working, paths.owner].sort());
+    expect((await git(['status', '--porcelain'], paths.edit)).stdout).toContain('notes.txt');
+    expect((await git(['branch', '--list', 'outside/integrated'])).stdout).toBe('');
   });
 
   it('holds an active checkout with the time to ask again, and hands the same branch over once it is quiet', async () => {

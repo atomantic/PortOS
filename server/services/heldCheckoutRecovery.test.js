@@ -241,6 +241,19 @@ describe('automatic retirement of completed local work', () => {
   const deps = (extra = {}) => ({ retire: vi.fn(async () => ({ ok: true, branchDeleted: true })), readForgeDelivery: vi.fn(async () => 'none'),
     ...extra });
 
+  unitIt('rechecks external activity before retiring a manually handed over clean review checkout', async () => {
+    const d = deps({ probeProcess: vi.fn(async () => true), readForgeDelivery: async () => 'exact' });
+    const candidate = scan({ manualHandoff: true }, { managed: false });
+    expect(await retireCompletedCheckouts(app, candidate, d)).toMatchObject({ retired: [release] });
+    const options = d.retire.mock.lastCall[1];
+    expect(options.manualReconcile).toBe(true);
+    await expect(options.beforeMutation()).rejects.toThrow('checkout-process-active');
+    d.probeProcess.mockResolvedValue(false);
+    await expect(options.beforeMutation()).resolves.toBeUndefined();
+    candidate.wip[0].worktreeDirty = true;
+    expect(await retireCompletedCheckouts(app, candidate, d)).toEqual({ held: [], retired: [] });
+  });
+
   unitIt('retires a clean checkout whose commits are all on the default branch, binding the observed row', async () => {
     const d = deps();
     const observation = { observedAt: '2026-10-23T00:00:00Z' };

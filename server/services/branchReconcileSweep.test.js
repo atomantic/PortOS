@@ -44,6 +44,34 @@ beforeEach(() => {
 });
 
 describe('manual branch reconciliation sweep', () => {
+  it('hands an unowned open PR without a PortOS review record to the manual coordinator', async () => {
+    const metadata = { branchesPerAgent: 2 };
+    reconcile.mockResolvedValueOnce(scan([{ branch: 'outside', state: 'IN_REVIEW', openPr: { number: 2 } }]));
+    expect(await resolveBranchReconcileBlock(app, 'branch-reconcile', metadata, schedule, { manualReconcile: true }))
+      .toMatchObject({ skip: false, block: 'outside' });
+    expect(reconcile).toHaveBeenCalledWith(app.repoPath, expect.objectContaining({ manualReconcile: true }));
+    expect(metadata.manualReconcile).toBe(true);
+    const agent = { metadata: { taskAnalysisType: 'branch-reconcile', taskOnDemand: true, taskManualReconcile: true,
+      taskOnDemandOrigin: 'refill', taskApp: app.id } };
+    expect(perpetualRefillPlan(agent, { tasks: { 'branch-reconcile': { enabled: false } } })).toMatchObject({ lane: 'onDemand', appId: app.id });
+  });
+
+  it('allows one pass over the initial manual backlog plus verification without growing the budget on refills', async () => {
+    const interval = { perpetual: false, drainDispatchCap: 1 };
+    const cap = () => applyPerpetualDrainCap(app, 'branch-reconcile', interval, schedule, { onDemand: true, manualSweep: true });
+    const next = () => resolveBranchReconcileBlock(app, 'branch-reconcile', { branchesPerAgent: 2 }, schedule, { manualReconcile: true });
+    reconcile.mockResolvedValue(scan(['a', 'b', 'c'].map(branch)));
+    expect(await next()).toMatchObject({ block: 'a,b' });
+    expect(await cap()).toEqual({ skip: false });
+    reconcile.mockResolvedValue(scan(['c', 'd', 'e', 'f', 'g', 'h', 'i'].map(branch)));
+    expect(await next()).toMatchObject({ block: 'c,d' });
+    expect(await cap()).toEqual({ skip: false });
+    expect(await next()).toMatchObject({ block: 'e,f' });
+    expect(await cap()).toEqual({ skip: true });
+    await schedule.applyOnDemandRunResets({ taskType: 'branch-reconcile', origin: 'user', manualReconcile: true }, app.id);
+    expect(await next()).toMatchObject({ block: 'c,d' });
+  });
+
   it('processes multiple batches and performs the final scan with perpetual disabled', async () => {
     reconcile.mockResolvedValueOnce(scan(['a', 'b', 'c'].map(branch)))
       .mockResolvedValueOnce(scan([branch('c')], { cleaned: ['a', 'b'] }))

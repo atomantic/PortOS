@@ -642,6 +642,15 @@ describe('CoS Schedule Routes', () => {
   });
 
   describe('POST /api/cos/schedule/trigger', () => {
+    it('limits the external checkout handoff to explicit app reconciliation requests', async () => {
+      taskSchedule.triggerOnDemandTask.mockResolvedValue({ id: 'req-1' });
+      for (const [taskType, manualReconcile] of [['branch-reconcile', true], ['branch-reconcile', undefined], ['review', true]]) {
+        const response = await request(app).post('/api/cos/schedule/trigger').send({ taskType, appId: 'example', manualReconcile });
+        expect(response.status).toBe(200);
+        expect(taskSchedule.triggerOnDemandTask.mock.lastCall[2].manualReconcile).toBe(taskType === 'branch-reconcile' ? manualReconcile : undefined);
+      }
+    });
+
     it('should trigger an on-demand task', async () => {
       taskSchedule.triggerOnDemandTask.mockResolvedValue({ id: 'req-1' });
 

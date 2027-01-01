@@ -20,6 +20,7 @@ export const SCHEDULED_STEP_ORIGIN = 'quota-burn';
 /** Explicit runs bypass cadence switches; an automated step and a refill do not. */
 export function isManualOnDemandRequest(request) {
   return (request.origin ?? 'user') === 'user'
+    || (request.origin === 'refill' && request.taskType === 'branch-reconcile' && request.manualReconcile === true)
     || (request.origin === SCHEDULED_STEP_ORIGIN && Boolean(normalizeStepProvenance(request.burn)?.maintenanceRunId));
 }
 

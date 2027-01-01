@@ -26,6 +26,7 @@ import { realpathSync } from 'node:fs';
 import { lstat, readlink, stat, symlink, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
+import { probeProcessCwdInside } from '../lib/processCwdProbe.js';
 import { PROTECTED_BRANCHES } from '../lib/gitArgs.js';
 import { decideCheckoutRemoval, decideHeldCheckoutRetirement, decideSupersededCheckoutRetirement, decideInventoriedBranchRetirement, decideMergedCheckoutOwner, decidePendingMergeReceipt, decideWith } from './branchRetirementDecision.js';
 import { listWorktrees, forceRemoveWorktreeDir, deleteCompletedLocalBranch, classifyWorktreeDirt } from './worktreeManager.js';
@@ -39,7 +40,7 @@ import { readVerdictLedger } from './supersededLedger.js';
 const FULL_OBJECT_ID = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const shortBranch = (ref) => (ref ? String(ref).replace(/^refs\/heads\//, '') : null);
 // Refusals the automatic daemon gate raises on purpose; any other throw is uncertain.
-const AUTOMATIC_GATE_REASONS = new Set(['daemon-stopped', 'automatic-retirement-disabled']);
+const AUTOMATIC_GATE_REASONS = new Set(['daemon-stopped', 'automatic-retirement-disabled', 'checkout-process-active']);
 
 /** Re-read daemon authority at each automatic mutation boundary. Manual API
  * callers keep their existing operator-authorized contract.
@@ -166,7 +167,7 @@ async function retireHeldCheckout({ repoPath, release }, opts = {}) {
   // the answer to the head it observes.
   const delivery = Object.hasOwn(opts, 'delivery') ? opts.delivery : await readForgeDelivery(repoPath, branch, release.head);
   const deliveredHead = DELIVERED.has(delivery) ? String(release.head).toLowerCase() : null;
-  const disposableHead = delivery === 'exact' ? deliveredHead : null;
+  const disposableHead = delivery === 'exact' && !opts.manualReconcile ? deliveredHead : null;
   const refuse = reason => ({ ok: false, reason });
   // One ownership critical section: a bind lands before the owner read or after removal.
   return withClaimOwnershipLock(async () => {
@@ -457,17 +458,22 @@ export async function retireCompletedCheckouts(app, result, deps = {}) {
     if (!isCompletionReviewHold(branch) || branch.liveOwnerReason || branch.worktreeStatusUnavailable) continue;
     if (branch.openPr && !staleBehindOpenPr(branch)) continue;
     const tree = result.worktreeInventory?.find(row => row.branch === branch.branch && row.path === branch.worktreePath);
-    if (!tree || tree.managed !== true || tree.locked !== false || tree.head !== branch.tip) continue;
+    const manual = branch.manualHandoff === true;
+    if (!tree || (!manual && tree.managed !== true) || tree.locked !== false || tree.head !== branch.tip) continue;
+    if (manual && branch.worktreeDirty) continue;
     // The open PR ships from another checkout; this one has idled behind it, so
     // only local merge evidence applies.
-    if (branch.openPr && !(await isIdleCheckout(tree.path, deps))) continue;
+    if (!manual && branch.openPr && !(await isIdleCheckout(tree.path, deps))) continue;
     const delivery = branch.openPr ? undefined : await readDelivery(app.repoPath, branch.branch, tree.head);
     const merged = delivery === 'contained' || branch.isMerged === true;
     if (delivery !== 'exact' && !(merged && !branch.worktreeDirty)) continue;
     const release = { ...(tree.observedAt && { observedAt: tree.observedAt }),
       branch: tree.branch, path: tree.path, head: tree.head, locked: false, lockReason: null };
     // The service re-proves merge evidence, content and ownership under its fence.
-    const outcome = await retire({ appId: app.id, release }, { beforeMutation: assertAutomaticRetirementAllowed, ...(delivery !== undefined && { delivery }) })
+    const beforeMutation = manual ? async () => {
+      if (await (deps.probeProcess || probeProcessCwdInside)(tree.path)) throw new Error('checkout-process-active');
+    } : assertAutomaticRetirementAllowed;
+    const outcome = await retire({ appId: app.id, release }, { beforeMutation, ...(manual && { manualReconcile: true }), ...(delivery !== undefined && { delivery }) })
       .catch(error => ({ ok: false, reason: AUTOMATIC_GATE_REASONS.has(error.message) ? error.message : 'retirement-outcome-uncertain' }));
     if (outcome.ok && outcome.branchDeleted === true) retired.push(release);
     else held.push({ ...release, reason: outcome.reason || outcome.branchRetainedReason || 'retirement-outcome-uncertain' });

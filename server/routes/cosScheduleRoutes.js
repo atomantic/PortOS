@@ -117,10 +117,11 @@ router.post('/schedule/task/:taskType/unpark', asyncHandler(async (req, res) => 
 // POST /api/cos/schedule/trigger - Trigger an on-demand task
 router.post('/schedule/trigger', asyncHandler(async (req, res) => {
   const {
-    taskType, appId, provider, model, effort, executionOptions, targetModels, targetPullRequest,
+    taskType, appId, provider, model, effort, executionOptions, targetModels, targetPullRequest, manualReconcile,
   } = validateRequest(cosScheduleTriggerBodySchema, req.body);
 
   const request = await taskSchedule.triggerOnDemandTask(taskType, appId, {
+    ...(manualReconcile && taskType === 'branch-reconcile' && appId && { manualReconcile }),
     provider,
     model,
     effort,

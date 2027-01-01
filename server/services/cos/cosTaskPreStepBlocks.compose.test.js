@@ -126,7 +126,7 @@ vi.mock('../../lib/gitRemote.js', async original => ({ ...await original(), getO
 vi.mock('../worktreeManager.js', async original => ({ ...await original(), listWorktrees: async () => admissionFixture.trees }));
 vi.mock('../../lib/execGit.js', async original => ({ ...await original(), execGit: async () => ({ stdout: admissionFixture.branch }) }));
 vi.mock('../branchCompletionPolicy.js', async original => ({ ...await original(), readBranchCompletionHold: async () => admissionFixture.hold }));
-vi.mock('../branchReconcile/checkoutActivity.js', async original => ({ ...await original(), readBranchHandoverHold: async () => admissionFixture.activity }));
+vi.mock('../branchReconcile/checkoutActivity.js', async original => ({ ...await original(), readBranchHandoverHold: async input => { admissionFixture.activityInput = input; return admissionFixture.activity; } }));
 // The test's repository is synthetic; durable retirement fencing has real-filesystem coverage.
 
 import { registerAgent } from './cosAgentLifecycle.js';
@@ -629,6 +629,16 @@ describe('scheduled reconciliation registration through handoff ownership', () =
       { branch: 'claim/issue-99', worktreePath: '/tmp/other-checkout', state: 'NEEDS_PR' }] }));
     await register(await generate());
   });
+
+  it.each([['user', true], ['refill', true], ['agents-done', false], ['quota-burn', false]])(
+    'binds external checkout authority to the assigned run for %s', async (onDemandOrigin, allowed) => {
+      admissionFixture.state.agents = {};
+      await register(await generate({ onDemand: true, onDemandOrigin, manualReconcile: true }));
+      expect(Boolean(reconcileMock.mock.lastCall[1].manualReconcile)).toBe(allowed);
+      expect(Boolean(owner().metadata.taskManualReconcile)).toBe(allowed);
+      expect(await ownership()).toEqual({ admitted: true });
+      expect(Boolean(admissionFixture.activityInput.manualReconcile)).toBe(allowed);
+    });
 
   it('persists only the selected assignment, reserves it, and resolves as the handoff owner', async () => {
     expect(owner().metadata.reconcileAssignment.targets).toEqual([{ branch, workspacePath, merge: true }]);

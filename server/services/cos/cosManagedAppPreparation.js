@@ -305,6 +305,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // scheduled lane's audit-applicability gate.
   onDemand = false,
   onDemandOrigin = null,
+  manualReconcile = false,
   targetPullRequest = null,
   expectedHeadSha = null,
   expectedReviewTarget = null,
@@ -445,7 +446,9 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // Consecutive-dispatch cap for EVERY perpetual drain (#3848). First, because a
   // capped drain must not pay for a work-detector probe or a reconcile git/gh scan
   // it is only going to discard.
-  const drainCap = await applyPerpetualDrainCap(app, taskType, interval, taskSchedule, { onDemand });
+  const manualSweep = taskType === 'branch-reconcile' && manualReconcile === true && onDemand
+    && [ON_DEMAND_ORIGINS.USER, ON_DEMAND_ORIGINS.REFILL].includes(onDemandOrigin);
+  const drainCap = await applyPerpetualDrainCap(app, taskType, interval, taskSchedule, { onDemand, manualSweep });
   if (drainCap.skip) return skipped('drain-cap');
 
   // Perpetual (drain-until-done) gate — probes for actionable work before
@@ -457,6 +460,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // branch-reconcile: deterministic git/gh pre-step that carries the actionable
   // in-flight set into the prompt via {inFlightBranches}.
   const branchReconcile = await resolveBranchReconcileBlock(app, taskType, metadata, taskSchedule, {
+    manualReconcile: manualSweep,
     onlyChanged: startsWhenAgentsDone(appOverride, interval)
   });
   if (branchReconcile.skip) return skipped('branch-reconcile');

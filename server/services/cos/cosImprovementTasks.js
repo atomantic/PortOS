@@ -877,6 +877,7 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
       ...(stolenRequest?.expectedReviewTarget ? { expectedReviewTarget: stolenRequest.expectedReviewTarget } : {}),
       onDemand: selectionReason === 'on-demand',
       onDemandOrigin: stolenRequest?.origin ?? null,
+      ...(stolenRequest?.manualReconcile === true && { manualReconcile: true }),
       runOverrides: stolenRunOverrides,
       providerOverride: stolenRequest?.providerOverride ?? null,
       // The deterministic pre-agent work (pr-reviewer's security preflight)

@@ -436,7 +436,8 @@ it.each(['cos:schedule:changed', 'apps:changed'])('refreshes the reconciliation 
   await screen.findByText('Branch Reconciler');
   const handler = socket.on.mock.calls.findLast(([name]) => name === event)[1];
   await act(async () => handler());
-  expect(await screen.findByText(/Example App · Incomplete/)).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Reconcile Example App' })).toBeVisible();
+  expect(screen.getByText(/Example App · 1 remaining/)).toBeVisible();
   expect(screen.getByText('Lock: owner handoff')).toBeTruthy();
   expect(api.getCosSchedule).toHaveBeenCalledTimes(2);
 });

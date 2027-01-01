@@ -468,7 +468,7 @@ export async function reapOrphanedRemotes(repoPath, defaultBranch, { reap = fals
  *     worktreeDirty, dirtyPaths, behind, ahead, collisionPaths, abandonedAgentWorktree,
  *     abandonedClaimWorktree, openPr }
  */
-export async function gatherBranchState(repoPath, { defaultBranch, activeAgentIds = null, claimOwners = undefined, remoteHeads: providedRemoteHeads, hasOrigin: providedHasOrigin, origin: providedOrigin, forgeExec = null, forgeAccount = null, pendingMergeBranches = undefined } = {}) {
+export async function gatherBranchState(repoPath, { defaultBranch, activeAgentIds = null, claimOwners = undefined, remoteHeads: providedRemoteHeads, hasOrigin: providedHasOrigin, origin: providedOrigin, forgeExec = null, forgeAccount = null, pendingMergeBranches = undefined, manualReconcile = false } = {}) {
   const protectedSet = new Set([...PROTECTED_BRANCHES, defaultBranch]);
   // Read origin ONCE and use it for both facts below — `hasOrigin` (the gate on
   // classifyBranch's ahead-based NEEDS_PR arm, so an origin-less repo's local work
@@ -538,7 +538,7 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
     // the cheap check already proved it merged.
     const [worktreeAge, observedPaths, hasMergeEvidence] = await Promise.all([
       worktreePath ? worktreeAgeMs(worktreePath) : null,
-      worktreePath ? worktreeDirtyPaths(worktreePath) : [],
+      worktreePath ? worktreeDirtyPaths(worktreePath, { preserveLockfiles: manualReconcile }) : [],
       b.merged ? true : hasBranchMergeEvidence(repoPath, b.name, defaultBranch, tips),
     ]);
     const worktreeStatusUnavailable = observedPaths === null;
@@ -621,6 +621,10 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
       behind: divergence.behind,
       ahead: divergence.ahead,
       collisionPaths: divergence.collisionPaths,
+      // A manual handoff covers any registered linked checkout, including
+      // unfinished changes on a branch already integrated at its old tip.
+      manualHandoff: manualReconcile && activeAgentIds instanceof Set && !liveOwnerReason
+        && !worktreeLocked && !prStateUnavailable && Boolean(tip),
       abandonedAgentWorktree: isAbandonedAgentWorktree({ path: worktreePath, locked: lockHeld, activeAgentIds }),
       abandonedClaimWorktree: isAbandonedClaimWorktree({ path: worktreePath, locked: lockHeld, worktreeDirty, activeAgentIds }),
       openPr: prsByHead.get(b.name) || null,
@@ -677,7 +681,7 @@ export async function reconcile(repoPath, options) {
   }
 }
 
-async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSuperseded = false, reapRemotes = false, activeAgentIds = new Set(), claimOwners = undefined, forgeAccount = null, pendingMergeBranches = undefined, appId = null, checkNotPlannedClaims = false } = {}) {
+async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSuperseded = false, reapRemotes = false, activeAgentIds = new Set(), claimOwners = undefined, forgeAccount = null, pendingMergeBranches = undefined, appId = null, checkNotPlannedClaims = false, manualReconcile = false } = {}) {
   const refusal = runningCheckoutRefusal(repoPath);
   if (refusal) throw new Error(`Branch reconciliation ${refusal}`);
   if (claimOwners === undefined) claimOwners = { agents: await readClaimOwnershipAgents(), readAgents: readClaimOwnershipAgents };
@@ -686,7 +690,9 @@ async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSu
   // that every branch commit is already in the default branch (including
   // squash/rebase-equivalent merges). Keeping this pass ahead of gh means a
   // temporary forge outage cannot strand locally-provable completed work.
-  const worktreeCleanup = cleanup
+  // The early reaper can discard new edits on a previously delivered head.
+  // A handoff must classify them for the coordinator before any removal.
+  const worktreeCleanup = cleanup && !manualReconcile
     ? await reapMergedWorktrees(repoPath, { activeAgentIds, claimOwners, includeClaudeTrees: true, ...(appId && { appId }) }).catch(() => ({ reaped: [] }))
     : { reaped: [] };
   const cleanedWorktrees = (worktreeCleanup.reaped || []).filter(entry => typeof entry === 'string' || entry?.branchDeleted)
@@ -747,7 +753,7 @@ async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSu
   const remoteHeads = origin?.hasOrigin ? await listRemoteHeads(repoPath) : null;
   const inputs = await gatherBranchState(repoPath, {
     defaultBranch, activeAgentIds, claimOwners, remoteHeads, hasOrigin: Boolean(origin?.hasOrigin), origin,
-    forgeExec, forgeAccount, pendingMergeBranches
+    forgeExec, forgeAccount, pendingMergeBranches, manualReconcile
   });
   // A gh failure AFTER a passing probe (a blip mid-cycle, or an unparseable
   // page) is still "we could not ask" — surface it so the caller retries next
@@ -774,7 +780,7 @@ async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSu
   // the branch merged. Retain it by default; an explicit caller opt-in uses the
   // clean-checkout retirement path and the same owner/holder gates as merged work.
   const supersededReap = reapSuperseded
-    ? await reapSupersededBranches(repoPath, defaultBranch, superseded, { activeAgentIds, claimOwners, appId, forgeAccount })
+    ? await reapSupersededBranches(repoPath, defaultBranch, superseded, { activeAgentIds, claimOwners, appId, forgeAccount, manualReconcile })
     : { reaped: [], held: superseded, skipped: superseded.map((b) => ({ branch: b.branch, reason: 'reap-superseded-disabled' })) };
   // Asked last, and only about rows that would otherwise reach an agent: each
   // question costs file and process reads.
@@ -786,13 +792,13 @@ async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSu
   const wip = activity.filter((c) => c.state === 'WIP');
 
   const { cleaned: cleanedBranches, skipped, claimMarkersHeld: mergedMarkerHolds = [] } = cleanup
-    ? await cleanupMerged(repoPath, defaultBranch, merged, { activeAgentIds, claimOwners, origin, forgeExec, forgeAccount, appId })
+    ? await cleanupMerged(repoPath, defaultBranch, merged, { activeAgentIds, claimOwners, origin, forgeExec, forgeAccount, appId, manualReconcile })
     : { cleaned: [], skipped: merged.map((m) => ({ branch: m.branch, reason: 'cleanup-disabled' })) };
   // Detached worktrees have no branch, so nothing above can see them (#10825).
   const postCleanupWorktrees = await listWorktrees(repoPath).catch(() => []);
   const detachedWorktrees = await gatherDetachedWorktrees(repoPath, defaultBranch, postCleanupWorktrees);
   const detachedReap = cleanup
-    ? await reapDetachedWorktrees(repoPath, defaultBranch, detachedWorktrees, { activeAgentIds, claimOwners, appId })
+    ? await reapDetachedWorktrees(repoPath, defaultBranch, detachedWorktrees, { activeAgentIds, claimOwners, appId, manualReconcile })
     : { cleaned: [], skipped: [], held: [] };
   const cleaned = [...new Set([...cleanedWorktrees, ...cleanedBranches, ...detachedReap.cleaned])];
 
@@ -841,7 +847,7 @@ async function holdBranchesInUse(repoPath, rows, agents) {
   const result = [];
   for (const row of rows) {
     const hold = mayReachAgent(row)
-      ? await readBranchHandoverHold({ repoPath, branch: row.branch, checkoutPath: row.worktreePath, agents }, { probeProcess })
+      ? await readBranchHandoverHold({ repoPath, branch: row.branch, checkoutPath: row.worktreePath, agents, manualReconcile: row.manualHandoff }, { probeProcess })
       : null;
     result.push(hold ? { ...row, state: 'WIP', rule: 'live-owner', liveOwnerReason: hold.reason, retryAt: hold.retryAt, inUse: true } : row);
   }

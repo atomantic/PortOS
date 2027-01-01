@@ -112,19 +112,34 @@ describe('AppTaskCard', () => {
     }
   });
 
+  it('runs a single app without opening the inventory or picker and acknowledges the queued request', async () => {
+    const onTrigger = vi.fn(async () => ({ id: 'queued' }));
+    const { onConfigure } = renderCard({ reconcileOutcomes: {
+      example: { status: 'incomplete', remainingCount: 8, observedAt: '2026-10-01T00:00:00Z', updatedAt: '1' },
+      busy: { status: 'running', remainingCount: 2 },
+    } }, { apps: [{ id: 'example', name: 'Example App' }, { id: 'busy', name: 'Running' }], onTrigger }, 'branch-reconcile');
+    expect(screen.queryByText('App coverage')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reconcile Running' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reconcile Example App' }));
+    expect(onTrigger).toHaveBeenCalledWith('branch-reconcile', 'example');
+    expect(onConfigure).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: 'Queued Example App' })).toBeDisabled();
+    expect(screen.getByText('Example App · 8 remaining').closest('details').open).toBe(false);
+  });
+
   it('exposes held checkout evidence and recovery prerequisites independently of coordinator success', () => {
     renderCard({ perpetual: false, reconcileOutcomes: {
       example: { status: 'incomplete', reason: 'merged-branches-held-back', observedAt: '2026-10-01T00:00:00Z', nextAction: 'Resolve the listed holds and run again.', remaining: [
         { path: '/example/held', branch: 'fix/example', head: 'abc123', locked: true, lockReason: '<script>owner handoff</script>', managed: false, reason: 'worktree-locked' },
       ] },
     } }, { apps: [{ id: 'example', name: 'Example App' }] }, 'branch-reconcile');
-    fireEvent.click(screen.getByText(/Example App · Incomplete/));
+    fireEvent.click(screen.getByText(/Example App · 1 remaining/));
     expect(screen.getByText('/example/held')).toBeVisible();
     expect(screen.getByText('HEAD: abc123')).toBeVisible();
     expect(screen.getByText('Lock: <script>owner handoff</script>')).toBeVisible();
     expect(document.querySelector('script')).toBeNull();
     expect(screen.getByText('Outside managed worktree roots')).toBeVisible();
-    expect(screen.getByText(/Retiring a checkout is a scoped release/)).toBeVisible();
+    expect(screen.getByText(/Retiring a checkout removes only the selected checkout/)).toBeVisible();
     expect(screen.getByText('Resolve the listed holds and run again.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Retire checkout…' })).toBeVisible();
   });

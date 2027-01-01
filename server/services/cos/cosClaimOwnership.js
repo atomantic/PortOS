@@ -202,8 +202,14 @@ export async function checkReconcileOwnership(input, deps = {}) {
   const holder = Array.isArray(worktrees) ? worktrees.find(wt => branchOf(wt) === branch) || null : null;
   // Read before the lock too: a process listing can take seconds.
   const registered = await getAgents().catch(() => null);
+  // Only an assigned coordinator can use the operator's handoff. The
+  // transaction below verifies this snapshot against the task before saving.
+  const assignment = agentId && deps.reserve !== false && Array.isArray(registered)
+    ? registered.find(agent => agent.id === agentId)?.metadata?.reconcileAssignment : null;
+  const manualReconcile = assignment?.manualReconcile === true && assignment.appId === appId
+    && assignment.targets?.some(target => target.branch === branch);
   const activity = Array.isArray(worktrees) && Array.isArray(registered) && !hasReserved(registered, agentId, branch)
-    ? await readActivityHold({ repoPath, branch, checkoutPath: holder?.path || null, agents: registered }) : null;
+    ? await readActivityHold({ repoPath, branch, checkoutPath: holder?.path || null, agents: registered, ...(manualReconcile && { manualReconcile }) }) : null;
 
   const admit = async () => {
     const agents = await getAgents().catch(() => null);
@@ -232,13 +238,13 @@ export async function checkReconcileOwnership(input, deps = {}) {
     const agent = state.agents?.[agentId];
     if (!agent || agent.id !== agentId) return { admitted: false, reason: 'owner-unknown' };
     let reservation = null;
-    if (agent.metadata?.reconcileAssignment) {
+    if (manualReconcile || agent.metadata?.reconcileAssignment) {
       const { getTaskById } = await import('./cosTaskStore.js');
       const task = await getTaskById(agent.taskId).catch(() => null);
       const proof = reconcileAssignedTarget(agent, task, { branch, workspacePath: holder?.path || null }, { bindCheckout: true });
       const { getOriginInfo } = await import('../../lib/gitRemote.js');
       const origin = await getOriginInfo(repoPath).catch(() => null);
-      if (!proof || proof.assignment.appId !== appId || !samePath(proof.assignment.repoPath, repoPath)
+      if (!proof || (manualReconcile && proof.assignment.manualReconcile !== true) || proof.assignment.appId !== appId || !samePath(proof.assignment.repoPath, repoPath)
         || origin?.host !== proof.assignment.origin.host || origin?.fullName !== proof.assignment.origin.fullName) {
         return { admitted: false, reason: 'reconcile-target-unverified' };
       }
