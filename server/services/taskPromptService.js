@@ -29,7 +29,7 @@ import { loadSlashdoFile, loadSlashdoLib } from '../lib/slashdoLoader.js';
 import { getTaskInterval } from './taskSchedule.js';
 import {
   DEFAULT_TASK_PROMPTS,
-  promptMatchesShippedDefault
+  hasOperatorPrompt
 } from './taskPromptDefaults.js';
 import { composeClaimIssuePrompt, getDefaultTaskPrompt } from './taskPromptDefaults/prompts.js';
 
@@ -167,9 +167,7 @@ export async function getTaskPromptTemplate(taskType) {
 export async function getTaskPrompt(taskType, { claimFlow = false, claimIssueOptions = null, withSource = false, app = null, deferSlashdo = false } = {}) {
   taskType = auditDomainFor(taskType);
   const interval = await getTaskInterval(taskType);
-  const storedDefault = claimFlow && interval.promptSource !== 'user'
-    && promptMatchesShippedDefault(interval.prompt, taskType);
-  const customized = Boolean(interval.prompt && !storedDefault);
+  const customized = claimFlow ? hasOperatorPrompt(interval, taskType) : Boolean(interval.prompt);
   // Compose only a recognized shipped default. A stored user prompt remains
   // intact, including text that resembles a shipped section or phase heading.
   if (customized) {
