@@ -37,23 +37,34 @@ function makeDraft(post) {
   };
 }
 
-export default function XCreatorReference({ post, busy, onSave }) {
+export default function XCreatorReference({ post, busy, error = '', onSave }) {
   const [draft, setDraft] = useState(null);
   const [confirming, setConfirming] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null);
   const id = useId();
   const saved = post.creatorReference;
+  const saving = busy && pendingAction === 'save';
+  const removing = busy && pendingAction === 'remove';
   const change = (key, value) => setDraft(previous => ({ ...previous, [key]: value }));
   const datesValid = !draft || [draft.observedAt, draft.publishedAt].every(value => !value || Number.isFinite(Date.parse(value)));
   const valid = draft && !isTextOverLimit(draft.note, 1000) && datesValid && validCount(draft.views) && validCount(draft.followers) &&
     (!draft.observedAt || !draft.publishedAt || Date.parse(draft.publishedAt) <= Date.parse(draft.observedAt));
+  const runMutation = (kind, reference, onSaved) => {
+    setPendingAction(kind);
+    Promise.resolve(onSave(reference, onSaved)).finally(() => setPendingAction(current => (current === kind ? null : current)));
+  };
   const submit = event => {
     event.preventDefault();
     if (!valid || busy) return;
-    onSave({
+    runMutation('save', {
       ...draft,
       views: fromCount(draft.views), followers: fromCount(draft.followers),
       publishedAt: toInstant(draft.publishedAt), observedAt: toInstant(draft.observedAt),
     }, () => setDraft(null));
+  };
+  const remove = () => {
+    if (busy) return;
+    runMutation('remove', null, () => setConfirming(false));
   };
   const metrics = saved ? creatorReferenceMetrics(saved) : null;
 
@@ -108,7 +119,7 @@ export default function XCreatorReference({ post, busy, onSave }) {
           <LimitedTextarea id={`${id}-note`} className={field} rows={2} limit={1000} placeholder="What is relevant here? Where did you observe the numbers?" value={draft.note} onChange={e => change('note', e.target.value)} disabled={busy} />
           {!valid && <p className="text-port-warning text-xs">Enter whole non-negative counts or leave them blank; publication cannot be after observation. Keep notes within the limit.</p>}
           <div className="flex flex-wrap gap-2">
-            <button type="submit" className="port-btn port-btn-primary" disabled={!valid || busy}>Save creator reference</button>
+            <button type="submit" className="port-btn port-btn-primary" disabled={!valid || busy}>{saving ? 'Saving…' : 'Save creator reference'}</button>
             <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
           </div>
         </form>
@@ -117,12 +128,13 @@ export default function XCreatorReference({ post, busy, onSave }) {
           <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => { setConfirming(false); setDraft(makeDraft(post)); }}>{saved ? 'Edit creator reference' : 'Add creator reference'}</button>
           {saved && (confirming ? (
             <>
-              <button type="button" className="port-btn port-btn-danger" disabled={busy} onClick={() => onSave(null, () => setConfirming(false))}>Confirm remove reference</button>
+              <button type="button" className="port-btn port-btn-danger" disabled={busy} onClick={remove}>{removing ? 'Removing…' : 'Confirm remove reference'}</button>
               <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
             </>
           ) : <button type="button" className="text-port-text-muted hover:underline" disabled={busy} onClick={() => setConfirming(true)}>Remove reference</button>)}
         </div>
       )}
+      {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
     </section>
   );
 }
