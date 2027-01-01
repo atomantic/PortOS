@@ -1,6 +1,8 @@
 /** Sync only the fields MortalLoom and PortOS both understand. Planning data lives in PortOS. */
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { stableImportId } from '../lib/projectBundles/stableImportId.js';
+import { newestProgressPoint } from './identity/goalEntries.js';
 import { storeFailure } from './mortalLoomCommit.js';
 import {
   NATIVE_CATEGORIES, NATIVE_GOAL_STATUSES, NATIVE_GOAL_TYPES, NATIVE_HORIZONS, nativeCheckIn, nativeGoal, nativeMilestone,
@@ -94,6 +96,23 @@ function mergeNativeCheckIns(native, local) {
   });
 }
 
+const lastProgressOf = row => row.checkIns?.findLast(item => typeof item.progressPct === 'number');
+/** The progress that the store shows for a goal, or `undefined` while it has no check-in. */
+const storeProgress = row => lastProgressOf(row)?.progressPct ?? (row.checkIns?.length ? 0 : undefined);
+
+/** The newest change of `progress`, unless it came from somewhere else, such as an app check-in. */
+function progressChange(goal) {
+  const newest = newestProgressPoint(goal);
+  const date = dateOnly(newest?.point.date ?? newest?.stamp);
+  return date && Number.isFinite(goal.progress) && newest.point.value === goal.progress ? { stamp: newest.stamp, date, value: goal.progress } : null;
+}
+
+// Every machine derives the same id for one change, so the store gets one check-in for it.
+const progressCheckIn = (goalId, { stamp, date, value }) => ({
+  id: stableImportId('mortalloom-goal-progress', wireId(goalId), new Date(stamp).toISOString())('check-in', value).toUpperCase(),
+  date, progressPct: value, note: '',
+});
+
 export function overlayMortalLoomGoals(native, local) {
   const byId = localByWire(local ?? []);
   const aliases = new Map(native.map(row => {
@@ -125,9 +144,8 @@ export function overlayMortalLoomGoals(native, local) {
       else if (extra?.[field] && !choices.includes(extra[field])) result[field] = extra[field];
       else delete result[field];
     }
-    const lastProgress = row.checkIns?.findLast(item => typeof item.progressPct === 'number');
-    if (lastProgress) result.progress = lastProgress.progressPct;
-    else if (row.checkIns?.length) result.progress = 0;
+    const progress = storeProgress(row);
+    if (progress !== undefined) result.progress = progress;
     return result;
   });
 }
@@ -215,7 +233,11 @@ export function applyMortalLoomGoalChanges(native, previous, desired) {
     if (prior && typeof goal.progress === 'number' && (prior.progress ?? 0) !== goal.progress) {
       const date = dateOnly(goal.progressHistory?.at(-1)?.date ?? goal.updatedAt);
       if (!date) throw storeFailure('invalid');
-      row.checkIns.push({ id: randomUUID().toUpperCase(), date, progressPct: goal.progress, note: '' });
+      const change = progressChange(goal);
+      const entry = change && progressCheckIn(row.id, change);
+      row.checkIns.push(entry && !row.checkIns.some(({ id }) => id === entry.id)
+        ? entry
+        : { id: randomUUID().toUpperCase(), date, progressPct: goal.progress, note: '' });
     }
     return row;
   });
@@ -237,9 +259,11 @@ export function applyMortalLoomGoalChanges(native, previous, desired) {
 // An edit made here fails when the app changed the same value, and the user repeats it. Nobody repeats
 // a sync, so a peer change yields instead of failing, and skips what the store can't hold.
 
+// The last check-in gives the goal's progress, so an older one from a peer goes before it.
+const byDate = (rows, fresh) => rows.findLastIndex(row => !(dateOnly(row.date) > dateOnly(fresh.date))) + 1;
 const ENTRY_LISTS = {
   milestones: { schema: nativeMilestone, wire: milestoneWire, accepts: () => true, fields: milestoneFields },
-  checkIns: { schema: nativeCheckIn, wire: checkInWire, accepts: isNativeCheckIn, fields: checkInPatch },
+  checkIns: { schema: nativeCheckIn, wire: checkInWire, accepts: isNativeCheckIn, fields: checkInPatch, place: byDate },
 };
 const entryLists = build => Object.fromEntries(Object.entries(ENTRY_LISTS).map(([field, list]) => [field, build(field, list)]));
 
@@ -255,6 +279,7 @@ function keyed(rows, { wire, accepts }) {
 /** What the app shares of a goal, with its entries by wire ID. Rows without an ID the store can hold are left out. */
 const sharedGoal = goal => ({
   ...normalizedEquality(goalWire({ ...goal, parentId: nativeGoalId(goal.parentId), milestones: [], checkIns: [] })),
+  progressStamp: newestProgressPoint(goal)?.stamp, progressChange: progressChange(goal),
   ...entryLists((field, list) => keyed(goal[field], list)),
 });
 const sharedGoals = goals => new Map((goals ?? []).filter(goal => nativeGoalId(goal?.id)).map(goal => [nativeGoalId(goal.id), sharedGoal(goal)]));
@@ -263,12 +288,28 @@ const holds = (schema, field, value) => schema.shape[field].safeParse(value).suc
 
 /** A row for the store without the values it can't hold, or `null` when a required one is among them. */
 function newRow(schema, row) {
-  const held = Object.fromEntries(Object.entries(row).filter(([field, value]) => holds(schema, field, value)));
+  const held = Object.fromEntries(Object.entries(row).filter(([field, value]) => schema.shape[field] && holds(schema, field, value)));
   return schema.safeParse(held).success ? held : null;
 }
-const newGoal = goal => newRow(nativeGoal, {
-  ...goal, ...entryLists((field, { schema }) => [...goal[field].values()].map(row => newRow(schema, row)).filter(Boolean)),
-});
+
+/**
+ * The store has progress only as check-ins, so a peer's change becomes one, as an edit made here does.
+ * Only a newer change than ours counts: the same one again must not cover what the app logged since.
+ */
+function takePeerProgress(row, old, { progressChange: change, progressStamp }) {
+  if (!change || progressStamp === old?.progressStamp || (storeProgress(row) ?? 0) === change.value) return row;
+  const entry = progressCheckIn(row.id, change);
+  const checkIns = row.checkIns ?? [];
+  if (dateOnly(lastProgressOf(row)?.date) > change.date || checkIns.some(({ id }) => nativeGoalId(id) === entry.id)) return row;
+  return { ...row, checkIns: [...checkIns, entry] };
+}
+
+function newGoal(goal) {
+  const row = newRow(nativeGoal, {
+    ...goal, ...entryLists((field, { schema }) => [...goal[field].values()].map(entry => newRow(schema, entry)).filter(Boolean)),
+  });
+  return row && takePeerProgress(row, undefined, goal);
+}
 
 /** `app` is `row` as the comparison sees it. The app's value stands where it is no longer the peer's old one. */
 function takePeerFields(row, app, old, next, fields, schema) {
@@ -278,8 +319,9 @@ function takePeerFields(row, app, old, next, fields, schema) {
 
 // A deletion wins over an edit that the app made meanwhile: the store has no time of that edit to
 // compare, and it may have waited there for days. The commit keeps a recovery copy.
-function takePeerRows(current, old, next, create, merge) {
+function takePeerRows(current, old, next, create, merge, place = rows => rows.length) {
   const result = localByWire(current);
+  const added = [];
   for (const id of old.keys()) if (!next.has(id)) result.delete(id);
   for (const [id, desired] of next) {
     const prior = old.get(id);
@@ -287,13 +329,15 @@ function takePeerRows(current, old, next, create, merge) {
     if (isDeepStrictEqual(prior, desired)) continue;
     if (!actual) {
       const fresh = create(desired);
-      if (fresh) result.set(id, fresh);
+      if (fresh) added.push(fresh);
     } else if (prior) {
       // Without a prior copy the store got it some other way, such as from a peer that shares the store.
       result.set(id, merge(actual, prior, desired));
     }
   }
-  return [...result.values()];
+  const rows = [...result.values()];
+  for (const fresh of added) rows.splice(place(rows, fresh), 0, fresh);
+  return rows;
 }
 
 function takePeerGoal(row, old, next) {
@@ -301,16 +345,15 @@ function takePeerGoal(row, old, next) {
   // The day of completion belongs to the status: take both or neither.
   const closing = same(app.status, old.status) || same(app.status, next.status);
   const merged = takePeerFields(row, app, old, next, scalarFields.filter(field => closing || field !== 'completedDate'), nativeGoal);
-  for (const [field, { schema, fields }] of Object.entries(ENTRY_LISTS)) {
+  for (const [field, { schema, fields, place }] of Object.entries(ENTRY_LISTS)) {
     const current = row[field] ?? [];
     const rows = takePeerRows(current, old[field], next[field], entry => newRow(schema, entry),
-      (entry, prior, desired) => takePeerFields(entry, app[field].get(prior.id) ?? entry, prior, desired, fields, schema));
+      (entry, prior, desired) => takePeerFields(entry, app[field].get(prior.id) ?? entry, prior, desired, fields, schema), place);
     if (!isDeepStrictEqual(rows, current)) merged[field] = rows;
   }
-  return merged;
+  return takePeerProgress(merged, old, next);
 }
 
-/** Progress has no say: the store only has it as check-ins, and a new one per machine would repeat it. */
 export const hasPeerGoalChanges = (before, after) => !isDeepStrictEqual(sharedGoals(before), sharedGoals(after));
 
 /** The store's goals with what a peer changed between two states of the PortOS list. Pure. */
@@ -324,7 +367,7 @@ export function findAppEdits(row, saved) {
   const ours = sharedGoal(saved);
   const differs = (a, b, fields) => fields.some(field => !same(a[field], b[field]));
   return {
-    goal: differs(app, ours, scalarFields),
+    goal: differs(app, ours, scalarFields) || (storeProgress(row) ?? saved.progress ?? 0) !== (saved.progress ?? 0),
     ...entryLists((field, { fields }) => new Set([...app[field].values()]
       .filter(({ id }) => ours[field].has(id))
       .filter(entry => differs(entry, ours[field].get(entry.id), fields))

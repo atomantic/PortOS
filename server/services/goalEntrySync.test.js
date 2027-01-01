@@ -750,13 +750,93 @@ describe('changes from another machine reach the companion app (#28251)', () => 
     expect(await listMortalLoomSnapshots(storePath)).toHaveLength(1);
   });
 
-  it('makes no check-in from progress that differs', async () => {
-    const { seen, peer } = await start({ checkIns: [] }, portosDoc({ checkIns: [] }));
-    const edited = await onPeerAt(peer, 2, () => goals.updateGoalProgress(GOAL, 40));
-    const before = await readFile(storePath, 'utf8');
-    await take(seen, edited);
-    expect(await readFile(storePath, 'utf8')).toBe(before);
+  const progressOf = (value) => () => goals.updateGoalProgress(GOAL, value);
+  const percents = async () => (await storeGoals())[0].checkIns.map(({ progressPct }) => progressPct);
+
+  it('ends at the progress that the peer set, on both machines, over an older app check-in', async () => {
+    const { seen, peer } = await start();
+    const edited = await onPeerAt(peer, 2, progressOf(40));
+    const merged = await take(seen, edited);
+    expect(await percents()).toEqual([10, 40]);
+    expect((await storeGoals())[0].checkIns[1]).toEqual({ id: expect.stringMatching(/^[A-F0-9-]{36}$/), date: '2026-01-05', progressPct: 40, note: '' });
     expect((await shown())[0].progress).toBe(40);
+    const settled = await bytes();
+    expect((await pull(merged, edited)).result).toEqual({ applied: false, count: 0 });
+    expect((await bytes())[1]).toBe(settled[1]);
+
+    const next = await withApp(merged, 3, write);
+    const after = await onPeer(async () => take(edited, next));
+    expect([only(next).progress, only(after).progress]).toEqual([40, 40]);
+    await take(next, after);
+    expect(await percents()).toEqual([10, 40]);
+  });
+
+  it('adds one check-in when two machines share the store, and keeps a later one of the same day', async () => {
+    const { seen, peer } = await start();
+    const edited = await onPeerAt(peer, 2, progressOf(40));
+    await take(seen, edited);
+    await take(seen, edited);
+    expect(await percents()).toEqual([10, 40]);
+
+    const stored = (await storeGoals())[0];
+    await putStore({ ...stored, checkIns: [...stored.checkIns, { ...checkIn, id: PEER, date: '2026-01-05', progressPct: 50 }] });
+    await take(seen, edited);
+    expect(await percents()).toEqual([10, 40, 50]);
+  });
+
+  it('does not repeat the check-in of a machine that shares the store and set the progress itself', async () => {
+    const { seen } = await start();
+    const other = await withApp(seen, 2, progressOf(40));
+    const stored = (await storeGoals())[0];
+    await putStore({ ...stored, checkIns: [...stored.checkIns, { ...checkIn, id: PEER, date: '2026-01-05', progressPct: 50 }] });
+    await take(seen, other);
+    expect(await percents()).toEqual([10, 40, 50]);
+  });
+
+  it('keeps a check-in that the app made on a later day, and sends its progress to the peer', async () => {
+    const { seen, peer } = await start();
+    const edited = await onPeerAt(peer, 2, progressOf(40));
+    await putStore(appGoal({ horizon: '1-year', checkIns: [checkIn, { ...checkIn, id: PEER, date: '2026-01-06', progressPct: 30 }] }));
+    const merged = await take(seen, edited);
+    expect(await percents()).toEqual([10, 30]);
+    const next = await withApp(merged, 3, () => goals.createGoal({ title: 'Another goal' }));
+    const after = await onPeer(async () => take(edited, next));
+    expect(only(after).progress).toBe(30);
+    await take(next, after);
+    expect(await percents()).toEqual([10, 30]);
+  });
+
+  it('does not repeat an old progress change over an app check-in of the same day', async () => {
+    const { seen, peer } = await start();
+    const edited = await onPeerAt(peer, 2, progressOf(40));
+    const merged = await take(seen, edited);
+    const stored = (await storeGoals())[0];
+    await putStore({ ...stored, checkIns: [checkIn, { ...checkIn, id: PEER, date: '2026-01-05', progressPct: 30 }] });
+    const next = await withApp(merged, 3, () => goals.createGoal({ title: 'Another goal' }));
+    await take(next, await onPeerAt(edited, 4, write));
+    expect(await percents()).toEqual([10, 30]);
+  });
+
+  it('gives a goal without check-ins its first one, as an edit here does', async () => {
+    const { seen, peer } = await start({ checkIns: [] }, portosDoc({ checkIns: [] }));
+    const edited = await onPeerAt(peer, 2, async () => {
+      await progressOf(40)();
+      const { id } = await goals.createGoal({ title: 'Learn the cello' });
+      await goals.updateGoalProgress(id, 5);
+    });
+    await take(seen, edited);
+    expect((await storeGoals()).map(({ checkIns }) => checkIns.map(({ progressPct }) => progressPct))).toEqual([[40], [5]]);
+    expect((await shown()).map((goal) => goal.progress)).toEqual([40, 5]);
+  });
+
+  it('keeps the latest app check-in last when the peer sends an older one', async () => {
+    const { seen, peer } = await start({ checkIns: [{ ...checkIn, date: '2026-01-04' }] }, portosDoc({ checkIns: [{ ...checkIn, date: '2026-01-04' }] }));
+    const edited = await onPeerAt(peer, 2, () => editGoals((doc) => {
+      only(doc).checkIns.push({ ...checkIn, id: PEER, date: '2026-01-03', progressPct: 5 });
+    }));
+    await take(seen, edited);
+    expect(await percents()).toEqual([5, 10]);
+    expect((await shown())[0].progress).toBe(10);
   });
 
   it('takes the rest when a peer sends ids or values that the store cannot hold', async () => {
@@ -773,6 +853,7 @@ describe('changes from another machine reach the companion app (#28251)', () => 
     );
     const merged = await take(seen, edited);
     expect(merged.goals).toHaveLength(4);
+    expect((await shown()).every((goal) => Number.isFinite(goal.progress))).toBe(true);
     const stored = await storeGoals();
     expect(stored).toHaveLength(2);
     expect(stored[0]).toMatchObject({ title: 'Run the city marathon', priority: 'high', checkIns: [checkIn] });
@@ -808,5 +889,132 @@ describe('changes from another machine reach the companion app (#28251)', () => 
     const before = await readFile(storePath, 'utf8');
     expect(only(await take(seen, edited)).title).toBe('Run the city marathon');
     expect(await readFile(storePath, 'utf8')).toBe(before);
+  });
+});
+
+describe('one record under two spellings of its id (#28251)', () => {
+  const CHILD = 'FFFFFFFF-0000-4000-8000-000000000006';
+  const plain = (extra = {}) => marathon({ id: GOAL, milestones: [milestone(FIVE_K)], ...extra });
+  const prefixed = (extra = {}) => marathon({ id: `goal-${GOAL}`, milestones: [milestone(`ms-${FIVE_K}`)], ...extra });
+  const idle = { applied: false, count: 0 };
+
+  it('merges into the spelling of this machine, and repeats nothing', async () => {
+    const ours = documentWith(prefixed({ todos: [todo('todo-1')] }), marathon({ id: `goal-${CHILD}`, title: 'Child', parentId: `goal-${GOAL}`, milestones: [] }));
+    const theirs = documentWith(
+      plain({
+        title: 'Renamed', updatedAt: at(2), milestones: [milestone(FIVE_K, { title: 'Run 5 km', updatedAt: at(2) })], todos: [todo('todo-2')],
+        scheduledEvents: [{ id: 'sched-1', googleEventId: 'evt-1', milestoneId: FIVE_K, date: '2026-02-01', createdAt: T0 }],
+      }),
+      marathon({ id: CHILD.toLowerCase(), title: 'Child', parentId: GOAL, description: 'Edited', milestones: [], updatedAt: at(2) }),
+    );
+    const merged = (await pull(ours, theirs)).doc;
+    expect(merged.goals).toMatchObject([
+      {
+        id: `goal-${GOAL}`, title: 'Renamed', milestones: [{ id: `ms-${FIVE_K}`, title: 'Run 5 km' }],
+        scheduledEvents: [{ milestoneId: `ms-${FIVE_K}` }],
+      },
+      { id: `goal-${CHILD}`, parentId: `goal-${GOAL}`, description: 'Edited' },
+    ]);
+    expect(merged.goals.map(({ milestones }) => milestones.length)).toEqual([1, 0]);
+    expect(idsOf(only(merged).todos)).toEqual(['todo-1', 'todo-2']);
+
+    const back = (await pull(theirs, merged)).doc;
+    expect(idsOf(back.goals)).toEqual([GOAL, CHILD.toLowerCase()]);
+    expect(only(back)).toMatchObject({ milestones: [{ id: FIVE_K }], scheduledEvents: [{ milestoneId: FIVE_K }] });
+    expect((await pull(merged, back)).result).toEqual(idle);
+    expect((await pull(back, merged)).result).toEqual(idle);
+  });
+
+  it.each([['prefixed', prefixed, plain], ['plain', plain, prefixed]])(
+    'takes over a deletion from a peer when the ids here are %s', async (_label, here, there) => {
+      const ours = documentWith(here(), marathon({ id: CHILD, parentId: here().id, milestones: [] }));
+      const theirs = documentWith(there(), marathon({ id: CHILD, parentId: there().id, milestones: [] }));
+      const withoutMilestone = await onMachine(theirs, at(1), () => goals.deleteMilestone(there().id, only(theirs).milestones[0].id));
+      const first = (await pull(ours, withoutMilestone)).doc;
+      expect(only(first).milestones).toEqual([]);
+      // The old copy still has it, and brings it back on neither machine.
+      expect((await pull(first, theirs)).result).toEqual(idle);
+
+      const withoutGoal = await onMachine(withoutMilestone, at(2), () => goals.deleteGoal(there().id));
+      const second = (await pull(first, withoutGoal)).doc;
+      const childOnly = [expect.objectContaining({ id: CHILD, parentId: null })];
+      expect(second.goals).toEqual(childOnly);
+      expect((await pull(second, theirs)).doc.goals).toEqual(childOnly);
+    });
+
+  it('matches neither a ci- check-in to an app check-in with its UUID, nor ids that are no UUID', async () => {
+    const own = { id: `ci-${CHECK_IN}`, date: '2026-01-03', assessment: 'PortOS only', createdAt: T0 };
+    const ours = documentWith(prefixed({ checkIns: [own], milestones: [milestone('ms-old')] }), marathon());
+    const theirs = documentWith(
+      plain({ checkIns: [checkIn], milestones: [milestone('old')], removedEntries: { [`ci-${PEER}`]: at(1), 'todo-x': at(1) } }),
+      marathon({ id: 'marathon' }),
+    );
+    const merged = (await pull(ours, theirs)).doc;
+    expect(idsOf(merged.goals)).toEqual([`goal-${GOAL}`, 'goal-marathon', 'marathon']);
+    expect(idsOf(only(merged).checkIns).sort()).toEqual([CHECK_IN, own.id].sort());
+    expect(idsOf(only(merged).milestones).sort()).toEqual(['ms-old', 'old']);
+    expect(only(merged).removedEntries).toEqual({ [`ci-${PEER}`]: at(1), 'todo-x': at(1) });
+  });
+
+  it('keeps goals readable on a machine that shares the store and wrote before it synced', async () => {
+    await putStore(appGoal({ horizon: '1-year' }));
+    const second = await withApp(documentWith(), 1, () => goals.createGoal({ title: 'Another goal' }));
+    expect(second.goals[0].id).toBe(GOAL);
+    const first = documentWith(prefixed({ checkIns: [checkIn], description: 'In spring', updatedAt: at(2) }));
+    const merged = await take(second, first);
+    const view = (await goals.getGoals()).goals;
+    expect(idsOf(view)).toEqual([GOAL, second.goals[1].id]);
+    expect(idsOf(view[0].milestones)).toEqual([FIVE_K]);
+    expect((await pull(merged, first)).result).toEqual(idle);
+  });
+
+  describe('already in one goals.json', () => {
+    // The app's edit is in the copy that came from the store; the other holds the planning data.
+    const both = () => documentWith(
+      prefixed({ todos: [todo('todo-1')], updatedAt: at(1), milestones: [milestone(`ms-${FIVE_K}`, { tasks: [todo('ms-task-1')] }), { id: FIVE_K, title: 'From the app' }] }),
+      { id: GOAL, title: 'Renamed in the app', createdDate: '2026-01-01', status: 'active', milestones: [{ id: FIVE_K, title: 'From the app' }], checkIns: [checkIn] },
+    );
+    const appCopy = () => appGoal({ horizon: '1-year', title: 'Renamed in the app', milestones: [{ ...native(FIVE_K), title: 'From the app' }] });
+    const united = { id: `goal-${GOAL}`, title: 'Renamed in the app', todos: [{ id: 'todo-1' }], milestones: [{ id: `ms-${FIVE_K}`, title: 'From the app', tasks: [{ id: 'ms-task-1' }] }] };
+
+    it('reads and writes as one goal', async () => {
+      await putStore(appCopy());
+      h.mortalloom = { enabled: true, path: storePath };
+      await seed(both());
+      const view = (await goals.getGoals()).goals;
+      expect(view).toMatchObject([united]);
+      expect(view[0].milestones).toHaveLength(1);
+      const saved = await withApp(both(), 2, () => goals.addMilestone(`goal-${GOAL}`, { title: '10k' }));
+      expect(idsOf(saved.goals)).toEqual([`goal-${GOAL}`]);
+      expect((await readStore()).goals[0].milestones.map(({ title }) => title)).toEqual(['From the app', '10k']);
+    });
+
+    it('reads one milestone of a goal that holds it twice, with its tasks', async () => {
+      await putStore(appCopy());
+      h.mortalloom = { enabled: true, path: storePath };
+      await seed(documentWith(only(both())));
+      expect((await goals.getGoals()).goals).toEqual([expect.objectContaining({
+        id: `goal-${GOAL}`, milestones: [expect.objectContaining({ id: `ms-${FIVE_K}`, title: 'From the app', tasks: [expect.objectContaining({ id: 'ms-task-1' })] })],
+      })]);
+    });
+
+    it('becomes one with the next sync, which leaves the app as it is', async () => {
+      await putStore(appCopy());
+      h.mortalloom = { enabled: true, path: storePath };
+      const before = await readFile(storePath, 'utf8');
+      const merged = await take(both(), both());
+      expect(idsOf(merged.goals)).toEqual([`goal-${GOAL}`]);
+      expect(only(merged).milestones).toHaveLength(1);
+      expect(await readFile(storePath, 'utf8')).toBe(before);
+      expect((await goals.getGoals()).goals).toMatchObject([united]);
+    });
+
+    it('survives when a peer deleted only the second copy', async () => {
+      const older = { ...documentWith(prefixed()), goalTombstones: [{ id: GOAL, deletedAt: at(3) }] };
+      for (const ours of [prefixed(), plain()]) {
+        const merged = (await pull(documentWith(ours), older)).doc;
+        expect(idsOf(merged.goals)).toEqual([ours.id]);
+      }
+    });
   });
 });

@@ -10,6 +10,7 @@ import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
 import { mergeTombstones } from '../../../lib/tombstones.js';
 import { GOAL_TOMBSTONES_KEY, reconcileGoalTombstones } from '../../identity/goalTombstones.js';
 import { mergeGoal } from '../../identity/goalEntries.js';
+import { adoptGoalIds } from '../../identity/goalIds.js';
 import { mergePeerGoals } from '../../identity/store.js';
 import { mergeArraysByKey } from '../mergeByKey.js';
 
@@ -51,14 +52,15 @@ export async function applyGoalsRemote(remoteData) {
   let removedIds = [];
   const result = await mergePeerGoals(local => {
     const localGoals = local.goals || [];
+    const remote = adoptGoalIds(local, remoteData);
     const { merged: tombstones } = mergeTombstones(
       local[GOAL_TOMBSTONES_KEY],
-      remoteData[GOAL_TOMBSTONES_KEY],
+      remote.tombstones,
       { keyField: 'id' },
     );
     // A tombstoned remote copy is filtered BEFORE the union so it neither counts
     // as a change nor as proof the remote document is fresher.
-    const remoteGoals = reconcileGoalTombstones(remoteData.goals || [], tombstones).goals;
+    const remoteGoals = reconcileGoalTombstones(remote.goals, tombstones).goals;
     const { merged: unionGoals } = mergeArraysByKey(localGoals, remoteGoals, 'id', 'updatedAt', mergeGoal);
     const { goals: mergedGoals, tombstones: liveTombstones } = reconcileGoalTombstones(unionGoals, tombstones);
     const goalsChanged = canonicalStringify(mergedGoals) !== canonicalStringify(localGoals);

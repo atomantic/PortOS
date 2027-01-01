@@ -13,6 +13,7 @@ import { atomicWrite, PATHS, ensureDir, readJSONFileStrict, readJSONFile } from 
 import { isMortalLoomEnabled, mlArrayIfEnabled, mlApplyGoalChanges, mlApplyPeerGoalChanges, mlStorePath } from '../mortalLoomStore.js';
 import { nativeGoalId, overlayMortalLoomGoals } from '../mortalLoomGoals.js';
 import { stampGoalEntries } from './goalEntries.js';
+import { uniteGoalIds } from './goalIds.js';
 import { forgetAppEntries, notePeerPush, readAppEntries, rememberAppEntries, stampAppEdits, stampAppEntries } from './goalAppEntries.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
@@ -151,7 +152,7 @@ async function loadWithAppGoals(filePath, defaultVal, { strict = false } = {}) {
     // store with no `goals` key returns null (not a throw) and falls through to
     // the local mirror below — see mlArrayIfEnabled's semantic note.
     mlGoals = await mlArrayIfEnabled('goals', { strict });
-    if (mlGoals) data.goals = overlayMortalLoomGoals(mlGoals, data.goals).map(normalizeGoal);
+    if (mlGoals) data.goals = overlayMortalLoomGoals(mlGoals, uniteGoalIds(data.goals)).map(normalizeGoal);
   }
   // Strictness gates on the source that actually supplies the counted array, which
   // is why this sits AFTER the MortalLoom probe. On an ML-backed install the local
@@ -228,6 +229,7 @@ export function mutateGoals(fn, { localOnly = false } = {}) {
     // Edits made with sync off never reach the app's store, so what it held is stale afterwards.
     if (!enabled) await forgetAppEntries();
     const synced = !localOnly && enabled;
+    if (synced) local.goals = uniteGoalIds(local.goals);
     const { data: goals, appGoals } = synced
       ? await loadWithAppGoals(GOALS_FILE, DEFAULT_GOALS, { strict: true })
       : { data: local, appGoals: null };
@@ -263,14 +265,16 @@ export function mutateGoals(fn, { localOnly = false } = {}) {
  */
 export function mergePeerGoals(merge) {
   return goalsQueue('goals', async () => {
-    const goals = await readJSONFile(GOALS_FILE, structuredClone(DEFAULT_GOALS), { strict: true });
+    const stored = await readJSONFile(GOALS_FILE, structuredClone(DEFAULT_GOALS), { strict: true });
     const enabled = await isMortalLoomEnabled();
     if (!enabled) await forgetAppEntries();
-    const before = structuredClone(goals);
+    // Two copies of a goal become one before the comparison, so that their merge is no peer change.
+    const goals = { ...stored, goals: uniteGoalIds(stored.goals) };
+    const before = structuredClone(goals.goals);
     const result = await merge(goals);
-    if (JSON.stringify(goals) === JSON.stringify(before)) return result;
+    if (JSON.stringify(goals) === JSON.stringify(stored)) return result;
     const storePath = enabled && await mlStorePath();
-    const pushed = enabled && await mlApplyPeerGoalChanges(before.goals, goals.goals);
+    const pushed = enabled && await mlApplyPeerGoalChanges(before, goals.goals);
     await saveJSON(GOALS_FILE, goals);
     if (pushed) await notePeerPush(storePath, pushed);
     return result;

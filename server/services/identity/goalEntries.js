@@ -196,9 +196,13 @@ function keepOneOfEachReview(entries) {
   return entries.filter((entry) => !entry?.sourceKey || bySource.get(entry.sourceKey).value === entry);
 }
 
-const newestPointMs = ({ progressHistory }) => (
-  toMs(newestOf(Array.isArray(progressHistory) ? progressHistory.map(ownStamp) : []))
-);
+/** The latest dated point of the progress history and its stamp, or `null`. */
+export function newestProgressPoint({ progressHistory }) {
+  const points = (Array.isArray(progressHistory) ? progressHistory : []).map((point) => ({ point, stamp: ownStamp(point) }));
+  return points.reduce((newest, each) => (compareNewerWins(each.stamp, newest?.stamp) ? each : newest), null);
+}
+
+const newestPointMs = (goal) => toMs(newestProgressPoint(goal)?.stamp);
 
 /**
  * Merge two copies of one goal. Single values come from the copy with the newer `updatedAt`, except
