@@ -1,6 +1,6 @@
 /** Filename validation, containment checks, and approved image-asset resolution. */
 import { statSync } from 'node:fs';
-import { lstat, realpath } from 'node:fs/promises';
+import { lstat, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve as resolvePath, sep as PATH_SEP } from 'node:path';
 import { platform } from 'node:os';
 import { ServerError } from './errorHandler.js';
@@ -122,7 +122,7 @@ export async function resolveContainedRegularFile(root, target) {
   * @param {boolean} [opts.cache=false] - Memoize successful resolutions. Only for shipped/stable assets (templates); never for user-mutable dirs (deletions would be masked).
   * @returns {(name: string, opts?: { mustExist?: boolean }) => string|null}
   */
-export function makePathResolver(getRoot, { extensions, cache = false } = {}) {
+function createPathResolverCore(getRoot, { extensions, cache = false } = {}) {
   if (typeof getRoot !== 'function') {
     throw new Error('makePathResolver: getRoot must be a function returning the root dir');
   }
@@ -137,11 +137,11 @@ export function makePathResolver(getRoot, { extensions, cache = false } = {}) {
   let _root = null;
   let _rootAbsPrefix = null;
 
-  return (name, { mustExist = true } = {}) => {
-    if (typeof name !== 'string' || !name) return null;
+  const prepare = (name, mustExist) => {
+    if (typeof name !== 'string' || !name) return { done: true, value: null };
     const safe = basename(name);
-    if (!safe || safe === '.' || safe === '..') return null;
-    if (extRegex && !extRegex.test(safe)) return null;
+    if (!safe || safe === '.' || safe === '..') return { done: true, value: null };
+    if (extRegex && !extRegex.test(safe)) return { done: true, value: null };
     // Refresh the root BEFORE the memo lookup so a changed root also invalidates the memo (else old resolutions shadow the new root).
     const root = getRoot();
     if (root !== _root) {
@@ -150,22 +150,61 @@ export function makePathResolver(getRoot, { extensions, cache = false } = {}) {
       if (memo) memo.clear();
     }
     const cacheKey = memo ? (mustExist ? `must:${safe}` : `nostat:${safe}`) : null;
-    if (memo && memo.has(cacheKey)) return memo.get(cacheKey);
+    if (memo && memo.has(cacheKey)) return { done: true, value: memo.get(cacheKey) };
     const localPath = resolvePath(join(root, safe));
-    if (!localPath.startsWith(_rootAbsPrefix)) return null;
+    if (!localPath.startsWith(_rootAbsPrefix)) return { done: true, value: null };
     if (!mustExist) {
       if (memo) memo.set(cacheKey, localPath);
-      return localPath;
+      return { done: true, value: localPath };
     }
+    return { done: false, localPath, cacheKey, root };
+  };
+
+  const remember = (cacheKey, resolved, root) => {
+    // Cache only successful resolutions under the active root so a later-installed asset is picked up.
+    if (memo && resolved && root === _root) memo.set(cacheKey, resolved);
+    return resolved;
+  };
+
+  return { prepare, remember };
+}
+
+export function makePathResolver(getRoot, options = {}) {
+  const { prepare, remember } = createPathResolverCore(getRoot, options);
+  return (name, { mustExist = true } = {}) => {
+    const step = prepare(name, mustExist);
+    if (step.done) return step.value;
     // throwIfNoEntry:false swallows ENOENT but not EACCES / transient I/O; treat those as "not a valid reference" rather than a 500.
     let resolved = null;
     try {
-      const stat = statSync(localPath, { throwIfNoEntry: false });
-      resolved = stat?.isFile() ? localPath : null;
+      const info = statSync(step.localPath, { throwIfNoEntry: false });
+      resolved = info?.isFile() ? step.localPath : null;
     } catch { /* falls through to null */ }
-    // Cache only successful resolutions so a later-installed asset is picked up.
-    if (memo && resolved) memo.set(cacheKey, resolved);
-    return resolved;
+    return remember(step.cacheKey, resolved, step.root);
+  };
+}
+
+/**
+ * Async counterpart to `makePathResolver` using `fs/promises` `stat` so request paths
+ * do not stall the event loop while enforcing identical basename, containment, and extension rules.
+ *
+ * @param {() => string} getRoot
+ * @param {object} [options]
+ * @param {string[]} [options.extensions]
+ * @param {boolean} [options.cache=false]
+ * @returns {(name: string, opts?: { mustExist?: boolean }) => Promise<string|null>}
+ */
+export function makeAsyncPathResolver(getRoot, options = {}) {
+  const { prepare, remember } = createPathResolverCore(getRoot, options);
+  return async (name, { mustExist = true } = {}) => {
+    const step = prepare(name, mustExist);
+    if (step.done) return step.value;
+    let resolved = null;
+    try {
+      const info = await stat(step.localPath);
+      resolved = info?.isFile() ? step.localPath : null;
+    } catch { /* ENOENT / EACCES / transient I/O falls through to null */ }
+    return remember(step.cacheKey, resolved, step.root);
   };
 }
 
@@ -175,6 +214,7 @@ export function makePathResolver(getRoot, { extensions, cache = false } = {}) {
 export const GALLERY_IMAGE_EXTENSIONS = Object.freeze(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif']);
 
 export const resolveGalleryImage = makePathResolver(() => PATHS.images);
+export const resolveGalleryImageAsync = makeAsyncPathResolver(() => PATHS.images);
 
 /** A Media History video by filename (`mp4`, `webm`, `mov`, `m4v`) under `PATHS.videos`, or null. */
 export const resolveGalleryVideo = makePathResolver(() => PATHS.videos, { extensions: ['mp4', 'webm', 'mov', 'm4v'] });
@@ -182,6 +222,7 @@ export const resolveGalleryVideo = makePathResolver(() => PATHS.videos, { extens
 /**
  /** Resolve a reference-image filename under `PATHS.imageRefs` (a sibling dir, kept out of gallery enumeration). */
 export const resolveImageRef = makePathResolver(() => PATHS.imageRefs);
+export const resolveImageRefAsync = makeAsyncPathResolver(() => PATHS.imageRefs);
 
 /**
  /** Resolve an Image Cleaner temp init/result filename under `PATHS.imageCleanTmp`; the runner accepts this root as an `initImagePath` source. */
