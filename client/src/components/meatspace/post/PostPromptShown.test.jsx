@@ -198,17 +198,17 @@ describe('PostPromptShown', () => {
 
   it('does not emit shown while SurfaceVisibilityContext is false, cancels on deactivation, and deduplicates per mount', () => {
     const { rerender } = render(
-      <SurfaceVisibilityContext.Provider value={false}>
+      <SurfaceVisibilityContext value={false}>
         <PostPromptShown surface="dashboard" />
-      </SurfaceVisibilityContext.Provider>,
+      </SurfaceVisibilityContext>,
     );
     expect(observers).toHaveLength(0);
     expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
 
     rerender(
-      <SurfaceVisibilityContext.Provider value>
+      <SurfaceVisibilityContext value>
         <PostPromptShown surface="dashboard" />
-      </SurfaceVisibilityContext.Provider>,
+      </SurfaceVisibilityContext>,
     );
     expect(observers).toHaveLength(1);
     act(() => observers[0].trigger(true));
@@ -217,18 +217,18 @@ describe('PostPromptShown', () => {
 
     // Surface hides before dwell finishes -> timer cancels.
     rerender(
-      <SurfaceVisibilityContext.Provider value={false}>
+      <SurfaceVisibilityContext value={false}>
         <PostPromptShown surface="dashboard" />
-      </SurfaceVisibilityContext.Provider>,
+      </SurfaceVisibilityContext>,
     );
     act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
     expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
 
     // Reactivating requires a fresh full dwell.
     rerender(
-      <SurfaceVisibilityContext.Provider value>
+      <SurfaceVisibilityContext value>
         <PostPromptShown surface="dashboard" />
-      </SurfaceVisibilityContext.Provider>,
+      </SurfaceVisibilityContext>,
     );
     expect(observers).toHaveLength(2);
     act(() => observers[1].trigger(true));
@@ -240,14 +240,14 @@ describe('PostPromptShown', () => {
 
     // Toggling surface visibility off and back on does not double-report for the same mount.
     rerender(
-      <SurfaceVisibilityContext.Provider value={false}>
+      <SurfaceVisibilityContext value={false}>
         <PostPromptShown surface="dashboard" />
-      </SurfaceVisibilityContext.Provider>,
+      </SurfaceVisibilityContext>,
     );
     rerender(
-      <SurfaceVisibilityContext.Provider value>
+      <SurfaceVisibilityContext value>
         <PostPromptShown surface="dashboard" />
-      </SurfaceVisibilityContext.Provider>,
+      </SurfaceVisibilityContext>,
     );
     expect(observers).toHaveLength(2);
     act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
@@ -424,17 +424,17 @@ describe('PostPromptShown', () => {
 
   it('ignores stale IntersectionObserver callbacks delivered after SurfaceVisibilityContext deactivation', () => {
     const { rerender } = render(
-      <SurfaceVisibilityContext.Provider value>
+      <SurfaceVisibilityContext value>
         <PostPromptShown surface="dashboard" />
-      </SurfaceVisibilityContext.Provider>,
+      </SurfaceVisibilityContext>,
     );
     expect(observers).toHaveLength(1);
 
     // Deactivate surface context; observer 0 is disconnected.
     rerender(
-      <SurfaceVisibilityContext.Provider value={false}>
+      <SurfaceVisibilityContext value={false}>
         <PostPromptShown surface="dashboard" />
-      </SurfaceVisibilityContext.Provider>,
+      </SurfaceVisibilityContext>,
     );
     expect(observers[0].disconnected).toBe(true);
 
@@ -445,9 +445,9 @@ describe('PostPromptShown', () => {
 
     // Reactivating creates a fresh observer that requires a full dwell; stale observer remains inert.
     rerender(
-      <SurfaceVisibilityContext.Provider value>
+      <SurfaceVisibilityContext value>
         <PostPromptShown surface="dashboard" />
-      </SurfaceVisibilityContext.Provider>,
+      </SurfaceVisibilityContext>,
     );
     expect(observers).toHaveLength(2);
 
