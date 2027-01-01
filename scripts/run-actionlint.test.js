@@ -167,6 +167,7 @@ describe('workflow file selection', () => {
   it('expands files mode to every committed workflow when actionlint tooling changes', () => {
     const toolingFiles = [
       'scripts/lib/actionlint.js',
+      'scripts/lib/ciToolArchive.js',
       'scripts/install-actionlint.js',
       'scripts/run-actionlint.js',
       'scripts/fixtures/actionlint/runner-context-in-job-env.yml',

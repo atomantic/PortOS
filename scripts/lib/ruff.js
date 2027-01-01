@@ -18,6 +18,7 @@ export const PYTHON_FILE_RE = /\.py$/;
 export const RUFF_CONFIG_RE = /^ruff\.toml$/;
 const RUFF_TOOLING_FILES = Object.freeze([
   'scripts/lib/ruff.js',
+  'scripts/lib/ciToolArchive.js',
   'scripts/install-ruff.js',
   'scripts/run-ruff.js',
   'scripts/fixtures/ruff/undefined-name.py',
