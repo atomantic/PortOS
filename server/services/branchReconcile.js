@@ -672,7 +672,11 @@ export async function reconcile(repoPath, options) {
     if (options?.appId) {
       const { getAppById } = await import('./apps.js');
       const app = await getAppById(options.appId);
-      if (app?.contributionMode === 'upstream') throw new Error('Branch reconciliation is held for upstream contributions: the fork runtime and unmerged contribution branches are preserved.');
+      if (app?.contributionMode === 'upstream') {
+        if (app.repoPath !== repoPath) throw new Error('Managed contribution checkout changed.');
+        const { reconcileUpstream } = await import('./branchReconcile/upstreamCleanup.js');
+        return await reconcileUpstream(app, options);
+      }
     }
     return await reconcileBranches(repoPath, options);
   } finally {

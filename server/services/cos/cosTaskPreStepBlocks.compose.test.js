@@ -180,6 +180,22 @@ describe('prepareManagedAppImprovementTask composes the extracted pre-step layer
     getTaskInterval.mockResolvedValue({ type: 'on-demand', perpetual: true, drainDispatchCap: 5, taskMetadata: { branchesPerAgent: 3 } });
   });
 
+  it('upstream reconcile records actual local holds without dispatch or ordinary delivery recovery', async () => {
+    const { resolveBranchReconcileBlock } = await import('./cosBranchReconcilePreflight.js');
+    const taskSchedule = await import('../taskSchedule.js');
+    const row = { branch: 'fix/contribution', head: 'a'.repeat(40), reason: 'upstream-pr-awaiting-maintainer', prUrl: 'https://github.com/example/widget/pull/7' };
+    reconcileMock.mockResolvedValue(scan({ upstreamCleanupOnly: true, cleaned: ['fix/finished'], skipped: [row],
+      // Even a malformed result cannot grant ordinary delivery authority.
+      inFlight: [{ branch: 'fix/other', state: 'NEEDS_PR' }], worktreeInventory: [] }));
+    expect(await resolveBranchReconcileBlock({ ...APP, contributionMode: 'upstream' }, 'branch-reconcile', {}, taskSchedule)).toMatchObject({ skip: true });
+    expect(reconcileMock).toHaveBeenCalledOnce();
+    expect(recordBranchReconcileOutcome).toHaveBeenLastCalledWith(APP.id, expect.objectContaining({ status: 'incomplete', remaining: [expect.objectContaining(row)] }));
+    expect(parkPerpetual).toHaveBeenCalledWith('branch-reconcile', APP.id, expect.objectContaining({ actionableCount: 0 }));
+    expect(retireCheckout).not.toHaveBeenCalled();
+    expect(inspectOrQueueCompletedReview).not.toHaveBeenCalled();
+    expect(recordPerpetualDispatch).not.toHaveBeenCalled();
+  });
+
   it('a user run retires merged review holds directly and leaves unmerged work held without a coordinator', async () => {
     // 1 and 3 are on main and clean; 4 is squash-merged at its exact (dirty) head; 2 holds unmerged work.
     const rows = [1, 2, 3, 4].map(n => ({ branch: `claim/issue-${n}`, tip: String(n).repeat(40), worktreePath: `/example/checkouts/${n}`,

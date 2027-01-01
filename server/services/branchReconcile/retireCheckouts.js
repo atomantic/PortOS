@@ -193,7 +193,7 @@ async function claimIssueUnreserved(target, issue, forgeExec) {
  * @returns {Promise<{cleaned:string[], skipped:{branch:string,reason:string,retryAt?:string}[]}>}
  *   A skip carries `retryAt` when its hold is known to lift at a specific time.
  */
-export async function cleanupMerged(repoPath, defaultBranch, merged, { activeAgentIds, claimOwners, origin, forgeExec, forgeAccount = null, appId = null, manualReconcile = false } = {}) {
+export async function cleanupMerged(repoPath, defaultBranch, merged, { activeAgentIds, claimOwners, origin, forgeExec, forgeAccount = null, appId = null, manualReconcile = false, upstreamRetirementGuard = null } = {}) {
   const cleaned = [];
   const skipped = [];
   const claimMarkersHeld = [];
@@ -202,7 +202,7 @@ export async function cleanupMerged(repoPath, defaultBranch, merged, { activeAge
     const retired = await retireBranch(repoPath, b, {
       activeAgentIds,
       claimOwners,
-      mergedRetirement: true, manualReconcile,
+      mergedRetirement: true, manualReconcile, upstreamRetirementGuard,
       appId,
       mergeTarget: defaultBranch,
       forgeAccount,
@@ -218,7 +218,7 @@ export async function cleanupMerged(repoPath, defaultBranch, merged, { activeAge
       skipped.push({ branch: b.branch, ...(failure.reason !== 'not-merged-on-recheck' && b.worktreePath && { path: b.worktreePath }), ...failure });
       continue;
     }
-    const markerHold = await retainedClaimMarkers(repoPath, b.branch, { origin, forgeExec });
+    const markerHold = !upstreamRetirementGuard && await retainedClaimMarkers(repoPath, b.branch, { origin, forgeExec });
     if (markerHold) claimMarkersHeld.push(markerHold);
     cleaned.push(b.branch);
     if (retired.worktreeRemoved) worktreesRemoved.push(b.branch);
@@ -429,11 +429,17 @@ async function retireBranch(repoPath, b, opts) {
  * removal needs. The gates and their order are `decideBranchRetirement`'s; this
  * only reads each fact when the decision asks for it.
  */
-async function admitBranchRetirement(repoPath, b, { activeAgentIds, staleClaimIdleMs = STALE_CLAIM_IDLE_MS, allowLiveClaim = false, label, requireCleanWorktree = true, unmanagedIdleMs, prepare, claimOwners, mergedRetirement = false, manualReconcile = false, mergeTarget, forgeAccount = null, appId = null, disposableHead = null, shippedHead = null, claimReserved, superseded = false, verifiedReplacement = null }) {
+async function admitBranchRetirement(repoPath, b, { activeAgentIds, staleClaimIdleMs = STALE_CLAIM_IDLE_MS, allowLiveClaim = false, label, requireCleanWorktree = true, unmanagedIdleMs, prepare, claimOwners, mergedRetirement = false, manualReconcile = false, mergeTarget, forgeAccount = null, appId = null, disposableHead = null, shippedHead = null, claimReserved, superseded = false, verifiedReplacement = null, upstreamRetirementGuard = null }) {
   const completionPolicy = await import('../branchCompletionPolicy.js');
   const completionEvidence = () => import('../completedCheckoutEvidence.js');
-  const readPolicyHold = async (tip) => {
+  const readPolicyHold = async (tip, path = b.worktreePath) => {
     const input = { repoPath, branch: b.branch, tip, retirement: mergedRetirement };
+    if (upstreamRetirementGuard) {
+      const guard = await upstreamRetirementGuard(tip, path);
+      if (guard) return guard;
+      const hold = await completionPolicy.readBranchCompletionHold(input);
+      return hold === 'upstream-contribution-handoff' ? null : hold;
+    }
     if (!superseded || b.openPr) return completionPolicy.readBranchCompletionHold(input);
     const agents = await completionPolicy.readBranchCompletionPolicies({ repoPath, branch: b.branch }).catch(() => null);
     const detail = await completionPolicy.readBranchCompletionHoldDetail({ ...input, agents });
@@ -479,7 +485,7 @@ async function admitBranchRetirement(repoPath, b, { activeAgentIds, staleClaimId
     if (step.hold) return { result: { ok: false, ...step.hold } };
     if (step.admit) {
       const { expectedHead, worktreePath, worktreeLocked, claimCompletion, requireCleanWorktree: requireClean } = step.admit;
-      return { b: { ...b, worktreePath, worktreeLocked }, expectedHead, readPolicyHold: (tip = expectedHead) => readPolicyHold(tip), mergeTarget, label, requireCleanWorktree: requireClean, prepare, claimOwners, mergedRetirement, manualReconcile, claimCompletion, appId };
+      return { b: { ...b, worktreePath, worktreeLocked }, expectedHead, readPolicyHold: (tip = expectedHead, path = worktreePath) => readPolicyHold(tip, path), mergeTarget, label, requireCleanWorktree: requireClean, prepare, claimOwners, mergedRetirement, manualReconcile, claimCompletion, appId };
     }
     // Checkout reads follow the holder the decision resolved, not the scan's path.
     const path = mergedRetirement ? facts.holders?.find(wt => wt.branch === `refs/heads/${b.branch}`)?.path || null : b.worktreePath;
@@ -538,7 +544,7 @@ async function finishBranchRetirement(repoPath, { b, expectedHead, readPolicyHol
     // One line per removal so a vanished checkout is attributable to this pass (#16618).
     console.log(`${label}: removed ${b.worktreePath} at ${expectedHead.slice(0, 12)} (${mergedRetirement ? `head contained in ${mergeTarget}` : 'verified superseded'})`);
   }
-  const latestPolicyHold = await readPolicyHold(expectedHead);
+  const latestPolicyHold = await readPolicyHold(expectedHead, null);
   if (latestPolicyHold) return { ok: false, reason: latestPolicyHold };
   if (claimOwners !== undefined) {
     const agents = await readOwnerAgents(claimOwners);
@@ -673,7 +679,7 @@ async function recordDetachedRetirement(repoPath, appId, { path, head }) {
  * @param {{ activeAgentIds?: Set<string>, claimOwners?: { agents: object[]|null } }} [opts]
  * @returns {Promise<{cleaned:string[], skipped:object[], held:{path:string, head:string|null, reason:string, managed:boolean, retryAt?:string}[]}>}
  */
-export async function reapDetachedWorktrees(repoPath, defaultBranch, detached, { activeAgentIds, claimOwners, appId = null, manualReconcile = false } = {}) {
+export async function reapDetachedWorktrees(repoPath, defaultBranch, detached, { activeAgentIds, claimOwners, appId = null, manualReconcile = false, scopeHold = null } = {}) {
   const cleaned = [];
   const skipped = [];
   const held = [];
@@ -714,6 +720,8 @@ export async function reapDetachedWorktrees(repoPath, defaultBranch, detached, {
     if (!await isStillDetachedOnMerged(repoPath, tree.path, defaultBranch)) continue;
     // The fresh registration must stay detached at the head this pass observed.
     const verifyRemoval = async (current, holder) => {
+      const scope = await scopeHold?.(tree.path);
+      if (scope) return scope;
       if (!holder || holder.head !== current.head || holder.branch || holder.locked) return 'worktree-holder-changed';
       if (external) {
         if (!manualReconcile && !await externalDetachedLocationSafe(tree.path)) return 'worktree-unmanaged-location';

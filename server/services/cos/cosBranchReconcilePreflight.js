@@ -178,7 +178,6 @@ const buildReconcileAssignment = (app, origin, actionable, actions, manualReconc
  */
 export async function resolveBranchReconcileBlock(app, taskType, metadata, taskSchedule, { onlyChanged = false, manualReconcile = false } = {}) {
   if (taskType !== 'branch-reconcile') return { skip: false, block: '' };
-  if (app.contributionMode === 'upstream') return { skip: true, block: '' };
   const { reconcile, filterActionable, limitBranchesForAgent, formatInFlightForPrompt, actionableSignature, describeIdleReconcilePark } = await import('../branchReconcile.js');
   const { formatSupersededForPrompt } = await import('../supersededLedger.js');
   const { recordBranchReconcileOutcome } = await import('../branchReconcileOutcome.js');
@@ -189,7 +188,7 @@ export async function resolveBranchReconcileBlock(app, taskType, metadata, taskS
   // stored on the run, so the live records' workspace basenames join the
   // ownership set — and a run that cut its own claim tree keeps the source repo
   // as its workspace, so its registered branch bindings are passed as well.
-  const { pendingMergeBranches, activeAgentIds, claimOwners, ownersError } = await readReconcileOwnership(app, { nudge: metadata.autoMerge !== false, rereadApp: true });
+  const { pendingMergeBranches, activeAgentIds, claimOwners, ownersError } = await readReconcileOwnership(app, { nudge: app.contributionMode !== 'upstream' && metadata.autoMerge !== false, rereadApp: true });
   if (ownersError) emitLog('warn', `branch-reconcile skipped for ${app.name}: active agent state unreadable (${ownersError.message})`, { appId: app.id, analysisType: taskType });
   if (!claimOwners) {
     await taskSchedule.parkPerpetual(taskType, app.id, { reason: 'owner-state-unavailable' });
@@ -226,6 +225,24 @@ export async function resolveBranchReconcileBlock(app, taskType, metadata, taskS
   // so the next tick retries instead of waiting out a full recheck cadence.
   if (!result) {
     await recordBranchReconcileOutcome(app.id, { status: 'incomplete', reason: 'scan-unavailable', nextAction: 'Restore repository access and run branch reconciliation again.' });
+    return { skip: true };
+  }
+  // An upstream contribution scan grants no coordinator authority, even if
+  // a future result accidentally contains actionable ordinary branches.
+  if (app.contributionMode === 'upstream' || result.upstreamCleanupOnly) {
+    const inventory = describeIdleReconcilePark(result.skipped || [], [], {
+      detachedWorktrees: result.detachedWorktrees, worktreeInventory: result.worktreeInventory,
+    });
+    await recordBranchReconcileOutcome(app.id, {
+      status: inventory.remaining.length ? 'incomplete' : 'drained', reason: inventory.reason,
+      remaining: inventory.remaining, remoteInventory: result.orphanRemotes,
+      nextAction: inventory.remaining.length ? 'Review local holds and upstream contributions; maintainer approval is required upstream.' : null,
+    });
+    await taskSchedule.parkPerpetual(taskType, app.id, {
+      reason: inventory.reason, actionableCount: 0, signature: null, branchAttempts: null,
+      counts: inventory.counts, skipCauses: inventory.skipCauses, notLaterThan: inventory.notLaterThan,
+    });
+    emitLog('info', `branch-reconcile ${app.name}: retired ${result.cleaned.length} verified local contribution branches/worktrees; no upstream changes made`, { appId: app.id, analysisType: taskType });
     return { skip: true };
   }
   // Same treatment for a cycle the reconciler skipped because `gh` was unreadable
