@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Check, ExternalLink, Save } from '../icons';
 import Drawer from '../Drawer';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
@@ -50,6 +50,9 @@ export default function ActionDetailDrawer({
   onSaved,
   onGitHubUpdated,
   onDrill,
+  departed = false,
+  onHold,
+  onSettled,
 }) {
   const isThread = item?.source === 'threads';
   const isTodo = item?.source === 'todo';
@@ -69,6 +72,8 @@ export default function ActionDetailDrawer({
   });
   const [threadLoadAttempt, setThreadLoadAttempt] = useState(0);
   const canEdit = (isThread && threadLoadState === 'ready') || isTodo;
+  // Set by Save and "Discard edits" only: the leave question already has its own destination.
+  const settled = useRef(false);
 
   useEffect(() => {
     if (!threadRef) return;
@@ -112,6 +117,7 @@ export default function ActionDetailDrawer({
     const patch = changedFields(toPatch(draft), toPatch(savedDraft));
     if (Object.keys(patch).length === 0) {
       setDraft(savedDraft);
+      settled.current = true;
       return null;
     }
     const updated = isThread
@@ -121,9 +127,25 @@ export default function ActionDetailDrawer({
     const saved = { ...record, ...updated };
     setRecord(saved);
     setDraft(isThread ? threadDraft(saved) : todoDraft(saved));
+    settled.current = true;
     await onSaved?.(updated);
     return updated;
   }, { errorMessage: 'Failed to save action' });
+
+  const dismissBlocked = saving || isDirty;
+  // While there is something to lose, the owner keeps this item even if the queue drops its row.
+  useEffect(() => {
+    if (!dismissBlocked) return undefined;
+    onHold?.(item);
+    return () => onHold?.(null);
+  }, [dismissBlocked, item, onHold]);
+
+  // Declared after the guard so its blocker has seen the clean draft before the owner navigates.
+  useEffect(() => {
+    if (dismissBlocked || !settled.current) return;
+    settled.current = false;
+    onSettled?.();
+  });
 
   if (!item) return null;
 
@@ -135,7 +157,6 @@ export default function ActionDetailDrawer({
   const externalState = item.meta?.externalState;
   const pullRequestUrl = safeExternalHttpUrl(item.meta?.reviewLoopPRUrl);
   const updateDraft = (patch) => setDraft((previous) => ({ ...previous, ...patch }));
-  const dismissBlocked = saving || isDirty;
   // Server actions wait for the saved commitment: one that succeeds removes the row and the draft with it.
   const actionsBlocked = triagePending || dismissBlocked;
   const hasGatedActions = operations.length > 0 || hasPromotion
@@ -161,6 +182,9 @@ export default function ActionDetailDrawer({
       closeLabel="Close action"
     >
       <div className="space-y-5">
+        {departed && isDirty && (
+          <p role="status" className="text-sm text-port-warning">This commitment is no longer in this view. Save or discard your edits.</p>
+        )}
         {item.actionKind === 'github.required-ci-migration' && item.meta?.notificationId && (
           <RequiredCiMigrationApproval key={item.meta.notificationId} notificationId={item.meta.notificationId} onApplied={onSaved} />
         )}
@@ -283,12 +307,12 @@ export default function ActionDetailDrawer({
           <footer className="flex flex-wrap gap-2 border-t border-port-border pt-4">
             <QueueQuestionActions item={item} onOpen={() => onDrill(item)} onResolve={onResolve} onTriage={onTriage} disabled={actionsBlocked} />
           </footer>
-        ) : (operations.length > 0 || item.drillTo || hasPromotion || item.triageOperations?.length > 0) && (
+        ) : (operations.length > 0 || item.drillTo || hasPromotion || item.triageOperations?.length > 0 || departed) && (
           <footer className="pt-4 border-t border-port-border space-y-3">
-            {isDirty && !saving && hasGatedActions && (
+            {isDirty && !saving && (hasGatedActions || departed) && (
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-xs text-port-warning">Save or discard your edits first.</p>
-                <button type="button" onClick={() => setDraft(savedDraft)} className="port-btn port-btn-secondary">
+                <button type="button" onClick={() => { settled.current = true; setDraft(savedDraft); }} className="port-btn port-btn-secondary">
                   Discard edits
                 </button>
               </div>

@@ -132,9 +132,12 @@ export default function Review() {
   const queueSourceIncomplete = useMemo(
     () => Object.entries(queue?.sources || {}).filter(([, s]) => s.incomplete),
     [queue]);
-  const selectedAction = useMemo(
+  const liveAction = useMemo(
     () => (queue?.items || []).find((item) => item.id === actionId) || null,
     [queue, actionId]);
+  // The drawer's item while it has unsaved edits or is saving, so a refresh cannot unmount the draft.
+  const [heldAction, setHeldAction] = useState(null);
+  const selectedAction = liveAction || (heldAction?.id === actionId ? heldAction : null);
 
   const handleCreateTodo = useSingleFlight(async (e) => {
     e.preventDefault();
@@ -247,6 +250,13 @@ export default function Review() {
     promoteAskReviewQueueItem(item.id, target, goalId ? { goalId } : {}), queueOutcomeText(item, 'promote'));
 
   const backToActions = () => navigate(`/review?view=${actionView}`, { replace: true });
+
+  // Edits saved or discarded on a row that is gone: nothing is left to show, and the link is not stale.
+  // An unreadable source proves no departure, so that page keeps its warning.
+  const closeSettledAction = () => {
+    if (liveAction || !queue || queue.sources?.[selectedAction?.source]?.error) return;
+    backToActions();
+  };
 
   const setActionView = (view) => {
     setDismissedQueueIds(new Set());
@@ -420,6 +430,9 @@ export default function Review() {
         onSaved={fetchQueue}
         onGitHubUpdated={handleGitHubUpdated}
         onDrill={handleQueueDrill}
+        departed={Boolean(selectedAction) && !liveAction}
+        onHold={setHeldAction}
+        onSettled={closeSettledAction}
       />
       <RuntimeInstallModal
         open={Boolean(pendingHarnessUpdate)}
