@@ -8,7 +8,8 @@ import { parsePullRequestUrl } from '../lib/gitForge.js';
 import { adaptiveFence } from '../lib/promptFencing.js';
 import { extractJson } from '../lib/jsonExtract.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
-import { collectRepairLogs, collectRepairFeedback } from './prRepairEvidence.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
+import { collectRepairLogs, collectRepairFeedback, createBoundedGhRunner, awaitAllSettled } from './prRepairEvidence.js';
 import { createHash } from 'node:crypto';
 import { z } from '../lib/schema/index.js';
 import { createPinnedTreeReader, gitBlobOid, preparePrRepairPublication, needsPrRepair, repairBlockerFingerprint, screenPrRepairPatch } from './prRepairPublication.js';
@@ -17,6 +18,7 @@ import { PUBLIC_REVIEW_NO_TOOL_POSTURE } from '../lib/agent/agentExecutionProfil
 const HEAD = /^[a-f0-9]{40}$/i;
 const MAX_INPUT_CHARS = 160_000;
 const MAX_FILE_BYTES = 128_000;
+const GH_CONCURRENCY = 4;
 const active = new Set();
 export { needsPrRepair };
 
@@ -86,14 +88,24 @@ async function verifyEdits(edits, readFile) {
   const patches = [];
   const files = [];
   const seen = new Set();
-  for (const edit of edits) {
+  const candidates = [];
+  const preScreened = edits.map(edit => {
     if (!validPath(edit.path) || seen.has(edit.path) || edit.before === edit.after
       || edit.after.includes('\0') || Buffer.from(edit.after).toString('utf8') !== edit.after) {
+      return { edit, valid: false };
+    }
+    seen.add(edit.path);
+    candidates.push(edit.path);
+    return { edit, valid: true };
+  });
+  const fetched = await mapWithConcurrency(candidates, GH_CONCURRENCY, path => readFile(path).catch(() => null));
+  const sources = new Map(candidates.map((path, index) => [path, fetched[index]]));
+  for (const { edit, valid } of preScreened) {
+    if (!valid) {
       rejected.push(edit.path);
       continue;
     }
-    seen.add(edit.path);
-    const source = await readFile(edit.path).catch(() => null);
+    const source = sources.get(edit.path);
     const file = source?.text;
     if (typeof file !== 'string' || !file.includes(edit.before)
       || file.indexOf(edit.before) !== file.lastIndexOf(edit.before)) {
@@ -124,6 +136,8 @@ export async function proposePrRepair({ app, result, pullRequest, expectedHeadSh
   const key = `${parsed.host}/${repo}#${pullRequest.number}`.toLowerCase();
   if (active.has(key)) refuse('A repair proposal for this request is already running.', 'PULL_REQUEST_DELIVERY_IN_PROGRESS');
   active.add(key);
+  let abortController;
+  let runGh;
   try {
     const security = deps.security || await import('./prReviewerSecurity.js');
     const target = await security.listExternalOpenPullRequests(app);
@@ -139,16 +153,24 @@ export async function proposePrRepair({ app, result, pullRequest, expectedHeadSh
     const { resolveForgeExecOptions } = deps.forgeOptions || await import('./forgeExecOptions.js');
     const { execGh } = deps.github || await import('./github/github.js');
     const { cwd, env } = await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount });
-    const runGh = (args, label = 'the pinned source file or tree') => execGh(args, undefined, { cwd, env,
+    abortController = new AbortController();
+    const rawRunGh = (args, label = 'the pinned source file or tree') => execGh(args, undefined, { cwd, env, signal: abortController.signal,
       maxOutputBytes: args[0] === 'run' && args[1] === 'view' ? 2_000_000 : 512_000 }).catch(error => {
       if (error?.code === 'GH_OUTPUT_TOO_LARGE') refuse(`GitHub returned ${label} larger than the bounded repair evidence capture. Inspect the failing check directly.`);
       refuse(`GitHub could not read ${label}. Verify the configured forge account has access; for Actions logs, check that the run and log are still available.`);
     });
+    runGh = createBoundedGhRunner(rawRunGh);
+    const onBranchFailure = () => {
+      runGh.cancel();
+      abortController.abort();
+    };
     const repoSpec = `${parsed.host}/${repo}`;
-    const logs = await collectRepairLogs({ runGh, parsed, repo, number: pullRequest.number, head, base: pullRequest.baseSha, checks: pullRequest.checks });
+    const logArgs = { runGh, parsed, repo, number: pullRequest.number, head, base: pullRequest.baseSha, checks: pullRequest.checks };
     const feedbackArgs = { runGh, parsed, repo, number: pullRequest.number, head, required: pullRequest.reviewDecision === 'CHANGES_REQUESTED' };
     const includeFeedback = fullReviewEvidence || feedbackArgs.required;
-    const feedback = includeFeedback ? await collectRepairFeedback(feedbackArgs) : [];
+    const [logs, feedback] = includeFeedback
+      ? await awaitAllSettled([collectRepairLogs(logArgs), collectRepairFeedback(feedbackArgs)], onBranchFailure)
+      : [await collectRepairLogs(logArgs), []];
     const feedbackFingerprint = includeFeedback ? createHash('sha256').update(JSON.stringify(feedback)).digest('hex') : null;
     const evidence = JSON.stringify({ ...input, feedback, checks: pullRequest.checks, reviewDecision: pullRequest.reviewDecision,
       mergeStateStatus: pullRequest.mergeStateStatus, failingLogs: logs });
@@ -205,8 +227,10 @@ export async function proposePrRepair({ app, result, pullRequest, expectedHeadSh
     // patch clears both screens. Incomplete proposals have no actionable patch.
     if (report.patch) await screenPrRepairPatch(report.patch, screenUntrustedContent);
     else report.edits = [];
-    const current = await assertCurrent();
-    if (includeFeedback && createHash('sha256').update(JSON.stringify(await collectRepairFeedback(feedbackArgs))).digest('hex') !== feedbackFingerprint) {
+    const [current, latestFeedback] = includeFeedback
+      ? await awaitAllSettled([assertCurrent(), collectRepairFeedback(feedbackArgs)], onBranchFailure)
+      : [await assertCurrent(), null];
+    if (includeFeedback && createHash('sha256').update(JSON.stringify(latestFeedback)).digest('hex') !== feedbackFingerprint) {
       refuse('The review discussion changed during repair. Start again with fresh feedback.', 'PR_REPAIR_EVIDENCE_CHANGED');
     }
     const publication = await preparePrRepairPublication({ app, parsed, pullRequest: current, headRepo,
@@ -214,6 +238,9 @@ export async function proposePrRepair({ app, result, pullRequest, expectedHeadSh
     return { headSha: head, canEdit: current.maintainerCanModify === true,
       diagnosis: validated.data.diagnosis, verification: validated.data.verification, ...report, ...publication };
   } finally {
+    runGh?.cancel();
+    abortController?.abort();
+    await runGh?.drain();
     active.delete(key);
   }
 }
