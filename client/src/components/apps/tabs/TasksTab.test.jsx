@@ -140,6 +140,20 @@ describe('TasksTab outcomes', () => {
     expect(screen.getByRole('link', { name: 'Bad run' })).toHaveAttribute('href', '/cos/agents/agent%20bad');
   });
 
+  it('names internal and user task types in words and leaves other types as stored', async () => {
+    const run = (id, taskType) => ({ ...AGENT, id, metadata: { taskType, taskDescription: `Run ${id}` } });
+    getAppAgents.mockResolvedValue({
+      agents: [run('agent-internal', 'internal'), run('agent-user', 'user'), run('agent-other', 'custom-kind')],
+    });
+    renderTab();
+
+    await screen.findByRole('table');
+    const typeCell = (id) => screen.getByRole('link', { name: `Run ${id}` }).closest('tr').querySelectorAll('td')[1];
+    expect(typeCell('agent-internal')).toHaveTextContent(/^System$/);
+    expect(typeCell('agent-user')).toHaveTextContent(/^Yours$/);
+    expect(typeCell('agent-other')).toHaveTextContent(/^custom-kind$/);
+  });
+
   it('shows a dash for the success rate when nothing has finished', async () => {
     getAppAgents.mockResolvedValue({ agents: [], summary: { total: 0, running: 0, succeeded: 0, failed: 0 } });
     renderTab();

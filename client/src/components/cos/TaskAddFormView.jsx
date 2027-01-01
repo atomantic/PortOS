@@ -814,7 +814,7 @@ export default function TaskAddFormView({ form, compact = false, queueFirst = fa
             <TaskSubmitButton form={form} variant="compact" />
           </div>
         </div>
-        <button type="button" onClick={() => setField('expanded', !state.expanded)} className="flex items-center gap-1 text-xs text-port-text-muted hover:text-port-text transition-colors" aria-expanded={state.expanded}>
+        <button type="button" onClick={() => setField('expanded', !state.expanded)} className="pointer-coarse:min-h-11 flex items-center gap-1 text-xs text-port-text-muted hover:text-port-text transition-colors" aria-expanded={state.expanded}>
           {state.expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           {state.expanded ? 'Fewer options' : 'More options'}
         </button>

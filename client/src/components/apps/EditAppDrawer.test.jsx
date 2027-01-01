@@ -786,6 +786,35 @@ describe('EditAppDrawer cleared fields', () => {
   });
 });
 
+describe('EditAppDrawer footer actions', () => {
+  it('keeps Save and Cancel in the footer, outside the scrolling tab body, with Save bound to the form', async () => {
+    renderDrawer();
+    await openTab('Workflow');
+
+    const save = screen.getByRole('button', { name: 'Save Changes' });
+    expect(save).toHaveAttribute('type', 'submit');
+    expect(save).toHaveAttribute('form', 'edit-app-form');
+    expect(document.getElementById('edit-app-form')).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel')).not.toContainElement(save);
+    expect(screen.getByRole('tabpanel')).not.toContainElement(screen.getByRole('button', { name: 'Cancel' }));
+  });
+
+  it('disables Save and Cancel while the save is in flight', async () => {
+    let resolveSave;
+    updateApp.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve; }));
+    renderDrawer({ onSave: vi.fn() });
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Renamed' } });
+    await openTab('Workflow');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    const saving = await screen.findByRole('button', { name: 'Saving...' });
+    expect(saving).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await act(async () => { resolveSave({}); });
+  });
+});
+
 describe('EditAppDrawer required-field validation across tabs', () => {
   // The required Name/Repository Path inputs live on the General tab and are
   // unmounted while another tab is active, so browser `required` validation

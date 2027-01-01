@@ -224,7 +224,7 @@ it('reads historical rows of categories this install cannot run', async () => {
   const records = await readReleaseQuality({ ...deps([]), getOriginInfo, getPeers: async () => [], readFile: async () => body }, managed);
   expect(records.map(record => record.category)).toEqual(['security', 'example-future-lens']);
   const history = await getAppQualityHistory(managed, 30, { ...deps([]), getOriginInfo, getPeers: async () => [], readFile: async () => body });
-  expect(history.additionalCategories).toEqual([{ id: 'example-future-lens', label: 'Other / previous: example-future-lens' }]);
+  expect(history.additionalCategories).toEqual([{ id: 'example-future-lens', label: 'Example future lens' }]);
   expect(history.points.at(-1)).toMatchObject({ score: 76, ratedCategories: 1, categories: { 'example-future-lens': { score: 50 } } });
 });
 

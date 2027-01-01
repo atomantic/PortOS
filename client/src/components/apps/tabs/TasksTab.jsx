@@ -38,6 +38,9 @@ const APP_AGENT_EVENTS = ['cos:agent:spawned', 'cos:agent:completed', 'cos:agent
 const fetchProviders = () => getProviders({ silent: true }).then(d => d?.providers ?? []);
 const fetchApps = () => getApps({ silent: true, view: 'picker', includeGit: true }).then(a => (a ?? []).filter(app => app.id !== 'portos-autofixer'));
 
+// Server task-type ids that read as plain words in the Type column; others print as stored.
+const TASK_TYPE_LABELS = new Map([['internal', 'System'], ['user', 'Yours']]);
+
 export default function TasksTab({ appId }) {
   // The tab owns its error UI, so the request is silent (no auto-toast).
   const fetchAppAgents = useCallback(
@@ -188,7 +191,7 @@ export default function TasksTab({ appId }) {
                       {resultLine && <div className="text-xs text-gray-500 line-clamp-2 break-words mt-0.5">{resultLine}</div>}
                     </td>
                     <td className="px-4 py-3">
-                      <span className="text-xs text-gray-400 font-mono truncate block">{taskType}</span>
+                      <span className="text-xs text-gray-400 font-mono truncate block">{TASK_TYPE_LABELS.get(taskType) ?? taskType}</span>
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs text-white ${statusCfg.color}`}>

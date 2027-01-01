@@ -140,6 +140,26 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
       // the modal's no-accidental-dismiss behavior.
       closeOnEsc={false}
       closeOnBackdrop={false}
+      footer={
+        <div className="flex justify-end gap-3">
+          <button
+            type="button"
+            onClick={() => requestClose()}
+            disabled={saving}
+            className="port-btn port-btn-secondary"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="edit-app-form"
+            disabled={saving}
+            className="port-btn port-btn-primary px-6"
+          >
+            {saving ? 'Saving...' : 'Save Changes'}
+          </button>
+        </div>
+      }
       beforeBody={<>
         <UnsavedChangesConfirm
           guard={routeGuard}
@@ -173,7 +193,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     >
       {/* Drawer remounts the scroll region on tab switch. Keep the working
           copy here so changing tabs preserves edits. */}
-      <form onSubmit={handleSubmit}>
+      <form id="edit-app-form" onSubmit={handleSubmit}>
         <fieldset disabled={saving} className="min-w-0 space-y-4">
           {activeTab === 'general' && (
             <GeneralTab formData={formData} setFormData={setFormData} />
@@ -217,22 +237,6 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
             />
           )}
 
-          <div className="flex justify-end gap-3 pt-4">
-            <button
-              type="button"
-              onClick={() => requestClose()}
-              className="port-btn port-btn-secondary"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="port-btn port-btn-primary px-6"
-            >
-              {saving ? 'Saving...' : 'Save Changes'}
-            </button>
-          </div>
         </fieldset>
       </form>
     </Drawer>

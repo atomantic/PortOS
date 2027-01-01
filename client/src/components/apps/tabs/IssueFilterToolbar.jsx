@@ -208,7 +208,7 @@ export default function IssueFilterToolbar({ filters, forgeLabel, fullName, load
         onClick={() => setUnassignedOnly(prev => !prev)}
         aria-pressed={unassignedOnly}
         title={unassignedOnly ? 'Show assigned issues too' : 'Show only issues without assignees'}
-        className={`px-3 py-1.5 rounded-lg text-xs border flex items-center gap-1.5 transition-colors ${unassignedOnly
+        className={`px-3 py-1.5 pointer-coarse:min-h-11 rounded-lg text-xs border flex items-center gap-1.5 transition-colors ${unassignedOnly
           ? 'bg-port-accent/20 text-port-accent border-port-accent/40'
           : 'bg-port-bg text-port-text-muted border-port-border hover:text-port-text'
         }`}
@@ -247,7 +247,7 @@ export default function IssueFilterToolbar({ filters, forgeLabel, fullName, load
       <button
         onClick={load}
         disabled={loading || refreshDisabled}
-        className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-port-text rounded-lg text-xs flex items-center gap-1 disabled:opacity-50"
+        className="px-3 py-1.5 pointer-coarse:min-h-11 bg-port-border hover:bg-port-border/80 text-port-text rounded-lg text-xs flex items-center gap-1 disabled:opacity-50"
       >
         <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
       </button>
@@ -282,7 +282,7 @@ export function IssueLabelFilters({ filters }) {
             <button
               type="button"
               onClick={hideAllLabels}
-              className="text-xs text-port-text-muted hover:text-port-accent transition-colors"
+              className="pointer-coarse:min-h-11 text-xs text-port-text-muted hover:text-port-accent transition-colors"
             >
               Hide all labels
             </button>
@@ -291,7 +291,7 @@ export function IssueLabelFilters({ filters }) {
             <button
               type="button"
               onClick={showAllLabels}
-              className="text-xs text-port-text-muted hover:text-port-accent transition-colors"
+              className="pointer-coarse:min-h-11 text-xs text-port-text-muted hover:text-port-accent transition-colors"
             >
               Show all labels
             </button>
