@@ -20,7 +20,7 @@ import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 
 import { adjustCounts, cacheActivityDay, datedUsageDay, DAY_KEY_RE, deepSumInto, findEarliestActivityDay, getEmptyUsage, rebuildDayTotals, rollupOldDailyActivity } from '../../lib/usageBuckets.js';
 import { correctUsageDraft } from './usageCorrections.js';
-import { buildUsageSummary, buildUsageDigest as digestUsage } from './usageSummary.js';
+import { buildUsageDigest as digestUsage } from './usageSummary.js';
 
 export { providerVolumeSinceBlock } from './usageSummary.js';
 export { rollupOldDailyActivity } from '../../lib/usageBuckets.js';
@@ -153,7 +153,6 @@ function mutateUsage(draft, args) {
   closeRunBatch();
   return queueUsageWrite(() => transactUsage(() => draft(...args)));
 }
-const summaryCache = new Map();
 const normalizeUndefinedProviderBucket = (byProvider) => {
   if (!byProvider || typeof byProvider !== 'object' || !Object.hasOwn(byProvider, 'undefined')) {
     return false;
@@ -212,7 +211,6 @@ function compactCodexHighWater(reconciledRuns) {
  */
 async function loadUsageDraft({ mutableDraft = true } = {}) {
   await ensureDir(DATA_DIR);
-  summaryCache.clear();
 
   // STRICT (#4115): the `!usageData` branch below does not just report an empty
   // total — it atomically OVERWRITES usage.json with zeros on the same tick. A
@@ -301,7 +299,6 @@ async function saveUsage({ advanceRevision = true, previous = committedUsage } =
   }
   committedUsage = usageData;
   if (addedRepairIds) addedRepairIds.length = 0;
-  summaryCache.clear();
   if (advanceRevision) bumpChangeToken('usage');
 }
 
@@ -840,10 +837,6 @@ async function recordLimitBlockDraft({
   }
   await saveUsage();
   return entry;
-}
-
-export function getUsageSummary(options) {
-  return buildUsageSummary(committedUsage, todayInTimezone(dayKeyTimezone), summaryCache, options);
 }
 
 export function buildUsageDigest(source = getUsage(), options) {
