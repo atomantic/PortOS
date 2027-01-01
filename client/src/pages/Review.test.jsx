@@ -1194,7 +1194,9 @@ describe('Review queue row names and result announcements', () => {
   const liveStatus = () => screen.getAllByRole('status').find(el => el.classList.contains('sr-only'));
 
   it('gives every row button a name that starts with its visible text and names its item', async () => {
-    const items = ['Example action one', 'Example action two', 'Example action three'].map(title => queueItem(title));
+    const items = ['Example action one', 'Example action two', 'Example action three'].map(title => queueItem(title, {
+      operations: [{ id: 'complete', label: 'Mark resolved', available: true }], promoteTargets: ['brain', 'task'],
+    }));
     getReviewQueue.mockResolvedValueOnce(queueOf(items));
     render(<Review />);
     const list = await screen.findByRole('group', { name: 'Action list' });
@@ -1203,6 +1205,11 @@ describe('Review queue row names and result announcements', () => {
         expect(within(list).getAllByRole('button', { name })).toHaveLength(1);
       }
     }
+    const named = within(list).getAllByRole('button').map(button => [button.getAttribute('aria-label'), button.textContent.trim()]);
+    expect(new Set(named.map(([label, text]) => label || text)).size).toBe(named.length);
+    // The row's own opener covers the whole card, so its text is not a label.
+    const actions = named.filter(([label, text]) => label && text && !label.startsWith('Open action '));
+    expect(actions.filter(([label, text]) => !label.startsWith(text))).toEqual([]);
   });
 
   it('announces the outcome and the count left after the user clears one of several items', async () => {

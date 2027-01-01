@@ -322,7 +322,7 @@ export function QueueAskPromotion({ item, onPromoteAsk, disabled = false }) {
       ))}
       {showGoalPicker && (
         <label className="inline-flex items-center gap-1 text-xs">
-          <span className="sr-only">Promote the latest answer to a goal</span>
+          <span className="sr-only">Promote the latest answer to a goal: {item.title}</span>
           <select
             defaultValue=""
             disabled={disabled}

@@ -261,7 +261,7 @@ export default function Review() {
   const emptyQueue = queue && !lowerBound && queueItems.length === 0 && queueSourceErrors.length === 0;
   const emptyToday = emptyQueue && actionView === 'today';
   const pendingCount = queue && actionView !== 'history' ? queueItems.length : null;
-  // The same summary the triage line shows, so the announcement never disagrees with the screen.
+  // Shown in the triage line and announced, so the two never disagree.
   const summaryText = emptyToday ? 'Nothing needs you today'
     : checksIncomplete ? 'Checks incomplete'
     : `${lowerBound ? 'At least ' : ''}${formatCount(requiredCount)} required`;
@@ -306,13 +306,11 @@ export default function Review() {
           <section className="flex flex-wrap gap-2">
             {emptyToday && (
               <span className="text-sm text-port-text">
-                <span className="font-medium text-port-success">Nothing needs you today</span>
+                <span className="font-medium text-port-success">{summaryText}</span>
                 {' · '}0 required
               </span>
             )}
-            {queue && !emptyToday && (checksIncomplete
-              ? <span className="text-sm text-port-text-muted">Checks incomplete</span>
-              : <span className="text-sm text-port-text">{lowerBound ? 'At least ' : ''}{formatCount(requiredCount)} required</span>)}
+            {queue && !emptyToday && <span className={`text-sm ${checksIncomplete ? 'text-port-text-muted' : 'text-port-text'}`}>{summaryText}</span>}
             {queueLoading && !queue && <span role="status">Loading actions…</span>}
             {queueError && <span role="alert">Actions unavailable{queue ? ' — showing last known actions' : ''}. <button type="button" onClick={fetchQueue} className="inline-flex items-center rounded border border-port-border px-2 py-1 text-xs text-gray-300 hover:text-white pointer-coarse:min-h-11">Retry</button></span>}
           </section>

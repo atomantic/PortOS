@@ -68,6 +68,14 @@ describe('SidebarNav accessibility', () => {
     expect(screen.getByRole('navigation', { name: 'Primary navigation' })).toBeTruthy();
   });
 
+  it('names the sidebar landmark on desktop and the dialog on mobile', () => {
+    const { unmount } = renderNav();
+    expect(screen.getByRole('complementary', { name: 'App sidebar' })).toBeTruthy();
+    unmount();
+    renderMobileDrawer();
+    expect(screen.getByRole('dialog', { name: 'Navigation menu' })).toBeTruthy();
+  });
+
   it('shows Pinned and Recent sections in the mobile drawer when the desktop sidebar is collapsed', () => {
     window.localStorage.setItem('portos-nav-pinned', JSON.stringify(['/brain/inbox']));
     window.localStorage.setItem('portos-nav-recent', JSON.stringify(['/calendar/agenda', '/']));
