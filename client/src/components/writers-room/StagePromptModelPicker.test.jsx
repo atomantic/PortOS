@@ -66,11 +66,12 @@ describe('StagePromptModelPicker', () => {
     savePrompt.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
     render(<StagePromptModelPicker stageName="adapt" />);
     const timeout = await screen.findByLabelText(/Timeout override/);
-    fireEvent.change(timeout, { target: { value: '90000' } });
+    const typedMs = 90000;
+    fireEvent.change(timeout, { target: { value: String(typedMs) } });
     await act(async () => fireEvent.blur(timeout));
-    expect(timeout).toHaveValue(90000);
+    expect(timeout).toHaveValue(typedMs);
     await act(async () => fireEvent.blur(timeout));
-    expect(savePrompt.mock.calls.map(([, body]) => body)).toEqual([{ timeout: 90000 }, { timeout: 90000 }]);
-    expect(timeout).toHaveValue(90000);
+    expect(savePrompt.mock.calls.map(([, body]) => body)).toEqual([{ timeout: typedMs }, { timeout: typedMs }]);
+    expect(timeout).toHaveValue(typedMs);
   });
 });
