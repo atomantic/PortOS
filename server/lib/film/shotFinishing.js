@@ -1,7 +1,7 @@
 // The one cleaner for a Film shot's finishing entry, shared by the Writers Room save and the client editor so the field list lives once.
 
 import { normalizeShotText } from './shotText.js';
-import { normalizeFilmLook } from './filmLook.js';
+import { filmLookFromInput } from './filmLook.js';
 import { isTimelineCrop, MAX_VOLUME } from '../video/videoTimelineConstraints.js';
 import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
 import { cleanShotCamera } from './camera/filmCameraSetups.js';
@@ -14,7 +14,7 @@ export function cleanShotFinishing(entry) {
   const cleaned = {};
   // Explicit Clean (`filmLookPreset('none')`) is kept so a shot can opt out of the film's look.
   if (entry.filmLook != null) {
-    const normalized = normalizeFilmLook(entry.filmLook);
+    const normalized = filmLookFromInput(entry.filmLook);
     if (normalized) cleaned.filmLook = normalized;
   }
   const textEffect = normalizeShotText(entry.textEffect);

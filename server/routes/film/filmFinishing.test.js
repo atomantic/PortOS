@@ -84,6 +84,17 @@ describe('Film finishing (film look + start/mid/end shot effects)', () => {
     expect(active(await read()).finishing).toEqual(firstSave.body);
   });
 
+  it('stores a preset sent by name as that preset, for the film and for a shot (#28330)', async () => {
+    const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Tape', kind: 'screenplay' })).body;
+    const saved = await request(app)
+      .put(`/api/writers-room/works/${work.id}/versions/${work.activeDraftVersionId}/finishing`)
+      .send({ baseRevision: null, filmLook: { preset: 'vhs' }, shots: { A1: { filmLook: { preset: 'vhs', grain: 0.1 } } } });
+
+    expect(saved.status).toBe(200);
+    expect(saved.body.filmLook).toEqual(filmLookPreset('vhs'));
+    expect(saved.body.shots.A1.filmLook).toEqual({ ...filmLookPreset('vhs'), grain: 0.1 });
+  });
+
   it('saves camera setups and shot assignments per draft version beside the grade, frame and shot settings (#25113)', async () => {
     const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Ride', kind: 'screenplay' })).body;
     const first = work.activeDraftVersionId;

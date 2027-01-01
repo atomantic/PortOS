@@ -11,6 +11,7 @@ import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
 import { applyMusicVideoEdit } from '../lib/musicVideo/musicVideoEditResult.js';
+import { filmLookPreset } from '../lib/film/filmLook.js';
 
 const ROOT = () => lazyTempDataRoot('mv-project-edit-result-');
 vi.mock('../lib/paths.js', async (original) => makePathsProxy(await original(), { dataRoot: ROOT }));
@@ -74,6 +75,11 @@ describe('project saves carry what a reload would show', () => {
     }), { changes: ['concept', 'productionPolicy'] });
     expect(after.concept.subjects).toHaveLength(1);
     expect(reply.edit.updatedAt).toBe(after.updatedAt);
+  });
+
+  it('a film look patched by preset name is stored as that preset (#28330)', async () => {
+    const { after } = await expectReloadParity(() => save({ filmLook: { preset: 'vhs' } }), { changes: ['filmLook'] });
+    expect(after.filmLook).toEqual(filmLookPreset('vhs'));
   });
 
   // Uniquely catches a reply built before the art approval's inputs moved: the board would keep showing it current.

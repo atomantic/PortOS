@@ -7,7 +7,7 @@ import { musicVideoSceneCreateSchema, musicVideoSceneUpdateSchema } from '../../
 import { joinShotCode, keepCodeClipWithItsClip, normalizeShotCode } from '../../lib/musicVideo/musicVideoShotCode.js';
 import { isPerformanceScene, planShotSplit, shotSplitLimit } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { absorbSceneTakes, adoptReturnedClip, ensureSceneTakes, TAKE_SLOT } from './takes.js';
-import { normalizeFilmLook } from '../../lib/film/filmLook.js';
+import { filmLookFromInput } from '../../lib/film/filmLook.js';
 import { normalizeTemplateEffects } from '../../lib/musicVideo/musicVideoTemplateEffects.js';
 import { stillMoveForCamera } from '../../lib/cameraMovements.js';
 import { withOwnSpan } from '../../lib/musicVideo/musicVideoLayers.js';
@@ -85,7 +85,7 @@ function buildScene(input, { order }) {
     ...(input.mirror ? { mirror: true } : {}),
     ...(input.screenTravel ? { screenTravel: input.screenTravel } : {}),
     ...(input.holdLastFrame ? { holdLastFrame: true } : {}),
-    ...(input.filmLook ? { filmLook: normalizeFilmLook(input.filmLook) } : {}),
+    ...(input.filmLook ? { filmLook: filmLookFromInput(input.filmLook) } : {}),
     ...(input.templateEffects ? { templateEffects: normalizeTemplateEffects(input.templateEffects) } : {}),
     ...(input.transitionIn ? { transitionIn: input.transitionIn } : {}),
     ...(input.transitionOut ? { transitionOut: input.transitionOut } : {}),
@@ -407,7 +407,7 @@ export function applySceneUpdate(project, sceneId, patch) {
     ? { ...scenes[idx].shotSheet, ...(shotSheetFields || fields.shotSheet) } : fields.shotSheet;
   const planned = shotSheetFields || 'shotSheet' in fields ? { ...fields, shotSheet: normalizeShotSheet(sheet) } : fields;
   // A shot's own look is stored complete; null returns it to the video's look.
-  const looked = 'filmLook' in planned ? { ...planned, filmLook: planned.filmLook ? normalizeFilmLook(planned.filmLook) : null } : planned;
+  const looked = 'filmLook' in planned ? { ...planned, filmLook: planned.filmLook ? filmLookFromInput(planned.filmLook) : null } : planned;
   const finished = 'templateEffects' in looked ? { ...looked, templateEffects: normalizeTemplateEffects(looked.templateEffects) } : looked;
   const premused = 'preMusic' in finished ? { ...finished, preMusic: normalizePreMusic(finished.preMusic) } : finished;
   const sounded = 'clipSound' in premused ? { ...premused, clipSound: normalizeClipSound(premused.clipSound) } : premused;
