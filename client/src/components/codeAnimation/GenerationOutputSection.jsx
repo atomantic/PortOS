@@ -10,6 +10,7 @@ import { inputClass, buttonPrimary, buttonSecondary } from './codeAnimationField
 import { useAnnotationMap } from '../../hooks/useMediaAnnotations';
 import { CREATIVE_ANNOTATION_KINDS, codeAnimationAnnotationKey } from '../../lib/creativeAnnotationKeys.js';
 import CreativeRating from '../media/CreativeRating';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 
 const ANIMATION_RATING_KINDS = [CREATIVE_ANNOTATION_KINDS.codeAnimation];
 
@@ -96,6 +97,7 @@ export default function GenerationOutputSection({ draft, options, boards, output
               {canceling ? 'Canceling…' : 'Cancel generation'}
             </button>
           )}
+          {generating && <RenderPracticeOffer />}
           {job?.status === 'canceled' && <span role="status" className="text-xs text-port-warning">Generation canceled.</span>}
           {job?.status === 'failed' && <span className="text-xs text-port-error">Generation failed: {job.error}</span>}
           {job?.status === 'missing' && <span className="text-xs text-port-text-muted">That generation is no longer available.</span>}

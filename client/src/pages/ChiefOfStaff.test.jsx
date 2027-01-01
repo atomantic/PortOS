@@ -1215,4 +1215,34 @@ describe('ChiefOfStaff dashboard decisions', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('shows RenderPracticeOffer on non-needsAgents tabs when status.activeAgents > 0 and hides it when idle', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    api.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    api.getPostStats.mockResolvedValue({ completedToday: false });
+    api.getCosAgents.mockResolvedValue([]);
+
+    try {
+      api.getCosStatus.mockResolvedValue({ running: true, activeAgents: 0, config, stats: {} });
+      const idleRuns = await renderSettledAt('runs');
+      expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+      idleRuns.unmount();
+
+      api.getCosStatus.mockResolvedValue({ running: true, activeAgents: 2, config, stats: {} });
+      for (const tabId of ['runs', 'schedule', 'config']) {
+        const activeView = await renderSettledAt(tabId);
+        const offerLink = await screen.findByRole('link', { name: 'One-minute drill' });
+        expect(offerLink).toHaveAttribute('target', '_blank');
+        expect(offerLink).toHaveAttribute('rel', 'noopener noreferrer');
+        activeView.unmount();
+      }
+      expect(api.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
