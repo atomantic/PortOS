@@ -14,6 +14,26 @@ describe('music Learn cards', () => {
       }
     }
   });
+  it('uses an empty staff only for the two zero-accidental keys; semitone-only cards have no staff', () => {
+    const empty = [];
+    for (const deck of starters.decks.filter(d => ['intervals-and-chords', 'key-signatures'].includes(d.id))) {
+      for (const card of deck.cards) {
+        const { staff } = musicLearnCard({ ...card, expected: card.answer });
+        if (card.prompt.startsWith('Usual name')) {
+          expect(staff, card.prompt).toBeNull();
+        } else {
+          expect(staff, card.prompt).not.toBeNull();
+          if (staff.notes.length === 0) empty.push(card.answer);
+          if (staff.kind === 'signature') {
+            const expectedCount = Number(card.prompt.match(/with ([1-7])/u)?.[1] ?? 0);
+            expect(staff.notes).toHaveLength(expectedCount);
+          }
+        }
+      }
+    }
+    expect(empty).toEqual(['C major', 'A minor']);
+  });
+
   it('places octave, flats, sharps and ascending chord tones at the correct diatonic steps', () => {
     expect(musicLearnCard({ prompt: 'Interval: D up to D', expected: 'octave' }).staff.notes.map(n => n.step)).toEqual([1, 8]);
     expect(musicLearnCard({ prompt: 'Chord quality, root first: B♭ D F A', expected: 'major seventh' }).staff.notes).toEqual([

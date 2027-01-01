@@ -317,6 +317,48 @@ describe('PostDrillRunner Learn cards', () => {
 });
 
 describe('Music Learn recognition drills', () => {
+  it.each([
+    ['Major', 'C major'],
+    ['Minor', 'A minor'],
+  ])('explains the intentionally empty %s key signature during preview, recall and feedback', (mode, expected) => {
+    const prompt = `${mode} key with no sharps or flats`;
+    const submitAnswer = vi.fn();
+    const session = {
+      currentDrill: { type: 'learn-cards', selfPaced: true, questions: [{ prompt, expected, cardId: 'empty-key', isNew: true }] },
+      currentQuestionIndex: 0, currentDrillIndex: 0, drillCount: 1, state: 'drilling',
+      isTraining: true, lastAnswer: null, submitAnswer, skipQuestion: vi.fn(), acknowledgeAnswer: vi.fn(),
+    };
+    const { rerender } = render(<PostDrillRunner session={session} />);
+    const verifyStaff = () => {
+      const staff = screen.getByRole('img', { name: 'Treble staff, no accidentals' });
+      expect(staff).toHaveTextContent('No sharps or flats');
+      expect(staff).not.toHaveTextContent(expected);
+      expect(staff.querySelectorAll('ellipse')).toHaveLength(0);
+      expect(staff).not.toHaveTextContent(/[♯♭]/);
+    };
+    verifyStaff();
+    fireEvent.click(screen.getByRole('button', { name: 'Test recall' }));
+    verifyStaff();
+    fireEvent.click(screen.getByRole('button', { name: expected, exact: true }));
+    expect(submitAnswer).toHaveBeenCalledWith(expected);
+    rerender(<PostDrillRunner session={{ ...session, lastAnswer: { prompt, answered: expected, expected, correct: true } }} />);
+    verifyStaff();
+    expect(screen.getByText('Correct')).toBeInTheDocument();
+  });
+
+  it('renders all seven sharps without the empty-signature caption', () => {
+    render(<PostDrillRunner session={{
+      currentDrill: { type: 'learn-cards', selfPaced: true, questions: [{
+        prompt: 'Major key with 7 sharps (F♯ C♯ G♯ D♯ A♯ E♯ B♯)', expected: 'C♯ major', cardId: 'seven-sharps',
+      }] },
+      currentQuestionIndex: 0, currentDrillIndex: 0, drillCount: 1, state: 'drilling',
+      isTraining: true, lastAnswer: null, submitAnswer: vi.fn(), skipQuestion: vi.fn(), acknowledgeAnswer: vi.fn(),
+    }} />);
+    const staff = screen.getByRole('img', { name: 'Treble staff, ♯ ♯ ♯ ♯ ♯ ♯ ♯' });
+    expect(staff.textContent.match(/♯/gu)).toHaveLength(7);
+    expect(staff).not.toHaveTextContent('No sharps or flats');
+  });
+
   it('renders a chord on the staff, offers four choices and submits through normal scoring', () => {
     const submitAnswer = vi.fn();
     const session = {
