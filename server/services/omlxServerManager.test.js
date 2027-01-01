@@ -175,7 +175,7 @@ describe('oMLX settings at start', () => {
   it('runs a model removal only while its server is stopped', async () => {
     const work = vi.fn(async () => 'removed');
     mocks.daemon.requireStatus.mockResolvedValueOnce({ active: true, owned: true });
-    await expect(withStoppedOmlx(work)).rejects.toThrow('Stop oMLX before removing a model.');
+    await expect(withStoppedOmlx(work)).rejects.toThrow('Stop oMLX before changing its model files.');
     expect(work).not.toHaveBeenCalled();
     await expect(withStoppedOmlx(work)).resolves.toBe('removed');
   });

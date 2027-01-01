@@ -118,7 +118,7 @@ describe('installed oMLX models', () => {
     if (!reviewed || !managed) return;
     await mkdir(path('models', name, 'ajax-adapter'));
     for (const file of Object.keys(FILES)) await writeFile(path('models', name, file), FILES[file]);
-    await writeFile(path('models', name, '.portos-model.json'), JSON.stringify({ repo: reviewed.repo }));
+    await writeFile(path('models', name, '.portos-model.json'), JSON.stringify({ repo: reviewed.repo, files: Object.keys(FILES) }));
   };
 
   it('writes the adapter setting only for reviewed models that are installed', async () => {
@@ -135,12 +135,17 @@ describe('installed oMLX models', () => {
     expect(await installedOmlxModelIds()).toEqual([model, 'operator-model']);
   });
 
-  it('downloads its own model again when the adapter has gone missing', async () => {
+  it.each(['ajax-adapter/adapters.safetensors', 'model.safetensors'])('replaces its own model when %s has gone missing, only while oMLX is stopped', async (file) => {
     await install(model);
-    await rm(path('models', model, 'ajax-adapter'), { recursive: true });
+    await rm(path('models', model, file));
+    expect(await installedOmlxModelIds()).toEqual([]);
     expect((await listOmlxModels())[0]).toMatchObject({ installed: false, conflict: false });
     await writeOmlxModelSettings();
     expect(await exists(path('model_settings.json'))).toBe(false);
+    mocks.stopped.mockRejectedValueOnce(new ServerError('Stop oMLX before changing its model files.', { status: 409 }));
+    await expect(downloadOmlxModel({ model })).rejects.toMatchObject({ status: 409 });
+    expect(fetched).toEqual([]);
+    expect(await exists(path('models', model, 'config.json'))).toBe(true);
     await expect(downloadOmlxModel({ model })).resolves.toMatchObject({ success: true });
     expect((await listOmlxModels())[0].installed).toBe(true);
   });
@@ -161,7 +166,7 @@ describe('installed oMLX models', () => {
   it('removes a model and its partial download only while oMLX is stopped', async () => {
     await install(model);
     await mkdir(path('downloads', model), { recursive: true });
-    mocks.stopped.mockRejectedValueOnce(new ServerError('Stop oMLX before removing a model.', { status: 409 }));
+    mocks.stopped.mockRejectedValueOnce(new ServerError('Stop oMLX before changing its model files.', { status: 409 }));
     await expect(removeOmlxModel({ model })).rejects.toMatchObject({ status: 409 });
     expect(await exists(path('models', model))).toBe(true);
     await expect(removeOmlxModel({ model })).resolves.toEqual({ success: true, model });

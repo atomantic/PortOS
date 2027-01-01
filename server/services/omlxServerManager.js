@@ -147,9 +147,9 @@ export function startOmlxServer() {
 
 /** Run `work` while no managed oMLX process can have model files open. */
 export function withStoppedOmlx(work) {
-  return perform('remove-model', async () => {
+  return perform('change-model', async () => {
     const status = await daemon.requireStatus(await readInstalledOmlxVersion());
-    if (status.owned && status.active) throw fail('Stop oMLX before removing a model.');
+    if (status.owned && status.active) throw fail('Stop oMLX before changing its model files.');
     return work();
   });
 }

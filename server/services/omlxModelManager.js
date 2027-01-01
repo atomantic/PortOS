@@ -43,7 +43,8 @@ async function placedModel(model) {
   if (!await isDirectory(dir)) return null;
   const marker = await readJSONFile(join(dir, MARKER), null, { logError: false });
   if (marker?.repo !== model.repo) return 'conflict';
-  const sizes = await Promise.all(requiredFiles(model).map((name) => fileSize(join(dir, name))));
+  const files = Array.isArray(marker.files) ? marker.files : [];
+  const sizes = await Promise.all([...requiredFiles(model), ...files].map((name) => fileSize(join(dir, name))));
   return sizes.every((size) => size > 0) ? 'ready' : 'incomplete';
 }
 
@@ -76,7 +77,8 @@ export async function installedOmlxModelIds() {
     throw err;
   });
   const present = await Promise.all(entries.map(async ({ name }) => (
-    !name.startsWith('.') && await fileSize(join(modelDir(name), 'config.json')) > 0 ? name : null)));
+    !name.startsWith('.') && await fileSize(join(modelDir(name), 'config.json')) > 0
+      && !(omlxModelById(name) && await placedModel(omlxModelById(name)) === 'incomplete') ? name : null)));
   return present.filter(Boolean).sort();
 }
 
@@ -89,6 +91,8 @@ export async function writeOmlxModelSettings() {
   const saved = await readJSONFile(file, {}, { allowArray: false, strict: true });
   await atomicWrite(file, withOmlxModelSettings(saved, installed));
 }
+
+const whileStopped = async (work) => (await import('./omlxServerManager.js')).withStoppedOmlx(work);
 
 async function planDownload(model, { token, signal } = {}) {
   const { repo, revision } = model;
@@ -140,6 +144,8 @@ export async function downloadOmlxModel({ model: id, onProgress = () => {} }) {
   const placed = await placedModel(model);
   if (placed === 'conflict') throw conflictError(model);
   if (placed === 'ready') return { success: true, model: model.id, alreadyDownloaded: true };
+  // Replacing an incomplete copy needs oMLX stopped, so say so before the transfer rather than after it.
+  if (placed === 'incomplete') await whileStopped(() => {});
   return downloads.download(staging, {
     fields: { model: model.id }, onProgress,
     onFailure: (error, cancelled, emit) => reportFailure(model, error, cancelled, emit),
@@ -177,12 +183,25 @@ export async function downloadOmlxModel({ model: id, onProgress = () => {} }) {
     if (model.zeroCenteredMtpNorms) await prepareOmlxMtpHead(staging);
     slot.throwIfAborted();
     await mkdir(dirname(modelDir(model.id)), { recursive: true, mode: 0o700 });
-    await atomicWrite(join(staging, MARKER), { repo: model.repo, revision: model.revision });
-    if (placed === 'incomplete') await rm(modelDir(model.id), { recursive: true, force: true });
-    await rename(staging, modelDir(model.id));
+    await atomicWrite(join(staging, MARKER), {
+      repo: model.repo, revision: model.revision, files: plan.files.map(({ name }) => name),
+    });
+    await publish(model, staging);
     console.log(`✅ oMLX model ready: ${model.id}`);
     emit('complete', { received: totalBytes, total: totalBytes, message: `${model.label} downloaded` });
     return { success: true, model: model.id, sizeBytes: totalBytes };
+  });
+}
+
+/** Move a finished download to where oMLX looks. Only PortOS's own incomplete copy is ever replaced, and not while it is served. */
+async function publish(model, staging) {
+  const place = () => rename(staging, modelDir(model.id));
+  const placed = await placedModel(model);
+  if (!placed) return place();
+  if (placed === 'conflict') throw conflictError(model);
+  return whileStopped(async () => {
+    await rm(modelDir(model.id), { recursive: true, force: true });
+    await place();
   });
 }
 
@@ -208,8 +227,7 @@ export async function removeOmlxModel({ model: id }) {
   const busy = () => new ServerError('Wait for the oMLX model download to finish or cancel it first.', {
     status: 409, code: 'OMLX_DOWNLOAD_IN_PROGRESS',
   });
-  const { withStoppedOmlx } = await import('./omlxServerManager.js');
-  return downloads.remove(downloadDir(model.id), busy, () => withStoppedOmlx(async () => {
+  return downloads.remove(downloadDir(model.id), busy, () => whileStopped(async () => {
     const placed = await placedModel(model);
     if (placed === 'conflict') throw conflictError(model);
     await rm(downloadDir(model.id), { recursive: true, force: true });
