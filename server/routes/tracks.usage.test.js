@@ -9,10 +9,14 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-track-usage-') }));
 vi.mock('../services/instances.js', () => mockNoPeers());
 vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
+// Releases live only in PostgreSQL; the query itself runs in trackMerge.db.test.js.
+vi.mock('../services/mediaPublish/releases.js', () => ({
+  listReleasesWithSong: async (trackId) => (trackId === 'track-bed' ? [{ id: 'mp-premiere', name: 'Premiere' }] : []),
+}));
 afterAll(cleanupTempDataRoots);
 
 const { default: tracksRoutes } = await import('./tracks.js');
-const { createProject, deleteProject } = await import('../services/musicVideo/projects/projects.js');
+const { createProject, deleteProject, updateProject } = await import('../services/musicVideo/projects/projects.js');
 const { writeRaw } = await import('../services/games/store.js');
 
 const app = express();
@@ -39,16 +43,28 @@ describe('GET /api/tracks/:id/usage', () => {
     const res = await request(app).get('/api/tracks/track-shared/usage');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({
-      musicVideos: [{ id: used.id, name: 'Used Video' }],
-      games: [{ id: 'game-uses', name: 'Uses It' }],
-    });
+    expect(res.body).toEqual({ users: [
+      { kind: 'Music Video', id: used.id, name: 'Used Video' },
+      { kind: 'game', id: 'game-uses', name: 'Uses It' },
+    ] });
   });
 
-  it('answers empty lists for a track nothing uses and rejects stray query keys', async () => {
-    const res = await request(app).get('/api/tracks/track-unused/usage');
+  it('adds sound beds and releases only for all=1', async () => {
+    const bedded = await createProject({ name: 'Rain Video', trackId: 'track-other' });
+    await updateProject(bedded.id, { soundBed: { trackId: 'track-bed' } });
+
+    expect((await request(app).get('/api/tracks/track-bed/usage')).body).toEqual({ users: [] });
+    expect((await request(app).get('/api/tracks/track-bed/usage?all=1')).body).toEqual({ users: [
+      { kind: 'Music Video', id: bedded.id, name: 'Rain Video' },
+      { kind: 'release', id: 'mp-premiere', name: 'Premiere' },
+    ] });
+  });
+
+  it('answers an empty list for a track nothing uses and rejects stray query keys', async () => {
+    const res = await request(app).get('/api/tracks/track-unused/usage?all=1');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ musicVideos: [], games: [] });
+    expect(res.body).toEqual({ users: [] });
     expect((await request(app).get('/api/tracks/track-unused/usage?limit=1')).status).toBe(400);
+    expect((await request(app).get('/api/tracks/track-unused/usage?all=yes')).status).toBe(400);
   });
 });
