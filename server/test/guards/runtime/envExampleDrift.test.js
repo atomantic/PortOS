@@ -33,7 +33,8 @@
  * something as the tree grows. An entry belongs there only if a user would never
  * put it in `.env`: the OS provides it, a toolchain (npm, PM2, Hugging Face, XDG)
  * injects it, or it exists purely for the test harness. A new *product* setting
- * is not an allowlist entry; document it in `.env.example` instead.
+ * is not an allowlist entry; document it in `.env.example` instead. Names are
+ * matched without regard to case, and every `GIT_*` name is exempt.
  *
  * ## What this guard CANNOT see
  *
@@ -111,7 +112,6 @@ const INHERITED_ENV = {
   WORLDS_DIR: 'Eidoverse child process launch environment; checked to protect an existing exported save location, not a PortOS .env setting',
   HF_HOME: 'Hugging Face toolchain convention, shared with the Python side',
   HF_HUB_CACHE: 'Hugging Face toolchain convention, shared with the Python side',
-  GIT_ALTERNATE_OBJECT_DIRECTORIES: 'Git-provided object store convention; broken checkout recovery refuses borrowed objects that its local recovery refs cannot protect from another repository’s garbage collection',
 
   // Test-harness only — setting any of these on a real install is meaningless.
   VITEST: 'set by the vitest runner',
@@ -136,6 +136,13 @@ const INHERITED_ENV = {
   PORTOS_PROFILE_HELD_RECEIPT: 'test-harness timing report for the held-checkout recovery suites (read by their shared fixture)',
   PORTOS_PROFILE_RETIREMENT_FIXTURE: 'test-harness timing report for the held-checkout retirement fixtures (read by their shared fixture)',
 };
+
+// Windows spells its variables in either case, and Git sets every `GIT_*` name for the processes it starts.
+const INHERITED_NAMES = new Set(Object.keys(INHERITED_ENV).map((name) => name.toUpperCase()));
+const isInherited = (name) => name.startsWith('GIT_') || INHERITED_NAMES.has(name.toUpperCase());
+
+/** The names in `reads` that `.env.example` must document and does not. */
+const missingFrom = (documented, reads) => reads.filter((name) => !documented.has(name) && !isInherited(name));
 
 /**
  * `git ls-files --stage`, minus gitlinks. `--stage` so the mode is visible:
@@ -215,15 +222,18 @@ describe('.env.example stays in sync with the environment the server reads (#570
     expect(documentedKeys('# Prose about FOO=bar in a sentence\n')).toEqual([]);
   });
 
+  it('exempts inherited names in any case and Git-provided names, not a new setting', () => {
+    // `constructor` pins that the lookup never reaches Object.prototype.
+    expect(missingFrom(new Set(), ['SYSTEMROOT', 'SystemRoot', 'GIT_DIR', 'EXAMPLE_NEW_SETTING', 'constructor']))
+      .toEqual(['EXAMPLE_NEW_SETTING', 'constructor']);
+  });
+
   it('documents every environment variable the server reads', () => {
     const documented = new Set(documentedKeys(readText(ENV_EXAMPLE)));
     const undocumented = new Map();
 
     for (const file of serverRuntimeSources()) {
-      for (const name of envReadsIn(readText(join(REPO_ROOT, file)))) {
-        // hasOwn, not `in`: `process.env.constructor` would otherwise hit
-        // Object.prototype and silently skip enforcement.
-        if (documented.has(name) || Object.hasOwn(INHERITED_ENV, name)) continue;
+      for (const name of missingFrom(documented, envReadsIn(readText(join(REPO_ROOT, file))))) {
         if (!undocumented.has(name)) undocumented.set(name, file);
       }
     }

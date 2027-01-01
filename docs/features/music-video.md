@@ -61,6 +61,10 @@ A clip set to fill the frame (the default) that is not the project's shape gets
 a centred crop in its Film shot's framing. A clip whose size Media History does
 not record gets one too. A clip with black bars keeps Film's default.
 
+A still, which Music Video always zooms to fill the frame, gets the same centred
+crop when its picture is not the project's shape or its size cannot be read. A
+date-stamped copy is already the project's shape.
+
 The Film links to existing gallery media. Its song is a score cue attached
 to the first shot on the music. Moving that shot in Film moves the cue.
 Source approvals are recorded for reference. Review and later edits are

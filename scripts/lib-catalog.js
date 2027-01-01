@@ -4,12 +4,12 @@
  * Print the shared-module catalog, derived on demand from module headers.
  *
  * Every module directly inside a catalog directory (discovered from disk) opens with
- * a comment whose first paragraph is a one-sentence summary of at most
- * `SUMMARY_MAX` characters. Longer rationale follows in the same comment, next
- * to the code it describes. The structural guard
- * `server/test/guards/modules/moduleSummaries.test.js` fails on a missing or
- * over-length summary (also in `server/services/musicVideo/**` and the Writers
- * Room `film*.js` services), and this
+ * a comment whose first paragraph is a one-sentence summary. Longer rationale
+ * follows in the same comment, next to the code it describes. The structural guard
+ * `server/test/guards/modules/moduleSummaries.test.js` fails on a missing
+ * summary (also in `server/services/musicVideo/**` and the Writers Room
+ * `film*.js` services). A listing prints at most `SUMMARY_MAX` characters of a
+ * summary, while search reads the whole header. This
  * script prints `path — summary — exported names` for every module whose path,
  * exports or header matches all of the given terms (case-insensitive).
  *
@@ -34,7 +34,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, extname, isAbsolute, join, posix, resolve } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { staticImportSpecifiersFromSource } from '../server/lib/staticImportGraph.js';
-import { CATALOG_ROOTS, COMPONENT_CATALOG_DIRS, OPT_IN_SEARCH_ROOTS, SCRIPT_CATALOG_DIRS, SERVICE_SUMMARY_DIRS, SERVICE_SUMMARY_EXCLUDED_DIRS, SERVICE_SUMMARY_FILE_GUARDS, exportedNames, isCatalogModuleFile, isCatalogScriptFile, leadingCommentLines, moduleSummary, scriptHeaderLines, scriptSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
+import { CATALOG_ROOTS, COMPONENT_CATALOG_DIRS, OPT_IN_SEARCH_ROOTS, SCRIPT_CATALOG_DIRS, SERVICE_SUMMARY_DIRS, SERVICE_SUMMARY_EXCLUDED_DIRS, SERVICE_SUMMARY_FILE_GUARDS, exportedNames, isCatalogModuleFile, isCatalogScriptFile, leadingCommentLines, moduleSummary, scriptHeaderLines, scriptSummary, displaySummary } from './lib/moduleCatalog.js';
 
 export { exportedNames, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
 
@@ -93,14 +93,12 @@ export function catalogDir(dir, root = ROOT, cache) {
     }));
 }
 
-/** Modules in `dir` whose summary is missing or longer than `SUMMARY_MAX`. */
-export function summaryProblems(dir, root = ROOT) {
-  return catalogDir(dir, root)
-    .filter(({ summary }) => !summary || summary.length > SUMMARY_MAX)
-    .map(({ path, summary }) => (summary
-      ? `${path}: summary is ${summary.length} chars (max ${SUMMARY_MAX}); split the first header paragraph`
-      : `${path}: missing header — open the file with a one-sentence summary comment`));
-}
+const missingSummaries = (entries) => entries
+  .filter(({ summary }) => !summary)
+  .map(({ path }) => `${path}: missing header — open the file with a one-sentence summary comment`);
+
+/** Modules in `dir` with no summary. */
+export const summaryProblems = (dir, root = ROOT) => missingSummaries(catalogDir(dir, root));
 
 /** Summary problems in the guarded service areas (`SERVICE_SUMMARY_DIRS` trees and `SERVICE_SUMMARY_FILE_GUARDS` files). */
 export function serviceSummaryProblems(root = ROOT) {
@@ -276,7 +274,7 @@ export function formatEntry(
   { path, summary, exports, importers },
   { terms = [], allExports = false, maxLineLength = MAX_LINE_LENGTH } = {},
 ) {
-  const prefix = `${path} — ${summary || '(no summary)'} — `;
+  const prefix = `${path} — ${displaySummary(summary) || '(no summary)'} — `;
   const suffix = importers === undefined ? '' : ` — ${importers} importers`;
   let exportsText = '(no exports)';
   if (exports.length) {
@@ -466,18 +464,14 @@ function catalogScripts(root = ROOT, cache) {
   });
 }
 
-/** Scripts whose header summary is missing or longer than `SUMMARY_MAX`. */
-export const scriptSummaryProblems = (root = ROOT) => catalogScripts(root)
-  .filter(({ summary }) => !summary || summary.length > SUMMARY_MAX)
-  .map(({ path, summary }) => (summary
-    ? `${path}: summary is ${summary.length} chars (max ${SUMMARY_MAX}); split the first header paragraph`
-    : `${path}: missing header — open the file with a one-sentence summary comment`));
+/** Scripts with no header summary. */
+export const scriptSummaryProblems = (root = ROOT) => missingSummaries(catalogScripts(root));
 
 function runScriptDiscovery(terms, { log = console.log, cache } = {}) {
   const { ranked, wanted } = rankEntries(catalogScripts(ROOT, cache), terms);
   const matches = ranked.filter(({ matched }) => matched === wanted).sort(byRank);
   for (const { entry: { path, summary, exports } } of matches) {
-    log([path, summary || '(no summary)', ...(exports.length ? [exports.join(', ')] : [])].join(' — '));
+    log([path, displaySummary(summary) || '(no summary)', ...(exports.length ? [exports.join(', ')] : [])].join(' — '));
   }
   return matches.length ? 0 : 1;
 }
@@ -534,7 +528,7 @@ function runModuleSearch(args, { log = console.log, error = console.error, cache
   const shown = [...shownFull, ...shownPartial];
   if (json) {
     // `total` is what `--all` can print; `partialTotal` also counts the partial matches past the cap.
-    log(JSON.stringify({ total: full.length + shownPartial.length, partialTotal: partial.length, entries: shown }, null, 2));
+    log(JSON.stringify({ total: full.length + shownPartial.length, partialTotal: partial.length, entries: shown.map((entry) => ({ ...entry, summary: displaySummary(entry.summary) })) }, null, 2));
     return matches.length ? 0 : 1;
   }
   for (const entry of shownFull) log(formatEntry(entry, { terms, allExports }));

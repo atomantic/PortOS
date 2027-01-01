@@ -25,6 +25,7 @@ vi.mock('./store.js', () => ({
   getCommission: (...a) => getCommissionMock(...a),
   recordCommissionRun: (...a) => recordRunMock(...a),
   commissionEvents,
+  updateCommissionSlot: async () => {},
   ERR_NOT_FOUND: 'NOT_FOUND',
   commissionStore: () => ({ readRaw: async () => null }),
   sanitizeCommission: (raw) => raw,

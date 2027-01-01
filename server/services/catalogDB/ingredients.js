@@ -43,6 +43,7 @@ import { assertCatalogIdentityWritable, assertCatalogIdentitiesWritable, getCata
 import { survivingIngredientPredicate } from './identitySql.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { escapeLikePattern } from '../../lib/textUtils.js';
 
 // Write ONE payload key under the row lock: a card or a side panel must never
 // write a stale whole payload, sanitize legacy fields away, or spend an
@@ -769,6 +770,28 @@ async function decorateIngredientPage(ids) {
   return new Map(result.rows.map((row) => [row.id, row]));
 }
 
+// Text search: full-text over `search_tsv` for prose, plus a literal substring
+// of the name, an alias or a tag, which full-text misses (partial words, stop
+// words such as "Will"). `textParam` binds the typed text, `likeParam` the same
+// text through `escapeLikePattern`.
+function ingredientTextSearchSql(textParam, likeParam) {
+  const tsquery = `websearch_to_tsquery('english', ${textParam})`;
+  const pattern = `'%' || ${likeParam} || '%'`;
+  const labelMatch = `(name ILIKE ${pattern}
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(payload->'aliases') = 'array' THEN payload->'aliases' ELSE '[]'::jsonb END
+    ) alias WHERE alias ILIKE ${pattern})
+    OR EXISTS (SELECT 1 FROM unnest(tags) label WHERE label ILIKE ${pattern}))`;
+  return {
+    condition: `(search_tsv @@ ${tsquery} OR ${labelMatch})`,
+    orderBy: `CASE WHEN lower(btrim(name)) = lower(${textParam}) THEN 0
+        WHEN name ILIKE ${likeParam} || '%' THEN 1
+        WHEN ${labelMatch} THEN 2
+        ELSE 3 END,
+      ts_rank_cd(search_tsv, ${tsquery}) DESC, created_at DESC, id`,
+  };
+}
+
 export async function listIngredients({ ids, type, tag, query: q, refKind = null, refId = null, unlinked = false, orphaned = false, scrapId = null, limit = 50, offset = 0, includeEmbedding = false, embeddingMissing = false, staleEmbeddingModel = null, skipDecorations = false, summary = false } = {}) {
   const conditions = ['deleted = false', survivingIngredientPredicate('catalog_ingredients')];
   const params = [];
@@ -777,7 +800,7 @@ export async function listIngredients({ ids, type, tag, query: q, refKind = null
   // present, `ids` takes precedence over type/tag/q — they're skipped so the
   // caller gets exactly the requested (still non-deleted) rows.
   const byIds = Array.isArray(ids) && ids.length > 0;
-  let qIdx = null;
+  let textSearch = null;
   // Set by any filter that reads canonical_refs (CANONICAL_REFS_CTE).
   let needsRefs = false;
   if (byIds) {
@@ -793,9 +816,9 @@ export async function listIngredients({ ids, type, tag, query: q, refKind = null
       params.push(tag);
     }
     if (q) {
-      qIdx = idx++;
-      conditions.push(`search_tsv @@ websearch_to_tsquery('english', $${qIdx})`);
-      params.push(q);
+      textSearch = ingredientTextSearchSql(`$${idx++}`, `$${idx++}`);
+      conditions.push(textSearch.condition);
+      params.push(q, escapeLikePattern(q));
     }
     // Album/facet filters (#1762). A set-membership test (not a JOIN) so a row
     // linked under multiple roles isn't duplicated — no DISTINCT needed — over
@@ -859,11 +882,7 @@ export async function listIngredients({ ids, type, tag, query: q, refKind = null
     params.push(staleEmbeddingModel);
   }
   const where = `WHERE ${conditions.join(' AND ')}`;
-  // ORDER BY must reference q's actual param index — when type/tag is also
-  // present, q is not $1 and a hardcoded $1 would rank against the type literal.
-  const orderBy = qIdx
-    ? `ORDER BY ts_rank_cd(search_tsv, websearch_to_tsquery('english', $${qIdx})) DESC, created_at DESC`
-    : `ORDER BY created_at DESC`;
+  const orderBy = `ORDER BY ${textSearch?.orderBy ?? 'created_at DESC'}`;
   params.push(limit, offset);
   // Card decorations (thumbnailKey, usage) are computed for the returned page
   // only, and only on the light-column path — the includeEmbedding admin paths
@@ -982,7 +1001,7 @@ export async function findIngredientsByRequestedNames(requests, { firstWord = fa
   return matches;
 }
 
-// Hybrid search: Reciprocal Rank Fusion over FTS (`search_tsv`) + vector
+// Hybrid search: Reciprocal Rank Fusion over text (`ingredientTextSearchSql`) + vector
 // (`embedding`) results, mirroring memoryDB.hybridSearchMemories so the catalog
 // shares the SAME scoring model when it feeds Ask retrieval. Returns
 // `[{ ingredient, rrfScore, ftsRank, vectorRank, searchMethod }]` sorted by
@@ -994,15 +1013,17 @@ export async function hybridSearchIngredients(queryText, queryEmbedding, options
   const fetchLimit = limit * 2;
 
   const searchFts = async () => {
-    if (!queryText) return [];
-    const conds = ['deleted = false', survivingIngredientPredicate('catalog_ingredients'), `search_tsv @@ websearch_to_tsquery('english', $1)`];
-    const params = [queryText, fetchLimit];
-    let idx = 3;
+    const text = queryText?.trim();
+    if (!text) return [];
+    const textSearch = ingredientTextSearchSql('$1', '$2');
+    const conds = ['deleted = false', survivingIngredientPredicate('catalog_ingredients'), textSearch.condition];
+    const params = [text, escapeLikePattern(text), fetchLimit];
+    let idx = 4;
     if (type) { conds.push(`type = $${idx++}`); params.push(type); }
     const r = await query(
-      `SELECT ${INGREDIENT_LIGHT_COLS}, ts_rank_cd(search_tsv, websearch_to_tsquery('english', $1)) AS rank
+      `SELECT ${INGREDIENT_LIGHT_COLS}
          FROM catalog_ingredients WHERE ${conds.join(' AND ')}
-         ORDER BY rank DESC LIMIT $2`,
+         ORDER BY ${textSearch.orderBy} LIMIT $3`,
       params,
     );
     return r.rows;

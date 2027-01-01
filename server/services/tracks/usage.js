@@ -1,14 +1,16 @@
 /**
  * What depends on a library track.
  *
- * `getTrackUsage` is read-only and built from the cheap sources only: Music Video
- * picker headers (they carry `trackId`, no JSONB bodies), the songs their saved
- * cuts use, and each game's music bindings. Deleting the track stays permitted —
- * this only lets the owner see what would lose its song first.
+ * `getTrackUsage` is read-only and answers `{ users: [{ kind, id, name }] }`.
+ * By default it reads the cheap sources only, for the track page's "Used in" line:
+ * Music Video picker headers (they carry `trackId`, no JSONB bodies), the songs
+ * their saved cuts use, and each game's music bindings. `all` is the delete
+ * question's list: the merge blockers plus saved releases. Deleting stays
+ * permitted — this only lets the owner see what would lose its audio first.
  *
- * `listTrackMergeBlockers` is wider: everything that plays "whatever this track
- * plays now", which a merge would silently change or break. Albums and DAW
- * sessions are absent because a merge repoints them.
+ * `listTrackMergeBlockers` is everything that plays "whatever this track plays
+ * now", which a merge would silently change or break. Albums, DAW sessions and
+ * releases are absent because a merge repoints them.
  */
 
 import { isFileBackend } from '../../lib/pgFileFacade.js';
@@ -18,18 +20,25 @@ import { listGames } from '../games/records.js';
 
 const ALL_ROWS = { limit: Number.MAX_SAFE_INTEGER, offset: 0 };
 
-const toRef = ({ id, name }) => ({ id, name: name || null });
+const named = (kind, records) => records.map(({ id, name }) => ({ kind, id, name: name || id }));
 
-export async function getTrackUsage(trackId) {
+const gamesBinding = (games, trackId) => named('game', games.filter((game) => game.musicBindings.some((binding) => binding.trackId === trackId)));
+
+export async function getTrackUsage(trackId, { all = false } = {}) {
+  if (all) {
+    const { listReleasesWithSong } = await import('../mediaPublish/releases.js');
+    const [users, releases] = await Promise.all([listTrackMergeBlockers(trackId), listReleasesWithSong(trackId)]);
+    return { users: [...users, ...named('release', releases)] };
+  }
   const [{ items: projects }, cuts, games] = await Promise.all([listProjectPickerPage(ALL_ROWS), listCutEdits(), listGames()]);
   const inCut = new Set(cuts.filter(({ data }) => data.trackId === trackId).map(({ projectId }) => projectId));
   return {
-    musicVideos: projects.filter((project) => project.trackId === trackId || inCut.has(project.id)).map(toRef),
-    games: games.filter((game) => game.musicBindings.some((binding) => binding.trackId === trackId)).map(toRef),
+    users: [
+      ...named('Music Video', projects.filter((project) => project.trackId === trackId || inCut.has(project.id))),
+      ...gamesBinding(games, trackId),
+    ],
   };
 }
-
-const named = (kind, records) => records.map(({ id, name }) => ({ kind, id, name: name || id }));
 
 // The Music Videos whose edit, or a saved cut of it, `plays`.
 async function musicVideosWhere(plays) {
@@ -71,7 +80,7 @@ export async function listTrackMergeBlockers(trackId) {
     && job.params?.musicStudio?.trackId === trackId);
   return [
     ...videos,
-    ...named('game', games.filter((game) => game.musicBindings.some((binding) => binding.trackId === trackId))),
+    ...gamesBinding(games, trackId),
     ...named('video project', videoProjects),
     ...named('Code Animation', animations),
     ...named('unfinished music generation', generating),

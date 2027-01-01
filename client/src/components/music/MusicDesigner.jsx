@@ -36,7 +36,7 @@ import {
 import CodePanel from './CodePanel';
 import LiveAccompaniment from './LiveAccompaniment.jsx';
 import MusicGenPanel from './MusicGenPanel';
-import SunoMcpPanel from './SunoMcpPanel.jsx';
+import DesignerSunoSource from './DesignerSunoSource.jsx';
 import WaveformPanel from './WaveformPanel';
 import MemorizeLyrics from '../meatspace/post/MemorizeLyrics.jsx';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
@@ -76,7 +76,7 @@ const ENGINE_IDS = RENDER_ENGINES.map((e) => e.id);
 const LLM_ENGINE_PANELS = { drawn: WaveformPanel, code: CodePanel };
 const PROMPT_HINTS = {
   model: 'Required. This editable description is the prompt sent to the selected audio engine.',
-  suno: 'Suno receives this prompt and any custom lyrics you supplied. Generated versions stay in your Suno library.',
+  suno: 'Suno receives this prompt and any custom lyrics you supplied. Generated versions are saved to your Suno library; import one to add it to this track.',
   drawn: 'Required. The AI paints the music from this editable description.',
   code: 'The AI writes the code (Strudel, Tone.js, SuperCollider or PortOS Synth) from this editable description. PortOS Synth also has demo songs.',
 };
@@ -719,7 +719,7 @@ export default function MusicDesigner() {
             />
           </label>
           {renderEngine === 'suno' && (
-            <SunoMcpPanel key={sessionRef.current} title={title} prompt={description} lyrics={lyrics} disabled={busy || !draftReady} />
+            <DesignerSunoSource key={sessionRef.current} title={title} prompt={description} lyrics={lyrics} disabled={busy || !draftReady} resolveTrackId={ensureDraft} />
           )}
           {draftReady && renderEngine !== 'suno' && (LlmEnginePanel ? (
             <LlmEnginePanel
