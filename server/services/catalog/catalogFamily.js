@@ -15,7 +15,7 @@ import { promptAddition } from '../../lib/modelInput.js';
 
 // More relatives than this add little likeness and crowd out the record's own
 // references and the prompt.
-export const FAMILY_CONTEXT_MAX = 6;
+const FAMILY_CONTEXT_MAX = 6;
 
 const trim = (s) => (typeof s === 'string' ? s.trim() : '');
 

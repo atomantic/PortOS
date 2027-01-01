@@ -25,7 +25,7 @@ import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { releasedHostedKeys, hostedKeysOf, hostedKey, markHosted, peerServesFile } from '../peer/peerHostedMedia.js';
 
 // A quiet sweep re-checks disk this often; a sweep after applied rows runs at once.
-export const CATALOG_BYTES_SWEEP_INTERVAL_MS = 10 * 60_000;
+const CATALOG_BYTES_SWEEP_INTERVAL_MS = 10 * 60_000;
 // A file the peer could not supply (pruned there, still being written) is not
 // asked for again this soon, so an unservable key costs one request per window.
 export const CATALOG_BYTES_RETRY_MS = 60 * 60_000;

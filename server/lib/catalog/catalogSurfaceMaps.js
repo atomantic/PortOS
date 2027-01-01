@@ -26,7 +26,7 @@ export const REFERENCE_SHEET_SLOT = 'sheet';
 export const REFERENCE_SLOTS = Object.freeze([...VIEW_SLOTS, REFERENCE_SHEET_SLOT]);
 export const REFERENCE_SLOT_LABELS = Object.freeze({ front: 'front view', side: 'side view', back: 'back view', sheet: 'reference sheet' });
 export const SURFACE_MAP_TYPES = Object.freeze(['depth', 'normals', 'mask']);
-export const MAP_ROLE_PREFIX = 'map:';
+const MAP_ROLE_PREFIX = 'map:';
 // The pseudo image mode for an on-machine estimate (depth only).
 export const LOCAL_SURFACE_MAP_MODE = 'local-depth';
 
