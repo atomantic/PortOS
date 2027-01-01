@@ -202,7 +202,7 @@ export async function startCatalogMetaHumanBuild(ingredientId, { baseAvatarId, d
     for (const row of inputs.maps) maps.push(await stage(row));
     const manifest = { runId, castIngredientId: item.id, name: item.name, appearance: appearance(item), direction: direction || '',
       execution: { provider: provider || selectedProvider.id, model: model || null, effort: effort || null },
-      ...(likenessTarget && { likenessTarget: castLikenessTarget(likenessTarget) }),
+      ...(likenessTarget && { likenessTarget: castLikenessTarget(likenessTarget, inputs.builtFrom, references) }),
       base: { avatarId: avatar.id, revision: humanoidModelRevision(avatar), file: baseFilename, sha256: hash(baseBytes), appearanceFingerprint: baseAppearance, rig: baseRig },
       ...(parent && { refinement: parent, comparison: comparisonInstructions }),
       builtFrom: inputs.builtFrom, references, maps, missingViews: inputs.missingViews, missingMaps: inputs.missingMaps,
@@ -346,7 +346,7 @@ export async function completeCatalogMetaHumanBuild(ingredientId, runId, { repor
       maps: manifest.maps.map(({ mediaKey, derivedFrom, sha256, map }) => ({ mediaKey, derivedFrom, sha256, map })),
       ...(manifest.refinement && { refinement: manifest.refinement }),
       ...(fitEvidence && { fitEvidence }),
-      ...(manifest.likenessTarget && { likeness: assessCastLikeness(manifest.likenessTarget, manifest.builtFrom, fitEvidence, likenessIteration) }),
+      ...(manifest.likenessTarget && { likeness: assessCastLikeness(manifest.likenessTarget, fitEvidence, likenessIteration) }),
       report };
     const imported = await deps.importAvatar({
       name: manifest.refinement ? `${item.name.slice(0, 85)} · MetaHuman refinement ${manifest.refinement.iteration}`.slice(0, 120)

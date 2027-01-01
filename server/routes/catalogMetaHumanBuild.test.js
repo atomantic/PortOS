@@ -144,7 +144,7 @@ describe('Cast MetaHuman modeling routes', () => {
     expect(resolveAgentCliCwd({ task, workspacePath: PATHS.root, fallbackRoot: PATHS.root })).toBe(directory);
     expect(manifest).toMatchObject({ castIngredientId: 'cast-example', base: { avatarId: baseAvatarId, sha256: sha(baseBytes) },
       builtFrom: { front: 'front.png', side: 'side.png' }, appearance: { physicalDescription: 'Example likeness' },
-      missingViews: ['back'], excludedMaps: 4, direction: 'Retain the costume', likenessTarget: { level: 'production', landmarkTolerance: 0.015, contourTolerance: 0.01 } });
+      missingViews: ['back'], excludedMaps: 4, direction: 'Retain the costume', likenessTarget: { level: 'production', landmarkTolerance: 0.015, contourTolerance: 0.01, requiredSourceMediaKeys: ['front.png', 'side.png', 'portrait.png'] } });
     expect(manifest.appearance.notes).toBeUndefined();
     expect(manifest.references.map(row => row.mediaKey)).toEqual(['front.png', 'side.png', 'portrait.png', 'guide.png']);
     expect(manifest.maps.map(row => row.mediaKey)).toEqual(['depth.png', 'unchecked.png']);
@@ -205,6 +205,11 @@ describe('Cast MetaHuman modeling routes', () => {
         metrics: [{ ...fitEvidence.metrics[0], ...invalid }] } })).status).toBe(400);
     }
     const likenessIteration = { stop: 'target-met', iterationCount: 4, visualChecksPassed: true, reason: 'Synthetic target claim with incomplete view coverage.' };
+    // All body-view goals are met, but the pinned portrait still lacks evidence.
+    fitEvidence.metrics = ['front.png', 'side.png'].flatMap((sourceMediaKey, index) => [
+      { ...fitEvidence.metrics[0], sourceMediaKey, split: index ? 'holdout' : 'fit', after: 0.009 },
+      { ...fitEvidence.metrics[0], sourceMediaKey, split: 'fit', metric: 'contour-mean-absolute', sampleCount: 12, after: 0.008 },
+    ]);
     const delivered = await post(complete, { ...report, fitEvidence, likenessIteration });
     expect(delivered.status, JSON.stringify(delivered.body)).toBe(200);
     expect(delivered.body.avatar.id).not.toBe(baseAvatarId);
