@@ -9,10 +9,12 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import toast from '../../ui/Toast';
 
 function fenceFor(content, lang = '') {
-  const matches = String(content || '').match(/`{3,}/g);
+  const text = String(content ?? '');
+  const matches = text.match(/`{3,}/g);
   const longest = matches ? Math.max(...matches.map(match => match.length)) : 0;
   const fence = '`'.repeat(Math.max(3, longest + 1));
-  return `${fence}${lang}\n${content}\n${fence}`;
+  const suffix = text.endsWith('\n') ? '' : '\n';
+  return `${fence}${lang}\n${text}${suffix}${fence}`;
 }
 
 function formatRepairProposalMarkdown(report) {
@@ -24,7 +26,7 @@ function formatRepairProposalMarkdown(report) {
     sections.push(`#### Diagnosis\n\n${report.diagnosis.trim()}`);
   }
   if (report.patch) {
-    sections.push(`#### Patch\n\n${fenceFor(report.patch.trimEnd(), 'diff')}`);
+    sections.push(`#### Patch\n\n${fenceFor(report.patch, 'diff')}`);
   } else if (report.edits?.length) {
     const editBlocks = report.edits.map(edit => [
       `##### \`${edit.path}\``,
@@ -86,6 +88,7 @@ export default function PullRequestRepairProposal({ appId, pullRequest, provider
   };
 
   const propose = async () => {
+    if (!pullRequest.repairProposalEligible) return;
     setBusy(true);
     setError('');
     setReport(null);
@@ -233,14 +236,20 @@ export default function PullRequestRepairProposal({ appId, pullRequest, provider
           {applying && <p role="status">Publishing the verified patch…</p>}
           {applyOutcome === 'failed' && (
             <div className="rounded border border-port-border p-2 space-y-2">
-              <p className="text-port-text-muted">This one-time proposal was consumed and cannot be replayed. Refresh the request to check whether the patch landed, or preview a fresh proposal.</p>
+              <p className="text-port-text-muted">
+                {pullRequest.repairProposalEligible
+                  ? 'This one-time proposal was consumed and cannot be replayed. Refresh the request to check whether the patch landed, or preview a fresh proposal.'
+                  : 'This one-time proposal was consumed and cannot be replayed. Refresh the request to check whether the patch landed.'}
+              </p>
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy || starting} onClick={() => onApplied?.()}>
                   Refresh request
                 </button>
-                <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy || starting || resolution?.active} onClick={propose}>
-                  Preview fresh proposal
-                </button>
+                {pullRequest.repairProposalEligible && (
+                  <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy || starting || resolution?.active} onClick={propose}>
+                    Preview fresh proposal
+                  </button>
+                )}
               </div>
             </div>
           )}

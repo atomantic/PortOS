@@ -243,4 +243,59 @@ describe('PullRequestRepairProposal', () => {
     expect(copiedMarkdown).toContain('return text;');
     expect(copiedMarkdown).toContain('return `${text}\\n`;');
   });
+
+  it('preserves final blank context lines and trailing whitespace in Copy proposal Markdown without altering Copy patch', async () => {
+    const patchWithBlankContext = '--- a/file.txt\n+++ b/file.txt\n@@ -1,2 +1,2 @@\n-old\n+new  \n \n';
+    proposeAppPullRequestRepair.mockResolvedValueOnce({ ...REPORT, patch: patchWithBlankContext });
+    render(<PullRequestRepairProposal appId="app-1" pullRequest={PULL_REQUEST} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Preview repair proposal' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy proposal' }));
+
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledTimes(1));
+    const [copiedMarkdown] = copyToClipboard.mock.calls[0];
+    const diffBlockMatch = copiedMarkdown.match(/```diff\n([\s\S]*?)```/);
+    expect(diffBlockMatch).not.toBeNull();
+    expect(diffBlockMatch[1]).toBe(patchWithBlankContext);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy patch' }));
+    expect(copyToClipboard).toHaveBeenLastCalledWith(patchWithBlankContext, 'Patch copied');
+  });
+
+  it('hides Preview fresh proposal while keeping Refresh request when eligibility becomes false on same-head rerender', async () => {
+    const onApplied = vi.fn();
+    applyAppPullRequestRepair.mockRejectedValueOnce(new Error('Apply request timed out'));
+
+    const { rerender } = render(
+      <PullRequestRepairProposal appId="app-1" pullRequest={PULL_REQUEST} onApplied={onApplied} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Preview repair proposal' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply verified patch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Commit verified patch' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Apply request timed out');
+    expect(screen.getByRole('button', { name: 'Preview fresh proposal' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh request' })).toBeInTheDocument();
+
+    rerender(
+      <PullRequestRepairProposal
+        appId="app-1"
+        pullRequest={{
+          ...PULL_REQUEST,
+          repairProposalEligible: false,
+          repairResolution: { id: 'res-1', status: 'needs-manual', active: false, message: 'Awaiting manual check.' },
+        }}
+        onApplied={onApplied}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Preview repair proposal' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Preview fresh proposal' })).not.toBeInTheDocument();
+    const refreshBtn = screen.getByRole('button', { name: 'Refresh request' });
+    expect(refreshBtn).toBeEnabled();
+    fireEvent.click(refreshBtn);
+    expect(onApplied).toHaveBeenCalledTimes(1);
+    expect(proposeAppPullRequestRepair).toHaveBeenCalledTimes(1);
+  });
 });
