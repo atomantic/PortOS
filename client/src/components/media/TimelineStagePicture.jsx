@@ -4,6 +4,35 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { hasFrame, pictureCropStyle } from '../../lib/videoFrame.js';
 import { clipSourceTimeAt, segmentSource } from '../../lib/videoTimelineModel.js';
 
+/** One line over the picture that says why it is not as expected. */
+export function TimelinePlayerStatus({ children }) {
+  return children && (
+    <p role="status" className="port-media-overlay pointer-events-none absolute bottom-2 left-1/2 z-10 w-max max-w-[calc(100%-1rem)] -translate-x-1/2 rounded px-3 py-1 text-center text-xs">
+      {children}
+    </p>
+  );
+}
+
+// An element that leaves the page lets go of its file. A paused one would go on downloading and hold a connection.
+function ClipVideo({ videoRef, src, ...props }) {
+  const elementRef = useRef(null);
+  const attach = useCallback((element) => {
+    elementRef.current = element;
+    if (videoRef) videoRef.current = element;
+  }, [videoRef]);
+  useLayoutEffect(() => {
+    const element = elementRef.current;
+    // StrictMode runs the cleanup on an element that stays.
+    if (!element.getAttribute('src')) element.setAttribute('src', src);
+    return () => {
+      element.pause();
+      element.removeAttribute('src');
+      element.load();
+    };
+  }, [src]);
+  return <video {...props} ref={attach} src={src} />;
+}
+
 // An element belongs to one entry and one file, so a split of one file gets its own element too.
 function pictureOf(segment, index, metaFor) {
   const src = segment ? segmentSource(segment, metaFor) : null;
@@ -85,7 +114,7 @@ export default function TimelineStagePicture({
       );
     }
     return (
-      <video key={picture.key} {...shared} ref={active ? videoRef : picture === next ? nextRef : null}
+      <ClipVideo key={picture.key} {...shared} videoRef={active ? videoRef : picture === next ? nextRef : null}
         data-testid={active ? testId : undefined} playsInline preload="auto" muted={!active}
         onLoadedMetadata={(event) => {
           if (active) onActiveMetadata(event.currentTarget);

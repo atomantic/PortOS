@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from '../components/icons';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
-import TimelineStagePicture from '../components/media/TimelineStagePicture.jsx';
+import TimelineStagePicture, { TimelinePlayerStatus } from '../components/media/TimelineStagePicture.jsx';
 import useKeyCapture from '../hooks/useKeyCapture.js';
 import { onRadioGroupKeyDown } from '../lib/a11yKeyboard.js';
 import { clamp, formatTimecode } from '../lib/formatters';
@@ -45,7 +45,7 @@ export default function TimelineProposalCompare({
 
   const {
     t, playing, muted, seek, togglePlaying, toggleMuted,
-    videoRef, bedRegistry, activeSegment, activeIndex, nextSegment, placeLoadedVideo, activeWithin, activeStart,
+    videoRef, bedRegistry, activeSegment, activeIndex, nextSegment, placeLoadedVideo, activeWithin, activeStart, status,
   } = useTimelinePlayback({
     playSegments: side.segments,
     playTracks: pastEnd ? side.endedTracks : side.tracks,
@@ -182,7 +182,6 @@ export default function TimelineProposalCompare({
     rootRef.current.scrollIntoView({ block: 'nearest' });
   }, [cue]);
 
-
   useKeyCapture({
     enabledInDialog: true,
     onKeyDown: (event) => {
@@ -279,6 +278,7 @@ export default function TimelineProposalCompare({
           );
         })}
         {note && <div className="port-media-overlay-strong absolute inset-0 flex items-center justify-center p-2 text-center text-sm">{note}</div>}
+        <TimelinePlayerStatus>{status}</TimelinePlayerStatus>
       </div>
       {audio.tracks.map((track) => (
         <BedAudio

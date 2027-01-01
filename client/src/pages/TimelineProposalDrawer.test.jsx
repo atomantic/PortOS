@@ -352,6 +352,7 @@ describe('comparing', () => {
     act(() => frames.mock.lastCall[0](4100));
     act(() => frames.mock.lastCall[0](4600));
     expect(slider(panel)).toHaveValue('4');
+    expect(region.getByText('Buffering preview…')).toBeInTheDocument();
     expect(outgoing).not.toHaveClass('invisible');
     expect(incoming).toHaveClass('invisible');
 
