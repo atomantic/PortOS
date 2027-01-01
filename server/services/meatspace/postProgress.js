@@ -943,6 +943,12 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
   // the rest of the progress snapshot.
   const clockOptions = { now: atDate, timezone };
   const morseUseLiveLevel = typeof useLiveMorseLevel === 'boolean' ? useLiveMorseLevel : now == null;
+  const resolvedPostConfigPromise = postConfig !== undefined
+    ? Promise.resolve(postConfig)
+    : getPostConfig().catch((error) => {
+      console.log(`⚠️ POST progress: POST config unavailable (${scrubHomePath(error?.message || String(error))})`);
+      return { status: 'unavailable', reason: 'post-config-read-failed' };
+    });
   const [mulProgress, powersProgress, appliedNumeracyProgress, mathLaddersProgress, cognitiveProgress, morseProgress, memoryItems, resolvedPostConfig, reviews, newMaterial] = await Promise.all([
     getMultiplicationProgress(postHistory, clockOptions),
     getPowersProgress(postHistory, clockOptions),
@@ -959,16 +965,18 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
       console.log(`⚠️ POST progress: Memory items unavailable (${scrubHomePath(error?.message || String(error))})`);
       return null;
     }),
-    postConfig !== undefined
-      ? Promise.resolve(postConfig)
-      : getPostConfig().catch((error) => {
-        console.log(`⚠️ POST progress: POST config unavailable (${scrubHomePath(error?.message || String(error))})`);
-        return { status: 'unavailable', reason: 'post-config-read-failed' };
+    resolvedPostConfigPromise,
+    resolvedPostConfigPromise
+      .then((cfg) => {
+        const readableConfig = Boolean(cfg && typeof cfg === 'object' && cfg.status !== 'unavailable');
+        return readableConfig
+          ? getRetentionReport(atDate, { postConfig: cfg })
+          : getRetentionReport(atDate);
+      })
+      .catch((error) => {
+        console.log(`⚠️ POST progress: Skill retention unavailable (${scrubHomePath(error?.message || String(error))})`);
+        return null;
       }),
-    getRetentionReport(atDate).catch((error) => {
-      console.log(`⚠️ POST progress: Skill retention unavailable (${scrubHomePath(error?.message || String(error))})`);
-      return null;
-    }),
     getLearnMetrics(atDate).catch((error) => {
       console.log(`⚠️ POST progress: Learn cards unavailable (${scrubHomePath(error?.message || String(error))})`);
       return null;

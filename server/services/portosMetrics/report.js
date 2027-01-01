@@ -31,8 +31,10 @@ import { MATH_LADDER_TYPES } from '../../lib/post/postMathLadder.js';
 import { COGNITIVE_LADDER_TYPES } from '../../lib/post/postProgression.js';
 import {
   isBenchmarkEnabled,
+  isCognitiveEnabled,
   isMemoryItemEnabled,
   isMemoryPracticeEnabled,
+  isMentalMathEnabled,
   isTopicEnabled,
   resolveTopicForDrillType,
 } from '../../lib/post/postTopics.js';
@@ -150,20 +152,23 @@ const isMorseEnabled = (postConfig) => (
   isTopicEnabled(postConfig, 'morse')
   && postConfig?.morse?.enabled !== false
 );
-const isMentalMathEnabled = (postConfig) => (
-  isTopicEnabled(postConfig, 'math')
-  && postConfig?.mentalMath?.enabled !== false
-);
-const isCognitiveEnabled = (postConfig) => (
-  isTopicEnabled(postConfig, 'cognitive')
-  && postConfig?.cognitive?.enabled !== false
-);
 const isSkillReviewsEnabled = (postConfig) => (
   isMentalMathEnabled(postConfig) || isCognitiveEnabled(postConfig)
 );
 const isSkillReviewsDisabled = (postConfig) => (
   hasReadablePostConfig(postConfig) && !isSkillReviewsEnabled(postConfig)
 );
+const isAllSkillReviewsDisabled = (reviews, postConfig) => {
+  if (!hasReadablePostConfig(postConfig) || !reviews || typeof reviews !== 'object') return false;
+  const storedCount = finite(reviews.storedCount) ? nonNegInt(reviews.storedCount) : null;
+  if (storedCount == null || storedCount <= 0) return false;
+  const trackedCount = finite(reviews.trackedCount)
+    ? nonNegInt(reviews.trackedCount)
+    : Array.isArray(reviews.skills)
+      ? reviews.skills.length
+      : null;
+  return trackedCount === 0;
+};
 const isMemoryDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isMemoryPracticeEnabled(postConfig);
 const isLearnDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isLearnPracticeEnabled(postConfig);
 const isBenchmarkDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isBenchmarkEnabled(postConfig);
@@ -325,6 +330,8 @@ export function summarizeRecallHorizons(mastery, postConfig) {
         reason: reviews.reason || 'historical-state-unavailable',
         ...(finite(reviews.unreconstructableCount) ? { unreconstructableCount: nonNegInt(reviews.unreconstructableCount) } : {}),
       };
+    } else if (isAllSkillReviewsDisabled(reviews, postConfig)) {
+      skills = { status: 'disabled' };
     } else {
       const stages = SKILL_REVIEW_INTERVALS_DAYS.map((intervalDays) => {
         const stage = Array.isArray(reviews.stages)
@@ -693,6 +700,9 @@ export function summarizeSkillRetention(reviews, { postConfig } = {}) {
       reason: reviews.reason || 'historical-state-unavailable',
       ...(finite(reviews.unreconstructableCount) ? { unreconstructableCount: nonNegInt(reviews.unreconstructableCount) } : {}),
     };
+  }
+  if (isAllSkillReviewsDisabled(reviews, postConfig)) {
+    return { status: 'disabled' };
   }
   const reviewsTaken = finite(reviews.reviewsTaken)
     ? nonNegInt(reviews.reviewsTaken)

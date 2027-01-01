@@ -565,6 +565,42 @@ describe('summarizeRecallHorizons', () => {
     ]) {
       expect(summarizeRecallHorizons(mastery, postConfig).skills.status).toBe('ok');
     }
+
+    // Stored skill entries exist, but zero remain enabled under a readable postConfig -> disabled.
+    const allDrillsDisabled = summarizeRecallHorizons({
+      ...mastery,
+      reviews: {
+        windowDays: 90,
+        storedCount: 2,
+        trackedCount: 0,
+        dueCount: 0,
+        reviewsTaken: 0,
+        reviewsPassed: 0,
+        retentionPct: null,
+        skills: [],
+        states: { fresh: 0, due: 0, 'needs-refresh': 0, permanent: 0 },
+        stages: [],
+      },
+    }, { mentalMath: { enabled: true }, cognitive: { enabled: true } });
+    expect(allDrillsDisabled.skills).toEqual({ status: 'disabled' });
+
+    // Fresh install (storedCount: 0, trackedCount: 0) stays ok.
+    const zeroStoredSkills = summarizeRecallHorizons({
+      ...mastery,
+      reviews: {
+        windowDays: 90,
+        storedCount: 0,
+        trackedCount: 0,
+        dueCount: 0,
+        reviewsTaken: 0,
+        reviewsPassed: 0,
+        retentionPct: null,
+        skills: [],
+        states: { fresh: 0, due: 0, 'needs-refresh': 0, permanent: 0 },
+        stages: [],
+      },
+    }, { mentalMath: { enabled: true }, cognitive: { enabled: true } });
+    expect(zeroStoredSkills.skills.status).toBe('ok');
   });
 
   it('marks memory recall horizons disabled when all stored memory items are disabled while keeping zero stored items ok', () => {
@@ -748,6 +784,12 @@ describe('summarizeBenchmark', () => {
       status: 'disabled',
     });
     expect(summarizeBenchmark(rawBenchmark, { postConfig: { topics: { cognitive: { enabled: false } } } })).toEqual({
+      status: 'disabled',
+    });
+    expect(summarizeBenchmark(rawBenchmark, { postConfig: { mentalMath: { enabled: false } } })).toEqual({
+      status: 'disabled',
+    });
+    expect(summarizeBenchmark(rawBenchmark, { postConfig: { cognitive: { enabled: false } } })).toEqual({
       status: 'disabled',
     });
     expect(summarizeBenchmark(rawBenchmark, {
@@ -964,6 +1006,12 @@ describe('summarizeTransfer', () => {
     })).toEqual({ status: 'disabled' });
     expect(summarizeTransfer(twoDayBenchmark, exposure, {
       postConfig: { topics: { cognitive: { enabled: false } } },
+    })).toEqual({ status: 'disabled' });
+    expect(summarizeTransfer(twoDayBenchmark, exposure, {
+      postConfig: { mentalMath: { enabled: false } },
+    })).toEqual({ status: 'disabled' });
+    expect(summarizeTransfer(twoDayBenchmark, exposure, {
+      postConfig: { cognitive: { enabled: false } },
     })).toEqual({ status: 'disabled' });
     expect(summarizeTransfer(twoDayBenchmark, exposure, {
       postConfig: { topics: { math: { enabled: false }, cognitive: { enabled: false } } },
@@ -1209,6 +1257,35 @@ describe('summarizeSkillRetention', () => {
       reviewsTaken: 3,
       reviewsPassed: 2,
       retentionPct: 67,
+    });
+
+    // Stored skill entries exist, but every tracked drill is disabled -> status: 'disabled'.
+    expect(summarizeSkillRetention({
+      storedCount: 2,
+      trackedCount: 0,
+      reviewsTaken: 0,
+      reviewsPassed: 0,
+      retentionPct: null,
+      skills: [],
+    }, {
+      postConfig: { mentalMath: { enabled: true }, cognitive: { enabled: true } },
+    })).toEqual({ status: 'disabled' });
+
+    // Fresh install (storedCount: 0) stays ok rather than disabled.
+    expect(summarizeSkillRetention({
+      storedCount: 0,
+      trackedCount: 0,
+      reviewsTaken: 0,
+      reviewsPassed: 0,
+      retentionPct: null,
+      skills: [],
+    }, {
+      postConfig: { mentalMath: { enabled: true }, cognitive: { enabled: true } },
+    })).toEqual({
+      status: 'ok',
+      reviewsTaken: 0,
+      reviewsPassed: 0,
+      retentionPct: null,
     });
   });
 });
@@ -1788,6 +1865,35 @@ describe('buildPortosMetricsReport', () => {
     expect(bothDisabled.post.learning.skillRetention).toEqual({ status: 'disabled' });
     expect(bothDisabled.post.learning.skillRetentionPct).toBeNull();
     expect(bothDisabled.post.learning.recallHorizons.skills).toEqual({ status: 'disabled' });
+
+    // Single benchmark module disabled -> benchmark & transfer disabled, and all-drills-disabled skill retention -> disabled.
+    const singleModuleDisabled = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        mastery: {
+          ...progress.mastery,
+          reviews: {
+            ...progress.mastery.reviews,
+            storedCount: 2,
+            trackedCount: 0,
+            reviewsTaken: 0,
+            reviewsPassed: 0,
+            retentionPct: null,
+            skills: [],
+          },
+        },
+      },
+      postConfig: {
+        mentalMath: { enabled: false },
+        cognitive: { enabled: true },
+      },
+    });
+    expect(singleModuleDisabled.post.learning.benchmark).toEqual({ status: 'disabled' });
+    expect(singleModuleDisabled.post.learning.transfer).toEqual({ status: 'disabled' });
+    expect(singleModuleDisabled.post.learning.skillRetention).toEqual({ status: 'disabled' });
+    expect(singleModuleDisabled.post.learning.skillRetentionPct).toBeNull();
+    expect(singleModuleDisabled.post.learning.recallHorizons.skills).toEqual({ status: 'disabled' });
 
     const partialReviews = buildPortosMetricsReport({
       engagement: { today, post: okPost, creativeCommissions: creative },
