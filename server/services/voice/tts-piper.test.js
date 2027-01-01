@@ -194,6 +194,28 @@ describe('synthesizePiper', () => {
     expect(child.stdin.write).not.toHaveBeenCalled();
   });
 
+  it('answers a missing voice as 503 PIPER_VOICE_UNAVAILABLE, keeping the message', async () => {
+    const err = await synthesizePiper('hello', { piper: { voicePath: join(voiceDir, 'absent.onnx') } })
+      .then(() => null, (e) => e);
+    expect(err).toMatchObject({ status: 503, code: 'PIPER_VOICE_UNAVAILABLE' });
+    expect(err.message).toMatch(/^Piper voice not usable \(.+\)\. /);
+  });
+
+  it('keeps a Piper process crash untyped, so it still answers 500', async () => {
+    const child = makeFakeChild();
+    const spawned = Promise.withResolvers();
+    spawnOverride = vi.fn(() => { spawned.resolve(); return child; });
+
+    const promise = synthesizePiper('hello world', { piper: { voice: 'test-voice', voicePath } });
+    await spawned.promise;
+    child.emit('close', 1);
+
+    const err = await promise.then(() => null, (e) => e);
+    expect(err.message).toMatch(/^piper exited 1/);
+    expect(err.status).toBeUndefined();
+    expect(err.code).toBeUndefined();
+  });
+
   it('rejects cleanly when the piper binary fails to spawn at all (ENOENT)', async () => {
     const child = makeFakeChild();
     const spawned = Promise.withResolvers();
