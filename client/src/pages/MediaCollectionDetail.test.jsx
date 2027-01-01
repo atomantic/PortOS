@@ -551,6 +551,26 @@ describe('MediaCollectionDetail — kind filter', () => {
     await user.click(screen.getByRole('button', { name: 'Remove' }));
     expect(screen.getByText('Remove 1 selected?')).toBeInTheDocument();
   });
+
+  it('keeps hidden items out of a retry when the filter changed during a failed removal', async () => {
+    const user = userEvent.setup();
+    let fail;
+    mockBulkUpdateMediaCollectionItems.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+    renderReal();
+    await user.click(await screen.findByRole('button', { name: 'Select' }));
+    await user.click(screen.getByText('a.png'));
+    await user.click(screen.getByText('video:vid-c'));
+    const confirmRemove = async () => {
+      await user.click(screen.getByRole('button', { name: 'Remove' }));
+      await user.click(screen.getByRole('button', { name: /Remove/ }));
+    };
+    await confirmRemove();
+    await user.click(pill(/^Videos\s*1$/));
+    await act(async () => fail(new Error('Example failure')));
+    await confirmRemove();
+    await waitFor(() => expect(mockBulkUpdateMediaCollectionItems).toHaveBeenCalledTimes(2));
+    expect(mockBulkUpdateMediaCollectionItems.mock.calls[1][1]).toEqual({ remove: ['video:vid-c'] });
+  });
 });
 
 describe('MediaCollectionDetail — a read that fails', () => {

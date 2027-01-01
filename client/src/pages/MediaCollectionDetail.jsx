@@ -123,7 +123,7 @@ function MediaCollectionDetailContent() {
   // call below, declared after `items` so the resolver can match against it.
   const [selectMode, setSelectMode] = useState(false);
   const selectRef = useSwapFocus(selectMode);
-  const [selected, setSelected] = useState(new Map());
+  const [picked, setSelected] = useState(new Map());
   const [galleryView, setGalleryView] = useState(() => safeReadStorage(COLLECTION_GALLERY_KEY) === '1');
   const [storageOpen, setStorageOpen] = useState(false);
   const toggleGalleryView = useCallback(() => {
@@ -186,12 +186,12 @@ function MediaCollectionDetailContent() {
   const stubCount = galleryRows.length - page.items.length;
   const countOf = { all: counts && counts.all + stubCount, image: counts && counts.image + stubCount, video: counts?.video };
   const itemCount = countOf.all ?? page.total;
-  // A bulk action must not reach items that the filter hides, whether a tap or Back changed it.
-  const [selectionKind, setSelectionKind] = useState(kind);
-  if (selectionKind !== kind) {
-    setSelectionKind(kind);
-    if (kind !== 'all') setSelected(current => new Map([...current].filter(([, item]) => item.kind === kind)));
-  }
+  // A bulk action must not reach items that the filter hides, however the filter changed and whenever a
+  // failed action hands its items back.
+  const selected = useMemo(
+    () => (kind === 'all' ? picked : new Map([...picked].filter(([, item]) => item.kind === kind))),
+    [picked, kind],
+  );
   const remoteKeys = useMemo(() => (collection?.items || []).filter(item => item.location === 'remote').map(item => `${item.kind}:${item.ref}`), [collection]);
   const [runLocalize, localizing] = useAsyncAction(async () => {
     const result = await localizeMediaCollection(id, remoteKeys, { silent: true });
