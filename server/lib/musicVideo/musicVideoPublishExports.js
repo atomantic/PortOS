@@ -53,3 +53,14 @@ export function shortsMasterChoice(project) {
 }
 
 export const shortsMasterLabel = (master) => `Original master · ${master.width} × ${master.height} · no crop`;
+
+
+// Shared selection rule for the release board and its index. Unknown settings are not off.
+export function includedPublishTargets(platforms, kit = {}) {
+  if (!platforms) return null;
+  const skipped = new Set(Array.isArray(kit?.skippedTargets) ? kit.skippedTargets : []);
+  return Object.entries(platforms).filter(([target, platform]) => platform?.enabled && !skipped.has(target)).map(([target]) => target);
+}
+
+// A saved link or a mark-done timestamp is a receipt. Ratings alone are not publication.
+export const hasPublishReceipt = post => Boolean(post?.postedAt || (typeof post?.url === 'string' && post.url.trim()));

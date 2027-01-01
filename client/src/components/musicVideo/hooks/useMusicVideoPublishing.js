@@ -2,6 +2,7 @@
  * Music Video posting (#9282): per-platform drafts filled in the PortOS Browser.
  */
 
+import { includedPublishTargets } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import useBrowserDrafts from '../../../hooks/useBrowserDrafts.js';
 import {
@@ -114,7 +115,6 @@ export default function useMusicVideoPublishing({ project, replaceProject } = {}
   const prepareCrossLinks = (target) => prepareMusicVideoCrossLinkEdit(projectId, target, { silent: true });
 
   const skippedTargets = Array.isArray(project?.publishKit?.skippedTargets) ? project.publishKit.skippedTargets : [];
-  const skippedSet = new Set(skippedTargets);
   // Each request replaces the list, so compose rapid row changes from the last
   // saved answer instead of the render that both clicks happened to retain.
   scope.skipWrites ||= { tail: Promise.resolve(), pending: 0, targets: skippedTargets };
@@ -138,9 +138,7 @@ export default function useMusicVideoPublishing({ project, replaceProject } = {}
   };
 
   // null until the saved choice is known, so consumers never treat "unknown" as "none on".
-  const enabledTargets = platforms
-    ? Object.entries(platforms).filter(([t, p]) => p?.enabled && !skippedSet.has(t)).map(([t]) => t)
-    : null;
+  const enabledTargets = includedPublishTargets(platforms, project?.publishKit);
 
   return { drafts, progress, draftsError, retryDrafts, busy, errors, prepare, preview, discard, platforms, platformsError, retryPlatforms: loadPlatforms, history, enabledTargets, skippedTargets, setTargetSkipped, setPlatform, saveDestinations, uploadVertical, savePostOptions, recordPost, removePost, setCrossLinks, prepareCrossLinks };
 }

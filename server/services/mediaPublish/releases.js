@@ -4,6 +4,9 @@
  * Publishing choices, draft copy and posted URLs never federate. Files stay in their original media libraries.
  * No row is created for a preview. An edit to the timeline never changes which master a draft names.
  */
+import { MUSIC_VIDEO_PUBLISH_TARGETS } from '../../lib/musicVideo/musicVideoValidation.js';
+import { includedPublishTargets, hasPublishReceipt } from '../../lib/musicVideo/musicVideoPublishExports.js';
+import { getPublishPlatformsSnapshot } from '../musicVideo/publish/platforms.js';
 import { withReleaseWrite } from './releaseWrite.js';
 import { query, withTransaction } from '../../lib/db.js';
 import { toPgJson } from '../../lib/pgJson.js';
@@ -74,7 +77,7 @@ async function saveRelease(id, change) {
     const { publishKit, festivalPacket, dcpExports, trackId, songTitle } = outcome.project;
     const { timelineMissing: _derived, ...source } = current.source;
     const data = { name: current.name, source, renderHistoryId: current.renderHistoryId,
-      publishKit, festivalPacket, dcpExports, trackId, songTitle, updatedAt: new Date().toISOString() };
+      publishKit, festivalPacket, dcpExports, trackId, songTitle, archivedAt: current.archivedAt, updatedAt: new Date().toISOString() };
     await client.query(`INSERT INTO media_releases (id, data) VALUES ($1, $2::jsonb)
       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`, [id, toPgJson(data)]);
     return { ...outcome, project: present(render, data) };
@@ -129,28 +132,74 @@ async function currentFilmTimelines(timelines, latest) {
 }
 
 /** Current renders are ready to start. Keep saved releases reachable after another render, under their own names. */
-export async function listReleases() {
-  const [timelines, history, { rows }] = await Promise.all([
-    listProjects(), readHistorySnapshot(), query('SELECT id, data->>\'name\' AS name, data->\'source\' AS source FROM media_releases'),
+// Archive is a reversible list preference, not media retirement. It also works when the
+// saved release's original render is missing. Only existing workflows can be archived.
+export async function setReleaseArchived(id, archived) {
+  if (!/^mp-[a-zA-Z0-9_-]{1,128}$/.test(id)) throw unavailable();
+  return withReleaseWrite(id, async () => {
+    const result = await withTransaction(async client => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`media-release:${id}`]);
+      const { rows } = await client.query('SELECT data FROM media_releases WHERE id = $1 FOR UPDATE', [id]);
+      if (!rows.length) throw unavailable();
+      const data = { ...rows[0].data, archivedAt: archived ? rows[0].data.archivedAt || new Date().toISOString() : null };
+      await client.query('UPDATE media_releases SET data = $2::jsonb, updated_at = NOW() WHERE id = $1', [id, toPgJson(data)]);
+      return { id, archivedAt: data.archivedAt };
+    });
+    const { emitToOperators } = await import('../socketIo.js');
+    emitToOperators('media-publish:changed', { id });
+    return result;
+  });
+}
+
+function releaseProgress(row, platforms) {
+  const kit = row ? { posts: row.posts, skippedTargets: row.skippedTargets } : defaults().publishKit;
+  const included = includedPublishTargets(platforms, kit);
+  const posted = MUSIC_VIDEO_PUBLISH_TARGETS.filter(target => hasPublishReceipt(kit.posts?.[target]))
+    .map(target => ({ target, url: kit.posts[target].url || null }));
+  const done = included?.filter(target => posted.some(post => post.target === target)).length ?? null;
+  const status = included === null ? 'unknown' : included.length === 0 ? 'no-targets'
+    : done === included.length ? 'complete' : row ? 'in-progress' : 'not-started';
+  return { status, included, posted, done };
+}
+
+export async function listReleases({ archived = false } = {}) {
+  const [timelines, history, { rows }, platforms] = await Promise.all([
+    listProjects(), readHistorySnapshot(), query(`SELECT id, data->>'name' AS name, data->'source' AS source, data->>'archivedAt' AS "archivedAt",
+      data#>'{publishKit,posts}' AS posts, data#>'{publishKit,skippedTargets}' AS "skippedTargets" FROM media_releases`),
+    getPublishPlatformsSnapshot(),
   ]);
   const saved = new Map(rows.map(row => [row.id, row]));
   const cuts = new Map(timelines.map(t => [t.id, t]));
   const latest = latestTimelineRenders(history);
   const earlier = await currentFilmTimelines(timelines, latest);
   const releases = [];
+  const seen = new Set();
+  const add = (release, row) => {
+    seen.add(release.id);
+    if (Boolean(row?.archivedAt) !== archived) return;
+    releases.push({ ...release, archivedAt: row?.archivedAt || null, progress: releaseProgress(row, platforms) });
+  };
   for (const entry of history) {
     const timeline = cuts.get(entry.timelineProjectId);
     if (!entry.timelineProjectId || !entry.id || !entry.filename) continue;
     const id = releaseId(entry);
+    seen.add(id);
     const row = saved.get(id);
     if (!timeline) {
-      if (row && savedFor(row.source, entry)) releases.push({ id, name: row.name, source: orphanedSource(row.source), older: true, started: true });
+      if (row && savedFor(row.source, entry)) add({ id, name: row.name, source: orphanedSource(row.source), older: true, started: true, unavailable: !await resolveRenderVideoFile(entry.id) }, row);
       continue;
     }
     const older = earlier.has(timeline.id) || latest.get(timeline.id)?.id !== entry.id || !!lastRenderOf(entry, timeline).lastRender.olderCut;
-    if (!row && timeline.source?.managed && !older && !await resolveRenderVideoFile(entry.id)) continue;
+    if (row && !savedFor(row.source, entry)) continue;
     if (older && !row) continue;
-    releases.push({ id, name: row?.name ?? timeline.name, source: sourceOf(timeline, entry), older, started: !!row });
+    const unavailable = !await resolveRenderVideoFile(entry.id);
+    if (!row && timeline.source?.managed && unavailable) continue;
+    add({ id, name: row?.name ?? timeline.name, source: sourceOf(timeline, entry), older, started: !!row, unavailable }, row);
+  }
+  // Keep historical receipts reachable even if the render history itself was retired.
+  for (const row of rows) {
+    if (!seen.has(row.id) && row.source) add({ id: row.id, name: row.name, source: row.source,
+      older: true, started: true, unavailable: true }, row);
   }
   return releases.sort((a, b) => String(b.source.renderedAt).localeCompare(String(a.source.renderedAt)));
 }

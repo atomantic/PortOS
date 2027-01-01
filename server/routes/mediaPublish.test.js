@@ -6,20 +6,25 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 import { timelineCutHash } from '../lib/video/timelineRenders.js';
 
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('media-publish-') }));
-const state = vi.hoisted(() => ({ records: new Map(), history: [], timelines: [], emit: vi.fn() }));
+const state = vi.hoisted(() => ({ records: new Map(), history: [], timelines: [], platforms: {}, corruptSettings: false, emit: vi.fn() }));
 vi.mock('../lib/db.js', async original => {
   const query = async (sql, [id, json] = []) => {
     if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
-    if (sql.startsWith('INSERT INTO media_releases')) {
+    if (sql.startsWith('INSERT INTO media_releases') || sql.startsWith('UPDATE media_releases')) {
       state.records.set(id, JSON.parse(json));
       return { rows: [] };
     }
     if (sql.startsWith('SELECT data FROM media_releases')) return { rows: state.records.has(id) ? [{ data: state.records.get(id) }] : [] };
-    if (sql.startsWith('SELECT id, data')) return { rows: Array.from(state.records, ([key, data]) => ({ id: key, name: data.name, source: data.source })) };
+    if (sql.startsWith('SELECT id, data')) return { rows: Array.from(state.records, ([key, data]) => ({ id: key, name: data.name, source: data.source, archivedAt: data.archivedAt, posts: data.publishKit?.posts, skippedTargets: data.publishKit?.skippedTargets })) };
     throw new Error('Unexpected database operation');
   };
   return { ...await original(), query, withTransaction: fn => fn({ query }) };
 });
+vi.mock('../services/settings.js', async original => ({
+  ...await original(), getSettingsWithStatus: async () => ({
+    corrupt: state.corruptSettings, settings: { musicVideoPublishing: { platforms: state.platforms } },
+  }),
+}));
 vi.mock('../services/videoGen/history.js', async original => ({
   ...await original(), readHistorySnapshot: async () => state.history,
   getHistoryItem: async id => state.history.find(item => item.id === id),
@@ -53,6 +58,8 @@ const master = { id: 'original', timelineProjectId: 'cut', filename: 'full.mp4',
   timelineCutHash: timelineCutHash(cut), width: 1280, height: 720, numFrames: 2400, fps: 24 };
 beforeEach(async () => {
   state.records.clear();
+  state.platforms = {};
+  state.corruptSettings = false;
   state.history = [{ ...master }];
   state.timelines = [{ ...cut }];
   state.emit.mockClear();
@@ -175,6 +182,46 @@ describe('publishing a Film or Timeline render', () => {
     expect((await request(app).get(releases)).body.items).toMatchObject([{ id: 'mp-original', older: true }]);
     state.history[0].filename = 'next.mp4';
     expect((await request(app).get(`${releases}/mp-original`)).status).toBe(404);
+  });
+
+  it('summarizes current included destinations and keeps historical receipts when settings change', async () => {
+    state.platforms = { youtube: { enabled: true }, x: { enabled: true }, suno: { enabled: true } };
+    const list = async (query = '') => (await request(app).get(releases + query)).body.items;
+    expect((await list())[0].progress).toEqual({ status: 'not-started', included: ['youtube', 'x'], posted: [], done: 0 });
+    await request(app).patch(copy).send({ x: { hook: 'Draft' } });
+    expect((await list())[0].progress.status).toBe('in-progress');
+    const record = state.records.get('mp-original');
+    record.publishKit.posts = { youtube: { url: 'https://example.org/video' }, x: { reception: 'good' }, reddit: { postedAt: '2026-01-01' } };
+    expect((await list())[0].progress).toEqual({ status: 'in-progress', included: ['youtube', 'x'], done: 1,
+      posted: [{ target: 'youtube', url: 'https://example.org/video' }, { target: 'reddit', url: null }] });
+    record.publishKit.skippedTargets = ['x', 'suno'];
+    expect((await list())[0].progress).toMatchObject({ status: 'complete', included: ['youtube'], done: 1 });
+    state.platforms.youtube.enabled = false;
+    expect((await list())[0].progress).toMatchObject({ status: 'no-targets', included: [], done: 0, posted: [{ target: 'youtube' }, { target: 'reddit' }] });
+    state.corruptSettings = true;
+    expect((await list())[0].progress).toMatchObject({ status: 'unknown', included: null, done: null, posted: [{ target: 'youtube' }, { target: 'reddit' }] });
+  });
+
+  it('archives and restores a workflow without changing its draft, receipt, media or timeline', async () => {
+    const endpoint = `${releases}/mp-original/archive`;
+    expect((await request(app).patch(endpoint).send({ archived: true })).status).toBe(404);
+    await request(app).patch(copy).send({ x: { hook: 'Draft' } });
+    state.records.get('mp-original').publishKit.posts = { youtube: { url: 'https://example.org/video' } };
+    const before = structuredClone(state.records.get('mp-original'));
+    expect((await request(app).patch(endpoint).send({ archived: 'true' })).status).toBe(400);
+    expect((await request(app).patch(endpoint).send({ archived: true })).body.archivedAt).toBeTruthy();
+    expect((await request(app).get(releases)).body.items).toEqual([]);
+    const archived = (await request(app).get(releases + '?archived=true')).body.items;
+    expect(archived).toMatchObject([{ id: 'mp-original', progress: { posted: [{ target: 'youtube', url: 'https://example.org/video' }] } }]);
+    expect(state.records.get('mp-original')).toMatchObject(before);
+    expect((await request(app).get(`${releases}/mp-original`)).status).toBe(200);
+    await request(app).patch(copy).send({ x: { hook: 'Updated draft' } });
+    expect(state.records.get('mp-original').archivedAt).toBeTruthy();
+    state.history = [];
+    expect((await request(app).get(releases + '?archived=true')).body.items).toMatchObject([{ id: 'mp-original', unavailable: true }]);
+    expect((await request(app).patch(endpoint).send({ archived: false })).body.archivedAt).toBeNull();
+    expect((await request(app).get(releases)).body.items).toMatchObject([{ id: 'mp-original', unavailable: true, progress: { posted: [{ target: 'youtube' }] } }]);
+    expect(state.timelines).toEqual([cut]);
   });
 
   it('lists the current Film once and labels a saved master on another timeline as earlier', async () => {
