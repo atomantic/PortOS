@@ -86,6 +86,7 @@ describe('emitGitHubPlan', () => {
 describe('githubPlanOutput linter tooling predicates', () => {
   it.each([
     ['scripts/lib/actionlint.js', { js_lint: true, workflow_lint: true, shell_lint: false, python_lint: false }],
+    ['scripts/lib/ciToolArchive.js', { js_lint: true, workflow_lint: true, shell_lint: false, python_lint: true }],
     ['scripts/install-actionlint.js', { js_lint: true, workflow_lint: true, shell_lint: false, python_lint: false }],
     ['scripts/run-actionlint.js', { js_lint: true, workflow_lint: true, shell_lint: false, python_lint: false }],
     ['scripts/fixtures/actionlint/runner-context-in-job-env.yml', { js_lint: false, workflow_lint: true, shell_lint: false, python_lint: false }],

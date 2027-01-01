@@ -16,6 +16,7 @@ export const ACTIONLINT_SHA256_LINUX_AMD64 = '8aca8db96f1b94770f1b0d72b6dddcb1eb
 export const WORKFLOW_FILE_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 const ACTIONLINT_TOOLING_FILES = Object.freeze([
   'scripts/lib/actionlint.js',
+  'scripts/lib/ciToolArchive.js',
   'scripts/install-actionlint.js',
   'scripts/run-actionlint.js',
   'scripts/fixtures/actionlint/runner-context-in-job-env.yml',
