@@ -65,7 +65,7 @@ function BuildForm({ record, inputs, missingMedia, onQueued, refinement }) {
       {loading && <p>Loading saved avatar…</p>}
       {error && <ListLoadError what="saved avatar" error={error} onRetry={refetch} />}
       {!loading && !error && (!validParent || !ready(chosenBase)) && <p className="text-port-warning">The saved avatar is missing, changed, or no longer voice ready. Reload or restore this model to refine it.</p>}
-      <p className="text-port-text-muted">This uses this exact saved model and the current references; any older reference lineage stays with the previous model. Results appear as a new candidate next to the existing one.</p>
+      <p className="text-port-text-muted">This uses this exact saved model and the current references; any older reference lineage stays with the previous model. PortOS prepares a comparison grid of the current source views and selected model when native rendering is available. Results appear as a new candidate next to the existing one.</p>
     </div> : <div className="space-y-1">
       <label htmlFor={baseFieldId} className="block text-xs font-medium">Base MetaHuman</label>
       <select id={baseFieldId} className={inputClass} value={base} onChange={event => setBase(event.target.value)} disabled={loading || Boolean(error) || queuing}>
