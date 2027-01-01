@@ -267,6 +267,22 @@ describe('DawIntelPanel', () => {
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/music-video/mv-9/setup'));
     expect(createMusicVideoFromTrack).toHaveBeenCalledWith({ trackId: 'track-1' }, { silent: true });
   });
+
+  // A bounce, to a new or an existing track, moves `session.trackId`; the clips keep their source.
+  it('starts the Music Video on the project song a bounce moved to, and names it (#28353)', async () => {
+    createMusicVideoFromTrack.mockResolvedValue({ project: { id: 'mv-9' }, seeded: {} });
+    const clipTrack = await getTrack();
+    getTrack.mockImplementation(async (id) => (id === 'track-2' ? { id, title: 'Neon Walk (bounce)' } : clipTrack));
+    const view = render(<Harness session={{ ...baseSession(), trackId: 'track-1' }} />);
+    expect(await screen.findByText('Uses Neon Walk')).toBeInTheDocument();
+
+    view.rerender(<Harness session={{ ...baseSession(), trackId: 'track-2' }} />);
+    expect(await screen.findByText('Uses Neon Walk (bounce)')).toBeInTheDocument();
+    // Analysis and stems still work on the selected clip's take.
+    expect(getTrackIntel).not.toHaveBeenCalledWith('track-2', expect.anything(), expect.anything());
+    fireEvent.click(screen.getByRole('button', { name: 'Create Music Video' }));
+    await waitFor(() => expect(createMusicVideoFromTrack).toHaveBeenCalledWith({ trackId: 'track-2' }, { silent: true }));
+  });
 });
 
 describe('DawLyricsLane', () => {

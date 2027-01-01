@@ -149,6 +149,10 @@ eligible for cleanup on a later render. Files needed by a release, export
 review or another project stay available. A saved release keeps its exact
 file, even after its timeline is gone.
 
+You can keep working while a film renders. If the film changes before the
+render ends, the finished MP4 is still saved, is marked as an earlier edit,
+and moves no other export to Trash.
+
 Open **Media Gen → Timeline → Show Film cuts** to inspect Film timelines.
 Editing a managed timeline makes it an independent copy. Film keeps earlier
 manual edits separate. Before deleting a timeline, expand the file summary

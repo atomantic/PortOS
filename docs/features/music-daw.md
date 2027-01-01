@@ -65,9 +65,11 @@ projects, create a new project, or import and export project bundles.
   Video**, which opens Generate Video in audio-to-video mode), stems, synced lyrics, and MIDI transcription right inside the DAW.
 - **One track per idea.** Each take takes a thumb, a note and a name.
   **Compare** plays two takes from the same second with one switch. **Merge into
-  another track** moves every take, repoints albums and DAW projects, and
-  deletes the emptied track; it refuses while a Music Video, game, video project
-  or Code Animation plays that track. A rating or note syncs with the track.
+  another track** moves every take, repoints albums, DAW projects and release
+  songs, and deletes the emptied track; it refuses while a Music Video (as song or
+  sound bed), game, video project or Code Animation plays that track. **Delete**
+  names all of these and every release that uses the track, and still lets you
+  delete. A rating or note syncs with the track.
 - **AI code editor** in a PortOS Synth, SuperCollider, Tone.js, or Strudel lane
   writes or revises its source through the selected model writer. Review the
   proposed source and choose **Apply to lane** to replace it in one undoable
@@ -180,7 +182,9 @@ marked cached and are reused, never measured again.
   **Download .mid** saves the transcription.
 - **Align Lyrics** times the track's lyric sheet against the take, using a
   separated vocal stem when there is one.
-- **Create Music Video** starts a project from the track with its cached
+- **Create Music Video** uses the project's song (a bounce to a track changes
+  it), or the selected clip's track when the project has none, and the button's
+  row names it. It starts a project from that track with its cached
   analysis, aligned lyrics, vocal stem and MIDI already on it (`POST
   /api/music-video/from-track`), then opens its setup. Pieces the track does not
   have yet are skipped; the director's own Analyze, Align and Separate steps
@@ -250,7 +254,8 @@ The **Mixer** panel below the timeline holds the master strip, mix buses and ret
   session tempo. Ping-pong alternates the channels on successive echoes.
 - **Duck under** in the lane inspector ducks a lane under another lane (for
   example a pad under the vocal), by the chosen amount.
-- **Output track:** the track the session was opened from or last bounced to.
+- **Output track:** the track the session was opened from or last bounced to
+  (a loop-range bounce does not move it).
   **Listen & compare** loads its takes, or a local reference, into two slots.
   It shows their loudness, true peak and differences, and switches between
   them at matched loudness from the playhead.
@@ -266,6 +271,11 @@ The **Mixer** panel below the timeline holds the master strip, mix buses and ret
 - Choose WAV (24-bit), FLAC or MP3 (320k).
 - Save the mix as a take on a new or existing track, or keep it as a library
   file only. Each file has a download link.
+- A whole-arrangement bounce starts on the project's song, so it becomes the
+  take the song plays and older takes stay. A loop-range bounce starts on a new
+  track and does not change the project's song. A new track copies the song's
+  artist, lyrics, prompt and concept, but does not join its album.
+- The result offers **Create Music Video** for the track it saved to.
 
 Progress streams from the media queue. **Cancel bounce** stops a queued or
 running bounce.

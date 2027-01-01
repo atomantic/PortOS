@@ -486,6 +486,7 @@ async function runFal(job, jobId, {
     const submitted = await submitFalRequest({
       apiKey, modelId: request.endpointId, body: request.body, signal: entry.controller.signal,
     });
+    runner.markSubmitted(job);
     entry.cancelUrl = submitted.cancel_url;
     entry.requestId = submitted.request_id;
     meta.falRequestId = submitted.request_id;

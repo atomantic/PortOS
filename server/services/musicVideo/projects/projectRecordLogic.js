@@ -30,7 +30,7 @@ import { ensureSceneTakes } from '../takes.js';
 import { normalizeComposition, invalidateCompositionTiming, withStoredCompositionDocument } from '../composition/composition.js';
 import { normalizeSoundBed } from '../soundBed.js';
 import { applyAudioLayersPatch, normalizeAudioLayers } from '../audioLayers.js';
-import { normalizeFilmLook } from '../../../lib/film/filmLook.js';
+import { filmLookFromInput } from '../../../lib/film/filmLook.js';
 import { DEFAULT_NEW_PROJECT_TEMPLATE_EFFECTS, normalizeTemplateEffects } from '../../../lib/musicVideo/musicVideoTemplateEffects.js';
 import { normalizeOverscan } from '../../../lib/musicVideo/musicVideoFilmLook.js';
 import { normalizeProductionMedium } from '../../../lib/musicVideo/musicVideoProductionMedium.js';
@@ -191,7 +191,7 @@ export function buildProjectRecord(input, { id, now, blender, sourceFilm }) {
     // Audio files placed over the song on the editor timeline (audioLayers.js).
     ...(Array.isArray(input.audioLayers) && input.audioLayers.length ? { audioLayers: normalizeAudioLayers(input.audioLayers) } : {}),
     // The finishing film look every preview, render and baked still is viewed through; null = none.
-    filmLook: input.filmLook ? normalizeFilmLook(input.filmLook) : null,
+    filmLook: input.filmLook ? filmLookFromInput(input.filmLook) : null,
     // Stamp restrained defaults onto new videos while leaving legacy records without `templateEffects` untouched.
     templateEffects: input.templateEffects === null
       ? null
@@ -456,12 +456,12 @@ export function applyProjectPatch(project, patch) {
     // Timeline audio layers: moved, re-levelled, muted, renamed or dropped by id; only the upload route adds one.
     ...('audioLayers' in patch ? { audioLayers: applyAudioLayersPatch(project.audioLayers, patch.audioLayers) } : {}),
     // The film look is replaced whole (one bounded record); null clears it.
-    ...('filmLook' in patch ? { filmLook: normalizeFilmLook(patch.filmLook) } : {}),
+    ...('filmLook' in patch ? { filmLook: filmLookFromInput(patch.filmLook) } : {}),
     ...('templateEffects' in patch ? { templateEffects: normalizeTemplateEffects(patch.templateEffects) } : {}),
     ...('overscan' in patch ? { overscan: normalizeOverscan(patch.overscan) } : {}),
     ...(Array.isArray(patch.cameras) ? { cameras: patch.cameras.map((camera) => (
       camera && typeof camera === 'object' && 'filmLook' in camera
-        ? { ...camera, filmLook: camera.filmLook == null ? null : normalizeFilmLook(camera.filmLook) }
+        ? { ...camera, filmLook: camera.filmLook == null ? null : filmLookFromInput(camera.filmLook) }
         : camera
     )) } : {}),
     ...('productionMedium' in patch ? { productionMedium: normalizeProductionMedium(patch.productionMedium) } : {}),

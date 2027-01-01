@@ -1,6 +1,7 @@
 /** Builds POST practice recommendations and runnable maintenance review drills. */
 
 import { resolveTopicForDrillType, isTopicEnabled, isMemoryItemEnabled } from '../../lib/post/postTopics.js';
+import { LEARN_DRILL_TYPES } from '../../lib/post/postDrillTypes.js';
 import { APPLIED_NUMERACY_DRILL_TYPE, APPLIED_NUMERACY_DIFFICULTIES } from '../../lib/post/postAppliedNumeracy.js';
 import { mathLadderLevelConfig } from '../../lib/post/postMathLadder.js';
 import { cognitiveLevelConfig } from '../../lib/post/postProgression.js';
@@ -570,6 +571,10 @@ export function memoryItemIdFromReview(review) {
  * @param {string} [timezone] - user timezone for re-keying legacy ISO dates
  * @returns {{ drillTypes: Set<string>, memoryItemIds: Set<string>, reviewedSkillIds: Set<string>, completedSession: boolean }}
  */
+const isExtraPracticeLearn = (type, record) => (
+  LEARN_DRILL_TYPES.includes(type) && record?.extraPractice === true
+);
+
 function activityOnDays(sessions, trainingEntries, dayKeys, timezone) {
   const evidence = filterPostEvidenceHistory({ sessions, training: trainingEntries });
   const drillTypes = new Set();
@@ -581,11 +586,14 @@ function activityOnDays(sessions, trainingEntries, dayKeys, timezone) {
   // record's own instant in the CURRENT timezone (#4168) — matching against
   // the stored `date` would read a record written under a previous timezone (or
   // a memory-practice entry carrying a full ISO timestamp) as not-practiced.
+  // Exclude extraPractice Learn runs from `drillTypes` to match
+  // `applySessionToLearnCards`, which leaves schedules and daily new-card slots
+  // untouched on extra-practice runs.
   for (const session of evidence.sessions) {
     if (!dayKeys.has(recordDayKey(session, timezone))) continue;
     completedSession = true;
     for (const task of session.tasks || []) {
-      if (task?.type) drillTypes.add(task.type);
+      if (task?.type && !isExtraPracticeLearn(task.type, task)) drillTypes.add(task.type);
       if (task?.memoryItemId) memoryItemIds.add(task.memoryItemId);
       if (task?.config?.reviewSkillId) reviewedSkillIds.add(task.config.reviewSkillId);
     }
@@ -594,7 +602,7 @@ function activityOnDays(sessions, trainingEntries, dayKeys, timezone) {
     if (!dayKeys.has(recordDayKey(entry, timezone))) continue;
     // Training entries are two shapes sharing one log: drill practice carries
     // `drillType`, memory practice carries `memoryItemId` + `mode`.
-    if (entry.drillType) drillTypes.add(entry.drillType);
+    if (entry.drillType && !isExtraPracticeLearn(entry.drillType, entry)) drillTypes.add(entry.drillType);
     if (entry.memoryItemId) memoryItemIds.add(entry.memoryItemId);
   }
   return { drillTypes, memoryItemIds, reviewedSkillIds, completedSession };
@@ -809,6 +817,9 @@ export function composePostRecommendations({
     }
     if (rec.memoryItemId) return doneItems.has(rec.memoryItemId);
     if (rec.kind === 'skill-review') return reviewedSkills.has(rec.id.slice('skill-review:'.length));
+    // Learn recommendations are only emitted while due cards or daily new-card
+    // slots remain, so a partial or earlier Learn run must not demote them.
+    if (rec.kind === 'learn-due' || rec.id === 'daily:learn-new') return false;
     if (rec.drillType) return doneTypes.has(rec.drillType);
     return Boolean(practicedToday?.completedSession);
   };

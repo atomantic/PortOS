@@ -5,23 +5,12 @@ import useDraftSlotSave from './useDraftSlotSave.js';
 import { fieldChanges, restoreChanges } from './undo/settingChanges.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
 import { splitShotEffects } from '../../../../server/lib/film/shotText.js';
-import { cleanShotFinishing, pruneShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
+import { applyShotPatch, pruneShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
 import { isDefaultFrame, normalizeFrame } from '../../../../server/lib/film/filmFrame.js';
 import { clipSpeedRate } from '../../../../server/lib/musicVideo/musicVideoLayers.js';
 import { saveWritersRoomFinishing } from '../../services/apiFilm';
 
 const EMPTY_SHOTS = {};
-
-// `textFields` changes only those fields of the shot's text, so a title design that lands while words are typed is kept.
-function applyShotPatch(shots, sceneId, { textFields, ...patch }) {
-  const entry = { ...shots[sceneId], ...patch };
-  if (textFields) entry.textEffect = { ...entry.textEffect, ...textFields };
-  const cleaned = cleanShotFinishing(entry);
-  const next = { ...shots };
-  if (cleaned) next[sceneId] = cleaned;
-  else delete next[sceneId];
-  return next;
-}
 
 const applyShotPatches = (shots, patches) => Object.entries(patches ?? {})
   .reduce((next, [sceneId, patch]) => applyShotPatch(next, sceneId, patch), shots);

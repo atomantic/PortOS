@@ -149,6 +149,14 @@ describe('overlayOpacityAt', () => {
     expect(overlayOpacityAt(overlay, 5.5)).toBeCloseTo(0.25);
   });
 
+  it('is gone at its end time when it ends mid-cut', () => {
+    expect(overlayOpacityAt({ startSec: 1, durationSec: 1 }, 2, 4)).toBe(0);
+  });
+
+  it('stays on the last frame when it runs to the end of the cut', () => {
+    expect(overlayOpacityAt({ startSec: 1, durationSec: 3 }, 4, 4)).toBe(1);
+  });
+
   it('defaults a missing opacity to fully opaque', () => {
     expect(overlayOpacityAt({ startSec: 0, durationSec: 2 }, 1)).toBe(1);
   });

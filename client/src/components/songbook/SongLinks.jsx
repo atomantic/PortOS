@@ -21,6 +21,7 @@ import { Link } from '../../lib/router/index.js';
 import { Link2, Plus, X } from '../icons';
 import { listRounds } from '../../services/apiRounds.js';
 import { listTrackSummaries } from '../../services/apiTracks.js';
+import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
 import {
@@ -91,11 +92,14 @@ export function SongLinksEditor({ links, onChange }) {
 
   // Options for the currently selected type, minus anything already linked.
   const linked = useMemo(() => new Set(links.map(songLinkKey)), [links]);
-  const options = useMemo(() => (
-    (recordsByType[type] || [])
-      .filter((r) => r?.id && !linked.has(songLinkKey({ type, id: r.id })))
-      .map((r) => ({ id: r.id, title: r.title || r.id }))
-  ), [recordsByType, type, linked]);
+  // `title` is what a new link stores; `text` is what the option shows.
+  const options = useMemo(() => {
+    const records = (recordsByType[type] || []).filter((r) => r?.id);
+    const trackLabels = type === 'track' ? trackOptionLabels(records) : null;
+    return records
+      .filter((r) => !linked.has(songLinkKey({ type, id: r.id })))
+      .map((r) => ({ id: r.id, title: r.title || r.id, text: trackLabels?.get(r.id) ?? (r.title || r.id) }));
+  }, [recordsByType, type, linked]);
 
   // Titles for rows whose target IS present locally, so a renamed record shows
   // its current name instead of the label frozen at link time.
@@ -176,7 +180,7 @@ export function SongLinksEditor({ links, onChange }) {
             <option value="">
               {loading ? 'Loading…' : state === 'error' ? 'Unavailable' : options.length === 0 ? `No ${songLinkTypeLabel(type).toLowerCase()}s available` : 'Select…'}
             </option>
-            {options.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}
+            {options.map((o) => <option key={o.id} value={o.id}>{o.text}</option>)}
           </select>
         </div>
         <button

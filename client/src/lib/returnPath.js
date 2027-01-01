@@ -51,9 +51,7 @@ export function appendPostReturnPath(to, returnTo) {
   if (!safeTo) return to;
   const url = new URL(safeTo, window.location.origin);
   if (url.pathname !== POST_LAUNCHER_PATH) return to;
-  const safeReturnTo = normalizeReturnPath(returnTo);
-  if (safeReturnTo) url.searchParams.set('returnTo', safeReturnTo);
-  return `${url.pathname}${url.search}${url.hash}`;
+  return appendReturnPath(safeTo, returnTo);
 }
 
 export function returnPageLabel(path) {

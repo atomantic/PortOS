@@ -372,7 +372,7 @@ describe('imageGen/fal — generateImage', () => {
     await vi.advanceTimersByTimeAsync(3000);
     const event = await waitForTerminal(job.jobId);
 
-    expect(event).toMatchObject({ type: 'failed', error: 'Canceled' });
+    expect(event).toMatchObject({ type: 'failed', error: 'Canceled', remoteSubmittedAt: expect.any(String) });
     const cancels = calls.filter((c) => c.url.endsWith('/cancel'));
     expect(cancels).toHaveLength(1);
     expect(cancels[0].method).toBe('PUT');
@@ -425,7 +425,7 @@ describe('imageGen/fal — generateImage', () => {
     resolveJobId(job.jobId);
     const event = await waitForTerminal(job.jobId);
 
-    expect(event).toMatchObject({ type: 'failed', error: 'Canceled' });
+    expect(event).toMatchObject({ type: 'failed', error: 'Canceled', remoteSubmittedAt: expect.any(String) });
     const cancels = calls.filter((c) => c.url.endsWith('/cancel'));
     expect(cancels).toHaveLength(1);
     expect(calls.some((c) => c.url.endsWith('/status'))).toBe(false);
@@ -503,6 +503,7 @@ describe('imageGen/fal — generateImage', () => {
       notRendered: true,
       upstreamStatus: 429,
     });
+    expect(event).not.toHaveProperty('remoteSubmittedAt');
   });
 
   it('reports the failing step by name when poll fails', async () => {
@@ -517,6 +518,7 @@ describe('imageGen/fal — generateImage', () => {
       type: 'failed',
       mode: 'fal',
       error: expect.stringMatching(/^fal\.ai poll failed:.*safety filter triggered/),
+      remoteSubmittedAt: expect.any(String),
     });
   });
 

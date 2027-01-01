@@ -25,13 +25,17 @@ const UNAVAILABLE_REASON_DESCRIPTIONS = {
   'learn-cards-read-failed': 'the Learn cards store could not be read',
   'memory-items-read-failed': 'the memory items store could not be read',
   'morse-progress-read-failed': 'the Morse progress store could not be read',
+  'creative-read-failed': 'creative commission data could not be loaded',
   'ladder-progress-unavailable': 'difficulty ladder data is unavailable',
   'benchmark-series-unavailable': 'benchmark history is currently unavailable',
   'missing-local-day': 'the local date could not be determined',
   'historical-state-unavailable': 'historical records are unavailable',
   'deleted-history-unreconstructable': 'deleted history cannot be rebuilt',
   'post-cutoff-mutation': 'records changed after the report cutoff',
+  'truncated-review-history': 'older review history is truncated',
+  'incomplete-review-history': 'review history is incomplete',
   'untracked-koch-level-history': 'earlier Koch level changes were not recorded',
+  'truncated-koch-level-history': 'Koch level history is truncated',
   'timezone-read-failed': 'timezone settings could not be loaded',
   'post-funnel-read-failed': 'prompt funnel data could not be loaded',
   'reminder-config-read-failed': 'reminder settings could not be loaded',
@@ -40,16 +44,60 @@ const UNAVAILABLE_REASON_DESCRIPTIONS = {
 
 const PARTIAL_REASON_DESCRIPTIONS = {
   'truncated-review-history': 'older review history is truncated',
+  'incomplete-review-history': 'some review history is incomplete',
   'truncated-recall-history': 'older recall history is truncated',
   'historical-state-partial': 'some older history is incomplete',
   'deleted-history-unreconstructable': 'some deleted history cannot be rebuilt',
   'post-cutoff-mutation': 'some records changed after the report cutoff',
 };
 
+const UNAVAILABLE_LADDER_HINTS = {
+  'morse-progress-read-failed': 'Morse progress unavailable',
+  'ladder-progress-unavailable': 'Ladder progress unavailable',
+  'untracked-koch-level-history': 'Koch history untracked',
+  'truncated-koch-level-history': 'Koch history truncated',
+  'post-config-read-failed': 'Config unavailable',
+};
+
 const DEFAULT_UNAVAILABLE_REASON = 'the underlying data is temporarily unavailable';
 const DEFAULT_PARTIAL_REASON = 'some historical records are incomplete';
+const DEFAULT_UNAVAILABLE_LADDER_HINT = 'Unavailable';
 
 const isFiniteNumber = (value) => typeof value === 'number' && Number.isFinite(value);
+
+function parseReasonCodes(reason) {
+  if (typeof reason !== 'string') return [];
+  const seen = new Set();
+  const codes = [];
+  for (const part of reason.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    codes.push(trimmed);
+  }
+  return codes;
+}
+
+function joinPlainEnglishList(items) {
+  if (items.length === 0) return '';
+  if (items.length === 1) return items[0];
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
+}
+
+function formatReasonList(reason, descriptions, defaultDescription) {
+  const codes = parseReasonCodes(reason);
+  if (codes.length === 0) return defaultDescription;
+  const seenDescriptions = new Set();
+  const resolved = [];
+  for (const code of codes) {
+    const description = descriptions[code];
+    if (!description || seenDescriptions.has(description)) continue;
+    seenDescriptions.add(description);
+    resolved.push(description);
+  }
+  return resolved.length > 0 ? joinPlainEnglishList(resolved) : defaultDescription;
+}
 
 function humanizeSlug(value) {
   if (typeof value !== 'string') return '';
@@ -106,9 +154,15 @@ export function formatBenchmarkMetadata(benchmark) {
   ].filter(Boolean).join(' · ');
 }
 
+export function formatUnavailableLadderHint(reason) {
+  for (const code of parseReasonCodes(reason)) {
+    if (UNAVAILABLE_LADDER_HINTS[code]) return UNAVAILABLE_LADDER_HINTS[code];
+  }
+  return DEFAULT_UNAVAILABLE_LADDER_HINT;
+}
+
 export function formatUnavailableNotice({ subject, reason, reassurance }) {
-  const key = typeof reason === 'string' ? reason.trim() : '';
-  const detail = UNAVAILABLE_REASON_DESCRIPTIONS[key] || DEFAULT_UNAVAILABLE_REASON;
+  const detail = formatReasonList(reason, UNAVAILABLE_REASON_DESCRIPTIONS, DEFAULT_UNAVAILABLE_REASON);
   const suffix = reassurance ? ` ${reassurance}` : '';
   return `${subject} could not be read — ${detail}.${suffix}`;
 }
@@ -120,10 +174,10 @@ export function formatPartialNotice({
   verb = 'is',
   reassurance = 'Missing history is not zero progress.',
 }) {
-  const key = typeof section?.reason === 'string' && section.reason.trim()
-    ? section.reason.trim()
-    : (typeof defaultReason === 'string' ? defaultReason.trim() : '');
-  const detail = PARTIAL_REASON_DESCRIPTIONS[key] || DEFAULT_PARTIAL_REASON;
+  const rawReason = typeof section?.reason === 'string' && section.reason.trim()
+    ? section.reason
+    : defaultReason;
+  const detail = formatReasonList(rawReason, PARTIAL_REASON_DESCRIPTIONS, DEFAULT_PARTIAL_REASON);
   const missingCount = isFiniteNumber(section?.unreconstructableCount) && section.unreconstructableCount > 0
     ? `${formatCount(section.unreconstructableCount)} older ${section.unreconstructableCount === 1 ? 'record' : 'records'} could not be rebuilt`
     : null;

@@ -6,16 +6,15 @@
  * are shown as cached and reused; long jobs show their progress and can be cancelled.
  */
 
-import { useState } from 'react';
-import { useNavigate } from '../../../lib/router/index.js';
-import { Film, Loader2, X } from '../../icons';
+import { useEffect, useState } from 'react';
+import { Loader2, X } from '../../icons';
 import MidiGatedModal from '../../install/MidiGatedModal.jsx';
 import MidiInstallModal from '../../install/MidiInstallModal.jsx';
-import toast from '../../ui/Toast';
 import JobProgress from '../../ui/JobProgress';
 import ListLoadError from '../../ui/ListLoadError';
 import { MUSCRIPTOR_MODELS } from '../../../lib/muscriptorModels.js';
-import { createMusicVideoFromTrack } from '../../../services/apiMusicVideoProjects.js';
+import { getTrack } from '../../../services/apiTracks.js';
+import DawCreateMusicVideoButton from './DawCreateMusicVideoButton.jsx';
 import { GHOST_BTN } from '../designerStyles';
 import { useDawIntel } from './DawIntelProvider';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
@@ -96,27 +95,24 @@ function MixReport({ report }) {
   );
 }
 
-function CreateMusicVideo({ trackId }) {
-  const navigate = useNavigate();
-  const [busy, setBusy] = useState(false);
-  const create = async () => {
-    setBusy(true);
-    try {
-      const { project, seeded } = await createMusicVideoFromTrack({ trackId }, { silent: true });
-      const reused = Object.entries({ analysis: seeded.analysis, 'aligned lyrics': seeded.lyricsAligned, 'vocal stem': seeded.vocalStem, MIDI: seeded.midi })
-        .filter(([, present]) => present).map(([name]) => name);
-      toast.success(reused.length ? `Music Video created with the track's ${reused.join(', ')}` : 'Music Video created');
-      navigate(`/music-video/${encodeURIComponent(project.id)}/setup`);
-    } catch (err) {
-      toast.error(err?.message || 'Could not create the Music Video');
-      setBusy(false);
-    }
-  };
+// `loaded` is the panel's clip track, reused when it is also the song.
+function CreateMusicVideo({ trackId, loaded }) {
+  const [fetched, setFetched] = useState(null);
+  const own = loaded?.id === trackId ? loaded : null;
+  useEffect(() => {
+    if (own) return undefined;
+    let live = true;
+    getTrack(trackId, { silent: true })
+      .then((track) => live && setFetched(track))
+      .catch(() => {}); // The row then names it only as the project's song.
+    return () => { live = false; };
+  }, [trackId, own]);
+  const song = own ?? (fetched?.id === trackId ? fetched : null);
   return (
-    <button type="button" className={BTN} disabled={busy} onClick={create}
-      title="Start a Music Video from this track with its cached analysis, aligned lyrics, vocal stem and MIDI already in place">
-      {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Film className="h-3 w-3" />} Create Music Video
-    </button>
+    <>
+      <span className="min-w-0 max-w-full truncate text-xs text-port-text-muted">Uses {song?.title || "the project's song"}</span>
+      <DawCreateMusicVideoButton trackId={trackId} className={BTN} />
+    </>
   );
 }
 
@@ -147,7 +143,7 @@ export default function DawIntelPanel({ flush = false } = {}) {
         <h2 className="mr-auto min-w-0 truncate text-xs font-semibold uppercase tracking-wider text-gray-400">
           Audio intelligence · {data.track?.title || target.laneName}
         </h2>
-        <CreateMusicVideo trackId={target.trackId} />
+        <CreateMusicVideo trackId={intel.songTrackId} loaded={data.track} />
       </div>
       {state.status === 'error' && <ListLoadError what="this track's audio intelligence" error={state.error} onRetry={intel.reload} />}
       {state.status === 'loading' && <p role="status" className="text-xs text-gray-500">Loading cached results…</p>}

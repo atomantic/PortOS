@@ -11,7 +11,7 @@ import { abortSignalFromResponse } from '../../lib/requestAbort.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
-import { writersRoomFilmStillsSchema, writersRoomFilmStillCheckSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, writersRoomFilmLoopSchema, writersRoomFilmNextFrameSchema, writersRoomFilmTradeFramesSchema, writersRoomFilmTreatmentPreviewSchema, writersRoomFilmTreatmentSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema } from '../../lib/writersRoomValidation.js';
+import { writersRoomFilmStillsSchema, writersRoomFilmStillCheckSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, writersRoomFilmLoopSchema, writersRoomFilmNextFrameSchema, writersRoomFilmTradeFramesSchema, writersRoomFilmTreatmentPreviewSchema, writersRoomFilmTreatmentSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema, writersRoomFinishingPatchSchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
@@ -25,7 +25,7 @@ import {
   filmReferenceRunActionSchema, filmReferenceRunIdSchema, filmReferenceTakePreviewSchema, filmReferenceTakeQuerySchema, filmReferenceTakeSchema,
 } from '../../lib/film/reference/referenceTakeValidation.js';
 import { filmTitleDesignSchema, filmTitleShotSchema } from '../../lib/film/title/titleDesignValidation.js';
-import { saveDraftSoundtrack, saveDraftFinishing, saveDraftPreviz } from '../../services/writersRoom/local.js';
+import { saveDraftSoundtrack, saveDraftFinishing, patchDraftFinishing, saveDraftPreviz } from '../../services/writersRoom/local.js';
 
 const router = Router();
 
@@ -418,6 +418,12 @@ router.post('/works/:id/film/elevenlabs/read', asyncHandler(async (req, res) => 
 router.put('/works/:id/versions/:draftId/finishing', asyncHandler(async (req, res) => {
   const data = validateRequest(writersRoomFinishingSchema, req.body ?? {});
   res.json(await saveDraftFinishing(req.params.id, req.params.draftId, data));
+}));
+
+// Change only the sent settings, so one shot's effect needs no copy of the whole record.
+router.patch('/works/:id/versions/:draftId/finishing', asyncHandler(async (req, res) => {
+  const data = validateRequest(writersRoomFinishingPatchSchema, req.body ?? {});
+  res.json(await patchDraftFinishing(req.params.id, req.params.draftId, data));
 }));
 
 // Agent-designed titles over a shot. Preview calls no model; a design is one request per click (and one correction when

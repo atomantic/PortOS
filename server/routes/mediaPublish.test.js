@@ -15,6 +15,9 @@ vi.mock('../lib/db.js', async original => {
       return { rows: [] };
     }
     if (sql.startsWith('SELECT data FROM media_releases')) return { rows: state.records.has(id) ? [{ data: state.records.get(id) }] : [] };
+    if (sql.includes("WHERE data->>'trackId'")) {
+      return { rows: Array.from(state.records).filter(([, data]) => data.trackId === id).map(([key, data]) => ({ id: key, name: data.name })) };
+    }
     if (sql.startsWith('SELECT id, data')) return { rows: Array.from(state.records, ([key, data]) => ({ id: key, name: data.name, source: data.source, archivedAt: data.archivedAt, unprepared: data.unprepared, posts: data.publishKit?.posts, skippedTargets: data.publishKit?.skippedTargets })) };
     throw new Error('Unexpected database operation');
   };
@@ -37,8 +40,15 @@ vi.mock('../services/writersRoom/workManifest.js', async original => ({
 }));
 vi.mock('../services/socketIo.js', async original => ({ ...await original(), emitToOperators: state.emit }));
 vi.mock('../services/tracks/index.js', async original => ({
-  ...await original(), getTrack: async id => id === 'score' ? { id, title: 'Soundtrack', audioFilename: 'score.wav' } : null,
+  ...await original(), getTrack: async id => ({
+    score: { id, title: 'Soundtrack', audioFilename: 'score.wav' }, kept: { id, title: 'Kept Song', audioFilename: 'kept.wav' },
+  })[id] ?? null,
 }));
+// `pg` stands in for the PostgreSQL backend, the only one that holds releases.
+vi.mock('../lib/pgFileFacade.js', async original => {
+  const actual = await original();
+  return { ...actual, isFileBackend: () => !state.pg && actual.isFileBackend() };
+});
 
 const { mkdir, rm, writeFile } = await import('node:fs/promises');
 const { join } = await import('node:path');
@@ -58,6 +68,7 @@ const master = { id: 'original', timelineProjectId: 'cut', filename: 'full.mp4',
   timelineCutHash: timelineCutHash(cut), width: 1280, height: 720, numFrames: 2400, fps: 24 };
 beforeEach(async () => {
   state.records.clear();
+  state.pg = false;
   state.platforms = {};
   state.corruptSettings = false;
   state.history = [{ ...master }];
@@ -453,6 +464,18 @@ describe('publishing a Film or Timeline render', () => {
     const selected = await request(app).patch(path).send({ trackId: 'score' });
     expect(selected.body).toMatchObject({ trackId: 'score', songTitle: 'Soundtrack', name: 'Full cut', renderHistoryId: 'original' });
     expect((await request(app).patch(path).send({ trackId: null })).body.trackId).toBeNull();
+  });
+
+  it('moves a release to the kept track of a merge, with its title', async () => {
+    state.pg = true;
+    await request(app).patch(`${releases}/mp-original/song`).send({ trackId: 'score' });
+    const { listReleasesWithSong, repointReleaseSong } = await import('../services/mediaPublish/releases.js');
+    expect(await listReleasesWithSong('score')).toEqual([{ id: 'mp-original', name: 'Full cut' }]);
+
+    await repointReleaseSong('score', { id: 'kept', title: 'Kept Song' });
+
+    expect((await request(app).get(`${releases}/mp-original`)).body).toMatchObject({ trackId: 'kept', songTitle: 'Kept Song' });
+    expect(await listReleasesWithSong('score')).toEqual([]);
   });
 
   it('clears a Paint reservation with no job on read, but leaves a fresh or live one alone', async () => {

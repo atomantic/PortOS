@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { PATHS } from '../../lib/fileUtils.js';
-import { describeFilmLook, filmLookFilterMarkup, isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
+import { describeFilmLook, filmLookFilterMarkup, filmLookFromInput, isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { persistVariant, prepareVariantBaseMeta } from './variants.js';
 
 export const FILM_LOOK_SCRATCH_DIR = 'film-look-bakes';
@@ -64,7 +64,7 @@ function filmLookBakePage(look, { width, height, src }) {
  * gallery-compatible record of the copy (persistVariant's shape).
  */
 export async function applyFilmLookBake({ filename, sourceMeta, look: input, signal, onCleanupFailure }) {
-  const look = normalizeFilmLook(input);
+  const look = filmLookFromInput(input);
   if (!look || isFilmLookNeutral(look)) throw new ServerError('The film look has no effect; move a control before saving a copy', { status: 422, code: 'FILM_LOOK_NEUTRAL' });
   if (look.version >= 2 && sourceMeta.filmLookFrom) {
     const source = await readFilmLookSource(filename);

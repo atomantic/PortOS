@@ -38,7 +38,8 @@ vi.mock('../TrackMidiPanel', () => ({ default: () => null }));
 vi.mock('../ArtistPicker', () => ({ default: () => null }));
 
 const track = { id: 'track-1', title: 'Example Song', renders: [] };
-const noUsage = { musicVideos: [], games: [] };
+const noUsage = { users: [] };
+const video = (id, name) => ({ kind: 'Music Video', id, name });
 
 const renderPanel = (props = {}) => render(
   <MemoryRouter><DawTrackDetailsPanel trackId="track-1" {...props} /></MemoryRouter>,
@@ -53,8 +54,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe('DawTrackDetailsPanel track usage', () => {
   it('links each Music Video and game that uses the track', async () => {
     getTrackUsage.mockResolvedValue({
-      musicVideos: [{ id: 'mv-1', name: 'Video One' }, { id: 'mv-2', name: 'Video Two' }],
-      games: [{ id: 'game-1', name: 'Orbit' }],
+      users: [video('mv-1', 'Video One'), video('mv-2', 'Video Two'), { kind: 'game', id: 'game-1', name: 'Orbit' }],
     });
     renderPanel();
     expect(await screen.findByText('Used in:')).toBeInTheDocument();
@@ -71,14 +71,33 @@ describe('DawTrackDetailsPanel track usage', () => {
     expect(screen.queryByText('Used in:')).toBeNull();
   });
 
-  it('names the dependents in the delete confirm and still lets the owner delete', async () => {
-    getTrackUsage.mockResolvedValue({ musicVideos: [{ id: 'mv-1', name: 'A' }, { id: 'mv-2', name: 'B' }], games: [] });
+  it('reads every dependent on Delete, names them and still lets the owner delete', async () => {
+    let answer;
+    getTrackUsage.mockImplementation((_id, { all } = {}) => (all
+      ? new Promise((resolve) => { answer = resolve; })
+      : Promise.resolve(noUsage)));
     renderPanel();
-    await screen.findByText('Used in:');
-    fireEvent.click(screen.getByRole('button', { name: /^Delete$/ }));
-    expect(await screen.findByText('Delete track? 2 music videos use it: A, B. They will have no song until you choose another.')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: /^Delete$/ }));
+    expect(getTrackUsage).toHaveBeenLastCalledWith('track-1', { all: true, silent: true });
+    // Not yet known is not "unused".
+    expect(screen.getByText('Delete track? Checking what uses it…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+
+    await act(async () => answer({ users: [video('mv-1', 'Rain Video'), { kind: 'release', id: 'mp-1', name: 'Premiere' }] }));
+
+    expect(screen.getByText('Delete track? 1 music video uses it: Rain Video. 1 release uses it: Premiere.'
+      + ' Music videos will be missing that audio until you choose another. Releases will need another song.')).toBeInTheDocument();
+    expect(screen.getByText('Release “Premiere”')).not.toHaveAttribute('href');
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deleteTrack).toHaveBeenCalledWith('track-1', { silent: true }));
+  });
+
+  it('says it could not check when the read behind Delete fails', async () => {
+    getTrackUsage.mockImplementation((_id, { all } = {}) => (all ? Promise.reject(new Error('offline')) : Promise.resolve(noUsage)));
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /^Delete$/ }));
+    expect(await screen.findByText('Delete track? PortOS could not check what uses it.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
   });
 
   it('asks a plain question when nothing uses the track', async () => {
@@ -92,7 +111,7 @@ describe('DawTrackDetailsPanel track usage', () => {
     getTrackUsage.mockRejectedValue(new Error('offline'));
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /^Delete$/ }));
-    expect(await screen.findByText('Delete track? PortOS could not check which Music Videos or games use it.')).toBeInTheDocument();
+    expect(await screen.findByText('Delete track? PortOS could not check what uses it.')).toBeInTheDocument();
     expect(screen.queryByText('Used in:')).toBeNull();
   });
 });

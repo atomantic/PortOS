@@ -245,6 +245,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.meatspace.nicotine': { aliases: ['meatspace-nicotine', 'nicotine'] },
   'nav.post.launcher': { aliases: ['post', 'post-launcher', 'brain-training'] },
   'nav.post.config': { aliases: ['post-config', 'training-config', 'brain-training-config'] },
+  'nav.post.config.ai-drills': { aliases: ['post-ai-drills', 'ai-drills-config'], keywords: ['llm', 'provider', 'wit', 'memory', 'ai drills'] },
   'nav.post.explore': { aliases: ['post-explore', 'practice-library', 'practice library', 'explore-post', 'all-drills', 'all drills', 'browse-practice'], keywords: ['catalog', 'library', 'browse', 'directory', 'what can i practice', 'test types', 'every drill', 'find a drill'] },
   'nav.post.history': { aliases: ['post-history'] },
   'nav.post.learn': { aliases: ['post-learn', 'learn-cards', 'learn cards'], keywords: ['flashcards', 'decks', 'prompt answer', 'spaced repetition', 'recall', 'vocabulary'] },

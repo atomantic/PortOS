@@ -15,6 +15,13 @@ vi.mock('node:fs/promises', async original => {
 });
 vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));
 vi.mock('../lib/paths.js', async original => makeProxy(await original()));
+// Clip fixtures are not real video: answer the probes an import and a cut make.
+vi.mock('../lib/ffmpeg.js', async original => ({
+  ...await original(),
+  probeVideoGeometry: vi.fn(async () => ({ width: 640, height: 360, fps: 24, numFrames: 96, durationSec: 4 })),
+  probeVideoDuration: vi.fn(async () => 4),
+  generateThumbnail: vi.fn(async (_path, id) => `${id}.jpg`),
+}));
 vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
 vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
 vi.mock('../services/catalogDB/facets.js', () => ({ exportSliceForRef: vi.fn(async (_kind, id) => ({ version: 1, ref: { kind: 'work', id }, ingredients: [
@@ -36,6 +43,10 @@ const { planFilmBundleImport } = await import('../services/writersRoom/filmBundl
 const { default: routes } = await import('./writersRoom.js');
 const { filmScript } = await import('../lib/film/filmScript.js');
 const { saveFilmCreditsShot } = await import('../services/writersRoom/filmCredits.js');
+const { mutateVideoHistory, readHistorySnapshot } = await import('../services/videoGen/history.js');
+const { publishFilmBundleVideoHistory } = await import('../services/writersRoom/filmBundleVideoHistory.js');
+const { renameFilmFinishingPictures } = await import('../services/writersRoom/filmBundleReferences.js');
+const { filmStartInputs, filmStartSignature } = await import('../lib/film/filmStartCheck.js');
 const app = express();
 app.use(express.json());
 app.use('/api/writers-room', routes);
@@ -482,4 +493,66 @@ it('restores the reference pictures and end frame that shot settings name on ano
     expect(body).toContain(`[[TAKE ${shot.endFrame}]]`);
     expect((await fetch(`${base}/${result.work.id}/film-bundle`)).status).toBe(200);
   } finally { await closeLoopbackServer(server); }
+});
+
+it('gives an imported clip take one Media History row, so the imported film can be cut', async () => {
+  await Promise.all([PATHS.images, PATHS.videos].map(path => mkdir(path, { recursive: true })));
+  await writeFile(join(PATHS.images, 'reference.png'), 'fictional reference');
+  await writeFile(join(PATHS.videos, 'clip-take.mp4'), 'fictional clip take');
+  const work = await createWork({ title: 'Fictional clip film', kind: 'screenplay' });
+  await saveDraftBody(work.id, '[[SHOT s1 3s]]\n[[TAKE clip-take.mp4]]\n');
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}/api/writers-room/works`;
+  try {
+    const zip = await (await fetch(`${base}/${work.id}/film-bundle`)).arrayBuffer();
+    const importBundle = async () => {
+      const form = new FormData();
+      form.append('file', new Blob([zip]), 'film.zip');
+      const response = await fetch(`${base}/import-film-bundle`, { method: 'POST', body: form });
+      const result = await response.json();
+      expect(response.status, JSON.stringify(result)).toBe(201);
+      return (await fetch(`${base}/${result.work.id}`)).json();
+    };
+    const imported = await importBundle();
+    await importBundle();
+    const [take] = filmScript(imported.activeDraftBody).scenes[0].takes;
+    const rows = (await readHistorySnapshot()).filter(row => row.filename === take.filename);
+    expect(rows).toEqual([expect.objectContaining({ id: take.filename.replace(/\.mp4$/, ''), durationSec: 4, fps: 24, width: 640, modelId: 'film-bundle', prompt: '' })]);
+    const draft = imported.drafts.find(item => item.id === imported.activeDraftVersionId);
+    const cut = await fetch(`${base}/${imported.id}/film-chapter-cut`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ target: 'film', draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: null }) });
+    expect(cut.status, await cut.clone().text()).toBe(201);
+  } finally { await closeLoopbackServer(server); }
+});
+
+it('keeps one row, under the filename id, for a take that is also a collection video', async () => {
+  const published = new Map([['videos\u0000source.mp4', { filename: 'film-shared.mp4' }]]);
+  const publish = () => publishFilmBundleVideoHistory([{ id: 'source-row', filename: 'source.mp4', prompt: 'fictional prompt' }],
+    published, () => 'minted-id', '2000-01-01T00:00:00.000Z', ['film-shared.mp4']);
+  expect(await publish()).toEqual(new Map([['source-row', 'film-shared']]));
+  expect(await publish()).toEqual(new Map([['source-row', 'film-shared']]));
+  expect((await readHistorySnapshot()).filter(row => row.filename === 'film-shared.mp4'))
+    .toEqual([expect.objectContaining({ id: 'film-shared', prompt: 'fictional prompt', numFrames: 96 })]);
+});
+
+it('refuses to reuse a collection video row that was changed after import', async () => {
+  const published = new Map([['videos\u0000source.mp4', { filename: 'film-collected.mp4' }]]);
+  const publish = () => publishFilmBundleVideoHistory([{ id: 'source-row', filename: 'source.mp4', prompt: 'fictional prompt' }],
+    published, () => 'collected-id', '2000-01-01T00:00:00.000Z');
+  await publish();
+  await mutateVideoHistory(rows => rows.map(row => row.id === 'collected-id' ? { ...row, prompt: 'changed prompt' } : row), { stampOrigin: false });
+  const before = await readHistorySnapshot();
+  await expect(publish()).rejects.toMatchObject({ status: 409, code: 'FILM_BUNDLE_CONFLICT' });
+  expect(await readHistorySnapshot()).toEqual(before);
+});
+
+it('keeps a kept start kept after its clip and still are renamed', () => {
+  const shot = { sceneId: 's1', startSec: 0, endSec: 3, takes: [{ filename: 'clip.mp4', video: true }, { filename: 'still.png', video: false }] };
+  const kept = filmStartSignature(filmStartInputs(shot, { shots: {} }));
+  const rename = filename => `film-${filename}`;
+  const renamed = renameFilmFinishingPictures({ shots: { s1: { keptStart: kept }, s2: { keptStart: 'not a signature' } } }, rename);
+  const inputs = filmStartInputs({ ...shot, takes: shot.takes.map(take => ({ ...take, filename: rename(take.filename) })) }, renamed);
+  expect([inputs.clip, inputs.still]).toEqual(['film-clip.mp4', 'film-still.png']);
+  expect(inputs.keptStart).toBe(filmStartSignature(inputs));
+  expect(renamed.shots.s2.keptStart).toBe('not a signature');
 });

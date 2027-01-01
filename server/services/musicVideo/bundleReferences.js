@@ -7,9 +7,13 @@ const fail = message => new ServerError(message, { status: 422, code: 'MUSIC_VID
 const imageKey = key => /imageids?$/i.test(key) && !/jobid$/i.test(key);
 const videoKey = key => /(?:video|render)historyid$/i.test(key);
 const empty = value => value == null || value === '' || (Array.isArray(value) && !value.length);
-const imageKind = kind => kind === 'image' || kind === 'endImage';
+// A Making of `reference`, and a `note` holding a file, are pictures: the capture modal shows every non-video item as one.
+const imageKind = kind => ['image', 'endImage', 'reference', 'note'].includes(kind);
 const refKind = value => value?.kind === 'video' ? 'video' : imageKind(value?.kind) ? 'image'
   : ['plate', 'endPlate', 'referenceImage'].includes(value?.role) ? 'image' : null;
+const unresolved = (project, holder, path) => fail(project.makingOfStory?.items?.includes(holder)
+  ? `Making of item "${holder.label || holder.id}" points to a file PortOS cannot identify. Remove it from Making of and export again.`
+  : `An untyped Music Video asset reference at ${path} cannot be resolved safely`);
 
 /** Refuse film kinds the import boundary cannot retain, and work still in progress. */
 export function assertSupportedMusicVideoBundle(project) {
@@ -54,7 +58,7 @@ export function collectMusicVideoReferences(project, collection, history) {
   }
   for (const row of history || []) if (row?.musicVideo?.projectId === project.id || row?.musicVideoProjectId === project.id) videos.add(row.id);
   const unknown = [];
-  const walk = (value, key = '', parent = null, depth = 0) => {
+  const walk = (value, key = '', parent = null, depth = 0, path = '') => {
     if (depth > 64) throw fail('Music Video reference nesting exceeds its limit');
     if (value == null || key === 'bundleImport') return;
     if (imageKey(key)) {
@@ -78,17 +82,17 @@ export function collectMusicVideoReferences(project, collection, history) {
     if (key === 'assetId' && typeof value === 'string' && value) {
       const kind = refKind(parent);
       if (kind) (kind === 'image' ? images : videos).add(value);
-      else unknown.push(value);
+      else unknown.push({ id: value, holder: parent, path });
       return;
     }
-    if (Array.isArray(value)) { for (const item of value) walk(item, '', value, depth + 1); return; }
+    if (Array.isArray(value)) { value.forEach((item, i) => walk(item, '', value, depth + 1, `${path}[${i}]`)); return; }
     if (typeof value === 'object') for (const [child, item] of Object.entries(value)) {
       if (['__proto__', 'constructor', 'prototype'].includes(child)) throw fail('Unsafe Music Video project key');
-      if (!empty(item)) walk(item, child, value, depth + 1);
+      if (!empty(item)) walk(item, child, value, depth + 1, path ? `${path}.${child}` : child);
     }
   };
   walk(project);
-  for (const id of unknown) if (images.has(id) === videos.has(id)) throw fail('An untyped Music Video asset reference cannot be resolved safely');
+  for (const { id, holder, path } of unknown) if (images.has(id) === videos.has(id)) throw unresolved(project, holder, path);
   return { images, videos };
 }
 
@@ -99,7 +103,7 @@ export function remapMusicVideoReferences(project, { images, videos, catalog }) 
     if (!target) throw fail(`A Music Video ${kind} reference is missing`);
     return target;
   };
-  const walk = (value, key = '', parent = null, depth = 0) => {
+  const walk = (value, key = '', parent = null, depth = 0, path = '') => {
     if (depth > 64) throw fail('Music Video reference nesting exceeds its limit');
     if (value == null || key === 'bundleImport') return value;
     if (imageKey(key) && !empty(value)) return Array.isArray(value) ? value.map(ref => map('image', ref)) : map('image', value);
@@ -110,7 +114,7 @@ export function remapMusicVideoReferences(project, { images, videos, catalog }) 
     }
     if (key === 'assetId' && typeof value === 'string' && value) {
       const kind = refKind(parent) || (images.has(value) !== videos.has(value) ? (images.has(value) ? 'image' : 'video') : null);
-      if (!kind) throw fail('An untyped Music Video asset reference cannot be resolved safely');
+      if (!kind) throw unresolved(project, parent, path);
       return map(kind, value);
     }
     if (key === 'assetMarks' && value && typeof value === 'object' && !Array.isArray(value)) {
@@ -120,8 +124,8 @@ export function remapMusicVideoReferences(project, { images, videos, catalog }) 
         return [`${match[1]}:${map(match[1], match[2])}`, mark];
       }));
     }
-    if (Array.isArray(value)) return value.map(item => walk(item, '', value, depth + 1));
-    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([child, item]) => [child, walk(item, child, value, depth + 1)]));
+    if (Array.isArray(value)) return value.map((item, i) => walk(item, '', value, depth + 1, `${path}[${i}]`));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([child, item]) => [child, walk(item, child, value, depth + 1, path ? `${path}.${child}` : child)]));
     return value;
   };
   return walk(project);

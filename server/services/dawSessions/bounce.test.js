@@ -86,6 +86,22 @@ describe.skipIf(!bin)('native FFmpeg DAW bounce', () => {
     });
   });
 
+  it("gives a new track the project song's words and credit, and keeps the song after a loop-range bounce", async () => {
+    const copied = { artist: 'Example Artist', artistId: 'artist-example', lyrics: 'A line', prompt: 'slow pop', concept: 'A short brief' };
+    const song = await createTrack({ title: 'Fixture song', albumId: 'album-example', ...copied });
+    const arrangement = session({ trackId: song.id });
+    const project = await createDawSession(arrangement);
+    const run = (bounceOptions) => bounceDaw({ jobId: randomUUID(), arrangementVersion, arrangement, bounceOptions, sessionId: project.id });
+
+    const fragment = await run({ createTrackTitle: 'Fragment', range: { startSec: 0, endSec: 1 } });
+    expect(await getTrack(fragment.trackId)).toMatchObject({ ...copied, albumId: '' });
+    expect(await getDawSession(project.id)).toMatchObject({ trackId: song.id });
+
+    const full = await run({ createTrackTitle: 'Full mix' });
+    expect(await getTrack(full.trackId)).toMatchObject({ ...copied, albumId: '' });
+    expect(await getDawSession(project.id)).toMatchObject({ trackId: full.trackId });
+  });
+
   it('bounces wet-only stereo returns with audible tails and sample-aligned stems', async () => {
     const filename = 'impulse.wav';
     const impulse = await runFfmpegProcess({

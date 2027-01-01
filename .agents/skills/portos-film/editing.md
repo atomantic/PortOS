@@ -1,0 +1,76 @@
+# Editing a cut that exists
+
+Use this for "make shot 12 slower" or "add a dissolve". Conventions are in [SKILL.md](SKILL.md): paths starting `/works` or `...` are under `/api/writers-room`, `:id` is the work and `:draftId` a version.
+
+## 1. Start with a way back
+
+Read `GET /api/writers-room/works/:id` and note `activeDraftVersionId`. That is the version to go back to. Then `POST .../works/:id/versions`:
+
+```json
+{ "label": "Slower shot 12" }
+```
+
+The answer is the work's manifest with the new version active. It copies the script, soundtrack, finishing and blocking. Edit the new version only.
+
+To undo everything, `PATCH .../works/:id/versions/:draftId` with the earlier version's id as `:draftId` (no body). That makes it the active version again.
+
+## 2. Find the shot
+
+A shot's number is its position in the script. The API takes its id, the `<id>` in `[[SHOT <id> <N>s]]`. Numbers shift when shots are added or removed. When the request is unclear, repeat the shot's first line back to the owner before you change it.
+
+## 3. What to send
+
+Send only what was asked with `PATCH .../works/:id/versions/:draftId/finishing`. A field you leave out keeps its value and `null` clears it; a shot set to `null` loses all its settings. Each field of a shot is replaced as a whole, except `textEffect`, where you send only the parts that change. `filmLook`, `frame` and `cameras` beside `shots` set the whole film. Add `baseRevision` (`finishing.revision`) to have a stale change refused with 409. An id that is not in the script is refused with 422, listing the ids.
+
+```json
+{
+  "shots": {
+    "<shotId>": {
+      "speedFps": -12,
+      "clipStartSec": 0.5,
+      "cutEffect": { "style": "dissolve", "enabled": true, "overlapSec": 0.5 }
+    }
+  }
+}
+```
+
+| The owner says | Field | Example value | Range |
+| --- | --- | --- | --- |
+| "slower", "faster" | `speedFps` | `-12` | Whole number, -18 to 48. Frames per second added to 24: -12 is 0.5x, -6 is 0.75x, 24 is 2x. `0.5` is refused |
+| "cut the start" | `clipStartSec` | `0.5` | 0 to 3600 seconds into the take |
+| "cut the end", "longer" | shot length in the script | `[[SHOT s12 3s]]` | 0.1 to 3600 seconds. Not a finishing field: save the script (`PUT .../works/:id/draft`) |
+| "freeze at the end" | `holdLastFrame` | `true` | true or false. Holds at most 30 seconds |
+| "play it backwards" | `reverse` | `true` | true or false |
+| "flip it" | `mirror` | `true` | true or false |
+| "turn the clip's sound up" | `clipVolume` | `1` | 0 to 4. 1 is as recorded. Absent is silent |
+| "reframe", "crop" | `framing` | `{"fit":"crop","x":20,"y":50}` | `x`, `y` 0 to 100, or `{"fit":"fit"}` |
+| "warmer", "grainier" | `filmLook` | `{"grain":0.3,"warmth":0.2}` | Each control has its own range. Replaces the film's look on this shot. A `preset` name alone gives that preset's look |
+| "glitch into the shot" | `transitionIn` | `"film-burn"` | A transition style name |
+| "glitch out of the shot" | `transitionOut` | `"vhs-glitch"` | A transition style name |
+| "wipe in" | `wipeIn` | `{"style":"iris","lengthSec":0.25}` | `lengthSec` 0.04 to 2 |
+| "wipe out" | `wipeOut` | `{"style":"push-left"}` | `lengthSec` 0.04 to 2 |
+| "a flash halfway through" | `glitches` | `[{"atSec":1.5,"style":"camera-flash"}]` | Up to 8. `atSec` from the shot's start, `lengthSec` above 0 to 4, `strength` 0 to 1, `count` 1 to 64, `everySec` 0.125 to 30 |
+| "dissolve into the next shot" | `cutEffect` | `{"style":"dissolve","enabled":true,"overlapSec":0.5}` | `overlapSec` 0.25 to 4 |
+| "fade to black" | `cutEffect` | `{"style":"fade-black","enabled":true,"overlapSec":1}` | `overlapSec` 0.25 to 4 |
+| "put a title on it" | `textEffect` | `{"text":"One year later","position":"lower-left"}` | `text` 1 to 120 characters, `size` 50 to 400, `startSec` and `endSec` in seconds from the shot's start (no `endSec`: until the cut) |
+
+Style names change often, so they are not listed here. A wrong name is refused with the full list.
+
+The other finishing fields (prompts, references, end frame, camera) shape the next render. They do not change the cut.
+
+## 4. Limits that change the result
+
+- A dissolve is centred on the cut. The outgoing take needs footage past its end, and the incoming shot needs `clipStartSec` of at least half the overlap. Without both, it plays as a cut. It also plays as a cut if either shot has `speedFps` or `reverse`, or the outgoing shot is holding its last frame.
+- A beat toggle (`"style":"beat-toggle"`) plays only in the preview, not in the MP4.
+- A wipe replaces the transition on the same side of that shot.
+- A slower clip needs less footage and a faster one needs more: shot length times `(24 + speedFps) / 24`. A take that is too short blocks the cut unless `holdLastFrame` is on.
+
+## 5. Check
+
+1. `GET .../works/:id/versions/:draftId/changes` lists what differs from the version it was made from. It must show only what was asked.
+2. Render (step 11 in [SKILL.md](SKILL.md)).
+3. Watch the file by following [portos-review-cut](../portos-review-cut/SKILL.md).
+
+## 6. Report
+
+Name each changed shot by number and id, say what changed, and give the id of the version to go back to.

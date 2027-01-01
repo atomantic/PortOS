@@ -131,7 +131,7 @@ describe('Music Video cuts', () => {
     expect(stored.productionReview).toEqual(original.productionReview);
     expect(stored.concept.songStyle).toBe('Slow folk');
     expect(productionReviewBasis(stored).storyboard).toBe(productionReviewBasis(original).storyboard);
-    expect((await getTrackUsage('track-b')).musicVideos).toEqual([{ id, name: 'Example video' }]);
+    expect((await getTrackUsage('track-b')).users).toEqual([{ kind: 'Music Video', id, name: 'Example video' }]);
 
     const forward = await restore(id, before.id);
     expect(forward.project).toMatchObject({ trackId: 'track-b', songRevision: { trackId: 'track-b', status: 'selected' } });

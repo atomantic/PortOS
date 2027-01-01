@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { resolve as resolvePath } from 'node:path';
 import { resolveA2vLoraStageCapable } from './runtimes.js';
+import { CLOUD_VIDEO_GEN_MODES } from '../../lib/generationModes.js';
 vi.mock('./runtimes.js', async (importOriginal) => ({
   ...(await importOriginal()),
   resolveA2vLoraStageCapable: vi.fn(async () => true),
@@ -1284,5 +1285,28 @@ describe('Music Video silent image cutaways on distilled LTX models', () => {
       sourceImageFile: 'start.png',
       musicVideo: { projectId: 'mv-1', sceneId: 'scene-1' },
     })).rejects.toMatchObject({ status: 400, code: 'LTX_DISTILLED_MODE_UNSUPPORTED' });
+  });
+});
+
+describe('prepareVideoGenParams — local model hardware (#28435)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // Hosted submits name no model, so the incompatible one must be the default.
+    defaultVideoModelId.mockReturnValue('ltx2_unified');
+    listVideoModels.mockReturnValue([{
+      id: 'ltx2_unified', name: 'LTX-2 Unified', runtime: 'ltx2',
+      // No host matches, so the verdict does not depend on where the suite runs.
+      hardwareRequirements: { platforms: ['example-os'] },
+    }]);
+  });
+
+  // A lane this install has not enabled still refuses, but for its own reason.
+  it.each(CLOUD_VIDEO_GEN_MODES)('does not check this machine for a %s submit', async (backend) => {
+    const error = await prepare({ backend }).then(() => null, (err) => err);
+    expect(error?.code).not.toBe('MODEL_HARDWARE_UNAVAILABLE');
+  });
+
+  it('still refuses a local submit of the incompatible model', async () => {
+    await expect(prepare({ backend: 'local' })).rejects.toMatchObject({ status: 400, code: 'MODEL_HARDWARE_UNAVAILABLE' });
   });
 });
