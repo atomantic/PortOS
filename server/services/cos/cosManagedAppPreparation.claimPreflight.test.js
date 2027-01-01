@@ -389,6 +389,29 @@ describe('scheduled claim-work pre-selection and server provisioning', () => {
       expect(skip).toMatchObject({ reason: 'no-upstream-candidate', remedy: expect.stringContaining('no-actionable-issues') });
       expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('No eligible upstream issue'), expect.anything());
     });
+
+    it.each([
+      ['transient', async () => ({ actionable: false, count: 0, reason: 'gh-unavailable', transient: true, cli: 'gh', remedy: 'Run gh auth login.' }), { cli: 'gh', remedy: 'Run gh auth login.' }],
+      ['rejected', async () => { throw new Error('network down'); }, { cli: null, remedy: null }],
+    ])('reports a %s issue check as unfinished, not as an empty queue', async (_kind, detect, expected) => {
+      state.interval = storedDefault;
+      detectActionableWorkMock.mockImplementationOnce(detect);
+      const { task, skip } = await prepareManagedAppImprovementTask('claim-issue', upstreamApp, COS_STATE);
+      expect(task).toBeNull();
+      expect(skip).toMatchObject({ gate: 'upstream-claim-probe', reason: 'upstream-probe-failed', ...expected });
+      expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('did not complete'), expect.anything());
+    });
+
+    it('logs a failed preflight without its credentials or usage text', async () => {
+      state.interval = storedDefault;
+      const token = `ghp_${'a'.repeat(36)}`;
+      prepareAppIssueClaimMock.mockRejectedValueOnce(new Error(`usage banner\nHTTP 502 with ${token}`));
+      await prepareManagedAppImprovementTask('claim-issue', upstreamApp, COS_STATE);
+      const line = emitLog.mock.calls.map(call => call[1]).find(message => message.includes('#42 did not complete'));
+      expect(line).toContain('HTTP 502');
+      expect(line).not.toContain(token);
+      expect(line).not.toContain('usage banner');
+    });
   });
 
   it('does not pre-pin a single target when swarm mode is enabled', async () => {

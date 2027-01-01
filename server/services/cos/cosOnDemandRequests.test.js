@@ -347,6 +347,19 @@ describe('emitOnDemandEmpty', () => {
     }));
   });
 
+  it('reports an unfinished upstream issue check as transient with its remedy', async () => {
+    await emitOnDemandEmpty({
+      taskScheduleMod: stubMod,
+      request: { id: 'req-probe', taskType: 'claim-issue' },
+      targetApp: { id: 'app-1', name: 'Fork' },
+      taskConfig: { perpetual: false },
+      skip: { gate: 'upstream-claim-probe', reason: 'upstream-probe-failed', cli: 'gh', remedy: 'Run gh auth login.' },
+    });
+    expect(emit).toHaveBeenCalledWith('schedule:on-demand-empty', expect.objectContaining({
+      outcome: 'transient', reason: 'upstream-probe-failed', forge: { cli: 'gh', remedy: 'Run gh auth login.' },
+    }));
+  });
+
   it("surfaces the pr-reviewer's security refusal and records a completed diagnostic", async () => {
     const persist = vi.spyOn(taskStore, 'addTask').mockResolvedValue({ id: 'diagnostic' });
     try {

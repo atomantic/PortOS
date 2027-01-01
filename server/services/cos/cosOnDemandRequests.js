@@ -128,7 +128,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
   const contributionWithheld = skip?.gate === 'contribution-mode';
   const contributionNote = 'Upstream contribution mode holds ordinary repository maintenance. Switch to Own repository in the app Workflow settings to run this task.';
   const upstreamClaimWithheld = skip?.gate === 'upstream-claim-preflight';
-  const outcome = skip?.gate === 'reviewer-identity'
+  const outcome = ['reviewer-identity', 'upstream-claim-probe'].includes(skip?.gate)
     ? 'transient'
     : explicitReviewOutcome || explicitStitchOutcome || contributionWithheld || upstreamClaimWithheld ? 'idle' : parkInfo ? 'parked' : (isDetectorDriven ? 'transient' : 'idle');
 
@@ -139,7 +139,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
     reason = ['security-preflight', 'review-withheld'].includes(skip?.gate) ? skip.reason : null;
   }
   if (contributionWithheld) reason = 'contribution-mode';
-  if (upstreamClaimWithheld) reason = skip.reason;
+  if (upstreamClaimWithheld || skip?.gate === 'upstream-claim-probe') reason = skip.reason;
   // error-log-triage never produces an agent task of its own — its pass IS the
   // run — so toast what that pass did instead of "nothing to do".
   if (outcome === 'idle' && request.taskType === 'error-log-triage') {
@@ -160,7 +160,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
   let forge = skip?.gate === 'reviewer-identity'
     ? { cli: 'reviewer identity', remedy: skip.reason }
     : null;
-  const verdict = outcome === 'transient' && skip?.gate === 'perpetual-work' ? skip : null;
+  const verdict = outcome === 'transient' && ['perpetual-work', 'upstream-claim-probe'].includes(skip?.gate) ? skip : null;
   if (verdict?.remedy) {
     // The detector already knew the fault AND the way out — a per-repo permission
     // the token lacks (e.g. the collaborators/members list behind the "Me +

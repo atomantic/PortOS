@@ -521,15 +521,20 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   if (canPreflightIssue && interval.perpetual !== true && (upstreamClaim || metadata.issueAuthorFilter !== 'any')) {
     // Ordinary cron and Run Now single-issue claims also need an issue before
     // model selection. Reuse the detector without changing drain/park policy.
-    const { detectActionableWork } = await import('../perpetualWork.js');
+    const { detectActionableWork, redactCliDetail } = await import('../perpetualWork.js');
     const detection = await detectActionableWork(promptTaskType, app, {
       issueAuthorFilter: metadata.issueAuthorFilter || 'self', issueExcludeLabels: metadata.issueExcludeLabels,
       issueMinAgeMinutes: metadata.issueMinAgeMinutes, ignoreTaskId, requireComplete: true,
     }).catch(() => null);
     candidates = detection?.actionable ? detection.candidates : null;
     if (upstreamClaim && !candidates?.length) {
-      const remedy = detection?.remedy ? ` ${detection.remedy}` : '';
-      return skipUpstreamClaim('no-upstream-candidate', `No eligible upstream issue to claim (${detection?.reason || 'the issue check did not complete'}).${remedy}`);
+      const why = redactCliDetail([detection?.reason, detection?.detail].filter(Boolean).join(': ')) || 'the check failed';
+      // An unfinished check says nothing about eligibility, so it never reads as an empty queue.
+      if (!detection || detection.transient) {
+        emitLog('info', `⏭️ Skipping ${taskType} for ${app.name}: the upstream issue check did not complete (${why})`, { appId: app.id, analysisType: taskType, reason: 'upstream-probe-failed' });
+        return skipped('upstream-claim-probe', { reason: 'upstream-probe-failed', cli: detection?.cli ?? null, remedy: detection?.remedy ?? null });
+      }
+      return skipUpstreamClaim('no-upstream-candidate', `No eligible upstream issue to claim (${why}).`);
     }
   }
   const scheduledPreflight = canPreflightIssue && candidates?.length
@@ -653,7 +658,8 @@ async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata,
       // An in-flight issue is someone else's; try the next candidate. Any other
       // failure ends probing and leaves the agent to claim on its own.
       if (err?.code === 'ISSUE_IN_FLIGHT' || err?.status === 409) continue;
-      emitLog('info', `Claim preflight for ${app.name} #${targetRef} did not complete: ${err.message}`, { appId: app.id });
+      const { redactCliDetail } = await import('../perpetualWork.js');
+      emitLog('info', `Claim preflight for ${app.name} #${targetRef} did not complete: ${redactCliDetail(err?.message) || 'unknown error'}`, { appId: app.id });
       return null;
     }
   }
