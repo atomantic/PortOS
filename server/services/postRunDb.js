@@ -144,9 +144,10 @@ export async function saveNormalizedRunWithClient(client, input) {
 
   const attempts = run.attempts || [];
   if (attempts.length) {
+    const attemptIdList = attempts.map((attempt) => attempt.id);
     const collisions = await client.query(
       `SELECT id, run_id FROM post_attempts WHERE id = ANY($1::text[]) FOR UPDATE`,
-      [attempts.map((attempt) => attempt.id)],
+      [attemptIdList],
     );
     const foreign = collisions.rows.find((row) => row.run_id !== run.id);
     if (foreign) throw new Error(`POST attempt ${foreign.id} already belongs to another run`);
@@ -157,16 +158,17 @@ export async function saveNormalizedRunWithClient(client, input) {
       `UPDATE post_attempts SET position = position + 1000000 WHERE run_id = $1`,
       [run.id],
     );
-  }
-  for (let position = 0; position < attempts.length; position += 1) {
-    const attempt = attempts[position];
     await client.query(
       `INSERT INTO post_attempts
          (id, run_id, position, module, drill_type, difficulty, config_version,
           correct, score, latency_ms, completion, hint_used, confidence,
           input_mode, scorer_provenance, data, legacy)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12,
-               $13, $14, $15, $16::jsonb, $17)
+       SELECT * FROM UNNEST(
+         $1::text[], $2::text[], $3::integer[], $4::text[], $5::text[], $6::jsonb[],
+         $7::text[], $8::boolean[], $9::double precision[], $10::bigint[],
+         $11::double precision[], $12::boolean[], $13::double precision[],
+         $14::text[], $15::text[], $16::jsonb[], $17::boolean[]
+       )
        ON CONFLICT (id) DO UPDATE SET
          position = EXCLUDED.position,
          module = EXCLUDED.module,
@@ -185,21 +187,28 @@ export async function saveNormalizedRunWithClient(client, input) {
          legacy = post_attempts.legacy OR EXCLUDED.legacy,
          updated_at = NOW()`,
       [
-        attempt.id, run.id, position, attempt.module, attempt.drillType,
-        attempt.difficulty == null ? null : toPgJson(attempt.difficulty),
-        attempt.configVersion || null, attempt.correct ?? null, attempt.score ?? null,
-        attempt.latencyMs || 0, attempt.completion ?? null, attempt.hintUsed === true,
-        attempt.confidence ?? null, attempt.inputMode || 'unknown',
-        attempt.scorerProvenance || 'unknown', toPgJson(attempt.data || {}),
-        attempt.legacy === true,
+        attemptIdList,
+        attempts.map(() => run.id),
+        attempts.map((_, position) => position),
+        attempts.map((attempt) => attempt.module),
+        attempts.map((attempt) => attempt.drillType),
+        attempts.map((attempt) => (attempt.difficulty == null ? null : toPgJson(attempt.difficulty))),
+        attempts.map((attempt) => attempt.configVersion || null),
+        attempts.map((attempt) => attempt.correct ?? null),
+        attempts.map((attempt) => attempt.score ?? null),
+        attempts.map((attempt) => attempt.latencyMs || 0),
+        attempts.map((attempt) => attempt.completion ?? null),
+        attempts.map((attempt) => attempt.hintUsed === true),
+        attempts.map((attempt) => attempt.confidence ?? null),
+        attempts.map((attempt) => attempt.inputMode || 'unknown'),
+        attempts.map((attempt) => attempt.scorerProvenance || 'unknown'),
+        attempts.map((attempt) => toPgJson(attempt.data || {})),
+        attempts.map((attempt) => attempt.legacy === true),
       ],
     );
-  }
-
-  if (attempts.length) {
     await client.query(
       `DELETE FROM post_attempts WHERE run_id = $1 AND NOT (id = ANY($2::text[]))`,
-      [run.id, attempts.map((attempt) => attempt.id)],
+      [run.id, attemptIdList],
     );
   } else {
     await client.query(`DELETE FROM post_attempts WHERE run_id = $1`, [run.id]);
@@ -369,6 +378,22 @@ export async function listTrainingEntries(db, { strict: _strict = false } = {}) 
   return result.rows.map((row) => row.data);
 }
 
+const SCRUB_TABLES = new Set(['post_runs', 'post_attempts']);
+
+async function batchUpdateJsonbData(client, table, updates) {
+  if (!updates.length) return 0;
+  if (!SCRUB_TABLES.has(table)) throw new Error(`Unsupported scrub table: ${table}`);
+  await client.query(
+    `UPDATE ${table} AS t
+        SET data = u.data,
+            updated_at = NOW()
+       FROM UNNEST($1::text[], $2::jsonb[]) AS u(id, data)
+      WHERE t.id = u.id`,
+    [updates.map((u) => u.id), updates.map((u) => toPgJson(u.data))],
+  );
+  return updates.length;
+}
+
 /**
  * Scrub deleted Learn card content from stored sessions and training attempts
  * using an already-open transaction client.
@@ -387,39 +412,50 @@ async function scrubLearnCardContentWithClient(client, { cardIds } = {}) {
         AND EXISTS (
           SELECT 1
             FROM jsonb_array_elements(data->'tasks') AS task
-           WHERE task->>'type' = ANY($1::text[])
+           WHERE jsonb_typeof(task) = 'object'
+             AND COALESCE(task->>'type', task->>'drillType') = ANY($1::text[])
+             AND jsonb_typeof(task->'questions') = 'array'
+             AND EXISTS (
+               SELECT 1
+                 FROM jsonb_array_elements(task->'questions') AS q
+                WHERE jsonb_typeof(q) = 'object'
+                  AND jsonb_typeof(q->'cardId') = 'string'
+                  AND q->>'cardId' = ANY($2::text[])
+             )
         )
       FOR UPDATE`,
-    [learnTypes],
+    [learnTypes, uniqueIds],
   );
-  let sessionsUpdated = 0;
+  const runUpdates = [];
   for (const row of runRows.rows) {
     const result = scrubSessionTasks(row.data, (task) => scrubLearnCardRecord(task, cardIdSet));
     if (!result.changed) continue;
-    await client.query(
-      `UPDATE post_runs SET data = $2::jsonb, updated_at = NOW() WHERE id = $1`,
-      [row.id, toPgJson(result.session)],
-    );
-    sessionsUpdated += 1;
+    runUpdates.push({ id: row.id, data: result.session });
   }
+  const sessionsUpdated = await batchUpdateJsonbData(client, 'post_runs', runUpdates);
 
   const attemptRows = await client.query(
     `SELECT id, data
        FROM post_attempts
       WHERE drill_type = ANY($1::text[])
+        AND jsonb_typeof(data->'questions') = 'array'
+        AND EXISTS (
+          SELECT 1
+            FROM jsonb_array_elements(data->'questions') AS q
+           WHERE jsonb_typeof(q) = 'object'
+             AND jsonb_typeof(q->'cardId') = 'string'
+             AND q->>'cardId' = ANY($2::text[])
+        )
       FOR UPDATE`,
-    [learnTypes],
+    [learnTypes, uniqueIds],
   );
-  let attemptsUpdated = 0;
+  const attemptUpdates = [];
   for (const row of attemptRows.rows) {
     const result = scrubLearnCardRecord(row.data, cardIdSet);
     if (!result.changed) continue;
-    await client.query(
-      `UPDATE post_attempts SET data = $2::jsonb, updated_at = NOW() WHERE id = $1`,
-      [row.id, toPgJson(result.record)],
-    );
-    attemptsUpdated += 1;
+    attemptUpdates.push({ id: row.id, data: result.record });
   }
+  const attemptsUpdated = await batchUpdateJsonbData(client, 'post_attempts', attemptUpdates);
 
   return { sessionsUpdated, attemptsUpdated };
 }
@@ -452,16 +488,13 @@ async function scrubMemoryItemContentWithClient(client, { memoryItemId } = {}) {
       FOR UPDATE`,
     [memoryTypes, memoryItemId],
   );
-  let sessionsUpdated = 0;
+  const runUpdates = [];
   for (const row of runRows.rows) {
     const result = scrubSessionTasks(row.data, (task) => scrubMemoryItemRecord(task, memoryItemId));
     if (!result.changed) continue;
-    await client.query(
-      `UPDATE post_runs SET data = $2::jsonb, updated_at = NOW() WHERE id = $1`,
-      [row.id, toPgJson(result.session)],
-    );
-    sessionsUpdated += 1;
+    runUpdates.push({ id: row.id, data: result.session });
   }
+  const sessionsUpdated = await batchUpdateJsonbData(client, 'post_runs', runUpdates);
 
   const attemptRows = await client.query(
     `SELECT id, data
@@ -471,16 +504,13 @@ async function scrubMemoryItemContentWithClient(client, { memoryItemId } = {}) {
       FOR UPDATE`,
     [memoryTypes, memoryItemId],
   );
-  let attemptsUpdated = 0;
+  const attemptUpdates = [];
   for (const row of attemptRows.rows) {
     const result = scrubMemoryItemRecord(row.data, memoryItemId);
     if (!result.changed) continue;
-    await client.query(
-      `UPDATE post_attempts SET data = $2::jsonb, updated_at = NOW() WHERE id = $1`,
-      [row.id, toPgJson(result.record)],
-    );
-    attemptsUpdated += 1;
+    attemptUpdates.push({ id: row.id, data: result.record });
   }
+  const attemptsUpdated = await batchUpdateJsonbData(client, 'post_attempts', attemptUpdates);
 
   return { sessionsUpdated, attemptsUpdated };
 }
