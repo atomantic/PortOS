@@ -1,5 +1,6 @@
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockNoPeers, mockNoPeerSync, mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
 
@@ -16,7 +17,7 @@ vi.mock('./statsOutro.js', () => ({ renderStatsOutroClip: vi.fn(async ({ project
 const { PATHS } = await import('../../lib/fileUtils.js');
 const { findFfmpeg } = await import('../../lib/ffmpeg.js');
 const ffmpeg = await findFfmpeg();
-const { filmScript } = await import('../../lib/film/filmScript.js');
+const { filmDefaultTake, filmScript } = await import('../../lib/film/filmScript.js');
 const { readHistorySnapshot, saveHistory } = await import('../videoGen/history.js');
 const { renderStatsOutroClip } = await import('./statsOutro.js');
 const { emitRecordUpdated, autoSubscribeRecordToAllPeers } = await import('../sharing/recordEvents.js');
@@ -24,6 +25,7 @@ const { getWorkWithBody, updateWork, deleteWork, saveDraftBody, countWorks } = a
 const { readDraftFile } = await import('../writersRoom/workManifest.js');
 const { filmChapterCutPlan } = await import('../writersRoom/filmChapterCut.js');
 const { createFilmCopy, previewFilmCopy } = await import('./filmCopy.js');
+const { imageTreatmentDefaults } = await import('../../lib/musicVideo/musicVideoImageTreatments.js');
 const file = join(PATHS.data, 'music-video-projects.json');
 const records = [
   { id: 'upload-1234aaaa', filename: 'lead.mp4', durationSec: 2 },
@@ -133,6 +135,40 @@ describe('Music Video Film publication', () => {
     expect(manifest.drafts[1].finishing.shots.train).toMatchObject({ endFrame: 'copy-end.png', frameReferences: [
       { filename: 'copy-set.png', name: 'Station', role: 'set' }, { filename: 'copy-hero.png', name: 'Hero', role: 'character' }] });
     expect(manifest.drafts[1].finishing.shots.train.clipReferences).toBeUndefined();
+  });
+
+  it('saves a centred crop on a clip of another shape, as Music Video zoomed it', async () => {
+    await saveHistory(records.map((entry, i) => ({ ...entry, width: i === 1 ? 768 : 1280, height: i === 1 ? 512 : 720 })));
+    const info = await previewFilmCopy(project.id);
+    const copy = await createFilmCopy(project.id, info.revision);
+    const { manifest } = await getWorkWithBody(copy.filmId);
+    const { shots } = manifest.drafts[1].finishing;
+    expect(shots.train.framing).toEqual({ fit: 'crop', x: 50, y: 50 });
+    expect(shots.arrive?.framing).toBeUndefined();
+  });
+
+  it('files a date-stamped still as the selected take, keeping the plain still', async () => {
+    await mkdir(PATHS.images, { recursive: true });
+    const plain = await sharp({ create: { width: 320, height: 180, channels: 3, background: '#223344' } }).png().toBuffer();
+    const photos = ['copy-photo.png', 'copy-last.png'];
+    for (const name of photos) await writeFile(join(PATHS.images, name), plain);
+    project.composition = { mode: 'composed' };
+    project.assetMarks = { 'image:copy-photo.png': 'good' };
+    Object.assign(project.scenes[1], { visualLayer: 'still', referenceImageId: photos[0], endImageId: photos[1], videoHistoryId: undefined,
+      imageTreatments: photos.map(name => ({ ...imageTreatmentDefaults('quartz', name), date: '1985-06-01' })) });
+    await save(project);
+    const info = await previewFilmCopy(project.id);
+    const copy = await createFilmCopy(project.id, info.revision);
+    const { manifest, body } = await getWorkWithBody(copy.filmId);
+    const shot = filmScript(body).scenes[1];
+    const [stamped, kept, stampedEnd] = shot.takes.map(take => take.filename);
+    expect(manifest.drafts[1].finishing.shots.train.endFrame).toBe(stampedEnd);
+    expect(manifest.filmIngredientRatings).toMatchObject({ [stamped]: 'good', [kept]: 'good' });
+    expect(JSON.stringify(manifest) + body).not.toContain('mv-stamp');
+    expect(kept).toBe('copy-photo.png');
+    expect(filmDefaultTake(shot).filename).toBe(stamped);
+    expect(await readFile(join(PATHS.images, stamped))).not.toEqual(plain);
+    expect(await readFile(join(PATHS.images, kept))).toEqual(plain);
   });
 
   it('blocks changed media, incomplete sources and stale revisions without creating a work', async () => {

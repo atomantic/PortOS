@@ -728,8 +728,8 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
   // Overlay lane. Each overlay input is looped for the WHOLE timeline rather
   // than just its own window: overlay() blocks waiting on a secondary frame
   // when the secondary stream starts late, so we keep it always-available and
-  // gate visibility with enable=between(). The alpha fades therefore run on
-  // the shared timeline clock, not an overlay-local one.
+  // gate visibility with enable=between() on the output frame number. The alpha
+  // fades therefore run on the shared timeline clock, not an overlay-local one.
   let overlayIn = '[cv]';
   overlays.forEach((ov, j) => {
     const oIdx = inputIdx++;
@@ -754,8 +754,11 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
     }
     filters.push(`[${oIdx}:v]${chain.join(',')}[ov${j}]`);
     const out = j === overlays.length - 1 ? videoOut : `[ovc${j}]`;
+    // Chosen by frame number: `between` includes its end, and a rounded time can miss the first frame.
+    const first = Math.round(ov.startSec * fps);
+    const last = Math.max(first, Math.round(end * fps) - 1);
     filters.push(
-      `${overlayIn}[ov${j}]overlay=x=${x}:y=${y}:eof_action=pass:enable='between(t,${fmt(ov.startSec)},${fmt(end)})'${out}`
+      `${overlayIn}[ov${j}]overlay=x=${x}:y=${y}:eof_action=pass:enable='between(n,${first},${last})'${out}`
     );
     overlayIn = out;
   });
@@ -1021,11 +1024,14 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false, 
             if (managed) {
               const { probeVideoStreamInfo } = await import('../../lib/ffmpeg.js');
               const video = await probeVideoStreamInfo(outputPath);
+              // A film edit made during the encode cannot reach the resolved timeline, so only the
+              // output and its source files are checked here. Currency decides retirement below.
               if (video.width !== canonW || video.height !== canonH || !video.frameCount
                 || Math.abs(video.frameCount - frameBounds.at(-1)) > 1 || !video.fps || Math.abs(video.fps - fps) > 0.01
                 || !await hasAudioStream(outputPath)
-                || !await isStillCurrent(project, inputStamp, timeline)) {
-                throw new Error('The Film changed or its output could not be verified. The previous MP4 is still available.');
+                || inputStamp !== await filmInputStamp(timeline)) {
+                const earlier = latestTimelineRenders(await loadHistory()).has(projectId);
+                throw new Error(`The new MP4 could not be verified.${earlier ? ' The previous MP4 is still available.' : ''}`);
               }
             }
             const thumb = await generateThumbnail(outputPath, jobId, { atSec: posterSec });
@@ -1064,7 +1070,11 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false, 
           onWait: () => console.log(`⏸️ Timeline render [${jobId.slice(0, 8)}] waiting for the backup to finish before saving`),
         });
         if (managed) await queueProjectWrite(async () => {
-          if (!await isStillCurrent(project, inputStamp, timeline)) return;
+          // An MP4 of an earlier edit never moves another export to Trash.
+          if (!await isStillCurrent(project, inputStamp, timeline)) {
+            notes.push('The film changed while this rendered. This MP4 shows the earlier edit.');
+            return;
+          }
           const { retireRenders } = await import('./renderStorage.js');
           await retireRenders(await getProject(project.id), { replacementId: jobId });
         }).catch(error => {

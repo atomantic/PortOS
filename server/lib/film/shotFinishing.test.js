@@ -1,9 +1,17 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cleanShotFinishing, pruneShotFinishing, staleShotFinishingIds } from './shotFinishing.js';
-import { FILM_SHOT_PROMPT_MAX, shotFinishingSchema } from './shotEffectsValidation.js';
-import { splitShotEffects } from './shotText.js';
+import { FILM_SHOT_PROMPT_MAX, shotFinishingFields, shotFinishingSchema } from './shotEffectsValidation.js';
+import { SHOT_TEXT_LIMITS, splitShotEffects } from './shotText.js';
 import { TUNING_RANGES } from '../musicVideo/signalTuning.js';
-import { writersRoomFinishingSchema } from '../writersRoomValidation.js';
+import { BEAT_TOGGLE_OVERLAP } from '../musicVideo/musicVideoCutEffects.js';
+import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
+import {
+  MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_GLITCH_REPEAT_SEC, MUSIC_VIDEO_SHOT_GLITCH_LIMIT,
+} from '../musicVideo/musicVideoTransitions.js';
+import { MUSIC_VIDEO_WIPE_SEC } from '../musicVideo/musicVideoWipes.js';
+import { MAX_VOLUME } from '../video/videoTimelineConstraints.js';
+import { writersRoomFinishingPatchSchema, writersRoomFinishingSchema, writersRoomSnapshotSchema } from '../writersRoomValidation.js';
 
 describe('Film shot prompt in finishing', () => {
   it('keeps a shot prompt and drops a blank or cleared one', () => {
@@ -117,5 +125,46 @@ describe('Speed and Reverse', () => {
     expect(shotFinishingSchema.safeParse({ speedFps: -12, reverse: true }).success).toBe(true);
     expect(shotFinishingSchema.safeParse({ speedFps: 100 }).success).toBe(false);
     expect(shotFinishingSchema.safeParse({ speedFps: 1.5 }).success).toBe(false);
+  });
+});
+
+// The agent editing guide (#28331) must keep up with the finishing fields it documents.
+describe('Film editing guide for agents', () => {
+  const doc = readFileSync(new URL('../../../.agents/skills/portos-film/editing.md', import.meta.url), 'utf8');
+  const rows = doc.split('\n').filter((line) => line.startsWith('| '));
+  const rowFor = (field) => rows.find((line) => line.split('|')[2]?.trim() === `\`${field}\``);
+  // Inputs to the next render. Every other finishing field changes the cut and needs a row.
+  const RENDER_INPUTS = new Set(['screenTravel', 'prompt', 'motionMode', 'motionPrompt', 'frameReferences',
+    'clipReferences', 'endFrame', 'endFramePrompt', 'startFrameLayout', 'camera', 'keptStart']);
+
+  it('has a row for every finishing field that changes picture or sound', () => {
+    const fields = Object.keys({ ...shotFinishingFields, ...shotFinishingSchema.shape });
+    expect(fields.filter((field) => !RENDER_INPUTS.has(field) && !rowFor(field))).toEqual([]);
+  });
+
+  it('states the ranges the schema enforces', () => {
+    const ranges = {
+      speedFps: [CLIP_SPEED_FPS_RANGE.min, CLIP_SPEED_FPS_RANGE.max],
+      clipVolume: [0, MAX_VOLUME],
+      wipeIn: [MUSIC_VIDEO_WIPE_SEC.min, MUSIC_VIDEO_WIPE_SEC.max],
+      wipeOut: [MUSIC_VIDEO_WIPE_SEC.min, MUSIC_VIDEO_WIPE_SEC.max],
+      cutEffect: [BEAT_TOGGLE_OVERLAP.min, BEAT_TOGGLE_OVERLAP.max],
+      glitches: [MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_GLITCH_REPEAT_SEC.min, MUSIC_VIDEO_GLITCH_REPEAT_SEC.max],
+      textEffect: [SHOT_TEXT_LIMITS.textMax, SHOT_TEXT_LIMITS.sizeMin, SHOT_TEXT_LIMITS.sizeMax],
+    };
+    for (const [field, numbers] of Object.entries(ranges)) {
+      for (const number of numbers) expect(rowFor(field), field).toMatch(new RegExp(`(?<![\\d.])${number}(?!\\.?\\d)`));
+    }
+  });
+
+  it('gives example values and bodies that pass the route schemas', () => {
+    const examples = rows.map((line) => line.split('|').map((cell) => cell.trim().replace(/^`|`$/g, '')))
+      .filter((cells) => cells[2] in shotFinishingSchema.shape);
+    for (const [, , field, example] of examples) {
+      expect(shotFinishingSchema.safeParse({ [field]: JSON.parse(example) }).error?.issues, field).toBeUndefined();
+    }
+    const [version, finishing] = [...doc.matchAll(/```json\n([\s\S]*?)```/g)].map(([, body]) => JSON.parse(body));
+    expect(writersRoomSnapshotSchema.safeParse(version).success).toBe(true);
+    expect(writersRoomFinishingPatchSchema.safeParse(finishing).success).toBe(true);
   });
 });

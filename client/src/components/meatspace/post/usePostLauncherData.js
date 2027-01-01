@@ -28,7 +28,7 @@ export default function usePostLauncherData(config, timezone) {
   // through the shared hook that owns the unwrap instead of a fourth copy of it.
   // `allowDefault` keeps it from auto-selecting a provider; this is a read-only
   // "is anything configured" signal, not a picker.
-  const { providers, loading: providersLoading } = useProviderModels({
+  const { providers, loading: providersLoading, error: providersError } = useProviderModels({
     filter: enabledApiProviderFilter,
     allowDefault: true,
     silent: true,
@@ -190,7 +190,7 @@ export default function usePostLauncherData(config, timezone) {
   }, [config?.goals?.dailyMinutes, timezone]);
 
   return {
-    quickDurationMin, setQuickDurationMin, providers, providersLoading, reviewReps, reviewRepsError, loadReviewReps,
+    quickDurationMin, setQuickDurationMin, providers, providersLoading, providersError, reviewReps, reviewRepsError, loadReviewReps,
     recommendations, recommendationsLoaded, loadRecommendations, benchmarkStatus, recentPractice, morseWpm, todayMinutesTotal,
     memoryItemsState, learnDecksState, learnDueCount: learnDecksState.dueCount, learnNewAvailableToday: learnDecksState.newAvailableToday, cognitiveProgress,
     // Everything a one-tap start chooses from has answered, even if with an error.

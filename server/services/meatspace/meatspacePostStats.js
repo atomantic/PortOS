@@ -4,6 +4,7 @@
  * Reads session history and derives the same skill evidence as the progression ladders.
  */
 import { getPostSessions } from './postSessionHistory.js';
+import { isBenchmarkSession } from './postBenchmark.js';
 import {
   deriveTaskAccuracy,
   deriveTaskCompletion,
@@ -52,17 +53,18 @@ export async function getPostStats(days = 30, history) {
   }
 
   const evidence = summarizeSkillEvidence(recent, recentTraining);
-  if (recent.length === 0) {
-    return { days, sessionCount: 0, overall: null, byModule: {}, byDrill: {}, byDrillCount: {}, byDrillAccuracy: {}, byDrillCompletion: {}, ...evidence, ...streaks };
+  const trainingSessions = recent.filter((session) => !isBenchmarkSession(session));
+  if (trainingSessions.length === 0) {
+    return { days, sessionCount: recent.length, overall: null, byModule: {}, byDrill: {}, byDrillCount: {}, byDrillAccuracy: {}, byDrillCompletion: {}, ...evidence, ...streaks };
   }
 
-  const scores = recent.map((session) => session.score);
+  const scores = trainingSessions.map((session) => session.score);
   const overall = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
   const byModule = {};
   const byDrill = {};
   const byDrillAccuracyList = {};
   const byDrillCompletionList = {};
-  for (const session of recent) {
+  for (const session of trainingSessions) {
     for (const task of session.tasks) {
       if (!byModule[task.module]) byModule[task.module] = [];
       byModule[task.module].push(task.score);

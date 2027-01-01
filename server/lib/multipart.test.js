@@ -99,6 +99,15 @@ describe('multipart parser', () => {
     expect(req.file.mimetype).toBe('image/png');
   });
 
+  it('refuses an over-limit file with the cap in megabytes', async () => {
+    const req = makeMultipartReq([
+      { name: 'sourceImage', filename: 'a.png', body: Buffer.alloc(1024 * 1024 + 1) },
+    ]);
+    await expect(runMiddleware(req)).rejects.toMatchObject({
+      status: 413, code: 'PAYLOAD_TOO_LARGE', message: 'File too large (max 1 MB)',
+    });
+  });
+
   it.skipIf(process.platform === 'win32')('creates owner-only temporary uploads on disk', async () => {
     const realFs = await vi.importActual('node:fs');
     vi.mocked(createWriteStream).mockImplementationOnce(realFs.createWriteStream);

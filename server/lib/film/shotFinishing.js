@@ -1,7 +1,7 @@
 // The one cleaner for a Film shot's finishing entry, shared by the Writers Room save and the client editor so the field list lives once.
 
 import { normalizeShotText } from './shotText.js';
-import { normalizeFilmLook } from './filmLook.js';
+import { filmLookFromInput } from './filmLook.js';
 import { isTimelineCrop, MAX_VOLUME } from '../video/videoTimelineConstraints.js';
 import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
 import { cleanShotCamera } from './camera/filmCameraSetups.js';
@@ -14,7 +14,7 @@ export function cleanShotFinishing(entry) {
   const cleaned = {};
   // Explicit Clean (`filmLookPreset('none')`) is kept so a shot can opt out of the film's look.
   if (entry.filmLook != null) {
-    const normalized = normalizeFilmLook(entry.filmLook);
+    const normalized = filmLookFromInput(entry.filmLook);
     if (normalized) cleaned.filmLook = normalized;
   }
   const textEffect = normalizeShotText(entry.textEffect);
@@ -68,4 +68,18 @@ export function pruneShotFinishing(shots, liveIds) {
   if (stale.length === 0) return shots;
   const gone = new Set(stale);
   return Object.fromEntries(Object.entries(shots).filter(([id]) => !gone.has(id)));
+}
+
+/**
+ * `shots` with one shot's partial settings merged in. Each field replaces the saved one and an empty value clears it.
+ * `textFields` changes only those fields of the shot's text, so a title design that lands while words are typed is kept.
+ */
+export function applyShotPatch(shots, sceneId, { textFields, ...patch }) {
+  const entry = { ...shots[sceneId], ...patch };
+  if (textFields) entry.textEffect = { ...entry.textEffect, ...textFields };
+  const cleaned = cleanShotFinishing(entry);
+  const next = { ...shots };
+  if (cleaned) next[sceneId] = cleaned;
+  else delete next[sceneId];
+  return next;
 }

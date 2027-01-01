@@ -55,7 +55,7 @@ Grain, diffusion and halation only go in `filmLook.changes`. Capture guidance th
 
 Apply only the `filmLook.changes` the operator checked. Set those control ids to their `after` values on the base look the plan started from. Keep every other control as it is.
 
-**Film.** Run `GET /api/writers-room/works/:id`. On the active draft's `finishing`, keep `revision`, `filmLook`, `frame`, `shots` and `cameras`. Then run `PUT /api/writers-room/works/:id/versions/:draftId/finishing` with all of them sent back, `baseRevision` set to that revision, and only `filmLook` changed (or only `shots[sceneId].filmLook` for a shot scope). The PUT replaces the whole slot, so leaving out `shots` or `cameras` erases them. A stale `baseRevision` answers 409: re-read, re-preview and apply again.
+**Film.** Run `GET /api/writers-room/works/:id` and read the active draft's `finishing.revision` (`null` without one). Then run `PATCH /api/writers-room/works/:id/versions/:draftId/finishing` with `{"baseRevision","filmLook"}`, or `{"baseRevision","shots":{"<sceneId>":{"filmLook"}}}` for a shot scope. It keeps everything you leave out; `filmLook` is replaced as a whole. A stale `baseRevision` answers 409: re-read, re-preview and apply again.
 
 **Music Video.** Read `GET /api/music-video/:id` and note `updatedAt`. For the whole video, run `PATCH /api/music-video/:id` with `{"filmLook":{...}}`. For one shot, run `PATCH /api/music-video/:id/scenes/:sceneId` with `{"filmLook":{...}}`. If `updatedAt` changed since the preview, re-preview before you save.
 

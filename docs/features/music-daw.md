@@ -252,7 +252,8 @@ The **Mixer** panel below the timeline holds the master strip, mix buses and ret
   session tempo. Ping-pong alternates the channels on successive echoes.
 - **Duck under** in the lane inspector ducks a lane under another lane (for
   example a pad under the vocal), by the chosen amount.
-- **Output track:** the track the session was opened from or last bounced to.
+- **Output track:** the track the session was opened from or last bounced to
+  (a loop-range bounce does not move it).
   **Listen & compare** loads its takes, or a local reference, into two slots.
   It shows their loudness, true peak and differences, and switches between
   them at matched loudness from the playhead.
@@ -268,6 +269,11 @@ The **Mixer** panel below the timeline holds the master strip, mix buses and ret
 - Choose WAV (24-bit), FLAC or MP3 (320k).
 - Save the mix as a take on a new or existing track, or keep it as a library
   file only. Each file has a download link.
+- A whole-arrangement bounce starts on the project's song, so it becomes the
+  take the song plays and older takes stay. A loop-range bounce starts on a new
+  track and does not change the project's song. A new track copies the song's
+  artist, lyrics, prompt and concept, but does not join its album.
+- The result offers **Create Music Video** for the track it saved to.
 
 Progress streams from the media queue. **Cancel bounce** stops a queued or
 running bounce.

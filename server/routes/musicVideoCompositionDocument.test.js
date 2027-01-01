@@ -15,6 +15,7 @@ import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { request } from '../lib/testHelper.js';
+import { filmLookPreset } from '../lib/film/filmLook.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { createZip } from '../lib/zipWriter.js';
 import { readZipArchive } from '../lib/zipArchive.js';
@@ -645,7 +646,7 @@ describe('music-video composition documents', () => {
   it('persists a normalized film look through the project route, refuses an unknown control, and clears it with null', async () => {
     const saved = await request(app).patch(`/api/music-video/${project.id}`).send({ filmLook: { preset: 'polaroid', grain: 0.5, exposure: 0.123 } });
     expect(saved.status).toBe(200);
-    expect(saved.body.filmLook).toMatchObject({ version: 1, preset: 'polaroid', grain: 0.5, exposure: 0.12, defocus: expect.any(Number) });
+    expect(saved.body.filmLook).toEqual({ ...filmLookPreset('polaroid'), grain: 0.5, exposure: 0.12 });
     expect((await request(app).patch(`/api/music-video/${project.id}`).send({ filmLook: { exposure: 3 } })).status).toBe(400);
     expect((await projects.getProject(project.id)).filmLook).toEqual(saved.body.filmLook);
     expect((await request(app).patch(`/api/music-video/${project.id}`).send({ filmLook: { grain: 0.5, sharpen: 1 } })).status).toBe(400);

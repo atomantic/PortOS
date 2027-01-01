@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { atomicWrite, PATHS, readJSONFile } from '../../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
+import { canonicalStringify } from '../../../lib/objects.js';
 import {
   buildShotTestSpec, currentShotTestResult, evaluateShotTest, planShotTestRoute, shotTestBasis, shotTestEvidenceFor, staleShotTests, suggestShotTest,
 } from '../../../lib/shotTest/shotTest.js';
@@ -212,11 +213,14 @@ export async function recordMusicVideoShotTest(projectId, testId, input) {
 /** This project's tests, each marked current or stale against the scene's present inputs, with the shots a stale one affects. */
 export async function listMusicVideoShotTests(projectId) {
   const [tests, project] = await Promise.all([readTests(projectId), requireProject(projectId)]);
-  const basisByShot = {};
-  for (const test of tests) {
+  // Each test is judged against its own request: a still and a clip of one shot never share a fingerprint.
+  const bases = new Map();
+  const stale = tests.flatMap((test) => {
     const scene = project.scenes?.find((item) => item.sceneId === test.sceneId);
-    if (scene) basisByShot[test.sceneId] = basisFor(project, scene, tests.findLast((item) => item.sceneId === test.sceneId).request);
-  }
-  const stale = staleShotTests(tests, basisByShot).map(({ testId, shotId }) => ({ testId, sceneId: shotId }));
+    if (!scene) return [];
+    const key = canonicalStringify([test.sceneId, test.request]);
+    if (!bases.has(key)) bases.set(key, basisFor(project, scene, test.request));
+    return staleShotTests([test], { [test.sceneId]: bases.get(key) });
+  }).map(({ testId, shotId }) => ({ testId, sceneId: shotId }));
   return { tests: tests.map((test) => ({ ...test, current: !stale.some((item) => item.testId === test.id), pilot: pilotRecordFor(project, test.sceneId) })), stale };
 }

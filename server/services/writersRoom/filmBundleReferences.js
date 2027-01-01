@@ -1,5 +1,6 @@
 /** References used by both Film export and import validation. */
 import { ServerError } from '../../lib/errorHandler.js';
+import { safeJSONParse } from '../../lib/jsonIo.js';
 
 export const filmBundleMediaAreas = Object.freeze({ portrait: 'images', reference: 'images', video: 'videos', audio: 'audio', model: 'models' });
 
@@ -50,14 +51,22 @@ export function filmFinishingPictures(finishing) {
   ]);
 }
 
-/** `finishing` with each named picture renamed by `rename`; everything else is unchanged. */
-export function renameFilmFinishingPictures(finishing, rename) {
+// A kept start is the start-check signature (`filmStartSignature`), whose first two values name the clip and still.
+function renameKeptStart(keptStart, rename) {
+  const values = safeJSONParse(keptStart, null);
+  if (!Array.isArray(values) || values.length < 2) return keptStart;
+  return JSON.stringify(values.map((value, index) => (index < 2 && typeof value === 'string' ? rename(value) : value)));
+}
+
+/** `finishing` with each named picture renamed by `rename`, and kept starts by `renameTake`; everything else is unchanged. */
+export function renameFilmFinishingPictures(finishing, rename, renameTake = rename) {
   if (!finishing?.shots) return finishing;
   const list = references => references.map(reference => ({ ...reference, filename: rename(reference.filename) }));
   return { ...finishing, shots: Object.fromEntries(Object.entries(finishing.shots).map(([id, shot]) => [id, { ...shot,
     ...(shot.frameReferences ? { frameReferences: list(shot.frameReferences) } : {}),
     ...(shot.clipReferences ? { clipReferences: list(shot.clipReferences) } : {}),
     ...(shot.endFrame ? { endFrame: rename(shot.endFrame) } : {}),
+    ...(shot.keptStart ? { keptStart: renameKeptStart(shot.keptStart, renameTake) } : {}),
   }])) };
 }
 

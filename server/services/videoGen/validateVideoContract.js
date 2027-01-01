@@ -188,7 +188,8 @@ function validateModeAndFrameCount(model, params, mode) {
 function validateLocalVideoContract(model, params, mode) {
   const modelId = model?.id;
   validateVideoBatch(params, model);
-  if (model && !isHardwareCompatible(model.hardwareCompatibility)) {
+  // A hosted submit passes through here with the default local model, which it never runs.
+  if (model && !CLOUD_VIDEO_GEN_MODES.includes(params.backend) && !isHardwareCompatible(model.hardwareCompatibility)) {
     throw new ServerError(
       hardwareUnavailableReason(`Video model "${modelId}"`, model.hardwareCompatibility),
       { status: 400, code: 'MODEL_HARDWARE_UNAVAILABLE' },

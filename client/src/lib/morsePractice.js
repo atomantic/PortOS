@@ -9,6 +9,10 @@
 const MORSE_SAMPLER_VERSION = 'adaptive-v1';
 export const MORSE_MATERIAL_MODES = ['groups', 'words', 'callsigns', 'qso'];
 
+export function formatMorseMaterialLabel(mode) {
+  return mode === 'qso' ? 'QSO phrases' : mode;
+}
+
 const EXPLORATION_WEIGHT = 1;
 const MIN_CHARACTER_SAMPLES = 4;
 export const MIN_ADVANCE_EFFECTIVE_WPM = 10;
@@ -52,6 +56,64 @@ function availableMaterials(mode, pool) {
   return (MATERIAL[mode] || []).filter((text) => [...text].every((char) => char === ' ' || allowed.has(char)));
 }
 
+function itemUnlockLevel(text, indexByChar) {
+  let required = 1;
+  for (const char of text) {
+    if (char === ' ') continue;
+    const position = indexByChar.get(char);
+    if (!position) return Infinity;
+    if (position > required) required = position;
+  }
+  return required;
+}
+
+export function getMorseMaterialAvailability({ kochOrder = [], kochLevel = 0 } = {}) {
+  const order = normalizedPool(kochOrder);
+  const clampedLevel = Math.max(0, Math.min(Math.floor(Number(kochLevel) || 0), order.length));
+  const pool = order.slice(0, clampedLevel);
+  const indexByChar = new Map(order.map((char, index) => [char, index + 1]));
+
+  return Object.fromEntries(
+    MORSE_MATERIAL_MODES.map((mode) => {
+      if (mode === 'groups') {
+        return [
+          mode,
+          {
+            mode,
+            unlocked: pool.length > 0,
+            availableCount: pool.length,
+            totalCount: order.length,
+            unlockLevel: order.length > 0 ? 1 : null,
+          },
+        ];
+      }
+      const items = MATERIAL[mode] || [];
+      const available = availableMaterials(mode, pool);
+      const minUnlock = items.reduce((min, text) => Math.min(min, itemUnlockLevel(text, indexByChar)), Infinity);
+      return [
+        mode,
+        {
+          mode,
+          unlocked: available.length > 0,
+          availableCount: available.length,
+          totalCount: items.length,
+          unlockLevel: Number.isFinite(minUnlock) ? minUnlock : null,
+        },
+      ];
+    }),
+  );
+}
+
+export function getMorseMaterialFallbackNotice({ materialMode, availability } = {}) {
+  const entry = availability?.[materialMode];
+  if (!entry || entry.unlocked || materialMode === 'groups') return null;
+  const label = formatMorseMaterialLabel(materialMode);
+  if (entry.unlockLevel != null) {
+    return `${label} unlocks at Koch level ${entry.unlockLevel} — using groups until then.`;
+  }
+  return `${label} has no unlocked items for the current Koch pool — using groups instead.`;
+}
+
 function weightedPick(items, random) {
   const total = items.reduce((sum, item) => sum + item.weight, 0);
   let cursor = random() * total;
@@ -87,10 +149,22 @@ function characterWeights(pool, progress, recentChars) {
 
 export function selectMorsePrompt({ seed, pool, progress, materialMode = 'groups', adaptive = true, groupLength = 1, recentChars = [] } = {}) {
   const unlocked = normalizedPool(pool);
-  if (unlocked.length === 0) return { text: '', samplerVersion: MORSE_SAMPLER_VERSION, materialMode: 'groups', targetedChars: [], reason: 'No unlocked characters.' };
+  const mode = MORSE_MATERIAL_MODES.includes(materialMode) ? materialMode : 'groups';
+  if (unlocked.length === 0) {
+    const fallbackUsed = mode !== 'groups';
+    return {
+      text: '',
+      samplerVersion: MORSE_SAMPLER_VERSION,
+      materialMode: 'groups',
+      requestedMaterialMode: mode,
+      fallbackUsed,
+      fallbackReason: fallbackUsed ? `No ${formatMorseMaterialLabel(mode)} items are unlocked for the current Koch pool; using groups instead.` : null,
+      targetedChars: [],
+      reason: 'No unlocked characters.',
+    };
+  }
 
   const random = seededRandom(seed);
-  const mode = MORSE_MATERIAL_MODES.includes(materialMode) ? materialMode : 'groups';
   const weights = characterWeights(unlocked, adaptive ? progress : null, adaptive ? recentChars : []);
   const targeted = [...weights].sort((a, b) => b.weight - a.weight || a.char.localeCompare(b.char)).filter((entry) => entry.weight > EXPLORATION_WEIGHT);
   const material = mode === 'groups' ? [] : availableMaterials(mode, unlocked);
@@ -101,6 +175,9 @@ export function selectMorsePrompt({ seed, pool, progress, materialMode = 'groups
       text,
       samplerVersion: MORSE_SAMPLER_VERSION,
       materialMode: mode,
+      requestedMaterialMode: mode,
+      fallbackUsed: false,
+      fallbackReason: null,
       targetedChars: targetChars,
       reason: targetChars.length > 0 ? `Includes practice for ${targetChars.join(', ')}.` : 'Balanced transfer practice from your unlocked Koch pool.',
     };
@@ -111,10 +188,14 @@ export function selectMorsePrompt({ seed, pool, progress, materialMode = 'groups
   const picks = Array.from({ length }, () => weightedPick(adaptive ? weights : balancedWeights, random).char);
   const targetChars = [...new Set(picks.filter((char) => targeted.some((entry) => entry.char === char)))];
   const primaryPair = (progress?.confusionPairs || []).find((pair) => targetChars.includes(pair.sent) && targetChars.includes(pair.guessed));
+  const fallbackUsed = mode !== 'groups';
   return {
     text: picks.join(''),
     samplerVersion: MORSE_SAMPLER_VERSION,
     materialMode: 'groups',
+    requestedMaterialMode: mode,
+    fallbackUsed,
+    fallbackReason: fallbackUsed ? `No ${formatMorseMaterialLabel(mode)} items are unlocked for the current Koch pool; using groups instead.` : null,
     targetedChars: targetChars,
     reason: primaryPair ? `Targeting the ${primaryPair.sent} / ${primaryPair.guessed} confusion while keeping every unlocked character in rotation.` : targetChars.length > 0 ? `Targeting ${targetChars.join(', ')} while keeping every unlocked character in rotation.` : 'Balanced coverage across every unlocked character.',
   };

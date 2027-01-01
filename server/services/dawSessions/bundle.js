@@ -104,6 +104,25 @@ function validateTrack(raw) {
       || (track.audioFilename && !isDawAudioFilename(track.audioFilename))) throw bad('Invalid track record in bundle');
   return track;
 }
+/**
+ * A copy of the session without references to deleted tracks and takes, for export only.
+ * Those references are history; the audio files stay named by the clips and bounces.
+ */
+function withoutDeadReferences(session, byId) {
+  const prune = (item, trackKey, renderKey) => {
+    const { [trackKey]: trackId, [renderKey]: renderId, ...rest } = item;
+    const track = byId.get(trackId);
+    if (track) rest[trackKey] = trackId;
+    if (track?.renders.some(render => render.id === renderId)) rest[renderKey] = renderId;
+    return rest;
+  };
+  return {
+    ...session,
+    ...(session.trackId && !byId.has(session.trackId) ? { trackId: null } : {}),
+    lanes: session.lanes.map(lane => ({ ...lane, clips: lane.clips.map(clip => prune(clip, 'sourceTrackId', 'sourceRenderId')) })),
+    bounces: session.bounces.map(bounce => prune(bounce, 'trackId', 'renderId')),
+  };
+}
 function validateReferences(session, tracks, assets, albums = [], version = 3, artists = []) {
   const byId = new Map(tracks.map(track => [track.id, track]));
   const trackIds = trackIdsOf(session);
@@ -190,15 +209,16 @@ async function collectDawBundle(id, readMedia, maxMediaBytes, missingStatus) {
     id: _id, createdAt: _created, updatedAt: _updated, deleted: _deleted,
     bundleImport: _bundleImport, revision: _revision, lastExternalEdit: _lastExternalEdit, ...fields
   } = await getDawSession(id);
-  const session = validateRequest(dawSessionSchema, fields);
+  const stored = validateRequest(dawSessionSchema, fields);
   const tracks = [];
-  const trackIds = trackIdsOf(session);
-  if (trackIds.length > 129) throw bad('Bundle has too many referenced tracks', 413);
-  for (const trackId of trackIds) {
+  for (const trackId of trackIdsOf(stored)) {
     const track = await getTrack(trackId);
-    if (!track || track.deleted) throw bad('A referenced track is missing', 409);
+    if (!track || track.deleted) continue;
+    if (tracks.length >= 129) throw bad('Bundle has too many referenced tracks', 413);
     tracks.push(validateTrack(track));
   }
+  const session = withoutDeadReferences(stored, new Map(tracks.map(track => [track.id, track])));
+  const trackIds = trackIdsOf(session);
   const albums = [];
   for (const id of new Set(tracks.map(track => track.albumId).filter(Boolean))) {
     const album = await getAlbum(id);

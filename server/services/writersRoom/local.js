@@ -41,7 +41,7 @@ export { getWork, getWorkForEditor, getWorkWithBody, draftTextPending, ERR_DRAFT
 export { listFolders, createFolder, deleteFolder, restoreFolder } from './folders.js';
 export {
   ERR_DRAFT_CONFLICT, saveDraftBody, editActiveDraftBody, editDescendantDraftBody, announceFilmTakeSkipped, onceDraftTextArrives,
-  applyPulledDraftBody, snapshotDraft, setActiveDraft, saveDraftSoundtrack, saveDraftFinishing, saveDraftShotTakes, updateDraftShotFinishing, saveDraftPreviz,
+  applyPulledDraftBody, snapshotDraft, setActiveDraft, saveDraftSoundtrack, saveDraftFinishing, patchDraftFinishing, saveDraftShotTakes, updateDraftShotFinishing, saveDraftPreviz,
 } from './drafts.js';
 export {
   listExercises, createExercise, finishExercise, promoteExercise, discardExercise, EXERCISE_RESTORABLE, restoreExercise,

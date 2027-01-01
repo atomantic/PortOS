@@ -139,6 +139,44 @@ describe('IngredientPicker', () => {
     expect(screen.getByText('0 selected')).toBeTruthy();
   });
 
+  it('keeps picks from earlier searches, and a chip removes one and frees its slot', async () => {
+    const found = {
+      '': [sample[0]],
+      babbage: [sample[1]],
+      cora: [{ id: 'i-3', name: 'Cora', type: 'character', payload: {} }],
+    };
+    listCatalogIngredients.mockImplementation(({ q }) => Promise.resolve({ items: found[q || ''] }));
+    const onSelect = vi.fn();
+    renderPicker({ multi: true, maxSelected: 2, onSelect });
+    const search = (value) => fireEvent.change(screen.getByRole('searchbox', { name: 'Search ingredients' }), { target: { value } });
+
+    fireEvent.click(await screen.findByLabelText('Select Ada Lovelace'));
+    search('babbage');
+    fireEvent.click(await screen.findByLabelText('Select Babbage Hall'));
+    search('cora');
+    const cora = await screen.findByLabelText('Select Cora');
+    expect(cora).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Ada Lovelace' }));
+    expect(screen.getByText('1 selected of up to 2')).toBeTruthy();
+    expect(cora).toBeEnabled();
+
+    // Nothing in the current results is ticked; the earlier pick is still added.
+    fireEvent.click(screen.getByRole('button', { name: 'Add Selected' }));
+    expect(onSelect).toHaveBeenCalledWith([sample[1]]);
+  });
+
+  it('adds picks from both sides of a search', async () => {
+    listCatalogIngredients.mockImplementation(({ q }) => Promise.resolve({ items: [sample[q ? 1 : 0]] }));
+    const onSelect = vi.fn();
+    renderPicker({ multi: true, onSelect });
+    fireEvent.click(await screen.findByLabelText('Select Ada Lovelace'));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search ingredients' }), { target: { value: 'babbage' } });
+    fireEvent.click(await screen.findByLabelText('Select Babbage Hall'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Selected' }));
+    expect(onSelect).toHaveBeenCalledWith(sample);
+  });
+
   it('loads later pages and retains selected rows when a page fails and is retried', async () => {
     const first = Array.from({ length: 50 }, (_, i) => ({ id: `item-${i}`, name: `Item ${i}`, type: 'object', payload: {} }));
     listCatalogIngredients.mockImplementation(({ offset }) => {

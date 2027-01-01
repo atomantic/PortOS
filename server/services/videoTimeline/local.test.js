@@ -285,13 +285,22 @@ describe('buildFfmpegArgs — overlay lane', () => {
     expect(filter).toContain('concat=n=1:v=1:a=1[cv][outa]');
     // 0.25 × 800 = 200 wide, -2 keeps the derived height even.
     expect(filter).toContain('[1:v]scale=200:-2,fps=24,format=rgba[ov0]');
-    expect(filter).toContain("[cv][ov0]overlay=x=400:y=100:eof_action=pass:enable='between(t,1,3)'[outv]");
+    expect(filter).toContain("[cv][ov0]overlay=x=400:y=100:eof_action=pass:enable='between(n,24,71)'[outv]");
 
     // The overlay input is looped for the WHOLE timeline so overlay() never
     // stalls waiting on a late-starting secondary stream.
     const inputs = args.slice(0, args.indexOf('-filter_complex'));
     const loopIdx = inputs.lastIndexOf('-loop');
     expect(inputs.slice(loopIdx, loopIdx + 6)).toEqual(['-loop', '1', '-t', '4', '-i', '/data/images/logo.png']);
+  });
+
+  it('selects the window by frame number when its times do not round cleanly', () => {
+    const filter = filterOf(buildFfmpegArgs({
+      segments: [baseClip({ duration: 4, outSec: 4 })],
+      overlays: [overlay({ startSec: 26 / 24, durationSec: 1 })],
+      canonW: 800, canonH: 400, fps: 24,
+    }, '/out.mp4').args);
+    expect(filter).toContain("enable='between(n,26,49)'");
   });
 
   it('drives partial opacity and alpha fades on the shared timeline clock', () => {
@@ -478,7 +487,8 @@ describe('buildFfmpegArgs — an overlay clamped by the timeline end', () => {
     }), '/out.mp4').args);
 
     expect(filter).toContain('fade=t=out:st=4.5:d=0.5:alpha=1');
-    expect(filter).toContain("enable='between(t,4.5,5)'");
+    // Up to the cut's last frame (119 of 120).
+    expect(filter).toContain("enable='between(n,108,119)'");
   });
 
   it('leaves an overlay that fits on its authored ramp', () => {
