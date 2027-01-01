@@ -7,6 +7,8 @@ import { prepareMediaMix, setMediaLevel } from '../lib/mediaLevel.js';
 
 // A clip still without a picture after this long is not waited for any further.
 const MAX_PICTURE_WAIT_MS = 8000;
+// Sound this far from the clock is sought back to it.
+const DRIFT_TOLERANCE_SEC = 0.25;
 
 export function useTimelinePlayback({ playSegments, playTracks, clipVolume, total, metaFor, playheadRef, visible, onFrameRef, selectedOverlay = null }) {
   const [t, setT] = useState(0); // project-time in seconds (committed on boundaries, pause, seek, end, clamp)
@@ -33,12 +35,13 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
   const [soundBlocked, setSoundBlocked] = useState(false);
   // WebKit allows sound element by element, so the one a cut brings can be refused without a press.
   const playClip = useCallback((video) => {
+    // Set before the request: a cut unmutes the element it brings, and WebKit judges `play()` by the state it finds.
+    video.muted = liveRef.current.muted || silencedRef.current.has(video);
     video.play().catch((error) => {
       // A pause, or a cut that has moved on, ends a request without anything being wrong.
       if (error?.name === 'AbortError' || videoRef.current !== video) return;
       if (error?.name === 'NotAllowedError' && !silencedRef.current.has(video)) {
         silencedRef.current.add(video);
-        video.muted = true;
         setSoundBlocked(true);
         if (playingRef.current) playClip(video);
       } else {
@@ -174,8 +177,10 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
       let segInfo = findSegmentAt(segs, next);
       // A tick lands past a cut. The incoming clip starts on its first frame, which is where it waits.
       if (segInfo.index !== hereIndex && isClip(segs[segInfo.index])) {
-        // The time past the cut is kept for the next tick, or every cut would leave the sound further ahead.
-        lastTick = now - (next - segInfo.startAtProj) * 1000;
+        // The time past the cut is kept for the next tick, or every cut would leave the sound further ahead. After a
+        // long gap, as from a hidden tab, it is dropped: the incoming clip starts at the cut and nothing seeks it on.
+        const past = next - segInfo.startAtProj;
+        lastTick = past > DRIFT_TOLERANCE_SEC ? now : now - past * 1000;
         next = segInfo.startAtProj;
         segInfo = { ...segInfo, within: 0 };
       }
@@ -229,7 +234,7 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
           if (!el.paused) el.pause();
           continue;
         }
-        if (resync || Math.abs(el.currentTime - state.sourceTime) > 0.25) el.currentTime = state.sourceTime;
+        if (resync || Math.abs(el.currentTime - state.sourceTime) > DRIFT_TOLERANCE_SEC) el.currentTime = state.sourceTime;
         if (el.paused) el.play().catch(() => {});
       }
       if (!loading) resync = false;
@@ -331,7 +336,7 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
         continue;
       }
       // Re-seeking every tick causes audible stutter; only correct real drift.
-      if (Math.abs(el.currentTime - state.sourceTime) > 0.25) el.currentTime = state.sourceTime;
+      if (Math.abs(el.currentTime - state.sourceTime) > DRIFT_TOLERANCE_SEC) el.currentTime = state.sourceTime;
       if (playing && el.paused) el.play().catch(() => {});
       if (!playing && !el.paused) el.pause();
     }
@@ -365,6 +370,9 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
       setT(0);
     }
     if (bedRefs.current.size) prepareMediaMix();
+    // A press of Play is what the browser asks for before sound, so every clip gets to try again.
+    silencedRef.current = new WeakSet();
+    setSoundBlocked(false);
     setPlaying(true);
   }, [playing, total, playheadRef]);
   const toggleMuted = useCallback(() => setMuted((current) => !current), []);
