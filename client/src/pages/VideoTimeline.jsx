@@ -157,6 +157,7 @@ export default function VideoTimeline() {
                     {isConfirming(project.id) ? (
                       <ConfirmButtonPair
                         prompt="Delete project?"
+                        ariaLabel={`Delete project ${project.name}?`}
                         onConfirm={() => confirmDelete(() => handleDelete(project))}
                         onCancel={cancelDelete}
                         className="basis-full flex-wrap"
@@ -166,7 +167,7 @@ export default function VideoTimeline() {
                         type="button"
                         onClick={() => requestDelete(project.id)}
                         className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-error transition-colors"
-                        title="Delete project" aria-label="Delete project"
+                        title="Delete project" aria-label={`Delete project ${project.name}`}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>

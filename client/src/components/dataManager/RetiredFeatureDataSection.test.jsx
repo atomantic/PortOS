@@ -37,7 +37,7 @@ describe('RetiredFeatureDataSection', () => {
     const onRemoved = vi.fn();
     render(<RetiredFeatureDataSection onRemoved={onRemoved} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Beeper data' }));
     expect(removeRetiredFeatureData).not.toHaveBeenCalled();
     expect(screen.getByText(/Delete all retired Beeper data\?/)).toBeTruthy();
     fireEvent.click(screen.getByTitle('Confirm deleting Beeper data'));
@@ -51,10 +51,10 @@ describe('RetiredFeatureDataSection', () => {
     getRetiredFeatureData.mockResolvedValue({ features: [beeper] });
     render(<RetiredFeatureDataSection />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Beeper data' }));
     fireEvent.click(screen.getByTitle('Keep the data'));
     expect(removeRetiredFeatureData).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete Beeper data' })).toBeTruthy();
   });
 
   it('shows a Retry instead of silently hiding the section when the read fails', async () => {

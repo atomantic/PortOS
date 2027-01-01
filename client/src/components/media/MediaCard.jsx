@@ -189,7 +189,7 @@ function MediaCardTile({ item, isVideo, prompt, disabled, onClick, onPreview, pr
   );
 }
 
-function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleStar, starred, rating, hasNote, marksHidden, cornerControl }) {
+function MediaCardOverlays({ item, itemName, selectionLabel, selectionOrderId, onToggleStar, starred, rating, hasNote, marksHidden, cornerControl }) {
   return (
     <>
       {selectionLabel != null && (
@@ -205,8 +205,8 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
               type="button"
               onClick={() => onToggleStar(item)}
               className="pointer-events-auto min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full"
-              title={starred ? 'Unfavorite' : 'Favorite'}
-              aria-label={starred ? 'Unfavorite' : 'Favorite'}
+              title="Favorite"
+              aria-label={itemName('Favorite')}
               aria-pressed={starred}
             >
               {/* The hit target stays 44px; the disc is smaller so a favorite
@@ -378,6 +378,8 @@ function MediaCard({
   // A title names a video that has no prompt (upload/download); it is display-only.
   const prompt = mediaDisplayText(item);
   const isVideo = kind === 'video';
+  // Names each card's buttons, so two cards in a grid never read alike.
+  const itemName = (verb) => tileAriaLabel(verb, isVideo ? 'video' : 'image', prompt || item.filename);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [pickingVertical, setPickingVertical] = useState(false);
   const [activePicker, setActivePicker] = useState(null);
@@ -435,7 +437,7 @@ function MediaCard({
           pressed={onClick && selected !== undefined ? Boolean(selected) : undefined}
           selectionOrderId={onClick && selected && selectionLabel != null ? selectionOrderId : undefined}
         />
-        <MediaCardOverlays item={item} selectionLabel={selectionLabel} selectionOrderId={selectionOrderId} onToggleStar={onToggleStar} starred={starred} rating={rating} hasNote={hasNote} marksHidden={marksHidden} cornerControl={cornerControl} />
+        <MediaCardOverlays item={item} itemName={itemName} selectionLabel={selectionLabel} selectionOrderId={selectionOrderId} onToggleStar={onToggleStar} starred={starred} rating={rating} hasNote={hasNote} marksHidden={marksHidden} cornerControl={cornerControl} />
       </div>
       <div className="p-2 space-y-1.5">
         <p className="text-[11px] text-port-text line-clamp-2" title={prompt}>{prompt}</p>
@@ -475,11 +477,11 @@ function MediaCard({
           <div className="space-y-1.5">
             <div role="group" aria-label="Card actions" className="flex items-center gap-1.5 pt-1 border-t border-port-border/70">
               {cardActions.map(({ key, ...action }) => (
-                <PrimaryCardAction key={key} {...action} />
+                <PrimaryCardAction key={key} {...action} ariaLabel={itemName(action.label)} />
               ))}
               {menuItems.length > 0 && (
                 <OverflowMenu
-                  label="More actions"
+                  label={itemName('More actions for')}
                   items={menuItems}
                   triggerRef={overflowTriggerRef}
                   className={cardActions.length === 0 ? 'ml-auto' : 'shrink-0'}

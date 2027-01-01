@@ -8,7 +8,7 @@ import { normalizeImage, normalizeVideo } from './normalize';
 import { formatDateTime } from '../../lib/formatters.js';
 
 function openMoreMenu(scope = screen) {
-  fireEvent.click(scope.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(scope.getByRole('button', { name: /^More actions for (video|image)\b/ }));
 }
 
 const socketHandlers = new Map();
@@ -319,9 +319,9 @@ describe('MediaCard', () => {
     const cardButtons = within(container).getAllByRole('button');
     const actionButtons = cardButtons.filter((button) => button.getAttribute('aria-label') !== `Preview image: ${imageItem.prompt}`);
     expect(actionButtons).toHaveLength(3);
-    expect(screen.getByRole('button', { name: 'Favorite' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remix' })).toBeInTheDocument();
-    const overflowTrigger = screen.getByRole('button', { name: 'More actions' });
+    expect(screen.getByRole('button', { name: /^Favorite (video|image)\b/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Remix (video|image)\b/ })).toBeInTheDocument();
+    const overflowTrigger = screen.getByRole('button', { name: /^More actions for (video|image)\b/ });
     expect(overflowTrigger).toHaveAttribute('aria-haspopup', 'menu');
 
     // Secondary actions live in grouped sections inside the menu.
@@ -412,11 +412,11 @@ describe('MediaCard', () => {
     const actionButtons = within(container).getAllByRole('button')
       .filter((button) => button.getAttribute('aria-label') !== `Preview video: ${videoItem.prompt}`);
     expect(actionButtons).toHaveLength(3);
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Favorite' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Continue video\b/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Favorite (video|image)\b/ })).toBeInTheDocument();
 
     // Open via keyboard (ArrowDown) and verify every video menu action is present.
-    const trigger = screen.getByRole('button', { name: 'More actions' });
+    const trigger = screen.getByRole('button', { name: /^More actions for (video|image)\b/ });
     trigger.focus();
     await user.keyboard('{ArrowDown}');
     const menuItems = screen.getAllByRole('menuitem').map((el) => el.textContent.trim());
@@ -603,7 +603,21 @@ it.each([imageItem, { kind: 'video', id: 'clip-1', key: 'video:clip-1', filename
   fireEvent.click(screen.getByRole('menuitem', { name: 'Analyze prompt' }));
   expect(onAnalyzePrompt).toHaveBeenCalledExactlyOnceWith(item);
   rerender(<MediaCard item={item} onAnalyzePrompt={onAnalyzePrompt} canAnalyzePrompt={false} showCollectionMenu={false} showMoodBoardMenu={false} />);
-  const more = screen.queryByRole('button', { name: 'More actions' });
+  const more = screen.queryByRole('button', { name: /^More actions for (video|image)\b/ });
   if (more) fireEvent.click(more);
   expect(screen.queryByRole('menuitem', { name: 'Analyze prompt' })).not.toBeInTheDocument();
+});
+
+it('names each card\'s buttons after its own item, and Favorite the same in both states', () => {
+  const card = (prompt, starred) => (
+    <MediaCard item={{ key: prompt, kind: 'video', prompt, filename: `${prompt}.mp4`, previewUrl: '/example.jpg' }}
+      starred={starred} onToggleStar={vi.fn()} onContinue={vi.fn()} onDelete={vi.fn()} />
+  );
+  render(<>{card('first clip', true)}{card('second clip', false)}</>);
+  for (const verb of ['Favorite', 'Continue', 'More actions for']) {
+    expect(screen.getByRole('button', { name: `${verb} video: first clip` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `${verb} video: second clip` })).toBeInTheDocument();
+  }
+  expect(screen.getByRole('button', { name: 'Favorite video: first clip' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Favorite video: second clip' })).toHaveAttribute('aria-pressed', 'false');
 });

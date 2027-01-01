@@ -143,7 +143,7 @@ describe('ProviderHarnessesTab', () => {
     const enabled = { ...CATALOG, harnesses: CATALOG.harnesses.map((h) => (h.id === 'pi' ? { ...h, enabled: true } : h)) };
     renderTab();
     const pi = await screen.findByRole('article', { name: /^Pi/ });
-    const toggle = within(pi).getByRole('switch');
+    const toggle = within(pi).getByRole('switch', { name: 'Enable Pi' });
     expect(toggle).toHaveAttribute('aria-checked', 'false');
 
     api.getProviderCatalog.mockResolvedValue(enabled);
@@ -152,7 +152,7 @@ describe('ProviderHarnessesTab', () => {
     await waitFor(() => expect(api.setProviderHarnessEnabled).toHaveBeenCalledWith('pi', true, { silent: true }));
     // Second catalog fetch = the invalidation reached the shared hook.
     await waitFor(() => expect(api.getProviderCatalog).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(within(pi).getByRole('switch')).toHaveAttribute('aria-checked', 'true'));
+    await waitFor(() => expect(within(pi).getByRole('switch', { name: 'Enable Pi' })).toBeChecked());
     expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/Pi enabled/));
   });
 

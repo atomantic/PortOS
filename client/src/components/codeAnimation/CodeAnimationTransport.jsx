@@ -161,7 +161,7 @@ export default function CodeAnimationTransport({ preview, duration, fps = 24, au
         {audioUrl ? (
           <>
             <button type="button" onClick={() => updatePrefs({ muted: !prefs.muted })} className={buttonCls}
-              aria-label={prefs.muted ? 'Unmute' : 'Mute'} aria-pressed={prefs.muted}>
+              aria-label="Mute" aria-pressed={prefs.muted}>
               {prefs.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
             </button>
             <label htmlFor={`${ids}-volume`} className="sr-only">Volume</label>

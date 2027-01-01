@@ -32,6 +32,10 @@ const HISTORY_TABS = Object.freeze(buildPageNavTabs(getPageNavTabs('devtools-his
 const VALID_TAB_IDS = new Set(HISTORY_TABS.map((entry) => entry.id));
 const PAGE_SIZE = 100;
 
+// Ends both row buttons' names: target and full time, so repeats on one target differ.
+const entryContext = (entry) =>
+  `${entry.targetName ? ` for ${entry.targetName}` : ''} at ${formatDateTime(entry.timestamp)}`;
+
 export function HistoryPage() {
   const { tab: routeTab } = useParams();
   const { hash, state } = useLocation();
@@ -310,7 +314,7 @@ function ProcessHistory() {
                     className="absolute inset-0 z-0 h-full w-full rounded focus-visible:-outline-offset-2!"
                     onClick={() => toggleExpand(entry.id)}
                     aria-expanded={expandedId === entry.id}
-                    aria-label={`${expandedId === entry.id ? 'Collapse' : 'Expand'} ${entry.action} details${entry.targetName ? ` for ${entry.targetName}` : ''}`}
+                    aria-label={`${expandedId === entry.id ? 'Collapse' : 'Expand'} ${entry.action} details${entryContext(entry)}`}
                   />
                   <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
                     <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -346,7 +350,7 @@ function ProcessHistory() {
                         disabled={deletingIds.has(entry.id)}
                         className="relative z-10 min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-error transition-colors [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded disabled:opacity-50"
                         title="Delete entry"
-                        aria-label={`Delete ${entry.action} entry from ${formatTime(entry.timestamp)}`}
+                        aria-label={`Delete ${entry.action} entry${entryContext(entry)}`}
                       >
                         <Trash2 size={14} aria-hidden="true" />
                       </button>

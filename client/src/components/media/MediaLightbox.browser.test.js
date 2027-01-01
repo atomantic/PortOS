@@ -409,7 +409,7 @@ describe.skipIf(!chrome)('MediaLightbox native video keyboard controls', () => {
       }
       expect(await card.getByRole('button', { name: 'Remix' }).innerText()).toBe('Remix');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      const moreTrigger = card.getByRole('button', { name: 'More actions', exact: true });
+      const moreTrigger = card.getByRole('button', { name: /^More actions for (video|image)\b/ });
       for (const name of ['Add to collection', 'Pin to mood board']) {
         await moreTrigger.click();
         const menuItem = page.getByRole('menuitem', { name, exact: true });

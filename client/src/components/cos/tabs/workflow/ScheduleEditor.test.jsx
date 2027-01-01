@@ -66,7 +66,7 @@ describe('ScheduleEditor task schedule', () => {
 
     expect([...cadence.options].map(option => option.textContent)).toEqual(['On Demand (manual trigger only)', 'Scheduled']);
 
-    await act(async () => fireEvent.click(screen.getByRole('switch', { name: 'Enable perpetual drain' })));
+    await act(async () => fireEvent.click(screen.getByRole('switch', { name: 'Perpetual drain' })));
 
     expect(api.updateCosTaskInterval).toHaveBeenCalledTimes(1);
     expect(api.updateCosTaskInterval).toHaveBeenCalledWith('review', { perpetual: true }, { silent: true });
@@ -90,9 +90,9 @@ describe('ScheduleEditor task schedule', () => {
     api.updateCosTaskInterval.mockResolvedValue({ success: true, interval: { perpetual: true } });
     renderEditor();
 
-    await act(async () => fireEvent.click(screen.getByRole('switch', { name: 'Enable perpetual drain' })));
+    await act(async () => fireEvent.click(screen.getByRole('switch', { name: 'Perpetual drain' })));
 
-    expect(screen.getByRole('switch', { name: 'Disable perpetual drain' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Perpetual drain' })).toBeChecked();
   });
 
   it('clears a saved recheck schedule back to the default cadence', async () => {

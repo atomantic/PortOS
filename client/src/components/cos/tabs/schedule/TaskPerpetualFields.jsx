@@ -23,7 +23,7 @@ export default function TaskPerpetualFields({ config, edit, updating }) {
           enabled={!!config.perpetual}
           onChange={edit.handlePerpetualToggle}
           disabled={updating}
-          ariaLabel={config.perpetual ? 'Disable perpetual drain' : 'Enable perpetual drain'}
+          ariaLabel="Perpetual drain"
         />
       </div>
 

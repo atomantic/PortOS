@@ -197,9 +197,12 @@ describe('ProviderServicesTab', () => {
     api.updateProviderService.mockResolvedValue({ service: { ...nvidia, revision: 4, enabled: false, readiness: 'disabled' } });
     renderTab();
     const card = await screen.findByRole('article', { name: /NVIDIA NIM/ });
-    fireEvent.click(within(card).getByRole('switch'));
+    const toggle = within(card).getByRole('switch', { name: 'Enable NVIDIA NIM' });
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
     await waitFor(() => expect(api.updateProviderService).toHaveBeenCalledWith('nvidia-nim', { expectedRevision: 3, enabled: false }, { silent: true }));
     await waitFor(() => expect(card).toHaveTextContent('Switched off'));
+    expect(within(card).getByRole('switch', { name: 'Enable NVIDIA NIM' })).not.toBeChecked();
   });
 
   it('saves label, endpoint and a new key together, never echoing a stored key', async () => {
