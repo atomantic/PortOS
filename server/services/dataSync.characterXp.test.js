@@ -270,6 +270,16 @@ describe('dataSync character — typed identity across machines', () => {
     }
   });
 
+  it('keeps a rename made here after a sync from a machine whose clock runs ahead', async () => {
+    const ahead = '2999-01-01T00:00:00.000Z';
+    const shared = { ...await named(), identityUpdatedAt: ahead, updatedAt: ahead };
+    const renamed = await edit(shared, () => updateCharacterFields({ name: 'Alex Example' }));
+
+    for (const record of await syncBoth(renamed, shared)) {
+      expect(record).toMatchObject({ name: 'Alex Example', class: 'Engineer' });
+    }
+  });
+
   it('stamps the identity time only when a typed field really changes', async () => {
     const a = await named();
     const same = await edit(a, () => updateCharacterFields({ name: 'Sam Example' }));
