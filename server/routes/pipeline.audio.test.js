@@ -245,6 +245,33 @@ describe('pipeline audio and music routes', () => {
         expect(rescored.body.verification.status).toBe('unverified');
       });
 
+      it('answers a missing Piper voice as 503 PIPER_VOICE_UNAVAILABLE on narrate and segment, with nothing on stderr', async () => {
+        const { ServerError } = await import('../lib/errorHandler.js');
+        const audio = await import('../services/pipeline/audio.js');
+        const message = 'Piper voice not usable (missing). Open Settings → Voice and use Save & Reconcile to install or repair the selected voice.';
+        const missingVoice = () => new ServerError(message, { status: 503, code: 'PIPER_VOICE_UNAVAILABLE' });
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+          const app = makeApp();
+          audio.synthesizeToFile.mockRejectedValueOnce(missingVoice());
+          const narrate = await request(app).post('/api/pipeline/tts/narrate').send({ text: 'One sentence. Two sentence.', voiceId: 'piper:absent' });
+          expect(narrate.status).toBe(503);
+          expect(narrate.body).toMatchObject({ code: 'PIPER_VOICE_UNAVAILABLE', error: message });
+
+          audio.synthesizeToFile.mockRejectedValueOnce(missingVoice());
+          const segment = await request(app).post('/api/pipeline/tts/narrate/segment').send({ text: 'Plain sentence.', voiceId: 'piper:absent' });
+          expect(segment.status).toBe(503);
+          expect(segment.body).toMatchObject({ code: 'PIPER_VOICE_UNAVAILABLE', error: message });
+
+          expect(errorSpy).not.toHaveBeenCalled();
+          expect(warnSpy).not.toHaveBeenCalled();
+        } finally {
+          errorSpy.mockRestore();
+          warnSpy.mockRestore();
+        }
+      });
+
       it('rejects a segment re-render with no text', async () => {
         const r = await request(makeApp()).post('/api/pipeline/tts/narrate/segment').send({ text: '  ' });
         expect(r.status).toBe(400);
