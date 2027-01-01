@@ -85,6 +85,7 @@ export const LIFECYCLE_LINES = Object.freeze({
   claudeSessionLimit: lifecycleLine`⏳ Claude Code session limit reached — sent /low-priority from the provider opt-in`,
   claudeLowPriorityResubmitted: lifecycleLine`🔁 Re-submitted the task after enabling Claude low-priority mode`,
   permissionDeclined: lifecycleLine`🚫 Declined ${'command'} permission prompt for ${'toolCall'} — an unattended run never widens its scope (${'count'}/${'max'})`,
+  permissionWaiting: lifecycleLine`✋ ${'command'} asked for permission — PortOS types nothing until it is answered`,
   // Continuation nudges
   agyResumedNudged: lifecycleLine`🔁 agy resumed its conversation — nudged it to continue`,
   agyRelaunched: lifecycleLine`🔁 agy exited to the shell — relaunched it on conversation ${'conversation'} (attempt ${'attempt'}/${'max'})`,

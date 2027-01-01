@@ -810,7 +810,9 @@ export async function sendBtwToAgent(agentId, message) {
   // Bracketed-paste + delayed Enter, mirroring the initial prompt paste in
   // agentTuiSpawning.js: Claude Code commits the paste buffer before the
   // submit arrives, so multi-line messages land as a single paste event.
-  shellService.pasteToSession(agentInfo.tuiSessionId, message, { label: '[cosAgents] BTW' });
+  if (shellService.pasteToSession(agentInfo.tuiSessionId, message, { label: '[cosAgents] BTW' }) === false) {
+    throw new ServerError('The agent cannot take a message now. If it is waiting for permission, answer that request first.', { status: 409, code: 'INVALID_STATE' });
+  }
 
   // Track in agent state (cap at 50 messages)
   const timestamp = new Date().toISOString();

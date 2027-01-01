@@ -109,6 +109,8 @@ vi.mock('../services/apiAgents.js', () => ({
   getRunReconciliation: api.getRunReconciliation,
 }));
 
+vi.mock('../services/apiPermissionRequests.js', () => ({ getPermissionRequests: async () => ({ requests: [] }) }));
+
 vi.mock('../services/apiProviders.js', () => ({
   getProviders: api.getProviders,
 }));

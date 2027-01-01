@@ -89,6 +89,10 @@ const INHERITED_ENV = {
   XDG_DATA_HOME: 'XDG base-directory spec, set by the desktop environment (home trash location on Linux)',
 
   // Set by PortOS on a spawned harness, read inside that child, never in `.env`.
+  PORTOS_API_TOKEN: 'session token for a spawned agent (server/services/agent/agentApiAuth.js)',
+  PORTOS_PERMISSION_AGENT: 'run identity for the permission hook (server/services/cos/cosPermissionRequests.js#issuePermissionChannel)',
+  PORTOS_PERMISSION_CHANNEL: 'run secret for the permission hook (server/services/cos/cosPermissionRequests.js#issuePermissionChannel)',
+  PORTOS_PERMISSION_URL: 'loopback API address for the permission hook (server/services/cos/cosPermissionRequests.js#issuePermissionChannel)',
   PORTOS_PI_ENDPOINT_API_KEY: 'spawn env for the Pi endpoint extension (server/lib/pi.js#buildPiEndpointEnvVars)',
   PORTOS_PI_ENDPOINT_BASE_URL: 'spawn env for the Pi endpoint extension (server/lib/pi.js#buildPiEndpointEnvVars)',
   PORTOS_PI_ENDPOINT_MODELS: 'spawn env for the Pi endpoint extension (server/lib/pi.js#buildPiEndpointEnvVars)',

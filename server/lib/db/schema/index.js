@@ -24,6 +24,7 @@ import { reviewQueueTriageDdl } from './reviewQueueTriage.js';
 import { autonomousJobNotepadsDdl } from './autonomousJobNotepads.js';
 import { conversationTextDdl } from './conversationText.js';
 import { cosTasksDdl } from './cosTasks.js';
+import { cosPermissionRequestsDdl } from './cosPermissionRequests.js';
 import { cosAgentsDdl } from './cosAgents.js';
 import { aiGraphDdl } from './aiGraph.js';
 import { usageLedgerDdl } from './usageLedger.js';
@@ -58,6 +59,7 @@ export {
   reviewQueueTriageDdl,
   autonomousJobNotepadsDdl,
   cosTasksDdl,
+  cosPermissionRequestsDdl,
   cosAgentsDdl,
   aiGraphDdl,
   usageLedgerDdl,
@@ -105,6 +107,7 @@ export function buildUpgradeDdl() {
     ...reviewQueueTriageDdl,
     ...autonomousJobNotepadsDdl,
     ...cosTasksDdl,
+    ...cosPermissionRequestsDdl,
     ...cosAgentsDdl,
     ...aiGraphDdl,
     ...usageLedgerDdl,

@@ -6,6 +6,7 @@
 /** Notification vocabulary and labels shared by producers and forwarding settings. */
 const NOTIFICATION_CATALOG = {
   TASK_APPROVAL: { key: 'task_approval', label: 'Task Approvals' },
+  PERMISSION_REQUEST: { key: 'permission_request', label: 'Agent Permission Requests' },
   REQUIRED_CI_MIGRATION: { key: 'required_ci_migration', label: 'Required CI Check Changes' },
   CODE_REVIEW: { key: 'code_review', label: 'Code Reviews' },
   HEALTH_ISSUE: { key: 'health_issue', label: 'Health Issues' },
@@ -43,6 +44,18 @@ export const NOTIFICATION_ACTION_POLICY = Object.freeze({
     referenceFields: ['taskId'],
     required: true,
     operations: [{ id: 'approve', label: 'Approve', available: true }],
+  },
+  // Answered on the request itself, where its exact operation is shown, so the queue only links there.
+  [NOTIFICATION_TYPES.PERMISSION_REQUEST]: {
+    label: 'Agent permission request',
+    category: 'permission-request',
+    actionSource: 'cos-permission',
+    actionKind: 'agent.permission-request',
+    referenceFields: ['permissionRequestId'],
+    required: true,
+    drillLabel: 'Review permission request',
+    operations: [],
+    accepts: (notification) => !(Date.parse(notification.metadata?.expiresAt) <= Date.now()),
   },
   [NOTIFICATION_TYPES.REQUIRED_CI_MIGRATION]: {
     label: 'Required CI check change',

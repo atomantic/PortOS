@@ -450,20 +450,27 @@ export function createToolPermissionGate() {
   });
   let tail = '';
   let declines = 0;
+  const decline = (nowMs) => {
+    if (declines >= TOOL_PERMISSION_DECLINE_MAX) return 'exhausted';
+    declines += 1;
+    // A null here means a nudge is already pending from the previous decline; it will fire on
+    // the same silence and covers this one too.
+    nudge.arm(nowMs);
+    return declines;
+  };
   return {
-    observe(strippedText, nowMs) {
+    // Count a dialog that `observe(…, { defer: true })` handed back undeclined.
+    decline,
+    observe(strippedText, nowMs, { defer = false } = {}) {
       if (typeof strippedText !== 'string' || !strippedText) return null;
       tail = (tail + strippedText).slice(-1024);
       if (nudge.inCooldown(nowMs)) return null;
       const dialog = detectToolPermissionPrompt(tail);
       if (!dialog) return null;
       tail = '';
-      if (declines >= TOOL_PERMISSION_DECLINE_MAX) return 'exhausted';
-      declines += 1;
-      // A null here means a nudge is already pending from the previous decline; it will fire on
-      // the same silence and covers this one too.
-      nudge.arm(nowMs);
-      return { ...dialog, count: declines };
+      if (defer) return dialog;
+      const count = decline(nowMs);
+      return count === 'exhausted' ? count : { ...dialog, count };
     },
     takeNudge: nudge.takeNudge,
   };
