@@ -1030,6 +1030,78 @@ describe('Review thread drawer', () => {
   });
 });
 
+describe('Saving a commitment from the Actions drawer (#28226)', () => {
+  const thread = { id: 'saved-thread', title: 'Saved thread', status: 'open', priority: 'normal', nextAction: 'Check it', notes: 'Notes' };
+  const threadItem = { id: `threads:${thread.id}`, source: 'threads', sourceRef: thread.id, sourceLabel: 'Brain threads', title: thread.title, operations: [] };
+  const otherTodo = { id: 'todo:other', source: 'todo', sourceRef: 'other', sourceLabel: 'Todos', title: 'Other todo', operations: [] };
+  const queue = (items, sources = {}) => ({ items, sources, partial: false });
+
+  // Opens the thread, applies the edits and saves. `refresh` makes the queue read that the save triggers.
+  async function saveThread(edits, response, refresh = () => Promise.resolve(queue([otherTodo]))) {
+    routerState.actionId = threadItem.id;
+    getReviewQueue.mockResolvedValueOnce(queue([threadItem, otherTodo]));
+    getThread.mockResolvedValueOnce({ ...thread });
+    updateThread.mockResolvedValueOnce({ ...thread, ...response });
+    getReviewQueue.mockImplementationOnce(refresh);
+    const page = render(<Review />);
+    const drawer = within(await screen.findByRole('dialog', { name: thread.title }));
+    await waitFor(() => expect(drawer.getByLabelText('Notes')).toBeEnabled());
+    for (const [label, value] of edits) fireEvent.change(drawer.getByLabelText(label), { target: { value } });
+    await act(async () => fireEvent.click(drawer.getByRole('button', { name: 'Save changes' })));
+    return { ...page, drawer };
+  }
+
+  it.each([
+    ['Done', [['Local status', 'done']], { status: 'done' }],
+    ['Waiting', [['Local status', 'waiting']], { status: 'waiting' }],
+    ['Someday', [['Local status', 'someday']], { status: 'someday' }],
+    ['a later due date', [['Due date', '2027-01-09']], { dueAt: new Date(2027, 0, 9).toISOString() }],
+  ])('returns to the list after saving as %s from Today', async (_case, edits, response) => {
+    const success = vi.spyOn(toast, 'success');
+    const { rerender } = await saveThread(edits, response);
+
+    await waitFor(() => expect(routerState.navigate).toHaveBeenCalledExactlyOnceWith('/review?view=today', { replace: true }));
+    expect(success).toHaveBeenCalledWith('Commitment saved');
+    routerState.actionId = undefined;
+    rerender(<Review />);
+    expect(screen.queryByText('Action unavailable in this view')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: thread.title })).not.toBeInTheDocument();
+  });
+
+  it('keeps the drawer open and confirms a save that leaves the commitment in the view', async () => {
+    const success = vi.spyOn(toast, 'success');
+    const { drawer } = await saveThread([['Notes', 'Fresh notes']], { notes: 'Fresh notes' }, () => Promise.resolve(queue([threadItem, otherTodo])));
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith('Commitment saved'));
+    expect(drawer.getByLabelText('Notes')).toHaveValue('Fresh notes');
+    expect(routerState.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the refresh failed', () => Promise.reject(new Error('Read failed'))],
+    ['the threads source could not be read', () => Promise.resolve(queue([otherTodo], {
+      threads: { label: 'Brain threads', error: 'Threads unavailable', available: false, availability: 'unavailable', total: null, shown: 0 },
+    }))],
+  ])('stays on the drawer when %s', async (_case, refresh) => {
+    await saveThread([['Local status', 'done']], { status: 'done' }, refresh);
+
+    await waitFor(() => expect(getReviewQueue).toHaveBeenCalledTimes(2));
+    expect(routerState.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another action', (page) => { routerState.actionId = otherTodo.id; page.rerender(<Review />); }],
+    ['another view', (page) => { routerState.searchParams = new URLSearchParams('view=all'); page.rerender(<Review />); }],
+  ])('leaves the page alone when the user moved to %s before the refresh finished', async (_case, move) => {
+    const refresh = Promise.withResolvers();
+    const page = await saveThread([['Local status', 'done']], { status: 'done' }, () => refresh.promise);
+    move(page);
+
+    await act(async () => refresh.resolve(queue([otherTodo])));
+    expect(routerState.navigate).not.toHaveBeenCalled();
+  });
+});
+
 describe('Review Hub all-clear Today tab (#13005)', () => {
   it('keeps the all-clear line off a non-empty canonical queue', async () => {
     getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [{

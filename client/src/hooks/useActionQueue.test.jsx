@@ -159,3 +159,17 @@ it.each([false, true])('resolves refetch only after a post-mutation snapshot lan
   await settle(() => vi.advanceTimersByTime(150));
   expect(reads).toHaveLength(2);
 });
+
+it('resolves refetch to the snapshot it published, including a failed read', async () => {
+  render(<Consumer name="first" />);
+  await settle();
+  mocks.getReviewQueue.mockRejectedValueOnce(new Error('Read failed'));
+  let failed;
+  await act(async () => { failed = await refetch(); });
+  expect(failed.error).toEqual(new Error('Read failed'));
+  expect(failed.data.items[0].title).toBe('Initial');
+  mocks.getReviewQueue.mockResolvedValueOnce(snapshot('Saved'));
+  let saved;
+  await act(async () => { saved = await refetch(); });
+  expect(saved).toMatchObject({ error: null, loading: false, data: snapshot('Saved') });
+});
