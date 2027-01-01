@@ -23,6 +23,7 @@ export default function PostPromptShown({ surface, dwellMs }) {
 
     const requiredDwellMs = Number.isFinite(dwellMs) ? Math.max(0, dwellMs) : getPostPromptDwellMs();
 
+    let active = true;
     let reported = false;
     let intersecting = typeof IntersectionObserver !== 'function';
     let intersectionObserver = null;
@@ -37,12 +38,27 @@ export default function PostPromptShown({ surface, dwellMs }) {
     };
 
     const cleanup = () => {
+      active = false;
       clearDwellTimer();
       document.removeEventListener('visibilitychange', syncVisibility);
       intersectionObserver?.disconnect();
       intersectionObserver = null;
       mutationObserver?.disconnect();
       mutationObserver = null;
+    };
+
+    const consumeIntersectionEntries = (entries) => {
+      if (!Array.isArray(entries) || entries.length === 0) {
+        return { updated: false, sawExit: false };
+      }
+      let sawExit = false;
+      for (const entry of entries) {
+        if (!entry?.isIntersecting) {
+          sawExit = true;
+        }
+      }
+      intersecting = Boolean(entries.at(-1)?.isIntersecting);
+      return { updated: true, sawExit };
     };
 
     const isCurrentlyVisible = () => (
@@ -52,8 +68,15 @@ export default function PostPromptShown({ surface, dwellMs }) {
     );
 
     const commitReport = () => {
-      if (reported || !isCurrentlyVisible()) {
-        clearDwellTimer();
+      clearDwellTimer();
+      if (!active || reported) return;
+      const queuedEntries = typeof intersectionObserver?.takeRecords === 'function'
+        ? intersectionObserver.takeRecords()
+        : [];
+      const { sawExit } = consumeIntersectionEntries(queuedEntries);
+      if (!isCurrentlyVisible()) return;
+      if (sawExit && requiredDwellMs > 0) {
+        dwellTimer = setTimeout(commitReport, requiredDwellMs);
         return;
       }
       reported = true;
@@ -63,7 +86,7 @@ export default function PostPromptShown({ surface, dwellMs }) {
     };
 
     const syncVisibility = () => {
-      if (reported) return;
+      if (!active || reported) return;
       if (!isCurrentlyVisible()) {
         clearDwellTimer();
         return;
@@ -82,7 +105,12 @@ export default function PostPromptShown({ surface, dwellMs }) {
 
     if (typeof IntersectionObserver === 'function') {
       intersectionObserver = new IntersectionObserver((entries) => {
-        intersecting = Boolean(entries.at(-1)?.isIntersecting);
+        if (!active || reported) return;
+        const { updated, sawExit } = consumeIntersectionEntries(entries);
+        if (!updated) return;
+        if (sawExit || !intersecting) {
+          clearDwellTimer();
+        }
         syncVisibility();
       });
       intersectionObserver.observe(node);

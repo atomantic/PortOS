@@ -36,6 +36,7 @@ describe('PostPromptShown', () => {
         this.callback = callback;
         this.observed = [];
         this.disconnected = false;
+        this.queuedRecords = [];
         observers.push(this);
       }
       observe(node) {
@@ -44,8 +45,19 @@ describe('PostPromptShown', () => {
       disconnect() {
         this.disconnected = true;
       }
+      takeRecords() {
+        const records = this.queuedRecords;
+        this.queuedRecords = [];
+        return records;
+      }
+      queueRecords(entries) {
+        this.queuedRecords.push(...entries);
+      }
       trigger(isIntersecting) {
         this.callback([{ isIntersecting }]);
+      }
+      triggerEntries(entries) {
+        this.callback(entries);
       }
     });
   });
@@ -353,6 +365,98 @@ describe('PostPromptShown', () => {
 
     act(() => observers[0].trigger(true));
     act(() => vi.advanceTimersByTime(399));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
+  });
+
+  it('resets the dwell timer when a batched IntersectionObserver callback contains an exit before reentry', () => {
+    render(<PostPromptShown surface="dashboard" />);
+
+    act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 100));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    // Batched exit + reentry interrupts continuous dwell; must wait a full fresh 1500ms.
+    act(() => observers[0].triggerEntries([{ isIntersecting: false }, { isIntersecting: true }]));
+    act(() => vi.advanceTimersByTime(100));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 101));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
+  });
+
+  it('drains queued IntersectionObserver records at expiry so an undelivered exit blocks or restarts dwell', () => {
+    render(<PostPromptShown surface="dashboard" />);
+
+    act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 1));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    // An exit is already queued when the dwell timer expires.
+    observers[0].queueRecords([{ isIntersecting: false }]);
+    act(() => vi.advanceTimersByTime(1));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    // Re-enter and queue an exit+reentry right before expiry: restarts a full dwell.
+    act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 1));
+    observers[0].queueRecords([{ isIntersecting: false }, { isIntersecting: true }]);
+    act(() => vi.advanceTimersByTime(1));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 1));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
+  });
+
+  it('ignores stale IntersectionObserver callbacks delivered after SurfaceVisibilityContext deactivation', () => {
+    const { rerender } = render(
+      <SurfaceVisibilityContext.Provider value>
+        <PostPromptShown surface="dashboard" />
+      </SurfaceVisibilityContext.Provider>,
+    );
+    expect(observers).toHaveLength(1);
+
+    // Deactivate surface context; observer 0 is disconnected.
+    rerender(
+      <SurfaceVisibilityContext.Provider value={false}>
+        <PostPromptShown surface="dashboard" />
+      </SurfaceVisibilityContext.Provider>,
+    );
+    expect(observers[0].disconnected).toBe(true);
+
+    // Delivering a queued callback on the disconnected observer must not arm or report.
+    act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    // Reactivating creates a fresh observer that requires a full dwell; stale observer remains inert.
+    rerender(
+      <SurfaceVisibilityContext.Provider value>
+        <PostPromptShown surface="dashboard" />
+      </SurfaceVisibilityContext.Provider>,
+    );
+    expect(observers).toHaveLength(2);
+
+    act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => observers[1].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 1));
     expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
 
     act(() => vi.advanceTimersByTime(1));
