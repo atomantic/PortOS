@@ -8,8 +8,10 @@ import { encodeMessage } from '../lib/protobufWire.js';
 
 const { makeProxy, cleanup, tempRoot } = mockPathsDataRoot({ prefix: 'portos-native-usage-' });
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
+vi.mock('./userTimezone.js', async (importOriginal) => ({ ...(await importOriginal()), getUserTimezone: vi.fn(async () => userZone.value) }));
 afterAll(cleanup);
 
+const userZone = vi.hoisted(() => ({ value: 'UTC' }));
 const NOW = Date.parse('2026-07-20T12:00:00.000Z');
 const jsonl = (rows) => rows.map((row) => JSON.stringify(row)).join('\n');
 const speedZero = {
@@ -59,6 +61,7 @@ beforeEach(async () => {
   history = await import('./nativeUsageHistory.js');
 });
 afterEach(async () => {
+  userZone.value = 'UTC';
   vi.useRealTimers();
   await rm(home, { recursive: true, force: true });
 });
@@ -314,6 +317,38 @@ describe('native usage history', () => {
     const store = history.NATIVE_USAGE_STORES.codex;
     expect(await store.refresh({ home, force: true, now: NOW })).toMatchObject({ refreshed: false, coverageStart: null, incomplete: 'missing_identity' });
     await expect(readFile(store.file)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+});
+
+describe('native usage days in the configured timezone', () => {
+  it.each([
+    ['America/Los_Angeles', '2026-07-18', '2026-07-19'],
+    ['Australia/Sydney', '2026-07-19', '2026-07-20'],
+  ])('files every app\'s records under the local day in %s, also from cached files after the setting changes', async (zone, early, late) => {
+    // 01:00Z is still the 18th in Los Angeles; 20:00Z is already the 20th in Sydney.
+    const [a, b] = ['2026-07-19T01:00:00.000Z', '2026-07-19T20:00:00.000Z'];
+    await write(join(home, '.claude', 'projects', 'example', 'session.jsonl'), jsonl([a, b].map((timestamp, i) => (
+      { type: 'assistant', timestamp, requestId: `r${i}`, message: { id: `m${i}`, model: 'example-claude', usage: { output_tokens: 10 + i } } }))));
+    await write(join(home, '.codex', 'sessions', '2026', '07', '19', 'rollout-a.jsonl'), jsonl([
+      { type: 'session_meta', payload: { id: 'session-a', model: 'example-codex' } },
+      { timestamp: a, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: codexTotal(0, 0, 10) } } },
+      { timestamp: b, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: codexTotal(0, 0, 21) } } },
+    ]));
+    await write(join(home, '.grok', 'sessions', encodeURIComponent('/example/workspace'), 'grok-session', 'updates.jsonl'), jsonl([
+      grokTurn('p1', Date.parse(a), { inputTokens: 0, outputTokens: 11 }), grokTurn('p2', Date.parse(b), { inputTokens: 0, outputTokens: 10 }),
+    ]));
+    await agyDatabase(join(home, '.gemini', 'antigravity-cli', 'conversations', 'conversation-a.db'), [
+      { type: 15, at: '2026-07-19T01:00:00Z', usage: { input: 0, output: 10 } }, { type: 15, at: '2026-07-19T20:00:00Z', usage: { input: 0, output: 11 } },
+    ]);
+    const families = Object.entries(history.NATIVE_USAGE_STORES);
+    const daysOf = async (now) => Object.fromEntries(await Promise.all(families.map(async ([family, store]) => {
+      const { days } = await store.refresh({ ...(family === 'claude' ? { root: join(home, '.claude', 'projects') } : { home }), force: true, now });
+      return [family, Object.fromEntries(Object.entries(days).map(([day, models]) => [day, Object.values(models).reduce((sum, row) => sum + row.messages, 0)]))];
+    })));
+    const everyFamily = (days) => Object.fromEntries(families.map(([family]) => [family, days]));
+    expect(await daysOf(NOW)).toEqual(everyFamily({ '2026-07-19': 2 }));
+    userZone.value = zone;
+    expect(await daysOf(NOW + 60_000)).toEqual(everyFamily({ [early]: 1, [late]: 1 }));
   });
 });
 

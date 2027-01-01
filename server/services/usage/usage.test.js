@@ -1453,6 +1453,23 @@ describe('usage.js — historical transcript corrections (#3156)', () => {
     expect(day).toMatchObject({ messages: 1, tokensOut: 50, tokens: 50 });
   });
 
+  it.each([
+    // dayKey holds the estimate. The run ended at 02:00Z the next day, which is still dayKey in Los Angeles.
+    ['the local day of a run that ended after UTC midnight', 1, 2],
+    // Recorded before days moved to the configured timezone: only the UTC day holds the estimate.
+    ['the UTC day when only that one holds the estimate', 0, 2],
+  ])('replaces the estimate on %s', async (_name, dayOffset, hour) => {
+    getUserTimezone.mockResolvedValueOnce('America/Los_Angeles');
+    const ended = new Date(Date.parse(`${dayKey}T00:00:00Z`) + dayOffset * 86_400_000 + hour * 3_600_000).toISOString();
+    expect(await applyHistoricalUsageCorrections([{
+      runId: 'run-example-5', day: ended.slice(0, 10), endTime: ended, providerId, model,
+      estimate: { messages: 1, tokensIn: 20, tokensOut: 50 },
+      measured: [{ providerId, model, messages: 2, tokensIn: 100, tokensOut: 200, source: 'measured' }],
+    }])).toMatchObject({ corrected: 1 });
+    expect(Object.keys(getUsage().dailyActivity)).toEqual([dayKey]);
+    expect(getUsage().dailyActivity[dayKey].byProvider[providerId]).toMatchObject({ messages: 2, tokensIn: 100, tokensOut: 200, source: 'measured' });
+  });
+
   it('records the earliest activity day when a sibling correction creates an older day', async () => {
     expect(getFirstActivityDay()).toBe(dayKey);
     await applyHistoricalUsageCorrections([{

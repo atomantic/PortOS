@@ -70,11 +70,11 @@ export function resolveSubscriptionFamilies(providers, costs = {}, spentFamilyId
   return [...enabled, ...extras];
 }
 
-/** Today as a UTC `YYYY-MM-DD` — the calendar usage.js keys its day buckets by. */
-const utcToday = () => new Date().toISOString().split('T')[0];
-
-/** Savings block served with the cost report: per-family prorated plan cost vs API-rate cost, and the difference. */
-export async function getSubscriptionSavings({ report, providers = [], from = null, to = null, firstActivityDay = null, today = utcToday() }) {
+/**
+ * Savings block served with the cost report: per-family prorated plan cost vs API-rate cost, and the
+ * difference. `today` is the user's local day (`userLocalToday`), as the report's days are.
+ */
+export async function getSubscriptionSavings({ report, providers = [], from = null, to = null, firstActivityDay = null, today }) {
   const costs = await getSubscriptionCosts();
   const { byFamily, sources, unmatched } = attributeReportCostToFamilies(report);
   const entries = resolveSubscriptionFamilies(providers, costs, [...byFamily.keys()]).map((f) => ({

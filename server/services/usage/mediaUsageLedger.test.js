@@ -4,6 +4,8 @@ const addDatedUsage = vi.fn(async () => {});
 const listProviders = vi.fn(async () => []);
 vi.mock('./usage.js', () => ({ addDatedUsage }));
 vi.mock('../provider/providers.js', () => ({ listProviders }));
+const getUserTimezone = vi.hoisted(() => vi.fn(async () => 'UTC'));
+vi.mock('../settings.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings: vi.fn(async () => ({ timezone: await getUserTimezone() })) }));
 
 const { createMediaUsageRecorder } = await import('./mediaUsageLedger.js');
 
@@ -26,6 +28,12 @@ describe('createMediaUsageRecorder', () => {
       inputImages: 2,
       source: 'measured',
     }, { repairId: 'gallery:j1', flush: true });
+  });
+
+  it.each([['Australia/Sydney', '2026-10-03'], ['America/Los_Angeles', '2026-10-02']])('files an image under the local day in %s', async (timezone, day) => {
+    getUserTimezone.mockResolvedValueOnce(timezone);
+    await createMediaUsageRecorder(FAMILIES[0]).recordImageUsage({ jobId: 'j2', createdAt: '2026-10-02T20:00:00.000Z' });
+    expect(addDatedUsage.mock.calls[0][0]).toBe(day);
   });
 
   it.each(FAMILIES)('prefers the $family CLI, then TUI, ignoring other families', (opts) => {

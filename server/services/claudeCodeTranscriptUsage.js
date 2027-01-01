@@ -31,7 +31,7 @@ import { createNativeUsageStore } from './nativeUsageDayStore.js';
  * only — never prompts, paths or session ids.
  *
  * Scans are user- or timer-triggered file reads (no provider calls). Days are
- * UTC calendar days, matching `usageRange.js`.
+ * the store's days: the user's configured timezone (see `nativeUsageDayStore.js`).
  */
 
 export const TRANSCRIPT_USAGE_FILE = join(PATHS.data, 'claude-code-transcript-usage.json');
@@ -42,8 +42,6 @@ const FIELDS = ['messages', 'input', 'output', 'cacheRead', 'cacheWrite'];
 const REFRESH_LOOKBACK_DAYS = 3;
 const REFRESH_STALE_MS = 5 * 60_000;
 const STAT_CONCURRENCY = 32;
-
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const claudeProjectsRoot = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
 const zeroCounts = () => Object.fromEntries(FIELDS.map((f) => [f, 0]));
@@ -62,7 +60,7 @@ async function listTranscripts(root, fromMs) {
   return files.filter(({ info }) => info && info.mtimeMs >= fromMs);
 }
 
-// Per-file candidates (before cross-file de-duplication), valid while the file revision and `from` are unchanged.
+// Per-file candidates (before cross-file de-duplication), valid while the file revision and `fromMs` are unchanged.
 const fileCache = createRevisionCache();
 
 function keepBest(seen, key, candidate) {
@@ -74,7 +72,7 @@ function keepBest(seen, key, candidate) {
   }
 }
 
-async function collectFile(path, from, { input = createReadStream(path, { encoding: 'utf8' }), strict = false, signal } = {}) {
+async function collectFile(path, fromMs, { input = createReadStream(path, { encoding: 'utf8' }), strict = false, signal } = {}) {
   const seen = new Map();
   const lines = createInterface({ input, crlfDelay: Infinity });
   for await (const line of lines) {
@@ -88,15 +86,15 @@ async function collectFile(path, from, { input = createReadStream(path, { encodi
     const message = row.message;
     const usage = message?.usage;
     if (row.type !== 'assistant' || !usage || !message.model || message.model === SYNTHETIC_MODEL || POLLUTING_KEYS.has(message.model)) continue;
-    const day = String(row.timestamp).slice(0, 10);
-    if (strict && !DAY_RE.test(day)) throw new Error('invalid_usage_day');
-    if (!DAY_RE.test(day) || (from && day < from)) continue;
+    const ms = Date.parse(row.timestamp);
+    if (strict && !Number.isFinite(ms)) throw new Error('invalid_usage_day');
+    if (!Number.isFinite(ms) || (fromMs != null && ms < fromMs)) continue;
     const key = message.id ? `${message.id}:${row.requestId || ''}` : row.uuid;
     if (strict && (!key || ![usage.input_tokens, usage.output_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens]
       .every(value => value == null || (Number.isSafeInteger(value) && value >= 0)))) throw new Error('invalid_usage_counters');
     if (!key) continue;
     keepBest(seen, key, {
-      day,
+      ms,
       model: message.model,
       input: usage.input_tokens || 0,
       output: usage.output_tokens || 0,
@@ -109,19 +107,19 @@ async function collectFile(path, from, { input = createReadStream(path, { encodi
 }
 
 /**
- * Scan transcripts from `from` (YYYY-MM-DD, null = everything on disk) into
- * `{ days: { <day>: { <model>: counts } }, filesScanned }`.
+ * Scan transcript lines dated at or after `fromMs` (null = everything on disk) into
+ * `{ days: { <dayOf(ms)>: { <model>: counts } }, filesScanned }`.
  */
-async function scanTranscriptDays({ from = null, root = claudeProjectsRoot() } = {}) {
-  const files = await listTranscripts(root, from ? Date.parse(`${from}T00:00:00Z`) : null);
+async function scanTranscriptDays({ fromMs, dayOf, root = claudeProjectsRoot() }) {
+  const files = await listTranscripts(root, fromMs);
   const seen = new Map();
   for (const { path: file, info } of files) {
     // Non-strict: a transcript deleted or truncated mid-scan drops out of the
     // report rather than failing the whole read.
-    const revision = `${from ?? ''}|${revisionFromStat(info)}`;
+    const revision = `${fromMs ?? ''}|${revisionFromStat(info)}`;
     let candidates = fileCache.get(file, revision);
     if (!candidates) {
-      candidates = await collectFile(file, from).catch((err) => {
+      candidates = await collectFile(file, fromMs).catch((err) => {
         console.warn(`⚠️ Skipped unreadable Claude Code transcript: ${err.message}`);
         return null;
       });
@@ -129,14 +127,14 @@ async function scanTranscriptDays({ from = null, root = claudeProjectsRoot() } =
     }
     for (const [key, candidate] of candidates ?? []) keepBest(seen, key, candidate);
   }
-  return { days: claudeDays(seen), filesScanned: files.length };
+  return { days: claudeDays(seen, dayOf), filesScanned: files.length };
 }
 
-function claudeDays(seen) {
+function claudeDays(seen, dayOf) {
   const days = {};
   for (const entry of seen.values()) {
     if (POLLUTING_KEYS.has(entry.model)) continue;
-    const dayBucket = bucketFor(days, entry.day, () => ({}));
+    const dayBucket = bucketFor(days, dayOf(entry.ms), () => ({}));
     if (!dayBucket) continue;
     const row = bucketFor(dayBucket, entry.model, zeroCounts);
     if (!row) continue;
@@ -148,7 +146,7 @@ function claudeDays(seen) {
 
 // This opt-in reader must not silently skip unreadable or changing files as
 // the background sampler does. Never persist transcripts or preview results.
-export async function previewClaudeUsageDays(roots, signal) {
+export async function previewClaudeUsageDays({ roots, dayOf, signal }) {
   const deadline = AbortSignal.timeout(25_000);
   const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const seen = new Map();
@@ -196,7 +194,7 @@ export async function previewClaudeUsageDays(roots, signal) {
     const reasons = ['unsupported_entry', 'entry_limit', 'file_limit', 'byte_limit', 'source_changed', 'record_limit'];
     return { incomplete: stop.aborted ? 'scan_stopped' : reasons.includes(error.code) ? error.code : 'unreadable_or_invalid_source', filesScanned };
   }
-  return { days: claudeDays(seen), filesScanned };
+  return { days: claudeDays(seen, dayOf), filesScanned };
 }
 
 const store = createNativeUsageStore({
@@ -219,7 +217,7 @@ export const claudeNativeUsageStore = store;
 export const sanitizeTranscriptDays = (raw) => store.sanitize(raw);
 
 /**
- * The persisted local store: `{ days, updatedAt, coverageStart }` (`updatedAt`
+ * The persisted local store: `{ days, updatedAt, coverageStart, dayZone }` (`updatedAt`
  * null before the first scan). Throws when the file exists but is unreadable.
  */
 export const readLocalTranscriptUsage = () => store.read();

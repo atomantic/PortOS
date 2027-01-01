@@ -9,11 +9,12 @@
  */
 
 import { familyForProvider } from '../../lib/provider/providerFamilies.js';
+import { userLocalToday } from '../userTimezone.js';
 
-export function dayKey(iso) {
+/** The user's local day of `iso`, or today when it is missing or unreadable. */
+export function usageDayOf(iso) {
   const ms = Date.parse(iso || '');
-  const when = Number.isFinite(ms) ? new Date(ms) : new Date();
-  return when.toISOString().slice(0, 10);
+  return userLocalToday(Number.isFinite(ms) ? new Date(ms) : new Date());
 }
 
 async function writeRow(day, row, repairId) {
@@ -55,7 +56,7 @@ export function createMediaUsageRecorder({ family, fallbackProviderId, label, im
     jobId, createdAt, inputImages = 0, providerId = null, repairId = null, model = null,
   } = {}) {
     if (!jobId) return;
-    await writeRow(dayKey(createdAt), {
+    await writeRow(await usageDayOf(createdAt), {
       providerId: providerId || await resolveProviderId(),
       model: model || imageModel,
       messages: 0,
