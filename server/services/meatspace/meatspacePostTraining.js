@@ -10,8 +10,8 @@ import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone, userLocalToday } from '../userTimezone.js';
 import { filterPostEvidenceRecords, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
 import { hasStrictPostRecordEvidence } from '../../lib/post/postEvidence.js';
-import { isMemorySequenceSelfPaced, scoreMemorySequenceDrill } from '../../lib/post/postMemoryText.js';
-import { MATH_DRILL_TYPES } from '../../lib/post/postDrillTypes.js';
+import { isMemorySequenceSelfPaced, scoreMemoryDrill } from '../../lib/post/postMemoryText.js';
+import { MATH_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from '../../lib/post/postDrillTypes.js';
 import { scrubHomePath } from '../../lib/homePath.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
@@ -54,14 +54,17 @@ function trainingAttempt(runId, attempt, position, localDay, startedAt, status =
   // sessions. The client sends drillData + raw answers for immediate feedback,
   // but its correctness, score, error counts, and cost metrics are advisory.
   const hasAnswerKey = attempt.drillData?.type === attempt.drillType;
-  const isSequence = attempt.drillType === 'memory-sequence' && Array.isArray(attempt.questions) && attempt.questions.length > 0;
+  const isMemory = POST_SUPPORTED_MEMORY_TYPES.includes(attempt.drillType) && Array.isArray(attempt.questions) && attempt.questions.length > 0;
   const isMath = MATH_DRILL_TYPES.includes(attempt.drillType) && Array.isArray(attempt.questions) && attempt.questions.length > 0;
-  const sequenceTimeLimitMs = (attempt.difficulty?.timeLimitSec ?? attempt.config?.timeLimitSec ?? 120) * 1000;
+  const memoryTimeLimitMs = (attempt.difficulty?.timeLimitSec ?? attempt.config?.timeLimitSec ?? 120) * 1000;
+  const memorySelfPaced = attempt.drillType === 'memory-sequence'
+    ? isMemorySequenceSelfPaced(attempt)
+    : true;
   const scored = COGNITIVE_DRILL_TYPES.includes(attempt.drillType) && hasAnswerKey
     ? scoreCognitiveDrill(attempt.drillType, attempt.drillData, attempt.questions || [])
-    : isSequence
-      ? scoreMemorySequenceDrill(attempt.questions, sequenceTimeLimitMs, {
-        selfPaced: isMemorySequenceSelfPaced(attempt),
+    : isMemory
+      ? scoreMemoryDrill(attempt.drillType, attempt.questions, memoryTimeLimitMs, {
+        selfPaced: memorySelfPaced,
       })
       : isMath
         ? rescoreMathTrainingAttempt(attempt)

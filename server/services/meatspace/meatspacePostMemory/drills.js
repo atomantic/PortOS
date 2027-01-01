@@ -188,17 +188,17 @@ export async function generateMemoryDrill(config = {}, postConfig = null, now = 
 
   switch (mode) {
     case 'fill-blank':
-      return generateFillBlank(item, count);
+      return generateFillBlank(item, count, now);
     case 'sequence':
       return generateSequenceRecall(item, count, now);
     case 'element-flash':
-      return generateElementFlash(item, count);
+      return generateElementFlash(item, count, now);
     default:
-      return generateFillBlank(item, count);
+      return generateFillBlank(item, count, now);
   }
 }
 
-function generateFillBlank(item, count) {
+function generateFillBlank(item, count, now = new Date()) {
   const { lines } = item.content;
   const usable = fillBlankLines(lines);
   if (!usable.length) return null;
@@ -255,6 +255,7 @@ function generateFillBlank(item, count) {
     memoryItemId: item.id,
     memoryItemTitle: item.title,
     config: { count },
+    spotCheckDue: isMemorySpotCheckDue(item, now),
     questions,
   };
 }
@@ -372,7 +373,7 @@ function generateSequenceRecall(item, count, now = new Date()) {
   };
 }
 
-function generateElementFlash(item, count) {
+function generateElementFlash(item, count, now = new Date()) {
   if (item.id !== 'elements-song' || !item.content.elementMap) return null;
 
   const elements = selectElementFlashCandidates(item.content.elementMap, item.mastery?.elements);
@@ -392,6 +393,7 @@ function generateElementFlash(item, count) {
     memoryItemTitle: item.title,
     config: { count },
     selfPaced: true,
+    spotCheckDue: isMemorySpotCheckDue(item, now),
     questions,
   };
 }

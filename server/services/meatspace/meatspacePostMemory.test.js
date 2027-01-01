@@ -441,6 +441,36 @@ describe('generateMemoryDrill', () => {
     expect(drill.spotCheckDue).toBe(true);
   });
 
+  it('sets spotCheckDue consistently across fill-blank, element-flash, and sequence modes based on now', async () => {
+    const dueNow = new Date('2026-12-29T12:00:00.000Z');
+    const notDueNow = new Date('2026-12-20T12:00:00.000Z');
+    readJSONFile.mockResolvedValue({
+      items: [{
+        ...ELEMENTS_SONG,
+        mastery: {
+          overallPct: 100,
+          chunks: { 'verse-1': { attempts: 3, correct: 3, recent: [1, 1, 1], masteredAt: '2026-11-01T00:00:00.000Z' } },
+          elements: { H: { attempts: 3, correct: 3, recent: [1, 1, 1], masteredAt: '2026-11-01T00:00:00.000Z' } },
+          retention: {
+            status: 'mastered',
+            masteredAt: '2026-11-01T00:00:00.000Z',
+            spotCheckAt: '2026-12-28T00:00:00.000Z',
+            spotCheckCompletedAt: null,
+            lapsedAt: null,
+          },
+        },
+      }],
+    });
+
+    for (const mode of ['fill-blank', 'element-flash', 'sequence']) {
+      const dueDrill = await generateMemoryDrill({ mode, count: 1, memoryItemId: 'elements-song' }, null, dueNow);
+      expect(dueDrill.spotCheckDue).toBe(true);
+
+      const futureDrill = await generateMemoryDrill({ mode, count: 1, memoryItemId: 'elements-song' }, null, notDueNow);
+      expect(futureDrill.spotCheckDue).toBe(false);
+    }
+  });
+
   it('generates element-flash drill for elements song', async () => {
     const drill = await generateMemoryDrill({ mode: 'element-flash', count: 5 });
     expect(drill).toBeTruthy();

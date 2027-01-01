@@ -923,3 +923,170 @@ describe('PostDrillRunner deferred onPracticeStart', () => {
     expect(onPracticeStart).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('PostDrillRunner spotCheckDue notices and early-exit warnings', () => {
+  const makeFillBlankSession = (overrides = {}) => ({
+    currentDrill: {
+      type: 'memory-fill-blank',
+      timeLimitSec: 90,
+      spotCheckDue: true,
+      questions: [
+        {
+          prompt: 'The ____ ____ jumps',
+          expected: 'quick',
+          answers: [
+            { index: 1, word: 'quick', element: null },
+            { index: 2, word: 'fox', element: null },
+          ],
+        },
+        {
+          prompt: 'Over the ____ dog',
+          expected: 'lazy',
+          answers: [{ index: 2, word: 'lazy', element: null }],
+        },
+      ],
+    },
+    currentQuestionIndex: 0,
+    currentDrillIndex: 0,
+    drillCount: 1,
+    state: 'drilling',
+    isTraining: false,
+    answers: [],
+    drillResults: [],
+    lastAnswer: null,
+    submitAnswer: vi.fn(),
+    skipQuestion: vi.fn(),
+    acknowledgeAnswer: vi.fn(),
+    finishEarly: vi.fn(),
+    timeExpired: vi.fn(),
+    ...overrides,
+  });
+
+  const makeElementFlashSession = (overrides = {}) => ({
+    currentDrill: {
+      type: 'memory-element-flash',
+      selfPaced: true,
+      timeLimitSec: 90,
+      spotCheckDue: true,
+      questions: [
+        { prompt: 'Hydrogen', promptLabel: 'Symbol?', expected: 'H', element: 'H', direction: 'name-to-symbol' },
+        { prompt: 'He (2)', promptLabel: 'Element name?', expected: 'Helium', element: 'He', direction: 'symbol-to-name' },
+      ],
+    },
+    currentQuestionIndex: 0,
+    currentDrillIndex: 0,
+    drillCount: 1,
+    state: 'drilling',
+    isTraining: false,
+    answers: [],
+    drillResults: [],
+    lastAnswer: null,
+    submitAnswer: vi.fn(),
+    skipQuestion: vi.fn(),
+    acknowledgeAnswer: vi.fn(),
+    finishEarly: vi.fn(),
+    timeExpired: vi.fn(),
+    ...overrides,
+  });
+
+  it('shows recall-check due notice and non-blocking early-exit warning for memory-fill-blank when spotCheckDue is true', () => {
+    const finishEarly = vi.fn();
+    const { rerender } = render(<PostDrillRunner session={makeFillBlankSession({ finishEarly })} />);
+
+    expect(screen.getByText(/Recall check due/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Finish and save' })).toBeNull();
+    expect(screen.queryByText(/Exiting early leaves this retention audit due/)).toBeNull();
+
+    // After answering prompt 1, Finish and save appears with the non-blocking warning.
+    rerender(<PostDrillRunner session={makeFillBlankSession({
+      currentQuestionIndex: 1,
+      answers: [{ prompt: 'The ____ ____ jumps', answered: [{ index: 1, value: 'quick', expected: 'quick', correct: true }], correct: false }],
+      finishEarly,
+    })} />);
+
+    expect(screen.getByText(/Recall check due/)).toBeInTheDocument();
+    expect(screen.getByText(/Exiting early leaves this retention audit due/)).toBeInTheDocument();
+    const finishBtn = screen.getByRole('button', { name: 'Finish and save' });
+    expect(finishBtn).not.toBeDisabled();
+    fireEvent.click(finishBtn);
+    expect(finishEarly).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows recall-check due notice and early-exit warning on both prompt and verdict screens for memory-element-flash when spotCheckDue is true', () => {
+    const finishEarly = vi.fn();
+    const { rerender } = render(<PostDrillRunner session={makeElementFlashSession({ finishEarly })} />);
+
+    expect(screen.getByText(/Recall check due/)).toBeInTheDocument();
+    expect(screen.queryByText(/Exiting early leaves this retention audit due/)).toBeNull();
+
+    // Verdict screen after answering prompt 1: Finish and save is visible with early-exit warning.
+    rerender(<PostDrillRunner session={makeElementFlashSession({
+      answers: [{ prompt: 'Hydrogen', expected: 'H', answered: 'H', correct: true, element: 'H' }],
+      lastAnswer: { prompt: 'Hydrogen', expected: 'H', answered: 'H', correct: true, element: 'H' },
+      finishEarly,
+    })} />);
+
+    expect(screen.getByText(/Exiting early leaves this retention audit due/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Finish and save' }));
+    expect(finishEarly).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the early-exit warning on the final self-paced verdict when no unseen prompts remain (multi-question and single-question)', () => {
+    const finishEarly = vi.fn();
+    const { rerender } = render(<PostDrillRunner session={makeElementFlashSession({
+      currentQuestionIndex: 1,
+      answers: [
+        { prompt: 'Hydrogen', expected: 'H', answered: 'H', correct: true, element: 'H' },
+        { prompt: 'He (2)', expected: 'Helium', answered: 'Helium', correct: true, element: 'He' },
+      ],
+      lastAnswer: { prompt: 'He (2)', expected: 'Helium', answered: 'Helium', correct: true, element: 'He' },
+      finishEarly,
+    })} />);
+
+    expect(screen.queryByText(/Exiting early leaves this retention audit due/)).toBeNull();
+    const finalFinishBtn = screen.getByRole('button', { name: 'Finish and save' });
+    expect(finalFinishBtn).not.toBeDisabled();
+    fireEvent.click(finalFinishBtn);
+    expect(finishEarly).toHaveBeenCalledTimes(1);
+
+    // Single-question drill on its final verdict also has no unseen prompts to pad.
+    const singleQuestionDrill = {
+      ...makeElementFlashSession().currentDrill,
+      questions: [makeElementFlashSession().currentDrill.questions[0]],
+    };
+    rerender(<PostDrillRunner session={makeElementFlashSession({
+      currentDrill: singleQuestionDrill,
+      currentQuestionIndex: 0,
+      answers: [{ prompt: 'Hydrogen', expected: 'H', answered: 'H', correct: true, element: 'H' }],
+      lastAnswer: { prompt: 'Hydrogen', expected: 'H', answered: 'H', correct: true, element: 'H' },
+      finishEarly,
+    })} />);
+
+    expect(screen.queryByText(/Exiting early leaves this retention audit due/)).toBeNull();
+    const singleFinishBtn = screen.getByRole('button', { name: 'Finish and save' });
+    expect(singleFinishBtn).not.toBeDisabled();
+    fireEvent.click(singleFinishBtn);
+    expect(finishEarly).toHaveBeenCalledTimes(2);
+  });
+
+  it('hides recall-check due notice and early-exit warning when spotCheckDue is false', () => {
+    const { rerender } = render(<PostDrillRunner session={makeFillBlankSession({
+      currentDrill: { ...makeFillBlankSession().currentDrill, spotCheckDue: false },
+      answers: [{ prompt: 'The ____ ____ jumps', answered: 'quick', correct: true }],
+    })} />);
+
+    expect(screen.queryByText(/Recall check due/)).toBeNull();
+    expect(screen.queryByText(/Exiting early leaves this retention audit due/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Finish and save' })).toBeInTheDocument();
+
+    rerender(<PostDrillRunner session={makeElementFlashSession({
+      currentDrill: { ...makeElementFlashSession().currentDrill, spotCheckDue: false },
+      answers: [{ prompt: 'Hydrogen', expected: 'H', answered: 'H', correct: true, element: 'H' }],
+      lastAnswer: { prompt: 'Hydrogen', expected: 'H', answered: 'H', correct: true, element: 'H' },
+    })} />);
+
+    expect(screen.queryByText(/Recall check due/)).toBeNull();
+    expect(screen.queryByText(/Exiting early leaves this retention audit due/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Finish and save' })).toBeInTheDocument();
+  });
+});

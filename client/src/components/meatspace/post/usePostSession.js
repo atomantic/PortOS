@@ -17,7 +17,13 @@ import { markPostCompletedTodayIfCompleted } from '../../../lib/postCompletionCa
 import { uuidv4 } from '../../../lib/uuid.js';
 import { hasAnsweredValue, hasRecordedEvidence } from '../../../../../server/lib/post/postEvidence.js';
 import { isLearnAnswerCorrect } from '../../../../../server/lib/post/postLearnCards.js';
-import { isMemorySequenceSelfPaced, isRecallMatch, scoreMemorySequenceDrill, scoreSequenceRecall } from '../../../../../server/lib/post/postMemoryText.js';
+import {
+  isMemoryDrillSelfPaced,
+  isMemorySequenceSelfPaced,
+  isRecallMatch,
+  scoreMemoryDrill,
+  scoreSequenceRecall,
+} from '../../../../../server/lib/post/postMemoryText.js';
 import { resolveEstimationTolerancePct } from '../../../../../server/lib/post/postScoring.js';
 import {
   LLM_DRILL_TYPES, LEARN_DRILL_TYPES, MEMORY_DRILL_TYPES, DRILL_TO_DOMAIN, countLlmCorrect,
@@ -188,15 +194,6 @@ function buildFillBlankAnswerEntries(question, value) {
 }
 
 export { hasRecordedEvidence };
-
-/** Count fill-blank credit by generated blank, with scalar legacy fallback. */
-function countFillBlankAnswers(answers = []) {
-  const entries = answers.flatMap(answer => Array.isArray(answer?.answered) ? answer.answered : [answer]);
-  return {
-    correct: entries.filter(entry => entry?.correct).length,
-    total: entries.length,
-  };
-}
 
 function buildUnansweredQuestions(drill, startIndex, { unseen = false } = {}) {
   return (drill?.questions || []).slice(startIndex).map(q => {
@@ -480,15 +477,20 @@ export function usePostSession() {
     const totalMs = Date.now() - drillStartRef.current;
     const timeLimitMs = (drill?.timeLimitSec || 120) * 1000;
 
-    // Compute score. Multi-blank recall earns one unit per generated blank;
-    // sequence recall uses the shared word-level scorer so client and server
-    // rescoring always match.
+    // Compute score. All supported memory drills use the shared deterministic
+    // scorer so client previews and server rescoring always match.
     const isMemoryDrill = MEMORY_DRILL_TYPES.includes(drill.type);
     const isLearnDrill = LEARN_DRILL_TYPES.includes(drill.type);
-    if (drill.type === 'memory-sequence') {
-      const selfPaced = isMemorySequenceSelfPaced(drill);
-      const scoredSequence = scoreMemorySequenceDrill(finalAnswers, timeLimitMs, { selfPaced });
-      const hasExplicitSelfPaced = typeof drill.selfPaced === 'boolean' || typeof drill.config?.selfPaced === 'boolean';
+    if (isMemoryDrill) {
+      const selfPaced = drill.type === 'memory-sequence'
+        ? isMemorySequenceSelfPaced(drill)
+        : (drill.type === 'memory-fill-blank' && isTraining)
+          ? true
+          : isMemoryDrillSelfPaced(drill.type, drill);
+      const scoredMemory = scoreMemoryDrill(drill.type, finalAnswers, timeLimitMs, { selfPaced });
+      const hasExplicitSelfPaced = typeof drill.selfPaced === 'boolean'
+        || typeof drill.config?.selfPaced === 'boolean'
+        || (drill.type === 'memory-fill-blank' && isTraining);
       const baseConfig = drill.config && typeof drill.config === 'object' ? drill.config : {};
       const needsConfig = Boolean(drill.config) || Boolean(drill.timeLimitSec) || hasExplicitSelfPaced;
       const effectiveConfig = needsConfig
@@ -503,23 +505,20 @@ export function usePostSession() {
         module: 'memory',
         type: drill.type,
         config: effectiveConfig,
-        questions: scoredSequence.questions,
+        questions: scoredMemory.questions,
         ...(drill.memoryItemId ? { memoryItemId: drill.memoryItemId } : {}),
-        score: scoredSequence.score,
-        accuracy: scoredSequence.accuracy,
-        completion: scoredSequence.completion,
-        avgResponseMs: scoredSequence.avgResponseMs,
-        answeredCount: scoredSequence.answeredCount,
-        totalCount: scoredSequence.totalCount,
+        score: scoredMemory.score,
+        accuracy: scoredMemory.accuracy,
+        completion: scoredMemory.completion,
+        avgResponseMs: scoredMemory.avgResponseMs,
+        answeredCount: scoredMemory.answeredCount,
+        totalCount: scoredMemory.totalCount,
         totalMs,
       };
     }
 
-    const isFillBlank = drill.type === 'memory-fill-blank';
-    const scored = isFillBlank
-      ? countFillBlankAnswers(finalAnswers)
-      : { correct: finalAnswers.filter(a => a.correct).length, total: finalAnswers.length };
-    const { correct, total } = scored;
+    const correct = finalAnswers.filter(a => a.correct).length;
+    const total = finalAnswers.length;
     const correctRatio = total > 0 ? correct / total : 0;
     const answered = finalAnswers.filter(a => hasAnsweredValue(a.answered));
     const answeredCount = answered.length;
@@ -527,21 +526,14 @@ export function usePostSession() {
     const totalResponseMs = answered.reduce((sum, a) => sum + (a.responseMs || 0), 0);
     const avgResponseMs = answeredCount > 0 ? totalResponseMs / answeredCount : timeLimitMs;
     const speedBonus = Math.max(0, 1 - avgResponseMs / timeLimitMs);
-    const isMathDrill = !isMemoryDrill && !isLearnDrill;
-    const isSelfPacedMemory = isMemoryDrill && drill.selfPaced === true;
+    const isMathDrill = !isLearnDrill;
     const isSelfPacedMath = isMathDrill && (isTraining || drill.selfPaced === true);
-    // Learn, self-paced memory, and untimed Train/self-paced math drills are
-    // untimed practice, so their score is pure accuracy. Timed memory drills
-    // scale speed bonus by accuracy so 0% accuracy always yields 0. Timed
-    // scored math drills keep the 80% accuracy + 20% speedBonus formula.
-    let score;
-    if (isLearnDrill || isSelfPacedMemory || isSelfPacedMath) {
-      score = Math.round(correctRatio * 100);
-    } else if (isMemoryDrill) {
-      score = Math.min(100, Math.max(0, Math.round((correctRatio * 0.8 + speedBonus * 0.2 * correctRatio) * 100)));
-    } else {
-      score = Math.min(100, Math.max(0, Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100)));
-    }
+    // Learn and untimed Train/self-paced math drills are untimed practice, so
+    // their score is pure accuracy. Timed scored math drills keep the 80%
+    // accuracy + 20% speedBonus formula.
+    const score = (isLearnDrill || isSelfPacedMath)
+      ? Math.round(correctRatio * 100)
+      : Math.min(100, Math.max(0, Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100)));
     const answeredCorrectCount = isMathDrill ? answered.filter(a => a.correct).length : 0;
     const mathMetrics = isMathDrill ? {
       accuracy: answeredCount > 0 ? answeredCorrectCount / answeredCount : null,
@@ -553,14 +545,10 @@ export function usePostSession() {
 
     return {
       id: newRunId(),
-      module: isMemoryDrill ? 'memory' : isLearnDrill ? 'learn' : 'mental-math',
+      module: isLearnDrill ? 'learn' : 'mental-math',
       type: drill.type,
       config: drill.config,
       questions: finalAnswers,
-      // Memory drills: carry the drilled item's id through to session submit so
-      // the server can map this review back to it and advance its
-      // spaced-repetition schedule (mirrors the MemoryBuilder practice flow).
-      ...(isMemoryDrill && drill.memoryItemId ? { memoryItemId: drill.memoryItemId } : {}),
       // Learn drills: carry extraPractice through so a delayed or post-midnight
       // save never consumes due reviews or introduces new cards.
       ...(isLearnDrill && drill.extraPractice === true ? { extraPractice: true } : {}),
@@ -614,6 +602,9 @@ export function usePostSession() {
       const scored = scoreSequenceRecall(answered, q.expected, { hintUsed });
       correct = scored.correct;
       wordCredit = Math.round(scored.credit * 10000) / 10000;
+    } else if (currentDrill.type === 'memory-element-flash') {
+      answered = typeof value === 'string' && value.trim() === '' ? null : value;
+      correct = isRecallMatch(answered, q.expected);
     } else if (isTextAnswer) {
       answered = value;
       correct = isAppliedNumeracy
