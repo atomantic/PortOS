@@ -902,6 +902,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
       <aside
         ref={sidebarRef}
         id="app-sidebar"
+        aria-label="App sidebar"
         inert={!desktopNav && !mobileNavActive}
         aria-hidden={!desktopNav && !mobileNavActive ? true : undefined}
         role={mobileNavActive ? 'dialog' : undefined}

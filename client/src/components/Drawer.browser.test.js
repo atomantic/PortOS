@@ -105,7 +105,7 @@ describe.skipIf(!chrome && !auditCdp)('modal native keyboard boundaries', () => 
     const opener = page.getByRole('button', { name: 'Open editor' });
     await opener.focus();
     await page.keyboard.press('Enter');
-    const close = page.getByRole('button', { name: 'Close settings' });
+    const close = page.getByRole('button', { name: 'Close Edit draft' });
     const cancel = page.getByRole('button', { name: 'Cancel save' });
     const save = page.getByRole('button', { name: 'Save draft' });
     await close.waitFor();
@@ -133,7 +133,7 @@ describe.skipIf(!chrome && !auditCdp)('modal native keyboard boundaries', () => 
     const opener = page.getByRole('button', { name: 'Open editor' });
     await opener.focus();
     await page.keyboard.press('Enter');
-    const close = page.getByRole('button', { name: 'Close settings' });
+    const close = page.getByRole('button', { name: 'Close Edit draft' });
     const summary = page.locator('summary');
     const action = page.getByRole('button', { name: 'Detail action' });
     await close.waitFor();

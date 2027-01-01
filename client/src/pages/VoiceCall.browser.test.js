@@ -671,7 +671,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       const save = page.waitForRequest(request => new URL(request.url()).pathname === '/api/voice/config' && request.method() === 'PUT');
       await page.getByRole('button', { name: 'Save & Reconcile' }).click();
       expect((await save).postDataJSON().llm.model).toBe('fixture-alternate');
-      await page.getByRole('button', { name: 'Close settings' }).click();
+      await page.getByRole('button', { name: 'Close Model & voice settings' }).click();
     } finally {
       await page.close();
     }

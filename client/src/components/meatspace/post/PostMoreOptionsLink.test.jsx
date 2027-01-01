@@ -69,7 +69,7 @@ describe('PostMoreOptionsLink', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('button', { name: 'One drill, about a minute' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'One drill, about a minute: Daily POST' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Benchmark due' }))
       .toHaveAttribute('href', '/post/launcher?start=benchmark&from=review&returnTo=%2Freview%3Fview%3Dtoday');
     expect(screen.getByRole('link', { name: 'More options' }))
@@ -94,7 +94,7 @@ describe('PostMoreOptionsLink', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('button', { name: 'One drill, about a minute' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'One drill, about a minute: Daily POST' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Benchmark due' })).toBeNull();
   });
 });

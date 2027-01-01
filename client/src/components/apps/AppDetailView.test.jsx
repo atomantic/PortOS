@@ -270,8 +270,8 @@ describe('AppDetailView header title', () => {
     await screen.findByRole('heading', { level: 1, name: APP.name });
     await act(() => vi.dynamicImportSettled());
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Close settings' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Close settings' })).toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: 'Close Edit App' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Close Edit App' })).toBeNull());
     expect(screen.getByTestId('location')).toHaveTextContent('/apps/app-1/overview');
     expect(screen.getByTestId('location')).not.toHaveTextContent('appTab');
   });
