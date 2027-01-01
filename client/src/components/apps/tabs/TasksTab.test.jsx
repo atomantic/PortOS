@@ -1,7 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
+const { socketHandlers, socketMock, addForm } = vi.hoisted(() => {
+  const handlers = new Map();
+  const mock = {
+    connected: true,
+    on: vi.fn((event, handler) => handlers.set(event, handler)),
+    off: vi.fn((event, handler) => {
+      if (handlers.get(event) === handler) handlers.delete(event);
+    }),
+    emit: vi.fn(),
+  };
+  return { socketHandlers: handlers, socketMock: mock, addForm: { props: null } };
+});
+
+vi.mock('../../../services/socket', () => ({ default: socketMock }));
 vi.mock('../../../services/apiApps.js', () => ({
   getAppAgents: vi.fn(),
   getApps: vi.fn(),
@@ -10,7 +24,12 @@ vi.mock('../../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
 }));
 
-vi.mock('../../cos/TaskAddForm', () => ({ default: () => <div data-testid="task-add-form" /> }));
+vi.mock('../../cos/TaskAddForm', () => ({
+  default: (props) => {
+    addForm.props = props;
+    return <div data-testid="task-add-form" />;
+  },
+}));
 vi.mock('../../BrailleSpinner', () => ({ default: () => <div>Loading agent history</div> }));
 
 import { getAppAgents, getApps } from '../../../services/apiApps.js';
@@ -28,13 +47,20 @@ const AGENT = {
   },
 };
 
-function renderTab() {
+function renderTab(appId = 'app-1') {
   return render(
     <MemoryRouter>
-      <TasksTab appId="app-1" />
+      <TasksTab appId={appId} />
     </MemoryRouter>,
   );
 }
+
+beforeEach(() => {
+  socketHandlers.clear();
+  socketMock.on.mockClear();
+  socketMock.off.mockClear();
+  addForm.props = null;
+});
 
 describe('TasksTab layout', () => {
   beforeEach(() => {
@@ -134,5 +160,110 @@ describe('TasksTab run labels', () => {
 
     expect(await screen.findAllByRole('link', { name: 'claim issues' })).toHaveLength(2);
     expect(screen.getByText('Shipped the export')).toBeInTheDocument();
+  });
+});
+
+describe('TasksTab live updates', () => {
+  const RUNNING = { ...AGENT, status: 'running', completedAt: undefined, metadata: { ...AGENT.metadata, app: 'app-1' } };
+  const FINISHED = { ...RUNNING, status: 'completed', completedAt: '2026-09-10T16:00:15.000Z' };
+
+  beforeEach(() => {
+    getProviders.mockResolvedValue({ providers: [] });
+    getApps.mockResolvedValue([]);
+  });
+
+  it('re-reads and shows a finished run without pressing Refresh', async () => {
+    getAppAgents.mockResolvedValueOnce({ agents: [RUNNING], summary: { total: 1, running: 1 } });
+    renderTab();
+    await screen.findByText('Running', { selector: 'span' });
+
+    getAppAgents.mockResolvedValue({ agents: [FINISHED], summary: { total: 1, running: 0, succeeded: 1 } });
+    act(() => socketHandlers.get('cos:agent:completed')(FINISHED));
+
+    expect(await screen.findByText('Completed', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.queryByText('Running', { selector: 'span' })).toBeNull();
+  });
+
+  it('adds a spawned run that belongs to this app through its taskApp', async () => {
+    getAppAgents.mockResolvedValueOnce({ agents: [], summary: {} });
+    renderTab();
+    await screen.findByText(/No agent tasks found/);
+
+    const spawned = { ...RUNNING, metadata: { taskDescription: 'Queued work', taskApp: 'app-1' } };
+    getAppAgents.mockResolvedValue({ agents: [spawned], summary: { total: 1, running: 1 } });
+    act(() => socketHandlers.get('cos:agent:spawned')(spawned));
+
+    expect(await screen.findByRole('link', { name: 'Queued work' })).toBeInTheDocument();
+  });
+
+  it('ignores completion events for another app without a read', async () => {
+    getAppAgents.mockResolvedValue({ agents: [RUNNING], summary: { total: 1, running: 1 } });
+    renderTab();
+    await screen.findByRole('table');
+    const reads = getAppAgents.mock.calls.length;
+
+    const other = { ...FINISHED, metadata: { ...FINISHED.metadata, app: 'app-2' } };
+    const unattributed = { ...FINISHED, metadata: { taskDescription: 'No app' } };
+    act(() => {
+      socketHandlers.get('cos:agent:completed')(other);
+      socketHandlers.get('cos:agent:completed')(unattributed);
+    });
+    await new Promise(resolve => setTimeout(resolve, 600));
+
+    expect(getAppAgents).toHaveBeenCalledTimes(reads);
+  });
+
+  it('re-reads on a CoS agents-changed event, which carries no app', async () => {
+    getAppAgents.mockResolvedValue({ agents: [RUNNING], summary: { total: 1, running: 1 } });
+    renderTab();
+    await screen.findByRole('table');
+    const reads = getAppAgents.mock.calls.length;
+
+    act(() => socketHandlers.get('cos:agents:changed')({ action: 'cleared-completed' }));
+
+    await waitFor(() => expect(getAppAgents.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  it('keeps Refresh enabled during a background read', async () => {
+    getAppAgents.mockResolvedValueOnce({ agents: [RUNNING], summary: { total: 1, running: 1 } });
+    renderTab();
+    await screen.findByRole('table');
+
+    let finish;
+    getAppAgents.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    act(() => socketHandlers.get('cos:agent:completed')(FINISHED));
+    await waitFor(() => expect(getAppAgents).toHaveBeenCalledTimes(2));
+
+    expect(screen.getByRole('button', { name: /Refresh/ })).toBeEnabled();
+    await act(async () => finish({ agents: [FINISHED], summary: {} }));
+  });
+
+  it('links the added task in a status line, and clears it and the rows when the app changes', async () => {
+    getAppAgents.mockImplementation(async (appId) => (appId === 'app-1'
+      ? { agents: [RUNNING], summary: { total: 1, running: 1 } }
+      : { agents: [], summary: {} }));
+    const { rerender } = renderTab();
+    await screen.findByRole('table');
+
+    act(() => addForm.props.onTaskAdded({ id: 'task-9' }, { position: 'bottom' }));
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Task added. View task');
+    expect(screen.getByRole('link', { name: 'View task' })).toHaveAttribute('href', '/cos/tasks?task=task-9');
+    expect(getAppAgents).toHaveBeenCalledTimes(1);
+
+    rerender(<MemoryRouter><TasksTab appId="app-2" /></MemoryRouter>);
+    await screen.findByText(/No agent tasks found/);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('links an added task without an id to the task list', async () => {
+    getAppAgents.mockResolvedValue({ agents: [], summary: {} });
+    renderTab();
+    await screen.findByText(/No agent tasks found/);
+
+    act(() => addForm.props.onTaskAdded({ error: 'queued elsewhere' }, { position: 'top' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Task added');
+    expect(screen.getByRole('link', { name: 'View tasks' })).toHaveAttribute('href', '/cos/tasks');
   });
 });

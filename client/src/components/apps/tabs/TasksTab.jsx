@@ -1,13 +1,14 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { RefreshCw, Clock, Activity } from '../../icons';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource.js';
+import { useSocketResource } from '../../../hooks/useSocketResource';
 import TaskAddForm from '../../cos/TaskAddForm';
 import { getProviders } from '../../../services/apiProviders.js';
 import { getApps, getAppAgents } from '../../../services/apiApps.js';
-import { agentPath } from '../../cos/crossLinks.js';
+import { agentPath, taskPath } from '../../cos/crossLinks.js';
 import { isAgentHandoff } from '../../../lib/agentOutcome.js';
 import { formatDurationMs, formatTime } from '../../../lib/formatters';
 import { taskResultLine, taskTopicLabel } from '../../../lib/agentTaskLabel';
@@ -31,36 +32,55 @@ function statusFor(agent) {
   return STATUS_CONFIG[agent.status] || { color: 'bg-gray-600', text: agent.status };
 }
 
+// `cos:agent:updated` is left out: it fires on every output batch and changes nothing this table shows.
+const APP_AGENT_EVENTS = ['cos:agent:spawned', 'cos:agent:completed', 'cos:agents:changed'];
+
 const fetchProviders = () => getProviders({ silent: true }).then(d => d?.providers ?? []);
 const fetchApps = () => getApps({ silent: true, view: 'picker', includeGit: true }).then(a => (a ?? []).filter(app => app.id !== 'portos-autofixer'));
 
 export default function TasksTab({ appId }) {
   // The tab owns its error UI, so the request is silent (no auto-toast).
-  const summaryRef = useRef({});
   const fetchAppAgents = useCallback(
-    () => getAppAgents(appId, undefined, { silent: true }).then((result) => {
-      summaryRef.current = result?.summary ?? {};
-      return result?.agents ?? [];
-    }),
+    () => getAppAgents(appId, undefined, { silent: true }).then((result) => ({
+      agents: result?.agents ?? [],
+      summary: result?.summary ?? {},
+    })),
     [appId],
   );
-  const { items: agents, state, error, retry: fetchAgents } = useListResource(fetchAppAgents, { retainOnRetry: true });
-  // While a reload runs, the tab keeps showing the outcome of the last read, and the form with what was typed.
-  const outcomeRef = useRef(null);
-  if (state !== 'loading') outcomeRef.current = { failed: state === 'error', error };
+  // Same app rule as GET /api/apps/:id/agents: a run belongs here when its metadata names this app.
+  // The changed event has no app, so it always re-reads.
+  const matchesEvent = (payload, event) => event === 'cos:agents:changed'
+    || payload?.metadata?.app === appId || payload?.metadata?.taskApp === appId;
+  const { data, error, refetch } = useSocketResource(fetchAppAgents, {
+    namespace: 'cos',
+    events: APP_AGENT_EVENTS,
+    resourceKey: appId,
+    matchesEvent,
+    coalesceMs: 400,
+  });
+  // Only a manual Refresh or Retry disables its button; a background socket read keeps the last rows in place.
+  const [reloadingApp, setReloadingApp] = useState(null);
+  const reloading = reloadingApp === appId;
+  const reload = () => {
+    setReloadingApp(appId);
+    Promise.resolve(refetch()).finally(() => setReloadingApp(current => (current === appId ? null : current)));
+  };
+  // The status line after an add, tied to the app it was added for.
+  const [added, setAdded] = useState(null);
+  const addedLine = added?.appId === appId ? added : null;
 
   // Pickers for the add-task form: a failed read shows a retry row instead of a
   // form that silently offers no providers or apps.
   const providersResource = useListResource(fetchProviders);
   const appsResource = useListResource(fetchApps);
 
-  if (!outcomeRef.current) {
+  if (!data && !error) {
     return <StackedCardsSkeleton label="Loading agent history" cards={2} />;
   }
 
-  const reloading = state === 'loading';
-  const { failed, error: failure } = outcomeRef.current;
-  const summary = summaryRef.current;
+  const agents = data?.agents ?? [];
+  const failed = Boolean(error);
+  const summary = data?.summary ?? {};
   const decided = (summary.succeeded || 0) + (summary.failed || 0);
   const successRate = decided > 0 ? `${Math.round(((summary.succeeded || 0) / decided) * 100)}%` : '-';
 
@@ -76,15 +96,24 @@ export default function TasksTab({ appId }) {
       <TaskAddForm
         providers={providersResource.items}
         apps={appsResource.items}
-        onTaskAdded={fetchAgents}
+        onTaskAdded={(result) => setAdded({
+          appId,
+          path: result?.id ? taskPath(result.id) : '/cos/tasks',
+          linkText: result?.id ? 'View task' : 'View tasks',
+        })}
         compact
         defaultApp={appId}
       />
 
+      {/* The live region stays mounted so the status is announced when it fills. */}
+      <p role="status" className="text-xs text-port-text-muted">
+        {addedLine && <>Task added. <Link to={addedLine.path} className="text-port-accent hover:underline">{addedLine.linkText}</Link></>}
+      </p>
+
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold text-white">Recent Agent Tasks</h2>
         <button
-          onClick={fetchAgents}
+          onClick={reload}
           disabled={reloading}
           aria-busy={reloading}
           className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-white rounded-lg text-xs flex items-center gap-1 disabled:opacity-50"
@@ -93,7 +122,7 @@ export default function TasksTab({ appId }) {
         </button>
       </div>
 
-      {failed && <ListLoadError what="agent history" error={failure} onRetry={fetchAgents} retrying={reloading} />}
+      {failed && <ListLoadError what="agent history" error={error} onRetry={reload} retrying={reloading} />}
       {(!failed || agents.length > 0) && (<>
       {/* Summary Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
