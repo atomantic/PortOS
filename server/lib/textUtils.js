@@ -98,6 +98,9 @@ export function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** Escape `\`, `%` and `_` so typed text matches literally inside a SQL `LIKE`/`ILIKE` pattern (default escape character). */
+export const escapeLikePattern = (text) => String(text).replace(/[\\%_]/g, '\\$&');
+
 /**
  * First non-empty line of a string, trimmed: the CoS task-description headline (`cosTaskStore.addTask` collapses a description to its first line). A dependency-free leaf, so a reader that
  * can't import the task store (server/AGENTS.md "Import scoping") shares it; `services/cos/cosTaskStore.js` re-exports it.
