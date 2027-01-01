@@ -547,6 +547,24 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
         expect(list.y - panel.y).toBeLessThanOrEqual(160);
       }
 
+      // The general work fixture returns an object for an unknown route. A bad cut list must leave Film usable.
+      const exportsButton = page.getByRole('button', { name: 'Render & export' });
+      await exportsButton.click();
+      const exportsPanel = page.getByRole('region', { name: 'Render & export' });
+      await exportsPanel.getByText(/Could not check saved cuts/).waitFor();
+      await page.route('**/api/writers-room/works/film-demo/film-cuts', route => route.fulfill({ json: [
+        { name: 'Full film', projectId: 'example', contentHash: work.drafts[0].contentHash, createdAt: work.updatedAt },
+      ] }));
+      await exportsPanel.getByRole('button', { name: 'Retry' }).click();
+      await exportsPanel.getByRole('button', { name: 'Render Full film' }).waitFor();
+      const bounds = await exportsPanel.boundingBox();
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(height);
+      expect(await exportsPanel.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+      await page.keyboard.press('Escape');
+      await exportsPanel.waitFor({ state: 'hidden' });
+
       // Unsaved changes add Save, the widest the header gets.
       await page.getByRole('button', { name: 'Read & edit script' }).click();
       await page.getByRole('button', { name: 'Edit full text' }).click();

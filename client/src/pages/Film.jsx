@@ -100,7 +100,11 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const workId = data.id;
   // Cuts belong to the work and stay loaded when the active draft changes.
   const { data: cuts, updateData: updateCuts, error: cutsError, refetch: retryCuts } = useSocketResource(
-    ({ signal }) => listFilmCuts(workId, { signal, silent: true }),
+    async ({ signal }) => {
+      const rows = await listFilmCuts(workId, { signal, silent: true });
+      if (!Array.isArray(rows) || rows.some(row => !row?.projectId)) throw new Error('Invalid film cut list');
+      return rows;
+    },
     { events: CUT_EVENTS, resourceKey: workId, matchesEvent: event => event?.workId === workId },
   );
   const base = `/film/${encodeURIComponent(workId)}`;
