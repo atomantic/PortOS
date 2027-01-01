@@ -17,9 +17,7 @@ import { dashboardEvents } from '../dashboardEvents.js';
 import { assertNoDraftIsSending } from '../messageDrafts.js';
 import { canRestartItself, restartPortosSoon } from '../selfRestart.js';
 import { checkRestore } from './restore.js';
-
-const DRAFTS_FILE = 'messages/drafts.json';
-const coversDrafts = scope => !scope || scope === 'messages' || scope === DRAFTS_FILE;
+import { restoresDrafts } from './restoredDrafts.js';
 
 let staging = false;
 let restarting = false;
@@ -53,7 +51,7 @@ export async function stageFileRestore(destPath, snapshotId, { source, subdirFil
     const checked = await checkRestore(destPath, snapshotId, { source, subdirFilter, adoptIdentity });
     // The checks read the whole snapshot, which can take long enough for either to start.
     await assertNoBackupRuns();
-    if (coversDrafts(checked.subdirFilter?.toLowerCase())) assertNoDraftIsSending();
+    if (restoresDrafts(checked.subdirFilter)) assertNoDraftIsSending();
     const request = {
       version: 1, id: randomUUID(), requestedAt: new Date().toISOString(), destPath: resolve(destPath), snapshotId,
       source: source ?? null, adoptIdentity, attempts: 0, ...checked,

@@ -46,6 +46,7 @@ vi.mock('../services/messageDrafts.js', () => ({
   updateDraft: vi.fn(),
   approveDraft: vi.fn(),
   reconcileDraftSend: vi.fn(),
+  cancelDraftSend: vi.fn(),
   deleteDraft: vi.fn(),
   deleteDraftsByAccountId: vi.fn(),
   deleteErasedOutreachDrafts: vi.fn()
@@ -53,7 +54,8 @@ vi.mock('../services/messageDrafts.js', () => ({
 
 
 vi.mock('../services/messageSender.js', () => ({
-  sendDraft: vi.fn()
+  sendDraft: vi.fn(),
+  scheduleDraft: vi.fn()
 }));
 
 vi.mock('../services/messagePlaywrightSync.js', () => ({
@@ -707,6 +709,31 @@ describe('Messages Routes', () => {
     expect(response.status).toBe(409);
     expect(response.body).toMatchObject({ error: 'Draft state conflict', code: 'DRAFT_STATE_CONFLICT' });
     expect(emit).not.toHaveBeenCalledWith('messages:changed', expect.anything());
+  });
+
+  describe('/api/messages/drafts/:id/schedule', () => {
+    const path = `/api/messages/drafts/${DRAFT_UUID}/schedule`;
+
+    it('stores the chosen time as a UTC instant, cancels it, and tells open pages without message content', async () => {
+      const emit = vi.fn();
+      app.set('io', recordingOperatorIo(emit));
+      messageSender.scheduleDraft.mockResolvedValue({ id: DRAFT_UUID, status: 'approved', sendAt: '2027-03-14T12:00:00.000Z' });
+      const scheduled = await request(app).put(path).send({ sendAt: '2027-03-14T08:00:00-04:00' });
+      expect(scheduled.status).toBe(200);
+      expect(scheduled.body.sendAt).toBe('2027-03-14T12:00:00.000Z');
+      expect(messageSender.scheduleDraft).toHaveBeenCalledExactlyOnceWith(DRAFT_UUID, '2027-03-14T12:00:00.000Z');
+
+      messageDrafts.cancelDraftSend.mockResolvedValue({ id: DRAFT_UUID, status: 'approved' });
+      const cancelled = await request(app).delete(path);
+      expect(cancelled.status).toBe(200);
+      expect(cancelled.body).not.toHaveProperty('sendAt');
+      expect(emit.mock.calls).toEqual([['messages:changed', {}], ['messages:changed', {}]]);
+    });
+
+    it.each([{}, { sendAt: 'tomorrow' }, { sendAt: '2027-03-14T08:00' }])('refuses %j, which names no instant', async (body) => {
+      expect((await request(app).put(path).send(body)).status).toBe(400);
+      expect(messageSender.scheduleDraft).not.toHaveBeenCalled();
+    });
   });
 
   describe('DELETE /api/messages/drafts/:id', () => {

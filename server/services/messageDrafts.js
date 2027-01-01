@@ -14,6 +14,7 @@ import { atomicWrite, ensureDir, PATHS, readJSONFileStrict } from '../lib/fileUt
 import { ServerError } from '../lib/errorHandler.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { escapeRegExp } from '../lib/textUtils.js';
+import { scheduledSendState } from '../lib/messages/scheduledSend.js';
 import { emitToOperators } from './socketIo.js';
 
 const DRAFTS_FILE = join(PATHS.messages, 'drafts.json');
@@ -25,6 +26,7 @@ const draftStoreSchema = z.array(z.object({
   status: z.string().min(1),
   privacyErased: z.literal(true).optional(),
   approvedChatId: z.string().min(1).optional(),
+  sendAt: z.string().datetime().optional(),
   sendAttemptId: z.string().min(1).nullish(),
   sendAttempts: z.array(z.object({ id: z.string().min(1) }).passthrough()).nullish()
 }).passthrough().refine(draft => draft.status !== 'delivery_unknown'
@@ -76,8 +78,21 @@ async function loadDrafts({ ensure = true } = {}) {
   return drafts;
 }
 
+let onDraftsSaved = null;
+
+/** Scheduled-send timers follow every write of the store, so no change to a draft has to remember them. */
+export function watchDraftSaves(listener) {
+  onDraftsSaved = listener;
+}
+
 async function saveDrafts(drafts) {
   await atomicWrite(DRAFTS_FILE, drafts, { mode: 0o600, dirMode: 0o700 });
+  try {
+    onDraftsSaved?.(drafts);
+  } catch (error) {
+    // The draft is saved. A start of PortOS arms its timer from the store.
+    console.error(`❌ Scheduled send timers could not follow a draft change: ${error.message}`);
+  }
 }
 
 // Boot and request-time recovery share the same queue and active-attempt guard.
@@ -180,6 +195,8 @@ async function writeDraftUpdate(id, updates, { validateEdit, verifyDestination }
     }
     if (contentChanged && draft.status === 'approved' && updates.status !== 'approved') draft.status = 'draft';
     if (draft.status !== 'approved') delete draft.approvedChatId;
+    // A send time belongs to one approval of one content, so a new approval needs a new time.
+    if (contentChanged || updates.status !== undefined) delete draft.sendAt;
     draft.updatedAt = new Date().toISOString();
     await saveDrafts(drafts);
     return draft;
@@ -195,10 +212,11 @@ const staleOptOut = () => new ServerError(
 
 // Match vault revocation's lock order: lock all cited rows before joining the
 // draft write queue. The transaction must finish before dispatch can begin.
-export async function claimDraftForSend(id, validateClaim, snapshot) {
+// `scheduledFor` marks a claim made by the timer of that send time.
+export async function claimDraftForSend(id, validateClaim, snapshot, scheduledFor) {
   const draft = snapshot ?? await getDraft(id);
   const meta = optOutMeta(draft);
-  const claim = () => claimApprovedDraft(id, validateClaim, meta);
+  const claim = () => claimApprovedDraft(id, validateClaim, meta, scheduledFor);
   if (draft?.generatedBy !== 'privacy-optout') return claim();
   // Fail closed: an opt-out without parseable sources cannot prove consent.
   const parsed = optOutSources.safeParse(meta);
@@ -232,7 +250,7 @@ export async function claimDraftForSend(id, validateClaim, snapshot) {
   });
 }
 
-function claimApprovedDraft(id, validateClaim, meta) {
+function claimApprovedDraft(id, validateClaim, meta, scheduledFor) {
   return queueWrite(async () => {
     const drafts = await loadDrafts();
     const draft = drafts.find(d => d.id === id);
@@ -241,13 +259,18 @@ function claimApprovedDraft(id, validateClaim, meta) {
       throw new ServerError('Draft must be approved and not already sending or sent', { status: 409, code: 'DRAFT_STATE_CONFLICT' });
     }
     if (!isDeepStrictEqual(optOutMeta(draft), meta)) throw staleOptOut();
+    // The checks before a claim can take minutes, in which the user can move or cancel the send.
+    if (scheduledFor && (draft.sendAt !== scheduledFor || scheduledSendState(scheduledFor) !== 'due')) {
+      throw new ServerError('The send time of this draft changed or passed', { status: 409, code: 'DRAFT_SCHEDULE_CHANGED' });
+    }
     validateClaim?.(draft);
     // Keep uncertain delivery blocked after a crash; never silently retry it.
     draft.status = 'sending';
+    delete draft.sendAt;
     draft.updatedAt = new Date().toISOString();
     draft.sendAttemptId = uuidv4();
     draft.sendAttempts = [...(draft.sendAttempts || []), {
-      id: draft.sendAttemptId, startedAt: draft.updatedAt, outcome: 'sending'
+      id: draft.sendAttemptId, startedAt: draft.updatedAt, outcome: 'sending', ...(scheduledFor && { scheduledFor })
     }].slice(-MAX_SEND_ATTEMPTS);
     await saveDrafts(drafts);
     activeAttempts.set(id, draft.sendAttemptId);
@@ -307,6 +330,66 @@ export async function reconcileDraftSend(id, { attemptId, outcome }) {
 
 export async function approveDraft(id, verifyDestination) {
   return writeDraftUpdate(id, { status: 'approved' }, { verifyDestination });
+}
+
+/** Store the time the operator chose for one approved draft. `sendAt` is an ISO instant. */
+export async function scheduleDraftSend(id, sendAt) {
+  if (!onDraftsSaved) {
+    throw new ServerError('Scheduled sends are not running. Restart PortOS, then choose the time again.', {
+      status: 503, code: 'SCHEDULED_SENDS_UNAVAILABLE'
+    });
+  }
+  return queueWrite(async () => {
+    const drafts = await loadDrafts();
+    const draft = drafts.find(d => d.id === id);
+    if (!draft) throw new ServerError('Draft not found', { status: 404, code: 'DRAFT_NOT_FOUND' });
+    if (draft.privacyErased || draft.status !== 'approved') {
+      throw new ServerError('Approve the draft before you choose a send time', { status: 409, code: 'DRAFT_STATE_CONFLICT' });
+    }
+    if (scheduledSendState(sendAt) !== 'waiting') {
+      throw new ServerError('Choose a send time in the future', { status: 400, code: 'SEND_TIME_PASSED' });
+    }
+    draft.sendAt = sendAt;
+    draft.updatedAt = new Date().toISOString();
+    await saveDrafts(drafts);
+    return draft;
+  });
+}
+
+export async function cancelDraftSend(id) {
+  return queueWrite(async () => {
+    const drafts = await loadDrafts();
+    const draft = drafts.find(d => d.id === id);
+    if (!draft) throw new ServerError('Draft not found', { status: 404, code: 'DRAFT_NOT_FOUND' });
+    // The timer can win the race. Reporting a cancel then would hide that the message leaves.
+    if (draft.status !== 'approved' || !draft.sendAt) {
+      throw new ServerError('This draft has no send time to cancel. Check its current status.', { status: 409, code: 'DRAFT_NOT_SCHEDULED' });
+    }
+    delete draft.sendAt;
+    draft.updatedAt = new Date().toISOString();
+    await saveDrafts(drafts);
+    return draft;
+  });
+}
+
+/**
+ * End a scheduled send that did not succeed, so it is never tried again. Resolves 'not_started' (the draft
+ * stays approved, without a time), the outcome of the attempt this time started, or null when the
+ * user changed, sent or deleted the draft first.
+ */
+export async function settleScheduledSend(id, sendAt) {
+  return queueWrite(async () => {
+    const drafts = await loadDrafts();
+    const draft = drafts.find(d => d.id === id);
+    if (draft?.status === 'approved' && draft.sendAt === sendAt) {
+      delete draft.sendAt;
+      draft.updatedAt = new Date().toISOString();
+      await saveDrafts(drafts);
+      return 'not_started';
+    }
+    const attempt = draft?.sendAttempts?.find(a => a.id === draft.sendAttemptId);
+    return attempt?.scheduledFor === sendAt ? attempt.outcome : null;
+  });
 }
 
 // Privacy Center reads a missing opt-out draft as never sent: it reopens the
@@ -393,7 +476,7 @@ export const PRIVACY_DRAFT_SUBJECT_REDACTION_NOTICE = '[Privacy draft subject re
 
 const isPrivacyDraft = d => PRIVACY_GENERATORS.includes(d.generatedBy);
 const isSendLocked = d => ['sending', 'delivery_unknown'].includes(d.status);
-const ATTEMPT_AUDIT_FIELDS = ['id', 'startedAt', 'outcome', 'finishedAt', 'interruptedAt', 'reconciliation', 'reconciledAt'];
+const ATTEMPT_AUDIT_FIELDS = ['id', 'startedAt', 'scheduledFor', 'outcome', 'finishedAt', 'interruptedAt', 'reconciliation', 'reconciledAt'];
 
 // A live dispatcher owns its claim snapshot and finishes by attempt ID.
 function erasedPrivacyDraft(draft, optOutRecipient) {
@@ -489,6 +572,7 @@ export async function scrubLegacyPrivacyDraftValues(values, {
       Object.assign(d, { body, subject, to, cc });
       d.updatedAt = new Date().toISOString();
       if (d.status === 'approved') d.status = 'draft';
+      delete d.sendAt;
     }
     if (changed) await saveDrafts(deleted.size ? drafts.filter(d => !deleted.has(d.id)) : drafts);
     return changed;

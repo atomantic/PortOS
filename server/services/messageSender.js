@@ -3,7 +3,7 @@ import { messageLogError } from '../lib/messageLogError.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { sendViaForAccountType } from '../lib/messageTransport.js';
 import { planDelivery } from '../lib/messageBrowserCompose.js';
-import { getDraft, claimDraftForSend, finishDraftSend, releaseDraftSend } from './messageDrafts.js';
+import { getDraft, claimDraftForSend, finishDraftSend, releaseDraftSend, scheduleDraftSend } from './messageDrafts.js';
 import { getAccount, listAccounts } from './messageAccounts.js';
 
 // Everything a browser delivery needs that can be refused WITHOUT consuming the
@@ -23,24 +23,39 @@ async function prepareBrowserDelivery(account, draft) {
   return { delivery: { replyTarget, requireIdentity: sameType.length > 1 } };
 }
 
-export async function sendDraft(draftId, io) {
+// accountId and sendVia are immutable after creation (updateDraft's allowlist).
+// Validate those before claiming so configuration errors leave approval intact.
+async function resolveSender(draft) {
+  const refuse = (status, code, error) => ({ refusal: { success: false, status, code, error } });
+  const account = await getAccount(draft.accountId);
+  if (!account) return refuse(404, 'ACCOUNT_NOT_FOUND', 'Account not found');
+  if (account.canSend === false) {
+    return refuse(501, 'SEND_NOT_SUPPORTED', "Sending from this account isn't supported yet — copy the draft");
+  }
+  const expectedSendVia = sendViaForAccountType(account.type);
+  if (draft.sendVia !== expectedSendVia) {
+    return refuse(400, 'SEND_VIA_MISMATCH', `sendVia "${draft.sendVia}" does not match account type "${account.type}" (expected "${expectedSendVia}")`);
+  }
+  return { account };
+}
+
+/** Choose when an approved draft leaves, for an account that can send it. */
+export async function scheduleDraft(draftId, sendAt) {
+  const draft = await getDraft(draftId);
+  if (!draft) throw new ServerError('Draft not found', { status: 404, code: 'DRAFT_NOT_FOUND' });
+  const { refusal } = await resolveSender(draft);
+  if (refusal) throw new ServerError(refusal.error, { status: refusal.status, code: refusal.code });
+  return scheduleDraftSend(draftId, sendAt);
+}
+
+/** `scheduledFor` is the send time whose timer asks. Without it, the user asked just now. */
+export async function sendDraft(draftId, io, { scheduledFor } = {}) {
   let draft = await getDraft(draftId);
   if (!draft) return { success: false, status: 404, code: 'DRAFT_NOT_FOUND', error: 'Draft not found' };
   if (draft.status !== 'approved') return { success: false, status: 409, code: 'DRAFT_STATE_CONFLICT', error: `Draft status is "${draft.status}", must be "approved"` };
 
-  // accountId and sendVia are immutable after creation (updateDraft's allowlist).
-  // Validate those before claiming so configuration errors leave approval intact.
-  const account = await getAccount(draft.accountId);
-  if (!account) return { success: false, status: 404, code: 'ACCOUNT_NOT_FOUND', error: 'Account not found' };
-
-  if (account.canSend === false) {
-    return { success: false, status: 501, code: 'SEND_NOT_SUPPORTED', error: "Sending from this account isn't supported yet — copy the draft" };
-  }
-
-  const expectedSendVia = sendViaForAccountType(account.type);
-  if (draft.sendVia !== expectedSendVia) {
-    return { success: false, status: 400, code: 'SEND_VIA_MISMATCH', error: `sendVia "${draft.sendVia}" does not match account type "${account.type}" (expected "${expectedSendVia}")` };
-  }
+  const { account, refusal: senderRefusal } = await resolveSender(draft);
+  if (senderRefusal) return senderRefusal;
 
   let delivery = null;
   let validateClaim;
@@ -102,7 +117,7 @@ export async function sendDraft(draftId, io) {
     };
   }
 
-  draft = await claimDraftForSend(draftId, validateClaim, draft);
+  draft = await claimDraftForSend(draftId, validateClaim, draft, scheduledFor);
   console.log(`📧 Sending draft ${draft.id} via ${draft.sendVia}`);
 
   const dispatch = async () => {
