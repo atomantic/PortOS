@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { resolveTestPython } from '../../server/lib/testHelper.js';
+import { resolveTestPython, PY_TEST_TIMEOUT_MS, PY_SUBPROCESS_TIMEOUT_MS } from '../../server/lib/testHelper.js';
 
 const python = resolveTestPython();
 const pillowPython = resolveTestPython({ modules: ['PIL'] });
@@ -10,6 +10,9 @@ const commonContract = join(import.meta.dirname, './_runner_common_test.py');
 const commonScript = join(import.meta.dirname, './_runner_common.py');
 const qwenRunner = join(import.meta.dirname, './z_image_turbo.py');
 const runnerContract = join(import.meta.dirname, './z_image_turbo_test.py');
+const processorContract = join(import.meta.dirname, './image_only_processor_test.py');
+// Hosted CI has no torch, so this suite runs only where an image runtime or similar interpreter exists.
+const processorPython = resolveTestPython({ modules: ['torch', 'transformers', 'tokenizers', 'PIL'] });
 
 const exerciseGuard = `
 import importlib.util, json, sys
@@ -84,4 +87,15 @@ describe('Qwen Image 2.1 runner contract', () => {
       stdio: 'pipe',
     })).not.toThrow();
   });
+});
+
+describe.skipIf(!processorPython)('Qwen image-only processors', () => {
+  it('matches the recorded torchvision result and rejects video', () => {
+    expect(() => execFileSync(processorPython, [processorContract], {
+      encoding: 'utf8',
+      timeout: PY_SUBPROCESS_TIMEOUT_MS,
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' },
+      stdio: 'pipe',
+    })).not.toThrow();
+  }, PY_TEST_TIMEOUT_MS);
 });

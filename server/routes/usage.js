@@ -40,7 +40,7 @@ router.get('/', asyncHandler(async (req, res) => {
   const { from, to } = resolveUsageRange(query, today);
   const result = await getAllProviders();
   const providers = Array.isArray(result) ? result : (result?.providers || []);
-  const summary = usage.getUsageSummary({ from, to, providers });
+  const { lastUpdated } = usage.getUsage();
   const apiBilledInstanceIds = await getApiBilledInstanceIds();
   const fleetResult = await getFleetUsage({ from, to, providers, apiBilledInstanceIds });
   const { report, subscriptionReport, subscriptionFirstActivityDay, activity, last7Days, hourlyActivity, totalToolCalls, coverage, monthly, transcriptUpdatedAt, imageRenders, blocks, firstActivityDay: _firstActivityDay, ...fleet } = fleetResult;
@@ -49,7 +49,7 @@ router.get('/', asyncHandler(async (req, res) => {
   });
   subscriptionSavings.costIncomplete ||= Boolean(coverage.subscriptionIncomplete);
   res.json({
-    ...summary,
+    lastUpdated,
     report,
     totalSessions: report.totals.sessions,
     totalMessages: report.totals.messages,
@@ -69,7 +69,7 @@ router.get('/', asyncHandler(async (req, res) => {
     hourlyActivity,
     transcriptUpdatedAt,
     freeTier: {
-      ...summary.freeTier,
+      basis: 'ledger',
       providers: report.providers.filter((row) => row.free),
       blocks,
       blocksIncomplete: coverage.blockEventsUnreported?.length > 0 || coverage.missingInstances.length > 0,

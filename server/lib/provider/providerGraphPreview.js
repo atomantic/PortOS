@@ -1,6 +1,6 @@
 /**
- * `buildProviderGraphPreview({providers, activeProvider})` makes a read-only preview of proposed
- * connections, harness bindings and routes from existing provider records.
+ * `buildProviderGraphPreview({providers})` makes a read-only preview of the
+ * connections, harness bindings and routes that existing provider records imply.
  */
 
 import { providerModeGroups } from '../aiToolkit/internal/providerModes.js';
@@ -22,9 +22,10 @@ import {
  *
  * Given the provider records this install already runs, this answers what
  * connections, harness bindings and executable routes an import WOULD create —
- * and which records it would refuse to touch, with reasons. It persists
- * nothing, migrates nothing, and changes no execution path. Slices #6367-#6369
- * add the durable graph, the routing policy and the management UI on top.
+ * and which records it leaves unmanaged (an isolated route gets no binding). It
+ * persists nothing, migrates nothing, and changes no execution path.
+ * `graphFromPreview` in `providerGraphRecords.js` turns a preview into the
+ * durable graph rows.
  *
  * Two invariants make the preview trustworthy rather than merely informative:
  *
@@ -43,9 +44,6 @@ import {
  * Nothing here performs I/O. Building a preview must never make a generation
  * call, probe a backend or launch a runtime.
  */
-
-/** Wire version of the graph records. Bump with any breaking shape change. */
-const PROVIDER_GRAPH_SCHEMA_VERSION = 1;
 
 // --- builder ----------------------------------------------------------------
 
@@ -91,10 +89,10 @@ function connectionCatalog(models) {
 /**
  * Build the read-only import preview for a set of provider records.
  *
- * @param {{providers?: object[], activeProvider?: string|null}} data
+ * @param {{providers?: object[]}} data
  * @returns {object} preview — secret-bearing internals are non-enumerable
  */
-export function buildProviderGraphPreview({ providers = [], activeProvider = null } = {}) {
+export function buildProviderGraphPreview({ providers = [] } = {}) {
   const records = Array.isArray(providers) ? providers.filter((p) => p && typeof p === 'object' && p.id) : [];
   const connections = [];
   const bindings = [];
@@ -121,15 +119,11 @@ export function buildProviderGraphPreview({ providers = [], activeProvider = nul
 
     // A sibling whose transport or credentials read differently from the lead's
     // is not the same connection, however conventional its id looks.
-    const reasons = profiles.flatMap((profile) => profile.reasons);
-    if (profiles.some((profile) => !sameConnectionIdentity(profile, leadProfile))) {
-      reasons.push({ code: 'sibling-configuration-mismatch', detail: 'siblings disagree on backend kind, transport or credentials' });
-    }
     // A record whose `type` names no executable mode cannot become a route.
-    for (const provider of group.filter((candidate) => !providerRouteMode(candidate))) {
-      reasons.push({ code: 'unknown-harness', detail: `unsupported type: ${provider.type ?? ''}` });
-    }
-    if (reasons.length > 0) {
+    const isolated = profiles.some((profile) => profile.reasons.length > 0)
+      || profiles.some((profile) => !sameConnectionIdentity(profile, leadProfile))
+      || group.some((provider) => !providerRouteMode(provider));
+    if (isolated) {
       isolate(group);
       continue;
     }
@@ -151,11 +145,9 @@ export function buildProviderGraphPreview({ providers = [], activeProvider = nul
     if (!connection) {
       connection = hide({
         id: `conn:${harnessId ?? 'api'}:${lead.id}`,
-        revision: 1,
         kind: leadProfile.kind,
         label: String(lead.name || lead.id),
         transports: leadProfile.transports,
-        hasCredentials: Object.keys(leadProfile.credentials).length > 0,
         catalog: connectionCatalog([]),
       }, { profile: leadProfile, harnessId });
       connections.push(connection);
@@ -184,7 +176,6 @@ export function buildProviderGraphPreview({ providers = [], activeProvider = nul
 
     const binding = {
       id: `binding:${lead.id}`,
-      revision: 1,
       variantKey,
       connectionId: connection.id,
       harnessId,
@@ -212,8 +203,6 @@ export function buildProviderGraphPreview({ providers = [], activeProvider = nul
   }
 
   const preview = {
-    schemaVersion: PROVIDER_GRAPH_SCHEMA_VERSION,
-    activeProvider: typeof activeProvider === 'string' ? activeProvider : null,
     connections,
     bindings,
     routes,

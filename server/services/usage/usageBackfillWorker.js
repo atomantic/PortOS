@@ -31,8 +31,8 @@ const asList = (records) => (Array.isArray(records) ? records.flat(Infinity) : [
  *
  * A `measured` parent record is the original #3124 case. A `source: 'estimate'`
  * record from a TRANSCRIPT is not the same thing as the prompt/stdout estimate
- * it replaces — Antigravity writes no token counts at all, so every one of its
- * rows is chars/4 of the real transcript, which is still far closer to the truth
+ * it replaces. Older Antigravity transcripts carry no token counts, so their rows
+ * are chars/4 of the real transcript, which is still far closer to the truth
  * than chars/4 of the task description. Dropping those would leave `agy` spend
  * permanently invisible, so a sibling record counts regardless of its source.
  */
@@ -66,7 +66,7 @@ const workspaceAncestors = (path) => {
  * only for the families each settled pass actually covered. Each re-read stops
  * at the moment that pass was reconciled: a message written later (inside the
  * trailing slack) was never seen, so it still belongs to whichever run owns it.
- * A run marked only in usage.json carries no such moment and is re-read whole.
+ * A run marked only in the usage ledger carries no such moment and is re-read whole.
  */
 async function claimSettledUsage(runs, candidates, { home, providers }) {
   const below = new Map();

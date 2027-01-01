@@ -166,6 +166,11 @@ describe('FLUX.2 install is hash-pinned on every platform', () => {
     expect(appleBranch).toContain('sys.version_info[:2] >= (3, 11)');
   });
 
+  it('removes the torchvision an earlier lock installed, which pip would keep beside a newer torch', () => {
+    expect(lock).not.toMatch(/^torchvision==/m);
+    expect(appleBranch).toContain('"$FLUX2_PY" -m pip uninstall --yes torchvision');
+  });
+
   it('syncs the lock on every run instead of skipping because an unlocked venv already imports', () => {
     expect(section).not.toMatch(/FLUX2_FORCE_REINSTALL:-\}" != "1"|already ready/);
   });

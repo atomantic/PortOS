@@ -61,7 +61,8 @@ export async function readCodexSessions({ home, workspacePath, from, to, fold, r
     reserveCodex(session, boundary);
     // Mirror the net into `byModel` — callers bill from the per-model records,
     // so leaving them at absolute totals would re-charge the billed portion.
-    // Codex reports one model per rollout, so the whole net is that model's.
+    // Bills the whole net to the rollout's first model, as the transcript reader
+    // does; nativeUsageHistory splits by call.
     const modelKey = Object.keys(absolute.byModel || {})[0];
     fold(modelKey
       ? { ...net, byModel: { [modelKey]: addBuckets({}, net) } }

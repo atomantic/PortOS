@@ -523,6 +523,31 @@ describe('fleet report', () => {
     }
   });
 
+  it('keeps seven local calendar days across DST and rolls over at local midnight', async () => {
+    getUserTimezone.mockResolvedValue('America/Los_Angeles');
+    localUsage = usageFixture({ day: '2025-03-08' });
+    const trendAt = async (instant) => {
+      vi.setSystemTime(new Date(instant));
+      return (await getFleetUsage()).last7Days;
+    };
+    try {
+      // 23:30 Saturday PST. UTC midnight has already passed.
+      expect((await trendAt('2025-03-09T07:30:00Z')).at(-1)).toMatchObject({ date: '2025-03-08', label: 'Sat', tokens: 1000 });
+      expect((await trendAt('2025-03-09T08:30:00Z')).map(({ date, label }) => [date, label])).toEqual([
+        ['2025-03-03', 'Mon'], ['2025-03-04', 'Tue'], ['2025-03-05', 'Wed'],
+        ['2025-03-06', 'Thu'], ['2025-03-07', 'Fri'], ['2025-03-08', 'Sat'],
+        ['2025-03-09', 'Sun']
+      ]);
+      // At 00:30 Monday PDT, subtracting 24 hours as instants skips Sunday.
+      expect((await trendAt('2025-03-10T07:30:00Z')).slice(-2)).toMatchObject([
+        { date: '2025-03-09', label: 'Sun', sessions: 0, messages: 0, tokens: 0 },
+        { date: '2025-03-10', label: 'Mon', sessions: 0, messages: 0, tokens: 0 }
+      ]);
+    } finally {
+      getUserTimezone.mockResolvedValue('UTC');
+    }
+  });
+
   it.each([
     ['America/Los_Angeles', '2026-08-30'],
     ['Australia/Sydney', '2026-08-31'],

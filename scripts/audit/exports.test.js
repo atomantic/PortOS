@@ -129,6 +129,45 @@ describe('collectUnusedExports', () => {
       expect(withHooks).not.toContain('internalOnly');
     }));
 
+  const LITERAL_NOW = { now: NOW, skipDays: 0, deadOnly: true };
+
+  it('--dead-only counts an own-file use that follows "https://" inside a template literal', () =>
+    withFixtureTree({
+      'server/lib/url.js': [
+        'export function tokenFor() { return 1; }',
+        'export const buildUrl = () => `https://example.invalid/${tokenFor()}`;',
+      ].join('\n'),
+    }, (root, files) => {
+      const names = collectUnusedExports({ root, files, ...LITERAL_NOW }).findings.map((f) => f.name);
+      expect(names).toEqual(['buildUrl']);
+    }));
+
+  it('--dead-only counts an own-file use that follows a string containing "/*"', () =>
+    withFixtureTree({
+      'server/lib/marker.js': [
+        'export function flagFor() { return 2; }',
+        "export const marker = '/*';",
+        'export const run = () => flagFor();',
+        '/* closing */',
+      ].join('\n'),
+    }, (root, files) => {
+      const names = collectUnusedExports({ root, files, ...LITERAL_NOW }).findings.map((f) => f.name);
+      expect(names).toEqual(['marker', 'run']);
+    }));
+
+  it('--dead-only still treats a name mentioned only in a real comment as unused', () =>
+    withFixtureTree({
+      'server/lib/comments.js': [
+        'export function onlyInBlockComment() { return 3; }',
+        '/* onlyInBlockComment is documented here */',
+        "export const label = 'x'; // onlyInLineComment is documented here",
+        'export function onlyInLineComment() { return 4; }',
+      ].join('\n'),
+    }, (root, files) => {
+      const names = collectUnusedExports({ root, files, ...LITERAL_NOW }).findings.map((f) => f.name);
+      expect(names).toEqual(['onlyInBlockComment', 'label', 'onlyInLineComment']);
+    }));
+
   it('--path restricts findings to a repo-relative prefix', () =>
     withFixtureTree(HOOK_TREE, (root, files) => {
       const report = collectUnusedExports({ root, files, now: NOW, skipDays: 0, pathPrefix: 'server/services/' });
