@@ -203,7 +203,7 @@ describe('NounsStage', () => {
     expect(patchSettingsSlice).toHaveBeenCalledWith('pipeline', {
       imageGen: expect.objectContaining({ mode: 'local', modelId: 'model-b' }),
     }, { silent: true });
-    await user.click(within(drawer).getByRole('button', { name: 'Close settings' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Close Reference image gen' }));
     const renderReference = screen.getByRole('button', { name: 'Render reference for Cedar' });
 
     await user.click(renderReference);

@@ -243,6 +243,7 @@ export function QueueTriageControls({ item, onTriage, disabled = false }) {
           disabled={disabled}
           className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-port-warning/30 bg-port-warning/10 px-2 py-1 text-xs font-medium text-port-warning transition-colors hover:bg-port-warning/20 disabled:cursor-not-allowed disabled:opacity-40"
           title="Show this action again"
+          aria-label={`Unsnooze: ${item.title}`}
         >
           <Clock3 size={13} />
           Unsnooze
@@ -258,6 +259,7 @@ export function QueueTriageControls({ item, onTriage, disabled = false }) {
           disabled={disabled}
           className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-port-success/30 bg-port-success/10 px-2 py-1 text-xs font-medium text-port-success hover:bg-port-success/20 disabled:opacity-40"
           title="Clear this notification without changing the underlying item"
+          aria-label={`Mark done: ${item.title}`}
         >
           <Check size={14} /> Mark done
         </button>
@@ -270,7 +272,7 @@ export function QueueTriageControls({ item, onTriage, disabled = false }) {
           disabled={disabled}
           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-md border border-port-border px-2 py-1 text-gray-500 transition-colors hover:border-port-warning/40 hover:text-port-warning disabled:cursor-not-allowed disabled:opacity-40"
           title="Dismiss this recommendation"
-          aria-label="Dismiss this recommendation"
+          aria-label={`Dismiss ${item.title}`}
         >
           <X size={15} />
         </button>
@@ -312,6 +314,7 @@ export function QueueAskPromotion({ item, onPromoteAsk, disabled = false }) {
           disabled={disabled}
           className="port-studio-btn port-btn-tint gap-1 px-2 py-1 rounded-md text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed"
           title={`Promote the latest answer to ${PROMOTE_TARGET_LABEL[target] || target}`}
+          aria-label={`${PROMOTE_TARGET_LABEL[target] || target}: ${item.title}`}
         >
           <ArrowRight size={12} />
           {PROMOTE_TARGET_LABEL[target] || target}
@@ -470,6 +473,7 @@ export default function ActionQueueRow({
             disabled={resolving}
             className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-port-success bg-port-success/10 hover:bg-port-success/20 border border-port-success/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             title={`${action.label} this item in place`}
+            aria-label={`${action.label}: ${item.title}`}
           >
             <Check size={14} />
             {action.label}
@@ -485,6 +489,7 @@ export default function ActionQueueRow({
             type="button"
             onClick={() => onDrill(item)}
             className="min-h-[44px] inline-flex items-center gap-1 rounded-md border border-port-accent/30 px-2 py-1 text-xs font-medium text-port-accent hover:bg-port-accent/10 transition-colors"
+            aria-label={`${item.drillLabel || 'Open source'}: ${item.title}`}
           >
             <ArrowRight size={16} /> {item.drillLabel || 'Open source'}
           </button>

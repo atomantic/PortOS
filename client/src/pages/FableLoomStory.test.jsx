@@ -493,7 +493,7 @@ describe('FableLoomStory episode expansion safety', () => {
     const guidance = screen.getByLabelText('Guidance (optional)');
     await user.type(guidance, 'Use the first episode lock code.');
 
-    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Close Episode setup' }));
     await user.click(screen.getByRole('tab', { name: '2. The Second Door' }));
     await user.click(screen.getByRole('button', { name: 'Edit episode' }));
 

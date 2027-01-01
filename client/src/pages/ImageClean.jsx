@@ -429,7 +429,7 @@ export default function ImageClean() {
           <span className="text-port-warning">Note:</span>{' '}
           the metadata and median/sharpen passes do NOT defeat SynthID — gpt-image / Imagen / Gemini renders stay detectable by their
           vendor watermark checkers (e.g.{' '}
-          <a href="https://openai.com/synthid" target="_blank" rel="noopener noreferrer" className="text-port-accent hover:underline">
+          <a href="https://openai.com/synthid" target="_blank" rel="noopener noreferrer" className="text-port-accent underline">
             openai.com/synthid
           </a>
           ), since SynthID is embedded in pixel values and was designed to survive median + sharpen + re-encode. The <strong>diffusion pass</strong>{' '}
