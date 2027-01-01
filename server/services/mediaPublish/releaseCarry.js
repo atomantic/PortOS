@@ -101,7 +101,8 @@ export async function carryEarlierRelease(id) {
     }
     // The destinations are the earlier release's choice, including "none skipped".
     const { skippedTargets: _default, ...kit } = current.publishKit;
-    const next = { ...kit, ...carriedText(from) };
+    // A release already built keeps the choices its own files were made with.
+    const next = { ...kit, ...carriedText(from), ...(kit.buildOptions ? { buildOptions: kit.buildOptions } : {}) };
     const cover = artworkFields(from.coverArt, KEPT_COVER_FIELDS);
     if (filled(cover)) next.coverArt = { ...kit.coverArt, ...await copyArtwork(cover, 'cover', id, copies) };
     const thumbnail = artworkFields(from.youtubeThumbnail, THUMBNAIL_MADE_FIELDS);
