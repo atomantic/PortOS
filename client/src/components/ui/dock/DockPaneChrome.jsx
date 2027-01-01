@@ -46,11 +46,17 @@ function DockMovePopover({
   // Enter, Space and assistive technology send detail 0: focus then follows the panel to its new place.
   const moveTo = (target) => (event) => { onMove(activePanel.id, target, event.detail === 0); onClose(); };
   // Keep the popover open on resize clicks so single-pointer users can make repeated adjustments without reopening.
-  const resizeAxis = (axisSplit, direction, shiftKey, verb) => {
+  const resizeAxis = (axisSplit, direction, shiftKey, axis) => {
     if (!axisSplit || !onResize) return;
     const { splitter, growSign } = axisSplit;
     const step = (shiftKey ? RESIZE_STEP_LARGE : RESIZE_STEP) * splitter.flexWeightSum;
-    onResize(splitter.splitId, splitter.index, direction * growSign * step, splitter.flexTotal, `${verb} ${activePanel.title}`);
+    onResize(splitter.splitId, splitter.index, direction * growSign * step, splitter.flexTotal, {
+      title: activePanel.title,
+      axis,
+      direction,
+      childIndex: growSign === 1 ? splitter.index : splitter.index + 1,
+      flexWeightSum: splitter.flexWeightSum,
+    });
   };
   const hasRowSplit = Boolean(paneSplits?.row && onResize);
   const hasColSplit = Boolean(paneSplits?.col && onResize);
@@ -118,11 +124,11 @@ function DockMovePopover({
           {hasRowSplit && (
             <>
               <button type="button" role="menuitem" className={itemCls}
-                onClick={(event) => resizeAxis(paneSplits.row, 1, event.shiftKey, 'Widened')}>
+                onClick={(event) => resizeAxis(paneSplits.row, 1, event.shiftKey, 'width')}>
                 <ArrowLeftRight size={13} aria-hidden="true" /> Widen pane
               </button>
               <button type="button" role="menuitem" className={itemCls}
-                onClick={(event) => resizeAxis(paneSplits.row, -1, event.shiftKey, 'Narrowed')}>
+                onClick={(event) => resizeAxis(paneSplits.row, -1, event.shiftKey, 'width')}>
                 <Minimize2 size={13} aria-hidden="true" /> Narrow pane
               </button>
             </>
@@ -130,11 +136,11 @@ function DockMovePopover({
           {hasColSplit && (
             <>
               <button type="button" role="menuitem" className={itemCls}
-                onClick={(event) => resizeAxis(paneSplits.col, 1, event.shiftKey, 'Expanded height of')}>
+                onClick={(event) => resizeAxis(paneSplits.col, 1, event.shiftKey, 'height')}>
                 <ArrowUpDown size={13} aria-hidden="true" /> Taller pane
               </button>
               <button type="button" role="menuitem" className={itemCls}
-                onClick={(event) => resizeAxis(paneSplits.col, -1, event.shiftKey, 'Reduced height of')}>
+                onClick={(event) => resizeAxis(paneSplits.col, -1, event.shiftKey, 'height')}>
                 <Minimize2 size={13} aria-hidden="true" /> Shorter pane
               </button>
             </>
