@@ -1,6 +1,7 @@
 /**
  * Sign gh in to a GitHub host from the UI: runs `gh auth login --web` on the PortOS host and shows the
  * one-time code to approve in any browser. `onSignedIn()` fires once GitHub confirms.
+ * `itemLabel` names the record in the accessible name, for lists that show one sign-in per record.
  */
 import useSseJobSlot from '../../hooks/useSseJobSlot.js';
 import { copyToClipboard } from '../../lib/clipboard';
@@ -10,7 +11,7 @@ import { Copy, ExternalLink } from '../icons';
 
 const LINK_CLASS = 'inline-flex min-h-[44px] items-center gap-1 rounded border border-port-border px-3 text-xs text-gray-300 hover:text-white pointer-fine:sm:min-h-0 pointer-fine:sm:py-1.5';
 
-export default function GitHubSignIn({ host, label = `Sign in on ${host}`, onSignedIn, className = 'port-btn port-btn-primary' }) {
+export default function GitHubSignIn({ host, label = `Sign in on ${host}`, onSignedIn, itemLabel, className = 'port-btn port-btn-primary' }) {
   const { active, pending, latest, start, cancel } = useSseJobSlot({
     startRequest: () => startGitHubSignIn(host, { silent: true }),
     eventsUrl: gitHubSignInEventsUrl,
@@ -24,7 +25,7 @@ export default function GitHubSignIn({ host, label = `Sign in on ${host}`, onSig
   });
   const device = latest?.type === 'device-code' ? latest : null;
 
-  if (!active) return <button type="button" onClick={() => start()} className={className}>{label}</button>;
+  if (!active) return <button type="button" onClick={() => start()} aria-label={itemLabel ? `${label}: ${itemLabel}` : undefined} className={className}>{label}</button>;
   return (
     <div className="space-y-2">
       <div className="space-y-2" aria-live="polite">

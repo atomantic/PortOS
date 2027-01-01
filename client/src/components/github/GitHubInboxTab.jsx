@@ -246,6 +246,11 @@ export default function GitHubInboxTab() {
   const activeRepo = repo;
   const inScope = activeRepo === null ? totalInView : repoCounts.find(([name]) => name === activeRepo)?.[1] ?? rows.length;
   const repoSelectId = 'github-inbox-repo';
+  const isEmpty = rows.length === 0 && !hasMore;
+  // Without a completed sync an empty list means "never looked", not "looked and found nothing".
+  const emptyText = isEmpty && !noActiveAccounts && lastSyncAt
+    ? { 'needs-you': 'Your inbox is clear.', suspect: 'Nothing suspicious.' }[view] || 'No notifications here.'
+    : '';
 
   return (
     <div className="min-w-0 space-y-4">
@@ -330,15 +335,12 @@ export default function GitHubInboxTab() {
           aria-label="Notifications"
           className={`min-w-0 overflow-hidden rounded-xl border border-port-border bg-port-card ${repoCounts.length > 1 || activeRepo !== null ? '' : '@5xl/page:col-span-2'}`}
         >
-          {rows.length === 0 && !hasMore ? (
-            // Without a completed sync an empty list means "never looked", not "looked and found nothing".
+          {/* Always mounted, so a screen reader hears the text when the last row leaves. */}
+          <p role="status" className={emptyText ? 'p-6 text-center text-sm text-port-text-muted' : 'sr-only'}>{emptyText}</p>
+          {isEmpty ? (
             noActiveAccounts ? (
               <NoActiveAccounts hasAccounts={accounts.length > 0} />
-            ) : lastSyncAt ? (
-              <p className="p-6 text-center text-sm text-gray-400">
-                {{ 'needs-you': 'Your inbox is clear.', suspect: 'Nothing suspicious.' }[view] || 'No notifications here.'}
-              </p>
-            ) : (
+            ) : !lastSyncAt && (
               <div className="flex flex-col items-center gap-3 p-6 text-center text-sm text-gray-400">
                 <p>GitHub has not been checked yet.</p>
                 <button

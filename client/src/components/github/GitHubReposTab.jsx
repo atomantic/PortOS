@@ -21,6 +21,7 @@ import Modal from '../ui/Modal';
 import { FormField } from '../ui/FormField';
 import LoadFailedState from '../ui/LoadFailedState';
 import ListLoadError from '../ui/ListLoadError';
+import Pill from '../ui/Pill';
 import ToggleChip from '../ui/ToggleChip';
 import GitHubAccountSwitch from './GitHubAccountSwitch';
 import GitHubSignIn from './GitHubSignIn';
@@ -220,6 +221,11 @@ export default function GitHubReposTab() {
 
   const handleArchiveClick = (fullName, isArchived) => {
     setArchiveConfirm({ fullName, action: isArchived ? 'unarchive' : 'archive' });
+  };
+
+  const archiveText = ({ fullName, isArchived }) => {
+    if (archiving === fullName) return isArchived ? 'Unarchiving…' : 'Archiving…';
+    return isArchived ? 'Unarchive' : 'Archive';
   };
 
   const handleArchiveConfirm = async () => {
@@ -476,31 +482,35 @@ export default function GitHubReposTab() {
               className="min-w-0 w-full flex-auto px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm"
             />
             <div className="flex flex-wrap gap-1">
-              {FILTERS.map(f => (
-                <button
-                  key={f}
-                  onClick={() => setFilter(f)}
-                  className={`px-3 py-2 text-sm rounded capitalize ${
-                    filter === f
-                      ? 'bg-port-accent text-port-on-accent'
-                      : 'bg-port-bg text-gray-400 hover:text-white border border-port-border'
-                  }`}
-                >
-                  {f === 'npm' ? 'NPM Projects' : f === 'secrets' ? 'Has Secrets' : f === 'archived' ? 'Archived' : 'All'}
-                </button>
-              ))}
+              <div role="group" aria-label="Filter repositories" className="flex flex-wrap gap-1">
+                {FILTERS.map(f => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setFilter(f)}
+                    aria-pressed={filter === f}
+                    className={`px-3 py-2 text-sm rounded capitalize ${
+                      filter === f
+                        ? 'bg-port-accent text-port-on-accent'
+                        : 'bg-port-bg text-port-text-muted hover:text-port-text border border-port-border'
+                    }`}
+                  >
+                    {f === 'npm' ? 'NPM Projects' : f === 'secrets' ? 'Has Secrets' : f === 'archived' ? 'Archived' : 'All'}
+                  </button>
+                ))}
+              </div>
               <button
+                type="button"
                 onClick={() => setSort(s => s === 'recent' ? 'alpha' : 'recent')}
-                className="px-3 py-2 text-sm rounded bg-port-bg text-gray-400 hover:text-white border border-port-border"
-                title={`Sort by ${sort === 'recent' ? 'name' : 'recent activity'}`}
+                className="px-3 py-2 text-sm rounded bg-port-bg text-port-text-muted hover:text-port-text border border-port-border"
               >
-                {sort === 'recent' ? 'A-Z' : 'Recent'}
+                {sort === 'recent' ? 'Sort by name' : 'Sort by recent activity'}
               </button>
             </div>
           </div>
 
           {/* Repo count */}
-          <p className="text-xs text-gray-500 mb-3">
+          <p role="status" className="text-xs text-port-text-muted mb-3">
             {repoList.length} repo{repoList.length !== 1 ? 's' : ''}
             {filter !== 'all' ? ` (filtered)` : ''}
           </p>
@@ -540,7 +550,7 @@ export default function GitHubReposTab() {
                 <div
                   key={repo.fullName}
                   className={`flex flex-col @xl/repos:flex-row @xl/repos:items-center gap-2 p-3 rounded border border-port-border ${
-                    repo.isArchived ? 'opacity-50 bg-port-bg/50' : 'bg-port-bg'
+                    repo.isArchived ? 'bg-port-bg/50' : 'bg-port-bg'
                   }`}
                 >
                   <div className="flex-1 min-w-0">
@@ -549,7 +559,7 @@ export default function GitHubReposTab() {
                         href={`https://github.com/${repo.fullName}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-white text-sm font-medium hover:text-port-accent truncate"
+                        className={`${repo.isArchived ? 'text-port-text-muted' : 'text-port-text'} text-sm font-medium hover:text-port-accent truncate`}
                       >
                         {repo.name}
                       </a>
@@ -568,7 +578,7 @@ export default function GitHubReposTab() {
                         </a>
                       )}
                       {repo.isArchived && (
-                        <span className="text-xs px-1.5 py-0.5 rounded bg-gray-700 text-gray-400">archived</span>
+                        <Pill tone="muted">archived</Pill>
                       )}
                       {repo.flags?.npmProject && (
                         <span className="text-xs px-1.5 py-0.5 rounded bg-red-900/50 text-red-400 border border-red-800">npm</span>
@@ -599,7 +609,7 @@ export default function GitHubReposTab() {
                       />
                     )}
                     {repo.description && (
-                      <p className="text-xs text-gray-500 mt-0.5 truncate">{repo.description}</p>
+                      <p className="text-xs text-port-text-muted mt-0.5 truncate">{repo.description}</p>
                     )}
                     {selectable.length > 0 && (
                       <div role="group" aria-label={`Secrets for ${repo.name}`} className="mt-2 flex flex-wrap gap-1.5 [overflow-wrap:anywhere]">
@@ -617,7 +627,7 @@ export default function GitHubReposTab() {
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-3 shrink-0">
-                    <span className="text-xs text-gray-500">{timeAgo(repo.pushedAt)}</span>
+                    <span className="text-xs text-port-text-muted">{timeAgo(repo.pushedAt)}</span>
                     {!repo.isArchived && (
                       <label className="flex items-center gap-1.5 cursor-pointer">
                         <input
@@ -625,13 +635,16 @@ export default function GitHubReposTab() {
                           checked={!!repo.flags?.npmProject}
                           onChange={() => updateRepo(repo.fullName, { flags: { npmProject: !repo.flags?.npmProject } })}
                           disabled={editDisabled}
+                          aria-label={`NPM: ${repo.fullName}`}
                           className="w-4 h-4 rounded border-gray-600 bg-port-bg text-port-accent focus:ring-port-accent"
                         />
                         <span className="text-xs text-gray-400">NPM</span>
                       </label>
                     )}
                     <button
+                      type="button"
                       onClick={() => handleArchiveClick(repo.fullName, repo.isArchived)}
+                      aria-label={`${archiveText(repo)}: ${repo.fullName}`}
                       disabled={archiving === repo.fullName || !cachedAccountMatches || !!repo.missingFromRemote}
                       className={`px-2 py-1 text-xs rounded ${
                         repo.isArchived
@@ -639,13 +652,14 @@ export default function GitHubReposTab() {
                           : 'bg-port-warning/20 text-port-warning hover:bg-port-warning/30 border border-port-warning/30'
                       } disabled:opacity-50`}
                     >
-                      {archiving === repo.fullName ? '...' : repo.isArchived ? 'Unarchive' : 'Archive'}
+                      {archiveText(repo)}
                     </button>
                     {repo.missingFromRemote && (
                       <button
                         type="button"
                         onClick={() => requestDelete(repo.fullName)}
                         disabled={!cachedAccountMatches}
+                        aria-label={`Remove from list: ${repo.fullName}`}
                         className="port-btn port-btn-danger px-2 py-1 text-xs rounded pointer-coarse:min-h-11"
                       >
                         Remove from list
@@ -684,6 +698,7 @@ export default function GitHubReposTab() {
                       <button
                         onClick={() => handleSyncSecret(name)}
                         disabled={syncingSecret === name || deletingSecret === name || !meta.hasValue || !cachedAccountMatches}
+                        aria-label={`${syncingSecret === name ? 'Syncing...' : 'Sync to Repos'}: ${name}`}
                         className="port-btn port-btn-primary"
                       >
                         {syncingSecret === name ? 'Syncing...' : 'Sync to Repos'}
@@ -692,6 +707,7 @@ export default function GitHubReposTab() {
                         type="button"
                         onClick={() => requestDelete(`secret:${name}`)}
                         disabled={deletingSecret === name}
+                        aria-label={`${deletingSecret === name ? 'Deleting...' : 'Delete'}: ${name}`}
                         className="port-btn port-btn-danger pointer-coarse:min-h-11"
                       >
                         {deletingSecret === name ? 'Deleting...' : 'Delete'}

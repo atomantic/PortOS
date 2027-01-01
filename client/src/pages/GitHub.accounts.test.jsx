@@ -109,6 +109,7 @@ vi.mock('../services/socket', () => {
 import toast from '../components/ui/Toast';
 import GitHub from './GitHub';
 import { IMPLICIT } from '../test/githubAccountFixtures.js';
+import { expectDistinctButtonNames } from '../test/buttonNames.js';
 
 const renderTab = (tab) => render(
   <MemoryRouter initialEntries={[`/devtools/github/${tab}`]}>
@@ -373,7 +374,7 @@ describe('GitHub account setup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     const warning = vi.spyOn(toast, 'warning').mockImplementation(() => {});
     mock.syncGitHubSecret.mockResolvedValue({ synced: 0, failed: 3, errors: [{ repo: 'example-org/example-repo', error: 'HTTP 403' }] });
-    fireEvent.click(await screen.findByRole('button', { name: 'Sync to Repos' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync to Repos: EXAMPLE_SECRET' }));
     await waitFor(() => expect(warning).toHaveBeenCalledWith('Sync of EXAMPLE_SECRET: synced to 0 repos, 3 failed: example-org/example-repo: HTTP 403'));
     warning.mockRestore();
   });
@@ -405,9 +406,9 @@ describe('GitHub account setup', () => {
     renderTab('repos');
 
     expect(await screen.findByText(/cached from @legacy-owner/i)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
-    expect(screen.getByRole('checkbox', { name: 'NPM' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Sync to Repos' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Archive: legacy-owner/old-repo' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'NPM: legacy-owner/old-repo' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Sync to Repos: EXAMPLE_SECRET' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Sync Repos' })).not.toBeDisabled();
   });
 });
@@ -429,7 +430,7 @@ describe('GitHub accounts tab', () => {
   it('lets a Private account allow a cloud provider for AI sorting, local only by default', async () => {
     mock.updateGitHubAccount.mockImplementation(async (id, body) => ({ ...IMPLICIT, ...body, id }));
     renderAccounts();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit: github.com' }));
     expect(screen.queryByText(/AI providers allowed/)).toBeNull();
     fireEvent.change(screen.getByLabelText('Trust'), { target: { value: 'private' } });
     expect(await screen.findByLabelText('Cloud API')).toBeTruthy();
@@ -442,7 +443,7 @@ describe('GitHub accounts tab', () => {
   it('lets a Private Enterprise account opt in to agents', async () => {
     mock.updateGitHubAccount.mockImplementation(async (id, body) => ({ ...IMPLICIT, ...body, id }));
     renderAccounts();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit: github.com' }));
     expect(screen.queryByLabelText(/Allow agents/)).toBeNull();
     // github.com is never trusted wholesale.
     expect(screen.queryByLabelText('Trust everyone on this instance')).toBeNull();
@@ -456,7 +457,7 @@ describe('GitHub accounts tab', () => {
     mock.getGitHubAccounts.mockResolvedValue([{ ...IMPLICIT, allowAgents: true }]);
     mock.updateGitHubAccount.mockImplementation(async (id, body) => ({ ...IMPLICIT, ...body, id }));
     renderAccounts();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit: github.com' }));
     fireEvent.change(screen.getByPlaceholderText('Shown on the account card'), { target: { value: 'Work account' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mock.updateGitHubAccount).toHaveBeenCalledWith('github-com', expect.objectContaining({ trust: 'public', label: 'Work account', allowAgents: true })));
@@ -470,13 +471,13 @@ describe('GitHub accounts tab', () => {
       return savedAccount;
     });
     renderAccounts();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit: github.com' }));
     fireEvent.change(screen.getByLabelText('Trust'), { target: { value: 'public' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mock.updateGitHubAccount).toHaveBeenCalledWith('github-com', expect.objectContaining({ trust: 'public', allowedProviders: ['cloud-api'] })));
     await waitFor(() => expect(screen.getByText('Public')).toBeTruthy());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit: github.com' }));
     fireEvent.change(screen.getByLabelText('Trust'), { target: { value: 'private' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mock.updateGitHubAccount).toHaveBeenLastCalledWith('github-com', expect.objectContaining({ trust: 'private', allowedProviders: ['cloud-api'] })));
@@ -511,7 +512,7 @@ describe('GitHub accounts tab', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Add account' }).at(-1));
 
     expect(mock.createGitHubAccount).toHaveBeenCalledWith({ host: 'ghe.example.com', login: 'alice', label: '', trust: 'public', allowedProviders: null, allowAgents: false, trustInstanceUsers: true, trustInstanceBots: true, trustedBots: [] });
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in on ghe.example.com' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in on ghe.example.com: alice @ ghe.example.com' }));
     await waitFor(() => expect(mock.startGitHubSignIn).toHaveBeenCalledWith('ghe.example.com', { silent: true }));
     // The job's stream opens once the kickoff answers; the code it waits for never arrives here.
     expect(await screen.findByText('Waiting for a code from GitHub')).toBeInTheDocument();
@@ -539,10 +540,30 @@ describe('GitHub accounts tab', () => {
     await act(async () => {});
   });
 
+  it('names the account in every card button and announces a rechecked sign-in', async () => {
+    const work = { ...IMPLICIT, id: 'acct-2', label: 'Work', host: 'ghe.example.com' };
+    mock.getGitHubAccounts.mockResolvedValue([IMPLICIT, work, { ...work, id: 'acct-3', label: 'Lab' }]);
+    mock.getGitHubAccountStatus.mockImplementation(async (id) => (id === 'github-com'
+      ? { id, host: 'github.com', status: 'ok', login: 'octocat', remedy: null, canSignIn: false }
+      : { id, host: 'ghe.example.com', status: 'wrong-account', login: null, remedy: 'Switch.', canSignIn: true }));
+    renderAccounts();
+    const recheck = await screen.findByRole('button', { name: 'Recheck sign-in: github.com' });
+    expect(await screen.findByRole('button', { name: 'Switch GitHub account: Lab' })).toBeInTheDocument();
+    expectDistinctButtonNames();
+
+    // The checks that run on arrival stay quiet; only a recheck is announced.
+    const region = screen.getAllByRole('status').find((element) => element.textContent === '');
+    fireEvent.click(recheck);
+    await waitFor(() => expect(region).toHaveTextContent('github.com: Signed in, @octocat'));
+    mock.getGitHubAccountStatus.mockRejectedValue(new Error('offline'));
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck sign-in: Work' }));
+    await waitFor(() => expect(region).toHaveTextContent('Work: Check failed'));
+  });
+
   it('removes an account only after an inline confirmation', async () => {
     mock.deleteGitHubAccount.mockResolvedValue({ id: 'github-com' });
     renderAccounts();
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove: github.com' }));
     expect(mock.deleteGitHubAccount).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(mock.deleteGitHubAccount).toHaveBeenCalledWith('github-com');

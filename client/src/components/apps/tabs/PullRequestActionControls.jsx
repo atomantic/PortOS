@@ -44,9 +44,10 @@ export function MergeOptions({ idPrefix, subject, method, onMethodChange, delete
  * The one row action that runs no agent. Armed into an inline confirm rather
  * than merging on the first click: the forge merge is irreversible, and the
  * method and branch deletion are choices the user should see before it happens.
+ * `itemTitle` names the item in the button's accessible name, for lists that repeat it.
  */
 export function MergeAction({
-  pullRequest, idPrefix, title, armed, merging, method, onMethodChange,
+  pullRequest, itemTitle, idPrefix, title, armed, merging, method, onMethodChange,
   deleteBranch, onDeleteBranchChange, onArm, onCancel, onConfirm, disabled = false,
 }) {
   if (!armed) {
@@ -56,6 +57,7 @@ export function MergeAction({
         onClick={onArm}
         disabled={disabled}
         title={title}
+        aria-label={itemTitle ? `Merge: ${itemTitle}` : undefined}
         className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-white border border-port-border rounded-lg text-xs flex items-center gap-1.5 whitespace-nowrap transition-colors"
       >
         <GitMerge size={14} /> Merge
@@ -83,10 +85,11 @@ export function MergeAction({
 
 const REVIEW_ICONS = { 'do-review': FileSearch, 'untrusted-review': ScanSearch };
 
-export function PullRequestReviewButton({ action, ...props }) {
+export function PullRequestReviewButton({ action, itemTitle, ...props }) {
   return (
     <RunActionButton
       {...props}
+      aria-label={itemTitle ? `${PULL_REQUEST_ACTION_LABELS[action]}: ${itemTitle}` : undefined}
       icon={REVIEW_ICONS[action]}
       className="px-3 py-1.5 bg-port-accent/20 text-port-accent enabled:hover:bg-port-accent/30 border border-port-border rounded-lg text-xs whitespace-nowrap"
     >

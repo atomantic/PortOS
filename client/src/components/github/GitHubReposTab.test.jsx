@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
+import { expectDistinctButtonNames } from '../../test/buttonNames.js';
 import GitHubReposTab from './GitHubReposTab';
 
 const api = vi.hoisted(() => ({
@@ -65,7 +66,7 @@ describe('GitHubReposTab secret assignment', () => {
     api.syncGitHubSecret.mockResolvedValue({ synced: 0, failed: 0, errors: [] });
     await renderTab([]);
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Sync to Repos' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Sync to Repos: DEPLOY_KEY' }));
 
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('Repositories list')));
     expect(toast.success).not.toHaveBeenCalled();
@@ -80,7 +81,7 @@ describe('GitHubReposTab secret deletion', () => {
     });
     await renderTab(['NPM_TOKEN']);
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete: NPM_TOKEN' }));
     const confirm = within(screen.getByRole('group', { name: 'Delete secret NPM_TOKEN?' }));
     expect(confirm.getByText(/Repositories using it: 1\. NPM is turned off/)).toBeTruthy();
     expect(confirm.getByText(/Copies already on GitHub stay there/)).toBeTruthy();
@@ -90,8 +91,8 @@ describe('GitHubReposTab secret deletion', () => {
 
     await waitFor(() => expect(screen.queryByText('NPM_TOKEN', { selector: 'span.font-mono' })).toBeNull());
     expect(api.deleteGitHubSecret).toHaveBeenCalledWith('NPM_TOKEN', { silent: true });
-    expect(screen.getByRole('checkbox', { name: 'NPM' }).checked).toBe(false);
-    expect(screen.getAllByRole('button', { name: 'Sync to Repos' })).toHaveLength(1);
+    expect(screen.getByRole('checkbox', { name: 'NPM: example/demo' }).checked).toBe(false);
+    expect(screen.getAllByRole('button', { name: /^Sync to Repos/ })).toHaveLength(1);
   });
 });
 
@@ -108,13 +109,13 @@ describe('GitHubReposTab repository missing from GitHub', () => {
 
   it('warns on that row only and disables its archive control', () => {
     expect(screen.getAllByText(/Not found on GitHub.*Deleted, renamed, or this account lost access/)).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: 'Remove from list' })).toHaveLength(1);
-    const [first, second] = screen.getAllByRole('button', { name: 'Archive' });
-    expect([first.disabled, second.disabled].sort()).toEqual([false, true]);
+    expect(screen.getAllByRole('button', { name: /^Remove from list/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Archive: example/demo' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Archive: example/live' })).toBeEnabled();
   });
 
   it('removes the row only after the inline confirm', async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Remove from list' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from list: example/demo' }));
     expect(api.removeGitHubRepo).not.toHaveBeenCalled();
     expect(screen.getByText(/returns without its current settings/)).toBeTruthy();
 
@@ -128,7 +129,7 @@ describe('GitHubReposTab repository missing from GitHub', () => {
   it('names the repositories a secret sync skipped', async () => {
     api.syncGitHubSecret.mockResolvedValue({ synced: 1, failed: 0, errors: [], skipped: ['example/demo'] });
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Sync to Repos' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Sync to Repos: DEPLOY_KEY' }));
 
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('not found on GitHub: example/demo')));
     expect(toast.success).not.toHaveBeenCalled();
@@ -143,10 +144,42 @@ describe('GitHubReposTab repository missing from GitHub', () => {
       canceled: ['example/repo-4', 'example/repo-5'],
     });
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Sync to Repos' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Sync to Repos: DEPLOY_KEY' }));
 
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('Canceled after secret deletion: example/repo-4, example/repo-5')));
     expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe('GitHubReposTab names and states', () => {
+  beforeEach(async () => {
+    const live = { ...repo([]), name: 'live', fullName: 'example/live' };
+    const old = { ...repo([]), name: 'old', fullName: 'example/old', isArchived: true, flags: {} };
+    api.getGitHubRepos.mockResolvedValue({ 'example/demo': repo([]), 'example/live': live, 'example/old': old });
+    render(<MemoryRouter><GitHubReposTab /></MemoryRouter>);
+    await screen.findByRole('link', { name: 'demo' });
+  });
+
+  it('exposes the chosen filter as pressed and announces the count it leaves', () => {
+    const filters = within(screen.getByRole('group', { name: 'Filter repositories' }));
+    expect(filters.getAllByRole('button', { pressed: true }).map((button) => button.textContent)).toEqual(['All']);
+    const count = screen.getByText('3 repos');
+    expect(count).toHaveAttribute('role', 'status');
+    fireEvent.click(filters.getByRole('button', { name: 'Archived' }));
+    expect(filters.getAllByRole('button', { pressed: true }).map((button) => button.textContent)).toEqual(['Archived']);
+    expect(count).toHaveTextContent('1 repo (filtered)');
+  });
+
+  it('names the sort order its button switches to', () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by name' }));
+    expect(screen.getByRole('button', { name: 'Sort by recent activity' })).toBeInTheDocument();
+  });
+
+  it('names the repository or secret in every row control', () => {
+    expect(screen.getByRole('button', { name: 'Unarchive: example/old' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'NPM: example/live' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete: DEPLOY_KEY' })).toBeInTheDocument();
+    expectDistinctButtonNames();
   });
 });
 

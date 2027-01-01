@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
+import { expectDistinctButtonNames } from '../../test/buttonNames.js';
 
 const api = vi.hoisted(() => ({
+  applyGitHubNotificationAction: vi.fn(),
   clearFinishedGitHubNotifications: vi.fn(),
   getGitHubAccounts: vi.fn(),
   getGitHubNotifications: vi.fn(),
@@ -10,6 +12,7 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock('../../services/apiGithub.js', () => ({
+  applyGitHubNotificationAction: api.applyGitHubNotificationAction,
   clearFinishedGitHubNotifications: api.clearFinishedGitHubNotifications,
   getGitHubAccounts: api.getGitHubAccounts,
   getGitHubNotification: vi.fn(),
@@ -18,7 +21,7 @@ vi.mock('../../services/apiGithub.js', () => ({
 }));
 const toasts = vi.hoisted(() => ({ warning: vi.fn() }));
 vi.mock('../ui/Toast', () => ({ default: toasts }));
-vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
+vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 vi.mock('./GitHubThreadDrawer', () => ({ default: () => null }));
 
 const GitHubInboxTab = (await import('./GitHubInboxTab')).default;
@@ -85,6 +88,49 @@ describe('GitHubInboxTab mark done', () => {
     fireEvent.click(await screen.findByRole('button', { name: /finished or read done/ }));
     await screen.findByRole('button', { name: /finished or read done/ });
     expect(toasts.warning).not.toHaveBeenCalled();
+  });
+});
+
+describe('GitHubInboxTab screen reader output', () => {
+  const row = (threadId, title, extra = {}) => ({
+    accountId: 'acct-a', threadId, repoFullName: 'example/repo', title, htmlUrl: `https://github.com/example/repo/issues/${threadId}`,
+    state: 'open', unread: true, readOnGithub: false, suspect: false, reason: 'comment', subjectType: 'Issue', signals: [],
+    updatedAt: `2026-10-0${threadId}T10:00:00Z`, agent: { lane: 'notification-resolve', refused: null, pin: null }, ...extra,
+  });
+  const sync = { 'acct-a': { lastSyncAt: '2026-10-05T10:00:00Z', lastError: null } };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getGitHubAccounts.mockResolvedValue(accounts);
+    api.syncGitHubNotifications.mockResolvedValue([]);
+  });
+
+  it('names the thread in every row button', async () => {
+    const pullRequest = { number: 7, mergeEligible: true, doReviewEligible: true, reviewEligible: true };
+    api.getGitHubNotifications.mockResolvedValue({ ...list, sync, notifications: [
+      row('4', 'Example crash', { claimIssue: 4, decision: 'suggest-done' }), row('3', 'Example typo', { claimIssue: 3, decision: 'suggest-done' }),
+      row('2', 'Example fix', { pullRequest, deployment: { name: 'Deploy' } }), row('1', 'Example docs', { pullRequest, deployment: { name: 'Deploy' } }),
+    ] });
+    render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: 'Done: Example crash' })).toBeInTheDocument();
+    for (const name of ['Merge: Example fix', 'Do:Review: Example fix', 'Untrusted:Review: Example fix', 'Review deployment: Example fix', 'Claim issue: Example typo']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    }
+    expect(screen.getByRole('link', { name: 'Open: Example docs' })).toBeInTheDocument();
+    expect(screen.getAllByRole('img', { name: 'Unread' })).toHaveLength(4);
+    expectDistinctButtonNames();
+  });
+
+  it('announces the clear inbox when the last notification leaves', async () => {
+    const last = row('1', 'Example crash');
+    api.getGitHubNotifications.mockResolvedValue({ ...list, sync, notifications: [last] });
+    api.applyGitHubNotificationAction.mockResolvedValue({ ...last, state: 'done', unread: false });
+    render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
+    const done = await screen.findByRole('button', { name: 'Done: Example crash' });
+    // A screen reader only reads text added to a region that was already there.
+    const regions = screen.getAllByRole('status');
+    fireEvent.click(done);
+    expect(regions).toContain(await screen.findByText('Your inbox is clear.'));
   });
 });
 

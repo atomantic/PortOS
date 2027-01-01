@@ -30,7 +30,7 @@ describe('GitHubNotificationCard on your PR into another repo', () => {
     expect(screen.getByText('Reply needed')).toBeTruthy();
     expect(screen.queryByText('Ready to merge')).toBeNull();
     expect(screen.getByRole('button', { name: /Resolve with agent/ }).disabled).toBe(false);
-    expect(screen.queryByRole('button', { name: /^Merge$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Merge: Example change' })).toBeNull();
   });
 
   it('shows a clean PR it cannot merge as awaiting the maintainer, and a reply first when one is owed', () => {
@@ -79,11 +79,11 @@ describe('GitHubNotificationCard merge button visibility', () => {
   it('hides Merge when the PR is blocked on reviews or checks, and shows it when clean', () => {
     const { unmount } = renderCard(mergeablePr({ mergeState: 'blocked' }));
     expect(screen.getByText('Blocked: needs review or checks')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Merge$/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Do:Review' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Merge: Example change' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Do:Review: Example change' })).toBeTruthy();
     unmount();
     renderCard(mergeablePr({ mergeState: 'clean' }));
     expect(screen.getByText('Ready to merge')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^Merge$/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Merge: Example change' })).toBeTruthy();
   });
 });

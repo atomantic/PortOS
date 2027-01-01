@@ -172,7 +172,7 @@ describe('GitHub automations tab', () => {
     await waitFor(() => expect(mock.getGitHubLearnedRules).toHaveBeenCalledTimes(2));
     await act(async () => {});
 
-    fireEvent.click(screen.getByRole('button', { name: 'Forget rule for octocat/hello' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Forget rule for octocat/hello: mention, @alice' }));
     await waitFor(() => expect(screen.queryByText('octocat/hello', { selector: 'span' })).toBeNull());
     expect(mock.deleteGitHubLearnedRule).toHaveBeenCalledWith('7');
   });
@@ -199,11 +199,11 @@ describe('GitHub automations tab', () => {
     renderTab('automations');
     expect(await screen.findByRole('button', { name: /Add rule/ })).toBeTruthy();
     expect(screen.getByText(/start no agent until you allow agents/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Allow agents on this account' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Allow agents on this account: ghe.example.com' }));
     await waitFor(() => expect(mock.updateGitHubAccount).toHaveBeenCalledWith('ghe', { allowAgents: true }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop allowing agents' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop allowing agents: ghe.example.com' }));
     await waitFor(() => expect(mock.updateGitHubAccount).toHaveBeenCalledWith('ghe', { allowAgents: false }));
-    expect(await screen.findByRole('button', { name: 'Allow agents on this account' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Allow agents on this account: ghe.example.com' })).toBeTruthy();
   });
 
   it('sets an account\'s agent defaults for Resolve with agent, and clears them back to CoS defaults', async () => {
@@ -212,7 +212,7 @@ describe('GitHub automations tab', () => {
     mock.updateGitHubAccount.mockImplementation(async (id, data) => ({ ...OVERVIEW.accounts[0], id, ...data }));
     renderTab('automations');
     expect(await screen.findByText(/^Example Provider · high effort/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /^Edit$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit agent defaults: github.com' }));
     const save = await screen.findByRole('button', { name: 'Save defaults' });
     await waitFor(() => expect(save.disabled).toBe(false));
     await waitFor(() => expect(screen.getByLabelText(/^Provider/).value).toBe('example-provider'));
@@ -282,7 +282,7 @@ describe('GitHub automations tab', () => {
     await waitFor(() => expect(mock.updateGitHubAccount).toHaveBeenCalledWith('github-com', {
       agentRules: [expect.objectContaining({ id: 'quiet' }), expect.objectContaining({ kind: 'review-request', repo: 'octocat/*', action: 'agent' })],
     }));
-    const editOwnerRule = await screen.findByRole('button', { name: 'Edit Review requests rule for octocat (all repos)' });
+    const editOwnerRule = await screen.findByRole('button', { name: 'Edit Review requests rule for octocat (all repos): github.com' });
     await act(async () => fireEvent.click(editOwnerRule));
     expect(screen.getByLabelText('In').value).toBe('octocat/*');
     fireEvent.change(screen.getByLabelText('In'), { target: { value: '__owner__' } });
@@ -291,7 +291,7 @@ describe('GitHub automations tab', () => {
     await waitFor(() => expect(mock.updateGitHubAccount).toHaveBeenLastCalledWith('github-com', {
       agentRules: [expect.objectContaining({ id: 'quiet' }), expect.objectContaining({ repo: 'new-org/*', action: 'agent' })],
     }));
-    const editCustomOwnerRule = await screen.findByRole('button', { name: 'Edit Review requests rule for new-org (all repos)' });
+    const editCustomOwnerRule = await screen.findByRole('button', { name: 'Edit Review requests rule for new-org (all repos): github.com' });
     await act(async () => fireEvent.click(editCustomOwnerRule));
     expect(screen.getByLabelText('Account or organization name').value).toBe('new-org');
     fireEvent.change(screen.getByLabelText('Account or organization name'), { target: { value: 'bad/name' } });
@@ -330,7 +330,7 @@ describe('GitHub automations tab', () => {
     mock.getGitHubAutomations.mockResolvedValue({ ...OVERVIEW, accounts: [{ ...OVERVIEW.accounts[0], agentRules: [rule], repos: [] }] });
     mock.updateGitHubAccount.mockImplementation(async (id, data) => ({ id, ...data }));
     renderTab('automations');
-    const edit = await screen.findByRole('button', { name: 'Edit Review requests rule for All repos' });
+    const edit = await screen.findByRole('button', { name: 'Edit Review requests rule for All repos: github.com' });
     await act(async () => fireEvent.click(edit));
     const form = screen.getByRole('form', { name: 'Edit automation rule' });
     expect(screen.getByRole('button', { name: 'Save rule' })).toBeDisabled();
@@ -350,7 +350,7 @@ describe('GitHub automations tab', () => {
       openByKind: [{ kind: 'review-request', repo: 'octocat/hello', total: 1, actionable: 1 }] }] });
     mock.updateGitHubAccount.mockImplementation(async (id, data) => ({ id, ...data })).mockRejectedValueOnce(new Error('Rule save failed'));
     renderTab('automations');
-    const edit = await screen.findByRole('button', { name: 'Edit Review requests rule for All repos' });
+    const edit = await screen.findByRole('button', { name: 'Edit Review requests rule for All repos: github.com' });
     await act(async () => fireEvent.click(edit));
     await waitFor(() => expect(screen.getByLabelText(/^Provider/)).toHaveValue('example-provider'));
     fireEvent.change(screen.getByLabelText(/^Provider/), { target: { value: '' } });
@@ -373,7 +373,7 @@ describe('GitHub automations tab', () => {
     mock.getGitHubAutomations.mockResolvedValue({ ...OVERVIEW, accounts: [{ ...OVERVIEW.accounts[0], agentRules: [rule], repos: [] }] });
     mock.updateGitHubAccount.mockImplementation(async (id, data) => ({ id, ...data }));
     renderTab('automations');
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit CI activity rule for All repos' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit CI activity rule for All repos: github.com' }));
     fireEvent.change(screen.getByLabelText('Then'), { target: { value: 'leave' } });
     const save = screen.getByRole('button', { name: 'Save rule' });
     expect(save).toBeEnabled();
@@ -409,13 +409,13 @@ describe('GitHub audit tab', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Run audit/ }));
     expect(await screen.findByText('Unwatch acme/noisy')).toBeTruthy();
-    expect(screen.getByText(/20 notifications in 2 repos/)).toBeTruthy();
+    expect(screen.getByText(/20 notifications in 2 repos .* audited /)).toBeTruthy();
     expect(screen.getByRole('link', { name: /Open on GitHub/ }).getAttribute('href')).toBe('https://github.com/settings/notifications');
 
     mock.getGitHubAuditChanges.mockResolvedValue({ changes: [
       { id: '5', accountId: 'github-com', accountLabel: 'github.com', kind: 'unwatch', repo: 'acme/noisy', threadCount: null, appliedAt: '2026-10-22T00:00:00Z', undone: false },
     ] });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply: Unwatch acme/noisy' }));
     expect(await screen.findByText('Applied')).toBeTruthy();
     expect(mock.applyGitHubAuditSuggestion).toHaveBeenCalledWith('github-com', 'unwatch:acme/noisy');
 

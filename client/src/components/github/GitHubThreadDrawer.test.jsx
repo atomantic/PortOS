@@ -20,7 +20,7 @@ const thread = (evidence, decision = 'suggest-done') => ({
 const open = async (detail) => {
   api.getGitHubNotification.mockResolvedValue(detail);
   render(<MemoryRouter><GitHubThreadDrawer accountId="acct-1" threadId="thread-1" /></MemoryRouter>);
-  await screen.findByText('Example thread');
+  await screen.findByRole('dialog', { name: 'Example thread' });
 };
 const CLASSIFIER_LINE = 'Sorted by a local decision classifier, not the chat model';
 
@@ -43,6 +43,18 @@ describe('GitHubThreadDrawer Assist evidence', () => {
     await open(thread({ rule: 'default', ai: { skipped: 'untrusted-content-jev-abstained' } }, 'needs-you'));
     expect(screen.getByText('Assist did not sort it: The local classifier could not tell, and this source is set to never ask a chat model')).toBeInTheDocument();
     expect(screen.queryByText(CLASSIFIER_LINE)).not.toBeInTheDocument();
+  });
+});
+
+describe('GitHubThreadDrawer title', () => {
+  it('announces loading, then takes the thread title as its name', async () => {
+    let resolve;
+    api.getGitHubNotification.mockReturnValue(new Promise((done) => { resolve = done; }));
+    render(<MemoryRouter><GitHubThreadDrawer accountId="acct-1" threadId="thread-1" /></MemoryRouter>);
+    expect(screen.getByRole('dialog', { name: 'Notification' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+    resolve(thread({}));
+    expect(await screen.findByRole('dialog', { name: 'Example thread' })).toBeInTheDocument();
   });
 });
 

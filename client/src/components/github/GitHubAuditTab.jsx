@@ -33,13 +33,17 @@ const SUGGESTION_HINTS = {
 };
 
 const CHANGE_LABELS = { unwatch: 'Unwatched', 'mute-handled': 'Muted handled threads in' };
+const changeTitle = (change) => `${CHANGE_LABELS[change.kind] || change.kind} ${change.repo}`;
+
+const auditSummary = ({ windowDays, summary }) => `Last ${windowDays} days: ${summary.total} notifications in ${summary.repos} repos · ${summary.acted} you acted on · ${summary.handled} handled by PortOS`;
 
 function SuggestionCard({ suggestion, onApply, onSkip, applying }) {
   const { total, acted, handled } = suggestion.stats;
+  const title = suggestionTitle(suggestion);
   return (
     <li className="min-w-0 space-y-2 rounded-lg border border-port-border bg-port-card p-4">
       <div className="flex flex-wrap items-start gap-2">
-        <h3 className="min-w-0 flex-1 break-words font-semibold text-white">{suggestionTitle(suggestion)}</h3>
+        <h2 className="min-w-0 flex-1 break-words font-semibold text-port-text">{title}</h2>
         {suggestion.applied && <Pill tone="success">Applied</Pill>}
       </div>
       <p className="text-xs text-gray-300">{total} notifications · {acted} you acted on · {handled} handled by PortOS</p>
@@ -47,15 +51,15 @@ function SuggestionCard({ suggestion, onApply, onSkip, applying }) {
       {!suggestion.applied && (
         <div className="flex flex-wrap gap-2">
           {suggestion.apply ? (
-            <button type="button" onClick={() => onApply(suggestion.id)} disabled={applying} className="port-studio-btn port-studio-btn-primary">
+            <button type="button" onClick={() => onApply(suggestion)} disabled={applying} aria-label={`${applying ? 'Applying…' : 'Apply'}: ${title}`} className="port-studio-btn port-studio-btn-primary">
               {applying ? 'Applying…' : 'Apply'}
             </button>
           ) : (
-            <a href={suggestion.link} target="_blank" rel="noopener noreferrer" className="port-studio-btn port-studio-btn-primary gap-1">
+            <a href={suggestion.link} target="_blank" rel="noopener noreferrer" aria-label={`Open on GitHub: ${title}`} className="port-studio-btn port-studio-btn-primary gap-1">
               <ExternalLink size={12} aria-hidden="true" /> Open on GitHub
             </a>
           )}
-          <button type="button" onClick={() => onSkip(suggestion.id)} className="rounded border border-port-border px-3 py-1.5 text-xs text-gray-300">Skip</button>
+          <button type="button" onClick={() => onSkip(suggestion.id)} aria-label={`Skip: ${title}`} className="rounded border border-port-border px-3 py-1.5 text-xs text-gray-300">Skip</button>
         </div>
       )}
     </li>
@@ -80,6 +84,8 @@ export default function GitHubAuditTab() {
   const changesRequestRef = useRef(0);
   const [undoingId, setUndoingId] = useState(null);
   const [savingReport, setSavingReport] = useState(false);
+  // The last finished action, for screen readers. Each action clears it first, so the same result twice is read twice.
+  const [outcome, setOutcome] = useState('');
 
   const loadChanges = useCallback(async () => {
     const request = ++changesRequestRef.current;
@@ -108,21 +114,26 @@ export default function GitHubAuditTab() {
 
   const run = async () => {
     setRunning(true);
+    setOutcome('');
     const result = await runGitHubAudit(accountId).catch(() => null);
     setRunning(false);
     if (result) {
       setAudit(result.audit);
       setAuditState('ready');
       setSkipped(new Set());
+      setOutcome(`Audit finished. ${auditSummary(result.audit)}`);
     }
   };
 
-  const apply = async (suggestionId) => {
+  const apply = async (suggestion) => {
+    const suggestionId = suggestion.id;
     setApplyingId(suggestionId);
+    setOutcome('');
     const applied = await applyGitHubAuditSuggestion(accountId, suggestionId).catch(() => null);
     setApplyingId(null);
     if (!applied) return;
     setAudit((prev) => ({ ...prev, suggestions: prev.suggestions.map((entry) => (entry.id === suggestionId ? { ...entry, applied: true } : entry)) }));
+    setOutcome(`Applied: ${suggestionTitle(suggestion)}`);
     await loadChanges();
   };
 
@@ -133,11 +144,14 @@ export default function GitHubAuditTab() {
     if (saved) setAccounts((prev) => prev.map((account) => (account.id === saved.id ? saved : account)));
   };
 
-  const undo = async (id) => {
-    setUndoingId(id);
-    const undone = await undoGitHubAuditChange(id).catch(() => null);
+  const undo = async (change) => {
+    setUndoingId(change.id);
+    setOutcome('');
+    const undone = await undoGitHubAuditChange(change.id).catch(() => null);
     setUndoingId(null);
-    if (undone) setChanges((prev) => prev.map((change) => (change.id === id ? { ...change, undone: true } : change)));
+    if (!undone) return;
+    setChanges((prev) => prev.map((entry) => (entry.id === change.id ? { ...entry, undone: true } : entry)));
+    setOutcome(`Undone: ${changeTitle(change)}`);
   };
 
   if (accountsState === 'error') return <ListLoadError what="GitHub accounts" error={accountsError} onRetry={retry} />;
@@ -155,6 +169,7 @@ export default function GitHubAuditTab() {
 
   return (
     <div className="min-w-0 space-y-4">
+      <p role="status" className="sr-only">{outcome}</p>
       <section className="space-y-3 rounded-lg border border-port-border bg-port-card p-4" aria-label="Run notification audit">
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1 space-y-1">
@@ -180,7 +195,7 @@ export default function GitHubAuditTab() {
         )}
         {audit && !running && (
           <p className="text-xs text-gray-300">
-            Last {audit.windowDays} days: {audit.summary.total} notifications in {audit.summary.repos} repos · {audit.summary.acted} you acted on · {audit.summary.handled} handled by PortOS · audited {timeAgo(audit.ranAt)}
+            {auditSummary(audit)} · audited {timeAgo(audit.ranAt)}
           </p>
         )}
         {audit && !audit.watchedListed && <p className="text-xs text-port-warning">GitHub did not list your watched repos, so there are no unwatch suggestions this time.</p>}
@@ -234,8 +249,9 @@ export default function GitHubAuditTab() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => undo(change.id)}
+                    onClick={() => undo(change)}
                     disabled={undoingId === change.id}
+                    aria-label={`Undo: ${changeTitle(change)}`}
                     className="inline-flex shrink-0 items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-gray-300 disabled:opacity-50"
                   >
                     <Undo2 size={12} aria-hidden="true" /> Undo

@@ -87,9 +87,9 @@ export default function GitHubThreadDrawer({ accountId, threadId }) {
   const evidence = current?.evidence || {};
 
   return (
-    <Drawer open onClose={close} title="Notification" subtitle={current?.repoFullName}>
+    <Drawer open onClose={close} title={current?.title || 'Notification'} subtitle={current?.repoFullName}>
       {error && !current && <p role="alert" className="text-sm text-port-error">{error.message}</p>}
-      {!error && !current && <p className="text-sm text-gray-400">Loading…</p>}
+      {!error && !current && <p role="status" className="text-sm text-port-text-muted">Loading…</p>}
       {current && (
         <div className="space-y-4 text-sm">
           <section className="space-y-2">
