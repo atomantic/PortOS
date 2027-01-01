@@ -34,6 +34,17 @@ export function buildPostLauncherLink({ from, returnTo, start, mode, drill } = {
   return query ? `${POST_LAUNCHER_PATH}?${query}` : POST_LAUNCHER_PATH;
 }
 
+/** Appends a validated same-origin `returnTo` param to any same-origin path, preserving existing query params and hash. */
+export function appendReturnPath(to, returnTo) {
+  const safeTo = normalizeReturnPath(to);
+  if (!safeTo) return to;
+  const safeReturnTo = normalizeReturnPath(returnTo);
+  if (!safeReturnTo) return to;
+  const url = new URL(safeTo, window.location.origin);
+  url.searchParams.set('returnTo', safeReturnTo);
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
 /** Appends a validated same-origin `returnTo` param to `/post/launcher` links; leaves other targets unchanged. */
 export function appendPostReturnPath(to, returnTo) {
   const safeTo = normalizeReturnPath(to);
