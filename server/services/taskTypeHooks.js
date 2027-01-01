@@ -25,6 +25,7 @@ import { STITCH_EVALUATION_TASK_TYPE } from '../lib/stitchEvaluationTypes.js';
 
 // Objects, not bare thunks, so import-free capabilities (`input: false`) live here.
 const HOOK_MODULES = {
+  'cast-metahuman-build': { load: () => import('./catalog/catalogMetaHumanBuild.js'), input: false },
   [STITCH_EVALUATION_TASK_TYPE]: { load: () => import('./stitchBrowser/evaluationTask.js') },
   'private-security-assessment': { load: () => import('./privateSecurityAssessment.js') },
   // No live gather hook: only the preflight's fingerprinted snapshot may enter.

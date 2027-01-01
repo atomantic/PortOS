@@ -1,0 +1,15 @@
+/** Request schemas for starting and delivering a Cast MetaHuman model-building agent. */
+
+import { z } from '../schema/index.js';
+import { createCosTaskSchema } from '../cos/cosTaskValidation.js';
+import { isHumanoidAvatarId } from '../humanoidAvatars/humanoidAvatarSpec.js';
+
+export const catalogMetaHumanBuildSchema = createCosTaskSchema.pick({ provider: true, model: true, effort: true }).extend({
+  baseAvatarId: z.string().refine(isHumanoidAvatarId, 'Choose an imported MetaHuman avatar'),
+  direction: z.string().trim().max(2000).optional(),
+}).strict();
+
+export const catalogMetaHumanBuildRunSchema = z.string().uuid();
+export const catalogMetaHumanBuildCompleteSchema = z.object({
+  report: z.string().trim().min(1).max(4000),
+}).strict();

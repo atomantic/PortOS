@@ -1,6 +1,8 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { catalogMetaHumanBuildSchema, catalogMetaHumanBuildRunSchema, catalogMetaHumanBuildCompleteSchema } from '../lib/catalog/catalogMetaHumanBuildValidation.js';
+import { abortSignalFromResponse } from '../lib/requestAbort.js';
 import { catalogPrimitiveOwnerSchema, catalogPrimitiveForkSchema, catalogRefinementSchema, catalogMediaRefineSchema, catalogSurfaceMapSchema, catalogExistingSurfaceMapSchema, catalogViewSchema, catalogDesignSpreadSchema, catalogDesignRenderSchema } from '../lib/catalog/catalogValidation.js';
 import { getIngredient } from '../services/catalogDB/ingredients.js';
 import { getPrimitiveContext, setPrimitiveOwner, forkPrimitive } from '../services/catalog/catalogPrimitives.js';
@@ -41,6 +43,22 @@ router.post('/media/views/compose', asyncHandler(async (req, res) => {
 router.post('/media/views', asyncHandler(async (req, res) => {
   const body = validateRequest(catalogViewSchema, req.body);
   res.json(await (await surfaceMaps()).generateCatalogView(req.params.id, body));
+}));
+
+// Model-building is a host-bound CoS job; only operators may queue or deliver it.
+router.post('/media/metahuman-build', asyncHandler(async (req, res) => {
+  (await import('../services/authGate.js')).assertHostControl(req);
+  const body = validateRequest(catalogMetaHumanBuildSchema, req.body);
+  const { startCatalogMetaHumanBuild } = await import('../services/catalog/catalogMetaHumanBuild.js');
+  res.status(202).json(await startCatalogMetaHumanBuild(req.params.id, body));
+}));
+router.post('/media/metahuman-build/:runId/complete', asyncHandler(async (req, res) => {
+  (await import('../services/authGate.js')).assertHostControl(req);
+  const runId = validateRequest(catalogMetaHumanBuildRunSchema, req.params.runId);
+  const body = validateRequest(catalogMetaHumanBuildCompleteSchema, req.body);
+  const { completeCatalogMetaHumanBuild } = await import('../services/catalog/catalogMetaHumanBuild.js');
+  const result = await completeCatalogMetaHumanBuild(req.params.id, runId, body, { signal: abortSignalFromResponse(res) });
+  if (!res.writableEnded && !res.destroyed) res.json(result);
 }));
 
 // Casting > Design rounds: a provider writes face lines, then a round renders.
