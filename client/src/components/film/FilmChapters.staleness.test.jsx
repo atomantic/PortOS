@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 vi.mock('../../lib/router/index.js', () => ({ Link: ({ children }) => <a>{children}</a>, useNavigate: () => vi.fn() }));
 
@@ -17,17 +17,18 @@ describe('FilmChapters cut staleness (#25005)', () => {
   it('keeps a cut current after New version copies the body and revisions', () => {
     renderChapters(revisionAfter());
     expect(screen.getByText('Cut one', { exact: false })).toBeInTheDocument();
-    expect(screen.queryByText('Stale')).toBeNull();
+    expect(screen.queryByText(/Earlier edit/)).toBeNull();
   });
 
   it('marks a cut stale once the script content changes', () => {
     renderChapters(revisionAfter({ contentHash: 'hash-2' }));
-    expect(screen.getByText('Stale')).toBeInTheDocument();
+    expect(screen.getByText(/Changes since the last full cut · script or take list/)).toBeInTheDocument();
   });
 });
 
 it('tells two cuts of the same name and day apart by their time', () => {
   renderChapters(revisionAfter(), [{ ...cut, createdAt: '2026-12-01T10:41:00' }, { ...cut, projectId: 'cut-2', createdAt: '2026-12-01T10:07:00' }]);
+  fireEvent.click(screen.getByRole('button', { name: 'Other cuts (1)' }));
   expect(screen.getByText(/10:41/)).toBeInTheDocument();
   expect(screen.getByText(/10:07/)).toBeInTheDocument();
 });

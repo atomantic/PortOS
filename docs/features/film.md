@@ -45,9 +45,12 @@ I used to count the carriages.
 4. **Make stills**, one for each shot. See [Review and generate](#review-and-generate).
 5. **Make clips** from the stills you approve.
 6. **Add sound.** Voices, music, effects and recordings.
-7. **Cut.** Open **Render & export** in the Film header. Prepare a chapter
-   or the whole film, then choose **Render MP4** beside the cut. Video Timeline
-   opens with progress and a cancel button.
+7. **Cut.** Open **Render & export** in the Film header and choose **Render MP4**.
+   Film uses the newest full cut matching the saved edit, including any edits
+   made in that timeline. If none matches, it prepares a new timeline first.
+   Video Timeline opens with progress and a cancel button. To edit a separate
+   copy first, use **Timeline options → Prepare full-film cut**. **Chapters**
+   has the controls for individual chapters.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
@@ -160,7 +163,7 @@ A wipe holds the outgoing shot's last frame while the incoming shot plays.
 them. Beat toggles play only in the preview.
 
 Cuts prepared when wipes were preview-only omit them even if the cut still
-looks current. In **Render & export**, choose **Prepare full-film cut** or a
+looks current. In **Render & export → Timeline options**, choose **Prepare full-film cut** or a
 chapter's **Prepare cut**, then **Render MP4** beside the new cut. This leaves
 your existing Video Timeline edits in the original cut. Rendering the original
 cut again uses the same saved timeline.
@@ -264,8 +267,12 @@ In Video Timeline, edits save automatically. **Save now** commits pending change
 or return to **Render & export** in Film. On browsers that support
 file sharing, **Share MP4** prepares the file. Choose **Share** to open your
 device’s share sheet. If the cut or the film has changed, the previous file is
-labeled **Download older MP4**. Update a stale cut and render it again for
-the current film.
+labeled **Download older MP4**. **Other cuts** lists earlier timelines and
+which saved inputs differ. A script or take list change can include an unused
+take. Finishing settings include effects, timing and cropping, even at the
+same frame size. To keep work from an earlier timeline, choose **Update cut**
+there before rendering. The earlier MP4 keeps its own review. **Publish**
+opens the matching MP4 in Media Publish.
 
 The videos rendered from a film's cuts go to one media collection. The
 collections that older cuts had stay. Deleting one deletes it on your other

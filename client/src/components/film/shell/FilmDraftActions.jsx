@@ -1,5 +1,6 @@
-// The Film header's actions, including a shortcut to the cut controls in Project.
-import { useCallback, useRef } from 'react';
+// The Film header's actions, including the full-film export popover.
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import useDismissablePopover from '../../../hooks/useDismissablePopover.js';
 import { passPointerFocusProps } from '../../../lib/a11yKeyboard.js';
 import { formatCount } from '../../../lib/formatters.js';
 import DockLayoutMenu from '../../ui/dock/DockLayoutMenu.jsx';
@@ -36,29 +37,45 @@ export const FILM_PANEL_META = [
 
 export default function FilmDraftActions({
   work, workId, draft, autosaving, rename, setRename, busy, slotsBusy, revision, script, ready, selected, plan, playingShotRef, shotId,
-  takes, soundtrack, finishing, cuts, updateCuts, stillJobs, clipJobs, developmentCount, dock,
+  takes, soundtrack, finishing, cuts, updateCuts, cutsError, retryCuts, stillJobs, clipJobs, developmentCount, dock,
   onView, onFocusPanel, onSwitchVersion, onReplaceBody, onChangeRequest,
 }) {
   const { title } = work;
   const projectRef = useRef(null);
   const chaptersRef = useRef(null);
+  const exportId = useId();
+  const exportButton = useRef(null);
+  const exportPanel = useRef(null);
+  const [exportView, setExportView] = useState(null);
+  const exportsOpen = exportView !== null;
+  const closeExports = () => setExportView(null);
+  useDismissablePopover(exportsOpen, closeExports, { triggerRef: exportButton, ref: [exportPanel, exportButton], event: 'pointerdown' });
   const aspectRef = useRef(null);
   const size = frameSize(finishing.frame);
   const frameLabel = `Project frame ${finishing.frame.aspect} · ${size.width}×${size.height}`;
   const showFrame = () => {
+    closeExports();
     projectRef.current.parentElement.open = true;
     const target = busy || !finishing.available ? projectRef.current : aspectRef.current;
     target.focus({ preventScroll: true });
     aspectRef.current.scrollIntoView?.({ block: 'center' });
   };
-  // Keep one cut list, including its in-flight exports and short-shot recovery.
-  const showExports = () => {
-    projectRef.current.parentElement.open = true;
-    const summary = chaptersRef.current;
-    summary.parentElement.open = true;
-    summary.focus({ preventScroll: true });
-    summary.scrollIntoView?.({ block: 'start' });
+  const showExports = (chapters) => {
+    projectRef.current.parentElement.open = false;
+    setExportView(chapters ? 'chapters' : 'film');
   };
+  useLayoutEffect(() => {
+    if (!exportView) return;
+    const chapters = exportView === 'chapters';
+    chaptersRef.current.parentElement.open = chapters;
+    if (chapters) {
+      chaptersRef.current.focus({ preventScroll: true });
+      chaptersRef.current.scrollIntoView?.({ block: 'start' });
+    } else {
+      exportPanel.current.scrollTop = 0;
+      exportPanel.current.focus({ preventScroll: true });
+    }
+  }, [exportView]);
   // Save leaves the header once nothing is unsaved; a keyboard user on it moves to Project instead of the page body.
   const saveRef = useCallback((node) => () => {
     if (node.ownerDocument.activeElement === node) projectRef.current?.focus();
@@ -126,22 +143,27 @@ export default function FilmDraftActions({
         title={frameLabel} aria-label={frameLabel} onClick={showFrame}>
         {finishing.frame.aspect}<span className="max-lg:hidden"> · {size.width}×{size.height}</span>
       </button>
-      <button type="button" className="port-studio-btn max-sm:min-h-11 max-sm:min-w-11" title="Render &amp; export" onClick={showExports}>
-        <Download size={16} className="sm:hidden" aria-hidden="true" />
-        <span className="max-sm:sr-only">Render &amp; export</span>
-      </button>
+      <div className="relative">
+        <button ref={exportButton} type="button" className="port-studio-btn max-sm:min-h-11 max-sm:min-w-11" title="Render &amp; export"
+          aria-expanded={exportsOpen} aria-controls={exportId} onClick={() => exportsOpen ? closeExports() : showExports(false)}>
+          <Download size={16} className="sm:hidden" aria-hidden="true" />
+          <span className="max-sm:sr-only">Render &amp; export</span>
+        </button>
+        <section id={exportId} ref={exportPanel} aria-label="Render &amp; export" tabIndex={-1} hidden={!exportsOpen}
+          className="absolute right-0 z-30 mt-1 max-h-[calc(100dvh-7rem)] w-96 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border bg-port-card p-3 text-left shadow-lg max-lg:fixed max-lg:inset-x-2 max-lg:top-28 max-lg:max-h-[calc(100dvh-8rem)] max-lg:mx-auto max-lg:w-auto max-lg:max-w-sm">
+          <FilmChapters key={revision?.id} summaryRef={chaptersRef} workId={workId} workTitle={title} body={draft.body} plan={plan} disabled={busy}
+            frame={finishing.frame} onEditFrame={showFrame} revision={revision} cuts={cuts} updateCuts={updateCuts} cutsError={cutsError} retryCuts={retryCuts} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
+            onChange={onReplaceBody} onJump={(id) => { closeExports(); onView(id, script); }} onHoldShots={finishing.available ? finishing.holdShots : null} />
+        </section>
+      </div>
       <FilmProjectMenu work={work} draft={draft} renaming={rename} setRenaming={setRename} busy={busy} slotsBusy={slotsBusy}
         revision={revision} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount}
-        summaryRef={projectRef} onSwitchVersion={onSwitchVersion}
+        summaryRef={projectRef} onSwitchVersion={id => { closeExports(); onSwitchVersion(id); }}
         frameControls={<FilmFrameControls finishing={finishing} projectAspectRef={aspectRef} disabled={busy} />}
         changes={revision && <FilmVersionChanges key={`changes:${revision.id}`} workId={workId} draftId={revision.id} drafts={work.drafts}
           onPlay={(shotIds) => requestChange({ type: 'play', shotIds })}
           onCompare={(change) => requestChange({ type: 'compare', shotId: change.shotId, before: change.before, after: change.after })} />}
-        chapters={(
-          <FilmChapters key={revision?.id} summaryRef={chaptersRef} workId={workId} workTitle={title} body={draft.body} plan={plan} disabled={busy}
-            frame={finishing.frame} onEditFrame={showFrame} revision={revision} cuts={cuts} updateCuts={updateCuts} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
-            onChange={onReplaceBody} onJump={(id) => onView(id, script)} onHoldShots={finishing.available ? finishing.holdShots : null} />
-        )} />
+        chapters={<button type="button" className="port-studio-btn" onClick={() => showExports(true)}>Chapters</button>} />
       <DockLayoutMenu
         presets={FILM_LAYOUT_PRESETS}
         activePresetId={dock.activePresetId}

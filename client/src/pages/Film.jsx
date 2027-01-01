@@ -99,8 +99,12 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const [recording, setRecording] = useState(null);
   const workId = data.id;
   // Cuts belong to the work and stay loaded when the active draft changes.
-  const { data: cuts, updateData: updateCuts } = useSocketResource(
-    ({ signal }) => listFilmCuts(workId, { signal, silent: true }),
+  const { data: cuts, updateData: updateCuts, error: cutsError, refetch: retryCuts } = useSocketResource(
+    async ({ signal }) => {
+      const rows = await listFilmCuts(workId, { signal, silent: true });
+      if (!Array.isArray(rows) || rows.some(row => !row?.projectId)) throw new Error('Invalid film cut list');
+      return rows;
+    },
     { events: CUT_EVENTS, resourceKey: workId, matchesEvent: event => event?.workId === workId },
   );
   const base = `/film/${encodeURIComponent(workId)}`;
@@ -262,7 +266,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
               <FilmDraftActions work={data} workId={workId} draft={draft} autosaving={autosaving} rename={rename} setRename={setRename} busy={busy}
                 slotsBusy={slotsBusy} revision={revision} script={script} ready={ready} selected={selected} plan={plan}
                 playingShotRef={playingShotRef} shotId={shotId} takes={takes} soundtrack={soundtrack}
-                finishing={finishing} cuts={cuts} updateCuts={updateCuts} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount} dock={dock}
+                finishing={finishing} cuts={cuts} updateCuts={updateCuts} cutsError={cutsError} retryCuts={retryCuts} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount} dock={dock}
                 onView={onView} onFocusPanel={handleFocusPanel} onSwitchVersion={switchVersion}
                 onReplaceBody={replaceBody} onChangeRequest={handleChangeRequest} />
               <span className="max-lg:hidden"><Link className="port-studio-btn" to="/media/publish">Publish renders</Link></span>
