@@ -324,10 +324,10 @@ describe('POST /api/providers — a provider must name what it runs', () => {
 
 describe('PUT /api/providers/:id — a single-field update needs no command or endpoint', () => {
   it('applies one changed field to a stored provider that already lacks a command', async () => {
-    const stored = { id: 'example-api', name: 'Example API', type: 'api', endpoint: 'https://api.example.com/v1' };
+    const stored = { id: 'example-cli', name: 'Example CLI', type: 'cli', command: null };
     const updateProvider = vi.fn().mockResolvedValue({ ...stored, enabled: false });
     const res = await request(appWith({ getProviderById: vi.fn().mockResolvedValue(stored), updateProvider }))
-      .put('/api/providers/example-api').send({ enabled: false });
+      .put('/api/providers/example-cli').send({ enabled: false });
 
     expect(res.status).toBe(200);
     expect(updateProvider.mock.calls[0][1]).toEqual({ enabled: false });
