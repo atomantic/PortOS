@@ -346,7 +346,7 @@ export default function MediaCollections() {
             maxLength={80}
             aria-label="New collection name"
             placeholder="New collection name"
-            className="min-w-0 flex-1 bg-port-card border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent"
+            className="min-w-0 flex-1 bg-port-card border border-port-border rounded-lg px-3 py-2 text-sm text-port-text focus:outline-hidden focus:border-port-accent"
           />
           <button
             type="submit"
@@ -516,7 +516,7 @@ export default function MediaCollections() {
                 <HiddenEmptyLine count={hiddenEmptyCount} onShow={() => updateParams({ empty: '1' })} />
               )}
               {visible.length === 0 && (
-                <div className="text-gray-500 text-sm bg-port-card border border-port-border rounded-lg p-6 text-center">
+                <div className="text-port-text-muted text-sm bg-port-card border border-port-border rounded-lg p-6 text-center">
                   {/* "No match" is only true when the search itself came up
                       empty. When it matched rows that "Hide empty" then
                       removed, saying that would contradict the "N empty hidden
@@ -541,39 +541,39 @@ export default function MediaCollections() {
                         // of the browser's broken-image icon.
                         <MediaImage thumbnail src={c.cover} alt={c.name} className="w-full h-full object-cover" loading="lazy" />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center text-gray-600" aria-hidden="true">
+                        <div className="w-full h-full flex items-center justify-center text-port-text-muted" aria-hidden="true">
                           {c.synthetic ? <Inbox className="w-12 h-12" /> : <FolderOpen className="w-12 h-12" />}
                         </div>
                       )}
                     </CardTarget>
                     <div className="p-2 space-y-1.5 flex-1 flex flex-col">
                       {c.badge && (
-                        <span className="inline-block self-start text-[9px] uppercase tracking-wide text-gray-400 bg-port-bg border border-port-border rounded px-1.5 py-0.5">
+                        <span className="inline-block self-start text-[9px] uppercase tracking-wide text-port-text-muted bg-port-bg border border-port-border rounded px-1.5 py-0.5">
                           {c.badge}
                         </span>
                       )}
                       <CardTarget collection={c} selecting={selecting} title={c.name} className="text-sm text-port-text hover:text-port-accent break-words">
                         {c.displayTitle}
                       </CardTarget>
-                      <div className="flex items-center gap-2 text-[10px] text-gray-500">
-                        {c.counts.image > 0 && (
-                          <span className="flex items-center gap-1">
-                            <ImageIcon className="w-3 h-3" aria-hidden="true" />
-                            {c.counts.image}
-                            <span className="sr-only"> {c.counts.image === 1 ? 'image' : 'images'}</span>
-                          </span>
-                        )}
-                        {c.counts.video > 0 && (
-                          <span className="flex items-center gap-1">
-                            <Film className="w-3 h-3" aria-hidden="true" />
-                            {c.counts.video}
-                            <span className="sr-only"> {c.counts.video === 1 ? 'video' : 'videos'}</span>
-                          </span>
-                        )}
-                        {c.counts.image === 0 && c.counts.video === 0 && <span>Empty</span>}
-                      </div>
                       <div className="flex-1" />
-                      <div className="flex flex-wrap items-center justify-between gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <div className="mr-auto flex items-center gap-2 text-[10px] text-port-text-muted">
+                          {c.counts.image > 0 && (
+                            <span className="flex items-center gap-1">
+                              <ImageIcon className="w-3 h-3" aria-hidden="true" />
+                              {c.counts.image}
+                              <span className="sr-only"> {c.counts.image === 1 ? 'image' : 'images'}</span>
+                            </span>
+                          )}
+                          {c.counts.video > 0 && (
+                            <span className="flex items-center gap-1">
+                              <Film className="w-3 h-3" aria-hidden="true" />
+                              {c.counts.video}
+                              <span className="sr-only"> {c.counts.video === 1 ? 'video' : 'videos'}</span>
+                            </span>
+                          )}
+                          {c.counts.image === 0 && c.counts.video === 0 && <span>Empty</span>}
+                        </div>
                         {!c.synthetic && (
                           <SyncBadge
                             status={syncBadgeStatus(sync, c.id)}
@@ -598,13 +598,12 @@ export default function MediaCollections() {
                         )}
                         {!c.synthetic && !selecting && isConfirming(c.id) && (
                           <ConfirmButtonPair
-                            prompt="Delete?"
                             ariaLabel={`Delete ${c.name}`}
                             busy={deletingId === c.id}
                             busyText="Deleting…"
                             onConfirm={() => handleDelete(c)}
                             onCancel={cancelDelete}
-                            className="flex-wrap"
+                            className="w-full"
                           />
                         )}
                         {!c.synthetic && !selecting && !isConfirming(c.id) && (
@@ -612,10 +611,10 @@ export default function MediaCollections() {
                             type="button"
                             onClick={() => requestDelete(c.id)}
                             disabled={deleting || organizing}
-                            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-1.5 py-1 bg-port-error/20 hover:bg-port-error/40 text-port-error text-[10px] rounded flex items-center gap-1"
+                            className="ml-auto -my-1 -mr-1 inline-flex items-center justify-center p-2 rounded-lg text-port-text-muted transition-colors hover:bg-port-error/15 hover:text-port-error disabled:opacity-40 pointer-coarse:-my-2 pointer-coarse:-mr-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                             title="Delete collection" aria-label={`Delete collection ${c.name}`}
                           >
-                            <Trash2 className="w-3 h-3" />
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
                           </button>
                         )}
                       </div>

@@ -539,6 +539,7 @@ describe('MediaCollections', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
     expect(deleteMediaCollection).not.toHaveBeenCalled();
     expect(screen.getByText('Alpha')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete collection Alpha' })).toHaveFocus();
     await user.click(screen.getByRole('button', { name: /^Delete collection / }));
     await user.click(screen.getByRole('button', { name: 'Delete', exact: true }));
     expect(deleteMediaCollection).toHaveBeenCalledWith('col-1', { silent: true });
