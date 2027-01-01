@@ -24,13 +24,17 @@ describe('parseResearchReport', () => {
     });
   });
 
+  it('keeps a report with a citation that points to no source, for the page to mark', () => {
+    expect(parseResearchReport(answer('Text [1] and more [3].'))).toMatchObject({ ok: true, body: 'Text [1] and more [3].' });
+  });
+
   it.each([
     ['no source list', 'Otters hold hands [1].', /no source list/],
     ['only a source list', SOURCES, /no text/],
     ['an empty source list', answer('Text [1].', '## Sources'), /list is empty/],
     ['no citation', answer('Otters hold hands.'), /cites none/],
     ['a citation only in code', answer('Use `list[1]`.\n\n```\nlist[2]\n```'), /cites none/],
-    ['a citation outside the list', answer('Text [1] and more [3].'), /cites source 3/],
+    ['only citations outside the list', answer('Text [3].'), /cites none/],
     ['a gap in the numbers', answer('Text [1].', SOURCES.replace('[2]', '[3]')), /Source 2 does not start/],
     ['a missing quote', answer('Text [1].', SOURCES.replace(/\nQuote: They.*/, '')), /Source 2 has no quote/],
     ['a script address', answer('Text [1].', SOURCES.replace('https://example.com/guide', 'javascript:alert(1)')), /Source 1 has no web address/],

@@ -53,7 +53,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `continuityAudit/` | Media continuity audits, render inputs, and audit completion records. |
 | `creative/` | Creative tool registry and run ledger. |
 | `creativeCommissions/` | Commission style inputs, ability adapters, storage, and feedback. |
-| `research/` | Web research questions: the prompt, the web-only agent run, the strict report reader and the report store. |
+| `research/` | Web research questions: the prompt, the web-only agent run, the strict report reader, the report store and the source quote checks. |
 | `creativeSketches/` | The store for small creative drafts from Brain ideas, commissions and the Persistent Mind. |
 | `dataSync/` | Federation data categories, snapshots, checksums, merges, peer sync executors, and orchestrator scheduling. |
 | `federatedMedia/` | Peer media routing, remote submission, and execution. |

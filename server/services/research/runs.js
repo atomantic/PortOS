@@ -19,9 +19,10 @@ import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { isWebOnlyOneShotProvider } from '../../lib/provider/providerVendors.js';
 import { providerLabel } from '../../lib/provider/providerTypes.js';
 import { runCancellablePrompt } from '../cancellablePrompt.js';
-import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
+import { assertResearchEnabled } from './feature.js';
 import { buildResearchPrompt } from './prompt.js';
 import { parseResearchReport } from './reportParser.js';
+import { cancelSourceChecks, startSourceCheck } from './sourceChecks.js';
 import { insertRunningReport, interruptUnfinishedReports, researchQuestionKey, setReportRun, settleReport } from './store.js';
 
 const PROBLEM_MAX_CHARS = 500;
@@ -36,12 +37,6 @@ const active = new Map();
 
 /** Mark reports that say `running` but have no run in this process, such as after a restart. Starts nothing. */
 export const settleInterruptedResearch = () => interruptUnfinishedReports([...active.keys()]);
-
-export async function assertResearchEnabled() {
-  if (!await isInstanceFeatureEnabled('brain-research')) {
-    throw new ServerError('Web research is turned off. Turn it on in Settings > Features.', { status: 409, code: 'RESEARCH_FEATURE_OFF' });
-  }
-}
 
 async function resolveResearchProvider({ providerId, model }, hasHostControl) {
   const { provider, selectedModel } = await deps.resolve({ providerId, model: model || undefined });
@@ -112,8 +107,12 @@ async function execute(id, run, request) {
       : { status: 'failed', problem: String(error?.message || 'Research failed').slice(0, PROBLEM_MAX_CHARS) };
   }
   run.status = 'saving';
-  await settleReport(id, { ...outcome, runId: run.runId ?? null });
+  const saved = await settleReport(id, { ...outcome, runId: run.runId ?? null });
   console.log(`🔎 Research ${id} finished: ${outcome.status}`);
+  // Not awaited: checking must not hold a research slot. Its failure leaves the report as it is.
+  if (saved?.status === 'complete') {
+    void startSourceCheck(id).catch((error) => console.error(`❌ Research ${id} sources were not checked: ${error.code || error.message}`));
+  }
 }
 
 /**
@@ -156,8 +155,9 @@ export async function cancelResearch(id, reason = null) {
   return { ok: true, id };
 }
 
-/** Turning the feature off stops its runs. Each settles as `cancelled` when its process has ended. */
+/** Turning the feature off stops its runs and source checks. Each settles as `cancelled` when its process has ended. */
 export async function reconcileResearch({ enabled }) {
   if (enabled) return;
+  cancelSourceChecks();
   await Promise.all([...active.keys()].map((id) => cancelResearch(id, 'Web research was turned off.')));
 }

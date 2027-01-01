@@ -16,7 +16,8 @@ const INTERRUPTED_PROBLEM = 'PortOS restarted before this run finished.';
 export const researchQuestionKey = (question) => createHash('sha256')
   .update(question.trim().replace(/\s+/g, ' ').toLowerCase()).digest('hex');
 
-const announce = (ids, status) => {
+/** Tell open pages to read these reports again. */
+export const announce = (ids, status) => {
   for (const id of ids) emitToOperators('brain:research:changed', { id, status });
 };
 
@@ -58,6 +59,16 @@ export async function settleReport(id, { status, body = null, sources = null, ra
   [id, status, body, sources ? toPgJson(sources) : null, rawText, problem, runId, model]);
   if (row) announce([id], status);
   return row ? toReport(row) : null;
+}
+
+/**
+ * Keep the outcome of a source check. Only `sources` changes. False when the report is gone. The
+ * caller announces it once the check is no longer running.
+ */
+export async function saveSourceChecks(id, sources) {
+  const { rowCount } = await query("UPDATE research_reports SET sources = $2::jsonb, updated_at = NOW() WHERE id = $1 AND status = 'complete'",
+    [id, toPgJson(sources)]);
+  return rowCount > 0;
 }
 
 /**

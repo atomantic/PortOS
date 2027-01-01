@@ -28,7 +28,7 @@ export const BRAIN_SOCKET_CONTRACTS = {
   },
   'brain:research:changed': {
     direction: 'server-to-client',
-    summary: 'A web research run started, got its run record, finished, or its report was deleted; refetch the list, or the open report when `id` names it.',
+    summary: 'A web research run started, got its run record, finished, had its sources checked, or its report was deleted; refetch the list, or the open report when `id` names it.',
     payloadSchema: {
       type: 'object',
       properties: {

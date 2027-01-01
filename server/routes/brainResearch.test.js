@@ -3,9 +3,12 @@ import express from '../lib/http/index.js';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 
-const mocks = vi.hoisted(() => ({ enabled: true, start: vi.fn(), cancel: vi.fn(), list: vi.fn(), read: vi.fn(), remove: vi.fn() }));
-vi.mock('../services/research/runs.js', () => ({
+const mocks = vi.hoisted(() => ({ enabled: true, start: vi.fn(), cancel: vi.fn(), list: vi.fn(), read: vi.fn(), remove: vi.fn(), check: vi.fn(), stopCheck: vi.fn() }));
+vi.mock('../services/research/sourceChecks.js', () => ({ startSourceCheck: mocks.check, cancelSourceCheck: mocks.stopCheck, isCheckingSources: () => true }));
+vi.mock('../services/research/feature.js', () => ({
   assertResearchEnabled: async () => { if (!mocks.enabled) throw new ServerError('off', { status: 409, code: 'RESEARCH_FEATURE_OFF' }); },
+}));
+vi.mock('../services/research/runs.js', () => ({
   startResearch: mocks.start, cancelResearch: mocks.cancel,
 }));
 vi.mock('../services/research/store.js', () => ({ listReports: mocks.list, readReport: mocks.read, deleteReport: mocks.remove }));
@@ -22,7 +25,7 @@ const input = { question: ' Do otters hold hands? ', depth: 'quick', providerId:
 
 beforeEach(() => {
   mocks.enabled = true;
-  for (const mock of [mocks.start, mocks.cancel, mocks.list, mocks.read, mocks.remove]) mock.mockReset().mockResolvedValue({ ok: true });
+  for (const mock of [mocks.start, mocks.cancel, mocks.list, mocks.read, mocks.remove, mocks.check, mocks.stopCheck]) mock.mockReset().mockResolvedValue({ ok: true });
 });
 
 describe('/api/brain/research', () => {
@@ -61,13 +64,22 @@ describe('/api/brain/research', () => {
     expect((await request(app).post(`/api/brain/research/${ID}/cancel`).send({})).status).toBe(404);
   });
 
+  it('starts a source check, says when one is running, and stops it with a deleted report', async () => {
+    expect((await request(app).post(`/api/brain/research/${ID}/check`).send({})).status).toBe(202);
+    expect(mocks.check).toHaveBeenCalledWith(ID);
+    expect((await request(app).get(`/api/brain/research/${ID}`)).body).toMatchObject({ checking: true });
+    await request(app).delete(`/api/brain/research/${ID}`);
+    expect(mocks.stopCheck).toHaveBeenCalledWith(ID);
+  });
+
   it('refuses every route while the feature is off', async () => {
     mocks.enabled = false;
     const calls = [
       request(app).get('/api/brain/research'), request(app).get(`/api/brain/research/${ID}`), request(app).post('/api/brain/research').send(input),
       request(app).post('/api/brain/research/preview').send(input), request(app).post(`/api/brain/research/${ID}/cancel`).send({}), request(app).delete(`/api/brain/research/${ID}`),
+      request(app).post(`/api/brain/research/${ID}/check`).send({}),
     ];
     for (const response of await Promise.all(calls)) expect(response.body.code).toBe('RESEARCH_FEATURE_OFF');
-    for (const mock of [mocks.start, mocks.cancel, mocks.list, mocks.read, mocks.remove]) expect(mock).not.toHaveBeenCalled();
+    for (const mock of [mocks.start, mocks.cancel, mocks.list, mocks.read, mocks.remove, mocks.check]) expect(mock).not.toHaveBeenCalled();
   });
 });
