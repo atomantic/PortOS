@@ -22,7 +22,7 @@ import { isProcessProvider } from '../../lib/provider/providerTypes.js';
 import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
 import { PORTOS_API_URL_TOKEN } from '../../lib/portosUrls.js';
 import { catalogMetaHumanInputs } from '../../lib/catalog/catalogMetaHumanInputs.js';
-import { CAST_METAHUMAN_BUILD_TASK, castMetaHumanBuildTaskId, hasCastMetaHumanBuildBinding } from '../../lib/catalog/catalogMetaHumanBuildContract.js';
+import { CAST_METAHUMAN_BUILD_STALE, CAST_METAHUMAN_BUILD_TASK, castMetaHumanBuildTaskId, hasCastMetaHumanBuildBinding } from '../../lib/catalog/catalogMetaHumanBuildContract.js';
 import { comparisonInstructions, prepareCastMetaHumanComparison } from './catalogMetaHumanComparison.js';
 import { catalogMetaHumanBuildRunSchema } from '../../lib/catalog/catalogMetaHumanBuildValidation.js';
 import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
@@ -264,7 +264,7 @@ export async function prepareCastMetaHumanBuildWorkspace(task, { deps = localDep
   const current = await deps.task(task.id);
   if (!['pending', 'in_progress'].includes(current?.status) || !hasCastMetaHumanBuildBinding(current)
     || current.metadata.castMetaHumanBuildManifestSha256 !== task.metadata.castMetaHumanBuildManifestSha256) {
-    throw fail('The bound modeling task is no longer active', 409);
+    throw fail('The bound modeling task is no longer active', 409, CAST_METAHUMAN_BUILD_STALE);
   }
   const { directory, manifest } = await readBoundManifest(current, dataRoot, deps);
   const gitInfo = await lstat(join(directory, '.git')).catch(error => {
@@ -279,12 +279,16 @@ export async function prepareCastMetaHumanBuildWorkspace(task, { deps = localDep
     throw fail('The modeling workspace is not an isolated Git root', 409);
   }
   if (manifest.refinement && manifest.comparison) {
-    await deps.prepareComparison({ directory, manifest, manifestSha256: current.metadata.castMetaHumanBuildManifestSha256 });
-    const active = await deps.task(task.id);
-    if (!['pending', 'in_progress'].includes(active?.status) || !hasCastMetaHumanBuildBinding(active)
-      || active.metadata.castMetaHumanBuildManifestSha256 !== current.metadata.castMetaHumanBuildManifestSha256) {
-      throw fail('The bound modeling task is no longer active', 409);
-    }
+    const activeTask = async () => {
+      const active = await deps.task(task.id);
+      const pins = ['targetInstanceId', 'castIngredientId', 'castMetaHumanBuildManifestSha256', 'provider', 'model', 'effort'];
+      return ['pending', 'in_progress'].includes(active?.status) && hasCastMetaHumanBuildBinding(active)
+        && pins.every(key => active.metadata[key] === current.metadata[key]) ? active : null;
+    };
+    await deps.prepareComparison({ directory, manifest, manifestSha256: current.metadata.castMetaHumanBuildManifestSha256 },
+      { isCurrent: async () => Boolean(await activeTask()) });
+    const active = await activeTask();
+    if (!active) throw fail('The bound modeling task is no longer active', 409, CAST_METAHUMAN_BUILD_STALE);
     await readBoundManifest(active, dataRoot, deps);
   }
   return directory;

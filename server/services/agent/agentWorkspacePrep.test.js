@@ -161,6 +161,13 @@ describe('Cast MetaHuman modeling workspace', () => {
     expect(getAppWorkspace).not.toHaveBeenCalled();
     expect(createWorktree).not.toHaveBeenCalled();
   });
+  it('does not revive a canceled refinement as blocked after its comparison preparation detects a stale task', async () => {
+    prepareMetaHumanWorkspace.mockRejectedValueOnce(Object.assign(new Error('task no longer active'), { code: 'CAST_METAHUMAN_BUILD_STALE' }));
+    const result = await prepareAgentWorkspace({ agentId: 'agent-example', task });
+    expect(result).toMatchObject({ outcome: 'blocked', reason: expect.stringContaining('task no longer active') });
+    expect(updateTask).not.toHaveBeenCalled();
+    expect(getAppWorkspace).not.toHaveBeenCalled();
+  });
 });
 
 describe('upstream quality workspace admission', () => {

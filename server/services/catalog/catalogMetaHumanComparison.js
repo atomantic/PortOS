@@ -6,6 +6,7 @@ import { lstat, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { atomicWrite } from '../../lib/fileCore.js';
+import { CAST_METAHUMAN_BUILD_STALE } from '../../lib/catalog/catalogMetaHumanBuildContract.js';
 import { isTopLevelEntryName } from '../../lib/pathSafety.js';
 
 const SHA = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -83,18 +84,78 @@ async function compose(rows) {
 
 const terminal = new Set(['done', 'error', 'canceled']);
 
-async function completedCheck(check, deps, maxWaitMs, pollMs) {
-  const deadline = Date.now() + maxWaitMs;
-  while (!terminal.has(check.status)) {
-    if (Date.now() >= deadline) {
-      await deps.cancel(check.id).catch(() => {});
-      throw new Error('The native render did not finish within the refinement preparation window');
-    }
-    await sleep(pollMs);
-    check = await deps.get(check.id);
+const WAIT_REASON = 'The native render did not finish within the refinement preparation window';
+
+async function beforeDeadline(promise, deadline) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(WAIT_REASON)), Math.max(0, deadline - Date.now()));
+    })]);
+  } finally {
+    clearTimeout(timer);
   }
-  if (check.status !== 'done') throw new Error(check.failure?.message || 'Native Blender comparison render unsuccessful');
-  return check;
+}
+
+async function assertCurrent(isCurrent, deadline) {
+  if (!await beforeDeadline(Promise.resolve().then(isCurrent), deadline)) {
+    const error = new Error('The bound modeling task is no longer active');
+    error.code = CAST_METAHUMAN_BUILD_STALE;
+    throw error;
+  }
+}
+
+// Bound even an unfinished start/read and recheck the task while it waits.
+// A single rejected/late promise is observed, never left unhandled.
+async function whileCurrent(promise, { deadline, pollMs, isCurrent }) {
+  const settled = Promise.resolve(promise).then(value => ({ value }), error => ({ failed: true, error }));
+  for (;;) {
+    await assertCurrent(isCurrent, deadline);
+    let timer;
+    const outcome = await Promise.race([settled, new Promise(resolve => {
+      timer = setTimeout(() => resolve(null), Math.min(Math.max(1, pollMs), Math.max(0, deadline - Date.now())));
+    })]).finally(() => clearTimeout(timer));
+    if (outcome) {
+      if (outcome.failed) throw outcome.error;
+      return outcome.value;
+    }
+    if (Date.now() >= deadline) throw new Error(WAIT_REASON);
+  }
+}
+
+function cancelActive(check, deps) {
+  if (check?.id && !terminal.has(check.status)) {
+    // Cancellation is best effort; even a failed/hung cancellation cannot
+    // keep the modeling agent parked indefinitely.
+    void Promise.resolve().then(() => deps.cancel(check.id)).catch(() => {});
+  }
+}
+
+async function completedCheck(start, deps, maxWaitMs, pollMs, isCurrent) {
+  const deadline = Date.now() + maxWaitMs;
+  const waiting = { deadline, pollMs, isCurrent };
+  let check, pending;
+  try {
+    await assertCurrent(isCurrent, deadline);
+    pending = Promise.resolve().then(start);
+    check = await whileCurrent(pending, waiting);
+    await assertCurrent(isCurrent, deadline);
+    while (!terminal.has(check.status)) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error(WAIT_REASON);
+      await sleep(Math.min(pollMs, remaining));
+      const next = await whileCurrent(deps.get(check.id), waiting);
+      if (next?.id !== check.id) throw new Error('The native check identity changed during preparation');
+      check = next;
+      await assertCurrent(isCurrent, deadline);
+    }
+    if (check.status !== 'done') throw new Error(check.failure?.message || 'Native Blender comparison render unsuccessful');
+    return check;
+  } catch (error) {
+    if (check) cancelActive(check, deps);
+    else if (pending) void pending.then(late => cancelActive(late, deps)).catch(() => {});
+    throw error;
+  }
 }
 
 /**
@@ -104,7 +165,7 @@ async function completedCheck(check, deps, maxWaitMs, pollMs) {
  * model and images. A failure writes a truthful receipt, never a fake image.
  */
 export async function prepareCastMetaHumanComparison({ directory, manifest, manifestSha256 }, {
-  deps = localChecks, maxWaitMs = MAX_WAIT_MS, pollMs = 1000,
+  deps = localChecks, maxWaitMs = MAX_WAIT_MS, pollMs = 1000, isCurrent = async () => true,
 } = {}) {
   const receipt = { runId: manifest.runId, manifestSha256, model: {
     avatarId: manifest.base.avatarId, revision: manifest.base.revision, sha256: manifest.base.sha256,
@@ -116,15 +177,22 @@ export async function prepareCastMetaHumanComparison({ directory, manifest, mani
   try {
     const canonical = canonicalComparisonRows(manifest);
     if (!canonical.length) throw new Error('No current canonical views are available');
-    const check = await completedCheck(await deps.start({
+    const check = await completedCheck(() => deps.start({
       root: directory, name: manifest.base.file,
       input: { kind: 'cast-metahuman-comparison', runId: manifest.runId, castIngredientId: manifest.castIngredientId, manifestSha256 },
-    }, { views: canonical.map(row => row.view), expressions: [], size: SIZE }), deps, maxWaitMs, pollMs);
+    }, { views: canonical.map(row => row.view), expressions: [], size: SIZE }), deps, maxWaitMs, pollMs, isCurrent);
     if (check.input?.sha256 !== manifest.base.sha256 || check.input?.runId !== manifest.runId
       || check.input?.manifestSha256 !== manifestSha256) throw new Error('Native render did not verify the selected model snapshot');
     const rows = [];
     const provenance = [];
+    const omitted = [];
     for (const { view, reference } of canonical) {
+      // The checker can fall back to the top of the model when no weighted
+      // head bone is resolved. Never label that estimate a real face.
+      if (view === 'face' && check.report?.faceFraming !== 'head-bone') {
+        omitted.push({ view, reason: 'Native check could not identify weighted head geometry; the estimated face crop is not used.' });
+        continue;
+      }
       const preview = check.previews?.find(row => row.view === view && !row.expression);
       if (!preview || preview.file !== `${view}.png`) throw new Error('Native render did not return the requested view');
       const source = await sourceBytes(directory, reference);
@@ -132,11 +200,13 @@ export async function prepareCastMetaHumanComparison({ directory, manifest, mani
       rows.push({ view, source, render });
       provenance.push({ view, source: { mediaKey: reference.mediaKey, kind: reference.kind, sha256: reference.sha256 }, render: { sha256: preview.sha256 } });
     }
+    if (!rows.length) throw new Error('No verified matched views could be composed');
     const sheet = await compose(rows);
     await atomicWrite(join(directory, CAST_COMPARISON_SHEET), sheet, { mode: 0o400 });
-    result = { ...receipt, status: 'ready', file: CAST_COMPARISON_SHEET, sha256: SHA(sheet), rows: provenance,
-      nativeCheck: { id: check.id, recipe: check.recipe, tool: check.tool, driver: check.driver, bounds: check.report?.bounds } };
+    result = { ...receipt, status: 'ready', file: CAST_COMPARISON_SHEET, sha256: SHA(sheet), rows: provenance, omitted,
+      nativeCheck: { id: check.id, recipe: check.recipe, tool: check.tool, driver: check.driver, bounds: check.report?.bounds, faceFraming: check.report?.faceFraming ?? null } };
   } catch (error) {
+    if (error.code === CAST_METAHUMAN_BUILD_STALE) throw error;
     result = { ...receipt, status: 'unavailable', reason: String(error.message || 'Native comparison unavailable').slice(0, 500) };
   }
   await atomicWrite(join(directory, CAST_COMPARISON_RECEIPT), result, { mode: 0o400 });

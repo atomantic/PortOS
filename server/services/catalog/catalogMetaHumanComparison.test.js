@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
+import { CAST_METAHUMAN_BUILD_STALE } from '../../lib/catalog/catalogMetaHumanBuildContract.js';
 import { CAST_COMPARISON_RECEIPT, CAST_COMPARISON_SHEET, canonicalComparisonRows, prepareCastMetaHumanComparison } from './catalogMetaHumanComparison.js';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -37,7 +38,7 @@ beforeEach(async () => {
   };
   check = { id: 'example-check', status: 'done', input: { sha256: manifest.base.sha256, runId: manifest.runId, manifestSha256 },
     previews: ['front', 'side', 'face'].map(view => ({ file: `${view}.png`, view, sha256: sha(render) })),
-    recipe: { views: ['front', 'side', 'face'], size: 512 }, tool: { name: 'Blender' }, driver: { sha256: 'c'.repeat(64) } };
+    recipe: { views: ['front', 'side', 'face'], size: 512 }, report: { faceFraming: 'head-bone' }, tool: { name: 'Blender' }, driver: { sha256: 'c'.repeat(64) } };
   deps = { start: vi.fn(async () => check), get: vi.fn(async () => check),
     preview: vi.fn(async () => join(directory, 'render.png')), cancel: vi.fn(async () => true) };
 });
@@ -50,7 +51,7 @@ describe('Cast refinement comparison evidence', () => {
     const receipt = await prepare();
     expect(receipt).toMatchObject({ status: 'ready', model: { avatarId: 'selected-current', revision: 'current-revision' },
       rows: [{ view: 'front', source: { mediaKey: 'current-front' } }, { view: 'side', source: { mediaKey: 'current-side' } }, { view: 'face', source: { mediaKey: 'canonical-portrait' } }],
-      nativeCheck: { id: check.id }, manifestSha256 });
+      nativeCheck: { id: check.id, faceFraming: 'head-bone' }, manifestSha256 });
     expect(deps.start).toHaveBeenCalledWith({ root: directory, name: 'base.glb', input: {
       kind: 'cast-metahuman-comparison', runId: 'example-run', castIngredientId: 'example-cast', manifestSha256,
     } }, { views: ['front', 'side', 'face'], expressions: [], size: 512 });
@@ -77,6 +78,50 @@ describe('Cast refinement comparison evidence', () => {
     await writeFile(join(directory, 'render.png'), await pixel(512, 512, '#abcdef'));
     expect(await prepare()).toMatchObject({ status: 'unavailable', reason: expect.stringContaining('changed') });
     expect(JSON.parse(await readFile(join(directory, CAST_COMPARISON_RECEIPT))).status).toBe('unavailable');
+  });
+
+
+  it('omits an unsupported face estimate and records how native framing was determined', async () => {
+    deps.start.mockResolvedValueOnce({ ...check, report: { faceFraming: 'top-of-model' } });
+    const receipt = await prepare();
+    expect(receipt).toMatchObject({ status: 'ready', rows: [{ view: 'front' }, { view: 'side' }],
+      omitted: [{ view: 'face', reason: expect.stringContaining('estimated face crop') }],
+      nativeCheck: { faceFraming: 'top-of-model' },
+    });
+    expect(deps.preview).not.toHaveBeenCalledWith(check.id, 'face.png');
+    expect(await sharp(await readFile(join(directory, CAST_COMPARISON_SHEET))).metadata()).toMatchObject({ width: 1060, height: 1136 });
+  });
+
+  it('cancels a known active check on polling failure or timeout and late admission on start timeout', async () => {
+    const queued = { id: check.id, status: 'queued' };
+    deps.start.mockResolvedValueOnce(queued);
+    deps.get.mockRejectedValueOnce(new Error('Check polling failed'));
+    expect(await prepare()).toMatchObject({ status: 'unavailable', reason: 'Check polling failed' });
+    expect(deps.cancel).toHaveBeenCalledWith(check.id);
+    deps.cancel.mockClear();
+    deps.start.mockResolvedValueOnce(queued);
+    deps.get.mockImplementationOnce(() => new Promise(() => {}));
+    expect(await prepare({ maxWaitMs: 20 })).toMatchObject({ status: 'unavailable', reason: expect.stringContaining('preparation window') });
+    expect(deps.cancel).toHaveBeenCalledWith(check.id);
+    deps.cancel.mockClear();
+    let admit;
+    deps.start.mockImplementationOnce(() => new Promise(resolve => { admit = resolve; }));
+    expect(await prepare({ maxWaitMs: 20 })).toMatchObject({ status: 'unavailable', reason: expect.stringContaining('preparation window') });
+    admit(queued);
+    await vi.waitFor(() => expect(deps.cancel).toHaveBeenCalledWith(check.id));
+    expect(deps.preview).not.toHaveBeenCalled();
+  });
+
+  it('cancels a known native check promptly and refuses workspace preparation when the task is no longer current', async () => {
+    let current = true;
+    deps.start.mockResolvedValueOnce({ id: check.id, status: 'queued' });
+    deps.get.mockImplementationOnce(async () => { current = false; return { id: check.id, status: 'queued' }; });
+    await expect(prepare({ isCurrent: async () => current })).rejects.toMatchObject({ code: CAST_METAHUMAN_BUILD_STALE });
+    expect(deps.cancel).toHaveBeenCalledWith(check.id);
+    await expect(stat(join(directory, CAST_COMPARISON_RECEIPT))).rejects.toMatchObject({ code: 'ENOENT' });
+    deps.start.mockClear();
+    await expect(prepare({ isCurrent: async () => false })).rejects.toMatchObject({ code: CAST_METAHUMAN_BUILD_STALE });
+    expect(deps.start).not.toHaveBeenCalled();
   });
 
   it('bounds a pending check instead of holding the modeling agent indefinitely', async () => {
