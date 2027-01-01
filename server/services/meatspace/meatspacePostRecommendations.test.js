@@ -3169,6 +3169,69 @@ describe('weak-skill fallback and severity-aware progression priority', () => {
     expect(recommendations[2]).toMatchObject({ id: 'weak-skill:mental-math:applied-numeracy', drillType: 'applied-numeracy' });
   });
 
+  it('retains a due benchmark in the daily mix when progression signals compete for a single remaining signal slot', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-28T12:00:00.000Z'));
+    state.config = contentionConfig();
+    state.memoryItems = [dueElementsSong()];
+    state.reviewSchedule = {
+      skills: {
+        'multiplication:L1': {
+          skillId: 'multiplication:L1',
+          kind: 'multiplication',
+          drillType: 'multiplication',
+          label: 'Multiplication 1x2',
+          nextReviewAt: '2026-12-27T00:00:00.000Z',
+          status: 'needs-refresh',
+        },
+      },
+    };
+    state.sessions = [{
+      id: 'single-signal-slot-1',
+      date: '2026-12-20',
+      score: 65,
+      durationMs: 60000,
+      tasks: [
+        { module: 'mental-math', type: 'applied-numeracy', score: 50, accuracy: 0.5, completion: 1 },
+        { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 6 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 6 },
+      ],
+    }];
+
+    // 2 reserved slots (memory-due + skill-review), 1 trailing executive-control setup slot,
+    // and 1 variety slot leave signalCapacity === 1 alongside progression signals.
+    const { recommendations, benchmark } = await getPostRecommendations();
+    expect(benchmark.due).toBe(true);
+    expect(recommendations).toHaveLength(5);
+    expect(recommendations.map((r) => r.kind)).toEqual([
+      'memory-due',
+      'skill-review',
+      'benchmark-due',
+      'daily-mix',
+      'executive-control-setup',
+    ]);
+    expect(recommendations[2]).toMatchObject({
+      id: 'benchmark:foundation',
+      kind: 'benchmark-due',
+      practicedToday: false,
+    });
+
+    // Under limit=2 with 1 reserved item practiced today (signalCapacity === 1),
+    // the due benchmark stays in the returned slice ahead of the completed item.
+    state.reviewSchedule = { skills: {} };
+    state.training.push({ date: '2026-12-28', drillType: 'memory-element-flash', memoryItemId: 'elements-song' });
+    const routineCheck = await getPostRecommendations({ limit: 2 });
+    expect(routineCheck.benchmark.due).toBe(true);
+    expect(routineCheck.recommendations.map((r) => r.kind)).toEqual(['benchmark-due', 'memory-due']);
+    expect(routineCheck.recommendations[0]).toMatchObject({
+      id: 'benchmark:foundation',
+      practicedToday: false,
+    });
+    expect(routineCheck.recommendations[1]).toMatchObject({
+      id: 'memory-due:elements-song',
+      practicedToday: true,
+    });
+  });
+
   it('deduplicates when the fallback weak drill is also a stalled ladder and merges the accuracy label', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-28T12:00:00.000Z'));
