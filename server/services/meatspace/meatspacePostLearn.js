@@ -257,18 +257,66 @@ export async function deleteLearnDeck(deckId, now = new Date()) {
 }
 
 /**
+ * Pick up to `newQuota` unintroduced cards across `targetDecks` in round-robin
+ * passes, ordering eligible decks by fewest already-introduced cards first and
+ * breaking ties by deck creation order.
+ */
+function pickNewCardsRoundRobin(targetDecks, newQuota, now, timezone) {
+  if (newQuota <= 0) return [];
+  const eligible = [];
+  for (let index = 0; index < targetDecks.length; index += 1) {
+    const deck = targetDecks[index];
+    const newCards = deck.cards
+      .filter(card => cardState(card, now, timezone) === 'new')
+      .map(card => ({ card, deckTitle: deck.title }));
+    if (!newCards.length) continue;
+    eligible.push({
+      index,
+      createdAtMs: Date.parse(deck.createdAt ?? ''),
+      introducedCount: deck.cards.length - newCards.length,
+      newCards,
+      cursor: 0,
+    });
+  }
+  eligible.sort((a, b) => {
+    if (a.introducedCount !== b.introducedCount) return a.introducedCount - b.introducedCount;
+    if (!Number.isNaN(a.createdAtMs) && !Number.isNaN(b.createdAtMs) && a.createdAtMs !== b.createdAtMs) {
+      return a.createdAtMs - b.createdAtMs;
+    }
+    return a.index - b.index;
+  });
+  const picked = [];
+  let progressed = true;
+  while (picked.length < newQuota && progressed) {
+    progressed = false;
+    for (const entry of eligible) {
+      if (picked.length >= newQuota) break;
+      if (entry.cursor < entry.newCards.length) {
+        picked.push(entry.newCards[entry.cursor]);
+        entry.cursor += 1;
+        progressed = true;
+      }
+    }
+  }
+  return picked;
+}
+
+/**
  * Build a Learn drill: due introduced cards (most overdue first), then backfill
- * at most `newRemainingToday` unintroduced cards up to `count`. When nothing is
- * due and no daily new-card slots remain, serves already-introduced cards only
- * as extra practice, which is scored on screen but never introduces more cards
- * or moves a schedule. Null when there are no cards eligible to practice (empty
- * pool or daily new-card cap reached with no introduced cards in the pool).
- * `selfPaced` keeps the runner untimed and shows the answer after each card.
+ * at most `newRemainingToday` unintroduced cards up to `count`. When `deckId` is
+ * omitted, new cards are allocated round-robin across eligible decks ordered by
+ * fewest already-introduced cards first (tie-breaking by creation order). When
+ * nothing is due and no daily new-card slots remain, serves already-introduced
+ * cards only as extra practice, which is scored on screen but never introduces
+ * more cards or moves a schedule. Null when there are no cards eligible to
+ * practice (empty pool or daily new-card cap reached with no introduced cards in
+ * the pool). `selfPaced` keeps the runner untimed and shows the answer after
+ * each card.
  */
 export async function generateLearnDrill({ count = DEFAULT_COUNT, deckId } = {}, now = new Date()) {
   const [decks, timezone] = await Promise.all([loadDecks(), getUserTimezone()]);
-  const pool = (deckId ? [findDeck(decks, deckId)] : decks)
-    .flatMap(deck => deck.cards.map(card => ({ card, deckTitle: deck.title })));
+  const targetDecks = deckId ? [findDeck(decks, deckId)] : decks;
+  const pool = targetDecks.flatMap(deck => deck.cards.map(card => ({ card, deckTitle: deck.title })));
   if (!pool.length) return null;
   const newIntroducedToday = countNewIntroducedToday(decks, now, timezone);
   const newRemainingToday = remainingNewToday(newIntroducedToday);
@@ -276,10 +324,10 @@ export async function generateLearnDrill({ count = DEFAULT_COUNT, deckId } = {},
   const due = pool
     .filter(({ card }) => cardState(card, now, timezone) === 'due')
     .sort((a, b) => dueAt(a) - dueAt(b));
-  const newCards = pool.filter(({ card }) => cardState(card, now, timezone) === 'new');
   const duePicked = due.slice(0, count);
   const newQuota = Math.min(newRemainingToday, Math.max(0, count - duePicked.length));
-  const scheduledPicked = [...duePicked, ...newCards.slice(0, newQuota)];
+  const newPicked = pickNewCardsRoundRobin(targetDecks, newQuota, now, timezone);
+  const scheduledPicked = [...duePicked, ...newPicked];
   const extraPractice = scheduledPicked.length === 0;
   let picked = scheduledPicked;
   if (extraPractice) {
