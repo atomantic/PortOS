@@ -7,8 +7,10 @@ import {
   findAboveThreshold,
   getNormalizedVector,
   dotProduct,
+  resolveThresholdSimilarity,
   createNormalizedVectorIndex,
-  findSymmetricTopKNeighborsChunked
+  findSymmetricTopKNeighborsChunked,
+  findTopKNeighborsForIdsChunked
 } from './vectorMath.js';
 
 describe('vectorMath.js', () => {
@@ -221,6 +223,49 @@ describe('vectorMath.js', () => {
         expect(actual[i].similarity).toBeCloseTo(expected[i].similarity, 12);
       }
     });
+
+    it('should preserve exact inclusive threshold boundary parity with cosineSimilarity', () => {
+      // [49, 0] vs [4, 3]: cosineSimilarity === 0.8 exactly, while pre-normalized
+      // dotProduct rounds to 0.7999999999999999.
+      const pad768 = (head) => [...head, ...Array(768 - head.length).fill(0)];
+      const q2 = [49, 0];
+      const t2 = [4, 3];
+      const below2 = [4, 3.000001];
+      expect(cosineSimilarity(q2, t2)).toBe(0.8);
+      expect(dotProduct(getNormalizedVector(q2), getNormalizedVector(t2))).toBeLessThan(0.8);
+      expect(cosineSimilarity(q2, below2)).toBeLessThan(0.8);
+
+      const res2 = findAboveThreshold(q2, { exact: t2, below: below2 }, 0.8);
+      expect(res2).toEqual([{ id: 'exact', similarity: 0.8 }]);
+
+      const q768 = pad768(q2);
+      const t768 = pad768(t2);
+      const below768 = pad768(below2);
+      const res768 = findAboveThreshold(q768, { exact: t768, below: below768 }, 0.8);
+      expect(res768).toEqual([{ id: 'exact', similarity: 0.8 }]);
+
+      // 768-D identical vector where cosineSimilarity === 1 but normalized dot < 1
+      const identical = Array.from({ length: 768 }, (_, i) => (i === 0 ? 49 : 0));
+      expect(cosineSimilarity(identical, identical)).toBe(1);
+      expect(dotProduct(getNormalizedVector(identical), getNormalizedVector(identical))).toBeLessThan(1);
+      expect(findAboveThreshold(identical, { self: identical, other: t768 }, 1)).toEqual([
+        { id: 'self', similarity: 1 }
+      ]);
+
+      // createNormalizedVectorIndex.findAboveThreshold preserves the same boundary
+      const idx = createNormalizedVectorIndex({ exact: t768, below: below768, self: identical });
+      const idxAt08 = idx.findAboveThreshold(q768, 0.8);
+      expect(idxAt08.map(r => r.id)).toEqual(['self', 'exact']);
+      expect(idxAt08[0].similarity).toBeCloseTo(1, 12);
+      expect(idxAt08[1].similarity).toBe(0.8);
+      expect(idx.findAboveThreshold(identical, 1)).toEqual([
+        { id: 'self', similarity: 1 }
+      ]);
+
+      // resolveThresholdSimilarity rejects NaN thresholds and genuinely below-threshold vectors
+      expect(resolveThresholdSimilarity(0.8, q2, t2, Number.NaN)).toBeNull();
+      expect(resolveThresholdSimilarity(0.7999999999, q2, below2, 0.8)).toBeNull();
+    });
   });
 
   describe('findTopK edge cases and parity', () => {
@@ -413,6 +458,46 @@ describe('vectorMath.js', () => {
 
       expect(yielded).toBe(true);
       expect(result.size).toBe(30);
+    });
+
+    it('should preserve exact inclusive 0.8 boundary for [49, 0] vs [4, 3]', async () => {
+      const vectors = {
+        a: [49, 0],
+        b: [4, 3],
+        below: [4, 3.000001]
+      };
+      const symmetric = await findSymmetricTopKNeighborsChunked(vectors, { k: 3, threshold: 0.8 });
+      expect(symmetric.get('a')).toEqual([{ id: 'b', similarity: 0.8 }]);
+      expect(symmetric.get('b')).toEqual([
+        { id: 'below', similarity: expect.any(Number) },
+        { id: 'a', similarity: 0.8 }
+      ]);
+      expect(symmetric.get('below').map(n => n.id)).toEqual(['b']);
+    });
+  });
+
+  describe('findTopKNeighborsForIdsChunked', () => {
+    it('should match findSymmetricTopKNeighborsChunked for selected targetIds including ties and boundary', async () => {
+      const vectors = {
+        m1: [49, 0],
+        m2: [4, 3],
+        m3: [4, -3],
+        m4: [4, 3],
+        m5: [4, 3],
+        m6: [4, 3.000001]
+      };
+
+      const full = await findSymmetricTopKNeighborsChunked(vectors, { k: 3, threshold: 0.8 });
+      const scoped = await findTopKNeighborsForIdsChunked(vectors, ['m1', 'm5'], {
+        k: 3,
+        threshold: 0.8,
+        chunkPairBudget: 2,
+        yieldFn: yieldImmediate
+      });
+
+      expect(scoped.size).toBe(2);
+      expect(scoped.get('m1')).toEqual(full.get('m1'));
+      expect(scoped.get('m5')).toEqual(full.get('m5'));
     });
   });
 });

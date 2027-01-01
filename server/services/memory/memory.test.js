@@ -30,8 +30,10 @@ vi.mock('../../lib/vectorMath.js', async (importOriginal) => {
     findTopK: vi.fn().mockReturnValue([]),
     findAboveThreshold: vi.fn().mockReturnValue([]),
     dotProduct: vi.fn((...args) => actual.dotProduct(...args)),
+    resolveThresholdSimilarity: vi.fn((...args) => actual.resolveThresholdSimilarity(...args)),
     createNormalizedVectorIndex: vi.fn((...args) => actual.createNormalizedVectorIndex(...args)),
-    findSymmetricTopKNeighborsChunked: vi.fn((...args) => actual.findSymmetricTopKNeighborsChunked(...args))
+    findSymmetricTopKNeighborsChunked: vi.fn((...args) => actual.findSymmetricTopKNeighborsChunked(...args)),
+    findTopKNeighborsForIdsChunked: vi.fn((...args) => actual.findTopKNeighborsForIdsChunked(...args))
   };
 });
 
@@ -94,7 +96,8 @@ import {
   findTopK,
   findAboveThreshold,
   dotProduct,
-  findSymmetricTopKNeighborsChunked
+  findSymmetricTopKNeighborsChunked,
+  findTopKNeighborsForIdsChunked
 } from '../../lib/vectorMath.js';
 import { generateSummary } from './memoryConfig.js';
 import { cosEvents } from '../cos/cosEvents.js';
@@ -1488,6 +1491,178 @@ describe('memory service', () => {
       expect(fullA).toEqual(fullB);
       expect(scoped.nodes).toHaveLength(3);
       expect(fullA.edges.length).toBeGreaterThan(0);
+    });
+
+    it('preserves canonical collection-order tie-breaking across incremental replace, delete+reinsert, and cold reads', async () => {
+      const ids = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'];
+      const memoriesById = new Map(
+        ids.map(id => [id, { id, type: 'fact', category: 'eng', summary: id, importance: 0.5, status: 'active', relatedMemories: [] }])
+      );
+      const mockIndex = {
+        version: 1,
+        lastUpdated: '2026-01-01T00:00:00.000Z',
+        count: ids.length,
+        memories: ids.map(id => ({ id, type: 'fact', category: 'eng', summary: id, importance: 0.5, status: 'active' }))
+      };
+      const mockEmbeddings = {
+        model: 'active-settings-model',
+        dimension: 2,
+        vectors: {
+          m1: [1, 0],
+          m2: [0, 1],
+          m3: [4, 3],
+          m4: [4, -3],
+          m5: [4, 3],
+          m6: [4, 3],
+          m7: [4, 3]
+        }
+      };
+
+      const setupReads = () => {
+        readJSONFile.mockImplementation((path, def) => {
+          if (path.includes('index.json')) return Promise.resolve(mockIndex);
+          if (path.includes('embeddings.json')) return Promise.resolve(mockEmbeddings);
+          const match = path.match(/[\\/]([^\\/]+)[\\/]memory\.json$/);
+          if (match && memoriesById.has(match[1])) {
+            return Promise.resolve({ ...memoriesById.get(match[1]) });
+          }
+          return Promise.resolve(def);
+        });
+      };
+      setupReads();
+
+      // Warm full cache so subsequent updates exercise the incremental path.
+      await getGraphData();
+      const before = await getGraphData({ sourceIds: ['m1', 'm5'] });
+      expect(before.edges).toEqual([
+        { source: 'm1', target: 'm5', type: 'similar', weight: 0.8 }
+      ]);
+
+      // Replace m2 (earlier in canonical order than m5) with [4, -3] (also 0.8 with m1).
+      // m1's top-3 must become [m2, m3, m4], displacing m5 identically to a cold build.
+      findSymmetricTopKNeighborsChunked.mockClear();
+      await updateMemoryEmbedding('m2', [4, -3]);
+      expect(findSymmetricTopKNeighborsChunked).not.toHaveBeenCalled();
+
+      const afterIncremental = await getGraphData({ sourceIds: ['m1', 'm5'] });
+      expect(afterIncremental.edges).toEqual([]);
+
+      invalidateCaches();
+      setupReads();
+      const afterCold = await getGraphData({ sourceIds: ['m1', 'm5'] });
+      expect(afterIncremental).toEqual(afterCold);
+
+      // Re-warm full cache, then delete and reinsert m2 at the end of canonical order.
+      // Because m2 now follows m5, m1's top-3 must revert to [m3, m4, m5].
+      await getGraphData();
+      delete mockEmbeddings.vectors.m2;
+      await getGraphData({ sourceIds: ['m1', 'm5'] });
+      mockEmbeddings.vectors.m2 = [4, -3];
+      const afterReinsertIncremental = await getGraphData({ sourceIds: ['m1', 'm5'] });
+      expect(afterReinsertIncremental.edges).toEqual([
+        { source: 'm1', target: 'm5', type: 'similar', weight: 0.8 }
+      ]);
+
+      invalidateCaches();
+      setupReads();
+      const afterReinsertCold = await getGraphData({ sourceIds: ['m1', 'm5'] });
+      expect(afterReinsertIncremental).toEqual(afterReinsertCold);
+    });
+
+    it('preserves exact 0.8 inclusive threshold boundary in graph similarity edges', async () => {
+      const pad768 = (head) => [...head, ...Array(768 - head.length).fill(0)];
+      const mockIndex = {
+        version: 1,
+        lastUpdated: '2026-01-01T00:00:00.000Z',
+        count: 3,
+        memories: [
+          { id: 'm1', type: 'fact', category: 'eng', summary: 'm1', importance: 0.9, status: 'active' },
+          { id: 'm2', type: 'fact', category: 'eng', summary: 'm2', importance: 0.8, status: 'active' },
+          { id: 'm3', type: 'fact', category: 'eng', summary: 'm3', importance: 0.7, status: 'active' }
+        ]
+      };
+      const mockEmbeddings = {
+        model: 'test',
+        dimension: 768,
+        vectors: {
+          m1: pad768([49, 0]),
+          m2: pad768([4, 3]),
+          m3: pad768([4, 3.000001])
+        }
+      };
+      readJSONFile.mockImplementation((path, def) => {
+        if (path.includes('index.json')) return Promise.resolve(mockIndex);
+        if (path.includes('embeddings.json')) return Promise.resolve(mockEmbeddings);
+        const match = path.match(/[\\/](m\d)[\\/]memory\.json$/);
+        if (match) return Promise.resolve({ id: match[1], relatedMemories: [] });
+        return Promise.resolve(def);
+      });
+
+      // Cold narrow scope
+      const scoped = await getGraphData({ sourceIds: ['m1', 'm2', 'm3'] });
+      const scopedPairs = scoped.edges.map(e => `${[e.source, e.target].sort().join('-')}:${e.weight}`);
+      expect(scopedPairs).toContain('m1-m2:0.8');
+      expect(scoped.edges.some(e => [e.source, e.target].sort().join('-') === 'm1-m3')).toBe(false);
+
+      // Cold full build
+      invalidateCaches();
+      const full = await getGraphData();
+      expect(full.edges).toEqual(scoped.edges);
+    });
+
+    it('skips full cache build on cold empty/missing scope and uses O(V*D) selected-node scan for narrow cold scopes', async () => {
+      const count = 200;
+      const memories = [];
+      const vectors = {};
+      for (let i = 0; i < count; i++) {
+        const id = `m${i}`;
+        memories.push({ id, type: 'fact', category: 'eng', summary: id, importance: 0.5, status: 'active' });
+        const angle = (i / count) * Math.PI * 2;
+        vectors[id] = [Math.cos(angle), Math.sin(angle), 0, 0];
+      }
+      const mockIndex = { version: 1, lastUpdated: '2026-01-01T00:00:00.000Z', count, memories };
+      const mockEmbeddings = { model: 'test', dimension: 4, vectors };
+      readJSONFile.mockImplementation((path, def) => {
+        if (path.includes('index.json')) return Promise.resolve(mockIndex);
+        if (path.includes('embeddings.json')) return Promise.resolve(mockEmbeddings);
+        const match = path.match(/[\\/](m\d+)[\\/]memory\.json$/);
+        if (match) return Promise.resolve({ id: match[1], relatedMemories: [] });
+        return Promise.resolve(def);
+      });
+
+      // 1. Missing sourceId -> 0 selected vectors -> zero similarity work
+      const missing = await getGraphData({ sourceIds: ['not-found'] });
+      expect(missing).toEqual({ nodes: [], edges: [], totalActive: 0 });
+      expect(findSymmetricTopKNeighborsChunked).not.toHaveBeenCalled();
+      expect(findTopKNeighborsForIdsChunked).not.toHaveBeenCalled();
+      expect(dotProduct).not.toHaveBeenCalled();
+
+      // 2. Narrow 1-node cold scope -> uses selected-node scan, not all-pairs rebuild
+      const single = await getGraphData({ sourceIds: ['m0'] });
+      expect(single.nodes.map(n => n.id)).toEqual(['m0']);
+      expect(single.edges).toEqual([]);
+      expect(findSymmetricTopKNeighborsChunked).not.toHaveBeenCalled();
+      expect(findTopKNeighborsForIdsChunked).toHaveBeenCalledTimes(1);
+      expect(findTopKNeighborsForIdsChunked).toHaveBeenCalledWith(
+        vectors,
+        ['m0'],
+        expect.objectContaining({ k: 3, threshold: 0.8 })
+      );
+
+      // 3. Narrow 4-node cold scope matches full-graph filtered parity (preserving global top-3 slots)
+      findTopKNeighborsForIdsChunked.mockClear();
+      const narrowScope = new Set(['m0', 'm1', 'm5', 'm10']);
+      const narrowCold = await getGraphData({ sourceIds: [...narrowScope] });
+      expect(findSymmetricTopKNeighborsChunked).not.toHaveBeenCalled();
+      expect(findTopKNeighborsForIdsChunked).toHaveBeenCalledTimes(1);
+
+      const full = await getGraphData();
+      expect(findSymmetricTopKNeighborsChunked).toHaveBeenCalledTimes(1);
+      expect(narrowCold).toEqual({
+        nodes: full.nodes.filter(n => narrowScope.has(n.id)),
+        edges: full.edges.filter(e => narrowScope.has(e.source) && narrowScope.has(e.target)),
+        totalActive: narrowScope.size
+      });
     });
   });
 

@@ -20,8 +20,10 @@ import { cosEvents } from '../cos/cosEvents.js';
 import {
   findAboveThreshold,
   dotProduct,
+  resolveThresholdSimilarity,
   createNormalizedVectorIndex,
-  findSymmetricTopKNeighborsChunked
+  findSymmetricTopKNeighborsChunked,
+  findTopKNeighborsForIdsChunked
 } from '../../lib/vectorMath.js';
 import * as notifications from '../notifications.js';
 import * as memoryBM25 from './memoryBM25.js';
@@ -75,16 +77,46 @@ function getVectorToken(vec) {
   return token;
 }
 
-function insertNeighborTopK(list, id, similarity) {
+function isArrayIndexKey(key) {
+  if (typeof key !== 'string' || key.length === 0) return false;
+  const n = Number(key);
+  return Number.isInteger(n) && n >= 0 && n < 4294967295 && String(n) === key;
+}
+
+function rebuildOrderById(vectors, cache) {
+  const orderById = new Map();
+  const keys = Object.keys(vectors);
+  for (let i = 0; i < keys.length; i++) {
+    orderById.set(keys[i], i);
+  }
+  cache.orderById = orderById;
+  cache.nextOrder = keys.length;
+}
+
+function isBetterNeighbor(simA, orderA, simB, orderB) {
+  return simA > simB || (simA === simB && orderA < orderB);
+}
+
+function insertNeighborTopK(list, id, similarity, orderById) {
+  const order = orderById.get(id) ?? Number.MAX_SAFE_INTEGER;
   const len = list.length;
-  if (len === GRAPH_SIMILARITY_TOP_K && !(similarity > list[len - 1].similarity)) {
-    return;
+  if (len === GRAPH_SIMILARITY_TOP_K) {
+    const last = list[len - 1];
+    const lastOrder = orderById.get(last.id) ?? Number.MAX_SAFE_INTEGER;
+    if (!isBetterNeighbor(similarity, order, last.similarity, lastOrder)) {
+      return;
+    }
   }
 
   let pos = len < GRAPH_SIMILARITY_TOP_K ? len : GRAPH_SIMILARITY_TOP_K - 1;
-  while (pos > 0 && similarity > list[pos - 1].similarity) {
+  while (pos > 0) {
+    const prev = list[pos - 1];
+    const prevOrder = orderById.get(prev.id) ?? Number.MAX_SAFE_INTEGER;
+    if (!isBetterNeighbor(similarity, order, prev.similarity, prevOrder)) {
+      break;
+    }
     if (pos < GRAPH_SIMILARITY_TOP_K) {
-      list[pos] = list[pos - 1];
+      list[pos] = prev;
     }
     pos--;
   }
@@ -93,14 +125,20 @@ function insertNeighborTopK(list, id, similarity) {
 
 function recomputeNeighborsForId(targetId, cache) {
   const unit = cache.vectorIndex.get(targetId);
+  const raw = cache.vectorIndex.getRaw(targetId);
   const top = [];
   if (unit) {
     const unitLen = unit.length;
     for (const [otherId, otherUnit] of cache.vectorIndex.entries()) {
       if (otherId === targetId || !otherUnit || otherUnit.length !== unitLen) continue;
-      const sim = dotProduct(unit, otherUnit);
-      if (sim >= GRAPH_SIMILARITY_THRESHOLD) {
-        insertNeighborTopK(top, otherId, sim);
+      const sim = resolveThresholdSimilarity(
+        dotProduct(unit, otherUnit),
+        raw,
+        cache.vectorIndex.getRaw(otherId),
+        GRAPH_SIMILARITY_THRESHOLD
+      );
+      if (sim !== null) {
+        insertNeighborTopK(top, otherId, sim, cache.orderById);
       }
     }
   }
@@ -111,6 +149,9 @@ function recomputeNeighborsForId(targetId, cache) {
 function applyIncrementalUpsert(targetId, rawVector, cache) {
   const hadPrev = cache.vectorTokensById.has(targetId);
   cache.vectorTokensById.set(targetId, getVectorToken(rawVector));
+  if (!cache.orderById.has(targetId)) {
+    cache.orderById.set(targetId, cache.nextOrder++);
+  }
   const targetUnit = cache.vectorIndex.set(targetId, rawVector);
   const targetLen = targetUnit ? targetUnit.length : 0;
 
@@ -120,11 +161,16 @@ function applyIncrementalUpsert(targetId, rawVector, cache) {
   for (const [otherId, otherUnit] of cache.vectorIndex.entries()) {
     if (otherId === targetId) continue;
     const sim = targetUnit && otherUnit && otherUnit.length === targetLen
-      ? dotProduct(targetUnit, otherUnit)
-      : 0;
+      ? resolveThresholdSimilarity(
+        dotProduct(targetUnit, otherUnit),
+        rawVector,
+        cache.vectorIndex.getRaw(otherId),
+        GRAPH_SIMILARITY_THRESHOLD
+      )
+      : null;
 
-    if (sim >= GRAPH_SIMILARITY_THRESHOLD) {
-      insertNeighborTopK(targetTop, otherId, sim);
+    if (sim !== null) {
+      insertNeighborTopK(targetTop, otherId, sim, cache.orderById);
     }
 
     const otherList = cache.neighborsById.get(otherId);
@@ -136,17 +182,17 @@ function applyIncrementalUpsert(targetId, rawVector, cache) {
         const wasFull = otherList.length >= GRAPH_SIMILARITY_TOP_K;
         const oldMinSim = otherList[otherList.length - 1].similarity;
         otherList.splice(prevIdx, 1);
-        if (wasFull && sim <= oldMinSim) {
+        if (wasFull && (sim === null || sim <= oldMinSim)) {
           rescanIds.push(otherId);
-        } else if (sim >= GRAPH_SIMILARITY_THRESHOLD) {
-          insertNeighborTopK(otherList, targetId, sim);
+        } else if (sim !== null) {
+          insertNeighborTopK(otherList, targetId, sim, cache.orderById);
         }
         continue;
       }
     }
 
-    if (sim >= GRAPH_SIMILARITY_THRESHOLD) {
-      insertNeighborTopK(otherList, targetId, sim);
+    if (sim !== null) {
+      insertNeighborTopK(otherList, targetId, sim, cache.orderById);
     }
   }
 
@@ -164,6 +210,7 @@ function applyIncrementalUpsert(targetId, rawVector, cache) {
 
 function applyIncrementalRemove(targetId, cache) {
   cache.vectorTokensById.delete(targetId);
+  cache.orderById.delete(targetId);
   cache.vectorIndex.delete(targetId);
   cache.neighborsById.delete(targetId);
 
@@ -209,6 +256,9 @@ function syncGraphCacheAfterMutation(embeddings, { upsertedId = null, removedId 
   }
 
   if (upsertedId !== null) {
+    if (!graphSimilarityCache.orderById.has(upsertedId) && isArrayIndexKey(upsertedId)) {
+      rebuildOrderById(embeddings.vectors, graphSimilarityCache);
+    }
     if (!applyIncrementalUpsert(upsertedId, embeddings.vectors[upsertedId], graphSimilarityCache)) {
       graphSimilarityCache = null;
     }
@@ -224,11 +274,14 @@ async function buildGraphSimilarityCacheChunked(embeddings) {
   const vectors = embeddings?.vectors ?? {};
   const snapshotVectors = {};
   const vectorTokensById = new Map();
+  const orderById = new Map();
+  let nextOrder = 0;
   for (const id in vectors) {
     if (!Object.hasOwn(vectors, id)) continue;
     const vec = vectors[id];
     snapshotVectors[id] = vec;
     vectorTokensById.set(id, getVectorToken(vec));
+    orderById.set(id, nextOrder++);
   }
   const model = embeddings?.model ?? null;
   const dimension = embeddings?.dimension ?? 0;
@@ -243,6 +296,8 @@ async function buildGraphSimilarityCacheChunked(embeddings) {
       model,
       dimension,
       vectorTokensById,
+      orderById,
+      nextOrder,
       vectorIndex: createNormalizedVectorIndex(snapshotVectors),
       neighborsById
     };
@@ -278,10 +333,22 @@ async function ensureGraphSimilarityCache(embeddings) {
   const removedIds = [];
   const upsertedIds = [];
   let currentCount = 0;
+  let prevOrder = -1;
+  let orderChanged = false;
+  let hasNewArrayIndexKey = false;
 
   for (const id in vectors) {
     if (!Object.hasOwn(vectors, id)) continue;
     currentCount++;
+    const existingOrder = graphSimilarityCache.orderById.get(id);
+    if (existingOrder !== undefined) {
+      if (existingOrder <= prevOrder) {
+        orderChanged = true;
+      }
+      prevOrder = existingOrder;
+    } else if (isArrayIndexKey(id)) {
+      hasNewArrayIndexKey = true;
+    }
     const token = getVectorToken(vectors[id]);
     if (graphSimilarityCache.vectorTokensById.get(id) !== token) {
       upsertedIds.push(id);
@@ -295,7 +362,7 @@ async function ensureGraphSimilarityCache(embeddings) {
   }
 
   const totalChanges = removedIds.length + upsertedIds.length;
-  if (totalChanges === 0) {
+  if (totalChanges === 0 && !orderChanged) {
     graphSimilarityCache.model = model;
     graphSimilarityCache.dimension = dimension;
     return graphSimilarityCache;
@@ -304,7 +371,7 @@ async function ensureGraphSimilarityCache(embeddings) {
   const maxSize = Math.max(currentCount, graphSimilarityCache.vectorTokensById.size);
   const bulkLimit = Math.min(MAX_INCREMENTAL_DIFF, Math.max(1, Math.floor(maxSize * 0.25)));
   const dimensionChanged = graphSimilarityCache.dimension !== 0 && dimension !== 0 && graphSimilarityCache.dimension !== dimension;
-  if (dimensionChanged || (totalChanges > 1 && totalChanges > bulkLimit)) {
+  if (orderChanged || dimensionChanged || (totalChanges > 1 && totalChanges > bulkLimit)) {
     graphSimilarityCache = null;
     return buildGraphSimilarityCacheChunked(embeddings);
   }
@@ -316,6 +383,9 @@ async function ensureGraphSimilarityCache(embeddings) {
       graphSimilarityCache = null;
       return buildGraphSimilarityCacheChunked(embeddings);
     }
+  }
+  if (hasNewArrayIndexKey) {
+    rebuildOrderById(vectors, graphSimilarityCache);
   }
   for (const id of upsertedIds) {
     if (!applyIncrementalUpsert(id, vectors[id], graphSimilarityCache)) {
@@ -924,23 +994,47 @@ export async function getGraphData({ sourceIds, limit, types, categories } = {})
     }
   }
 
-  // Add similarity edges (top 3 per node, >= 0.8 similarity), using the
-  // incremental symmetric cache (coalesced chunked build on cold start / bulk reload).
-  const similarityCache = await ensureGraphSimilarityCache(embeddings);
-
+  // Add similarity edges (top 3 per node, >= 0.8 similarity).
+  // Skip similarity work completely when no selected memory has a vector, and
+  // use a selected-node global scan for narrow cold scopes instead of building
+  // the full O(V^2) all-pairs cache.
+  const vectors = embeddings?.vectors ?? {};
+  const selectedVectorIds = [];
   for (const memory of selectedMemories) {
-    if (!embeddings.vectors[memory.id]) continue;
+    if (vectors[memory.id]) {
+      selectedVectorIds.push(memory.id);
+    }
+  }
 
-    const similar = similarityCache.neighborsById.get(memory.id) || [];
-    for (const item of similar) {
-      // Filtered only after the global top-K: an out-of-scope neighbour still
-      // consumes its slot rather than letting a lower-ranked one replace it.
-      if (!targetAllowed(item.id)) continue;
+  if (selectedVectorIds.length > 0) {
+    let neighborsById;
+    if (!graphSimilarityCache && !graphSimilarityBuildPromise) {
+      const totalVectorCount = Object.keys(vectors).length;
+      if (selectedVectorIds.length * 2 < totalVectorCount) {
+        neighborsById = await findTopKNeighborsForIdsChunked(vectors, selectedVectorIds, {
+          k: GRAPH_SIMILARITY_TOP_K,
+          threshold: GRAPH_SIMILARITY_THRESHOLD,
+          yieldFn: yieldImmediate
+        });
+      }
+    }
+    if (!neighborsById) {
+      const similarityCache = await ensureGraphSimilarityCache(embeddings);
+      neighborsById = similarityCache.neighborsById;
+    }
 
-      const edgeKey = [memory.id, item.id].sort().join('-');
-      if (!seenEdges.has(edgeKey)) {
-        seenEdges.add(edgeKey);
-        edges.push({ source: memory.id, target: item.id, type: 'similar', weight: item.similarity });
+    for (const id of selectedVectorIds) {
+      const similar = neighborsById.get(id) || [];
+      for (const item of similar) {
+        // Filtered only after the global top-K: an out-of-scope neighbour still
+        // consumes its slot rather than letting a lower-ranked one replace it.
+        if (!targetAllowed(item.id)) continue;
+
+        const edgeKey = [id, item.id].sort().join('-');
+        if (!seenEdges.has(edgeKey)) {
+          seenEdges.add(edgeKey);
+          edges.push({ source: id, target: item.id, type: 'similar', weight: item.similarity });
+        }
       }
     }
   }

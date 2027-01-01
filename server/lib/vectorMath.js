@@ -123,6 +123,27 @@ export function dotProduct(a, b) {
   return sum;
 }
 
+// Recompute exact cosineSimilarity only when the pre-normalized dot product
+// falls within floating-point rounding distance of `threshold`, preserving
+// exact inclusive `>= threshold` boundary semantics without extra hot-path work.
+const THRESHOLD_BOUNDARY_EPSILON = 1e-9;
+
+/**
+ * Resolve whether an approximate pre-normalized dot product meets `threshold`,
+ * recomputing exact `cosineSimilarity(rawA, rawB)` near the decision boundary.
+ * Returns the accepted similarity score, or `null` if below `threshold`.
+ */
+export function resolveThresholdSimilarity(approxSim, rawA, rawB, threshold) {
+  if (!(approxSim >= threshold - THRESHOLD_BOUNDARY_EPSILON)) {
+    return null;
+  }
+  if (approxSim <= threshold + THRESHOLD_BOUNDARY_EPSILON) {
+    const exact = cosineSimilarity(rawA, rawB);
+    return exact >= threshold ? exact : null;
+  }
+  return approxSim;
+}
+
 /**
  * Insert `{ id, similarity }` into a bounded descending top-K array in place.
  * Preserves stable insertion-order tie-breaking (strict `>` eviction).
@@ -239,7 +260,7 @@ export function findAboveThreshold(queryVector, vectors, threshold = 0.7) {
     return [];
   }
 
-  const { ids, units } = getIndexedCollection(vectors);
+  const { ids, rawRefs, units } = getIndexedCollection(vectors);
   const n = ids.length;
   if (n === 0) return [];
 
@@ -257,8 +278,10 @@ export function findAboveThreshold(queryVector, vectors, threshold = 0.7) {
   const results = [];
   for (let i = 0; i < n; i++) {
     const vUnit = units[i];
-    const similarity = vUnit && vUnit.length === qLen ? dotProduct(qUnit, vUnit) : 0;
-    if (similarity >= threshold) {
+    const similarity = vUnit && vUnit.length === qLen
+      ? resolveThresholdSimilarity(dotProduct(qUnit, vUnit), queryVector, rawRefs[i], threshold)
+      : (0 >= threshold ? 0 : null);
+    if (similarity !== null) {
       results.push({ id: ids[i], similarity });
     }
   }
@@ -274,23 +297,31 @@ export function findAboveThreshold(queryVector, vectors, threshold = 0.7) {
  */
 export function createNormalizedVectorIndex(initialVectors = {}) {
   const unitById = new Map();
+  const rawById = new Map();
 
   if (initialVectors) {
     for (const id in initialVectors) {
       if (!Object.hasOwn(initialVectors, id)) continue;
-      unitById.set(id, getNormalizedVector(initialVectors[id]));
+      const raw = initialVectors[id];
+      rawById.set(id, raw);
+      unitById.set(id, getNormalizedVector(raw));
     }
   }
 
   return {
     get: (id) => unitById.get(id) ?? null,
+    getRaw: (id) => rawById.get(id) ?? null,
     has: (id) => unitById.has(id),
     set: (id, vector) => {
       const unit = getNormalizedVector(vector);
+      rawById.set(id, vector);
       unitById.set(id, unit);
       return unit;
     },
-    delete: (id) => unitById.delete(id),
+    delete: (id) => {
+      rawById.delete(id);
+      return unitById.delete(id);
+    },
     size: () => unitById.size,
     entries: () => unitById.entries(),
     findTopK: (queryVector, k = 10, excludeId = null) => {
@@ -321,8 +352,10 @@ export function createNormalizedVectorIndex(initialVectors = {}) {
       const results = [];
       for (const [id, vUnit] of unitById) {
         if (excludeId !== null && id === excludeId) continue;
-        const similarity = vUnit && vUnit.length === qLen ? dotProduct(qUnit, vUnit) : 0;
-        if (similarity >= threshold) {
+        const similarity = vUnit && vUnit.length === qLen
+          ? resolveThresholdSimilarity(dotProduct(qUnit, vUnit), queryVector, rawById.get(id), threshold)
+          : (0 >= threshold ? 0 : null);
+        if (similarity !== null) {
           results.push({ id, similarity });
         }
       }
@@ -334,10 +367,13 @@ export function createNormalizedVectorIndex(initialVectors = {}) {
 
 function insertSlotPair(topSim, topIdx, base, k, neighborIdx, sim) {
   const last = base + k - 1;
-  if (!(sim > topSim[last])) return;
+  const lastSim = topSim[last];
+  if (!(sim > lastSim || (sim === lastSim && neighborIdx < topIdx[last]))) return;
   let pos = last;
-  while (pos > base && sim > topSim[pos - 1]) {
-    topSim[pos] = topSim[pos - 1];
+  while (pos > base) {
+    const prevSim = topSim[pos - 1];
+    if (!(sim > prevSim || (sim === prevSim && neighborIdx < topIdx[pos - 1]))) break;
+    topSim[pos] = prevSim;
     topIdx[pos] = topIdx[pos - 1];
     pos--;
   }
@@ -362,9 +398,12 @@ export async function findSymmetricTopKNeighborsChunked(
   const n = ids.length;
   if (n === 0) return neighborsById;
 
+  const raws = new Array(n);
   const units = new Array(n);
   for (let i = 0; i < n; i++) {
-    units[i] = getNormalizedVector(vectors[ids[i]]);
+    const raw = vectors[ids[i]];
+    raws[i] = raw;
+    units[i] = getNormalizedVector(raw);
   }
 
   const topSim = new Float64Array(n * k);
@@ -377,6 +416,7 @@ export async function findSymmetricTopKNeighborsChunked(
   for (let i = 0; i < n; i++) {
     const unitI = units[i];
     if (!unitI) continue;
+    const rawI = raws[i];
     const lenI = unitI.length;
     const baseI = i * k;
 
@@ -384,8 +424,8 @@ export async function findSymmetricTopKNeighborsChunked(
       const unitJ = units[j];
       if (!unitJ || unitJ.length !== lenI) continue;
 
-      const sim = dotProduct(unitI, unitJ);
-      if (sim >= threshold) {
+      const sim = resolveThresholdSimilarity(dotProduct(unitI, unitJ), rawI, raws[j], threshold);
+      if (sim !== null) {
         insertSlotPair(topSim, topIdx, baseI, k, j, sim);
         insertSlotPair(topSim, topIdx, j * k, k, i, sim);
       }
@@ -406,6 +446,65 @@ export async function findSymmetricTopKNeighborsChunked(
       list.push({ id: ids[neighborIdx], similarity: topSim[base + slot] });
     }
     neighborsById.set(ids[i], list);
+  }
+
+  return neighborsById;
+}
+
+/**
+ * Evaluate global top-K non-self neighbors at similarity >= threshold for only the
+ * requested `targetIds` against all vectors in `vectors`. Preserves canonical
+ * collection order tie-breaking and exact boundary parity with `cosineSimilarity`.
+ */
+export async function findTopKNeighborsForIdsChunked(
+  vectors,
+  targetIds,
+  { k = 3, threshold = 0.8, chunkPairBudget = 16384, yieldFn = null } = {}
+) {
+  const neighborsById = new Map();
+  if (!vectors || !targetIds || targetIds.length === 0 || k <= 0) return neighborsById;
+
+  const { ids, rawRefs, units } = getIndexedCollection(vectors);
+  const n = ids.length;
+  if (n === 0) return neighborsById;
+
+  let pairsSinceYield = 0;
+
+  for (let t = 0; t < targetIds.length; t++) {
+    const targetId = targetIds[t];
+    const rawTarget = Object.hasOwn(vectors, targetId) ? vectors[targetId] : null;
+    const unitTarget = getNormalizedVector(rawTarget);
+    if (!unitTarget) {
+      neighborsById.set(targetId, []);
+      continue;
+    }
+
+    const targetLen = unitTarget.length;
+    const top = [];
+
+    for (let j = 0; j < n; j++) {
+      const otherId = ids[j];
+      if (otherId === targetId) continue;
+      const unitOther = units[j];
+      if (!unitOther || unitOther.length !== targetLen) continue;
+
+      const sim = resolveThresholdSimilarity(
+        dotProduct(unitTarget, unitOther),
+        rawTarget,
+        rawRefs[j],
+        threshold
+      );
+      if (sim !== null) {
+        insertBoundedTopK(top, otherId, sim, k);
+      }
+
+      if (chunkPairBudget > 0 && ++pairsSinceYield >= chunkPairBudget) {
+        pairsSinceYield = 0;
+        await (yieldFn ? yieldFn() : Promise.resolve());
+      }
+    }
+
+    neighborsById.set(targetId, top);
   }
 
   return neighborsById;
