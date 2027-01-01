@@ -321,6 +321,7 @@ describe('DawLyricsLane', () => {
     await waitFor(() => expect(saveTrackLyricCues).toHaveBeenCalledTimes(1));
     expect(saveTrackLyricCues.mock.calls[0][2]).toEqual([{ ...cues[0], text: 'Walking back home' }, cues[1]]);
     expect(saveTrackLyricCues.mock.calls[0][1]).toBe('take-1');
+    expect(saveTrackLyricCues.mock.calls[0][3]).toBe(cues[0].id);
     await waitFor(() => expect(screen.getByRole('group', { name: 'Line 1' })).toHaveFocus());
   });
 
@@ -331,6 +332,7 @@ describe('DawLyricsLane', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit line 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Start at playhead' }));
     await waitFor(() => expect(saveTrackLyricCues).toHaveBeenCalled());
-    expect(saveTrackLyricCues.mock.calls[0][2][1]).toMatchObject({ id: 'l2', startSec: 2.5, endSec: 6 });
+    expect(saveTrackLyricCues.mock.calls[0][2][1]).toMatchObject({ id: 'l2', startSec: 2.5, endSec: 6, startSet: true });
+    expect(saveTrackLyricCues.mock.calls[0][3]).toBe('l2');
   });
 });

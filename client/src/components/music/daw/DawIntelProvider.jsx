@@ -250,8 +250,8 @@ export default function DawIntelProvider({ target, session, edit, importTake, so
         toast.error(err?.message || 'Could not download the MIDI file');
       }
     },
-    saveCues: async (cues) => {
-      const saved = await saveTrackLyricCues(trackId, renderQuery, cues, quiet);
+    saveCues: async (cues, lineId) => {
+      const saved = await saveTrackLyricCues(trackId, renderQuery, cues, lineId, quiet);
       patchData({ lyricCues: saved.lyricCues });
       return saved.lyricCues;
     },

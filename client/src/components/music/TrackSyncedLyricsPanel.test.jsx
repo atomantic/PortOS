@@ -61,7 +61,7 @@ describe('TrackSyncedLyricsPanel', () => {
     expect(screen.getByRole('button', { name: 'Re-align lyrics' })).toBeEnabled();
   });
 
-  it('saves a line start at the playhead and drops its stale word timings', async () => {
+  it('saves a line start at the playhead as set by hand and drops its stale word timings', async () => {
     const withWords = { ...stored, cues: [{ ...stored.cues[0], words: [{ w: 'First', startSec: 1, endSec: 2, conf: 'matched' }] }, stored.cues[1]] };
     getTrackLyricCues.mockResolvedValue({ lyricCues: withWords });
     saveTrackLyricCues.mockResolvedValue({ lyricCues: { ...withWords, cues: [{ id: 'a', text: 'First line', startSec: 1.5, endSec: 3 }, stored.cues[1]] } });
@@ -70,7 +70,7 @@ describe('TrackSyncedLyricsPanel', () => {
     container.querySelector('audio').currentTime = 1.5;
     fireEvent.click(screen.getByRole('button', { name: 'Set start of line 1 to playhead' }));
     await waitFor(() => expect(saveTrackLyricCues).toHaveBeenCalledWith('track-1', undefined,
-      [{ id: 'a', text: 'First line', startSec: 1.5, endSec: 3 }, stored.cues[1]], { silent: true }));
+      [{ id: 'a', text: 'First line', startSet: true, startSec: 1.5, endSec: 3 }, stored.cues[1]], 'a', { silent: true }));
   });
 
   it('offers Align on an unaligned track, disabled without lyrics, and shows live progress', async () => {

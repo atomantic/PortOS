@@ -36,9 +36,24 @@ describe('importTrackLyrics with a pre-aligned track', () => {
     }));
   });
 
+  it('keeps every line time for a word corrected on another take, and leaves the hand-set mark on the track', async () => {
+    getTrack.mockResolvedValue({ id: 't1', lyrics: SHEET.replace('neon', 'nylon'), audioFilename: 'take.wav' });
+    getLyricCues.mockResolvedValue({ ...aligned, cues: [
+      { ...aligned.cues[0], startSet: true },
+      { ...aligned.cues[1], words: [{ w: 'under', startSec: 3, endSec: 3.5, conf: 'matched' }, { w: 'neon', startSec: 3.5, endSec: 4, conf: 'matched' }] },
+    ] });
+    expect(await importTrackLyrics('mv-1')).toMatchObject({ imported: 2, aligned: true });
+    // The stale line's words spelled the old text, so only its line times carry over.
+    expect(updateProject.mock.calls[0][1].lyricCues).toEqual([
+      aligned.cues[0],
+      { id: 'lc-2', text: 'under nylon', startSec: 3, endSec: 4 },
+    ]);
+  });
+
   it.each([
     ['aligned against another take', { ...aligned, audioFilename: 'old.wav' }],
     ['aligned for lyrics that have since changed', { ...aligned, cues: [{ id: 'x', text: 'different', startSec: 1, endSec: 2 }] }],
+    ['aligned for lyrics since rewritten line for line', { ...aligned, cues: aligned.cues.map((cue) => ({ ...cue, text: 'something else' })) }],
     ['saved untimed', { ...aligned, cues: aligned.cues.map((cue) => ({ ...cue, startSec: null, endSec: null })) }],
     ['never aligned', null],
   ])('imports the plain sheet when the cues were %s', async (_label, stored) => {

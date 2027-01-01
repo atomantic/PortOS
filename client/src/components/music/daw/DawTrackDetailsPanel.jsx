@@ -178,7 +178,16 @@ export default function DawTrackDetailsPanel({
     ]).catch(() => null);
     if (!result) return;
     const [loadedTrack, albumList] = result;
-    if (loadedTrack && loadedTrack.id === activeIdRef.current) setTrack(loadedTrack);
+    if (loadedTrack && loadedTrack.id === activeIdRef.current) {
+      setTrack(loadedTrack);
+      // Fields not edited here follow the record, so a lyric line corrected in the lyrics lane is not typed over from an old copy.
+      if (hydratedIdRef.current === loadedTrack.id) {
+        const before = baselineRef.current;
+        const next = formFromTrack(loadedTrack);
+        baselineRef.current = next;
+        setForm((current) => keepTyped(current, before, next));
+      }
+    }
     if (Array.isArray(albumList)) setAlbums(albumList);
   }, []);
   const refresh = useCoalescedRead(reread);

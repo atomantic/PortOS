@@ -2,7 +2,7 @@
  * Track synced-lyrics routes (#23603), mounted by routes/tracks.js.
  *
  *   GET  /api/tracks/:id/lyrics/cues              → { lyricCues }  (?renderId=; null until aligned or saved)
- *   PUT  /api/tracks/:id/lyrics/cues              → { lyricCues }  (manual timing/text edits, ?renderId=)
+ *   PUT  /api/tracks/:id/lyrics/cues              → { lyricCues }  ({ cues, lineId? }: manual timing/text edits, ?renderId=; a text edit also corrects the track's lyrics)
  *   POST /api/tracks/:id/lyrics/align             → 202 { jobId }  (detached; { separateVocals?, renderId? })
  *   GET  /api/tracks/lyrics/align/:jobId/events   → SSE progress / complete / error / canceled
  *   POST /api/tracks/lyrics/align/:jobId/cancel   → { ok }
@@ -21,7 +21,7 @@ import {
 } from '../lib/trackValidation.js';
 import { formatLrc, formatSrt, formatVtt } from '../services/musicVideo/timedText.js';
 import { requireTrack } from '../services/tracks/requireTrack.js';
-import { getLyricCues, saveLyricCues } from '../services/tracks/lyricCuesStore.js';
+import { getLyricCues, saveLyricEdit } from '../services/tracks/lyricCuesStore.js';
 import {
   attachTrackLyricAlignSseClient,
   cancelTrackLyricAlign,
@@ -47,9 +47,9 @@ router.get('/:id/lyrics/cues', asyncHandler(async (req, res) => {
 
 router.put('/:id/lyrics/cues', asyncHandler(async (req, res) => {
   const { renderId } = validateRequest(trackLyricsQuerySchema, req.query);
-  const { cues } = validateRequest(trackLyricsCuesSchema, req.body ?? {});
+  const { cues, lineId } = validateRequest(trackLyricsCuesSchema, req.body ?? {});
   await requireTrack(req.params.id);
-  res.json({ lyricCues: await saveLyricCues(req.params.id, renderId, { cues }) });
+  res.json({ lyricCues: await saveLyricEdit(req.params.id, renderId, { cues, lineId }) });
 }));
 
 router.post('/:id/lyrics/align', asyncHandler(async (req, res) => {

@@ -194,8 +194,13 @@ marked cached and are reused, never measured again.
 The **Lyrics & Chords** lane below the lanes shows section bands, chords and
 the synced lyric lines on the timeline. The line being sung follows the
 playhead, a click on a line seeks to it, and the pencil edits its text or moves
-its start to the playhead (saved to the track). LRC, SRT and VTT download from
-the lane header.
+its start to the playhead (saved to the track). A text edit also changes that
+line in the track's lyrics; section headers and the other lines stay. LRC, SRT
+and VTT download from the lane header.
+
+**Re-align lyrics** keeps every line start set by hand and times the rest again.
+A line whose words changed in the track's lyrics is timed from scratch. If the
+lyrics change while an alignment runs, its result is not saved: run it again.
 
 ## Playback and mixing
 
