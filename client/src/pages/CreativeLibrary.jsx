@@ -365,7 +365,7 @@ export default function CreativeLibrary({ libraryId }) {
           </form>
         )}
 
-        <SearchField label={`Search ${library.label}`} value={searchInput} onChange={setSearchInput} placeholder="Search by name or description" />
+        <SearchField label={`Search ${library.label}`} value={searchInput} onChange={setSearchInput} placeholder="Search by name, tag, or text…" />
 
         <div className="lg:hidden flex flex-col gap-2">
           {universes.state === 'error' && <ListLoadError what="universes" error={universes.error} onRetry={universes.retry} />}
