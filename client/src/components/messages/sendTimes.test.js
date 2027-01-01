@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { describeSendTime, inOneHour, toLocalInput, tomorrowMorning } from './sendTimes.js';
+import { toDateTimeInput } from '../../lib/dateTimeInput.js';
+import { describeSendTime, inOneHour, tomorrowMorning } from './sendTimes.js';
 
 // New York leaves standard time on 2027-03-14 at 2:00 and returns on 2027-11-07 at 2:00.
 describe('send times across a clock change', () => {
@@ -13,13 +14,13 @@ describe('send times across a clock change', () => {
     const chosen = tomorrowMorning(Date.parse(now));
     expect(chosen.toISOString()).toBe(expected);
     expect(describeSendTime(chosen.toISOString(), Date.parse(now))).toMatch(/^tomorrow at 8:00/);
-    expect(toLocalInput(chosen.toISOString())).toMatch(/T08:00$/);
+    expect(toDateTimeInput(chosen.toISOString())).toMatch(/T08:00$/);
   });
 
   it('offers one hour of real time over the change', () => {
     const now = Date.parse('2027-03-14T06:30:00.000Z');
-    expect(toLocalInput(now)).toBe('2027-03-14T01:30');
-    expect(toLocalInput(inOneHour(now))).toBe('2027-03-14T03:30');
+    expect(toDateTimeInput(now)).toBe('2027-03-14T01:30');
+    expect(toDateTimeInput(inOneHour(now))).toBe('2027-03-14T03:30');
   });
 
   it('names today, tomorrow and other days by the local calendar', () => {

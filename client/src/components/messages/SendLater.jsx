@@ -8,12 +8,13 @@ import { useState } from 'react';
 import { CalendarClock } from '../icons';
 import { useTimeTick } from '../../hooks/useTimeTick';
 import { formatDateTime } from '../../lib/formatters';
-import { describeSendTime, inOneHour, toLocalInput, tomorrowMorning } from './sendTimes';
+import { describeSendTime, inOneHour, tomorrowMorning } from './sendTimes';
+import { toDateTimeInput } from '../../lib/dateTimeInput';
 
 const buttonClass = 'port-btn port-btn-secondary min-h-[44px]';
 
 export function SendTimePicker({ draftId, sendAt, disabled, onChoose, onClose }) {
-  const [when, setWhen] = useState(() => sendAt ? toLocalInput(sendAt) : '');
+  const [when, setWhen] = useState(() => toDateTimeInput(sendAt));
   const [error, setError] = useState(null);
   const inputId = `draft-send-at-${draftId}`;
 
