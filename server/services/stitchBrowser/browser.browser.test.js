@@ -26,11 +26,11 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
   beforeAll(async () => { fixture = await startOwnedBrowserFixture({ chromium, launchOptions: { executablePath: chrome, headless: true } }); }, 30000);
   afterAll(() => fixture?.close());
   afterEach(async () => { await context?.close(); context = null; });
-  async function connectFor({ wrongOrigin = false, workspaceLabel = 'Example repo', loopTitle = 'Improve quality', insightTitle = 'Reduce duplicate code', insightHref = `${site}${insight}`, alternateOnly = false, duplicate = false, wrongRepo = false, dialog = false, aliasRepo = null, rateLimited = false, rateLimitNavigation = () => false, rateLimitSubresource = false, rankCards = null, rankMarker = imageMarker } = {}) {
+  async function connectFor({ wrongOrigin = false, workspaceLabel = 'Example repo', loopTitle = 'Improve quality', insightTitle = 'Reduce duplicate code', insightHref = `${site}${insight}`, alternateOnly = false, duplicate = false, wrongRepo = false, dialog = false, aliasRepo = null, rateLimited = false, rateLimitNavigation = () => false, rateLimitSubresource = false, rankCards = null, rankMarker = imageMarker, holdAnimationFrames = false } = {}) {
     context = await fixture.browser.newContext({ serviceWorkers: 'block' });
     const frameOrigin = wrongOrigin ? 'https://example.invalid' : iframe;
     const contextPath = overview.replace(/\/loops$/, '/context');
-    const banner = `<header><button>${workspaceLabel}</button></header><nav aria-label="Navigation"><a target="_top" href="${site}${wrongRepo ? overview.replace('example-repo', 'other-repo') : overview}">Loops</a><a target="_top" href="${site}${contextPath}">Context</a></nav>`;
+    const banner = `<header><button>${workspaceLabel}</button></header><nav aria-label="Navigation"><a target="_top" href="${site}${wrongRepo ? overview.replace('example-repo', 'other-repo') : overview}">Loops</a><a target="_top" href="${site}${contextPath}">Context</a></nav>${holdAnimationFrames ? '<script>window.requestAnimationFrame=()=>0</script>' : ''}`;
     const pages = {
       [contextPath]: () => `<button role="tab" onclick="top.location.href='${site}${contextPath}?contextTab=code'">Code</button><div role="tabpanel" aria-label="Code"><a href="https://github.com/${(typeof aliasRepo === 'function' ? aliasRepo() : aliasRepo) ?? 'example/example-repo'}">Repository</a></div>`,
       [overview]: `<h2><a target="_top" onclick="sessionStorage.setItem('loop-nav','1')" href="${site}${loop}">${loopTitle}</a></h2>`,
@@ -384,6 +384,7 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
   it.each([
     [{ rateLimited: true }, 'browser-rate-limited'],
     [{ wrongOrigin: true }, 'browser-layout-unverified'],
+    [{ holdAnimationFrames: true }, 'browser-layout-unverified'],
     [{ workspaceLabel: 'Wrong workspace' }, 'browser-workspace-unverified'],
     [{ wrongRepo: true }, 'browser-workspace-unverified'],
     [{ loopTitle: 'Wrong loop' }, 'browser-loop-unverified'],

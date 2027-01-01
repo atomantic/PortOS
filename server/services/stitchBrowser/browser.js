@@ -41,6 +41,12 @@ async function visibleStitchFrame(page, exactPath, timeout, search = '') {
   await handle?.dispose();
   if (!frame || frame.parentFrame() !== page.mainFrame()) throw problem('browser-layout-unverified');
   await frame.waitForURL(url => matchesFramePath(url.href, exactPath), { waitUntil: 'domcontentloaded', timeout: TIMEOUT }).catch(() => { throw problem('browser-layout-unverified'); });
+  // Chrome drops a click on a cross-origin frame that has not painted yet, and
+  // Playwright reports that click as done. Wait for a painted frame instead of
+  // clicking again: a repeated Start click could start a task twice.
+  await frame.waitForFunction(() => new Promise(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+  }), undefined, { timeout }).catch(() => { throw problem('browser-layout-unverified'); });
   if (!exactOuter(page.url()) || !matchesFramePath(frame.url(), exactPath)) throw problem('browser-login-or-redirect');
   return frame;
 }
