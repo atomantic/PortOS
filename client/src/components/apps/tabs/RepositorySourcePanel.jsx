@@ -15,6 +15,13 @@ import RepositoryUpdateModal from './RepositoryUpdateModal';
 import UpdatePreflightActions from './UpdatePreflightActions';
 import { deriveRepositoryUpdateState } from './repositorySourceStatus';
 
+const PREFLIGHT_ERROR_CODES = new Set([
+  'FORK_SYNC_REQUIRED',
+  'UPDATE_INTERRUPTION_REQUIRED',
+  'PERSISTENT_MIND_IMAGES_IN_FLIGHT',
+  'AGENTS_ACTIVE',
+]);
+
 function RepositorySourceActions({
   appId, appName, updateState, canRecoverWorldSave, showSaveRecovery, syncingFork, updating, disabled, updateRequested, onSync, onUpdate,
 }) {
@@ -159,6 +166,7 @@ function AppRepositorySources({ appId, appName, onUpdated, refreshKey = 0, hasLo
     completed: operationCompleted,
     restarting,
     startUpdate,
+    dismiss,
   } = useAppOperation({ appId, onComplete: handleOperationComplete });
   const showSaveRecovery = Boolean(operationError) && isEidoverseSaveCheckFailure(operationErrorCode, operationSteps);
   useEffect(() => {
@@ -168,6 +176,10 @@ function AppRepositorySources({ appId, appName, onUpdated, refreshKey = 0, hasLo
     // Fork sync refused before the checkout update began; an explicit retry is safe.
     setUpdateRequested(false);
   }, [operationErrorCode, operationErrorContext, operationError]);
+
+  useEffect(() => {
+    if (operationError && !isOperating && !restarting) setUpdateRequested(false);
+  }, [operationError, isOperating, restarting]);
 
   const updating = isOperating && operationType === 'update';
   const waitingForWork = appId === PORTOS_APP_ID && updating
@@ -192,6 +204,14 @@ function AppRepositorySources({ appId, appName, onUpdated, refreshKey = 0, hasLo
   const preflightBusy = checking || syncingFork || restarting;
   const actionBusy = preflightBusy || isOperating;
   const showOperation = isOperating || restarting || operationError || operationCompleted;
+  const showGenericRetry = Boolean(operationError)
+    && !isOperating
+    && !restarting
+    && (!operationType || operationType === 'update')
+    && !scopeFailure
+    && operationErrorCode !== 'FORGE_TOKEN_SCOPE_MISSING'
+    && !showSaveRecovery
+    && !PREFLIGHT_ERROR_CODES.has(operationErrorCode);
   const syncUpdate = Boolean(updateIntent?.syncFork);
   const canRetrySaveCheck = canRecoverWorldSave && showSaveRecovery && !syncUpdate;
 
@@ -246,6 +266,12 @@ function AppRepositorySources({ appId, appName, onUpdated, refreshKey = 0, hasLo
     const options = { ...updateAcknowledgments, ...ackOptions };
     setUpdateAcknowledgments(options);
     startUpdate(appId, appName, options);
+  };
+
+  const handleRetryUpdate = () => {
+    setScopeFailure(null);
+    setUpdateRequested(true);
+    startUpdate(appId, appName, updateAcknowledgments);
   };
 
   return (
@@ -311,6 +337,18 @@ function AppRepositorySources({ appId, appName, onUpdated, refreshKey = 0, hasLo
             completed={operationCompleted}
             completedMessage={appId === PORTOS_APP_ID && operationType === 'update' ? 'Reload this page before starting another update.' : undefined}
             restarting={restarting}
+            onDismiss={operationError || operationCompleted ? () => dismiss?.(appId) : undefined}
+            actions={showGenericRetry ? (
+              <button
+                type="button"
+                onClick={handleRetryUpdate}
+                disabled={actionBusy || updateRequested}
+                className="port-btn port-btn-secondary min-h-[40px] gap-1.5"
+              >
+                <RefreshCw size={15} aria-hidden="true" />
+                Retry update
+              </button>
+            ) : undefined}
           />
           <UpdatePreflightActions
             appId={appId}
