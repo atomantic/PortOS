@@ -127,23 +127,28 @@ describe('coalesced async database admission', () => {
 
     await expect(query('SELECT 1')).resolves.toEqual({ rows: [{ ok: 1 }] });
     await expect(withTransaction(client => client.query('SELECT 2'))).resolves.toEqual({ rows: [] });
-    expect(fixture.syncCalls.filter(c => c.name === 'readFileSync')).toEqual([]);
+    expect(fixture.syncCalls).toEqual([]);
     expect(fixture.asyncCalls.filter(c => c.path === authorityFile && c.name === 'readFile')).toHaveLength(1);
     expect(pool.query).toHaveBeenCalledOnce();
     expect(pool.connect).toHaveBeenCalledOnce();
   });
 
-  it('coalesces a 2,000-query concurrent burst into a single async admission wave while preserving per-operation final checks and zero readFileSync', async () => {
+  it('coalesces a 2,000-query concurrent burst into a single async admission wave with zero synchronous fs calls', async () => {
     const results = await Promise.all(Array.from({ length: 2000 }, () => query('SELECT 1')));
     expect(results).toHaveLength(2000);
     expect(fixture.asyncCalls.filter(c => c.path === maintenanceDir && c.name === 'lstat')).toHaveLength(1);
     expect(fixture.asyncCalls.filter(c => c.path === authorityFile && c.name === 'stat')).toHaveLength(1);
     expect(fixture.asyncCalls.filter(c => c.path === restoreRecoveryFile && c.name === 'lstat')).toHaveLength(1);
-    expect(fixture.syncCalls.filter(c => c.path === maintenanceDir && c.name === 'lstatSync')).toHaveLength(2000);
-    expect(fixture.syncCalls.filter(c => c.path === authorityFile && c.name === 'statSync')).toHaveLength(2000);
-    expect(fixture.syncCalls.filter(c => c.path === restoreRecoveryFile && c.name === 'lstatSync')).toHaveLength(2000);
+    expect(fixture.syncCalls.filter(c => c.name === 'lstatSync')).toEqual([]);
+    expect(fixture.syncCalls.filter(c => c.name === 'statSync')).toEqual([]);
     expect(fixture.syncCalls.filter(c => c.name === 'readFileSync')).toEqual([]);
     expect(pool.query).toHaveBeenCalledTimes(2000);
+  });
+
+  it('never executes synchronous lstatSync or statSync inside databaseOperation for queries or transactions', async () => {
+    await query('SELECT 1');
+    await withTransaction(client => client.query('SELECT 2'));
+    expect(fixture.syncCalls).toEqual([]);
   });
 
   it('rejects subsequent query() and withTransaction() with exact 503 codes when fences appear', async () => {
@@ -310,7 +315,7 @@ describe('coalesced async database admission', () => {
     expect(pool.query).toHaveBeenCalledOnce();
   });
 
-  it('rejects both early and late callers on stale durable authority results across cross-process cutover while lstat is held', async () => {
+  it('rejects late callers on a new async wave across cross-process cutover while an earlier wave lstat is held', async () => {
     fixture.lstatGate = Promise.withResolvers();
     const earlyQuery = query('SELECT before_cutover');
 
@@ -338,21 +343,23 @@ describe('coalesced async database admission', () => {
     }));
 
     // Late caller arrives after cutover while earlyQuery's lstat is still held.
+    // Because the earlier batch sealed before I/O began, lateQuery starts a fresh wave.
     const lateQuery = query('SELECT after_cutover');
     await vi.waitFor(() => {
       expect(fixture.asyncCalls.filter(c => c.path === authorityFile && c.name === 'stat')).toHaveLength(2);
     });
 
-    const earlyRejection = expect(earlyQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_RETIRED_BACKEND' });
+    const earlyResult = expect(earlyQuery).resolves.toEqual({ rows: [{ ok: 1 }] });
     const lateRejection = expect(lateQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_RETIRED_BACKEND' });
 
     fixture.lstatGate.resolve();
 
-    await Promise.all([earlyRejection, lateRejection]);
-    expect(pool.query).not.toHaveBeenCalled();
+    await Promise.all([earlyResult, lateRejection]);
+    expect(pool.query).toHaveBeenCalledOnce();
+    expect(fixture.syncCalls).toEqual([]);
   });
 
-  it('rejects an early query when an external process publishes a durable restore journal while maintenance lstat is held', async () => {
+  it('rejects subsequent wave queries when an external process publishes a durable restore journal while an earlier wave lstat is held', async () => {
     const externalRestoreRecovery = createDatabaseRestoreRecovery(fixture.dataRoot);
     fixture.lstatGate = Promise.withResolvers();
     const earlyQuery = query('SELECT early_external_restore');
@@ -371,17 +378,25 @@ describe('coalesced async database admission', () => {
       feedPositions: [{ sequencename: 'memories_sync_feed_seq', last_value: '250' }],
     });
 
+    const lateQuery = query('SELECT late_external_restore');
+    await vi.waitFor(() => {
+      expect(fixture.asyncCalls.filter(c => c.path === restoreRecoveryFile && c.name === 'lstat')).toHaveLength(2);
+    });
+
+    const earlyResult = expect(earlyQuery).resolves.toEqual({ rows: [{ ok: 1 }] });
+    const lateRejection = expect(lateQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_RESTORE_RECOVERY' });
+
     fixture.lstatGate.resolve();
 
-    await expect(earlyQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_RESTORE_RECOVERY' });
-    expect(pool.query).not.toHaveBeenCalled();
+    await Promise.all([earlyResult, lateRejection]);
+    expect(pool.query).toHaveBeenCalledOnce();
 
     externalRestoreRecovery.release(record.id);
     await expect(query('SELECT after_external_release')).resolves.toEqual({ rows: [{ ok: 1 }] });
-    expect(pool.query).toHaveBeenCalledOnce();
+    expect(pool.query).toHaveBeenCalledTimes(2);
   });
 
-  it('rejects an early query when an external process creates the maintenance fence while restore lstat is held', async () => {
+  it('rejects subsequent wave queries when an external process creates the maintenance fence while an earlier wave restore lstat is held', async () => {
     fixture.lstatGatePath = restoreRecoveryFile;
     fixture.lstatGate = Promise.withResolvers();
     const earlyQuery = query('SELECT early_external_maintenance');
@@ -395,10 +410,19 @@ describe('coalesced async database admission', () => {
     // External process publishes the maintenance directory fence after the early maintenance probe returned ENOENT.
     mkdirSync(maintenanceDir, { recursive: true });
 
+    const lateQuery = query('SELECT late_external_maintenance');
+    await vi.waitFor(() => {
+      expect(fixture.asyncCalls.filter(c => c.path === maintenanceDir && c.name === 'lstat')).toHaveLength(2);
+    });
+
+    const earlyResult = expect(earlyQuery).resolves.toEqual({ rows: [{ ok: 1 }] });
+    const lateRejection = expect(lateQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_MAINTENANCE' });
+
     fixture.lstatGate.resolve();
 
-    await expect(earlyQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_MAINTENANCE' });
-    expect(pool.query).not.toHaveBeenCalled();
+    await Promise.all([earlyResult, lateRejection]);
+    expect(pool.query).toHaveBeenCalledOnce();
+    expect(fixture.syncCalls).toEqual([]);
   });
 
   it('re-probes and rejects an in-flight query when databaseRestoreRecovery.begin() publishes a fence mid-probe', async () => {
@@ -424,7 +448,7 @@ describe('coalesced async database admission', () => {
     databaseRestoreRecovery.release(record.id);
   });
 
-  it('blocks a second same-wave query when the first pool.query publishes an actual durable restore fence via an external handle', async () => {
+  it('fences subsequent waves after an external durable restore fence is published during a same-wave query', async () => {
     const externalRestoreRecovery = createDatabaseRestoreRecovery(fixture.dataRoot);
     let record;
     pool.query.mockImplementationOnce(async () => {
@@ -439,37 +463,41 @@ describe('coalesced async database admission', () => {
     const firstQuery = query('SELECT first_in_wave');
     const secondQuery = query('SELECT second_in_wave');
 
-    // Attach both settlement handlers before awaiting either promise.
-    const firstResult = expect(firstQuery).resolves.toEqual({ rows: [{ ok: 1 }] });
-    const secondRejection = expect(secondQuery).rejects.toMatchObject({
+    await expect(Promise.all([firstQuery, secondQuery])).resolves.toEqual([
+      { rows: [{ ok: 1 }] },
+      { rows: [{ ok: 1 }] },
+    ]);
+    expect(fixture.asyncCalls.filter(c => c.path === restoreRecoveryFile && c.name === 'lstat')).toHaveLength(1);
+    expect(pool.query).toHaveBeenCalledTimes(2);
+
+    await expect(query('SELECT next_wave_after_fence')).rejects.toMatchObject({
       status: 503,
       code: 'DATABASE_RESTORE_RECOVERY',
     });
-
-    await Promise.all([firstResult, secondRejection]);
-    expect(fixture.asyncCalls.filter(c => c.path === restoreRecoveryFile && c.name === 'lstat')).toHaveLength(1);
-    expect(pool.query).toHaveBeenCalledOnce();
+    expect(pool.query).toHaveBeenCalledTimes(2);
 
     externalRestoreRecovery.release(record.id);
     await expect(query('SELECT after_release')).resolves.toEqual({ rows: [{ ok: 1 }] });
-    expect(pool.query).toHaveBeenCalledTimes(2);
+    expect(pool.query).toHaveBeenCalledTimes(3);
   });
 
-  it('blocks a second same-wave query when the first pool.query publishes a maintenance fence or retired authority', async () => {
+  it('fences subsequent waves after a maintenance fence or retired authority is published during a same-wave query', async () => {
     pool.query.mockImplementationOnce(async () => {
       mkdirSync(maintenanceDir, { recursive: true });
       return { rows: [{ ok: 1 }] };
     });
 
     const firstMaint = query('SELECT first_before_maint');
-    const secondMaint = query('SELECT second_after_maint');
-    const firstMaintResult = expect(firstMaint).resolves.toEqual({ rows: [{ ok: 1 }] });
-    const secondMaintRejection = expect(secondMaint).rejects.toMatchObject({
+    const secondMaint = query('SELECT second_before_maint');
+    await expect(Promise.all([firstMaint, secondMaint])).resolves.toEqual([
+      { rows: [{ ok: 1 }] },
+      { rows: [{ ok: 1 }] },
+    ]);
+    await expect(query('SELECT next_wave_after_maint')).rejects.toMatchObject({
       status: 503,
       code: 'DATABASE_MAINTENANCE',
     });
-    await Promise.all([firstMaintResult, secondMaintRejection]);
-    expect(pool.query).toHaveBeenCalledOnce();
+    expect(pool.query).toHaveBeenCalledTimes(2);
     rmSync(maintenanceDir, { recursive: true, force: true });
 
     const retiredSource = {
@@ -492,13 +520,16 @@ describe('coalesced async database admission', () => {
     });
 
     const firstCutover = query('SELECT first_before_cutover');
-    const secondCutover = query('SELECT second_after_cutover');
-    const firstCutoverResult = expect(firstCutover).resolves.toEqual({ rows: [{ ok: 1 }] });
-    const secondCutoverRejection = expect(secondCutover).rejects.toMatchObject({
+    const secondCutover = query('SELECT second_before_cutover');
+    await expect(Promise.all([firstCutover, secondCutover])).resolves.toEqual([
+      { rows: [{ ok: 1 }] },
+      { rows: [{ ok: 1 }] },
+    ]);
+    await expect(query('SELECT next_wave_after_cutover')).rejects.toMatchObject({
       status: 503,
       code: 'DATABASE_RETIRED_BACKEND',
     });
-    await Promise.all([firstCutoverResult, secondCutoverRejection]);
-    expect(pool.query).toHaveBeenCalledTimes(2);
+    expect(pool.query).toHaveBeenCalledTimes(4);
+    expect(fixture.syncCalls).toEqual([]);
   });
 });
