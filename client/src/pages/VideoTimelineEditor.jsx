@@ -37,7 +37,10 @@ const desktopTimelineLayout = () => (
 
 export default function VideoTimelineEditor() {
   const { projectId, workId } = useParams();
-  return <TimelineProjectEditor key={`${workId || ""}:${projectId}`} projectId={projectId} workId={workId} />;
+  return <>
+    <h1 className="sr-only">{workId ? 'Film cut editor' : 'Video timeline editor'}</h1>
+    <TimelineProjectEditor key={`${workId || ""}:${projectId}`} projectId={projectId} workId={workId} />
+  </>;
 }
 
 function TimelineProjectEditor({ projectId, workId }) {

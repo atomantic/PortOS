@@ -1,4 +1,3 @@
-import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js';
 /**
  * Writers Room — pure record transforms for cross-peer federation (#1565).
  *
@@ -14,6 +13,7 @@ import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js
  * creativeDirector/projectsLogic.js.
  */
 
+import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js';
 import { compareNewerWins, parseTsMs } from '../../lib/lwwTimestamp.js';
 import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import { sanitizeSoftDeleteFields, stripLocalFilmAudioCandidates } from '../../lib/syncWire.js';

@@ -188,6 +188,7 @@ describe('edit-first Film adoption', () => {
       return { filmId: 'example-work', projectId: 'p1' };
     });
     const { router } = renderEditorRoute();
+    expect(screen.getByRole('heading', { level: 1, name: 'Video timeline editor' })).toBeInTheDocument();
     const move = await screen.findByRole('button', { name: 'Move to Film' });
     await waitFor(() => expect(move).toBeEnabled());
     fireEvent.click(move);
@@ -196,6 +197,7 @@ describe('edit-first Film adoption', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Adopt in Film' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/film/example-work/cut/p1'));
     expect(api.adoptTimelineAsFilm).toHaveBeenCalledWith('p1', 'test-revision');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Film cut editor' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue('Example Project'));
   });
 
