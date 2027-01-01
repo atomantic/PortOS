@@ -8,49 +8,78 @@ language js
 //   dom-no-unsafe-target-blank                -> security/noBlankTarget
 //   dom-no-dangerously-set-innerhtml-with-children
 //                                             -> security/noDangerouslySetInnerHtmlWithChildren
+//
+// Match a call by its name text first, because a bare code pattern is tried
+// against every node in every file.
 or {
-  // --- @eslint-react/dom-no-find-dom-node ----------------------------------
-  // Matches both the imported `findDOMNode(x)` and the `ReactDOM.findDOMNode(x)`
-  // namespaced form.
-  or {
-    `findDOMNode($args)`,
-    `$obj.findDOMNode($args)`
-  } as $findNode where {
-    register_diagnostic(
-      span = $findNode,
-      message = "findDOMNode is deprecated and was removed in React 19. Use a ref instead.",
-      severity = "error"
-    )
-  },
-
-  // --- @eslint-react/no-forward-ref ----------------------------------------
-  // Matches both the imported `forwardRef(Fn)` and the `React.forwardRef(Fn)`
-  // namespaced form.
-  or {
-    `forwardRef($args)`,
-    `$react.forwardRef($args)`
-  } as $forwardRef where {
-    register_diagnostic(
-      span = $forwardRef,
-      message = "forwardRef is deprecated in React 19. Accept 'ref' as a standard prop on a plain function component instead.",
-      severity = "error"
-    )
+  // Each name covers the imported `x()` and the namespaced `React.x()` /
+  // `ReactDOM.x()` forms.
+  JsCallExpression(callee = $callee, arguments = $args) as $call where {
+    $callee <: r"(?s)^(?:.*\.)?(?:findDOMNode|forwardRef|memo|createElement)$",
+    or {
+      // --- @eslint-react/dom-no-find-dom-node ------------------------------
+      and {
+        $callee <: r"(?s).*findDOMNode$",
+        register_diagnostic(
+          span = $call,
+          message = "findDOMNode is deprecated and was removed in React 19. Use a ref instead.",
+          severity = "error"
+        )
+      },
+      // --- @eslint-react/no-forward-ref ------------------------------------
+      and {
+        $callee <: r"(?s).*forwardRef$",
+        register_diagnostic(
+          span = $call,
+          message = "forwardRef is deprecated in React 19. Accept 'ref' as a standard prop on a plain function component instead.",
+          severity = "error"
+        )
+      },
+      // --- @eslint-react/no-context-provider -------------------------------
+      // `createElement(Context.Provider, ...)`; React 19 renders
+      // `<Context value={...}>` directly.
+      and {
+        $callee <: r"(?s).*createElement$",
+        $args <: JsCallArguments(args = [$provider, ...]),
+        $provider <: JsStaticMemberExpression(member = `Provider`),
+        register_diagnostic(
+          span = $call,
+          message = "Context.Provider is deprecated in React 19. Render <Context value={...}> directly instead.",
+          severity = "error"
+        )
+      },
+      // --- @eslint-react/no-missing-component-display-name -----------------
+      // Flags an anonymous function or arrow passed to memo().
+      //
+      // NOTE: one deliberate divergence from @eslint-react — that rule also
+      // accepts a later `Component.displayName = '...'` assignment as
+      // satisfying the requirement; this one does not, so on that axis it is
+      // stricter. Name the function passed to memo() and the diagnostic goes
+      // away.
+      and {
+        $callee <: r"(?s).*memo$",
+        $args <: JsCallArguments(args = [$fn, ...]),
+        or {
+          $fn <: JsArrowFunctionExpression(),
+          and {
+            $fn <: JsFunctionExpression(id = $fnId),
+            $fnId <: .
+          }
+        },
+        register_diagnostic(
+          span = $call,
+          message = "Add missing 'displayName' for component: name the function passed to memo().",
+          severity = "error"
+        )
+      }
+    }
   },
 
   // --- @eslint-react/no-context-provider -----------------------------------
-  // Flags `<Context.Provider>` / `<Context.Provider />` JSX elements and
-  // `createElement(Context.Provider, ...)` / `React.createElement(Context.Provider, ...)`
-  // calls. React 19 renders `<Context value={...}>` directly.
+  // Flags `<Context.Provider>` / `<Context.Provider />` JSX elements.
   or {
     JsxOpeningElement(name = JsxMemberName(member = `Provider`)),
-    JsxSelfClosingElement(name = JsxMemberName(member = `Provider`)),
-    JsCallExpression(
-      callee = $callee,
-      arguments = JsCallArguments(args = [$provider, ...])
-    ) where {
-      $callee <: or { `createElement`, `$react.createElement` },
-      $provider <: JsStaticMemberExpression(member = `Provider`)
-    }
+    JsxSelfClosingElement(name = JsxMemberName(member = `Provider`))
   } as $legacyProvider where {
     register_diagnostic(
       span = $legacyProvider,
@@ -68,45 +97,6 @@ or {
     register_diagnostic(
       span = $mutation,
       message = "Do not mutate state directly. Use 'setState()' instead.",
-      severity = "error"
-    )
-  },
-
-  // --- @eslint-react/no-missing-component-display-name ---------------------
-  // Flags an anonymous function or arrow passed to memo().
-  //
-  // The two-argument `memo($fn, $areEqual)` branches are NOT redundant: a single
-  // `$fn` metavariable does not match a two-item argument list, so without them
-  // `memo(() => <div/>, areEqual)` — a legitimate and common form — escaped the rule
-  // entirely.
-  //
-  // ORDER IS LOAD-BEARING: the two-arg branches must come FIRST. Grit's `or` takes
-  // the first branch that matches and does not backtrack when the shared `where`
-  // below then fails — so with `memo($fn)` listed first, a two-arg call matched it,
-  // failed the anonymous-function check, and was dropped without the two-arg branch
-  // ever being tried. Verified both ways: specific-first flags all four anonymous
-  // forms, general-first silently flags only two. Do not alphabetize these.
-  //
-  // NOTE: one deliberate divergence from @eslint-react — that rule also accepts a
-  // later `Component.displayName = '...'` assignment as satisfying the requirement;
-  // this pattern does not, so on that axis it is stricter. Name the function passed
-  // to memo() and the diagnostic goes away.
-  or {
-    `memo($fn, $areEqual)`,
-    `$react.memo($fn, $areEqual)`,
-    `memo($fn)`,
-    `$react.memo($fn)`
-  } as $wrapped where {
-    or {
-      $fn <: JsArrowFunctionExpression(),
-      and {
-        $fn <: JsFunctionExpression(id = $fnId),
-        $fnId <: .
-      }
-    },
-    register_diagnostic(
-      span = $wrapped,
-      message = "Add missing 'displayName' for component: name the function passed to memo().",
       severity = "error"
     )
   }

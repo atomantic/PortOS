@@ -291,6 +291,14 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
           'createElement(MyContext, { value: v }, children);',
           'memo(function Named() { return <div />; });',
           '"<MyContext.Provider value={v} />";',
+          'memo(async () => <div />);',
+          'memo(function () {}, areEqual);',
+          'React.memo(function () {});',
+          'createElement(A.B.Provider, null);',
+          'this.state.a.b ??= 1;',
+          'useMemo(() => 1);',
+          'memo(function Named() {});',
+          'createElement(Context, null);',
         ].join('\n'),
       );
       const reactLegacyResult = spawnSync(process.execPath, [
@@ -311,6 +319,11 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
         ['plugin', 'error', 7],
         ['plugin', 'error', 8],
         ['plugin', 'error', 9],
+        ['plugin', 'error', 14],
+        ['plugin', 'error', 15],
+        ['plugin', 'error', 16],
+        ['plugin', 'error', 17],
+        ['plugin', 'error', 18],
       ]);
 
       const testFile = `legacyThree.test.${extension}`;
