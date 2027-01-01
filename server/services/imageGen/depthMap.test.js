@@ -122,6 +122,10 @@ describe('checkSurfaceMap registration', () => {
     const result = await checkSurfaceMap({ type, imagePath: source, mapPath: map });
     expect(result.ok).toBe(true);
     expect(result.registration).toMatchObject({ status: 'mismatch', reasons: [expect.stringContaining('outline disagrees')] });
+    // Where each outline sits in its own frame: the map runs past the head and feet the source keeps inside.
+    const { source: [, , sourceTop, sourceBottom], map: [, , mapTop, mapBottom] } = result.registration.evidence;
+    expect([sourceTop, sourceBottom]).toEqual([expect.closeTo(.12, 1), expect.closeTo(.86, 1)]);
+    expect([mapTop, mapBottom]).toEqual([0, 1]);
   });
 
   it.each(['mask', 'normals'])('accepts lower-resolution registered %s with the complete subject frame', async (type) => {
@@ -148,6 +152,15 @@ describe('checkSurfaceMap registration', () => {
     expect(await checkSurfaceMap({ type: 'normals', imagePath: source, mapPath: shiftedNormals })).toMatchObject({ ok: true, registration: { status: 'mismatch' } });
     expect(await checkSurfaceMap({ type: 'mask', imagePath: source, mapPath: wide })).toMatchObject({ ok: false, registration: { status: 'mismatch' } });
     expect(await checkSurfaceMap({ type: 'mask', imagePath: textured, mapPath: shifted })).toMatchObject({ registration: { status: 'uncertain' } });
+  });
+
+  it('reports a fully transparent source as uncertain, without outline evidence', async () => {
+    const source = join(dir, 'clear.png');
+    await sharp({ create: { width: 120, height: 180, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toFile(source);
+    const map = await silhouette(join(dir, 'clear-mask.png'), { type: 'mask' });
+    const { ok, registration } = await checkSurfaceMap({ type: 'mask', imagePath: source, mapPath: map });
+    expect(ok).toBe(true);
+    expect(registration).toEqual({ status: 'uncertain', method: 'normalized-frame-v1', reasons: [expect.stringContaining('no reliable isolated foreground contour')] });
   });
 
   it('does not infer depth silhouette from gray intensity or an opaque alpha plane', async () => {

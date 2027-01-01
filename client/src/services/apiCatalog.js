@@ -352,6 +352,9 @@ export const attachCatalogExistingSurfaceMap = (id, body, options) =>
   request(`/catalog/ingredients/${enc(id)}/media/maps/existing`, { method: 'POST', body: JSON.stringify(body), ...options });
 export const recheckCatalogSurfaceMap = (id, mapKey, options) =>
   request(`/catalog/ingredients/${enc(id)}/media/maps/recheck`, { method: 'POST', body: JSON.stringify({ mapKey }), ...options });
+// Use a map for modeling in spite of its alignment verdict (`{ mapKey, use: true, sourceKey, status }`), or stop (`{ mapKey, use: false }`).
+export const setCatalogSurfaceMapOverride = (id, body, options) =>
+  request(`/catalog/ingredients/${enc(id)}/media/maps/override`, { method: 'POST', body: JSON.stringify(body), ...options });
 // Which records hold a library image (with the maps made from it there), and where it is itself a map.
 export const getCatalogImageHolders = (mediaKey, options) =>
   request(`/catalog/media/holders?mediaKey=${encodeURIComponent(mediaKey)}`, options);

@@ -10,7 +10,9 @@
  * records which model made it and whether it passed its format check (a cheap
  * plausibility check, not proof of outline registration). Separate registration
  * evidence is optional and bound to the source. Review retains every candidate;
- * modeling excludes definite mismatches and rejected candidates.
+ * modeling excludes definite mismatches and rejected candidates. A person can
+ * choose a mismatched or uncertain map anyway; that override is bound to the
+ * exact source and verdict they saw and lapses when either changes.
  *
  * The record's measured size lives in its payload as `dimensions` (meters), and
  * a finished 3D model is `kind: 'model'` media whose `library.builtFrom` names
@@ -30,6 +32,21 @@ export const SURFACE_MAP_TYPES = Object.freeze(['depth', 'normals', 'mask']);
 const MAP_ROLE_PREFIX = 'map:';
 // The pseudo image mode for an on-machine estimate (depth only).
 export const LOCAL_SURFACE_MAP_MODE = 'local-depth';
+// Pseudo modes for maps computed on this machine from pixels the record already has: no model runs.
+export const LOCAL_NORMALS_MODE = 'local-normals';
+export const LOCAL_MASK_MODE = 'local-mask';
+export const LOCAL_DERIVED_MAPS = Object.freeze({
+  [LOCAL_NORMALS_MODE]: Object.freeze({
+    type: 'normals', name: 'Screen-space normals from relative depth',
+    advisory: 'Advisory screen-space normals, estimated from the slope of a relative depth map. They are not measured geometry or a tangent-space UV texture.',
+  }),
+  [LOCAL_MASK_MODE]: Object.freeze({
+    type: 'mask', name: 'Mask from the source outline',
+    advisory: 'Cut from the source image\'s own outline, so it aligns by construction. On a plain background, parts of the subject that match its color can be missing.',
+  }),
+});
+/** What a locally derived map can and cannot show, from `library.map.source`, or null for any other map. */
+export const surfaceMapAdvisory = (source) => (Object.hasOwn(LOCAL_DERIVED_MAPS, source?.mode ?? '') ? LOCAL_DERIVED_MAPS[source.mode].advisory : null);
 
 // An edited view is filed as an unassigned candidate until explicitly accepted.
 export const viewEditRole = (slot) => `view-edit:${slot}`;
@@ -85,8 +102,23 @@ export function normalizeBuiltFrom(value) {
 }
 
 const MAX_CHECK_REASONS = 6;
+const REGISTRATION_STATUSES = Object.freeze(['aligned', 'mismatch', 'uncertain']);
+// Verdicts a person can choose to use a map in spite of.
+export const OVERRIDABLE_REGISTRATIONS = Object.freeze(['mismatch', 'uncertain']);
 
-/** `library.map`: map type, source/model, optional format and registration verdicts. */
+// Outline boxes are [left, right, top, bottom] fractions of each full frame.
+function normalizeEvidence(value) {
+  const box = (v) => (Array.isArray(v) && v.length === 4 && v.every((n) => inRange(n, 0, 1) !== undefined) ? v : null);
+  const overlap = inRange(value?.overlap, 0, 1);
+  const source = box(value?.source);
+  const map = box(value?.map);
+  return overlap !== undefined && source && map ? { overlap, source, map } : null;
+}
+
+const overrideMatches = (override, registration) => OVERRIDABLE_REGISTRATIONS.includes(override?.status)
+  && ['status', 'sourceKey', 'method'].every((key) => override[key] === registration?.[key]);
+
+/** `library.map`: map type, source/model, optional format and registration verdicts, and a person's override of that verdict. */
 export function normalizeMapInfo(value) {
   if (!isObj(value) || !SURFACE_MAP_TYPES.includes(value.type)) return undefined;
   const out = { type: value.type };
@@ -95,6 +127,13 @@ export function normalizeMapInfo(value) {
     out.source = { mode };
     const model = cleanStr(value.source?.model, 200);
     if (model) out.source.model = model;
+    // The depth map local normals came from, with its alignment verdict when they were made.
+    const depthKey = cleanStr(value.source.depth?.mediaKey, 512);
+    if (depthKey) {
+      const { registration, overridden } = value.source.depth;
+      out.source.depth = { mediaKey: depthKey, registration: REGISTRATION_STATUSES.includes(registration) ? registration : 'unchecked',
+        ...(overridden === true && { overridden }) };
+    }
   }
   if (isObj(value.check) && typeof value.check.ok === 'boolean') {
     const reasons = Array.isArray(value.check.reasons)
@@ -102,12 +141,20 @@ export function normalizeMapInfo(value) {
     out.check = { ok: value.check.ok, reasons };
   }
   const registration = value.registration;
-  if (isObj(registration) && ['aligned', 'mismatch', 'uncertain'].includes(registration.status)) {
+  if (isObj(registration) && REGISTRATION_STATUSES.includes(registration.status)) {
     const sourceKey = cleanStr(registration.sourceKey, 512);
     const method = cleanStr(registration.method, 100);
     if (sourceKey && method) out.registration = { status: registration.status, sourceKey, method,
       reasons: Array.isArray(registration.reasons)
         ? registration.reasons.map((r) => cleanStr(r, 300)).filter(Boolean).slice(0, MAX_CHECK_REASONS) : [] };
+    const evidence = normalizeEvidence(registration.evidence);
+    if (out.registration && evidence) out.registration.evidence = evidence;
+  }
+  // Every write passes here, so a new verdict or source drops the choice made about the old one.
+  if (overrideMatches(value.override, out.registration)) {
+    const { status, sourceKey, method } = out.registration;
+    const at = cleanStr(value.override.at, 40);
+    out.override = { status, sourceKey, method, ...(at && { at }) };
   }
   return out;
 }
@@ -135,21 +182,32 @@ export function frontViewSource(media, views = viewImages(media)) {
 export function surfaceMapRegistrationStatus(media) {
   const registration = media?.library?.map?.registration;
   return registration?.sourceKey && registration.sourceKey === media.library?.derivedFrom?.mediaKey
-    && ['aligned', 'mismatch', 'uncertain'].includes(registration.status) ? registration.status : 'unchecked';
+    && REGISTRATION_STATUSES.includes(registration.status) ? registration.status : 'unchecked';
 }
 
-/** Reject definite mismatches and rejected maps; unchecked/uncertain maps are advisory only. */
+/** Whether a person chose to use this map in spite of the verdict it has now, for the source it has now. */
+export function hasSurfaceMapOverride(media) {
+  return surfaceMapRegistrationStatus(media) !== 'unchecked'
+    && overrideMatches(media.library.map.override, media.library.map.registration);
+}
+
+/** The alignment verdict as disclosed to a modeling agent, naming an override. */
+export const surfaceMapRegistrationLabel = (media) => surfaceMapRegistrationStatus(media)
+  + (hasSurfaceMapOverride(media) ? ', used by the person\'s explicit choice in spite of that verdict' : '');
+
+/** Reject rejected maps, and definite mismatches nobody chose to use; unchecked/uncertain maps are advisory only. */
 export function isGeometryMapCandidate(media) {
   return media?.library?.map?.check?.ok !== false
     && !['bad', 'rejected'].includes(media?.library?.review?.status)
-    && surfaceMapRegistrationStatus(media) !== 'mismatch';
+    && (surfaceMapRegistrationStatus(media) !== 'mismatch' || hasSurfaceMapOverride(media));
 }
 
-const candidateRank = media => (isGeometryMapCandidate(media) ? 4 : 0)
+// A usable map the person chose comes first, or a stage that takes one map per type would ignore the choice.
+const candidateRank = media => (isGeometryMapCandidate(media) ? (hasSurfaceMapOverride(media) ? 8 : 4) : 0)
   + (media.library?.map?.check?.ok === true ? 1 : 0)
   + (surfaceMapRegistrationStatus(media) === 'aligned' ? 2 : 0);
 
-/** Candidate maps in review order: usable and aligned first, never delete bad ones. */
+/** Candidate maps in review order: the person's choice, then usable and aligned first, never delete bad ones. */
 export function mapCandidates(media, sourceKey, type) {
   return live(media)
     .filter((m) => mapTypeOfRole(m.role) === type && m.library?.derivedFrom?.mediaKey === sourceKey)

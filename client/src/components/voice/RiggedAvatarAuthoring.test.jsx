@@ -9,12 +9,9 @@ const mocks = vi.hoisted(() => ({
   getCosTask: vi.fn(),
   generateCatalogSurfaceMap: vi.fn(),
   attachCatalogIngredientGeneratedImage: vi.fn(),
-  makeApproximateNormalsFile: vi.fn(),
-  uploadGalleryImage: vi.fn(),
   createCatalogIngredient: vi.fn(),
   refetchHolders: vi.fn(),
   refetchMedia: vi.fn(),
-  attachCatalogExistingSurfaceMap: vi.fn(),
   taskUpdateCallback: null,
   socketEvents: new Map(),
   selectedProviderId: 'coding-provider',
@@ -30,14 +27,11 @@ vi.mock('../../services/apiAgents.js', () => ({
 }));
 vi.mock('../../services/apiCatalog.js', () => ({
   attachCatalogIngredientGeneratedImage: mocks.attachCatalogIngredientGeneratedImage,
-  attachCatalogExistingSurfaceMap: mocks.attachCatalogExistingSurfaceMap,
   createCatalogIngredient: mocks.createCatalogIngredient,
   generateCatalogSurfaceMap: mocks.generateCatalogSurfaceMap,
   getCatalogImageHolders: vi.fn(),
   getCatalogIngredientDetails: vi.fn(),
 }));
-vi.mock('../../services/apiImageVideo.js', () => ({ uploadGalleryImage: mocks.uploadGalleryImage }));
-vi.mock('./riggedAvatarNormals.js', () => ({ makeApproximateNormalsFile: mocks.makeApproximateNormalsFile }));
 vi.mock('../../hooks/useCosTaskUpdates.js', () => ({
   useCosTaskUpdates: (cb) => { mocks.taskUpdateCallback = cb; },
 }));
@@ -337,10 +331,7 @@ describe('guided 3D avatar setup workflow', () => {
   });
 
   it('exposes maps, local normal derivation, provider selector, prompt preview, and external links inside Advanced', async () => {
-    const file = new File(['test'], 'normals.png', { type: 'image/png' });
-    mocks.makeApproximateNormalsFile.mockResolvedValue(file);
-    mocks.uploadGalleryImage.mockResolvedValue({ filename: 'derived-normals.png' });
-    mocks.attachCatalogExistingSurfaceMap.mockResolvedValue({ attached: true, check: { ok: true } });
+    mocks.generateCatalogSurfaceMap.mockResolvedValue({ local: true, filename: 'derived-normals.png', usable: true });
 
     open();
     fireEvent.click(screen.getByRole('button', { name: 'Build 3D avatar' }));
@@ -355,11 +346,26 @@ describe('guided 3D avatar setup workflow', () => {
 
     fireEvent.change(screen.getByLabelText('Normal map'), { target: { value: 'normals.png' } });
     fireEvent.click(screen.getByRole('button', { name: 'Derive approximate normals locally' }));
-    await waitFor(() => expect(mocks.attachCatalogExistingSurfaceMap).toHaveBeenCalledWith('character-1', {
-      mediaKey: 'portrait.png', kind: 'portrait', type: 'normals', mapKey: 'derived-normals.png',
+    await waitFor(() => expect(mocks.generateCatalogSurfaceMap).toHaveBeenCalledWith('character-1', {
+      mediaKey: 'portrait.png', kind: 'portrait', type: 'normals', mode: 'local-normals', depthKey: 'depth-good.png',
     }, { silent: true }));
-    expect(mocks.makeApproximateNormalsFile).toHaveBeenCalledWith('depth-good.png');
-    expect(mocks.uploadGalleryImage).toHaveBeenCalledWith(file, { silent: true });
+  });
+
+  it('builds from an aligned depth map over a newer misaligned one, and names an override', async () => {
+    mocks.records[0].maps = [
+      { mediaKey: 'depth-shifted.png', type: 'depth', source: { mode: 'codex' }, check: { ok: true }, registration: 'mismatch', overridden: false, usable: false },
+      { mediaKey: 'depth-good.png', type: 'depth', source: { mode: 'local-depth' }, check: { ok: true }, registration: 'uncertain', overridden: false, usable: true },
+      { mediaKey: 'normals-chosen.png', type: 'normals', source: { mode: 'codex' }, check: { ok: true }, registration: 'mismatch', overridden: true, usable: true },
+    ];
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    expect(screen.getByLabelText('Depth map')).toHaveValue('depth-good.png');
+    expect(screen.queryByRole('option', { name: /alignment mismatch$/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'codex #1 · alignment mismatch, used by your choice' })).toBeInTheDocument();
+    expect(screen.getByText(/did not pass quality or alignment checks and are hidden/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Build 3D avatar' }));
+    await waitFor(() => expect(mocks.addCosTask).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(mocks.addCosTask.mock.calls[0])).toContain('depth-good.png');
   });
 
   it('resets active build tracking when the channel portrait changes', async () => {

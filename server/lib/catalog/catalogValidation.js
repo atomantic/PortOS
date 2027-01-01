@@ -34,7 +34,7 @@ import { EFFORT_LEVELS } from '../provider/providerModels.js';
 
 import { isTruthyMeta } from '../metadataFlags.js';
 import { LOOK_AROUND_MAX_ANGLES, LOOK_AROUND_MOTION_IDS } from './catalogLookAround.js';
-import { REFERENCE_SLOTS, SURFACE_MAP_TYPES, VIEW_CAMERA_LIMITS, VIEW_SLOTS } from './catalogSurfaceMaps.js';
+import { LOCAL_NORMALS_MODE, OVERRIDABLE_REGISTRATIONS, REFERENCE_SLOTS, SURFACE_MAP_TYPES, VIEW_CAMERA_LIMITS, VIEW_SLOTS } from './catalogSurfaceMaps.js';
 import { STORY_DRAFT_LIMITS } from './catalogStoryDraft.js';
 import { BLEND_MAX_STRENGTH_TAKES, DESIGN_FEATURES, DESIGN_FRAMINGS, DEFAULT_DESIGN_FRAMING, DESIGN_LINE_MAX, DESIGN_MAX_BLEND_REFS, DESIGN_MAX_TAKES, DESIGN_NOTE_MAX } from './catalogDesign.js';
 
@@ -423,13 +423,15 @@ export const catalogMediaLibraryPatchSchema = z.object({
   }).strict().nullable().optional(),
 }).strict();
 
-// One candidate surface map for a view image: an image backend mode, or `local-depth`.
+// One candidate surface map for a view image: an image backend mode, `local-depth`, or a map
+// computed from pixels at hand (`local-mask`; `local-normals`, from the depth map `depthKey`).
 export const catalogSurfaceMapSchema = z.object({
   mediaKey: z.string().trim().min(1).max(512),
   kind: z.enum(['portrait', 'reference']),
   type: z.enum(SURFACE_MAP_TYPES),
   mode: z.string().trim().min(1).max(40),
-}).strict();
+  depthKey: z.string().trim().min(1).max(512).optional(),
+}).strict().refine((body) => !body.depthKey || body.mode === LOCAL_NORMALS_MODE, { path: ['depthKey'], message: 'A depth map is used for local normals only' });
 
 // An image already in the library filed as a candidate map of one of the record's images.
 export const catalogExistingSurfaceMapSchema = z.object({
@@ -440,6 +442,12 @@ export const catalogExistingSurfaceMapSchema = z.object({
 }).strict();
 
 export const catalogSurfaceMapRecheckSchema = z.object({ mapKey: z.string().trim().min(1).max(512) }).strict();
+
+// Use a map for modeling in spite of its alignment verdict, naming the source and verdict the person saw, or stop using it.
+export const catalogSurfaceMapOverrideSchema = z.discriminatedUnion('use', [
+  z.object({ use: z.literal(true), mapKey: z.string().trim().min(1).max(512), sourceKey: z.string().trim().min(1).max(512), status: z.enum(OVERRIDABLE_REGISTRATIONS) }).strict(),
+  z.object({ use: z.literal(false), mapKey: z.string().trim().min(1).max(512) }).strict(),
+]);
 
 // One view image made from the record's front view (or cover image); `mode` omitted uses the catalog default.
 export const catalogViewSchema = z.object({

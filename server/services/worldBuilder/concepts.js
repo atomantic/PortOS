@@ -8,7 +8,7 @@
  */
 import { ServerError } from '../../lib/errorHandler.js';
 import {
-  REFERENCE_SLOTS, SURFACE_MAP_TYPES, frontViewSource, isModelStale, mapCandidates, modelMedia, normalizeDimensions, viewImages, isGeometryMapCandidate, surfaceMapRegistrationStatus,
+  REFERENCE_SLOTS, SURFACE_MAP_TYPES, frontViewSource, isModelStale, mapCandidates, modelMedia, normalizeDimensions, viewImages, hasSurfaceMapOverride, isGeometryMapCandidate, surfaceMapRegistrationStatus,
 } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { itemPath } from '../../lib/worldBuilder/itemPath.js';
 import { itemModel } from './itemModel.js';
@@ -34,7 +34,7 @@ export async function describeConcept(ref, runs = [], options) {
   const maps = filled.flatMap((view) => SURFACE_MAP_TYPES.flatMap((type) => {
     const candidate = mapCandidates(media, views[view].mediaKey, type)[0];
     const check = candidate?.library?.map?.check;
-    return candidate ? [{ view, type, mediaKey: candidate.mediaKey, ok: check?.ok === true && isGeometryMapCandidate(candidate), reasons: [...(check?.reasons || []), ...(surfaceMapRegistrationStatus(candidate) === 'mismatch' ? candidate.library.map.registration.reasons || [] : [])], registration: surfaceMapRegistrationStatus(candidate) }] : [];
+    return candidate ? [{ view, type, mediaKey: candidate.mediaKey, ok: check?.ok === true && isGeometryMapCandidate(candidate), reasons: [...(check?.reasons || []), ...(surfaceMapRegistrationStatus(candidate) === 'mismatch' ? candidate.library.map.registration.reasons || [] : [])], registration: surfaceMapRegistrationStatus(candidate), overridden: hasSurfaceMapOverride(candidate) }] : [];
   }));
   const models = modelMedia(media);
   const jobs = runs.filter((r) => r.target?.catalogId === ref.catalogId && ['prepare', 'build', 'rig'].includes(r.kind));
