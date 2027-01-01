@@ -6,6 +6,8 @@ import { Link, useSearchParams } from '../lib/router/index.js';
 import { ArrowLeft, ArrowRightLeft, MessageSquare, Play, RefreshCw, Send, X } from '../components/icons';
 import PlaygroundModelSidebar from '../components/localLlm/PlaygroundModelSidebar';
 import PlaygroundResults from '../components/localLlm/PlaygroundResults';
+import PreferenceVotes from '../components/localLlm/PreferenceVotes';
+import ToggleSwitch from '../components/ToggleSwitch';
 import ModelsTabsHeader from '../components/models/ModelsTabsHeader';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
@@ -14,6 +16,9 @@ import TabPills, { TabPanel } from '../components/ui/TabPills';
 import toast from '../components/ui/Toast';
 import { plural } from '../lib/formatters';
 import { localLlmTargetKey } from '../lib/localLlmTargetKey';
+import { shuffle } from '../../../server/lib/arrayUtils.js';
+import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
+import { votableModels } from '../lib/votableModels';
 import { filterHardwareCompatibleModels } from '../lib/systemCapabilities';
 import {
   compareLocalLlmModels,
@@ -21,6 +26,7 @@ import {
   getLocalLlmCatalog,
   getLocalLlmStatus,
   getLocalRuntimeModels,
+  recordPreferenceVote,
   streamLocalLlmTest,
 } from '../services/apiLocalLlm.js';
 import { getNavPageForPath } from '../../../server/lib/navManifest.js';
@@ -31,6 +37,7 @@ const PLAYGROUND_MODES = [
   { id: 'compare', label: 'Compare', icon: ArrowRightLeft },
 ];
 const LOADED_EVENTS = ['loaded-models:changed'];
+const HIDE_NAMES_KEY = 'portos:playground:hide-model-names';
 
 // Managed backends come from `/status`; every other runtime id and its label comes from `/runtime-models`.
 const BACKEND_LABEL = { ollama: LOCAL_RUNTIME_LABELS.ollama, lmstudio: LOCAL_RUNTIME_LABELS.lmstudio };
@@ -81,7 +88,8 @@ function parseTargetsParam(rawTargets, backend, modelId) {
   return [];
 }
 
-export default function LocalLlmPlayground() {
+// `random` orders the answers of a blind comparison; tests pass their own.
+export default function LocalLlmPlayground({ random = Math.random }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeMode = searchParams.get('mode') === 'compare' ? 'compare' : 'chat';
   const setActiveMode = (mode) => {
@@ -123,6 +131,11 @@ export default function LocalLlmPlayground() {
   const [chatResults, setChatResults] = useState([]);
   const [streamingChat, setStreamingChat] = useState(null);
   const [compareResult, setCompareResult] = useState(null);
+  const [hideNames, setHideNames] = useState(() => safeReadStorage(HIDE_NAMES_KEY) === 'true');
+  const [voting, setVoting] = useState(false);
+  // Set before any re-render, so a double click cannot send a second vote.
+  const votingRef = useRef(false);
+  const blindRunRef = useRef(0);
   // The start and end of a run for a screen reader. Streamed text is never announced.
   const [runStatus, setRunStatus] = useState('');
   // Models sidebar is always shown on xl+; on smaller screens it is a
@@ -296,7 +309,8 @@ export default function LocalLlmPlayground() {
   const runningKeys = useMemo(() => new Set(runningTargets?.map(localLlmTargetKey)), [runningTargets]);
   const primaryTarget = selectedTargets[0] || null;
   const canRunChat = Boolean(primaryTarget && prompt.trim());
-  const canCompare = selectedTargets.length > 0 && prompt.trim();
+  const needsSecondModel = hideNames && selectedTargets.length === 1;
+  const canCompare = selectedTargets.length > 0 && !needsSecondModel && prompt.trim();
 
   // Same idea for the collapsed Advanced options header — the tuning that is
   // out of sight still reports its current values, so a stale temperature or a
@@ -383,6 +397,8 @@ export default function LocalLlmPlayground() {
     setRunningTargets(selectedTargets);
     setCompareResult(null);
     setRunStatus('Running comparison');
+    // Fixed at submit: flipping the switch mid-run must not unmask this run.
+    const blind = hideNames;
     let endStatus = '';
     compareLocalLlmModels({
       mode: runMode,
@@ -392,7 +408,10 @@ export default function LocalLlmPlayground() {
     }, { silent: true, signal: controller.signal })
       .then((result) => {
         if (!mountedRef.current) return;
-        setCompareResult(result);
+        // Shuffled here, once per run, so the order survives re-renders.
+        setCompareResult(blind
+          ? { ...result, results: shuffle(result.results, random), blind: { key: ++blindRunRef.current, revealed: false } }
+          : result);
         const failed = result.results.filter((r) => r.error).length;
         if (failed) toast.error('Some model runs failed');
         endStatus = `Comparison finished: ${plural(result.results.length, 'result')}${failed ? `, ${failed} failed` : ''}`;
@@ -406,6 +425,34 @@ export default function LocalLlmPlayground() {
         }
       });
   };
+
+  const reveal = (key, notice) => setCompareResult((previous) => (previous?.blind?.key === key
+    ? { ...previous, blind: { key, revealed: true, notice } }
+    : previous));
+
+  const castVote = (outcome, winner, answer) => {
+    if (votingRef.current) return;
+    votingRef.current = true;
+    setVoting(true);
+    const { key } = compareResult.blind;
+    const picked = winner && { backend: winner.backend, modelId: winner.modelId };
+    const saved = outcome === 'winner' ? `${answer} was best` : outcome === 'tie' ? 'tie' : 'none are good';
+    recordPreferenceVote({ outcome, models: votableModels(compareResult.results), winner: picked ?? null }, { silent: true })
+      .then(() => { if (mountedRef.current) reveal(key, `Vote saved: ${saved}.`); })
+      // The server's message is not shown: nothing may name a model before the vote.
+      .catch((err) => {
+        if (!mountedRef.current) return;
+        if (err?.code === 'ALREADY_VOTED') reveal(key, 'This comparison already has a vote.');
+        else toast.error("Couldn't save your vote. Try again, or reveal without voting.");
+      })
+      .finally(() => {
+        votingRef.current = false;
+        if (mountedRef.current) setVoting(false);
+      });
+  };
+
+  // Your votes lists model names and win rates, so it waits until no blind run is open.
+  const awaitingVote = Boolean(compareResult?.blind && !compareResult.blind.revealed) || (hideNames && busy);
 
   return (
     <PageLayout
@@ -517,6 +564,20 @@ export default function LocalLlmPlayground() {
                       Runs against {selectedTargets.length} model{selectedTargets.length === 1 ? '' : 's'}
                     </span>
                   )}
+                  {activeMode === 'compare' && (
+                    <span className="flex items-center gap-2 text-xs text-port-text">
+                      <ToggleSwitch
+                        size="sm"
+                        enabled={hideNames}
+                        onChange={() => { setHideNames(!hideNames); safeWriteStorage(HIDE_NAMES_KEY, String(!hideNames)); }}
+                        ariaLabel="Hide model names"
+                      />
+                      Hide model names
+                    </span>
+                  )}
+                  {activeMode === 'compare' && needsSecondModel && (
+                    <span className="text-xs text-port-warning">Select at least two models to hide names.</span>
+                  )}
                   {/* The run's missing prerequisite is named beside the disabled
                       button rather than left for the user to infer from the
                       collapsed inventory; the effect above has also reopened the
@@ -591,7 +652,11 @@ export default function LocalLlmPlayground() {
                 chatResults={chatResults}
                 compareResult={compareResult}
                 backendLabel={backendLabel}
+                voting={voting}
+                onVote={castVote}
+                onReveal={() => reveal(compareResult.blind.key, 'Revealed without a vote.')}
               />
+              {activeMode === 'compare' && !awaitingVote && <PreferenceVotes />}
             </TabPanel>
           </section>
         </div>

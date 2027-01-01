@@ -59,3 +59,13 @@ Open **Models → Performance → Coding trials** on macOS and select two or mor
 Each harness starts with a fresh fixture copy and an isolated home. The macOS sandbox restricts its network to a dedicated loopback relay that accepts inference requests for the selected local model. The available coding tools read and edit files. Docker grades only the named source-file changes against a fresh copy of the shipped tests with network access disabled. Changes to the supplied tests or fixture data disqualify the attempt.
 
 The latest 30 comparisons are saved on this machine. The elapsed time for a passing fixture includes verification. Model warm/cold status appears as **not observed** when the harness has no observation. A partial or cancelled run preserves its scored fixtures. The suite version identifies the workload for comparisons over time.
+
+## Your own blind votes
+
+In the **Playground**, turn on **Hide model names** on the Compare tab (remembered on this device; it needs at least two selected models). The answers are shuffled and labelled **Answer A**, **Answer B** and so on. Until you vote, no model name, backend, speed, token count, run link or error detail is shown, and reasoning stays closed behind a warning because it can name the model. The answer text itself is shown as the model wrote it. Masking happens in the browser to remove your own bias; it is not a secret.
+
+Pick the best answer, **Tie** or **None are good**. Each run takes one vote, then reveals everything in place. A tie and "None are good" count as a comparison without a win. A failed or cancelled answer cannot win and is not counted; with fewer than two successful answers no vote is offered. **Reveal without voting** records nothing. Ordinary Compare is unchanged with the switch off.
+
+**Your votes** (a section you open, in the Playground and on Models → Comparison) shows wins and comparisons per model, ordered by win rate. Models with fewer than five comparisons are marked too few to rank and listed after the ranked ones. You can undo the latest vote or clear them all. The list is hidden in the Playground while a blind run awaits its vote. These votes are your own preference, not benchmark evidence, and never change routing or a default model.
+
+Votes are saved in `data/local-llm/preference-votes.json` on this machine (at most the newest 2,000): time, outcome, the compared models with their backends, the winner and run ids. The prompt and answers are not stored. Votes never sync to peers, are included in backups, and are kept when the local model data category is purged. A damaged file is never overwritten: the next vote sets it aside under a new name first.

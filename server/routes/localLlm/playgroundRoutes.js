@@ -1,7 +1,10 @@
 import { Router } from '../../lib/http/index.js'
 import { asyncHandler } from '../../lib/errorHandler.js'
 import { validateRequest } from '../../lib/validateRequest.js'
-import { localLlmTestSchema, localLlmCompareSchema } from '../../lib/mediaValidation.js'
+import { localLlmTestSchema, localLlmCompareSchema, modelPreferenceVoteSchema } from '../../lib/mediaValidation.js'
+import { emptyQuerySchema } from '../../lib/queryValidation.js'
+import { emitToOperatorsOn } from '../../lib/socketAudience.js'
+import { clearPreferenceVotes, deletePreferenceVote, getPreferenceSummary, recordPreferenceVote } from '../../services/modelPreferenceVotes.js'
 import { listEndpointRuntimeModels } from '../../services/localRuntimeEndpoints.js'
 import { runLocalLlmTest, compareLocalLlmModels } from '../../services/localLlmPlayground.js'
 import { abortSignalFromResponse } from '../../lib/requestAbort.js'
@@ -74,6 +77,32 @@ router.post('/compare', asyncHandler(async (req, res) => {
 // Splash, ...) serves, for the Playground picker. Lists only; never generates, so it is safe on page load.
 router.get('/runtime-models', asyncHandler(async (_req, res) => {
   res.json({ runtimes: await listEndpointRuntimeModels() })
+}))
+
+// The user's own blind Playground votes. Machine-local; they never change routing or a default model.
+const sendChangedVotes = (req, res, summary) => {
+  emitToOperatorsOn(req.app.get('io'), 'localLlm:preference-votes:changed', {})
+  res.json(summary)
+}
+
+router.get('/preference-votes', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query)
+  res.json(await getPreferenceSummary())
+}))
+
+router.post('/preference-votes', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query)
+  sendChangedVotes(req, res, await recordPreferenceVote(validateRequest(modelPreferenceVoteSchema, req.body)))
+}))
+
+router.delete('/preference-votes', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query)
+  sendChangedVotes(req, res, await clearPreferenceVotes())
+}))
+
+router.delete('/preference-votes/:id', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query)
+  sendChangedVotes(req, res, await deletePreferenceVote(req.params.id))
 }))
 
 export default router
