@@ -35,16 +35,21 @@ vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } })
 vi.mock('../services/apiInstances.js', () => ({ getInstances: vi.fn().mockResolvedValue({ peers: [] }) }));
 
 vi.mock('../services/apiImageVideo', () => ({
-  listMediaGalleryPage: async ({ collectionId, limit, offset }) => {
+  listMediaGalleryPage: async ({ collectionId, kind, summary, limit, offset }) => {
     const [images, videos, collections, collection] = await Promise.all([
       mockListImageGallery(), mockListVideoHistory(), mockListMediaCollectionSummaries(), mockGetMediaCollection(),
     ]);
     const refs = collectionId === 'unsorted' ? collections.flatMap(c => c.items) : collection.items;
-    const items = [...images.map(data => ({ kind: 'image', data })), ...videos.map(data => ({ kind: 'video', data }))].filter(row => {
+    const members = [...images.map(data => ({ kind: 'image', data })), ...videos.map(data => ({ kind: 'video', data }))].filter(row => {
       const found = refs.some(ref => ref.kind === row.kind && ref.ref === (row.kind === 'image' ? row.data.filename : row.data.id));
       return collectionId === 'unsorted' ? !found : found;
     });
-    return { items: items.slice(offset, offset + limit), total: items.length, offset, limit };
+    const items = members.filter(row => kind === 'all' || row.kind === kind);
+    const video = members.filter(row => row.kind === 'video').length;
+    return {
+      items: items.slice(offset, offset + limit), total: items.length, offset, limit,
+      ...(summary && { counts: { all: members.length, image: members.length - video, video } }),
+    };
   },
   listVideoHistory: (...args) => mockListVideoHistory(...args),
   listMediaCollectionSummaries: (...args) => mockListMediaCollectionSummaries(...args),
@@ -474,6 +479,65 @@ describe('MediaCollectionDetail — regular collection view', () => {
   });
 });
 
+describe('MediaCollectionDetail — kind filter', () => {
+  const MIXED = { ...REAL_COLLECTION, items: [
+    { kind: 'image', ref: IMAGE_A.filename },
+    { kind: 'image', ref: 'hosted.png', location: 'remote' },
+    { kind: 'video', ref: VIDEO_C.id },
+  ] };
+  const pill = (name) => screen.getByRole('button', { name });
+  beforeEach(() => mockGetMediaCollection.mockResolvedValue(MIXED));
+
+  it('shows one kind at a time and counts peer-hosted images', async () => {
+    const user = userEvent.setup();
+    renderReal();
+    await screen.findByText('a.png');
+    expect(pill(/^All\s*3$/)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('video:vid-c')).toBeInTheDocument();
+
+    const videos = pill(/^Videos\s*1$/);
+    await user.click(videos);
+    // The filter and the title stay mounted while the videos load.
+    expect(pill(/^Videos\s*1$/)).toBe(videos);
+    await waitFor(() => expect(screen.getByText('video:vid-c')).toBeInTheDocument());
+    expect(screen.queryByText('a.png')).toBeNull();
+    expect(screen.queryByText('hosted.png')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Search' })).toHaveAttribute('href', '/media/history?collection=col-real&kind=video');
+
+    await user.click(pill(/^Images\s*2$/));
+    expect(await screen.findByText('a.png')).toBeInTheDocument();
+    expect(screen.getByText('hosted.png')).toBeInTheDocument();
+    expect(screen.queryByText('video:vid-c')).toBeNull();
+
+    await user.click(pill(/^All\s*3$/));
+    expect(await screen.findByText('video:vid-c')).toBeInTheDocument();
+  });
+
+  it('opens on the kind in the URL and names an empty one', async () => {
+    mockListVideoHistory.mockResolvedValue([]);
+    render(
+      <MemoryRouter initialEntries={['/media/collections/col-real?kind=video']}>
+        <Routes><Route path="/media/collections/:id" element={<MediaCollectionDetail />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('No videos in this collection.')).toBeInTheDocument();
+    fireEvent.click(pill(/^All\s*2$/));
+    expect(await screen.findByText('a.png')).toBeInTheDocument();
+  });
+
+  it('drops selected items that the filter hides', async () => {
+    const user = userEvent.setup();
+    renderReal();
+    await user.click(await screen.findByRole('button', { name: 'Select' }));
+    await user.click(screen.getByText('a.png'));
+    await user.click(screen.getByText('video:vid-c'));
+    await user.click(pill(/^Videos\s*1$/));
+    await screen.findByText('video:vid-c');
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(screen.getByText('Remove 1 selected?')).toBeInTheDocument();
+  });
+});
+
 describe('MediaCollectionDetail — a read that fails', () => {
   const failure = (status, message = 'Example failure') => Object.assign(new Error(message), { status });
   const EMPTY = /This collection is empty/;
@@ -803,7 +867,7 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     );
     // Nothing left the source collection, and the half-moved items stay
     // selected so the user can retry.
-    await waitFor(() => expect(screen.getByText('3')).toBeInTheDocument());
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Selection' })).getByText('3')).toBeInTheDocument());
     expect(screen.getByText(/of 3 selected/)).toBeInTheDocument();
   });
 
