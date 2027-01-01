@@ -4,9 +4,9 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { mkdir, rm } from 'node:fs/promises';
+import { copyFile, mkdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { makePathsProxy, lazyTempDataRoot } from '../../lib/mockPathsDataRoot.js';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
@@ -152,6 +152,67 @@ describe.skipIf(!ffmpeg)('Film start check', () => {
     // What the next clip preview names.
     expect(shotStartImage(shot)).toBe(res.body.filename);
     expect((await check(id)).A1.status).toBe('match');
+  });
+
+  // The picture tools are told apart by file name, so each shot here has its own clip and still.
+  const ownMedia = async (name) => {
+    await copyFile(join(PATHS.videos, 'blue.mp4'), join(PATHS.videos, `${name}.mp4`));
+    await copyFile(join(PATHS.images, 'red.png'), join(PATHS.images, `${name}.png`));
+    return [`${name}.mp4`, `${name}.png`];
+  };
+  /** Runs one check and resolves its rows with the clips probed and the files a picture was read from. */
+  const traced = async (id) => {
+    ffmpegMocks.probeVideoGeometry.mockClear();
+    ffmpegMocks.runFfmpegProcess.mockClear();
+    const rows = await check(id);
+    return {
+      rows,
+      probed: ffmpegMocks.probeVideoGeometry.mock.calls.map(([path]) => basename(path)).sort(),
+      decoded: ffmpegMocks.runFfmpegProcess.mock.calls.map(([{ args }]) => basename(args[args.indexOf('-i') + 1])).sort(),
+    };
+  };
+
+  it('compares a shot again only when its take, still, crop, clip start or a file changes', async () => {
+    const id = await film([['A', ...await ownMedia('a')], ['B', ...await ownMedia('b')]]);
+    const first = await traced(id);
+    expect([first.probed, first.decoded]).toEqual([['a.mp4', 'b.mp4'], ['a.mp4', 'a.png', 'b.mp4', 'b.png']]);
+    const again = await traced(id);
+    expect([again.probed, again.decoded]).toEqual([[], []]);
+    expect(again.rows).toEqual(first.rows);
+
+    const onlyA = async (clip, still) => {
+      const next = await traced(id);
+      expect([next.probed, next.decoded]).toEqual([[clip], [clip, still].sort()]);
+      return next.rows.A;
+    };
+    await finish(id, { A: { clipStartSec: 1 } });
+    await onlyA('a.mp4', 'a.png');
+    await finish(id, { A: { clipStartSec: 1, framing: { fit: 'crop', x: 20, y: 50 } } });
+    await onlyA('a.mp4', 'a.png');
+    // Replaced on disk under the same name.
+    await copyFile(join(PATHS.images, 'blue.png'), join(PATHS.images, 'a.png'));
+    expect((await onlyA('a.mp4', 'a.png')).status).toBe('match');
+    await copyFile(join(PATHS.videos, 'turn.mp4'), join(PATHS.videos, 'a.mp4'));
+    expect((await onlyA('a.mp4', 'a.png')).status).toBe('different');
+    const swap = async (from, to) => {
+      const { activeDraftBody } = (await load(id)).work;
+      await request(app).put(`${api}/${id}/draft`).send({ body: activeDraftBody.replace(`[[TAKE ${from}]]`, `[[TAKE ${to}]]`) });
+    };
+    await swap('a.png', 'green.png');
+    await onlyA('a.mp4', 'green.png');
+    await swap('a.mp4', 'busy.mp4');
+    await onlyA('busy.mp4', 'green.png');
+  });
+
+  it('keeps and reviews again without a new comparison', async () => {
+    const id = await film([['A1', ...await ownMedia('keep')]]);
+    const row = (await check(id)).A1;
+    await finish(id, { A1: { keptStart: row.signature } });
+    const kept = await traced(id);
+    expect([kept.rows.A1.status, kept.probed, kept.decoded]).toEqual(['kept', [], []]);
+    await finish(id, { A1: {} });
+    const reviewed = await traced(id);
+    expect([reviewed.rows.A1, reviewed.probed, reviewed.decoded]).toEqual([row, [], []]);
   });
 
   it('keeps an intentionally different start until the comparison changes, and refuses a stale save', async () => {
