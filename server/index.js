@@ -662,6 +662,9 @@ if (!isSmokeBoot()) {
   // Reminders for scheduled human action steps (Brain threads); zero provider calls.
   import('./services/humanActionReminders.js').then(({ initHumanActionReminders }) => initHumanActionReminders())
     .catch((err) => console.error(`❌ Human action reminders could not start: ${err.message}`));
+  // Sends the approved message drafts the user gave a time; zero provider calls.
+  import('./services/messageScheduledSends.js').then(({ initMessageScheduledSends }) => initMessageScheduledSends())
+    .catch((err) => console.error(`❌ Scheduled message sends could not start: ${err.message}`));
   // The notification for captures that need a decision; zero provider calls.
   import('./services/brain/captureReviewAlert.js').then(({ initCaptureReviewAlert }) => initCaptureReviewAlert())
     .catch((err) => console.error(`❌ Capture review notification could not start: ${err.message}`));

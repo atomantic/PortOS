@@ -249,6 +249,42 @@ describe.skipIf(!rsyncAvailable)('file restore while PortOS starts', { timeout: 
     expect(existsSync(requestPath())).toBe(false);
   });
 
+  describe('with a scheduled message in the snapshot', () => {
+    const scheduled = { id: 'draft-1', status: 'approved', body: 'Example message', sendAt: '2099-01-01T00:00:00.000Z' };
+    const unscheduled = [{ id: 'draft-1', status: 'approved', body: 'Example message' }];
+    beforeEach(() => {
+      putSnapshot('messages/drafts.json', [scheduled]);
+      putManifest();
+    });
+
+    it.each([null, 'messages', 'messages/drafts.json'])('clears its time after a restore of %s', (subdirFilter) => {
+      stage({ subdirFilter });
+      const run = start();
+      expect(run.appStarted, run.stderr).toBe(true);
+      expect(readLive('messages/drafts.json')).toEqual(unscheduled);
+      expect(readResult()).toMatchObject({ outcome: 'completed' });
+      if (process.platform !== 'win32') expect(statSync(live('messages/drafts.json')).mode & 0o777).toBe(0o600);
+    });
+
+    it('clears its time after a copy that ended early', () => {
+      stage();
+      const run = start(fakeRsync(`rsync "$@" || exit $?\necho "rsync: No space left on device (28)" >&2; exit 11`));
+      expect(run.appStarted, run.stderr).toBe(true);
+      expect(readResult()).toMatchObject({ outcome: 'failed', partial: true });
+      expect(readLive('messages/drafts.json')).toEqual(unscheduled);
+    });
+
+    it('keeps the time of a live draft when the restore copies other files or none', () => {
+      put(live('messages/drafts.json'), [scheduled]);
+      stage({ subdirFilter: 'notes' });
+      expect(start().appStarted).toBe(true);
+      stage({ requestedAt: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString() });
+      expect(start().appStarted).toBe(true);
+      expect(readResult()).toMatchObject({ outcome: 'failed', partial: false });
+      expect(readLive('messages/drafts.json')).toEqual([scheduled]);
+    });
+  });
+
   it('gives up when the restore kills PortOS on every start', () => {
     stage();
     const env = fakeRsync('kill -9 $PPID');

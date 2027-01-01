@@ -17,6 +17,8 @@ const effects = vi.hoisted(() => ({
   approve: vi.fn(async (id) => ({ id, status: 'approved' })),
   update: vi.fn(async (id, changes) => ({ id, ...changes })),
   sendDraft: vi.fn(async () => ({ success: true })),
+  scheduleDraft: vi.fn(async (id, sendAt) => ({ id, status: 'approved', sendAt })),
+  cancelDraftSend: vi.fn(async (id) => ({ id, status: 'approved' })),
   resolveQueueItem: vi.fn(async () => ({ resolved: true })),
 }));
 vi.mock('../services/auth.js', async (importOriginal) => ({
@@ -27,9 +29,9 @@ vi.mock('../services/settings.js', () => ({
   settingsEvents: new EventEmitter(), getSettings: vi.fn(async () => ({})), updateSettingsWith: vi.fn(),
 }));
 vi.mock('../services/messageDrafts.js', async (importOriginal) => ({
-  ...await importOriginal(), approveDraft: effects.approve, updateDraft: effects.update,
+  ...await importOriginal(), approveDraft: effects.approve, updateDraft: effects.update, cancelDraftSend: effects.cancelDraftSend,
 }));
-vi.mock('../services/messageSender.js', () => ({ sendDraft: effects.sendDraft }));
+vi.mock('../services/messageSender.js', () => ({ sendDraft: effects.sendDraft, scheduleDraft: effects.scheduleDraft }));
 // Service graphs the mounted routers import; their handlers are not reached.
 vi.mock('../services/messageSync.js', () => ({}));
 vi.mock('../services/messageAccounts.js', () => ({}));
@@ -44,11 +46,13 @@ const DRAFT = '22222222-2222-4222-8222-222222222222';
 // One write per router: [method, path, body, effect, success status].
 const workflows = [
   ['put', `/api/messages/drafts/${DRAFT}`, { subject: 'Example draft' }, effects.update, 200],
+  ['delete', `/api/messages/drafts/${DRAFT}/schedule`, undefined, effects.cancelDraftSend, 200],
 ];
 const operatorOnly = [
   ['post', `/api/messages/drafts/${DRAFT}/approve`, {}, effects.approve, 200],
   ['put', `/api/messages/drafts/${DRAFT}`, { status: 'approved' }, effects.update, 200],
   ['post', `/api/messages/drafts/${DRAFT}/send`, {}, effects.sendDraft, 200],
+  ['put', `/api/messages/drafts/${DRAFT}/schedule`, { sendAt: '2027-03-14T12:00:00.000Z' }, effects.scheduleDraft, 200],
   ['post', '/api/review/queue/resolve', { id: `drafts:${DRAFT}` }, effects.resolveQueueItem, 200],
 ];
 
@@ -63,7 +67,7 @@ beforeEach(() => {
 });
 
 describe('Messages and Review routers behind the default-deny gate (#16114)', () => {
-  it('delegates draft edits while requiring the operator to approve or send', async () => {
+  it('delegates draft edits while requiring the operator to approve, send or choose a send time', async () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows, operatorOnly });
     expect(effects.approve).toHaveBeenLastCalledWith(DRAFT, expect.any(Function));
     expect(effects.resolveQueueItem).toHaveBeenLastCalledWith(`drafts:${DRAFT}`);

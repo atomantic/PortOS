@@ -20,6 +20,7 @@ const NOTIFICATION_CATALOG = {
   CREATIVE_COMMISSION: { key: 'creative_commission', label: 'Creative Commissions' },
   MUSIC_VIDEO_ATTENTION: { key: 'music_video_attention', label: 'Music Video Attention' },
   ACTION_DUE: { key: 'action_due', label: 'Scheduled Actions Due' },
+  SCHEDULED_SEND: { key: 'scheduled_send', label: 'Scheduled Message Problems' },
   SHARE_BLOCKED: { key: 'share_blocked', label: 'Blocked Shares' },
   YOUTUBE_COMMENT: { key: 'youtube_comment', label: 'YouTube Comments' },
   GITHUB_AUDIT: { key: 'github_audit', label: 'GitHub Audit Reports' },

@@ -181,6 +181,8 @@ migrations that the snapshot predates run in the same start.
   loses track of them. Let them finish first.
 - PortOS refuses the restore while a backup or a database restore runs, while
   another file restore waits or, for the message drafts, while a draft is being sent.
+- A restore that covers the message drafts clears their **Send later** times, so
+  a message that was sent after the backup is not sent again.
 - PortOS restarts itself only under PM2. Otherwise the Backup page asks you to
   restart it by hand and offers to cancel the restore. A request that waits for
   more than a day is not run.

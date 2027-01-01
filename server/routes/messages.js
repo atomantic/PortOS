@@ -8,6 +8,7 @@ import {
   updateDraftSchema,
   bridgeDraftAddressingSchema,
   approveDraftSchema,
+  scheduleDraftSchema,
   reconcileDraftSchema,
   generateDraftSchema,
   evaluateMessagesSchema,
@@ -389,6 +390,29 @@ router.post('/drafts/:id/send', asyncHandler(async (req, res) => {
     throw new ServerError(result.error, { status: result.status || 500, code: result.code });
   }
   res.json(result);
+}));
+
+router.put('/drafts/:id/schedule', asyncHandler(async (req, res) => {
+  if (!UUID_RE.test(req.params.id)) {
+    throw new ServerError('Invalid draft ID format', { status: 400 });
+  }
+  // Nobody watches a scheduled send, so the chosen time is the user's consent to it.
+  if (req.portosAuthContext?.sessionLabel != null) {
+    throw new ServerError('Only the operator can choose when a message is sent.', { status: 403, code: 'USER_APPROVAL_REQUIRED' });
+  }
+  const { sendAt } = validateRequest(scheduleDraftSchema, req.body);
+  const draft = await messageSender.scheduleDraft(req.params.id, sendAt);
+  emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
+  res.json(await presentUpdatedDraft(draft));
+}));
+
+router.delete('/drafts/:id/schedule', asyncHandler(async (req, res) => {
+  if (!UUID_RE.test(req.params.id)) {
+    throw new ServerError('Invalid draft ID format', { status: 400 });
+  }
+  const draft = await messageDrafts.cancelDraftSend(req.params.id);
+  emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
+  res.json(await presentUpdatedDraft(draft));
 }));
 
 router.delete('/drafts/:id', asyncHandler(async (req, res) => {
