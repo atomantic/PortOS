@@ -25,7 +25,7 @@ import {
   rowIdentityKeys,
   ROW_TOMBSTONES_KEY,
 } from '../../lib/meatspaceRowIdentity.js';
-import { isTombstoned, recordTombstone, supersedingTimestamp } from '../../lib/tombstones.js';
+import { createTombstoneIndex, recordTombstone, supersedingTimestamp } from '../../lib/tombstones.js';
 import { userLocalToday } from '../userTimezone.js';
 import {
   isMortalLoomEnabled,
@@ -650,8 +650,9 @@ export async function commitClinicalBloodImport(fhirData, mergeBloodTests) {
     if (!Array.isArray(data.tests)) throw new Error('Blood tests malformed');
     const existingDates = new Set(data.tests.map(row => row?.date));
     const snapshots = new Map(data.tests.filter(isPlainObject).map(row => [row, { ...row }]));
+    const tombstoneIndex = createTombstoneIndex(data[ROW_TOMBSTONES_KEY], 'id');
     const importable = fhirTests.filter(({ date }) => (
-      !isTombstoned(data[ROW_TOMBSTONES_KEY], clinicalBloodRowId(date), undefined, 'id')
+      !tombstoneIndex.isTombstoned(clinicalBloodRowId(date), undefined)
     ));
     const merged = mergeBloodTests(data, { tests: importable, referenceRanges: fhirRanges });
     const now = new Date().toISOString();

@@ -51,9 +51,9 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { generateDistrictTemplatePlacement } from '../../lib/eidoverse/eidoverseCreativeToolkit.js';
 import {
   clearTombstone,
+  createTombstoneIndex,
   normalizeTombstones,
   recordTombstone,
-  tombstoneTimestamp,
 } from '../../lib/tombstones.js';
 import { RESILIENCE_DISTURBANCES, runResilienceAssay } from './eidoverseResilienceAssay.js';
 import { foundationSandbox } from '../../lib/eidoverse/eidoverseFoundationSandbox.js';
@@ -146,13 +146,14 @@ export async function listEidoverseFoundations() {
  */
 export async function listPromotedFoundationCandidates() {
   const { foundations, tombstones } = await readLedger();
+  const tombstoneIndex = createTombstoneIndex(tombstones, TOMBSTONE_KEY_FIELD);
   const offerable = Object.values(foundations)
     .filter((entry) => entry?.layer === 'baseline' && !entry.inheritance && entry.candidate);
   const candidates = [];
   for (const entry of offerable) {
     // Backstop: promoting clears the tombstone, but a hand-edited ledger could carry both,
     // which receivers would resolve differently. The retraction wins.
-    if (tombstoneTimestamp(tombstones, entry.candidate.fingerprint, TOMBSTONE_KEY_FIELD) !== null) {
+    if (tombstoneIndex.timestamp(entry.candidate.fingerprint) !== null) {
       console.warn(`⚠️ Eidoverse foundation "${entry.id}" is promoted but its candidate is withdrawn — withholding it from the peer offering`);
       continue;
     }
@@ -520,11 +521,12 @@ export async function listWithdrawnFoundationTombstones() {
 export async function applyEidoverseFoundationTombstones(peerTombstones, { sourceInstanceId } = {}) {
   const incoming = normalizeTombstones(peerTombstones, TOMBSTONE_KEY_FIELD);
   if (incoming.length === 0 || !sourceInstanceId) return { removed: 0 };
+  const incomingIndex = createTombstoneIndex(incoming, TOMBSTONE_KEY_FIELD);
   return withLedgerLock(async () => {
     const { foundations, tombstones } = await readLedger();
     const doomed = Object.entries(foundations).filter(([, entry]) => entry?.inheritance
       && entry.inheritance.sourceInstanceId === sourceInstanceId
-      && tombstoneTimestamp(incoming, entry.inheritance.fingerprint, TOMBSTONE_KEY_FIELD) !== null);
+      && incomingIndex.timestamp(entry.inheritance.fingerprint) !== null);
     if (doomed.length === 0) return { removed: 0 };
     for (const [key, entry] of doomed) {
       delete foundations[key];

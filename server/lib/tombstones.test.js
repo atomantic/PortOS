@@ -3,6 +3,7 @@ import {
   DEFAULT_TOMBSTONE_LIMIT,
   normalizeTombstones,
   tombstoneTimestamp,
+  createTombstoneIndex,
   isTombstoned,
   recordTombstone,
   clearTombstone,
@@ -72,6 +73,107 @@ describe('tombstoneTimestamp / isTombstoned', () => {
     expect(isTombstoned(list, 'a.md', '2026-01-01T00:00:00.000Z', 'filename')).toBe(true);
     expect(isTombstoned(list, 'a.md', '2026-02-01T00:00:00.000Z', 'filename')).toBe(true); // tie loses
     expect(isTombstoned(list, 'a.md', '2026-03-01T00:00:00.000Z', 'filename')).toBe(false);
+  });
+});
+
+describe('createTombstoneIndex', () => {
+  it('returns an empty index for non-arrays and empty arrays', () => {
+    for (const input of [null, undefined, {}, 'nope', 42, []]) {
+      const index = createTombstoneIndex(input, 'filename');
+      expect(index.timestamp('a.md')).toBeNull();
+      expect(index.isTombstoned('a.md', undefined)).toBe(false);
+      expect(index.isTombstoned('a.md', '2026-01-01T00:00:00.000Z')).toBe(false);
+    }
+  });
+
+  it('ignores malformed entries, empty/non-string keys, and unparseable deletedAt stamps', () => {
+    const index = createTombstoneIndex([
+      null,
+      undefined,
+      'garbage',
+      123,
+      { filename: '', deletedAt: '2026-02-01T00:00:00.000Z' },
+      { filename: 99, deletedAt: '2026-02-01T00:00:00.000Z' },
+      tomb('bad.md', 'not-a-date'),
+      tomb('missing.md', undefined),
+      tomb('good.md', '2026-02-01T00:00:00.000Z'),
+    ], 'filename');
+    expect(index.timestamp('')).toBeNull();
+    expect(index.timestamp(99)).toBeNull();
+    expect(index.timestamp('bad.md')).toBeNull();
+    expect(index.timestamp('missing.md')).toBeNull();
+    expect(index.timestamp('good.md')).toBe('2026-02-01T00:00:00.000Z');
+    expect(index.isTombstoned('bad.md', undefined)).toBe(false);
+    expect(index.isTombstoned('good.md', undefined)).toBe(true);
+  });
+
+  it('collapses duplicate keys to the newest valid deletedAt and keeps the first on a tie', () => {
+    const index = createTombstoneIndex([
+      tomb('a.md', '2026-01-01T00:00:00.000Z'),
+      tomb('a.md', '2026-03-01T00:00:00.000Z'),
+      tomb('a.md', '2026-02-01T00:00:00.000Z'),
+      tomb('a.md', '2026-03-01T00:00:00Z'), // same epoch ms — first wins like compareNewerWins
+      tomb('a.md', 'garbage'),
+    ], 'filename');
+    expect(index.timestamp('a.md')).toBe('2026-03-01T00:00:00.000Z');
+    expect(index.isTombstoned('a.md', '2026-02-15T00:00:00.000Z')).toBe(true);
+    expect(index.isTombstoned('a.md', '2026-03-01T00:00:00.000Z')).toBe(true);
+    expect(index.isTombstoned('a.md', '2026-03-01T00:00:00.001Z')).toBe(false);
+  });
+
+  it('defaults keyField to "key" and matches tombstoneTimestamp/isTombstoned semantics', () => {
+    const list = [
+      { key: 'k1', deletedAt: '2026-02-01T00:00:00.000Z' },
+      { key: 'k2', deletedAt: '2026-04-01T00:00:00.000Z' },
+    ];
+    const index = createTombstoneIndex(list);
+    expect(index.timestamp('k1')).toBe('2026-02-01T00:00:00.000Z');
+    expect(index.timestamp('unknown')).toBeNull();
+    expect(index.isTombstoned('k1', undefined)).toBe(true);
+    expect(index.isTombstoned('k1', 'not-a-date')).toBe(true);
+    expect(index.isTombstoned('k1', '2026-01-01T00:00:00.000Z')).toBe(true);
+    expect(index.isTombstoned('k1', '2026-02-01T00:00:00.000Z')).toBe(true);
+    expect(index.isTombstoned('k1', '2026-02-02T00:00:00.000Z')).toBe(false);
+    expect(index.isTombstoned('unknown', undefined)).toBe(false);
+  });
+
+  it('matches linear isTombstoned and tombstoneTimestamp across 5,000 records and 400 tombstones', () => {
+    const baseMs = Date.UTC(2026, 0, 1);
+    const tombstones = Array.from({ length: 400 }, (_, i) => ({
+      id: `rec-${i * 10}`,
+      deletedAt: new Date(baseMs + i * 1000).toISOString(),
+    }));
+    // Add an older duplicate and an unparseable entry to exercise normalization parity.
+    tombstones.push({ id: 'rec-0', deletedAt: new Date(baseMs - 5000).toISOString() });
+    tombstones.push({ id: 'rec-20', deletedAt: 'invalid' });
+
+    const records = Array.from({ length: 5000 }, (_, i) => ({
+      id: `rec-${i}`,
+      createdAt: i % 5 === 0
+        ? undefined
+        : i % 3 === 0
+          ? new Date(baseMs + (Math.floor(i / 10)) * 1000).toISOString() // exact tie on matching tombstones
+          : i % 2 === 0
+            ? new Date(baseMs - 1000).toISOString() // older than delete
+            : new Date(baseMs + 1_000_000).toISOString(), // newer than delete
+    }));
+
+    const index = createTombstoneIndex(tombstones, 'id');
+    let linearSuppressed = 0;
+    let indexedSuppressed = 0;
+    for (const rec of records) {
+      const linearTs = tombstoneTimestamp(tombstones, rec.id, 'id');
+      const indexedTs = index.timestamp(rec.id);
+      expect(indexedTs).toBe(linearTs);
+
+      const linearHit = isTombstoned(tombstones, rec.id, rec.createdAt, 'id');
+      const indexedHit = index.isTombstoned(rec.id, rec.createdAt);
+      expect(indexedHit).toBe(linearHit);
+      if (linearHit) linearSuppressed++;
+      if (indexedHit) indexedSuppressed++;
+    }
+    expect(indexedSuppressed).toBe(linearSuppressed);
+    expect(indexedSuppressed).toBeGreaterThan(0);
   });
 });
 
