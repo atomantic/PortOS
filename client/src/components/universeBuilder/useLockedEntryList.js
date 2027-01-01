@@ -15,6 +15,53 @@ export function entryRequiresRemoveConfirm(entry) {
   return entry?.locked === true || getEntryRenderCount(entry) > 0;
 }
 
+function getEntryId(entry) {
+  if (typeof entry?.id === 'string') {
+    return entry.id.trim() ? entry.id : null;
+  }
+  if (typeof entry?.id === 'number' && Number.isFinite(entry.id)) {
+    return entry.id;
+  }
+  return null;
+}
+
+function createConfirmRemoveTarget(entry, resetKey) {
+  const id = getEntryId(entry);
+  if (id !== null) {
+    return { kind: 'id', id, resetKey };
+  }
+  return { kind: 'ref', entry, resetKey };
+}
+
+function resolveConfirmRemoveIdx(entries, target, resetKey) {
+  if (!target || !Array.isArray(entries) || !Object.is(target.resetKey, resetKey)) {
+    return null;
+  }
+
+  let matchIdx = null;
+  if (target.kind === 'id') {
+    for (let i = 0; i < entries.length; i += 1) {
+      if (getEntryId(entries[i]) === target.id) {
+        if (matchIdx !== null) return null;
+        matchIdx = i;
+      }
+    }
+    return matchIdx;
+  }
+
+  if (target.kind === 'ref') {
+    for (let i = 0; i < entries.length; i += 1) {
+      if (entries[i] === target.entry) {
+        if (matchIdx !== null) return null;
+        matchIdx = i;
+      }
+    }
+    return matchIdx;
+  }
+
+  return null;
+}
+
 /**
  * Shared locked-entry list CRUD and bulk-lock state for Universe Builder editors
  * (CompositeSheetsEditor and CategoryEditor).
@@ -43,17 +90,15 @@ export default function useLockedEntryList({
   const [editIdx, setEditIdx] = useState(null);
   const [editLabel, setEditLabel] = useState('');
   const [editPrompt, setEditPrompt] = useState('');
-  const [confirmRemoveIdx, setConfirmRemoveIdx] = useState(null);
+  const [confirmRemoveTarget, setConfirmRemoveTarget] = useState(null);
+
+  const confirmRemoveIdx = resolveConfirmRemoveIdx(entries, confirmRemoveTarget, resetKey);
 
   useEffect(() => {
-    setConfirmRemoveIdx(null);
-  }, [resetKey]);
-
-  useEffect(() => {
-    if (confirmRemoveIdx !== null && confirmRemoveIdx >= entries.length) {
-      setConfirmRemoveIdx(null);
+    if (confirmRemoveTarget !== null && confirmRemoveIdx === null) {
+      setConfirmRemoveTarget(null);
     }
-  }, [confirmRemoveIdx, entries.length]);
+  }, [confirmRemoveTarget, confirmRemoveIdx]);
 
   const addEntry = () => {
     const label = newLabel.trim();
@@ -88,24 +133,26 @@ export default function useLockedEntryList({
   const removeAt = (idx) => {
     if (idx < 0 || idx >= entries.length) return;
     if (entryRequiresRemoveConfirm(entries[idx])) {
-      setConfirmRemoveIdx(idx);
+      const target = createConfirmRemoveTarget(entries[idx], resetKey);
+      if (resolveConfirmRemoveIdx(entries, target, resetKey) === null) {
+        setConfirmRemoveTarget(null);
+        return;
+      }
+      setConfirmRemoveTarget(target);
       return;
     }
-    setConfirmRemoveIdx(null);
+    setConfirmRemoveTarget(null);
     onChange(entries.filter((_, i) => i !== idx));
   };
 
   const confirmRemove = () => {
-    if (confirmRemoveIdx === null || confirmRemoveIdx < 0 || confirmRemoveIdx >= entries.length) {
-      setConfirmRemoveIdx(null);
-      return;
-    }
-    const targetIdx = confirmRemoveIdx;
-    setConfirmRemoveIdx(null);
+    const targetIdx = resolveConfirmRemoveIdx(entries, confirmRemoveTarget, resetKey);
+    setConfirmRemoveTarget(null);
+    if (targetIdx === null) return;
     onChange(entries.filter((_, i) => i !== targetIdx));
   };
 
-  const cancelRemove = () => setConfirmRemoveIdx(null);
+  const cancelRemove = () => setConfirmRemoveTarget(null);
 
   // Entries default to locked at the sanitizer (locked-by-default contract),
   // so an unlock must persist as explicit `false` — not as an absent key —
@@ -121,7 +168,7 @@ export default function useLockedEntryList({
     onChange(entries.map((entry) => (entry?.locked === nextLocked ? entry : { ...entry, locked: nextLocked })));
 
   const startEdit = (idx, entry) => {
-    setConfirmRemoveIdx(null);
+    setConfirmRemoveTarget(null);
     setEditIdx(idx);
     setEditLabel(entry?.label || '');
     setEditPrompt(entry?.prompt || '');

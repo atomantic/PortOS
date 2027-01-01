@@ -61,7 +61,8 @@ export function CategoryEditor({
     promptLimit: VARIATION_PROMPT_LIMIT,
     resetKey: category,
   });
-  const [confirmRemoveCategory, setConfirmRemoveCategory] = useState(false);
+  const [confirmRemoveCategoryKey, setConfirmRemoveCategoryKey] = useState(null);
+  const confirmRemoveCategory = confirmRemoveCategoryKey !== null && confirmRemoveCategoryKey === category;
   const [genOpen, setGenOpen] = useState(false);
   const [genCustom, setGenCustom] = useState('');
   const [generating, setGenerating] = useState(false);
@@ -78,8 +79,10 @@ export function CategoryEditor({
   const removeCategoryBtnRef = useRef(null);
 
   useEffect(() => {
-    setConfirmRemoveCategory(false);
-  }, [category]);
+    if (confirmRemoveCategoryKey !== null && confirmRemoveCategoryKey !== category) {
+      setConfirmRemoveCategoryKey(null);
+    }
+  }, [category, confirmRemoveCategoryKey]);
 
   useDismissablePopover(genOpen, () => setGenOpen(false), { triggerRef: genTriggerRef, ref: genWrapRef });
   useDismissablePopover(pickerIdx !== null, () => setPickerIdx(null), { triggerRef: pickerTriggerRef, ref: pickerWrapRef });
@@ -256,7 +259,7 @@ export function CategoryEditor({
                 type="button"
                 onClick={() => {
                   cancelRemove();
-                  setConfirmRemoveCategory(true);
+                  setConfirmRemoveCategoryKey(category);
                 }}
                 className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 rounded ${
                   confirmRemoveCategory
@@ -284,10 +287,12 @@ export function CategoryEditor({
           description={categoryRemoveDescription}
           confirmText="Remove category"
           onConfirm={() => {
-            setConfirmRemoveCategory(false);
+            const confirmedCategory = confirmRemoveCategoryKey;
+            setConfirmRemoveCategoryKey(null);
+            if (confirmedCategory !== category) return;
             onRemove?.();
           }}
-          onCancel={() => setConfirmRemoveCategory(false)}
+          onCancel={() => setConfirmRemoveCategoryKey(null)}
         />
       )}
       {adding && (
@@ -325,12 +330,12 @@ export function CategoryEditor({
               saveEdit={saveEdit}
               cancelEdit={cancelEdit}
               startEdit={() => {
-                setConfirmRemoveCategory(false);
+                setConfirmRemoveCategoryKey(null);
                 startEdit(idx, v);
               }}
               toggleLock={() => toggleLockAt(idx)}
               remove={() => {
-                setConfirmRemoveCategory(false);
+                setConfirmRemoveCategoryKey(null);
                 removeAt(idx);
               }}
               confirmingRemove={confirmRemoveIdx === idx}

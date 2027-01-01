@@ -18,6 +18,7 @@ import {
 // (#2374). Pure presentational — `onChange(nextSheets)` owns persistence.
 export default function CompositeSheetsEditor({
   sheets, onChange, canRender = false, onRender = null,
+  resetKey = undefined,
   // Clicking a board's thumbnail opens the page-level MediaPreview lightbox,
   // same as variation / canon rows. Receives the visible filename.
   onPreview = null,
@@ -45,6 +46,7 @@ export default function CompositeSheetsEditor({
     entries: sheets,
     onChange,
     promptLimit: COMPOSITE_PROMPT_MAX,
+    resetKey,
     getNewFields: () => ({ kind: newKind }),
     onResetAdd: () => setNewKind('reference_sheet'),
     onStartEdit: (sheet) => setEditKind(sheet?.kind || 'reference_sheet'),
