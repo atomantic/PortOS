@@ -26,7 +26,18 @@ export const SCRIPT_CATALOG_DIRS = Object.freeze(['scripts', 'scripts/ops']);
 export const isCatalogScriptFile = (name) => /\.(?:js|mjs|sh|ps1)$/.test(name)
   && !/\.(?:test|testFixtures)\.(?:js|mjs|sh|ps1)$/.test(name);
 
+// Longest summary a catalog listing prints. Search still reads the whole header.
 export const SUMMARY_MAX = 200;
+
+/** A summary cut for printing: whole when it fits, else its first sentence, else cut at a word with "…". */
+export function displaySummary(summary) {
+  if (summary.length <= SUMMARY_MAX) return summary;
+  // A sentence ends before a capital or a code span, so "e.g. this" does not end one.
+  const sentence = summary.match(/^.+?[.!?](?=\s+[A-Z`])/)?.[0];
+  if (sentence && sentence.length <= SUMMARY_MAX) return sentence;
+  const space = summary.lastIndexOf(' ', SUMMARY_MAX - 1);
+  return `${summary.slice(0, space > 0 ? space : SUMMARY_MAX - 1)}…`;
+}
 
 // Lines that may precede the header without being it: shebangs, tool
 // directives and string directives.

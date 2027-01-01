@@ -23,7 +23,7 @@ enforce both halves.
 node scripts/lib-catalog.js <term> --dir client/src/lib
 ```
 
-Each module opens with a one-sentence summary comment (at most 200 characters) that the catalog
+Each module opens with a one-sentence summary comment that the catalog
 prints. The module summary tests in `client/src/lib/` and `client/src/lib/providers/` enforce it.
 
 

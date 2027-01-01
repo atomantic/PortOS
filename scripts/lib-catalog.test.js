@@ -88,7 +88,7 @@ describe('catalog over a directory', () => {
     }
   };
 
-  it('reports missing and over-length summaries but ignores tests and fixtures', () => withTree({
+  it('reports missing summaries, not long ones, and ignores tests and fixtures', () => withTree({
     'good.js': '// Fine.\nexport const good = 1;\n',
     'bare.js': 'export const bare = 1;\n',
     'long.js': `// ${'x'.repeat(SUMMARY_MAX + 1)}\nexport const long = 1;\n`,
@@ -98,10 +98,24 @@ describe('catalog over a directory', () => {
     'bare.fixture.jsx': 'export {};\n',
   }, (root) => {
     const problems = summaryProblems('server/lib', root);
-    expect(problems).toHaveLength(2);
-    expect(problems[0]).toMatch(/^server\/lib\/bare\.js: missing header/);
-    expect(problems[1]).toMatch(new RegExp(`^server/lib/long\\.js: summary is ${SUMMARY_MAX + 1} chars`));
+    expect(problems).toEqual(['server/lib/bare.js: missing header — open the file with a one-sentence summary comment']);
   }));
+
+  it('prints a long summary cut at a word, and still finds it by a word from the cut part', () => {
+    const long = `${'alpha '.repeat(48)}zebra ends.`;
+    expect(long.length).toBeGreaterThan(290);
+    withTree({ 'long.js': `// ${long}\nexport const long = 1;\n` }, (root) => {
+      const [entry] = searchCatalog(['zebra'], { dirs: ['server/lib'], root });
+      const printed = formatEntry(entry).split(' — ')[1];
+      expect(printed.length).toBeLessThanOrEqual(SUMMARY_MAX);
+      expect(printed).toMatch(/^(?:alpha )*alpha…$/);
+    });
+  });
+
+  it('prints the first sentence of a long summary when that fits', () => {
+    const summary = `Reads one thing, e.g. a file. ${'More detail follows here. '.repeat(10)}`;
+    expect(formatEntry({ path: 'a.js', summary, exports: [] })).toBe('a.js — Reads one thing, e.g. a file. — (no exports)');
+  });
 
   it('matches every term against path, exports and the whole header', () => withTree({
     'alpha.js': '/**\n * Alpha summary.\n *\n * Mentions retries deep in the rationale.\n */\nexport const runAlpha = 1;\n',
