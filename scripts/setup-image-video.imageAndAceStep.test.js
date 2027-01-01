@@ -151,6 +151,13 @@ describe('FLUX.2 install is hash-pinned on every platform', () => {
     expect(appleBranch).not.toContain('git+https');
   });
 
+  it('omits peft from every FLUX.2 lock: PortOS applies LoRAs itself', () => {
+    for (const name of ['mlx', 'cuda-linux', 'cuda-windows']) {
+      const text = readFileSync(join(REQUIREMENTS_DIR, `requirements-flux2-${name}.lock.txt`), 'utf8');
+      expect(text).not.toMatch(/^peft==/m);
+    }
+  });
+
   it('refuses a Python older than the 3.11 floor the lock was compiled for', () => {
     expect(appleBranch).toContain('sys.version_info[:2] >= (3, 11)');
   });
