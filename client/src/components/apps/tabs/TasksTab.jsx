@@ -124,11 +124,18 @@ export default function TasksTab({ appId }) {
 
       {failed && <ListLoadError what="agent history" error={error} onRetry={reload} retrying={reloading} />}
       {(!failed || agents.length > 0) && (<>
-      {/* Summary Stats */}
+      {/* Summary Stats. `available` is absent from older servers, so the scope line needs a number check. */}
+      {typeof summary.available === 'number' && (
+        <p className="text-xs text-port-text-muted">
+          {summary.available > summary.total
+            ? `These figures cover the latest ${summary.total} of ${summary.available} runs from the last 14 days`
+            : 'Runs from the last 14 days'}
+        </p>
+      )}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         <div className="bg-port-card border border-port-border rounded-lg p-3 text-center">
           <div className="text-2xl font-bold text-white">{summary.total || 0}</div>
-          <div className="text-xs text-gray-500">Total</div>
+          <div className="text-xs text-gray-500">Shown</div>
         </div>
         <div className="bg-port-card border border-port-border rounded-lg p-3 text-center">
           <div className="text-2xl font-bold text-port-accent">{summary.running || 0}</div>
