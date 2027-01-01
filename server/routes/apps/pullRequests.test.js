@@ -1071,6 +1071,51 @@ describe('app pull-request routes', () => {
     expect(response.body.pullRequests[1].mergeEligible).toBe(false);
   });
 
+  it('bounds author verdict concurrency to 4 across 50 distinct non-owner authors and marks scope interactive', async () => {
+    const fiftyPrs = [
+      ...Array.from({ length: 50 }, (_, index) => ({
+        ...PULL_REQUEST,
+        number: index + 1,
+        url: `https://github.com/acme/widget/pull/${index + 1}`,
+        author: `external-author-${index + 1}`,
+        isCrossRepository: index % 2 === 0,
+        forkHead: index % 2 === 0 ? FORK_HEAD : null,
+      })),
+      { ...PULL_REQUEST, number: 51, url: 'https://github.com/acme/widget/pull/51', author: 'bob' },
+    ];
+    listAppPullRequests.mockResolvedValue({ ...listResult(), pullRequests: fiftyPrs });
+
+    let inFlight = 0;
+    let peakInFlight = 0;
+    resolvePrReviewerTargetScope.mockResolvedValue({
+      ok: true,
+      repoSpec: 'acme/widget',
+      repoFullName: 'acme/widget',
+      defaultBranch: 'main',
+      selfLogin: 'bob',
+      actorTrust: {
+        isTrusted: async (login) => {
+          inFlight++;
+          peakInFlight = Math.max(peakInFlight, inFlight);
+          await new Promise((resolve) => setTimeout(resolve, 2));
+          inFlight--;
+          return login === 'bob';
+        },
+      },
+    });
+
+    const response = await request(app).get('/api/apps/app-001/pull-requests');
+
+    expect(response.status).toBe(200);
+    expect(response.body.pullRequests).toHaveLength(51);
+    expect(peakInFlight).toBeLessThanOrEqual(4);
+    expect(peakInFlight).toBe(4);
+    expect(resolvePrReviewerTargetScope).toHaveBeenCalledWith(APP, { interactive: true });
+    expect(response.body.pullRequests[0]).toMatchObject({ number: 1, reviewEligible: true, resolveEligible: false });
+    expect(response.body.pullRequests[1]).toMatchObject({ number: 2, reviewEligible: true, resolveEligible: true });
+    expect(response.body.pullRequests[50]).toMatchObject({ number: 51, reviewEligible: false, resolveEligible: true });
+  });
+
   it('returns 404 for an unknown app', async () => {
     appsService.getAppById.mockResolvedValue(null);
 

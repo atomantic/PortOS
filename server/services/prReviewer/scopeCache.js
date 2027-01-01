@@ -17,11 +17,14 @@ const scopeCache = createForgeListCache({ shouldCache: entry => entry?.scope?.ok
  * Single-flight, briefly remembered scope for `app`. The entry carries the repo path and account pin it was
  * resolved for, so editing either misses the cache instead of serving another repo's scope.
  */
-export async function resolvePrReviewerTargetScopeCached(app, { refresh = false } = {}) {
+export async function resolvePrReviewerTargetScopeCached(app, { refresh = false, interactive = false } = {}) {
   const signature = `${app?.repoPath ?? ''}\0${app?.forgeAccount ?? ''}`;
   const read = (forceRefresh) => scopeCache.get(
     app.id,
-    async () => ({ signature, scope: await resolvePrReviewerTargetScope(app) }),
+    async () => ({
+      signature,
+      scope: await resolvePrReviewerTargetScope(app, ...(interactive ? [{ interactive: true }] : [])),
+    }),
     { refresh: forceRefresh },
   );
   const entry = await read(refresh);

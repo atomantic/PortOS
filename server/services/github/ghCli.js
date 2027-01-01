@@ -133,16 +133,17 @@ export function ghCredentialCacheKey(host, env) {
   return `${host}#${token ? createHash('sha256').update(token).digest('hex') : 'keyring'}`;
 }
 
+const GH_API_FLAGS_WITH_VALUE = new Set(['--hostname', '-H', '--header', '-X', '--method', '-f', '-F', '--raw-field', '--field', '--input', '--cache', '--jq', '-q', '--template', '-t', '-p', '--preview']);
+
 function ghQuotaContext(args, env) {
   const repo = ghFlag(args, '--repo') || ghFlag(args, '-R');
   const host = (ghFlag(args, '--hostname') || repo?.match(/^(?:https?:\/\/)?([^/]+)\/[^/]+\/[^/]+(?:\/|$)/)?.[1]
     || env.GH_HOST || GITHUB_HOST).toLowerCase();
   const key = ghCredentialCacheKey(host, env);
-  const flagsWithValue = new Set(['--hostname', '-H', '--header', '-X', '--method', '-f', '-F', '--raw-field', '--field', '--input', '--cache', '--jq', '-q', '--template', '-t']);
   let path;
   if (args[0] === 'api') {
     for (let index = 1; index < args.length; index++) {
-      if (flagsWithValue.has(args[index])) index++;
+      if (GH_API_FLAGS_WITH_VALUE.has(args[index])) index++;
       else if (!args[index].startsWith('-')) { path = args[index].replace(/^\/+/, ''); break; }
     }
   }
@@ -204,6 +205,61 @@ function isGhRateLimitProbe(args) {
 
 const isGhListRead = ([kind, action]) => ['issue', 'pr'].includes(kind) && action === 'list';
 const isGhViewRead = ([kind, action]) => ['issue', 'pr'].includes(kind) && action === 'view';
+
+function parseGhApiMethodFlag(args, index) {
+  const arg = args[index];
+  if (arg === '--method' || arg === '-X') return { matched: true, method: args[index + 1], consumeNext: true };
+  if (arg.startsWith('--method=')) return { matched: true, method: arg.slice('--method='.length), consumeNext: false };
+  if (arg.startsWith('-X=')) return { matched: true, method: arg.slice('-X='.length), consumeNext: false };
+  if (arg.startsWith('-X') && arg.length > 2) return { matched: true, method: arg.slice(2), consumeNext: false };
+  return { matched: false, method: null, consumeNext: false };
+}
+
+function isGhApiFieldOrInputFlag(arg) {
+  return arg === '--field' || arg.startsWith('--field=')
+    || arg === '--raw-field' || arg.startsWith('--raw-field=')
+    || arg === '--input' || arg.startsWith('--input=')
+    || arg === '-f' || arg.startsWith('-f')
+    || arg === '-F' || arg.startsWith('-F');
+}
+
+function hasExplicitNonGetApiMethod(args) {
+  if (!Array.isArray(args) || args[0] !== 'api') return false;
+  for (let index = 1; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === '--') break;
+    const parsed = parseGhApiMethodFlag(args, index);
+    if (parsed.matched) {
+      if (typeof parsed.method !== 'string' || parsed.method.toUpperCase() !== 'GET') return true;
+      if (parsed.consumeNext) index++;
+    } else if (GH_API_FLAGS_WITH_VALUE.has(arg)) {
+      index++;
+    }
+  }
+  return false;
+}
+
+function isGhApiRead(args) {
+  if (!Array.isArray(args) || args[0] !== 'api' || isGhRateLimitProbe(args) || isLocalGhCommand(args)) return false;
+  let path = null;
+  for (let index = 1; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === '--') break;
+    const parsed = parseGhApiMethodFlag(args, index);
+    if (parsed.matched) {
+      if (typeof parsed.method !== 'string' || parsed.method.toUpperCase() !== 'GET') return false;
+      if (parsed.consumeNext) index++;
+    } else if (isGhApiFieldOrInputFlag(arg)) {
+      return false;
+    } else if (GH_API_FLAGS_WITH_VALUE.has(arg)) {
+      index++;
+    } else if (!arg.startsWith('-') && path === null) {
+      path = arg.replace(/^\/+/, '').split('?')[0];
+      if (path === 'rate_limit') return false;
+    }
+  }
+  return Boolean(path);
+}
 
 /** Shares the health probe's quota observation; this never spawns another gh call. */
 export function observeGhQuota(key, resources) {
@@ -346,14 +402,17 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
     return spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context, caller, maxOutputBytes });
   };
   const isGraphqlRead = isGhListRead(args) || isGhViewRead(args);
-  if ((!coalesceRead && !isGraphqlRead) || input != null || signal) return run();
+  const isApiRead = isGhApiRead(args);
+  const canCoalesce = coalesceRead && !isGhRateLimitProbe(args) && !isLocalGhCommand(args) && !hasExplicitNonGetApiMethod(args);
+  if ((!canCoalesce && !isGraphqlRead && !isApiRead) || input != null || signal) return run();
   const admit = () => ghReadBudget.run({
     ...context, interactive, budgetResource: isGraphqlRead ? 'graphql' : context.resource,
   }, run);
   // Keep single-flight coalescing off for backoffKey callers and uncoalesced
-  // view reads (e.g. post-write verification), while still gating them through
-  // shared read admission so secondary quota penalties bound their concurrency.
-  if (backoffKey !== null || (!coalesceRead && !isGhListRead(args))) return admit();
+  // view/api reads (e.g. post-write verification, actor trust lookups), while
+  // still gating them through shared read admission so secondary quota
+  // penalties bound their concurrency.
+  if (backoffKey !== null || (!canCoalesce && !isGhListRead(args))) return admit();
   // Identical lists share only a pending process, never a completed claim or UI snapshot.
   return ghSharedReads.run(JSON.stringify([
     context.key, baseEnv.GH_CONFIG_DIR, baseEnv.HOME, baseEnv.XDG_CONFIG_HOME, baseEnv.GH_REPO, baseEnv.PATH,

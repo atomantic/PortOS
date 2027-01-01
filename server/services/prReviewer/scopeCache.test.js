@@ -51,4 +51,10 @@ describe('resolvePrReviewerTargetScopeCached', () => {
 
     expect(resolvePrReviewerTargetScope).toHaveBeenCalledTimes(3);
   });
+
+  it('forwards interactive: true to resolvePrReviewerTargetScope when requested', async () => {
+    await resolvePrReviewerTargetScopeCached(APP, { interactive: true });
+
+    expect(resolvePrReviewerTargetScope).toHaveBeenCalledWith(APP, { interactive: true });
+  });
 });

@@ -706,6 +706,31 @@ describe('account-scoped review intake', () => {
     expect(execGhMock.mock.calls[0][2]).toEqual({ cwd: app.repoPath, env })
     expect(getSelfLoginMock).not.toHaveBeenCalled()
   })
+
+  it('forwards interactive: true to execGh and getSelfLogin when resolving an interactive target scope', async () => {
+    const { createGithubActorTrust } = await vi.importActual('./forgeActorTrust.js')
+    createActorTrustMock.mockImplementation(createGithubActorTrust)
+    const env = { GH_TOKEN: 'synthetic-interactive-token' }
+    resolveForgeExecOptionsMock.mockResolvedValue({ cwd: app.repoPath, env, customEnv: env })
+    getSelfLoginMock.mockResolvedValue('maintainer')
+    execGhMock.mockImplementation(async (args) => {
+      if (args[0] === 'repo') return 'main'
+      if (args[0] === 'api' && args.at(-1).includes('/collaborators/')) {
+        return JSON.stringify({ permission: 'read', user: { login: 'contributor-a' } })
+      }
+      throw new Error('unexpected synthetic forge request')
+    })
+
+    const scope = await resolvePrReviewerTargetScope(app, { interactive: true })
+
+    expect(scope.ok).toBe(true)
+    expect(await scope.actorTrust.isTrusted('contributor-a')).toBe(false)
+    expect(getSelfLoginMock).toHaveBeenCalledWith('github.com', { cwd: app.repoPath, env, interactive: true })
+    expect(execGhMock.mock.calls).toHaveLength(2)
+    for (const [, , options] of execGhMock.mock.calls) {
+      expect(options).toEqual({ cwd: app.repoPath, env, interactive: true })
+    }
+  })
 })
 
 describe('pr-reviewer fail-closed intake and scan caps', () => {

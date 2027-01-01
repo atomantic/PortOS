@@ -1,6 +1,6 @@
 /** In-memory async request admission with priority, bounded slots, and a provider-owned eligibility decision. */
 
-export function createRequestAdmissionQueue({ concurrency, inspect, now = Date.now, fairnessMs = 15_000 }) {
+export function createRequestAdmissionQueue({ concurrency, inspect, now = () => Date.now(), fairnessMs = 15_000 }) {
   const pending = [];
   const active = new Set();
   let timer;
