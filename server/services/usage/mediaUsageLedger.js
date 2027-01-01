@@ -1,7 +1,7 @@
 /**
  * Shared ledger writes for accepted media (Grok Imagine, Antigravity Image Gen).
  *
- * Counts go in usage.json and are priced at read time. A repair id written in
+ * Counts go in the usage ledger and are priced at read time. A repair id written in
  * the same save keeps the historical backfill from adding the job again.
  * Provider lookup prefers the configured CLI of the family so the row sits
  * with the token usage the interactive scan already attributes there, and
@@ -9,11 +9,12 @@
  */
 
 import { familyForProvider } from '../../lib/provider/providerFamilies.js';
+import { userLocalToday } from '../userTimezone.js';
 
-export function dayKey(iso) {
+/** The user's local day of `iso`, or today when it is missing or unreadable. */
+export function usageDayOf(iso) {
   const ms = Date.parse(iso || '');
-  const when = Number.isFinite(ms) ? new Date(ms) : new Date();
-  return when.toISOString().slice(0, 10);
+  return userLocalToday(Number.isFinite(ms) ? new Date(ms) : new Date());
 }
 
 async function writeRow(day, row, repairId) {
@@ -21,21 +22,23 @@ async function writeRow(day, row, repairId) {
   await addDatedUsage(day, row, { repairId, flush: true });
 }
 
+/** CLI, then TUI, then any enabled provider of the family, else `fallbackId`. */
+export function familyUsageProviderId(providers, family, fallbackId) {
+  const members = (providers || []).filter((provider) => (
+    provider && provider.enabled !== false && familyForProvider(provider) === family
+  ));
+  const preferred = members.find((provider) => provider.type === 'cli')
+    || members.find((provider) => provider.type === 'tui')
+    || members[0];
+  return preferred?.id || fallbackId;
+}
+
 /**
  * @param {{ family: string, fallbackProviderId: string, label: string, imageModel: string }} opts
  * @returns {{ providerIdFromList: Function, resolveProviderId: Function, record: Function, recordImageUsage: Function }}
  */
 export function createMediaUsageRecorder({ family, fallbackProviderId, label, imageModel }) {
-  /** CLI, then TUI, then any record of the family, else the fallback id. */
-  function providerIdFromList(providers) {
-    const members = (providers || []).filter((provider) => (
-      provider && provider.enabled !== false && familyForProvider(provider) === family
-    ));
-    const preferred = members.find((provider) => provider.type === 'cli')
-      || members.find((provider) => provider.type === 'tui')
-      || members[0];
-    return preferred?.id || fallbackProviderId;
-  }
+  const providerIdFromList = (providers) => familyUsageProviderId(providers, family, fallbackProviderId);
 
   async function resolveProviderId() {
     try {
@@ -55,7 +58,7 @@ export function createMediaUsageRecorder({ family, fallbackProviderId, label, im
     jobId, createdAt, inputImages = 0, providerId = null, repairId = null, model = null,
   } = {}) {
     if (!jobId) return;
-    await writeRow(dayKey(createdAt), {
+    await writeRow(await usageDayOf(createdAt), {
       providerId: providerId || await resolveProviderId(),
       model: model || imageModel,
       messages: 0,

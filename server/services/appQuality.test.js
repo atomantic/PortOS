@@ -629,7 +629,7 @@ describe('scheduled audit measurement workflow', () => {
     const active = { category: 'security', assessedAt: '2026-09-10T10:00:00Z', report: report({ category: 'security', score: 80 }) };
     const retired = { category: 'retired-audit', assessedAt: '2026-09-10T09:00:00Z', report: report({ category: 'retired-audit', score: 20 }) };
     const history = buildAppQualityHistory([active, retired], 1, now);
-    expect(history.additionalCategories).toEqual([{ id: 'retired-audit', label: 'Other / previous: retired-audit' }]);
+    expect(history.additionalCategories).toEqual([{ id: 'retired-audit', label: 'Retired audit' }]);
     expect(history.points[0]).toMatchObject({ score: 80, ratedCategories: 1, categories: { 'retired-audit': { score: 20 } } });
   });
 

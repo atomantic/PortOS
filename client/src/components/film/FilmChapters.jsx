@@ -1,9 +1,11 @@
 // Add named screenplay chapters and prepare or export chapter or full-film timeline cuts.
 import { useEffect, useId, useState } from 'react';
-import { Link, useNavigate } from '../../lib/router/index.js';
+import { Link } from '../../lib/router/index.js';
 import useMounted from '../../hooks/useMounted';
-import { createFilmChapterCut, exportFilmOtio, updateFilmCut } from '../../services/apiFilm.js';
-import { renderTimelineProject } from '../../services/apiImageVideo.js';
+import { createFilmChapterCut, renderFilm, exportFilmOtio, updateFilmCut } from '../../services/apiFilm.js';
+import { currentFilmCut } from '../../../../server/lib/film/filmCutStatus.js';
+import { useTimelineRenderJob } from '../../pages/useTimelineRenderJob.js';
+import { renderTimelineProject, keepTimelineRender } from '../../services/apiImageVideo.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import RenderDownloads from '../media/RenderDownloads.jsx';
 import toast from '../ui/Toast';
@@ -11,15 +13,16 @@ import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { removeFilmChapter, renameFilmChapter } from '../../lib/filmScript.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { filmChapterText } from '../../../../server/lib/primitives/filmChapterText.js';
-import { filmCutChanges, filmCutFrameDiffers, filmCutIsStale } from '../../lib/filmChecklist.js';
+import { filmCutChanges, filmCutFrameDiffers } from '../../lib/filmChecklist.js';
 import { formatFilmSize } from '../../lib/filmIngredients.js';
 import { frameSize } from '../../../../server/lib/film/filmFrame.js';
-import { formatDateTime, formatDurationSec, plural } from '../../lib/formatters.js';
+import { formatDateTime, formatDurationSec, formatPercent, plural } from '../../lib/formatters.js';
 import ExportReviewButton from '../exportReview/ExportReviewButton.jsx';
 import FfmpegSettingsLink from '../ui/FfmpegSettingsLink.jsx';
 
 // The server lists a cut's saved identity; the create response is the whole project, so reduce it to the same row.
 const cutRow = project => ({
+  managed: project.source?.managed, independent: project.source?.independent,
   projectId: project.id, name: project.name, chapterId: project.source?.chapterId ?? null,
   draftId: project.source?.draftId, contentHash: project.source?.contentHash,
   ...(project.source?.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),
@@ -40,7 +43,7 @@ function cutUpdateNotes(overlaysPastEnd, detached) {
   ].filter(Boolean).join('. ');
 }
 
-export default function FilmChapters({ workId, workTitle, body, plan, disabled, cutDisabled, auditioning, revision, frame = revision?.finishing?.frame, onEditFrame, cuts, updateCuts, cutsError, retryCuts, onChange, onJump, onHoldShots = null, summaryRef }) {
+export default function FilmChapters({ visible = true, workId, workTitle, body, plan, disabled, cutDisabled, auditioning, revision, frame = revision?.finishing?.frame, onEditFrame, cuts, updateCuts, cutsError, retryCuts, onChange, onJump, onHoldShots = null, summaryRef }) {
   const formId = useId();
   const mounted = useMounted();
   const targetSize = formatFilmSize(frameSize(frame));
@@ -48,15 +51,23 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
   const [cut, setCut] = useState({ pending: false });
   const [retry, setRetry] = useState(null);
   const [startingRender, setStartingRender] = useState(false);
-  const navigate = useNavigate();
+  const [started, setStarted] = useState(null);
+  const active = started?.workId === workId ? started : cuts?.find(item => item.activeRenderJobId);
+  const { renderJobId, handleCancel, canceling, renderProgress } = useTimelineRenderJob({
+    project: active, projectId: active?.projectId, hasSegments: true,
+    onSettled: () => { setStarted(null); retryCuts(); },
+  });
+  const busy = startingRender || !!renderJobId || cut.pending;
+
   const [showHistory, setShowHistory] = useState(false);
   // The server lists newest first. A later chapter or a cut from another version must not displace this full film.
   const full = cuts?.filter(item => !item.chapterId) ?? [];
   const current = revision?.contentHash && !cutsError
-    ? full.find(item => !filmCutIsStale(item, revision) && !filmCutFrameDiffers(item, frame))
+    ? currentFilmCut(full, { ...revision, finishing: { ...revision.finishing, frame } })
     : null;
+  const previousFull = full.find(item => item.managed) ?? full.find(item => !item.independent);
   const history = cutsError ? [] : cuts?.filter(item => item !== current) ?? [];
-  const cutBlocked = !!cutsError || !cuts || !revision?.contentHash || cutDisabled || cut.pending || startingRender || !!plan.issues.length;
+  const cutBlocked = !!cutsError || !cuts || !revision?.contentHash || cutDisabled || busy || !!plan.issues.length;
   const cutInput = chapter => ({
     target: chapter ? 'chapter' : 'film',
     ...(chapter ? { chapterId: chapter.id } : {}),
@@ -69,13 +80,20 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
     if (cutBlocked && !retrying) return;
     setCut({ pending: true });
     try {
-      const result = await createFilmChapterCut(workId, cutInput(chapter), { silent: true });
+      const result = render
+        ? await renderFilm(workId, cutInput(chapter), { silent: true })
+        : { project: await createFilmChapterCut(workId, cutInput(chapter), { silent: true }) };
       if (mounted.current) {
         setCut({ pending: false });
-        const row = cutRow(result);
-        updateCuts(previous => [row, ...(previous ?? []).filter(item => item.projectId !== row.projectId)]);
-        if (chapter) setShowHistory(true);
-        if (render) await renderCut(row);
+        const row = { ...cutRow(result.project), lastRender: result.lastRender, activeRenderJobId: result.jobId };
+        if (result.jobId) setStarted({ ...row, workId });
+        else if (render) toast.success('The MP4 is up to date');
+        updateCuts(previous => {
+          const prior = previous?.find(item => item.projectId === row.projectId);
+          const same = prior?.lastRender && prior.lastRender.historyId === row.lastRender?.historyId;
+          return [{ ...row, ...(same && { kept: prior.kept, review: prior.review }) }, ...(previous ?? []).filter(item => item.projectId !== row.projectId)];
+        });
+        if (chapter || !render) setShowHistory(true);
       }
     } catch (error) {
       if (mounted.current) setCut({ error: error.message || 'Could not prepare this cut.', shortShotIds: error.context?.shortShotIds, again: { action: 'prepare', chapter, render } });
@@ -105,14 +123,25 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
       if (mounted.current) setCut({ error: error.message || 'Could not update this cut.' });
     }
   }
-  // The Video Timeline shows the render's progress and its Cancel.
+  async function toggleKeep(item) {
+    const id = item.lastRender.historyId;
+    const result = await keepTimelineRender(item.projectId, id, !item.kept).catch(() => null);
+    if (result && mounted.current) updateCuts(rows => rows?.map(row => row.projectId === item.projectId
+      ? { ...row, ...(row.lastRender?.historyId === id && { kept: result.kept }), keptMasters: row.keptMasters?.filter(master => master.id !== id) }
+      : row));
+  }
+
   async function renderCut(item) {
-    if (startingRender) return;
+    if (busy) return;
+    if (item.managed && item === current) return prepareCut(null, { render: true });
     setStartingRender(true);
     setCut({});
     try {
-      await renderTimelineProject(item.projectId, {}, { silent: true }).catch(error => { if (error.code !== 'RENDER_IN_PROGRESS') throw error; });
-      if (mounted.current) navigate(`/media/timeline/${encodeURIComponent(item.projectId)}`);
+      const { jobId } = await renderTimelineProject(item.projectId, {}, { silent: true }).catch(error => {
+        if (error.code === 'RENDER_IN_PROGRESS' && error.context?.jobId) return error.context;
+        throw error;
+      });
+      if (mounted.current) setStarted({ ...item, workId, activeRenderJobId: jobId });
     } catch (error) {
       if (mounted.current) setCut({ error: error.message || 'Could not render this cut.' });
     } finally {
@@ -211,7 +240,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
     return (
       <li key={item.projectId} className="min-w-0 space-y-1 text-xs">
         <span className="block min-w-0 break-words">
-          <strong>{item.name}</strong> <span className="block text-port-text-muted">{item === current && !previous && 'Current cut · '}{formatDateTime(item.createdAt)}</span>
+          <strong>{item === current ? revision.label || item.name : item.name}</strong> <span className="block text-port-text-muted">{item === current && !previous && 'Current cut · '}{formatDateTime(item.lastRender?.at ?? item.updatedAt ?? item.createdAt)}</span>
           {stale && <span className="block text-port-text-muted">Earlier edit · {changes.join(', ')}</span>}
           {item !== current && <span className="block text-port-text-muted">Cut · {formatFilmSize(item.canvas)}</span>}
           {item.lastRender && (
@@ -221,16 +250,26 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
           )}
         </span>
         <span className="flex flex-wrap items-center gap-1">
-          {stale && <button type="button" className="port-studio-btn" disabled={cutBlocked} aria-label={`Update ${item.name}`} onClick={() => updateCut(item)}>Update cut</button>}
+          {stale && !item.managed && <button type="button" className="port-studio-btn" disabled={cutBlocked} aria-label={`Update ${item.name}`} onClick={() => updateCut(item)}>Update cut</button>}
           <Link className="port-studio-btn" aria-label={`Open ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open timeline</Link>
           {item.lastRender && <Link className="port-studio-btn" aria-label={`Open ${older ? 'older render' : 'render'} of ${item.name}`} title={older ? 'The edit changed since this was rendered.' : undefined} to={item.lastRender.historyId ? `/media/history?preview=${encodeURIComponent(`video:${item.lastRender.historyId}`)}` : `/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>{older ? 'Open older render' : 'Open render'}</Link>}
-          {(!item.lastRender || item.lastRender.olderCut) && (
-            <button type="button" className={item === current && !previous ? 'port-btn port-btn-primary text-xs' : 'port-studio-btn'} disabled={startingRender || cut.pending}
+          {!(item.managed && previous) && (!item.lastRender || item.lastRender.olderCut) && (
+            <button type="button" className={item === current && !previous ? 'port-btn port-btn-primary text-xs' : 'port-studio-btn'} disabled={!!busy || (item === current && (cutDisabled || auditioning))}
               aria-label={differentFrame ? `Render ${item.name} at previous size` : previous ? `Render previous cut of ${item.name}` : `Render ${item.name}`} onClick={() => renderCut(item)}>
               {differentFrame ? 'Render previous size' : previous ? 'Render previous cut' : 'Render MP4'}
             </button>
           )}
-          <RenderDownloads name={item.name} lastRender={item.lastRender} stale={previous} />
+          {item.lastRender?.historyId && <button type="button" className="port-studio-btn" disabled={!!busy} aria-pressed={!!item.kept}
+            onClick={() => toggleKeep(item)}>{item.kept ? 'Master kept' : 'Keep master'}</button>}
+          <RenderDownloads name={item.name} lastRender={item.lastRender} stale={previous || (item !== current && !item.chapterId && !item.independent)} />
+          {item === current && item.lastRender && !older && (
+            <button className="port-studio-btn" type="button" disabled={cutBlocked} onClick={() => prepareCut(null, { render: true })}
+              title="Reuse a verified MP4 or rebuild from the saved Film if needed">Check or rebuild MP4</button>
+          )}
+          {item.keptMasters?.map(master => <span key={master.id} className="basis-full flex flex-wrap gap-1 items-center">
+            <Link className="text-port-accent" to={`/media/history?preview=video%3A${encodeURIComponent(master.id)}`}>Kept · {formatDateTime(master.at)}</Link>
+            <button className="port-studio-btn" type="button" disabled={!!busy} onClick={() => toggleKeep({ ...item, kept: true, lastRender: { historyId: master.id } })}>Stop keeping</button>
+          </span>)}
           {item.lastRender?.historyId && <ExportReviewButton className="port-studio-btn" historyId={item.lastRender.historyId} title={item.name} badge={item.review ?? null} />}
         </span>
       </li>
@@ -250,12 +289,20 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
         ) : !cuts ? (
           <p role="status" className="text-xs">Checking saved cuts…</p>
         ) : current ? (
-          <ul>{cutItem(current)}</ul>
+          <>
+            {visible && current.lastRender?.filename && <video className="w-full max-h-72 rounded-lg bg-port-bg" controls playsInline preload="metadata"
+              aria-label={current.lastRender.olderCut ? 'Previous MP4' : 'Watch MP4'} src={`/data/videos/${encodeURIComponent(current.lastRender.filename)}`} />}
+            <ul>{cutItem(current)}</ul>
+          </>
         ) : (
           <div className="space-y-2">
-            {full.length > 0 && revision?.contentHash &&
-              <p className="text-xs text-port-text-muted">Changes since the last full cut · {filmCutChanges(full[0], revision).join(', ') || 'frame size'}</p>}
-            <p className="text-xs">Rendering creates a new timeline from the saved film. Existing cuts stay intact.</p>
+            {previousFull && revision?.contentHash &&
+              <p className="text-xs text-port-text-muted">Changes since the last full cut · {filmCutChanges(previousFull, revision).join(', ') || 'frame size'}</p>}
+            {previousFull?.lastRender?.filename && <div className="flex flex-wrap gap-1 items-center">
+              <span className="text-xs text-port-text-muted">Previous MP4</span>
+              <RenderDownloads name={previousFull.name} lastRender={previousFull.lastRender} stale />
+            </div>}
+            {previousFull && <p className="text-xs text-port-text-muted">Your last MP4 stays available until the new one is ready.</p>}
             <button type="button" className="port-btn port-btn-primary text-xs" disabled={cutBlocked || !plan.scenes.length || auditioning}
               onClick={() => prepareCut(null, { render: true })}>Render MP4</button>
           </div>
@@ -263,6 +310,11 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
         {cutDisabled && <p className="text-xs text-port-warning">Save the script, soundtrack and finishing before preparing a cut.</p>}
         {auditioning && <p role="status" className="text-xs text-port-warning">The cut uses the take marked In cut on each shot, not the one you are trying.</p>}
         {cut.pending && <p role="status" className="text-xs">Checking takes and soundtrack…</p>}
+        {renderJobId && <div className="space-y-1 text-xs">
+          <div role="status">Rendering {active?.name} · {formatPercent(renderProgress * 100, { decimals: 0 })}</div>
+          <progress aria-label="Rendering MP4" className="w-full" max={1} value={renderProgress} />
+          <button type="button" className="port-studio-btn" onClick={handleCancel} disabled={canceling}>{canceling ? 'Canceling…' : 'Cancel render'}</button>
+        </div>}
         {startingRender && <p role="status" className="text-xs">Starting MP4 render…</p>}
         {cut.error && <p role="alert" className="text-xs text-port-error">{cut.error}<FfmpegSettingsLink error={cut.error} /></p>}
         {cut.error && cut.shortShotIds?.length > 0 && onHoldShots && (
@@ -319,6 +371,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
                     <div className="flex flex-wrap gap-1">
                       <button type="button" className="port-studio-btn" onClick={() => onJump(first.sceneId)}>Go to</button>
                       <button type="button" className="port-studio-btn" onClick={() => downloadBlob(body.slice(chapter.sourceStart, chapter.sourceEnd), `${workTitle} - ${chapter.title}.fountain`, 'text/plain')}>Export script</button>
+                      {chapter.id && <button type="button" className="port-studio-btn" disabled={cutBlocked || auditioning} onClick={() => prepareCut(chapter, { render: true })}>Render chapter</button>}
                       <button type="button" className="port-studio-btn" disabled={cutBlocked} onClick={() => prepareCut(chapter)}>Prepare cut</button>
                       <button type="button" className="port-studio-btn" disabled={cutBlocked} onClick={() => exportTimeline(chapter)}>Export timeline (.otio)</button>
                     </div>

@@ -44,6 +44,28 @@ beforeEach(() => {
 });
 
 describe('Film audio sources (#25167)', () => {
+  it('directs a line independently from its script and hands its unbound take to Video Gen', async () => {
+    await load([score, scratch]);
+    const view = openScratch();
+    pick(view, 'voice');
+    fireEvent.change(view.getByLabelText('Performance'), { target: { value: 'auk' } });
+    expect(speakButton(view)).toBeDisabled();
+    fireEvent.change(view.getByLabelText('Voice direction'), { target: { value: 'Low alto' } });
+    fireEvent.change(view.getByLabelText('Acting direction'), { target: { value: 'Sound relieved' } });
+    fireEvent.click(view.getByRole('button', { name: 'Vary' }));
+    readFilmLine.mockResolvedValueOnce({ filename: 'test voice.wav', label: 'Read', durationSec: 2, origin: 'generated' });
+    fireEvent.click(speakButton(view));
+    const link = await view.findByRole('link', { name: 'Animate from voice' });
+    expect(readFilmLine).toHaveBeenCalledWith(expect.anything(), { text: 'My return.', engine: 'auk', seed: 43,
+      instructions: 'Low alto', direction: 'Sound relieved' }, { silent: true });
+    const params = new URL(link.href).searchParams;
+    expect(params.get('audioFilename')).toBe('test voice.wav');
+    expect(params.get('mode')).toBe('a2v');
+    expect(params.get('sourceImageFile')).toBe('pier.png');
+    expect(params.get('shotSec')).toBe('3.5');
+    expect(saveWritersRoomSoundtrack).not.toHaveBeenCalled();
+  });
+
   it('boosts a voiceover from its timeline row, compares edits before saving and keeps the original on the cue', async () => {
     await load([score, { ...scratch, gain: 1 }]);
     fireEvent.click(timeline().getByRole('button', { name: 'Adjust level for Scratch' }));

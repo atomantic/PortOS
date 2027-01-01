@@ -876,15 +876,6 @@ const PRODUCERS = [
     source: 'backup',
     label: 'Failed backups',
     drillTo: '/settings/backup',
-    // Acknowledging clears the recorded failure; the next failed run re-raises it.
-    actionLabel: 'Done',
-    async resolve() {
-      const { getState, saveState } = await import('./backup.js');
-      const state = await getState();
-      if (!backupNeedsAttention(state)) return null;
-      await saveState({ status: state.lastSnapshotId ? 'ok' : 'never', error: null });
-      return { acknowledged: true };
-    },
     async gather(limit = REVIEW_QUEUE_SOURCE_READ_LIMIT) {
       // Disabling backups makes a past failure moot.
       if (resolveBackupConfig((await getSettings())?.backup).enabled === false) return [];

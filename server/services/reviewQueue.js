@@ -266,6 +266,17 @@ function compareQueueItems(a, b, now = Date.now()) {
   return String(a.id || '').localeCompare(String(b.id || ''));
 }
 
+// History holds finished work, so the waiting-oriented order above would fall
+// through to the id for almost every row. Show the newest entry first instead,
+// rows without a readable timestamp last, and break ties by id so pages stay stable.
+function compareHistoryItems(a, b) {
+  const timeA = validDateMs(a.timestamp);
+  const timeB = validDateMs(b.timestamp);
+  if (timeA !== null && timeB !== null && timeA !== timeB) return timeB - timeA;
+  if ((timeA === null) !== (timeB === null)) return timeA === null ? 1 : -1;
+  return String(a.id || '').localeCompare(String(b.id || ''));
+}
+
 function deduplicateItems(items) {
   const byId = new Map();
   for (const item of items) {
@@ -306,7 +317,9 @@ async function gatherFullQueue(query = {}, { applyTriageState = true, now = new 
     });
     items = applyQueueTriage(items, triageEntries, clock, { includeSnoozed: view === 'snoozed' });
   }
-  items.sort((a, b) => compareQueueItems(a, b, clock.getTime()));
+  items.sort(view === 'history'
+    ? compareHistoryItems
+    : (a, b) => compareQueueItems(a, b, clock.getTime()));
   const shownCounts = sourceShownCounts(items);
   const sources = {};
   const totalsBySource = {};

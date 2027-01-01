@@ -220,6 +220,7 @@ export async function parkPerpetual(taskType, appId = null, { reason = null, act
         nextAction: drained ? null : 'Resolve the listed holds or dispatch limit, then run branch reconciliation again.',
       };
     }
+    delete record.branchReconcileBatches;
     if (branchAttempts === null) delete record.branchReconcileAttempts;
     else if (branchAttempts !== undefined) record.branchReconcileAttempts = branchAttempts;
     if (branchAttempts !== undefined) delete record.branchReconcileSettledTip;
@@ -387,6 +388,7 @@ export async function getPerpetualDrainState(taskType, appId = null) {
   return {
     signature: record?.lastActionableSignature ?? null,
     dispatchCount: record?.perpetualDispatchCount || 0,
+    ...(record?.branchReconcileBatches && { sweepBatches: record.branchReconcileBatches }),
     ...(record?.branchReconcileAttempts && { branchAttempts: record.branchReconcileAttempts }),
     ...(record?.branchReconcileSettledTip && { settledTip: record.branchReconcileSettledTip })
   };
@@ -399,11 +401,12 @@ export async function getPerpetualDrainState(taskType, appId = null) {
  * a single read-modify-write, so the three facts can never land apart.
  * @returns {Promise<number>} the new consecutive-dispatch count
  */
-export async function recordPerpetualDispatch(taskType, appId = null, signature, { branchAttempts } = {}) {
+export async function recordPerpetualDispatch(taskType, appId = null, signature, { branchAttempts, sweepBatches } = {}) {
   return updateSchedule(async (schedule) => {
     const record = ensureExecutionRecord(schedule, taskType, appId);
     for (const field of PARK_FIELDS) delete record[field];
     delete record.branchReconcileSettledTip;
+    if (sweepBatches) record.branchReconcileBatches = sweepBatches;
     if (branchAttempts !== undefined) record.branchReconcileAttempts = branchAttempts;
     // Mirrors parkPerpetual's signature handling, including the churn detector's
     // `signatureRepeatCount`. A dispatch only happens when the set CHANGED (an
@@ -446,13 +449,13 @@ export async function recordPerpetualDispatch(taskType, appId = null, signature,
  *
  * Returns true when it cleared anything.
  */
-export async function resetPerpetualForManualRun(taskType, appId = null) {
+export async function resetPerpetualForManualRun(taskType, appId = null, freshSweep = false) {
   return updateSchedule(async (schedule) => {
     const record = resolveExecutionRecord(schedule, taskType, appId);
     if (!record) return { result: false, changed: false };
     let changed = false;
-    const sweep = record.branchReconcileSettledTip ? ['branchReconcileSettledTip', 'branchReconcileAttempts'] : [];
-    for (const field of [...PARK_FIELDS, ...sweep, 'lastActionableSignature', 'signatureRepeatCount', 'perpetualDispatchCount']) {
+    const sweep = freshSweep || record.branchReconcileSettledTip ? ['branchReconcileSettledTip', 'branchReconcileAttempts'] : [];
+    for (const field of [...PARK_FIELDS, ...sweep, 'branchReconcileBatches', 'lastActionableSignature', 'signatureRepeatCount', 'perpetualDispatchCount']) {
       if (record[field] !== undefined) { delete record[field]; changed = true; }
     }
     return { result: changed, changed };
@@ -485,7 +488,7 @@ export async function applyOnDemandRunResets(request, appId = null) {
   if (!isUserOriginRequest(request)) return false;
   // A user-initiated "Run" must re-check live state, never honor a stale park or
   // convergence verdict.
-  await resetPerpetualForManualRun(request.taskType, appId);
+  await resetPerpetualForManualRun(request.taskType, appId, request.manualReconcile === true);
   // It also unparks a failure-parked type (#2616): a human explicitly re-running is
   // an "I've addressed it" signal. A refill carries no such signal from anybody —
   // gating this too keeps a drain that fails every run from clearing its own

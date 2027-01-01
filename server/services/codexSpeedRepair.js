@@ -4,7 +4,7 @@
  * repair covers pre-coverage days, estimates, and raw-ledger readers.
  *
  * The plan never rewrites base token counts. Owed speed is the subset inside
- * the token high-water, dated on the UTC day of each snapshot, minus speed
+ * the token high-water, filed on the usage day of each snapshot, minus speed
  * the boundary already accounts. A reconcile bills the growth past the
  * previous mark and then advances that mark, so the speed it stored is the
  * tail of what the next repair covers. The credit comes off the latest days;
@@ -12,30 +12,22 @@
  * mark never stored. A session with no high-water is skipped: its base was
  * never billed, and a premium alone would invent a charge. A first full bill
  * records one session id; each repaired day records its own, so the two paths
- * cannot both add the same premium.
+ * cannot both add the same premium. Repair ids stay on UTC days whatever the
+ * configured timezone, so a later timezone change cannot repair a day twice.
  */
 
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { mergeCodexBoundary, SPEED_LEDGER_FIELDS } from '../lib/usageFields.js';
-import { familyForProvider } from '../lib/provider/providerFamilies.js';
+import { todayInTimezone } from '../lib/timezone.js';
 import { parseCodexRollout } from '../lib/provider/providerTranscriptUsage.js';
 import { codexSpeedRepairId, indexLegacyCodexKeys, readCodexAccountingSources, resolveCodexBoundary } from './codexUsageSources.js';
+import { getUserTimezone } from './userTimezone.js';
 import { addDatedUsageBatch, backupUsageRepairLedger, loadUsage } from './usage/usage.js';
+import { familyUsageProviderId } from './usage/mediaUsageLedger.js';
 
 const INDEXING_PASSES = 20;
-
-/** CLI, then TUI, then any Codex family record, else the id `codex`. */
-function codexUsageProviderIdFromList(providers) {
-  const codex = (providers || []).filter((provider) => (
-    provider && provider.enabled !== false && familyForProvider(provider) === 'codex'
-  ));
-  const preferred = codex.find((provider) => provider.type === 'cli')
-    || codex.find((provider) => provider.type === 'tui')
-    || codex[0];
-  return preferred?.id || 'codex';
-}
 
 function highWaterMap(reconciledRuns) {
   const merged = new Map();
@@ -61,13 +53,13 @@ function owedSpeed(covered) {
   return any ? owed : null;
 }
 
-function coveredDays(parsed) {
+function coveredDays(parsed, usageDayOf) {
   const dated = (parsed.coveredSpeedDays || [])
     .filter((slice) => typeof slice?.day === 'string' && owedSpeed(slice));
   if (dated.length) return dated;
   const ms = Date.parse(parsed.frontierTs || '');
   if (!Number.isFinite(ms) || !owedSpeed(parsed.coveredSpeed)) return [];
-  return [{ day: new Date(ms).toISOString().slice(0, 10), ...parsed.coveredSpeed }];
+  return [{ day: new Date(ms).toISOString().slice(0, 10), usageDay: usageDayOf(ms), ...parsed.coveredSpeed }];
 }
 
 /** Boundary speed is a suffix of the covered premium. Leave the unpaid prefix. */
@@ -88,7 +80,7 @@ function unpaidCoveredDays(slices, billed) {
 }
 
 /**
- * @param {{ home?: string, repairIds?: string[], reconciledRuns?: object, providerId?: string }} input
+ * @param {{ home?: string, repairIds?: string[], reconciledRuns?: object, providerId?: string, timezone: string }} input
  * @returns {Promise<{ additions: object[], notes: string[] }>}
  */
 async function planCodexSpeedRepair({
@@ -96,7 +88,9 @@ async function planCodexSpeedRepair({
   repairIds = [],
   reconciledRuns = {},
   providerId = 'codex',
-} = {}) {
+  timezone,
+}) {
+  const usageDayOf = (ms) => todayInTimezone(timezone, new Date(ms));
   const known = new Set(repairIds.filter((id) => typeof id === 'string' && id));
   const highWater = highWaterMap(reconciledRuns);
   let inventory = null;
@@ -105,6 +99,7 @@ async function planCodexSpeedRepair({
     if (!inventory?.coverage?.issues?.indexing_pending) break;
   }
   const additions = [];
+  const added = new Set();
   const notes = [];
   const legacyIndex = indexLegacyCodexKeys(highWater);
   if (inventory?.coverage?.issues?.indexing_pending) {
@@ -127,16 +122,19 @@ async function planCodexSpeedRepair({
     } catch {
       continue;
     }
-    const parsed = parseCodexRollout(records, { billedBaseline: billed, includeCoveredSpeed: true });
-    for (const slice of unpaidCoveredDays(coveredDays(parsed), billed)) {
-      const repairId = codexSpeedRepairId(session.id, slice.day);
-      if (known.has(repairId)) continue;
+    const parsed = parseCodexRollout(records, { billedBaseline: billed, includeCoveredSpeed: true, usageDayOf });
+    for (const slice of unpaidCoveredDays(coveredDays(parsed, usageDayOf), billed)) {
+      const dayId = codexSpeedRepairId(session.id, slice.day);
+      if (known.has(dayId)) continue;
       const owed = owedSpeed(slice);
       if (!owed) continue;
-      known.add(repairId);
+      // A UTC day can span two usage days. The first part takes the day's own id,
+      // which marks the whole UTC day repaired in every timezone.
+      const repairId = added.has(dayId) ? `${dayId}:${slice.usageDay}` : dayId;
+      added.add(repairId);
       additions.push({
         repairId,
-        day: slice.day,
+        day: slice.usageDay,
         record: {
           providerId,
           model: parsed.model || null,
@@ -151,7 +149,7 @@ async function planCodexSpeedRepair({
 }
 
 function summarizeCodexSpeedRepair(additions = []) {
-  const sessions = new Set(additions.map((item) => String(item.repairId || '').replace(/:\d{4}-\d{2}-\d{2}$/, '')));
+  const sessions = new Set(additions.map((item) => String(item.repairId || '').replace(/(?::\d{4}-\d{2}-\d{2})+$/, '')));
   sessions.delete('');
   return { added: additions.length, sessions: sessions.size };
 }
@@ -174,7 +172,8 @@ export async function applyCodexSpeedRepair({
     home,
     repairIds: usage.grokRepairIds || [],
     reconciledRuns: usage.reconciledRuns || {},
-    providerId: providerId || codexUsageProviderIdFromList(providers || []),
+    providerId: providerId || familyUsageProviderId(providers, 'codex', 'codex'),
+    timezone: await getUserTimezone(),
   });
   const note = plan.notes[0] || null;
   if (plan.additions.length === 0) {

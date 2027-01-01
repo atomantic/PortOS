@@ -128,6 +128,18 @@ describe('completed branch archival boundary', () => {
     expect(beforeMutation).toHaveBeenCalledTimes(2);
     expect(execGitMock.mock.calls.some(([args]) => args[0] === 'worktree' && args[1] === 'prune')).toBe(false);
   });
+  it('strict non-force retirement never prunes or recursively removes after Git refuses', async () => {
+    execGitMock.mockImplementation(async args => {
+      if (args[0] === 'worktree' && args[1] === 'list') return { stdout: `worktree /checkout\nHEAD ${head}\nbranch refs/heads/done\n\n`, exitCode: 0 };
+      if (args[0] === 'worktree' && args[1] === 'remove') throw new Error('interrupted');
+      return { stdout: '', exitCode: 0 };
+    });
+    expect(await forceRemoveWorktreeDir('/repo', '/checkout', { force: false, allowFallback: false, verifyRemoval: async () => null }))
+      .toMatchObject({ removed: false, reason: 'worktree-removal-refused' });
+    expect(execGitMock.mock.calls.some(([args]) => args[0] === 'worktree' && args[1] === 'prune')).toBe(false);
+    expect(execGitMock.mock.calls.find(([args]) => args[0] === 'worktree' && args[1] === 'remove')[0]).not.toContain('--force');
+    expect(rm).not.toHaveBeenCalled();
+  });
   it('reports a caller gate that keeps the checkout on stdout, since that cleanup is retryable by design', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

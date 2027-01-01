@@ -60,15 +60,18 @@ export const createTurnTtsSpeaker = ({ signal, state, emit, tlog }) => {
     const i = ++ttsIdx;
     const t0 = Date.now();
     tlog(`tts.start #${i} chars=${sentence.length}`);
-    const { wav, latencyMs } = await synthesizeAgentSpeech(sentence, { signal: ttsSignal });
+    let sent = false;
+    const onAudio = (wav, latencyMs) => {
+      if (ttsSignal.aborted) return;
+      if (!sent && state?.recentTts) rememberTtsSentence(state.recentTts, sentence);
+      emit('voice:tts:audio', { sentence: sent ? '' : sentence, wav, latencyMs });
+      sent = true;
+    };
+    const { wav, latencyMs } = await synthesizeAgentSpeech(sentence, { signal: ttsSignal, onAudio });
     if (ttsSignal.aborted) return;
     ttsTimings.push(latencyMs);
     tlog(`tts.done  #${i} ${latencyMs}ms synth+queue=${Date.now() - t0}ms`);
-    // Track what we just said so the next inbound transcript can be checked
-    // for echo. Done before emit so an immediately-arriving STT result on
-    // the next event-loop tick already sees this sentence in the buffer.
-    if (state?.recentTts) rememberTtsSentence(state.recentTts, sentence);
-    emit('voice:tts:audio', { sentence, wav, latencyMs });
+    if (!sent) onAudio(wav, latencyMs);
   };
 
   const queueSynthesis = createFileWriteQueue();

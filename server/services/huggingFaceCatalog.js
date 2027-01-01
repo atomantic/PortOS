@@ -332,7 +332,8 @@ export async function enrichCatalogWithVariants(catalog, { backend, systemMemory
   if (!isBackend(backend) || !Array.isArray(catalog)) return catalog
   const usableBytes = usableMemoryBytes(systemMemoryBytes)
   const work = Promise.allSettled(catalog.map(async (entry) => {
-    if (entry.installable === false) return
+    // A managed runtime's model has one pinned build, not this backend's choice of quants.
+    if (entry.installable === false || entry.managedRuntime) return
     const repo = catalogRepoForBackend(backend, entry.id)
     if (!repo) {
       // Bare Ollama registry name (no HF repo) — discover quants from the Ollama

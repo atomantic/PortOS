@@ -20,6 +20,8 @@ const maintenance = vi.hoisted(() => ({ listMaintenanceRuns: vi.fn(), startMaint
 vi.mock('../services/maintenanceRun.js', () => maintenance);
 const recovery = vi.hoisted(() => ({ retireInventoriedCheckout: vi.fn() }));
 vi.mock('../services/heldCheckoutRecovery.js', () => recovery);
+const archivePrunable = vi.hoisted(() => vi.fn());
+vi.mock('../services/prunableCheckoutRecovery.js', () => ({ archiveInventoriedPrunableCheckout: archivePrunable }));
 const refreshInventory = vi.hoisted(() => vi.fn());
 vi.mock('../services/branchReconcileRefresh.js', () => ({ refreshBranchReconcileInventory: refreshInventory }));
 
@@ -145,6 +147,23 @@ describe('CoS Schedule Routes', () => {
     recovery.retireInventoriedCheckout.mockClear();
     expect((await request(app).post('/api/cos/schedule/branch-reconcile/checkouts/retire').send({ appId: 'app-1', ...tuple, head: 'nope' })).status).toBe(400);
     expect(recovery.retireInventoriedCheckout).not.toHaveBeenCalled();
+  });
+
+  it('routes a scoped explicit broken-checkout archive, never the ordinary retirement handler', async () => {
+    const tuple = { path: '/synthetic/broken', head: 'a'.repeat(40), branch: null, locked: false, lockReason: null, directoryPresent: true };
+    archivePrunable.mockReset().mockResolvedValue({ ok: true, branchDeleted: false, archiveDir: '/synthetic/archive' });
+    const response = await request(app).post('/api/cos/schedule/branch-reconcile/checkouts/archive-prunable').send({ appId: 'app-1', ...tuple });
+    expect(response.status).toBe(200);
+    expect(archivePrunable).toHaveBeenCalledWith({ appId: 'app-1', release: tuple });
+    archivePrunable.mockClear();
+    expect((await request(app).post('/api/cos/schedule/branch-reconcile/checkouts/archive-prunable').send({ appId: 'app-1', ...tuple, head: 'bad' })).status).toBe(400);
+    expect((await request(app).post('/api/cos/schedule/branch-reconcile/checkouts/archive-prunable').send({ appId: 'app-1', ...tuple, directoryPresent: 'false' })).status).toBe(400);
+    expect(archivePrunable).not.toHaveBeenCalled();
+    archivePrunable.mockResolvedValue({ ok: false, reason: 'prunable-recovery-incomplete', archiveDir: '/synthetic/archive' });
+    app.use(errorMiddleware);
+    const refused = await request(app).post('/api/cos/schedule/branch-reconcile/checkouts/archive-prunable').send({ appId: 'app-1', ...tuple });
+    expect(refused.status).toBe(409);
+    expect(refused.body.context).toEqual({ reason: 'prunable-recovery-incomplete', archiveDir: '/synthetic/archive' });
   });
 
   it('routes the explicit back-up-and-retire action to the superseded path and relays its refusal reason', async () => {
@@ -642,6 +661,15 @@ describe('CoS Schedule Routes', () => {
   });
 
   describe('POST /api/cos/schedule/trigger', () => {
+    it('limits the external checkout handoff to explicit app reconciliation requests', async () => {
+      taskSchedule.triggerOnDemandTask.mockResolvedValue({ id: 'req-1' });
+      for (const [taskType, manualReconcile] of [['branch-reconcile', true], ['branch-reconcile', undefined], ['review', true]]) {
+        const response = await request(app).post('/api/cos/schedule/trigger').send({ taskType, appId: 'example', manualReconcile });
+        expect(response.status).toBe(200);
+        expect(taskSchedule.triggerOnDemandTask.mock.lastCall[2].manualReconcile).toBe(taskType === 'branch-reconcile' ? manualReconcile : undefined);
+      }
+    });
+
     it('should trigger an on-demand task', async () => {
       taskSchedule.triggerOnDemandTask.mockResolvedValue({ id: 'req-1' });
 

@@ -210,6 +210,7 @@ describe('translateExtensionLibraryError', () => {
     expect(err).not.toBe(original);
     expect(err).toMatchObject({ status: 503, code: 'DB_EXTENSION_UNAVAILABLE', library: 'vector', cause: original });
     expect(err.message).toContain('"vector"');
+    expect(err.message).toContain('Check & repair under Homebrew in Settings → Software');
     expect(err.message).toContain('npm run setup:db');
   });
 

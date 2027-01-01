@@ -9,11 +9,14 @@ const mocks = vi.hoisted(() => ({
   emitLog: vi.fn(),
   recordDecision: vi.fn(async () => {}),
   apps: [], requests: [], activity: {}, cards: {}, persisted: [], executions: [], perpetualDispatches: [],
-  noWork: false, budget: { exceeded: null, budget: {}, usage: {} }, preflightInputs: [], hookInputs: [], userTasks: [],
+  noWork: false, budget: { exceeded: null, budget: {}, usage: {} }, preflightInputs: [], hookInputs: [], userTasks: [], heldTaskIds: new Set(),
 }));
 
 // Measurement only, covered by cosPublicActionSignal.test.js. Doubled so this suite never reads the machine's engine state.
 vi.mock('./cosPublicActionSignal.js', () => ({ observePublicActionSignal: vi.fn() }));
+vi.mock('../checkoutOwnership.js', () => ({
+  checkoutOwnerHoldReason: async (task) => (mocks.heldTaskIds.has(task.id) ? 'operator session' : null),
+}));
 vi.mock('./cosEvents.js', async original => {
   const { cosEvents, ...real } = await original();
   const emit = cosEvents.emit.bind(cosEvents);
@@ -182,6 +185,7 @@ beforeEach(() => {
   mocks.requestsAfterPriority0 = false;
   mocks.requestReads = 0;
   mocks.userTasks = [];
+  mocks.heldTaskIds = new Set();
   mocks.activity = {};
   mocks.cards = {};
   mocks.persisted = [];
@@ -251,6 +255,14 @@ describe('dequeueNextTask idle admission public boundary', () => {
     expect(mocks.hookInputs[0].ignoreTaskId).toBe('completed-task');
     await run();
     expect(readyTasks()).toHaveLength(1);
+  });
+
+  it('is not blocked by a user task held for an operator session', async () => {
+    mocks.userTasks = [{ id: 'held-checkout', status: 'pending' }];
+    mocks.heldTaskIds = new Set(['held-checkout']);
+    await run();
+    expect(readyTasks()).toHaveLength(1);
+    expect(readyTasks()[0].metadata).toMatchObject({ app: 'example-app', analysisType: 'code-quality' });
   });
 
   it('keeps the no-work cooldown without binding an active review marker', async () => {

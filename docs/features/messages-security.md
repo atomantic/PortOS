@@ -59,6 +59,19 @@ Requests are stored in `data/messages/unsubscribes.json` on this machine, are in
 
 **Archive all from this list** and **Move all to Trash** ask for confirmation with the exact count, then act on those messages only. Mail that arrives while the question is open stays. Messages that Gmail did not confirm as moved stay in the list and are reported. Trash can be restored in Gmail, and PortOS never deletes this mail permanently. The count covers the synced inbox, not older mail that PortOS has not cached.
 
+## Send later
+
+An approved draft in **Comms → Drafts** offers **Send later** beside **Send**, for accounts that can send. Choosing a time is your consent to that one send, so an agent session cannot choose it. It can still cancel one.
+
+- The draft shows its time in your browser's local time, with **Change**, **Cancel** and **Send now**.
+- Editing the recipients, subject or body, withdrawing approval, approving again and deleting the draft all cancel the time.
+- At the chosen time PortOS runs the same checks as **Send**. The draft loses its time in the same write that starts the send, so a restart, a second timer or **Send now** cannot send it twice.
+- If PortOS was off or asleep, it sends up to 30 minutes late. After that it does not send. The draft stays approved without a time. For the first minute after a start, due messages wait for the accounts to connect.
+- A missed, refused or failed send is never tried again by itself. You get a **Scheduled Message Problems** notification that links to Drafts and contains no message text or address. If PortOS cannot tell whether the message left, the draft shows **Delivery unknown** until you record the outcome.
+- Restoring drafts from a backup clears every send time, because the message may have been sent since the backup.
+
+For API clients, `PUT /api/messages/drafts/:id/schedule` takes `{ "sendAt": "<ISO 8601 time with a zone>" }` and `DELETE` on the same path cancels it.
+
 ## Disappearing messages
 
 PortOS keeps no copy of a message its sender set to disappear, in Messages or the Timeline:

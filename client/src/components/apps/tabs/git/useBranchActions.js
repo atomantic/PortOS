@@ -16,9 +16,8 @@ import { branchDeleteOutcome } from './branchDeleteOutcome.js';
 // Per-row branch actions for the Local and Remote Branches panels: in-flight
 // markers (the branch name being acted on), the open inline confirm, and the
 // merged-branch cleanup the two panels share (one confirm open at a time,
-// tagged 'local' | 'remote'). Owned by GitTab rather than the panels because a
-// reload swaps the panels for a spinner, and an open confirm or an in-flight
-// guard must survive that.
+// tagged 'local' | 'remote'). Owned by GitTab rather than the panels because
+// the header's Rebase & push reads `busy` too.
 export default function useBranchActions({ appId, appName, repoPath, setBranches, setRemoteBranches, loadGitInfo }) {
   const [reconciling, setReconciling] = useState(false);
   const [checkingOut, setCheckingOut] = useState(null);
@@ -43,7 +42,7 @@ export default function useBranchActions({ appId, appName, repoPath, setBranches
     });
     setReconciling(false);
     if (result) {
-      toast.success(`Branch reconcile queued for ${appName} — check Chief of Staff → Agents`);
+      toast.success(`Branch reconcile queued for ${appName} — check Chief of Staff → Tasks`);
       await forceCosEvaluate({ silent: true, hostControlOptional: true }).catch(() => null);
     }
   };

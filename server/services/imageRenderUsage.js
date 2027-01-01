@@ -146,7 +146,8 @@ const withAggregateLock = (directory, work) => {
   if (!locks.has(directory)) locks.set(directory, createMutex());
   return locks.get(directory)(work);
 };
-const dayOf = receipt => receipt.occurredAt.slice(0, 10);
+const utcDayOf = occurredAt => occurredAt.slice(0, 10);
+const dayOf = receipt => utcDayOf(receipt.occurredAt);
 const compactRow = receipt => ({ id: receipt.id, renderKey: receipt.renderKey, occurredAt: receipt.occurredAt,
   identitySource: receipt.identitySource, driverTokens: receipt.driverTokens ?? null });
 const rowOrder = (a, b) => b.occurredAt.localeCompare(a.occurredAt) || a.id.localeCompare(b.id);
@@ -290,7 +291,8 @@ export async function recordCodexRender(meta) {
   return recordRenderReceipt(receipt);
 }
 
-export function summarizeRenderReceipts(receipts, { from = null, to = null } = {}) {
+/** `dayOf(iso)` is the calendar `from` and `to` use: the Usage report passes the configured timezone's. */
+export function summarizeRenderReceipts(receipts, { from = null, to = null, dayOf: usageDayOf = utcDayOf } = {}) {
   // Receipts can be mirrored between instances. Their output IDs are stable;
   // keep one output and preserve the largest reported footer for that output.
   const unique = new Map();
@@ -304,8 +306,8 @@ export function summarizeRenderReceipts(receipts, { from = null, to = null } = {
     if (tokens > previousTokens) unique.set(receipt.id, { ...previous, driverTokens: receipt.driverTokens });
   }
   const inRange = (day) => (!from || day >= from) && (!to || day <= to);
-  const savedOutputs = [...unique.values()].filter((receipt) => inRange(receipt.occurredAt.slice(0, 10))).length;
-  // Filter sessions by their first observed output so a session spanning UTC
+  const savedOutputs = [...unique.values()].filter((receipt) => inRange(usageDayOf(receipt.occurredAt))).length;
+  // Filter sessions by their first observed output so a session spanning
   // midnight is not counted twice in adjacent reporting windows.
   const sessions = new Map();
   for (const receipt of unique.values()) {
@@ -319,7 +321,7 @@ export function summarizeRenderReceipts(receipts, { from = null, to = null } = {
   }
   let renderSessions = 0, jobIdentitySessions = 0, driverSessionsMeasured = 0, driverReportedTotal = 0;
   for (const session of sessions.values()) {
-    const day = session.occurredAt.slice(0, 10);
+    const day = usageDayOf(session.occurredAt);
     if (!inRange(day)) continue;
     renderSessions++;
     if (session.fallback) jobIdentitySessions++;

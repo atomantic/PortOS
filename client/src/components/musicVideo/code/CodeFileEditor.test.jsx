@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { setCodeDraft } from './codeDrafts.js';
 
 vi.mock('../../../services/apiMusicVideo.js', async (importOriginal) => ({
@@ -42,7 +42,8 @@ describe('CodeFileEditor', () => {
   it('jumps to a requested targetLine automatically once loaded', async () => {
     render(<CodeFileEditor projectId="mv-example" file={FILE} targetLine={{ line: 3, seq: 1 }} />);
     const editor = await screen.findByRole('textbox', { name: FILE.path });
-    expect(editor.selectionStart).toBe(25);
+    // The jump runs in an effect after the textbox mounts, so `findByRole` can return before it.
+    await waitFor(() => expect(editor.selectionStart).toBe(25));
     expect(editor.selectionEnd).toBe(40);
   });
 

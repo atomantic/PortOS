@@ -16,7 +16,7 @@ import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLines
 import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
 import { filmCreditsShotSchema } from '../../lib/film/filmCreditsValidation.js';
-import { filmChapterCutSchema, filmCutUpdateSchema } from '../../lib/film/filmChapterValidation.js';
+import { filmChapterCutSchema, filmCopyQuerySchema, filmCutUpdateSchema } from '../../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../../lib/film/filmPrevizValidation.js';
 import { takeRepairCheckSchema, takeRepairCompareSchema, takeRepairPinWriteSchema } from '../../lib/film/takeRepair/takeRepairPinValidation.js';
 import { compareTakeRepairPin, readTakeRepairPins, recordTakeRepairCheck, writeTakeRepairPin } from '../../services/musicVideo/shots/takeRepairPins.js';
@@ -62,11 +62,18 @@ router.put('/works/:id/film/credits-shot', asyncHandler(async (req, res) => {
   res.json(await saveFilmCreditsShot(req.params.id, input, signal));
 }));
 
-router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {
+router.post('/works/:id/film-render', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const input = validateRequest(filmChapterCutSchema, req.body);
+  const { renderFilm } = await import('../../services/writersRoom/filmOutput.js');
+  res.json(await renderFilm(req.params.id, input));
+}));
+
+router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {
+  const { independent } = validateRequest(filmCopyQuerySchema, req.query);
+  const input = validateRequest(filmChapterCutSchema, req.body);
   const { createFilmChapterCut } = await import('../../services/writersRoom/filmChapterCut.js');
-  res.status(201).json(await createFilmChapterCut(req.params.id, input));
+  res.status(201).json(await createFilmChapterCut(req.params.id, input, { independent: independent === 'true' }));
 }));
 
 // Editable timeline for another editor: the same plan and refusals as the cut above, streamed as a zip.
@@ -384,7 +391,7 @@ router.post('/works/:id/film/voice-read', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const input = validateRequest(filmVoiceReadSchema, req.body ?? {});
   const { readFilmLine } = await import('../../services/writersRoom/film/voiceRead.js');
-  res.status(201).json(await readFilmLine(input));
+  res.status(201).json(await readFilmLine(input, abortSignalFromResponse(res)));
 }));
 
 // A direct ElevenLabs account. Listing spends nothing; a read is one paid request per click and binds nothing.

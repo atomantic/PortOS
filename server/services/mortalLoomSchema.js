@@ -32,12 +32,12 @@ const profile = object({
   })),
 });
 
-const nativeCheckIn = object({
+export const nativeCheckIn = object({
   ...entry, progressPct: nullable(number), note: nullable(string), alignmentRating: nullable(integer),
   blockers: nullable(strings), commitments: nullable(strings), promptAnswered: nullable(string),
 });
-const nativeMilestone = object({ id: uuid, title: string, completed: z.boolean(), completedDate: nullable(string) });
-const nativeGoal = object({
+export const nativeMilestone = object({ id: uuid, title: string, completed: z.boolean(), completedDate: nullable(string) });
+export const nativeGoal = object({
   id: uuid, title: string, createdDate: string, notes: nullable(string), targetDate: nullable(string),
   completedDate: nullable(string), parentId: nullable(uuid), checkInIntervalDays: nullable(integer),
   status: nullable(z.enum(NATIVE_GOAL_STATUSES)), horizon: nullable(z.enum(NATIVE_HORIZONS)),

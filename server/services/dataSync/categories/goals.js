@@ -5,18 +5,22 @@ import { isDeepStrictEqual } from 'node:util';
 import { readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { canonicalStringify } from '../../../lib/objects.js';
 import { parseTsMs } from '../../../lib/lwwTimestamp.js';
-import { askSourceId } from '../../../lib/askConversationIds.js';
+import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
 import { mergeTombstones } from '../../../lib/tombstones.js';
 import { GOAL_TOMBSTONES_KEY, reconcileGoalTombstones } from '../../identity/goalTombstones.js';
-import { editGoals } from '../../identity/store.js';
+import { mergeGoal } from '../../identity/goalEntries.js';
+import { adoptGoalIds } from '../../identity/goalIds.js';
+import { mergePeerGoals } from '../../identity/store.js';
+import { forgetDeletedGoals } from '../../identity/goalDeletion.js';
 import { mergeArraysByKey } from '../mergeByKey.js';
-import { computeChecksum } from '../snapshotHelpers.js';
 
 export const GOALS_FILE = join(PATHS.digitalTwin, 'goals.json');
 
 export async function getGoalsSnapshot() {
   const data = await readJSONFile(GOALS_FILE, { goals: [] }, { strict: true });
-  return { data, checksum: computeChecksum(data) };
+  // Each machine keeps its own goal order, so the checksum reads the goals by id.
+  const goals = Array.isArray(data.goals) ? data.goals.toSorted((a, b) => (a?.id < b?.id ? -1 : 1)) : data.goals;
+  return { data, checksum: canonicalSnapshotChecksum({ ...data, goals }) };
 }
 
 const GOALS_METADATA_FIELDS = ['birthDate', 'lifeExpectancy', 'timeHorizons'];
@@ -46,18 +50,18 @@ function goalsDocumentClockMs(doc) {
 // identity/goalTombstones.js for the restoration rule and resurrection horizon.
 export async function applyGoalsRemote(remoteData) {
   let removedIds = [];
-  const result = await editGoals(local => {
+  const result = await mergePeerGoals(local => {
     const localGoals = local.goals || [];
+    const remote = adoptGoalIds(local, remoteData);
     const { merged: tombstones } = mergeTombstones(
       local[GOAL_TOMBSTONES_KEY],
-      remoteData[GOAL_TOMBSTONES_KEY],
+      remote.tombstones,
       { keyField: 'id' },
     );
     // A tombstoned remote copy is filtered BEFORE the union so it neither counts
     // as a change nor as proof the remote document is fresher.
-    const remoteGoals = reconcileGoalTombstones(remoteData.goals || [], tombstones).goals;
-    // Merge goals array by ID with LWW on updatedAt
-    const { merged: unionGoals } = mergeArraysByKey(localGoals, remoteGoals, 'id', 'updatedAt');
+    const remoteGoals = reconcileGoalTombstones(remote.goals, tombstones).goals;
+    const { merged: unionGoals } = mergeArraysByKey(localGoals, remoteGoals, 'id', 'updatedAt', mergeGoal);
     const { goals: mergedGoals, tombstones: liveTombstones } = reconcileGoalTombstones(unionGoals, tombstones);
     const goalsChanged = canonicalStringify(mergedGoals) !== canonicalStringify(localGoals);
     const tombstonesChanged = canonicalStringify(liveTombstones) !== canonicalStringify(local[GOAL_TOMBSTONES_KEY] ?? []);
@@ -78,6 +82,11 @@ export async function applyGoalsRemote(remoteData) {
       // next edit, and leaving ours would let the same snapshot win again.
       if (parseTsMs(remoteData.updatedAt) !== null) winning.updatedAt = remoteData.updatedAt;
     }
+    // A birth date cannot be cleared on purpose, so a missing one never had a value:
+    // the known date stands on both machines, whichever document is newer.
+    const [newer, older] = remoteWins ? [remoteData, local] : [local, remoteData];
+    const birthDate = newer.birthDate || older.birthDate;
+    if (birthDate) winning.birthDate = birthDate;
     const metaChanged = Object.entries(winning).some(([field, value]) => !isDeepStrictEqual(value, local[field]));
 
     if (goalsChanged || tombstonesChanged || metaChanged) {
@@ -87,16 +96,11 @@ export async function applyGoalsRemote(remoteData) {
       // A legacy document stays free of the field until something is tombstoned.
       if (liveTombstones.length > 0) local[GOAL_TOMBSTONES_KEY] = liveTombstones;
       else delete local[GOAL_TOMBSTONES_KEY];
-      console.log(`🔄 Goals sync: merged ${mergedGoals.length} goals`);
       return { applied: true, count: mergedGoals.length };
     }
     return { applied: false, count: 0 };
-  }, { localOnly: true });
-  if (removedIds.length > 0) {
-    const { forgetGoalCopies } = await import('../../goalCopies.js');
-    await forgetGoalCopies(removedIds);
-    const { eraseSourceIds } = await import('../../askConversations.js');
-    await eraseSourceIds(removedIds.map((id) => askSourceId('goal', id)));
-  }
+  });
+  if (result.applied) console.log(`🔄 Goals sync: merged ${result.count} goals`);
+  await forgetDeletedGoals(removedIds);
   return result;
 }

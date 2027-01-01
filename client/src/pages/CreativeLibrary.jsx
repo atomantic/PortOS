@@ -313,12 +313,11 @@ export default function CreativeLibrary({ libraryId }) {
           <form onSubmit={handleCreate} className="p-3 bg-port-card border border-port-border rounded-lg flex flex-col gap-3">
             <div className="max-w-sm">
               <FormField
-                id="library-new-universe"
                 label="Owning universe & style"
                 labelClassName="block text-xs uppercase tracking-wider text-gray-500 mb-1"
                 error={ownerLoadError ? 'Could not load universes. Close and reopen to retry.' : undefined}
               >
-                <select value={form.universeId} required onChange={(event) => setForm((previous) => ({ ...previous, universeId: event.target.value }))}
+                <select id="library-new-universe" value={form.universeId} required onChange={(event) => setForm((previous) => ({ ...previous, universeId: event.target.value }))}
                   className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm">
                   <option value="">Choose a universe…</option>
                   {(ownerChoices || []).map((universe) => <option key={universe.id} value={universe.id}>{universe.name}</option>)}

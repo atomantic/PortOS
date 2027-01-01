@@ -77,9 +77,12 @@ router.get('/:id/agents', loadApp, asyncHandler(async (req, res) => {
   // bounded task description. This response can carry up to 500 records, and the
   // App page's table renders the description as a two-line clamped link label —
   // it never reuses the text, so nothing here needs hydration.
+  // `total` counts only the rows returned. `available` is every run in the window
+  // (live plus archived ids, each once) so the UI can say how much was cut off.
+  const available = new Set([...appRunning.map(a => a.id), ...matches.map(({ id }) => id)]).size;
   res.json({
     agents: toAgentListItems(combined),
-    summary: { total: combined.length, running, succeeded, failed }
+    summary: { total: combined.length, available, running, succeeded, failed }
   });
 }));
 

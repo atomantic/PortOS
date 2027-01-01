@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Download, Images, Upload, X } from '../icons';
 import MediaImage from '../MediaImage';
+import { queuedTaskPath } from '../cos/crossLinks.js';
 import Drawer from '../Drawer';
 import ProviderModelSelector from '../ProviderModelSelector';
 import FilmStylePicker from '../codeAnimation/FilmStylePicker';
@@ -132,8 +133,8 @@ function LaunchVideoForm({ appId, open, onClose, queued, onQueued }) {
     }, { silent: true }).then(onQueued).finally(() => { submitting.current = false; });
   });
 
-  return <Drawer open={open} onClose={onClose} title="Make launch video" size="md" closeOnEsc={queued} closeOnBackdrop={queued}>
-    {queued ? <div className="space-y-3"><p>Launch video queued. Closing this drawer leaves the run active.</p><Link className="text-port-accent" to="/cos/agents">Open Chief of Staff → Agents to follow or cancel the run</Link></div>
+  return <Drawer open={open} onClose={onClose} title="Make launch video" size="md" closeOnEsc={Boolean(queued)} closeOnBackdrop={Boolean(queued)}>
+    {queued ? <div className="space-y-3"><p>Launch video queued. Closing this drawer leaves the run active.</p><Link className="text-port-accent" to={queuedTaskPath(queued.taskId)}>Follow or cancel the run in Chief of Staff → Tasks</Link></div>
       : <form className="space-y-4" onSubmit={event => { event.preventDefault(); submit(); }}>
     <section className="space-y-2">
       <div className="text-xs uppercase tracking-wide text-gray-500">Agent</div>
@@ -254,7 +255,7 @@ function LaunchVideoForm({ appId, open, onClose, queued, onQueued }) {
         })}
       </ul>}
     </fieldset>}
-    <p className="text-sm text-port-text-muted">These options are submitted together. Follow and cancel the run in Chief of Staff → Agents.</p>
+    <p className="text-sm text-port-text-muted">These options are submitted together. Follow and cancel the run in Chief of Staff → Tasks.</p>
     <button type="submit" className={buttonClass} disabled={running || referenceUploading || !formats.length || isTextOverLimit(direction, DIRECTION_LIMIT) || duration === '' || (music && !generateMusic && !musicTrack)}>{running ? 'Queuing…' : 'Queue launch video'}</button>
   </form>}
   </Drawer>;
@@ -274,7 +275,7 @@ function ReviseLaunchVideo({ appId, videoId, feedback, onFeedback }) {
   return <form className="space-y-2 rounded border border-port-border p-3" onSubmit={event => { event.preventDefault(); revise(); }}>
     <h3 className="font-medium">Revise this version</h3>
     <p className="text-sm text-port-text-muted">Give feedback on the selected video. The agent edits a copy and saves a new version, preserving this take.</p>
-    {taskId ? <p role="status">Revision queued. <Link className="text-port-accent" to="/cos/agents">Follow the revision in Chief of Staff → Agents</Link></p> : <>
+    {taskId ? <p role="status">Revision queued. <Link className="text-port-accent" to={queuedTaskPath(taskId)}>Follow the revision in Chief of Staff → Tasks</Link></p> : <>
       <label htmlFor="launch-feedback">Feedback</label>
       <LimitedTextarea id="launch-feedback" className={inputClass} required limit={FEEDBACK_LIMIT} value={feedback} disabled={running} onChange={event => onFeedback(event.target.value)} placeholder="For example: slow down the closing scene and make the headline larger." />
       <ProviderModelSelector {...picker.selectorProps} />
@@ -298,7 +299,7 @@ function PublishLaunchVideo({ appId, videoId }) {
   return <div className="space-y-2 rounded border border-port-border p-3">
     <h3 className="font-medium">Publish to README</h3>
     <p className="text-sm text-port-text-muted">Publish an MP4 with sound or a silent looping GIF. MP4 requires a GitHub repository: it uploads the encoded video (up to 10 MiB) to this repository’s GitHub user-attachments for an inline README player alongside a committed download file; republishing replaces the link without deleting older uploaded files. GIF commits only a repo-local file and avoids the GitHub upload, though publication still opens and merges a PR on a supported forge. The agent replaces any existing launch-video embed near the top of README.md, opens a PR and merges after review and checks pass. Committed files inherit the repository’s visibility; nothing is uploaded to YouTube, releases, or another video host.</p>
-    {taskId ? <p role="status">README publication queued. <Link className="text-port-accent" to="/cos/agents">Follow the render and PR in Chief of Staff → Agents</Link></p> : <>
+    {taskId ? <p role="status">README publication queued. <Link className="text-port-accent" to={queuedTaskPath(taskId)}>Follow the render and PR in Chief of Staff → Tasks</Link></p> : <>
       <ProviderModelSelector {...picker.selectorProps} />
       <label htmlFor="launch-publish-format">README media format</label>
       <select id="launch-publish-format" className={inputClass} value={format} disabled={running} onChange={event => setFormat(event.target.value)}>
@@ -321,12 +322,13 @@ export default function LaunchVideoPanel({ app }) {
     }
   );
   const videos = data || [];
-  const [queued, setQueued] = useState(false);
+  // Holds the queued run's `{ taskId, runId }` result, or null until one is queued.
+  const [queued, setQueued] = useState(null);
   const [formRun, setFormRun] = useState(0);
   const [formOpened, setFormOpened] = useState(false);
   if (open && !formOpened) setFormOpened(true);
   const openForm = () => {
-    if (queued) { setQueued(false); setFormRun(run => run + 1); }
+    if (queued) { setQueued(null); setFormRun(run => run + 1); }
     updateParams({ launchVideo: 'true' });
   };
   // Unsent feedback by video id, so looking at another take does not drop it.
@@ -358,6 +360,17 @@ export default function LaunchVideoPanel({ app }) {
     <p className="text-sm text-port-text-muted">Plan a short video using recreated screens and fictional content. Generating a video keeps it local until you choose to publish.</p>
     {error && <p role="alert" className="text-port-error">{error.message}</p>}
     {!videos.length && !error && <p className="text-sm text-port-text-muted">No launch videos yet.</p>}
+    {takes.length > 1 && <ul aria-label="Launch video takes" className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+      {takes.map(([video, ...others]) => {
+        const current = selectedTake[0] === video;
+        return <li key={video.id}>
+          <button type="button" aria-pressed={current} onClick={() => selectVideo(video.id)} className={`w-full overflow-hidden rounded border text-left ${current ? 'border-port-accent' : 'border-port-border'}`}>
+            <MediaImage thumbnail src={posterUrl(video)} alt="" loading="lazy" className="aspect-video w-full object-cover" />
+            <span className="block truncate p-1 text-xs text-port-text-muted">{formatDateTime(video.createdAt)}{others.length ? ` · ${others.length + 1} formats` : ''}</span>
+          </button>
+        </li>;
+      })}
+    </ul>}
     {selected && <div className="space-y-2">
       {selectedTake.length > 1 && <div role="group" aria-label="Formats in this take" className="flex flex-wrap gap-2">
         {selectedTake.map(video => <button key={video.id} type="button" aria-pressed={video.id === selected.id} onClick={() => selectVideo(video.id)}
@@ -369,7 +382,7 @@ export default function LaunchVideoPanel({ app }) {
         {selectedTake.length > 1
           ? selectedTake.map(video => <a key={video.id} className="inline-flex items-center gap-1 text-port-accent" href={videoUrl(video)} download={`${app.id}-launch-video-${video.id}.mp4`}><Download size={14} aria-hidden="true" />Download {formatLabel(video.format)}</a>)
           : <a className="inline-flex items-center gap-1 text-port-accent" href={videoUrl(selected)} download={`${app.id}-launch-video-${selected.id}.mp4`}><Download size={14} aria-hidden="true" />Download</a>}
-        <button type="button" className="text-port-accent" onClick={() => copyToClipboard(selected.caption)}>Copy caption</button>
+        <button type="button" className="text-port-accent pointer-coarse:min-h-11" onClick={() => copyToClipboard(selected.caption)}>Copy caption</button>
         <Link className="text-port-accent" to="/media/history">Media History</Link>
       </div>
       <p className="whitespace-pre-wrap">{selected.caption}</p>
@@ -391,18 +404,7 @@ export default function LaunchVideoPanel({ app }) {
         feedback={feedback[selected.id] ?? ''} onFeedback={text => setFeedback(drafts => ({ ...drafts, [selected.id]: text }))} />
       <PublishLaunchVideo key={`${app.id}:${selected.id}`} appId={app.id} videoId={selected.id} />
     </div>}
-    {takes.length > 1 && <ul aria-label="Launch video takes" className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-      {takes.map(([video, ...others]) => {
-        const current = selectedTake[0] === video;
-        return <li key={video.id}>
-          <button type="button" aria-pressed={current} onClick={() => selectVideo(video.id)} className={`w-full overflow-hidden rounded border text-left ${current ? 'border-port-accent' : 'border-port-border'}`}>
-            <MediaImage thumbnail src={posterUrl(video)} alt="" loading="lazy" className="aspect-video w-full object-cover" />
-            <span className="block truncate p-1 text-xs text-port-text-muted">{formatDateTime(video.createdAt)}{others.length ? ` · ${others.length + 1} formats` : ''}</span>
-          </button>
-        </li>;
-      })}
-    </ul>}
     {formOpened && <LaunchVideoForm key={formRun} appId={app.id} open={open} onClose={() => updateParams({ launchVideo: null })}
-      queued={queued} onQueued={() => setQueued(true)} />}
+      queued={queued} onQueued={setQueued} />}
   </section>;
 }

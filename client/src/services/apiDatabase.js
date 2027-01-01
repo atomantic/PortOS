@@ -6,6 +6,11 @@ import { request } from './apiCore.js';
 
 // Database
 export const getDatabaseStatus = (options) => request('/database/status', options);
+// Operator-only status is refused on devices without host control (#28264). The
+// health snapshot is open to every device and carries the same database check,
+// so outage recovery polls read it instead.
+export const getDatabaseConnectivity = (options) => request('/system/health/details', options)
+  .then((details) => details?.database);
 export const setupNativeDatabase = () => request('/database/setup-native', { method: 'POST' });
 export const exportDatabase = (backend) => request('/database/export', {
   method: 'POST',

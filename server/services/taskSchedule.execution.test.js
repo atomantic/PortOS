@@ -1342,6 +1342,17 @@ describe('taskSchedule', () => {
       expect(refill.origin).toBe(ON_DEMAND_ORIGINS.REFILL)
     })
 
+    it('keeps the operator handoff on manual branch batches while the schedule is paused', async () => {
+      const paused = () => mockSchedule({ tasks: { 'branch-reconcile': { type: 'on-demand', enabled: false } } })
+      paused()
+      expect(await triggerOnDemandTask('branch-reconcile', 'app-1', { manualReconcile: true }))
+        .toMatchObject({ origin: 'user', manualReconcile: true })
+      paused()
+      expect(await queuePerpetualRefill('branch-reconcile', 'app-1', true)).toMatchObject({ origin: 'refill', manualReconcile: true })
+      paused()
+      expect((await queuePerpetualRefill('branch-reconcile', 'app-1')).error).toBeTruthy()
+    })
+
     it('queues a perpetual refill with its non-emitting automated origin', async () => {
       mockSchedule({ tasks: { 'branch-reconcile': { type: 'on-demand', perpetual: true, enabled: true } } })
 

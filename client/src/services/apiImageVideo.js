@@ -569,7 +569,8 @@ export const previewVideoPrompt = (fields, options = {}) => request('/video-gen/
 });
 
 // Video timeline projects (non-linear editor)
-export const listMediaReleases = (offset = 0, options = {}) => request(`/video-timeline/releases?limit=25&offset=${encodeURIComponent(offset)}`, options);
+export const listMediaReleases = (offset = 0, { archived = false, view, search = '', ...options } = {}) => request(`/video-timeline/releases?limit=25&offset=${encodeURIComponent(offset)}${view ? `&view=${encodeURIComponent(view)}` : `&archived=${encodeURIComponent(archived)}`}${search ? `&search=${encodeURIComponent(search)}` : ''}`, options);
+export const setMediaReleaseArchived = (id, archived, { source, ...options } = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/archive`, { ...options, method: 'PATCH', body: JSON.stringify({ archived, source }) });
 export const getMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}`, options);
 export const setMediaReleaseTrack = (id, trackId, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/song`, {
   ...options, method: 'PATCH', body: JSON.stringify({ trackId }),
@@ -590,7 +591,12 @@ export const updateTimelineProject = (id, patch, options = {}) => request(`/vide
   body: JSON.stringify(patch),
   ...options,
 });
-export const deleteTimelineProject = (id, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}`, {
+export const earlierTimelineExports = (offset, options = {}) => request(`/video-timeline/earlier-exports?limit=25&offset=${encodeURIComponent(offset)}`, options);
+export const timelineStorage = (id, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/storage`, options);
+export const keepTimelineRender = (id, historyId, keep, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/renders/${encodeURIComponent(historyId)}/keep`, {
+  method: 'PUT', body: JSON.stringify({ keep }), ...options,
+});
+export const deleteTimelineProject = (id, { preview, ...options } = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}${preview ? `?preview=${encodeURIComponent(preview)}` : ''}`, {
   method: 'DELETE',
   ...options,
 });

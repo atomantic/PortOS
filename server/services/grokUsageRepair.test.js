@@ -126,11 +126,22 @@ describe('Grok media recovery', () => {
     })[0]).toMatchObject({ videoSeconds: 5.5, source: 'measured' });
   });
 
+  it('files turns, gallery images and videos under the local day', () => {
+    const createdAt = '2026-10-02T03:04:05.000Z';
+    const days = (timezone) => [
+      planGrokUsageRepair({ turns: [{ ...LONG_TURN, ms: Date.parse(createdAt) }], watermarkMs: Date.parse('2026-12-01T00:00:00Z'), timezone }).additions[0].day,
+      galleryImageUsageEvent({ id: 'job-1', mode: 'grok', createdAt }, timezone).day,
+      videoHistoryUsageEvents({ id: 'clip-1', modelId: 'grok', duration: 6, createdAt }, timezone)[0].day,
+    ];
+    expect(days('America/Los_Angeles')).toEqual(['2026-10-01', '2026-10-01', '2026-10-01']);
+    expect(days('Australia/Sydney')).toEqual(['2026-10-02', '2026-10-02', '2026-10-02']);
+  });
+
   it('reads a gallery sidecar and a text-to-video history row', () => {
     expect(galleryImageUsageEvent({
       id: 'job-9', mode: 'grok', createdAt: '2026-10-02T03:04:05.000Z',
       initImageFilename: 'source.png', referenceImageFilenames: ['a.png'],
-    })).toMatchObject({ id: 'gallery:job-9', day: '2026-10-02', images: 1, inputImages: 2 });
+    }, 'UTC')).toMatchObject({ id: 'gallery:job-9', day: '2026-10-02', images: 1, inputImages: 2 });
     expect(galleryImageUsageEvent({ id: 'local', mode: 'local', createdAt: '2026-10-02T00:00:00.000Z' })).toBeNull();
     const video = videoHistoryUsageEvents({
       id: 'clip-1', modelId: 'grok', mode: 'text', duration: 6, createdAt: '2026-10-03T00:00:00.000Z',

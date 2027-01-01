@@ -16,7 +16,7 @@ describe('galleryAgyImageUsageEvent', () => {
       referenceImageFilenames: ['ref1.png', 'ref2.png'],
     };
 
-    const event = galleryAgyImageUsageEvent(meta);
+    const event = galleryAgyImageUsageEvent(meta, 'UTC');
     expect(event).toEqual({
       id: 'gallery:job-123',
       day: '2026-10-10',
@@ -26,6 +26,11 @@ describe('galleryAgyImageUsageEvent', () => {
       videoSeconds: 0,
       source: 'measured',
     });
+  });
+
+  it('files the image under the local day', () => {
+    const meta = { id: 'job-1', mode: 'agy', createdAt: '2026-10-10T15:30:00.000Z' };
+    expect(galleryAgyImageUsageEvent(meta, 'Australia/Sydney').day).toBe('2026-10-11');
   });
 
   it('returns null for non-agy modes, missing id, or invalid date', () => {

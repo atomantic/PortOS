@@ -174,6 +174,9 @@ export const listItemSchema = z.object({
   note: z.string().max(2000).optional()
 });
 
+// One Enrich answer that was appended to a document (`lib/digitalTwin/answerBlocks.js`).
+export const answerBlockSchema = z.object({ addedAt: z.string().datetime(), length: z.number().int().positive() });
+
 // Enrichment progress schema
 const enrichmentProgressSchema = z.object({
   completedCategories: z.array(enrichmentCategoryEnum).default([]),
@@ -186,7 +189,9 @@ const enrichmentProgressSchema = z.object({
   scaleQuestionsAnswered: z.record(z.string(), z.number().int().min(1).max(5)).optional(),
   listItems: z.partialRecord(enrichmentCategoryEnum, z.array(listItemSchema)).optional(),
   // When each list was saved: a sync keeps the newer one.
-  listItemsUpdatedAt: z.partialRecord(enrichmentCategoryEnum, z.string().datetime()).optional()
+  listItemsUpdatedAt: z.partialRecord(enrichmentCategoryEnum, z.string().datetime()).optional(),
+  // The answers appended to each document, by filename and by the SHA-256 of the text.
+  answerBlocks: z.record(z.string(), z.record(z.string(), answerBlockSchema)).optional()
 }).passthrough();
 
 // Digital Twin settings schema

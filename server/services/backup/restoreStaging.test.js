@@ -72,6 +72,43 @@ describe.skipIf(!rsyncAvailable)('stageFileRestore', () => {
     expect(await getFileRestoreStatus({ detailed: true })).toEqual({ waiting: null, result: null });
   });
 
+  // A snapshot from the computer this one replaced: its own instances.json, which the manifest lists.
+  const OLD_IDENTITY = JSON.stringify({ self: { instanceId: 'old-machine' } });
+  const putOldMachine = (identity = OLD_IDENTITY) => {
+    const old = join(destination(), 'snapshots', 'old-machine', SNAPSHOT);
+    put(join(old, 'data/notes/note.md'), 'old computer note');
+    put(join(old, 'data/instances.json'), identity);
+    put(join(old, 'manifest.json'), JSON.stringify({
+      generatedAt: '2026-01-02T03:04:05.000Z', fileCount: 2,
+      files: {
+        'notes/note.md': createHash('sha256').update('old computer note').digest('hex'),
+        'instances.json': createHash('sha256').update(OLD_IDENTITY).digest('hex'),
+      },
+    }));
+  };
+
+  it('restores a replaced computer\'s snapshot with its identity across the restart', async () => {
+    put(live('instances.json'), JSON.stringify({ self: { instanceId: 'new-machine' } }));
+    putOldMachine();
+
+    const staged = await stage({ source: 'old-machine', adoptIdentity: true });
+    expect(staged.staged).toBe(true);
+    await applyWaitingFileRestore();
+
+    expect(readFileSync(live('notes/note.md'), 'utf8')).toBe('old computer note');
+    expect(JSON.parse(readFileSync(live('instances.json'), 'utf8')).self.instanceId).toBe('old-machine');
+    expect((await getFileRestoreStatus({ detailed: true })).result).toMatchObject({ id: staged.id, outcome: 'completed' });
+  });
+
+  it('refuses a damaged identity file of the replaced computer before the restart, when its identity is adopted', async () => {
+    put(live('instances.json'), JSON.stringify({ self: { instanceId: 'new-machine' } }));
+    putOldMachine('{ damaged');
+
+    await expect(stage({ source: 'old-machine', adoptIdentity: true })).rejects.toMatchObject({ code: 'BACKUP_FILE_INTEGRITY_FAILED' });
+    expect(existsSync(live('backup-restore/request.json'))).toBe(false);
+    expect(restart.soon).not.toHaveBeenCalled();
+  });
+
   it('keeps one restore at a time, also while the first is still checked', async () => {
     const [first, second] = await Promise.allSettled([stage(), stage({ subdirFilter: 'notes' })]);
     expect(first.status).toBe('fulfilled');

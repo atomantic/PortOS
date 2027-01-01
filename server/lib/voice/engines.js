@@ -11,6 +11,11 @@ export const TTS_ENGINE_REGISTRY = Object.freeze({
     voiceHint: 'Create and audition reusable character voices in Create → Voice Studio.',
     capabilities: { rate: true },
   }),
+  'zonos-mini': Object.freeze({
+    configKey: 'zonosMini', label: 'Zonos 3 Mini', description: 'Streaming local speech on Apple Silicon',
+    voiceHint: 'Install Zonos Mini in Voice Studio → Generate. Preview a voice to warm up the model.',
+    capabilities: { rate: false },
+  }),
   piper: Object.freeze({
     configKey: 'piper',
     label: 'Piper',

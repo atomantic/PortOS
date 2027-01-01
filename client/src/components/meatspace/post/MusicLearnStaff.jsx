@@ -15,6 +15,7 @@ function ledgerSteps(step) {
 export default function MusicLearnStaff({ staff }) {
   if (!staff) return null;
   const { kind, notes } = staff;
+  const emptySignature = kind === 'signature' && notes.length === 0;
   const label = kind === 'signature'
     ? `Treble staff, ${notes.length ? notes.map(n => n.accidental).join(' ') : 'no accidentals'}`
     : `Treble staff, ${notes.map(n => n.name).join(kind === 'interval' ? ' then ' : ', ')}`;
@@ -22,6 +23,9 @@ export default function MusicLearnStaff({ staff }) {
     <svg role="img" aria-label={label} viewBox="0 0 320 144" className="mx-auto mt-3 w-full max-w-xs text-port-text">
       {[2, 4, 6, 8, 10].map(step => <line key={step} x1="12" x2="308" y1={y(step)} y2={y(step)} stroke="currentColor" strokeWidth="1.2" />)}
       <text x="20" y="108" fontFamily={MUSIC_FONT} fontSize="76" fill="currentColor">𝄞</text>
+      {emptySignature && (
+        <text x="160" y="132" textAnchor="middle" fontSize="13" fill="currentColor">No sharps or flats</text>
+      )}
       {notes.map((note, i) => {
         const x = kind === 'signature' ? 92 + i * 26 : kind === 'interval' ? 132 + i * 108 : 186 + (i > 0 && note.step === notes[i - 1].step + 1 ? 19 : 0);
         return kind === 'signature'

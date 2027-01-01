@@ -5,7 +5,7 @@ import { execGit } from '../lib/execGit.js';
 import { atomicWrite, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { getAppById } from './apps.js';
 import { dashboardEvents } from './dashboardEvents.js';
-import { annotateMissingCheckouts, compactBranchReconcileOutcomes, getBranchReconcileOutcome, getBranchReconcileOutcomes, recordBranchReconcileOutcome } from './branchReconcileOutcome.js';
+import { annotateMissingCheckouts, compactBranchReconcileOutcomes, getBranchReconcileOutcome, getBranchReconcileOutcomes, recordBranchReconcileOutcome, recordHeldCheckoutRetirement } from './branchReconcileOutcome.js';
 import { updateSchedule } from './taskScheduleStore.js';
 
 vi.mock('../lib/fileUtils.js', async importOriginal => {
@@ -107,6 +107,23 @@ describe('schedule branch inventory annotations', () => {
     expect(await getBranchReconcileOutcomes({ appId: 'two' })).toEqual({ two });
     expect(updateSchedule).not.toHaveBeenCalled();
     expect(atomicWrite).not.toHaveBeenCalled();
+  });
+
+  it('holds a missing prunable detached registration rather than treating disk absence as retirement', async () => {
+    const row = { path: join(PATHS.cos, 'missing-prunable'), detached: true, head: 'a'.repeat(40), reason: 'worktree-prunable' };
+    const outcome = await seedOutcome('prunable', [row]);
+    const status = await annotateMissingCheckouts(scheduleStatus({ prunable: outcome }));
+    expect(getOutcomes(status).prunable.remaining).toEqual([{ ...row, checkoutMissing: true }]);
+  });
+
+  it('records a checkout-only archive while retaining a named branch as its own pending item', async () => {
+    const row = { branch: 'fix/widget', path: join(PATHS.cos, 'broken'), head: 'a'.repeat(40), reason: 'worktree-prunable' };
+    await seedOutcome('named-prunable', [row]);
+    const result = await recordHeldCheckoutRetirement('named-prunable', { ...row, checkoutOnly: true, branchDeleted: false, archiveDir: '/fixture/archive' });
+    expect(result.remaining).toEqual([{ branch: row.branch, head: row.head, locked: false, lockReason: null, reason: 'branch-cleanup-pending' }]);
+    expect(result.retired).toEqual([expect.objectContaining({ archiveDir: '/fixture/archive', branchDeleted: false })]);
+    const status = compactBranchReconcileOutcomes(scheduleStatus({ 'named-prunable': result }));
+    expect(getOutcomes(status)['named-prunable'].archiveCount).toBe(1);
   });
 
   it('compacts outcomes to counts, dropping the checkout and remote arrays', () => {

@@ -157,6 +157,7 @@ function projectCatalogEntry(entry, backend, installedBuild, installedShared) {
     ...localModelSafety(entry.repository || entry.lmstudio || entry[backend]),
     id: entry[backend] || entry.repository,
     ...(entry.referenceOnly && !entry[backend] ? { installable: false } : {}),
+    ...(entry.managedRuntime ? { managedRuntime: entry.managedRuntime } : {}),
     key: entry.key,
     name: entry.name,
     category: entry.category,
@@ -194,22 +195,23 @@ export function findCatalogEntryForInstalledModel(backend, model) {
 /**
  * Return the catalog projected onto a single backend: only entries that ship
  * a known build for `backend`, plus explicit non-installable research references
- * when `includeReferences` is enabled.
+ * when `includeReferences` is enabled, and models another PortOS-managed runtime serves (`managedRuntime`)
+ * when `includeManagedRuntimes` is.
  * Installable entries surface the backend-specific install id as `id`. Pure — pass installed ids or records to overlay an `installed` flag.
  *
  * @param {string} backend - 'ollama' | 'lmstudio'
  * @param {Array<string|{id: string, format?: string, family?: string}>} [installedModels] - installed models on that backend
- * @param {{ appleSilicon?: boolean, includeResearchCandidates?: boolean, includeReferences?: boolean }} [options] - host capabilities and visibility flags
+ * @param {{ appleSilicon?: boolean, includeResearchCandidates?: boolean, includeReferences?: boolean, includeManagedRuntimes?: boolean }} [options] - host capabilities and visibility flags
  * @returns {Array<{ id, key, name, category, recommendedFor, featured, params, size, family, description, note, repository, gated, gatedMode, capabilities, format, hardwareRequirements, contextLength, installed }>}
  */
-export function getCatalog(backend, installedModels = [], { appleSilicon, includeResearchCandidates = false, includeReferences = false } = {}) {
+export function getCatalog(backend, installedModels = [], { appleSilicon, includeResearchCandidates = false, includeReferences = false, includeManagedRuntimes = false } = {}) {
   if (!isBackend(backend)) return [];
   const installedById = new Map(installedModels.map((model) => {
     const installed = typeof model === 'string' ? { id: model } : model;
     return [normalizeFor(backend, installed.id), installed];
   }));
   return LOCAL_LLM_CATALOG
-    .filter((entry) => (entry[backend] || (includeReferences && entry.referenceOnly)) && (!entry.appleSiliconOnly || appleSilicon !== false))
+    .filter((entry) => (entry[backend] || (includeReferences && entry.referenceOnly) || (includeManagedRuntimes && entry.managedRuntime)) && (!entry.appleSiliconOnly || appleSilicon !== false))
     .map((entry) => {
       const installedBuild = entryIdsForBackend(entry, backend)
         .map((id) => installedById.get(normalizeFor(backend, id))).find(Boolean);

@@ -16,6 +16,7 @@ import { getSubscriptionOverview, savePlanTiers, setSubscriptionEnabled } from '
 import { getFleetUsage, getFleetClaudeCodeModels, getFleetRollingCost } from '../services/peer/peerUsage.js';
 import { getApiBilledInstanceIds, setInstanceUsesSubscriptions } from '../services/usage/usageFleetBilling.js';
 import { resolveUsageRange } from '../lib/usageRange.js';
+import { userLocalToday } from '../services/userTimezone.js';
 import { WAIT } from '../lib/staleWhileRevalidate.js';
 import {
   getHistoricalUsageBackfillStatus,
@@ -35,19 +36,20 @@ router.get('/', asyncHandler(async (req, res) => {
   // Answers from the stored native history at once; a stale store refreshes in
   // the background and `usage:native-history-updated` tells the page to refetch.
   refreshNativeUsageHistory().catch((err) => console.error(`❌ Native usage refresh failed: ${err.message}`));
-  const { from, to } = resolveUsageRange(query);
+  const today = await userLocalToday();
+  const { from, to } = resolveUsageRange(query, today);
   const result = await getAllProviders();
   const providers = Array.isArray(result) ? result : (result?.providers || []);
-  const summary = usage.getUsageSummary({ from, to, providers });
+  const { lastUpdated } = usage.getUsage();
   const apiBilledInstanceIds = await getApiBilledInstanceIds();
   const fleetResult = await getFleetUsage({ from, to, providers, apiBilledInstanceIds });
   const { report, subscriptionReport, subscriptionFirstActivityDay, activity, last7Days, hourlyActivity, totalToolCalls, coverage, monthly, transcriptUpdatedAt, imageRenders, blocks, firstActivityDay: _firstActivityDay, ...fleet } = fleetResult;
   const subscriptionSavings = await getSubscriptionSavings({
-    report: subscriptionReport, providers, from, to, firstActivityDay: from ? null : subscriptionFirstActivityDay,
+    report: subscriptionReport, providers, from, to, firstActivityDay: from ? null : subscriptionFirstActivityDay, today,
   });
   subscriptionSavings.costIncomplete ||= Boolean(coverage.subscriptionIncomplete);
   res.json({
-    ...summary,
+    lastUpdated,
     report,
     totalSessions: report.totals.sessions,
     totalMessages: report.totals.messages,
@@ -67,7 +69,7 @@ router.get('/', asyncHandler(async (req, res) => {
     hourlyActivity,
     transcriptUpdatedAt,
     freeTier: {
-      ...summary.freeTier,
+      basis: 'ledger',
       providers: report.providers.filter((row) => row.free),
       blocks,
       blocksIncomplete: coverage.blockEventsUnreported?.length > 0 || coverage.missingInstances.length > 0,
@@ -200,7 +202,7 @@ router.get('/providers', asyncHandler(async (req, res) => {
 // (this machine's is refreshed in the background if stale) plus a combined per-model list.
 // Same ?period=7d|30d|90d|all or ?from/?to window as GET /api/usage.
 router.get('/claude-code/models', asyncHandler(async (req, res) => {
-  const { from, to } = resolveUsageRange(validateRequest(usageQuerySchema, req.query));
+  const { from, to } = resolveUsageRange(validateRequest(usageQuerySchema, req.query), await userLocalToday());
   // Answer from the stored transcript history at once; a stale scan runs in the
   // background and `usage:native-history-updated` tells the page to refetch.
   const stored = await readLocalTranscriptUsage().catch(() => null);

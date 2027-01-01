@@ -26,6 +26,9 @@ import {
   downloadSlotstreamModel,
   cancelSlotstreamModelDownload,
   removeSlotstreamModel,
+  downloadOmlxModel,
+  cancelOmlxModelDownload,
+  removeOmlxModel,
   saveRuntimeStartupList,
 } from '../../services/apiLocalLlm.js';
 import { patchSettingsSlice } from '../../services/apiSystem.js';
@@ -41,6 +44,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import LlamaServerCard from './LlamaServerCard.jsx';
 import MtplxServerCard from './MtplxServerCard.jsx';
 import SlotstreamServerCard from './SlotstreamServerCard.jsx';
+import OmlxModels from './OmlxModels.jsx';
 import HardwareLlmRecommendation from './HardwareLlmRecommendation.jsx';
 import LocalPersistentMindSetupCard from './LocalPersistentMindSetupCard.jsx';
 import ListLoadError from '../ui/ListLoadError.jsx';
@@ -185,6 +189,8 @@ export default function LocalLlmRuntimesView({ view } = {}) {
 
   const [mtplxDownload, clearMtplxDownload] = useRuntimeDownloadProgress('mtplx:download', () => loadRuntime('mtplx'));
   const [slotstreamDownload, clearSlotstreamDownload] = useRuntimeDownloadProgress('slotstream:download', () => loadRuntime('slotstream'));
+
+  const [omlxDownload, clearOmlxDownload] = useRuntimeDownloadProgress('omlx:download', () => loadRuntime('omlx'));
 
   const refreshRuntimes = useCallback(() => {
     for (const { id } of descriptors) loadRuntime(id);
@@ -380,7 +386,7 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     null,
     { onError: (err) => {
       // A 409 means another transfer owns the bar; leave it alone.
-      if (err?.code !== 'SLOTSTREAM_DOWNLOAD_IN_PROGRESS') clearSlotstreamDownload();
+      if (err?.code !== 'SLOTSTREAM_DOWNLOAD_IN_FLIGHT') clearSlotstreamDownload();
       toast.error(`Slotstream download failed: ${err.message}`);
     } },
   ).then((result) => {
@@ -429,6 +435,39 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     `${model} removed from the Slotstream cache`,
     { onError: (err) => toast.error(err.message) },
   );
+  const startOmlxDownload = (model) => runAction(
+    'omlx-download',
+    () => downloadOmlxModel(model, { silent: true }).then((result) => {
+      if (!result?.canceled) toast.success('oMLX model downloaded');
+      return result;
+    }),
+    null,
+    { onError: (err) => {
+      // A 409 means another transfer owns the bar; leave it alone.
+      if (err?.code !== 'OMLX_DOWNLOAD_IN_FLIGHT') clearOmlxDownload();
+      toast.error(`oMLX download failed: ${err.message}`);
+    } },
+  ).then((result) => {
+    if (result) clearOmlxDownload();
+    return loadRuntime('omlx');
+  });
+  const omlxDownloadModel = (model) => requestWeightDownload({
+    title: 'Download oMLX model',
+    preview: () => previewLocalLlmDownload({ kind: 'omlx', model }, { silent: true }),
+    run: () => startOmlxDownload(model),
+  });
+  const [cancelOmlxDownload, cancellingOmlxDownload] = useAsyncAction(async (model) => {
+    const result = await cancelOmlxModelDownload(model, { silent: true });
+    if (result?.cancelled) {
+      toast.info('Cancelling model download…');
+      return;
+    }
+    toast.info('No model download is running');
+    clearOmlxDownload();
+    loadRuntime('omlx');
+  }, { errorMessage: 'Could not cancel the model download' });
+  const omlxRemove = (model) => runAction('omlx-remove', () => removeOmlxModel(model, { silent: true }), 'oMLX model removed',
+    { onError: (err) => toast.error(err.message) }).then(() => loadRuntime('omlx'));
   // Checkpoint management (search / download / remove), owned by the MTPLX card.
   //
   // `mtplxSearch` keeps a stable identity because the checkpoint panel keys its
@@ -513,13 +552,14 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       )}
       <h2 id="llm-runtimes-heading" className="sr-only">Runtimes</h2>
       {/* One start/stop/install surface for every local server PortOS can run */}
-      {(progressMsg || busy || mtplxDownload || slotstreamDownload || activeBundles.length > 0 || slotOperation || llamaDownloading) && (
+      {(progressMsg || busy || mtplxDownload || slotstreamDownload || omlxDownload || activeBundles.length > 0 || slotOperation || llamaDownloading) && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-port-accent/30 p-3 text-sm text-port-accent">
           <span aria-hidden="true"><BrailleSpinner /></span>
           <JobStage icon={null} label={progressMsg || statuses[activeBundles[0]?.id]?.operation?.message || slotOperation?.message || 'Runtime work in progress'} />
           {(llamaBusy || llamaDownloading) && <Link className="underline" to={`/models/llms-runtimes/llama${search}`}>llama.cpp progress</Link>}
           {mtplxDownload && <Link className="underline" to={`/models/llms-runtimes/mtplx${search}`}>MTPLX progress</Link>}
           {slotstreamDownload && <Link className="underline" to={`/models/llms-runtimes/slotstream${search}`}>Slotstream progress</Link>}
+          {omlxDownload && <Link className="underline" to={`/models/llms-runtimes/omlx${search}`}>oMLX download progress</Link>}
           {slotOperation && <Link className="underline" to={`/models/llms-runtimes/splash${search}`}>Splash instance on port {slotOperation.port}</Link>}
           {activeBundles.map(({ id, label, parentId }) => (
             <Link key={id} className="underline" to={`/models/llms-runtimes/${parentId ?? id}${search}`}>{label} progress</Link>
@@ -641,7 +681,12 @@ export default function LocalLlmRuntimesView({ view } = {}) {
           onSaveCacheDisk={updateSplashCacheDisk}
           onSaveModel={updateSplashModel}
           localModels={slots.data?.localModels ?? []}
-        />
+        >
+          {selectedRuntime === 'omlx' && (
+            <OmlxModels status={statuses.omlx} busy={busy} download={omlxDownload} cancelling={cancellingOmlxDownload}
+              onDownload={omlxDownloadModel} onCancel={cancelOmlxDownload} onRemove={omlxRemove} />
+          )}
+        </ManagedBundleRuntimeCard>
       )}
 
       {selectedRuntime === 'splash' && (

@@ -185,7 +185,7 @@ export default function FreeTierUsageCard({ freeTier }) {
           </div>
           <p className="mt-1 text-[10px] text-gray-500">
             Showing up to 20 recent blocks in the selected period. Each instance keeps at most 200; independently recorded blocks may overlap.
-            Volume is from the block&rsquo;s UTC day through the end of the selected period on that instance, and may be incomplete for older rollups.
+            Volume is from the day of the block, in your configured timezone, through the end of the selected period on that instance, and may be incomplete for older rollups.
           </p>
         </div>
       )}

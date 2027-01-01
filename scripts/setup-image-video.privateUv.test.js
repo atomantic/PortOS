@@ -27,6 +27,11 @@ describe('legacy INSTALL_VIDEO installs only hash-pinned locks', () => {
     expect(block).not.toMatch(/^\s+(torch|diffusers|accelerate|mlx_vlm|mlx) *\\?$/m);
   });
 
+  it('omits unused sentencepiece and protobuf from the mflux-video lock', () => {
+    const lock = readFileSync(join(REQUIREMENTS_DIR, 'requirements-mflux-video-mlx.lock.txt'), 'utf8');
+    expect(lock).not.toMatch(/^(?:sentencepiece|protobuf)==/m);
+  });
+
   it('refuses hosts without a lock instead of falling back to an unpinned install', () => {
     expect(block).toContain('has no hash-pinned lock for this platform');
     expect(block).toContain('exit 1');

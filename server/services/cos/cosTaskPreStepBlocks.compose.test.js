@@ -126,7 +126,7 @@ vi.mock('../../lib/gitRemote.js', async original => ({ ...await original(), getO
 vi.mock('../worktreeManager.js', async original => ({ ...await original(), listWorktrees: async () => admissionFixture.trees }));
 vi.mock('../../lib/execGit.js', async original => ({ ...await original(), execGit: async () => ({ stdout: admissionFixture.branch }) }));
 vi.mock('../branchCompletionPolicy.js', async original => ({ ...await original(), readBranchCompletionHold: async () => admissionFixture.hold }));
-vi.mock('../branchReconcile/checkoutActivity.js', async original => ({ ...await original(), readBranchHandoverHold: async () => admissionFixture.activity }));
+vi.mock('../branchReconcile/checkoutActivity.js', async original => ({ ...await original(), readBranchHandoverHold: async input => { admissionFixture.activityInput = input; return admissionFixture.activity; } }));
 // The test's repository is synthetic; durable retirement fencing has real-filesystem coverage.
 
 import { registerAgent } from './cosAgentLifecycle.js';
@@ -178,6 +178,22 @@ describe('prepareManagedAppImprovementTask composes the extracted pre-step layer
     getPerpetualDrainState.mockResolvedValue({ signature: null, dispatchCount: 0 });
     reconcileMock.mockResolvedValue(scan());
     getTaskInterval.mockResolvedValue({ type: 'on-demand', perpetual: true, drainDispatchCap: 5, taskMetadata: { branchesPerAgent: 3 } });
+  });
+
+  it('upstream reconcile records actual local holds without dispatch or ordinary delivery recovery', async () => {
+    const { resolveBranchReconcileBlock } = await import('./cosBranchReconcilePreflight.js');
+    const taskSchedule = await import('../taskSchedule.js');
+    const row = { branch: 'fix/contribution', head: 'a'.repeat(40), reason: 'upstream-pr-awaiting-maintainer', prUrl: 'https://github.com/example/widget/pull/7' };
+    reconcileMock.mockResolvedValue(scan({ upstreamCleanupOnly: true, cleaned: ['fix/finished'], skipped: [row],
+      // Even a malformed result cannot grant ordinary delivery authority.
+      inFlight: [{ branch: 'fix/other', state: 'NEEDS_PR' }], worktreeInventory: [] }));
+    expect(await resolveBranchReconcileBlock({ ...APP, contributionMode: 'upstream' }, 'branch-reconcile', {}, taskSchedule)).toMatchObject({ skip: true });
+    expect(reconcileMock).toHaveBeenCalledOnce();
+    expect(recordBranchReconcileOutcome).toHaveBeenLastCalledWith(APP.id, expect.objectContaining({ status: 'incomplete', remaining: [expect.objectContaining(row)] }));
+    expect(parkPerpetual).toHaveBeenCalledWith('branch-reconcile', APP.id, expect.objectContaining({ actionableCount: 0 }));
+    expect(retireCheckout).not.toHaveBeenCalled();
+    expect(inspectOrQueueCompletedReview).not.toHaveBeenCalled();
+    expect(recordPerpetualDispatch).not.toHaveBeenCalled();
   });
 
   it('a user run retires merged review holds directly and leaves unmerged work held without a coordinator', async () => {
@@ -629,6 +645,16 @@ describe('scheduled reconciliation registration through handoff ownership', () =
       { branch: 'claim/issue-99', worktreePath: '/tmp/other-checkout', state: 'NEEDS_PR' }] }));
     await register(await generate());
   });
+
+  it.each([['user', true], ['refill', true], ['agents-done', false], ['quota-burn', false]])(
+    'binds external checkout authority to the assigned run for %s', async (onDemandOrigin, allowed) => {
+      admissionFixture.state.agents = {};
+      await register(await generate({ onDemand: true, onDemandOrigin, manualReconcile: true }));
+      expect(Boolean(reconcileMock.mock.lastCall[1].manualReconcile)).toBe(allowed);
+      expect(Boolean(owner().metadata.taskManualReconcile)).toBe(allowed);
+      expect(await ownership()).toEqual({ admitted: true });
+      expect(Boolean(admissionFixture.activityInput.manualReconcile)).toBe(allowed);
+    });
 
   it('persists only the selected assignment, reserves it, and resolves as the handoff owner', async () => {
     expect(owner().metadata.reconcileAssignment.targets).toEqual([{ branch, workspacePath, merge: true }]);

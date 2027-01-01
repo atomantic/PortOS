@@ -134,6 +134,7 @@ export const claimOwnershipSchema = z.discriminatedUnion('action', [
 export const cosTaskReorderBodySchema = z.object({ taskIds: z.array(nonEmptyString) });
 export const cosTaskSpawnBodySchema = z.object({ resetSpawnBudget: z.boolean().default(false) }).strict();
 export const cosScheduleTriggerBodySchema = z.object({
+  manualReconcile: z.boolean().optional(),
   taskType: nonEmptyString,
   appId: nullishString,
   provider: z.preprocess(emptyToUndefined, providerRefSchema.optional()),
@@ -162,6 +163,9 @@ export const heldCheckoutRetireBodySchema = z.object({
   locked: z.boolean(),
   lockReason: z.string().nullable(),
 });
+
+// Broken-registration recovery binds whether the operator saw a directory.
+export const archivePrunableCheckoutBodySchema = heldCheckoutRetireBodySchema.extend({ path: nonEmptyString, directoryPresent: z.boolean() }).strict();
 
 // A branch-reconcile inventory refresh names only the app to scan.
 export const branchReconcileRefreshBodySchema = heldCheckoutRetireBodySchema.pick({ appId: true }).strict();

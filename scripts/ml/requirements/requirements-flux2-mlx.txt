@@ -4,18 +4,19 @@
 # the command in the lock header.
 #
 # diffusers 0.42.1 is the first tagged release that ships both Flux2KleinPipeline
-# and QwenImage21Pipeline, and sdnq is published on PyPI, so no git source (which
-# cannot be hash-pinned) is needed.
+# and QwenImage21Pipeline, so no git source (which cannot be hash-pinned) is
+# needed.
+#
+# sentencepiece and protobuf are left out on purpose: transformers 5 loads each
+# pinned tokenizer from its tokenizer.json, and no runtime imports them. Do not
+# add them back (#28203).
+# torchvision is left out too: only the Qwen video processors need it, and
+# z_image_turbo.py loads those processors without their video part (#28202).
+# sdnq is left out too: sdnq_weights.py loads the 4-bit checkpoints (#28201).
 torch==2.15.0
-torchvision==0.29.2
 accelerate==1.15.0
 transformers==5.22.2
-sentencepiece==0.2.3
-protobuf==7.36.2
 safetensors==0.8.0
 huggingface-hub[hf_xet]==2.4.0
 diffusers==0.42.1
-sdnq==0.2.9
-peft==0.21.2
-optimum-quanto==0.2.7
 pillow==13.0.0

@@ -52,6 +52,10 @@ export const reconcileMessageDraft = (id, data, options = {}) => request(`/messa
   method: 'POST', body: JSON.stringify(data), ...options
 });
 export const sendMessageDraft = (id) => request(`/messages/drafts/${encodeURIComponent(id)}/send`, { method: 'POST' });
+export const scheduleMessageDraft = (id, sendAt, options = {}) => request(`/messages/drafts/${encodeURIComponent(id)}/schedule`, {
+  method: 'PUT', body: JSON.stringify({ sendAt }), ...options
+});
+export const cancelMessageDraftSchedule = (id, options = {}) => request(`/messages/drafts/${encodeURIComponent(id)}/schedule`, { method: 'DELETE', ...options });
 export const deleteMessageDraft = (id) => request(`/messages/drafts/${encodeURIComponent(id)}`, { method: 'DELETE' });
 // Unsubscribing acts on the exact cached message whose address was on screen; `previousRequestId` names the attempt it repeats.
 export const getNewsletters = (options = {}) => request('/messages/newsletters', options);

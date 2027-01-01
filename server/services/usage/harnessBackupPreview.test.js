@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -6,6 +6,8 @@ import { previewHarnessBackupUsage } from './harnessBackupPreview.js';
 import { overlayNativeUsage } from '../../lib/nativeUsageOverlay.js';
 import { buildUsageReport } from '../../lib/usageReport.js';
 import { createNativeUsageStore } from '../nativeUsageDayStore.js';
+
+vi.mock('../userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }));
 
 const day = '2026-09-01';
 const timestamp = day + 'T12:00:00Z';
@@ -66,6 +68,15 @@ describe('read-only harness backup preview', () => {
     });
     expect(result).toMatchObject({ complete: true, filesScanned: 4, observedTokens: 160 });
     expect(JSON.stringify(result)).not.toContain('same-session');
+  });
+
+  it.each(['claude', 'codex'])('files %s backup records under the days the saved history uses', async (family) => {
+    const late = '2026-09-01T23:00:00Z'; // 2026-09-02 in Sydney
+    const log = (family === 'claude' ? claude('late', 100) : codex('late', 100)).replaceAll(timestamp, late);
+    await write(join(backupPath, family === 'claude' ? 'projects' : 'sessions', 'a.jsonl'), log);
+    const savedStore = { read: async () => ({ dayZone: 'Australia/Sydney', earlierZones: [], days: { '2026-09-02': { m: { input: 100 } } } }) };
+    expect(await previewHarnessBackupUsage({ family, backupPath, liveRoot, savedStore }))
+      .toMatchObject({ complete: true, from: '2026-09-02', to: '2026-09-02', savedTokens: 100, daysAboveSaved: 0 });
   });
 
   it('withholds totals when Codex copies conflict', async () => {

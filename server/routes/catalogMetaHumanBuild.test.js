@@ -130,7 +130,7 @@ describe('Cast MetaHuman modeling routes', () => {
   });
 
   it('queues a selected agent with the exact local reference/map snapshot; imports a derivative, attaches it with lineage, and does not replace the base', async () => {
-    const queued = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex', model: 'example-model', effort: 'max', direction: 'Retain the costume' });
+    const queued = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex', model: 'example-model', effort: 'max', direction: 'Retain the costume', likenessTarget: 'production' });
     expect(queued.status, JSON.stringify(queued.body)).toBe(202);
     const runId = queued.body.runId;
     const directory = join(runsDir, runId);
@@ -144,7 +144,7 @@ describe('Cast MetaHuman modeling routes', () => {
     expect(resolveAgentCliCwd({ task, workspacePath: PATHS.root, fallbackRoot: PATHS.root })).toBe(directory);
     expect(manifest).toMatchObject({ castIngredientId: 'cast-example', base: { avatarId: baseAvatarId, sha256: sha(baseBytes) },
       builtFrom: { front: 'front.png', side: 'side.png' }, appearance: { physicalDescription: 'Example likeness' },
-      missingViews: ['back'], excludedMaps: 4, direction: 'Retain the costume' });
+      missingViews: ['back'], excludedMaps: 4, direction: 'Retain the costume', likenessTarget: { level: 'production', landmarkTolerance: 0.015, contourTolerance: 0.01, requiredSourceMediaKeys: ['front.png', 'side.png', 'portrait.png'], requiredNormalizers: { 'front.png': 'body-height', 'side.png': 'body-height', 'portrait.png': 'face-width' } } });
     expect(manifest.appearance.notes).toBeUndefined();
     expect(manifest.references.map(row => row.mediaKey)).toEqual(['front.png', 'side.png', 'portrait.png', 'guide.png']);
     expect(manifest.maps.map(row => row.mediaKey)).toEqual(['depth.png', 'unchecked.png']);
@@ -155,6 +155,10 @@ describe('Cast MetaHuman modeling routes', () => {
       prompt: expect.stringContaining(`/ingredients/cast-example/media/metahuman-build/${runId}/complete`),
     }), 'user');
 
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('MEASURE BEFORE EDITING');
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('Do not stop after a first plausible pass');
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('Freeze those estimated cameras');
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('Do not use raw RGB pixel difference');
     const hook = await getTaskOutputHook('cast-metahuman-build');
     expect(await hook({ task })).toMatchObject({ accepted: false });
     const output = join(directory, 'candidate.glb');
@@ -187,11 +191,35 @@ describe('Cast MetaHuman modeling routes', () => {
     // The operator can replace a view while an agent runs. The result must still attest to the queued inputs, not the live selection.
     const updatedRefs = refs.map(row => row.mediaKey === 'front.png' ? img('new-front.png', { view: { slot: 'front' } }) : row);
     mocks.media.mockResolvedValue(updatedRefs);
-    const delivered = await post(complete, report);
+    const fitEvidence = { status: 'measured', method: 'Synthetic fixed-camera annotation and local fit', metrics: [{
+      sourceMediaKey: 'front.png', region: 'Jaw', metric: 'landmark-rmse', normalizer: 'face-width',
+      split: 'holdout', sampleCount: 4, before: 0.06, after: 0.025,
+    }], limitations: 'Synthetic fixture; not independently verified.' };
+    // Evidence belongs to the queued references, not a replacement view selected mid-run.
+    expect((await post(complete, { ...report, fitEvidence: { ...fitEvidence,
+      metrics: [{ ...fitEvidence.metrics[0], sourceMediaKey: 'new-front.png' }] } })).status).toBe(422);
+    expect((await post(complete, { ...report, fitEvidence: { ...fitEvidence,
+      metrics: [{ ...fitEvidence.metrics[0], before: -1 }] } })).status).toBe(400);
+    for (const invalid of [{ before: 1e308 }, { after: 1000.01 }, { sampleCount: 10_000_001 }]) {
+      expect((await post(complete, { ...report, fitEvidence: { ...fitEvidence,
+        metrics: [{ ...fitEvidence.metrics[0], ...invalid }] } })).status).toBe(400);
+    }
+    const likenessIteration = { stop: 'target-met', iterationCount: 4, visualChecksPassed: true, reason: 'Synthetic target claim with incomplete view coverage.' };
+    // All body-view goals are met, but the pinned portrait uses an invalid canvas-based landmark denominator.
+    fitEvidence.metrics = ['front.png', 'side.png'].flatMap((sourceMediaKey, index) => [
+      { ...fitEvidence.metrics[0], sourceMediaKey, regionScope: 'body', normalizer: 'body-height', split: index ? 'holdout' : 'fit', after: 0.009 },
+      { ...fitEvidence.metrics[0], sourceMediaKey, regionScope: 'body', normalizer: 'body-height', split: 'fit', metric: 'contour-mean-absolute', sampleCount: 12, after: 0.008 },
+    ]);
+    fitEvidence.metrics.push(
+      { ...fitEvidence.metrics[0], sourceMediaKey: 'portrait.png', regionScope: 'face', normalizer: 'image-height', after: 0.01 },
+      { ...fitEvidence.metrics[1], sourceMediaKey: 'portrait.png', regionScope: 'face', normalizer: 'face-width', after: 0.008 },
+    );
+    const delivered = await post(complete, { ...report, fitEvidence, likenessIteration });
     expect(delivered.status, JSON.stringify(delivered.body)).toBe(200);
     expect(delivered.body.avatar.id).not.toBe(baseAvatarId);
     expect(delivered.body.avatar.build).toMatchObject({ backend: 'metahuman', voiceLipSyncReady: true, castReferenceBuild: {
-      runId, baseAvatarId, castIngredientId: 'cast-example', manifestSha256: sha(manifestText), builtFrom: manifest.builtFrom, report: report.report,
+      runId, baseAvatarId, castIngredientId: 'cast-example', manifestSha256: sha(manifestText), builtFrom: manifest.builtFrom, report: report.report, fitEvidence,
+      likeness: { target: manifest.likenessTarget, status: 'unverified', iteration: likenessIteration },
     } });
     expect(mocks.attachMedia).toHaveBeenCalledWith(expect.objectContaining({ ingredientId: 'cast-example', role: 'humanoid-avatar',
       library: expect.objectContaining({ builtFrom: manifest.builtFrom, humanoidAvatar: expect.objectContaining({ voiceLipSyncReady: true }) }),
@@ -284,8 +312,23 @@ describe('Cast MetaHuman modeling routes', () => {
     await writeFile(join(PATHS.models, parent.castMediaKey), baseBytes);
     expect((await post(buildUrl('cast-example'), { baseAvatarId: parent.id, refinement })).status).toBe(409);
     await writeFile(join(PATHS.models, parent.castMediaKey), parentBytes);
-    const second = await start({ baseAvatarId: parent.id, refinement, direction: 'Improve facial detail', provider: 'codex', model: 'example-model', effort: 'max' });
+    const second = await start({ baseAvatarId: parent.id, refinement, direction: 'Improve facial detail', provider: 'codex', model: 'example-model', effort: 'max', likenessTarget: 'high' });
     expect(await readFile(join(second.directory, 'base.glb'))).toEqual(parentBytes);
+    expect(second.manifest.likenessTarget.level).toBe('high');
+    expect(second.manifest.comparison).toMatchObject({ sheet: 'comparison.png', receipt: 'comparison.json' });
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('Before making changes, read comparison.json');
+    // A refused renderer never holds the agent or changes its selected snapshot.
+    blender.mode = 'contained';
+    try {
+      const task = queuedTasks.get(second.queued.body.taskId);
+      expect(await prepareCastMetaHumanBuildWorkspace(task)).toBe(second.directory);
+      expect(JSON.parse(await readFile(join(second.directory, 'comparison.json')))).toMatchObject({
+        status: 'unavailable', reason: expect.stringMatching(/Trusted local/), model: { avatarId: parent.id, sha256: sha(parentBytes) },
+      });
+      await expect(readFile(join(second.directory, 'comparison.png'))).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      blender.mode = 'trusted-local';
+    }
     expect(second.manifest).toMatchObject({ direction: 'Improve facial detail', builtFrom: { front: 'next-front.png' },
       base: { avatarId: parent.id, sha256: sha(parentBytes) }, refinement: {
         ...refinement, avatarId: parent.id, rootAvatarId: baseAvatarId, iteration: 1, runId: first.queued.body.runId,
@@ -294,10 +337,16 @@ describe('Cast MetaHuman modeling routes', () => {
     await writeFile(join(second.directory, 'candidate.glb'), parentBytes);
     expect((await post(second.complete, { report: 'Unchanged' })).status).toBe(422);
     await writeFile(join(second.directory, 'candidate.glb'), buildProceduralHumanoidGlb(AVATAR_PRESETS[2].spec).glb);
-    const refined = await post(second.complete, { report: 'Second modeling pass' });
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('MEASURE BEFORE EDITING');
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('Do not stop after a first plausible pass');
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('or explain concretely');
+    const unavailable = { status: 'unavailable', reason: 'No reliable semantic landmarks for this synthetic rig.' };
+    const refined = await post(second.complete, { report: 'Second modeling pass', fitEvidence: unavailable });
     expect(refined.status, JSON.stringify(refined.body)).toBe(200);
     expect(refined.body.avatar.id).not.toBe(parent.id);
     expect(refined.body.avatar.build.castReferenceBuild.refinement).toEqual(second.manifest.refinement);
+    expect(refined.body.avatar.build.castReferenceBuild.fitEvidence).toEqual(unavailable);
+    expect(refined.body.avatar.build.castReferenceBuild.likeness).toMatchObject({ status: 'unverified', target: second.manifest.likenessTarget });
     expect(refined.body.avatar.spec.name).toContain('refinement 1');
     expect(await readFile(join(PATHS.models, parent.castMediaKey))).toEqual(parentBytes);
     expect(await readFile(await getHumanoidAvatarGlbPath(parent.id))).toEqual(parentBytes);

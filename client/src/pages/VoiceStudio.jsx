@@ -127,6 +127,7 @@ export default function VoiceStudio() {
     mode = 'profile';
     workspaceContent = (
       <VoiceProfilePanel
+        key={selected.id}
         selected={selected}
         params={params}
         universeId={universeId}

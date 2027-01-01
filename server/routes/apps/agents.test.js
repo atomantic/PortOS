@@ -115,7 +115,7 @@ describe('GET /api/apps/:id/agents', () => {
     const response = await request(app).get('/api/apps/app-001/agents');
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ agents: [], summary: { total: 0, running: 0, succeeded: 0, failed: 0 } });
+    expect(response.body).toEqual({ agents: [], summary: { total: 0, available: 0, running: 0, succeeded: 0, failed: 0 } });
   });
 
   it('skips one unreadable archived record and returns the rest', async () => {
@@ -173,5 +173,41 @@ describe('GET /api/apps/:id/agents', () => {
 
     expect(await ids(2)).toEqual(['spawn', 'run-new', 'run-old']);
     expect(await ids(5)).toEqual(['spawn', 'run-new', 'run-old', 'done-new', 'done-mid']);
+  });
+
+  it('reports every run in the window as available, beyond the rows shown', async () => {
+    const many = Array.from({ length: 6 }, (_, n) => agentFor(`agent-${n}`));
+    getAgentDates.mockResolvedValue([{ date: '2026-07-13', count: 6 }]);
+    archive(...many);
+
+    const response = await request(app).get('/api/apps/app-001/agents?limit=2');
+
+    expect(response.body.agents).toHaveLength(2);
+    expect(response.body.summary).toMatchObject({ total: 2, available: 6 });
+  });
+
+  it('reports available equal to total when every run fits under the limit', async () => {
+    getAgents.mockResolvedValue([agentFor('agent-running', { status: 'running' })]);
+    getAgentDates.mockResolvedValue([{ date: '2026-07-13', count: 1 }]);
+    archive(agentFor('agent-done'));
+
+    const response = await request(app).get('/api/apps/app-001/agents');
+
+    expect(response.body.summary).toMatchObject({ total: 2, available: 2 });
+  });
+
+  it('counts an agent that is both live and archived once in available', async () => {
+    getAgents.mockResolvedValue([agentFor('shared', { status: 'running' })]);
+    getAgentDates.mockResolvedValue([{ date: '2026-07-13', count: 2 }]);
+    selectArchivedCompletions.mockResolvedValue([
+      { id: 'shared', day: '2026-07-13', projection: {} },
+      { id: 'only-archived', day: '2026-07-13', projection: {} },
+    ]);
+    readArchivedAgentMetadata.mockImplementation(async (_day, id) => agentFor(id));
+
+    const response = await request(app).get('/api/apps/app-001/agents');
+
+    expect(response.body.agents.map(a => a.id).sort()).toEqual(['only-archived', 'shared']);
+    expect(response.body.summary).toMatchObject({ total: 2, available: 2 });
   });
 });

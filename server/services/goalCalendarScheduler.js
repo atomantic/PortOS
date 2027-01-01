@@ -3,6 +3,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { getAuthenticatedClient, needsScopeUpgrade, getTokens } from './googleAuth.js';
 import { createCalendarApi } from './calendarApi.js';
 import { loadJSON, mutateGoals, GOALS_FILE, DEFAULT_GOALS } from './identity/store.js';
+import { scheduledEventKey as eventKey } from './identity/goalEntries.js';
 import { getUserTimezone } from './userTimezone.js';
 import { resolveEventInstant, todayInTimezone } from '../lib/timezone.js';
 import { comingTimeBlocks, timeSlotClock } from '../lib/digitalTwin/goalTimeBlocks.js';
@@ -42,8 +43,6 @@ function toWallClockString(dateStr, hour, minute, addMinutes = 0) {
   const sec = String(dt.getUTCSeconds()).padStart(2, '0');
   return `${year}-${month}-${day}T${h}:${min}:${sec}`;
 }
-
-const eventKey = evt => `${evt.calendarId || 'primary'}:${evt.googleEventId}`;
 
 async function deleteCalendarEvents(cal, events) {
   const results = await Promise.allSettled(events.map(async evt =>

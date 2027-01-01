@@ -69,6 +69,10 @@ export default function Review() {
     currentActionRoute.current = { actionId, actionView };
     return () => { currentActionRoute.current = null; };
   }, [actionId, actionView]);
+  // A page the user has since opened or moved to is not replaced by an operation that started earlier.
+  const routeStillShows = (route) => Boolean(currentActionRoute.current)
+    && currentActionRoute.current.actionId === route.actionId
+    && currentActionRoute.current.actionView === route.actionView;
   const [newTodo, setNewTodo] = useState('');
 
   // Cross-domain live queue (M42 P5). Source payloads remain live projections;
@@ -132,9 +136,12 @@ export default function Review() {
   const queueSourceIncomplete = useMemo(
     () => Object.entries(queue?.sources || {}).filter(([, s]) => s.incomplete),
     [queue]);
-  const selectedAction = useMemo(
+  const liveAction = useMemo(
     () => (queue?.items || []).find((item) => item.id === actionId) || null,
     [queue, actionId]);
+  // The drawer's item while it has unsaved edits or is saving, so a refresh cannot unmount the draft.
+  const [heldAction, setHeldAction] = useState(null);
+  const selectedAction = liveAction || (heldAction?.id === actionId ? heldAction : null);
 
   const handleCreateTodo = useSingleFlight(async (e) => {
     e.preventDefault();
@@ -215,10 +222,22 @@ export default function Review() {
     handleQueueDismiss(item);
     await refetchAfterDismiss(item, outcome);
     // The refresh can remove the drawer while its action is still in the URL.
-    const route = currentActionRoute.current;
-    if (actionId === item.id && route?.actionId === actionId && route.actionView === actionView) {
+    if (actionId === item.id && routeStillShows({ actionId, actionView })) {
       navigate(`/review?view=${actionView}`, { replace: true });
     }
+  };
+
+  // Saving a commitment in the drawer. When the refreshed view no longer holds it, return to the list.
+  // A failed read or an unreadable source keeps the page, so a stale link still shows its warning.
+  const handleCommitmentSaved = async () => {
+    const route = { actionId, actionView };
+    const saved = selectedAction;
+    toast.success('Commitment saved');
+    const refreshed = await fetchQueue();
+    if (!saved || refreshed.error || !refreshed.data) return;
+    if (refreshed.data.sources?.[saved.source]?.error) return;
+    const stillInView = refreshed.data.items.some(row => row.id === saved.id);
+    if (!stillInView && routeStillShows(route)) navigate(`/review?view=${actionView}`, { replace: true });
   };
 
   const runQueueOperation = useSingleFlight(async (item, perform, outcome) => {
@@ -247,6 +266,13 @@ export default function Review() {
     promoteAskReviewQueueItem(item.id, target, goalId ? { goalId } : {}), queueOutcomeText(item, 'promote'));
 
   const backToActions = () => navigate(`/review?view=${actionView}`, { replace: true });
+
+  // Edits saved or discarded on a row that is gone: nothing is left to show, and the link is not stale.
+  // An unreadable source proves no departure, so that page keeps its warning.
+  const closeSettledAction = () => {
+    if (liveAction || !queue || queue.sources?.[selectedAction?.source]?.error) return;
+    backToActions();
+  };
 
   const setActionView = (view) => {
     setDismissedQueueIds(new Set());
@@ -417,9 +443,13 @@ export default function Review() {
         onPromoteAsk={handleQueuePromoteAsk}
         onTriage={handleQueueTriage}
         triagePending={Boolean(actionId && resolvingQueueIds.has(actionId))}
-        onSaved={fetchQueue}
+        onSaved={handleCommitmentSaved}
+        onRefresh={fetchQueue}
         onGitHubUpdated={handleGitHubUpdated}
         onDrill={handleQueueDrill}
+        departed={Boolean(selectedAction) && !liveAction}
+        onHold={setHeldAction}
+        onSettled={closeSettledAction}
       />
       <RuntimeInstallModal
         open={Boolean(pendingHarnessUpdate)}

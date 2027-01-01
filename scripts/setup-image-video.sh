@@ -453,10 +453,10 @@ PY
 # True when $1 is a Python 3.10+ interpreter. Mirrors MIN_VENV_PYTHON in
 # server/lib/pythonSetup.js, and for the same reason: below 3.10 pip resolves an
 # old setuptools (<77) inside its build isolation, which rejects the PEP 639
-# *string* form of `project.license`. A git-sourced dependency that uses it
-# (sdnq declares `license = "GPL-3.0-only"`) then dies in "Getting requirements
-# to build wheel" — after the multi-GB torch download, with a schema error that
-# reads like a pip bug. mflux/mlx need the same floor.
+# *string* form of `project.license`. A git-sourced dependency that uses it then
+# dies in "Getting requirements to build wheel" — after the multi-GB torch
+# download, with a schema error that reads like a pip bug. mflux/mlx need the
+# same floor.
 python_at_least_310() {
   python_at_least_minor 10 "${1:-}"
 }
@@ -1634,15 +1634,15 @@ fi
 INSTALL_FLUX2="${INSTALL_FLUX2:-$DEFAULT_INSTALL_FLUX2}"
 
 if [[ "$INSTALL_FLUX2" == "1" ]]; then
-  # FLUX.2-klein needs torch>=2.5 + diffusers + sdnq + optimum-quanto. Mixing
-  # those into the mflux pip --user pile (mflux pulls older torch) is fragile,
-  # so we use a sibling venv. server/lib/pythonSetup.js looks for this venv's
-  # interpreter when the active model has runner=='flux2'.
+  # FLUX.2-klein needs torch>=2.5 + diffusers. Mixing those into the mflux pip
+  # --user pile (mflux pulls older torch) is fragile, so we use a sibling venv.
+  # server/lib/pythonSetup.js looks for this venv's interpreter when the active
+  # model has runner=='flux2'.
   # Every platform installs only from a hash-pinned lock: no install-time
   # resolution, so a new or compromised transitive release can't land on the
   # next Repair. diffusers 0.42.1 is a tagged release carrying Flux2KleinPipeline
-  # + QwenImage21Pipeline and sdnq is on PyPI, so no git source (which cannot
-  # satisfy --require-hashes) is needed. Every run syncs the lock — a venv built
+  # + QwenImage21Pipeline, so no git source (which cannot satisfy
+  # --require-hashes) is needed. Every run syncs the lock — a venv built
   # before the locks existed imports fine yet holds unpinned, unhashed packages,
   # and syncing a lock the venv already matches is a no-op. (FLUX2_FORCE_REINSTALL
   # is still accepted, but redundant.)
@@ -1691,6 +1691,9 @@ if [[ "$INSTALL_FLUX2" == "1" ]]; then
       exit 1
     fi
     "$FLUX2_PY" -m pip install --require-hashes --no-deps --only-binary :all: -r "$SCRIPT_DIR/ml/requirements/requirements-flux2-mlx.lock.txt"
+    # torchvision left this lock, and pip keeps unlisted packages: a leftover build
+    # matches only an older torch and breaks the diffusers imports.
+    "$FLUX2_PY" -m pip uninstall --yes torchvision
   else
     # Direct pins: scripts/ml/requirements/requirements-flux2-cuda.txt.
     sync_cuda_lock_venv FLUX.2 "$FLUX2_VENV" requirements-flux2-cuda

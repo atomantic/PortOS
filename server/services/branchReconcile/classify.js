@@ -83,8 +83,8 @@ const CLASSIFY_RULES = [
         && !openPr && !liveOwnerReason && !worktreeLocked && !worktreeStatusUnavailable && !prStateUnavailable) },
   { id: 'completion-policy', state: 'WIP', when: ({ completionPolicyReason, completionReviewUnshipped, isMerged, openPr }) => Boolean(completionPolicyReason)
     && !(completionReviewUnshipped && !isMerged && !openPr) },
-  { id: 'abandoned-wip', state: 'ABANDONED_WIP', when: ({ worktreeDirty, liveOwnerReason, abandonedAgentWorktree, abandonedClaimWorktree }) => Boolean(worktreeDirty && !liveOwnerReason && (abandonedAgentWorktree || abandonedClaimWorktree)) },
-  { id: 'merged', state: 'MERGED', when: ({ isMerged }) => Boolean(isMerged) },
+  { id: 'abandoned-wip', state: 'ABANDONED_WIP', when: ({ worktreeDirty, liveOwnerReason, abandonedAgentWorktree, abandonedClaimWorktree, manualHandoff }) => Boolean(worktreeDirty && !liveOwnerReason && (manualHandoff || abandonedAgentWorktree || abandonedClaimWorktree)) },
+  { id: 'merged', state: 'MERGED', when: ({ isMerged, manualHandoff, openPr }) => Boolean(isMerged && !(manualHandoff && openPr)) },
   { id: 'live-owner', state: 'WIP', when: ({ liveOwnerReason }) => Boolean(liveOwnerReason) },
   { id: 'dirty', state: 'WIP', when: ({ worktreeDirty }) => Boolean(worktreeDirty) },
   { id: 'open-pr', state: ({ openPr }) => (openPr.mergeable === 'CONFLICTING' ? 'CONFLICTED' : 'IN_REVIEW'), when: ({ openPr }) => Boolean(openPr) },
@@ -338,6 +338,7 @@ const supersededVerdictDisplay = ({ replacedBy, replacedByNote }) => ({
 });
 
 const HOLD_NEXT_ACTIONS = {
+  'worktree-prunable': 'Git registration is broken. Archive the exact residual checkout and its commit before retiring the registration; missing directories stay held for manual investigation.',
   'review-owner-ambiguous': 'Resolve competing or unverified execution owners before resuming the original review workflow.',
   'review-task-missing': 'The original owner task is missing. Restore its trusted task record before resuming review; do not recreate its budgets or infer its policy from PR text.',
   'review-task-unavailable': 'The original owner task could not be read. Restore task-store availability and rerun reconciliation; an unavailable read does not establish that history is missing.',

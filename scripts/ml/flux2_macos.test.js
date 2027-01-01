@@ -17,3 +17,11 @@ describe.skipIf(!python)('flux2_macos.py revision pinning contract', () => {
       { timeout: PY_SUBPROCESS_TIMEOUT_MS, stdio: 'pipe', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } })).not.toThrow();
   }, PY_TEST_TIMEOUT_MS);
 });
+
+const torchPython = resolveTestPython({ modules: ['torch', 'transformers', 'diffusers.loaders.lora_pipeline', 'accelerate', 'safetensors.torch', 'huggingface_hub', 'PIL'] });
+describe.skipIf(!torchPython)('flux2_macos.py int8 loader', () => {
+  it('loads every tensor or refuses, matches the recorded quanto output and takes LoRAs', () => {
+    expect(() => execFileSync(torchPython, [join(import.meta.dirname, './flux2_macos_int8_test.py')],
+      { timeout: PY_SUBPROCESS_TIMEOUT_MS, stdio: 'pipe', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } })).not.toThrow();
+  }, PY_TEST_TIMEOUT_MS);
+});

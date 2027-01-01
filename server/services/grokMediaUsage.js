@@ -8,7 +8,7 @@ import {
   GROK_IMAGINE_IMAGE_MODEL,
   GROK_IMAGINE_VIDEO_MODEL,
 } from '../lib/modelPricing.js';
-import { createMediaUsageRecorder, dayKey } from './usage/mediaUsageLedger.js';
+import { createMediaUsageRecorder, usageDayOf } from './usage/mediaUsageLedger.js';
 
 const recorder = createMediaUsageRecorder({
   family: 'grok',
@@ -34,7 +34,7 @@ export async function recordGrokVideoUsage({
 } = {}) {
   if (!jobId) return;
   const resolved = providerId || await recorder.resolveProviderId();
-  const day = dayKey(createdAt);
+  const day = await usageDayOf(createdAt);
   await recorder.record(day, {
     providerId: resolved,
     model: GROK_IMAGINE_VIDEO_MODEL,

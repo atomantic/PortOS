@@ -153,7 +153,13 @@ const DECLARATION_EXPORT = /^\s*export\s+(?:async\s+)?(?:function\*?|const|let|v
 const TEST_HOOK_NAME = /^_.*TestHooks$|^__.*ForTests$/;
 const DEAD_REASONS = new Set(['dead', 'own test only (dead in source)']);
 
-const stripComments = (source) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+// String and template literals are matched first and kept, so `//` or `/*` inside them
+// cannot start a comment and hide a real use after them. Known limit: a backtick inside a
+// regex literal opens a template that runs to the next backtick.
+const stripComments = (source) => source.replace(
+  /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/.*$/gm,
+  (_, literal) => literal ?? '',
+);
 
 function countIdentifier(text, name, stopAbove = Number.POSITIVE_INFINITY) {
   let count = 0;

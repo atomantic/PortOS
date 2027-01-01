@@ -11,7 +11,7 @@
  * production code. All fixture values are invented.
  */
 
-import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
@@ -26,6 +26,7 @@ vi.mock('../lib/fileUtils.js', async () => {
 const dataSync = await import('./dataSync.js');
 const health = await import('./meatspace/meatspaceHealth.js');
 const { meatspaceEvents } = await import('./meatspace/meatspaceEvents.js');
+const meatspace = await import('./meatspace/meatspace.js');
 const { rowIdentityKeys } = await import('../lib/meatspaceRowIdentity.js');
 // The content key every machine derives for a row without createdAt.
 const legacyRowId = (row) => rowIdentityKeys(row).at(-1);
@@ -497,5 +498,119 @@ describe('health erasure survives a peer that still holds the row (#14155)', () 
       expect(minted.id).toEqual(expect.any(String));
       expect(minted.createdAt).toEqual(expect.any(String));
     });
+  });
+});
+
+// Two machines share the one scratch data root: switching swaps their config and goals files.
+describe('applyRemote meatspace config.json between two machines (#28236)', () => {
+  const GOALS_FILE = join(tempRoot, 'digital-twin', 'goals.json');
+  const CONFIG_FILE = fileOf('config.json');
+  const at = (iso) => vi.setSystemTime(new Date(iso));
+  const readIfPresent = (path) => readFile(path, 'utf8').then(JSON.parse, () => undefined);
+
+  const onMachine = async (machine, fn) => {
+    await mkdir(join(tempRoot, 'digital-twin'), { recursive: true });
+    for (const [path, doc] of [[CONFIG_FILE, machine.config], [GOALS_FILE, machine.goals]]) {
+      await rm(path, { force: true });
+      if (doc) await writeFile(path, JSON.stringify(doc));
+    }
+    const result = await fn();
+    machine.config = await readIfPresent(CONFIG_FILE);
+    machine.goals = await readIfPresent(GOALS_FILE);
+    return result;
+  };
+  const snapshotOf = (machine) => onMachine(machine, () => dataSync.getSnapshot('meatspace'));
+  const sync = async (from, to) => {
+    const { data } = await snapshotOf(from);
+    await onMachine(to, () => dataSync.applyRemote('meatspace', data));
+  };
+  const syncBothWays = async (first, second) => {
+    await sync(first, second);
+    await sync(second, first);
+    expect((await snapshotOf(first)).checksum).toBe((await snapshotOf(second)).checksum);
+  };
+
+  // Invented health answers.
+  const BIRTH_DATE = '1980-02-03';
+  const ANSWERS = { smokingStatus: 'former', exerciseMinutesPerWeek: 300, bmi: 24, chronicConditions: ['example-condition'] };
+  const answeredMachine = async () => {
+    const machine = {};
+    await onMachine(machine, async () => {
+      at('2026-01-01T00:00:00.000Z');
+      await meatspace.updateBirthDate(BIRTH_DATE, { syncGoals: false });
+      await meatspace.updateConfig({ lifestyle: ANSWERS });
+    });
+    return machine;
+  };
+
+  beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ['only reads the age from a synced goals birth date', () => meatspace.getBirthDate(),
+      { goals: { birthDate: BIRTH_DATE, goals: [], updatedAt: '2026-02-01T00:00:00.000Z' } }],
+    ['sets only the birth date', () => meatspace.updateBirthDate(BIRTH_DATE, { syncGoals: false }), {}],
+  ])('keeps the answers when the second machine %s', async (_label, act, second) => {
+    const a = await answeredMachine();
+    const b = { ...second };
+    await onMachine(b, () => { at('2026-03-01T00:00:00.000Z'); return act(); });
+    expect(b.config.lifestyle.smokingStatus).toBe('never');
+
+    await sync(b, a);
+    expect(a.config.lifestyle).toMatchObject(ANSWERS);
+    await syncBothWays(a, b);
+
+    for (const machine of [a, b]) {
+      expect(machine.config.birthDate).toBe(BIRTH_DATE);
+      expect(machine.config.lifestyle).toMatchObject(ANSWERS);
+    }
+  });
+
+  it('refreshes the same screens as a local save when a sync changes the profile', async () => {
+    const a = await answeredMachine();
+    const { data } = await snapshotOf(a);
+    const changed = vi.fn();
+    meatspaceEvents.on('changed', changed);
+    await onMachine({}, async () => {
+      await dataSync.applyRemote('meatspace', data);
+      await dataSync.applyRemote('meatspace', data);
+    });
+    meatspaceEvents.off('changed', changed);
+    expect(changed).toHaveBeenCalledExactlyOnceWith({ resources: ['overview', 'alcohol', 'calendar'] });
+  });
+
+  it('keeps changes to different fields, including a deliberate change back to a default', async () => {
+    const a = await answeredMachine();
+    const b = {};
+    await syncBothWays(a, b);
+
+    await onMachine(a, () => { at('2026-04-01T00:00:00.000Z'); return meatspace.updateConfig({ lifestyle: { sleepHoursPerNight: 6 } }); });
+    await onMachine(b, () => {
+      at('2026-04-02T00:00:00.000Z');
+      return meatspace.updateConfig({ lifestyle: { smokingStatus: 'never', chronicConditions: [] } });
+    });
+    await syncBothWays(a, b);
+
+    for (const machine of [a, b]) {
+      expect(machine.config.lifestyle).toMatchObject({
+        ...ANSWERS, sleepHoursPerNight: 6, smokingStatus: 'never', chronicConditions: []
+      });
+    }
+  });
+
+  it('merges a config without field stamps by the document clock, ignoring untouched defaults', async () => {
+    const untouched = { smokingStatus: 'never', exerciseMinutesPerWeek: 150, sleepHoursPerNight: 7.5, dietQuality: 'good', stressLevel: 'moderate', bmi: null, chronicConditions: [] };
+    const a = { config: { birthDate: BIRTH_DATE, sex: null, sexSource: null, lifestyle: { ...untouched, ...ANSWERS }, updatedAt: '2025-01-01T00:00:00.000Z' } };
+    const b = { config: { birthDate: BIRTH_DATE, sex: null, sexSource: null, lifestyle: untouched, updatedAt: '2026-01-01T00:00:00.000Z' } };
+    await sync(b, a);
+    expect(a.config.lifestyle).toMatchObject(ANSWERS);
+
+    // An edit on the legacy machine must not make its older answers look newer than they are.
+    await onMachine(b, () => { at('2026-02-01T00:00:00.000Z'); return meatspace.updateConfig({ lifestyle: { smokingStatus: 'current' } }); });
+    await onMachine(a, () => { at('2026-03-01T00:00:00.000Z'); return meatspace.updateConfig({ lifestyle: { sleepHoursPerNight: 6 } }); });
+    await syncBothWays(a, b);
+    for (const machine of [a, b]) {
+      expect(machine.config.lifestyle).toMatchObject({ ...ANSWERS, smokingStatus: 'current', sleepHoursPerNight: 6 });
+    }
   });
 });

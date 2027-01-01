@@ -75,8 +75,9 @@ Codex and select an extracted backup of its harness folder on this instance.
 Select the folder containing `projects` for Claude, or `sessions` or
 `archived_sessions` for Codex. The preview compares the backup and active
 transcript trees together to avoid counting overlapping records twice. It
-compares aggregate tokens with saved native usage on the same observed UTC
-dates. Saved usage can include activity that is absent from both trees.
+compares aggregate tokens with saved native usage on the same observed dates,
+using the days the saved history is filed under. Those are in the configured
+timezone once the history has moved to it. Saved usage can include activity that is absent from both trees.
 
 The scan is bounded. Unreadable, changed, unsupported, oversized, or conflicting
 logs can make the preview incomplete. It never sends logs to a provider, imports

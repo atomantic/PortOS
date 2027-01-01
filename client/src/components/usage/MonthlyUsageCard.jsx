@@ -14,7 +14,7 @@ export default function MonthlyUsageCard({ history: points = [], series = [], in
     <section className="min-w-0 bg-port-card border border-port-border rounded-xl p-3 sm:p-4 space-y-3" aria-label="Monthly estimated API cost and tokens">
       <h3 className="text-sm font-medium text-gray-400">Monthly estimated API cost &amp; tokens</h3>
       <p className="text-xs text-gray-500">
-        Selected-period UTC calendar months across {instanceCount > 1 ? `${formatCount(instanceCount)} instances` : 'this machine'}, including Claude Code transcripts outside PortOS. The larger Claude transcript or ledger estimate is used for each day, or for the whole month when only a monthly rollup remains, to reduce overlap.
+        Calendar months of the selected period, in your configured timezone, across {instanceCount > 1 ? `${formatCount(instanceCount)} instances` : 'this machine'}, including Claude Code transcripts outside PortOS. The larger Claude transcript or ledger estimate is used for each day, or for the whole month when only a monthly rollup remains, to reduce overlap.
         {' '}Calendar months differ from a trailing 30-day window. Months cut by the selected range and the current month may be partial; peer history reflects its last sync. Undated legacy tokens cannot be assigned to a month. The line includes input, output and cache tokens, including estimates.
       </p>
       <UsageCoverageNotice coverage={coverage} onReconcile={onReconcile} reconciling={reconciling} />

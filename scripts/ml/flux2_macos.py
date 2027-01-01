@@ -11,17 +11,16 @@ same.
 Quantization branches:
   - `sdnq`: Disty0/FLUX.2-klein-{4B,9B}-SDNQ-4bit-dynamic*. Tokenizer is
     pulled from the gated `black-forest-labs/...` base repo because the
-    SDNQ packages ship without vocab files.
-  - `int8`: aydin99/FLUX.2-klein-4B-int8 — uses the QuantizedFlux2Transformer
-    shim from flux2_quantized.py to rehydrate optimum-quanto weights, then
-    stitches them into a Flux2KleinPipeline that draws VAE/scheduler from
-    the gated base repo.
+    SDNQ packages ship without vocab files. sdnq_weights.py loads the 4-bit
+    transformer and text encoder.
+  - `int8`: aydin99/FLUX.2-klein-4B-int8 — flux2_quantized.py loads its int8
+    transformer and text encoder, which are stitched into a
+    Flux2KleinPipeline that draws VAE/scheduler from the gated base repo.
 
 Both branches need an HF_TOKEN with the FLUX.2-klein license accepted.
 """
 
 import argparse
-import json
 import os
 import sys
 from pathlib import Path
@@ -103,12 +102,11 @@ def load_pipeline_bf16(repo: str, device: str, dtype, pipeline_cls, revision=Non
 
 
 def load_pipeline_sdnq(repo: str, tokenizer_repo: str, device: str, dtype, pipeline_cls, revision=None, tokenizer_revision=None):
-    # `sdnq` registers a custom config type at import-time. The pipeline
-    # `from_pretrained` call below pulls a config that references it, so the
-    # import has to happen first. Keep it inside the function so the runner
-    # also works for the int8 branch on systems without sdnq installed.
-    import sdnq  # noqa: F401  (registration side-effect)
-    from transformers import AutoTokenizer
+    from accelerate import init_empty_weights
+    from diffusers import Flux2Transformer2DModel
+    from huggingface_hub import snapshot_download
+    from sdnq_weights import decode_for, load_sdnq
+    from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
     # STAGE markers are parsed by server/services/imageGen/local.js#handleLine
     # and emitted as `stage` SSE events so the UI can show "Downloading model
@@ -122,13 +120,31 @@ def load_pipeline_sdnq(repo: str, tokenizer_repo: str, device: str, dtype, pipel
     print(f"STAGE:download-pipeline:{repo}", file=sys.stderr, flush=True)
     print(f"🔧 sdnq: pipeline ({pipeline_cls.__name__}) ← {repo}", file=sys.stderr)
     with heartbeat("loading-pipeline"):
+        model_path = snapshot_download(repo, revision=revision)
+
+    decoder = decode_for(device)
+    print("STAGE:load-transformer", file=sys.stderr, flush=True)
+    with heartbeat("loading-transformer"):
+        config = Flux2Transformer2DModel.load_config(f"{model_path}/transformer")
+        with init_empty_weights():
+            transformer = Flux2Transformer2DModel.from_config(config)
+        load_sdnq(transformer, f"{model_path}/transformer", dtype, decoder)
+
+    print("STAGE:load-text-encoder", file=sys.stderr, flush=True)
+    with heartbeat("loading-text-encoder"):
+        config = AutoConfig.from_pretrained(f"{model_path}/text_encoder")
+        with init_empty_weights():
+            text_encoder = AutoModelForCausalLM.from_config(config, dtype=dtype)
+        load_sdnq(text_encoder, f"{model_path}/text_encoder", dtype, decoder)
         pipe = pipeline_cls.from_pretrained(
-            repo,
-            revision=revision,
+            model_path,
+            transformer=transformer,
+            text_encoder=text_encoder,
             tokenizer=tokenizer,
             torch_dtype=dtype,
-            low_cpu_mem_usage=True,
         )
+    # No dtype in the move below: Module.to would also cast the text encoder's
+    # rotary frequencies to bfloat16, whose rounding error grows with position.
     print("STAGE:move-to-device", file=sys.stderr, flush=True)
     with heartbeat("move-to-device"):
         pipe.to(device)
@@ -137,13 +153,11 @@ def load_pipeline_sdnq(repo: str, tokenizer_repo: str, device: str, dtype, pipel
 
 def load_pipeline_int8(repo: str, base_repo: str, device: str, dtype, pipeline_cls, revision=None, base_revision=None):
     from accelerate import init_empty_weights
+    from diffusers import Flux2Transformer2DModel
     from huggingface_hub import snapshot_download
-    from optimum.quanto import requantize
-    from safetensors.torch import load_file
     from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from flux2_quantized import QuantizedFlux2Transformer2DModel
+    from flux2_quantized import load_int8
 
     print(f"STAGE:download-int8-snapshot:{repo}", file=sys.stderr, flush=True)
     print(f"🔧 int8: snapshot ({pipeline_cls.__name__}) ← {repo}", file=sys.stderr)
@@ -153,8 +167,10 @@ def load_pipeline_int8(repo: str, base_repo: str, device: str, dtype, pipeline_c
     print("STAGE:load-transformer", file=sys.stderr, flush=True)
     print("🔧 int8: transformer …", file=sys.stderr)
     with heartbeat("loading-transformer"):
-        qtransformer = QuantizedFlux2Transformer2DModel.from_pretrained(model_path)
-        qtransformer.to(device=device, dtype=dtype)
+        with init_empty_weights():
+            transformer = Flux2Transformer2DModel.from_config(Flux2Transformer2DModel.load_config(model_path))
+        load_int8(transformer, f"{model_path}/diffusion_pytorch_model.safetensors", dtype)
+        transformer.to(device=device, dtype=dtype)
 
     print("STAGE:load-text-encoder", file=sys.stderr, flush=True)
     print("🔧 int8: text encoder …", file=sys.stderr)
@@ -166,12 +182,10 @@ def load_pipeline_int8(repo: str, base_repo: str, device: str, dtype, pipeline_c
         config = AutoConfig.from_pretrained(f"{model_path}/text_encoder")
         with init_empty_weights():
             text_encoder = AutoModelForCausalLM.from_config(config)
-        with open(f"{model_path}/text_encoder/quanto_qmap.json", "r") as f:
-            te_qmap = json.load(f)
-        te_state = load_file(f"{model_path}/text_encoder/model.safetensors")
-        requantize(text_encoder, state_dict=te_state, quantization_map=te_qmap)
-        text_encoder.eval()
-        text_encoder.to(device, dtype=dtype)
+        load_int8(text_encoder, f"{model_path}/text_encoder/model.safetensors", dtype)
+        # No dtype here: Module.to would also cast the rotary frequencies to
+        # bfloat16, whose rounding error grows with token position.
+        text_encoder.to(device)
 
         tokenizer = AutoTokenizer.from_pretrained(f"{model_path}/tokenizer")
 
@@ -185,7 +199,7 @@ def load_pipeline_int8(repo: str, base_repo: str, device: str, dtype, pipeline_c
             tokenizer=None,
             torch_dtype=dtype,
         )
-        pipe.transformer = qtransformer._wrapped
+        pipe.transformer = transformer
         pipe.text_encoder = text_encoder
         pipe.tokenizer = tokenizer
         pipe.to(device)
@@ -332,11 +346,9 @@ def _install_per_ref_strength_patch() -> None:
 
 
 def validate_flux2_args(args, use_kv: bool) -> None:
-    # Multi-reference editing is gated to SDNQ + bf16 today. The int8 path
-    # attaches a quanto-rehydrated transformer directly and the KV pipeline's
-    # reference-token attention hooks don't compose through that wrapper, so it
-    # still refuses early with a clear message rather than mislead. Lift the
-    # int8 gate once its KV pipeline is validated.
+    # Multi-reference editing is gated to SDNQ + bf16 today. The KV pipeline has
+    # not been validated on the int8 transformer, so refuse early with a clear
+    # message rather than mislead. Lift the int8 gate once it is.
     if use_kv and args.quantization == "int8":
         print(
             "❌ Multi-reference editing (--reference-images) is not supported on "

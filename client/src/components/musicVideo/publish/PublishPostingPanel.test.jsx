@@ -37,6 +37,19 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(within(row('YouTube')).getByRole('link', { name: /Posted.*youtu.be/ })).toHaveAttribute('href', 'https://youtu.be/abc');
   });
 
+  it('does not mark a rating-only record as posted, but preserves explicit mark-done and link receipts', () => {
+    const publishing = hook({ enabledTargets: ['youtube', 'distrokid', 'reddit'] });
+    render(<PublishPostingPanel project={project({ posts: {
+      youtube: { reception: 'good' }, distrokid: { postedAt: '2026-01-01' }, reddit: { url: 'https://example.org/post' },
+    } })} publishing={publishing} />);
+    expandAll();
+    expect(within(row('YouTube')).getByText('To do')).toBeVisible();
+    expect(within(row('YouTube')).getByRole('button', { name: 'Fill draft' })).toBeVisible();
+    expect(within(row('YouTube')).getByRole('button', { name: 'Mark YouTube done' })).toBeVisible();
+    expect(within(row('DistroKid')).getByText('Done')).toBeVisible();
+    expect(within(row('Reddit')).getByText('Done')).toBeVisible();
+  });
+
   it.each([['YouTube', 'youtube'], ['YouTube Shorts', 'shorts']])('saves and fills an explicit disclosure only for %s', (label, target) => {
     const savePostOptions = vi.fn(async () => true);
     const publishing = hook({ savePostOptions });
@@ -327,6 +340,24 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(publishing.prepare).toHaveBeenCalledWith('tiktok', { cutId: 'full' });
   });
 
+  it('defaults Shorts to the eligible original master and allows an explicit vertical cut', () => {
+    const publishing = hook({ enabledTargets: ['shorts', 'tiktok'] });
+    const p = { ...project({ master: { filename: 'main.mp4', renderHistoryId: 'r1' }, exports: [{ kind: 'vertical-9x16', filename: 'v.mp4', layout: 'crop', startSec: 0, endSec: 30 }] }),
+      source: { timelineId: 't1', filename: 'main.mp4' }, renderHistoryId: 'r1', renderMedia: { width: 1080, height: 1080, durationSec: 112 } };
+    render(<PublishPostingPanel project={p} publishing={publishing} />);
+    expandAll();
+    const shorts = within(row('YouTube Shorts'));
+    const select = shorts.getByLabelText('Video to post');
+    expect(within(select).getByRole('option', { name: 'Original master · 1080 × 1080 · no crop (default)' }).selected).toBe(true);
+    expect(select).toHaveValue('');
+    fireEvent.click(shorts.getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenLastCalledWith('shorts', {});
+    fireEvent.change(select, { target: { value: 'kit-vertical' } });
+    fireEvent.click(shorts.getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenLastCalledWith('shorts', { cutId: 'kit-vertical' });
+    expect(within(row('TikTok')).queryByLabelText('Video to post')).toBeNull();
+  });
+
   it.each([[undefined, 'fit'], ['crop', 'custom crop']])('lets the director pick the %s 9:16 kit cut for Shorts', (layout, label) => {
     const publishing = hook();
     const p = { ...project({ master: { renderHistoryId: 'r1' }, exports: [{ kind: 'vertical-9x16', filename: 'v.mp4', startSec: 10, endSec: 40, layout }] }),
@@ -455,7 +486,7 @@ describe('PublishPostingPanel (#9282)', () => {
   it('shows what each platform will post, or what is missing, before Fill draft', async () => {
     vi.useFakeTimers();
     const preview = vi.fn(async (target) => (target === 'x'
-      ? { ready: true, parts: [{ label: 'Post · with the 1080p video', text: 'The hook' }, { label: 'Reply 1', text: 'Full video: https://youtu.be/example' }] }
+      ? { ready: true, parts: [{ label: 'Post · with the 1080p video', text: 'The hook' }, { label: 'Reply 1', text: 'My story, with https://youtu.be/example' }] }
       : { ready: false, problem: 'Write the TikTok caption first' }));
     render(<PublishPostingPanel project={project()} publishing={hook({ enabledTargets: ['x', 'tiktok'], preview })} />);
     expandAll();
@@ -463,7 +494,8 @@ describe('PublishPostingPanel (#9282)', () => {
     vi.useRealTimers();
     expect(preview).toHaveBeenCalledWith('x', {});
     expect(within(row('X thread')).getByText('What gets posted to X thread')).toBeInTheDocument();
-    expect(within(row('X thread')).getByText('Full video: https://youtu.be/example')).toBeInTheDocument();
+    expect(within(row('X thread')).getByText('My story, with https://youtu.be/example')).toBeInTheDocument();
+    expect(within(row('X thread')).getByText(/No links or extra replies are added/)).toBeInTheDocument();
     expect(within(row('TikTok')).getByRole('status')).toHaveTextContent('Not ready to fill: Write the TikTok caption first');
   });
 

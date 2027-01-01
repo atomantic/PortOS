@@ -112,6 +112,7 @@ class RunnerContract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, modules), patch.multiple(
             runner, suppress_cosmetic_clip_truncation=lambda: None,
             heartbeat=lambda _: contextlib.nullcontext(), place_pipeline=lambda *_: 'cpu',
+            load_image_only_processor=lambda cls, repo, revision: ('processor', repo),
         ), contextlib.redirect_stderr(io.StringIO()):
             path = Path(directory) / 'weights.safetensors'
             hub.snapshot_download.return_value = directory
@@ -139,6 +140,8 @@ class RunnerContract(unittest.TestCase):
             pipeline.from_pretrained.assert_called_once_with(
                 directory, revision='b' * 40, low_cpu_mem_usage=True, dtype='fp32',
                 transformer=instance.eval.return_value, use_safetensors=True, local_files_only=True,
+                # Read from the local snapshot, not from the hub repo id.
+                processor=('processor', directory),
             )
 
     def test_missing_pipeline_reports_runtime_remedy_before_exit_two(self):
@@ -183,6 +186,51 @@ class RunnerContract(unittest.TestCase):
             ('auto', 'org/auto', 'a' * 40),
             ('auto', 'org/custom', None),
         ])
+
+    def test_only_the_image_reading_pipelines_receive_an_image_only_processor(self):
+        with patch.dict(sys.modules, {'torch': SimpleNamespace()}):
+            runner = importlib.import_module('z_image_turbo')
+        received = {}
+
+        def record(name):
+            def from_pretrained(repo, **kwargs):
+                received[name] = kwargs.get('processor')
+                return SimpleNamespace()
+            return SimpleNamespace(from_pretrained=from_pretrained)
+
+        names = ('QwenImage21Pipeline', 'QwenImageEditPipeline', 'QwenImagePipeline')
+        diffusers = SimpleNamespace(**{name: record(name) for name in names})
+        with patch.dict(sys.modules, {'diffusers': diffusers}), patch.multiple(
+            runner, suppress_cosmetic_clip_truncation=lambda: None, place_pipeline=lambda *_: 'cpu',
+            heartbeat=lambda _: contextlib.nullcontext(),
+            load_image_only_processor=lambda cls, repo, revision: (cls, repo, revision),
+        ), contextlib.redirect_stderr(io.StringIO()):
+            for name in names:
+                runner.load_pipeline('org/pipe', 'cpu', 'bf16', name, revision='r' * 40)
+        self.assertEqual(received, {
+            'QwenImage21Pipeline': ('QwenImage21Pipeline', 'org/pipe', 'r' * 40),
+            'QwenImageEditPipeline': ('QwenImageEditPipeline', 'org/pipe', 'r' * 40),
+            'QwenImagePipeline': None,
+        })
+
+    def test_image_only_processor_has_no_video_part_and_rejects_video(self):
+        with patch.dict(sys.modules, {'torch': SimpleNamespace()}):
+            runner = importlib.import_module('z_image_turbo')
+
+        class Processor:
+            def __init__(self, image_processor, tokenizer, video_processor, chat_template=None):
+                self.video_processor = video_processor
+
+            def __call__(self, images=None, text=None, **kwargs):
+                return images, text, kwargs
+
+        processor = runner.image_only_processor(Processor)('images', 'tokenizer')
+        self.assertEqual(type(processor).__name__, 'Processor')
+        self.assertEqual(type(processor).get_attributes(), ['image_processor', 'tokenizer'])
+        self.assertIsNone(processor.video_processor)
+        self.assertEqual(processor(text='a', images='b', padding=True), ('b', 'a', {'padding': True}))
+        with self.assertRaisesRegex(ValueError, 'Video input is not supported'):
+            processor(text='a', videos=['clip'])
 
     def test_qwen21_reference_images_encode_in_the_vae_dtype(self):
         with patch.dict(sys.modules, {'torch': SimpleNamespace()}):

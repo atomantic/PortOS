@@ -131,6 +131,14 @@ describe('ProcessesTab', () => {
     readBack(full, 70);
   });
 
+  it('pins the name cell beside the row actions below sm', () => {
+    render(<ProcessesTab appId="app-1" />);
+
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveClass('max-sm:sticky', 'max-sm:left-0');
+    expect(screen.getByRole('rowheader', { name: 'example-api' })).toHaveClass('max-sm:sticky', 'max-sm:left-0');
+    expect(screen.getByText('example-api', { selector: 'th span' })).toHaveClass('max-sm:w-28', 'max-sm:wrap-anywhere');
+  });
+
   it('stops processes for other managed apps immediately', async () => {
     const user = userEvent.setup();
     render(<ProcessesTab appId="app-1" />);
@@ -148,7 +156,7 @@ describe('ProcessesTab', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load process status — offline');
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
-    expect(screen.queryByText('No PM2 processes found')).toBeNull();
+    expect(screen.queryByText('No background processes (PM2) found')).toBeNull();
     expect(screen.queryByText(/processes$/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refetch).toHaveBeenCalledOnce();

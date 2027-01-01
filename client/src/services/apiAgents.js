@@ -378,7 +378,7 @@ export const triggerCosOnDemandTask = (taskType, appId = null, options = {}) => 
   const { silent, headers, signal, ...bodyOverrides } = options;
   return request('/cos/schedule/trigger', {
     method: 'POST',
-    body: JSON.stringify({ taskType, appId, ...bodyOverrides }),
+    body: JSON.stringify({ taskType, appId, ...(taskType === 'branch-reconcile' && appId && { manualReconcile: true }), ...bodyOverrides }),
     ...(silent !== undefined ? { silent } : {}),
     ...(headers ? { headers } : {}),
     ...(signal ? { signal } : {}),
@@ -397,6 +397,11 @@ export const retireBranchReconcileCheckout = ({ appId, path, head, branch = null
   method: 'POST',
   body: JSON.stringify({ appId, path, head, branch, locked, lockReason }),
   ...options
+});
+
+// Archive a broken linked checkout and its exact local Git registration.
+export const archivePrunableBranchReconcileCheckout = ({ appId, path, head, branch = null, locked, lockReason = null, directoryPresent }, options = {}) => request('/cos/schedule/branch-reconcile/checkouts/archive-prunable', {
+  method: 'POST', body: JSON.stringify({ appId, path, head, branch, locked, lockReason, directoryPresent }), ...options
 });
 
 // Back up, then retire, a dirty held checkout whose uncommitted edits a SUPERSEDED verdict covers.

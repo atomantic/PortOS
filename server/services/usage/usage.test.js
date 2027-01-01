@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /**
- * Tests for usage.js — getUsageSummary shape and usage persistence.
+ * Tests for usage.js — ledger writes, cost reporting and usage persistence.
  *
  * Strategy: mock fs/promises + fileUtils so usageData is controlled by each test.
- * This lets us assert exact summary values.
+ * This lets us assert exact ledger and report values.
  */
 
 vi.mock('node:fs/promises', () => ({
@@ -25,6 +25,7 @@ vi.mock('../userTimezone.js', () => ({
 }));
 
 import { atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
+import { overlayNativeUsage } from '../../lib/nativeUsageOverlay.js';
 import { getUserTimezone } from '../userTimezone.js';
 import {
   applyHistoricalUsageCorrections,
@@ -32,7 +33,6 @@ import {
   buildUsageReport,
   getFirstActivityDay,
   getUsage,
-  getUsageSummary,
   loadUsage,
   providerVolumeSinceBlock,
   recordLimitBlock,
@@ -66,7 +66,7 @@ function makeUsage(dailyActivity = {}, extras = {}) {
 // Fixed reference date: noon UTC on a Wednesday to avoid midnight edge cases.
 const FIXED_DATE = new Date('2025-06-11T12:00:00.000Z');
 
-describe('usage.js — summary', () => {
+describe('usage.js', () => {
   beforeEach(async () => {
     // Freeze time so daysAgo() and usage.js internal new Date() agree,
     // preventing flakiness when a test run crosses UTC midnight.
@@ -79,51 +79,8 @@ describe('usage.js — summary', () => {
     vi.useRealTimers();
   });
 
-  describe('summary structure', () => {
-    it('returns all expected fields with correct types', async () => {
-      readJSONFile.mockResolvedValueOnce(makeUsage({}, {
-        totalSessions: 10,
-        totalMessages: 42,
-        totalToolCalls: 7,
-        totalTokens: { input: 1000, output: 500 }
-      }));
-      await loadUsage();
-      const summary = getUsageSummary();
-
-      expect(summary.totalSessions).toBe(10);
-      expect(summary.totalMessages).toBe(42);
-      expect(summary.totalToolCalls).toBe(7);
-      expect(Array.isArray(summary.hourlyActivity)).toBe(true);
-      expect(summary.hourlyActivity).toHaveLength(24);
-      expect(Array.isArray(summary.last7Days)).toBe(true);
-      expect(summary.last7Days).toHaveLength(7);
-      expect(Array.isArray(summary.topProviders)).toBe(true);
-      expect(Array.isArray(summary.topModels)).toBe(true);
-    });
-
-    it('last7Days entries are in chronological order (oldest first)', async () => {
-      readJSONFile.mockResolvedValueOnce(makeUsage({}));
-      await loadUsage();
-      const summary = getUsageSummary();
-      const dates = summary.last7Days.map(d => d.date);
-      const sorted = [...dates].sort();
-      expect(dates).toEqual(sorted);
-    });
-
-    it('last7Days entries have required fields', async () => {
-      readJSONFile.mockResolvedValueOnce(makeUsage({
-        [daysAgo(0)]: { sessions: 3, messages: 10, tokens: 200 }
-      }));
-      await loadUsage();
-      const summary = getUsageSummary();
-      const today = summary.last7Days[6]; // last entry = today
-      expect(today.sessions).toBe(3);
-      expect(today.messages).toBe(10);
-      expect(today.tokens).toBe(200);
-      expect(typeof today.label).toBe('string');
-    });
-
-    it('estimatedCost agrees with the unbounded report total', async () => {
+  describe('cost report over the ledger', () => {
+    it('prices legacy and per-provider days in the unbounded report total', async () => {
       readJSONFile.mockResolvedValueOnce(makeUsage({
         '2025-05-01': { sessions: 1, messages: 1, tokens: 500_000 },
         '2025-06-01': {
@@ -143,12 +100,11 @@ describe('usage.js — summary', () => {
         }
       }));
       await loadUsage();
-      const summary = getUsageSummary();
-      expect(summary.estimatedCost).toBe(summary.report.totals.estimatedCost);
-      expect(summary.estimatedCost).toBeCloseTo(23.25);
+      const report = buildUsageReport(getUsage().dailyActivity);
+      expect(report.totals.estimatedCost).toBeCloseTo(23.25);
     });
 
-    it('keeps estimatedCost all-time when the visible report is range-filtered', async () => {
+    it('prices only the selected days when the report is range-filtered', async () => {
       readJSONFile.mockResolvedValueOnce(makeUsage({
         '2025-05-01': { sessions: 1, messages: 1, tokens: 1_000_000 },
         '2025-06-01': {
@@ -176,18 +132,26 @@ describe('usage.js — summary', () => {
       }));
       await loadUsage();
 
-      const summary = getUsageSummary({ from: '2025-06-01', to: '2025-06-01' });
-      expect(summary.report.totals.estimatedCost).toBe(7);
-      expect(summary.estimatedCost).toBe(22);
+      const { dailyActivity } = getUsage();
+      expect(buildUsageReport(dailyActivity, { from: '2025-06-01', to: '2025-06-01' }).totals.estimatedCost).toBe(7);
+      expect(buildUsageReport(dailyActivity).totals.estimatedCost).toBe(22);
     });
   });
 
   describe('getUsage', () => {
     it('returns the loaded data object', async () => {
-      readJSONFile.mockResolvedValueOnce(makeUsage({}, { totalSessions: 99 }));
+      readJSONFile.mockResolvedValueOnce(makeUsage({}, {
+        totalSessions: 99,
+        totalMessages: 42,
+        totalToolCalls: 7,
+        totalTokens: { input: 1000, output: 500 }
+      }));
       await loadUsage();
-      const usage = getUsage();
-      expect(usage.totalSessions).toBe(99);
+      expect(getUsage()).toMatchObject({
+        totalSessions: 99, totalMessages: 42, totalToolCalls: 7,
+        totalTokens: { input: 1000, output: 500 }
+      });
+      expect(getUsage().hourlyActivity).toHaveLength(24);
     });
   });
 
@@ -234,58 +198,6 @@ describe('usage.js — summary', () => {
       await recordSession('codex', 'Codex', 'gpt-5.6');
 
       expect(getFirstActivityDay()).toBe(daysAgo(0));
-    });
-  });
-
-  describe('summary memoization', () => {
-    it('keeps seven local calendar days across DST and refreshes the cache at local midnight', async () => {
-      // 23:30 Saturday PST. UTC midnight has already passed, and the next
-      // local midnight occurs in the same UTC day.
-      vi.setSystemTime(new Date('2025-03-09T07:30:00Z'));
-      getUserTimezone.mockResolvedValueOnce('America/Los_Angeles');
-      readJSONFile.mockResolvedValueOnce(makeUsage({
-        '2025-03-08': { sessions: 3, messages: 10, tokens: 200 }
-      }));
-      await loadUsage();
-
-      const beforeMidnight = getUsageSummary();
-      expect(beforeMidnight.last7Days.at(-1)).toEqual({
-        date: '2025-03-08', label: 'Sat', sessions: 3, messages: 10, tokens: 200
-      });
-
-      vi.setSystemTime(new Date('2025-03-09T08:30:00Z'));
-      const afterMidnight = getUsageSummary();
-      expect(afterMidnight).not.toBe(beforeMidnight);
-      expect(afterMidnight.last7Days.map(({ date, label }) => [date, label])).toEqual([
-        ['2025-03-03', 'Mon'], ['2025-03-04', 'Tue'], ['2025-03-05', 'Wed'],
-        ['2025-03-06', 'Thu'], ['2025-03-07', 'Fri'], ['2025-03-08', 'Sat'],
-        ['2025-03-09', 'Sun']
-      ]);
-
-      // UTC rolls over at 17:00 Sunday PDT. Local midnight is still hours away.
-      vi.setSystemTime(new Date('2025-03-10T00:30:00Z'));
-      expect(getUsageSummary()).toBe(afterMidnight);
-
-      // At 00:30 Monday PDT, subtracting 24 hours as instants skips Sunday.
-      vi.setSystemTime(new Date('2025-03-10T07:30:00Z'));
-      expect(getUsageSummary().last7Days.slice(-2)).toEqual([
-        { date: '2025-03-09', label: 'Sun', sessions: 0, messages: 0, tokens: 0 },
-        { date: '2025-03-10', label: 'Mon', sessions: 0, messages: 0, tokens: 0 }
-      ]);
-    });
-
-    it('reuses a summary until usage changes', async () => {
-      readJSONFile.mockResolvedValueOnce(makeUsage({ [daysAgo(0)]: { sessions: 1 } }));
-      await loadUsage();
-
-      const first = getUsageSummary();
-      const cached = getUsageSummary();
-      await recordSession('codex', 'Codex', 'gpt-5.6');
-      const updated = getUsageSummary();
-
-      expect(cached).toBe(first);
-      expect(updated).not.toBe(first);
-      expect(updated.totalSessions).toBe(2);
     });
   });
 
@@ -478,7 +390,7 @@ describe('usage.js — summary', () => {
       await loadUsage();
       await recordRunUsage({ tokensIn: 1_000_000, tokensOut: 500_000 });
 
-      const report = getUsageSummary().report;
+      const report = buildUsageReport(getUsage().dailyActivity);
       expect(report.providers).toEqual([
         expect.objectContaining({
           id: 'unknown',
@@ -494,9 +406,7 @@ describe('usage.js — summary', () => {
       await loadUsage();
       await recordRunUsage({ providerId: 'codex', model: 'gpt-5.3-codex', tokensOut: 50, tokensIn: 200 });
 
-      expect(getUsageSummary().topModels).toContainEqual({
-        model: 'gpt-5.3-codex', sessions: 0, messages: 1, tokens: 50
-      });
+      expect(getUsage().byModel['gpt-5.3-codex']).toMatchObject({ sessions: 0, messages: 1, tokens: 50 });
     });
 
     it('recordRunUsage accumulates onto legacy all-time entries without reshaping them', async () => {
@@ -1453,6 +1363,23 @@ describe('usage.js — historical transcript corrections (#3156)', () => {
     expect(day).toMatchObject({ messages: 1, tokensOut: 50, tokens: 50 });
   });
 
+  it.each([
+    // dayKey holds the estimate. The run ended at 02:00Z the next day, which is still dayKey in Los Angeles.
+    ['the local day of a run that ended after UTC midnight', 1, 2],
+    // Recorded before days moved to the configured timezone: only the UTC day holds the estimate.
+    ['the UTC day when only that one holds the estimate', 0, 2],
+  ])('replaces the estimate on %s', async (_name, dayOffset, hour) => {
+    getUserTimezone.mockResolvedValueOnce('America/Los_Angeles');
+    const ended = new Date(Date.parse(`${dayKey}T00:00:00Z`) + dayOffset * 86_400_000 + hour * 3_600_000).toISOString();
+    expect(await applyHistoricalUsageCorrections([{
+      runId: 'run-example-5', day: ended.slice(0, 10), endTime: ended, providerId, model,
+      estimate: { messages: 1, tokensIn: 20, tokensOut: 50 },
+      measured: [{ providerId, model, messages: 2, tokensIn: 100, tokensOut: 200, source: 'measured' }],
+    }])).toMatchObject({ corrected: 1 });
+    expect(Object.keys(getUsage().dailyActivity)).toEqual([dayKey]);
+    expect(getUsage().dailyActivity[dayKey].byProvider[providerId]).toMatchObject({ messages: 2, tokensIn: 100, tokensOut: 200, source: 'measured' });
+  });
+
   it('records the earliest activity day when a sibling correction creates an older day', async () => {
     expect(getFirstActivityDay()).toBe(dayKey);
     await applyHistoricalUsageCorrections([{
@@ -1741,7 +1668,7 @@ describe('usage.js — limit-block ledger (#7408)', () => {
       .toMatchObject({ sessions: 0, messages: 0, tokensIn: 0, tokensOut: 0 });
   });
 
-  it('exposes free-tier rows and block signals on the summary', async () => {
+  it('classifies free-tier report rows and measures volume since a stored block', async () => {
     const day = daysAgo(0);
     readJSONFile.mockResolvedValueOnce(makeUsage({
       [day]: {
@@ -1768,15 +1695,14 @@ describe('usage.js — limit-block ledger (#7408)', () => {
       }]
     }));
     await loadUsage();
-    const summary = getUsageSummary();
-    expect(summary.freeTier.basis).toBe('ledger');
-    expect(summary.freeTier.providers.map((row) => row.id)).toContain('opencode-zen-cli');
-    const zen = summary.freeTier.providers.find((row) => row.id === 'opencode-zen-cli');
+    const { dailyActivity, monthlyActivity, blockEvents } = getUsage();
+    const zen = buildUsageReport(dailyActivity).providers.find((row) => row.id === 'opencode-zen-cli');
     expect(zen.free).toBe(true);
     expect(zen.estimatedCost).toBe(0);
     expect(zen.source).toBe('mixed');
-    expect(summary.freeTier.blocks).toHaveLength(1);
-    expect(summary.freeTier.blocks[0].volumeSince).toMatchObject({ sessions: 1, messages: 1 });
+    expect(blockEvents).toHaveLength(1);
+    expect(providerVolumeSinceBlock(dailyActivity, monthlyActivity, blockEvents[0].providerId, day))
+      .toMatchObject({ sessions: 1, messages: 1 });
   });
 });
 
@@ -1909,5 +1835,103 @@ describe('durable Codex boundaries', () => {
     await recordRunUsage(record, options);
     expect(getUsage().totalTokens.output).toBe(10);
     expect(await getRecentCodexUsageClaims(0)).toEqual(claims);
+  });
+});
+
+describe('usage.js — one bucket rule for live and historical writes', () => {
+  const day = '2025-06-11';
+  const counts = { messages: 1, tokensIn: 100, tokensOut: 10, cacheReadTokens: 5, cacheWriteTokens: 0 };
+  const records = [
+    { providerId: 'example-cli', model: 'example-a', ...counts, longTokensIn: 40, fastTokensOut: 3, source: 'measured' },
+    { providerId: 'example-cli', model: 'example-b', ...counts, source: 'estimate' },
+    { providerId: 'example-cli', model: 'example-c', ...counts, source: 'measured', nativeUsageUnpersisted: true },
+  ];
+  const providers = () => getUsage().dailyActivity[day].byProvider;
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(FIXED_DATE);
+    vi.clearAllMocks();
+    readJSONFile.mockResolvedValueOnce(makeUsage({}));
+    await loadUsage();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const live = () => recordRunUsage(structuredClone(records));
+  const historical = () => applyHistoricalUsageCorrections([{
+    runId: 'run-example-unrecorded', providerId: 'example-cli', day, unrecorded: true,
+    endTime: FIXED_DATE.toISOString(), measured: structuredClone(records),
+  }]);
+
+  it.each([['live', live], ['historical', historical]])('keeps measured and estimated buckets as they were (%s)', async (_name, write) => {
+    await write();
+    expect(JSON.stringify(providers())).toMatchInlineSnapshot(`"{"example-cli":{"name":"example-cli","sessions":0,"messages":3,"tokensIn":300,"tokensOut":30,"cacheReadTokens":15,"cacheWriteTokens":0,"source":"mixed","byModel":{"example-a":{"sessions":0,"messages":1,"tokensIn":100,"tokensOut":10,"cacheReadTokens":5,"cacheWriteTokens":0,"source":"measured","longTokensIn":40,"fastTokensOut":3},"example-b":{"sessions":0,"messages":1,"tokensIn":100,"tokensOut":10,"cacheReadTokens":5,"cacheWriteTokens":0,"source":"estimate","estimated":{"messages":1,"tokensIn":100,"tokensOut":10,"cacheReadTokens":5}},"example-c":{"sessions":0,"messages":1,"tokensIn":100,"tokensOut":10,"cacheReadTokens":5,"cacheWriteTokens":0,"source":"measured","unpersisted":{"messages":1,"tokensIn":100,"tokensOut":10,"cacheReadTokens":5}}},"longTokensIn":40,"fastTokensOut":3,"estimated":{"messages":1,"tokensIn":100,"tokensOut":10,"cacheReadTokens":5},"unpersisted":{"messages":1,"tokensIn":100,"tokensOut":10,"cacheReadTokens":5}}}"`);
+  });
+
+  // Antigravity: one conversation with real counts (100,000) and one without (5,000).
+  const mixed = {
+    providerId: 'antigravity-cli', model: 'example-agy-model', messages: 2, tokensIn: 105_000, tokensOut: 20,
+    cacheReadTokens: 0, cacheWriteTokens: 0, source: 'mixed', estimated: { messages: 1, tokensIn: 5000, tokensOut: 10 },
+  };
+  const agy = [{ id: 'antigravity-cli', type: 'cli', command: 'agy' }];
+  const store = (input) => ({
+    days: { [day]: { 'example-agy-model': { messages: 1, input, output: 10 } } },
+    coverageStart: day, updatedAt: FIXED_DATE.toISOString(),
+  });
+  const overlaid = (input) => overlayNativeUsage(getUsage().dailyActivity, { stores: { agy: store(input) }, providers: agy })[day];
+  const unrecorded = (record) => applyHistoricalUsageCorrections([{
+    runId: 'run-example-mixed', providerId: record.providerId, day, unrecorded: true,
+    endTime: FIXED_DATE.toISOString(), measured: [record],
+  }]);
+  const replacingEstimate = async (record) => {
+    const estimate = { providerId: record.providerId, model: record.model, tokensIn: 40, tokensOut: 4, source: 'estimate' };
+    await recordRunUsage(estimate);
+    await applyHistoricalUsageCorrections([{
+      runId: 'run-example-mixed', providerId: record.providerId, model: record.model, day,
+      estimate: { ...estimate, messages: 1 }, measured: record,
+    }]);
+  };
+
+  it.each([
+    ['a live run', recordRunUsage],
+    ['an unrecorded run', unrecorded],
+    ['a replaced estimate', replacingEstimate],
+  ])('stores a mixed record the same way for %s', async (_name, write) => {
+    await write(structuredClone(mixed));
+
+    const bucket = providers()['antigravity-cli'];
+    for (const target of [bucket, bucket.byModel['example-agy-model']]) {
+      expect(target).toMatchObject({ messages: 2, tokensIn: 105_000, tokensOut: 20, source: 'mixed' });
+      expect(target.estimated).toEqual({ messages: 1, tokensIn: 5000, tokensOut: 10 });
+    }
+    expect(overlaid(100_000).tokensIn).toBe(105_000);
+    expect(buildUsageReport(getUsage().dailyActivity, { providers: agy }).providers[0].source).toBe('mixed');
+    expect(buildUsageReport(buildUsageDigest(getUsage()).dailyActivity, { providers: agy }).providers[0].source).toBe('mixed');
+  });
+
+  it.each([
+    ['a live run', recordRunUsage],
+    ['an unrecorded run', unrecorded],
+    ['a replaced estimate', replacingEstimate],
+  ])('adds each part of a mixed ephemeral record back once for %s', async (_name, write) => {
+    // A saved measured run beside it, so a double count is not hidden by the bucket total.
+    await recordRunUsage({ providerId: 'antigravity-cli', model: 'example-agy-model', tokensIn: 1000, source: 'measured' });
+    await write({ ...structuredClone(mixed), nativeUsageUnpersisted: true });
+
+    expect(providers()['antigravity-cli'].unpersisted).toEqual({ messages: 1, tokensIn: 100_000, tokensOut: 10 });
+    expect(overlaid(1000).tokensIn).toBe(106_000);
+  });
+
+  it('stamps the cache tiers on a legacy bucket during a live write', async () => {
+    readJSONFile.mockResolvedValueOnce(makeUsage({ [day]: {
+      sessions: 0, messages: 0, tokens: 0,
+      byProvider: { 'example-cli': { name: 'Example', sessions: 0, messages: 1, tokensIn: 2, tokensOut: 2, byModel: {} } },
+    } }));
+    await loadUsage();
+    await recordRunUsage({ providerId: 'example-cli', tokensIn: 1, source: 'measured' });
+    expect(JSON.stringify(providers())).toMatchInlineSnapshot(`"{"example-cli":{"name":"Example","sessions":0,"messages":2,"tokensIn":3,"tokensOut":2,"byModel":{},"cacheReadTokens":0,"cacheWriteTokens":0,"source":"mixed"}}"`);
   });
 });

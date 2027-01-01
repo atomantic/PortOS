@@ -64,8 +64,9 @@ import { CODEX_SHIPPED_MODELS } from '../server/lib/aiToolkit/internal/codexShip
 import { CODEX_MODEL_DEFAULTS } from '../server/lib/aiToolkit/internal/providerServiceState.js';
 import { LOCAL_RUNTIME_MARKER_KEYS } from '../server/lib/aiToolkit/internal/localRuntimeMarkers.js';
 import { MKSERVE_MODEL, MKSERVE_ORIGIN } from '../server/lib/mkserveRuntime.js';
+import { OMLX_DEFAULT_MODEL, OMLX_MODELS, OMLX_ORIGIN } from '../server/lib/omlxModels.js';
 import { LOCAL_TUI_AGENT_BENCHMARK_TARGETS } from '../server/lib/localAgentBenchmarkTargets.js';
-import { SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN, SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN } from '../server/lib/splashRuntime.js';
+import { SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN, SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN, splashClaudeEnvVars } from '../server/lib/splashRuntime.js';
 
 const HERE = import.meta.dirname;
 export const REPO_ROOT = resolve(HERE, '..');
@@ -95,6 +96,11 @@ const MKSERVE_SEED = {
     transports: { openai: { baseUrl: `${MKSERVE_ORIGIN}/v1` } },
   },
   overrides: { enabled: false, models: [MKSERVE_MODEL], defaultModel: MKSERVE_MODEL, timeout: 600000 },
+};
+
+const OMLX_SEED = {
+  service: { definitionId: 'omlx', transports: { openai: { baseUrl: `${OMLX_ORIGIN}/v1` } } },
+  overrides: { enabled: false, models: OMLX_MODELS.map(({ id }) => id), defaultModel: OMLX_DEFAULT_MODEL, timeout: 600000 },
 };
 
 /** The `activeProvider` both shipped files select on a fresh install. */
@@ -487,19 +493,28 @@ const TUPLES = [
     },
   },
   {
+    id: 'opencode-omlx', harnessId: 'opencode', method: 'cli', service: OMLX_SEED.service,
+    overrides: {
+      ...OMLX_SEED.overrides,
+      name: 'OpenCode · oMLX (local)',
+      envVars: { OPENCODE_CONFIG_CONTENT: opencodeConfigContent('omlx', 'oMLX (local)', `${OMLX_ORIGIN}/v1`) },
+    },
+  },
+  {
+    id: 'opencode-omlx-tui', harnessId: 'opencode', method: 'tui', service: OMLX_SEED.service,
+    overrides: {
+      ...OMLX_SEED.overrides,
+      name: 'OpenCode · oMLX TUI (local)',
+      envVars: { OPENCODE_CONFIG_CONTENT: opencodeConfigContent('omlx', 'oMLX (local)', `${OMLX_ORIGIN}/v1`) },
+    },
+  },
+  {
     id: 'claude-splash', harnessId: 'claude', method: 'cli',
     service: { ...SPLASH_SEED.service, credentials: { apiKey: 'splash' } },
     overrides: {
       ...SPLASH_SEED.overrides,
       name: 'Claude Code · Splash (local)',
-      envVars: {
-        ANTHROPIC_MODEL: SPLASH_MODEL,
-        ANTHROPIC_DEFAULT_OPUS_MODEL: SPLASH_MODEL,
-        ANTHROPIC_DEFAULT_SONNET_MODEL: SPLASH_MODEL,
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: SPLASH_MODEL,
-        ANTHROPIC_SMALL_FAST_MODEL: SPLASH_MODEL,
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      },
+      envVars: splashClaudeEnvVars(SPLASH_MODEL),
     },
   },
 
@@ -789,6 +804,10 @@ const TUPLES = [
     overrides: { ...MKSERVE_SEED.overrides, name: 'mkserve (local)' },
   },
   {
+    id: 'omlx', harnessId: 'direct', method: 'api', service: OMLX_SEED.service,
+    overrides: { ...OMLX_SEED.overrides, name: 'oMLX (local)' },
+  },
+  {
     id: 'splash', harnessId: 'direct', method: 'api', service: SPLASH_SEED.service,
     overrides: { ...SPLASH_SEED.overrides, name: 'Splash (local)' },
   },
@@ -859,14 +878,14 @@ export const PROVIDER_ORDER = [
   'opencode-vllm', 'opencode-vllm-tui', 'opencode-sglang', 'opencode-sglang-tui',
   'claude-sglang', 'claude-sglang-tui',
   'opencode-splash', 'opencode-splash-tui', 'opencode-splash-glimmer-companion-tui', 'opencode-inkling-splash-tui', 'opencode-qwen4-splash-tui', 'opencode-glimmer-ollama-tui',
-  'opencode-mkserve', 'opencode-mkserve-tui', 'claude-splash',
+  'opencode-mkserve', 'opencode-mkserve-tui', 'opencode-omlx', 'opencode-omlx-tui', 'claude-splash',
   'orcarouter', 'opencode-orcarouter', 'openrouter', 'opencode-openrouter', 'opencode-openrouter-tui',
   'nvidia-nim', 'opencode-nvidia-nim', 'opencode-nvidia-nim-tui', 'atlara', 'opencode-atlara', 'opencode-atlara-tui', 'opencode-orcarouter-tui',
   'opencode-zen', 'opencode-zen-cli', 'opencode-zen-tui',
   'codex', 'codex-tui', 'codex-ollama', 'codex-lmstudio',
   'claude-code-tui', 'claude-code-tui-bedrock',
   'antigravity-tui', 'antigravity-cli',
-  'cerebras', 'lmstudio', 'ollama', 'mtplx', 'mkserve', 'splash', 'slotstream', 'llama-server',
+  'cerebras', 'lmstudio', 'ollama', 'mtplx', 'mkserve', 'omlx', 'splash', 'slotstream', 'llama-server',
   'grok', 'grok-cli', 'grok-tui', 'kimi-cli', 'kimi-tui', 'cursor-cli', 'cursor-tui',
 ];
 

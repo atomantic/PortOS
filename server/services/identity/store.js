@@ -3,15 +3,19 @@
  *
  * PortOS-only planning data is file-primary (`data/digital-twin/goals.json`) and
  * federated through the dataSync `goals` category. Shared fields use MortalLoom
- * when enabled. Progress entries may carry an optional daily-review `sourceKey`; mutations replace only matching entries, and
+ * when enabled, for local edits and accepted peer changes. Progress entries may carry an optional daily-review `sourceKey`; mutations replace only matching entries, and
  * legacy entries get no backfill because their provenance cannot be assigned safely.
  */
 import { meatspaceEvents } from '../meatspace/meatspaceEvents.js';
 import { dashboardEvents } from '../dashboardEvents.js';
 import { join } from 'node:path';
 import { atomicWrite, PATHS, ensureDir, readJSONFileStrict, readJSONFile } from '../../lib/fileUtils.js';
-import { isMortalLoomEnabled, mlArrayIfEnabled, mlApplyGoalChanges } from '../mortalLoomStore.js';
+import { isMortalLoomEnabled, mlArrayIfEnabled, mlApplyGoalChanges, mlApplyPeerGoalChanges, mlStorePath } from '../mortalLoomStore.js';
 import { nativeGoalId, overlayMortalLoomGoals } from '../mortalLoomGoals.js';
+import { stampGoalEntries } from './goalEntries.js';
+import { uniteGoalIds } from './goalIds.js';
+import { applyAppGoalChanges, forgetDeletedGoals } from './goalDeletion.js';
+import { forgetAppEntries, notePeerPush, readAppEntries, rememberAppEntries, stampAppEdits, stampAppEntries } from './goalAppEntries.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 
@@ -125,7 +129,12 @@ export async function ensureIdentityDir() {
  *   (#2726). A genuinely absent file (never written) still returns `defaultVal`
  *   under strict — that IS a trustworthy empty.
  */
-export async function loadJSON(filePath, defaultVal, { strict = false } = {}) {
+export async function loadJSON(filePath, defaultVal, options) {
+  return (await loadWithAppGoals(filePath, defaultVal, options)).data;
+}
+
+/** `appGoals` is the companion app's own list, or `null` when it did not supply one. */
+async function loadWithAppGoals(filePath, defaultVal, { strict = false } = {}) {
   // `readJSONFileStrict` rather than tryReadFile+safeJSONParse: both of those
   // swallow, so together they can't tell "no goals yet" from "goals.json is
   // corrupt" — and this is the read the Strategist skill counts. Passing `null` as
@@ -144,7 +153,7 @@ export async function loadJSON(filePath, defaultVal, { strict = false } = {}) {
     // store with no `goals` key returns null (not a throw) and falls through to
     // the local mirror below — see mlArrayIfEnabled's semantic note.
     mlGoals = await mlArrayIfEnabled('goals', { strict });
-    if (mlGoals) data.goals = overlayMortalLoomGoals(mlGoals, data.goals).map(normalizeGoal);
+    if (mlGoals) data.goals = overlayMortalLoomGoals(mlGoals, uniteGoalIds(data.goals)).map(normalizeGoal);
   }
   // Strictness gates on the source that actually supplies the counted array, which
   // is why this sits AFTER the MortalLoom probe. On an ML-backed install the local
@@ -158,7 +167,7 @@ export async function loadJSON(filePath, defaultVal, { strict = false } = {}) {
       responseMessage: 'Durable data store is unreadable',
     });
   }
-  return data;
+  return { data, appGoals: mlGoals };
 }
 
 export async function saveJSON(filePath, data) {
@@ -168,12 +177,12 @@ export async function saveJSON(filePath, data) {
   if (filePath === GOALS_FILE) dashboardEvents.emit('goals:changed');
 }
 
-function retainedLocalGoals(local, before, next) {
+function retainedLocalGoals(localGoals, before, next) {
   // Native deletes must not be resurrected just because a local planning
   // overlay survives, but avoid erasing unrelated locally-created/federated
   // work when refreshing the overlay for the matching cloud records.
   const shared = new Set([...before.goals, ...next.goals].map(goal => nativeGoalId(goal.id) ?? goal.id));
-  const kept = (local.goals ?? []).filter(goal => !shared.has(nativeGoalId(goal.id) ?? goal.id));
+  const kept = (localGoals ?? []).filter(goal => !shared.has(nativeGoalId(goal.id) ?? goal.id));
   return { ...next, goals: [...kept, ...next.goals] };
 }
 
@@ -209,24 +218,74 @@ async function stampDateInstance(before, next) {
  *   loaded goals document (post any earlier slow work in the caller) and returns
  *   the document to persist. Run serialized against every other `mutateGoals`
  *   call so two in-flight mutations can't race a load/save pair.
- * Unchanged documents are not written. `localOnly` is for imports and
- * federation, neither of which owns a native iCloud edit.
+ * Unchanged documents are not written. `localOnly` is for imports and derived
+ * metadata, which own no native iCloud edit. Peer sync uses `mergePeerGoals`.
+ * With MortalLoom sync on, a write also records what the app edited, deleted or brought back since the last one.
  * @returns {Promise<object>} the saved goals document.
  */
 export function mutateGoals(fn, { localOnly = false } = {}) {
   return goalsQueue('goals', async () => {
     const local = await readJSONFile(GOALS_FILE, structuredClone(DEFAULT_GOALS), { strict: true });
-    const synced = !localOnly && (await isMortalLoomEnabled());
-    const goals = synced ? await loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true }) : local;
+    const enabled = await isMortalLoomEnabled();
+    // Edits made with sync off never reach the app's store, so what it held is stale afterwards.
+    if (!enabled) await forgetAppEntries();
+    const synced = !localOnly && enabled;
+    if (synced) local.goals = uniteGoalIds(local.goals);
+    const { data: goals, appGoals } = synced
+      ? await loadWithAppGoals(GOALS_FILE, DEFAULT_GOALS, { strict: true })
+      : { data: local, appGoals: null };
+    const storePath = appGoals && await mlStorePath();
+    const remembered = appGoals && await readAppEntries(storePath);
     const before = structuredClone(goals);
+    // After the copy: the app's view already lacks a deleted goal, so only this makes the write save it.
+    const appChanges = appGoals && await applyAppGoalChanges(goals, { remembered, storePath, appGoals, local });
     const next = await fn(goals);
-    if (!localOnly) await stampDateInstance(before.goals, next.goals);
+    if (!localOnly) {
+      stampGoalEntries(before.goals, next.goals);
+      await stampDateInstance(before.goals, next.goals);
+    }
+    if (appGoals) {
+      stampAppEntries(remembered, appGoals, local.goals, next.goals);
+      stampAppEdits(appGoals, local.goals, next.goals);
+    }
+    let pushed = false;
     if (JSON.stringify(next) !== JSON.stringify(before)) {
       const goalsChanged = JSON.stringify(before.goals) !== JSON.stringify(next.goals);
-      if (synced && goalsChanged) await mlApplyGoalChanges(before.goals, next.goals);
-      await saveJSON(GOALS_FILE, synced ? retainedLocalGoals(local, before, next) : next);
+      if (synced && goalsChanged) pushed = await mlApplyGoalChanges(before.goals, next.goals);
+      await saveJSON(GOALS_FILE, synced ? retainedLocalGoals(appChanges?.localGoals ?? local.goals, before, next) : next);
+      // Not awaited: a caller can hold a queue that the cleanup waits for, as the Telegram check-in log does.
+      forgetDeletedGoals(appChanges?.deletedIds ?? [])
+        .catch((err) => console.error(`❌ Cleanup after goals deleted in MortalLoom failed: ${err.code || err.name}`));
+    }
+    // Only after the goals write: a crash in between leaves the older memory, which repeats the check.
+    if (appGoals) {
+      await rememberAppEntries(storePath, remembered, { read: appGoals, pushed: pushed || appGoals, saved: next.goals, keptIds: appChanges.keptIds });
     }
     return next;
+  });
+}
+
+/**
+ * Merge a peer's goals into goals.json. `merge` edits the document in place and its result is returned.
+ * With MortalLoom sync on, the app's store takes the same changes first (#28251): goal reads show the
+ * store, so without them the next write here would undo the peer's change. When the store refuses,
+ * this throws and saves nothing, and the next sync tries again.
+ */
+export function mergePeerGoals(merge) {
+  return goalsQueue('goals', async () => {
+    const stored = await readJSONFile(GOALS_FILE, structuredClone(DEFAULT_GOALS), { strict: true });
+    const enabled = await isMortalLoomEnabled();
+    if (!enabled) await forgetAppEntries();
+    // Two copies of a goal become one before the comparison, so that their merge is no peer change.
+    const goals = { ...stored, goals: uniteGoalIds(stored.goals) };
+    const before = structuredClone(goals.goals);
+    const result = await merge(goals);
+    if (JSON.stringify(goals) === JSON.stringify(stored)) return result;
+    const storePath = enabled && await mlStorePath();
+    const pushed = enabled && await mlApplyPeerGoalChanges(before, goals.goals);
+    await saveJSON(GOALS_FILE, goals);
+    if (pushed) await notePeerPush(storePath, pushed);
+    return result;
   });
 }
 

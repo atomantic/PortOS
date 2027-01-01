@@ -15,6 +15,7 @@ import { recordDecision, DECISION_TYPES } from '../decisionLog.js';
 import { admitAutoApprovedSystemTasks, admitPendingUserTasks, resolveAutonomyBudget, countRunningAgentsByProject, isWithinProjectLimit } from './cosTaskGenerator.js';
 import { admitFeatureAgentTasks, admitIdleReviewTask, createDequeueCapacity, countRunningAgentsByLocalEndpoint, countAvailableGlobalSlots } from './cosDequeueAdmission.js';
 import { buildLocalEndpointSlotContext } from './cosLocalEndpointSlots.js';
+import { checkoutOwnerHoldReason } from '../checkoutOwnership.js';
 
 export { admitFeatureAgentTasks, admitIdleReviewTask, closeStolenIdleReviewCard, countRunningAgentsByLocalEndpoint, countUnregisteredInFlight, createDequeueCapacity, isIdleTierEligible, isUserTaskRunnableUnattended } from './cosDequeueAdmission.js';
 
@@ -177,12 +178,19 @@ async function spawnDequeuePriority0OnDemand(ctx) {
 /**
  * Priority 1 — pending user tasks. Returns `hasPendingUserTasks`
  * for the idle tier below.
+ *
+ * A held checkout task is dropped before admission: counted there it would take
+ * a slot and suppress the autonomous tiers without ever starting. Asking for the
+ * hold also arms its recheck, so the task is picked up once the hold clears.
  */
 async function spawnDequeuePriority1UserTasks(ctx) {
   const { instanceId, capacity, decisions } = ctx;
 
   const userTaskData = await getUserTasks();
-  const pendingUserTasks = userTaskData.grouped?.pending || [];
+  const pendingUserTasks = [];
+  for (const task of userTaskData.grouped?.pending || []) {
+    if (!await checkoutOwnerHoldReason(task)) pendingUserTasks.push(task);
+  }
 
   await admitPendingUserTasks({ pendingUserTasks, instanceId }, {
     capacityExhausted: () => capacity.spawned >= capacity.availableSlots,

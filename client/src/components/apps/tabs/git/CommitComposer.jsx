@@ -2,10 +2,9 @@ import { useState } from 'react';
 
 // Quick Commit box. The message is this component's state, so a keystroke
 // re-renders only the composer, not the tab and its other panels. It mirrors
-// every edit into the caller's `draftRef` because the tab swaps all panels for
-// a spinner on each reload (staging a file, fetching branches), and an
-// unfinished message must outlive that remount without lifting it into
-// render state.
+// every edit into the caller's `draftRef` because the composer unmounts when
+// nothing is staged, and an unfinished message must outlive that remount
+// without lifting it into render state.
 //
 // `onCommit(message, clearDraft)` owns the request and the in-flight flag; it
 // calls `clearDraft` only when the commit succeeds, so a failed commit keeps

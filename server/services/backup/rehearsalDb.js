@@ -7,10 +7,14 @@ import { createScratchDbSql } from '../../../scripts/rehearsal-scratch-db.js';
 import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { REQUIRED_DB_EXTENSIONS } from '../../lib/db/extensions.js';
-import { resolveDockerEngine } from '../dockerEngine.js';
+import { resolveDockerEngine, runDocker } from '../dockerEngine.js';
 import { watchBackupProcess } from './rsync.js';
 
 const LABEL = 'org.portos.restore-rehearsal';
+// The pinned image is digest-addressed, so a pull verifies content; the limit bounds a stalled download.
+const PULL_TIMEOUT_MS = 30 * 60_000;
+const NO_SUCH_IMAGE = /no such (image|object)/i;
+const NEVER_ABORTED = new AbortController().signal;
 const NAME_PATTERN = /^portos-restore-rehearsal-(\d{13})-[a-f0-9]{12}$/;
 const CONTAINER_ID = /^[a-f0-9]{64}$/;
 const MAX_AGE_MS = 5 * 60 * 60 * 1000;
@@ -51,11 +55,35 @@ printf 'replayed\\n'
 psql -XqAtw -v ON_ERROR_STOP=1 -h /tmp -U rehearsal_admin -d "$1" -c "$5" 2>/dev/null || exit 25
 `;
 
-export async function prepareRehearsalDb(installRoot) {
-  const { ready, cli } = await resolveDockerEngine({ allowWindowsLinuxContainers: true });
-  if (!ready) return { error: 'docker_unavailable' };
+/** `linux`, `wrong_os`, `missing` (Docker says no such image), or `failed` (any other inspect failure). */
+async function pinnedImageState(cli) {
   const image = await cli.capture(['image', 'inspect', '--format', '{{.Os}}', PINNED_DB_IMAGE]);
-  if (!image.success || image.stdout.trim() !== 'linux') return { error: 'docker_image_missing' };
+  if (image.success) return image.stdout.trim() === 'linux' ? 'linux' : 'wrong_os';
+  return NO_SUCH_IMAGE.test(image.stderr ?? '') ? 'missing' : 'failed';
+}
+
+/** Pulls only the pinned digest. Throws the abort reason on cancel; returns false on a failed or timed-out pull. */
+async function pullPinnedImage(cli, { signal, timeoutMs }) {
+  const result = await runDocker(cli, ['pull', PINNED_DB_IMAGE], { timeoutMs, signal });
+  signal.throwIfAborted();
+  if (result.exitCode === 0 && !result.terminated) return true;
+  // Docker output can carry proxy credentials, so the log records only the outcome.
+  console.error(`❌ Restore rehearsal could not download the PostgreSQL image (${result.terminated ?? `exit ${result.exitCode}`})`);
+  return false;
+}
+
+export async function prepareRehearsalDb(installRoot, { signal = NEVER_ABORTED, onPull, engine, pullTimeoutMs = PULL_TIMEOUT_MS } = {}) {
+  const { ready, cli } = engine ?? await resolveDockerEngine({ allowWindowsLinuxContainers: true });
+  if (!ready) return { error: 'docker_unavailable' };
+  let state = await pinnedImageState(cli);
+  if (state === 'missing') {
+    onPull?.();
+    if (!await pullPinnedImage(cli, { signal, timeoutMs: pullTimeoutMs })) return { error: 'docker_image_download_failed' };
+    state = await pinnedImageState(cli);
+    if (state === 'missing' || state === 'failed') return { error: 'docker_image_download_failed' };
+  }
+  if (state === 'failed') return { error: 'docker_unavailable' };
+  if (state === 'wrong_os') return { error: 'docker_image_wrong_os' };
   const owner = createHash('sha256').update(installRoot).digest('hex').slice(0, 24);
   return { cli, owner };
 }

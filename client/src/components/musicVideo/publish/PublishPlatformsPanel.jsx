@@ -1,3 +1,4 @@
+import { hasPublishReceipt } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
 import PostReminder from './PostReminder.jsx';
 import { unfoldToAnchor } from '../../../lib/unfoldToAnchor.js';
 import { publishRowAnchor } from '../../../lib/musicVideoStages.js';
@@ -92,7 +93,7 @@ export default function PublishPlatformsPanel({ publishing, project, replaceProj
     card.querySelector('input')?.focus({ preventScroll: true });
     card.scrollIntoView?.({ block: 'start' });
   };
-  const done = on.filter(({ target }) => enabledTargets?.includes(target) && project?.publishKit?.posts?.[target]).length;
+  const done = on.filter(({ target }) => enabledTargets?.includes(target) && hasPublishReceipt(project?.publishKit?.posts?.[target])).length;
   return (
     <section aria-label="Release destinations" className="min-w-0 space-y-3 text-xs">
       <div className="flex flex-wrap items-center gap-2">
@@ -105,7 +106,7 @@ export default function PublishPlatformsPanel({ publishing, project, replaceProj
             onChange={e => jump(e.target.value)}>
             <option value="" disabled>Jump to destination…</option>
             {on.map(({ target, label }) => (
-              <option key={target} value={target}>{label} · {!enabledTargets?.includes(target) ? 'Skipped' : project?.publishKit?.posts?.[target] ? 'Done' : 'To do'}</option>
+              <option key={target} value={target}>{label} · {!enabledTargets?.includes(target) ? 'Skipped' : hasPublishReceipt(project?.publishKit?.posts?.[target]) ? 'Done' : 'To do'}</option>
             ))}
           </select>
         )}
@@ -147,7 +148,7 @@ export default function PublishPlatformsPanel({ publishing, project, replaceProj
                         onSave={(account) => setPlatform(target, { account })} />
                       <History h={history?.[target]} />
                     </div>
-                    {project && !project.publishKit?.posts?.[target] && <PostReminder key={project.id} project={project} entry={entry} />}
+                    {project && !hasPublishReceipt(project.publishKit?.posts?.[target]) && <PostReminder key={project.id} project={project} entry={entry} />}
                     {renderPost ? <ul>{renderPost(entry, copy)}</ul> : copy()}
                   </>
                 )}

@@ -25,7 +25,7 @@ vi.mock('../lib/paths.js', async importOriginal => makePathsProxy(await importOr
 afterAll(cleanupTempDataRoots);
 
 const { injected, freshInjection } = vi.hoisted(() => {
-  const fresh = () => ({ statusPath: null, beforeRemove: new Map(), owners: [], policies: [], app: null, schedule: { tasks: {}, executions: {} }, forge: {}, verdicts: [], occupied: new Set(), unprobed: new Set(), gitSpawns: [], gitInFlight: new Set() });
+  const fresh = () => ({ statusPath: null, beforeRemove: new Map(), owners: [], policies: [], app: null, schedule: { tasks: {}, executions: {} }, forge: {}, verdicts: [], occupied: new Set(), unprobed: new Set(), gitSpawns: [], gitInFlight: new Set(), contribution: null });
   return { injected: fresh(), freshInjection: fresh };
 });
 vi.mock('../lib/execGit.js', async (importOriginal) => {
@@ -55,6 +55,18 @@ vi.mock('../lib/execGit.js', async (importOriginal) => {
       injected.gitInFlight.delete(running);
     }
   } };
+});
+vi.mock('./managedAppRepositories.js', async importOriginal => ({
+  ...await importOriginal(), resolveAppContributionTarget: async () => injected.contribution?.target,
+}));
+vi.mock('./forgeExecOptions.js', async importOriginal => {
+  const actual = await importOriginal();
+  return { ...actual, resolveForgeExecOptions: (...args) => injected.contribution ? { cwd: args[0], env: {} } : actual.resolveForgeExecOptions(...args) };
+});
+vi.mock('./github/ghCli.js', async importOriginal => {
+  const actual = await importOriginal();
+  return { ...actual, execGh: (...args) => injected.contribution
+    ? Promise.resolve(JSON.stringify(injected.contribution.prs)) : actual.execGh(...args) };
 });
 vi.mock('./apps.js', () => ({ getAllApps: async () => [injected.app], getAppById: async id => injected.app?.id === id ? injected.app : null }));
 vi.mock('./taskScheduleStore.js', async importOriginal => ({
@@ -396,6 +408,52 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch-reconcile worktree ownership (re
     }
     expect(registration).toMatch(/fallback-lock\nHEAD [a-f0-9]+\nbranch refs\/heads\/fix\/fallback-lock\nlocked/);
     expect(await branches()).toEqual(expect.arrayContaining(['fix/fallback-owner', 'fix/fallback-lock', 'fix/fallback-status']));
+  });
+
+  it('retires a real exact upstream-merged contribution without integrating its commits into the fork runtime', async () => {
+    const branch = 'fix/contribution';
+    const tree = await addTree(join(scratch, 'contribution'), branch);
+    await writeFile(join(tree, 'contribution.txt'), 'unique contribution');
+    await execGit(['add', 'contribution.txt'], tree);
+    await execGit(['commit', '-m', 'contribution'], tree);
+    const tip = await head(branch);
+    const runtime = await head('main');
+    await execGit(['remote', 'add', 'origin', 'https://github.com/example/fork.git'], repo);
+    injected.app.contributionMode = 'upstream';
+    injected.contribution = {
+      target: { origin: { fullName: 'example/fork', owner: 'example', repositoryId: 1, branch: 'main', host: 'github.com' },
+        upstream: { fullName: 'upstream/widget', repositoryId: 2, branch: 'main', apiHost: 'github.com', webHost: 'github.com' } },
+      prs: [{ number: 12, state: 'closed', merged_at: '2026-01-01T00:00:00Z', merge_commit_sha: 'f'.repeat(40),
+        head: { ref: branch, sha: tip, repo: { id: 1, full_name: 'example/fork' } },
+        base: { ref: 'main', repo: { id: 2, full_name: 'upstream/widget' } } }],
+    };
+    injected.policies = [{ id: 'completed-contribution', status: 'completed', startedAt: new Date().toISOString(),
+      metadata: { sourceWorkspace: repo, branch, prCompletion: 'leave-open', contributionExecution: { assignedBranch: branch } } }];
+    // Even a merged PR must not remove dirty or locked local work.
+    await writeFile(join(tree, 'unfinished.txt'), 'uncommitted');
+    const opts = { appId: 'app-1', activeAgentIds: new Set(), claimOwners: { agents: [], readAgents: async () => [] } };
+    injected.gitSpawns = [];
+    expect((await reconcile(repo, opts)).skipped).toEqual([expect.objectContaining({ branch, reason: 'worktree-unmanaged-location' })]);
+    opts.manualReconcile = true;
+    const dirty = await reconcile(repo, opts);
+    expect(dirty.skipped).toEqual([expect.objectContaining({ branch, reason: 'worktree-dirty' })]);
+    expect(existsSync(join(tree, 'unfinished.txt'))).toBe(true);
+    await unlink(join(tree, 'unfinished.txt'));
+    await execGit(['worktree', 'lock', tree], repo);
+    const locked = await reconcile(repo, opts);
+    expect(locked.skipped).toEqual([expect.objectContaining({ branch, reason: 'worktree-locked' })]);
+    await execGit(['worktree', 'unlock', tree], repo);
+    const done = await reconcile(repo, opts);
+    expect(done.cleaned).toEqual([branch]);
+    expect(await branches()).toEqual(['main']);
+    expect(await head('main')).toBe(runtime);
+    expect(await head(`refs/portos/completed/${tip}`)).toBe(tip);
+    expect(existsSync(tree)).toBe(false);
+    expect(injected.gitSpawns.filter(({ args }) => ['merge', 'pull', 'rebase'].includes(args[0]))).toEqual([]);
+    const pushes = injected.gitSpawns.filter(({ args }) => args[0] === 'push');
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0].args.at(-2)).toBe(join(repo, '.git').replaceAll('\\', '/'));
+    expect(pushes[0].args.at(-1)).toBe(`:refs/heads/${branch}`);
   });
 
   // Detached retirement settles a checkout-only receipt; a checkout recreated at

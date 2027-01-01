@@ -4,6 +4,7 @@
 
 import { z } from './schema/index.js';
 import { calendarDateSchema } from './sharedSchemas.js';
+import { parseTsMs } from './lwwTimestamp.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 
 // GET /alcohol/daily and /nicotine/daily: entries compare these against their
@@ -80,6 +81,26 @@ export const configSchema = z.object({
 export const configUpdateSchema = configSchema.partial().extend({
   lifestyle: partialWithoutDefaults(lifestyleSchema).optional(),
 });
+
+// One `fieldUpdatedAt` entry of the stored and federated config.
+export const fieldStampSchema = z.string().refine(value => parseTsMs(value) !== null);
+
+// Stored and federated profile values, checked by type only: MortalLoom imports and older installs hold
+// values outside the form's choices, and those must still travel between machines.
+const storedTextSchema = z.string().min(1);
+export const storedProfileFieldsSchema = z.object({
+  birthDate: z.string().refine(value => parseTsMs(value) !== null).nullable(),
+  sex: storedTextSchema.nullable(),
+  sexSource: storedTextSchema.nullable(),
+  smokingStatus: storedTextSchema,
+  alcoholDrinksPerDay: z.number().nullable(),
+  exerciseMinutesPerWeek: z.number(),
+  sleepHoursPerNight: z.number(),
+  dietQuality: storedTextSchema,
+  stressLevel: storedTextSchema,
+  bmi: z.number().nullable(),
+  chronicConditions: z.array(z.string())
+}).partial();
 
 // =============================================================================
 // ALCOHOL

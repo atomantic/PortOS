@@ -62,6 +62,10 @@ export const PERSONAL_SOCKET_CONTRACTS = {
     payloadSchema: { type: 'object', required: ['resources'], additionalProperties: false,
       properties: { resources: { type: 'array', items: { type: 'string', enum: ['overview', 'alcohol', 'nicotine', 'body', 'healthBody', 'blood', 'epigenetic', 'eyes', 'calendar', 'bloodPressure', 'workouts'] } } } },
   },
+  'post:completed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate daily POST completion status after a POST session, training entry/run, or memory practice is saved; no payload.',
+  },
   'genome:clinvar-progress': {
     direction: 'server-to-client', summary: 'ClinVar download and indexing progress for an optional client request ID.',
     payloadSchema: { type: 'object', required: ['message'], properties: { message: { type: 'string' }, requestId: { type: 'string', format: 'uuid' } } },

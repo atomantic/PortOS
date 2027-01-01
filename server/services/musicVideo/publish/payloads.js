@@ -5,7 +5,7 @@
  * out (the service resolves names to paths), or a 422 naming what is missing.
  */
 import { round3 } from '../../../lib/primitives/roundNumber.js';
-import { publishExportLabel } from '../../../lib/musicVideo/musicVideoPublishExports.js';
+import { publishExportLabel, shortsMasterChoice, shortsMasterLabel } from '../../../lib/musicVideo/musicVideoPublishExports.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { chaptersText } from '../../../lib/primitives/chapterTimes.js';
 import { musicVideoDependencyChanges } from '../../../lib/musicVideo/musicVideoDependencies.js';
@@ -238,7 +238,7 @@ const BUILDERS = {
     };
   },
   shorts: (project, kit, options = {}) => {
-    const cut = pickVerticalCut(project, options);
+    const cut = (!text(options.cutId) && shortsMasterChoice(project)) || pickVerticalCut(project, options);
     const url = fullVideoUrl(kit);
     const description = [text(kit.copy?.shorts?.description), url && !text(kit.copy?.shorts?.description).includes(url) ? `Full video: ${url}` : ''].filter(Boolean).join('\n\n');
     return { video: { dir: 'videos', name: cut.filename }, title: requireTitle('shorts', text(kit.copy?.shorts?.title)), description, ...youtubeCategory(project), ...youtubeDisclosure(options), tags: [], thumbnail: null, captions: null };
@@ -272,23 +272,16 @@ const BUILDERS = {
     if (xScheduleAt && (!single || !(Date.parse(xScheduleAt) > Date.now()) || Date.parse(xScheduleAt) % 60000)) {
       throw missing('Choose a future time to the minute for a single X post.');
     }
-    if (single) return { posts: [first], crossLinks: [], ...(xScheduleAt ? { xScheduleAt } : {}) };
-    const writing = [hook, text(kit.copy?.x?.story), text(options.prompt)].join('\n');
-    const others = otherPosts(kit, options, writing, { exclude: ['suno', 'youtube', 'x'] });
-    const links = [
-      songUrl(kit, options) ? `The song: ${songUrl(kit, options)}` : '',
-      ...others.lines,
-      // X builds a post's link card from its LAST link, so the full video goes last.
-      fullVideoUrl(kit) ? `Full video: ${fullVideoUrl(kit)}` : '',
-    ].filter(Boolean).join('\n');
-    const crossLinks = [...(songUrl(kit, options) ? ['suno'] : []), ...others.carried, ...(fullVideoUrl(kit) ? ['youtube'] : [])];
-    const posts = [
+    const posts = single ? [first] : [
       first,
       text(kit.copy?.x?.story) ? { text: text(kit.copy.x.story), media: storyImageMedia(options) } : null,
       text(options.prompt) ? { text: text(options.prompt), media: null } : null,
-      links ? { text: links, media: null } : null,
     ].filter(Boolean);
-    return { posts, crossLinks };
+    // X sends only the configured hook and replies, even when other platforms
+    // automatically cross-link. Record links actually present in that copy.
+    const links = releaseLinks(kit, { exclude: ['x'], songUrl: text(options.songUrl) });
+    const crossLinks = crossLinkLines(links, posts.map(post => post.text).join('\n')).carried;
+    return { posts, crossLinks, ...(xScheduleAt ? { xScheduleAt } : {}) };
   },
   linkedin: socialPost('linkedin', 'LinkedIn', LINKEDIN_POST_MAX),
   facebook: socialPost('facebook', 'Facebook', FACEBOOK_POST_MAX),
@@ -495,9 +488,12 @@ export function publishPreviewParts(platform, project, payload) {
       add('Thumbnail', p.thumbnail ? (p.thumbnail.made ? 'The one made under YouTube thumbnail' : 'The video frame picked under YouTube thumbnail') : 'None');
       add('Captions', p.captions ? 'Lyric captions (SRT)' : 'None');
       break;
-    case 'shorts':
-      add('Video', cutLabel(project, p.video)); add('Title', p.title); add('Description', p.description);
+    case 'shorts': {
+      const master = shortsMasterChoice(project);
+      add('Video', master && master.filename === p.video?.name ? shortsMasterLabel(master) : cutLabel(project, p.video));
+      add('Title', p.title); add('Description', p.description);
       break;
+    }
     case 'tiktok':
     case 'instagram':
       add('Video', cutLabel(project, p.video)); add('Caption', p.caption || '(empty)');

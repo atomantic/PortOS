@@ -115,9 +115,9 @@ function endStateSteps(state, actions, { prNumber, worktreePath, collisionPaths,
   if (state === 'ABANDONED_WIP') {
     // The uncommitted tree is the entire deliverable. Assess it before committing.
     const where = worktreePath ? `\`${worktreePath}\`` : 'the branch\'s worktree';
-    const assess = `This branch has no commits of its own — its work is sitting UNCOMMITTED in ${where}, the worktree of a CoS agent that is no longer running (it exited, crashed, or was reaped before committing). Nothing is lost, but nothing lands either until you finish it. Working INSIDE that worktree, run \`git status\` and \`git diff\` (plus inspect every untracked file) and read the WHOLE change set before touching anything. Recover the intended deliverable from the task/issue context, the diff, and its tests; then finish incomplete code, remove stubs/TODOs/placeholders, repair half-renamed symbols, and run the touched workspaces' test suites. Do not merely inventory unfinished work and leave it for another run.`;
+    const assess = `This branch has UNCOMMITTED work in ${where}. Inspect its existing commits and any open PR as well. Nothing is lost, but nothing lands either until you finish it. Working INSIDE that worktree, run \`git status\` and \`git diff\` (plus inspect every untracked file) and read the WHOLE change set before touching anything. Recover the intended deliverable from the task/issue context, the diff, and its tests; then finish incomplete code, remove stubs/TODOs/placeholders, repair half-renamed symbols, and run the touched workspaces' test suites. Do not merely inventory unfinished work and leave it for another run.`;
     const bail = 'If the work is still needed but you genuinely cannot finish it because required intent, credentials, or an external dependency is unavailable, preserve it and report the concrete blocker. That is the exceptional blocked outcome, not the default for an incomplete diff.';
-    const commit = 'If it IS finished, commit it on this branch (a message that states what changed and why — never a bare "wip"), then ship it with `/do:pr --no-merge` (by hand, if slash commands are unavailable: self-review the diff, `git push -u origin <branch>`, then `gh pr create` with a Summary + Test plan).';
+    const commit = 'If it IS finished, commit it on this branch (a message that states what changed and why — never a bare "wip"), then update the existing PR if one is open. Otherwise ship it with `/do:pr --no-merge` (by hand, if slash commands are unavailable: self-review the diff, `git push -u origin <branch>`, then `gh pr create` with a Summary + Test plan).';
     return [
       stillNeeded(),
       ['Uncommitted work', `${assess} ${bail}`],
@@ -268,6 +268,9 @@ export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, ac
   if (appId && inFlight.some(b => b.state !== 'COMPARE_SHIPPED_CLAIM')) {
     lines.splice(lines.length - 1, 0, '', 'Ownership recheck: run a branch\'s "Recheck" command before anything else touches that branch, and again immediately before its merge. Before anything else means before a command (even `git status`), a shell or a sub-agent enters its checkout, before you create a checkout for it, and before any edit, commit, rebase, push, PR change, move or removal. Workers outside PortOS are noticed only by the activity in a checkout, so your own activity there would get the branch refused. Require a parsed JSON response with admitted:true. On admitted:false, an HTTP/auth/transport error or unreadable JSON, leave that branch and its checkout untouched and report it as held by a live owner with the returned reason — somebody else works on it now. A successful Recheck also reserves that branch for this run until it ends, so no claim run can take it mid-mutation and your own work in it does not count against you.');
   }
+  if (inFlight.some(branch => branch.manualHandoff)) {
+    lines.push('The operator confirmed external agents are idle. Finish assigned local branches regardless of who created the checkout. Respect every ownership recheck. For an existing PR, compare its repository, branch and current head to the local commits before writing. Integrate and test unique work on both sides without overwriting either. Reuse that PR and verify all intended changes reached the merged head. Leave cleanup to the completion scan.', '');
+  }
   const batch = inFlight.length > 1;
   const defaultRequirements = requirements.find(entry => entry?.base === defaultBranch);
   const batchSteps = batch ? inFlight.map(b => endStateSteps(b.state, actions, {
@@ -349,7 +352,6 @@ export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, ac
     }
     lines.push('');
   });
-  // Unrecognized external worktrees are never removed by the deterministic pass.
   // An inventory observation never grants the coordinator removal authority.
   const unmanaged = detachedWorktrees.filter((d) => !d.managed);
   if (unmanaged.length) {

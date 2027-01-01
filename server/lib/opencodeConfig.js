@@ -33,6 +33,7 @@ import { PROVIDER_GATEWAY_IDS, gatewayById, isGatewayNamespace } from './provide
 import { isPublicReviewNoToolProfile } from './agent/agentExecutionProfiles.js';
 import { isPlainObject } from './objects.js';
 import { MKSERVE_CONTEXT, MKSERVE_MODEL } from './mkserveRuntime.js';
+import { omlxModelById } from './omlxModels.js';
 import { SPLASH_CONTEXT, isSplashSlotModelId } from './splashRuntime.js';
 
 import { isTruthyMeta } from './metadataFlags.js';
@@ -143,6 +144,18 @@ function localModelEntry(providerKey, id, existing) {
       ...defaults,
       ...stored,
       ...splashLimits,
+      tool_call: true,
+    };
+  }
+  const reviewedOmlx = providerKey === 'omlx' ? omlxModelById(id) : null;
+  if (reviewedOmlx) {
+    const stored = asObject(existing);
+    return {
+      name: id,
+      reasoning: true,
+      interleaved: { field: 'reasoning_content' },
+      ...stored,
+      limit: { context: reviewedOmlx.contextWindow, output: 32768, ...asObject(stored.limit) },
       tool_call: true,
     };
   }

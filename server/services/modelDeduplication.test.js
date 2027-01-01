@@ -42,8 +42,8 @@ vi.mock('node:child_process', async (importOriginal) => {
         return child;
       }
       // A plain copy makes any filesystem look clone-capable.
-      if (spawnState.fakeClone && command === 'cp') return actual.spawn(command, args.slice(-2), options);
-      if (spawnState.failCp && command === 'cp') {
+      if (spawnState.fakeClone && (command === 'cp' || command === '/bin/cp')) return actual.spawn(command, args.slice(-2), options);
+      if (spawnState.failCp && (command === 'cp' || command === '/bin/cp')) {
         const child = new EventEmitter();
         child.stdout = new EventEmitter();
         child.stderr = new EventEmitter();
@@ -294,6 +294,32 @@ it('ignores hub blobs under the 50 MB threshold and refuses hardlinks when cloni
   ], { mode: 'clone', hubRoot: forced, minBytes: 1024 })).rejects.toThrow(/unavailable/i);
   expect((await fs.stat(copy.path)).ino).toBe(inode);
   expect((await fs.stat(base.path)).ino).not.toBe(inode);
+});
+
+it.skipIf(process.platform !== 'darwin')('clones through /bin/cp when a cp without -c is first in PATH', async () => {
+  const gnuBin = join(root, 'gnu-bin');
+  await fs.mkdir(gnuBin);
+  await fs.writeFile(join(gnuBin, 'cp'), "#!/bin/sh\necho \"cp: invalid option -- 'c'\" >&2\nexit 1\n", { mode: 0o755 });
+  vi.stubEnv('PATH', `${gnuBin}:${process.env.PATH}`);
+  const hub = join(root, 'gnu-cp-hub');
+  const data = Buffer.alloc(128 * 1024, 9);
+  const base = await hubFixture(hub, 'models--example--base', blobName, data);
+  const distilled = await hubFixture(hub, 'models--example--distilled', blobName, data);
+  const report = (await scanModelDuplicates({ roots: null, hubRoot: hub, minHubBytes: 1024 })).hub;
+  expect(report.cloneSupported).toBe(true);
+  expect(report.groups).toHaveLength(1);
+  expect(report.groups[0].canClone).toBe(true);
+  const result = await rectifyModelDuplicates([
+    { sourcePath: base.path, targetPath: distilled.path },
+  ], { mode: 'clone', hubRoot: hub, minBytes: 1024 });
+  expect(result.success).toBe(true);
+  if (result.results.every((item) => item.sharedStorage === true)) {
+    // An already-cloned set is neither listed nor hashed on the next scan.
+    hashState.paths = [];
+    const again = (await scanModelDuplicates({ roots: null, hubRoot: hub, minHubBytes: 1024 })).hub;
+    expect(again.groups).toHaveLength(0);
+    expect(hashState.paths).toEqual([]);
+  }
 });
 
 it('scans the hub cache for duplicate blobs when Pinokio is absent', async () => {

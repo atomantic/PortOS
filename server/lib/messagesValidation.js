@@ -143,6 +143,10 @@ export const approveDraftSchema = z.object({
   chatId: z.string().min(1).optional()
 });
 
+export const scheduleDraftSchema = z.object({
+  sendAt: z.string().datetime({ offset: true }).transform(value => new Date(value).toISOString())
+});
+
 export const reconcileDraftSchema = z.object({
   attemptId: z.string().guid(),
   outcome: z.enum(['sent', 'not_sent'])

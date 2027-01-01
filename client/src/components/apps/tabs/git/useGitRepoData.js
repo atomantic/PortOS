@@ -2,10 +2,12 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { getGitInfo, getBranches, getRemoteBranches, getBranchComparison } from '../../../../services/apiGit.js';
 
 // The Git tab's repository reads: status/info, local + remote branch lists and
-// the dev→base comparison. Lives above the panels because `loading` swaps the
-// whole panel area for a spinner, and every panel mutates these lists.
+// the dev→base comparison. Lives above the panels because every panel mutates
+// these lists, and a reload keeps the last good data on screen.
 export default function useGitRepoData(repoPath) {
   const [gitInfo, setGitInfo] = useState(null);
+  // A failed info read keeps the previous `gitInfo`; this says why it is stale.
+  const [gitInfoError, setGitInfoError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [branchComparison, setBranchComparison] = useState(null);
   const [branches, setBranches] = useState([]);
@@ -24,6 +26,26 @@ export default function useGitRepoData(repoPath) {
   // overwrite fresher state, surface stale errors, or clear newer loading flags.
   const gitGenRef = useRef(0);
   const remoteGenRef = useRef(0);
+
+  // The data above belongs to one repoPath. Resetting during render, not in an
+  // effect, means the first render with a new path never shows the old repo's data.
+  const [dataRepoPath, setDataRepoPath] = useState(repoPath);
+  if (dataRepoPath !== repoPath) {
+    setDataRepoPath(repoPath);
+    setGitInfo(null);
+    setGitInfoError(null);
+    setBranchComparison(null);
+    setBranches([]);
+    setBranchesError(null);
+    setRemoteBranches([]);
+    setRemoteBranchesError(null);
+    setRemoteBranchesStale(false);
+    setLoading(false);
+    setLoadingRemote(false);
+    // Reads still in flight for the previous path must not land on this one.
+    gitGenRef.current += 1;
+    remoteGenRef.current += 1;
+  }
 
   const bumpSourceRefresh = useCallback(() => setSourceRefreshKey((key) => key + 1), []);
 
@@ -50,14 +72,14 @@ export default function useGitRepoData(repoPath) {
     if (includeRemote) setLoadingRemote(true);
 
     const promises = [
-      getGitInfo(repoPath, { silent: true }).catch(() => null),
+      getGitInfo(repoPath, { silent: true }).catch((error) => ({ error })),
       getBranches(repoPath, { silent: true }).catch((error) => ({ error }))
     ];
     if (includeRemote) {
       promises.push(getRemoteBranches(repoPath, { silent: true }).catch((error) => ({ error })));
     }
 
-    const [info, branchesResult, remoteResult] = await Promise.all(promises);
+    const [infoResult, branchesResult, remoteResult] = await Promise.all(promises);
 
     if (includeRemote && remoteGen === remoteGenRef.current) {
       applyRemoteResult(remoteResult);
@@ -66,20 +88,27 @@ export default function useGitRepoData(repoPath) {
 
     if (gitGen !== gitGenRef.current) return false;
 
+    // A failed info read keeps the last good info and comparison: both describe the same earlier read.
+    const infoFailed = Boolean(infoResult.error);
     let comparison = null;
-    if (info?.baseBranch && info?.devBranch) {
-      comparison = await getBranchComparison(repoPath, info.baseBranch, info.devBranch, { silent: true }).catch(() => null);
+    if (!infoFailed && infoResult.baseBranch && infoResult.devBranch) {
+      comparison = await getBranchComparison(repoPath, infoResult.baseBranch, infoResult.devBranch, { silent: true }).catch(() => null);
       if (gitGen !== gitGenRef.current) return false;
     }
 
-    setGitInfo(info);
+    if (infoFailed) {
+      setGitInfoError(infoResult.error);
+    } else {
+      setGitInfo(infoResult);
+      setGitInfoError(null);
+      setBranchComparison(comparison);
+    }
     if (branchesResult?.error) {
       setBranchesError(branchesResult.error);
     } else {
       setBranchesError(null);
       setBranches(branchesResult?.branches || []);
     }
-    setBranchComparison(comparison);
     setLoading(false);
     return true;
   }, [repoPath, applyRemoteResult]);
@@ -111,6 +140,7 @@ export default function useGitRepoData(repoPath) {
 
   return {
     gitInfo,
+    gitInfoError,
     loading,
     branchComparison,
     branches,

@@ -20,7 +20,7 @@ const EVENTS = [
   'cos:tasks:changed', 'cos:agent:completed',
   'messages:changed', 'messages:draft:created', 'messages:draft:sent',
   'github:notifications:changed', 'x:changed', 'stacker-news:changed',
-  'backup:started', 'backup:completed', 'backup:failed',
+  'backup:changed', 'backup:started', 'backup:completed', 'backup:failed',
   'sharing:watcher:changed',
   'review:item:created', 'review:item:updated', 'review:item:deleted',
   'review:queue:changed',
@@ -87,8 +87,9 @@ function queueStore(view) {
     if (!isHidden()) refresh(true);
   }, EVENT_COALESCE_MS);
   const invalidate = () => { generation++; refreshAfterBurst.cancel(); return refresh(true); };
-  // After a mutation: resolves once a snapshot requested from now on is published (or fails).
-  const refetch = () => { owed = true; return invalidate(); };
+  // After a mutation: resolves with the state published by the snapshot requested from now on.
+  // A failed read resolves with `error` set and the previous data, so callers check `error` first.
+  const refetch = async () => { owed = true; await invalidate(); return state; };
   // A hidden tab only marks its snapshot stale: showing it again always re-reads.
   const invalidateFromEvent = () => {
     generation++;

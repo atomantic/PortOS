@@ -10,10 +10,11 @@ export const liveGenerations = new Map();
  * Boot-time recovery: the in-memory run map is lost on restart, so any series
  * whose persisted marker still says `running` is demoted to `paused` (the user
  * can click Run to resume from the next missing step). Defined here;
- * autoRunner.js re-exports it. Best-effort; never blocks boot.
+ * autoRunner.js re-exports it. A failed list rejects so the boot caller logs
+ * it; the caller does not await, so this never blocks boot.
  */
 export async function recoverStuckAutopilots() {
-  const all = await listSeries().catch(() => []);
+  const all = await listSeries();
   const stuck = all.filter((s) => s.autopilot?.status === 'running');
   if (stuck.length === 0) return 0;
   for (const s of stuck) {
@@ -34,14 +35,13 @@ export async function recoverStuckAutopilots() {
  *
  * On boot, walk every issue and demote any `running` to `needs-review` (the
  * same terminal state a normal-completion path lands on). Idempotent. Fires
- * as a fire-and-forget side effect; failures are logged but never escalated
- * — the listIssues call has its own error handling and an exception here
- * shouldn't block server startup.
+ * as a fire-and-forget side effect: a failed list rejects so the boot caller
+ * logs it, without blocking server startup.
  *
  * Sibling of recoverStuckAnalyses in server/services/writersRoom/analysisSnapshots.js.
  */
 export async function recoverStuckAutoRuns() {
-  const all = await listIssues().catch(() => []);
+  const all = await listIssues();
   const stuck = all.filter((i) => i.status === 'running');
   if (stuck.length === 0) return 0;
   for (const issue of stuck) {

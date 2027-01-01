@@ -15,6 +15,11 @@ const COLLECTION_RESOURCES = {
 export function invalidateMeatspace(resources) {
   if (resources.length) meatspaceEvents.emit('changed', { resources: [...new Set(resources)] });
 }
+/** The stored profile changed, by a local save or by a sync. */
+export function notifyMeatspaceProfileChange() {
+  meatspaceEvents.emit('death-clock:changed', {});
+  invalidateMeatspace(COLLECTION_RESOURCES.profile);
+}
 export function invalidateMortalLoomChanges(before, after) {
   const resources = Object.entries(COLLECTION_RESOURCES)
     .filter(([key]) => JSON.stringify(before?.[key]) !== JSON.stringify(after?.[key]))

@@ -35,6 +35,45 @@ it('sends every filter of a media page to the server', async () => {
   expect(Object.fromEntries(searchParams)).toEqual({ limit: '60', offset: '0', q: '', media: 'true', kind: 'all', use: 'unused', before: '2026-01-04T00:00:00.000Z' });
 });
 
+it.each([false, true])('passes the release archive filter (%s) as a query parameter, keeping request options separate', async archived => {
+  const { listMediaReleases } = await import('./apiImageVideo.js');
+  const signal = new AbortController().signal;
+  await listMediaReleases(25, { archived, signal, silent: true });
+  const [path, options] = request.mock.calls[0];
+  const { pathname, searchParams } = new URL(path, 'https://example.test');
+  expect(pathname).toBe('/video-timeline/releases');
+  expect(Object.fromEntries(searchParams)).toEqual({ limit: '25', offset: '25', archived: String(archived) });
+  expect(options).toEqual({ signal, silent: true });
+});
+
+it('passes a nonempty release search as one query parameter', async () => {
+  const { listMediaReleases } = await import('./apiImageVideo.js');
+  const signal = new AbortController().signal;
+  await listMediaReleases(0, { archived: true, search: 'A & B / 2', signal });
+  const [path, options] = request.mock.calls[0];
+  const { searchParams } = new URL(path, 'https://example.test');
+  expect(Object.fromEntries(searchParams)).toEqual({ limit: '25', offset: '0', archived: 'true', search: 'A & B / 2' });
+  expect(options).toEqual({ signal });
+});
+
+it.each(['active', 'unprepared', 'completed', 'archived'])('requests the explicit release view %s without the legacy archive filter', async view => {
+  const { listMediaReleases } = await import('./apiImageVideo.js');
+  await listMediaReleases(25, { view, search: 'My edit', silent: true });
+  const [path, options] = request.mock.calls[0];
+  const { searchParams } = new URL(path, 'https://example.test');
+  expect(Object.fromEntries(searchParams)).toEqual({ limit: '25', offset: '25', view, search: 'My edit' });
+  expect(options).toEqual({ silent: true });
+});
+
+it('serializes the exact master source in an archive request', async () => {
+  const { setMediaReleaseArchived } = await import('./apiImageVideo.js');
+  const source = { timelineId: 'cut', filename: 'final edit.mp4' };
+  await setMediaReleaseArchived('mp-original', true, { source, silent: true });
+  expect(request).toHaveBeenCalledWith('/video-timeline/releases/mp-original/archive', {
+    silent: true, method: 'PATCH', body: JSON.stringify({ archived: true, source }),
+  });
+});
+
 describe('getVideoHistoryByIds', () => {
   it('deduplicates references before chunking, and skips empty requests', async () => {
     const options = { silent: true };

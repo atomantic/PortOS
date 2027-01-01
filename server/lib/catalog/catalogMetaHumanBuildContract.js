@@ -3,6 +3,7 @@
 import { join } from 'node:path';
 
 export const CAST_METAHUMAN_BUILD_TASK = 'cast-metahuman-build';
+export const CAST_METAHUMAN_BUILD_STALE = 'CAST_METAHUMAN_BUILD_STALE';
 const RUN_PREFIX = 'task-cast-metahuman-';
 export const isCastMetaHumanBuildRunId = id => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
 

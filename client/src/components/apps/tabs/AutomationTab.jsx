@@ -1,13 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
-import { RefreshCw, Play, PauseCircle, AlertTriangle, Search } from '../../icons';
+import { RefreshCw, Play, PauseCircle, AlertTriangle, Search, Check } from '../../icons';
 import toast from '../../ui/Toast';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import ListLoadError from '../../ui/ListLoadError';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import Banner from '../../ui/Banner';
 import useListResource from '../../../hooks/useListResource.js';
-import { setMetadataOverride } from '../../cos/tabs/schedule/scheduleConstants.js';
+import { describeAppCadence, FILE_ISSUES_DESCRIPTION, setMetadataOverride } from '../../cos/tabs/schedule/scheduleConstants.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import CronInput from '../../CronInput';
 import ToggleSwitch from '../../ToggleSwitch';
@@ -16,7 +16,6 @@ import { getAppTaskTypes, updateAppTaskTypeOverride, toggleAllAppTaskTypes } fro
 import { getCosSchedule, getCosStatus, resumeCos, startCos, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { AGENT_OPTIONS, hasProviderPin, providerPinDivergesFromSchedule, agentOptionButtonClass } from '../../cos/constants';
-import { quietStartMinutes } from '../../../../../server/lib/cos/quietStart.js';
 import { requiresInstallWideTarget } from '../../../../../server/lib/taskTargetScope.js';
 import { appTaskOptions, readOnlyManagedNote, toggleAppFileIssues, toggleAppTaskOption } from '../../cos/appTaskOptions';
 import { isCronExpression, describeCron } from '../../../lib/cronHelpers';
@@ -34,6 +33,9 @@ const INTERVAL_OPTIONS = [
   { value: 'on-demand', label: 'On Demand' },
   { value: 'cron', label: 'Scheduled' }
 ];
+
+// Shown before AGENT_OPTIONS on tasks that can file issues. `name` keeps the longer accessible name.
+const FILE_ISSUES_OPTION = { field: 'fileIssues', label: 'Issues only', name: 'File issues only', description: FILE_ISSUES_DESCRIPTION };
 
 // Order the catalogue with this app's switched-on tasks first, then alphabetical.
 const orderTaskTypes = (taskTypes, overrides) => [...taskTypes].sort((a, b) => {
@@ -394,14 +396,12 @@ export default function AutomationTab({ app }) {
             const override = overrides[taskType] || {};
             const globalConfig = schedule.tasks[taskType] || {};
             const options = appTaskOptions(globalConfig, override.taskMetadata, app);
+            const cardOptions = globalConfig.fileIssuesCapable || options.fileIssues.managed ? [FILE_ISSUES_OPTION, ...AGENT_OPTIONS] : AGENT_OPTIONS;
             const managedNote = readOnlyManagedNote(globalConfig, options);
             const managedNoteId = `managed-note-${taskType}`;
             const isEnabled = override.enabled === true;
             const overrideInterval = override.interval || null;
-            const effectiveLabel = isCronExpression(overrideInterval)
-              ? describeCron(overrideInterval) || 'scheduled'
-              : overrideInterval || (quietStartMinutes(globalConfig) !== null ? 'when agents are done' : globalConfig.type || 'rotation');
-            const intervalSuffix = !overrideInterval && globalConfig.intervalMs ? ` (${Math.round(globalConfig.intervalMs / 3600000)}h)` : '';
+            const cadence = describeAppCadence(globalConfig, overrideInterval);
             const isExpanded = expandedTaskType === taskType;
             // The per-app pin outranks the task's Schedule pin at spawn for EVERY
             // task type (#4783), so it always counts toward "effective".
@@ -434,7 +434,8 @@ export default function AutomationTab({ app }) {
                   saving,
                   expanded: isExpanded,
                   interval: overrideInterval,
-                  cadence: `${effectiveLabel}${intervalSuffix}`,
+                  cadence: cadence.text,
+                  manualOnly: cadence.manualOnly,
                   taskMetadata: override.taskMetadata,
                 }}
               >
@@ -450,7 +451,7 @@ export default function AutomationTab({ app }) {
                     aria-label="Override interval"
                     value={cronEditing[taskType] !== undefined || isCronExpression(overrideInterval) ? 'cron' : (overrideInterval ?? 'null')}
                     onChange={e => handleIntervalChange(taskType, e.target.value)}
-                    className="px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-white focus:border-port-accent focus:outline-hidden"
+                    className="px-2 py-1 pointer-coarse:min-h-11 bg-port-bg border border-port-border rounded text-xs text-white focus:border-port-accent focus:outline-hidden"
                   >
                     {INTERVAL_OPTIONS.map(opt => (
                       <option key={String(opt.value)} value={String(opt.value)}>{opt.label}</option>
@@ -465,34 +466,21 @@ export default function AutomationTab({ app }) {
                   ) : isCronExpression(overrideInterval) ? (
                     <button
                       onClick={() => setCronEditing(prev => ({ ...prev, [taskType]: overrideInterval }))}
-                      className="px-2 py-1 text-xs text-gray-400 font-mono bg-port-bg border border-port-border rounded hover:border-port-accent cursor-pointer"
+                      className="px-2 py-1 pointer-coarse:min-h-11 text-xs text-gray-400 font-mono bg-port-bg border border-port-border rounded hover:border-port-accent cursor-pointer"
                       title={describeCron(overrideInterval)}
                     >
                       {overrideInterval}
                     </button>
                   ) : null}
-                  <div className="flex flex-wrap items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1 pointer-coarse:gap-2">
                     {globalConfig.fileIssuesCapable && <label className="text-xs" htmlFor={`audit-depth-${taskType}`}>Depth
-                      <select id={`audit-depth-${taskType}`} title="Deep spends more time investigating and fixing worthwhile issues in one run" disabled={saving} className="ml-1 bg-port-bg border border-port-border rounded"
+                      <select id={`audit-depth-${taskType}`} title="Deep spends more time investigating and fixing worthwhile issues in one run" disabled={saving} className="ml-1 pointer-coarse:min-h-11 bg-port-bg border border-port-border rounded"
                         value={override.taskMetadata?.auditDepth ?? globalConfig.taskMetadata?.auditDepth ?? 'quick'}
                         onChange={event => saveOverride(taskType, { taskMetadata: { ...override.taskMetadata, auditDepth: event.target.value } })}>
                         <option value="quick">Quick</option><option value="deep">Deep</option>
                       </select>
                     </label>}
-                    {(globalConfig.fileIssuesCapable || options.fileIssues.managed) && (
-                      <button
-                        onClick={() => handleMetaToggle(taskType, 'fileIssues')}
-                        disabled={options.fileIssues.managed}
-                        aria-pressed={options.fileIssues.on}
-                        aria-label={`File issues only: ${options.fileIssues.state}`}
-                        aria-describedby={options.fileIssues.managed && managedNote ? managedNoteId : undefined}
-                        className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(options.fileIssues.on, options.fileIssues.own)} ${options.fileIssues.managed ? 'opacity-50 cursor-not-allowed' : ''}`}
-                        title={`File issues only: ${options.fileIssues.state}`}
-                      >
-                        Iss
-                      </button>
-                    )}
-                    {AGENT_OPTIONS.map(({ field, shortLabel, label }) => {
+                    {cardOptions.map(({ field, label, name = label }) => {
                       const { on, own, managed, state } = options[field];
                       return (
                         <button
@@ -500,12 +488,13 @@ export default function AutomationTab({ app }) {
                           onClick={() => handleMetaToggle(taskType, field)}
                           disabled={managed}
                           aria-pressed={on}
-                          aria-label={`${label}: ${state}`}
+                          aria-label={`${name}: ${state}`}
                           aria-describedby={managed && managedNote ? managedNoteId : undefined}
-                          className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(on, own)} ${managed ? 'opacity-50 cursor-not-allowed' : ''}`}
-                          title={`${label}: ${state}`}
+                          className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-3 rounded transition-colors border ${agentOptionButtonClass(on, own)} ${managed ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          title={`${name}: ${state}`}
                         >
-                          {shortLabel}
+                          {on && <Check size={12} aria-hidden="true" />}
+                          {label}
                         </button>
                       );
                     })}
@@ -515,6 +504,14 @@ export default function AutomationTab({ app }) {
                 {/* Expanded config: per-app provider/model override */}
                 {isExpanded && (
                   <div className="border-t border-port-border pt-3 space-y-3">
+                    <dl className="space-y-2 text-xs" aria-label={`What the agent options do for ${taskType}`}>
+                      {cardOptions.map(({ field, label, description }) => (
+                        <div key={field}>
+                          <dt className="text-port-text">{label}</dt>
+                          <dd className="text-port-text-muted">{description}</dd>
+                        </div>
+                      ))}
+                    </dl>
                     <AppProviderPin
                       providers={providers}
                       providerId={override.providerId}
@@ -589,11 +586,11 @@ function AppClaimExcludeLabels({ taskType, override, globalList, saving, onSave 
         disabled={saving}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
-        className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white"
+        className="w-full pointer-coarse:min-h-11 bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white"
       />
       <div className="flex items-center gap-3 text-[10px] text-gray-500">
         <span title="Always skipped: the claim marker that prevents double claims">in-progress (fixed)</span>
-        <label className="flex items-center gap-1">
+        <label className="flex items-center gap-1 pointer-coarse:min-h-11">
           <input
             type="checkbox"
             checked={custom && own.length === 0}

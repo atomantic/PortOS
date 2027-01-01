@@ -8,6 +8,8 @@ vi.mock('../../services/apiMessages.js', () => ({
   getMessageDetail: vi.fn(),
   getMessageDrafts: vi.fn(),
   sendMessageDraft: vi.fn(),
+  scheduleMessageDraft: vi.fn(),
+  cancelMessageDraftSchedule: vi.fn(),
   reconcileMessageDraft: vi.fn(),
   approveMessageDraft: vi.fn(),
   updateMessageDraft: vi.fn(),
@@ -33,6 +35,8 @@ import {
   getMessageDetail,
   getMessageDrafts,
   sendMessageDraft,
+  scheduleMessageDraft,
+  cancelMessageDraftSchedule,
   reconcileMessageDraft,
   approveMessageDraft,
   updateMessageDraft,
@@ -768,5 +772,90 @@ describe('DraftsTab withdrawing and clearing drafts', () => {
     render(<DraftsTab accounts={[]} />);
     expect(await screen.findByText('Example d1')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+  });
+});
+
+describe('DraftsTab send later', () => {
+  const approved = { id: 'd1', accountId: 'acc1', status: 'approved', sendVia: 'api', subject: 'Example subject', body: 'Example body' };
+  const accounts = [{ id: 'acc1', name: 'Example mail', type: 'gmail', canSend: true }];
+  const inMinutes = minutes => new Date(Date.now() + minutes * 60_000).toISOString();
+  const renderDraft = async (draft = {}, ui = accounts) => {
+    getMessageDrafts.mockResolvedValue([{ ...approved, ...draft }]);
+    render(<DraftsTab accounts={ui} />);
+    await screen.findByText('Example subject');
+  };
+
+  it('schedules an approved draft, then shows, changes and cancels its time', async () => {
+    await renderDraft();
+    scheduleMessageDraft.mockImplementation(async (_id, sendAt) => ({ ...approved, sendAt }));
+    cancelMessageDraftSchedule.mockResolvedValue(approved);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send later' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tomorrow at 8:00' }));
+    expect(await screen.findByText(/^tomorrow at 8:00/)).toBeInTheDocument();
+    const [id, sendAt] = scheduleMessageDraft.mock.calls[0];
+    expect(id).toBe('d1');
+    expect([new Date(sendAt).getHours(), new Date(sendAt).getMinutes()]).toEqual([8, 0]);
+    expect(screen.queryByRole('form', { name: 'Send later' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    const input = screen.getByLabelText(/Date and time/);
+    expect(input.value).toMatch(/T08:00$/);
+    fireEvent.change(input, { target: { value: '2020-01-01T09:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save time' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('in the future');
+    expect(scheduleMessageDraft).toHaveBeenCalledTimes(1);
+    fireEvent.change(input, { target: { value: '2099-01-02T09:30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save time' }));
+    expect(await screen.findByText(/2099.* at 9:30/)).toBeInTheDocument();
+    expect(scheduleMessageDraft).toHaveBeenLastCalledWith('d1', new Date(2099, 0, 2, 9, 30).toISOString());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel scheduled send' }));
+    expect(await screen.findByRole('button', { name: 'Send' })).toBeEnabled();
+    expect(cancelMessageDraftSchedule).toHaveBeenCalledWith('d1');
+  });
+
+  it('sends a scheduled draft now', async () => {
+    await renderDraft({ sendAt: inMinutes(120) });
+    sendMessageDraft.mockResolvedValueOnce({ success: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
+    expect(await screen.findByRole('button', { name: 'Sent (1)' })).toBeInTheDocument();
+    expect(sendMessageDraft).toHaveBeenCalledExactlyOnceWith('d1');
+  });
+
+  it('shows the current state when a cancel comes too late', async () => {
+    await renderDraft({ sendAt: inMinutes(1) });
+    cancelMessageDraftSchedule.mockRejectedValueOnce(new Error('This draft has no send time to cancel.'));
+    getMessageDrafts.mockResolvedValue([{ ...approved, status: 'sending' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel scheduled send' }));
+    expect(await screen.findByText('sending')).toBeInTheDocument();
+    expect(screen.queryByText(/^Sends/)).not.toBeInTheDocument();
+  });
+
+  it('warns while a scheduled draft is edited', async () => {
+    await renderDraft({ sendAt: inMinutes(120) });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByText(/Saving a change cancels this time/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send now' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['its account cannot send', {}, [{ ...accounts[0], canSend: false }]],
+    ['it is not approved', { status: 'draft' }, accounts],
+    ['its destination needs approval', { needsDestinationApproval: true }, accounts],
+  ])('does not offer a time when %s', async (_what, draft, ui) => {
+    await renderDraft(draft, ui);
+    expect(screen.queryByRole('button', { name: 'Send later' })).not.toBeInTheDocument();
+  });
+
+  it('keeps every control that commits to a send out of the voice index', async () => {
+    makeVisible();
+    await renderDraft({ sendAt: inMinutes(120) });
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(screen.getByRole('button', { name: 'In 1 hour' })).toBeEnabled();
+    const labels = buildIndex().elements.map(element => element.label);
+    expect(labels).toContain('Refresh drafts');
+    for (const name of ['In 1 hour', 'Tomorrow at 8:00', 'Save time', 'Send now']) expect(labels).not.toContain(name);
   });
 });

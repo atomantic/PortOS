@@ -17,10 +17,12 @@ function makeUpstream(root, files) {
   const repo = join(root, 'upstream');
   mkdirSync(repo, { recursive: true });
   for (const [name, text] of Object.entries(files)) writeFileSync(join(repo, name), text);
-  const identity = ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid'];
+  // No auto maintenance: `git commit` detaches it, and callers cpSync this repo
+  // while it may still create and remove .git/objects/maintenance.lock (#28187).
+  const config = ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0'];
   execFileSync('git', ['init', '-q'], { cwd: repo });
-  execFileSync('git', [...identity, 'add', '-A'], { cwd: repo });
-  execFileSync('git', [...identity, 'commit', '-q', '-m', 'upstream'], { cwd: repo });
+  execFileSync('git', [...config, 'add', '-A'], { cwd: repo });
+  execFileSync('git', [...config, 'commit', '-q', '-m', 'upstream'], { cwd: repo });
   return repo;
 }
 
@@ -76,6 +78,10 @@ ${block}`;
       expect(pin).toContain("platform_machine == 'arm64'");
     }
     expect(lock).not.toMatch(/^[a-z][^\n]* @ /im);
+  });
+
+  it('omits unused sentencepiece and protobuf from the mflux lock', () => {
+    expect(lock).not.toMatch(/^(?:sentencepiece|protobuf)==/m);
   });
 
   it('rejects the non-Apple mflux profile before any Python or installer subprocess', () => {
@@ -149,12 +155,44 @@ describe('FLUX.2 install is hash-pinned on every platform', () => {
     expect(appleBranch).not.toContain('git+https');
   });
 
+  it('omits peft from every FLUX.2 lock: PortOS applies LoRAs itself', () => {
+    for (const name of ['mlx', 'cuda-linux', 'cuda-windows']) {
+      const text = readFileSync(join(REQUIREMENTS_DIR, `requirements-flux2-${name}.lock.txt`), 'utf8');
+      expect(text).not.toMatch(/^peft==/m);
+    }
+  });
+
+  it('omits optimum-quanto and its ninja from every FLUX.2 lock: PortOS loads the int8 checkpoint itself', () => {
+    for (const name of ['mlx', 'cuda-linux', 'cuda-windows']) {
+      const text = readFileSync(join(REQUIREMENTS_DIR, `requirements-flux2-${name}.lock.txt`), 'utf8');
+      expect(text).not.toMatch(/^(?:optimum-quanto|ninja)==/m);
+    }
+  });
+
+  it('omits sdnq from every FLUX.2 lock: PortOS loads the 4-bit checkpoints itself', () => {
+    for (const name of ['mlx', 'cuda-linux', 'cuda-windows']) {
+      const text = readFileSync(join(REQUIREMENTS_DIR, `requirements-flux2-${name}.lock.txt`), 'utf8');
+      expect(text).not.toMatch(/^sdnq==/m);
+    }
+  });
+
   it('refuses a Python older than the 3.11 floor the lock was compiled for', () => {
     expect(appleBranch).toContain('sys.version_info[:2] >= (3, 11)');
   });
 
+  it('removes the torchvision an earlier lock installed, which pip would keep beside a newer torch', () => {
+    expect(lock).not.toMatch(/^torchvision==/m);
+    expect(appleBranch).toContain('"$FLUX2_PY" -m pip uninstall --yes torchvision');
+  });
+
   it('syncs the lock on every run instead of skipping because an unlocked venv already imports', () => {
     expect(section).not.toMatch(/FLUX2_FORCE_REINSTALL:-\}" != "1"|already ready/);
+  });
+
+  it('omits unused sentencepiece and protobuf from every FLUX.2 lock', () => {
+    for (const name of ['requirements-flux2-mlx.lock.txt', 'requirements-flux2-cuda-linux.lock.txt', 'requirements-flux2-cuda-windows.lock.txt']) {
+      expect(readFileSync(join(REQUIREMENTS_DIR, name), 'utf8'), name).not.toMatch(/^(?:sentencepiece|protobuf)==/m);
+    }
   });
 
   it('installs nothing on Linux/Windows outside the hash-pinned CUDA locks', () => {

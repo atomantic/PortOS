@@ -1,0 +1,33 @@
+// Match a saved Film revision to its timeline cuts for Film and Publish.
+import { frameSize, hasFilmCrop } from './filmFrame.js';
+import { timelineCanvasDiffers, validTimelineCanvas } from '../video/videoTimelineConstraints.js';
+
+// Some cuts predate the finishing revision and even the canvas. A current MP4 can still reveal a mismatch.
+export function filmCutFrameDiffers(cut, frame) {
+  const currentRender = cut.lastRender?.olderCut ? null : cut.lastRender?.canvas;
+  return timelineCanvasDiffers(validTimelineCanvas(cut.canvas) ? cut.canvas : currentRender, frameSize(frame));
+}
+
+// A copied draft can have the same saved inputs. Compare those, not the draft id.
+// A script revision includes the take list, even when the selected footage is unchanged.
+export function filmCutChanges(cut, revision) {
+  const changes = [];
+  if (cut.contentHash !== revision?.contentHash) changes.push('script or take list');
+  if (cut.soundtrackRevision !== undefined && cut.soundtrackRevision !== (revision?.soundtrack?.revision ?? null)) changes.push('soundtrack');
+  if (cut.finishingRevision !== undefined) {
+    if (cut.finishingRevision !== (revision?.finishing?.revision ?? null)) changes.push('finishing settings');
+  } else if (hasFilmCrop(revision?.finishing)) {
+    changes.push('unverified crop');
+  }
+  if (filmCutFrameDiffers(cut, revision?.finishing?.frame)) changes.push('frame size');
+  return changes;
+}
+
+export const filmCutIsStale = (cut, revision) => filmCutChanges(cut, revision).length > 0;
+
+// An owned output takes precedence over legacy cuts. Explicit editing copies never displace it.
+export function currentFilmCut(cuts, revision) {
+  const primary = cuts.find(cut => cut.managed);
+  const matches = cut => !cut.independent && !filmCutIsStale(cut, revision);
+  return primary ? (matches(primary) ? primary : null) : cuts.find(matches);
+}

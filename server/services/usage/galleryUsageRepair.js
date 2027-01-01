@@ -7,6 +7,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { familyForProvider } from '../../lib/provider/providerFamilies.js';
+import { todayInTimezone } from '../../lib/timezone.js';
 
 // Node's filesystem errors put the absolute path in `message`. Log `code` for
 // those so a home directory never lands in the process log. A parse failure
@@ -18,10 +19,10 @@ export const faultLabel = (err) => {
 
 export const oneLine = (value) => String(value ?? '').replace(/[\r\n]+/g, ' ');
 
-export function dayFromIso(iso) {
-  const ms = Date.parse(iso || '');
-  if (!Number.isFinite(ms)) return null;
-  return new Date(ms).toISOString().slice(0, 10);
+/** The ledger day of an instant (ms or ISO) in the configured timezone, or null when it is unreadable. */
+export function usageDayAt(at, timezone) {
+  const ms = typeof at === 'number' ? at : Date.parse(at || '');
+  return Number.isFinite(ms) ? todayInTimezone(timezone, new Date(ms)) : null;
 }
 
 /**
@@ -68,9 +69,9 @@ export async function listNames(dir, { directories = false, scope = 'Usage repai
  * family's `imageModel`, unless `metaModel` lets the sidecar's own `imageModel`
  * win (Antigravity records the model it actually ran).
  */
-export function galleryImageUsageEvent(meta, { family, imageModel, metaModel = false }) {
+export function galleryImageUsageEvent(meta, { family, imageModel, metaModel = false, timezone }) {
   if (!meta || meta.mode !== family || !meta.id) return null;
-  const day = dayFromIso(meta.createdAt);
+  const day = usageDayAt(meta.createdAt, timezone);
   if (!day) return null;
   const refs = Array.isArray(meta.referenceImageFilenames) ? meta.referenceImageFilenames.length : 0;
   return {

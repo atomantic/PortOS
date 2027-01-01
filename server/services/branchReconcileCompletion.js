@@ -31,6 +31,7 @@ export async function settleBranchReconcileRun(agent) {
   const result = await reconcile(app.repoPath, {
     appId: app.id,
     cleanup: true,
+    ...(agent.metadata.taskManualReconcile === true && task.metadata.manualReconcile === true && { manualReconcile: true }),
     reapSuperseded: !isFalsyMeta(task.metadata.reapSuperseded),
     pendingMergeBranches,
     activeAgentIds,

@@ -18,7 +18,8 @@ export const PLATFORM_SCHEMA_VERSIONS = Object.freeze({
   eidoverseFoundations: 3,
   // Meatspace daily-log snapshot; v2 = identity-keyed blood, epigenetic and eye rows with `rowTombstones`.
   // Legacy substance deletions use content keys in `eventTombstones`; older peers ignore those keys.
-  meatspace: 2,
+  // v3 = `config.json` merges per field by `fieldUpdatedAt`; a v2 peer would replace the whole profile.
+  meatspace: 3,
   // Paired-peer credential handshake (`X-PortOS-Peer-Auth`), advertised in health details.
   peerAuth: 1,
   // Image `createdAt` on push asset manifests (capability, advertised in health details).

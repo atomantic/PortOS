@@ -25,12 +25,13 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { spawn } from '../../lib/childProcess.js';
 import { existsSync } from 'node:fs';
-import { unlink } from 'node:fs/promises';
+import { unlink, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
+import { sha256Text } from '../../lib/fileCore.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { findFfmpeg, hasAudioStream, safeUnder, generateThumbnail, probeVideoDuration, BT709_CONTAINER_ARGS, bt709TagFilter, STRIP_METADATA_ARGS } from '../../lib/ffmpeg.js';
@@ -99,6 +100,9 @@ const validateFinishing = (finishing) => {
 // long cut takes a while, and SSE and Cancel already work meanwhile.
 const jobs = new Map();
 const projectRenders = trackedRenderMap('video-timeline', { noun: 'video timeline render', link: (projectId) => `/media/timeline/${encodeURIComponent(projectId)}` }); // projectId → jobId
+
+const deleting = new Set();
+export const activeTimelineJob = id => projectRenders.get(id);
 
 export const attachSseClient = (jobId, res) => attachSse(jobs, jobId, res);
 
@@ -299,6 +303,10 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
   // Service-only (not in the HTTP PATCH keys): a Film cut refreshed in place records the revisions it now matches.
   if (patch.source !== undefined) project.source = timelineSourceSchema.parse(patch.source);
   if (validTimelineCanvas(patch.canvas)) project.canvas = { width: patch.canvas.width, height: patch.canvas.height };
+  // Taking over a Film output in the editor makes a separate cut. A later Film export must not rewrite manual edits.
+  if (before.source?.managed && !patch.source && (patch.name != null || timelineCutHash(project) !== timelineCutHash(before))) {
+    project.source = { ...project.source, managed: false, independent: true };
+  }
   // `clips` is a derived mirror, never an input to the render — rebuild it from
   // the authoritative lane on every write so it can't drift.
   project.schemaVersion = TIMELINE_SCHEMA_VERSION;
@@ -307,23 +315,44 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
   projects[idx] = project;
   await saveProjects(projects);
   modelLifecycleEvents.emit('video-timeline:changed', { id, updatedAt: project.updatedAt });
-  if (patch.name != null || patch.source !== undefined) announceFilmCuts(project);
+  if (patch.name != null || patch.source !== undefined || before.source?.managed) announceFilmCuts(project);
   return project;
 }
 
-export async function deleteProject(id) {
-  const result = await queueProjectWrite(() => deleteProjectNow(id));
+export const keepProjectRender = (id, historyId, keep) => queueProjectWrite(async () => {
+  const projects = await loadRawProjects();
+  const project = projects.find(item => item.id === id);
+  if (!project || !(await loadHistory()).some(entry => entry.id === historyId && entry.timelineProjectId === id)) {
+    throw new ServerError('Render not found', { status: 404, code: 'NOT_FOUND' });
+  }
+  const kept = new Set(project.keptRenders ?? []);
+  if (keep) kept.add(historyId);
+  else kept.delete(historyId);
+  project.keptRenders = [...kept];
+  await saveProjects(projects);
+  announceFilmCuts(project);
+  return { kept: keep };
+});
+
+export async function deleteProject(id, preview) {
+  if (activeTimelineJob(id) || deleting.has(id)) throw new ServerError('Wait for the timeline to finish.', { status: 409, code: 'RENDER_IN_PROGRESS' });
+  deleting.add(id);
+  const result = await queueProjectWrite(() => deleteProjectNow(id, preview)).finally(() => deleting.delete(id));
   // After the project's own turn: accepting a proposal holds this queue and waits for that one.
   await removeTimelineProposals(id).catch((err) => console.error(`❌ Could not remove the suggested edits of ${id.slice(0, 8)}: ${err.message}`));
   return result;
 }
 
-async function deleteProjectNow(id) {
+async function deleteProjectNow(id, preview) {
   // Only ids are compared here — nothing to normalize.
   const projects = await loadRawProjects();
   const filtered = projects.filter((p) => p.id !== id);
   if (filtered.length === projects.length) {
     throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
+  }
+  if (preview) {
+    const { retireRenders } = await import('./renderStorage.js');
+    await retireRenders(projects.find(item => item.id === id), { preview });
   }
   await saveProjects(filtered);
   announceFilmCuts(projects.find((p) => p.id === id));
@@ -761,15 +790,47 @@ export function cancelRender(jobId) {
   return true;
 }
 
+async function filmInputStamp(timeline) {
+  const files = new Set([...timeline.segments, ...timeline.overlays, ...timeline.audioTracks]
+    .map(item => item.videoPath ?? item.assetPath).filter(Boolean));
+  // Bump the rendering version when an encoder change invalidates identical source edits.
+  const stamps = await mapWithConcurrency([...files], 8, async path => {
+    const { size, mtimeMs } = await stat(path);
+    return [path, size, mtimeMs];
+  });
+  return sha256Text(JSON.stringify([1, stamps]));
+}
+
+async function usableFilmExport(last) {
+  const path = last.filename && safeUnder(PATHS.videos, last.filename);
+  if (!path || !existsSync(path)) return false;
+  const duration = await probeVideoDuration(path);
+  return duration > 0 && Math.abs(duration - last.numFrames / last.fps) < 0.15 && await hasAudioStream(path);
+}
+
+async function isStillCurrent(project, inputStamp, timeline) {
+  const { getWork } = await import('../writersRoom/workManifest.js');
+  const { filmCutIsStale } = await import('../../lib/film/filmCutStatus.js');
+  const work = await getWork(project.source.workId);
+  const revision = work.drafts.find(item => item.id === work.activeDraftVersionId);
+  return revision && !filmCutIsStale({ ...project.source, canvas: project.canvas }, revision)
+    && (await getProject(project.id))?.updatedAt === project.updatedAt && inputStamp === await filmInputStamp(timeline);
+}
+
 /**
  * Render a project's saved cut. `refuseUnchanged` answers 409 RENDER_UNCHANGED when its newest render already shows
  * that cut, so a second press never spends a long render by accident.
  */
 export async function renderProject(projectId, options = {}) {
+  if (deleting.has(projectId)) throw new ServerError('Timeline deletion in progress.', { status: 409, code: 'CONFLICT' });
   const permit = maintenance.admit('timeline', projectId, { continuation: true, parentKinds: ['media'] });
   const jobId = randomUUID();
   const releaseSlot = () => {
-    if (projectRenders.get(projectId) === jobId) projectRenders.delete(projectId);
+    if (projectRenders.get(projectId) === jobId) {
+      projectRenders.delete(projectId);
+      const workId = jobs.get(jobId)?.filmWorkId;
+      if (workId) writersRoomEvents.emit('film-cuts', { workId });
+    }
     permit.finish();
   };
   try {
@@ -798,14 +859,24 @@ export async function renderProject(projectId, options = {}) {
   }
 }
 
-async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }, permit, releaseSlot) {
+async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false, expectedUpdatedAt }, permit, releaseSlot) {
   const { id: jobId, projectId } = job;
   const project = await getProject(projectId);
   if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
+  if (expectedUpdatedAt && expectedUpdatedAt !== project.updatedAt) {
+    throw new ServerError('Timeline changed before rendering. Reload the film.', { status: 409, code: 'CONFLICT' });
+  }
+  const managed = project.source?.managed;
+  const resolved = managed ? await resolveTimeline(project) : null;
+  const inputStamp = managed ? await filmInputStamp(resolved) : null;
+  if (managed && !await isStillCurrent(project, inputStamp, resolved)) {
+    throw new ServerError('This edit is out of date. Render from Film.', { status: 409, code: 'CONFLICT' });
+  }
   const cutHash = timelineCutHash(project);
   if (refuseUnchanged) {
     const last = latestTimelineRenders(await loadHistory()).get(projectId);
-    if (last?.timelineCutHash === cutHash && !timelineCanvasDiffers(last, project.canvas)) {
+    if (last?.timelineCutHash === cutHash && !timelineCanvasDiffers(last, project.canvas)
+      && (!managed || (inputStamp === last.inputStamp && await usableFilmExport(last)))) {
       throw new ServerError('This cut has not changed since its last render. Send { again: true } to render it again.', {
         status: 409, code: 'RENDER_UNCHANGED', context: lastRenderOf(last),
       });
@@ -814,10 +885,14 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }
 
   const ffmpeg = requireFfmpeg(await findFfmpeg());
 
-  const timeline = await resolveTimeline(project);
+  const timeline = resolved ?? await resolveTimeline(project);
   await ensureDir(PATHS.videos);
   await ensureDir(PATHS.videoThumbnails);
 
+  if (project.source) {
+    job.filmWorkId = project.source.workId;
+    announceFilmCuts(project);
+  }
   const filename = `timeline-${projectId.slice(0, 8)}-${Date.now()}.mp4`;
   const outputPath = join(PATHS.videos, filename);
   const { args, totalDuration, frameBounds, canonW, canonH, fps, notes } = buildFfmpegArgs(timeline, outputPath, { colorTagFilter: await bt709TagFilter() });
@@ -917,6 +992,16 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }
           try {
             // The encode args already include -movflags +faststart, so no separate
             // remux pass is needed here.
+            if (managed) {
+              const { probeVideoStreamInfo } = await import('../../lib/ffmpeg.js');
+              const video = await probeVideoStreamInfo(outputPath);
+              if (video.width !== canonW || video.height !== canonH || !video.frameCount
+                || Math.abs(video.frameCount - frameBounds.at(-1)) > 1 || !video.fps || Math.abs(video.fps - fps) > 0.01
+                || !await hasAudioStream(outputPath)
+                || !await isStillCurrent(project, inputStamp, timeline)) {
+                throw new Error('The Film changed or its output could not be verified. The previous MP4 is still available.');
+              }
+            }
             const thumb = await generateThumbnail(outputPath, jobId, { atSec: posterSec });
 
             // Push to existing video history with a timelineProjectId flag so the
@@ -934,6 +1019,7 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }
               thumbnail: thumb,
               createdAt: new Date().toISOString(),
               timelineProjectId: projectId,
+              ...(managed && { inputStamp }),
               timelineCutHash: cutHash,
               // Where each take plays in this file, for an export review (lib/video/exportReviewMap.js).
               exportEditMap: videoTimelineEditMap(timeline),
@@ -941,7 +1027,6 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }
             // Serialized append through the single shared history tail so a concurrent
             // download/render/timeline write can't clobber this entry.
             await mutateVideoHistory((history) => { history.unshift(meta); return history; });
-            announceFilmCuts(project);
             await fileOwnedMediaBestEffort('timeline', project, [videoItem(jobId)]);
             return thumb;
           } catch (error) {
@@ -951,6 +1036,14 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }
         }, {
           timeoutMs: FINISHED_OUTPUT_ADMISSION_MS,
           onWait: () => console.log(`⏸️ Timeline render [${jobId.slice(0, 8)}] waiting for the backup to finish before saving`),
+        });
+        if (managed) await queueProjectWrite(async () => {
+          if (!await isStillCurrent(project, inputStamp, timeline)) return;
+          const { retireRenders } = await import('./renderStorage.js');
+          await retireRenders(await getProject(project.id), { replacementId: jobId });
+        }).catch(error => {
+          notes.push('Earlier renders could not be cleaned up. Review timeline storage.');
+          console.warn(`⚠️ Film render cleanup failed: ${error.message}`);
         });
         job.status = 'complete';
         console.log(`✅ Timeline rendered [${jobId.slice(0, 8)}]: ${filename}`);

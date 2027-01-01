@@ -1,10 +1,12 @@
 import { isYoutubeVideoUrl } from '../../../lib/youtubeUrl.js';
 import { activeTrackSunoUrl } from '../../../../../server/lib/sunoSong.js';
+import { hasPublishReceipt, shortsMasterChoice, shortsMasterLabel } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
 import { releaseLinkUrl } from '../../../../../server/lib/musicVideo/musicVideoCrossLinks.js';
 import useTrackRecord from '../../../hooks/useTrackRecord.js';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { ACCOUNT_OPTION } from '../../../../../server/lib/musicVideo/musicVideoPublishAccount.js';
 import { copyToClipboard } from '../../../lib/clipboard.js';
+import { toDateTimeInput } from '../../../lib/dateTimeInput.js';
 import { inputXsFullClass as inputCls } from '../controlClasses.js';
 import { useEffect, useRef, useState } from 'react';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
@@ -18,7 +20,7 @@ import JobProgress from '../../ui/JobProgress.jsx';
 import { DISTROKID_GENRES, DISTROKID_REMEMBERED_OPTIONS, suggestDistrokidGenres } from '../../../../../server/lib/distrokidGenres.js';
 import { publishRowAnchor } from '../../../lib/musicVideoStages.js';
 import { onRadioGroupKeyDown } from '../../../lib/a11yKeyboard.js';
-import { formatCount, formatDateTime, localDateKey, formatDurationSec as fmtSec } from '../../../lib/formatters.js';
+import { formatCount, formatDateTime, formatDurationSec as fmtSec } from '../../../lib/formatters.js';
 
 // Where the release goes, in posting order: the full video first so every
 // other post can link to it.
@@ -35,7 +37,7 @@ export const PUBLISH_TARGETS = [
     target: 'facebook', label: 'Facebook', accountPlaceholder: 'Your name or Page',
     note: 'Share your note with the YouTube link or upload the video. Open the post to record its link. Check the active profile or Page before posting.',
   },
-  { target: 'shorts', label: 'YouTube Shorts', note: 'A 9:16 cut (the newest by default)' },
+  { target: 'shorts', label: 'YouTube Shorts', note: 'Original square or portrait video when eligible, or a 9:16 cut' },
   { target: 'tiktok', label: 'TikTok', note: 'A 9:16 cut (the newest by default), labelled AI-generated' },
   { target: 'instagram', label: 'Instagram Reels', note: 'A 9:16 cut (the newest by default), with the AI label' },
   { target: 'reddit', label: 'Reddit', note: 'A native video post to r/aivideo (title and flair, no body)' },
@@ -202,13 +204,15 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
     <textarea id={idFor(key)} value={options[key] || ''} rows={3} onChange={(e) => setOption(key, e.target.value)} className={inputCls} />);
 
   const cuts = verticalCutChoices(project);
-  const cut = postedCut(cuts, options.cutId);
+  const master = target === 'shorts' ? shortsMasterChoice(project) : null;
+  const cut = master && !options.cutId ? null : postedCut(cuts, options.cutId);
   const fitted = cut?.layout === 'fit' ? <FittedCutNotice key="fitted" project={project} cut={cut} excerpts={excerpts} /> : null;
   const cutPicker = () => {
-    if (target !== 'x' && target !== 'substackNotes' && cuts.length < 2 && !options.cutId) return null;
-    return field('cutId', 'Vertical cut to post', (
-      <select id={idFor('cutId')} aria-label="Vertical cut to post" value={options.cutId || ''} onChange={(e) => setOption('cutId', e.target.value)} className={inputCls}>
-        <option value="">Newest fresh cut (default)</option>
+    if (!master && target !== 'x' && target !== 'substackNotes' && cuts.length < 2 && !options.cutId) return null;
+    const label = master ? 'Video to post' : 'Vertical cut to post';
+    return field('cutId', label, (
+      <select id={idFor('cutId')} aria-label={label} value={options.cutId || ''} onChange={(e) => setOption('cutId', e.target.value)} className={inputCls}>
+        <option value="">{master ? `${shortsMasterLabel(master)} (default)` : 'Newest fresh cut (default)'}</option>
         {[...cuts].reverse().map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
       </select>));
   };
@@ -384,9 +388,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
   if (target === 'x') {
     const portrait = options.xAspect === '9:16';
     const scheduled = new Date(options.xScheduleAt);
-    const localTime = Number.isFinite(scheduled.getTime())
-      ? `${localDateKey(scheduled)}T${String(scheduled.getHours()).padStart(2, '0')}:${String(scheduled.getMinutes()).padStart(2, '0')}`
-      : '';
+    const localTime = toDateTimeInput(options.xScheduleAt);
     return (
       <div className="space-y-2">
         <div className="min-w-0 space-y-1">
@@ -438,6 +440,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
           </>
         ) : (
           <>
+            <p className="text-port-text-muted">Only your hook, story reply, and optional prompt reply are filled. No links or extra replies are added.</p>
             {area('prompt', 'Prompt reply (optional, e.g. the prompt that started it)')}
             {/* A frame and a gallery image are one choice: picking either clears the other. */}
             <StoryImagePicker idFor={idFor} thumbnails={kit.thumbnails || []} frame={options.storyImage || ''} galleryFile={options.storyImageFile || ''}
@@ -716,9 +719,9 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
     });
   }, [draftSongUrl]);
   // A done platform folds to its header so the ones still to do are easy to reach.
-  const [open, setOpen] = useState(() => !kit.posts?.[target]);
+  const [open, setOpen] = useState(() => !hasPublishReceipt(kit.posts?.[target]));
   // ...and folds as soon as it is posted or marked done while the page is open.
-  const isPosted = !!kit.posts?.[target];
+  const isPosted = hasPublishReceipt(kit.posts?.[target]);
   const wasPosted = useRef(isPosted);
   useEffect(() => {
     if (isPosted && !wasPosted.current) setOpen(false);
@@ -728,7 +731,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
   const [checksError, setChecksError] = useState(false);
   const busy = savingChecks ? 'settings' : publishing.busy[target];
   const error = publishing.errors[target];
-  const posted = kit.posts?.[target];
+  const posted = isPosted ? kit.posts?.[target] : null;
   const flairs = draft?.summary?.flairs;
   const account = publishing.platforms?.[target]?.account;
   const status = posted ? 'posted' : draft ? 'draft' : 'none';
@@ -971,7 +974,7 @@ function PostingPanel({ project, publishing, excerpts = null, copySaving = false
   const sourceSongUrl = activeTrackSunoUrl(track);
   const verticalRows = useRef(new Map());
   const [busy, setBusy] = useState(false);
-  const entries = targets.filter(({ target }) => VERTICAL_TARGETS.includes(target) && !kit.posts?.[target]);
+  const entries = targets.filter(({ target }) => VERTICAL_TARGETS.includes(target) && !hasPublishReceipt(kit.posts?.[target]));
   const renderPost = (entry, copy) => (
     <TargetRow verticalRows={verticalRows} key={`${project.id}-${entry.target}`} project={project} kit={kit} entry={entry} publishing={publishing}
       excerpts={excerpts} sourceSongUrl={sourceSongUrl} copySaving={copySaving}>{copy}</TargetRow>
@@ -986,7 +989,7 @@ function PostingPanel({ project, publishing, excerpts = null, copySaving = false
       {children(renderPost)}
     </fieldset>
   );
-  const done = targets.filter(({ target }) => kit.posts?.[target]).length;
+  const done = targets.filter(({ target }) => hasPublishReceipt(kit.posts?.[target])).length;
   return (
     <PublishCard projectId={project.id} cardId="posting" label="Publish manually" icon={ExternalLink}
       summary={targets.length ? `${done} of ${targets.length} done` : ''} defaultOpen={!targets.length || done < targets.length}>

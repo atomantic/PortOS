@@ -523,6 +523,53 @@ describe('fleet report', () => {
     }
   });
 
+  it('keeps seven local calendar days across DST and rolls over at local midnight', async () => {
+    getUserTimezone.mockResolvedValue('America/Los_Angeles');
+    localUsage = usageFixture({ day: '2025-03-08' });
+    const trendAt = async (instant) => {
+      vi.setSystemTime(new Date(instant));
+      return (await getFleetUsage()).last7Days;
+    };
+    try {
+      // 23:30 Saturday PST. UTC midnight has already passed.
+      expect((await trendAt('2025-03-09T07:30:00Z')).at(-1)).toMatchObject({ date: '2025-03-08', label: 'Sat', tokens: 1000 });
+      expect((await trendAt('2025-03-09T08:30:00Z')).map(({ date, label }) => [date, label])).toEqual([
+        ['2025-03-03', 'Mon'], ['2025-03-04', 'Tue'], ['2025-03-05', 'Wed'],
+        ['2025-03-06', 'Thu'], ['2025-03-07', 'Fri'], ['2025-03-08', 'Sat'],
+        ['2025-03-09', 'Sun']
+      ]);
+      // At 00:30 Monday PDT, subtracting 24 hours as instants skips Sunday.
+      expect((await trendAt('2025-03-10T07:30:00Z')).slice(-2)).toMatchObject([
+        { date: '2025-03-09', label: 'Sun', sessions: 0, messages: 0, tokens: 0 },
+        { date: '2025-03-10', label: 'Mon', sessions: 0, messages: 0, tokens: 0 }
+      ]);
+    } finally {
+      getUserTimezone.mockResolvedValue('UTC');
+    }
+  });
+
+  it.each([
+    ['America/Los_Angeles', '2026-08-30'],
+    ['Australia/Sydney', '2026-08-31'],
+  ])('reads limit blocks, renders and the newest rolling day by the local day in %s', async (timezone, today) => {
+    vi.setSystemTime(new Date('2026-08-31T04:00:00Z'));
+    getUserTimezone.mockResolvedValue(timezone);
+    const receipt = { id: 'a'.repeat(64), renderKey: 'b'.repeat(64), occurredAt: '2026-08-31T03:00:00.000Z', identitySource: 'portos-job', driverTotal: null };
+    localUsage.blockEvents = [{ providerId: 'anthropic', model: null, category: 'usage-limit', message: null, resetHint: null, at: Date.parse('2026-08-31T03:00:00Z') }];
+    try {
+      await applyUsageRemote({ instances: { 'inst-peer': peerEntry({ imageReceipts: { version: 1, complete: true, receipts: [receipt] } }) } });
+      const fleet = await getFleetUsage({ from: today, to: today });
+      expect(fleet.blocks).toHaveLength(1);
+      expect(fleet.imageRenders.savedOutputs).toBe(1);
+      expect(fleet.activity.map(({ date }) => date)).toEqual([today]);
+      const elsewhere = today === '2026-08-30' ? '2026-08-31' : '2026-08-30';
+      expect(await getFleetUsage({ from: elsewhere, to: elsewhere })).toMatchObject({ blocks: [], imageRenders: { savedOutputs: 0 } });
+      expect((await getFleetRollingCost({ range: '1m' })).points.at(-1).date).toBe(today);
+    } finally {
+      getUserTimezone.mockResolvedValue('UTC');
+    }
+  });
+
   it('reports one row per instance plus the combined totals', async () => {
     await applyUsageRemote({ instances: { 'inst-peer': peerEntry() } });
     const fleet = await getFleetUsage({ providers: [] });
@@ -1936,8 +1983,11 @@ describe('federated Claude Code tokens per model', () => {
 
   it('publishes this machine\'s history, moves the LWW stamp with it, and totals it with a peer', async () => {
     const { atomicWrite } = await import('../../lib/fileUtils.js');
-    await atomicWrite(TRANSCRIPT_USAGE_FILE, { days: days(1_000_000), updatedAt: '2026-09-20T00:00:00.000Z' });
+    await atomicWrite(TRANSCRIPT_USAGE_FILE, { days: days(1_000_000), updatedAt: '2026-09-20T00:00:00.000Z',
+      dayZone: 'America/Los_Angeles', earlierZones: [{ beforeMs: 1, zone: 'UTC' }] });
     const { data } = await getUsageSnapshot();
+    // The file's own day zones are not part of the payload older peers read.
+    expect(Object.keys(data.instances['inst-self'].claudeCode).sort()).toEqual(['coverageStart', 'days', 'family', 'scanVersion', 'updatedAt']);
     expect(data.instances['inst-self'].claudeCode.days['2026-09-10']['claude-opus-5-5'].output).toBe(1_000_000);
     expect(Date.parse(data.instances['inst-self'].capturedAt)).toBeGreaterThanOrEqual(Date.parse('2026-09-20T00:00:00.000Z'));
 

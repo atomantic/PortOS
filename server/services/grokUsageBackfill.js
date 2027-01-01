@@ -2,9 +2,9 @@
  * Apply the Grok usage repair to the server's in-memory ledger.
  *
  * Reconcile on the Usage page calls this from the historical-backfill job, on
- * the same thread that owns usage.json. A separate process writing that file
- * would lose to the server's next save. Repair ids already on the ledger make
- * a repeat a no-op. The on-disk ledger is copied before the first write of a
+ * the same thread that owns the usage ledger. A separate process writing the
+ * ledger would lose to the server's next save. Repair ids already on the ledger make
+ * a repeat a no-op. A backup of the ledger is saved before the first write of a
  * batch that has something to add.
  *
  * The CLI script is a dry-run and stopped-server wrapper around these two
@@ -19,6 +19,7 @@ import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { PATHS } from '../lib/fileUtils.js';
 import { parseGrokTurns } from '../lib/provider/providerTranscriptUsage.js';
 import { grokUsageProviderIdFromList } from './grokMediaUsage.js';
+import { getUserTimezone } from './userTimezone.js';
 import {
   galleryImageUsageEvent,
   imagineEventsFromGrokSession,
@@ -27,7 +28,7 @@ import {
   videoHistoryUsageEvents,
 } from './grokUsageRepair.js';
 import {
-  collectGallery, faultLabel, listNames, oneLine, providerIdFromFile, readJson,
+  collectGallery, faultLabel, listNames, oneLine, providerIdFromFile, readJson, usageDayAt,
 } from './usage/galleryUsageRepair.js';
 import { addDatedUsageBatch, backupUsageRepairLedger, loadUsage, readUsageRepairLedger } from './usage/usage.js';
 
@@ -42,7 +43,7 @@ async function fileMtime(path) {
   }
 }
 
-async function collectSessions(home) {
+async function collectSessions(home, timezone) {
   const root = join(home, '.grok', 'sessions');
   const turns = [];
   const fastTurns = [];
@@ -68,7 +69,7 @@ async function collectSessions(home) {
         const stamp = Date.parse(summary?.updated_at || summary?.created_at || '')
           || await fileMtime(chatPath)
           || await fileMtime(updatesPath);
-        const day = Number.isFinite(stamp) ? new Date(stamp).toISOString().slice(0, 10) : null;
+        const day = usageDayAt(stamp, timezone);
         const chatText = await readFile(chatPath, 'utf8').catch(() => '');
         media.push(...imagineEventsFromGrokSession({
           chatText, updatesText, sessionId, cwd, day,
@@ -84,14 +85,16 @@ async function collectSessions(home) {
   return { turns, fastTurns, media };
 }
 
-const collectGrokGallery = (dataDir) => collectGallery(dataDir, { toEvent: galleryImageUsageEvent, label: LABEL });
+const collectGrokGallery = (dataDir, timezone) => collectGallery(dataDir, {
+  toEvent: (meta) => galleryImageUsageEvent(meta, timezone), label: LABEL,
+});
 
-async function collectVideos(dataDir) {
+async function collectVideos(dataDir, timezone) {
   const history = await readJson(join(dataDir, 'video-history.json'), [], { label: 'video-history.json', scope: SCOPE });
   const media = [];
   for (const entry of Array.isArray(history) ? history : []) {
     try {
-      media.push(...videoHistoryUsageEvents(entry));
+      media.push(...videoHistoryUsageEvents(entry, timezone));
     } catch (err) {
       console.warn(`⚠️ Grok usage repair skipped a video history entry (${faultLabel(err)})`);
     }
@@ -123,18 +126,20 @@ export async function planGrokUsageRepairFromDisk({
   });
   const watermarkMs = typeof scan?.watermarks?.grok === 'number' ? scan.watermarks.grok : null;
   const storedIds = repairIds ?? ledger?.grokRepairIds;
-  const sessions = await collectSessions(home);
+  const timezone = await getUserTimezone();
+  const sessions = await collectSessions(home, timezone);
   return planGrokUsageRepair({
     turns: sessions.turns,
     fastTurns: sessions.fastTurns,
     media: [
       ...sessions.media,
-      ...await collectGrokGallery(dataDir),
-      ...await collectVideos(dataDir),
+      ...await collectGrokGallery(dataDir, timezone),
+      ...await collectVideos(dataDir, timezone),
     ],
     repairIds: Array.isArray(storedIds) ? storedIds : [],
     watermarkMs,
     providerId: providerId || await providerIdFromGrokFile(dataDir),
+    timezone,
   });
 }
 

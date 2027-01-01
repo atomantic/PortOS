@@ -217,11 +217,18 @@ function checkoutActivityHold({ nowMs, quietMs = ANCESTRY_RETIREMENT_IDLE_MS, fa
  *   facts: `checkoutPresent`, `checkoutProcess`, `idleMs`, `tipAgeMs`
  * @returns {{ need: string } | { hold: { reason: string, retryAt: string } } | { admit: true }}
  */
-export function decideBranchHandover({ checkoutPath, endedRunAt = null, nowMs = Date.now(), facts }) {
+export function decideBranchHandover({ checkoutPath, endedRunAt = null, manualReconcile = false, nowMs = Date.now(), facts }) {
   const hold = (reason, retryAt) => holdOn(reason, retryAt ?? new Date(nowMs + ANCESTRY_RETIREMENT_IDLE_MS).toISOString());
   const leftByEndedRun = ageMs => endedRunAt !== null && Number.isFinite(ageMs) && nowMs - ageMs <= endedRunAt + RUN_TEARDOWN_MS;
   if (checkoutPath && facts.checkoutPresent === undefined) return { need: 'checkoutPresent' };
   if (checkoutPath && facts.checkoutPresent === null) return hold('checkout-presence-unreadable');
+  // The operator has checked external sessions. Recent timestamps alone
+  // cannot contradict that handoff, but a process working here still can.
+  if (manualReconcile) {
+    if (!checkoutPath || !facts.checkoutPresent) return { admit: true };
+    if (facts.checkoutProcess === undefined) return { need: 'checkoutProcess' };
+    return facts.checkoutProcess === true ? hold('checkout-process-active') : { admit: true };
+  }
   if (!checkoutPath || !facts.checkoutPresent) {
     if (facts.tipAgeMs === undefined) return { need: 'tipAgeMs' };
     if (!Number.isFinite(facts.tipAgeMs)) return hold('branch-tip-age-unreadable');
@@ -280,7 +287,7 @@ export function decideBranchHandover({ checkoutPath, endedRunAt = null, nowMs = 
 export function decideBranchRetirement({
   repoPath, branch, scan = {}, activeAgentIds, mergedRetirement = false, headMustMatchScan = false,
   requireCleanWorktree = true, disposableHead = null, roots = [], staleClaimIdleMs = STALE_CLAIM_IDLE_MS,
-  unmanagedIdleMs, allowLiveClaim = false, nowMs = Date.now(), facts = {},
+  unmanagedIdleMs, allowLiveClaim = false, manualReconcile = false, nowMs = Date.now(), facts = {},
 }) {
   if (facts.agents === undefined) return { need: 'agents' };
   const ownerReason = claimCheckoutOwnerReason({ branchName: branch, holderPath: scan.worktreePath ?? null, sourceWorkspace: repoPath, agents: facts.agents });
@@ -317,7 +324,16 @@ export function decideBranchRetirement({
     activeAgentIds: ownerIds, expectedHead, worktreePath, worktreeLocked, claimCompletion,
     requireCleanWorktree: requireCleanWorktree && !disposable,
   } });
-  const owned = () => mergedOwnershipHold({ branch, checkoutPath: worktreePath, nowMs, facts });
+  if (manualReconcile) {
+    if (scan.liveOwnerReason) return holdOn(scan.liveOwnerReason);
+    if (!ownerIds) return holdOn('claim-ownership-unreadable');
+    if (mergedRetirement && (scan.prStateUnavailable || scan.openPr)) return holdOn('pr-state-unavailable');
+    if (worktreePath) {
+      if (facts.checkoutProcess === undefined) return { need: 'checkoutProcess' };
+      if (facts.checkoutProcess === true) return holdOn('checkout-process-active');
+    }
+  }
+  const owned = () => !manualReconcile && mergedOwnershipHold({ branch, checkoutPath: worktreePath, nowMs, facts });
   if (!worktreePath) return (mergedRetirement && owned()) || admit();
 
   // Location adds no completion evidence for a named merged branch: external
@@ -326,7 +342,7 @@ export function decideBranchRetirement({
   // arbitrary directory or unregistered process alone is not a cleanup hold.
   const gate = {
     path: worktreePath, locked: worktreeLocked, activeAgentIds: ownerIds, ageMs: scan.worktreeAgeMs,
-    staleClaimIdleMs, allowLiveClaim, roots: mergedRetirement ? [] : roots, unmanagedIdleMs,
+    staleClaimIdleMs, allowLiveClaim: allowLiveClaim || manualReconcile, roots: mergedRetirement || manualReconcile ? [] : roots, unmanagedIdleMs,
   };
   const protection = protectionHold(gate, nowMs);
   // The claim gate runs LAST, so `worktree-human-claim` means every other hold
@@ -339,7 +355,7 @@ export function decideBranchRetirement({
   if (!mergedRetirement) return admit();
 
   let claimCompletion = null;
-  if (isHumanClaimWorktree(worktreeAgentId(worktreePath))) {
+  if (!manualReconcile && isHumanClaimWorktree(worktreeAgentId(worktreePath))) {
     if (facts.completionRecords === undefined) return { need: 'completionRecords' };
     if (!facts.completionRecords) return holdOn('claim-ownership-unreadable');
     if (facts.receipt === undefined) return { need: 'receipt' };
@@ -403,9 +419,10 @@ export function buildActiveOwnerIds(runtimeIds, liveAgents) {
  *
  * @returns {{ need: string } | { hold: { reason: string, retryAt?: string } } | { admit: true }}
  */
-export function decideDetachedRetirement({ ownersReadable = true, path, locked, activeAgentIds, ageMs, roots = [], external = false, scanDirtyPaths, nowMs = Date.now(), facts = {} }) {
+export function decideDetachedRetirement({ ownersReadable = true, path, locked, activeAgentIds, ageMs, roots = [], external = false, manualReconcile = false, scanDirtyPaths, nowMs = Date.now(), facts = {} }) {
   if (!ownersReadable) return holdOn('claim-ownership-unreadable');
-  const protection = protectionHold({ path, locked, activeAgentIds, ageMs, roots }, nowMs);
+  if (manualReconcile && !knownAgentIds(activeAgentIds)) return holdOn('claim-ownership-unreadable');
+  const protection = protectionHold({ path, locked, activeAgentIds, ageMs, roots: manualReconcile ? [] : roots, allowLiveClaim: manualReconcile }, nowMs);
   if (protection) return holdOn(protection.reason, protection.retryAt);
   if (facts.dirty === undefined) return { need: 'dirty' };
   if (scanDirtyPaths === null || facts.dirty === null) return holdOn('worktree-status-unavailable');
@@ -415,8 +432,9 @@ export function decideDetachedRetirement({ ownersReadable = true, path, locked, 
     // paused session. Require both an explicit negative process probe and a
     // full day of quiet (including the index and HEAD reflog), not root mtime.
     if (facts.checkoutProcess === undefined) return { need: 'checkoutProcess' };
-    if (facts.checkoutProcess === null) return holdOn('checkout-process-unverified');
-    const activity = checkoutActivityHold({ nowMs, quietMs: UNPROBED_CHECKOUT_IDLE_MS, facts });
+    if (facts.checkoutProcess === true) return holdOn('checkout-process-active');
+    if (!manualReconcile && facts.checkoutProcess === null) return holdOn('checkout-process-unverified');
+    const activity = !manualReconcile && checkoutActivityHold({ nowMs, quietMs: UNPROBED_CHECKOUT_IDLE_MS, facts });
     if (activity) return activity;
     if (facts.externalDirty === undefined) return { need: 'externalDirty' };
     if (facts.externalDirty === null) return holdOn('worktree-status-unavailable');

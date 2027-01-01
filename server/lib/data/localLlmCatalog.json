@@ -1064,6 +1064,56 @@
       "benchmarkModel": "inkling-2-mini"
     },
     {
+      "key": "ajax-9b-mlx-4bit",
+      "name": "Ajax 9B MLX 4-bit",
+      "category": "general",
+      "recommendedFor": [
+        "general"
+      ],
+      "params": "9B",
+      "size": "8.4 GB",
+      "family": "qwen",
+      "description": "Qwen3.5 9B tuned for web research and tool-using agents, with a 262K context, vision and a built-in draft head. Apache-2.0. The smaller build, and the one the publisher scored (GAIA 48.3 in one pass).",
+      "note": "Runs on oMLX. Splash does not support its architecture, and Ollama and LM Studio do not apply the separate adapter it needs.",
+      "repository": "pewdsiepie/Ajax-9B-MLX-4bit",
+      "capabilities": [
+        "chat",
+        "code",
+        "reasoning",
+        "tools",
+        "vision"
+      ],
+      "context": 262144,
+      "format": "mlx",
+      "appleSiliconOnly": true,
+      "managedRuntime": "omlx"
+    },
+    {
+      "key": "ajax-9b-mlx-8bit",
+      "name": "Ajax 9B MLX 8-bit",
+      "category": "general",
+      "recommendedFor": [
+        "general"
+      ],
+      "params": "9B",
+      "size": "11.3 GB",
+      "family": "qwen",
+      "description": "Qwen3.5 9B tuned for web research and tool-using agents, with a 262K context, vision and a built-in draft head. Apache-2.0. The higher-precision build; the publisher gives no separate score for it.",
+      "note": "Runs on oMLX. Splash does not support its architecture, and Ollama and LM Studio do not apply the separate adapter it needs.",
+      "repository": "pewdsiepie/Ajax-9B-MLX-8bit",
+      "capabilities": [
+        "chat",
+        "code",
+        "reasoning",
+        "tools",
+        "vision"
+      ],
+      "context": 262144,
+      "format": "mlx",
+      "appleSiliconOnly": true,
+      "managedRuntime": "omlx"
+    },
+    {
       "key": "gemma4-26b-a4b",
       "name": "Gemma 4 26B-A4B",
       "category": "general",

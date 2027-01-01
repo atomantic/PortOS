@@ -60,7 +60,11 @@ const routerState = vi.hoisted(() => ({
   searchParams: new URLSearchParams(),
 }));
 
+// No router here, so the drawer's unsaved-edits guard stays idle; Review.unsavedEdits.test.jsx drives it for real.
+const idleBlocker = vi.hoisted(() => ({ state: 'unblocked' }));
+
 vi.mock('../lib/router/index.js', () => ({
+  useBlocker: () => idleBlocker,
   Link: ({ children, to }) => <a href={to}>{children}</a>,
   useNavigate: () => routerState.navigate,
   useParams: () => ({ actionId: routerState.actionId }),
@@ -582,60 +586,6 @@ it('keeps unsaved commitment edits when Esc is pressed', async () => {
   expect(routerState.navigate).toHaveBeenCalledExactlyOnceWith('/review?view=today', { replace: true });
 });
 
-describe('unsaved commitment edits guard the drawer exits', () => {
-  const item = { id: 'todo:example', source: 'todo', sourceRef: 'example', title: 'Example commitment', drillTo: '/brain/todos' };
-
-  async function openDirtyDrawer() {
-    routerState.actionId = item.id;
-    getReviewQueue.mockResolvedValueOnce({ items: [item], sources: {}, partial: false });
-    render(<Review />);
-    const dialog = await screen.findByRole('dialog', { name: item.title });
-    const drawer = within(dialog);
-    const notes = drawer.getByLabelText('Notes');
-    fireEvent.change(notes, { target: { value: 'Unsaved draft' } });
-    return { drawer, notes, backdrop: dialog.previousElementSibling };
-  }
-
-  it('ignores the backdrop and Close while a save is in flight or edits are unsaved', async () => {
-    const write = Promise.withResolvers();
-    updateReviewItem.mockReturnValueOnce(write.promise);
-    const { drawer, notes, backdrop } = await openDirtyDrawer();
-
-    fireEvent.click(backdrop);
-    expect(notes).toHaveValue('Unsaved draft');
-
-    fireEvent.click(drawer.getByRole('button', { name: 'Save changes' }));
-    fireEvent.click(backdrop);
-    fireEvent.click(drawer.getByRole('button', { name: 'Close action' }));
-    fireEvent.click(drawer.getByRole('button', { name: 'Open source' }));
-    expect(drawer.queryByText('Discard unsaved commitment edits?')).not.toBeInTheDocument();
-    expect(routerState.navigate).not.toHaveBeenCalled();
-    await act(async () => write.resolve({ title: item.title, description: 'Unsaved draft' }));
-  });
-
-  it('keeps edits on Keep editing and closes on Discard', async () => {
-    const { drawer, notes } = await openDirtyDrawer();
-
-    fireEvent.click(drawer.getByRole('button', { name: 'Close action' }));
-    fireEvent.click(drawer.getByRole('button', { name: 'Keep editing' }));
-    expect(notes).toHaveValue('Unsaved draft');
-    expect(routerState.navigate).not.toHaveBeenCalled();
-
-    fireEvent.click(drawer.getByRole('button', { name: 'Close action' }));
-    fireEvent.click(drawer.getByRole('button', { name: 'Discard' }));
-    expect(routerState.navigate).toHaveBeenCalledExactlyOnceWith('/review?view=today', { replace: true });
-  });
-
-  it('opens the source only after Discard', async () => {
-    const { drawer } = await openDirtyDrawer();
-
-    fireEvent.click(drawer.getByRole('button', { name: 'Open source' }));
-    expect(routerState.navigate).not.toHaveBeenCalled();
-    fireEvent.click(drawer.getByRole('button', { name: 'Discard' }));
-    expect(routerState.navigate).toHaveBeenLastCalledWith(item.drillTo);
-  });
-});
-
 describe.each([
   ['resolve', resolveReviewQueueItem, 'Mark resolved', 'complete'],
   ['triage', triageReviewQueueItem, 'Dismiss Optional answer ready', 'dismiss'],
@@ -811,22 +761,36 @@ describe('Actions commitments workspace (#7739)', () => {
     expect(drawer.getByRole('button', { name: 'Save changes' })).toBeEnabled();
   });
 
-  it('opens a todo that has no description with empty Notes and saves without writing the title', async () => {
+  it('opens a todo that has no description with empty Notes and saves only the changed title', async () => {
     const item = {
       id: 'todo:bare', source: 'todo', sourceRef: 'bare', title: 'Bare commitment',
       summary: 'Bare commitment', meta: { description: '' }, operations: [],
     };
     getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [item] });
     routerState.actionId = item.id;
-    updateReviewItem.mockResolvedValueOnce({ title: item.title, description: '' });
+    updateReviewItem.mockResolvedValueOnce({ title: 'Renamed commitment' });
 
     render(<Review />);
     const drawer = within(await screen.findByRole('dialog'));
     expect(drawer.getByLabelText('Notes')).toHaveValue('');
+    fireEvent.change(drawer.getByLabelText('Title'), { target: { value: 'Renamed commitment' } });
     fireEvent.click(drawer.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(updateReviewItem).toHaveBeenLastCalledWith(
-      'bare', { title: item.title, description: '' }, { silent: true },
+      'bare', { title: 'Renamed commitment' }, { silent: true },
     ));
+  });
+
+  it('saves only the changed todo notes', async () => {
+    const item = { id: 'todo:example', source: 'todo', sourceRef: 'example', title: 'Example commitment', meta: { description: 'Original notes' } };
+    getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [item] });
+    routerState.actionId = item.id;
+    render(<Review />);
+    const drawer = within(await screen.findByRole('dialog'));
+
+    fireEvent.change(drawer.getByLabelText('Notes'), { target: { value: 'New notes ' } });
+    await act(async () => fireEvent.click(drawer.getByRole('button', { name: 'Save changes' })));
+
+    expect(updateReviewItem).toHaveBeenCalledExactlyOnceWith('example', { description: 'New notes' }, { silent: true });
   });
 
   it('keeps stored-item filters and bulk actions out of the canonical queue header', async () => {
@@ -973,14 +937,45 @@ describe('Review thread drawer', () => {
     fireEvent.change(drawer.getByLabelText('Title'), { target: { value: 'Updated thread' } });
     fireEvent.click(save);
     await waitFor(() => expect(save).toBeEnabled());
-    expect(updateThread).toHaveBeenCalledExactlyOnceWith(firstThread.id, {
-      title: 'Updated thread',
-      status: full.status,
-      priority: full.priority,
-      nextAction: full.nextAction,
-      dueAt,
-      notes: full.notes,
-    }, { silent: true });
+    expect(updateThread).toHaveBeenCalledExactlyOnceWith(firstThread.id, { title: 'Updated thread' }, { silent: true });
+  });
+
+  // Local-time constructors keep the 18:00 assertions true in every time zone.
+  const dueEvening = new Date(2027, 0, 5, 18, 0).toISOString();
+
+  it.each([
+    ['only the changed priority', dueEvening, [['Priority', 'low']], { priority: 'low' }],
+    ['only the changed notes, trimmed fields untouched', dueEvening, [['Notes', 'New notes']], { notes: 'New notes' }],
+    ['a moved day at its stored local time', dueEvening, [['Due date', '2027-01-09']], { dueAt: new Date(2027, 0, 9, 18, 0).toISOString() }],
+    ['an explicit null for a cleared date', dueEvening, [['Due date', '']], { dueAt: null }],
+    ['local midnight for a first date', undefined, [['Due date', '2027-01-09']], { dueAt: new Date(2027, 0, 9).toISOString() }],
+    ['nothing for a whitespace-only text edit', dueEvening, [['Title', 'First thread '], ['Next action', ' Review the example'], ['Priority', 'low']], { priority: 'low' }],
+  ])('saves %s', async (_case, dueAt, edits, patch) => {
+    const full = { ...firstThread, dueAt };
+    showThreads([firstThread]);
+    getThread.mockResolvedValueOnce(full);
+    render(<Review />);
+    const drawer = within(await screen.findByRole('dialog', { name: firstThread.title }));
+    await waitFor(() => expect(drawer.getByLabelText('Notes')).toBeEnabled());
+
+    for (const [label, value] of edits) fireEvent.change(drawer.getByLabelText(label), { target: { value } });
+    await act(async () => fireEvent.click(drawer.getByRole('button', { name: 'Save changes' })));
+
+    expect(updateThread).toHaveBeenCalledExactlyOnceWith(firstThread.id, patch, { silent: true });
+  });
+
+  it('sends no request and drops the draft when no field has a real change', async () => {
+    showThreads([firstThread]);
+    getThread.mockResolvedValueOnce(firstThread);
+    render(<Review />);
+    const drawer = within(await screen.findByRole('dialog', { name: firstThread.title }));
+    await waitFor(() => expect(drawer.getByLabelText('Notes')).toBeEnabled());
+
+    fireEvent.change(drawer.getByLabelText('Title'), { target: { value: 'First thread ' } });
+    await act(async () => fireEvent.click(drawer.getByRole('button', { name: 'Save changes' })));
+
+    expect(updateThread).not.toHaveBeenCalled();
+    expect(drawer.getByLabelText('Title')).toHaveValue(firstThread.title);
   });
 
   it('keeps a new drawer editable during an earlier save and ignores the earlier completion', async () => {
@@ -994,6 +989,7 @@ describe('Review thread drawer', () => {
 
     const first = within(await screen.findByRole('dialog', { name: firstThread.title }));
     await waitFor(() => expect(first.getByLabelText('Notes')).toHaveValue(firstThread.notes));
+    fireEvent.change(first.getByLabelText('Notes'), { target: { value: 'First thread edit' } });
     fireEvent.click(first.getByRole('button', { name: 'Save changes' }));
 
     routerState.actionId = queueItem(secondThread).id;
@@ -1031,6 +1027,78 @@ describe('Review thread drawer', () => {
     await act(async () => firstRead.resolve(firstThread));
     expect(second.getByLabelText('Notes')).toHaveValue(secondThread.notes);
     expect(second.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  });
+});
+
+describe('Saving a commitment from the Actions drawer (#28226)', () => {
+  const thread = { id: 'saved-thread', title: 'Saved thread', status: 'open', priority: 'normal', nextAction: 'Check it', notes: 'Notes' };
+  const threadItem = { id: `threads:${thread.id}`, source: 'threads', sourceRef: thread.id, sourceLabel: 'Brain threads', title: thread.title, operations: [] };
+  const otherTodo = { id: 'todo:other', source: 'todo', sourceRef: 'other', sourceLabel: 'Todos', title: 'Other todo', operations: [] };
+  const queue = (items, sources = {}) => ({ items, sources, partial: false });
+
+  // Opens the thread, applies the edits and saves. `refresh` makes the queue read that the save triggers.
+  async function saveThread(edits, response, refresh = () => Promise.resolve(queue([otherTodo]))) {
+    routerState.actionId = threadItem.id;
+    getReviewQueue.mockResolvedValueOnce(queue([threadItem, otherTodo]));
+    getThread.mockResolvedValueOnce({ ...thread });
+    updateThread.mockResolvedValueOnce({ ...thread, ...response });
+    getReviewQueue.mockImplementationOnce(refresh);
+    const page = render(<Review />);
+    const drawer = within(await screen.findByRole('dialog', { name: thread.title }));
+    await waitFor(() => expect(drawer.getByLabelText('Notes')).toBeEnabled());
+    for (const [label, value] of edits) fireEvent.change(drawer.getByLabelText(label), { target: { value } });
+    await act(async () => fireEvent.click(drawer.getByRole('button', { name: 'Save changes' })));
+    return { ...page, drawer };
+  }
+
+  it.each([
+    ['Done', [['Local status', 'done']], { status: 'done' }],
+    ['Waiting', [['Local status', 'waiting']], { status: 'waiting' }],
+    ['Someday', [['Local status', 'someday']], { status: 'someday' }],
+    ['a later due date', [['Due date', '2027-01-09']], { dueAt: new Date(2027, 0, 9).toISOString() }],
+  ])('returns to the list after saving as %s from Today', async (_case, edits, response) => {
+    const success = vi.spyOn(toast, 'success');
+    const { rerender } = await saveThread(edits, response);
+
+    await waitFor(() => expect(routerState.navigate).toHaveBeenCalledExactlyOnceWith('/review?view=today', { replace: true }));
+    expect(success).toHaveBeenCalledWith('Commitment saved');
+    routerState.actionId = undefined;
+    rerender(<Review />);
+    expect(screen.queryByText('Action unavailable in this view')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: thread.title })).not.toBeInTheDocument();
+  });
+
+  it('keeps the drawer open and confirms a save that leaves the commitment in the view', async () => {
+    const success = vi.spyOn(toast, 'success');
+    const { drawer } = await saveThread([['Notes', 'Fresh notes']], { notes: 'Fresh notes' }, () => Promise.resolve(queue([threadItem, otherTodo])));
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith('Commitment saved'));
+    expect(drawer.getByLabelText('Notes')).toHaveValue('Fresh notes');
+    expect(routerState.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the refresh failed', () => Promise.reject(new Error('Read failed'))],
+    ['the threads source could not be read', () => Promise.resolve(queue([otherTodo], {
+      threads: { label: 'Brain threads', error: 'Threads unavailable', available: false, availability: 'unavailable', total: null, shown: 0 },
+    }))],
+  ])('stays on the drawer when %s', async (_case, refresh) => {
+    await saveThread([['Local status', 'done']], { status: 'done' }, refresh);
+
+    await waitFor(() => expect(getReviewQueue).toHaveBeenCalledTimes(2));
+    expect(routerState.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another action', (page) => { routerState.actionId = otherTodo.id; page.rerender(<Review />); }],
+    ['another view', (page) => { routerState.searchParams = new URLSearchParams('view=all'); page.rerender(<Review />); }],
+  ])('leaves the page alone when the user moved to %s before the refresh finished', async (_case, move) => {
+    const refresh = Promise.withResolvers();
+    const page = await saveThread([['Local status', 'done']], { status: 'done' }, () => refresh.promise);
+    move(page);
+
+    await act(async () => refresh.resolve(queue([otherTodo])));
+    expect(routerState.navigate).not.toHaveBeenCalled();
   });
 });
 

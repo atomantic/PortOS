@@ -15,6 +15,7 @@ import {
 import { awaitWithAbort } from '../../lib/abortTimeout.js';
 import { retireDeadRestoreCut } from '../../lib/backupSnapshotBoundary.js';
 import { restoreSnapshot } from './restore.js';
+import { clearRestoredSendTimes, restoresDrafts } from './restoredDrafts.js';
 import { resolveSnapshotPath } from './snapshots.js';
 
 // PM2 starts a process that dies again and again. Without a limit, a restore that kills it would never end.
@@ -85,6 +86,16 @@ export async function applyWaitingFileRestore() {
       error: describeFailure(error), code: error.code ?? null, partial: !request || Boolean(error.partial) || request.attempts > 0,
     };
     console.error(`❌ File restore failed: ${result.error}`);
+  }
+  // Before the result is saved, so a start that is killed here copies again and then clears them.
+  if ((result.outcome === 'completed' || result.partial) && restoresDrafts(result.subdirFilter)) {
+    await clearRestoredSendTimes().catch(error => {
+      console.error(`❌ File restore could not clear the send times of message drafts: ${error.message}`);
+      result = {
+        outcome: 'failed', snapshotId: result.snapshotId, subdirFilter: result.subdirFilter, partial: true, code: 'BACKUP_RESTORE_SEND_TIMES',
+        error: 'The send times of the restored message drafts could not be cleared. Open Comms → Drafts and cancel each one, or the message can be sent again.',
+      };
+    });
   }
   result = { version: 1, id: request?.id ?? randomUUID(), finishedAt: new Date().toISOString(), ...result };
   await writeRestoreResult(result).catch(error => console.error(`❌ File restore result could not be saved: ${error.message}`));

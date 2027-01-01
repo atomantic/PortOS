@@ -70,8 +70,7 @@ const remoteOllamaApi = {
 
 const FIXTURES = [claudeOllamaCli, claudeOllamaTui, opencodeOllamaCli, opencodeOllamaTui, remoteOllamaApi];
 
-const previewOf = (providers, activeProvider = null) =>
-  buildProviderGraphPreview({ providers, activeProvider });
+const previewOf = (providers) => buildProviderGraphPreview({ providers });
 const byProviderId = (preview, id) => preview.routes.find((route) => route.providerId === id);
 const bindingOf = (preview, id) => preview.bindings.find((b) => b.id === byProviderId(preview, id).bindingId);
 const projectPreviewToProviders = (preview) => Object.fromEntries(preview.routes.map((route) => [
@@ -81,7 +80,7 @@ const projectPreviewToProviders = (preview) => Object.fromEntries(preview.routes
 
 describe('provider graph import preview', () => {
   it('groups proven CLI/TUI siblings into one binding and keeps both executable route IDs', () => {
-    const preview = previewOf(FIXTURES, 'claude-ollama');
+    const preview = previewOf(FIXTURES);
 
     const binding = bindingOf(preview, 'claude-ollama');
     expect(binding.harnessId).toBe('claude');
@@ -91,7 +90,6 @@ describe('provider graph import preview', () => {
     expect(byProviderId(preview, 'claude-ollama-tui').bindingId).toBe(binding.id);
     expect(byProviderId(preview, 'claude-ollama').mode).toBe('cli');
     expect(byProviderId(preview, 'claude-ollama-tui').mode).toBe('tui');
-    expect(preview.activeProvider).toBe('claude-ollama');
   });
 
   it('never merges two harnesses on one daemon', () => {

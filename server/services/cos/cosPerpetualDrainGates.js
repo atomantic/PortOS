@@ -23,7 +23,7 @@ import { emitLog } from './cosEvents.js';
  *
  * @returns {Promise<{skip:boolean}>}
  */
-export async function applyPerpetualDrainCap(app, taskType, interval, taskSchedule, { onDemand = false } = {}) {
+export async function applyPerpetualDrainCap(app, taskType, interval, taskSchedule, { onDemand = false, manualSweep = false } = {}) {
   if (interval.perpetual !== true && !(onDemand && taskType === 'branch-reconcile')) return { skip: false };
   // Coerce before validating: this key is not on the schedule route's allowlist, so
   // the only way it arrives non-numeric is a hand-edited schedule.json, where `"5"`
@@ -31,9 +31,11 @@ export async function applyPerpetualDrainCap(app, taskType, interval, taskSchedu
   // runaway guard. Anything that still isn't a positive finite number — absent,
   // null, `""`, `"soon"`, 0, negative — means UNBOUNDED, i.e. exactly the behavior
   // of a type that never configured the key.
-  const cap = Number(interval.drainDispatchCap ?? NaN);
+  let cap = Number(interval.drainDispatchCap ?? NaN);
   if (!Number.isFinite(cap) || cap <= 0) return { skip: false };
-  const { dispatchCount } = await taskSchedule.getPerpetualDrainState(taskType, app.id);
+  const { dispatchCount, sweepBatches } = await taskSchedule.getPerpetualDrainState(taskType, app.id);
+  // Leave room for the final verification scan after the last batch.
+  if (manualSweep && Number.isSafeInteger(sweepBatches)) cap = Math.max(cap, sweepBatches + 1);
   if (dispatchCount < cap) return { skip: false };
   // One write lands the park, the cleared signature, and the zeroed budget — a
   // terminal park must never leave a stale count for the next window.
@@ -68,7 +70,7 @@ export async function applyPerpetualDrainCap(app, taskType, interval, taskSchedu
  *   `label` prefixes the log lines (emoji + type); `unit` names the items ("branch(es)").
  * @returns {Promise<boolean>} true to dispatch; false when the drain was parked
  */
-export async function resolveReconcileDrainGate(taskSchedule, taskType, app, { signature, actionableCount, label, unit, branchAttempts }) {
+export async function resolveReconcileDrainGate(taskSchedule, taskType, app, { signature, actionableCount, label, unit, branchAttempts, sweepBatches }) {
   const { signature: lastSignature } = await taskSchedule.getPerpetualDrainState(taskType, app.id);
   if (signature === lastSignature) {
     // The park fields, the cleared signature, and the zeroed dispatch budget land
@@ -81,6 +83,6 @@ export async function resolveReconcileDrainGate(taskSchedule, taskType, app, { s
 
   // Progress within budget — resume the drain, record the signature, and spend one
   // dispatch, so the drain runs back-to-back without the post-completion cooldown.
-  await taskSchedule.recordPerpetualDispatch(taskType, app.id, signature, ...(branchAttempts ? [{ branchAttempts }] : []));
+  await taskSchedule.recordPerpetualDispatch(taskType, app.id, signature, ...(branchAttempts ? [{ branchAttempts, ...(sweepBatches && { sweepBatches }) }] : []));
   return true;
 }

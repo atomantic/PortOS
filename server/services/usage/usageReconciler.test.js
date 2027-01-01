@@ -785,6 +785,8 @@ describe('recordCompletedRunUsage', () => {
     const record = recordRunUsage.mock.calls[0][0];
     expect(record).toMatchObject({ source: 'mixed', tokensOut: 50 });
     expect(record.tokensIn).toBeGreaterThan(0);
+    // Only the input is estimated; the stream measured the output.
+    expect(record.estimated).toEqual({ tokensIn: record.tokensIn });
   });
 
   it('falls back to the chars estimate when an opencode stream carries no usage frames', async () => {
@@ -1641,6 +1643,26 @@ describe('workspace-less Antigravity transcripts (#22882)', () => {
   });
 });
 
+describe('a run that folds measured and estimated sessions', () => {
+  it('names the estimated part of each mixed record', async () => {
+    await writeAgySession({ steps: [JSON.stringify({
+      step_index: 0, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE',
+      created_at: '2026-07-01T10:05:00Z', content: 'ok', input_tokens: 100_000, output_tokens: 10
+    })] });
+    const dir = join(home, '.gemini', 'antigravity-cli', 'brain', 'conv-bbbb', '.system_generated', 'logs');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'transcript.jsonl'), agyStepLine({
+      index: 0, type: 'USER_INPUT', createdAt: '2026-07-01T10:10:00Z', content: WORKSPACE.padEnd(20_000, 'x')
+    }));
+
+    const measured = await readMeasuredUsage({ workspacePath: WORKSPACE, ...RUN_WINDOW, family: 'agy', home });
+    const [record] = recordsFromMeasured('antigravity-cli', 'example-agy-model', measured, 'parent');
+
+    expect(record).toMatchObject({ source: 'mixed', tokensIn: 105_000, estimated: { tokensIn: 5000 } });
+    for (const [field, count] of Object.entries(record.estimated)) expect(count).toBeLessThanOrEqual(record[field]);
+  });
+});
+
 describe('resolveFamilyProvider', () => {
   it('prefers a cli record over a tui one and never an api one', () => {
     const providers = [
@@ -1829,8 +1851,8 @@ describe('nested sibling-family attribution', () => {
       providers: [CLAUDE_PROVIDER, AGY_PROVIDER]
     });
     const agy = records.find((record) => record.providerId === 'antigravity-cli');
-    // Antigravity writes no token counts at all — this row is honest chars/4 of
-    // the real transcript and must never claim to be measured.
+    // This fixture's transcript has no token counts, so the row is chars/4 of the
+    // real transcript and must never claim to be measured.
     expect(agy.source).toBe('estimate');
     expect(agy.tokensIn).toBe(100);
     expect(agy.tokensOut).toBe(50);

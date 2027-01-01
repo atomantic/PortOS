@@ -328,8 +328,8 @@ export const LOCAL_RUNTIME_DESCRIPTORS = {
     copy: {
       uninstallDetail: 'Stops the PortOS-managed oMLX server and removes its app bundles. Models, settings, SSD cache, and provider presets are kept for reinstall.',
       requirement: 'Requires Apple Silicon and macOS 15, 26, or 27.',
-      download: 'Downloads the oMLX app bundle (about 400 MB). Add compatible MLX models separately.',
-      provider: 'Once a model is available, add an OpenAI-compatible provider using the endpoint below.',
+      download: 'Downloads the oMLX app bundle (about 400 MB). Models are downloaded separately below.',
+      provider: 'After a model is downloaded, enable an oMLX preset or add an OpenAI-compatible provider using the endpoint above.',
     },
     toRow: bundleRow,
   },

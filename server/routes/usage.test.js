@@ -4,8 +4,7 @@ import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
 vi.mock('../services/usage/usage.js', () => ({
-  getUsageSummary: vi.fn(),
-  getUsage: vi.fn(),
+  getUsage: vi.fn(() => ({ lastUpdated: null })),
   getFirstActivityDay: vi.fn(() => '2026-01-01'),
 }));
 
@@ -31,6 +30,8 @@ vi.mock('../services/nativeUsageHistory.js', () => ({
   describeNativeUsageSources: vi.fn(() => []),
 }));
 
+vi.mock('../services/userTimezone.js', () => ({ userLocalToday: vi.fn(async () => '2026-02-10') }));
+
 vi.mock('../services/usage/usageFleetBilling.js', () => ({
   getApiBilledInstanceIds: vi.fn(async () => []),
   setInstanceUsesSubscriptions: vi.fn(async () => []),
@@ -49,7 +50,7 @@ vi.mock('../services/subscriptions.js', () => ({
 
 vi.mock('../services/provider/providers.js', () => ({
   // getAllProviders returns the wrapped { activeProvider, providers } shape —
-  // the route must unwrap `.providers` before passing to getUsageSummary.
+  // the route must unwrap `.providers` before passing it on.
   getAllProviders: vi.fn().mockResolvedValue({ activeProvider: null, providers: [] })
 }));
 
@@ -158,7 +159,6 @@ describe('usage routes', () => {
   });
 
   it('GET /api/usage includes local image activity in the selected range without changing the text cost report', async () => {
-    usage.getUsageSummary.mockReturnValue({ report: { totals: { estimatedCost: 12 } } });
     const response = await request(buildApp()).get('/api/usage?from=2026-07-01&to=2026-07-31');
     expect(response.status).toBe(200);
     expect(getFleetUsage).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-07-01', to: '2026-07-31' }));
@@ -167,7 +167,6 @@ describe('usage routes', () => {
   });
 
   it('keeps text reporting available when image coverage is incomplete', async () => {
-    usage.getUsageSummary.mockReturnValue({ report: { totals: { estimatedCost: 12 } } });
     getFleetUsage.mockResolvedValueOnce(fleetResult({ imageRenders: { incomplete: true, savedOutputs: 0 } }));
     const response = await request(buildApp()).get('/api/usage');
     expect(response.status).toBe(200);
@@ -176,7 +175,6 @@ describe('usage routes', () => {
   });
 
   it('keeps fleet-wide gaps separate from subscription-only completeness', async () => {
-    usage.getUsageSummary.mockReturnValue({ freeTier: { blocks: [] } });
     getFleetUsage.mockResolvedValueOnce(fleetResult({ coverage: { instanceCount: 1, missingInstances: ['API peer'],
       notSyncingInstances: [], incompleteMonths: [], subscriptionIncomplete: false } }));
     const res = await request(buildApp()).get('/api/usage');
@@ -191,7 +189,6 @@ describe('usage routes', () => {
     const covered = { providers: [{ id: 'claude', family: 'claude', estimatedCost: 70 }], totals: { estimatedCost: 70 } };
     getFleetUsage.mockResolvedValueOnce(fleetResult({ report: all, subscriptionReport: covered,
       coverage: { instanceCount: 2, missingInstances: ['Offline'], notSyncingInstances: [], incompleteMonths: [] } }));
-    usage.getUsageSummary.mockReturnValue({ report: { providers: [], totals: { estimatedCost: 10 } }, freeTier: { providers: [], blocks: [] } });
     const res = await request(buildApp()).get('/api/usage?from=2026-02-01&to=2026-02-07');
     expect(res.status).toBe(200);
     expect(res.body.report).toEqual(all);
@@ -213,12 +210,12 @@ describe('usage routes', () => {
 
   it('GET /api/usage returns the default 7d summary while native usage refresh is pending', async () => {
     refreshNativeUsageHistory.mockReturnValueOnce(new Promise(() => {}));
-    usage.getUsageSummary.mockReturnValue({ totalSessions: 4, providers: ['anthropic'] });
     const res = await request(buildApp()).get('/api/usage');
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       totalSessions: 0,
-      providers: ['anthropic'],
+      lastUpdated: null,
+      freeTier: { basis: 'ledger', providers: [] },
       subscriptionSavings: { configured: false, families: [] },
       fleet: { instances: [], totals: null },
       imageRenders: { renderGroups: 2, codexSessions: 2, jobIdentityGroups: 0, savedOutputs: 3, imageCostUsd: null },
@@ -228,13 +225,11 @@ describe('usage routes', () => {
       nativeSources: [],
     });
     expect(refreshNativeUsageHistory).toHaveBeenCalledTimes(1);
-    const arg = usage.getUsageSummary.mock.calls[0][0];
+    const arg = getFleetUsage.mock.calls[0][0];
     expect(arg.from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(arg.to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(arg.providers).toEqual([]);
-    // The fleet breakdown must be priced over the SAME window as the summary,
-    // or a peer row would silently report a different period than its heading.
-    expect(getFleetUsage).toHaveBeenCalledWith({ from: arg.from, to: arg.to, providers: [], apiBilledInstanceIds: [] });
+    expect(arg).toEqual({ from: arg.from, to: arg.to, providers: [], apiBilledInstanceIds: [] });
   });
 
   it('GET /api/usage returns fleet monthly history for the selected report window', async () => {
@@ -244,7 +239,6 @@ describe('usage routes', () => {
       history: [{ month: '2026-09', estimatedCost: 12, values: [12], tokens: 1000, partial: false }],
     };
     getFleetUsage.mockResolvedValueOnce(fleetResult({ monthly }));
-    usage.getUsageSummary.mockReturnValue({ totalSessions: 4 });
     const res = await request(buildApp()).get('/api/usage?from=2026-10-01&to=2026-10-02');
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ monthlyHistory: monthly.history, monthlySeries: monthly.series, monthlyInstanceCount: 2 });
@@ -252,34 +246,35 @@ describe('usage routes', () => {
   });
 
   it('GET /api/usage passes an explicit from/to range through', async () => {
-    usage.getUsageSummary.mockReturnValue({});
+    usage.getUsage.mockReturnValueOnce({ lastUpdated: '2026-09-01T00:00:00.000Z' });
     getAllProviders.mockResolvedValue({ activeProvider: 'ollama', providers: [{ id: 'ollama' }] });
     const res = await request(buildApp()).get('/api/usage?from=2026-01-01&to=2026-02-01');
     expect(res.status).toBe(200);
-    expect(usage.getUsageSummary).toHaveBeenCalledWith({
+    expect(res.body.lastUpdated).toBe('2026-09-01T00:00:00.000Z');
+    expect(getFleetUsage).toHaveBeenCalledWith({
       from: '2026-01-01',
       to: '2026-02-01',
-      providers: [{ id: 'ollama' }]
+      providers: [{ id: 'ollama' }],
+      apiBilledInstanceIds: []
     });
   });
 
   it('GET /api/usage resolves period=all to an unbounded range', async () => {
-    usage.getUsageSummary.mockReturnValue({});
     const res = await request(buildApp()).get('/api/usage?period=all');
     expect(res.status).toBe(200);
-    expect(usage.getUsageSummary.mock.calls[0][0]).toMatchObject({ from: null, to: null });
+    expect(getFleetUsage.mock.calls[0][0]).toMatchObject({ from: null, to: null });
   });
 
   it('GET /api/usage rejects a malformed date', async () => {
     const res = await request(buildApp()).get('/api/usage?from=01-01-2026');
     expect(res.status).toBe(400);
-    expect(usage.getUsageSummary).not.toHaveBeenCalled();
+    expect(getFleetUsage).not.toHaveBeenCalled();
   });
 
   it('GET /api/usage rejects an impossible calendar date', async () => {
     const res = await request(buildApp()).get('/api/usage?from=2026-02-30');
     expect(res.status).toBe(400);
-    expect(usage.getUsageSummary).not.toHaveBeenCalled();
+    expect(getFleetUsage).not.toHaveBeenCalled();
   });
 
   it('GET /api/usage rejects from after to', async () => {
@@ -293,7 +288,6 @@ describe('usage routes', () => {
   });
 
   it('GET /api/usage prorates the savings block over the same window as the report', async () => {
-    usage.getUsageSummary.mockReturnValue({ report: { totals: { estimatedCost: 12 } } });
     getAllProviders.mockResolvedValue({ activeProvider: null, providers: [{ id: 'claude-code' }] });
     const res = await request(buildApp()).get('/api/usage?from=2026-02-01&to=2026-02-07');
     expect(res.status).toBe(200);
@@ -302,12 +296,12 @@ describe('usage routes', () => {
       providers: [{ id: 'claude-code' }],
       from: '2026-02-01',
       to: '2026-02-07',
-      firstActivityDay: null
+      firstActivityDay: null,
+      today: '2026-02-10',
     });
   });
 
   it('uses the earliest subscription-covered activity to price all-time plans', async () => {
-    usage.getUsageSummary.mockReturnValue({});
     await request(buildApp()).get('/api/usage?period=7d');
     expect(getSubscriptionSavings).toHaveBeenLastCalledWith(expect.objectContaining({ firstActivityDay: null }));
 
@@ -444,7 +438,6 @@ describe('usage routes', () => {
   });
 
   it('GET /api/usage prices the fleet with the stored API-billed set', async () => {
-    usage.getUsageSummary.mockReturnValue({});
     getApiBilledInstanceIds.mockResolvedValueOnce(['inst-peer']);
     await request(buildApp()).get('/api/usage');
     expect(getFleetUsage).toHaveBeenCalledWith(expect.objectContaining({

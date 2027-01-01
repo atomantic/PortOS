@@ -45,12 +45,11 @@ I used to count the carriages.
 4. **Make stills**, one for each shot. See [Review and generate](#review-and-generate).
 5. **Make clips** from the stills you approve.
 6. **Add sound.** Voices, music, effects and recordings.
-7. **Cut.** Open **Render & export** in the Film header and choose **Render MP4**.
-   Film uses the newest full cut matching the saved edit, including any edits
-   made in that timeline. If none matches, it prepares a new timeline first.
-   Video Timeline opens with progress and a cancel button. To edit a separate
-   copy first, use **Timeline options → Prepare full-film cut**. **Chapters**
-   has the controls for individual chapters.
+7. **Render.** Open **Render & export** in Film and choose **Render MP4**.
+   Watch progress, cancel or play the finished movie here. Film reuses one
+   working cut per film and one per chapter. **Check or rebuild MP4** verifies
+   the file against the saved Film. **Timeline options → Prepare full-film cut**
+   makes an independent editing copy. Choose **Render chapter** for a named chapter.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
@@ -131,9 +130,25 @@ Only the middle 32% of a wide take is visible in a centered portrait crop.
 Keep key details near the center or reposition the window per shot.
 
 **Render & export** shows the next cut’s size, each prepared cut’s size and
-the last MP4’s size when known. After a change, choose **Update cut** or
-prepare a new cut, then **Render MP4**. Check the MP4 dimensions before
-publishing. You can still download older renders.
+the last MP4’s size when known. After changing the frame, save and choose
+**Render MP4**. Check the dimensions before publishing.
+
+### Keeping exports
+
+Film verifies the new file before moving superseded, unused exports to
+Trash. If a render fails or you cancel it, the previous file stays available.
+**Keep master** protects a specific export. **Stop keeping** makes it
+eligible for cleanup on a later render. Files needed by a release, export
+review or another project stay available. A saved release keeps its exact
+file, even after its timeline is gone.
+
+Open **Media Gen → Timeline → Show Film cuts** to inspect Film timelines.
+Editing a managed timeline makes it an independent copy. Film keeps earlier
+manual edits separate. Before deleting a timeline, expand the file summary
+to see the names, sizes and reasons for keeping exports. **Keep all exports**
+removes just the edit. Otherwise eligible files move to Trash, where they
+continue using space until Trash is emptied. Original takes stay in place. Open **Earlier exports** in
+Timeline to review older files and MP4s whose timelines have been removed.
 
 ### Shot effects
 
@@ -512,6 +527,12 @@ stays intact. If a shot still uses a file on the floor, the panel flags it.
 Ratings belong to this film across its versions. A shot’s own take review
 and other films using the same file keep their separate decisions.
 
+## Direct narration or dialogue
+
+In **Soundtrack → Cues**, choose **Direct voice** for narration or use a local voice for a dialogue cue. Select the performance engine, enter the spoken line and describe the delivery separately. Set up local models and save reference recordings in Voice Studio. Change the acting direction or seed to try another take. Audition it against the picture before using it. A directed take keeps its own audio file even if you repeat the line.
+
+**Animate from voice** opens Video Gen in audio-to-video mode with the dry recording and the shot still when available. Check the duration against the time remaining in the shot. Opening the editor does not submit a generation or change the cut.
+
 ## Balance a voiceover
 
 Stop recording to review a new take. For a voiceover already in the film,
@@ -529,8 +550,7 @@ original under **Takes** in **Soundtrack**. The adjustments preserve timing.
 
 For a final balance, **Gain** goes up to +12 dB on voiceover and dialogue
 tracks. Start at 0 dB after normalizing. Previewing a boost requires Web
-Audio. Prepare the timeline again and render a new export to include changes
-in an existing cut.
+Audio. Render the saved Film again to include the new mix.
 
 ## Waveforms on the timelines
 

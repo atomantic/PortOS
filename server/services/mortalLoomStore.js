@@ -9,7 +9,8 @@
  *
  * Storage: `file-primary` — syncs through iCloud with the MortalLoom app, never
  * through PortOS federation. The file must stay a file to preserve that sync
- * boundary, which PortOS does not own.
+ * boundary, which PortOS does not own. Goal changes that peer sync accepted are
+ * written into it field by field, like an edit made here (`mlApplyPeerGoalChanges`).
  *
  * iCloud materialization + 10s watcher live in `mortalLoom/icloudWatcher.js`,
  * domain record helpers in `mortalLoom/recordHelpers.js`, and Settings status +
@@ -40,7 +41,8 @@ import {
   verifiedMortalLoomCommitReceipt,
   verifyMortalLoomStore,
 } from './mortalLoomSchema.js';
-import { applyMortalLoomGoalChanges, hasMortalLoomGoalChanges } from './mortalLoomGoals.js';
+import { applyMortalLoomGoalChanges, hasMortalLoomGoalChanges, hasPeerGoalChanges, mergePeerGoalChanges } from './mortalLoomGoals.js';
+import { narrowAppEntries } from './identity/goalAppEntries.js';
 import {
   normalizePath,
   withTransientRetry,
@@ -75,6 +77,9 @@ const ARRAY_KEYS = [
   'epigeneticTests', 'eyeExams', 'goals', 'habits', 'healthMetrics',
   'nicotineEntries', 'nicotinePresets', 'saunaPresets', 'saunaSessions'
 ];
+
+/** The file that goal reads and writes use, so a remembered read is never compared with another store. */
+export { resolvePath as mlStorePath };
 
 export async function readStore() {
   return readStoreAtPath(await resolvePath());
@@ -135,6 +140,19 @@ async function contractionComparedWithRecovery(path, candidate, revision, rows) 
   return receipt ? suspiciousMortalLoomContraction(receipt.history, current) : false;
 }
 
+/**
+ * Whether goals that `goals`, as read from the store at `path`, lacks may count as deleted in the app:
+ * the file still holds that list, and writes would not refuse it as reduced. Rejects if unverifiable.
+ */
+export function mlConfirmsGoalRemovals(path, goals) {
+  return queueStoreWrite(async () => {
+    const raw = await readWritableBytes(path);
+    const store = parseWritableStore(raw);
+    if (canonicalStringify(store.goals) !== canonicalStringify(goals)) return false;
+    return !(await contractionComparedWithRecovery(path, store, mortalLoomRevision(raw)));
+  });
+}
+
 function parseWritableStore(bytes) {
   return verifyMortalLoomStore(safeJSONParse(bytes.toString('utf8'), null));
 }
@@ -160,7 +178,7 @@ export function updateStore(mutator) {
     for (const key of ARRAY_KEYS) {
       if (base[key] == null) base[key] = [];
     }
-    const result = await mutator(base);
+    const result = await mutator(base, before);
     // Native optional sections not touched by this edit stay absent/null.
     for (const key of ARRAY_KEYS) {
       if (before[key] == null && Array.isArray(base[key]) && base[key].length === 0) {
@@ -177,10 +195,31 @@ export function updateStore(mutator) {
   });
 }
 
-/** Project only changed shared fields; never copy PortOS's goal model wholesale. */
+/**
+ * Project only changed shared fields; never copy PortOS's goal model wholesale.
+ * Resolves the goals the store holds afterwards, or `false` when there was nothing to project.
+ */
 export async function mlApplyGoalChanges(before, after) {
   if (!hasMortalLoomGoalChanges(before, after)) return false;
-  return updateStore(base => applyMortalLoomGoalChanges(base.goals, before, after));
+  return updateStore(base => {
+    applyMortalLoomGoalChanges(base.goals, before, after);
+    return base.goals;
+  });
+}
+
+/**
+ * Take over what a peer changed: `before` and `after` are this machine's own goals.json list around
+ * the merge, never the app's view, or an app edit would count as a peer change and be undone.
+ * Resolves the goals the store held before and after, or `null` when there was nothing to take.
+ */
+export async function mlApplyPeerGoalChanges(before, after) {
+  if (!hasPeerGoalChanges(before, after)) return null;
+  return updateStore((base, stored) => {
+    // Without a list in the store, PortOS shows goals.json. A list with one goal would hide the rest.
+    if (!Array.isArray(stored.goals)) return null;
+    base.goals = mergePeerGoalChanges(base.goals, before, after);
+    return { previous: stored.goals, current: base.goals };
+  });
 }
 
 /** An explicit user-confirmed recovery; the preview's exact revision is required. */
@@ -191,6 +230,8 @@ export function restoreMortalLoomSnapshot({ id, expectedRevision }) {
     if (mortalLoomRevision(raw) !== expectedRevision) throw storeFailure('revisionChanged');
     const { data: candidate } = await getVerifiedRecoveryCopy(path, id);
     candidate._mortalLoomSync = { version: 1, parentSHA256: expectedRevision, kind: 'replace' };
+    // Before the commit: a crash in between can then only miss a deletion, not invent one.
+    await narrowAppEntries(path, candidate.goals);
     await commitStore(path, raw, candidate);
     invalidateMortalLoomChanges(null, candidate);
     return { ok: true };

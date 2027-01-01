@@ -759,7 +759,12 @@ export function buildAppQualityHistory(records, days, now = Date.now()) {
       additionalSet.add(id);
     }
   }
-  const additionalCategories = [...additionalSet].sort().map(id => ({ id, label: `Other / previous: ${id}` }));
+  // Retired ids are kebab-case slugs; the label reads them as a sentence.
+  const retiredLabel = id => {
+    const words = id.replaceAll('-', ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  };
+  const additionalCategories = [...additionalSet].sort().map(id => ({ id, label: retiredLabel(id) }));
 
   const firstDay = today - (days - 1) * dayMs;
   const firstAsOf = Math.min(firstDay + dayMs - 1, now);

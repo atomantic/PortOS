@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   resolveModelRates, isFreeProvider, isFreeModelId, estimateCostUsd, estimateGrokImagineCost,
   estimateAgyImageCost, serviceTierExtra,
@@ -14,7 +15,8 @@ describe('resolveModelRates', () => {
     const rh55 = resolveModelRates('claude-code', 'claude-haiku-5-5');
     expect(rh55).toMatchObject({ rateModel: 'claude-haiku-5-5', inputPer1M: 0.1, outputPer1M: 0.5, matched: 'exact' });
     const rg4 = resolveModelRates('antigravity-cli', 'gemini-4-argon-high');
-    expect(rg4).toMatchObject({ rateModel: 'gemini-4-argon', inputPer1M: 2, outputPer1M: 10, matched: 'family' });
+    expect(rg4).toMatchObject({ rateModel: 'gemini-4-argon', inputPer1M: 4, outputPer1M: 20, matched: 'family' });
+    expect(rg4.cacheReadPer1M).toBeCloseTo(0.2);
     const rs55 = resolveModelRates('claude-code', 'claude-sonnet-5-5');
     expect(rs55).toMatchObject({ rateModel: 'claude-sonnet-5-5', inputPer1M: 2, outputPer1M: 10, matched: 'exact' });
   });
@@ -121,7 +123,7 @@ describe('resolveModelRates', () => {
   it('resolves configured-default sentinels to their provider family', () => {
     expect(resolveModelRates('codex', 'codex-configured-default')).toMatchObject({ rateModel: 'gpt-5.3-codex', matched: 'family' });
     expect(resolveModelRates('grok', 'grok-configured-default')).toMatchObject({ rateModel: 'grok-4.7', matched: 'family' });
-    expect(resolveModelRates('antigravity-cli', 'antigravity-configured-default')).toMatchObject({ rateModel: 'gemini-3.1-pro-preview', matched: 'family' });
+    expect(resolveModelRates('antigravity-cli', 'antigravity-configured-default')).toMatchObject({ rateModel: 'gemini-4-neon', matched: 'family', pricedBy: 'fallback' });
   });
 
   it('prices GPT-6.1 Sol with its lower cached-input rate', () => {
@@ -151,6 +153,25 @@ describe('resolveModelRates', () => {
       outputPer1M: 50,
       matched: 'family',
     });
+  });
+
+  it.each([
+    ['gpt-6.3-astra', 8, 40, 0.4],
+    ['gpt-6.2-astra', 8, 40, 0.4],
+    ['gpt-6.2-sol', 2, 10, 0.1],
+    ['gpt-5.6-terra', 2, 12, 0.2],
+  ])('prices %s at its published rates', (id, inputPer1M, outputPer1M, cacheReadPer1M) => {
+    const r = resolveModelRates('codex', id);
+    expect(r).toMatchObject({ rateModel: id, inputPer1M, outputPer1M, pricedBy: 'published' });
+    expect(r.cacheReadPer1M).toBeCloseTo(cacheReadPer1M);
+  });
+
+  it('prices Antigravity usage with no model name as gemini-4-neon', () => {
+    for (const model of [null, '(unknown model)']) {
+      const r = resolveModelRates('antigravity-cli', model);
+      expect(r).toMatchObject({ rateModel: 'gemini-4-neon', inputPer1M: 3, outputPer1M: 15, matched: 'providerDefault' });
+      expect(r.cacheReadPer1M).toBeCloseTo(0.15);
+    }
   });
 
   it('resolves suffixed gpt-5.6 ids to their base rates', () => {
@@ -201,8 +222,50 @@ describe('resolveModelRates', () => {
 
 });
 
+describe('shipped paid catalogs', () => {
+  const FAMILY_COMMANDS = new Set(['claude', 'codex', 'agy', 'grok']);
+  const UNPRICED = {
+    'antigravity-configured-default': 'sentinel: agy picks the model itself',
+    'gemini-pro-orchestrator': 'no published price',
+    'gemini-pro-orchestrator-neon': 'no published price',
+  };
+  const { providers } = JSON.parse(readFileSync(new URL('../../data.reference/providers.json', import.meta.url), 'utf8'));
+  const listed = Object.values(providers)
+    .filter((p) => (p.type === 'cli' || p.type === 'tui') && FAMILY_COMMANDS.has(p.command) && !isFreeProvider(p))
+    .flatMap((p) => [...(p.models || []), p.defaultModel, p.lightModel, p.mediumModel, p.heavyModel, p.ultraModel]
+      .filter(Boolean)
+      .map((model) => ({ providerId: p.id, model })));
+  const unpublished = new Set(listed
+    .filter(({ providerId, model }) => resolveModelRates(providerId, model).pricedBy !== 'published')
+    .map(({ model }) => model));
+
+  it('has a price row for every listed model', () => {
+    expect(listed.length).toBeGreaterThan(0);
+    expect([...unpublished].filter((model) => !UNPRICED[model])).toEqual([]);
+  });
+
+  it('keeps no stale exception', () => {
+    expect(Object.keys(UNPRICED).filter((model) => !unpublished.has(model))).toEqual([]);
+  });
+});
+
 describe('serviceTierExtra', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('prices GPT-6.2 Ultrafast at 3x until March 2027 Pacific, then 6x', () => {
+    vi.useFakeTimers();
+    for (const id of ['gpt-6.2-astra', 'gpt-6.2-sol']) {
+      vi.setSystemTime(new Date('2027-03-01T07:59:59Z'));
+      expect(serviceTierExtra(id, 'ultrafast')).toBe(2);
+      vi.setSystemTime(new Date('2027-03-01T08:00:00Z'));
+      expect(serviceTierExtra(id, 'ultrafast')).toBe(5);
+    }
+  });
+
   const publishedFast = [
+    'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol',
     'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna',
     'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.4', 'gpt-5.4-mini',
     'gpt-5.3-codex', 'grok-4.7',
@@ -213,7 +276,8 @@ describe('serviceTierExtra', () => {
     expect(serviceTierExtra('gpt-5.5', 'fast')).toBe(1.5);
   });
 
-  it('adds five extra base charges for Ultrafast only on the two models that publish it', () => {
+  it('adds five extra base charges for Ultrafast only on models that publish it', () => {
+    expect(serviceTierExtra('gpt-6.3-astra', 'ultrafast')).toBe(0);
     expect(serviceTierExtra('gpt-6-astra', 'ultrafast')).toBe(5);
     expect(serviceTierExtra('gpt-6.1-sol', 'ultrafast')).toBe(5);
     expect(serviceTierExtra('gpt-6.1-terra', 'ultrafast')).toBe(0);
@@ -500,8 +564,13 @@ describe('Antigravity Imagen rates', () => {
     ['gemini-helium-medium', 'gemini-helium', 1.5, 7.5],
     ['gemini-4-hydrogen-low', 'gemini-4-hydrogen', 1.5, 7.5],
     ['gemini-4-neon-xhigh', 'gemini-4-neon', 3, 15],
+    ['gemini-4-carbon-low', 'gemini-4-carbon', 4, 20],
+    ['gemini-4-carbon-medium', 'gemini-4-carbon', 4, 20],
+    ['gemini-4-carbon-high', 'gemini-4-carbon', 4, 20],
   ])('prices the shipped tier %s at its own family rate', (id, rateModel, inputPer1M, outputPer1M) => {
-    expect(resolveModelRates('antigravity-cli', id)).toMatchObject({ rateModel, inputPer1M, outputPer1M, matched: 'family' });
+    const r = resolveModelRates('antigravity-cli', id);
+    expect(r).toMatchObject({ rateModel, inputPer1M, outputPer1M, matched: 'family' });
+    expect(r.cacheReadPer1M).toBeCloseTo(inputPer1M * 0.05);
   });
 
   it('resolves gemini-3.8-flash exact and family variants', () => {

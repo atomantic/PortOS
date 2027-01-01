@@ -215,7 +215,7 @@ describe('runTurn tool execution', () => {
     await expect(runTurn({ text: 'What is on my calendar today?', state: {}, signal, emit, turnId: 'turn-1' }))
       .rejects.toThrow('Model connection failed');
     expect(mocks.streamChat).toHaveBeenCalledTimes(2);
-    expect(mocks.synthesize).toHaveBeenCalledExactlyOnceWith('First sentence.', { signal: expect.any(AbortSignal) });
+    expect(mocks.synthesize).toHaveBeenCalledExactlyOnceWith('First sentence.', { signal: expect.any(AbortSignal), onAudio: expect.any(Function) });
     expect(mocks.synthesize.mock.calls[0][1].signal.aborted).toBe(true);
     expect(signal.aborted).toBe(false);
     expect(emit.mock.calls.filter(([event]) => event === 'voice:tts:cancel'))
@@ -446,4 +446,21 @@ describe('runTurn dictation routing', () => {
     });
     expect(state.uiWaiters).toBeUndefined();
   });
+});
+
+it('streams each Mini packet once and remembers a sentence once, even when the worker returns the last packet', async () => {
+  const { createTurnTtsSpeaker } = await import('./turnTtsSpeaker.js');
+  const emit = vi.fn();
+  const speaker = createTurnTtsSpeaker({ signal: new AbortController().signal, state: {}, emit, tlog: vi.fn() });
+  mocks.synthesize.mockImplementationOnce(async (_text, { onAudio }) => {
+    onAudio(Buffer.from('one'), 20);
+    onAudio(Buffer.from('two'), 40);
+    return { wav: Buffer.from('two'), latencyMs: 40 };
+  });
+  speaker.appendDelta('Hello.');
+  await speaker.drain();
+  expect(emit.mock.calls).toEqual([
+    ['voice:tts:audio', { sentence: 'Hello.', wav: Buffer.from('one'), latencyMs: 20 }],
+    ['voice:tts:audio', { sentence: '', wav: Buffer.from('two'), latencyMs: 40 }],
+  ]);
 });

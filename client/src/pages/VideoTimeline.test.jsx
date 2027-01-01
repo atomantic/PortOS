@@ -8,6 +8,10 @@ vi.mock('../services/apiImageVideo.js', () => ({
   listVideoHistory: vi.fn(),
   getVideoHistoryByIds: vi.fn(),
   createTimelineProject: vi.fn(),
+  earlierTimelineExports: vi.fn(async () => ({ total: 1, limit: 25, bytes: 2048, items: [
+    { id: 'master', name: 'Retained release', at: '2026-01-01T12:00:00Z', bytes: 2048, missingTimeline: true, reasons: ['Media release'] },
+  ] })),
+  timelineStorage: vi.fn(async () => ({ preview: 'verified', rows: [{ id: 'old', filename: 'movie.mp4', bytes: 1024 }, { id: 'saved', filename: 'release.mp4', reason: 'Saved release', bytes: 2048 }] })),
   deleteTimelineProject: vi.fn(),
 }));
 vi.mock('../components/ui/Toast');
@@ -118,6 +122,18 @@ describe('VideoTimeline page', () => {
     expect(cover.querySelector('img')).toHaveAttribute('src', '/data/video-poster-thumbnails/first.webp');
   });
 
+  it('groups Film cuts separately and exposes exports without a timeline', async () => {
+    listTimelineProjects.mockResolvedValueOnce([{ id: 'p', name: 'Example film', filmWorkId: 'film', managed: true }]);
+    render(<MemoryRouter><VideoTimeline /></MemoryRouter>);
+    const toggle = await screen.findByRole('button', { name: 'Show Film cuts' });
+    expect(screen.queryByText('Example film')).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByRole('link', { name: 'Open Film' })).toHaveAttribute('href', '/film/film');
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier exports' }));
+    expect(await screen.findByRole('link', { name: 'Retained release' })).toHaveAttribute('href', '/media/history?preview=video%3Amaster');
+    expect(screen.getByText(/No timeline ·/)).toHaveTextContent('Media release');
+  });
+
   it('deletes a project only after confirmation', async () => {
     listTimelineProjects.mockResolvedValue([{ id: 'proj-1', name: 'Example project', clips: [] }]);
     deleteTimelineProject.mockResolvedValue({});
@@ -130,8 +146,10 @@ describe('VideoTimeline page', () => {
     expect(deleteTimelineProject).not.toHaveBeenCalled();
     expect(screen.getByText('Example project')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Delete project [^?]*$/ }));
+    expect(await screen.findByText(/Move 1 MP4 to Trash/)).toHaveTextContent('Keep 1');
+    expect(screen.getByText(/Saved release/)).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })); });
-    expect(deleteTimelineProject).toHaveBeenCalledExactlyOnceWith('proj-1', { silent: true });
+    expect(deleteTimelineProject).toHaveBeenCalledExactlyOnceWith('proj-1', { silent: true, preview: 'verified' });
   });
 
   it('renders projects and duration when loaded', async () => {

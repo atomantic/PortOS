@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { hostControlGetRouteFor, isHostControlRoute, READ_ACCESS_BY_MOUNT, readAccessMountFor } from './hostControlRoutes.js';
 
 describe('isHostControlRoute (#16018)', () => {
+  it('requires operator access for explicit prunable checkout archive', () => {
+    expect(isHostControlRoute('POST', '/api/cos/schedule/branch-reconcile/checkouts/archive-prunable')).toBe(true);
+  });
+
   it('requires operator access to preview or publish a Music Video Film copy', () => {
     const path = '/api/music-video/example/film-copy';
     expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/music-video/:id/film-copy');

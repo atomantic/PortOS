@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { isBridgeAccountType } from '../../../../server/lib/messageTransport.js';
 import { normalizeEmail } from '../../../../server/lib/messageRecipientEmail.js';
 import { unfoldEmailHeader } from '../../../../server/lib/messageReplySubject.js';
-import { FileText, Trash2, Send, Check, RefreshCw, Copy, Pencil, Undo2, ChevronDown, ChevronRight } from '../icons';
+import { CalendarClock, FileText, Trash2, Send, Check, RefreshCw, Copy, Pencil, Undo2, ChevronDown, ChevronRight } from '../icons';
 import toast from '../ui/Toast';
 import {
   reconcileMessageDraft,
@@ -11,6 +11,8 @@ import {
   getMessageDrafts,
   approveMessageDraft,
   sendMessageDraft,
+  scheduleMessageDraft,
+  cancelMessageDraftSchedule,
   deleteMessageDraft,
   updateMessageDraft,
 } from '../../services/apiMessages.js';
@@ -24,6 +26,7 @@ import InlineStatus from '../ui/InlineStatus';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import { isGmailMessage } from '../../lib/aiPrivate';
+import { ScheduledSend, SendTimePicker } from './SendLater';
 
 // Server invalidations only; the list is re-read rather than patched from the payload.
 const DRAFT_EVENTS = ['messages:draft:created', 'messages:draft:sent', 'messages:changed'];
@@ -39,7 +42,7 @@ const APPROVABLE_DRAFT_STATUSES = ['draft', 'pending_review', 'failed'];
 const isRetainedOptOut = draft => draft.status === 'sent' && draft.generatedBy === 'privacy-optout';
 const canDeleteDraft = draft => !['sending', 'delivery_unknown'].includes(draft.status) && !isRetainedOptOut(draft);
 
-const draftFieldClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent';
+const draftFieldClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-port-text placeholder:text-port-text-muted focus:outline-hidden focus:border-port-accent';
 
 function parseRecipientList(value) {
   return value.split(',').map(part => part.trim()).filter(Boolean);
@@ -110,7 +113,7 @@ function DeliveryReconciliation({ draft, onReconciled }) {
           Confirm not sent
         </button>
       </div>
-      <p className="text-gray-400">{draft.privacyErased
+      <p className="text-port-text-muted">{draft.privacyErased
         ? 'This draft was erased. Either choice records the outcome and keeps the draft closed.'
         : 'Confirmed sent is final. Confirmed not sent restores a draft that needs fresh approval before sending.'}</p>
       {error && <p role="alert" className="text-port-error">{error}</p>}
@@ -128,6 +131,7 @@ export default function DraftsTab({ accounts }) {
   const [approvingIds, setApprovingIds] = useState(new Set());
   const draftsRequestRef = useRef(0);
   const [copiedId, copy] = useCopied();
+  const [pickingTimeId, setPickingTimeId] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState(EMPTY_EDIT_FORM);
   // Snapshot taken when Edit opens: a background refresh of the draft must not
@@ -175,39 +179,37 @@ export default function DraftsTab({ accounts }) {
     };
   }, [fetchDrafts]);
 
-  const handleApprove = async ({ id, destination }) => {
-    if (approvingRef.current.has(id)) return;
+  // One lock per draft, so approve, withdraw and a send time cannot overlap. Resolves whether the change was saved.
+  const changeApproval = async (id, change, message, { reloadOnFailure = true } = {}) => {
+    if (approvingRef.current.has(id)) return false;
     approvingRef.current.add(id);
     setApprovingIds(new Set(approvingRef.current));
-    const approval = destination ? approveMessageDraft(id, { chatId: destination.chatId }) : approveMessageDraft(id);
-    const result = await approval.catch(() => null).finally(() => {
+    const result = await change().catch(() => null).finally(() => {
       approvingRef.current.delete(id);
       setApprovingIds(new Set(approvingRef.current));
     });
     if (!result) {
-      if (destination) void fetchDrafts();
-      return;
+      if (reloadOnFailure) void fetchDrafts();
+      return false;
     }
     setDrafts(prev => prev.map(d => d.id === id ? result : d));
-    toast.success('Draft approved');
+    toast.success(message);
+    return true;
   };
 
-  // Shares the approval lock so approve and withdraw cannot overlap on one draft.
-  const handleWithdraw = async (id) => {
-    if (approvingRef.current.has(id)) return;
-    approvingRef.current.add(id);
-    setApprovingIds(new Set(approvingRef.current));
-    const result = await updateMessageDraft(id, { status: 'draft' }).catch(() => null).finally(() => {
-      approvingRef.current.delete(id);
-      setApprovingIds(new Set(approvingRef.current));
-    });
-    if (!result) {
-      void fetchDrafts();
-      return;
-    }
-    setDrafts(prev => prev.map(d => d.id === id ? result : d));
-    toast.success('Approval withdrawn');
+  const handleApprove = ({ id, destination }) => changeApproval(
+    id, () => destination ? approveMessageDraft(id, { chatId: destination.chatId }) : approveMessageDraft(id),
+    'Draft approved', { reloadOnFailure: Boolean(destination) }
+  );
+
+  const handleWithdraw = (id) => changeApproval(id, () => updateMessageDraft(id, { status: 'draft' }), 'Approval withdrawn');
+
+  const handleSchedule = async (id, date) => {
+    const saved = await changeApproval(id, () => scheduleMessageDraft(id, date.toISOString()), 'Send time saved');
+    if (saved) setPickingTimeId(null);
   };
+
+  const handleCancelSchedule = (id) => changeApproval(id, () => cancelMessageDraftSchedule(id), 'Scheduled send cancelled');
 
   const openEdit = (draft) => {
     const form = draftToEditForm(draft);
@@ -352,8 +354,8 @@ export default function DraftsTab({ accounts }) {
     (!draft.to?.length || !draft.to.every(normalizeEmail));
 
   const statusColors = {
-    draft: 'bg-gray-700 text-gray-300',
-    erased: 'bg-gray-700 text-gray-300',
+    draft: 'bg-port-border text-port-text-muted',
+    erased: 'bg-port-border text-port-text-muted',
     pending_review: 'bg-port-warning/20 text-port-warning',
     approved: 'bg-port-success/20 text-port-success',
     sending: 'bg-port-accent/20 text-port-accent',
@@ -369,6 +371,9 @@ export default function DraftsTab({ accounts }) {
 
   const renderDraft = (draft) => {
     const aiPrivate = isGmailMessage(draft, accounts.find(account => account.id === draft.accountId)) || undefined;
+    const offersSend = draft.status === 'approved' && !draft.needsDestinationApproval && !isCopyOnly(draft) && editingId !== draft.id;
+    const sendBlocked = sendingIds.has(draft.id) || approvingIds.has(draft.id) || needsTeamsRecipient(draft) || destinationUnavailable(draft);
+    const isScheduled = draft.status === 'approved' && Boolean(draft.sendAt);
     return (
     <div
       key={draft.id}
@@ -379,7 +384,7 @@ export default function DraftsTab({ accounts }) {
           <span className={`px-2 py-0.5 rounded text-xs ${statusColors[draft.status] || ''}`}>
             {draft.status === 'delivery_unknown' ? 'Delivery unknown' : draft.needsDestinationApproval ? 'Needs approval' : draft.status}
           </span>
-          <span className="text-xs text-gray-500">{getAccountName(draft.accountId)}</span>
+          <span className="text-xs text-port-text-muted">{getAccountName(draft.accountId)}</span>
           {draft.generatedBy === 'ai' && (
             <span className="text-xs text-port-accent-2">AI generated</span>
           )}
@@ -390,7 +395,7 @@ export default function DraftsTab({ accounts }) {
               type="button"
               onClick={() => startEdit(draft)}
               disabled={savingEdit}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-white transition-colors disabled:opacity-50"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-text transition-colors disabled:opacity-50"
               title="Edit" aria-label="Edit"
             >
               <Pencil size={16} />
@@ -402,7 +407,7 @@ export default function DraftsTab({ accounts }) {
               data-voice-guard="exclude"
               disabled={approvingIds.has(draft.id) || needsTeamsRecipient(draft) || destinationUnavailable(draft)}
               aria-busy={approvingIds.has(draft.id)}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-success transition-colors disabled:opacity-50"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-success transition-colors disabled:opacity-50"
               title="Approve" aria-label="Approve"
             >
               <Check size={16} />
@@ -414,7 +419,7 @@ export default function DraftsTab({ accounts }) {
               onClick={() => handleWithdraw(draft.id)}
               disabled={approvingIds.has(draft.id) || sendingIds.has(draft.id)}
               aria-busy={approvingIds.has(draft.id)}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-warning transition-colors disabled:opacity-50"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-warning transition-colors disabled:opacity-50"
               title="Withdraw approval" aria-label="Withdraw approval"
             >
               <Undo2 size={16} />
@@ -427,26 +432,39 @@ export default function DraftsTab({ accounts }) {
           {/* Send goes out from the user's account and cannot be recalled, so
               the click is the user's own: the control stays out of the voice
               index (ETHOS §4). Approving a draft by voice still works. */}
-          {draft.status === 'approved' && !draft.needsDestinationApproval && !isCopyOnly(draft) && editingId !== draft.id && (
+          {offersSend && !isScheduled && (
             <button
               onClick={() => handleSend(draft.id)}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-accent transition-colors disabled:opacity-50"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-accent transition-colors disabled:opacity-50"
               title="Send" aria-label="Send"
-              disabled={sendingIds.has(draft.id) || approvingIds.has(draft.id) || needsTeamsRecipient(draft) || destinationUnavailable(draft)}
+              disabled={sendBlocked}
               aria-busy={sendingIds.has(draft.id)}
               data-voice-guard="exclude"
             >
               {sendingIds.has(draft.id) ? <RefreshCw size={16} className="animate-spin" /> : <Send size={16} />}
             </button>
           )}
+          {offersSend && !isScheduled && (
+            <button
+              type="button"
+              onClick={() => setPickingTimeId(open => open === draft.id ? null : draft.id)}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-accent transition-colors disabled:opacity-50"
+              title="Send later" aria-label="Send later"
+              aria-expanded={pickingTimeId === draft.id}
+              disabled={sendBlocked}
+              data-voice-guard="exclude"
+            >
+              <CalendarClock size={16} />
+            </button>
+          )}
           {isCopyOnly(draft) && (
             <>
-              <span className="text-xs text-gray-500" title="No programmatic send — copy and send from your messaging app">
+              <span className="text-xs text-port-text-muted" title="No programmatic send — copy and send from your messaging app">
                 {draft.sendVia === 'review' ? 'Review only' : "Sending from this account isn't supported yet — copy the draft"}
               </span>
               <button
                 onClick={() => copy(draft.body || '', draft.id)}
-                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-accent transition-colors"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-accent transition-colors"
                 title="Copy message"
                 aria-label="Copy message"
               >
@@ -456,13 +474,13 @@ export default function DraftsTab({ accounts }) {
             </>
           )}
           {isRetainedOptOut(draft) && (
-            <span className="text-xs text-gray-500">Kept for Privacy Center tracking</span>
+            <span className="text-xs text-port-text-muted">Kept for Privacy Center tracking</span>
           )}
           {canDeleteDraft(draft) && (
             <button
               onClick={() => requestDelete(draft.id)}
               disabled={sendingIds.has(draft.id)}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-error transition-colors disabled:opacity-50"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-error transition-colors disabled:opacity-50"
               title="Delete" aria-label="Delete"
             >
               <Trash2 size={16} />
@@ -470,6 +488,28 @@ export default function DraftsTab({ accounts }) {
           )}
         </div>
       </div>
+      {isScheduled && (
+        <ScheduledSend
+          sendAt={draft.sendAt}
+          editing={editingId === draft.id}
+          canSend={offersSend}
+          sendBlocked={sendBlocked}
+          cancelBlocked={sendingIds.has(draft.id) || approvingIds.has(draft.id)}
+          onChange={() => setPickingTimeId(draft.id)}
+          onCancel={() => handleCancelSchedule(draft.id)}
+          onSendNow={() => handleSend(draft.id)}
+        />
+      )}
+      {offersSend && pickingTimeId === draft.id && (
+        <SendTimePicker
+          key={draft.sendAt ?? 'new'}
+          draftId={draft.id}
+          sendAt={draft.sendAt}
+          disabled={sendBlocked}
+          onChoose={date => handleSchedule(draft.id, date)}
+          onClose={() => setPickingTimeId(null)}
+        />
+      )}
       {EDITABLE_DRAFT_STATUSES.includes(draft.status) && !isCopyOnly(draft) && needsTeamsRecipient(draft) && (
         <p className="text-sm text-port-warning">
           {editingId === draft.id
@@ -483,26 +523,26 @@ export default function DraftsTab({ accounts }) {
         <div className="text-sm break-words">
           To: <bdi>{draft.destination.chatName}</bdi> · {draft.destination.transport} · <bdi>{draft.destination.accountLabel}</bdi>
           {draft.destination.chatName !== draft.destination.chatId && (
-            <p className="text-xs text-gray-400">Chat ID <bdi>{draft.destination.chatId}</bdi></p>
+            <p className="text-xs text-port-text-muted">Chat ID <bdi>{draft.destination.chatId}</bdi></p>
           )}
         </div>
       ))}
       {!isBridgeDraft(draft) && (draft.privacyErased || editingId !== draft.id) && (
         <>
-          <div data-ai-private={aiPrivate} className="text-sm text-white">{draft.subject || '(no subject)'}</div>
+          <div data-ai-private={aiPrivate} className="text-sm text-port-text">{draft.subject || '(no subject)'}</div>
           {draft.to?.length > 0 && (
-            <div data-ai-private={aiPrivate} className="text-xs text-gray-500 break-words">To: {formatRecipientList(draft.to)}</div>
+            <div data-ai-private={aiPrivate} className="text-xs text-port-text-muted break-words">To: {formatRecipientList(draft.to)}</div>
           )}
         </>
       )}
       {!isBridgeDraft(draft) && draft.cc?.length > 0 && (editingId !== draft.id || !canEditCc) && (
-        <div data-ai-private={aiPrivate} className="text-xs text-gray-500 break-words">Cc: {formatRecipientList(draft.cc)}</div>
+        <div data-ai-private={aiPrivate} className="text-xs text-port-text-muted break-words">Cc: {formatRecipientList(draft.cc)}</div>
       )}
       {!draft.privacyErased && editingId === draft.id ? (
         <form onSubmit={handleSaveEdit} className="space-y-2">
           {!isBridgeDraft(draft) && (
             <div>
-              <label htmlFor={`draft-to-${draft.id}`} className="block text-xs text-gray-400 mb-1">To</label>
+              <label htmlFor={`draft-to-${draft.id}`} className="block text-xs text-port-text-muted mb-1">To</label>
               <input
                 id={`draft-to-${draft.id}`}
                 data-ai-private={aiPrivate}
@@ -516,7 +556,7 @@ export default function DraftsTab({ accounts }) {
           )}
           {canEditCc && (
             <div>
-              <label htmlFor={`draft-cc-${draft.id}`} className="block text-xs text-gray-400 mb-1">Cc</label>
+              <label htmlFor={`draft-cc-${draft.id}`} className="block text-xs text-port-text-muted mb-1">Cc</label>
               <input
                 id={`draft-cc-${draft.id}`}
                 data-ai-private={aiPrivate}
@@ -530,7 +570,7 @@ export default function DraftsTab({ accounts }) {
           )}
           {!isBridgeDraft(draft) && !isTeamsDraft && (
             <div>
-              <label htmlFor={`draft-subject-${draft.id}`} className="block text-xs text-gray-400 mb-1">Subject</label>
+              <label htmlFor={`draft-subject-${draft.id}`} className="block text-xs text-port-text-muted mb-1">Subject</label>
               <input
                 id={`draft-subject-${draft.id}`}
                 data-ai-private={aiPrivate}
@@ -543,7 +583,7 @@ export default function DraftsTab({ accounts }) {
               />
               {isEmailReply && (
                 <div className="flex flex-wrap items-center gap-2 mt-1">
-                  <p id={`draft-subject-note-${draft.id}`} className="text-xs text-gray-400">
+                  <p id={`draft-subject-note-${draft.id}`} className="text-xs text-port-text-muted">
                     The mail provider keeps the conversation subject.
                   </p>
                   {draft.accountId && (
@@ -562,7 +602,7 @@ export default function DraftsTab({ accounts }) {
             </div>
           )}
           <div>
-            <label htmlFor={`draft-body-${draft.id}`} className="block text-xs text-gray-400 mb-1">Body</label>
+            <label htmlFor={`draft-body-${draft.id}`} className="block text-xs text-port-text-muted mb-1">Body</label>
             <textarea
               id={`draft-body-${draft.id}`}
               data-ai-private={aiPrivate}
@@ -586,7 +626,7 @@ export default function DraftsTab({ accounts }) {
               type="button"
               onClick={cancelEdit}
               disabled={savingEdit}
-              className="min-h-[44px] px-3 rounded bg-port-border text-gray-300 text-sm disabled:opacity-50"
+              className="min-h-[44px] px-3 rounded bg-port-border text-port-text text-sm disabled:opacity-50"
             >
               Cancel
             </button>
@@ -610,7 +650,7 @@ export default function DraftsTab({ accounts }) {
           <div
             id={`draft-body-text-${draft.id}`}
             data-ai-private={aiPrivate}
-            className={`text-sm text-gray-400 whitespace-pre-wrap ${isCopyOnly(draft) || expandedIds.has(draft.id) ? '' : 'line-clamp-3'}`}
+            className={`text-sm text-port-text-muted whitespace-pre-wrap ${isCopyOnly(draft) || expandedIds.has(draft.id) ? '' : 'line-clamp-3'}`}
           >
             {draft.body}
           </div>
@@ -620,7 +660,7 @@ export default function DraftsTab({ accounts }) {
               aria-expanded={expandedIds.has(draft.id)}
               aria-controls={`draft-body-text-${draft.id}`}
               onClick={() => toggleExpanded(draft.id)}
-              className="min-h-[44px] px-1 text-sm text-port-accent hover:text-white"
+              className="min-h-[44px] px-1 text-sm text-port-accent hover:text-port-text"
             >
               {expandedIds.has(draft.id) ? 'Show less' : 'Show full message'}
             </button>
@@ -659,18 +699,18 @@ export default function DraftsTab({ accounts }) {
         onDiscard={() => { closeEdit(); guard.proceed(); }}
       />
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-white">Drafts</h2>
+        <h2 className="text-lg font-semibold text-port-text">Drafts</h2>
         <button
           onClick={fetchDrafts}
           aria-label="Refresh drafts"
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-white transition-colors"
+          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-port-text-muted hover:text-port-text transition-colors"
         >
           <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
         </button>
       </div>
 
       {loading && drafts.length === 0 && (
-        <div className="text-center py-12 text-gray-400">
+        <div className="text-center py-12 text-port-text-muted">
           <BrailleSpinner text="Loading drafts…" />
         </div>
       )}
@@ -680,7 +720,7 @@ export default function DraftsTab({ accounts }) {
       )}
 
       {drafts.length === 0 && !loading && !loadError && (
-        <div className="text-center py-12 text-gray-500">
+        <div className="text-center py-12 text-port-text-muted">
           <FileText size={48} className="mx-auto mb-4 opacity-50" />
           <p>No drafts</p>
           <p className="text-sm mt-1">Generate AI replies from the Inbox or create manual drafts</p>
@@ -697,7 +737,7 @@ export default function DraftsTab({ accounts }) {
             type="button"
             onClick={() => setShowSent(open => !open)}
             aria-expanded={showSent}
-            className="min-h-[44px] inline-flex items-center gap-2 text-sm text-gray-400 hover:text-white"
+            className="min-h-[44px] inline-flex items-center gap-2 text-sm text-port-text-muted hover:text-port-text"
           >
             {showSent ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
             Sent ({sentDrafts.length})

@@ -1734,7 +1734,7 @@ describe('Ask source kinds', () => {
     memory: ['./memory/purgeEffects.js', "askSourceId('memory'"],
     'brain-note': ['./brain/brainAskSources.js', "askSourceId('brain-note'"],
     autobiography: ['./digitalTwin/autobiographyDeletedCopies.js', "askSourceId('autobiography'"],
-    goal: ['./identity/goals.js', "askSourceId('goal'"],
+    goal: ['./identity/goalDeletion.js', "askSourceId('goal'"],
     calendar: ['./calendarSync.js', "askSourceId('calendar'"],
   };
   const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');

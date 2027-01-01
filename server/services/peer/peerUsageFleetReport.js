@@ -103,6 +103,9 @@ function fleetHourlyActivity(sources, { from, to }) {
  * `usesSubscriptions: false`, but they do not feed the combined `totals`.
  */
 export async function getFleetUsage({ from = null, to = null, providers = [], apiBilledInstanceIds = [] } = {}) {
+  const timezone = await getUserTimezone();
+  const dayOf = (at) => todayInTimezone(timezone, new Date(at));
+  const today = dayOf(Date.now());
   const { self, peers } = await entriesWithSelf();
   const localIdentity = self || await readSelfIdentity();
 
@@ -183,7 +186,7 @@ export async function getFleetUsage({ from = null, to = null, providers = [], ap
   const imageSources = [localImage, ...peers.map((peer) => peer.imageReceipts)];
   const imageRenders = summarizeRenderReceipts(imageSources.flatMap((source) => (source?.receipts || []).map((receipt) => ({
     ...receipt, driverTokens: receipt.driverTotal === null ? null : { reportedTotal: receipt.driverTotal, source: 'codex-cli-footer' },
-  }))), { from, to });
+  }))), { from, to, dayOf });
   imageRenders.scope = 'federated-codex-saved-renders';
   // A missing projection from an opted-out peer is not an expected report.
   // A projection explicitly marked partial, or a conflict in retained data,
@@ -204,7 +207,7 @@ export async function getFleetUsage({ from = null, to = null, providers = [], ap
   const blockCandidates = [];
   for (const source of blockSources) {
     for (const event of source.events || []) {
-      const day = new Date(event.at).toISOString().slice(0, 10);
+      const day = dayOf(event.at);
       if ((from && day < from) || (to && day > to)) continue;
       blockCandidates.push({ event, day, source });
     }
@@ -228,12 +231,11 @@ export async function getFleetUsage({ from = null, to = null, providers = [], ap
     };
   });
   const subscriptionReport = reportFor(subscriptionSources);
-  const activity = fleetPeriodActivity(sources, { from, to });
+  const activity = fleetPeriodActivity(sources, { from, to, today });
   if (!from && !to) {
     const undated = report.totals.sessions - activity.reduce((sum, item) => sum + item.sessions, 0);
     if (undated > 0) activity.push({ date: 'undated', label: 'Undated', sessions: undated });
   }
-  const today = todayInTimezone(await getUserTimezone());
   return {
     instances: peers.length ? rows : [],
     totals: peers.length ? sumFleetTotals(included) : null,
@@ -245,10 +247,10 @@ export async function getFleetUsage({ from = null, to = null, providers = [], ap
     subscriptionFirstActivityDay: earliestDay(subscriptionSources
       .map(({ activity }) => ({ daily: activity.dailyActivity, monthly: activity.monthlyActivity }))),
     activity,
-    last7Days: fleetPeriodActivity(sources, { from: utcDay(dayMs(today) - 6 * DAY_MS), to: today })
+    last7Days: fleetPeriodActivity(sources, { from: utcDay(dayMs(today) - 6 * DAY_MS), to: today, today })
       .map((day) => ({ ...day, label: new Date(`${day.date}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }) })),
     totalToolCalls: from || to ? null : sources.reduce((sum, source) => sum + (source.activity.totalToolCalls || 0), 0),
-    monthly: fleetPeriodMonthly(sources, { from, to }, providers),
+    monthly: fleetPeriodMonthly(sources, { from, to, today }, providers),
     transcriptUpdatedAt: localTranscript?.updatedAt || null,
     hourlyActivity: hourly.hourly,
     coverage: {
@@ -267,7 +269,7 @@ export async function getFleetUsage({ from = null, to = null, providers = [], ap
   };
 }
 
-function fleetPeriodMonthly(sources, { from, to }, providers) {
+function fleetPeriodMonthly(sources, { from, to, today }, providers) {
   const histories = sources.map(({ activity, transcript, providerClasses }) => indexHistoryByMonth({
     daily: activity.dailyActivity || {},
     monthly: dropPartiallyCoveredMonths(activity.monthlyActivity, from, to),
@@ -277,7 +279,7 @@ function fleetPeriodMonthly(sources, { from, to }, providers) {
   const first = earliestDay(histories);
   if (!first) return { instanceCount: sources.length, series: [], history: [] };
   const start = from || first;
-  const end = to || utcDay(Date.now());
+  const end = to || today;
   if (start > end) return { instanceCount: sources.length, series: [], history: [] };
   const monthNumber = (day) => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1;
   const firstMonth = monthNumber(start);
@@ -320,8 +322,8 @@ function fleetPeriodMonthly(sources, { from, to }, providers) {
 
 // Short windows show days, long windows show months. Rolled-up months clipped
 // by the selected range are omitted and separately reported as incomplete.
-function fleetPeriodActivity(sources, { from, to }) {
-  const end = to || new Date().toISOString().slice(0, 10);
+function fleetPeriodActivity(sources, { from, to, today }) {
+  const end = to || today;
   const hasMonthlyBuckets = sources.some(({ activity }) => Object.keys(dropPartiallyCoveredMonths(activity.monthlyActivity, from, to))
     .some((month) => (!from || month >= from.slice(0, 7)) && (!to || month <= to.slice(0, 7))));
   const daily = from && dayMs(end) >= dayMs(from) && dayMs(end) - dayMs(from) <= 31 * DAY_MS && !hasMonthlyBuckets;

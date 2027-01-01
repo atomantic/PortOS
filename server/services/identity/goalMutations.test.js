@@ -18,13 +18,15 @@ vi.mock('../../lib/fileUtils.js', () => ({
     return { ok: true, value };
   },
   readJSONFile: async () => structuredClone(h.document),
-  atomicWrite: vi.fn(async (_path, value) => { h.document = structuredClone(value); })
+  // Only the goals document is stored; the other files a goals write keeps are not under test.
+  atomicWrite: vi.fn(async (path, value) => { if (path.endsWith('goals.json')) h.document = structuredClone(value); })
 }));
 vi.mock('../mortalLoomStore.js', () => ({
   mlGetProfileIfEnabled: async () => null,
   isMortalLoomEnabled: async () => h.mirror !== null,
   mlArrayIfEnabled: async () => structuredClone(h.mirror),
-  mlApplyGoalChanges: vi.fn(async (_before, goals) => { h.mirror = structuredClone(goals); })
+  mlApplyGoalChanges: vi.fn(async (_before, goals) => { h.mirror = structuredClone(goals); }),
+  mlStorePath: async () => 'scratch-store'
 }));
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'instance-a', UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../askConversations.js', () => ({ eraseSourceIds: async () => 0 }));
@@ -177,7 +179,7 @@ describe('shared goal document writers', () => {
     const task = { id: 't1', title: 'Mesure', priority: 'low', estimateMinutes: 30, status: 'done', completedAt: '2026-01-01T00:00:00.000Z' };
     h.document.goals[0].milestones = [{ id: 'm1', title: 'Prepare', completedAt: null, tasks: [task, { id: 't2', title: 'Cut' }] }];
     await goals.updateMilestoneTask('example', 'm1', 't1', { title: 'Measure', estimateMinutes: null });
-    expect(h.document.goals[0].milestones[0].tasks).toEqual([{ ...task, title: 'Measure', estimateMinutes: null }, { id: 't2', title: 'Cut' }]);
+    expect(h.document.goals[0].milestones[0].tasks).toEqual([{ ...task, title: 'Measure', estimateMinutes: null, updatedAt: expect.any(String) }, { id: 't2', title: 'Cut' }]);
     expect(await goals.updateMilestoneTask('example', 'm1', 'missing', { title: 'Gone' })).toBeNull();
     expect(await goals.updateMilestoneTask('example', 'missing', 't1', { title: 'Gone' })).toBeNull();
   });
@@ -200,7 +202,7 @@ describe('shared goal document writers', () => {
   it('corrects a progress entry and the link to an activity in place', async () => {
     const entry = await goals.addProgressEntry('example', { date: '2025-12-20', note: 'Practsied', durationMinutes: 30 });
     await goals.updateProgressEntry('example', entry.id, { note: 'Practised', durationMinutes: null });
-    expect(h.document.goals[0].progressLog).toEqual([{ ...entry, note: 'Practised', durationMinutes: null }]);
+    expect(h.document.goals[0].progressLog).toEqual([{ ...entry, note: 'Practised', durationMinutes: null, updatedAt: expect.any(String) }]);
     expect(await goals.updateProgressEntry('example', 'missing', { note: 'Gone' })).toBeNull();
 
     await goals.linkActivity('example', { activityName: 'Walk', requiredFrequency: 4, note: 'By the river' });

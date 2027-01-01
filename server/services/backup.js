@@ -719,8 +719,6 @@ export async function getState() {
   return readBackupState(() => isRunning);
 }
 
-export { saveState };
-
 /**
  * Get the next scheduled backup run time from eventScheduler.
  * @returns {string|null} ISO timestamp of next run, or null

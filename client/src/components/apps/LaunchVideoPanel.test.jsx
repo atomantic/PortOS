@@ -85,7 +85,7 @@ describe('launch video drawer', () => {
     }, { silent: true });
     finish({ taskId: 'task-example' });
     await waitFor(() => expect(screen.getByText('Launch video queued. Closing this drawer leaves the run active.')).toBeTruthy());
-    expect(screen.getByRole('link', { name: /Open Chief of Staff → Agents/ }).getAttribute('href')).toBe('/cos/agents');
+    expect(screen.getByRole('link', { name: /Follow or cancel the run in Chief of Staff → Tasks/ }).getAttribute('href')).toBe('/cos/tasks?task=task-example');
     fireEvent.click(screen.getByRole('button', { name: /Close/ }));
     expect(screen.queryByText('Launch video queued. Closing this drawer leaves the run active.')).toBeNull();
     expect(createAppLaunchVideo).toHaveBeenCalledTimes(1);
@@ -228,6 +228,19 @@ it('groups a multi-format run into one take with a download per format', async (
 });
 
 
+it('places the takes list above the selected player so a take press changes the visible video', async () => {
+  getAppLaunchVideos.mockResolvedValueOnce({ videos: [
+    { id: 'newest', filename: 'composition-newest.mp4', thumbnail: 'newest.jpg', createdAt: '2026-01-03T00:00:00.000Z', caption: 'Newest caption.' },
+    { id: 'middle', filename: 'composition-middle.mp4', thumbnail: 'middle.jpg', createdAt: '2026-01-02T00:00:00.000Z', caption: 'Middle caption.' },
+    { id: 'oldest', filename: 'composition-oldest.mp4', thumbnail: 'oldest.jpg', createdAt: '2026-01-01T00:00:00.000Z', caption: 'Oldest caption.' },
+  ] });
+  renderPanel('/');
+  expect(await screen.findByText('Newest caption.')).toBeTruthy();
+  const takes = screen.getByRole('list', { name: 'Launch video takes' });
+  const player = screen.getByLabelText('Selected launch video');
+  expect(takes.compareDocumentPosition(player) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 it('publishes the URL-selected take once and exposes the queued workflow', async () => {
   getAppLaunchVideos.mockResolvedValueOnce({ videos: [
     { id: 'newest', filename: 'newest.mp4', createdAt: '2026-01-02' },
@@ -247,7 +260,7 @@ it('publishes the URL-selected take once and exposes the queued workflow', async
   }, { silent: true });
   finish({ taskId: 'task-publish' });
   expect((await screen.findByRole('status')).textContent).toContain('README publication queued');
-  expect(screen.getByRole('link', { name: /Follow the render/ }).getAttribute('href')).toBe('/cos/agents');
+  expect(screen.getByRole('link', { name: /Follow the render/ }).getAttribute('href')).toBe('/cos/tasks?task=task-publish');
 });
 
 
@@ -269,6 +282,7 @@ it('revises the selected older take with feedback and a model pin, without dupli
   }, { silent: true });
   finish({ taskId: 'task-revise' });
   expect((await screen.findByRole('status')).textContent).toContain('Revision queued');
+  expect(screen.getByRole('link', { name: /Follow the revision/ }).getAttribute('href')).toBe('/cos/tasks?task=task-revise');
   expect(screen.getByLabelText('Selected launch video').getAttribute('src')).toBe('/data/videos/older.mp4');
 });
 

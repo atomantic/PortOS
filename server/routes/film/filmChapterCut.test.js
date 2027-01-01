@@ -52,6 +52,10 @@ it('creates complete independent timeline projects for chapter and whole film us
     segments: [{ assetFile: 'a.png', durationSec: 2 }, { assetFile: 'b.png', durationSec: 3 }] });
   expect((await cut({ target: 'film', contentHash: '0'.repeat(64) })).status).toBe(409);
   expect(await loadProjects()).toHaveLength(2);
+  const copy = await request(app).post(`${base}/film-chapter-cut?independent=true`).send({ ...input, target: 'film' });
+  expect(copy.status).toBe(201);
+  expect(copy.body.source.independent).toBe(true);
+  expect(copy.body.id).not.toBe(film.body.id);
   expect((await request(app).get(base)).body.activeDraftBody).toBe(body);
 });
 

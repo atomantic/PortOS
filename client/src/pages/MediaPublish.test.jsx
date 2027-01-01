@@ -1,10 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import MediaPublish from './MediaPublish.jsx';
 
+const socketHandlers = vi.hoisted(() => new Map());
+vi.mock('../services/socket', () => ({ default: {
+  connected: true,
+  on: (event, handler) => {
+    const handlers = socketHandlers.get(event) || new Set();
+    handlers.add(handler);
+    socketHandlers.set(event, handlers);
+  },
+  off: (event, handler) => socketHandlers.get(event)?.delete(handler),
+  emit: vi.fn(),
+} }));
+
 const api = vi.hoisted(() => ({
-  getMediaRelease: vi.fn(), listMediaReleases: vi.fn(), setMediaReleaseTrack: vi.fn(),
+  getMediaRelease: vi.fn(), listMediaReleases: vi.fn(), setMediaReleaseTrack: vi.fn(), setMediaReleaseArchived: vi.fn(),
   previewMusicVideoPublishPost: vi.fn(async () => ({ ready: true, parts: [] })),
   getMusicVideoPublishDrafts: vi.fn(async () => ({ drafts: [] })),
   getMusicVideoPublishPlatforms: vi.fn(async () => ({
@@ -70,6 +82,133 @@ describe('Media Publish', () => {
     fireEvent.click(screen.getByLabelText('Include Suno'));
     expect(await screen.findByRole('option', { name: /Example track/ })).toBeInTheDocument();
     expect(api.getMusicVideoPublishDrafts).toHaveBeenCalled();
+  });
+
+  it('shows current progress and retained posted links, and archives/restores without deleting', async () => {
+    const row = { ...project, started: true, progress: { status: 'in-progress', included: ['youtube', 'facebook'], done: 1,
+      posted: [{ target: 'youtube', url: 'https://example.org/video' }, { target: 'reddit', url: null }] } };
+    let archived = false;
+    api.listMediaReleases.mockImplementation(async (_offset, options) => ({ items: archived === (options.view === 'archived') ? [row] : [], limit: 25, total: archived === (options.view === 'archived') ? 1 : 0 }));
+    api.setMediaReleaseArchived.mockImplementation(async (_id, next) => { archived = next; return { id: row.id, archivedAt: next ? '2026-01-01' : null }; });
+    open('/media/publish');
+    expect(await screen.findByText('In progress')).toBeVisible();
+    expect(screen.getByText('1 of 2 included posted')).toBeVisible();
+    expect(screen.getByRole('link', { name: /YouTube · Posted/ })).toHaveAttribute('href', 'https://example.org/video');
+    expect(screen.getByText(/Reddit/)).toBeVisible();
+    expect(screen.getByText(/excluded/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive Episode one' }));
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Episode one/ })).toBeNull());
+    expect(api.setMediaReleaseArchived).toHaveBeenCalledWith(row.id, true, { source: { timelineId: row.source.timelineId, filename: row.source.filename } });
+    fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
+    expect(await screen.findByRole('button', { name: 'Restore Episode one' })).toBeVisible();
+    expect(screen.getByRole('link', { name: /YouTube · Posted/ })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Restore Episode one' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Restore Episode one' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Active' }));
+    expect(await screen.findByRole('button', { name: 'Archive Episode one' })).toBeVisible();
+  });
+
+  it('switches views and resets pagination, including when realtime completion shrinks the last page', async () => {
+    const activeRows = Array.from({ length: 26 }, (_, i) => ({ ...project, id: `mp-${i}`, name: `Active film ${i}`, started: true }));
+    const completed = { ...project, id: 'mp-completed', name: 'Completed film', started: true, progress: { status: 'complete', done: 1, included: ['youtube'], posted: [{ target: 'youtube', url: 'https://example.org/video' }] } };
+    let active = activeRows;
+    let archived = [];
+    let done = [completed];
+    api.listMediaReleases.mockImplementation(async (offset, { view }) => {
+      const rows = view === 'active' ? active : view === 'completed' ? done : archived;
+      return { items: rows.slice(offset, offset + 25), total: rows.length, limit: 25 };
+    });
+    api.setMediaReleaseArchived.mockImplementation(async (_id, next) => {
+      [done, archived] = next ? [[], [completed]] : [[completed], []];
+      return { id: completed.id };
+    });
+    open('/media/publish');
+    await screen.findByRole('link', { name: 'Active film 0 Resume' });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByRole('link', { name: 'Active film 25 Resume' });
+    active = activeRows.slice(0, 25);
+    await act(async () => { for (const handler of socketHandlers.get('media-publish:changed') || []) handler({ id: 'platforms' }); });
+    await screen.findByRole('link', { name: 'Active film 0 Resume' });
+    fireEvent.click(screen.getByRole('button', { name: 'Completed' }));
+    expect(await screen.findByRole('link', { name: 'Completed film Resume' })).toBeVisible();
+    expect(screen.getByText('Complete')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive Completed film' }));
+    await screen.findByText(/No completed releases/);
+    fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore Completed film' }));
+    await screen.findByText('No archived releases.');
+    fireEvent.click(screen.getByRole('button', { name: 'Completed' }));
+    expect(await screen.findByRole('link', { name: 'Completed film Resume' })).toBeVisible();
+    expect(api.listMediaReleases).toHaveBeenLastCalledWith(0, expect.objectContaining({ view: 'completed' }));
+  });
+
+  it('archives the unprepared card by its exact source and restores it to Unprepared', async () => {
+    const row = { ...project, started: false };
+    let archived = false;
+    api.listMediaReleases.mockImplementation(async (_offset, { view }) => {
+      const matches = view === (archived ? 'archived' : 'unprepared');
+      return { items: matches ? [row] : [], total: matches ? 1 : 0, limit: 25 };
+    });
+    api.setMediaReleaseArchived.mockImplementation(async (_id, next) => { archived = next; return { id: row.id }; });
+    open('/media/publish');
+    await screen.findByText(/No active releases/);
+    fireEvent.click(screen.getByRole('button', { name: 'Unprepared' }));
+    expect(await screen.findByRole('link', { name: 'Episode one Prepare' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive Episode one' }));
+    await screen.findByText(/No unprepared renders/);
+    expect(api.setMediaReleaseArchived).toHaveBeenCalledWith(row.id, true, { source: { timelineId: 'cut', filename: 'finished edit.mp4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore Episode one' }));
+    await screen.findByText('No archived releases.');
+    fireEvent.click(screen.getByRole('button', { name: 'Unprepared' }));
+    expect(await screen.findByRole('link', { name: 'Episode one Prepare' })).toBeVisible();
+  });
+
+  it('renders only a local thumbnail, falls back on a missing image, and searches before pagination', async () => {
+    api.listMediaReleases.mockImplementation(async (_offset, { search }) => ({
+      items: search ? [] : [{ ...project, started: true, thumbnail: 'finished edit.jpg' }],
+      limit: 25, total: search ? 0 : 1,
+    }));
+    open('/media/publish');
+    await screen.findByRole('link', { name: /Episode one/ });
+    const image = document.querySelector('img');
+    expect(image).toHaveAttribute('src', '/data/video-thumbnails/finished%20edit.jpg');
+    expect(document.querySelector('video')).toBeNull();
+    fireEvent.error(image);
+    expect(screen.getByText('No preview')).toBeVisible();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search releases' }), { target: { value: 'Other edit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await screen.findByText('No releases match your search.')).toBeVisible();
+    expect(api.listMediaReleases).toHaveBeenLastCalledWith(0, expect.objectContaining({ search: 'Other edit', view: 'active' }));
+  });
+
+  it.each([
+    [1080, 1080, '1:1 · 1080 × 1080'], [960, 720, '4:3 · 960 × 720'],
+    [1280, 720, '16:9 · 1280 × 720'], [1080, 1920, '9:16 · 1080 × 1920'],
+    [1000, 800, '5:4 · 1000 × 800'],
+    [1090, 1080, '109:108 · 1090 × 1080'], [1080, 1090, '108:109 · 1080 × 1090'],
+    [2048, 858, '1024:429 · 2048 × 858'],
+  ])('shows the exact release frame for %s × %s alongside its duration', async (width, height, label) => {
+    api.getMediaRelease.mockResolvedValue({ ...project, renderMedia: { width, height, durationSec: 90 }, treatment: { brief: { aspectRatio: '16:9' } } });
+    open('/media/publish/mp-final');
+    const metadata = await screen.findByText((_, element) => element?.tagName === 'P' && element.textContent.includes(label));
+    expect(metadata).toHaveTextContent('1:30');
+    expect(metadata).toHaveTextContent('Rendered');
+  });
+
+  it('shows fresh master-probed dimensions when the legacy history omitted them', async () => {
+    api.getMediaRelease.mockResolvedValue({ ...project, renderMedia: { durationSec: 200 }, audioAnalysis: { durationSec: 200 }, publishKit: { ...project.publishKit, master: { filename: project.source.filename, renderHistoryId: project.renderHistoryId, width: 960, height: 720, durationSec: 90 } } });
+    open('/media/publish/mp-final');
+    const frame = await screen.findByText(/4:3 · 960 × 720/);
+    expect(frame).toBeVisible();
+    expect(frame).toHaveTextContent('1:30');
+    expect(frame).not.toHaveTextContent('3:20');
+  });
+
+  it('identifies missing render dimensions rather than guessing an aspect from the project', async () => {
+    api.getMediaRelease.mockResolvedValue({ ...project, treatment: { brief: { aspectRatio: '16:9' } } });
+    open('/media/publish/mp-final');
+    expect(await screen.findByText(/Aspect ratio unknown/)).toBeVisible();
   });
 
   it('jumps to a finished destination and opens its copy beside its posting controls', async () => {

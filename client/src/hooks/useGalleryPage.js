@@ -13,6 +13,13 @@ import { listImageGalleryPage, listMediaGalleryPage } from '../services/apiImage
 /** The normalized item key (`image:<filename>` / `video:<id>`) of a mixed-media `{ kind, data }` row. */
 export const galleryRowKey = row => `${row.kind}:${row.kind === 'video' ? row.data.id : row.data.filename}`;
 
+/** The `kind` values of a mixed-media page, as filter choices. */
+export const GALLERY_KINDS = [
+  { id: 'all', label: 'All' },
+  { id: 'image', label: 'Images' },
+  { id: 'video', label: 'Videos' },
+];
+
 /** Server-filtered gallery windows. Failed next pages keep the last good page. */
 export function useGalleryPage(filters = {}, { enabled = true, media = false, revision = '', paused = false, preserveLoadedOnRefresh = false } = {}) {
   const [query, setQuery] = useState(filters.q || '');

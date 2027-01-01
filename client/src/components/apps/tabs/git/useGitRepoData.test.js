@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 
 vi.mock('../../../../services/apiGit.js', () => ({
   getGitInfo: vi.fn(),
@@ -291,5 +292,99 @@ describe('useGitRepoData request-generation guards', () => {
     await act(async () => {
       unmountInfo.resolve({ isRepo: true, branch: 'after-unmount' });
     });
+  });
+});
+
+describe('useGitRepoData failed and repository-switching reads', () => {
+  const INFO = { isRepo: true, branch: 'dev', baseBranch: 'main', devBranch: 'dev' };
+  const COMPARISON = { ahead: 2, stats: { insertions: 1, deletions: 0, files: 1 }, commits: [] };
+
+  it('keeps the last good info and comparison when a re-read fails, and clears the error on recovery', async () => {
+    getGitInfo.mockResolvedValue(INFO);
+    getBranchComparison.mockResolvedValue(COMPARISON);
+    const { result } = renderHook(() => useGitRepoData('/srv/example-app'));
+    await waitFor(() => expect(result.current.gitInfo).toEqual(INFO));
+
+    getGitInfo.mockRejectedValueOnce(new Error('git status timed out'));
+    getBranches.mockResolvedValueOnce({ branches: [{ name: 'feat/new' }] });
+    await act(async () => {
+      await result.current.loadGitInfo();
+    });
+
+    expect(result.current.gitInfo).toEqual(INFO);
+    expect(result.current.branchComparison).toEqual(COMPARISON);
+    expect(result.current.gitInfoError).toEqual(new Error('git status timed out'));
+    expect(result.current.branches).toEqual([{ name: 'feat/new' }]);
+    expect(result.current.sourceRefreshKey).toBe(1);
+    expect(result.current.loading).toBe(false);
+
+    const recovered = { ...INFO, branch: 'recovered' };
+    getGitInfo.mockResolvedValueOnce(recovered);
+    await act(async () => {
+      await result.current.loadGitInfo();
+    });
+    expect(result.current.gitInfo).toEqual(recovered);
+    expect(result.current.gitInfoError).toBeNull();
+  });
+
+  it('reports a failed first read with no info, then loads it on retry', async () => {
+    getGitInfo.mockRejectedValueOnce(new Error('boom'));
+    const { result } = renderHook(() => useGitRepoData('/srv/example-app'));
+    await waitFor(() => expect(result.current.gitInfoError).not.toBeNull());
+    expect(result.current.gitInfo).toBeNull();
+    expect(result.current.loading).toBe(false);
+
+    getGitInfo.mockResolvedValueOnce(INFO);
+    await act(async () => {
+      await result.current.loadGitInfo();
+    });
+    expect(result.current.gitInfo).toEqual(INFO);
+    expect(result.current.gitInfoError).toBeNull();
+  });
+
+  it('never commits the previous repository data on the render where repoPath changes, or when it is cleared', async () => {
+    const committed = [];
+    getGitInfo.mockResolvedValueOnce({ ...INFO, branch: 'repo-a' });
+    getBranches.mockResolvedValueOnce({ branches: [{ name: 'repo-a-branch' }] });
+    const { result, rerender } = renderHook(({ path }) => {
+      const repo = useGitRepoData(path);
+      useLayoutEffect(() => {
+        committed.push({ path, gitInfo: repo.gitInfo, branches: repo.branches });
+      });
+      return repo;
+    }, { initialProps: { path: '/srv/repo-a' } });
+    await waitFor(() => expect(result.current.gitInfo?.branch).toBe('repo-a'));
+
+    const repoB = deferred();
+    getGitInfo.mockReturnValueOnce(repoB.promise);
+    committed.length = 0;
+    rerender({ path: '/srv/repo-b' });
+    const bCommits = committed.filter((c) => c.path === '/srv/repo-b');
+    expect(bCommits.length).toBeGreaterThan(0);
+    for (const c of bCommits) {
+      expect(c.gitInfo).toBeNull();
+      expect(c.branches).toEqual([]);
+    }
+    expect(result.current.loading).toBe(true);
+
+    rerender({ path: '' });
+    expect(result.current.gitInfo).toBeNull();
+    expect(result.current.branches).toEqual([]);
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('drops a read that was in flight for the previous repository when it settles after the switch', async () => {
+    const staleInfo = deferred();
+    getGitInfo.mockReturnValueOnce(staleInfo.promise);
+    const { result, rerender } = renderHook(({ path }) => useGitRepoData(path), { initialProps: { path: '/srv/repo-a' } });
+
+    getGitInfo.mockResolvedValueOnce({ ...INFO, branch: 'repo-b' });
+    rerender({ path: '/srv/repo-b' });
+    await waitFor(() => expect(result.current.gitInfo?.branch).toBe('repo-b'));
+
+    await act(async () => {
+      staleInfo.resolve({ ...INFO, branch: 'repo-a' });
+    });
+    expect(result.current.gitInfo?.branch).toBe('repo-b');
   });
 });

@@ -5,11 +5,20 @@
  * and LEV 2045 tracker. Reads genome/longevity data from Digital Twin.
  */
 
-import { meatspaceEvents, invalidateMeatspace } from './meatspaceEvents.js';
+import { notifyMeatspaceProfileChange } from './meatspaceEvents.js';
 import { join } from 'node:path';
 import { atomicWrite, PATHS, ensureDir, readJSONFile, readJSONFileStrict } from '../../lib/fileUtils.js';
 import { queueConfigWrite } from './meatspaceWriteQueues.js';
 import { isPlainObject } from '../../lib/objects.js';
+import { parseTsMs } from '../../lib/lwwTimestamp.js';
+import {
+  DEFAULT_MEATSPACE_CONFIG,
+  UNTIMED_STAMP,
+  derivedProfileStamp,
+  isDefaultProfileField,
+  patchedProfileFields,
+  stampProfileFields
+} from '../../lib/meatspaceProfileFields.js';
 import { readLocalDailyLog } from './meatspaceDailyLog.js';
 import { getSnpIndex } from '../genome.js';
 import { mlGetProfileIfEnabled, mlPatchProfileIfEnabled } from '../mortalLoomStore.js';
@@ -39,22 +48,6 @@ const GOALS_FILE = join(PATHS.digitalTwin, 'goals.json');
 
 const SSA_BASELINE = 78.5;
 
-const DEFAULT_CONFIG = {
-  birthDate: null,
-  sex: null,
-  sexSource: null,
-  lifestyle: {
-    smokingStatus: 'never',
-    exerciseMinutesPerWeek: 150,
-    sleepHoursPerNight: 7.5,
-    dietQuality: 'good',
-    stressLevel: 'moderate',
-    bmi: null,
-    chronicConditions: []
-  },
-  updatedAt: null
-};
-
 const LEV_TARGET_YEAR = 2045;
 const LEV_START_YEAR = 2000;
 
@@ -65,14 +58,13 @@ async function ensureMeatspaceDir() {
 }
 
 async function loadConfig() {
-  return readJSONFile(CONFIG_FILE, structuredClone(DEFAULT_CONFIG), { strict: true });
+  return readJSONFile(CONFIG_FILE, structuredClone(DEFAULT_MEATSPACE_CONFIG), { strict: true });
 }
 
 async function saveConfig(config) {
   await ensureMeatspaceDir();
   await atomicWrite(CONFIG_FILE, config, { mode: 0o600, dirMode: 0o700 });
-  meatspaceEvents.emit('death-clock:changed', {});
-  invalidateMeatspace(['overview', 'alcohol', 'calendar']);
+  notifyMeatspaceProfileChange();
 }
 
 // === Sex Detection ===
@@ -207,9 +199,10 @@ export async function clearGenomeDerivedSex() {
   return queueConfigWrite(async () => {
     const config = await loadConfig();
     if (config.sexSource !== 'genome') return false;
+    const at = derivedProfileStamp(config, 'sex');
     delete config.sex;
     delete config.sexSource;
-    config.updatedAt = new Date().toISOString();
+    stampProfileFields(config, ['sex'], at);
     await saveConfig(config);
     return true;
   });
@@ -234,9 +227,10 @@ export async function getConfig() {
       await queueConfigWrite(async () => {
         const freshConfig = await loadConfig();
         if (freshConfig.sex) return freshConfig;
+        const at = derivedProfileStamp(freshConfig, 'sex');
         freshConfig.sex = detectedSex;
         freshConfig.sexSource = 'genome';
-        freshConfig.updatedAt = new Date().toISOString();
+        stampProfileFields(freshConfig, ['sex'], at);
         await saveConfig(freshConfig);
         console.log('🧬 Sex auto-detected from genome');
         return freshConfig;
@@ -255,7 +249,8 @@ export async function updateConfig(updates) {
     if (updates.lifestyle) {
       config.lifestyle = { ...config.lifestyle, ...updates.lifestyle };
     }
-    config.updatedAt = new Date().toISOString();
+    // Every value in a patch was set on purpose, so it is stamped even when unchanged.
+    stampProfileFields(config, patchedProfileFields(updates));
     await saveConfig(config);
     return config;
   });
@@ -265,21 +260,6 @@ export async function updateConfig(updates) {
   const mlLifestyle = pickMortalLoomLifestyle(updates.lifestyle);
   if (mlLifestyle) mlPatch.lifestyle = mlLifestyle;
   if (Object.keys(mlPatch).length) await mlPatchProfileIfEnabled(mlPatch);
-
-  return overlayMortalLoomProfile(config, await mlGetProfileIfEnabled());
-}
-
-export async function updateLifestyle(updates) {
-  const config = await queueConfigWrite(async () => {
-    const config = await loadConfig();
-    config.lifestyle = { ...config.lifestyle, ...updates };
-    config.updatedAt = new Date().toISOString();
-    await saveConfig(config);
-    return config;
-  });
-
-  const mlLifestyle = pickMortalLoomLifestyle(updates);
-  if (mlLifestyle) await mlPatchProfileIfEnabled({ lifestyle: mlLifestyle });
 
   return overlayMortalLoomProfile(config, await mlGetProfileIfEnabled());
 }
@@ -306,7 +286,7 @@ const presentString = value => typeof value === 'string' && value !== '';
 export async function fillConfigFromMortalLoomProfile(profile) {
   return queueConfigWrite(async () => {
     const stored = await readStoredConfig();
-    const config = stored ?? structuredClone(DEFAULT_CONFIG);
+    const config = stored ?? structuredClone(DEFAULT_MEATSPACE_CONFIG);
     const storedLifestyle = isPlainObject(stored?.lifestyle) ? stored.lifestyle : {};
     const filled = [];
     if (config.sex == null && presentString(profile.biologicalSex)) {
@@ -327,7 +307,8 @@ export async function fillConfigFromMortalLoomProfile(profile) {
       }
     }
     if (filled.length === 0) return { filled };
-    config.updatedAt = new Date().toISOString();
+    // A profile value equal to the shipped default changes nothing, so it does not become an answer.
+    stampProfileFields(config, filled.filter(key => !isDefaultProfileField(config, key)));
     await saveConfig(config);
     return { filled };
   });
@@ -344,7 +325,8 @@ async function migrateBirthDateFromGoals(config) {
     const goals = await readJSONFile(GOALS_FILE, null);
     if (!goals?.birthDate) return freshConfig;
     freshConfig.birthDate = goals.birthDate;
-    freshConfig.updatedAt = new Date().toISOString();
+    // The date is as old as the goals document it came from, not as this read.
+    stampProfileFields(freshConfig, ['birthDate'], parseTsMs(goals.updatedAt) === null ? UNTIMED_STAMP : goals.updatedAt);
     await saveConfig(freshConfig);
     console.log(`📅 Migrated birthDate from goals.json to meatspace config`);
     return freshConfig;
@@ -363,7 +345,7 @@ export async function getBirthDate() {
 // user "your birth date is unreadable, fix it" instead of "set your birth date". An ENOENT
 // (never-written) config is a trustworthy empty and stays `readable: true`.
 export async function getBirthDateStrict() {
-  const { ok, value: config } = await readJSONFileStrict(CONFIG_FILE, structuredClone(DEFAULT_CONFIG));
+  const { ok, value: config } = await readJSONFileStrict(CONFIG_FILE, structuredClone(DEFAULT_MEATSPACE_CONFIG));
   // `ok` only means the JSON parsed — a parseable-but-non-object root (`[]`, `"corrupt"`, a
   // bare number) is still a corrupt config, not a trustworthy "unset". Treat it as unreadable
   // so the CTA prompts "fix" rather than the friendly "set" (#2757, codex review).
@@ -379,7 +361,7 @@ export async function updateBirthDate(birthDate, { syncGoals = true } = {}) {
   await queueConfigWrite(async () => {
     const config = await loadConfig();
     config.birthDate = birthDate;
-    config.updatedAt = new Date().toISOString();
+    stampProfileFields(config, ['birthDate']);
     await saveConfig(config);
   });
 

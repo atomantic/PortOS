@@ -24,6 +24,7 @@ import {
 import { localLlmProgress as emitter } from '../localLlmProgress.js'
 import { scanTargetFromModelId } from '../../lib/modelScanTarget.js'
 import { scanInBackground } from '../../services/modelScan.js'
+import { previewOmlxDownload } from '../../services/omlxModelManager.js'
 import { previewSlotstreamDownload } from '../../services/slotstreamModelManager.js'
 import { previewMtplxPull } from '../../services/mtplxModelManager.js'
 import { previewSpecDecodeDownload } from '../../services/specDecodeModels.js'
@@ -169,6 +170,10 @@ router.post('/download-preflight', asyncHandler(async (req, res) => {
   }
   if (body.kind === 'slotstream') {
     res.json(await previewSlotstreamDownload({ model: body.model }))
+    return
+  }
+  if (body.kind === 'omlx') {
+    res.json(await previewOmlxDownload({ model: body.model }))
     return
   }
   res.json(await previewInstallModel(body.backend, body.modelId))

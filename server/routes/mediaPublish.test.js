@@ -6,26 +6,34 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 import { timelineCutHash } from '../lib/video/timelineRenders.js';
 
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('media-publish-') }));
-const state = vi.hoisted(() => ({ records: new Map(), history: [], timelines: [], emit: vi.fn() }));
+const state = vi.hoisted(() => ({ records: new Map(), history: [], currentHistory: null, timelines: [], platforms: {}, corruptSettings: false, emit: vi.fn() }));
 vi.mock('../lib/db.js', async original => {
   const query = async (sql, [id, json] = []) => {
     if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
-    if (sql.startsWith('INSERT INTO media_releases')) {
+    if (sql.startsWith('INSERT INTO media_releases') || sql.startsWith('UPDATE media_releases')) {
       state.records.set(id, JSON.parse(json));
       return { rows: [] };
     }
     if (sql.startsWith('SELECT data FROM media_releases')) return { rows: state.records.has(id) ? [{ data: state.records.get(id) }] : [] };
-    if (sql.startsWith('SELECT id, data')) return { rows: Array.from(state.records, ([key, data]) => ({ id: key, name: data.name, source: data.source })) };
+    if (sql.startsWith('SELECT id, data')) return { rows: Array.from(state.records, ([key, data]) => ({ id: key, name: data.name, source: data.source, archivedAt: data.archivedAt, unprepared: data.unprepared, posts: data.publishKit?.posts, skippedTargets: data.publishKit?.skippedTargets })) };
     throw new Error('Unexpected database operation');
   };
   return { ...await original(), query, withTransaction: fn => fn({ query }) };
 });
+vi.mock('../services/settings.js', async original => ({
+  ...await original(), getSettingsWithStatus: async () => ({
+    corrupt: state.corruptSettings, settings: { musicVideoPublishing: { platforms: state.platforms } },
+  }),
+}));
 vi.mock('../services/videoGen/history.js', async original => ({
   ...await original(), readHistorySnapshot: async () => state.history,
-  getHistoryItem: async id => state.history.find(item => item.id === id),
+  getHistoryItem: async id => (state.currentHistory ?? state.history).find(item => item.id === id),
 }));
 vi.mock('../services/videoTimeline/local.js', async original => ({
   ...await original(), listProjects: async () => state.timelines, getProject: async id => state.timelines.find(t => t.id === id),
+}));
+vi.mock('../services/writersRoom/workManifest.js', async original => ({
+  ...await original(), getWork: async () => ({ activeDraftVersionId: 'active', drafts: [{ id: 'active', contentHash: 'current', finishing: { frame: { aspect: '16:9', height: 720 } } }] }),
 }));
 vi.mock('../services/socketIo.js', async original => ({ ...await original(), emitToOperators: state.emit }));
 vi.mock('../services/tracks/index.js', async original => ({
@@ -50,7 +58,10 @@ const master = { id: 'original', timelineProjectId: 'cut', filename: 'full.mp4',
   timelineCutHash: timelineCutHash(cut), width: 1280, height: 720, numFrames: 2400, fps: 24 };
 beforeEach(async () => {
   state.records.clear();
+  state.platforms = {};
+  state.corruptSettings = false;
   state.history = [{ ...master }];
+  state.currentHistory = null;
   state.timelines = [{ ...cut }];
   state.emit.mockClear();
   await mkdir(PATHS.videos, { recursive: true });
@@ -86,6 +97,19 @@ describe('publishing a Film or Timeline render', () => {
     const saved = await request(app).patch(copy).send({ youtube: { title: 'Episode one' } });
     expect(saved.body.project.treatment.brief.aspectRatio).toBe(aspectRatio);
     expect((await request(app).get(`${releases}/mp-original`)).body.treatment.brief.aspectRatio).toBe(aspectRatio);
+  });
+
+  it('previews an existing square Film release as its exact master even without a vertical cut', async () => {
+    state.history = [{ ...master, width: 1080, height: 1080 }];
+    await request(app).patch(copy).send({ shorts: { title: 'Square film' } });
+    const record = state.records.get('mp-original');
+    record.publishKit.master = { filename: 'full.mp4', renderHistoryId: 'original' };
+    const detail = await request(app).get(`${releases}/mp-original`);
+    expect(detail.body.renderMedia).toEqual({ width: 1080, height: 1080, durationSec: 100 });
+    expect(buildPublishPayload('shorts', detail.body).video.name).toBe('full.mp4');
+    const preview = await request(app).post('/api/music-video/mp-original/publish/shorts/preview').send({});
+    expect(preview.status).toBe(200);
+    expect(JSON.stringify(preview.body)).toContain('Original master · 1080 × 1080 · no crop');
   });
 
   it('queues Paint the title from a film release using the actual artwork admission policy', async () => {
@@ -161,6 +185,217 @@ describe('publishing a Film or Timeline render', () => {
     expect((await request(app).get(`${releases}/mp-original`)).status).toBe(404);
   });
 
+  it('searches names before pagination and only exposes the matched render thumbnail', async () => {
+    state.history[0].thumbnail = 'old-render.jpg';
+    await request(app).patch(copy).send({ x: { hook: 'First draft' } });
+    state.timelines[0] = { ...cut, name: 'New cut' };
+    state.history.push({ ...master, id: 'later', filename: 'next.mp4', thumbnail: '../wrong.jpg', createdAt: '2026-01-02T00:00:00Z' });
+    await writeFile(join(PATHS.videos, 'next.mp4'), 'new cut');
+    const first = (await request(app).get(releases + '?limit=1&search=new')).body;
+    expect(first).toMatchObject({ total: 1, items: [{ id: 'mp-later', thumbnail: null }] });
+    const previous = async () => (await request(app).get(releases + '?limit=1&search=FULL')).body;
+    expect(await previous()).toMatchObject({ total: 1, items: [{ id: 'mp-original', thumbnail: 'old-render.jpg' }] });
+    state.history[0].filename = 'replacement.mp4';
+    expect(await previous()).toMatchObject({ total: 1, items: [{ id: 'mp-original', thumbnail: null, unavailable: true }] });
+  });
+
+  it.each([false, true])('withholds a stale history preview while retaining saved receipts (orphan: %s)', async orphan => {
+    state.history[0].thumbnail = 'old-render.jpg';
+    await request(app).patch(copy).send({ x: { hook: 'Draft' } });
+    state.records.get('mp-original').publishKit.posts = { youtube: { url: 'https://example.org/video' } };
+    if (orphan) state.timelines = [];
+    await writeFile(join(PATHS.videos, 'replacement.mp4'), 'replacement cut');
+    state.currentHistory = [{ ...master, filename: 'replacement.mp4', thumbnail: 'replacement.jpg' }];
+    expect((await request(app).get(releases)).body.items).toMatchObject([{
+      id: 'mp-original', source: { filename: 'full.mp4' }, unavailable: true,
+      thumbnail: null, renderMedia: null,
+      progress: { posted: [{ target: 'youtube', url: 'https://example.org/video' }] },
+    }]);
+    expect((await request(app).get(releases + '/mp-original')).status).toBe(404);
+  });
+
+  it('uses the latest preview only when the render identity still matches', async () => {
+    state.history[0].thumbnail = 'old-render.jpg';
+    state.history.push({ ...master, thumbnail: 'duplicate.jpg' });
+    state.currentHistory = [{ ...master, thumbnail: 'replacement.jpg' }];
+    expect((await request(app).get(releases)).body.items).toMatchObject([{ id: 'mp-original', thumbnail: 'replacement.jpg', unavailable: false }]);
+    state.currentHistory[0].timelineProjectId = 'other-cut';
+    expect((await request(app).get(releases)).body.items).toMatchObject([{ id: 'mp-original', thumbnail: null, unavailable: true }]);
+  });
+
+  it('summarizes current included destinations and keeps historical receipts when settings change', async () => {
+    state.platforms = { youtube: { enabled: true }, x: { enabled: true }, suno: { enabled: true } };
+    const list = async (query = '') => (await request(app).get(releases + query)).body.items;
+    expect((await list())[0].progress).toEqual({ status: 'not-started', included: ['youtube', 'x'], posted: [], done: 0 });
+    await request(app).patch(copy).send({ x: { hook: 'Draft' } });
+    expect((await list())[0].progress.status).toBe('in-progress');
+    const record = state.records.get('mp-original');
+    record.publishKit.posts = { youtube: { url: 'https://example.org/video' }, x: { reception: 'good' }, reddit: { postedAt: '2026-01-01' } };
+    expect((await list())[0].progress).toEqual({ status: 'in-progress', included: ['youtube', 'x'], done: 1,
+      posted: [{ target: 'youtube', url: 'https://example.org/video' }, { target: 'reddit', url: null }] });
+    record.publishKit.skippedTargets = ['x', 'suno'];
+    expect((await list())[0].progress).toMatchObject({ status: 'complete', included: ['youtube'], done: 1 });
+    state.platforms.youtube.enabled = false;
+    expect((await list())[0].progress).toMatchObject({ status: 'no-targets', included: [], done: 0, posted: [{ target: 'youtube' }, { target: 'reddit' }] });
+    state.corruptSettings = true;
+    expect((await list())[0].progress).toMatchObject({ status: 'unknown', included: null, done: null, posted: [{ target: 'youtube' }, { target: 'reddit' }] });
+  });
+
+  it('filters active, completed and archived releases before pagination and search; restores according to current settings', async () => {
+    state.platforms = { youtube: { enabled: true } };
+    state.timelines[0] = { ...cut, source: null };
+    await request(app).patch(copy).send({ youtube: { title: 'Draft' } });
+    state.records.get('mp-original').publishKit.posts = { youtube: { url: 'https://example.org/video' } };
+    state.history.push({ ...master, id: 'later', filename: 'next.mp4', createdAt: '2026-01-02T00:00:00Z' });
+    await writeFile(join(PATHS.videos, 'next.mp4'), 'new cut');
+    const list = async view => (await request(app).get(`${releases}?view=${view}&limit=1&search=full`)).body;
+    expect(await list('active')).toMatchObject({ total: 0, items: [] });
+    expect(await list('unprepared')).toMatchObject({ total: 1, items: [{ id: 'mp-later' }] });
+    expect(await list('completed')).toMatchObject({ total: 1, items: [{ id: 'mp-original', progress: { status: 'complete', posted: [{ target: 'youtube' }] } }] });
+    expect(await list('archived')).toMatchObject({ total: 0, items: [] });
+    await request(app).patch(`${releases}/mp-original/archive`).send({ archived: true });
+    expect(await list('completed')).toMatchObject({ total: 0, items: [] });
+    expect(await list('active')).toMatchObject({ total: 0, items: [] });
+    expect(await list('unprepared')).toMatchObject({ total: 1, items: [{ id: 'mp-later' }] });
+    expect(await list('archived')).toMatchObject({ total: 1, items: [{ id: 'mp-original', progress: { status: 'complete' } }] });
+    await request(app).patch(`${releases}/mp-original/archive`).send({ archived: false });
+    expect(await list('completed')).toMatchObject({ total: 1, items: [{ id: 'mp-original' }] });
+    state.platforms.x = { enabled: true };
+    expect(await list('completed')).toMatchObject({ total: 0, items: [] });
+    expect(await list('active')).toMatchObject({ total: 1, items: [{ id: 'mp-original' }] });
+    const prepared = structuredClone(state.records.get('mp-original'));
+    state.platforms.x.enabled = false;
+    expect(await list('completed')).toMatchObject({ total: 1, items: [{ id: 'mp-original' }] });
+    expect(state.records.get('mp-original')).toEqual(prepared);
+    state.platforms.x.enabled = true;
+    await request(app).patch(`${releases}/mp-original/archive`).send({ archived: true });
+    expect(await list('archived')).toMatchObject({ total: 1, items: [{ id: 'mp-original', progress: { status: 'in-progress' } }] });
+    await request(app).patch(`${releases}/mp-original/archive`).send({ archived: false });
+    state.platforms = {};
+    expect(await list('active')).toMatchObject({ total: 1 });
+    expect(await list('unprepared')).toMatchObject({ total: 1 });
+    expect(await list('completed')).toMatchObject({ total: 0 });
+    state.corruptSettings = true;
+    expect(await list('active')).toMatchObject({ total: 1 });
+    expect(await list('unprepared')).toMatchObject({ total: 1 });
+    expect(await list('completed')).toMatchObject({ total: 0 });
+    expect((await request(app).get(releases + '?view=invalid')).status).toBe(400);
+  });
+
+  it('archives and restores an unprepared exact render without starting a release or creating a kit', async () => {
+    state.platforms = { youtube: { enabled: true } };
+    const endpoint = `${releases}/mp-original/archive`;
+    const source = { timelineId: 'cut', filename: 'full.mp4' };
+    const list = async view => (await request(app).get(`${releases}?view=${view}`)).body.items;
+    expect(await list('unprepared')).toMatchObject([{ id: 'mp-original', started: false, progress: { status: 'not-started' } }]);
+    expect(await list('active')).toEqual([]);
+    expect((await request(app).patch(endpoint).send({ archived: true, source: { ...source, filename: 'wrong.mp4' } })).status).toBe(404);
+    expect(state.records.size).toBe(0);
+    expect((await request(app).patch(endpoint).send({ archived: true, source })).status).toBe(200);
+    expect(state.records.get('mp-original')).toMatchObject({ unprepared: true, source, archivedAt: expect.any(String) });
+    expect(state.records.get('mp-original')).not.toHaveProperty('publishKit');
+    expect(await list('unprepared')).toEqual([]);
+    expect(await list('active')).toEqual([]);
+    expect(await list('archived')).toMatchObject([{ id: 'mp-original', started: false, progress: { status: 'not-started', included: ['youtube'] } }]);
+    expect((await request(app).get(`${releases}/mp-original`)).body.publishKit.skippedTargets).toContain('suno');
+    expect((await request(app).patch(endpoint).send({ archived: false, source })).status).toBe(200);
+    expect(await list('archived')).toEqual([]);
+    expect(await list('unprepared')).toMatchObject([{ id: 'mp-original', started: false }]);
+    expect(state.records.get('mp-original')).not.toHaveProperty('publishKit');
+    await request(app).patch(copy).send({ x: { hook: 'First draft' } });
+    expect(state.records.get('mp-original')).not.toHaveProperty('unprepared');
+    expect(await list('unprepared')).toEqual([]);
+    expect(await list('active')).toMatchObject([{ id: 'mp-original', started: true }]);
+  });
+
+  it('restores only the deliberately retained earlier render when the timeline gets a new master', async () => {
+    state.timelines[0] = { ...cut, source: null };
+    const endpoint = `${releases}/mp-original/archive`;
+    const source = { timelineId: 'cut', filename: 'full.mp4' };
+    await request(app).patch(endpoint).send({ archived: true, source });
+    state.history.push(
+      { ...master, id: 'middle', filename: 'middle.mp4', createdAt: '2026-01-02T00:00:00Z' },
+      { ...master, id: 'latest', filename: 'latest.mp4', createdAt: '2026-01-03T00:00:00Z' },
+    );
+    await writeFile(join(PATHS.videos, 'middle.mp4'), 'middle');
+    await writeFile(join(PATHS.videos, 'latest.mp4'), 'latest');
+    const list = async view => (await request(app).get(`${releases}?view=${view}`)).body.items;
+    expect(await list('unprepared')).toMatchObject([{ id: 'mp-latest', older: false }]);
+    expect(await list('archived')).toMatchObject([{ id: 'mp-original', older: true, started: false, source }]);
+    await request(app).patch(endpoint).send({ archived: false, source });
+    expect(await list('unprepared')).toMatchObject([{ id: 'mp-latest', older: false }, { id: 'mp-original', older: true, started: false, source }]);
+    expect(await list('active')).toEqual([]);
+    expect(state.records.get('mp-original')).not.toHaveProperty('publishKit');
+  });
+
+  it('retains an unavailable unprepared marker with no false preview and rejects a replacement binding', async () => {
+    const endpoint = `${releases}/mp-original/archive`;
+    const source = { timelineId: 'cut', filename: 'full.mp4' };
+    await rm(join(PATHS.videos, 'full.mp4'));
+    expect((await request(app).patch(endpoint).send({ archived: true, source })).status).toBe(200);
+    state.history[0].filename = 'replacement.mp4';
+    await writeFile(join(PATHS.videos, 'replacement.mp4'), 'other cut');
+    expect((await request(app).get(releases + '?view=archived')).body.items).toMatchObject([{ id: 'mp-original', started: false, unavailable: true, thumbnail: null, source }]);
+    expect((await request(app).patch(endpoint).send({ archived: false, source: { ...source, filename: 'replacement.mp4' } })).status).toBe(404);
+    expect((await request(app).patch(endpoint).send({ archived: false, source })).status).toBe(200);
+    expect((await request(app).get(releases + '?view=unprepared')).body.items).toMatchObject([{ id: 'mp-original', started: false, unavailable: true, source }]);
+    expect(state.records.get('mp-original')).not.toHaveProperty('publishKit');
+  });
+
+  it('serializes a first publish edit and archive without losing either', async () => {
+    const source = { timelineId: 'cut', filename: 'full.mp4' };
+    const [archive, edit] = await Promise.all([
+      request(app).patch(`${releases}/mp-original/archive`).send({ archived: true, source }),
+      request(app).patch(copy).send({ x: { hook: 'Draft' } }),
+    ]);
+    expect(archive.status).toBe(200);
+    expect(edit.status).toBe(200);
+    expect(state.records.get('mp-original')).toMatchObject({ archivedAt: expect.any(String), publishKit: { copy: { x: { hook: 'Draft' } } } });
+    expect(state.records.get('mp-original')).not.toHaveProperty('unprepared');
+    expect((await request(app).get(releases + '?view=archived')).body.items).toMatchObject([{ id: 'mp-original', started: true }]);
+  });
+
+  it('archives and restores a workflow without changing its draft, receipt, media or timeline', async () => {
+    const endpoint = `${releases}/mp-original/archive`;
+    expect((await request(app).patch(endpoint).send({ archived: true })).status).toBe(404);
+    await request(app).patch(copy).send({ x: { hook: 'Draft' } });
+    state.records.get('mp-original').publishKit.posts = { youtube: { url: 'https://example.org/video' } };
+    const before = structuredClone(state.records.get('mp-original'));
+    expect((await request(app).patch(endpoint).send({ archived: 'true' })).status).toBe(400);
+    expect((await request(app).patch(endpoint).send({ archived: true })).body.archivedAt).toBeTruthy();
+    expect((await request(app).get(releases)).body.items).toEqual([]);
+    const archived = (await request(app).get(releases + '?archived=true')).body.items;
+    expect(archived).toMatchObject([{ id: 'mp-original', progress: { posted: [{ target: 'youtube', url: 'https://example.org/video' }] } }]);
+    expect(state.records.get('mp-original')).toMatchObject(before);
+    expect((await request(app).get(`${releases}/mp-original`)).status).toBe(200);
+    await request(app).patch(copy).send({ x: { hook: 'Updated draft' } });
+    expect(state.records.get('mp-original').archivedAt).toBeTruthy();
+    // Reused history id must never rebind to the replacement file or hide the saved workflow.
+    state.history = [{ ...master, filename: 'replacement.mp4' }];
+    expect((await request(app).get(releases + '?archived=true')).body.items).toMatchObject([{ id: 'mp-original', unavailable: true, source: before.source,
+      progress: { posted: [{ target: 'youtube', url: 'https://example.org/video' }] } }]);
+    expect((await request(app).get(`${releases}/mp-original`)).status).toBe(404);
+    expect((await request(app).patch(endpoint).send({ archived: false })).body.archivedAt).toBeNull();
+    expect((await request(app).get(releases)).body.items).toMatchObject([{ id: 'mp-original', unavailable: true, source: before.source,
+      progress: { posted: [{ target: 'youtube', url: 'https://example.org/video' }] } }]);
+    await request(app).patch(endpoint).send({ archived: true });
+    state.history = [];
+    expect((await request(app).get(releases + '?archived=true')).body.items).toMatchObject([{ id: 'mp-original', unavailable: true }]);
+    expect((await request(app).patch(endpoint).send({ archived: false })).body.archivedAt).toBeNull();
+    expect((await request(app).get(releases)).body.items).toMatchObject([{ id: 'mp-original', unavailable: true, progress: { posted: [{ target: 'youtube' }] } }]);
+    expect(state.timelines).toEqual([cut]);
+  });
+
+  it('lists the current Film once and labels a saved master on another timeline as earlier', async () => {
+    const film = (id, contentHash) => ({ ...cut, id, source: { ...cut.source, contentHash } });
+    state.timelines = [film('other', 'old'), film('cut', 'current')];
+    state.history.push({ ...master, id: 'earlier', timelineProjectId: 'other' });
+    const list = async () => (await request(app).get(releases)).body.items;
+    expect((await list()).map(row => row.id)).toEqual(['mp-original']);
+    state.records.set('mp-earlier', { name: 'Release', source: { timelineId: 'other', filename: master.filename } });
+    expect(await list()).toContainEqual(expect.objectContaining({ id: 'mp-earlier', older: true, started: true }));
+  });
+
   it('keeps a saved release listed, readable and editable after its timeline is deleted', async () => {
     await request(app).patch(copy).send({ x: { hook: 'Posted draft' } });
     state.records.get('mp-original').publishKit.links = { youtube: 'https://example.com/watch' };
@@ -186,7 +421,7 @@ describe('publishing a Film or Timeline render', () => {
     state.timelines = [];
     state.history = [{ ...master, ...patch }];
     await writeFile(join(PATHS.videos, 'other.mp4'), 'other cut');
-    expect((await request(app).get(releases)).body.items).toEqual([]);
+    expect((await request(app).get(releases)).body.items).toMatchObject([{ id: 'mp-original', unavailable: true, source: stored.source }]);
     expect((await request(app).get(`${releases}/mp-original`)).status).toBe(404);
     expect((await request(app).patch(copy).send({ x: { hook: 'Overwritten' } })).status).toBe(404);
     expect(state.records.get('mp-original')).toEqual(stored);

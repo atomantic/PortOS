@@ -13,7 +13,7 @@ vi.mock('../mortalLoomStore.js', () => ({
   mlArrayIfEnabled: vi.fn(async () => null),
 }));
 import { atomicWrite } from '../../lib/fileUtils.js';
-import { updateLifestyle } from './meatspace.js';
+import { updateConfig } from './meatspace.js';
 import { addActivity } from './meatspaceCalendar.js';
 import { addBloodTest, addBloodPressureReading, addWorkout } from './meatspaceHealth.js';
 import { writeDayFile } from '../appleHealthIngest.js';
@@ -30,7 +30,7 @@ afterEach(() => meatspaceEvents.off('changed', changed));
 // These are distinct persistence boundaries; an early emit at any one would
 // make the event-driven overview read the old value with no later correction.
 it.each([
-  ['lifestyle', () => updateLifestyle({ sleepHoursPerNight: 8 }), ['overview', 'alcohol', 'calendar']],
+  ['lifestyle', () => updateConfig({ lifestyle: { sleepHoursPerNight: 8 } }), ['overview', 'alcohol', 'calendar']],
   ['calendar', () => addActivity({ name: 'Example Activity', cadence: 'week', frequency: 1 }), ['calendar']],
   ['local health CRUD', () => addBloodTest({ date: '2026-01-01' }), ['blood']],
   ['workout log', () => addWorkout({ date: '2026-01-01', type: 'Example' }), ['workouts']],

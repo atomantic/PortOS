@@ -159,6 +159,18 @@ describe('snapshot restore rehearsal', () => {
     expect(mocks.replayDb).not.toHaveBeenCalled();
   });
 
+  it('refuses a complete dump whose rows changed after the backup, before replay', async () => {
+    // The manifest still records the original dump, so only the dump checksum can catch the altered row.
+    await writeFile(join(snapshot, 'portos-db.sql'), sql.replace(text, 'altered record value'));
+    const report = await start().completion;
+    expect(report).toMatchObject({
+      status: 'failed', cleanupStatus: 'cleaned',
+      errors: [expect.objectContaining({ code: 'dump_checksum_mismatch' })],
+      checks: { dbReplay: 'skipped', schemaSmoke: 'skipped' },
+    });
+    expect(mocks.replayDb).not.toHaveBeenCalled();
+  });
+
   it('refuses dump transaction control before replay', async () => {
     const changed = sql.replace('-- PostgreSQL database dump\n', '-- PostgreSQL database dump\nCOMMIT;\n');
     await writeFile(join(snapshot, 'portos-db.sql'), changed);
@@ -203,6 +215,50 @@ describe('snapshot restore rehearsal', () => {
     await expect(rehearsal.completion).resolves.toMatchObject({ status: 'canceled', cleanupStatus: 'cleaned' });
     expect(cancelRestoreRehearsal(id, runId)).toBe(false);
     await expect(start().completion).resolves.toMatchObject({ status: 'passed' });
+  });
+
+  it('keeps the file checks in the report when the PostgreSQL image download fails', async () => {
+    mocks.prepareDb.mockResolvedValueOnce({ error: 'docker_image_download_failed' });
+    await expect(start().completion).resolves.toMatchObject({
+      status: 'failed', cleanupStatus: 'cleaned',
+      errors: [expect.objectContaining({ code: 'docker_image_download_failed' })],
+      checks: { manifest: 'passed', assetSample: 'passed', rsyncDryRun: 'passed', dbReplay: 'failed', schemaSmoke: 'skipped' },
+    });
+    expect(mocks.replayDb).not.toHaveBeenCalled();
+  });
+
+  it('reports a cancel during the image download as canceled, not as a failed download', async () => {
+    const entered = Promise.withResolvers();
+    mocks.prepareDb.mockImplementationOnce(async (_, { signal, onPull }) => {
+      onPull();
+      entered.resolve();
+      await waitForAbort(signal);
+      signal.throwIfAborted();
+    });
+    const progress = vi.fn();
+    const rehearsal = start(dest, progress);
+    await entered.promise;
+    const [{ runId }] = progress.mock.calls.at(-1);
+    expect(cancelRestoreRehearsal(id, runId)).toBe(true);
+    await expect(rehearsal.completion).resolves.toMatchObject({
+      status: 'canceled', cleanupStatus: 'cleaned', errors: [],
+      checks: { manifest: 'passed', assetSample: 'passed', rsyncDryRun: 'passed' },
+    });
+    expect(mocks.replayDb).not.toHaveBeenCalled();
+  });
+
+  it('shows the image download stage only when a pull runs', async () => {
+    const progress = vi.fn();
+    await start(dest, progress).completion;
+    expect(progress.mock.calls.map(([frame]) => frame.stage)).not.toContain('databaseImage');
+
+    mocks.prepareDb.mockImplementationOnce(async (_, { onPull }) => {
+      onPull();
+      return { cli: {}, owner: 'example' };
+    });
+    const pulled = vi.fn();
+    await expect(start(dest, pulled).completion).resolves.toMatchObject({ status: 'passed' });
+    expect(pulled.mock.calls.map(([frame]) => frame.stage)).toContain('databaseImage');
   });
 
   it('reports missing scratch CREATEDB without consulting the live database', async () => {

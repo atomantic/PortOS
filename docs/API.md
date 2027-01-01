@@ -89,6 +89,12 @@ unless `view=summary` is sent. `GET /api/creative-director` also accepts
 to filter out `complete`/`archived` projects in storage before ordering and
 pagination.
 
+`GET /api/tabletop` returns projected summary cards (`id`, `name`, `format`,
+`pitch`, `createdAt`, `updatedAt`, and `completion` counts), omitting
+`components`, `rulebook`, `rules`, and `writerHistory`. Fetch a game by ID
+(`GET /api/tabletop/:id`) when you need its components, rulebook, rules spec,
+or writer history.
+
 `GET /api/image-gen/gallery` and `GET /api/brain/memories` have no card row, so
 they are always paged: without `limit` they return the first 50.
 
@@ -107,10 +113,11 @@ The API Explorer supplies the live filter and action schemas.
 ## Opt-in list pagination
 
 Pass `limit` or `offset` to `GET /api/tribe/people`, `GET /api/decks`,
-`GET /api/rounds` or `GET /api/fableloom` for `{ items, total, limit, offset }`.
-Paging uses a default limit of 50 and caps it at 500. Filters apply before
-paging, and `total` counts all matching records. Without paging parameters, decks
-and looms return arrays, and Tribe and rounds return `{ people }` and `{ rounds }`.
+`GET /api/tabletop`, `GET /api/rounds` or `GET /api/fableloom` for
+`{ items, total, limit, offset }`. Paging uses a default limit of 50 and caps
+it at 500. Filters apply before paging, and `total` counts all matching records.
+Without paging parameters, decks, tabletop games and looms return arrays, and
+Tribe and rounds return `{ people }` and `{ rounds }`.
 
 ## Light list views for pickers
 
