@@ -2,6 +2,9 @@
 
 import { memo, useEffect, useRef, useState } from 'react';
 import { createStreamAnalyser } from '../../../lib/audioRecorder';
+import VoiceDirection, { performanceRequest } from './VoiceDirection';
+import ZonosSetup from './ZonosSetup';
+import { isDirectedEngine } from '../../../../../server/lib/voice/performance.js';
 import { TTS_ENGINE_REGISTRY } from '../../../../../server/lib/voice/engines.js';
 import { Link } from '../../../lib/router';
 import { formatTimecode } from '../../../lib/formatters';
@@ -38,39 +41,42 @@ function PresetPicker({ engine, catalog, voice, patch }) {
 }
 
 function Generator({ take, status, showSetup }) {
-  const { draft: { engine, choice, text, instructions, seed }, patch } = take;
+  const { draft: { engine, choice, text }, patch } = take;
+  const directed = isDirectedEngine(engine);
+  const size = engine === 'zonos-small' ? 'small' : engine === 'zonos-mini' ? 'mini' : '';
+  const miniReady = size === 'mini' && status?.zonos?.mini;
   const auk = engine === 'auk';
   const catalog = useSocketResource(async ({ signal }) => {
     const result = await listVoices(engine, { signal, silent: true });
     if (result.engine !== engine || !Array.isArray(result.voices)) throw new Error('Voice list unavailable.');
     return result.voices;
-  }, { enabled: !auk, resourceKey: engine, events: NO_EVENTS });
+  }, { enabled: !directed && (!size || miniReady), resourceKey: engine, events: NO_EVENTS });
   const voices = catalog.data || [];
   const voice = choice ? voices.find(item => voiceKey(item) === choice) : voices.find(item => item.downloaded !== false) || voices[0];
-  const ready = auk ? status?.ready && !status.busy && status.state !== 'running' && instructions.trim() && !isTextOverLimit(instructions, 2000)
-    : voice && voice.downloaded !== false && !catalog.error;
-  const canGenerate = Boolean(ready && text.trim() && !isTextOverLimit(text, 1000) && !take.busy);
+  const render = directed ? performanceRequest(take.draft) : voice?.downloaded !== false && voice && { engine, voice: voiceKey(voice), text };
+  const ready = size ? status?.zonos?.[size] && !status.zonos.busy
+    : !auk || (status?.ready && !status.busy && status.state !== 'running');
+  const canGenerate = Boolean(render && ready && text.trim() && !isTextOverLimit(text, 1000) && !take.busy);
   const submit = event => {
     event.preventDefault();
-    if (canGenerate) take.importTake(null, auk ? { engine, instructions, seed: Number(seed), text } : { engine, voice: voiceKey(voice), text });
+    if (canGenerate) take.importTake(null, render);
   };
   return <form onSubmit={submit} className="text-sm">
     <fieldset disabled={Boolean(take.busy)} className="min-w-0 space-y-3">
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2">
         <div className="min-w-0">
           <label htmlFor="sample-engine">Speech engine</label>
-          <select id="sample-engine" className="vs-field" value={engine} onChange={e => { patch({ engine: e.target.value, choice: '' }); take.clearError(); }}>
+          <select id="sample-engine" className="vs-field" value={engine} onChange={e => { patch({ engine: e.target.value, choice: '', rightsConfirmed: false }); take.clearError(); }}>
             {Object.entries(TTS_ENGINE_REGISTRY).map(([id, entry]) => <option key={id} value={id}>{entry.label}</option>)}
+            <option value="qwen-design">Qwen3 · Voice design</option>
+            <option value="zonos-small">Zonos 3 Small · Directed voice</option>
           </select>
         </div>
-        {auk ? <div><label htmlFor="sample-seed">Variation seed</label>
-          <input id="sample-seed" className="vs-field" type="number" min="0" max="2147483647" required value={seed} onChange={e => patch({ seed: e.target.value })} /></div>
-          : <PresetPicker {...{ engine, voice, patch, catalog }} />}
+        {!directed && (!size || miniReady) && <PresetPicker {...{ engine, catalog, voice, patch }} />}
       </div>
+      {size && <ZonosSetup key={size} size={size} status={status?.zonos} />}
+      {directed && <VoiceDirection draft={take.draft} patch={patch} />}
       {auk && <div>
-        <label htmlFor="sample-direction">Voice direction</label>
-        <LimitedTextarea id="sample-direction" className="vs-field" rows={2} limit={2000} value={instructions}
-          placeholder="Low and warm, a little grain in the vowels…" onChange={e => patch({ instructions: e.target.value })} />
         {!status?.ready && <button type="button" className="text-port-accent underline" onClick={showSetup}>Check AuK setup</button>}
         {status?.busy && <p role="status">AuK is busy. Wait for the current render.</p>}
       </div>}
@@ -175,7 +181,7 @@ export default function VoiceSource({ take, status, showSetup, reference, recipe
           </>}
         </div>
         {mic.error && <p role="alert" className="text-port-error">{mic.error}</p>}
-        {!blocked && <p className="text-xs text-port-text-muted">WAV, MP3 or browser audio · AuK, Piper or Qwen3</p>}
+        {!blocked && <p className="text-xs text-port-text-muted">WAV, MP3 or browser audio · AuK, Piper, Qwen3 or Zonos</p>}
       </div>)}
     {!reference && generating && <Generator {...{ take, status, showSetup }} />}
     {!reference && !generating && !take.busy && <p className="text-center text-xs text-port-text-muted">

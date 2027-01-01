@@ -67,7 +67,7 @@ export function useVideoGenUrlPrefill({
     setAudioFile(null);
     fetch(trackAudioUrl(incomingAudioFilename))
       .then((response) => {
-        if (!response.ok) throw new Error('The selected music render could not be loaded.');
+        if (!response.ok) throw new Error('The selected audio take could not be loaded.');
         return response.blob();
       })
       .then((blob) => {
@@ -81,9 +81,12 @@ export function useVideoGenUrlPrefill({
         }, { replace: true });
       })
       .catch((error) => {
-        if (!cancelled) toast.error(error.message || 'Failed to load the music render');
+        if (!cancelled) toast.error(error.message || 'Failed to load the audio take');
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      audioHandoffRef.current = null;
+    };
   }, [incomingAudioFilename, setSearchParams]);
 
   // Re-sync when ImageGen pipes a new image via ?sourceImageFile=...

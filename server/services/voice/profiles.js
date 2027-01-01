@@ -26,7 +26,7 @@ import { trimTo } from '../../lib/textUtils.js';
 import { storedSampleSchema } from '../../lib/voice/sampleValidation.js';
 import { toPgJson } from '../../lib/pgJson.js';
 
-const VOICE_PROFILE_ENGINES = new Set(['kokoro', 'piper', 'qwen3-tts', 'auk']);
+const VOICE_PROFILE_ENGINES = new Set(['kokoro', 'piper', 'qwen3-tts', 'auk', 'zonos-mini']);
 const VOICE_PROFILE_KINDS = new Set(['preset', 'designed', 'cloned', 'fine-tuned']);
 const VOICE_PROFILE_ROUTES = new Set(['studio', 'interactive']);
 
@@ -374,6 +374,11 @@ export async function listStudioProfiles({ limit = 30, cursor } = {}) {
   const [page, count] = await Promise.all([
     query(`SELECT id, data->>'label' AS label, data->>'voiceId' AS "voiceId", data->>'engine' AS engine,
       (data->>'library' = 'true') AS library,
+      (data#>>'{sourceAssets,0,sha256}' IS NOT NULL AND CASE WHEN data->>'kind' = 'sample'
+        THEN data->>'library' = 'true' AND (data#>>'{sample,frames}')::int >= 48000
+        ELSE approval_status = 'approved' AND data#>>'{routes,studio,enabled}' = 'true'
+          AND (data#>>'{sourceAssets,0,performerConsentConfirmed}' = 'true'
+            OR data#>>'{sourceAssets,0,licensePosture}' = 'generated-original-voice') END) AS "canReference",
       to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt"
       FROM voice_profiles WHERE ${filter}
       ${before ? 'AND (updated_at, id) < ($2::timestamptz, $3)' : ''}

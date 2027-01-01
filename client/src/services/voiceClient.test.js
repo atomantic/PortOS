@@ -36,6 +36,25 @@ describe('voice playback cancellation', () => {
     vi.unstubAllGlobals();
   });
 
+  it('plays the short trailing packet after the first and drops remaining audio on interruption', async () => {
+    const first = Promise.withResolvers();
+    audio.decodeImpl = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue({ id: 2 });
+    const turn = startServerTurn();
+    emitTtsAudio('One streamed sentence.', turn);
+    emitTtsAudio('', turn);
+    await Promise.resolve();
+    expect(audio.sources).toHaveLength(0);
+    first.resolve({ id: 1 });
+    await vi.waitFor(() => expect(audio.sources[0]?.buffer.id).toBe(1));
+    audio.sources[0].onended();
+    await vi.waitFor(() => expect(audio.sources[1]?.buffer.id).toBe(2));
+    voiceClient.interrupt();
+    expect(audio.sources[1].stop).toHaveBeenCalledOnce();
+    emitTtsAudio('', turn);
+    await Promise.resolve();
+    expect(audio.sources).toHaveLength(2);
+  });
+
   it('stops active and queued audio when a provider timeout is signaled', async () => {
     const turnId = startServerTurn();
     emitTtsAudio('first sentence', turnId);

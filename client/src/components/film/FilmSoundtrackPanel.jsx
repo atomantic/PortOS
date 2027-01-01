@@ -166,7 +166,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
         </div>
       )}
       {track && (
-        <FilmTakes target={target} track={track} disabled={locked || soundtrack.busy} auditioning={sources.auditioning} brokenFiles={sources.brokenFiles}
+        <FilmTakes shot={cue?.shot} target={target} track={track} disabled={locked || soundtrack.busy} auditioning={sources.auditioning} brokenFiles={sources.brokenFiles}
           onAudition={sources.onAudition} onStopAudition={sources.onStopAudition}
           onUse={(take) => { sources.onStopAudition?.(); soundtrack.applyTake(target, take); }} onRemove={(take) => soundtrack.dropTake(key, take.filename)} />
       )}
@@ -184,6 +184,7 @@ const CUE_ROLES = [{ role: 'score', label: 'Score' }, { role: 'effects', label: 
 // Score, effects and voice cues placed at a shot: they follow it when the script is retimed.
 function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finishing, sources, following }) {
   const [chosenRole, setRole] = useState('score');
+  const [direct, setDirect] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const swapRef = useSwapFocus(choosing);
   const placed = resolveSoundtrackCues({ scenes: shots }, soundtrack.tracks.filter((track) => track.id))
@@ -258,10 +259,12 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finish
           <option value="">{library ? 'Cue from audio library…' : 'Audio library…'}</option>
           {library?.map((item) => <option key={item.filename} value={item.filename}>{libraryAudioName(item)}</option>)}
         </select>
-        {!choosing && <button ref={swapRef} type="button" className="port-studio-btn" disabled={!addable} onClick={() => setChoosing(true)}>New cue from another source</button>}
+        {!choosing && <button ref={swapRef} type="button" className="port-studio-btn" disabled={!addable} onClick={() => { setDirect(false); setChoosing(true); }}>New cue from another source</button>}
+        {!choosing && <button type="button" className="port-studio-btn" disabled={!addable}
+          onClick={() => { setRole('voiceover'); setDirect(true); setChoosing(true); }}>Direct voice</button>}
       </div>
       {choosing && addable && (
-        <FilmAudioSources ref={swapRef} key={`${role}:${anchor.anchorShotId ?? ''}`} {...sources} shot={anchorShot ?? null} soundtrack={soundtrack} library={library} loadLibrary={loadLibrary} onClose={() => setChoosing(false)}
+        <FilmAudioSources direct={direct && role === 'voiceover'} ref={swapRef} key={`${role}:${anchor.anchorShotId ?? ''}`} {...sources} shot={anchorShot ?? null} soundtrack={soundtrack} library={library} loadLibrary={loadLibrary} onClose={() => setChoosing(false)}
           target={{ role, cue: anchor, label: `new ${CUE_ROLES.find((item) => item.role === role).label.toLowerCase()} cue ${where}`, startSec: anchorShot?.startSec ?? 0 }} />
       )}
       {!soundtrack.canAddCue && <p className="text-[11px] text-port-text-subtle">{soundtrack.limitReason || (voiceOnly ? 'The master carries score and effects. A voiceover cue can play over it.' : 'Use separate stems to add cues alongside the score.')}</p>}
@@ -363,7 +366,7 @@ export default function FilmSoundtrackPanel({ soundtrack, follow, missing, shots
       <p role="status" className="text-[11px] text-port-text-muted">
         {soundtrack.uploading ? 'Importing audio…' : soundtrack.error ? `Not saved: ${soundtrack.error}` : soundtrack.busy ? 'Saving soundtrack…' : 'Tracks save with this draft version and play on the picture clock.'}
         {soundtrack.error && (
-          <button type="button" onClick={soundtrack.retry} className="ml-2 min-h-[44px] px-3 rounded border border-port-border text-white hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
+          <button type="button" onClick={soundtrack.retry} className="ml-2 min-h-[44px] px-3 rounded border border-port-border text-port-text hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
             Retry
           </button>
         )}

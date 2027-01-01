@@ -26,6 +26,10 @@ const resolveEngine = (engine) => {
 };
 
 const backend = (engine) => {
+  if (engine === 'zonos-mini') return {
+    list: async () => (await import('./zonosRuntime.js')).listMiniVoices(),
+    synth: async (text, options) => (await import('./zonosRuntime.js')).renderZonos('mini', { ...options, text }),
+  };
   if (engine === 'auk') return {
     synth: async (...args) => (await import('./aukRuntime.js')).synthesizeAuk(...args),
     list: async () => [],
@@ -135,7 +139,8 @@ export const synthesize = async (text, opts = {}) => {
     }
   }
 
-  const result = engine === 'qwen3-tts' || engine === 'auk'
+  if (engine === 'zonos-mini') synthOpts.voice = voice || cfg.tts.zonosMini?.voice;
+  const result = engine !== 'piper'
     ? await synth(text, synthOpts, opts.signal)
     : await synth(text, ttsCfg, opts.signal);
 

@@ -178,7 +178,7 @@ export default function VoiceWaveform({ editor, player, profile }) {
     {take.generator && <details className="text-xs text-port-text-muted">
       <summary className="cursor-pointer">Generated with {take.generator.engine} · Show script</summary>
       <p className="my-1 whitespace-pre-wrap break-words">{take.generator.text}</p>
-      <p className="whitespace-pre-wrap break-words">{take.generator.instructions || take.generator.voice}</p>
+      <p className="whitespace-pre-wrap break-words">{[take.generator.instructions || take.generator.voice, take.generator.direction].filter(Boolean).join('\n')}</p>
     </details>}
   </div>;
 }
