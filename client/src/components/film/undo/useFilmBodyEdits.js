@@ -29,7 +29,7 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
     }
   }, [body, savedBody, saving, switchingDraft, saveQuietly]);
 
-  const holdBlocking = useHeldBlocking({ draft, draftId: activeDraftVersionId, previz });
+  const holdBlocking = useHeldBlocking({ draft, previz });
   const applySettings = (settings, redo) => {
     const direction = redo ? 'redo' : 'undo';
     if (settings.finishing) finishing.restoreFields(settings.finishing, direction);
