@@ -9,7 +9,8 @@
  *
  * Storage: `file-primary` — syncs through iCloud with the MortalLoom app, never
  * through PortOS federation. The file must stay a file to preserve that sync
- * boundary, which PortOS does not own.
+ * boundary, which PortOS does not own. Goal changes that peer sync accepted are
+ * written into it field by field, like an edit made here (`mlApplyPeerGoalChanges`).
  *
  * iCloud materialization + 10s watcher live in `mortalLoom/icloudWatcher.js`,
  * domain record helpers in `mortalLoom/recordHelpers.js`, and Settings status +
@@ -40,7 +41,7 @@ import {
   verifiedMortalLoomCommitReceipt,
   verifyMortalLoomStore,
 } from './mortalLoomSchema.js';
-import { applyMortalLoomGoalChanges, hasMortalLoomGoalChanges } from './mortalLoomGoals.js';
+import { applyMortalLoomGoalChanges, hasMortalLoomGoalChanges, hasPeerGoalChanges, mergePeerGoalChanges } from './mortalLoomGoals.js';
 import { narrowAppEntries } from './identity/goalAppEntries.js';
 import {
   normalizePath,
@@ -164,7 +165,7 @@ export function updateStore(mutator) {
     for (const key of ARRAY_KEYS) {
       if (base[key] == null) base[key] = [];
     }
-    const result = await mutator(base);
+    const result = await mutator(base, before);
     // Native optional sections not touched by this edit stay absent/null.
     for (const key of ARRAY_KEYS) {
       if (before[key] == null && Array.isArray(base[key]) && base[key].length === 0) {
@@ -190,6 +191,21 @@ export async function mlApplyGoalChanges(before, after) {
   return updateStore(base => {
     applyMortalLoomGoalChanges(base.goals, before, after);
     return base.goals;
+  });
+}
+
+/**
+ * Take over what a peer changed: `before` and `after` are this machine's own goals.json list around
+ * the merge, never the app's view, or an app edit would count as a peer change and be undone.
+ * Resolves the goals the store held before and after, or `null` when there was nothing to take.
+ */
+export async function mlApplyPeerGoalChanges(before, after) {
+  if (!hasPeerGoalChanges(before, after)) return null;
+  return updateStore((base, stored) => {
+    // Without a list in the store, PortOS shows goals.json. A list with one goal would hide the rest.
+    if (!Array.isArray(stored.goals)) return null;
+    base.goals = mergePeerGoalChanges(base.goals, before, after);
+    return { previous: stored.goals, current: base.goals };
   });
 }
 

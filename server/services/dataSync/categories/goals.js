@@ -10,7 +10,8 @@ import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
 import { mergeTombstones } from '../../../lib/tombstones.js';
 import { GOAL_TOMBSTONES_KEY, reconcileGoalTombstones } from '../../identity/goalTombstones.js';
 import { mergeGoal } from '../../identity/goalEntries.js';
-import { editGoals } from '../../identity/store.js';
+import { adoptGoalIds } from '../../identity/goalIds.js';
+import { mergePeerGoals } from '../../identity/store.js';
 import { mergeArraysByKey } from '../mergeByKey.js';
 
 export const GOALS_FILE = join(PATHS.digitalTwin, 'goals.json');
@@ -49,16 +50,17 @@ function goalsDocumentClockMs(doc) {
 // identity/goalTombstones.js for the restoration rule and resurrection horizon.
 export async function applyGoalsRemote(remoteData) {
   let removedIds = [];
-  const result = await editGoals(local => {
+  const result = await mergePeerGoals(local => {
     const localGoals = local.goals || [];
+    const remote = adoptGoalIds(local, remoteData);
     const { merged: tombstones } = mergeTombstones(
       local[GOAL_TOMBSTONES_KEY],
-      remoteData[GOAL_TOMBSTONES_KEY],
+      remote.tombstones,
       { keyField: 'id' },
     );
     // A tombstoned remote copy is filtered BEFORE the union so it neither counts
     // as a change nor as proof the remote document is fresher.
-    const remoteGoals = reconcileGoalTombstones(remoteData.goals || [], tombstones).goals;
+    const remoteGoals = reconcileGoalTombstones(remote.goals, tombstones).goals;
     const { merged: unionGoals } = mergeArraysByKey(localGoals, remoteGoals, 'id', 'updatedAt', mergeGoal);
     const { goals: mergedGoals, tombstones: liveTombstones } = reconcileGoalTombstones(unionGoals, tombstones);
     const goalsChanged = canonicalStringify(mergedGoals) !== canonicalStringify(localGoals);
@@ -94,11 +96,11 @@ export async function applyGoalsRemote(remoteData) {
       // A legacy document stays free of the field until something is tombstoned.
       if (liveTombstones.length > 0) local[GOAL_TOMBSTONES_KEY] = liveTombstones;
       else delete local[GOAL_TOMBSTONES_KEY];
-      console.log(`🔄 Goals sync: merged ${mergedGoals.length} goals`);
       return { applied: true, count: mergedGoals.length };
     }
     return { applied: false, count: 0 };
-  }, { localOnly: true });
+  });
+  if (result.applied) console.log(`🔄 Goals sync: merged ${result.count} goals`);
   if (removedIds.length > 0) {
     const { forgetGoalCopies } = await import('../../goalCopies.js');
     await forgetGoalCopies(removedIds);
