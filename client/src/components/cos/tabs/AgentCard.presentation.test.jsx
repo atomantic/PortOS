@@ -631,3 +631,14 @@ it.each([
   render(<MemoryRouter><AgentCard agent={short} completed={Boolean(result)} /></MemoryRouter>);
   expect(screen.getByText('task-short')).toBeInTheDocument();
 });
+
+describe('AgentCard Blender check', () => {
+  it('says when this run could not start Blender, and nothing when it could', () => {
+    const summary = 'Blender 5.2.3 works on this computer but crashed at startup in the sandbox.';
+    const card = (status) => <MemoryRouter><AgentCard agent={{ ...agent, metadata: { ...agent.metadata, blenderReadiness: { status, summary } } }} completed /></MemoryRouter>;
+    const view = render(card('incompatible'));
+    expect(screen.getByText(summary)).toBeInTheDocument();
+    view.rerender(card('ready'));
+    expect(screen.queryByText(summary)).toBeNull();
+  });
+});

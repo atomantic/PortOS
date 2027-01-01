@@ -23,6 +23,12 @@ vi.mock('../services/settings.js', () => ({
 }));
 vi.mock('../services/browserService.js', () => ({ cdpRequest: vi.fn(async () => { throw new Error('offline'); }) }));
 vi.mock('../services/softwareInventory.js', () => ({ getInstalledBlenderCandidates: discover }));
+const agentBlender = vi.hoisted(() => ({ known: vi.fn(async () => null), check: vi.fn(async (provider) => ({ status: 'incompatible', summary: 'Example summary', route: { providerId: provider.id } })) }));
+vi.mock('../services/blenderWorkspace/agentReadiness.js', () => ({ knownBlenderAgentReadiness: agentBlender.known, checkBlenderAgentReadiness: agentBlender.check }));
+vi.mock('../services/provider/providers.js', () => ({
+  getActiveProvider: async () => ({ id: 'codex-example' }),
+  getProviderById: async (id) => ({ 'codex-example': { id, type: 'tui', enabled: true }, 'api-example': { id, type: 'api', enabled: true } })[id] ?? null,
+}));
 vi.mock('../services/auth.js', () => ({
   isAuthEnabled: vi.fn(async () => auth.enabled),
   verifyPassword: vi.fn(async () => false),
@@ -61,6 +67,22 @@ describe('Code Animation execution route auth gates', () => {
     expect(allowed.status).toBe(200);
     expect(allowed.body.candidates).toEqual([{ executable: '/Applications/Example.app/Contents/MacOS/Blender', version: '5.2.3' }]);
     expect(discover).toHaveBeenCalledOnce();
+  });
+
+  it('reads what is known about an agent without running Blender, and checks it only for an operator or a delegated agent', async () => {
+    const path = '/api/code-animation/execution/agent-blender';
+    expect((await request(gatedApp('192.0.2.10')).get(path)).body).toEqual({ readiness: null });
+    expect(agentBlender.known).toHaveBeenCalledWith(expect.objectContaining({ id: 'codex-example' }));
+    expect((await request(gatedApp('127.0.0.1')).get(`${path}?provider=api-example`)).status).toBe(503);
+    expect((await request(gatedApp('127.0.0.1')).post(path).send({ provider: 'codex-example', command: '/bin/sh' })).status).toBe(400);
+    expect((await request(gatedApp('192.0.2.10')).post(path).send({})).status).toBe(403);
+    expect(agentBlender.check).not.toHaveBeenCalled();
+
+    const checked = await request(gatedApp('127.0.0.1')).post(path).send({ provider: 'codex-example' });
+    expect(checked.body.readiness).toMatchObject({ status: 'incompatible', route: { providerId: 'codex-example' } });
+    expect(agentBlender.check).toHaveBeenCalledWith(expect.objectContaining({ id: 'codex-example' }), expect.objectContaining({ refresh: true }));
+    Object.assign(auth, { enabled: true, session: { label: 'agent' } });
+    expect((await request(gatedApp('192.0.2.10')).post(path).send({})).status).toBe(200);
   });
 
   it('enforces hostControlRouteGate on execution writes for remote password-free callers', async () => {

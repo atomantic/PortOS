@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Box, Loader2 } from '../icons';
+import AgentBlenderReadiness from '../blenderModels/AgentBlenderReadiness.jsx';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ListLoadError from '../ui/ListLoadError';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
@@ -71,6 +72,7 @@ function BuildForm({ record, inputs, missingMedia, onQueued }) {
     <div className="space-y-1">
       <p className="text-xs font-medium">Run with</p>
       <ProviderModelSelector {...picker.selectorProps} disabled={queuing} />
+      {!picker.loading && !picker.error && <AgentBlenderReadiness key={picker.pin.provider ?? ''} provider={picker.pin.provider} disabled={queuing} />}
     </div>
     <div className="space-y-1">
       <label htmlFor={directionId} className="block text-xs font-medium">Modeling direction (optional)</label>

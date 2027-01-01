@@ -75,6 +75,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/avatar': 'open',
   '/api/humanoid-avatars': 'open',
   '/api/backup': 'open',
+  // Measurements and renders of the user's own unpublished characters.
+  '/api/blender-checks': 'operator',
   '/api/blender-models': 'open',
   // Brain records, workbench drafts/prompts and imported archives (#23349).
   '/api/brain': 'operator',

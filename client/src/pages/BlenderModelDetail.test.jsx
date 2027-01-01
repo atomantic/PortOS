@@ -367,7 +367,8 @@ describe('BlenderModelDetail', () => {
     await screen.findByRole('list', { name: 'Errors' });
     await user.click(screen.getByRole('button', { name: 'Copy agent brief' }));
     const brief = copyToClipboard.mock.calls[0][0];
-    for (const text of ['portos-blender-model', '/srv/example/blender-models/bmodel-1', 'A folding desk lamp', 'ready (5.3.0)', 'part-missing (bulb)', `/api/blender-models/${ID}`]) expect(brief).toContain(text);
+    for (const text of ['portos-blender-model', '/srv/example/blender-models/bmodel-1', 'A folding desk lamp', 'ready (5.3.0)', 'part-missing (bulb)', `/api/blender-models/${ID}`,
+      'execution-context incompatibility', '/api/blender-checks']) expect(brief).toContain(text);
   });
 
   it('names the folder inside PortOS when the server leaves out the path on its machine', async () => {

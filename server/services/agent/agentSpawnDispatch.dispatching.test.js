@@ -93,6 +93,8 @@ vi.mock('../../lib/slashdoLoader.js', async (original) => ({
   ...await original(),
   managedClaudeSlashdoArgs: vi.fn(async args => [...(args || []), '--settings', '{"skillOverrides":{"do:pr":"user-invocable-only"}}']),
 }));
+const blenderPreflight = vi.hoisted(() => vi.fn(async () => null));
+vi.mock('../blenderWorkspace/agentReadiness.js', () => ({ prepareBlenderAgentPreflight: blenderPreflight }));
 vi.mock('./agentTuiSpawning.js', () => ({ buildTuiSpawnConfig: vi.fn(() => ({ command: 'codex', args: [] })), spawnTuiAgent: vi.fn(async () => 'agent-x') }));
 
 import { query } from '../../lib/db.js';
@@ -150,6 +152,25 @@ it.each(['cli', 'tui'])('passes managed skill visibility to the Claude %s launch
   const spawnConfig = type === 'tui' ? buildTuiSpawnConfig : buildCliSpawnConfig;
   expect(spawnConfig.mock.calls[0][0].args).toEqual([...f.provider.args, '--settings', '{"skillOverrides":{"do:pr":"user-invocable-only"}}']);
   expect(f.provider.args).toEqual(['--permission-mode', 'acceptEdits']);
+});
+
+it('puts a failed Blender check in the prompt, the agent record and the log, and still launches', async () => {
+  const context = newContext();
+  const readiness = { status: 'incompatible', outcome: 'crashed', exitCode: 139, summary: 'Example: works on this computer but crashed in the sandbox.' };
+  blenderPreflight.mockResolvedValueOnce({ readiness, guidance: '## Blender on this run\nExample guidance' });
+  f.provider = { id: 'codex-tui', type: 'tui', command: 'codex', args: ['--sandbox', 'workspace-write'] };
+  f.tui = true;
+  expect(await dispatchAgentRun(context)).toBe(context.agentId);
+  expect(blenderPreflight).toHaveBeenCalledWith({ task, provider: expect.objectContaining({ id: 'codex-tui', args: f.provider.args }), headless: false, cwd: '/repos/example' });
+  const sent = 'example prompt\n\n## Blender on this run\nExample guidance';
+  expect(spawnTuiAgent).toHaveBeenCalledWith(expect.objectContaining({ prompt: sent }));
+  expect(writeFileGuarded).toHaveBeenCalledWith(expect.stringMatching(/prompt\.txt$/), sent);
+  expect(registerAgent).toHaveBeenCalledWith(context.agentId, task.id, expect.objectContaining({ blenderReadiness: readiness }));
+  expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining(readiness.summary), expect.objectContaining({ blenderStatus: 'incompatible' }));
+
+  blenderPreflight.mockRejectedValueOnce(new Error('no scratch space'));
+  expect(await dispatchAgentRun(newContext())).toBe(context.agentId);
+  expect(spawnTuiAgent).toHaveBeenLastCalledWith(expect.objectContaining({ prompt: 'example prompt' }));
 });
 
 it('hides redundant discovery for explicit slashdo workflows with pinned nested commands', async () => {

@@ -157,7 +157,7 @@ export function blenderModelAgentBrief(state, { report = null } = {}) {
     `Now: ${now.join(' ')}`,
     ...(findings.length ? [`Findings of build ${report.buildId}:`, ...findings.map(findingLine)] : []),
     ...compareLines(state),
-    `Blender here: ${state.tool?.ready ? `ready${state.tool.version ? ` (${state.tool.version})` : ''}` : `not ready: ${state.tool?.reason || 'unknown reason'}`}.`,
+    `Blender here: ${state.tool?.ready ? `ready${state.tool.version ? ` (${state.tool.version})` : ''}` : `not ready: ${state.tool?.reason || 'unknown reason'}`}. That is the PortOS host. Your own sandbox can still stop Blender from starting (a crash with exit 139): that is an execution-context incompatibility, so do not reinstall Blender or change a sandbox or permission setting. Keep building through the routes below.`,
     '',
     'Loop: edit src/ -> build (draft) -> read report.json and build.log -> fix errors, then warnings -> look at the review renders beside the references and record what is missing -> build again -> publish when asked.',
     '',
@@ -176,6 +176,7 @@ export function blenderModelAgentBrief(state, { report = null } = {}) {
     '  POST   /cameras                              {"label","referenceId","crop"?,"view" | "orbit"};  PATCH, DELETE /cameras/<cameraId>',
     '  POST   /differences                          {"text","partId"?,"referenceId"?};  PATCH /differences/<id>  {"status": "fixed"|"accepted"|"open", "reason"?}',
     '  POST   /publish                              {"buildId"} publish a completed build without errors',
+    '  POST   /api/blender-checks                   {"source": {"kind": "blender-model","modelId","buildId"} | {"kind": "upload","filename"}, "views"?, "expressions"?} measure and render a GLB or FBX in the PortOS sandboxed Blender; GET /api/blender-checks/<id> for the result',
     'Every change is announced as blender-model:changed { id } over Socket.IO. Builds need Blender in Trusted local mode; never change the mode yourself.',
   ].join('\n');
 }
