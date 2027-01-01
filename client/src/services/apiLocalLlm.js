@@ -404,6 +404,14 @@ export const unloadLmStudioModel = (modelId, options) =>
 export const compareLocalLlmModels = (payload, options) =>
   request('/local-llm/compare', { method: 'POST', body: JSON.stringify(payload), ...options });
 
+// The user's own blind Playground votes. Each call answers with the updated tally.
+export const getPreferenceVotes = (options) => request('/local-llm/preference-votes', options);
+export const recordPreferenceVote = (vote, options) =>
+  request('/local-llm/preference-votes', { method: 'POST', body: JSON.stringify(vote), ...options });
+export const deletePreferenceVote = (id, options) =>
+  request(`/local-llm/preference-votes/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
+export const clearPreferenceVotes = (options) => request('/local-llm/preference-votes', { method: 'DELETE', ...options });
+
 // Streaming playground test. POSTs the prompt payload and reads the NDJSON
 // response body so `onToken(delta, kind)` fires per chunk for live rendering —
 // kind is 'content' or 'reasoning' so the caller can render a reasoning model's

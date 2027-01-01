@@ -11,6 +11,8 @@ export const ARCHIVE_FILENAME = /^[a-z0-9_-]+-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2
 
 // Files a `local-llm` purge keeps: agreement counters that record observations of real traffic.
 const LOCAL_LLM_KEPT_FILES = ['jev-shadow.json', 'abuse-guard-shadow.json'];
+// The user's own blind votes, including a damaged copy the store set aside.
+const isKeptLocalLlmFile = (name) => LOCAL_LLM_KEPT_FILES.includes(name) || name.startsWith('preference-votes.json');
 
 // Every top-level directory PortOS can create under `data/` needs an entry here.
 // A missing entry doesn't just show "Unknown category" on the Data Manager — it
@@ -183,7 +185,7 @@ export const CATEGORIES = {
   // Measured local-model assessments are reproducible. Preserve the shadow
   // counters (jev's and the abuse guard candidate's), which share this
   // directory but record observations of real traffic.
-  'local-llm': { label: 'Local Model Assessments', description: `Measured fit and performance results for installed local models — re-runnable and stale after a hardware or backend change; ${LOCAL_MODEL_ENGINES.jev.name} and Abuse Guard agreement counters are kept`, archivable: true, deletable: true, purgeScope: 'category', purgeFilter: name => !LOCAL_LLM_KEPT_FILES.includes(name.toLowerCase()), purgeConfirmNote: 'jev-shadow.json and abuse-guard-shadow.json agreement counters are preserved.' },
+  'local-llm': { label: 'Local Model Assessments', description: `Measured fit and performance results for installed local models — re-runnable and stale after a hardware or backend change; ${LOCAL_MODEL_ENGINES.jev.name} and Abuse Guard agreement counters and your blind model votes are kept`, archivable: true, deletable: true, purgeScope: 'category', purgeFilter: name => !isKeptLocalLlmFile(name.toLowerCase()), purgeConfirmNote: 'jev-shadow.json and abuse-guard-shadow.json agreement counters and your blind model votes are preserved.' },
   'loras': { label: 'LoRAs', description: 'Trained and downloaded LoRA adapters — included in backups by default; a trained one is not regenerable without hours of GPU retraining', archivable: false, deletable: false },
   'meatspace': { label: WORKSPACES.health.label, description: 'Body metrics, blood tests, eyes', archivable: true, deletable: false },
   'footage-archive': { label: 'Footage Archive', description: 'Imported catalog metadata and optional offline footage retained on this instance', archivable: true, deletable: false },

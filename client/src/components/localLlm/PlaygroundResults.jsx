@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { Brain, Clock, Copy, Gauge, MessageSquare, TriangleAlert } from '../icons';
 import { Link } from '../../lib/router/index.js';
 import BrailleSpinner from '../BrailleSpinner';
 import { copyToClipboard } from '../../lib/clipboard';
 import PlaygroundOutput from './PlaygroundOutput';
+import { votableModels } from '../../lib/votableModels';
 
 function formatMs(ms) {
   if (ms == null) return 'n/a';
@@ -40,7 +42,7 @@ function Metric({ icon: Icon, label, value }) {
   );
 }
 
-function ResultPanel({ result, backendLabel }) {
+function ResultPanel({ result, backendLabel, answerLabel }) {
   const ok = !result?.error;
   // A failed run that still streamed tokens before it stopped (e.g. a timeout) —
   // show the partial output alongside the error rather than hiding it.
@@ -49,6 +51,7 @@ function ResultPanel({ result, backendLabel }) {
     <section className={`border rounded-lg bg-port-bg p-3 space-y-3 ${ok ? 'border-port-border' : 'border-port-error/40'}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
+          {answerLabel && <div className="text-xs font-medium text-port-accent">{answerLabel}</div>}
           <div className="text-sm text-white truncate">{result.modelId}</div>
           <div className="text-xs text-gray-500">{backendLabel}</div>
         </div>
@@ -143,7 +146,78 @@ function StreamingPanel({ stream, backendLabel }) {
   );
 }
 
-export default function PlaygroundResults({ activeMode, streamingChat, chatResults, compareResult, backendLabel }) {
+// One answer before the vote: nothing here may identify the model, so no name, backend, timing, token
+// count, run link or error text, and a failed run's partial output stays hidden (its length hints at speed).
+function BlindAnswer({ label, result }) {
+  // Rendered only once opened: reasoning often names the model.
+  const [thinkingOpen, setThinkingOpen] = useState(false);
+  return (
+    <section aria-label={label} className="border border-port-border rounded-lg bg-port-bg p-3 space-y-3">
+      <h3 className="text-sm font-medium text-port-text">{label}</h3>
+      {result.error ? <p className="text-sm text-port-error">This answer failed</p> : (
+        <>
+          {result.reasoning && (
+            <details onToggle={(event) => setThinkingOpen(event.currentTarget.open)} className="rounded-lg border border-port-border bg-port-card/40 p-2">
+              <summary className="flex items-center gap-1.5 text-xs text-port-warning cursor-pointer">
+                <TriangleAlert size={12} />
+                Show thinking (it may name the model)
+              </summary>
+              {thinkingOpen && <div className="mt-1 max-h-48 overflow-auto text-xs text-port-text-muted whitespace-pre-wrap break-words">{result.reasoning}</div>}
+            </details>
+          )}
+          {result.text ? (
+            <>
+              <div className="max-h-[28rem] overflow-auto"><PlaygroundOutput text={result.text} /></div>
+              <button type="button" onClick={() => copyToClipboard(result.text, 'Copied output')} className="text-xs text-port-text-muted hover:text-port-text flex items-center gap-1 pointer-coarse:min-h-11">
+                <Copy size={12} />
+                Copy
+              </button>
+            </>
+          ) : <p className="text-sm text-port-text-muted">The answer was empty.</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+const answerName = (index) => `Answer ${String.fromCharCode(65 + index)}`;
+
+// A blind run in its shuffled order: masked with one vote on offer, then revealed in place.
+function BlindComparison({ run, backendLabel, voting, onVote, onReveal }) {
+  const { revealed, notice } = run.blind;
+  const voteable = votableModels(run.results);
+  const canVote = voteable.length >= 2;
+  return (
+    <div className="space-y-3">
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        {run.results.map((result, index) => (revealed ? (
+          <ResultPanel key={answerName(index)} answerLabel={answerName(index)} result={result} backendLabel={backendLabel(result.backend)} />
+        ) : (
+          <BlindAnswer key={answerName(index)} label={answerName(index)} result={result} />
+        )))}
+      </section>
+      {revealed ? <p className="text-sm text-port-text-muted">{notice}</p> : (
+        <div role="group" aria-label="Vote on this comparison" className="flex flex-wrap items-center gap-2 bg-port-card border border-port-border rounded-lg p-3">
+          {canVote ? (
+            <>
+              <span className="text-sm text-port-text">Which answer is best?</span>
+              {run.results.map((result, index) => !result.error && (
+                <button key={answerName(index)} type="button" disabled={voting} onClick={() => onVote('winner', result, answerName(index))} className="port-btn port-btn-tint px-3 py-1.5 text-sm rounded-lg pointer-coarse:min-h-11">
+                  Pick {answerName(index)}
+                </button>
+              ))}
+              <button type="button" disabled={voting} onClick={() => onVote('tie')} className="port-btn port-btn-secondary px-3 py-1.5 text-sm rounded-lg pointer-coarse:min-h-11">Tie</button>
+              <button type="button" disabled={voting} onClick={() => onVote('none')} className="port-btn port-btn-secondary px-3 py-1.5 text-sm rounded-lg pointer-coarse:min-h-11">None are good</button>
+            </>
+          ) : <span className="text-sm text-port-warning">No vote: fewer than two answers succeeded.</span>}
+          <button type="button" disabled={voting} onClick={onReveal} className="text-sm text-port-accent hover:underline pointer-coarse:min-h-11">Reveal without voting</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function PlaygroundResults({ activeMode, streamingChat, chatResults, compareResult, backendLabel, voting, onVote, onReveal }) {
   if (activeMode === 'chat') {
     return (
       <section className="space-y-3">
@@ -155,6 +229,11 @@ export default function PlaygroundResults({ activeMode, streamingChat, chatResul
         ))}
       </section>
     );
+  }
+
+  if (compareResult?.blind) {
+    // Keyed per run so a thinking block opened on the last run does not stay open.
+    return <BlindComparison key={compareResult.blind.key} run={compareResult} backendLabel={backendLabel} voting={voting} onVote={onVote} onReveal={onReveal} />;
   }
 
   return compareResult ? (
