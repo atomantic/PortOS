@@ -1,6 +1,7 @@
 import { afterEach, expect } from 'vitest';
 import { installTestStorage } from './storagePolyfill.js';
 import { createUnexpectedFetchGuard } from './networkGuard.js';
+import { __setPostPromptDwellMsForTests } from '../lib/postPromptDwell.js';
 
 // Guarantee a working localStorage/sessionStorage before any test runs, regardless
 // of how the environment exposes Storage. See storagePolyfill.js / #1438.
@@ -16,6 +17,9 @@ let cleanup;
 let takeActWarningError;
 
 if (hasDom) {
+  // Keep unrelated component/page suites deterministic and fast without weakening
+  // the 1500ms production default; PostPromptShown tests reset to the production default.
+  __setPostPromptDwellMsForTests(0);
   const [
     { cleanup: cleanupReact, configure },
     { installFormValidityFix },
@@ -134,6 +138,7 @@ if (hasDom) {
 
 afterEach(() => {
   cleanup?.();
+  if (hasDom) __setPostPromptDwellMsForTests(0);
   const networkError = networkGuard.takeError();
   // Reset storage between tests so a file that forgets its own `clear()` can't leak
   // state into the next — reinforces the isolation the polyfill restores.

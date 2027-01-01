@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { SurfaceVisibilityContext } from '../../../hooks/useSurfaceVisibility.js';
+import { __resetPostPromptDwellMsForTests } from '../../../lib/postPromptDwell.js';
 
 const mocks = vi.hoisted(() => ({
   reportPostFunnelStep: vi.fn(),
@@ -10,7 +11,7 @@ vi.mock('../../../services/apiPostFunnel.js', () => ({
   reportPostFunnelStep: mocks.reportPostFunnelStep,
 }));
 
-import PostPromptShown from './PostPromptShown.jsx';
+import PostPromptShown, { POST_PROMPT_DWELL_MS } from './PostPromptShown.jsx';
 
 describe('PostPromptShown', () => {
   let observers;
@@ -25,6 +26,8 @@ describe('PostPromptShown', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    __resetPostPromptDwellMsForTests();
+    vi.useFakeTimers();
     observers = [];
     originalVisibilityDescriptor = Object.getOwnPropertyDescriptor(document, 'visibilityState');
     setVisibilityState('visible');
@@ -48,6 +51,7 @@ describe('PostPromptShown', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     if (originalVisibilityDescriptor) {
       Object.defineProperty(document, 'visibilityState', originalVisibilityDescriptor);
@@ -56,36 +60,96 @@ describe('PostPromptShown', () => {
     }
   });
 
-  it('does not report while offscreen, then reports once when entering the viewport', () => {
+  it('defaults to a 1500ms continuous dwell window before reporting shown once', () => {
+    expect(POST_PROMPT_DWELL_MS).toBe(1500);
     render(<PostPromptShown surface="dashboard" />);
     expect(observers).toHaveLength(1);
     expect(observers[0].observed).toHaveLength(1);
 
     act(() => observers[0].trigger(false));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS * 2));
     expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
 
     act(() => observers[0].trigger(true));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 1));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+    expect(observers[0].disconnected).toBe(false);
+
+    act(() => vi.advanceTimersByTime(1));
     expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
     expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
     expect(observers[0].disconnected).toBe(true);
 
     // Subsequent observer callbacks do not double-report.
     act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
     expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
   });
 
-  it('does not report in a hidden tab even when intersecting until the tab becomes visible', () => {
+  it('cancels and resets the dwell timer when leaving the viewport before the dwell window expires', () => {
+    render(<PostPromptShown surface="dashboard" />);
+
+    act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 200));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    // Prompt scrolls out of view before dwell completes.
+    act(() => observers[0].trigger(false));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    // Re-entering requires a fresh full dwell window.
+    act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 1));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
+  });
+
+  it('does not report in a hidden tab even when intersecting until the tab becomes visible for the full dwell', () => {
     setVisibilityState('hidden');
     render(<PostPromptShown surface="dashboard" />);
 
     act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS * 2));
     expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
 
     setVisibilityState('visible');
     act(() => document.dispatchEvent(new Event('visibilitychange')));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 1));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(1));
     expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
     expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
     expect(observers[0].disconnected).toBe(true);
+  });
+
+  it('cancels and resets the dwell timer when the tab becomes hidden before the dwell window expires', () => {
+    render(<PostPromptShown surface="dashboard" />);
+
+    act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 300));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    setVisibilityState('hidden');
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    // Returning to the tab requires a full fresh dwell window.
+    setVisibilityState('visible');
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 1));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
   });
 
   it('does not report when the tab becomes visible after the prompt scrolled back offscreen', () => {
@@ -96,23 +160,31 @@ describe('PostPromptShown', () => {
     act(() => observers[0].trigger(false));
     setVisibilityState('visible');
     act(() => document.dispatchEvent(new Event('visibilitychange')));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
     expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
 
     act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
     expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
     expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
   });
 
-  it('disconnects without reporting if unmounted before becoming visible', () => {
+  it('cancels the pending dwell timer and disconnects without reporting if unmounted before dwell expires', () => {
     const { unmount } = render(<PostPromptShown surface="dashboard" />);
     expect(observers).toHaveLength(1);
 
+    act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 100));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
     unmount();
     expect(observers[0].disconnected).toBe(true);
+
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
     expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
   });
 
-  it('does not emit shown while SurfaceVisibilityContext is false, then reports once when activated', () => {
+  it('does not emit shown while SurfaceVisibilityContext is false, cancels on deactivation, and deduplicates per mount', () => {
     const { rerender } = render(
       <SurfaceVisibilityContext.Provider value={false}>
         <PostPromptShown surface="dashboard" />
@@ -128,6 +200,29 @@ describe('PostPromptShown', () => {
     );
     expect(observers).toHaveLength(1);
     act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 200));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    // Surface hides before dwell finishes -> timer cancels.
+    rerender(
+      <SurfaceVisibilityContext.Provider value={false}>
+        <PostPromptShown surface="dashboard" />
+      </SurfaceVisibilityContext.Provider>,
+    );
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    // Reactivating requires a fresh full dwell.
+    rerender(
+      <SurfaceVisibilityContext.Provider value>
+        <PostPromptShown surface="dashboard" />
+      </SurfaceVisibilityContext.Provider>,
+    );
+    expect(observers).toHaveLength(2);
+    act(() => observers[1].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 1));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
     expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
     expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
 
@@ -142,7 +237,8 @@ describe('PostPromptShown', () => {
         <PostPromptShown surface="dashboard" />
       </SurfaceVisibilityContext.Provider>,
     );
-    expect(observers).toHaveLength(1);
+    expect(observers).toHaveLength(2);
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
     expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
   });
 
@@ -162,14 +258,63 @@ describe('PostPromptShown', () => {
     expect(observers).toHaveLength(1);
 
     act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS * 2));
     expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
     expect(observers[0].disconnected).toBe(false);
   });
 
   it.each([
+    ['hidden', { hidden: true }],
+    ['inert', { inert: true }],
+    ['aria-hidden="true"', { 'aria-hidden': 'true' }],
+    ['display: none', { style: { display: 'none' } }],
+  ])('cancels and resets the dwell timer when an ancestor gains %s before dwell expires', async (_label, ancestorProps) => {
+    const { rerender } = render(
+      <div>
+        <div>
+          <PostPromptShown surface="dashboard" />
+        </div>
+      </div>,
+    );
+    expect(observers).toHaveLength(1);
+
+    act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 300));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    rerender(
+      <div {...ancestorProps}>
+        <div>
+          <PostPromptShown surface="dashboard" />
+        </div>
+      </div>,
+    );
+    await act(async () => {});
+
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    rerender(
+      <div>
+        <div>
+          <PostPromptShown surface="dashboard" />
+        </div>
+      </div>,
+    );
+    await act(async () => {});
+
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 1));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
+  });
+
+  it.each([
     ['inert', { inert: true }],
     ['hidden', { hidden: true }],
-  ])('emits shown once after an ancestor %s attribute is removed while intersecting', async (_label, ancestorProps) => {
+  ])('emits shown once after an ancestor %s attribute is removed while intersecting for the full dwell', async (_label, ancestorProps) => {
     const { rerender } = render(
       <div {...ancestorProps}>
         <div>
@@ -180,6 +325,7 @@ describe('PostPromptShown', () => {
     expect(observers).toHaveLength(1);
 
     act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS));
     expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
 
     rerender(
@@ -191,9 +337,26 @@ describe('PostPromptShown', () => {
     );
     // MutationObserver callbacks flush asynchronously in a microtask.
     await act(async () => {});
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
 
+    act(() => vi.advanceTimersByTime(POST_PROMPT_DWELL_MS - 1));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(1));
     expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
     expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
     expect(observers[0].disconnected).toBe(true);
+  });
+
+  it('supports an explicit dwellMs override for isolated tests', () => {
+    render(<PostPromptShown surface="dashboard" dwellMs={400} />);
+
+    act(() => observers[0].trigger(true));
+    act(() => vi.advanceTimersByTime(399));
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
   });
 });
