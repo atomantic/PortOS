@@ -11,6 +11,8 @@ import useAsyncAction from '../../hooks/useAsyncAction';
 import useMounted from '../../hooks/useMounted';
 import { preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
 import { localDateKey } from '../../lib/formatters';
+import { dueAtPatch } from '../../lib/brainThreads.js';
+import { changedFields } from '../../lib/changedFields';
 import { getThread, updateThread } from '../../services/apiBrainThreads.js';
 import { updateReviewItem } from '../../services/apiReview.js';
 import {
@@ -94,19 +96,26 @@ export default function ActionDetailDrawer({
 
   const [save, saving] = useAsyncAction(async () => {
     if (!canEdit || !draft.title.trim()) return null;
+    // Only what the user changed: the other fields can be old by now. Both sides go through the
+    // same projection, so a whitespace-only text edit is not a change.
+    const toPatch = (values) => (isThread
+      ? {
+        title: values.title.trim(),
+        status: values.status,
+        priority: values.priority,
+        nextAction: values.nextAction.trim(),
+        dueAt: dueAtPatch(values.dueAt, record.dueAt),
+        notes: values.notes,
+      }
+      : { title: values.title.trim(), description: values.description.trim() });
+    const patch = changedFields(toPatch(draft), toPatch(savedDraft));
+    if (Object.keys(patch).length === 0) {
+      setDraft(savedDraft);
+      return null;
+    }
     const updated = isThread
-      ? await updateThread(threadRef, {
-        title: draft.title.trim(),
-        status: draft.status,
-        priority: draft.priority,
-        nextAction: draft.nextAction.trim(),
-        dueAt: draft.dueAt ? new Date(`${draft.dueAt}T00:00:00`).toISOString() : null,
-        notes: draft.notes,
-      }, { silent: true })
-      : await updateReviewItem(item.sourceRef, {
-        title: draft.title.trim(),
-        description: draft.description.trim(),
-      }, { silent: true });
+      ? await updateThread(threadRef, patch, { silent: true })
+      : await updateReviewItem(item.sourceRef, patch, { silent: true });
     if (!mounted.current) return updated;
     const saved = { ...record, ...updated };
     setRecord(saved);
