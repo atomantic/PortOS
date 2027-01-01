@@ -41,6 +41,14 @@ export default function CatalogViewEdits({ ingredientId, slot, label, image, med
   useEffect(() => {
     if (attached) remember(null);
   }, [attached, remember]);
+  // Optimistic acceptance is only a guard while the original source is still
+  // shown. Once the authoritative view changes, a later deliberate selection
+  // of that original source must make its candidates usable again.
+  useEffect(() => {
+    if (accepted && (image?.mediaKey !== accepted.sourceMediaKey || image?.kind !== accepted.sourceKind)) {
+      setAccepted(null);
+    }
+  }, [accepted, image?.mediaKey, image?.kind]);
 
   const queued = (result) => {
     if (result?.jobId) {
@@ -82,7 +90,7 @@ export default function CatalogViewEdits({ ingredientId, slot, label, image, med
         slot, mediaKey: candidate.mediaKey, sourceMediaKey: image.mediaKey, sourceKind: image.kind,
       }, { silent: true });
       if (mounted.current) {
-        setAccepted(candidate.mediaKey);
+        setAccepted({ mediaKey: candidate.mediaKey, sourceMediaKey: image.mediaKey, sourceKind: image.kind });
         toast.success(`${label} updated. The previous view and its maps are kept.`);
         onChanged?.();
       }
@@ -136,8 +144,8 @@ export default function CatalogViewEdits({ ingredientId, slot, label, image, med
                 <CatalogMediaTile m={candidate} missing={missingMedia?.has(candidate.mediaKey)} contain />
                 {stale ? <p className="text-xs text-port-warning">The original view changed. This edit is kept in references; use Change or Choose image to choose it instead.</p>
                   : !readOnly && <button type="button" className="port-btn port-btn-primary text-xs"
-                    disabled={cannotUse || accepting !== null || accepted === candidate.mediaKey}
-                    onClick={() => accept(candidate)}>{accepting === candidate.mediaKey ? 'Updating…' : accepted === candidate.mediaKey ? 'Applied' : `Use as ${label.toLowerCase()}`}</button>}
+                    disabled={cannotUse || accepting !== null || accepted?.mediaKey === candidate.mediaKey}
+                    onClick={() => accept(candidate)}>{accepting === candidate.mediaKey ? 'Updating…' : accepted?.mediaKey === candidate.mediaKey ? 'Applied' : `Use as ${label.toLowerCase()}`}</button>}
               </div>
             );
           })}

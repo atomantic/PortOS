@@ -144,6 +144,25 @@ describe('Catalog3dPanel', () => {
     expect(updateCatalogIngredientMediaLibrary).not.toHaveBeenCalled();
   });
 
+  it('offers an earlier accepted edit again after deliberately restoring its original view', async () => {
+    const shell = items => <MemoryRouter><Catalog3dPanel
+      record={{ id: 'prop', type: 'object', payload: {} }} media={items} missingMedia={new Set()}
+      onChanged={vi.fn()} onDetach={vi.fn()} /></MemoryRouter>;
+    const original = [...media, edited];
+    const view = render(shell(original));
+    await screen.findAllByTestId('glb');
+    fireEvent.click(screen.getByRole('button', { name: 'Use as front view' }));
+    await screen.findByRole('button', { name: 'Applied' });
+    view.rerender(shell([...media.map(m => m.mediaKey === 'front.png' ? ref('front.png') : m),
+      { ...edited, library: { ...edited.library, view: { slot: 'front' } } }]));
+    expect(screen.queryByText('Edited candidates')).not.toBeInTheDocument();
+    view.rerender(shell(original));
+    const useAgain = screen.getByRole('button', { name: 'Use as front view' });
+    expect(useAgain).toBeEnabled();
+    fireEvent.click(useAgain);
+    await waitFor(() => expect(acceptCatalogViewEdit).toHaveBeenCalledTimes(2));
+  });
+
   it('retains a stale candidate but does not apply it to a changed or cleared slot', async () => {
     await mountReady({ media: [...media.map(m => m.mediaKey === 'front.png' ? ref('front.png') : m),
       ref('current.png', { view: { slot: 'front' } }), edited] });
