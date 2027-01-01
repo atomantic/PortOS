@@ -73,7 +73,8 @@ export default function ActionDetailDrawer({
   });
   const [threadLoadAttempt, setThreadLoadAttempt] = useState(0);
   const canEdit = (isThread && threadLoadState === 'ready') || isTodo;
-  // Set by Save and "Discard edits" only: the leave question already has its own destination.
+  // Set where nothing else navigates: "Discard edits" and a save with nothing to write.
+  // Never by the leave question, which already has its own destination.
   const settled = useRef(false);
 
   useEffect(() => {
@@ -128,7 +129,6 @@ export default function ActionDetailDrawer({
     const saved = { ...record, ...updated };
     setRecord(saved);
     setDraft(isThread ? threadDraft(saved) : todoDraft(saved));
-    settled.current = true;
     await onSaved?.(updated);
     return updated;
   }, { errorMessage: 'Failed to save action' });

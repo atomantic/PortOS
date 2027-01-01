@@ -218,10 +218,14 @@ describe('unsaved commitment edits in the Actions drawer', () => {
     expect(drawer.queryByText(NOTICE)).not.toBeInTheDocument();
   });
 
-  it.each(['Save changes', 'Discard edits'])('returns to the list after %s on a removed row', async (button) => {
-    if (button === 'Save changes') updateReviewItem.mockResolvedValueOnce({ title: item.title, description: 'Unsaved draft' });
+  it.each([
+    ['Save', 'Save changes', 'Unsaved draft'],
+    ['a whitespace-only Save', 'Save changes', '   '],
+    ['Discard', 'Discard edits', 'Unsaved draft'],
+  ])('returns to the list after %s on a removed row', async (_case, button, text) => {
+    if (text.trim() && button === 'Save changes') updateReviewItem.mockResolvedValueOnce({ title: item.title, description: text });
     const { router, drawer, notes } = await openDrawer();
-    type(notes);
+    fireEvent.change(notes, { target: { value: text } });
     await refreshWith();
     await act(async () => fireEvent.click(drawer.getByRole('button', { name: button })));
 
@@ -244,6 +248,21 @@ describe('unsaved commitment edits in the Actions drawer', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe(pathname));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('does not show the kept item under another action while the save is still settling', async () => {
+    updateReviewItem.mockResolvedValueOnce({ title: item.title, description: 'Unsaved draft' });
+    const { router, drawer, notes } = await openDrawer();
+    type(notes);
+    await refreshWith();
+    const read = Promise.withResolvers();
+    getReviewQueue.mockReturnValueOnce(read.promise);
+    await act(async () => fireEvent.click(drawer.getByRole('button', { name: 'Save changes' })));
+
+    await act(() => router.navigate('/review/todo%3Aother?view=today'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await act(async () => read.resolve(queue()));
+    expect(router.state.location.pathname).toBe('/review/todo%3Aother');
   });
 
   it('does not bring a left draft or its row back for a later visit', async () => {
