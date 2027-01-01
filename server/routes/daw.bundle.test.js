@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
@@ -14,7 +14,8 @@ vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));
 vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
 vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
 const { PATHS } = await import('../lib/fileUtils.js');
-const { createTrack, getTrack } = await import('../services/tracks/index.js');
+const { createTrack, deleteTrack, getTrack, updateTrack } = await import('../services/tracks/index.js');
+const { createDawSession, getDawSession } = await import('../services/dawSessions/index.js');
 const { createArtist, getArtist } = await import('../services/artists/index.js');
 const { createAlbum, getAlbum, updateAlbum } = await import('../services/albums/index.js');
 const { default: routes } = await import('./daw.js');
@@ -235,4 +236,54 @@ it('round-trips return buses and post-fader sends in a version 7 bundle', async 
   } finally {
     await closeLoopbackServer(server);
   }
+});
+
+it('exports a project after its bounce take, clip take and source track are deleted', async () => {
+  await mkdir(PATHS.music, { recursive: true });
+  const names = ['dead-keep.wav', 'dead-clip.wav', 'dead-bounce.wav', 'dead-track.wav'];
+  for (const name of names) await writeFile(join(PATHS.music, name), `fictional ${name}`);
+  const take = (id, audioFilename) => ({ id, audioFilename, source: 'upload', createdAt: '2026-01-01T00:00:00.000Z' });
+  const kept = await createTrack({ title: 'Fictional kept source', audioFilename: names[0],
+    renders: [take('take-keep', names[0]), take('take-clip', names[1]), take('take-bounce', names[2])] });
+  const gone = await createTrack({ title: 'Fictional deleted source', audioFilename: names[3], renders: [take('take-gone', names[3])] });
+  const clip = (id, audioFilename, sourceTrackId, sourceRenderId) => ({ id, label: id, audioFilename, sourceTrackId, sourceRenderId,
+    startSec: 0, durationSec: 1, outSec: 1 });
+  const bounce = (id, audioFilename, trackId, renderId) => ({ id, audioFilename, trackId, renderId, durationSec: 1, format: 'wav',
+    scope: 'mix', range: { startSec: 0, endSec: 1 }, laneIds: ['lane'], createdAt: '2026-01-01T00:00:00.000Z' });
+  const session = await createDawSession({ title: 'Fictional history', trackId: gone.id,
+    lanes: [{ id: 'lane', name: 'Audio', kind: 'audio', clips: [
+      clip('from-take', names[1], kept.id, 'take-clip'), clip('from-track', names[3], gone.id, 'take-gone')] }],
+    bounces: [bounce('old-take', names[2], kept.id, 'take-bounce'), bounce('old-track', names[3], gone.id, 'take-gone')] });
+  await updateTrack(kept.id, { renders: [take('take-keep', names[0])] });
+  await deleteTrack(gone.id);
+  const before = await getDawSession(session.id);
+
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}/api/daw`;
+  try {
+    const exported = await fetch(`${base}/sessions/${session.id}/bundle`);
+    expect(exported.status).toBe(200);
+    const form = new FormData();
+    form.append('file', new Blob([await exported.arrayBuffer()]), 'history.zip');
+    const imported = await fetch(`${base}/sessions/import-bundle`, { method: 'POST', body: form });
+    expect(imported.status).toBe(201);
+    const result = await imported.json();
+    expect(result.trackId).toBeNull();
+    const [fromTake, fromTrack] = result.lanes[0].clips;
+    expect(fromTake).toMatchObject({ sourceTrackId: kept.id });
+    expect(fromTake).not.toHaveProperty('sourceRenderId');
+    expect(fromTrack).not.toHaveProperty('sourceTrackId');
+    expect(fromTrack).not.toHaveProperty('sourceRenderId');
+    expect(await readFile(join(PATHS.music, fromTrack.audioFilename), 'utf8')).toBe(`fictional ${names[3]}`);
+    expect(result.bounces[0]).toMatchObject({ trackId: kept.id, format: 'wav' });
+    expect(result.bounces[0]).not.toHaveProperty('renderId');
+    expect(result.bounces[1]).not.toHaveProperty('trackId');
+    expect(await readFile(join(PATHS.music, result.bounces[0].audioFilename), 'utf8')).toBe(`fictional ${names[2]}`);
+    expect(await getDawSession(session.id)).toEqual(before);
+
+    await rm(join(PATHS.music, names[2]));
+    const refused = await fetch(`${base}/sessions/${session.id}/bundle`);
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain(names[2]);
+  } finally { await closeLoopbackServer(server); }
 });
