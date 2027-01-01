@@ -27,6 +27,7 @@ vi.mock('../../../services/apiPostFunnel.js', () => ({
 const mocks = vi.hoisted(() => ({
   previewFilmStills: vi.fn(),
   queueFilmStills: vi.fn(),
+  getFilmClipProvenance: vi.fn(),
   previewFilmClips: vi.fn(),
   queueFilmClips: vi.fn(),
   createFilmFrameLoop: vi.fn(),
@@ -42,6 +43,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../../services/apiFilm', () => ({
   previewFilmStills: mocks.previewFilmStills,
   queueFilmStills: mocks.queueFilmStills,
+  getFilmClipProvenance: mocks.getFilmClipProvenance,
   previewFilmClips: mocks.previewFilmClips,
   queueFilmClips: mocks.queueFilmClips,
   createFilmFrameLoop: mocks.createFilmFrameLoop,
@@ -278,6 +280,79 @@ describe('FilmShotInlineRender', () => {
       ...mocks.previewFilmClips.mock.calls.at(-1)[1], acceptUnpriced: true,
     }, { silent: true }));
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('opens the exact saved prompt and prepares an edited retry without queueing or changing the shot', async () => {
+    const save = vi.fn();
+    mocks.getFilmClipProvenance.mockResolvedValueOnce({ model: 'grok', custom: true, motion: 'Move slowly.', prompt: 'Move slowly.', sentPrompt: 'Move slowly. Camera locked.',
+      retry: { lane: 'grok', model: null, startStill: 'shot18.png', motion: 'Move slowly.', houseRules: false, expectedContentHash: REVISION.contentHash, expectedFinishingRevision: null } });
+    render(<FilmShotInlineRender workId="wr-1" shot={SHOT} revision={REVISION} stable take={SHOT.takes[1]} onSaveMotion={save} />);
+    const disclosure = screen.getByText('Prompt used').closest('details');
+    await act(async () => { disclosure.open = true; fireEvent(disclosure, new Event('toggle')); await new Promise(resolve => setTimeout(resolve)); });
+    expect(await screen.findByText('Move slowly. Camera locked.')).toBeVisible();
+    expect(screen.getByText('Custom motion for this render')).toBeVisible();
+    expect(mocks.getFilmClipProvenance).toHaveBeenCalledExactlyOnceWith('wr-1', 'shot-18', 'shot18.mp4', { silent: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry with edits' }));
+    expect(screen.getByLabelText('Render on')).toHaveValue('grok');
+    expect(screen.getByLabelText('Start frame')).toHaveValue('shot18.png');
+    const motion = screen.getByRole('textbox', { name: 'Motion for this render only' });
+    expect(motion).toHaveValue('Move slowly.');
+    fireEvent.change(motion, { target: { value: 'Move quickly.' } });
+    await waitFor(() => expect(mocks.previewFilmClips).toHaveBeenLastCalledWith('wr-1', expect.objectContaining({ motionOverride: 'Move quickly.', lane: 'grok', houseRules: false, startStill: 'shot18.png' }), { silent: true }));
+    expect(mocks.queueFilmClips).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Queue clip' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Queue clip' }));
+    await waitFor(() => expect(mocks.queueFilmClips).toHaveBeenCalledExactlyOnceWith('wr-1', expect.objectContaining({ motionOverride: 'Move quickly.', lane: 'grok', houseRules: false, startStill: 'shot18.png' }), { silent: true }));
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('does not offer a retry when the original motion is not known', async () => {
+    mocks.getFilmClipProvenance.mockResolvedValueOnce({ model: 'grok', sentPrompt: 'Only assembled prompt', retry: null, retryBlocked: 'Original motion is missing.' });
+    render(<FilmShotInlineRender workId="wr-1" shot={SHOT} revision={REVISION} stable take={SHOT.takes[1]} />);
+    const disclosure = screen.getByText('Prompt used').closest('details');
+    await act(async () => { disclosure.open = true; fireEvent(disclosure, new Event('toggle')); await new Promise(resolve => setTimeout(resolve)); });
+    expect(await screen.findByText('Only assembled prompt')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry with edits' })).toBeNull();
+    expect(screen.getByText('Original motion is missing.')).toBeVisible();
+  });
+
+  it('clears transient provenance errors and stale retry seeds on reopening or revision change', async () => {
+    const seed = hash => ({ model: 'grok', motion: 'Move.', retry: { lane: 'grok', model: null, startStill: 'shot18.png', motion: 'Move.', houseRules: false, expectedContentHash: hash, expectedFinishingRevision: null } });
+    let resolveOld;
+    let resolveAnother;
+    mocks.getFilmClipProvenance
+      .mockRejectedValueOnce(new Error('Temporary failure'))
+      .mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve; }))
+      .mockResolvedValueOnce({ ...seed('b'.repeat(64)), sentPrompt: 'Current prompt.' })
+      .mockReturnValueOnce(new Promise(resolve => { resolveAnother = resolve; }));
+    const view = hash => <FilmShotInlineRender workId="wr-1" shot={SHOT} revision={{ ...REVISION, contentHash: hash }} stable take={SHOT.takes[1]} />;
+    const { rerender } = render(view(REVISION.contentHash));
+    const disclosure = screen.getByText('Prompt used').closest('details');
+    const toggle = async open => act(async () => { disclosure.open = open; fireEvent(disclosure, new Event('toggle')); await new Promise(resolve => setTimeout(resolve)); });
+    await toggle(true);
+    expect(await screen.findByText('Temporary failure')).toBeVisible();
+    await toggle(false);
+    await toggle(true);
+    expect(screen.getByText('Reading saved render…')).toBeVisible();
+    expect(screen.queryByText('Temporary failure')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry with edits' })).toBeNull();
+
+    rerender(view('b'.repeat(64)));
+    expect(await screen.findByText('Current prompt.')).toBeVisible();
+    await act(async () => resolveOld({ ...seed(REVISION.contentHash), sentPrompt: 'Stale prompt.' }));
+    expect(screen.queryByText('Stale prompt.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry with edits' })).toBeEnabled();
+
+    await toggle(false);
+    await toggle(true);
+    expect(screen.getByText('Reading saved render…')).toBeVisible();
+    expect(screen.queryByText('Current prompt.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry with edits' })).toBeNull();
+    await act(async () => resolveAnother({ sentPrompt: 'Current history.', retry: null, retryBlocked: 'Original frame gone.' }));
+    expect(screen.getByText('Original frame gone.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry with edits' })).toBeNull();
+    expect(mocks.queueFilmClips).not.toHaveBeenCalled();
   });
 
   it('edits motion for a second frame in place and waits for the saved finishing before re-quoting', async () => {

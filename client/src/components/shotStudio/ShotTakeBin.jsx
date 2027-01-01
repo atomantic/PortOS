@@ -108,6 +108,7 @@ function ShotTakeCard({ item, aspect, compact, onPreview, onUse, useDisabled, re
         {item.name}
       </span>
 
+      {item.rendererLabel && <span className="truncate px-0.5 text-[10px] text-port-text-muted" title={item.rendererLabel}>{item.rendererLabel === 'grok' ? 'Grok' : item.rendererLabel}</span>}
       {renderMeta?.(item)}
 
       <span className={`block px-0.5 text-[10px] ${

@@ -20,7 +20,7 @@ import { filmChapterCutSchema, filmCopyQuerySchema, filmCutUpdateSchema } from '
 import { writersRoomPrevizSchema } from '../../lib/film/filmPrevizValidation.js';
 import { takeRepairCheckSchema, takeRepairCompareSchema, takeRepairPinWriteSchema } from '../../lib/film/takeRepair/takeRepairPinValidation.js';
 import { compareTakeRepairPin, readTakeRepairPins, recordTakeRepairCheck, writeTakeRepairPin } from '../../services/musicVideo/shots/takeRepairPins.js';
-import { filmClipRefinementQuerySchema, filmClipRefinementSchema, filmShotIdParamSchema } from '../../lib/video/clipRefinementValidation.js';
+import { filmClipProvenanceQuerySchema, filmClipRefinementQuerySchema, filmClipRefinementSchema, filmShotIdParamSchema } from '../../lib/video/clipRefinementValidation.js';
 import {
   filmReferenceRunActionSchema, filmReferenceRunIdSchema, filmReferenceTakePreviewSchema, filmReferenceTakeQuerySchema, filmReferenceTakeSchema,
 } from '../../lib/film/reference/referenceTakeValidation.js';
@@ -286,6 +286,13 @@ router.post('/works/:id/film/shots/:shotId/image-treatment', asyncHandler(async 
   const input = validateRequest(writersRoomFilmTreatmentSchema, req.body ?? {});
   const { treatFilmStill } = await import('../../services/writersRoom/film/stillTreatment.js');
   res.status(201).json(await treatFilmStill(req.params.id, shotId, input));
+}));
+
+router.get('/works/:id/film/shots/:shotId/clip-provenance', asyncHandler(async (req, res) => {
+  const query = validateRequest(filmClipProvenanceQuerySchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const { getFilmClipProvenance } = await import('../../services/writersRoom/filmClips.js');
+  res.json(await getFilmClipProvenance(req.params.id, shotId, query.source));
 }));
 
 // Refine one saved clip take (#25120): options, a dry-run preview and the explicit submit share one body.

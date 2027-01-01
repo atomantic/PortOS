@@ -230,7 +230,7 @@ function ShotEffects({ shot, isLast, onChange, onPreviewGlitches, open, onToggle
 }
 
 export default function FilmShotEditor({
-  workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditScript, onOpenText = null, onSave, dirty, autosaving = false, lastEdit = null, nextEdit = null, busy, frameAspect,
+  workId = null, shot, scenes, choices, shortfalls, takeModels, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditScript, onOpenText = null, onSave, dirty, autosaving = false, lastEdit = null, nextEdit = null, busy, frameAspect,
   continuity = null, shotLength = null, effectsOpen = false, onToggleEffects, projectFit,
   cutAudio = null, clipMuted = false,
   finishingSaving = false, finishingError = null, onRetryFinishing,
@@ -379,6 +379,7 @@ export default function FilmShotEditor({
     durationSec: item.src ? clipDurations[item.src] ?? null : null,
     raw: item,
     newlyRendered: Boolean(item.filename && inlineRender?.clipJobs?.recentCompleted?.shotId === shot.sceneId && inlineRender.clipJobs.recentCompleted.filename === item.filename),
+    rendererLabel: item.video ? takeModels?.get(item.filename) : null,
   }));
 
   const isPreviewingAlternate = Boolean(preview && current && (preview.file || preview.src !== current.src));

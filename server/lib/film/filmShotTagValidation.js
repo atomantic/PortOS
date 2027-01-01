@@ -7,12 +7,21 @@
 import { z } from '../schema/index.js';
 import { FILM_SHOT_ID_PATTERN } from './filmPrevizVocabulary.js';
 import { FILM_SHOT_PROMPT_MAX } from './shotEffectsValidation.js';
+import { FILM_CLIP_LANES } from './filmClipLanes.js';
 
 // One still edited by a written change: the take to edit, what to change and whether the shot's references go with it.
 export const filmStillRefineSchema = z.object({
   source: z.string().max(500).regex(/^[\w-][\w.-]*\.(png|webp|jpe?g)$/i),
   instruction: z.string().trim().min(1).max(2000),
   includeReferences: z.boolean().optional(),
+}).strict();
+
+const clipPicture = z.string().max(500).regex(/^[\w-][\w.-]*\.(png|webp|jpe?g)$/i);
+export const filmClipRecipeSchema = z.object({
+  lane: z.enum(FILM_CLIP_LANES), model: z.string().max(128).nullable(), startStill: clipPicture,
+  motion: z.string().min(1).max(FILM_SHOT_PROMPT_MAX).nullable(),
+  references: z.array(clipPicture).max(32), endFrame: clipPicture.nullable(), layout: z.boolean(),
+  houseRules: z.boolean(), width: z.number().positive(), height: z.number().positive(), clipSec: z.number().positive(),
 }).strict();
 
 const filmShotTagSchema = z.object({
@@ -30,6 +39,7 @@ const filmShotTagSchema = z.object({
   pinnedStill: z.boolean().optional(),
   // The one-render motion override is retained for exact expectation checks and retries.
   motionOverride: z.string().min(1).max(FILM_SHOT_PROMPT_MAX).refine(text => Boolean(text.trim())).optional(),
+  clipRecipe: filmClipRecipeSchema.optional(),
   expected: z.object({
     promptHash: z.string().max(100).optional(),
     seconds: z.number().positive().optional(),

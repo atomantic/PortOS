@@ -14,7 +14,7 @@ vi.mock('../musicVideo/shot/ShotTimeline', () => ({ default: (props) => { timeli
 vi.mock('../ui/dock/DockWorkspace.jsx', () => ({
   default: ({ panels }) => <div>{['soundtrack', 'timeline'].map(id => <div key={id}>{panels.find(panel => panel.id === id).content}</div>)}</div>,
 }));
-vi.mock('./useFilmTakeShortfalls.js', () => ({ default: () => new Map() }));
+vi.mock('./useFilmTakeShortfalls.js', () => ({ default: () => new Map(), useFilmTakeFacts: () => ({ shortfalls: new Map(), models: new Map() }) }));
 vi.mock('./useFilmPromptCast.js', () => ({ default: () => ({}) }));
 vi.mock('./useFilmPrevizCatalog.js', () => ({ default: () => ({}) }));
 vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: () => null }));

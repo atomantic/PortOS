@@ -35,6 +35,9 @@ import { sceneEndFramePlan, sceneEndFrameRequestFields } from '../../lib/musicVi
 import { promptAddition } from '../../lib/modelInput.js';
 import { resolveGalleryImage, resolveImageInputPath } from '../../lib/pathSafety.js';
 import { shotEndFrame } from '../../lib/film/shotFrames.js';
+import { filmClipRecipeSchema } from '../../lib/film/filmShotTagValidation.js';
+import { FILM_SHOT_PROMPT_MAX } from '../../lib/film/shotEffectsValidation.js';
+import { shotMotionText } from '../../lib/film/filmShotPrompt.js';
 import { framesCoveringShot, fpsOptionsForModel, nearestOption } from '../../lib/video/videoFrameOptions.js';
 import { generateBodySchema } from '../../lib/video/videoGenValidation.js';
 import { checkedFilmScript, composeFilmShot, shotPromptHash } from './filmStills.js';
@@ -176,6 +179,7 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
     skipped,
     shots: eligible.slice(0, FILM_CLIPS_MAX_BATCH).map(shot => ({
       ...clipReferencesOnly(composeFilmClip(work, active, shot, { characters, places }, input.motionOverride)),
+      motionSource: input.motionOverride ?? shotMotionText(shot, active.finishing?.shots?.[shot.sceneId]),
       hasClip: hasUsableFilmClip(shot),
       ...clipNeed(shot, active.finishing),
       still: startFrame(shot, input.startStill).filename,
@@ -379,6 +383,12 @@ function clipRequest(plan, shot, target, workId) {
   }
   const { fields, chips, ...pictures } = clipPictures(shot, target);
   const promptAdditions = [...shot.promptAdditions, ...chips];
+  const recipe = filmClipRecipeSchema.safeParse({
+    lane: target.lane, model: target.modelId, startStill: shot.still,
+    motion: shot.motionSource?.length <= FILM_SHOT_PROMPT_MAX && shot.motionSource.trim() ? shot.motionSource : null,
+    references: fields.referenceImageFiles ?? [], endFrame: fields.lastImageFile ?? null, layout: fields.grokOpening === 'layout',
+    houseRules: plan.houseRules !== false, ...clipSize(plan.frame), clipSec: take.clipSec,
+  });
   const body = {
     backend: target.lane, mode: 'image', sourceImageFile: shot.still,
     prompt: shot.prompt, ...(promptAdditions.length ? { promptAdditions } : {}),
@@ -387,6 +397,7 @@ function clipRequest(plan, shot, target, workId) {
     ...fields,
     filmShot: {
       workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules,
+      ...(recipe.success ? { clipRecipe: recipe.data } : {}),
       ...(plan.pinnedStill ? { pinnedStill: true } : {}), ...(plan.motionOverride !== undefined ? { motionOverride: plan.motionOverride } : {}), expected: plannedExpectation(shot),
     },
   };
@@ -488,3 +499,77 @@ export const cancelQueuedFilmClips = workId => cancelQueuedFilmShotJobs(workId, 
  * as is one whose clip prompt changed since (an edited motion text or visual prompt, or Motion from still switched).
  */
 export const retryFailedFilmClips = workId => retryFailedFilmShotJobs(workId, 'video', hasUsableFilmClip, clipExpectation);
+
+/** The recorded prompt of one saved take, with a retry draft only when its original clip inputs can still be prepared. */
+export async function getFilmClipProvenance(workId, shotId, filename) {
+  const [{ getWorkWithBody }, { getHistoryItem, readHistorySnapshot }, { getJob }] = await Promise.all([
+    import('./local.js'), import('../videoGen/history.js'), import('../mediaJobQueue/index.js'),
+  ]);
+  const { manifest, body } = await getWorkWithBody(workId);
+  const active = manifest.drafts.find(draft => draft.id === manifest.activeDraftVersionId);
+  const { plan } = checkedFilmScript(manifest, body, { draftVersionId: active.id, expectedContentHash: active.contentHash });
+  const shot = plan.scenes.find(item => item.sceneId === shotId);
+  if (!shot?.takes.some(take => take.video && take.filename === filename)) throw fail('That clip is not a saved take on this shot.', 404);
+  const unavailable = { model: null, prompt: null, sentPrompt: null, retry: null, retryBlocked: 'No verified generated render provenance is recorded for this take.' };
+  const stem = filename.replace(/\.[^.]+$/, '');
+  let row = await getHistoryItem(stem);
+  const canonical = Boolean(row);
+  // A canonical history ID wins over a duplicate filename elsewhere. An existing ID pointing at
+  // another file is not authority to read that other row, nor to fall back to a filename alias.
+  if (row && (row.id !== stem || row.filename !== filename)) return unavailable;
+  if (!row) {
+    const candidates = (await readHistorySnapshot()).filter(item => item.filename === filename);
+    if (candidates.length !== 1) return unavailable;
+    const candidate = candidates[0];
+    row = candidate.id ? await getHistoryItem(candidate.id) : null;
+    if (!row || row.id !== candidate.id || row.filename !== filename) return unavailable;
+  }
+  if (row.source === 'upload' || !row.modelId) return unavailable;
+
+  const job = getJob(row.id);
+  const tag = job?.params?.filmShot;
+  const matches = candidate => candidate?.workId === workId && candidate.shotId === shotId && draftLineage(manifest.drafts, active.id).includes(candidate.draftId);
+  const archived = job?.id === row.id && job.status === 'completed' && job.result?.filename === filename
+    && (!job.result.generationId || job.result.generationId === row.id) && matches(tag) ? job : null;
+  const stored = matches(row.filmClipProvenance) && row.filmClipProvenance.historyId === row.id && row.filmClipProvenance.filename === filename ? row.filmClipProvenance : null;
+  // Explicit conflicting Film provenance takes precedence over a name match, and a noncanonical
+  // filename match needs corroborating origin evidence. Exact canonical legacy history can still
+  // describe its own recorded prompt when the bounded job archive is no longer available.
+  if ((tag && !archived) || (row.filmClipProvenance && !stored) || (!canonical && !archived && !stored)) return unavailable;
+  let recipe = stored?.recipe ?? archived?.params?.filmShot?.clipRecipe ?? null;
+  // Older plain Grok clips retain the exact source, override and dimensions in the bounded job archive.
+  // Do not infer the motion from the assembled provider prompt, or guess at absent reference inputs.
+  if (!recipe && archived?.params.mode === 'grok' && tag.motionOverride && tag.expected?.still === row.sourceImageFile
+    && !archived.params.referenceImagePaths?.length && !archived.params.castReferences?.length
+    && !archived.params.lastImagePath && !archived.params.grokOpening && !row.castReferenceFiles?.length && !row.startFrameLayout) {
+    recipe = { lane: 'grok', model: null, motion: tag.motionOverride, startStill: tag.expected.still, references: [], endFrame: null, layout: false,
+      houseRules: tag.houseRules !== false, width: archived.params.width, height: archived.params.height, clipSec: archived.params.duration };
+  }
+  const parsed = filmClipRecipeSchema.safeParse(recipe);
+  const actual = parsed.success ? parsed.data : null;
+  const result = {
+    model: row.modelId, prompt: stored ? stored.prompt : archived?.params?.prompt ?? row.prompt ?? null,
+    promptSource: stored || archived?.params?.prompt ? 'render' : 'history', sentPrompt: stored ? stored.sentPrompt : row.sentPrompt ?? null,
+    motion: actual?.motion ?? archived?.params?.filmShot?.motionOverride ?? null,
+    custom: stored?.custom ?? Boolean(archived?.params?.filmShot?.motionOverride), retry: null,
+    retryBlocked: 'The original motion or clip settings were not recorded. Use the regular render controls instead.',
+  };
+  if (!actual?.motion) return result;
+  const input = {
+    draftVersionId: active.id, expectedContentHash: active.contentHash, expectedFinishingRevision: active.finishing?.revision ?? null,
+    shotIds: [shotId], startStill: actual.startStill, motionOverride: actual.motion, lane: actual.lane, model: actual.model,
+    houseRules: actual.houseRules, onlyApproved: false,
+  };
+  try {
+    const { plan: prepared } = await loadClipsInput(workId, input);
+    const planned = prepared.shots[0]?.body.filmShot.clipRecipe;
+    if (!planned) return { ...result, retryBlocked: prepared.skipped[0]?.reason ?? 'The original clip cannot be prepared now.' };
+    const keys = ['lane', 'model', 'startStill', 'references', 'endFrame', 'layout', 'houseRules', 'width', 'height', 'clipSec'];
+    if (keys.some(key => JSON.stringify(planned[key]) !== JSON.stringify(actual[key]))) {
+      return { ...result, retryBlocked: 'The original clip inputs or render size/length differ from this shot now. Use the regular render controls to choose new inputs.' };
+    }
+    return { ...result, retry: { lane: actual.lane, model: actual.model, startStill: actual.startStill, motion: actual.motion, houseRules: actual.houseRules, expectedContentHash: active.contentHash, expectedFinishingRevision: active.finishing?.revision ?? null }, retryBlocked: null };
+  } catch (error) {
+    return { ...result, retryBlocked: error.message || 'The original renderer or frame is unavailable.' };
+  }
+}

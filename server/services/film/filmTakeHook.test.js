@@ -16,7 +16,8 @@ vi.mock('../../lib/fileUtils.js', async () => {
 vi.mock('../instances.js', async (importOriginal) => mockNoPeers(await importOriginal()));
 vi.mock('../sharing/index.js', async (importOriginal) => mockNoPeerSync(await importOriginal()));
 const getHistoryItem = vi.fn(async () => null);
-vi.mock('../videoGen/history.js', () => ({ getHistoryItem }));
+const mutateVideoHistory = vi.fn(async () => []);
+vi.mock('../videoGen/history.js', () => ({ getHistoryItem, mutateVideoHistory, HISTORY_UNCHANGED: Symbol('unchanged') }));
 const clipTravelOf = vi.fn(async () => null);
 vi.mock('../videoGen/clipTravel.js', () => ({ clipTravelOf }));
 
@@ -56,6 +57,7 @@ describe('filmTakeHook', () => {
     hook.__testing.reset();
     hook.initFilmTakeHook();
     getHistoryItem.mockClear();
+    mutateVideoHistory.mockClear();
     clipTravelOf.mockClear();
   });
 
@@ -63,6 +65,16 @@ describe('filmTakeHook', () => {
     hook.__testing.reset();
     rmSync(tempRoot, { recursive: true, force: true });
     tempRoot = importRoot;
+  });
+
+  it('keeps one exact custom clip recipe on its history entry without changing the take title', async () => {
+    const { workId, draftId } = await filmWork();
+    const row = { id: 'clip-1', filename: 'clip-1.mp4', prompt: 'Move slowly.', sentPrompt: 'Move slowly. Camera locked.' };
+    mutateVideoHistory.mockImplementationOnce(async fn => fn([row]));
+    const recipe = { lane: 'grok', model: null, startStill: 'pier.png', motion: 'Move slowly.' };
+    await completed('video', { workId, draftId, shotId: 'pier', motionOverride: 'Move slowly.', clipRecipe: recipe }, { id: 'clip-1' });
+    expect(row.filmClipProvenance).toEqual({ workId, draftId, shotId: 'pier', historyId: 'clip-1', filename: 'clip-1.mp4', recipe, custom: true, prompt: row.prompt, sentPrompt: row.sentPrompt });
+    expect(await savedBody(workId)).toContain('[[TAKE clip-1.mp4 | Clip 1]]');
   });
 
   it('appends one clip take under the shot and keeps its first take', async () => {

@@ -20,7 +20,7 @@
 
 import { createMediaJobImageHook } from '../mediaJobImageHook.js';
 import { editDescendantDraftBody, announceFilmTakeSkipped, onceDraftTextArrives, updateDraftShotFinishing } from '../writersRoom/local.js';
-import { getHistoryItem } from '../videoGen/history.js';
+import { getHistoryItem, mutateVideoHistory, HISTORY_UNCHANGED } from '../videoGen/history.js';
 import { clipTravelOf } from '../videoGen/clipTravel.js';
 import { filmScript, filmTakeLabel, hasUsableFilmPicture, insertFilmTake } from '../../lib/film/filmScript.js';
 import { shotEndFrame } from '../../lib/film/shotFrames.js';
@@ -55,6 +55,20 @@ const hook = createMediaJobImageHook({
   describe: ({ workId, shotId }) => `${workId}/${shotId}`,
   attach: async ({ workId, draftId, shotId, onlyWithoutTake, endFrame, filename, videoHistoryId, job }) => {
     const file = filename || (await getHistoryItem(videoHistoryId))?.filename || `${videoHistoryId}.mp4`;
+    // Keep the exact recipe with the completed history row before its bounded queue receipt ages out.
+    // This metadata is additive and never overwrites an existing provenance record.
+    if (videoHistoryId && job.params?.filmShot?.clipRecipe) {
+      await mutateVideoHistory(rows => {
+        const row = rows.find(item => item.id === videoHistoryId && item.filename === file);
+        if (!row || row.filmClipProvenance) return HISTORY_UNCHANGED;
+        row.filmClipProvenance = {
+          workId, draftId, shotId, historyId: videoHistoryId, filename: file, recipe: job.params.filmShot.clipRecipe,
+          custom: job.params.filmShot.motionOverride !== undefined,
+          prompt: row.prompt ?? null, sentPrompt: row.sentPrompt ?? null,
+        };
+        return rows;
+      }).catch(error => console.log(`⚠️ Film clip provenance could not be recorded: ${error.message}`));
+    }
     let gainedTake = false;
     let shotGone = false;
     const result = await editDescendantDraftBody(workId, draftId, (body) => {

@@ -12,7 +12,7 @@ vi.mock('../ui/dock/DockWorkspace.jsx', () => ({ default: ({ panels }) => panels
 vi.mock('../../services/apiImageVideo.js', () => ({ getVideoGenModelContext: async () => ({ usableBackends: [], models: [] }) }));
 vi.mock('../../services/apiTakeRepairPins.js', () => ({ takeRepairPinApi: () => ({ read: async () => ({ pins: {} }) }) }));
 vi.mock('../../lib/router/index.js', async original => ({ ...await original(), Link: ({ children }) => <a>{children}</a> }));
-vi.mock('./useFilmTakeShortfalls.js', () => ({ default: () => new Map() }));
+vi.mock('./useFilmTakeShortfalls.js', () => ({ default: () => new Map(), useFilmTakeFacts: () => ({ shortfalls: new Map(), models: new Map() }) }));
 vi.mock('./useFilmPromptCast.js', () => ({ default: () => ({}) }));
 vi.mock('./useFilmPrevizCatalog.js', () => ({ default: () => ({}) }));
 vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: () => null }));

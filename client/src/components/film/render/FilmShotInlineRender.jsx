@@ -7,6 +7,7 @@ import FfmpegSettingsLink from '../../ui/FfmpegSettingsLink.jsx';
 import FilmClipForm from './FilmClipForm.jsx';
 import FilmClipRenderer, { useFilmClipRenderer } from './FilmClipRenderer.jsx';
 import FilmFrameLoop from './FilmFrameLoop.jsx';
+import FilmClipPromptUsed from './FilmClipPromptUsed.jsx';
 import FilmStillForm from './FilmStillForm.jsx';
 import RenderPracticeOffer from '../../meatspace/post/RenderPracticeOffer.jsx';
 
@@ -17,10 +18,18 @@ import RenderPracticeOffer from '../../meatspace/post/RenderPracticeOffer.jsx';
  */
 export default function FilmShotInlineRender({ workId, shot, revision, take, videoRef, onKeep, onSave, savedMotion, onSaveMotion, stable = false, blocked = null, stillJobs = null, clipJobs = null, entry = null, onPatch = null, cast = null, moodBoardId = null, onOpen, onSaved, onEdit = null, editBlocked = null, onPromoteShot = null, onOpenScript = null }) {
   const [panel, setPanel] = useState(null);
+  const [retrySeed, setRetrySeed] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const target = useFilmClipRenderer();
-  const show = (next) => { setPanel(next); if (next) onOpen?.(); };
-  const closeClip = () => { setPanel(null); target.pickLane(''); };
+  const show = (next) => { if (next !== 'clip' || panel !== 'clip') setRetrySeed(null); setPanel(next); if (next) onOpen?.(); };
+  const closeClip = () => { setRetrySeed(null); setPanel(null); target.pickLane(''); };
+  const retryWithEdits = (seed) => {
+    target.pickLane(seed.lane);
+    target.setModel(seed.model ?? '');
+    setRetrySeed(seed);
+    setPanel('clip');
+    onOpen?.();
+  };
   const stillRendering = Boolean(stillJobs?.rendering?.has(shot.sceneId));
   const clipRendering = Boolean(clipJobs?.rendering?.has(shot.sceneId));
   const stillFailed = !stillRendering ? stillJobs?.failed?.get(shot.sceneId) : null;
@@ -87,8 +96,12 @@ export default function FilmShotInlineRender({ workId, shot, revision, take, vid
       {panel === 'loop' && (
         <FilmFrameLoop workId={workId} shot={shot} revision={revision} entry={entry} moodBoardId={moodBoardId} blocked={reason} onSaved={onSaved} onClose={() => setPanel(null)} />
       )}
+      {take?.video && take.filename && !take.file && panel !== 'clip' && (
+        <FilmClipPromptUsed key={`${workId}:${shot.sceneId}:${take.filename}`} workId={workId} shotId={shot.sceneId} filename={take.filename}
+          revisionKey={JSON.stringify([revision?.id, revision?.contentHash, revision?.finishing?.revision])} disabled={Boolean(reason) || clipRendering || submitting} onRetry={retryWithEdits} />
+      )}
       {panel === 'clip' && (
-        <FilmClipForm key={`${workId}:${shot.sceneId}`} workId={workId} shot={shot} revision={revision} target={target}
+        <FilmClipForm key={`${workId}:${shot.sceneId}:${retrySeed?.startStill ?? ''}`} retrySeed={retrySeed} workId={workId} shot={shot} revision={revision} target={target}
           take={take} videoRef={videoRef} onKeep={stable ? onKeep : null} onSave={stable ? onSave : null}
           savedMotion={savedMotion} onSaveMotion={onSaveMotion} onSaved={onSaved}
           entry={entry} onPatch={stable ? onPatch : null} cast={cast} moodBoardId={moodBoardId}

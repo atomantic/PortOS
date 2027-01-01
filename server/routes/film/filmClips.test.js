@@ -32,6 +32,7 @@ vi.mock('../../lib/mediaModels.js', async (original) => ({
 }));
 vi.mock('../../services/mediaJobQueue/index.js', async (original) => ({
   ...await original(), assertMediaQueueRoom: state.room, enqueueJob: async () => ({ jobId: 'retry-job' }),
+  getJob: id => state.jobs.find(job => job.id === id),
   checkRemoteRequestAgain: async (jobId) => ({ jobId }), listJobs: ({ kind } = {}) => state.jobs.filter(job => !kind || job.kind === kind),
   cancelQueuedJobs: async ({ kind, match }) => {
     const waiting = state.jobs.filter(job => job.status === 'queued' && (!kind || job.kind === kind) && (!match || match(job)));
@@ -188,6 +189,66 @@ describe('Film clips batch', () => {
     });
     const original = await request(app).post(url(workId, '/preview')).send({ ...snapshot, shotIds: ['A1'], startStill: 'lamp.png' });
     expect(original.body.shots[0].prompt).not.toContain(input.motionOverride);
+  });
+
+  it('recovers the exact prior Grok motion and sent prompt, or refuses an unlinked take and missing source', async () => {
+    const { workId, snapshot } = await screenplay({ script: SCRIPT.replace('The lamp turns.', '[[TAKE custom.mp4 | Generated]]\nThe lamp turns.') });
+    state.settings = { imageGen: { grok: { enabled: true } } };
+    const input = { ...snapshot, model: undefined, lane: 'grok', shotIds: ['A1'], startStill: 'lamp.png', motionOverride: 'The lamp turns slowly.', houseRules: false, acceptUnpriced: true };
+    expect((await request(app).post(url(workId)).send(input)).status).toBe(202);
+    const tag = state.submit.mock.calls[0][0].filmShot;
+    // A previous installation kept only the custom motion on its archived job tag.
+    const { clipRecipe, ...oldTag } = tag;
+    state.jobs = [videoJob('custom', 'completed', workId, snapshot, 'A1', {
+      params: { filmShot: oldTag, mode: 'grok', duration: clipRecipe.clipSec, width: clipRecipe.width, height: clipRecipe.height },
+      result: { filename: 'custom.mp4' },
+    })];
+    await writeFile(join(PATHS.data, 'video-history.json'), JSON.stringify([{ id: 'custom', filename: 'custom.mp4', modelId: 'grok', sourceImageFile: 'lamp.png', prompt: input.motionOverride, sentPrompt: 'The lamp turns slowly. Camera stays still.' }]));
+    const endpoint = shotId => `/api/writers-room/works/${workId}/film/shots/${shotId}/clip-provenance?source=custom.mp4`;
+    const before = state.submit.mock.calls.length;
+    const read = await request(app).get(endpoint('A1'));
+    expect(read.status, JSON.stringify(read.body)).toBe(200);
+    expect(read.body).toMatchObject({ model: 'grok', custom: true, motion: input.motionOverride, sentPrompt: 'The lamp turns slowly. Camera stays still.', retry: { lane: 'grok', startStill: 'lamp.png', motion: input.motionOverride, houseRules: false } });
+    expect((await request(app).get(endpoint('A2'))).status).toBe(404);
+    expect(state.submit).toHaveBeenCalledTimes(before);
+    await rm(join(PATHS.images, 'lamp.png'));
+    const missing = await request(app).get(endpoint('A1'));
+    expect(missing.body).toMatchObject({ motion: input.motionOverride, retry: null, retryBlocked: expect.stringMatching(/gallery/) });
+  });
+
+  it('reads durable render provenance after its queue job has aged out and labels unavailable legacy motion honestly', async () => {
+    const { workId, snapshot } = await screenplay({ script: SCRIPT.replace('The lamp turns.', '[[TAKE durable.mp4 | Generated]]\n[[TAKE legacy.mp4 | Old]]\nThe lamp turns.') });
+    const input = { ...snapshot, shotIds: ['A1'], startStill: 'lamp.png', motionOverride: 'A slow tilt.' };
+    expect((await request(app).post(url(workId)).send(input)).status).toBe(202);
+    const tag = state.submit.mock.calls[0][0].filmShot;
+    await writeFile(join(PATHS.data, 'video-history.json'), JSON.stringify([
+      { id: 'durable', filename: 'durable.mp4', modelId: LOCAL, filmClipProvenance: { workId, shotId: 'A1', draftId: snapshot.draftVersionId, historyId: 'durable', filename: 'durable.mp4', recipe: tag.clipRecipe, custom: true, prompt: 'A slow tilt.', sentPrompt: 'A slow tilt. Hold.' } },
+      { id: 'legacy', filename: 'legacy.mp4', modelId: LOCAL, prompt: 'Old composed text.' },
+    ]));
+    const endpoint = source => `/api/writers-room/works/${workId}/film/shots/A1/clip-provenance?source=${source}`;
+    expect((await request(app).get(endpoint('durable.mp4'))).body).toMatchObject({ motion: 'A slow tilt.', sentPrompt: 'A slow tilt. Hold.', retry: { lane: 'local', model: LOCAL, startStill: 'lamp.png' } });
+    expect((await request(app).get(endpoint('legacy.mp4'))).body).toMatchObject({ motion: null, prompt: 'Old composed text.', retry: null });
+  });
+
+  it('prefers the exact canonical history id and refuses ambiguous filenames and conflicting Film origins', async () => {
+    const { workId, snapshot } = await screenplay({ script: SCRIPT.replace('The lamp turns.', '[[TAKE canonical.mp4 | Canonical]]\n[[TAKE ambiguous.mp4 | Ambiguous]]\n[[TAKE foreign.mp4 | Foreign]]\n[[TAKE mismatch.mp4 | Mismatch]]\nThe lamp turns.') });
+    const foreign = { workId, draftId: snapshot.draftVersionId, shotId: 'A2', historyId: 'foreign', filename: 'foreign.mp4', prompt: 'Unrelated secret' };
+    await writeFile(join(PATHS.data, 'video-history.json'), JSON.stringify([
+      { id: 'wrong', filename: 'canonical.mp4', modelId: 'grok', prompt: 'Wrong duplicate' },
+      { id: 'canonical', filename: 'canonical.mp4', modelId: 'grok', prompt: 'Correct original' },
+      { id: 'alias1', filename: 'ambiguous.mp4', modelId: 'grok', prompt: 'Wrong one' },
+      { id: 'alias2', filename: 'ambiguous.mp4', modelId: 'grok', prompt: 'Wrong two' },
+      { id: 'foreign', filename: 'foreign.mp4', modelId: 'grok', prompt: 'Wrong origin', filmClipProvenance: foreign },
+      { id: 'mismatch', filename: 'other.mp4', modelId: 'grok', prompt: 'Wrong file' },
+      { id: 'mismatch-alias', filename: 'mismatch.mp4', modelId: 'grok', prompt: 'Wrong fallback' },
+    ]));
+    const endpoint = source => `/api/writers-room/works/${workId}/film/shots/A1/clip-provenance?source=${source}`;
+    expect((await request(app).get(endpoint('canonical.mp4'))).body).toMatchObject({ model: 'grok', prompt: 'Correct original' });
+    for (const file of ['ambiguous.mp4', 'foreign.mp4', 'mismatch.mp4']) {
+      expect((await request(app).get(endpoint(file))).body).toMatchObject({ model: null, prompt: null, sentPrompt: null, retry: null });
+    }
+    state.jobs = [videoJob('canonical', 'completed', workId, snapshot, 'A2', { result: { filename: 'canonical.mp4' } })];
+    expect((await request(app).get(endpoint('canonical.mp4'))).body).toMatchObject({ model: null, prompt: null, sentPrompt: null, retry: null });
   });
 
   it('counts a still that is not approved only when asked, and honors the shot range and the batch cap', async () => {

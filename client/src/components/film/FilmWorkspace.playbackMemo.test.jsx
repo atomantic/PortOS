@@ -52,7 +52,7 @@ vi.mock('./FilmStagePanel.jsx', () => ({
 vi.mock('./FilmLookStudioPanel.jsx', () => ({ default: () => null }));
 vi.mock('./FilmPrevizPanel.jsx', () => ({ default: () => null }));
 const EMPTY_MAP = new Map();
-vi.mock('./useFilmTakeShortfalls.js', () => ({ default: () => EMPTY_MAP }));
+vi.mock('./useFilmTakeShortfalls.js', () => ({ default: () => EMPTY_MAP, useFilmTakeFacts: () => ({ shortfalls: EMPTY_MAP, models: EMPTY_MAP }) }));
 vi.mock('./useFilmPromptCast.js', () => ({ default: () => ({}) }));
 vi.mock('./useFilmPrevizCatalog.js', () => ({ default: () => ({}) }));
 vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: () => null }));
