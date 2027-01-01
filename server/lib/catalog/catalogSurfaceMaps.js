@@ -8,8 +8,9 @@
  * any number of candidate surface maps: reference media with role `map:<type>`
  * whose `library.derivedFrom` names the view image and whose `library.map`
  * records which model made it and whether it passed its format check (a cheap
- * plausibility check, not proof that it registers with the outline). The
- * modeling stage sees every candidate and picks the best.
+ * plausibility check, not proof of outline registration). Separate registration
+ * evidence is optional and bound to the source. Review retains every candidate;
+ * modeling excludes definite mismatches and rejected candidates.
  *
  * The record's measured size lives in its payload as `dimensions` (meters), and
  * a finished 3D model is `kind: 'model'` media whose `library.builtFrom` names
@@ -83,7 +84,7 @@ export function normalizeBuiltFrom(value) {
 
 const MAX_CHECK_REASONS = 6;
 
-/** `library.map`: `{ type, source: { mode, model? }, check?: { ok, reasons } }`, or undefined. */
+/** `library.map`: map type, source/model, optional format and registration verdicts. */
 export function normalizeMapInfo(value) {
   if (!isObj(value) || !SURFACE_MAP_TYPES.includes(value.type)) return undefined;
   const out = { type: value.type };
@@ -97,6 +98,14 @@ export function normalizeMapInfo(value) {
     const reasons = Array.isArray(value.check.reasons)
       ? value.check.reasons.map((r) => cleanStr(r, 300)).filter(Boolean).slice(0, MAX_CHECK_REASONS) : [];
     out.check = { ok: value.check.ok, reasons };
+  }
+  const registration = value.registration;
+  if (isObj(registration) && ['aligned', 'mismatch', 'uncertain'].includes(registration.status)) {
+    const sourceKey = cleanStr(registration.sourceKey, 512);
+    const method = cleanStr(registration.method, 100);
+    if (sourceKey && method) out.registration = { status: registration.status, sourceKey, method,
+      reasons: Array.isArray(registration.reasons)
+        ? registration.reasons.map((r) => cleanStr(r, 300)).filter(Boolean).slice(0, MAX_CHECK_REASONS) : [] };
   }
   return out;
 }
@@ -120,11 +129,29 @@ export function frontViewSource(media, views = viewImages(media)) {
   return images.find((m) => m.kind === 'portrait') || views.sheet || views.front || images[0] || null;
 }
 
-/** Candidate maps of `type` made from the image `sourceKey`, passing ones first. */
+/** A verdict belongs only to the exact source lineage checked. */
+export function surfaceMapRegistrationStatus(media) {
+  const registration = media?.library?.map?.registration;
+  return registration?.sourceKey && registration.sourceKey === media.library?.derivedFrom?.mediaKey
+    && ['aligned', 'mismatch', 'uncertain'].includes(registration.status) ? registration.status : 'unchecked';
+}
+
+/** Reject definite mismatches and rejected maps; unchecked/uncertain maps are advisory only. */
+export function isGeometryMapCandidate(media) {
+  return media?.library?.map?.check?.ok !== false
+    && !['bad', 'rejected'].includes(media?.library?.review?.status)
+    && surfaceMapRegistrationStatus(media) !== 'mismatch';
+}
+
+const candidateRank = media => (isGeometryMapCandidate(media) ? 4 : 0)
+  + (media.library?.map?.check?.ok === true ? 1 : 0)
+  + (surfaceMapRegistrationStatus(media) === 'aligned' ? 2 : 0);
+
+/** Candidate maps in review order: usable and aligned first, never delete bad ones. */
 export function mapCandidates(media, sourceKey, type) {
   return live(media)
     .filter((m) => mapTypeOfRole(m.role) === type && m.library?.derivedFrom?.mediaKey === sourceKey)
-    .sort((a, b) => Number(b.library?.map?.check?.ok === true) - Number(a.library?.map?.check?.ok === true));
+    .sort((a, b) => candidateRank(b) - candidateRank(a));
 }
 
 /** Maps whose source image is not in any view slot any more. */
@@ -145,10 +172,12 @@ export function isModelStale(model, views) {
 
 // The instruction sent with the source image. Shown to the person as a prompt
 // chip and in the compose preview, never added silently.
+const FRAME_LOCK = 'Keep the full original image canvas, aspect ratio, composition and every subject pixel at the same normalized x/y coordinates. Preserve the original margins, pose, scale, perspective and all visible extremities. Do not zoom, crop, recenter, pad, stretch, recompose, rotate or redraw the subject. Convert the entire image in place, including background and every panel in a reference sheet.';
+
 export const SURFACE_MAP_INSTRUCTIONS = Object.freeze({
-  depth: 'Convert the attached image into a depth map with exactly the same framing and size. Grayscale only: nearer surfaces lighter, farther surfaces darker, shaded by distance alone. Leave out colour, surface pattern, printed detail, lighting and shadows, text and watermarks.',
-  normals: 'Convert the attached image into a tangent-space surface normal map with exactly the same framing and size, in the standard RGB encoding where a surface facing the camera is light blue (#8080FF). Show surface shape only. Leave out colour, surface pattern, printed detail, lighting and shadows, text and watermarks.',
-  mask: 'Convert the attached image into a cutout mask with exactly the same framing and size: the main subject solid pure white, everything else solid pure black, with crisp edges. No grey, text or watermarks.',
+  depth: FRAME_LOCK + ' Convert the attached image into a depth map with exactly the same framing and size. Grayscale only: nearer surfaces lighter, farther surfaces darker, shaded by distance alone. Leave out colour, surface pattern, printed detail, lighting and shadows, text and watermarks.',
+  normals: FRAME_LOCK + ' Convert the attached image into a view-aligned surface normal map (screen-space shape guidance, not a UV texture) with exactly the same framing and size, in the standard RGB encoding where a surface facing the camera is light blue (#8080FF). Show surface shape only. Leave out colour, surface pattern, printed detail, lighting and shadows, text and watermarks.',
+  mask: FRAME_LOCK + ' Convert the attached image into a cutout mask with exactly the same framing and size: the main subject solid pure white, everything else solid pure black, with crisp edges. No grey, text or watermarks.',
 });
 
 export const SURFACE_MAP_LABELS = Object.freeze({ depth: 'Depth map', normals: 'Normal map', mask: 'Cutout mask' });

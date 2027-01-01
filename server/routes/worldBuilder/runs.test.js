@@ -673,7 +673,9 @@ describe('World Builder asset build (#25620)', () => {
   });
 
   it('shows the modeler every view and passing map, fixes a build with errors, then publishes and saves the model on the item', async () => {
-    world.media.lamp.push({ mediaKey: 'bad.png', kind: 'reference', role: 'map:depth', library: { derivedFrom: { mediaKey: 'front.png' }, map: { type: 'depth', source: { mode: 'grok' }, check: { ok: false, reasons: ['flat'] } } } });
+    world.media.lamp.push({ mediaKey: 'bad.png', kind: 'reference', role: 'map:depth', library: { derivedFrom: { mediaKey: 'front.png' }, map: { type: 'depth', source: { mode: 'grok' }, check: { ok: false, reasons: ['flat'] } } } },
+      { mediaKey: 'cropped.png', kind: 'reference', role: 'map:normals', library: { derivedFrom: { mediaKey: 'front.png' }, map: { type: 'normals', check: { ok: true }, registration: { status: 'mismatch', sourceKey: 'front.png', method: 'normalized-frame-v1', reasons: ['Cropped'] } } } },
+      { mediaKey: 'rejected.png', kind: 'reference', role: 'map:mask', library: { derivedFrom: { mediaKey: 'front.png' }, map: { type: 'mask', check: { ok: true } }, review: { status: 'rejected' } } });
     blender.reports = [
       { publishable: false, findings: [{ severity: 'error', code: 'SIZE_MISMATCH', message: 'Height is 2.1 m, declared 0.5 m' }, { severity: 'note', code: 'INFO', message: 'fine' }] },
       { publishable: true, findings: [] },
@@ -736,7 +738,7 @@ describe('World Builder asset build (#25620)', () => {
     const [modeler] = runPromptThroughProvider.mock.calls.map(([args]) => args);
     expect(modeler.prompt).toContain('Views with an image: front view, side view, reference sheet.');
     expect(modeler.prompt).toContain('The reference sheet shows the subject from several angles in separate panels of one image');
-    expect(modeler.prompt).toContain('reference sheet depth map candidate 1 (local-depth; format check passed) [sheet-depth.png]');
+    expect(modeler.prompt).toContain('reference sheet depth map candidate 1 (local-depth; format check passed; registration unchecked) [sheet-depth.png]');
     expect(blender.uploads[0].library).toEqual({ builtFrom: { front: 'front.png', side: 'side.png', sheet: 'sheet.png' } });
     expect(lastRun()).toMatchObject({ status: 'complete', notes: 'Used the sheet depth.' });
   });

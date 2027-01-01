@@ -97,6 +97,27 @@ describe('catalog surface maps boundary', () => {
     }) }));
   });
 
+  it('rechecks a retained candidate, preserves the human review and fences the exact source', async () => {
+    const row = { mediaKey: 'n.png', kind: 'reference', role: 'map:normals', library: {
+      derivedFrom: { mediaKey: 'front.png', kind: 'reference' },
+      map: { type: 'normals', source: { mode: 'codex' } }, review: { status: 'rejected' },
+    } };
+    state.media.mockResolvedValue([front, row]);
+    state.check.mockResolvedValue({ ok: true, reasons: [], registration: { status: 'mismatch', method: 'normalized-frame-v1', reasons: ['Outline shifted.'] } });
+    state.updateLibrary.mockResolvedValueOnce(row);
+    const response = await request(app).post('/ingredients/prop/media/maps/recheck').send({ mapKey: 'n.png' });
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ ok: true, registration: { status: 'mismatch' } });
+    expect(state.writable).toHaveBeenCalledWith('prop');
+    expect(state.updateLibrary).toHaveBeenCalledWith('prop', 'n.png', 'reference', {
+      map: { type: 'normals', source: { mode: 'codex' }, check: { ok: true, reasons: [] },
+        registration: { status: 'mismatch', method: 'normalized-frame-v1', sourceKey: 'front.png', reasons: ['Outline shifted.'] } },
+    }, { onlyIfMapOf: { mediaKey: 'front.png', kind: 'reference', role: 'map:normals' } });
+    expect(state.enqueue).not.toHaveBeenCalled();
+    state.updateLibrary.mockResolvedValueOnce(null);
+    expect((await request(app).post('/ingredients/prop/media/maps/recheck').send({ mapKey: 'n.png' })).status).toBe(409);
+  });
+
   it('records a failed check on an image-model map and rates it bad, keeping it', async () => {
     const row = { mediaKey: 'n.png', kind: 'reference', role: 'map:normals', library: { derivedFrom: { mediaKey: 'front.png' }, map: { type: 'normals', source: { mode: 'codex' } } } };
     state.media.mockResolvedValue([front, row]);

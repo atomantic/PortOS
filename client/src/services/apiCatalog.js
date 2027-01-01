@@ -350,6 +350,8 @@ export const generateCatalogSurfaceMap = (id, body, { preview = false, ...option
 // An image already in the library filed as a candidate map of one of the record's images (#25731).
 export const attachCatalogExistingSurfaceMap = (id, body, options) =>
   request(`/catalog/ingredients/${enc(id)}/media/maps/existing`, { method: 'POST', body: JSON.stringify(body), ...options });
+export const recheckCatalogSurfaceMap = (id, mapKey, options) =>
+  request(`/catalog/ingredients/${enc(id)}/media/maps/recheck`, { method: 'POST', body: JSON.stringify({ mapKey }), ...options });
 // Which records hold a library image (with the maps made from it there), and where it is itself a map.
 export const getCatalogImageHolders = (mediaKey, options) =>
   request(`/catalog/media/holders?mediaKey=${encodeURIComponent(mediaKey)}`, options);

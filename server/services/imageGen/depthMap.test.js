@@ -35,7 +35,7 @@ vi.mock('../../lib/sidecarProcess.js', async (original) => ({
   }),
 }));
 
-const { estimateDepthLocal } = await import('./depthMap.js');
+const { estimateDepthLocal, checkSurfaceMap } = await import('./depthMap.js');
 
 const dir = mkdtempSync(join(tmpdir(), 'depth-map-test-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -92,5 +92,58 @@ describe('estimateDepthLocal', () => {
     expect(fakeRuntime.install).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ ok: false, code: 'depth-map-python-unavailable' });
     expect(sidecar.runs).toHaveLength(0);
+  });
+});
+
+// Synthetic inset silhouette (head, torso and legs) on neutral solid or alpha background.
+async function silhouette(file, { width = 120, height = 180, type = 'source', scale = 1, offset = 0, alpha = false, textured = false } = {}) {
+  const pixels = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const u = (x / width - .5 - offset) / scale + .5;
+      const v = (y / height - .5) / scale + .5;
+      const foreground = (Math.abs(u - .5) < .12 && v > .12 && v < .28)
+        || (Math.abs(u - .5) < .23 && v >= .27 && v < .58)
+        || (u > .31 && u < .45 || u > .55 && u < .69) && v >= .58 && v < .86;
+      const rgb = type === 'mask' ? (foreground ? [255,255,255] : [0,0,0])
+        : type === 'normals' ? (foreground ? [52,128,229] : [128,128,255])
+          : foreground ? [55, 65, 90] : textured ? [(x*31+y*13)%255,(x*7+y*19)%255,(x*11+y*3)%255] : [220,220,220];
+      pixels.set([...rgb, alpha && !foreground ? 0 : 255], (y*width+x)*4);
+    }
+  }
+  await sharp(pixels, { raw: { width, height, channels: 4 } }).png().toFile(file);
+  return file;
+}
+
+describe('checkSurfaceMap registration', () => {
+  it.each(['mask', 'normals'])('rejects a same-aspect zoomed / cropped %s even when format passes', async (type) => {
+    const source = await silhouette(join(dir, 'source-inset.png'));
+    const map = await silhouette(join(dir, `crop-${type}.png`), { type, scale: 1.7 });
+    const result = await checkSurfaceMap({ type, imagePath: source, mapPath: map });
+    expect(result.ok).toBe(true);
+    expect(result.registration).toMatchObject({ status: 'mismatch', reasons: [expect.stringContaining('outline disagrees')] });
+  });
+
+  it.each(['mask', 'normals'])('accepts lower-resolution registered %s with the complete subject frame', async (type) => {
+    const source = await silhouette(join(dir, 'source-alpha.png'), { alpha: true });
+    const map = await silhouette(join(dir, `aligned-${type}.png`), { type, width: 60, height: 90 });
+    expect(await checkSurfaceMap({ type, imagePath: source, mapPath: map })).toMatchObject({ ok: true, registration: { status: 'aligned' } });
+  });
+
+  it('detects horizontal shift and wrong aspect without interpreting opaque textured reference as ground truth', async () => {
+    const source = await silhouette(join(dir, 'source-solid.png'));
+    const shifted = await silhouette(join(dir, 'shifted.png'), { type: 'mask', offset: .22 });
+    const wide = await silhouette(join(dir, 'wide.png'), { type: 'mask', width: 180 });
+    const textured = await silhouette(join(dir, 'textured.png'), { textured: true });
+    expect(await checkSurfaceMap({ type: 'mask', imagePath: source, mapPath: shifted })).toMatchObject({ ok: true, registration: { status: 'mismatch' } });
+    expect(await checkSurfaceMap({ type: 'mask', imagePath: source, mapPath: wide })).toMatchObject({ ok: false, registration: { status: 'mismatch' } });
+    expect(await checkSurfaceMap({ type: 'mask', imagePath: textured, mapPath: shifted })).toMatchObject({ registration: { status: 'uncertain' } });
+  });
+
+  it('does not infer depth silhouette from gray intensity or an opaque alpha plane', async () => {
+    const source = await silhouette(join(dir, 'depth-source.png'));
+    const map = join(dir, 'gray-depth.png');
+    await gradient(120, 180).png().toFile(map);
+    expect(await checkSurfaceMap({ type: 'depth', imagePath: source, mapPath: map })).toMatchObject({ registration: { status: 'uncertain' } });
   });
 });

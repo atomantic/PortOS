@@ -1,7 +1,7 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { catalogPrimitiveOwnerSchema, catalogPrimitiveForkSchema, catalogRefinementSchema, catalogMediaRefineSchema, catalogSurfaceMapSchema, catalogExistingSurfaceMapSchema, catalogViewSchema, catalogDesignSpreadSchema, catalogDesignRenderSchema } from '../lib/catalog/catalogValidation.js';
+import { catalogPrimitiveOwnerSchema, catalogPrimitiveForkSchema, catalogRefinementSchema, catalogMediaRefineSchema, catalogSurfaceMapSchema, catalogExistingSurfaceMapSchema, catalogSurfaceMapRecheckSchema, catalogViewSchema, catalogDesignSpreadSchema, catalogDesignRenderSchema } from '../lib/catalog/catalogValidation.js';
 import { getIngredient } from '../services/catalogDB/ingredients.js';
 import { getPrimitiveContext, setPrimitiveOwner, forkPrimitive } from '../services/catalog/catalogPrimitives.js';
 
@@ -32,6 +32,10 @@ router.post('/media/maps/existing', asyncHandler(async (req, res) => {
   const body = validateRequest(catalogExistingSurfaceMapSchema, req.body);
   const result = await (await surfaceMaps()).attachExistingSurfaceMap(req.params.id, body);
   res.status(result.attached ? 201 : 200).json(result);
+}));
+router.post('/media/maps/recheck', asyncHandler(async (req, res) => {
+  const body = validateRequest(catalogSurfaceMapRecheckSchema, req.body);
+  res.json(await (await surfaceMaps()).recheckCatalogSurfaceMap(req.params.id, body.mapKey));
 }));
 // One view image made to match the front view (or, for the front, the cover image).
 router.post('/media/views/compose', asyncHandler(async (req, res) => {

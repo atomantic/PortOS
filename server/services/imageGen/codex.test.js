@@ -581,7 +581,7 @@ describe('codex provider — image harvest', () => {
     } finally { logged.mockRestore(); }
   });
 
-  it('crops an off-aspect frame to the requested ratio and records it in the sidecar', async () => {
+  it.each([false, true])('preserves an off-aspect surface map frame without silently cropping (map=%s)', async (isMap) => {
     const sessionId = '019dd59e-a8da-7bd2-a7d8-4ac6f46e7b99';
     const codexDir = join(TEST_HOME, '.codex', 'generated_images', sessionId);
     await mkdir(codexDir, { recursive: true });
@@ -593,7 +593,7 @@ describe('codex provider — image harvest', () => {
 
     const completedListener = vi.fn();
     imageGenEvents.on('completed', completedListener);
-    const job = await codex.generateImage({ prompt: 'a singer close-up', width: 1600, height: 900 });
+    const job = await codex.generateImage({ prompt: 'a singer close-up', width: 1600, height: 900, ...(isMap ? { catalogAttach: { surfaceMap: 'normals' } } : {}) });
     const child = spawnCalls[0].child;
     child.stderr.emit('data', Buffer.from(`session id: ${sessionId}\n`));
     child.exitCode = 0;
@@ -606,8 +606,14 @@ describe('codex provider — image harvest', () => {
 
     expect(completedListener).toHaveBeenCalledTimes(1);
     const { width, height } = await sharp(join(FAKE_IMAGES_DIR, job.filename)).metadata();
-    expect({ width, height }).toEqual({ width: 640, height: 360 });
+    expect({ width, height }).toEqual({ width: 640, height: isMap ? 640 : 360 });
     const sidecar = JSON.parse(await readFile(join(FAKE_IMAGES_DIR, `${job.generationId}.metadata.json`), 'utf8'));
+    if (isMap) {
+      expect(sidecar.aspectCropDisabled).toBe('surface-map');
+      expect(sidecar.aspectConformed).toBeUndefined();
+      expect(sidecar.deliveryShortfall).toBeUndefined();
+      return;
+    }
     expect(sidecar.aspectConformed).toEqual({ from: '640x640', to: '640x360' });
     // #24585: the ask beside the crop, in the shape the Music Video take copies.
     expect(sidecar.requested).toEqual({ width: 1600, height: 900 });
