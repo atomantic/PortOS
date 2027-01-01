@@ -6,13 +6,14 @@ import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 import { buildProceduralHumanoidGlb } from '../lib/humanoidAvatars/proceduralHumanoidGlb.js';
+import { parseGlb, serializeGlb } from '../lib/humanoidAvatars/glbContainer.js';
 import { AVATAR_PRESETS } from '../lib/humanoidAvatars/humanoidAvatarSpec.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const root = () => lazyTempDataRoot('cast-metahuman-build-test-');
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: root }));
 const mocks = vi.hoisted(() => ({
-  writable: vi.fn(), get: vi.fn(), media: vi.fn(), addTask: vi.fn(), running: vi.fn(), provider: vi.fn(), attachMedia: vi.fn(),
+  task: vi.fn(), writable: vi.fn(), get: vi.fn(), media: vi.fn(), addTask: vi.fn(), running: vi.fn(), provider: vi.fn(), attachMedia: vi.fn(),
 }));
 vi.mock('../services/catalogDB/identityAccess.js', () => ({ assertCatalogIdentityWritable: mocks.writable }));
 vi.mock('../services/catalogDB/ingredients.js', () => ({ getIngredient: mocks.get }));
@@ -21,6 +22,7 @@ vi.mock('../services/catalog/catalogPrimitives.js', () => ({ getPrimitiveContext
 vi.mock('../services/catalog/catalogMedia.js', () => ({ uploadIngredientMediaFile: mocks.attachMedia }));
 vi.mock('../services/cos/cos.js', () => ({ isRunning: mocks.running }));
 vi.mock('../services/cos/cosTaskStore.js', () => ({ addTask: mocks.addTask }));
+vi.mock('../services/cos/cosTaskViews.js', () => ({ getTaskById: mocks.task }));
 vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => 'example-instance' }));
 vi.mock('../services/provider/pickedProvider.js', () => ({ resolvePickedProvider: mocks.provider }));
 vi.mock('../services/provider/providers.js', () => ({ getActiveProvider: mocks.provider }));
@@ -29,6 +31,9 @@ vi.mock('../services/socketIo.js', () => ({ emitToOperators: vi.fn() }));
 const { PATHS } = await import('../lib/paths.js');
 const { importMetaHumanAvatar, getHumanoidAvatarGlbPath, listHumanoidAvatars } = await import('../services/humanoidAvatars/humanoidAvatarService.js');
 const { default: router } = await import('./catalogPrimitives.js');
+const { prepareCastMetaHumanBuildWorkspace } = await import('../services/catalog/catalogMetaHumanBuild.js');
+const { buildQueuedTask } = await import('../services/cos/cosTaskIntake.js');
+const { resolveAgentCliCwd } = await import('../lib/spawnCwd.js');
 const { getTaskOutputHook } = await import('../services/taskTypeHooks.js');
 const app = express();
 app.use(express.json());
@@ -62,6 +67,7 @@ let baseAvatarId;
 let baseBytes;
 let candidate;
 let runsDir;
+let queuedTasks;
 
 beforeEach(async () => {
   vi.resetAllMocks();
@@ -76,7 +82,13 @@ beforeEach(async () => {
   mocks.media.mockResolvedValue(refs);
   mocks.running.mockReturnValue(true);
   mocks.provider.mockResolvedValue({ id: 'codex', enabled: true, type: 'cli' });
-  mocks.addTask.mockResolvedValue({ id: 'task-example' });
+  queuedTasks = new Map();
+  mocks.addTask.mockImplementation(async input => {
+    const task = buildQueuedTask(input, 'user');
+    queuedTasks.set(task.id, { ...task, status: 'in_progress' });
+    return task;
+  });
+  mocks.task.mockImplementation(async id => queuedTasks.get(id));
   mocks.attachMedia.mockImplementation(async ({ dataBase64 }) => {
     await writeFile(join(PATHS.models, 'example-model.glb'), Buffer.from(dataBase64, 'base64'));
     return { mediaKey: 'example-model.glb' };
@@ -96,7 +108,14 @@ describe('Cast MetaHuman modeling routes', () => {
     expect(queued.status, JSON.stringify(queued.body)).toBe(202);
     const runId = queued.body.runId;
     const directory = join(runsDir, runId);
-    const manifest = JSON.parse(await readFile(join(directory, 'manifest.json'), 'utf8'));
+    const manifestPath = join(directory, 'manifest.json');
+    const manifestText = await readFile(manifestPath, 'utf8');
+    const manifest = JSON.parse(manifestText);
+    const task = queuedTasks.get(queued.body.taskId);
+    expect(task.id).toBe(`task-cast-metahuman-${runId}`);
+    expect(task.metadata.castMetaHumanBuildManifestSha256).toBe(sha(manifestText));
+    expect(await prepareCastMetaHumanBuildWorkspace(task)).toBe(directory);
+    expect(resolveAgentCliCwd({ task, workspacePath: PATHS.root, fallbackRoot: PATHS.root })).toBe(directory);
     expect(manifest).toMatchObject({ castIngredientId: 'cast-example', base: { avatarId: baseAvatarId, sha256: sha(baseBytes) },
       builtFrom: { front: 'front.png', side: 'side.png' }, appearance: { physicalDescription: 'Example likeness' },
       missingViews: ['back'], excludedMaps: 4, direction: 'Retain the costume' });
@@ -111,26 +130,45 @@ describe('Cast MetaHuman modeling routes', () => {
     }), 'user');
 
     const hook = await getTaskOutputHook('cast-metahuman-build');
-    const task = { metadata: { castIngredientId: 'cast-example', castMetaHumanBuildRunId: runId } };
     expect(await hook({ task })).toMatchObject({ accepted: false });
     const output = join(directory, 'candidate.glb');
     const complete = buildUrl('cast-example') + `/${runId}/complete`;
     const report = { report: 'Synthetic fixture tested the rig and appearance.' };
     await writeFile(output, baseBytes);
+    // The agent can edit its workspace, but not the authoritative CoS digest.
+    await writeFile(manifestPath, JSON.stringify({ ...manifest, base: { ...manifest.base, sha256: 'a'.repeat(64) } }));
+    expect((await post(complete, report)).status).toBe(409);
+    await expect(prepareCastMetaHumanBuildWorkspace(task)).rejects.toThrow(/manifest changed/);
+    await writeFile(manifestPath, manifestText);
+    const stagedBase = join(directory, manifest.base.file);
+    await writeFile(stagedBase, candidate);
+    expect((await post(complete, report)).status).toBe(409);
+    await writeFile(stagedBase, baseBytes);
+    expect((await post(complete, report)).status).toBe(422);
+    const { doc, bin } = parseGlb(baseBytes);
+    doc.asset.generator = 'different generator metadata';
+    doc.meshes[0].name = 'renamed mesh';
+    await writeFile(output, serializeGlb(doc, bin));
     expect((await post(complete, report)).status).toBe(422);
     expect(mocks.attachMedia).not.toHaveBeenCalled();
     await writeFile(output, candidate);
+    queuedTasks.set(task.id, { ...task, status: 'completed' });
+    expect((await post(complete, report)).status).toBe(409);
+    queuedTasks.delete(task.id);
+    expect((await post(complete, report)).status).toBe(409);
+    queuedTasks.set(task.id, task);
     expect((await post(buildUrl('other-cast') + `/${runId}/complete`, report)).status).toBe(409);
     const delivered = await post(complete, report);
     expect(delivered.status, JSON.stringify(delivered.body)).toBe(200);
     expect(delivered.body.avatar.id).not.toBe(baseAvatarId);
     expect(delivered.body.avatar.build).toMatchObject({ backend: 'metahuman', voiceLipSyncReady: true, castReferenceBuild: {
-      runId, baseAvatarId, castIngredientId: 'cast-example', builtFrom: manifest.builtFrom, report: report.report,
+      runId, baseAvatarId, castIngredientId: 'cast-example', manifestSha256: sha(manifestText), builtFrom: manifest.builtFrom, report: report.report,
     } });
     expect(mocks.attachMedia).toHaveBeenCalledWith(expect.objectContaining({ ingredientId: 'cast-example', role: 'humanoid-avatar',
       library: expect.objectContaining({ builtFrom: manifest.builtFrom, humanoidAvatar: expect.objectContaining({ voiceLipSyncReady: true }) }),
     }));
     expect(await readFile(await getHumanoidAvatarGlbPath(baseAvatarId))).toEqual(baseBytes);
+    queuedTasks.set(task.id, { ...task, status: 'completed' });
     expect((await post(complete, report)).body.avatar.id).toBe(delivered.body.avatar.id);
     expect(mocks.attachMedia).toHaveBeenCalledTimes(1);
     const attached = mocks.attachMedia.mock.calls[0][0];

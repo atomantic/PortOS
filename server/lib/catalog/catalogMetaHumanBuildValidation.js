@@ -2,6 +2,7 @@
 
 import { z } from '../schema/index.js';
 import { createCosTaskSchema } from '../cos/cosTaskValidation.js';
+import { isCastMetaHumanBuildRunId } from './catalogMetaHumanBuildContract.js';
 import { isHumanoidAvatarId } from '../humanoidAvatars/humanoidAvatarSpec.js';
 
 export const catalogMetaHumanBuildSchema = createCosTaskSchema.pick({ provider: true, model: true, effort: true }).extend({
@@ -9,7 +10,7 @@ export const catalogMetaHumanBuildSchema = createCosTaskSchema.pick({ provider: 
   direction: z.string().trim().max(2000).optional(),
 }).strict();
 
-export const catalogMetaHumanBuildRunSchema = z.string().uuid();
+export const catalogMetaHumanBuildRunSchema = z.string().refine(isCastMetaHumanBuildRunId, 'Invalid MetaHuman modeling run id');
 export const catalogMetaHumanBuildCompleteSchema = z.object({
   report: z.string().trim().min(1).max(4000),
 }).strict();
