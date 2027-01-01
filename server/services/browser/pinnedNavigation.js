@@ -167,19 +167,64 @@ export async function navigateToUrlPinned(url, {
     throw new Error('navigateToUrlPinned requires a verifyRemoteIp(ip) predicate');
   }
 
-  const version = await getCdpVersion();
-  const browser = await openCdpSession(version?.webSocketDebuggerUrl, { commandTimeoutMs: navigateTimeoutMs });
-  try {
-    const sharedWorkerEvents = await watchSharedWorkers(browser);
+  return withPinningBrowser(navigateTimeoutMs, (browser, sharedWorkerEvents) => {
     const read = target => readPinnedTarget(target, url, {
       browser, sharedWorkerEvents, verifyRemoteIp, dispatchRequest, settleMs, navigateTimeoutMs, evaluateExpression, evaluateTimeoutMs,
     });
     return disposableContext
-      ? await withDisposableBrowserTarget(browser, read)
-      : await withBrowserTab(read, { navigateTimeoutMs, closeAfterRead });
+      ? withDisposableBrowserTarget(browser, read)
+      : withBrowserTab(read, { navigateTimeoutMs, closeAfterRead });
+  });
+}
+
+/**
+ * `navigateToUrlPinned` for a tab that is already open. The tab belongs to the user, so a refusal replaces the page with
+ * a blank one and keeps the tab; only a tab that can't be blanked is closed. An address that did not answer leaves
+ * Chrome's own error page. What the page being left still loads is not judged.
+ */
+export async function navigateOpenTabPinned(targetId, url, { verifyRemoteIp, settleMs = 0, navigateTimeoutMs = NAVIGATE_TIMEOUT_MS }) {
+  const target = (await listCdpPages({ strict: true })).find(page => page.id === targetId);
+  if (!target) throw new Error('The tab to navigate is no longer open');
+  await withPinningBrowser(navigateTimeoutMs, (browser, sharedWorkerEvents) => readPinnedTarget(target, url, {
+    browser, sharedWorkerEvents, verifyRemoteIp, settleMs, navigateTimeoutMs, openTab: true,
+  }).catch(async (error) => {
+    if (!error.unreachable) await blankTab(target);
+    throw error;
+  }));
+}
+
+async function blankTab(target) {
+  const session = await openCdpSession(target.webSocketDebuggerUrl).catch(() => null);
+  const blanked = await session?.send('Page.navigate', { url: 'about:blank' }).then(() => true, () => false);
+  session?.close();
+  if (!blanked) await closeCdpPage(target.id);
+}
+
+async function withPinningBrowser(commandTimeoutMs, navigate) {
+  const version = await getCdpVersion();
+  const browser = await openCdpSession(version?.webSocketDebuggerUrl, { commandTimeoutMs });
+  try {
+    return await navigate(browser, await watchSharedWorkers(browser));
   } finally {
     browser.close();
   }
+}
+
+/**
+ * Picks the events of a navigation in a tab that already shows a page: nothing until its document request, then only
+ * that request until it is answered, then everything. Chrome gives a tab's top frame the id of its target.
+ */
+function createNavigationFilter(targetId) {
+  let requestId = null;
+  let answered = false;
+  return ({ method, params, sessionId }) => {
+    if (answered) return true;
+    if (sessionId) return false;
+    if (method === 'Network.requestWillBeSent' && params?.type === 'Document' && params.frameId === targetId) requestId = params.requestId;
+    if (!requestId || params?.requestId !== requestId) return false;
+    answered = method === 'Network.responseReceived';
+    return true;
+  };
 }
 
 async function withBrowserTab(read, { navigateTimeoutMs, closeAfterRead }) {
@@ -209,11 +254,12 @@ async function withBrowserTab(read, { navigateTimeoutMs, closeAfterRead }) {
 }
 
 async function readPinnedTarget(target, url, {
-  browser, sharedWorkerEvents, verifyRemoteIp, dispatchRequest, settleMs, navigateTimeoutMs, evaluateExpression, evaluateTimeoutMs,
+  browser, sharedWorkerEvents, verifyRemoteIp, dispatchRequest, settleMs, navigateTimeoutMs, evaluateExpression, evaluateTimeoutMs, openTab = false,
 }) {
   const READ_ID = 3;
   const { default: WebSocket } = await import('ws');
   const messages = [];
+  const belongs = openTab ? createNavigationFilter(target.id) : () => true;
   const refusalReason = (topFrameId) => {
     if (!browser.isOpen()) return 'CDP browser session closed during navigation';
     return ssrfPinRefusalReason([...messages, ...pageSharedWorkerEvents(messages, sharedWorkerEvents)], verifyRemoteIp, url, topFrameId);
@@ -291,6 +337,13 @@ async function readPinnedTarget(target, url, {
       if (msg.id === 2) {
         if (msg.error) return finish({ ok: false, reason: 'CDP rejected navigation' });
         if (msg.result?.frameId) topFrameId = msg.result.frameId;
+        if (openTab) {
+          // Only the #fragment changed, so nothing was requested.
+          if (!msg.result?.loaderId) return finish({ ok: true });
+          // An aborted navigation is a download, which answers like a document and leaves the page in place.
+          const failed = msg.result.errorText;
+          if (failed && failed !== 'net::ERR_ABORTED') finish({ ok: false, reason: 'the address did not answer', unreachable: true });
+        }
         return;
       }
       const setupIndex = msg.id - PIN_SETUP_ID_BASE;
@@ -324,6 +377,7 @@ async function readPinnedTarget(target, url, {
         }
         return;
       }
+      if (!belongs(msg)) return;
       messages.push(msg);
       // First main-frame document RESPONSE (type 'Document', emitted before any
       // sub-frame doc) starts the settle window; keep capturing across it so a
@@ -339,7 +393,7 @@ async function readPinnedTarget(target, url, {
 
   if (!result.ok) {
     if (result.error) throw result.error;
-    throw new Error(`refusing to ingest: ${result.reason}`);
+    throw Object.assign(new Error(`refusing to ingest: ${result.reason}`), { unreachable: result.unreachable });
   }
 
   return {

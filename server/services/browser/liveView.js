@@ -3,17 +3,20 @@
  *
  * Attaches to the tab over CDP, which stays on loopback, and relays its
  * screencast as JPEG frames to the one socket that asked. Frames are never
- * logged, stored or passed on.
+ * logged, stored or passed on. `liveInput.js` owns what a viewer sends back.
  *
  * Back pressure: one frame is with the viewer and at most one newer frame
  * waits. Chrome gets its acknowledgement only after the viewer took the frame,
  * so a slow viewer slows the screencast instead of filling a queue.
  */
 import { isCdpTab } from '../../lib/cdpOriginMatch.js';
-import { ackSchema, closeSchema, openSchema, pauseSchema } from '../../lib/socketContracts/browserLiveSchemas.js';
+import {
+  ackSchema, closeSchema, inputSchema, navigateTabSchema, openSchema, pauseSchema, releaseControlSchema, takeControlSchema,
+} from '../../lib/socketContracts/browserLiveSchemas.js';
 import { validateSocketData } from '../../lib/socketValidation.js';
 import { socketHasCurrentHostControl } from '../authGate.js';
 import { listCdpPages, openCdpSession } from './cdpClient.js';
+import { createLiveInput } from './liveInput.js';
 
 // Each view costs Chrome a JPEG encode per frame. A new view past the cap ends the oldest.
 const MAX_VIEWS = 3;
@@ -31,6 +34,10 @@ const FAILURES = {
 
 // One view per socket, oldest first.
 const views = new Map();
+const liveInput = createLiveInput({
+  isAllowed: viewerAllowed,
+  watching: (targetId) => [...views.values()].filter((view) => view.attached && view.targetId === targetId),
+});
 
 const failure = (code) => Object.assign(new Error(FAILURES[code]), { code });
 const label = (value) => String(value ?? '').slice(0, MAX_LABEL_LENGTH);
@@ -42,8 +49,11 @@ function endView(view, reason) {
   clearInterval(view.tabTimer);
   views.delete(view.socket.id);
   // Chrome stops the screencast with its session. A view still attaching has
-  // none yet; openView closes the one it gets.
-  view.session?.close();
+  // none yet; openView closes the one it gets. A view in control still has to
+  // let go of what it holds in the tab.
+  const letGo = liveInput.close(view);
+  if (letGo) void letGo.then(() => view.session.close());
+  else view.session?.close();
   if (reason) view.socket.emit('browser-live:closed', { viewId: view.id, reason });
 }
 
@@ -78,18 +88,22 @@ async function readTab(view) {
 
 function sendPendingFrame(view) {
   if (view.inFlight || !view.pending) return;
-  const { data, acks } = view.pending;
+  const { data, page, acks } = view.pending;
   view.pending = null;
   view.seq += 1;
   view.inFlight = { seq: view.seq, acks };
-  void emitToViewer(view, 'browser-live:frame', { seq: view.seq, mime: 'image/jpeg', data });
+  void emitToViewer(view, 'browser-live:frame', { seq: view.seq, mime: 'image/jpeg', data, page });
 }
 
-function receiveFrame(view, { data, sessionId }) {
+function receiveFrame(view, { data, metadata, sessionId }) {
   if (view.closed || view.paused) return;
   // Chrome drops changes once enough frames are unacknowledged, so what follows may be missing.
   if (view.inFlight) view.behind = true;
-  view.pending = { data, acks: [...(view.pending?.acks ?? []), sessionId] };
+  view.pending = {
+    data,
+    page: { width: metadata.deviceWidth, height: metadata.deviceHeight, top: metadata.offsetTop },
+    acks: [...(view.pending?.acks ?? []), sessionId],
+  };
   sendPendingFrame(view);
 }
 
@@ -110,7 +124,7 @@ async function openView(socket, data) {
   closeLiveViewForSocket(socket.id, 'replaced');
   if (views.size >= MAX_VIEWS) endView(views.values().next().value, 'replaced');
   const view = {
-    id: input.viewId, socket, session: null, closed: false, attached: false, paused: false,
+    id: input.viewId, targetId: input.targetId, socket, session: null, closed: false, attached: false, paused: false,
     tab: { url: '', title: '', visible: true },
     tabTimer: null, seq: 0, inFlight: null, pending: null, behind: false,
   };
@@ -142,6 +156,7 @@ async function openView(socket, data) {
   view.attached = true;
   // A failed read means the session is ending, which ends the view, or Chrome was busy.
   view.tabTimer = setInterval(() => { readTab(view).catch(() => {}); }, TAB_READ_MS);
+  void liveInput.tell(view);
   if (!view.paused) await startScreencast(view);
 }
 
@@ -166,6 +181,8 @@ async function pauseView(socket, data) {
   if (!view || view.paused === input.paused) return;
   view.paused = input.paused;
   view.pending = null;
+  // A hidden page gets no release of a key or button from its user.
+  if (input.paused) liveInput.letGo(view);
   // openView starts the screencast itself once attached, unless paused.
   if (!view.attached) return;
   if (input.paused) await view.session.send('Page.stopScreencast');
@@ -177,6 +194,18 @@ async function closeView(socket, data) {
   const view = input && ownView(socket, input.viewId);
   if (view) endView(view, 'closed');
 }
+
+/**
+ * Handles an event of the viewer in control. Not with `validateSocketData`: its answer repeats parts of what was sent
+ * and ends the view. A malformed event may have been a release, so it ends control, which lets go of everything.
+ */
+const controlling = (schema, act) => async (socket, data) => {
+  const view = views.get(socket.id);
+  const input = schema.safeParse(data);
+  if (!view) return;
+  if (!input.success) liveInput.fail(view);
+  else if (view.id === input.data.viewId) await act(view, input.data);
+};
 
 function guard(socket, event, handler) {
   socket.on(event, (data) => {
@@ -197,5 +226,9 @@ export function registerBrowserLiveHandlers(socket) {
   guard(socket, 'browser-live:ack', acknowledgeFrame);
   guard(socket, 'browser-live:pause', pauseView);
   guard(socket, 'browser-live:close', closeView);
+  guard(socket, 'browser-live:take-control', controlling(takeControlSchema, liveInput.take));
+  guard(socket, 'browser-live:release-control', controlling(releaseControlSchema, (view, { controlId }) => liveInput.release(view, controlId)));
+  guard(socket, 'browser-live:input', controlling(inputSchema, liveInput.input));
+  guard(socket, 'browser-live:navigate', controlling(navigateTabSchema, liveInput.navigate));
   socket.on('disconnect', () => closeLiveViewForSocket(socket.id));
 }

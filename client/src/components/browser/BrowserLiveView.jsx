@@ -1,7 +1,12 @@
+import { useEffect, useState } from 'react';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
+import { textInput } from '../../lib/browserLiveInput.js';
 import { Link } from '../../lib/router/index.js';
 import BrailleSpinner from '../BrailleSpinner';
 import Banner from '../ui/Banner';
 import Pill from '../ui/Pill';
+import { BrowserLiveControls, BrowserLiveTakeControl } from './BrowserLiveControls';
+import useBrowserLiveInput from './useBrowserLiveInput';
 
 const STATUS = {
   connecting: { label: 'Connecting', tone: 'muted' },
@@ -12,7 +17,7 @@ const STATUS = {
 
 const TAB_GONE = { text: 'This tab is not open in PortOS Browser. It was closed, or the browser restarted.' };
 const BROWSER_GONE = { text: 'PortOS Browser stopped or did not answer. Launch it from the Browser page, then try again.', canRetry: true };
-const NO_ACCESS = { text: 'Watching a tab needs an operator session, or a local connection when no password is set. Sign in, then try again.', canRetry: true };
+const NO_ACCESS = { text: 'Watching or controlling a tab needs an operator session, or a local connection when no password is set. Sign in, then try again.', canRetry: true };
 const FAILED = { text: 'PortOS could not show this tab.', canRetry: true };
 // Close reasons and error codes of the `browser-live:*` events.
 const ENDINGS = {
@@ -31,8 +36,58 @@ export function BrowserLiveStatus({ status }) {
   return <Pill role="status" tone={tone}>{label}</Pill>;
 }
 
+/** The picture, and while `controlling` the surface that takes the mouse, touch and keys for the tab. */
+function BrowserLivePicture({ view, controlling }) {
+  const { status, title, url, frameUrl, page, control } = view;
+  const [pasting, setPasting] = useState(false);
+  useEffect(() => { if (!controlling) setPasting(false); }, [controlling]);
+  const input = useBrowserLiveInput({
+    active: controlling && status === 'live', page, send: control.send, onPaste: () => setPasting(true),
+  });
+  const closePaste = () => {
+    setPasting(false);
+    input.fieldRef.current.focus({ preventScroll: true });
+  };
+  return (
+    <>
+      {controlling && (
+        <BrowserLiveControls
+          url={url} control={control} showKeyboard={input.showKeyboard}
+          pasting={pasting} setPasting={(open) => (open ? setPasting(true) : closePaste())}
+          onPasteText={(text) => { control.send(textInput(text)); closePaste(); }}
+        />
+      )}
+      <div
+        ref={input.surfaceRef}
+        {...input.surfaceProps}
+        className={`relative flex min-h-48 items-center justify-center overflow-hidden rounded-lg border border-port-border bg-port-card ${controlling
+          ? 'touch-pinch-zoom select-none focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-port-accent' : ''}`}
+      >
+        {controlling && (
+          // Composed text and the phone keyboard need a field with focus. The picture shows what was typed.
+          <input
+            ref={input.fieldRef} {...input.fieldProps} aria-label="Type into the tab" inputMode="none"
+            autoComplete="off" autoCapitalize="none" spellCheck={false}
+            className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0"
+          />
+        )}
+        {frameUrl
+          ? (
+            <img
+              ref={input.imageRef} src={frameUrl} alt={`Live picture of ${title || 'the tab'}`} draggable={false}
+              className={`block h-auto max-w-full ${controlling ? 'max-h-[75dvh] object-contain' : ''} ${status === 'paused' ? 'opacity-50' : ''}`}
+            />
+          )
+          : <BrailleSpinner text="Connecting to the tab" />}
+      </div>
+    </>
+  );
+}
+
 export function BrowserLiveView({ view }) {
-  const { status, url, title, visible, frameUrl, end, retry } = view;
+  const { status, url, title, visible, end, retry, control } = view;
+  const controlling = control.holder === 'you';
+  const takeRef = useSwapFocus(controlling);
 
   if (status === 'closed') {
     const { text, canRetry } = ENDINGS[end] ?? FAILED;
@@ -61,14 +116,12 @@ export function BrowserLiveView({ view }) {
           Another tab is in front of this one in PortOS Browser, so there is no new picture.
         </Banner>
       )}
-      <div className="flex min-h-48 items-center justify-center overflow-hidden rounded-lg border border-port-border bg-port-card">
-        {frameUrl
-          ? <img src={frameUrl} alt={`Live picture of ${title || 'the tab'}`} className={`block h-auto max-w-full ${status === 'paused' ? 'opacity-50' : ''}`} />
-          : <BrailleSpinner text="Connecting to the tab" />}
-      </div>
+      {!controlling && <BrowserLiveTakeControl control={control} disabled={status !== 'live'} buttonRef={takeRef} />}
+      <BrowserLivePicture view={view} controlling={controlling} />
       <p className="text-xs text-port-text-muted">
-        You can watch this tab but not control it. Opening this view brought the tab to the front in PortOS Browser,
-        because Chrome sends no picture for a hidden tab. Automation that uses the front tab may be affected.
+        {controlling
+          ? 'The mouse and keys act in the tab while its picture has the focus ring. On a touch screen, tap to click, swipe to scroll and pinch to enlarge. Escape goes to the tab. Shift+Tab returns to these controls.'
+          : 'You only watch until you control this tab. Opening this view brought the tab to the front in PortOS Browser, because Chrome sends no picture for a hidden tab. Automation that uses the front tab may be affected.'}
       </p>
     </div>
   );

@@ -1,7 +1,8 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
+import { installVoiceHotkeySpy } from '../test/voiceHotkeySpy.js';
 import { BrowserPagesSection } from '../components/browser/BrowserContentSections';
 import socket from '../services/socket';
 import BrowserLivePage from './BrowserLive';
@@ -13,7 +14,7 @@ vi.mock('../services/socket', async () => {
 
 const sent = (event) => socket.emit.mock.calls
   .filter(([name]) => name === `browser-live:${event}`).map(([, payload]) => payload);
-const receive = (event, payload) => act(() => { socket.emit(`browser-live:${event}`, { viewId: sent('open').at(-1).viewId, ...payload }); });
+const receive = (event, payload) => act(() => { socket.emit(`browser-live:${event}`, { viewId: sent('open').at(-1)?.viewId, ...payload }); });
 const connection = (connected) => {
   socket.connected = connected;
   act(() => { socket.emit(connected ? 'connect' : 'disconnect'); });
@@ -34,7 +35,7 @@ const renderPage = (path = '/browser/live/TAB1') => render(
 );
 const goLive = () => {
   receive('state', { url: 'https://example.com/', title: 'Example', visible: true });
-  receive('frame', { seq: 1, mime: 'image/jpeg', data: 'AAAA' });
+  receive('frame', { seq: 1, mime: 'image/jpeg', data: 'AAAA', page: { width: 1000, height: 500, top: 0 } });
 };
 
 beforeEach(() => {
@@ -140,5 +141,204 @@ describe('ending', () => {
     expect(sent('open')).toHaveLength(2);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(sent('open')).toHaveLength(3);
+  });
+});
+
+describe('controlling', () => {
+  const shortcut = installVoiceHotkeySpy({ keyup: true });
+  const CONTROL_ID = '00000000-0000-4000-8000-0000000000aa';
+  const grant = () => receive('control', { holder: 'you', controlId: CONTROL_ID, ended: null });
+  const lose = (holder, ended) => receive('control', { holder, controlId: null, ended });
+  const events = () => sent('input').flatMap((batch) => batch.events);
+  /** Runs `act`, lets the server take every batch, and returns what was sent. */
+  const input = (send) => {
+    socket.emit.mockClear();
+    act(send);
+    for (let done = 0; done < sent('input').length; done += 1) {
+      const { controlId, seq } = sent('input')[done];
+      act(() => { socket.emit('browser-live:input-done', { viewId, controlId, seq, answered: true }); });
+    }
+    return events();
+  };
+  let viewId;
+  let field;
+  let surface;
+  const control = async () => {
+    renderPage();
+    goLive();
+    viewId = sent('open')[0].viewId;
+    // The picture is shown at half its size.
+    vi.spyOn(screen.getByRole('img'), 'getBoundingClientRect').mockReturnValue({ left: 100, top: 50, width: 500, height: 250 });
+    await userEvent.click(screen.getByRole('button', { name: 'Control this tab' }));
+    expect(sent('take-control')).toEqual([{ viewId, takeover: false }]);
+    grant();
+    field = screen.getByLabelText('Type into the tab');
+    surface = field.parentElement;
+  };
+  const pointer = (type, props) => fireEvent(surface, Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, ...props }), { pointerId: 1, pointerType: 'mouse', ...props }));
+
+  it('sends nothing before the user takes control and after it ended', async () => {
+    renderPage();
+    goLive();
+    surface = screen.getByRole('img').parentElement;
+    pointer('pointerdown', { button: 0, buttons: 1, clientX: 200, clientY: 100 });
+    fireEvent.keyDown(document.body, { key: 'a', code: 'KeyA' });
+    expect(sent('input')).toEqual([]);
+    expect(shortcut()).toHaveBeenCalled();
+    cleanup();
+
+    socket.emit.mockClear();
+    await control();
+    await userEvent.click(screen.getByRole('button', { name: 'Stop controlling' }));
+    expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]);
+    lose('none', 'released');
+    fireEvent.keyDown(document.body, { key: 'a', code: 'KeyA' });
+    expect(sent('input')).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Control this tab' })).toBeInTheDocument();
+  });
+
+  it('passes the mouse on with the points of the page, and a release outside the window', async () => {
+    await control();
+    const at = { clientX: 350, clientY: 100 };
+    const press = { x: 500, y: 100, button: 'left', clicks: 1, modifiers: 0 };
+    expect(input(() => {
+      pointer('pointerdown', { button: 0, buttons: 1, ...at });
+      pointer('pointerup', { button: 0, buttons: 0, ...at });
+      pointer('pointerdown', { button: 0, buttons: 1, ...at });
+    })).toEqual([{ type: 'down', ...press }, { type: 'up', ...press }, { type: 'down', ...press, clicks: 2 }]);
+    // No pointerup came, so the next move shows it.
+    expect(input(() => pointer('pointermove', { button: -1, buttons: 0, clientX: 90, clientY: 100 })))
+      .toEqual([{ type: 'up', ...press, x: 0, clicks: 2 }]);
+    // Beside the picture, and a button that went down there.
+    expect(input(() => {
+      pointer('pointerdown', { button: 0, buttons: 1, clientX: 90, clientY: 100 });
+      pointer('pointermove', { button: -1, buttons: 1, ...at });
+    })).toEqual([{ type: 'move', x: 500, y: 100, modifiers: 0 }]);
+  });
+
+  it('taps and scrolls with a finger, and leaves two fingers to the browser', async () => {
+    await control();
+    const finger = { pointerType: 'touch', button: 0, clientX: 350, clientY: 100 };
+    expect(input(() => { pointer('pointerdown', finger); pointer('pointerup', finger); }).map(({ type }) => type)).toEqual(['move', 'down', 'up']);
+    expect(input(() => {
+      pointer('pointerdown', finger);
+      pointer('pointermove', { ...finger, clientY: 97 });
+      pointer('pointermove', { ...finger, clientY: 80 });
+      pointer('pointerup', { ...finger, clientY: 80 });
+    })).toEqual([{ type: 'wheel', x: 500, y: 100, dx: 0, dy: 40, modifiers: 0 }]);
+    expect(input(() => {
+      pointer('pointerdown', finger);
+      pointer('pointerdown', { ...finger, pointerId: 2 });
+      pointer('pointerup', finger);
+    })).toEqual([]);
+  });
+
+  it('claims keys for the tab, Escape included, and lets go of them when the window loses focus', async () => {
+    await control();
+    expect(field).toHaveFocus();
+    shortcut().mockClear();
+    const keys = input(() => {
+      for (const [key, code, extra] of [['a', 'KeyA'], ['Escape', 'Escape'], [' ', 'Space'], ['k', 'KeyK', { metaKey: true }]]) {
+        fireEvent.keyDown(field, { key, code, ...extra });
+        fireEvent.keyUp(field, { key, code, ...extra });
+      }
+    });
+    expect(keys.map(({ type, key }) => `${type} ${key}`)).toEqual([
+      'keydown a', 'keyup a', 'keydown Escape', 'keyup Escape', 'keydown  ', 'keyup  ', 'keydown k', 'keyup k',
+    ]);
+    expect(keys.at(-2).modifiers).toBe(4);
+    expect(shortcut()).not.toHaveBeenCalled();
+
+    expect(input(() => { fireEvent.keyDown(field, { key: 'Shift', code: 'ShiftLeft' }); fireEvent.blur(window); }).map(({ type }) => type))
+      .toEqual(['keydown', 'release']);
+    // Shift+Tab is the way back to PortOS.
+    expect(input(() => fireEvent.keyDown(field, { key: 'Tab', code: 'Tab', shiftKey: true }))).toEqual([]);
+    expect(input(() => fireEvent.keyDown(field, { key: 'Tab', code: 'Tab' }))).toHaveLength(1);
+  });
+
+  it('ignores the Enter that is still down from taking control', async () => {
+    await control();
+    expect(input(() => fireEvent.keyDown(field, { key: 'Enter', code: 'Enter', repeat: true }))).toEqual([]);
+  });
+
+  it('sends composed and committed text once', async () => {
+    await control();
+    const type = (text, init) => { field.value += text; fireEvent(field, new InputEvent('input', { bubbles: true, ...init })); };
+    expect(input(() => {
+      fireEvent.keyDown(field, { key: 'Dead', code: 'KeyE' });
+      fireEvent.compositionStart(field);
+      type('´', { isComposing: true });
+      fireEvent.keyDown(field, { key: 'e', code: 'KeyE', keyCode: 229, isComposing: true });
+      field.value = field.value.replace('´', 'é');
+      fireEvent(field, new InputEvent('input', { bubbles: true, isComposing: true }));
+      fireEvent.compositionEnd(field, { data: 'é' });
+      // Some browsers report the finished text again.
+      fireEvent(field, new InputEvent('input', { bubbles: true }));
+      type('漢字');
+    })).toEqual([{ type: 'text', text: 'é' }, { type: 'text', text: '漢字' }]);
+    // A phone keyboard deletes in the field instead of pressing Backspace.
+    expect(input(() => { field.value = ''; fireEvent(field, new InputEvent('input', { bubbles: true })); }).map(({ type: kind, key }) => `${kind} ${key}`))
+      .toEqual(['keydown Backspace', 'keyup Backspace']);
+  });
+
+  it('sends pasted text only from its own box, which the paste shortcut opens', async () => {
+    await control();
+    expect(input(() => fireEvent.keyDown(field, { key: 'v', code: 'KeyV', ctrlKey: true }))).toEqual([]);
+    const box = screen.getByLabelText('Text to send to the tab');
+    expect(box).toHaveFocus();
+    fireEvent.change(box, { target: { value: 'line one\nline two' } });
+    expect(input(() => fireEvent.click(screen.getByRole('button', { name: 'Send text' })))).toEqual([{ type: 'text', text: 'line one\nline two' }]);
+    expect(box).not.toBeInTheDocument();
+    expect(field).toHaveFocus();
+  });
+
+  it('goes back, forward and to an address, and explains a refusal', async () => {
+    await control();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByText('Opening the page')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeDisabled();
+    receive('navigated', { viewId, controlId: CONTROL_ID, code: 'NO_HISTORY' });
+    expect(screen.getByText(/no page in that direction/)).toBeInTheDocument();
+    const address = screen.getByLabelText('Address');
+    expect(address).toHaveValue('https://example.com/');
+    await userEvent.clear(address);
+    expect(address).toHaveValue('');
+    await userEvent.type(address, 'example.org/a{Enter}');
+    expect(sent('navigate')).toEqual([
+      { viewId, controlId: CONTROL_ID, action: 'back' }, { viewId, controlId: CONTROL_ID, action: 'address', url: 'https://example.org/a' },
+    ]);
+    receive('navigated', { viewId, controlId: CONTROL_ID, code: 'UNSAFE_URL' });
+    expect(screen.getByRole('alert')).toHaveTextContent(/cannot open this address/);
+  });
+
+  it('shows who controls the tab, and asks before taking over', async () => {
+    renderPage();
+    goLive();
+    viewId = sent('open')[0].viewId;
+    lose('other', null);
+    expect(screen.getByText('Another viewer controls this tab.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Take over control' }));
+    expect(sent('take-control')).toEqual([{ viewId, takeover: true }]);
+    grant();
+    lose('other', 'taken-over');
+    expect(screen.getByText('Another viewer took control of this tab.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Type into the tab')).not.toBeInTheDocument();
+  });
+
+  it('does not take control back after a lost connection, and says that it ended', async () => {
+    await control();
+    connection(false);
+    connection(true);
+    expect(sent('take-control')).toHaveLength(1);
+    receive('control', { holder: 'none', controlId: null, ended: null });
+    expect(screen.getByText('The connection was lost, so control ended.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Type into the tab')).not.toBeInTheDocument();
+  });
+
+  it('says when the page does not react', async () => {
+    await control();
+    input(() => fireEvent.keyDown(field, { key: 'a', code: 'KeyA' }));
+    receive('input-done', { viewId, controlId: CONTROL_ID, seq: 1, answered: false });
+    expect(screen.getByText(/does not react/)).toBeInTheDocument();
   });
 });

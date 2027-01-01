@@ -355,14 +355,17 @@ function isWidgetNavigation(event) {
  * - ⌘/Ctrl/Alt chords (`allowChords`); a raw physical-key handler (keyer, game) passes `true` because dropping a chorded keydown strands it with no keyup.
  * - OS auto-repeat (`ignoreRepeat`); a handler tracking press/release itself passes `false`.
  * - An open `aria-modal` dialog (`enabledInDialog`); a surface INSIDE the dialog opts back in.
+ * None of it applies to `ownField`, the text field a surface puts behind itself to take composed text: its keys are the surface's.
  * @param {KeyboardEvent} event
  * @param {object}  [options]
  * @param {boolean} [options.enabledInDialog=false] act even while a dialog is open
  * @param {boolean} [options.ignoreRepeat=true]     drop OS auto-repeat keydowns
  * @param {boolean} [options.allowChords=false]     act on ⌘/Ctrl/Alt chords too
+ * @param {Element | null} [options.ownField]       the surface's own hidden text field
  * @returns {boolean} true when the handler must stand down
  */
-export function shouldIgnoreGlobalKey(event, { enabledInDialog = false, ignoreRepeat = true, allowChords = false } = {}) {
+export function shouldIgnoreGlobalKey(event, { enabledInDialog = false, ignoreRepeat = true, allowChords = false, ownField = null } = {}) {
+  if (ownField && event.target === ownField) return false;
   // Cheapest guards first: runs on every keystroke of every mounted consumer.
   if (!allowChords && isCommandChord(event)) return true;
   if (ignoreRepeat && event.repeat) return true;

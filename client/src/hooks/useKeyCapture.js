@@ -1,5 +1,5 @@
 /**
- * `useKeyCapture({ enabled?, enabledInDialog?, onKeyDown, onKeyUp })` — capture-phase window listener
+ * `useKeyCapture({ enabled?, enabledInDialog?, ownFieldRef?, onKeyDown, onKeyUp })` — capture-phase window listener
  * whose handler *claims* an event by returning `true`.
  */
 
@@ -15,7 +15,7 @@ const CLAIM_GUARDS = { ignoreRepeat: false, allowChords: true };
  * handler sees it (notably the voice widget's push-to-talk hotkey, default `Space`). Un-claimed events pass through, so this never becomes a blanket keyboard trap.
  *
  * Which events are offered is decided by the shared `shouldIgnoreGlobalKey` predicate (lib/a11yKeyboard.js), also used by `useKeyboardShortcuts` so the hooks can't drift:
- * - Events from an editable field are never offered.
+ * - Events from an editable field are never offered, except from the surface's own hidden one (`ownFieldRef`).
  * - **Space on a focused button is never offered**, so native activation still happens (a claiming surface renders its own buttons; #4748).
  * - Nor are events while an `aria-modal` dialog is open (claiming Escape would dismiss the surface instead of the layer in view); a surface INSIDE a dialog passes `enabledInDialog: true`.
  *
@@ -26,10 +26,11 @@ const CLAIM_GUARDS = { ignoreRepeat: false, allowChords: true };
  * @param {object}   opts
  * @param {boolean}  [opts.enabled=true]           attach while truthy
  * @param {boolean}  [opts.enabledInDialog=false]  also fire while a dialog is open
+ * @param {{ current: Element | null }} [opts.ownFieldRef]  a hidden text field of this surface, which takes composed text
  * @param {(e: KeyboardEvent) => boolean} [opts.onKeyDown] return true to claim
  * @param {(e: KeyboardEvent) => boolean} [opts.onKeyUp]   return true to claim
  */
-export default function useKeyCapture({ enabled = true, enabledInDialog = false, onKeyDown, onKeyUp } = {}) {
+export default function useKeyCapture({ enabled = true, enabledInDialog = false, ownFieldRef, onKeyDown, onKeyUp } = {}) {
   const downRef = useRef(onKeyDown);
   const upRef = useRef(onKeyUp);
   downRef.current = onKeyDown;
@@ -43,15 +44,15 @@ export default function useKeyCapture({ enabled = true, enabledInDialog = false,
 
   useEffect(() => {
     if (!enabled) return undefined;
-    const guards = { ...CLAIM_GUARDS, enabledInDialog };
+    const ignores = (e) => shouldIgnoreGlobalKey(e, { ...CLAIM_GUARDS, enabledInDialog, ownField: ownFieldRef?.current });
     const ignoredDown = ignoredDownRef.current;
     // The keyup MIRRORS the keydown's decision rather than re-evaluating guards that read mid-press state: native button activation needs keydown AND keyup on the same element, so re-asking
     // would swallow the release (Tab/click onto a button while Space is held, or a dialog opening) and strand a press, e.g. a Morse keyer stuck transmitting.
     const claim = (ref, isDown) => (e) => {
       if (isDown) {
-        if (shouldIgnoreGlobalKey(e, guards)) { ignoredDown.add(e.code || e.key); return; }
+        if (ignores(e)) { ignoredDown.add(e.code || e.key); return; }
         ignoredDown.delete(e.code || e.key);
-      } else if (hasDown ? ignoredDown.delete(e.code || e.key) : shouldIgnoreGlobalKey(e, guards)) {
+      } else if (hasDown ? ignoredDown.delete(e.code || e.key) : ignores(e)) {
         // Mirroring needs this hook to have seen the keydown; a keyup-only caller evaluates the guards directly.
         return;
       }
@@ -70,5 +71,5 @@ export default function useKeyCapture({ enabled = true, enabledInDialog = false,
       // A key held across an unsubscribe has no keyup to clear it.
       ignoredDown.clear();
     };
-  }, [enabled, enabledInDialog, hasDown, hasUp]);
+  }, [enabled, enabledInDialog, ownFieldRef, hasDown, hasUp]);
 }

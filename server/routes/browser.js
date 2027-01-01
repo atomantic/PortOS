@@ -2,20 +2,13 @@ import { browserStatusQuerySchema, downloadQuerySchema, browserLogsQuerySchema, 
 import express from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { isBlockedIngestHost } from '../lib/safeUrlFetch.js';
-import { assertPublicHttpUrl } from '../lib/safeUrlFetch.js';
+import { navigateWithChecks } from '../lib/browser/navigationChecks.js';
 import { getBrowserStatusSnapshot } from '../services/browserStatus.js';
 import { requestHasHostControl } from '../services/authGate.js';
 import * as browserService from '../services/browserService.js';
 import { recordSoftwareMaintenance } from '../services/softwareHistory.js';
 
 const router = express.Router();
-
-// Settle window the pinned navigate holds open after the first document response
-// so a client-side redirect (meta-refresh / location.replace) that fires just
-// after load is captured and IP-verified too, not just the initial nav + HTTP
-// redirect chain. Small so an interactive "open this URL" stays responsive.
-const NAVIGATE_SETTLE_MS = 1000;
 
 // GET /api/browser - Full browser status
 router.get('/', asyncHandler(async (req, res) => {
@@ -91,21 +84,7 @@ router.post('/restart', asyncHandler(async (req, res) => {
 router.post('/navigate', asyncHandler(async (req, res) => {
   const { url } = validateRequest(navigateSchema, req.body);
   console.log('🌐 Browser navigation requested');
-  // Layer 2 — DNS-resolve pre-check: reject a hostname whose A record points at a
-  // blocked (loopback / link-local / cloud-metadata) address BEFORE opening a
-  // tab. Throws a clean 400 (UNSAFE_URL) via the shared safeUrlFetch gate; an
-  // IP-literal target skips the lookup (isSafeIngestUrl already classified it).
-  await assertPublicHttpUrl(url);
-  // Layer 3 — connect-time pin: Chrome resolves DNS itself, so a rebinding answer
-  // (or a server-side redirect) could still steer it to a blocked address after
-  // the pre-check. navigateToUrlPinned verifies, against Chrome's OWN reported
-  // remoteIPAddress, that the initial nav, EVERY HTTP redirect hop, and any
-  // client-side navigation during the settle window connected to an allowed
-  // address — tearing the tab down and failing closed (throws) otherwise.
-  const page = await browserService.navigateToUrlPinned(url, {
-    verifyRemoteIp: (ip) => !isBlockedIngestHost(ip),
-    settleMs: NAVIGATE_SETTLE_MS,
-  });
+  const page = await navigateWithChecks(url, browserService.navigateToUrlPinned);
   res.json(page);
 }));
 
