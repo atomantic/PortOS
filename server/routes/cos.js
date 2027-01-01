@@ -16,6 +16,7 @@ import workflowRoutes from './cosWorkflowRoutes.js';
 import automationOptimizerRoutes from './cosAutomationOptimizerRoutes.js';
 import mindRoutes from './cosMindRoutes.js';
 import toolRoutes from './cosToolRoutes.js';
+import permissionRoutes from './cosPermissionRoutes.js';
 
 const router = Router();
 
@@ -32,5 +33,6 @@ router.use(workflowRoutes);
 router.use(automationOptimizerRoutes);
 router.use(mindRoutes);
 router.use(toolRoutes);
+router.use(permissionRoutes);
 
 export default router;

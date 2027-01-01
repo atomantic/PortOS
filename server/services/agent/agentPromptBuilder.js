@@ -376,11 +376,15 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
   const hostEnvironmentSection = buildHostEnvironmentSection();
 
   if (hasFileTools) {
+    const permissionCheckpointSection = isPublicReviewRestrictedProfile(task.metadata?.executionProfile) ? ''
+      : await import('../cos/cosPermissionRequests.js')
+        .then(({ buildPermissionCheckpointSection }) => buildPermissionCheckpointSection(task, workspaceDir))
+        .catch(err => { console.warn(`⚠️ Permission checkpoint lookup failed: ${err.message}`); return ''; });
     const lightOptions = {
       isTui, providerId, providerCommand, providerModel, leanMode, agentId, defaultReviewers, codeReviewDefaults,
       localAgentLoopBody: localAgentLoopBodyForInline, localAgentLoopBodyPath, forgeCli,
       promptTrace: options.promptTrace || null, workflowScopeStagedPath, memorySection, digitalTwinSection,
-      hostEnvironmentSection,
+      hostEnvironmentSection, permissionCheckpointSection,
     };
     return finalizePrompt(options.split === true
       ? buildLightContextPromptParts(task, workspaceDir, worktreeInfo, lightOptions)

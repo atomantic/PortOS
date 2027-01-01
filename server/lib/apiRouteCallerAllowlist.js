@@ -91,6 +91,9 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/cos/claim-ownership',
     '/api/cos/claim-selection',
     '/api/cos/merge-handoff',
+    // server/lib/agentPermissionHook/claude/permissionRequest.mjs: a run's hook opens its request and polls for the answer.
+    'POST /api/cos/permission-requests',
+    'POST /api/cos/permission-requests/:id/poll',
     // docs/internal/COS_GITHUB_CI_WAIT.md: claim agents propose; only a confirmed operator applies.
     'POST /api/review/required-ci-migrations',
     '/api/cos/tasks/:id/challenge',

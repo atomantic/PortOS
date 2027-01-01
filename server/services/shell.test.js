@@ -819,6 +819,23 @@ describe('pasteToSession', () => {
     expect(pty.write.mock.calls.filter(([data]) => data === '\r')).toHaveLength(3);
   });
 
+  it('types nothing during an input hold except what a person, a terminal reply or Escape sends', () => {
+    shell.pasteToSession(id, 'hi');
+    shell.holdSessionInput(id, 'perm-1', true);
+    shell.holdSessionInput(id, 'perm-2', true);
+    shell.holdSessionInput(id, 'perm-2', false);
+    vi.advanceTimersByTime(1400);
+    pty.write.mockClear();
+    expect(shell.pasteToSession(id, 'nudge')).toBe(false);
+    expect(shell.writeToSession(id, '\r')).toBe(false);
+    expect(pty.write).not.toHaveBeenCalled();
+    for (const [data, options] of [['\r', { operatorInput: true }], ['\x1b[12;40R'], ['\x1b']]) {
+      expect(shell.writeToSession(id, data, options)).toBe(true);
+    }
+    shell.holdSessionInput(id, 'perm-1', false);
+    expect(shell.writeToSession(id, '\r')).toBe(true);
+  });
+
   it('returns false and writes nothing for a missing session', () => {
     expect(shell.pasteToSession('missing', 'hi')).toBe(false);
     expect(pty.write).not.toHaveBeenCalled();

@@ -37,6 +37,7 @@ identical catalogs.
 | `reviewQueueTriage.js` | `reviewQueueTriageDdl` | Machine-local Review Hub presentation markers — snooze, optional dismissal, and delivery generation keyed by canonical action identity |
 | `autonomousJobNotepads.js` | `autonomousJobNotepadsDdl` | Machine-local per-job durable KV notepad for CoS Autonomous Jobs (bounded cursors/watermarks, never federated) |
 | `cosTasks.js` | `cosTasksDdl` | The CoS task queues, one row per task (stored form, queue order, completed-at window) plus a per-queue write version |
+| `cosPermissionRequests.js` | `cosPermissionRequestsDdl` | Permission requests raised by live CoS runs and the operator's decision, one row per request (machine-local, never federated) |
 | `cosAgents.js` | `cosAgentsDdl` | The CoS agent working set (running + not-yet-archived), one row per agent (exact JSON text, query projections, insertion order) plus a write version |
 | `aiGraph.js` | `aiGraphDdl` | AI provider connection graph — connections, harness bindings, executable route bindings (machine-local) |
 | `usageLedger.js` | `usageLedgerDdl` | AI usage buckets and replay markers (machine-local, aggregate digest only on the wire) |
@@ -61,7 +62,7 @@ identical catalogs.
 
 ### Composer (`index.js`)
 
-- `buildUpgradeDdl()` → phase-1 list (`core` → `tribe` → `humanActivity` → `post` → `commissions` → `userActions` → `featureUsage` → `reviewQueueTriage` → `cosTasks` → `cosAgents` → `aiGraph` → `usageLedger` → `peerExecution` → `conversationText`).
+- `buildUpgradeDdl()` → phase-1 list (`core` → `tribe` → `humanActivity` → `post` → `commissions` → `userActions` → `featureUsage` → `reviewQueueTriage` → `cosTasks` → `cosPermissionRequests` → `cosAgents` → `aiGraph` → `usageLedger` → `peerExecution` → `conversationText`).
 - `buildCatalogDdl()` → phase-2 list (`catalog` → `media` → `catalogUserTypes` →
   `universes` → `library` → `pipeline` → `writersRoom` → `lora` → `privacy` → `stackerNews` → `x` →
   `githubNotifications` → `audit` DDL → audit triggers → `syncFeed` DDL → sync-feed triggers).

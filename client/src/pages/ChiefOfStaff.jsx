@@ -53,6 +53,7 @@ const AgentsTab = lazyWithReload(TAB_LOADERS.agents);
 // Task editing is not needed to view agents, so keep its forms and drag/drop
 // dependencies out of the agents page's initial download.
 const TasksTab = lazyWithReload(TAB_LOADERS.tasks);
+const PermissionRequests = lazyWithReload(() => import('../components/cos/PermissionRequests'));
 
 // The Runs tab (full AI run history + its log modal) is lazy-loaded so its weight
 // stays out of the eager CoS chunk every /cos/* visit pays for — same reason the
@@ -269,6 +270,7 @@ export default function ChiefOfStaff() {
             <>
               <ActionableInsightsBanner insights={insights} onTaskUnblocked={handleTaskUnblocked} onRefresh={fetchData} />
               <Suspense fallback={<TabLoadFallback label="tasks" />}>
+                <PermissionRequests />
                 <TasksTab completedRevision={taskHistoryRevision} tasks={tasks} tasksError={tasksError} onRetryTasks={fetchQueue} agents={agents} agentsLoaded={agentsLoaded} agentsError={agentsError} onRefresh={fetchData} onTaskAdded={handleUserTaskAdded} onTaskUnblocked={handleTaskUnblocked} onTaskDeleted={handleTaskDeleted} providers={providers} providersLoaded={providersLoaded} apps={apps} durations={learningDurations} />
               </Suspense>
             </>

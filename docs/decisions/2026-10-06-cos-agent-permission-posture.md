@@ -63,6 +63,14 @@ failed run.
   `--dangerously-skip-permissions` when the provider argv already pins a
   posture (#10419).
 
+## When a provider asks anyway
+
+A user's own rules can still make a provider ask during a bypass run. Claude Code
+terminal agents send that request to PortOS, where the operator can
+[allow it once or deny it](../features/chief-of-staff.md#permission-requests-from-a-running-agent).
+This answers requests that already happen. It does not change the launch posture
+or add prompts.
+
 ## Revisit when
 
 A vendor's auto mode runs headless with a documented non-aborting fallback, works

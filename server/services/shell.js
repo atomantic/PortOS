@@ -596,11 +596,30 @@ export function getSessionProcess(sessionId) {
 const TERMINAL_REPLY_RE = /^(?:\x1b\[[IO]|\x1b\[[?>]?[\d;]*[Rcn]|\x1b\][\s\S]*?(?:\x07|\x1b\\))+$/;
 
 /**
+ * Refuse PortOS's own typing while a holder has the session at a question whose highlighted answer is "Yes".
+ * A person attached to the terminal can still type. Starting a hold also cancels Enter retries already scheduled.
+ */
+export function holdSessionInput(sessionId, holder, held) {
+  const session = shellSessions.get(sessionId);
+  if (!session) return;
+  session.inputHolders ??= new Set();
+  if (!held) session.inputHolders.delete(holder);
+  else if (!session.inputHolders.has(holder)) {
+    session.inputHolders.add(holder);
+    session.inputRevision = (session.inputRevision || 0) + 1;
+  }
+}
+
+// Escape cancels a dialog, so pausing a run still works during a hold.
+const mayWriteDuringHold = (data, options) => options?.operatorInput || data === '\x1b' || TERMINAL_REPLY_RE.test(data);
+
+/**
  * Write input to a shell session
  */
 export function writeToSession(sessionId, data, options) {
   const session = shellSessions.get(sessionId);
   if (session) {
+    if (session.inputHolders?.size && !mayWriteDuringHold(data, options)) return false;
     session.lastInputAt = Date.now();
     // pasteToSession cancels its Enter retries when this moves; a terminal protocol reply must
     // not, or the pasted prompt is silently stranded unsubmitted.

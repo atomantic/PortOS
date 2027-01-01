@@ -47,6 +47,17 @@ import { TUI_INPUT_READY_DEADLINE_MS, PASTE_DEADLINE_MS, PASTE_TO_ENTER_FALLBACK
 const gitService = { ...gitStatusService, ...forgeAuthService };
 
 describe('agent TUI spawning', () => {
+  it('gives only an ordinary Claude session the permission hook', () => {
+    const build = (command, args = [], options = {}) => buildTuiSpawnConfig({ id: 'example', type: 'tui', command, args }, null, { permissionRequests: true, ...options });
+    const claude = build('claude');
+    expect(claude.permissionChannel).toBe(true);
+    expect(claude.args[claude.args.indexOf('--plugin-dir') + 1]).toMatch(/agentPermissionHook[\\/]claude$/);
+    for (const config of [build('codex'), build('claude', ['--bare']), build('claude', [], { permissionRequests: false })]) {
+      expect(config.permissionChannel).toBeUndefined();
+      expect(config.args).not.toContain('--plugin-dir');
+    }
+  });
+
   // `buildTuiSpawnConfig` → `appendModelArgs` → the REAL `resolveInjectedTuiModel`,
   // whose Bedrock arm reads process.env directly (see the vi.mock note above on why
   // stubbing the mapper can't intercept that internal call). Pin the var here so a

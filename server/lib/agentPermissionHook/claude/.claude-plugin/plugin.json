@@ -1,0 +1,5 @@
+{
+  "name": "portos-permission-requests",
+  "version": "1.0.0",
+  "description": "Sends Claude Code's structured permission requests to PortOS for an operator decision."
+}

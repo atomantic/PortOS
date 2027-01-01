@@ -24,6 +24,8 @@ import { resolveDeliveryRecoveryUpdate } from './agentDeliveryRecovery.js';
 import { stampBlockedClaimIssue } from '../blockedClaimIssue.js';
 import { isGitConflictResolutionTask, verifyGitConflictCompletion } from './gitConflictCompletion.js';
 
+// PortOS already owns what these wait for, so an earlier permission refusal is not what blocks them.
+const EXTERNAL_RECOVERY_MODES = new Set(['cleanup', 'runtime', 'github-ci']);
 const COMMIT_PROBE_UNAVAILABLE = Symbol('commit-probe-unavailable');
 // The probe counted and found no commit: an observation, not a verdict. Only a reported `no-action-needed` agrees with it.
 const NO_COMMIT_IN_RUN = Symbol('no-commit-in-run');
@@ -451,7 +453,7 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
   } : verdict;
   const cleanupOwner = await getAgentRecord(agentId);
   const cleanupEligible = cleanupOwner?.metadata?.isWorktree === true || hasClaimCheckoutBindings(cleanupOwner?.metadata);
-  const taskUpdate = await resolveCompletionTaskUpdate({
+  let taskUpdate = await resolveCompletionTaskUpdate({
     task, preHookTask, hookMetadata, hookResult, verdict, taskOutcome,
     reportedTaskOutcome, deliveryHeld, deliverySuccess,
     executionInterruption, terminatedByUser, agentId,
@@ -461,6 +463,15 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
   if (isStitchEvaluationTask(task) && !deliverySuccess) taskOutcome = taskUpdate.metadata.taskOutcome;
   if (taskUpdate.runtimeRecoveryContext || (taskOutcome?.recovery?.mode === 'github-ci' && taskUpdate.metadata?.taskOutcome)) {
     taskOutcome = taskUpdate.metadata.taskOutcome;
+  }
+  if (!isStitchEvaluationTask(task) && !taskUpdate.runtimeRecoveryContext && !EXTERNAL_RECOVERY_MODES.has(taskOutcome?.recovery?.mode)) {
+    const hold = await import('../cos/cosPermissionRequests.js')
+      .then(({ resolvePermissionHold }) => resolvePermissionHold({ agentId, taskUpdate, taskOutcome, deliverySuccess, terminatedByUser }))
+      .catch(err => {
+        emitLog('warn', `⚠️ Could not check permission requests for ${agentId}: ${err.message}`, { agentId });
+        return null;
+      });
+    if (hold) ({ taskUpdate, taskOutcome } = hold);
   }
   taskUpdate.metadata = { ...(taskUpdate.metadata || task.metadata), taskOutcome };
   await stampBlockedClaimIssue(task, taskUpdate, cleanupOwner, prEvidence.claimObservation?.branch ?? prEvidence.evidenceBranch);

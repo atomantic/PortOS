@@ -25,7 +25,7 @@ import {
 } from './index.js';
 
 const DOMAIN_ARRAYS = [
-  'coreDdl', 'tribeDdl', 'humanActivityDdl', 'postDdl', 'commissionsDdl', 'userActionsDdl', 'featureUsageDdl', 'reviewQueueTriageDdl', 'autonomousJobNotepadsDdl', 'cosTasksDdl', 'cosAgentsDdl', 'aiGraphDdl', 'usageLedgerDdl', 'peerExecutionDdl',
+  'coreDdl', 'tribeDdl', 'humanActivityDdl', 'postDdl', 'commissionsDdl', 'userActionsDdl', 'featureUsageDdl', 'reviewQueueTriageDdl', 'autonomousJobNotepadsDdl', 'cosTasksDdl', 'cosPermissionRequestsDdl', 'cosAgentsDdl', 'aiGraphDdl', 'usageLedgerDdl', 'peerExecutionDdl',
   'catalogDdl', 'catalogIdentityDdl', 'catalogUserTypesDdl', 'mediaDdl', 'continuityDdl', 'universesDdl',
   'libraryDdl', 'pipelineDdl', 'writersRoomDdl', 'loraDdl', 'privacyDdl', 'stackerNewsDdl', 'xDdl',
   'githubNotificationsDdl', 'mindToolRecipesDdl', 'conversationTextDdl',
@@ -52,6 +52,7 @@ describe('db/schema barrel + composer (#2832)', () => {
       ...schema.reviewQueueTriageDdl,
       ...schema.autonomousJobNotepadsDdl,
       ...schema.cosTasksDdl,
+      ...schema.cosPermissionRequestsDdl,
       ...schema.cosAgentsDdl,
       ...schema.aiGraphDdl,
       ...schema.usageLedgerDdl,
