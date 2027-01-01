@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { loadState, saveState, withStateLock } from './cos/cosState.js';
 import { normalizePersistentMindMaintainer } from '../lib/persistent/persistentMindMaintainer.js';
 import { normalizePersistentMindCapabilities } from '../lib/persistent/persistentMindCapabilities.js';
-import { DEVELOPMENT_ACTIVE_STATUSES, sameDevelopmentWork } from '../lib/developmentWorkIdentity.js';
+import { createDevelopmentWorkIndex } from '../lib/developmentWorkIdentity.js';
 import { safeJSONParse } from '../lib/jsonIo.js';
 import { isUpstreamOwner, UPSTREAM_OWNER } from '../lib/gitRemote.js';
 import { execGit } from '../lib/execGit.js';
@@ -40,8 +40,13 @@ async function mapBatched(items, concurrency, fn) {
 
 function withActiveAgentOwnership(tasks, peerTasks, agents) {
   const allTasks = [...tasks, ...peerTasks];
+  if (!agents.length) return allTasks;
+  const taskById = new Map();
+  for (const task of tasks) {
+    if (!taskById.has(task.id)) taskById.set(task.id, task);
+  }
   for (const agent of agents) {
-    const task = tasks.find(item => item.id === agent.taskId);
+    const task = taskById.get(agent.taskId);
     if (task) allTasks.push({ ...task, status: 'running' });
     else if (agent.metadata) allTasks.push({ ...agent, status: 'running' });
     // Registration retains a review target even if the task is gone or stale.
@@ -139,7 +144,7 @@ const isQuotaWait = err => err?.code === 'GITHUB_QUOTA_WAIT';
 const isAbort = err => err?.name === 'AbortError';
 const ghCredentialKey = (target, account, exec) => `${target.apiHost}\0${account || ''}\0${exec.customEnv ? 'custom' : 'ambient'}`;
 
-async function inspectApp(app, tasks, localReviewTasks = [], activeAgentTaskIds = new Set(), ghScan = createGhScan()) {
+async function inspectApp(app, tasks, localReviewTasks = [], activeAgentTaskIds = new Set(), ghScan = createGhScan(), ownershipIndex = null) {
   if (ghScan.aborted) throw ghScan.aborted;
   const { resolveAppForgeTarget } = await import('../lib/workTracker.js');
   const { listAppPullRequests } = await import('./appPullRequests.js');
@@ -195,9 +200,9 @@ async function inspectApp(app, tasks, localReviewTasks = [], activeAgentTaskIds 
   });
   if (backlog.transient) { row.blockers.push(backlog.reason); return row; }
   const trust = await createGithubActorTrust({ runGh: (args, timeout) => execGh(args, timeout, exec), host: target.apiHost, repoFullName: target.fullName });
-  const active = tasks.filter(task => DEVELOPMENT_ACTIVE_STATUSES.has(task.status));
+  const workIndex = ownershipIndex || createDevelopmentWorkIndex(tasks);
   row.pullRequests = await mapBatched(prs.pullRequests, FORGE_LOOKUP_BATCH, async pr => {
-    const owner = active.find(task => sameDevelopmentWork(task, ownershipTask(app, pr)));
+    const owner = workIndex.findOwner(ownershipTask(app, pr));
     let disposition = 'eligible';
     let unknownReason = 'external-claim-owner-unverified';
     if (owner) disposition = owner.status === 'blocked' ? 'blocked' : 'actively-owned';
@@ -262,7 +267,7 @@ async function inspectApp(app, tasks, localReviewTasks = [], activeAgentTaskIds 
     const item = { ref: String(issue.number) };
     const labels = issue.labels.map(label => typeof label === 'string' ? label : label.name);
     const candidate = { metadata: { app: app.id, claimFlow: true, claimTarget: item.ref } };
-    const owner = active.find(task => sameDevelopmentWork(task, candidate));
+    const owner = workIndex.findOwner(candidate);
     const hasBranch = externalClaims.has(issue.number);
     row.issues.push({ number: Number(item.ref), disposition: owner ? 'actively-owned' : hasBranch || labels.includes('in-progress') ? 'external-claim' : labels.includes('blocked') ? 'blocked' : candidates.has(item.ref) ? 'eligible' : 'excluded-or-unselected', taskId: owner?.id || null });
   }
@@ -319,11 +324,12 @@ async function collectActiveWork(state) {
   // Include finalization and queued ownership, not only live subprocesses.
   const activeAgents = Object.values(state.agents || {}).filter(agent => ACTIVE_AGENT_STATUSES.has(agent.status));
   const allTasks = withActiveAgentOwnership(tasks, peers.tasks, activeAgents);
+  const ownershipIndex = createDevelopmentWorkIndex(allTasks);
   const activeAgentTaskIds = new Set([
     ...activeAgents.map(agent => agent.taskId),
     ...allTasks.filter(task => ['queued', 'running', 'in_progress', 'finalizing', 'paused'].includes(task.status)).map(task => task.id),
   ].filter(Boolean));
-  return { tasks, allTasks, peers, activeAgentTaskIds, localReviewTasks: taskSources.cos?.tasks || [] };
+  return { tasks, allTasks, ownershipIndex, peers, activeAgentTaskIds, localReviewTasks: taskSources.cos?.tasks || [] };
 }
 
 function recoveryKind(task, metadata) {
@@ -386,7 +392,7 @@ function recordHandledWait(app, err, ghScan) {
 }
 
 async function inspectAppOrRecordFailure(app, work, ghScan) {
-  try { return await inspectApp(app, work.allTasks, work.localReviewTasks, work.activeAgentTaskIds, ghScan); }
+  try { return await inspectApp(app, work.allTasks, work.localReviewTasks, work.activeAgentTaskIds, ghScan, work.ownershipIndex); }
   catch (err) {
     if (isQuotaWait(err) || isAbort(err)) return recordHandledWait(app, err, ghScan);
     const { redactCliDetail } = await import('./perpetualWork.js');
