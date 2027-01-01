@@ -112,6 +112,9 @@ async function runCommand(command, args, { input, capture } = {}) {
   return capture ? stdout : '';
 }
 
+// Apple's cp is pinned by path: a GNU cp earlier in PATH rejects `-c`.
+const CP = process.platform === 'darwin' ? '/bin/cp' : 'cp';
+
 function cloneArgs(source, destination) {
   if (process.platform === 'darwin') return ['-c', source, destination];
   if (process.platform === 'linux') return ['--reflink=always', source, destination];
@@ -122,7 +125,7 @@ async function cloneFile(source, destination) {
   const args = cloneArgs(source, destination);
   if (!args) throw invalid(CLONES_UNAVAILABLE);
   try {
-    await runCommand('cp', args);
+    await runCommand(CP, args);
   } catch {
     throw invalid(CLONES_UNAVAILABLE);
   }
@@ -179,7 +182,7 @@ async function probeClone(root) {
   const destination = join(root, `.portos-clone-probe-${token}-copy`);
   try {
     await fs.writeFile(source, Buffer.alloc(4096, 1));
-    await runCommand('cp', cloneArgs(source, destination));
+    await runCommand(CP, cloneArgs(source, destination));
     return true;
   } catch {
     return false;
