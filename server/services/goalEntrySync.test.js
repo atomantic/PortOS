@@ -689,6 +689,36 @@ describe('entries deleted in the companion app (#28246)', () => {
         expect(idsOf((await take(back, peer)).goals)).toEqual([GOAL]);
       });
 
+    it('shows a goal the app holds again when PortOS kept it under a prefixed id', async () => {
+      const start = documentWith(held(`goal-${GOAL}`));
+      await putStore(row(GOAL));
+      const seen = await withApp(start, 1, nothing);
+      await putStore();
+      const recorded = await withApp(seen, 2, nothing);
+      const without = await onPeer(() => take(start, recorded));
+      expect(without.goals).toEqual([]);
+
+      await putStore(row(GOAL));
+      const back = await withApp(recorded, 3, nothing);
+      expect(back.goals).toHaveLength(1);
+      const peer = await onPeer(() => take(without, back));
+      expect(idsOf(peer.goals)).toEqual([`goal-${GOAL}`]);
+      expect((await take(back, peer)).goals).toHaveLength(1);
+      expect((await readStore()).goals).toHaveLength(1);
+    });
+
+    it('does not take a deletion that came from a peer for one made in the app', async () => {
+      const start = documentWith(held(GOAL), held(TOP));
+      await putStore(row(GOAL), row(TOP));
+      const seen = await withApp(start, 1, nothing);
+      const deleted = await onPeer(() => onMachine(start, at(2), () => goals.deleteGoal(GOAL)));
+      const merged = await take(seen, deleted);
+      expect(idsOf((await readStore()).goals)).toEqual([TOP]);
+      const next = await withApp(merged, 3, nothing);
+      expect(idsOf(next.goals)).toEqual([TOP]);
+      expect(next.goalTombstones).toEqual(deleted.goalTombstones);
+    });
+
     it('does not revive a goal that another machine deleted while the app still holds it', async () => {
       const start = documentWith(held(GOAL));
       await putStore(row(GOAL));
