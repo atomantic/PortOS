@@ -6,6 +6,7 @@
  * which needs `findPeerSubscription` / `subscribePeer`. Declaring them here removes that ESM
  * cycle (#5919) without a dynamic `await import()`; `peerSync.js` re-exports this surface.
  */
+import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js';
 import { initCursor, removeCursor as removeTombstoneCursor } from './peerTombstoneCursors.js';
 import {
   PEER_SUBSCRIBABLE_KINDS,
@@ -71,6 +72,10 @@ export async function subscribePeer({ peerId, recordKind, recordId }, opts = {})
   }
   if (!isNonBlankStr(peerId) || !isNonBlankStr(recordId)) {
     throw makeErr('peerId and recordId are required', ERR_VALIDATION);
+  }
+
+  if (recordKind === 'writersRoomWork' && isTimelineImportWorkId(recordId)) {
+    throw makeErr('Edit-first Film projects stay local to their timeline owner.', ERR_VALIDATION);
   }
 
   const { sub, created } = await withStateLock(async () => {

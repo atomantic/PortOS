@@ -181,6 +181,18 @@ describe('Writers Room federation facade — file backend', () => {
     expect(await sync.getWorkForSync(WORK)).toBeNull();
   });
 
+  it('retains local-only deterministic owner tombstones when pruning ordinary peer tombstones', async () => {
+    const id = 'wr-work-f11e-' + 'b'.repeat(64);
+    const tombstone = work({ id, deleted: true, deletedAt: '2000-01-01T00:00:00Z', updatedAt: '2000-01-01T00:00:00Z', timelineImport: { projectId: 'fixture' } });
+    await writersRoomStore().writeWork(tombstone);
+    await sync.mergeWorksFromSync([work({ deleted: true, deletedAt: '2001-01-01T00:00:00Z', updatedAt: '2001-01-01T00:00:00Z' })]);
+    expect(await sync.pruneTombstonedWorks(Date.parse('2026-01-01T00:00:00Z'))).toEqual({ pruned: 1 });
+    expect(await writersRoomStore().readWork(id, { includeDeleted: true })).toMatchObject({ id, deleted: true });
+    expect(existsSync(wrWorkDir(id))).toBe(true);
+    expect(await sync.getWorkForSync(id)).toBeNull();
+    expect(await sync.diffWorkBodyManifest([{ workId: id, draftId: 'wr-draft-aaaa', sha256: 'a'.repeat(64) }])).toEqual([]);
+  });
+
   it('pruneTombstonedWorks batches base-hash eviction for multiple tombstones', async () => {
     await sync.mergeWorksFromSync([
       work({ id: WORK, updatedAt: '2000-01-02T00:00:00.000Z', deleted: true, deletedAt: '2000-01-01T00:00:00.000Z' }),

@@ -80,7 +80,7 @@ export async function pruneTombstonedWorks(olderThanMs) {
   let pruned = 0;
   await withBaseHashFlushBatch(async () => {
     for (const id of ids) {
-      if (typeof id !== 'string' || !WORK_ID_RE.test(id)) continue;
+      if (typeof id !== 'string' || !WORK_ID_RE.test(id) || isTimelineImportWorkId(id)) continue;
       // Prune is housekeeping: never hold a work's queue through a whole backup.
       if (backupSnapshotCutPending()) {
         console.log('⏭️ wr: tombstone prune deferred, backup snapshot in progress');
@@ -243,7 +243,7 @@ export async function diffWorkBodyManifest(manifest, { expectedHashes = null } =
   for (const entry of manifest) {
     if (!entry || typeof entry !== 'object') continue;
     const { workId, draftId, sha256 } = entry;
-    if (typeof workId !== 'string' || !WORK_ID_RE.test(workId)) continue;
+    if (typeof workId !== 'string' || !WORK_ID_RE.test(workId) || isTimelineImportWorkId(workId)) continue;
     if (typeof draftId !== 'string' || !DRAFT_ID_RE.test(draftId)) continue;
     if (typeof sha256 !== 'string' || !sha256) continue;
     const sanitized = { kind: WRITERS_ROOM_DRAFT_ASSET_KIND, workId, draftId, sha256 };

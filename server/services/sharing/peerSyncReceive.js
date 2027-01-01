@@ -9,6 +9,7 @@
  *
  * Split out of the former 4,004-line peerSync.js (#1830).
  */
+import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js';
 import { peerLogLabel } from '../instances/peerRecord.js';
 import { authorizeIncomingPush } from './peerPushAuthorization.js';
 import { isPlainObject } from '../../lib/objects.js';
@@ -462,6 +463,9 @@ async function diffIncomingAssets({ kind, record, desc, issues, linkedCollection
 export async function applyIncomingPush(payload, authorization) {
   const { kind, record, issues, linkedCollection: pushedCollection, linkedTrack: pushedTrack, catalogBundle: pushedCatalog, manuscriptReview, reverseOutline, assetManifest, draftBodyManifest, bibleManifest, sourceInstanceId, portosMeta } = assertPushEnvelopeShape(payload);
   await authorizeIncomingPush(payload, authorization);
+  if (kind === 'writersRoomWork' && (isTimelineImportWorkId(record.id) || record.timelineImport)) {
+    throw makeErr('Edit-first Film projects stay local to their timeline owner.', ERR_VALIDATION);
+  }
 
   // The gate sees the bundles as pushed: a schema-ahead sender is rejected even
   // when its bundle is later found unbound and skipped.

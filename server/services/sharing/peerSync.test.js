@@ -1189,6 +1189,22 @@ describe('peerSync', () => {
         expect(vi.mocked(diffWorkBibleManifest)).toHaveBeenLastCalledWith([], expect.any(Object));
       });
 
+      it('rejects a reserved local Film push before merging or pulling sidecars and refuses outbound subscriptions', async () => {
+        const recordId = 'wr-work-f11e-' + 'c'.repeat(64);
+        const payload = RECEIVE_CARRIERS.bibleManifest.payload();
+        payload.record = { id: recordId, drafts: [] };
+        payload.bibleManifest = [{ ...payload.bibleManifest[0], workId: recordId }];
+        vi.mocked(mergeWorksFromSync).mockClear();
+        vi.mocked(diffWorkBibleManifest).mockClear();
+        vi.mocked(peerFetch).mockClear();
+        await expect(pushFromPairedPeer(payload)).rejects.toMatchObject({ code: 'PEER_SYNC_SUBSCRIPTION_VALIDATION' });
+        expect(mergeWorksFromSync).not.toHaveBeenCalled();
+        expect(diffWorkBibleManifest).not.toHaveBeenCalled();
+        expect(peerFetch).not.toHaveBeenCalled();
+        await expect(subscribePeer({ peerId: 'peer-a', recordKind: 'writersRoomWork', recordId })).rejects.toMatchObject({ code: 'PEER_SYNC_SUBSCRIPTION_VALIDATION' });
+        expect(peerFetch).not.toHaveBeenCalled();
+      });
+
       it('a tombstone writersRoomWork push diffs and pulls no draft bodies or bibles', async () => {
         const payload = RECEIVE_CARRIERS.bibleManifest.payload();
         payload.record = { id: 'wr-work-aaaa', deleted: true, deletedAt: '2026-06-02T00:00:00Z' };

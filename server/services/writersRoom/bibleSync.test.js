@@ -1,5 +1,6 @@
 import { describe, it as vitestIt, expect, vi, beforeEach, afterAll } from 'vitest';
 import { rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { makePathsProxy, mockNoPeerSync, createTempDataRoot, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 
@@ -12,7 +13,7 @@ vi.mock('../sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('../../lib/peer/peerHttpClient.js', async (importOriginal) => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
 const { peerFetch } = await import('../../lib/peer/peerHttpClient.js');
 const { pullMissingWorkBibles } = await import('../sharing/peerSyncAssets.js');
-const { buildWorkBibleManifest, diffWorkBibleManifest, workBiblePath } = await import('./bibleSync.js');
+const { buildWorkBibleManifest, diffWorkBibleManifest, workBiblePath, applyWorkBibleBytes } = await import('./bibleSync.js');
 const { mergeWorksFromSync } = await import('./sync.js');
 const { conflictJournalStore } = await import('../../lib/conflictJournal.js');
 const { resolveConflict } = await import('../conflictJournalResolver.js');
@@ -46,6 +47,24 @@ afterAll(async () => {
 });
 
 describe('bible asset delivery', () => {
+  it('never advertises, diffs, fetches or applies a local-only Film bible', async () => {
+    const workId = 'wr-work-f11e-' + 'a'.repeat(64);
+    const dir = join(root, 'writers-room', 'works', workId);
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, 'characters.json');
+    const local = JSON.stringify(doc('2026-01-01T00:00:00Z', 'Local'));
+    writeFileSync(path, local);
+    const remote = Buffer.from(JSON.stringify(doc('2026-02-01T00:00:00Z', 'Remote')));
+    const entry = { workId, kind: 'character', sha256: createHash('sha256').update(remote).digest('hex'), updatedAt: '2026-02-01T00:00:00Z' };
+    expect(workBiblePath(workId, 'character')).toBeNull();
+    expect(await buildWorkBibleManifest({ id: workId })).toEqual([]);
+    expect(await diffWorkBibleManifest([entry])).toEqual([]);
+    await pullMissingWorkBibles('peer-a', [entry]);
+    expect(peerFetch).not.toHaveBeenCalled();
+    expect(await applyWorkBibleBytes(entry, remote, { via: 'peer-sync' })).toBe(false);
+    expect(readFileSync(path, 'utf8')).toBe(local);
+  });
+
   it('ships only authored sibling files, pulls missing files, and preserves full cast fields for readers', async () => {
     const remote = doc('2026-02-01T00:00:00Z');
     write('character', remote);

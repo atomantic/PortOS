@@ -30,7 +30,7 @@ const { PATHS } = await import('../lib/paths.js');
 const { default: router } = await import('./videoTimeline.js');
 const { getProject, updateProject } = await import('../services/videoTimeline/local.js');
 const { writersRoomStore } = await import('../services/writersRoom/store.js');
-const { getWorkForSync, listWorkIdsForSync, listWorksForSync } = await import('../services/writersRoom/sync.js');
+const { getWorkForSync, listWorkIdsForSync, listWorksForSync, pruneTombstonedWorks } = await import('../services/writersRoom/sync.js');
 const { updateFilmChapterCut } = await import('../services/writersRoom/filmChapterCut.js');
 const { exportFilmBundle } = await import('../services/writersRoom/filmBundleExport.js');
 const { sanitizeWorkForSync } = await import('../services/writersRoom/syncLogic.js');
@@ -106,6 +106,11 @@ it('previews read-only and adopts the exact cut twice without changing the lanes
   expect((await adopt()).body).toEqual(first.body);
   expect(await writersRoomStore().listWorks()).toHaveLength(1);
   expect(timelineCutHash(await getProject(projectId))).toBe(priorHash);
+  await writersRoomStore().writeWork({ ...work, deleted: true, deletedAt: '2001-01-01T00:00:00Z' });
+  await writeFile(path, originalBytes);
+  expect(await pruneTombstonedWorks(Date.parse('2026-01-01T00:00:00Z'))).toEqual({ pruned: 0 });
+  expect((await adopt()).status).toBe(409);
+  expect((await writersRoomStore().readWork(work.id, { includeDeleted: true })).deleted).toBe(true);
   await rm(join(PATHS.data, 'writers-room'), { recursive: true, force: true });
 });
 

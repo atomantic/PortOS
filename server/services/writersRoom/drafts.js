@@ -1,5 +1,6 @@
 // Writers Room drafts — draft body persistence, lineage edits, version snapshots and the Film soundtrack/finishing/previz slot saves, all under the per-work write queue.
 
+import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { randomUUID } from 'node:crypto';
 import { isUtf8 } from 'node:buffer';
@@ -233,6 +234,7 @@ export function onceDraftTextArrives(draftId, key, retry) {
 
 /** Publish verified peer bytes without advancing the work's federation timestamp. */
 export function applyPulledDraftBody({ workId, draftId, sha256 }, bytes, source) {
+  if (isTimelineImportWorkId(workId)) return Promise.resolve(false);
   return queueWorkWrite(workId, () => withBackupAssetPublication(async () => {
     const manifest = await loadManifest(workId);
     const draft = Array.isArray(manifest?.drafts) ? manifest.drafts.find((d) => d?.id === draftId) : null;

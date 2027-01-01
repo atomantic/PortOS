@@ -9,6 +9,7 @@
  * `dir` is a thunk: `wrWorksDir()` derives its path at call time, and a test that
  * re-roots `PATHS.data` needs every entry to resolve after the mock, not at import.
  */
+import { isTimelineImportWorkId } from '../lib/film/timelineImportIdentity.js';
 import express from '../lib/http/index.js';
 import { contentType, parseOriginalUrl } from '../lib/http/protocol.js';
 import { extname, join } from 'node:path';
@@ -68,6 +69,12 @@ const CLIENT_ASSET_STATIC_OPTS = { immutable: true, maxAge: IMMUTABLE_MAX_AGE_MS
 // Metadata/import backups and regenerable analysis snapshots stay inaccessible.
 const writersRoomAssetsOnly = (req, res, next) => {
   if (hasAmbiguousSegment(parseOriginalUrl(req)?.pathname ?? req.path)) return res.status(404).end();
+  if (req.portosAuthContext?.method === 'peer') {
+    let workId;
+    try { workId = decodeURIComponent(req.path.split('/')[1] || ''); }
+    catch { return res.status(404).end(); }
+    if (isTimelineImportWorkId(workId)) return res.status(404).end();
+  }
   const draft = /^\/[^/]+\/drafts\/[^/]+\.md$/.test(req.path);
   const bibleMatch = /^\/([^/]+)\/(characters|places|objects)\.json$/.exec(req.path);
   const bible = bibleMatch && WORK_ID_RE.test(bibleMatch[1]);
