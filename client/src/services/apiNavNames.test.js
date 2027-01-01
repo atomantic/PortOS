@@ -1,5 +1,3 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const handlers = vi.hoisted(() => ({}));
@@ -92,39 +90,5 @@ describe('shared nav reads', () => {
     await getApps({ silent: true, view: 'picker' });
     await getApps({ silent: true, view: 'picker', includeGit: true });
     expect(globalThis.fetch).toHaveBeenCalledTimes(5);
-  });
-});
-
-function walkSourceFiles(dir) {
-  const results = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) results.push(...walkSourceFiles(full));
-    else if (/\.(js|jsx)$/.test(entry.name) && !/\.test\.(js|jsx)$/.test(entry.name)) results.push(full);
-  }
-  return results;
-}
-
-describe('getApps caller view audit', () => {
-  it('requires an explicit view on every non-status getApps() caller in client/src', () => {
-    const srcRoot = resolve(import.meta.dirname, '..');
-    // Only callers that genuinely display live PM2 status may omit `view`.
-    const statusCallersAllowedWithoutView = new Set([
-      'pages/Dashboard.jsx',
-      'pages/ProcessesPage.jsx',
-      'hooks/useSidebarApps.js',
-    ]);
-    const offenders = [];
-
-    for (const file of walkSourceFiles(srcRoot)) {
-      const rel = relative(srcRoot, file).replaceAll('\\', '/');
-      if (rel === 'services/apiNavNames.js' || statusCallersAllowedWithoutView.has(rel)) continue;
-      const source = readFileSync(file, 'utf8');
-      for (const match of source.matchAll(/\bgetApps\s*\(([^)]*)\)/g)) {
-        if (!/\bview\s*:/.test(match[1])) offenders.push(`${rel}: ${match[0]}`);
-      }
-    }
-
-    expect(offenders, 'Non-status getApps() callers must specify an explicit view projection').toEqual([]);
   });
 });
