@@ -404,11 +404,11 @@ describe('canonical action previews', () => {
   it('suppresses dashboard POST shown for an occluded ActionQueuePreview until revealed', async () => {
     const { rerender } = render(
       <MemoryRouter initialEntries={['/']}>
-        <SurfaceVisibilityContext.Provider value={false}>
+        <SurfaceVisibilityContext value={false}>
           <div hidden>
             <DailyActionsWidget />
           </div>
-        </SurfaceVisibilityContext.Provider>
+        </SurfaceVisibilityContext>
       </MemoryRouter>,
     );
     await waitFor(() => expect(mock.getReviewQueue).toHaveBeenCalledTimes(1));
@@ -416,11 +416,11 @@ describe('canonical action previews', () => {
 
     rerender(
       <MemoryRouter initialEntries={['/']}>
-        <SurfaceVisibilityContext.Provider value>
+        <SurfaceVisibilityContext value>
           <div>
             <DailyActionsWidget />
           </div>
-        </SurfaceVisibilityContext.Provider>
+        </SurfaceVisibilityContext>
       </MemoryRouter>,
     );
     await waitFor(() => expect(mock.reportPostFunnelStep).toHaveBeenCalledTimes(1));
@@ -431,11 +431,11 @@ describe('canonical action previews', () => {
     // Inactive DailyPostWidget in a hidden dock tab does not emit shown.
     const { rerender } = render(
       <MemoryRouter initialEntries={['/']}>
-        <SurfaceVisibilityContext.Provider value={false}>
+        <SurfaceVisibilityContext value={false}>
           <div hidden>
             <DailyPostWidget />
           </div>
-        </SurfaceVisibilityContext.Provider>
+        </SurfaceVisibilityContext>
       </MemoryRouter>,
     );
     await waitFor(() => expect(mock.getPostStats).toHaveBeenCalled());
@@ -444,11 +444,11 @@ describe('canonical action previews', () => {
     // Visible DailyActionsWidget alongside the inactive DailyPostWidget supplies the dashboard shown denominator.
     rerender(
       <MemoryRouter initialEntries={['/']}>
-        <SurfaceVisibilityContext.Provider value={false}>
+        <SurfaceVisibilityContext value={false}>
           <div hidden>
             <DailyPostWidget />
           </div>
-        </SurfaceVisibilityContext.Provider>
+        </SurfaceVisibilityContext>
         <DailyActionsWidget />
       </MemoryRouter>,
     );

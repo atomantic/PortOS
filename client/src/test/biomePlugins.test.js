@@ -222,7 +222,7 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
     mkdirSync(fixtureDir, { recursive: true });
     writeFileSync(join(fixtureDir, 'probe.jsx'), source.join('\n'));
     for (const extension of ['js', 'jsx']) {
-      writeFileSync(join(fixtureDir, `probe.test.${extension}`), 'findDOMNode(element); forwardRef(Fn); React.forwardRef(Fn); <MyContext.Provider value={v} />; createElement(MyContext.Provider, { value: v }); crypto.randomUUID(); localStorage.getItem("key"); <div role="tabpanel" />; window.webkitAudioContext; globalThis.webkitOfflineAudioContext; webkitAudioContext; typeof performance !== "undefined"; typeof Blob !== "undefined"; typeof URL !== "undefined"; typeof FormData !== "undefined"; typeof CustomEvent === "function"; typeof CSS !== "undefined";\n');
+      writeFileSync(join(fixtureDir, `probe.test.${extension}`), 'crypto.randomUUID(); localStorage.getItem("key"); <div role="tabpanel" />; window.webkitAudioContext; globalThis.webkitOfflineAudioContext; webkitAudioContext; typeof performance !== "undefined"; typeof Blob !== "undefined"; typeof URL !== "undefined"; typeof FormData !== "undefined"; typeof CustomEvent === "function"; typeof CSS !== "undefined";\n');
     }
 
     const biome = join(CLIENT_ROOT, 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
@@ -274,6 +274,45 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
     ]);
 
     for (const extension of ['js', 'jsx']) {
+      const reactLegacyTestFile = `reactLegacyApis.test.${extension}`;
+      writeFileSync(
+        join(fixtureDir, reactLegacyTestFile),
+        [
+          'findDOMNode(element);',
+          'forwardRef(Fn);',
+          'React.forwardRef(Fn);',
+          '<MyContext.Provider value={v}>{children}</MyContext.Provider>;',
+          '<MyContext.Provider value={v} />;',
+          'createElement(MyContext.Provider, { value: v }, children);',
+          'React.createElement(MyContext.Provider, { value: v }, children);',
+          'this.state.count = 1;',
+          'memo(() => <div />);',
+          '<MyContext value={v}>{children}</MyContext>;',
+          'createElement(MyContext, { value: v }, children);',
+          'memo(function Named() { return <div />; });',
+          '"<MyContext.Provider value={v} />";',
+        ].join('\n'),
+      );
+      const reactLegacyResult = spawnSync(process.execPath, [
+        biome, 'lint', '--only=plugin', '--reporter=json', `src/components/${reactLegacyTestFile}`,
+      ], { cwd: root, encoding: 'utf8' });
+      expect(reactLegacyResult.error).toBeUndefined();
+      expect(reactLegacyResult.status, reactLegacyResult.stderr).toBe(1);
+      const { diagnostics: reactLegacyDiagnostics } = JSON.parse(reactLegacyResult.stdout);
+      expect(reactLegacyDiagnostics.map(({ category, severity, location }) => [
+        category, severity, location?.start?.line,
+      ])).toEqual([
+        ['plugin', 'error', 1],
+        ['plugin', 'error', 2],
+        ['plugin', 'error', 3],
+        ['plugin', 'error', 4],
+        ['plugin', 'error', 5],
+        ['plugin', 'error', 6],
+        ['plugin', 'error', 7],
+        ['plugin', 'error', 8],
+        ['plugin', 'error', 9],
+      ]);
+
       const testFile = `legacyThree.test.${extension}`;
       writeFileSync(
         join(fixtureDir, testFile),
