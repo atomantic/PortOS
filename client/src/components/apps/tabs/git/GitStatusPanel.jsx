@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { GitBranch, Plus, Minus, FileText } from '../../../icons';
 import Modal from '../../../ui/Modal';
+import useSingleFlight from '../../../../hooks/useSingleFlight';
+import useSwapFocus from '../../../../hooks/useSwapFocus';
 import { getGitDiff, stageFiles, unstageFiles } from '../../../../services/apiGit.js';
 
 function StatusIcon({ file }) {
@@ -10,6 +12,57 @@ function StatusIcon({ file }) {
 }
 
 const ROW_ACTION_CLASS = 'opacity-100 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-xs text-gray-400 hover:text-white';
+const ROW_ACTION_BUSY_CLASS = `${ROW_ACTION_CLASS} aria-disabled:opacity-50`;
+
+// One changed file. Its request runs once: the guard is synchronous, and the
+// buttons stay aria-disabled (not `disabled`, which drops keyboard focus) until
+// the reload after it lands. Focus follows the row's action when Stage turns
+// into Unstage for the same file.
+function FileRow({ file, repoPath, loadGitInfo }) {
+  const [busy, setBusy] = useState(false);
+  const rowState = file.staged ? (file.modified ? 'both' : 'unstage') : 'stage';
+  const focusRef = useSwapFocus(rowState);
+  const runAction = useSingleFlight(async (request) => {
+    setBusy(true);
+    // A failure is toasted by the request; the reload shows what the index holds now.
+    await request().catch(() => null);
+    await loadGitInfo();
+    setBusy(false);
+  });
+  const stage = () => runAction(() => stageFiles(repoPath, [file.path]));
+  const unstage = () => runAction(() => unstageFiles(repoPath, file.origPath ? [file.path, file.origPath] : [file.path]));
+  const actionProps = { 'aria-disabled': busy || undefined, 'aria-busy': busy || undefined };
+
+  return (
+    <div className="flex items-center gap-2 text-sm py-1 group">
+      <StatusIcon file={file} />
+      <span className={`flex-1 font-mono text-xs ${file.staged ? 'text-port-success' : 'text-gray-300'}`}>
+        {file.origPath ? `${file.origPath} → ${file.path}` : file.path}
+      </span>
+      <span className="text-xs text-gray-500">{file.status}</span>
+      {file.staged && (
+        <button
+          ref={focusRef}
+          onClick={unstage}
+          className={ROW_ACTION_BUSY_CLASS}
+          {...actionProps}
+        >
+          Unstage
+        </button>
+      )}
+      {(!file.staged || file.modified) && (
+        <button
+          ref={file.staged ? undefined : focusRef}
+          onClick={stage}
+          className={ROW_ACTION_BUSY_CLASS}
+          {...actionProps}
+        >
+          Stage
+        </button>
+      )}
+    </div>
+  );
+}
 
 // Current branch summary, the changed-file list with stage/unstage, and the
 // working-tree diff dialog.
@@ -24,17 +77,6 @@ export default function GitStatusPanel({ repoPath, gitInfo, loadGitInfo }) {
     if (!results) return;
     setDiffs(['Staged', 'Not staged'].map((label, i) => ({ label, diff: results[i].diff })).filter(({ diff }) => diff));
     setShowDiff(true);
-  };
-
-  // A failure is toasted by the request; the reload shows what the index holds now.
-  const handleStage = async (file) => {
-    await stageFiles(repoPath, [file.path]).catch(() => null);
-    await loadGitInfo();
-  };
-
-  const handleUnstage = async (file) => {
-    await unstageFiles(repoPath, file.origPath ? [file.path, file.origPath] : [file.path]).catch(() => null);
-    await loadGitInfo();
   };
 
   return (
@@ -74,30 +116,8 @@ export default function GitStatusPanel({ repoPath, gitInfo, loadGitInfo }) {
           </button>
         </div>
         <div className="space-y-1 max-h-64 overflow-auto">
-          {gitInfo.status?.files?.map((file, i) => (
-            <div key={i} className="flex items-center gap-2 text-sm py-1 group">
-              <StatusIcon file={file} />
-              <span className={`flex-1 font-mono text-xs ${file.staged ? 'text-port-success' : 'text-gray-300'}`}>
-                {file.origPath ? `${file.origPath} → ${file.path}` : file.path}
-              </span>
-              <span className="text-xs text-gray-500">{file.status}</span>
-              {file.staged && (
-                <button
-                  onClick={() => handleUnstage(file)}
-                  className={ROW_ACTION_CLASS}
-                >
-                  Unstage
-                </button>
-              )}
-              {(!file.staged || file.modified) && (
-                <button
-                  onClick={() => handleStage(file)}
-                  className={ROW_ACTION_CLASS}
-                >
-                  Stage
-                </button>
-              )}
-            </div>
+          {gitInfo.status?.files?.map((file) => (
+            <FileRow key={file.path} file={file} repoPath={repoPath} loadGitInfo={loadGitInfo} />
           ))}
           {(!gitInfo.status?.files || gitInfo.status.files.length === 0) && (
             <div className="text-gray-500 text-sm">
