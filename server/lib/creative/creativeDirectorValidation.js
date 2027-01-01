@@ -9,7 +9,7 @@ import { IMPORTER_CONTENT_TYPES, IMPORTER_SOURCE_CHAR_LIMIT } from '../importerC
 import { voiceOverLinesSchema } from '../projectVoiceOver.js';
 import { z } from '../schema/index.js';
 import { listViewSchema } from '../queryValidation.js';
-import { filmLookSchema } from '../film/filmLookValidation.js';
+import { filmLookWriteSchema } from '../film/filmLookValidation.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { ASPECT_RATIOS, QUALITIES, PROJECT_STATUSES, SCENE_STATUSES, PLAN_STEP_STATUSES, VIDEO_REVIEW_CHECKPOINTS } from './creativeDirectorPresets.js';
 import { ARC_SHAPE_IDS, ARC_ROLES } from '../story/storyArc.js';
@@ -175,8 +175,8 @@ export const creativeDirectorVideoDraftSchema = z.object({
 export const creativeDirectorCompositionGenerateSchema = z.object({
   providerId: z.string().min(1).max(200),
   model: z.string().min(1).max(200),
-  filmLook: filmLookSchema.nullable().optional(),
-  shotLooks: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,80}$/), filmLookSchema).optional()
+  filmLook: filmLookWriteSchema.nullable().optional(),
+  shotLooks: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,80}$/), filmLookWriteSchema).optional()
     .refine(value => Object.keys(value || {}).length <= 200, 'At most 200 shot looks are supported'),
 }).strict();
 
