@@ -275,6 +275,26 @@ describe('catalog and saved humanoid model sources', () => {
     expect((await post('/models', { kind: 'humanoid-avatar', id: 'example-avatar', expectedSha256: sha(first) })).status).toBe(201);
     writeFileSync(file, Buffer.from('invalid updated source'));
     expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ sourceMissing: true, updateAvailable: false });
+    // A well-formed envelope alone does not make its geometry usable. Refuse
+    // corrupt embedded views/accessors, including a huge sparse allocation,
+    // before an explicit update can replace the last good snapshot.
+    for (const damage of [
+      doc => { doc.bufferViews[0].byteOffset = bin.length + 4; },
+      doc => { doc.accessors[0].count = Number.MAX_SAFE_INTEGER; },
+      doc => { doc.accessors[0].sparse = { count: 1 }; },
+      doc => { doc.images[0].bufferView = doc.bufferViews.length; },
+      doc => { doc.meshes[0].primitives[0].attributes.POSITION = doc.accessors.length; },
+    ]) {
+      const { doc: damaged, bin: original } = parseGlb(first);
+      damage(damaged);
+      writeFileSync(file, Buffer.from(serializeGlb(damaged, original)));
+      const picker = (await request(app).get('/film/x/blender/models/catalog')).body.items;
+      expect(picker.find(item => item.kind === 'humanoid-avatar')).toMatchObject({ available: false });
+      expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ sourceMissing: true, updateAvailable: false });
+      expect((await post('/models/saved-avatar/update', {})).status).toBe(422);
+      expect(readFileSync(src('models', 'saved-avatar.glb')).equals(first)).toBe(true);
+      expect(JSON.parse(readFileSync(src('models', 'saved-avatar.json'), 'utf8')).sha256).toBe(sha(first));
+    }
     writeFileSync(file, second);
     expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ updateAvailable: true, sourceMissing: false });
     expect(readFileSync(src('models', 'saved-avatar.glb')).equals(first)).toBe(true);

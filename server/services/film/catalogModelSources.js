@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { isSafeFilename } from '../../lib/pathSafety.js';
 import { sha256File } from '../../lib/fileCore.js';
+import { validateBoundedAccessors } from '../../lib/humanoidAvatars/glbContainer.js';
 import { assertInsideWithoutSymlinks, blenderRefusal } from './workspace.js';
 
 export const MAX_FILM_MODEL_BYTES = 256 * 1024 * 1024;
@@ -74,6 +75,46 @@ export async function validateFilmGlb(file) {
     if (!binLength || binLength % 4 || bin.readUInt32LE(4) !== 0x004e4942 || binLength !== info.size - offset - 8
       || !Array.isArray(doc.buffers) || doc.buffers.length !== 1 || !Number.isSafeInteger(doc.buffers[0]?.byteLength)
       || doc.buffers[0].byteLength <= 0 || doc.buffers[0].byteLength > binLength || binLength - doc.buffers[0].byteLength > 3) throw invalid();
+    try {
+      // Share the native rig importer's bounded accessor checks without
+      // materializing the binary chunk. Dense uncompressed GLBs are supported.
+      const unsupportedCompression = new Set(['KHR_draco_mesh_compression', 'EXT_meshopt_compression', 'KHR_meshopt_compression']);
+      if (doc.extensionsUsed?.some(name => unsupportedCompression.has(name))
+        || doc.extensionsRequired?.some(name => unsupportedCompression.has(name))) {
+        throw new Error('Compressed mesh data is not supported; export an uncompressed GLB.');
+      }
+      validateBoundedAccessors(doc, binLength);
+      const validAccessor = index => Number.isSafeInteger(index) && index >= 0 && index < doc.accessors.length;
+      for (const mesh of doc.meshes) {
+        if (!Array.isArray(mesh?.primitives) || !mesh.primitives.length) throw new Error('Mesh has no primitives.');
+        for (const primitive of mesh.primitives) {
+          const attributes = primitive?.attributes;
+          if (!attributes || !validAccessor(attributes.POSITION)
+            || !Object.values(attributes).every(validAccessor)
+            || (primitive.indices !== undefined && !validAccessor(primitive.indices))
+            || !(primitive.targets ?? []).every(target => target && Object.values(target).every(validAccessor))) {
+            throw new Error('Mesh references an invalid geometry accessor.');
+          }
+        }
+      }
+      for (const skin of doc.skins ?? []) {
+        if (skin?.inverseBindMatrices !== undefined && !validAccessor(skin.inverseBindMatrices)) {
+          throw new Error('Skin references an invalid inverse bind accessor.');
+        }
+      }
+      for (const animation of doc.animations ?? []) {
+        if (!(animation?.samplers ?? []).every(sampler => validAccessor(sampler?.input) && validAccessor(sampler?.output))) {
+          throw new Error('Animation references an invalid accessor.');
+        }
+      }
+      for (const image of doc.images ?? []) {
+        if (!Number.isSafeInteger(image?.bufferView) || image.bufferView < 0 || !doc.bufferViews[image.bufferView]) {
+          throw new Error('Embedded image references an invalid buffer view.');
+        }
+      }
+    } catch (error) {
+      throw blenderRefusal(`Invalid or unsupported GLB geometry: ${error.message}`, 'MODEL_ASSET_INVALID', 422);
+    }
     return { bytes: info.size, rigged: Boolean(doc.skins?.length), animated: Boolean(doc.animations?.length) };
   } finally {
     await handle.close();
