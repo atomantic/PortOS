@@ -62,6 +62,8 @@ export default function FilmTakeActionBar({
   extend = null,
   gifExportDuration = null,
   header = null,
+  primaryAction = null,
+  menuLabel = 'More actions',
 }) {
   const triggerRef = useRef(null);
   const [panel, setPanel] = useState(null);
@@ -254,9 +256,10 @@ export default function FilmTakeActionBar({
   const scopedReview = onReview ? forCurrentScope(onReview) : null;
 
   return (
-    <div className="min-w-0 space-y-1.5">
+    <div className="w-full min-w-0 space-y-1.5">
       {header}
       <div className="flex flex-wrap items-center gap-1.5">
+        {primaryAction}
         {saved && scopedReview && (
           <div className="flex flex-wrap items-center gap-1" role="group" aria-label={`Review ${take.name}`}>
             {REVIEWS.map(([review, label]) => (
@@ -285,7 +288,7 @@ export default function FilmTakeActionBar({
           </span>
         )}
         <OverflowMenu
-          label="More actions"
+          label={menuLabel}
           triggerRef={triggerRef}
           triggerClassName="port-studio-btn"
           width={208}

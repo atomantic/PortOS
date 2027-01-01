@@ -98,7 +98,8 @@ it('compares any pair, with independent review, promotion and removal actions', 
   fireEvent.change(right.getByRole('combobox'), { target: { value: '3' } });
   expect(left.getByLabelText('Motion')).not.toHaveAttribute('controls');
   expect(right.getByLabelText('Alternate motion')).not.toHaveAttribute('controls');
-  fireEvent.click(left.getByRole('button', { name: 'Remove from shot' }));
+  fireEvent.click(left.getByRole('button', { name: 'More actions for left take' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove from shot' }));
   expect(onRemove).toHaveBeenCalledWith(clip);
   fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
   expect(screen.queryByRole('region', { name: 'Right take' })).not.toBeInTheDocument();
@@ -574,7 +575,15 @@ it('makes the still on screen the start or the end frame, and keeps the baseline
   expect(screen.queryByRole('menuitem', { name: 'Use as baseline' })).toBeNull();
   fireEvent.keyDown(document, { key: 'Escape' });
   fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
-  expect(screen.getAllByRole('button', { name: 'Use as baseline' })).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Use as baseline' })).toBeNull();
+  const leftPane = within(screen.getByRole('region', { name: 'Left take' }));
+  const rightPane = within(screen.getByRole('region', { name: 'Right take' }));
+  fireEvent.click(leftPane.getByRole('button', { name: 'More actions for left take' }));
+  expect(within(screen.getByRole('menu', { name: 'More actions for left take' })).getByRole('menuitem', { name: 'Use as baseline' })).toBeEnabled();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  fireEvent.click(rightPane.getByRole('button', { name: 'More actions for right take' }));
+  expect(within(screen.getByRole('menu', { name: 'More actions for right take' })).getByRole('menuitem', { name: 'Use as baseline' })).toBeEnabled();
+  fireEvent.keyDown(document, { key: 'Escape' });
   // A shot's only take has no Compare yet, so the baseline is chosen in its overflow menu.
   cleanup();
   render(editor({}, takes.slice(0, 1)));
@@ -677,4 +686,126 @@ it('discards stale note and delete panels when switching between takes reusing t
   );
   expect(screen.queryByRole('group', { name: 'Delete Shared 2' })).toBeNull();
   expect(onDelete).not.toHaveBeenCalled();
+});
+
+it('uses tiered FilmTakeActionBar in compare panes with grouped overflow menus, role/export parity, note/delete panels, and pane-switch cleanup', async () => {
+  const takes = [
+    { filename: 'walk.mp4', src: '/data/videos/walk.mp4', name: 'Clip 1', video: true },
+    { filename: 'one.png', src: '/data/images/one.png', name: 'Still 1', video: false, review: 'approved' },
+    { filename: 'two.png', src: '/data/images/two.png', name: 'Still 2', video: false },
+  ];
+  const onReview = vi.fn();
+  const onStartFrame = vi.fn();
+  const onEndFrame = vi.fn();
+  const onSetPoster = vi.fn();
+  const onNote = vi.fn();
+  const onDelete = vi.fn();
+  const onRemove = vi.fn();
+
+  renderEditor(takes, {
+    workId: 'w1',
+    shot: { ...shot, takes },
+    onReview,
+    onStartFrame,
+    onEndFrame,
+    onSetPoster,
+    onNote,
+    onDelete,
+    onRemove,
+    repairOwner: { workId: 'w1', version: 'v1', proposed: {} },
+  });
+  await act(async () => {});
+
+  fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+  const left = within(screen.getByRole('region', { name: 'Left take' }));
+  const right = within(screen.getByRole('region', { name: 'Right take' }));
+
+  // Primary rows use port-studio-btn and never expose destructive Delete or secondary actions inline.
+  expect(left.getByRole('button', { name: 'Approve' })).toHaveClass('port-studio-btn');
+  expect(left.getByRole('button', { name: 'Reject' })).toHaveClass('port-studio-btn');
+  const leftTrigger = left.getByRole('button', { name: 'More actions for left take' });
+  expect(leftTrigger).toHaveClass('port-studio-btn');
+  expect(right.getByRole('button', { name: 'Use in cut' })).toHaveClass('port-studio-btn');
+  expect(right.getByRole('button', { name: 'Approve' })).toHaveClass('port-studio-btn');
+  expect(right.getByRole('button', { name: 'Reject' })).toHaveClass('port-studio-btn');
+  const rightTrigger = right.getByRole('button', { name: 'More actions for right take' });
+  expect(rightTrigger).toHaveClass('port-studio-btn');
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Remove from shot' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Add take note' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Use as poster' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Use as end frame' })).toBeNull();
+
+  // Left pane (clip) exposes Export as GIF, Use as baseline, Add take note, Remove from shot, Delete in grouped sections.
+  fireEvent.click(leftTrigger);
+  const leftMenu = screen.getByRole('menu', { name: 'More actions for left take' });
+  expect(within(leftMenu).getByRole('group', { name: 'Tools' })).toBeInTheDocument();
+  expect(within(leftMenu).getByRole('group', { name: 'Remove & delete' })).toBeInTheDocument();
+  expect(within(leftMenu).getByRole('menuitem', { name: 'Export as GIF' })).toBeEnabled();
+  expect(within(leftMenu).getByRole('menuitem', { name: 'Use as baseline' })).toBeEnabled();
+  fireEvent.keyDown(document, { key: 'Escape' });
+
+  // Right pane (still) exposes grouped Roles & poster, Tools, Remove & delete and triggers role/poster callbacks.
+  fireEvent.change(right.getByRole('combobox'), { target: { value: '2' } });
+  fireEvent.click(rightTrigger);
+  const rightMenu = screen.getByRole('menu', { name: 'More actions for right take' });
+  expect(within(rightMenu).getByRole('group', { name: 'Roles & poster' })).toBeInTheDocument();
+  expect(within(rightMenu).getByRole('group', { name: 'Tools' })).toBeInTheDocument();
+  expect(within(rightMenu).getByRole('group', { name: 'Remove & delete' })).toBeInTheDocument();
+  fireEvent.click(within(rightMenu).getByRole('menuitem', { name: 'Use as start frame' }));
+  expect(onStartFrame).toHaveBeenCalledWith(takes[2]);
+
+  fireEvent.click(rightTrigger);
+  fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for right take' })).getByRole('menuitem', { name: 'Use as end frame' }));
+  expect(onEndFrame).toHaveBeenCalledWith('two.png');
+
+  fireEvent.click(rightTrigger);
+  fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for right take' })).getByRole('menuitem', { name: 'Use as poster' }));
+  expect(onSetPoster).toHaveBeenCalledWith('two.png');
+
+  // Note editing works inline in compare mode, and switching takes closes an open note editor without saving.
+  fireEvent.click(leftTrigger);
+  fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for left take' })).getByRole('menuitem', { name: 'Add take note' }));
+  const noteField = left.getByRole('textbox', { name: 'Take note' });
+  fireEvent.change(noteField, { target: { value: 'Tighten pacing' } });
+  fireEvent.blur(noteField, { relatedTarget: null });
+  expect(onNote).toHaveBeenCalledWith(takes[0], 'Tighten pacing');
+
+  fireEvent.click(leftTrigger);
+  fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for left take' })).getByRole('menuitem', { name: 'Add take note' }));
+  fireEvent.change(left.getByRole('textbox', { name: 'Take note' }), { target: { value: 'Unsaved draft' } });
+  fireEvent.change(left.getByRole('combobox'), { target: { value: '1' } });
+  expect(left.queryByRole('textbox', { name: 'Take note' })).toBeNull();
+  expect(onNote).toHaveBeenCalledTimes(1);
+
+  // Delete opens TakeDeleteConfirm inline in the pane, restores focus on cancel, and closes on take switch.
+  fireEvent.click(rightTrigger);
+  fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for right take' })).getByRole('menuitem', { name: 'Delete' }));
+  const confirm = right.getByRole('group', { name: 'Delete Still 2' });
+  fireEvent.click(await within(confirm).findByRole('button', { name: 'Cancel' }));
+  expect(right.queryByRole('group', { name: 'Delete Still 2' })).toBeNull();
+  expect(rightTrigger).toHaveFocus();
+
+  fireEvent.click(rightTrigger);
+  fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for right take' })).getByRole('menuitem', { name: 'Delete' }));
+  expect(right.getByRole('group', { name: 'Delete Still 2' })).toBeInTheDocument();
+  fireEvent.change(right.getByRole('combobox'), { target: { value: '0' } });
+  expect(right.queryByRole('group', { name: 'Delete Still 2' })).toBeNull();
+});
+
+it('omits the action bar for a read-only previous version take in compare mode', () => {
+  const after = saved(null);
+  const before = { name: 'Old still', filename: 'old.png', src: '/data/images/old.png', video: false };
+  renderEditor([after], {
+    onReview: vi.fn(),
+    onRemove: vi.fn(),
+    onDelete: vi.fn(),
+    versionCompare: { before, after },
+  });
+  const left = within(screen.getByRole('region', { name: 'Left take' }));
+  const right = within(screen.getByRole('region', { name: 'Right take' }));
+  expect(left.queryByRole('button', { name: 'Approve' })).toBeNull();
+  expect(left.queryByRole('button', { name: /More actions/ })).toBeNull();
+  expect(right.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+  expect(right.getByRole('button', { name: 'More actions for right take' })).toBeInTheDocument();
 });

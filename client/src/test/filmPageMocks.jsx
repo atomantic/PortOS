@@ -311,7 +311,7 @@ export const defaultButton = (scope = panel('takes')) => scope.queryAllByRole('b
 export const removeFromShot = (scope = panel('takes')) => {
   const direct = scope.queryByRole('button', { name: 'Remove from shot' });
   if (direct) return fireEvent.click(direct);
-  fireEvent.click(scope.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(scope.getByRole('button', { name: /^More actions/ }));
   return fireEvent.click(screen.getByRole('menuitem', { name: 'Remove from shot' }));
 };
 export const tryClip = (file) => fireEvent.change(panel('takes').getByLabelText('Upload frames or clips'), { target: { files: [file] } });
