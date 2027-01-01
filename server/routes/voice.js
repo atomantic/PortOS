@@ -40,6 +40,7 @@ import {
   whisperActionSchema,
   voiceStudioProfilesQuerySchema,
 } from '../lib/voice/voiceValidation.js';
+import { abortSignalFromResponse } from '../lib/requestAbort.js';
 import { isDirectedEngine } from '../lib/voice/performance.js';
 import { zonosActionSchema, studioRenderSchema, sampleCreateSchema, sampleOutputSchema, sampleOutputPatchSchema, sampleOutputParamsSchema } from '../lib/voice/sampleValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -360,9 +361,10 @@ router.post('/studio/render', asyncHandler(async (req, res) => {
   if (options.engine === 'qwen3-tts' && !(await listVoices(options.engine)).voices.some(v => v.voice === options.voice)) {
     throw new ServerError('Choose an available Qwen3 voice.', { status: 400 });
   }
+  const signal = abortSignalFromResponse(res);
   const { wav } = isDirectedEngine(options.engine)
-    ? await (await import('../services/voice/performance.js')).renderPerformance({ ...options, text })
-    : await synthesize(text, { ...options, rate: 1 });
+    ? await (await import('../services/voice/performance.js')).renderPerformance({ ...options, text }, signal)
+    : await synthesize(text, { ...options, rate: 1, signal });
   res.set('Cache-Control', 'private, no-store').type('audio/wav').send(wav);
 }));
 router.post('/studio/samples', asyncHandler(async (req, res) => {

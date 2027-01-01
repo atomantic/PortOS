@@ -61,6 +61,8 @@ describe('Film audio sources (#25167)', () => {
     const params = new URL(link.href).searchParams;
     expect(params.get('audioFilename')).toBe('test voice.wav');
     expect(params.get('mode')).toBe('a2v');
+    expect(params.get('sourceImageFile')).toBe('pier.png');
+    expect(params.get('shotSec')).toBe('3.5');
     expect(saveWritersRoomSoundtrack).not.toHaveBeenCalled();
   });
 

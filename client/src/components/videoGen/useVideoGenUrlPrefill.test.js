@@ -41,3 +41,17 @@ describe('useVideoGenUrlPrefill frame size', () => {
     expect(height).toHaveBeenCalledWith(512);
   });
 });
+
+it('keeps the shot and voice together when the handoff effect is replayed', async () => {
+  const fields = fieldsWithSpies();
+  const searchParams = new URLSearchParams({ audioFilename: 'line.wav', sourceImageFile: 'scene.png' });
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['audio'], { type: 'audio/wav' }))));
+  try {
+    const params = { fields, searchParams, incoming: readVideoGenIncoming(searchParams), models: [], availableLoras: [] };
+    const { rerender } = renderHook(setSearchParams => useVideoGenUrlPrefill({ ...params, setSearchParams }), { initialProps: vi.fn() });
+    rerender(vi.fn());
+    await vi.waitFor(() => expect(fields.conditioning.setAudioFile).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'line.wav' })));
+    expect(fields.frames.setSourceImageFile).toHaveBeenCalledWith('scene.png');
+    expect(fields.frames.setMode).toHaveBeenCalledWith('a2v');
+  } finally { vi.unstubAllGlobals(); }
+});

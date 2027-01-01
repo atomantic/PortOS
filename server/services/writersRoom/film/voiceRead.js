@@ -11,8 +11,8 @@ import { withBackupAssetPublication } from '../../../lib/backupSnapshotBoundary.
 import { renderProjectVoices } from '../../pipeline/projectVoiceOver.js';
 
 /** Resolves to the finished take. The same line and voice reuse one file. */
-export async function readFilmLine(input) {
-  if (input.engine) return directedTake(input);
+export async function readFilmLine(input, signal) {
+  if (input.engine) return directedTake(input, signal);
   const { text, voice } = input;
   const [read] = await renderProjectVoices([{ id: 'read', text, voice, startSec: 0 }]);
   if (!read?.filename) throw new ServerError(read?.error ?? 'The voice returned no audio.', { status: 422, code: 'FILM_VOICE_READ' });
@@ -29,9 +29,10 @@ export async function readFilmLine(input) {
     generation: { provider: 'Local voice', model: voice, input: text } };
 }
 
-async function directedTake(input) {
+async function directedTake(input, signal) {
   const { renderPerformance } = await import('../../voice/performance.js');
-  const { wav, modelRevision } = await renderPerformance(input);
+  const { wav, modelRevision } = await renderPerformance(input, signal);
+  signal?.throwIfAborted();
   const audio = measureWavAudio(wav);
   if (!audio?.peak || audio.nonFinite) throw new ServerError('No audible speech returned.', { status: 422 });
   const filename = `film-read-${randomUUID().replaceAll('-', '')}.wav`;

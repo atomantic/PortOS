@@ -384,7 +384,7 @@ router.post('/works/:id/film/voice-read', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const input = validateRequest(filmVoiceReadSchema, req.body ?? {});
   const { readFilmLine } = await import('../../services/writersRoom/film/voiceRead.js');
-  res.status(201).json(await readFilmLine(input));
+  res.status(201).json(await readFilmLine(input, abortSignalFromResponse(res)));
 }));
 
 // A direct ElevenLabs account. Listing spends nothing; a read is one paid request per click and binds nothing.

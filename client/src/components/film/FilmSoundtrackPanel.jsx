@@ -184,6 +184,7 @@ const CUE_ROLES = [{ role: 'score', label: 'Score' }, { role: 'effects', label: 
 // Score, effects and voice cues placed at a shot: they follow it when the script is retimed.
 function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finishing, sources, following }) {
   const [chosenRole, setRole] = useState('score');
+  const [direct, setDirect] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const swapRef = useSwapFocus(choosing);
   const placed = resolveSoundtrackCues({ scenes: shots }, soundtrack.tracks.filter((track) => track.id))
@@ -258,10 +259,12 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finish
           <option value="">{library ? 'Cue from audio library…' : 'Audio library…'}</option>
           {library?.map((item) => <option key={item.filename} value={item.filename}>{libraryAudioName(item)}</option>)}
         </select>
-        {!choosing && <button ref={swapRef} type="button" className="port-studio-btn" disabled={!addable} onClick={() => setChoosing(true)}>New cue from another source</button>}
+        {!choosing && <button ref={swapRef} type="button" className="port-studio-btn" disabled={!addable} onClick={() => { setDirect(false); setChoosing(true); }}>New cue from another source</button>}
+        {!choosing && <button type="button" className="port-studio-btn" disabled={!addable}
+          onClick={() => { setRole('voiceover'); setDirect(true); setChoosing(true); }}>Direct voice</button>}
       </div>
       {choosing && addable && (
-        <FilmAudioSources ref={swapRef} key={`${role}:${anchor.anchorShotId ?? ''}`} {...sources} shot={anchorShot ?? null} soundtrack={soundtrack} library={library} loadLibrary={loadLibrary} onClose={() => setChoosing(false)}
+        <FilmAudioSources direct={direct && role === 'voiceover'} ref={swapRef} key={`${role}:${anchor.anchorShotId ?? ''}`} {...sources} shot={anchorShot ?? null} soundtrack={soundtrack} library={library} loadLibrary={loadLibrary} onClose={() => setChoosing(false)}
           target={{ role, cue: anchor, label: `new ${CUE_ROLES.find((item) => item.role === role).label.toLowerCase()} cue ${where}`, startSec: anchorShot?.startSec ?? 0 }} />
       )}
       {!soundtrack.canAddCue && <p className="text-[11px] text-port-text-subtle">{soundtrack.limitReason || (voiceOnly ? 'The master carries score and effects. A voiceover cue can play over it.' : 'Use separate stems to add cues alongside the score.')}</p>}

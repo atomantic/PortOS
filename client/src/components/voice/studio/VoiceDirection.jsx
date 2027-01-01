@@ -32,7 +32,7 @@ function More({ page }) {
 function References({ draft, patch }) {
   const page = usePagedCollection(voices);
   useSocketEvent('voice-studio:changed', page.replaceFirst, { reconcile: page.replaceFirst });
-  const options = page.items.filter(item => ['auk', 'sample', 'qwen3-tts'].includes(item.engine));
+  const options = page.items.filter(item => item.canReference);
   const current = draft.referenceId || '';
   return <>
     <label className="block">Speaker reference
@@ -76,6 +76,7 @@ function Presets({ direction, patch }) {
         onClick={save}>Save direction</button>
     </div>
     {saved && <p role="status">Saved {saved} to Catalog.</p>}
+    {direction.length > VOICE_DESIGN_DESCRIPTION_MAX && <p role="status">Shorten this direction to save it in Catalog.</p>}
     <Link to="/catalog/voices" className="underline">Manage directions</Link>
   </div>;
 }

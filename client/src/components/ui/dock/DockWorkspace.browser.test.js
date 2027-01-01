@@ -373,6 +373,44 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
     }
   }, 30000);
 
+  it('keeps reference permission separate from acting direction in Voice Studio', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 800 } });
+    const renders = [];
+    page.setDefaultTimeout(8000);
+    try {
+      await wireRoutes(page);
+      const wav = Buffer.from(encodePcmToWav(Float32Array.from({ length: 24000 }, (_, i) => 0.3 * Math.sin(i / 29)), 24000));
+      const items = ['first', 'second'].map(id => ({ id, label: id, engine: 'sample', canReference: true }));
+      await page.route('**/api/voice/studio/status', route => route.fulfill({ json: { supported: true, ready: true, zonos: { supported: true, small: true } } }));
+      await page.route('**/api/voice/studio/profiles?*', route => route.fulfill({ json: { items, total: 2 } }));
+      await page.route('**/api/voice/studio/render', route => {
+        renders.push(route.request().postDataJSON());
+        return route.fulfill({ contentType: 'audio/wav', body: wav });
+      });
+      await page.goto(`${fixture.origin}dock-test?route=/voices&theme=lumen-glass-day`);
+      await page.getByRole('button', { name: 'Generate', exact: true }).click();
+      await page.getByLabel('Speech engine').selectOption('zonos-small');
+      await page.getByLabel('Line to speak').fill('Is anyone there?');
+      await page.getByLabel('Acting direction').fill('Trying to sound brave');
+      const reference = page.getByLabel('Speaker reference');
+      await reference.selectOption('first');
+      const generate = page.getByRole('button', { name: 'Generate base' });
+      expect(await generate.isEnabled()).toBe(false);
+      const consent = page.getByLabel(/I have permission/);
+      await consent.check();
+      await reference.selectOption('second');
+      expect(await consent.isChecked()).toBe(false);
+      await consent.check();
+      await page.getByRole('button', { name: 'Vary', exact: true }).click();
+      await generate.click();
+      await page.getByLabel('Seek in recording').waitFor();
+      expect(renders).toEqual([{ engine: 'zonos-small', instructions: '', direction: 'Trying to sound brave', seed: 43,
+        text: 'Is anyone there?', referenceId: 'second', rightsConfirmed: true }]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
   it('brings generated and microphone bases into Voice Studio on demand without losing the draft on resize', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1280, height: 900 } });
     const renders = [];

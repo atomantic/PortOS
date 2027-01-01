@@ -53,6 +53,16 @@ The guided setup prepares the selected Whisper model and installs Piper when req
 
 On Apple Silicon, the matching CoreML encoder can speed up local Whisper when the installed whisper.cpp supports it. Check the Settings status before enabling it. If the microphone is silent, check browser and OS permissions, input selection, and access via loopback or HTTPS. If speech is recognized but there is no reply, check the selected language model and speech engine separately.
 
+## Direct a voice in Studio
+
+In **Voice Studio → Generate**, choose a speech engine. On Apple Silicon you can install Zonos 3 Mini (about 1.4 GB) or Small (about 40 GB, NVFP4) separately. Setup downloads the model and shared MLX runtime into `~/.portos/zonos3/`. Use **Remove model** to free that model’s space. Installation leaves your call settings unchanged.
+
+- **Mini** streams preset voices. Audition one here, then choose the engine and voice for a local Voice Call. The first line loads the model.
+- **Small** renders a complete take. Allow 64 GB of unified memory and keep other GPU work light. A line can take several minutes under load. Zonos processes one request at a time, so finish a Small render before using Mini.
+- **Small**, **AuK-Flash** and **Qwen3 Voice Design** take separate voice and acting directions. Describe the sound once, then change the performance for each line. For example, try “Warm low alto” with “You’re reassuring a child, but you just heard the door open.” Put only the words to speak and any supported performance tags in the line.
+
+With Small you can choose a saved original recording of at least a second or an eligible approved voice. Confirm permission each time you choose a reference. **Performance presets** saves only the acting direction in Catalog. **Vary** changes the seed for a new take. Save the output in Studio to reuse the generator settings with **New take**.
+
 ## FaceTime Audio and meetings
 
 Enable **FaceTime Audio** under **Settings → Features** on the Mac running PortOS. PortOS compiles its call helper (macOS opens the Command Line Tools installer first if they are missing); grant `facetime-ax-v4` Accessibility permission. For two-way call audio, press **Install call audio** in **Settings → Voice**: Homebrew downloads BlackHole and macOS asks for your Mac password to install it. Turning the feature off removes the helper, and BlackHole too when PortOS installed it. In **Settings → Voice**, add the target name and phone number in E.164 format or email, then use **Probe** or **Test call**.

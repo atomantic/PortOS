@@ -383,7 +383,7 @@ const finishPlaybackTurn = (generation, animation, { played = true, usedFallback
   }
 };
 
-async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
+async function playDecodedVoice(buffer, bytes, ctx, generation, animate, continuation) {
   if (generation !== playback.decodeGeneration) return;
   // Hold the iOS `playback` audio session before resuming/starting so the
   // hardware silent switch does not mute Web Audio TTS. When a mic capture is
@@ -394,7 +394,7 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
     try { animation = outputVisualizer(bytes); } catch { /* Avatar never owns the voice transport. */ }
   }
   playback.animation = animation;
-  if (animation) await waitForAvatar(animation.ready);
+  if (animation && !continuation) await waitForAvatar(animation.ready);
   if (generation !== playback.decodeGeneration) return;
 
   // Wait for iOS `'interrupted'`/`'suspended'` contexts to resume before calling
@@ -475,7 +475,7 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
   finishPlaybackTurn(generation, animation);
 }
 
-const enqueuePlay = (bytes, { animate = false } = {}) => {
+const enqueuePlay = (bytes, { animate = false, ordered = false, continuation = false } = {}) => {
   const generation = playback.decodeGeneration;
   const ctx = ensureCtx();
   // decodeAudioData consumes its buffer; preserve the TTS bytes for Voice Call
@@ -483,20 +483,20 @@ const enqueuePlay = (bytes, { animate = false } = {}) => {
   // A short final packet can decode faster than the packet preceding it.
   // Preserve wire order without waiting for playback to finish before decoding.
   const decode = () => ctx.decodeAudioData(bytes.slice(0));
-  const decoded = (playback.decodeTail ? playback.decodeTail.then(decode, decode) : decode()).then(
+  const decoded = (ordered && playback.decodeTail ? playback.decodeTail.then(decode, decode) : decode()).then(
     (buffer) => {
       if (generation !== playback.decodeGeneration) return;
       playback.depth += 1;
-      playback.queue = playback.queue.catch(() => {}).then(() => playDecodedVoice(buffer, bytes, ctx, generation, animate));
+      playback.queue = playback.queue.catch(() => {}).then(() => playDecodedVoice(buffer, bytes, ctx, generation, animate, continuation));
     },
     (error) => {
       if (generation !== playback.decodeGeneration) return;
       if (!isVoiceAudioElementUnlocked()) throw error;
       playback.depth += 1;
-      playback.queue = playback.queue.catch(() => {}).then(() => playDecodedVoice(null, bytes, ctx, generation, animate));
+      playback.queue = playback.queue.catch(() => {}).then(() => playDecodedVoice(null, bytes, ctx, generation, animate, continuation));
     },
   );
-  playback.decodeTail = decoded;
+  if (ordered) playback.decodeTail = decoded;
   playback.decoding.add(decoded);
   return decoded.finally(() => {
     if (playback.decodeTail === decoded) playback.decodeTail = null;
@@ -672,7 +672,7 @@ const playServerTurnAudio = ({ sentence, wav, turnId }) => {
   rememberTtsSentence(sentence);
   const ab = toExactArrayBuffer(wav);
   if (!ab) return;
-  enqueuePlay(ab, { animate: true }).catch((err) => console.warn('[voice] playback failed:', err));
+  enqueuePlay(ab, { animate: true, ordered: true, continuation: !sentence }).catch((err) => console.warn('[voice] playback failed:', err));
 };
 
 socket.on('voice:tts:audio', playServerTurnAudio);

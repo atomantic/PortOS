@@ -18,15 +18,15 @@ async function referencePath(id) {
   return path;
 }
 
-export async function renderPerformance(input) {
+export async function renderPerformance(input, signal) {
   const { text, engine, seed, referenceId } = input;
   const instructions = voiceInstructions(input);
   if (engine === 'zonos-small') {
     const { renderZonos } = await import('./zonosRuntime.js');
     const reference = referenceId ? await referencePath(referenceId) : undefined;
-    const take = await renderZonos('small', { text, reference, instructions, seed });
+    const take = await renderZonos('small', { text, reference, instructions, seed, signal });
     if (referenceId) await referencePath(referenceId);
     return take;
   }
-  return synthesize(text, { engine: engine === 'qwen-design' ? 'qwen3-tts' : engine, instructions, seed, rate: 1 });
+  return synthesize(text, { engine: engine === 'qwen-design' ? 'qwen3-tts' : engine, instructions, seed, rate: 1, signal });
 }

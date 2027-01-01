@@ -1,5 +1,5 @@
 /** Install the optional Apple Silicon Zonos engines on demand, sharing one isolated MLX environment. */
-import { access, readFile, rm } from 'node:fs/promises';
+import { access, readFile, readdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { atomicWrite, sha256File } from '../../lib/fileCore.js';
@@ -23,15 +23,24 @@ const source = 'd843eec455e89d62e08f2df05f50e54c6cf63408';
 const { lockFile } = LOCK_PROFILES['qwen3-tts-mlx'];
 const backend = join(zonosRoot, 'backend');
 const marker = size => join(zonosRoot, size, '.portos-ready');
-const identity = async size => [source, zonosModels[size].revision, await sha256File(lockFile)].join('.');
+const common = join(zonosRoot, '.runtime');
+const managed = size => join(zonosRoot, size, '.portos-managed');
+const read = path => readFile(path, 'utf8').catch(error => {
+  if (error.code === 'ENOENT') return null;
+  throw error;
+});
+const identity = (digest, revision = '') => [source, revision, digest].join('.');
 let notify = () => {};
 export const zonosJob = createRuntimeInstallJob({ name: 'Zonos', onProgress: () => notify() });
 const present = async path => access(path).then(() => true, () => false);
 
 export async function zonosReady(size) {
   if (!isAppleSilicon() || zonosJob.status().busy) return false;
-  const installed = await readFile(marker(size), 'utf8').catch(() => null);
-  if (!installed || installed !== await identity(size)) return false;
+  const installed = await read(marker(size));
+  if (!installed) return false;
+  const digest = await sha256File(lockFile);
+  const runtime = identity(digest);
+  if (installed !== identity(digest, zonosModels[size].revision) || await read(common) !== runtime) return false;
   const files = size === 'mini' ? ['model.safetensors', 'voices.json', 'speaker_encoder/model.safetensors']
     : Array.from({ length: 8 }, (_, i) => `model-0000${i + 1}-of-00008.safetensors`);
   return (await Promise.all([zonosPython, join(backend, 'mlx_audio', 'tts', 'utils.py'),
@@ -41,7 +50,11 @@ export async function zonosReady(size) {
 export async function zonosStatus() {
   const [mini, small] = await Promise.all(['mini', 'small'].map(zonosReady));
   const { busy, state, detail, context } = zonosJob.status();
-  return { mini, small, supported: isAppleSilicon(), busy, state, size: context, detail };
+  const removable = [];
+  for (const size of ['mini', 'small']) {
+    if (await read(managed(size)) === zonosModels[size].name) removable.push(size);
+  }
+  return { mini, small, removable, supported: isAppleSilicon(), busy, state, size: context, detail };
 }
 
 async function provision({ signal, report, context: size }) {
@@ -50,12 +63,17 @@ async function provision({ signal, report, context: size }) {
   for (const dir of [join(homedir(), '.portos'), zonosRoot, backend, join(zonosRoot, size)]) {
     await ensureInstallDirectory(dir, () => new ServerError('Invalid Zonos installation folder.', { status: 409 }));
   }
+  const digest = await sha256File(lockFile);
+  const runtime = identity(digest);
+  const stamp = identity(digest, zonosModels[size].revision);
+  const repair = await present(marker(size));
+  if ((await readdir(join(zonosRoot, size))).length && await read(managed(size)) !== name) {
+    throw new ServerError('The existing model folder is unmanaged.', { status: 409 });
+  }
+  await atomicWrite(managed(size), name);
   await rm(marker(size), { force: true });
   const command = (file, args, cwd = zonosRoot) => runInstallStep(file, args, { signal, cwd, env, timeoutMs: 2 * 60 * 60_000 });
-  const stamp = await identity(size);
-  const common = join(zonosRoot, '.runtime');
-  const runtimeId = stamp.replace(revision, '');
-  if (await readFile(common, 'utf8').catch(() => null) !== runtimeId || !await present(zonosPython) || !await present(join(backend, 'mlx_audio'))) {
+  if (repair || await read(common) !== runtime || !await present(zonosPython) || !await present(join(backend, 'mlx_audio'))) {
     await rm(common, { force: true });
     report('Preparing the pinned MLX backend');
     await command('git', ['init', '-q'], backend);
@@ -64,13 +82,16 @@ async function provision({ signal, report, context: size }) {
     const uv = await installPinnedAppleUv(zonosRoot, report, signal);
     await ensureLockedVenv({ uv, dir: join(zonosRoot, '.venv'), venvFlags: ['--clear'], python: 'cpython-3.12-macos-aarch64-none',
       lockFile, signal, cwd: zonosRoot, env, report });
-    await atomicWrite(common, runtimeId);
+    await atomicWrite(common, runtime);
   }
   report(`Downloading ${name} weights`);
   await command(zonosPython, ['-I', '-c', 'from huggingface_hub import snapshot_download; import sys; snapshot_download(sys.argv[1],revision=sys.argv[2],local_dir=sys.argv[3],allow_patterns=["*.json","*.npz","*.safetensors"],max_workers=3)',
     name, revision, size]);
   report('Checking model load');
-  await command(zonosPython, ['-I', zonosScript, size, '--probe']);
+  await command(zonosPython, ['-I', zonosScript, size, '--probe']).catch(async error => {
+    if (!signal.aborted) await rm(common, { force: true });
+    throw error;
+  });
   signal.throwIfAborted();
   await atomicWrite(marker(size), stamp);
 }
@@ -80,5 +101,8 @@ export function changeZonos({ size, action }, onChange) {
   if (!isAppleSilicon() || zonosJob.status().busy) throw new ServerError('Zonos requires an idle Apple Silicon runtime.', { status: 409 });
   notify = onChange;
   zonosJob.start({ context: size, detail: 'Preparing Zonos', steps: action === 'remove'
-    ? async () => rm(join(zonosRoot, size), { recursive: true, force: true }) : provision });
+    ? async () => {
+      if (await read(managed(size)) !== zonosModels[size].name) throw new ServerError('Unmanaged model folder.', { status: 409 });
+      await rm(join(zonosRoot, size), { recursive: true, force: true });
+    } : provision });
 }

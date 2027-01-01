@@ -94,7 +94,7 @@ export async function renderZonos(size, { text, instructions, reference, voice =
         firstAudioMs ??= elapsed();
         if (stream) onAudio(bytes, elapsed());
       }, done: () => wav ? resolve() : reject(failure('Empty Zonos audio.')) };
-      timer = setTimeout(() => stop('Zonos timed out. Try a shorter line.'), 300_000);
+      timer = setTimeout(() => stop('Zonos timed out. Try a shorter line.'), size === 'small' ? 900_000 : 90_000);
       signal?.addEventListener('abort', abort, { once: true });
       worker.child.stdin.write(JSON.stringify(payload) + '\n');
     });

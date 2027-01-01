@@ -163,7 +163,7 @@ it('keeps directed takes separate, records exact inputs and rejects ambiguous or
   synthesize.mockResolvedValueOnce({ wav }).mockResolvedValueOnce({ wav });
   const a = await read(line);
   expect(a.status, JSON.stringify(a.body)).toBe(201);
-  expect(synthesize).toHaveBeenLastCalledWith('Wait.', { engine: 'auk', instructions: 'Low alto\nSoftly', seed: 0, rate: 1 });
+  expect(synthesize).toHaveBeenLastCalledWith('Wait.', { engine: 'auk', instructions: 'Low alto\nSoftly', seed: 0, rate: 1, signal: expect.any(AbortSignal) });
   expect(a.body.generation.input).toBe('Low alto\nSoftly\nSeed 0\nWait.');
   const b = await read({ ...line, direction: 'Laughing' });
   expect(b.status).toBe(201);

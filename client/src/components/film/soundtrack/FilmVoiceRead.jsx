@@ -9,11 +9,11 @@ import SpokenLine, { useSpokenLine } from './SpokenLine.jsx';
 
 const TEXT_MAX = 2000;
 
-export default function FilmVoiceRead({ workId, shot, voices, busy, run }) {
+export default function FilmVoiceRead({ direct, workId, shot, voices, busy, run }) {
   const spoken = useSpokenLine(shot, (speaker) => setVoice((current) => voices[speaker] ?? current));
   const { text } = spoken;
   const [voice, setVoice] = useState(voices[spoken.lines[0]?.speaker] ?? '');
-  const [draft, setDraft] = useState({ engine: '', instructions: '', direction: '', seed: 42 });
+  const [draft, setDraft] = useState({ engine: direct ? 'zonos-small' : '', instructions: '', direction: '', seed: 42 });
   const patch = fields => setDraft(current => ({ ...current, ...fields }));
   const request = draft.engine ? performanceRequest({ ...draft, text }) : voice && { text, voice };
   const limit = draft.engine ? 1000 : TEXT_MAX;
