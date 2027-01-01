@@ -19,6 +19,7 @@ import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';
 vi.mock('../components/messages/InboxTab', () => ({ default: () => <div>inbox panel</div> }));
 vi.mock('../components/messages/ConfigTab', () => ({ default: ({ accounts, accountsUnavailable }) => <div>config panel {accountsUnavailable ? 'unavailable' : accounts.length}</div> }));
 vi.mock('../components/messages/DraftsTab', () => ({ default: () => <div>drafts panel</div> }));
+vi.mock('../components/messages/NewslettersTab', () => ({ default: () => <div>newsletters panel</div> }));
 vi.mock('../components/messages/SyncTab', () => ({ default: ({ accounts, accountsUnavailable }) => <div>sync panel {accountsUnavailable ? 'unavailable' : accounts.length}</div> }));
 vi.mock('../components/messages/IMessageTab', () => ({ default: () => <div>imessage panel</div> }));
 vi.mock('../components/messages/SignalTab', () => ({ default: () => <div>signal panel</div> }));
@@ -87,7 +88,7 @@ describe('Messages — Comms group gating (iMessage, Signal)', () => {
     expect(screen.queryByRole('link', { name: /iMessage/i })).toBeNull();
     expect(screen.queryByRole('link', { name: /^Signal$/i })).toBeNull();
     const select = screen.getByRole('combobox', { name: 'Messages sections' });
-    expect([...select.options].map(option => option.value)).toEqual(['inbox', 'drafts', 'contacts', 'sync', 'config']);
+    expect([...select.options].map(option => option.value)).toEqual(['inbox', 'drafts', 'newsletters', 'contacts', 'sync', 'config']);
   });
 
   it('shows only the Signal pill when iMessage is overridden off and Signal is on', async () => {
@@ -145,7 +146,7 @@ describe('Messages — header account count scope (#30/#35)', () => {
 describe('Messages TABS ↔ nav manifest', () => {
   it('renders the messages tabGroup in page order with a presentation entry each', () => {
     expectPageNavTabs(TABS, [
-      'inbox:Inbox', 'drafts:Drafts', 'imessage:iMessage', 'signal:Signal', 'contacts:Contacts', 'sync:Sync', 'config:Config',
+      'inbox:Inbox', 'drafts:Drafts', 'newsletters:Newsletters', 'imessage:iMessage', 'signal:Signal', 'contacts:Contacts', 'sync:Sync', 'config:Config',
     ]);
   });
 

@@ -73,6 +73,18 @@ describe('syncGmail Message-ID identity (#15308)', () => {
     expect(byApiId.get('known').rfcMessageId).toBe('known@example.com');
   });
 
+  it('caches the parsed newsletter headers, and null for mail without them', async () => {
+    gmail.listed = [{ id: 'news' }, { id: 'personal' }];
+    gmail.details.set('news', { id: 'news', labelIds: ['INBOX'], internalDate: '1720000000000',
+      payload: { headers: [...headers('<n@example.com>'), { name: 'List-Unsubscribe', value: '<mailto:leave@example.com>' }] } });
+    gmail.details.set('personal', { id: 'personal', labelIds: ['INBOX'], internalDate: '1720000000000', payload: { headers: headers('<p@example.com>') } });
+
+    const { messages } = await syncGmail({ id: 'acct', syncConfig: { ingestSent: false } }, { messages: [] });
+
+    expect(messages[0].newsletter).toMatchObject({ mailto: { to: 'leave@example.com' }, oneClick: false });
+    expect(messages[1].newsletter).toBeNull();
+  });
+
   it('sends an opt-out attempt Message-ID and preserves its direct reply header and receipt time', async () => {
     const account = { id: 'acct', type: 'gmail', syncConfig: { ingestSent: false } };
     gmail.sendMessage.mockResolvedValue({ id: 'sent' });

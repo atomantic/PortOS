@@ -21,6 +21,9 @@ import {
   messageActionBodySchema,
   messageTokenProviderBodySchema,
   messageBridgePairBodySchema,
+  newsletterScanSchema,
+  newsletterUnsubscribeSchema,
+  newsletterClearSchema,
 } from '../lib/messagesValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
@@ -36,6 +39,8 @@ import * as messageSync from '../services/messageSync.js';
 import * as messageDrafts from '../services/messageDrafts.js';
 import * as messageSender from '../services/messageSender.js';
 import * as messageBridges from '../services/messageBridges/bridgeManager.js';
+import { clearNewsletterMail, listNewsletters, requestUnsubscribe, scanNewsletters } from '../services/messageNewsletters.js';
+import { deleteUnsubscribeRecords } from '../services/messageUnsubscribeRecords.js';
 import { getSelectors, updateSelectors, testSelectors, launchProvider } from '../services/messagePlaywrightSync.js';
 import { evaluateMessages, generateReplyBody } from '../services/messageEvaluator.js';
 import { executeAction } from '../services/messageActions.js';
@@ -143,6 +148,7 @@ router.delete('/accounts/:id', asyncHandler(async (req, res) => {
   await messageBridges.removeBridgeAccount(req.params.id);
   await messageSync.deleteCache(req.params.id);
   await messageDrafts.deleteDraftsByAccountId(req.params.id);
+  await deleteUnsubscribeRecords(req.params.id);
   // Derived copies (subjects, previews, participants) live in the Timeline, Tribe (#12984),
   // and machine-local decision corpora (#23353).
   // Lazy: these reach settings/DB modules that most route suites (and boot) never need.
@@ -185,6 +191,33 @@ router.post('/sync/:accountId', asyncHandler(async (req, res) => {
 
 // === Inbox Routes ===
 router.get('/inbox', messageInboxRead);
+
+// === Newsletter Routes ===
+// Reading and scanning never contact a sender or move mail; only the two explicit actions do.
+router.get('/newsletters', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await listNewsletters());
+}));
+
+router.post('/newsletters/scan', asyncHandler(async (req, res) => {
+  const { accountId } = validateRequest(newsletterScanSchema, req.body);
+  const result = await scanNewsletters(accountId);
+  emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
+  res.json(result);
+}));
+
+// Acts in public as the user, so PUBLIC_ACTION_ROUTES refuses it to agent sessions.
+router.post('/newsletters/unsubscribe', asyncHandler(async (req, res) => {
+  const data = validateRequest(newsletterUnsubscribeSchema, req.body);
+  res.json(await requestUnsubscribe(data, req.app.get('io')));
+}));
+
+router.post('/newsletters/clear', asyncHandler(async (req, res) => {
+  const data = validateRequest(newsletterClearSchema, req.body);
+  const result = await clearNewsletterMail(data);
+  emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
+  res.json(result);
+}));
 
 // === Evaluate Route ===
 router.post('/evaluate', asyncHandler(async (req, res) => {

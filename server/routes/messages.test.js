@@ -52,6 +52,10 @@ vi.mock('../services/messageDrafts.js', () => ({
 }));
 
 
+vi.mock('../services/messageUnsubscribeRecords.js', () => ({ deleteUnsubscribeRecords: vi.fn() }));
+vi.mock('../services/messageNewsletters.js', () => ({
+  listNewsletters: vi.fn(), scanNewsletters: vi.fn(), requestUnsubscribe: vi.fn(), clearNewsletterMail: vi.fn()
+}));
 vi.mock('../services/messageSender.js', () => ({
   sendDraft: vi.fn()
 }));
@@ -82,6 +86,9 @@ import * as triageRules from '../services/messageTriageRules.js';
 import * as messageSender from '../services/messageSender.js';
 import * as messagePlaywrightSync from '../services/messagePlaywrightSync.js';
 import * as messageTokenExtractor from '../services/messageTokenExtractor.js';
+
+import * as newsletters from '../services/messageNewsletters.js';
+import { deleteUnsubscribeRecords } from '../services/messageUnsubscribeRecords.js';
 
 const VALID_UUID = '11111111-1111-1111-1111-111111111111';
 const VALID_UUID_2 = '22222222-2222-2222-2222-222222222222';
@@ -153,6 +160,41 @@ describe('Messages Routes', () => {
       expect(response.body.error).toBeDefined();
       expect(messageSync.getMessages).not.toHaveBeenCalled();
       expect(evaluateMessages).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('newsletters', () => {
+    const list = { accountId: VALID_UUID, listKey: 'list:news.example.com' };
+
+    it('passes each validated action on and tells open tabs about moved mail', async () => {
+      const io = recordingOperatorIo();
+      app.set('io', io);
+      newsletters.listNewsletters.mockResolvedValue({ accounts: [], lists: [] });
+      newsletters.scanNewsletters.mockResolvedValue({ scanned: 1, failed: 0 });
+      newsletters.requestUnsubscribe.mockResolvedValue({ status: 'unknown' });
+      newsletters.clearNewsletterMail.mockResolvedValue({ movedIds: ['a'], failed: 1, skipped: 0 });
+      const ask = { ...list, messageId: 'a', previousRequestId: null };
+      const clear = { ...list, action: 'trash', messageIds: ['a', 'b'] };
+
+      expect((await request(app).get('/api/messages/newsletters')).body).toEqual({ accounts: [], lists: [] });
+      expect((await request(app).post('/api/messages/newsletters/scan').send({ accountId: VALID_UUID })).body).toEqual({ scanned: 1, failed: 0 });
+      expect((await request(app).post('/api/messages/newsletters/unsubscribe').send(ask)).body).toEqual({ status: 'unknown' });
+      expect(newsletters.requestUnsubscribe).toHaveBeenCalledWith(ask, io);
+      io.emit.mockClear();
+      expect((await request(app).post('/api/messages/newsletters/clear').send(clear)).body).toMatchObject({ movedIds: ['a'], failed: 1 });
+      expect(newsletters.clearNewsletterMail).toHaveBeenCalledWith(clear);
+      expect(io.emit).toHaveBeenCalledWith('messages:changed', {});
+    });
+
+    it.each([
+      ['scan', {}],
+      ['unsubscribe', list],
+      ['unsubscribe', { ...list, messageId: 'a', previousRequestId: 'latest' }],
+      ['clear', { ...list, action: 'delete', messageIds: ['a'] }],
+      ['clear', { ...list, action: 'trash', messageIds: [] }],
+    ])('refuses an invalid %s body %j', async (action, body) => {
+      expect((await request(app).post(`/api/messages/newsletters/${action}`).send(body)).status).toBe(400);
+      for (const call of Object.values(newsletters)) expect(call).not.toHaveBeenCalled();
     });
   });
 
@@ -256,6 +298,7 @@ describe('Messages Routes', () => {
       expect(messageAccounts.deleteAccount).toHaveBeenCalledWith(VALID_UUID);
       expect(messageSync.deleteCache).toHaveBeenCalledWith(VALID_UUID);
       expect(messageDrafts.deleteDraftsByAccountId).toHaveBeenCalledWith(VALID_UUID);
+      expect(deleteUnsubscribeRecords).toHaveBeenCalledWith(VALID_UUID);
       expect(humanActivity.deleteEvents).toHaveBeenCalledWith({ accountId: VALID_UUID });
       expect(refreshDigestsAfterErase).toHaveBeenCalledExactlyOnceWith(['2026-07-04']);
       expect(messageDrafts.deleteErasedOutreachDrafts).toHaveBeenCalledAfter(humanActivity.deleteEvents);

@@ -167,6 +167,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.cos.mind-tools': { aliases: ['mind-tools', 'persistent-mind-tools', 'tools-access'], keywords: ['persistent mind', 'tools', 'access', 'permissions', 'authority', 'capabilities'] },
   'nav.messages.inbox': { aliases: ['messages', 'comms', 'comms-inbox'], keywords: ['comms', 'email', 'inbox'] },
   'nav.messages.drafts': { aliases: ['drafts', 'comms-drafts'], keywords: ['comms'] },
+  'nav.messages.newsletters': { aliases: ['newsletters', 'comms-newsletters', 'unsubscribe'], keywords: ['comms', 'email', 'gmail', 'mailing list', 'unsubscribe', 'bulk mail', 'archive', 'trash'] },
   'nav.messages.imessage': { aliases: ['imessage', 'i-message', 'apple-messages', 'comms-imessage'], keywords: ['comms', 'imessage', 'sms', 'text messages', 'chat.db', 'blocklist', 'spam'] },
   'nav.messages.signal': { aliases: ['signal', 'signal-desktop', 'comms-signal', 'signal-settings'], keywords: ['comms', 'signal', 'signal desktop', 'messages', 'sqlcipher', 'chat', 'tribe', 'timeline', 'encrypted', 'keychain'] },
   'nav.messages.contacts': { aliases: ['contacts', 'address-book', 'comms-contacts', 'settings-contacts'], keywords: ['comms', 'contacts', 'address book', 'phone', 'email', 'tribe', 'imessage', 'names', 'resolve'] },
