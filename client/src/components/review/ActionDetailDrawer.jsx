@@ -48,6 +48,7 @@ export default function ActionDetailDrawer({
   onTriage,
   triagePending = false,
   onSaved,
+  onRefresh,
   onGitHubUpdated,
   onDrill,
   departed = false,
@@ -186,7 +187,7 @@ export default function ActionDetailDrawer({
           <p role="status" className="text-sm text-port-warning">This commitment is no longer in this view. Save or discard your edits.</p>
         )}
         {item.actionKind === 'github.required-ci-migration' && item.meta?.notificationId && (
-          <RequiredCiMigrationApproval key={item.meta.notificationId} notificationId={item.meta.notificationId} onApplied={onSaved} />
+          <RequiredCiMigrationApproval key={item.meta.notificationId} notificationId={item.meta.notificationId} onApplied={onRefresh} />
         )}
 
         {item.source === 'github' && item.githubNotification ? (

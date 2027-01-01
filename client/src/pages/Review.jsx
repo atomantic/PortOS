@@ -69,6 +69,10 @@ export default function Review() {
     currentActionRoute.current = { actionId, actionView };
     return () => { currentActionRoute.current = null; };
   }, [actionId, actionView]);
+  // A page the user has since opened or moved to is not replaced by an operation that started earlier.
+  const routeStillShows = (route) => Boolean(currentActionRoute.current)
+    && currentActionRoute.current.actionId === route.actionId
+    && currentActionRoute.current.actionView === route.actionView;
   const [newTodo, setNewTodo] = useState('');
 
   // Cross-domain live queue (M42 P5). Source payloads remain live projections;
@@ -218,10 +222,22 @@ export default function Review() {
     handleQueueDismiss(item);
     await refetchAfterDismiss(item, outcome);
     // The refresh can remove the drawer while its action is still in the URL.
-    const route = currentActionRoute.current;
-    if (actionId === item.id && route?.actionId === actionId && route.actionView === actionView) {
+    if (actionId === item.id && routeStillShows({ actionId, actionView })) {
       navigate(`/review?view=${actionView}`, { replace: true });
     }
+  };
+
+  // Saving a commitment in the drawer. When the refreshed view no longer holds it, return to the list.
+  // A failed read or an unreadable source keeps the page, so a stale link still shows its warning.
+  const handleCommitmentSaved = async () => {
+    const route = { actionId, actionView };
+    const saved = selectedAction;
+    toast.success('Commitment saved');
+    const refreshed = await fetchQueue();
+    if (!saved || refreshed.error || !refreshed.data) return;
+    if (refreshed.data.sources?.[saved.source]?.error) return;
+    const stillInView = refreshed.data.items.some(row => row.id === saved.id);
+    if (!stillInView && routeStillShows(route)) navigate(`/review?view=${actionView}`, { replace: true });
   };
 
   const runQueueOperation = useSingleFlight(async (item, perform, outcome) => {
@@ -427,7 +443,8 @@ export default function Review() {
         onPromoteAsk={handleQueuePromoteAsk}
         onTriage={handleQueueTriage}
         triagePending={Boolean(actionId && resolvingQueueIds.has(actionId))}
-        onSaved={fetchQueue}
+        onSaved={handleCommitmentSaved}
+        onRefresh={fetchQueue}
         onGitHubUpdated={handleGitHubUpdated}
         onDrill={handleQueueDrill}
         departed={Boolean(selectedAction) && !liveAction}
