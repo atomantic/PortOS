@@ -41,11 +41,6 @@ export function isCompositeActionFile(relPath) {
   return COMPOSITE_ACTION_FILE_RE.test(relPath);
 }
 
-/** Repo-relative composite action paths from a list of repository files. */
-export function selectCompositeActionFiles(repoFiles) {
-  return repoFiles.filter((path) => COMPOSITE_ACTION_FILE_RE.test(path));
-}
-
 /** Discover `.github/actions/*\/action.ya?ml` files under `repoRoot` as sorted repo-relative paths. */
 export function discoverCompositeActions(repoRoot) {
   const actionsDir = join(repoRoot, '.github', 'actions');

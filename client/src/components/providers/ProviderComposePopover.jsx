@@ -160,21 +160,18 @@ export default function ProviderComposePopover({
     validModel,
     canCompose,
     defaultName,
-  } = useMemo(
-    () => deriveComposeState({
-      catalog,
-      harnesses,
-      harnessId,
-      method,
-      serviceSlug,
-      model,
-      bootstrapSlug,
-      allowedMethods,
-      useOnce,
-      instances,
-    }),
-    [catalog, harnesses, harnessId, method, serviceSlug, model, bootstrapSlug, allowedMethods, useOnce, instances],
-  );
+  } = deriveComposeState({
+    catalog,
+    harnesses,
+    harnessId,
+    method,
+    serviceSlug,
+    model,
+    bootstrapSlug,
+    allowedMethods,
+    useOnce,
+    instances,
+  });
 
   const [saveAsPreset, saving] = useAsyncAction(async () => {
     const created = await catalog.savePreset({

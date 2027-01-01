@@ -27,7 +27,7 @@ import {
   opencodeConfigIsLocalOnly,
 } from './provider/providerModels.js';
 import { isLocalInstanceEndpoint } from './localEndpoint.js';
-import { SPLASH_CONTEXT } from './splashRuntime.js';
+import { SPLASH_CLAUDE_MODEL_ENV_KEYS, SPLASH_CONTEXT } from './splashRuntime.js';
 import { splashHarnessTarget } from './provider/splashHarnessContext.js';
 import { agentGuardEnv } from './agentGuard/index.js';
 import { join, resolve } from 'node:path';
@@ -98,11 +98,6 @@ function claudeLocalEnvDefaults(provider) {
       : {}),
   };
 }
-
-const SPLASH_CLAUDE_MODEL_ENV_KEYS = [
-  'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL',
-  'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL',
-];
 
 // Splash serves one model, but the preset's static env pins every Claude model
 // slot to the default. Point them all at the model actually chosen.

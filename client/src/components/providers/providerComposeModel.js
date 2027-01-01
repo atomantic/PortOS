@@ -103,7 +103,6 @@ export function deriveComposeState({
   return {
     methods,
     services,
-    supportsSplash,
     targets,
     localServices,
     otherServices,
