@@ -250,7 +250,7 @@ describe('imageGen local.buildArgs flux2 dispatch', () => {
     expect(args).not.toContain('--tokenizer-repo');
   });
 
-  it('routes a LoRA render off the SDNQ repo onto the bf16 base (PEFT can\'t load onto quantized weights)', () => {
+  it('routes a LoRA render off the SDNQ repo onto the bf16 base it was trained against', () => {
     mockResolveFlux2Python.mockReturnValue('/fake/venv-flux2/bin/python3');
     const { args } = buildArgs({
       ...baseInput,
