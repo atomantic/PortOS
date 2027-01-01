@@ -92,13 +92,17 @@ describe('prepareRehearsalDb image handling', () => {
     const engine = engineWith({ mode: 'hang', inspections: [NO_SUCH_IMAGE] });
     const controller = new AbortController();
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const started = Date.now();
-    const onPull = () => setTimeout(() => controller.abort(), 50);
+    const rehearsal = prepareRehearsalDb(dir, { engine, signal: controller.signal, onPull: vi.fn() });
 
-    await expect(prepareRehearsalDb(dir, { engine, signal: controller.signal, onPull })).rejects.toMatchObject({ name: 'AbortError' });
-    expect(Date.now() - started).toBeLessThan(10_000);
+    // The fake docker logs its arguments as soon as the download process starts, so
+    // the cancel waits for that, whatever the machine's process start-up time.
+    await vi.waitFor(async () => expect(await pulls()).toEqual([['pull', PINNED_DB_IMAGE]]), { timeout: 10_000 });
+    const canceledAt = Date.now();
+    controller.abort();
+
+    await expect(rehearsal).rejects.toMatchObject({ name: 'AbortError' });
+    expect(Date.now() - canceledAt).toBeLessThan(10_000);
     expect(errors).not.toHaveBeenCalled();
-    expect(await pulls()).toEqual([['pull', PINNED_DB_IMAGE]]);
   });
 
   it('treats a download that exceeds its time limit as a failed download, not a cancel', async () => {
