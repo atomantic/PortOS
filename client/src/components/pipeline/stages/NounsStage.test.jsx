@@ -206,7 +206,8 @@ describe('NounsStage', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Close Reference image gen' }));
     const renderReference = screen.getByRole('button', { name: 'Render reference for Cedar' });
 
-    await user.click(renderReference);
+    // Act also runs the new job's effects, so its socket listeners exist before the event below.
+    await act(async () => { await user.click(renderReference); });
 
     expect(generateImage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       mode: 'local', modelId: 'model-b', seed: 17,

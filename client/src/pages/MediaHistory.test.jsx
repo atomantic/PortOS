@@ -669,7 +669,7 @@ describe('bounded media history', () => {
     }));
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Picture 0 wi…' }));
-    expect(await screen.findByRole('dialog')).toHaveTextContent(full.trim());
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent(full.trim()));
     expect(getGalleryImages).toHaveBeenCalledTimes(1);
     expect(getGalleryImages).toHaveBeenCalledWith(['0.png'], { silent: true });
   });
@@ -691,7 +691,7 @@ describe('bounded media history', () => {
     }));
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Picture 0 wi…' }));
-    expect(await screen.findByRole('dialog')).toHaveTextContent(full.trim());
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent(full.trim()));
     expect(listImageVariants).toHaveBeenCalledWith('0.png');
     expect(getGalleryImages).not.toHaveBeenCalled();
   });
