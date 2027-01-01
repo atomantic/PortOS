@@ -499,7 +499,7 @@ export function sanitizeRecordForWire(kind, record, { includeIssueRunHistory = f
     case 'creativeCommission': {
       // The commission BRIEF federates (#2686) so a synced reaction attaches to
       // the SAME commission on every peer — but `schedule`, `runs`, `assignment`,
-      // and `enabled` are MACHINE-LOCAL and MUST NOT transit: a federated schedule
+      // `enabled` and the scheduler's slot times are MACHINE-LOCAL and MUST NOT transit: a federated schedule
       // (or enabled flag) would arm/double-run the cron on every peer (the whole
       // reason the commission was machine-local pre-#2686), `runs` is per-machine
       // execution history, and `assignment` pins a provider/model that may not
@@ -512,7 +512,7 @@ export function sanitizeRecordForWire(kind, record, { includeIssueRunHistory = f
       // wins. Whole-record LWW over what remains (id/name/targetAbility/brief/
       // generation/feedbackWindow), hashed in full by contentHashForRecord.
       const { deleted: _d, deletedAt: _da, schedule: _s, runs: _r, assignment: _a,
-        feedback: _f, enabled: _e, sketchSet, briefUpdatedAt: _bu, updatedAt: _ua, ...rest } = record;
+        feedback: _f, enabled: _e, lastSlotAt: _ls, openSlotAt: _os, sketchSet, briefUpdatedAt: _bu, updatedAt: _ua, ...rest } = record;
       const briefClock = typeof record.briefUpdatedAt === 'string' ? record.briefUpdatedAt
         : (typeof record.updatedAt === 'string' ? record.updatedAt : undefined);
       return {

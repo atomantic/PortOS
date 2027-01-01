@@ -309,6 +309,10 @@ export function sanitizeCommission(raw) {
       : [],
     feedbackWindow: Number.isInteger(raw.feedbackWindow) ? raw.feedbackWindow : 5,
     runs: Array.isArray(raw.runs) ? raw.runs.slice(-MAX_PERSISTED_RUNS).map(sanitizeRunHistoryEntry) : [],
+    // Machine-local scheduler bookkeeping: the last scheduled slot that was started
+    // or forgiven, and the slot that is running now (see scheduler.js).
+    ...(isStr(raw.lastSlotAt) ? { lastSlotAt: raw.lastSlotAt } : {}),
+    ...(isStr(raw.openSlotAt) ? { openSlotAt: raw.openSlotAt } : {}),
     createdAt: isStr(raw.createdAt) ? raw.createdAt : now,
     updatedAt: isStr(raw.updatedAt) ? raw.updatedAt : (isStr(raw.createdAt) ? raw.createdAt : now),
     // Brief-scoped LWW clock (#2686). The federation compares THIS, not `updatedAt`
@@ -355,7 +359,7 @@ export function sanitizeCommissionForSync(raw) {
 // inserted commission must NOT arm a cron on the receiver, so each machine decides
 // whether/when it runs. `feedback` is preserved so a remote brief-win can't wipe a
 // commission's un-migrated legacy inline reactions before the boot backfill runs.
-const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback'];
+const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback', 'lastSlotAt', 'openSlotAt'];
 // The federated brief fields — a patch changing any of these advances the brief
 // LWW clock (`briefUpdatedAt`); a machine-local-only patch does not.
 const FEDERATED_COMMISSION_FIELDS = ['name', 'targetAbility', 'brief', 'generation', 'feedbackWindow'];
@@ -418,8 +422,10 @@ function preserveLegacyCommissionFields(remote, local, senderVersion) {
  * tie, which repairs the empty copies that peers received before v12.
  */
 export function mergeCommissionRecord(local, remoteRaw, { senderSchemaVersions = null } = {}) {
-  const remote = sanitizeCommissionForSync(remoteRaw);
-  if (!remote) return { next: null, inserted: false, remoteWins: false, changed: false };
+  const sanitized = sanitizeCommissionForSync(remoteRaw);
+  if (!sanitized) return { next: null, inserted: false, remoteWins: false, changed: false };
+  // A sender's slots are about its own timers, never this machine's.
+  const { lastSlotAt: _lastSlot, openSlotAt: _openSlot, ...remote } = sanitized;
   if (!local) {
     // Dormant insert: enabled:false + the sanitizer's null-time schedule (no cron)
     // so editing only the synced brief on the receiver can't silently arm a daily
@@ -711,7 +717,8 @@ export async function createCommission(input) {
   const id = `commission-${randomUUID()}`;
   // sanitizeCommission defaults runs/feedback to [] and the create schema carries
   // neither key, so no explicit empties are needed here.
-  const record = sanitizeCommission({ ...input, id, createdAt: now, updatedAt: now });
+  // A new commission owes no run for any time before it existed.
+  const record = sanitizeCommission({ ...input, id, createdAt: now, updatedAt: now, lastSlotAt: now, openSlotAt: null });
   assertProduction(record);
   await commissionStore().writeRaw(id, record);
   commissionEvents.emit('commission:changed', { id, action: 'create' });
@@ -777,6 +784,10 @@ export async function updateCommission(id, patch) {
       updatedAt: nowIso,
     });
     assertProduction(next);
+    // A new schedule or a resume owes no run for an earlier time.
+    if (canonicalStringify(next.schedule) !== canonicalStringify(current.schedule) || (next.enabled && !current.enabled)) {
+      next.lastSlotAt = nowIso;
+    }
     // Judge the merged result too: a commission synced from another machine has no
     // time, and a patch of only `enabled` would arm nothing.
     if (next.enabled && !commissionRunnable(next.schedule)) {
@@ -888,6 +899,22 @@ export async function recordCommissionRun(id, runEntry) {
     await store.writeRaw(id, { ...current, runs, updatedAt: new Date().toISOString() });
     emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
     return saved;
+  });
+}
+
+/**
+ * Write the scheduler's machine-local slot fields. `change` reads the stored record and
+ * returns the fields to write (a null value removes one), or null to leave it as it is.
+ * Leaves `updatedAt` alone: nothing the user sees changed.
+ */
+export async function updateCommissionSlot(id, change) {
+  const store = commissionStore();
+  await store.queueRecordWrite(id, async () => {
+    const currentRaw = await store.readRaw(id);
+    if (!currentRaw) return;
+    const current = sanitizeCommission(currentRaw);
+    const patch = change(current);
+    if (patch) await store.writeRaw(id, sanitizeCommission({ ...current, ...patch }));
   });
 }
 
@@ -1230,6 +1257,9 @@ export async function restoreCommission(id, patch) {
       // Never let a snapshot restore resurrect the machine-local fields — keep ours.
       schedule: current.schedule, runs: current.runs, assignment: current.assignment,
       enabled: current.enabled,
+      // Undeleting is a resume: it owes no run for the time the commission was gone.
+      lastSlotAt: current.deleted ? new Date().toISOString() : current.lastSlotAt,
+      openSlotAt: current.openSlotAt,
       sketchSet: mergeSketchSet(current.sketchSet, patch?.sketchSet),
       // Advance the brief clock so the restore wins the next LWW and re-pushes.
       deleted: false, deletedAt: null, updatedAt: new Date().toISOString(), briefUpdatedAt: new Date().toISOString(),

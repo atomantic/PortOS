@@ -12,6 +12,9 @@
  * and simply records a skipped run.
  *
  * Machine-local commission writes and the global timezone both affect registration.
+ *
+ * A slot that passed while PortOS was down runs once, five minutes after start,
+ * through the same gates. A run that a restart interrupted is recorded, not repeated.
  */
 
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
@@ -25,7 +28,8 @@ import { pluralize, trimToClause } from '../../lib/textUtils.js';
 import { videoFormatIssue } from '../../lib/video/videoFormats.js';
 import { renderTargetDefaults } from '../imageGen/cloudProviderConfig.js';
 import { resolveVideoMode, VIDEO_GEN_MODE } from '../videoGen/modes.js';
-import { listCommissions, getCommission, recordCommissionRun, commissionEvents, ERR_NOT_FOUND } from './store.js';
+import { listCommissions, getCommission, recordCommissionRun, updateCommissionSlot, commissionEvents, ERR_NOT_FOUND } from './store.js';
+import { schedule, cancel, parseCronToNextRun, parseRecurrenceToNextRun } from '../eventScheduler.js';
 import { commissionRunnable } from './commissionSchedule.js';
 import { buildCommissionDirective, getAbilityAdapter } from './abilityAdapters.js';
 import { deterministicFeedbackId } from './feedbackLogic.js';
@@ -69,7 +73,7 @@ const scheduler = createSettingsGatedScheduler({
       metadata: { commissionId: entry.id },
     }));
   },
-  run: runScheduledCommission,
+  run: (commissionId) => runScheduledCommission(commissionId),
   onRegistrationError: ({ key }, err) =>
     console.error(`❌ Creative commission ${key} cron registration failed: ${err?.message ?? 'no next run time'}`),
 });
@@ -78,8 +82,86 @@ export function syncCommissionSchedules(commissions) {
   return scheduler.reconcile(undefined, { inventory: commissions });
 }
 
-export const startCommissionScheduler = () => scheduler.reconcile();
-export const stopCommissionScheduler = scheduler.stop;
+const CATCH_UP_DELAY_MS = 5 * 60_000;
+// A timer can fire a moment before its minute; that slot must not read as missed.
+const SLOT_MARGIN_MS = 1_000;
+const catchUpEvents = new Set();
+
+export async function startCommissionScheduler() {
+  const bootAt = new Date().toISOString();
+  const armed = await scheduler.reconcile();
+  await recoverCommissionSlots(bootAt);
+  return armed;
+}
+
+export function stopCommissionScheduler() {
+  for (const eventId of catchUpEvents) cancel(eventId);
+  catchUpEvents.clear();
+  scheduler.stop();
+}
+
+/** The one boot check for runs a stopped PortOS lost. Itself makes no model call. */
+async function recoverCommissionSlots(bootAt) {
+  const logFailure = (subject) => (err) =>
+    console.error(`❌ Creative commission ${subject} missed-run check failed: ${err?.message || err}`);
+  const [commissions, userTimezone] = await Promise.all([
+    listCommissions().catch(logFailure('inventory')),
+    getUserTimezone().catch(() => 'UTC'),
+  ]);
+  for (const commission of commissions ?? []) {
+    await recoverCommissionSlot(commission, bootAt, userTimezone).catch(logFailure(commission.id));
+  }
+}
+
+async function recoverCommissionSlot(commission, bootAt, userTimezone) {
+  const { id, lastSlotAt, openSlotAt, schedule: when } = commission;
+  // A slot opened after boot is running now.
+  if (openSlotAt && openSlotAt < bootAt) return settleInterruptedSlot(commission);
+  // An install that just updated has no record of earlier slots, so it owes none.
+  if (!lastSlotAt) return updateCommissionSlot(id, (current) => (current.lastSlotAt ? null : { lastSlotAt: bootAt }));
+  const runnable = commission.enabled !== false && commissionRunnable(when);
+  if (!runnable) return;
+  const parseNext = runnable.recurrence ? parseRecurrenceToNextRun : parseCronToNextRun;
+  const missed = parseNext(runnable.recurrence ?? runnable.cron, new Date(Date.parse(lastSlotAt) + SLOT_MARGIN_MS), when.timezone || userTimezone);
+  if (!missed || missed >= new Date(bootAt)) return;
+
+  const eventId = `creative-commission-catchup-${id}`;
+  console.log(`⏰ Creative commission ${id} missed its run at ${missed.toISOString()} — running once in ${CATCH_UP_DELAY_MS / 60_000}m`);
+  catchUpEvents.add(eventId);
+  schedule({
+    id: eventId,
+    type: 'once',
+    delayMs: CATCH_UP_DELAY_MS,
+    handler: () => runScheduledCommission(id, { onlyIfLastSlotAt: lastSlotAt }),
+    metadata: { source: 'creativeCommissionScheduler', commissionId: id },
+  });
+}
+
+/** A restart ended this slot's run. Record what it left behind; never repeat the model call. */
+async function settleInterruptedSlot(commission) {
+  const { id, openSlotAt, runs = [] } = commission;
+  // The run wrote its row and stopped only before closing the slot.
+  if (!runs.some((run) => run.trigger !== 'manual' && run.ranAt >= openSlotAt)) {
+    const { listProjectsByCommissionId } = await import('../creativeDirector/local.js');
+    const recorded = new Set(runs.map((run) => run.projectId));
+    const project = (await listProjectsByCommissionId(id))
+      .find((candidate) => candidate.createdAt >= openSlotAt && !recorded.has(candidate.id));
+    const { run, historyWarning } = await persistRun(id, project
+      ? { status: 'started', trigger: 'schedule', projectId: project.id, promptUsed: project.directive?.goal }
+      : { status: 'failed', trigger: 'schedule', error: 'PortOS restarted while this run was starting. Press Run now to try again.' });
+    // The slot stays open, so the next start tries to record it again.
+    if (historyWarning) return surfaceCommissionHistoryLoss(commission, historyWarning);
+    if (!project) await surfaceCommissionBlocked(commission, run);
+  }
+  await closeSlot(id, openSlotAt);
+}
+
+// A failed slot write must not cost the run itself.
+const writeSlot = (commissionId, change) => updateCommissionSlot(commissionId, change)
+  .catch((err) => console.error(`❌ Creative commission ${commissionId} slot write failed (${classifyBoundedError(err, 'write-failed')})`));
+
+const closeSlot = (commissionId, openedAt) =>
+  writeSlot(commissionId, (current) => (current.openSlotAt === openedAt ? { openSlotAt: null } : null));
 
 // Listen to every writer. projectControl also reconciles projects already spawned.
 commissionEvents.on('commission:changed', () => {
@@ -159,8 +241,11 @@ async function persistRun(commissionId, entry) {
  * then RE-THROWN: eventScheduler's own contained boundary (`runEvent`) is
  * where this fire is caught, marked failed on the schedule's own history, and
  * the recurring event is rearmed for the next tick either way.
+ *
+ * `onlyIfLastSlotAt` is a boot catch-up's claim: a slot that ran, a schedule edit
+ * or a resume since then moves `lastSlotAt`, and the catch-up does nothing.
  */
-export async function runScheduledCommission(commissionId) {
+export async function runScheduledCommission(commissionId, { onlyIfLastSlotAt } = {}) {
   let commission;
   try {
     commission = await getCommission(commissionId);
@@ -186,8 +271,16 @@ export async function runScheduledCommission(commissionId) {
   if (commission.enabled === false) return; // paused — quiet no-op
 
   if (!commissionRunnable(commission.schedule)) return; // schedule became invalid since registration
+  if (onlyIfLastSlotAt && commission.lastSlotAt !== onlyIfLastSlotAt) return;
 
-  await fireCommission(commission, 'schedule');
+  // On disk before any model call, so a restart during the run leaves a trace.
+  const openedAt = new Date().toISOString();
+  await writeSlot(commissionId, () => ({ lastSlotAt: openedAt, openSlotAt: openedAt }));
+  try {
+    await fireCommission(commission, 'schedule');
+  } finally {
+    await closeSlot(commissionId, openedAt);
+  }
 }
 
 /**
