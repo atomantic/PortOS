@@ -62,6 +62,13 @@ describe('bible asset delivery', () => {
     await pullMissingWorkBibles('peer-a', [entry]);
     expect(peerFetch).not.toHaveBeenCalled();
     expect(await applyWorkBibleBytes(entry, remote, { via: 'peer-sync' })).toBe(false);
+    const alias = { ...entry, workId: workId.toUpperCase() };
+    expect(workBiblePath(alias.workId, 'character')).toBeNull();
+    expect(await buildWorkBibleManifest({ id: alias.workId })).toEqual([]);
+    expect(await diffWorkBibleManifest([alias])).toEqual([]);
+    await pullMissingWorkBibles('peer-a', [alias]);
+    expect(peerFetch).not.toHaveBeenCalled();
+    expect(await applyWorkBibleBytes(alias, remote, { via: 'peer-sync' })).toBe(false);
     expect(readFileSync(path, 'utf8')).toBe(local);
   });
 

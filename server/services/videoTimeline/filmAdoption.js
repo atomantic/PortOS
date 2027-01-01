@@ -23,8 +23,14 @@ async function assertNotCreativeDirectorOwned(project) {
 }
 
 async function existingOwner(project) {
-  const work = await writersRoomStore().readWork(ownerId(project.id), { includeDeleted: true });
-  if (work && (work.deleted || work.timelineImport?.projectId !== project.id || work.kind !== 'screenplay'
+  const id = ownerId(project.id);
+  const store = writersRoomStore();
+  // PostgreSQL IDs are case-sensitive but a draft directory may not be. An
+  // existing case alias (including a tombstone) must not acquire a second owner.
+  const ids = await store.listWorkIds({ includeDeleted: true });
+  if (ids.some(other => other !== id && other.toLowerCase() === id)) throw blocked();
+  const work = await store.readWork(id, { includeDeleted: true });
+  if (work && (work.id !== id || work.deleted || work.timelineImport?.projectId !== project.id || work.kind !== 'screenplay'
     || !work.drafts?.some(draft => draft.id === draftId(project.id) && draft.contentHash === digest(body)))) throw blocked();
   return work;
 }

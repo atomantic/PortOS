@@ -71,3 +71,19 @@ it.skipIf(!ready)('rolls back a failed owner insert, then reuses identical publi
   expect(await adoptTimelineAsFilm(id, preview.revision)).toEqual(adopted);
   expect((await query('SELECT id FROM writers_room_draft_versions WHERE work_id = $1', [preview.filmId])).rowCount).toBe(1);
 });
+
+it.skipIf(!ready)('rejects a case-equivalent existing database owner without creating its canonical duplicate', async () => {
+  const id = randomUUID();
+  const project = { id, name: 'Fictional cut', schemaVersion: 2, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', segments: [], clips: [], overlays: [], audio: { clipVolume: 1, tracks: [] } };
+  const path = join(PATHS.data, 'video-projects.json');
+  await writeFile(path, JSON.stringify([project]));
+  const preview = await previewTimelineAdoption(id);
+  const alias = preview.filmId.toUpperCase();
+  ownerIds.push(alias, preview.filmId);
+  const { writeWork } = await import('../services/writersRoom/db.js');
+  await writeWork({ id: alias, title: 'Conflicting owner', kind: 'screenplay', status: 'drafting', drafts: [] });
+  await expect(previewTimelineAdoption(id)).rejects.toMatchObject({ code: 'FILM_ADOPTION_CONFLICT' });
+  await expect(adoptTimelineAsFilm(id, preview.revision)).rejects.toMatchObject({ code: 'FILM_ADOPTION_CONFLICT' });
+  expect((await query('SELECT id FROM writers_room_works WHERE id = $1', [preview.filmId])).rowCount).toBe(0);
+  expect((await getProject(id)).source).toBeUndefined();
+});

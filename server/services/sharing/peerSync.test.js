@@ -1189,8 +1189,7 @@ describe('peerSync', () => {
         expect(vi.mocked(diffWorkBibleManifest)).toHaveBeenLastCalledWith([], expect.any(Object));
       });
 
-      it('rejects a reserved local Film push before merging or pulling sidecars and refuses outbound subscriptions', async () => {
-        const recordId = 'wr-work-f11e-' + 'c'.repeat(64);
+      it.each(['wr-work-f11e-' + 'c'.repeat(64), 'WR-WORK-F11E-' + 'C'.repeat(64)])('rejects a reserved local Film push and subscription (%s)', async recordId => {
         const payload = RECEIVE_CARRIERS.bibleManifest.payload();
         payload.record = { id: recordId, drafts: [] };
         payload.bibleManifest = [{ ...payload.bibleManifest[0], workId: recordId }];

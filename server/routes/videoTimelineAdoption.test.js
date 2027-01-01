@@ -119,8 +119,9 @@ it('refuses a stale preview before creating an owner, and refuses an occupied de
   await updateProject(projectId, { name: 'Edited' });
   expect((await request(app).post(endpoint).send({ revision: preview.revision })).status).toBe(409);
   expect(await writersRoomStore().listWorks()).toEqual([]);
-  await writersRoomStore().writeWork({ id: preview.filmId, title: 'Collision', kind: 'screenplay', drafts: [] });
+  await writersRoomStore().writeWork({ id: preview.filmId.toUpperCase(), title: 'Collision', kind: 'screenplay', drafts: [] });
   expect((await request(app).get(endpoint)).status).toBe(409);
+  expect((await request(app).post(endpoint).send({ revision: preview.revision })).status).toBe(409);
   expect((await getProject(projectId)).source).toBeUndefined();
   await rm(join(PATHS.data, 'writers-room'), { recursive: true, force: true });
 });

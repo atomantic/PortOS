@@ -182,7 +182,7 @@ describe('Writers Room federation facade — file backend', () => {
   });
 
   it('retains local-only deterministic owner tombstones when pruning ordinary peer tombstones', async () => {
-    const id = 'wr-work-f11e-' + 'b'.repeat(64);
+    const id = 'WR-WORK-F11E-' + 'B'.repeat(64);
     const tombstone = work({ id, deleted: true, deletedAt: '2000-01-01T00:00:00Z', updatedAt: '2000-01-01T00:00:00Z', timelineImport: { projectId: 'fixture' } });
     await writersRoomStore().writeWork(tombstone);
     await sync.mergeWorksFromSync([work({ deleted: true, deletedAt: '2001-01-01T00:00:00Z', updatedAt: '2001-01-01T00:00:00Z' })]);
