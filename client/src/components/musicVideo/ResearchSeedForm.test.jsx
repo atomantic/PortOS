@@ -86,9 +86,10 @@ describe('ResearchSeedForm agent tools note', () => {
     ['claude-code', /web search and page reading only/, false],
     ['codex', /This agent keeps its other tools/, true],
     ['composed@example', /Any other agent keeps its other tools/, true],
-  ])('says what %s can do while it reads pages', (selectedProviderId, note, offersOptions) => {
+  ])('says what %s can do while it reads pages', async (selectedProviderId, note, offersOptions) => {
     mocks.llm = { providers, selectedProviderId };
     form();
+    await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: /Research and seed/ }));
     expect(screen.getByText(note)).toBeInTheDocument();
     expect(screen.queryByText('Execution options') !== null).toBe(offersOptions);
