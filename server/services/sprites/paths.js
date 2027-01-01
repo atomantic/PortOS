@@ -35,7 +35,7 @@ export const RUNTIME_PUBLICATIONS_REL = 'runtime/publications.json';
  * provenance" from "PortOS-owned and relative". It can sit at any index (absolute /
  * repo-prefixed variants), hence `includes`, not a prefix test.
  */
-export const SOURCE_PIPELINE_ANCHOR = 'art-source/sprites/';
+const SOURCE_PIPELINE_ANCHOR = 'art-source/sprites/';
 export const isSourcePipelinePath = (p) => typeof p === 'string' && p.includes(SOURCE_PIPELINE_ANCHOR);
 
 // The i2v clip every animation run is derived from, inside its `generated/` dir.
@@ -110,7 +110,7 @@ const RUN_DIR_SPLIT = new RegExp(`^(${RUN_DIR_PREFIXES.join('|')})(/.+)$`);
  * jobs may keep their `grok/` location; imports always land under `runs/` so a later
  * re-import cannot recreate legacy path residue.
  */
-export const CANONICAL_IMPORTED_RUN_DIR = 'runs';
+const CANONICAL_IMPORTED_RUN_DIR = 'runs';
 
 /** Normalize a record-relative imported run path to its local `runs/` spelling. */
 export function canonicalizeImportedRunPath(rel) {
@@ -292,7 +292,7 @@ export async function listSpriteAssets(recordId, { subdir = '', metadata = true 
  * docs) and wider than what PortOS emits, so a hand-placed sheet in another image
  * format still bundles.
  */
-export const IMPORTED_ATLAS_DIR = 'atlas';
+const IMPORTED_ATLAS_DIR = 'atlas';
 const RUNTIME_ASSET_EXT = /\.(?:png|gif|webp|jpe?g|json)$/i;
 
 export async function listRuntimeAtlasAssets(recordId) {
