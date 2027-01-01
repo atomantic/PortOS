@@ -243,9 +243,7 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
   const audioRevision = audioRevisionOf(project);
 
   // The job exists (and the slot names it) while the `rendering` mark is written; its work starts after.
-  let startRender;
-  let failStart;
-  const rendering = new Promise((resolve, reject) => { startRender = resolve; failStart = reject; });
+  const { promise: rendering, resolve: startRender, reject: failStart } = Promise.withResolvers();
   runner.start(projectId, (context) => rendering.then(() => run(context)), {
     jobId, reserved: true,
     fields: (base) => ({ process: null, totalDuration: pipeline.totalDuration, overlayAbort: base.controller, audioRevision }),

@@ -214,12 +214,7 @@ export function createGoogleOAuthClient(options = {}) {
     if (!refreshToken) return Promise.reject(new Error('No refresh token is set.'));
     const current = flights.get(refreshToken);
     if (current) return current;
-    let rejectFlight;
-    let resolveFlight;
-    const flight = new Promise((resolve, reject) => {
-      resolveFlight = resolve;
-      rejectFlight = reject;
-    });
+    const { promise: flight, resolve: resolveFlight, reject: rejectFlight } = Promise.withResolvers();
     flights.set(refreshToken, flight);
     const body = formFields({
       refresh_token: refreshToken,

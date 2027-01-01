@@ -64,6 +64,16 @@
         "!services/updateExecutor.js",
         "!services/voice/llm.js"
       ]
+    },
+    {
+      "path": "../lint-no-manual-deferred-promise.grit",
+      "includes": [
+        "**/*.{js,mjs,cjs}",
+        "!**/*.test.*",
+        "!**/*.testFixtures.*",
+        "!**/*.processFixture.*",
+        "!test/**"
+      ]
     }
   ]
 }

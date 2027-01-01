@@ -364,11 +364,11 @@ function startLaneJob(job, { lane, planWakeAt, heavyClaimHold = lane === 'gpu' ?
     archiveWrite.catch((e) => console.error(`❌ media-job [${job.id.slice(0, 8)}] mediaJobQueue persist on ${label} done failed: ${e.message}`));
     return archiveWrite;
   }
-  let markRunning;
   // Null when the lifecycle threw before returning its evidence.
   let lifecycleEvidence = null;
   const releasesAtDispatch = heavyClaimBackoff.releases;
-  trackOperation(dispatchOperations, new Promise((resolve) => { markRunning = resolve; }));
+  const { promise: running, resolve: markRunning } = Promise.withResolvers();
+  trackOperation(dispatchOperations, running);
   trackOperation(laneOperations, permit.run(async () => {
     let requeued = false;
     try {

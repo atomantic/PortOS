@@ -316,8 +316,7 @@ async function executeRun({ engine, worktree, worktreeKey, phase, command, setti
   const controller = new AbortController();
   const onOuterAbort = () => controller.abort();
   const started = now();
-  let markDone;
-  const done = new Promise((resolve) => { markDone = resolve; });
+  const { promise: done, resolve: markDone } = Promise.withResolvers();
   let runDir = null;
   let proxyName = null;
   let result;

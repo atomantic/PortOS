@@ -47,6 +47,17 @@
         "!scripts/verify-server-health.js",
         "!**/*.test.*"
       ]
+    },
+    {
+      "path": "./lint-no-manual-deferred-promise.grit",
+      "includes": [
+        "scripts/**/*.{js,mjs,cjs}",
+        "lib/**/*.{js,mjs,cjs}",
+        "autofixer/**/*.{js,mjs,cjs}",
+        "browser/**/*.{js,mjs,cjs}",
+        "!scripts/fixtures/**",
+        "!**/*.test.*"
+      ]
     }
   ]
 }

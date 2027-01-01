@@ -99,8 +99,7 @@ export function parseZip() {
 
         const passThrough = new PassThrough();
         let piped = false;
-        let complete;
-        const completion = new Promise(resolve => { complete = resolve; });
+        const { promise: completion, resolve: complete } = Promise.withResolvers();
 
         const entry = {
           path: name,

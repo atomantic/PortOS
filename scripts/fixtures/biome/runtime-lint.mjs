@@ -185,6 +185,23 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
     fixture('browser/timers.js', ['await new Promise((resolve) => setTimeout(resolve, 100));']);
     fixture('server/services/timers.js', manualPromiseTimerCases);
     fixture('server/services/timers.test.js', ['await new Promise((resolve) => setTimeout(resolve, 100));']);
+    const manualDeferredPromiseCases = [
+      'let finish; const p1 = new Promise((resolve) => { finish = resolve; });',
+      'let done; const p2 = new Promise(resolve => { done = resolve; });',
+      'let ok, fail; const p3 = new Promise((resolve, reject) => { ok = resolve; fail = reject; });',
+      'let err, ok2; const p4 = new Promise((resolve, reject) => { err = reject; ok2 = resolve; });',
+      'let onlyReject; const p5 = new Promise((_, reject) => { onlyReject = reject; });',
+      'let expr; const p6 = new Promise((resolve) => (expr = resolve));',
+      'let fn; const p7 = new Promise(function (resolve) { fn = resolve; });',
+      'const { promise, resolve, reject } = Promise.withResolvers();',
+      'let onAbort; const aborted = new Promise((resolve) => { onAbort = resolve; signal.addEventListener("abort", onAbort); });',
+      'const listener = new Promise((resolve) => { emitter.once("ready", resolve); });',
+      'const immediate = new Promise((resolve) => { resolve(42); });',
+    ];
+    fixture('scripts/deferred.js', manualDeferredPromiseCases);
+    fixture('scripts/deferred.test.js', ['let finish; const p = new Promise((resolve) => { finish = resolve; });']);
+    fixture('server/services/deferred.js', manualDeferredPromiseCases);
+    fixture('server/services/deferred.test.js', ['let finish; const p = new Promise((resolve) => { finish = resolve; });']);
     const diagnostics = (cwd, paths) => {
       const result = spawnSync(process.execPath, [BIOME_BIN, 'lint', '--only=plugin', '--reporter=json', ...paths],
         { cwd, encoding: 'utf8' });
@@ -197,6 +214,13 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
     };
     assert.deepEqual(diagnostics(root, ['autofixer', 'scripts', 'browser']), [
       'autofixer/runner.mjs:1',
+      'scripts/deferred.js:1',
+      'scripts/deferred.js:2',
+      'scripts/deferred.js:3',
+      'scripts/deferred.js:4',
+      'scripts/deferred.js:5',
+      'scripts/deferred.js:6',
+      'scripts/deferred.js:7',
       'scripts/paths.js:1',
       'scripts/paths.js:2',
       'scripts/paths.js:3',
@@ -229,6 +253,13 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
       'services/db.js:2',
       'services/db.js:6',
       'services/db.js:7',
+      'services/deferred.js:1',
+      'services/deferred.js:2',
+      'services/deferred.js:3',
+      'services/deferred.js:4',
+      'services/deferred.js:5',
+      'services/deferred.js:6',
+      'services/deferred.js:7',
       'services/paths.js:1',
       'services/paths.js:2',
       'services/paths.js:3',

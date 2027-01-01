@@ -169,19 +169,8 @@ export function createWorldConnection({ world, id, avatar, agent = true, guest =
     pending.signal?.removeEventListener('abort', pending.onAbort);
   };
 
-  let resolveOpen;
-  let rejectOpen;
-  const openPromise = new Promise((resolve, reject) => {
-    resolveOpen = resolve;
-    rejectOpen = reject;
-  });
-
-  let resolveSnapshot;
-  let rejectSnapshot;
-  const snapshotPromise = new Promise((resolve, reject) => {
-    resolveSnapshot = resolve;
-    rejectSnapshot = reject;
-  });
+  const { promise: openPromise, resolve: resolveOpen, reject: rejectOpen } = Promise.withResolvers();
+  const { promise: snapshotPromise, resolve: resolveSnapshot, reject: rejectSnapshot } = Promise.withResolvers();
   // Opening can fail before a caller reaches the snapshot await, or after
   // cancellation detaches it. Own both rejections for the connection lifetime;
   // callers still await the original promises and receive the same errors.

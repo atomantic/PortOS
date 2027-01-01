@@ -274,7 +274,7 @@ function blockedCutMessage(blockers) {
 function startDrainWait(timeoutMs) {
   let timer;
   let onDrained;
-  let cancelWait;
+  const { promise: cancelled, resolve: cancelWait } = Promise.withResolvers();
   const promise = Promise.race([
     new Promise(resolve => {
       onDrained = resolve;
@@ -284,7 +284,7 @@ function startDrainWait(timeoutMs) {
       timer = setTimeout(() => reject(busyError('Timed out draining asset publications for backup')), timeoutMs);
       timer.unref?.();
     }),
-    new Promise(resolve => { cancelWait = resolve; }),
+    cancelled,
   ]);
   const cleanup = () => {
     clearTimeout(timer);

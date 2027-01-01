@@ -274,9 +274,10 @@ async function ensureBroker(state, executable, directory) {
   catch (error) { throw unavailable('broker-spawn', { spawnErrorCode: error.code }); }
   const broker = { process: child, jobs: new Map() };
   state.broker = broker;
-  let ready, rejectReady, closed;
-  broker.ready = new Promise((resolve, reject) => { ready = resolve; rejectReady = reject; });
-  broker.closed = new Promise(resolve => { closed = resolve; });
+  const { promise: readyPromise, resolve: ready, reject: rejectReady } = Promise.withResolvers();
+  const { promise: closedPromise, resolve: closed } = Promise.withResolvers();
+  broker.ready = readyPromise;
+  broker.closed = closedPromise;
   const lost = failure => {
     broker.failed = true;
     broker.failure ||= failure;
@@ -372,8 +373,8 @@ export function startGit(args, options, wire) {
       broker.process.stdin.write(`${JSON.stringify({ action: 'cancel', id })}\n`);
       return true;
     };
-    let resolveSettlement;
-    child.gitSettlement = new Promise(resolve => { resolveSettlement = resolve; });
+    const { promise: gitSettlement, resolve: resolveSettlement } = Promise.withResolvers();
+    child.gitSettlement = gitSettlement;
     const finish = Object.assign(result => {
       if (!broker.jobs.delete(id)) return;
       state.active.delete(child);

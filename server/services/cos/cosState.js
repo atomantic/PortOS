@@ -454,9 +454,8 @@ let warnedLegacyAgents = false;
 // loudly instead of deadlocking the boot). Steady state never waits: the map is
 // gone once 021 has run.
 const AGENT_MIGRATION_WAIT_MS = 120_000;
-let settleAgentMigrations;
 let agentMigrationsSettled = false;
-const agentMigrations = new Promise((resolve) => { settleAgentMigrations = resolve; });
+const { promise: agentMigrations, resolve: settleAgentMigrations } = Promise.withResolvers();
 
 /** Called by the boot once the DB migrations have run (or were skipped by the escape hatch). */
 export function markCosAgentMigrationsSettled() {

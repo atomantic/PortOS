@@ -196,8 +196,7 @@ export async function readPeerBody(response, method, {
   const chunks = [];
   let total = 0;
   let timer;
-  let rejectIdle;
-  const idle = new Promise((_, reject) => { rejectIdle = reject; });
+  const { promise: idle, reject: rejectIdle } = Promise.withResolvers();
   const resetIdle = () => {
     clearTimeout(timer);
     timer = setTimeout(() => rejectIdle(Object.assign(

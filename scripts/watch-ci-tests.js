@@ -38,8 +38,8 @@ export async function watchTests(scope, {
   child.stdout.on('data', chunk => tee(process.stdout, chunk));
   child.stderr.on('data', chunk => tee(process.stderr, chunk));
   const started = Date.now();
-  let timedOut = false, interrupted = false, stopping, spawnError, closeResult, finish, leftovers = false;
-  const completed = new Promise(resolve => { finish = resolve; });
+  let timedOut = false, interrupted = false, stopping, spawnError, closeResult, leftovers = false;
+  const { promise: completed, resolve: finish } = Promise.withResolvers();
   child.once('error', error => { spawnError = error; });
   child.once('close', (code, signal) => { closeResult = { code, signal }; finish({}); });
   let collecting;

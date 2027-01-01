@@ -26,8 +26,7 @@ export function createClipTimingWrites() {
         Object.assign(active.next.patch, patch);
         return active.next.done;
       }
-      let finish;
-      const done = new Promise((resolve) => { finish = resolve; });
+      const { promise: done, resolve: finish } = Promise.withResolvers();
       const next = { patch: { ...patch }, persist, done, finish };
       if (active) {
         active.next = next;

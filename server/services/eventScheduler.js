@@ -717,9 +717,8 @@ function recordEventHistory(event, { startTime, success, error, skipped, skipRea
 function runEvent(event) {
   if (activeRuns.has(event.id)) return activeRuns.get(event.id)
   if (quiesced) return Promise.resolve()
-  let settleRun
-  let rejectRun
-  const run = new Promise((resolve, reject) => { settleRun = resolve; rejectRun = reject }).finally(() => {
+  const { promise, resolve: settleRun, reject: rejectRun } = Promise.withResolvers()
+  const run = promise.finally(() => {
     activeRuns.delete(event.id)
   })
   // Claim the id before invoking the handler, which can synchronously re-enter.

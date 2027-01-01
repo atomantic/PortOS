@@ -369,7 +369,13 @@ export default function SoftwareTab() {
         outcome = job.error !== undefined ? 'error' : 'ok';
       } else {
         setBackgroundJob(job);
-        outcome = fromBatch ? await new Promise((resolve) => { job.onSettled = resolve; }) : 'ok';
+        if (fromBatch) {
+          const { promise, resolve } = Promise.withResolvers();
+          job.onSettled = resolve;
+          outcome = await promise;
+        } else {
+          outcome = 'ok';
+        }
       }
     } else {
       if (job && jobRef.current === job) jobRef.current = null;

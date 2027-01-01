@@ -343,8 +343,8 @@ export async function assertMusicVideoJobPolicy(kind, params) {
 // a provider kickoff may legitimately stay pending) or the job failed before
 // reaching it. The finally covers a throw anywhere before that point.
 export async function runJob(job, permit, finalizeLane, enqueueJob) {
-  let markDispatched;
-  trackOperation(dispatchOperations, new Promise((resolve) => { markDispatched = resolve; }));
+  const { promise: dispatched, resolve: markDispatched } = Promise.withResolvers();
+  trackOperation(dispatchOperations, dispatched);
   try {
     return await runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueueJob);
   } finally {
@@ -424,12 +424,9 @@ async function assertReviewedReferenceDispatch(job, safeParams) {
 
 async function runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueueJob) {
   const sseEntry = ensureSseEntry(job.id);
-  let resolveTerminalState;
-  const terminalState = new Promise((resolve) => { resolveTerminalState = resolve; });
-  let resolveProviderSettlement;
-  const providerSettlement = new Promise(resolve => { resolveProviderSettlement = resolve; });
-  let resolveDeferredCompletion;
-  const deferredCompletion = new Promise(resolve => { resolveDeferredCompletion = resolve; });
+  const { promise: terminalState, resolve: resolveTerminalState } = Promise.withResolvers();
+  const { promise: providerSettlement, resolve: resolveProviderSettlement } = Promise.withResolvers();
+  const { promise: deferredCompletion, resolve: resolveDeferredCompletion } = Promise.withResolvers();
   let watchdogNeedsProviderSettlement = false;
   // Transient: returned to the lane finalizer, never persisted or projected.
   const recovery = createRecoveryEvidence();
@@ -534,8 +531,7 @@ async function runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueu
   // no watchdog, cancel or late event can settle the job, but publishes
   // nothing: the lane finalizer returns it to the queue (requeueTransientJob).
   let transientRetry = null;
-  let resolveRequeued;
-  const requeued = new Promise(resolve => { resolveRequeued = resolve; });
+  const { promise: requeued, resolve: resolveRequeued } = Promise.withResolvers();
   function requeue(plan) {
     if (!claimTerminalOutcome(job)) return false;
     clearInterval(watchdogTimer);

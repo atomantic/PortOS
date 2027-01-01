@@ -46,8 +46,7 @@ export async function startCollectionFixture({
   let schemaCreated = false;
   let closing;
   let stopped = false;
-  let finishSetup;
-  const setupFinished = new Promise(resolveSetup => { finishSetup = resolveSetup; });
+  const { promise: setupFinished, resolve: finishSetup } = Promise.withResolvers();
   const close = () => closing ||= (async () => {
     await setupFinished;
     let cleanupError;

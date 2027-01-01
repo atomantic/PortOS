@@ -225,13 +225,12 @@ async function spawnServer(env) {
 
   const contextLength = resolveOllamaContextLength(null, env || {})
   let spawnError = null
-  let notifySpawnFailure = null
   // `spawn()` reports a missing executable asynchronously. Waiting only for the
   // HTTP probe in that case turns an immediate ENOENT into a 12-second startup
   // timeout, obscuring the one useful diagnosis and needlessly delaying a
   // fallback. Keep the probe for a real daemon startup, but let a spawn failure
   // settle this attempt as soon as Node reports it.
-  const spawnFailed = new Promise((resolve) => { notifySpawnFailure = resolve })
+  const { promise: spawnFailed, resolve: notifySpawnFailure } = Promise.withResolvers()
   const stderr = []
   const child = spawn('ollama', ['serve'], {
     detached: true,

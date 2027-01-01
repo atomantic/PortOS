@@ -1,0 +1,76 @@
+language js
+
+// Node 24+ and modern browsers provide ES2024 Promise.withResolvers() natively.
+// Flag manual deferred promises that only capture resolve/reject into outer bindings.
+JsNewExpression(
+  callee = `Promise`,
+  arguments = JsCallArguments(args = [
+    or {
+      JsArrowFunctionExpression(
+        parameters = or {
+          JsIdentifierBinding() as $resolve,
+          JsParameters(items = [JsFormalParameter(binding = JsIdentifierBinding() as $resolve)])
+        },
+        body = or {
+          JsAssignmentExpression(right = $resolve),
+          JsParenthesizedExpression(expression = JsAssignmentExpression(right = $resolve)),
+          JsFunctionBody(statements = [
+            JsExpressionStatement(expression = JsAssignmentExpression(right = $resolve))
+          ])
+        }
+      ),
+      JsArrowFunctionExpression(
+        parameters = JsParameters(items = [
+          JsFormalParameter(binding = JsIdentifierBinding() as $resolve),
+          JsFormalParameter(binding = JsIdentifierBinding() as $reject)
+        ]),
+        body = or {
+          JsAssignmentExpression(right = or { $resolve, $reject }),
+          JsParenthesizedExpression(expression = JsAssignmentExpression(right = or { $resolve, $reject })),
+          JsFunctionBody(statements = [
+            JsExpressionStatement(expression = JsAssignmentExpression(right = or { $resolve, $reject }))
+          ]),
+          JsFunctionBody(statements = [
+            JsExpressionStatement(expression = JsAssignmentExpression(right = $resolve)),
+            JsExpressionStatement(expression = JsAssignmentExpression(right = $reject))
+          ]),
+          JsFunctionBody(statements = [
+            JsExpressionStatement(expression = JsAssignmentExpression(right = $reject)),
+            JsExpressionStatement(expression = JsAssignmentExpression(right = $resolve))
+          ])
+        }
+      ),
+      JsFunctionExpression(
+        parameters = JsParameters(items = [JsFormalParameter(binding = JsIdentifierBinding() as $resolve)]),
+        body = JsFunctionBody(statements = [
+          JsExpressionStatement(expression = JsAssignmentExpression(right = $resolve))
+        ])
+      ),
+      JsFunctionExpression(
+        parameters = JsParameters(items = [
+          JsFormalParameter(binding = JsIdentifierBinding() as $resolve),
+          JsFormalParameter(binding = JsIdentifierBinding() as $reject)
+        ]),
+        body = or {
+          JsFunctionBody(statements = [
+            JsExpressionStatement(expression = JsAssignmentExpression(right = or { $resolve, $reject }))
+          ]),
+          JsFunctionBody(statements = [
+            JsExpressionStatement(expression = JsAssignmentExpression(right = $resolve)),
+            JsExpressionStatement(expression = JsAssignmentExpression(right = $reject))
+          ]),
+          JsFunctionBody(statements = [
+            JsExpressionStatement(expression = JsAssignmentExpression(right = $reject)),
+            JsExpressionStatement(expression = JsAssignmentExpression(right = $resolve))
+          ])
+        }
+      )
+    }
+  ])
+) as $expr where {
+  register_diagnostic(
+    span = $expr,
+    message = "Use Promise.withResolvers() instead of capturing resolve/reject in outer variables inside new Promise(...).",
+    severity = "error"
+  )
+}
