@@ -446,6 +446,9 @@ it('starts a web-only run with the fixed argv, a reduced env and its own process
   expect(options.env).not.toHaveProperty('GH_TOKEN');
   expect(options.env.CLAUDE_CODE_SAFE_MODE).toBe('1');
   expect(options.detached).toBe(process.platform !== 'win32');
+  // The caller's scratch directory stays the cwd, and the reply is plain text on stdout.
+  expect(options.cwd).toBe(TEST_WORKSPACE);
+  expect(args).not.toContain('--output-format');
   child.emit('close', 0);
   await flushMicrotasks();
 });
