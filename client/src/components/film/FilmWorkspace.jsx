@@ -18,7 +18,7 @@ import { trimVideo, uploadGalleryImage, uploadGalleryVideo } from '../../service
 import { createFilmHandoffFrame } from '../../services/apiFilm.js';
 import toast from '../ui/Toast';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
-import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet, splitFilmPrevizShot } from '../../../../server/lib/film/filmPreviz.js';
+import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet } from '../../../../server/lib/film/filmPreviz.js';
 import ShotTimeline from '../musicVideo/shot/ShotTimeline';
 import { ON_START_SEC, RESTART_SEC } from '../musicVideo/shot/ShotStepper';
 import PlanCoveragePanel from '../musicVideo/planCoverage/PlanCoveragePanel.jsx';
@@ -51,6 +51,7 @@ import useFilmPromptCast from './useFilmPromptCast.js';
 import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
 import useFilmTakeDelete from './useFilmTakeDelete.js';
+import { joinChanges } from './undo/settingChanges.js';
 import useFilmTakeShortfalls, { useFilmTakeFacts } from './useFilmTakeShortfalls.js';
 import useClipTravelAdvice from '../../hooks/useClipTravelAdvice.js';
 import { FilmTakesPromptPanel, filmTakeTravelEntries } from './FilmShotPrompt.jsx';
@@ -138,6 +139,7 @@ function FilmCastPane({ workId, title, universeId, loaded, onLoad, onChange }) {
 // onReplaceBody is for a rewrite it cannot follow and remounts the editor.
 // Both take the edit's undo label as a second argument; the script editor's typing passes none and is not undoable here.
 // A labelled onChange also saves itself when nothing else was unsaved (`autosaving` until it lands); a rewrite does with `{ save: true }`.
+// `settings` names the saved settings the edit changed with the text, so its Undo takes both back (undo/useFilmBodyEdits.js).
 export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange: onEditScript, onReplaceBody, onDropDeleted, lastEdit = null, nextEdit = null, onSave, saving, autosaving = false, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, onDraftSaved = null, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
@@ -224,6 +226,7 @@ export default function FilmWorkspace({
     canPromote,
     reservedShotIds,
     onReplaceBody,
+    carrySplits,
     open,
     openShotInScript,
   };
@@ -570,9 +573,8 @@ export default function FilmWorkspace({
       return;
     }
     // The source in-point is already frame zero of the copy. A suggested end-only travel trim keeps its in-point.
-    const clipStart = range.startSec > 0 && settings?.clipStartSec > 0 ? { sceneId, seconds: settings.clipStartSec } : null;
-    if (clipStart) live.finishing.patchShot(sceneId, { clipStartSec: 0 });
-    onChange(next, 'Trim take', { clipStart });
+    const started = range.startSec > 0 && settings?.clipStartSec > 0 ? { finishing: live.finishing.patchShot(sceneId, { clipStartSec: 0 }) } : undefined;
+    onChange(next, 'Trim take', { settings: started });
     toast.success('Trimmed clip is now in the cut.');
     return trimmed;
   };
@@ -720,11 +722,11 @@ export default function FilmWorkspace({
       );
       return;
     }
-    onReplaceBody(next, 'Lengthen shot');
+    onReplaceBody(next, 'Lengthen shot', { save: true });
     soundtrack.clearOverrun(sceneId);
   };
 
-  // Timeline edits are ordinary unsaved script edits; a provisional shot or an out-of-range length cannot be edited this way.
+  // A moved cut is an ordinary unsaved script edit; a provisional shot or an out-of-range length cannot be edited this way.
   const moveCut = (sceneId, edge, t) => {
     const next = moveFilmShotCut(bodyRef.current, sceneId, edge, t);
     if (next === null) {
@@ -755,17 +757,21 @@ export default function FilmWorkspace({
       );
       return;
     }
-    onReplaceBody(split.body, 'Split shot');
-    carrySplit({ fromId: sceneId, toId: split.newId, firstSec: split.firstSec, lengthSec: before.endSec - before.startSec, video: Boolean(split.take?.video) });
+    const settings = carrySplits([{ fromId: sceneId, toId: split.newId, firstSec: split.firstSec, lengthSec: before.endSec - before.startSec, video: Boolean(split.take?.video) }]);
+    onReplaceBody(split.body, 'Split shot', { save: true, settings });
   };
-  // The picture is carried by the script; what belonged to the whole shot or its end moves with the split.
-  function carrySplit({ fromId, toId, firstSec, lengthSec, video }) {
-    if (finishing.available) finishing.splitShot(fromId, toId, firstSec, { video, lengthSec });
-    const source = plan.scenes.find((item) => item.sceneId === fromId);
-    if (source) soundtrack.splitShot?.({ ...source, startSec: 0, endSec: lengthSec }, finishing.shots?.[fromId], { toId, firstSec });
-    if (previz.available && Object.hasOwn(previz.previz.shots, fromId)) {
-      previz.commit((current) => splitFilmPrevizShot(current, fromId, toId, firstSec / lengthSec));
+  // The picture is carried by the script; what belonged to the whole shot or its end moves with the split. Finishing and sound
+  // save now and blocking once the script is saved. Returns the `settings` of the script edit (undo/useFilmBodyEdits.js).
+  function carrySplits(splits) {
+    const settings = { finishing: {}, soundtrack: {} };
+    for (const { fromId, toId, firstSec, lengthSec, video } of splits) {
+      if (finishing.available) settings.finishing = joinChanges(settings.finishing, finishing.splitShot(fromId, toId, firstSec, { video, lengthSec }));
+      const source = plan.scenes.find((item) => item.sceneId === fromId);
+      if (source) settings.soundtrack = joinChanges(settings.soundtrack, soundtrack.splitShot?.({ ...source, startSec: 0, endSec: lengthSec }, finishing.shots?.[fromId], { toId, firstSec }));
     }
+    const blocked = previz.available ? splits.filter(({ fromId }) => Object.hasOwn(previz.previz.shots, fromId)) : [];
+    if (blocked.length) settings.blocking = { splits: blocked.map(({ fromId, toId, firstSec, lengthSec }) => ({ fromId, toId, ratio: firstSec / lengthSec })) };
+    return settings;
   }
   // Plan coverage (#25122) is bound to this exact script text: any edit since makes a plan stale.
   const coverageRevision = (text) => `film:${activeDraftId || 'draft'}:${text.length}:${hashString(text)}`;
@@ -784,10 +790,16 @@ export default function FilmWorkspace({
       skipped: applied.skipped,
       run: () => {
         if (bodyRef.current !== text || coverageRevision(text) !== coveragePlan.revision) throw new Error('The script changed. Plan coverage again before applying.');
-        onReplaceBody(applied.body, 'Apply coverage plan');
-        applied.splits.forEach(carrySplit);
+        // Settings can have changed while the director read the list, so they are edited as they are now.
+        const live = recoveryLiveRef.current;
+        const settings = live.carrySplits(applied.splits);
         // The plan maps its takes at 1x forward, so a shot it gives a start or a new take drops its old retime.
-        if (finishing.available) Object.entries(applied.clipStarts).forEach(([sceneId, clipStartSec]) => finishing.patchShot(sceneId, { clipStartSec, speedFps: null, reverse: false }));
+        if (live.finishing.available) {
+          for (const [sceneId, clipStartSec] of Object.entries(applied.clipStarts)) {
+            settings.finishing = joinChanges(settings.finishing, live.finishing.patchShot(sceneId, { clipStartSec, speedFps: null, reverse: false }));
+          }
+        }
+        live.onReplaceBody(applied.body, 'Apply coverage plan', { save: true, settings });
       },
     };
   };

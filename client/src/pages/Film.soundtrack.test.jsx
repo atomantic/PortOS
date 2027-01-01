@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import {
-  cabinLine, draft, errorAlert, muteScore, openFilm, openPanel, openSoundtrack, panel, renderVoicesButton, savedWork, saveScript, saveScriptButton,
+  cabinLine, draft, errorAlert, muteScore, openFilm, openPanel, openSoundtrack, panel, renderVoicesButton, savedWork, saveScriptButton,
   slotsSaved, soundtrackAudio, staleVoiceLines, timeline,
 } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
@@ -203,7 +203,7 @@ describe('Film Dialogue track follow-ups', () => {
     expect(staleVoiceLines()).toBeInTheDocument();
   });
 
-  it('lengthens an overrunning shot in the unsaved script only', async () => {
+  it('lengthens an overrunning shot and saves the script', async () => {
     getWritersRoomWork.mockResolvedValue(savedWork({ contentHash: 'c'.repeat(64) }));
     renderFilmVoiceLines.mockResolvedValueOnce({
       soundtrack: { revision: 'r2', voices, tracks: [dialogue({})] }, filename: 'film-dialogue-1.wav', lineCount: 2,
@@ -215,14 +215,14 @@ describe('Film Dialogue track follow-ups', () => {
     fireEvent.change(screen.getByLabelText('CAPTAIN'), { target: { value: 'piper:beta' } });
     await waitFor(() => expect(renderVoicesButton()).toBeEnabled());
     fireEvent.click(renderVoicesButton());
-    fireEvent.click(await screen.findByRole('button', { name: 'Lengthen shot by 1.2 s' }));
-    expect(screen.queryByRole('button', { name: 'Lengthen shot by 1.2 s' })).not.toBeInTheDocument();
-    expect(saveScriptButton()).toBeEnabled();
+    const lengthen = await screen.findByRole('button', { name: 'Lengthen shot by 1.2 s' });
     expect(saveWritersRoomDraft).not.toHaveBeenCalled();
     const lengthened = draft.activeDraftBody.replace('[[SHOT pier 4s | Long lens.]]', '[[SHOT pier 5.2s | Long lens.]]');
     saveWritersRoomDraft.mockResolvedValueOnce({ ...draft, activeDraftBody: lengthened });
-    saveScript();
+    fireEvent.click(lengthen);
+    expect(screen.queryByRole('button', { name: 'Lengthen shot by 1.2 s' })).not.toBeInTheDocument();
     await waitFor(() => expect(saveWritersRoomDraft).toHaveBeenCalledWith('example', lengthened, expect.anything()));
+    await waitFor(() => expect(saveScriptButton()).not.toBeInTheDocument());
   });
 });
 
