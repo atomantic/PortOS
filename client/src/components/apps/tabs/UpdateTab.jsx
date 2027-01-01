@@ -356,7 +356,7 @@ export default function UpdateTab() {
             <button
               onClick={handleClearIgnored}
               disabled={updating || serverRunning}
-              className="text-xs text-port-text-muted hover:text-port-text flex items-center gap-1 disabled:opacity-50"
+              className="pointer-coarse:min-h-11 text-xs text-port-text-muted hover:text-port-text flex items-center gap-1 disabled:opacity-50"
             >
               <Trash2 size={12} /> Clear All
             </button>

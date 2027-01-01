@@ -159,6 +159,17 @@ describe('JobEditForm', () => {
     });
   });
 
+  describe('option labels', () => {
+    it('names each option in full, with no abbreviations, and puts a check on the on state', async () => {
+      await setup({ mode: 'edit', job: { ...AGENT_JOB, taskMetadata: { useWorktree: true } }, showTaskMetadata: true });
+      const row = screen.getByText('Options:').parentElement;
+      const buttons = [...row.querySelectorAll('button')];
+      expect(buttons.map(button => button.textContent.trim())).toEqual(['Worktree', 'Open PR', 'Run /simplify']);
+      expect(screen.getByRole('button', { name: /^Worktree: on$/ }).querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+      expect(screen.getByRole('button', { name: /^Open PR: off$/ }).querySelector('svg')).toBeNull();
+    });
+  });
+
   describe('lockedFields', () => {
     it('hides the locked type and app controls and submits the locked values from initialValues', async () => {
       const { onSubmit } = await setup({

@@ -313,7 +313,10 @@ export default function CreateApp() {
     });
 
     setSubmitting(false);
-    if (result) navigate('/apps');
+    if (result) {
+      toast.success(`Added ${result.name || name}`);
+      navigate(result.id ? `/apps/${result.id}` : '/apps');
+    }
   };
 
   const reset = () => {

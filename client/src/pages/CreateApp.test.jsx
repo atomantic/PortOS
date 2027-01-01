@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../lib/router/index.js';
+import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
 // One fake socket shared by the test and the component: `on` records the
 // component's handlers so a test can drive `detect:*` / `standardize:*` frames.
@@ -30,6 +30,7 @@ vi.mock('../components/ui/Toast');
 import CreateApp from './CreateApp';
 import { getDirectories } from '../services/apiScaffold.js';
 import { createApp } from '../services/apiApps.js';
+import toast from '../components/ui/Toast';
 
 /**
  * Render the wizard and drive detection to completion for the given app type.
@@ -236,6 +237,49 @@ describe('CreateApp — detection when the socket drops', () => {
     await detectApp();
     await act(async () => { handlers.disconnect('transport close'); });
     expect(screen.queryByText(/Connection lost during detection/)).toBeNull();
+  });
+});
+
+describe('CreateApp — success confirmation and navigation', () => {
+  beforeEach(() => {
+    for (const key of Object.keys(handlers)) delete handlers[key];
+    toast.success.mockClear();
+  });
+
+  const renderAtNewApp = () => render(
+    <MemoryRouter initialEntries={['/apps/new']}>
+      <Routes>
+        <Route path="/apps/new" element={<CreateApp />} />
+        <Route path="/apps/:id" element={<p>App detail page</p>} />
+        <Route path="/apps" element={<p>App list page</p>} />
+      </Routes>
+    </MemoryRouter>
+  );
+
+  it('confirms the added app by name and opens its page using the created id', async () => {
+    createApp.mockResolvedValueOnce({ id: 'example-app-id', name: 'Example App' });
+    renderAtNewApp();
+    await act(async () => {});
+    await act(async () => {
+      handlers['detect:complete']({ success: true, result: { type: 'single-node-server', name: 'Example App' } });
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Save App' }));
+
+    expect(await screen.findByText('App detail page')).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith('Added Example App');
+  });
+
+  it('falls back to the typed name and the app list when the response carries no id', async () => {
+    createApp.mockResolvedValueOnce({});
+    renderAtNewApp();
+    await act(async () => {});
+    await act(async () => {
+      handlers['detect:complete']({ success: true, result: { type: 'single-node-server', name: 'Typed Name' } });
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Save App' }));
+
+    expect(await screen.findByText('App list page')).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith('Added Typed Name');
   });
 });
 

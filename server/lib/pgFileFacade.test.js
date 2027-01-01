@@ -124,8 +124,17 @@ describe('resolvePgBackend', () => {
     expect(ensureSchema).not.toHaveBeenCalled();
   });
 
-  it('answers an unreachable DB with a 503 DATABASE_UNAVAILABLE carrying the store requirement', async () => {
-    checkHealth.mockResolvedValue({ connected: false, code: 'DATABASE_UNAVAILABLE', error: 'PostgreSQL is not reachable' });
+  it('answers an unreachable DB with a 503 DATABASE_UNAVAILABLE naming Settings → Database, not the setup command', async () => {
+    checkHealth.mockResolvedValue({ connected: false, code: 'DATABASE_UNAVAILABLE', error: 'PostgreSQL is not reachable, so features that use the database are unavailable. Start or repair it in Settings → Database, then retry.' });
+    const error = await resolvePgBackend({ requirement: 'need pg — run `npm run setup:db`', loadDb: async () => ({}), makePg: () => ({}) }).catch((e) => e);
+    expect(error.status).toBe(503);
+    expect(error.code).toBe('DATABASE_UNAVAILABLE');
+    expect(error.message).toBe('PostgreSQL is not reachable, so features that use the database are unavailable. Start or repair it in Settings → Database, then retry.');
+    expect(error.message).not.toMatch(/setup:db|PGMODE/);
+  });
+
+  it('answers a failed health check with no code with the store requirement', async () => {
+    checkHealth.mockResolvedValue({ connected: false, error: 'boom' });
     const error = await resolvePgBackend({ requirement: 'need pg', loadDb: async () => ({}), makePg: () => ({}) }).catch((e) => e);
     expect(error.status).toBe(503);
     expect(error.code).toBe('DATABASE_UNAVAILABLE');
@@ -142,11 +151,11 @@ describe('resolvePgBackend', () => {
   });
 
   it('keeps a broken extension library as 503 DB_EXTENSION_UNAVAILABLE with its fix message', async () => {
-    checkHealth.mockResolvedValue({ connected: false, code: 'DB_EXTENSION_UNAVAILABLE', error: 'PostgreSQL cannot load the "vector" extension library; run: npm run setup:db' });
+    checkHealth.mockResolvedValue({ connected: false, code: 'DB_EXTENSION_UNAVAILABLE', error: 'PostgreSQL cannot load the "vector" extension library. This usually follows a Homebrew upgrade. Use Check & repair under Homebrew in Settings → Software.' });
     const error = await resolvePgBackend({ requirement: 'need pg', loadDb: async () => ({}), makePg: () => ({}) }).catch((e) => e);
     expect(error.status).toBe(503);
     expect(error.code).toBe('DB_EXTENSION_UNAVAILABLE');
-    expect(error.message).toMatch(/run: npm run setup:db/);
+    expect(error.message).toMatch(/Check & repair under Homebrew in Settings → Software/);
   });
 
   it('brings the schema up, runs the migration, then builds from the db module', async () => {

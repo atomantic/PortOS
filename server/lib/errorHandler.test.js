@@ -591,7 +591,7 @@ describe('errorHandler.js', () => {
       expect(res.status).toHaveBeenCalledWith(503);
       expect(res.json).toHaveBeenCalledWith({
         code: 'DATABASE_UNAVAILABLE',
-        error: 'PostgreSQL is not reachable, so features that use the database are unavailable. Check that the database is running (npm run setup:db), then retry.',
+        error: 'PostgreSQL is not reachable, so features that use the database are unavailable. Start or repair it in Settings → Database, then retry.',
         timestamp: expect.any(Number),
       });
       expect(errorSpy.mock.calls).toEqual([[expect.stringMatching(new RegExp(`^🗄️ Database unavailable .* ← ${diagnostic}$`))]]);
@@ -600,7 +600,7 @@ describe('errorHandler.js', () => {
     it('answers a missing Postgres extension library with a 503 and one log line, no stack', async () => {
       const { req, res } = makeReqRes(recordingOperatorIo());
       // The shape db.js's translateExtensionLibraryError throws.
-      const coded = Object.assign(new Error('PostgreSQL cannot load the "vector" extension library … run: npm run setup:db'), {
+      const coded = Object.assign(new Error('PostgreSQL cannot load the "vector" extension library. Use Check & repair under Homebrew in Settings → Software.'), {
         status: 503, code: 'DB_EXTENSION_UNAVAILABLE',
       });
 
@@ -610,7 +610,7 @@ describe('errorHandler.js', () => {
       expect(res.status).toHaveBeenCalledWith(503);
       const body = res.json.mock.calls[0][0];
       expect(body.code).toBe('DB_EXTENSION_UNAVAILABLE');
-      expect(body.error).toContain('npm run setup:db');
+      expect(body.error).toContain('Settings → Software');
       expect(errorSpy).toHaveBeenCalledTimes(1);
       expect(errorSpy.mock.calls[0]).toHaveLength(1);
       expect(errorSpy.mock.calls[0][0]).toMatch(/^🗄️ Database extension unavailable \[/);

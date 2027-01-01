@@ -201,7 +201,7 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
                 type="button"
                 onClick={() => onUnpark(taskType, park.appId)}
                 title="Clear the failure park so the task resumes on its schedule, without running it now"
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded border border-port-border text-port-text hover:text-port-text hover:bg-port-border/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent transition-colors"
+                className="flex items-center gap-1.5 px-3 py-1.5 pointer-coarse:min-h-11 text-sm rounded border border-port-border text-port-text hover:text-port-text hover:bg-port-border/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent transition-colors"
               >
                 <PlayCircle size={13} />
                 Unpark ({failureParkScope(park)})
@@ -213,7 +213,7 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
                 onClick={() => onConfigure(taskType)}
                 aria-expanded={appContext.expanded}
                 aria-label={`${appContext.expanded ? 'Hide' : 'Show'} provider and model options for ${taskType}`}
-                className="ml-auto flex items-center gap-1.5 px-3 py-1.5 text-sm rounded text-port-text hover:text-port-text hover:bg-port-border/50 transition-colors"
+                className="ml-auto flex items-center gap-1.5 px-3 py-1.5 pointer-coarse:min-h-11 text-sm rounded text-port-text hover:text-port-text hover:bg-port-border/50 transition-colors"
               >
                 <SlidersHorizontal size={13} />
                 Configure

@@ -82,7 +82,9 @@ async function getBackend() {
   // error condition, not a fallback. Log loudly and point at setup. Startup
   // (server/index.js) fails fast on the same condition.
   const requirement = 'PostgreSQL is required for the memory backend — run `npm run setup:db`';
-  console.error(`❌ Memory backend unavailable: PostgreSQL is required but ${health.connected ? 'the schema is missing' : `unreachable (${health.error || 'connection failed'})`}`);
+  // Same startup rule as bootstrapSequence: an unreachable DB prints its code, not the Settings text.
+  const detail = health.code === 'DATABASE_UNAVAILABLE' ? health.code : health.error;
+  console.error(`❌ Memory backend unavailable: PostgreSQL is required but ${health.connected ? 'the schema is missing' : `unreachable (${detail || 'connection failed'})`}`);
   console.error('   PostgreSQL is a mandatory dependency for PortOS. Set it up with: npm run setup:db');
   console.error('   Dev/test only: set PGMODE=file in .env (the launcher maps it to MEMORY_BACKEND=file) to use the (unsupported) file backend.');
   // A missing schema is a setup fault: keep the setup message. An unreachable DB is an outage: answer as the query path does.

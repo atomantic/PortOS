@@ -139,7 +139,7 @@ function TimeInput({ value, onChange, label = 'Time of day' }) {
         type="time"
         value={value || ''}
         onChange={event => onChange(event.target.value)}
-        className="rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs text-port-text focus:border-port-accent focus:outline-hidden"
+        className="rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs text-port-text focus:border-port-accent focus:outline-hidden pointer-coarse:min-h-11"
       />
     </label>
   );
@@ -189,14 +189,14 @@ function CronExpressionPicker({ value, onChange, className, showAdvanced, defaul
                 value={expr}
                 onChange={event => onChange(event.target.value)}
                 onKeyDown={onCronKeyDown}
-                className="min-w-[12rem] flex-1 rounded border border-port-border bg-port-bg px-3 py-2 font-mono text-sm text-port-text"
+                className="min-w-[12rem] flex-1 rounded border border-port-border bg-port-bg px-3 py-2 font-mono text-sm text-port-text pointer-coarse:min-h-11"
                 placeholder="0 7 * * *"
                 aria-label={cronAriaLabel}
               />
               <select
                 value=""
                 onChange={event => { if (event.target.value) onChange(event.target.value); }}
-                className="rounded border border-port-border bg-port-bg px-2 py-2 text-xs text-port-text-muted"
+                className="rounded border border-port-border bg-port-bg px-2 py-2 text-xs text-port-text-muted pointer-coarse:min-h-11"
                 aria-label="Cron presets"
               >
                 <option value="">Presets</option>
@@ -236,7 +236,7 @@ function RecurrenceRulePicker({ value, onChange, className, showAdvanced = true,
         <select
           value={rule.frequency}
           onChange={event => setFrequency(event.target.value)}
-          className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text"
+          className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text pointer-coarse:min-h-11"
           aria-label="Recurrence pattern"
         >
           {RECURRENCE_FREQUENCIES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -251,14 +251,14 @@ function RecurrenceRulePicker({ value, onChange, className, showAdvanced = true,
               id={customCronId}
               value={rule.cron || ''}
               onChange={event => update({ cron: event.target.value })}
-              className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-3 py-2 font-mono text-sm text-port-text"
+              className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-3 py-2 font-mono text-sm text-port-text pointer-coarse:min-h-11"
               placeholder="0 7 * * *"
             />
           </label>
           <select
             value=""
             onChange={event => { if (event.target.value) update({ cron: event.target.value }); }}
-            className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-xs text-port-text-muted"
+            className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-xs text-port-text-muted pointer-coarse:min-h-11"
             aria-label="Cron presets"
           >
             <option value="">Presets</option>

@@ -11,7 +11,7 @@ function StatusIcon({ file }) {
   return <FileText size={14} className="text-port-warning" />;
 }
 
-const ROW_ACTION_CLASS = 'opacity-100 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-xs text-gray-400 hover:text-white';
+const ROW_ACTION_CLASS = 'pointer-coarse:min-h-11 pointer-coarse:min-w-11 opacity-100 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-xs text-gray-400 hover:text-white';
 const ROW_ACTION_BUSY_CLASS = `${ROW_ACTION_CLASS} aria-disabled:opacity-50`;
 
 // One changed file. Its request runs once: the guard is synchronous, and the
@@ -110,7 +110,7 @@ export default function GitStatusPanel({ repoPath, gitInfo, loadGitInfo }) {
             onClick={loadDiff}
             disabled={gitInfo.status?.clean === true}
             title={gitInfo.status?.clean === true ? 'No changes to diff' : 'View staged and unstaged diff'}
-            className="text-xs text-port-accent hover:underline disabled:opacity-50 disabled:no-underline"
+            className="pointer-coarse:min-h-11 text-xs text-port-accent hover:underline disabled:opacity-50 disabled:no-underline"
           >
             View Diff
           </button>
@@ -133,7 +133,7 @@ export default function GitStatusPanel({ repoPath, gitInfo, loadGitInfo }) {
         size="none"
         align="none"
         backdropClassName="bg-black/50"
-        panelClassName="bg-port-card border border-port-border rounded-xl w-3/4 overflow-hidden"
+        panelClassName="bg-port-card border border-port-border rounded-xl w-full sm:w-3/4 overflow-hidden"
         ariaLabelledBy="git-diff-modal-title"
       >
         <div className="flex items-center justify-between p-4 border-b border-port-border">

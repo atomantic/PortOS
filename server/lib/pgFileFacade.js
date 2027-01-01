@@ -18,13 +18,13 @@ export function isFileBackend() {
   return process.env.MEMORY_BACKEND === 'file' || isTestRunner();
 }
 
-/** Codes from a failed health check that carry their own user-facing message (restore in progress, broken extension library). */
-const OWN_MESSAGE_HEALTH_CODES = new Set(['DATABASE_MAINTENANCE', 'DB_EXTENSION_UNAVAILABLE']);
+/** Codes from a failed health check whose `error` is already the user-facing message (restore in progress, broken extension library, unreachable database with its Settings → Database text). */
+const OWN_MESSAGE_HEALTH_CODES = new Set(['DATABASE_MAINTENANCE', 'DB_EXTENSION_UNAVAILABLE', 'DATABASE_UNAVAILABLE']);
 
 /**
  * The 503 a lazily selected store throws when its PostgreSQL health check fails. Matches what `withDatabaseMaintenance` and
- * the query path answer, so the first call after an outage gets the same status and code as a later call. Unknown failures
- * fall back to the store's requirement text under `DATABASE_UNAVAILABLE`.
+ * the query path answer, so the first call after an outage gets the same status and code as a later call. Any other failure
+ * falls back to the store's requirement text under `DATABASE_UNAVAILABLE`.
  *
  * @param {{ code?: string, error?: string }} health  Result of `checkHealth()` with `connected: false`.
  * @param {string} requirement  The store's "requires PostgreSQL" message.

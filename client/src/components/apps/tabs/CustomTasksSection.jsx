@@ -74,7 +74,7 @@ export default function CustomTasksSection({ appId, appName, providerCatalog, ac
         </div>
         <button
           onClick={() => setShowCreate(v => !v)}
-          className="flex items-center gap-1 text-sm text-port-accent hover:text-port-accent/80 transition-colors"
+          className="pointer-coarse:min-h-11 flex items-center gap-1 text-sm text-port-accent hover:text-port-accent/80 transition-colors"
         >
           <Plus size={16} /> New Custom Task
         </button>

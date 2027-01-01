@@ -459,6 +459,32 @@ describe('gateOnDatabase', () => {
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('booting via escape hatch'));
   });
 
+  it('logs an unreachable DB by its code with npm run setup:db and no Settings pointer', async () => {
+    vi.useFakeTimers();
+    try {
+      let timeMs = 0;
+      const sleep = vi.fn(async (ms) => {
+        timeMs += ms;
+        vi.advanceTimersByTime(ms);
+      });
+      await gateOnDatabase({
+        checkHealth: vi.fn(async () => ({ connected: false, code: 'DATABASE_UNAVAILABLE', error: 'PostgreSQL is not reachable, so features that use the database are unavailable. Start or repair it in Settings → Database, then retry.' })),
+        ensureSchema: vi.fn(),
+        escapeHatch: false,
+        onUnbootable: vi.fn(),
+        sleep,
+        now: () => timeMs,
+        retryWindowMs: 0
+      });
+      const lines = console.error.mock.calls.map(([line]) => String(line));
+      expect(lines).toContainEqual(expect.stringContaining('unreachable (DATABASE_UNAVAILABLE)'));
+      expect(lines).toContainEqual(expect.stringContaining('npm run setup:db'));
+      expect(lines.join('\n')).not.toMatch(/Settings/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('retries with exponential backoff when DB is unreachable, succeeds on 3rd attempt', async () => {
     vi.useFakeTimers();
     try {

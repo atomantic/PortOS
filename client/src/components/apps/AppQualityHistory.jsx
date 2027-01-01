@@ -15,7 +15,8 @@ export default function AppQualityHistory({ appId, categories = [] }) {
   const [refresh, setRefresh] = useState(0);
   const [showValues, setShowValues] = useState(false);
   const chartColors = useChartColors();
-  const allCategories = [...categories, ...(state.data?.additionalCategories || []).filter(c => !categories.some(known => known.id === c.id))];
+  const retiredCategories = (state.data?.additionalCategories || []).filter(c => !categories.some(known => known.id === c.id));
+  const allCategories = [...categories, ...retiredCategories];
   const category = allCategories.some(c => c.id === params.get('qualityCategory')) ? params.get('qualityCategory') : 'overall';
   useEffect(() => {
     let active = true;
@@ -56,7 +57,10 @@ export default function AppQualityHistory({ appId, categories = [] }) {
       <div className="flex flex-wrap items-center gap-1.5">
         <label htmlFor="quality-history-category" className="sr-only">Category</label>
         <select id="quality-history-category" className="min-w-[10rem] flex-1 truncate pointer-coarse:min-h-11 bg-port-bg border border-port-border rounded px-1.5 py-1 text-sm font-medium" value={category} onChange={e => change('qualityCategory', e.target.value)}>
-          <option value="overall">Overall</option>{allCategories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+          <option value="overall">Overall</option>{categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+          {retiredCategories.length > 0 && <optgroup label="Retired categories">
+            {retiredCategories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+          </optgroup>}
         </select>
         <label htmlFor="quality-period" className="sr-only">Period</label>
         <select id="quality-period" className="shrink-0 pointer-coarse:min-h-11 bg-port-bg border border-port-border rounded px-1 py-1 text-xs" value={days} onChange={e => change('qualityDays', e.target.value)}>

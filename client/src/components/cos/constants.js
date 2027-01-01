@@ -246,10 +246,10 @@ export const healthIssueTone = (issues) => {
 
 // Agent option toggles for task metadata (useWorktree, openPR, simplify, requireApproval).
 export const AGENT_OPTIONS = [
-  { field: 'requireApproval', label: 'Require approval', shortLabel: 'Apr', description: 'Queue as awaiting-approve and do not auto-run — including Run Now — until you approve. Off (default): Run Now starts immediately; scheduled runs still wait when their kind is checked under Config → Approval gates.' },
-  { field: 'useWorktree', label: 'Worktree', shortLabel: 'WT', description: 'Work in an isolated git worktree on a feature branch. If unchecked, commits directly to the default branch.' },
-  { field: 'openPR', label: 'Open PR', shortLabel: 'PR', description: 'Open a pull request to the default branch (implies worktree). Choose whether it merges after a review, merges without one, or stays open. If unchecked with worktree enabled, auto-merges to the default branch on completion.' },
-  { field: 'simplify', label: 'Run /simplify', shortLabel: '/s', description: 'Review code for reuse and quality before committing' }
+  { field: 'requireApproval', label: 'Require approval', description: 'Queue as awaiting-approve and do not auto-run — including Run Now — until you approve. Off (default): Run Now starts immediately; scheduled runs still wait when their kind is checked under Config → Approval gates.' },
+  { field: 'useWorktree', label: 'Worktree', description: 'Work in an isolated git worktree on a feature branch. If unchecked, commits directly to the default branch.' },
+  { field: 'openPR', label: 'Open PR', description: 'Open a pull request to the default branch (implies worktree). Choose whether it merges after a review, merges without one, or stays open. If unchecked with worktree enabled, auto-merges to the default branch on completion.' },
+  { field: 'simplify', label: 'Run /simplify', description: 'Review code for reuse and quality before committing' }
 ];
 
 // What a task does with its PR. A claim's own agent runs the reviewers under every choice but `merge-on-green`, so the

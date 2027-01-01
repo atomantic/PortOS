@@ -225,7 +225,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const EOL_WARNING_DAYS = 365;
 
 function postgresUpdateHow({ mode, major, build }) {
-  if (mode === 'docker') return 'The pinned image arrives with a PortOS update; then run npm run setup:db, which recreates the container on the existing volume.';
+  if (mode === 'docker') return 'Update PortOS. The update brings the pinned image and recreates the container on the existing volume.';
   if (/homebrew/i.test(build || '')) return `Upgrade postgresql@${major} and pgvector in the Homebrew section below, which checks that pgvector still loads afterwards.`;
   return `Update the system PostgreSQL ${major} package and pgvector together, then restart the server.`;
 }
