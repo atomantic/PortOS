@@ -21,7 +21,7 @@ vi.mock('./pinnedHttpRequest.js', () => ({
 
 const {
   isPublicHttpUrlSafe, assertPublicHttpUrl, fetchPublicText, fetchPublicBinary, buildPinnedLookup,
-  fetchPublicResponse, resolvePublicUrl, isPrivateAddress, isBlockedIngestHost, isPublicPinnedHost,
+  fetchPublicResponse, resolvePublicUrl, resolvePublicHttpUrl, isPrivateAddress, isBlockedIngestHost, isPublicPinnedHost,
 } = await import('./safeUrlFetch.js');
 
 const res = ({ ok = true, status = 200, headers = {}, text = '', body = new ArrayBuffer(0) } = {}) => ({
@@ -112,6 +112,31 @@ describe('fetchPublicText — strict blockPrivate + throwOnUnsafe:false (RSS fee
     lookupMock.mockResolvedValue({ address: '10.0.0.5', family: 4 });
     await expect(fetchPublicText('https://home.example.com/feed', { blockPrivate: true }))
       .rejects.toMatchObject({ status: 400, code: 'UNSAFE_URL' });
+  });
+});
+
+describe('resolvePublicHttpUrl — every address', () => {
+  const resolve = () => resolvePublicHttpUrl('https://multi.example.com/', { blockPrivate: true, allAddresses: true });
+  it('returns every vetted answer of one lookup', async () => {
+    const addresses = [{ address: '2606:4700::1', family: 6 }, { address: '93.184.216.34', family: 4 }];
+    lookupMock.mockResolvedValue(addresses);
+    expect(await resolve()).toEqual({ safe: true, address: '2606:4700::1', family: 6, addresses });
+    expect(lookupMock).toHaveBeenCalledExactlyOnceWith('multi.example.com', { all: true });
+  });
+  it('refuses a name when any answer is private, and when there is none', async () => {
+    lookupMock.mockResolvedValue([{ address: '93.184.216.34', family: 4 }, { address: '192.168.1.5', family: 4 }]);
+    expect(await resolve()).toEqual({ safe: false });
+    lookupMock.mockResolvedValue([]);
+    expect(await resolve()).toEqual({ safe: false });
+  });
+});
+
+describe('isPrivateAddress — ranges that are never a public host', () => {
+  it.each(['224.0.0.1', '240.0.0.1', '255.255.255.255', '192.0.0.8', 'ff02::1', 'fec0::1', '::ffff:224.0.0.1'])('blocks %s', (ip) => {
+    expect(isPrivateAddress(ip)).toBe(true);
+  });
+  it.each(['223.255.255.1', '192.0.1.1', '198.18.0.5', '2606:4700::1'])('allows %s', (ip) => {
+    expect(isPrivateAddress(ip)).toBe(false);
   });
 });
 

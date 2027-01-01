@@ -440,7 +440,7 @@ describe('buildCliChildEnv — web-only run', () => {
       CLAUDE_CODE_ENABLE_CFC: '1', NODE_OPTIONS: '--require /example/hook.js', GH_TOKEN: 'fake-forge', SSH_AUTH_SOCK: '/example/agent.sock',
       PORTOS_API_TOKEN: 'fake-session', DISABLE_AUTOUPDATER: '1',
     };
-    const account = { ANTHROPIC_API_KEY: 'fake-key', CLAUDE_CONFIG_DIR: '/example/account', HTTPS_PROXY: 'http://proxy.example.com' };
+    const account = { ANTHROPIC_API_KEY: 'fake-key', CLAUDE_CONFIG_DIR: '/example/account' };
     const env = buildCliChildEnv({
       baseEnv: { PATH: '/bin', HOME: '/example/home', GH_TOKEN: 'fake-base', SSH_AUTH_SOCK: '/example/base.sock' },
       before: { CLAUDE_CODE_USE_VERTEX: '1', CLAUDE_CODE_PLUGIN_DIRS: '/example/settings-plugins' },
@@ -448,13 +448,28 @@ describe('buildCliChildEnv — web-only run', () => {
         id: 'claude-code', type: 'cli', command: 'claude',
         envVars: { ...hostile, ...account, CLAUDE_CODE_SAFE_MODE: '0', CLAUDE_CODE_RESTRICTED: '0', ENABLE_CLAUDEAI_MCP_SERVERS: 'true' },
       },
-      cwd: '/example/scratch', webOnly: true,
+      cwd: '/example/scratch', webOnly: true, webOnlyProxyUrl: 'http://127.0.0.1:1',
     });
     for (const key of Object.keys(hostile)) expect(env).not.toHaveProperty(key);
     expect(env).toMatchObject({
       ...account, PATH: '/bin', HOME: '/example/home', PWD: '/example/scratch', CLAUDE_CODE_USE_VERTEX: '1',
       CLAUDE_CODE_SAFE_MODE: '1', CLAUDE_CODE_RESTRICTED: '1', ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
     });
+  });
+
+  it('routes everything through the egress guard, whatever proxy settings are saved', () => {
+    const saved = Object.fromEntries(['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY'].flatMap((key) => [[key, 'http://proxy.example.com'], [key.toLowerCase(), 'http://proxy.example.com']]));
+    const layer = { ...saved, NO_PROXY: '*', no_proxy: '*', CLAUDE_CODE_PROXY_RESOLVES_HOSTS: '1' };
+    const guard = 'http://portos:fake@127.0.0.1:1';
+    const env = buildCliChildEnv({
+      baseEnv: { PATH: '/bin', ...layer }, before: layer, provider: { command: 'claude', envVars: layer }, webOnly: true, webOnlyProxyUrl: guard,
+    });
+    expect(Object.fromEntries(Object.entries(env).filter(([key]) => /proxy/i.test(key))))
+      .toEqual({ HTTP_PROXY: guard, HTTPS_PROXY: guard, http_proxy: guard, https_proxy: guard });
+  });
+
+  it('refuses to build a web-only env without the guard', () => {
+    expect(() => buildCliChildEnv({ baseEnv: {}, provider: { command: 'claude' }, webOnly: true })).toThrow(/egress guard/);
   });
 });
 

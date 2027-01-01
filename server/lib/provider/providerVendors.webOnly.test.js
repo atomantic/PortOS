@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildCliArgs } from '../cliProviderArgs.js';
+import { denyWebOnlyHosts } from './providerOneShotRecipes.js';
 import { isWebOnlyOneShotProvider, webOnlyOneShotArgs } from './providerVendors.js';
 
 const SHIPPED_PROVIDERS = Object.values(
@@ -82,6 +83,13 @@ describe('web-only one-shot posture', () => {
       }
       expect(denied).not.toContain('WebFetch(domain:172.32.*.*)');
       expect(denied).not.toContain('WebFetch');
+    });
+
+    it('can deny more hosts without touching the rest of the argv', () => {
+      const args = denyWebOnlyHosts(clean, ['gateway.example.com']);
+      expect(valuesOf(args, '--disallowedTools')).toContain('WebFetch(domain:gateway.example.com)');
+      expect(args.filter((arg) => arg !== 'WebFetch(domain:gateway.example.com)')).toEqual(clean);
+      expect(() => denyWebOnlyHosts(['-p'], [])).toThrow(/web-only/);
     });
 
     it('keeps the chosen model and effort, and the prompt on stdin', () => {

@@ -220,8 +220,8 @@ export function antigravityImageReadArgs(args) {
 // addresses, plus names that only resolve inside a network. Claude Code already
 // refuses `localhost` and every host without a dot (IPv6 literals included).
 // A `*` between two dots matches one label, so address ranges that do not end
-// on an octet are listed octet by octet. A PUBLIC name that resolves to a
-// private address is not covered: Claude Code matches the hostname only.
+// on an octet are listed octet by octet. Claude Code matches the hostname only,
+// so these are the second layer: the egress guard checks the resolved address.
 const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 const WEB_ONLY_DENIED_HOSTS = Object.freeze([
   'localhost', '*.localhost', '*.local', '*.internal', '*.lan', '*.home.arpa', '*.ts.net',
@@ -229,6 +229,9 @@ const WEB_ONLY_DENIED_HOSTS = Object.freeze([
   ...range(16, 31).map((octet) => `172.${octet}.*.*`),
   ...range(64, 127).map((octet) => `100.${octet}.*.*`),
 ]);
+
+const DENY_FLAG = '--disallowedTools';
+const denyHost = (host) => `WebFetch(domain:${host})`;
 
 /**
  * Claude Code with web search and page reading and nothing else (#28167), for a
@@ -250,6 +253,15 @@ const WEB_ONLY_DENIED_HOSTS = Object.freeze([
  *   - `Agent(web-fetch)` is the documented off switch for the subagent that
  *     otherwise replaces WebFetch on a claude.ai sign-in.
  *   - `WebFetch(domain:…)` deny rules win over the WebFetch allow.
+ *
+ * Evidence for the egress guard (`egress/webOnlyEgress.js`, #28183), from this
+ * recipe on 2.1.358 with a logging proxy on loopback:
+ *   - WebFetch reads pages from this machine and honors the proxy variables. An
+ *     http:// page arrived as CONNECT on port 443, by name.
+ *   - Model, sign-in and WebSearch traffic is CONNECT to api.anthropic.com. The
+ *     search itself runs on the vendor's servers.
+ *   - Credentials in the proxy URL are sent on every connection.
+ *   - The first one set is used: https_proxy, HTTPS_PROXY, http_proxy, HTTP_PROXY.
  */
 export function claudeWebOnlyArgs() {
   return [
@@ -259,7 +271,14 @@ export function claudeWebOnlyArgs() {
     '--allowedTools', 'WebSearch', 'WebFetch',
     '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
     '--no-chrome', '--disable-slash-commands', '--no-session-persistence',
-    '--disallowedTools', 'Agent', 'Agent(web-fetch)', 'mcp__*',
-    ...WEB_ONLY_DENIED_HOSTS.map((host) => `WebFetch(domain:${host})`),
+    DENY_FLAG, 'Agent', 'Agent(web-fetch)', 'mcp__*',
+    ...WEB_ONLY_DENIED_HOSTS.map(denyHost),
   ];
+}
+
+/** `args` of a web-only run that also deny reading `hosts`. Throws when `args` has no deny list to extend. */
+export function denyWebOnlyHosts(args, hosts) {
+  const at = args.indexOf(DENY_FLAG) + 1;
+  if (!at) throw new Error('Not a web-only argument list');
+  return args.toSpliced(at, 0, ...hosts.map(denyHost));
 }
