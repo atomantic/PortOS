@@ -173,7 +173,7 @@ function referenceBuildAppQualityHistory(records, days, now) {
   const sorted = dailyQualityRecords(records.filter(r => Number.isFinite(Date.parse(r.assessedAt))));
   const additionalCategories = [...new Set(sorted.map(record => record.category)
     .filter(id => !Object.hasOwn(AUDIT_DEFINITIONS, id) && /^[a-z][a-z0-9-]{0,63}$/.test(id)))]
-    .sort().map(id => ({ id, label: `Other / previous: ${id}` }));
+    .sort().map(id => ({ id, label: id.replaceAll('-', ' ').replace(/^./, ch => ch.toUpperCase()) }));
   const latest = new Map();
   let known = [];
   let cursor = 0;

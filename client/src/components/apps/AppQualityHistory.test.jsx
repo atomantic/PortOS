@@ -49,12 +49,23 @@ it('resets prior chart data when appId changes', async () => {
 
 it('offers preserved historical categories without treating them as active checks', async () => {
   getAppQualityHistory.mockResolvedValueOnce({ totalCategories: 1,
-    additionalCategories: [{ id: 'old-audit', label: 'Other / previous: old-audit' }],
+    additionalCategories: [{ id: 'old-audit', label: 'Old audit' }],
     points: [{ date: '2026-09-10', score: 80, ratedCategories: 1,
       categories: { 'old-audit': { score: 42, coverage: 'broad', confidence: 'high' } } }] });
   render(<MemoryRouter initialEntries={['/?qualityCategory=old-audit']}><AppQualityHistory appId="example" categories={[{ id: 'security', label: 'Security' }]} /></MemoryRouter>);
   expect(await screen.findByText('42/100')).toBeInTheDocument();
-  expect(screen.getByRole('option', { name: 'Other / previous: old-audit' })).toBeInTheDocument();
+  const select = screen.getByRole('combobox', { name: 'Category' });
+  const retired = select.querySelector('optgroup[label="Retired categories"]');
+  expect(retired).not.toBeNull();
+  expect(within(retired).getByRole('option', { name: 'Old audit' })).toBeInTheDocument();
+  expect(within(select).getByRole('option', { name: 'Security' }).closest('optgroup')).toBeNull();
+});
+
+it('renders no retired-categories group when every category is current', async () => {
+  getAppQualityHistory.mockResolvedValueOnce({ totalCategories: 1, additionalCategories: [], points: [] });
+  render(<MemoryRouter><AppQualityHistory appId="example" categories={[{ id: 'security', label: 'Security' }]} /></MemoryRouter>);
+  const select = await screen.findByRole('combobox', { name: 'Category' });
+  expect(select.querySelector('optgroup')).toBeNull();
 });
 
 it('describes history as newest-run values from available sync peers', async () => {
