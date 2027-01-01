@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { __resetBlenderJobsForTests, createBlenderJob, listBlenderJobs, updateBlenderJob } from './jobs.js';
@@ -15,6 +15,8 @@ it('keeps the log of a failed job while the job is listed, and only the newest 6
     const log = await openBlenderJobLog(owner, entry.job.id);
     log.write(`log of s${index}`);
     await log.close();
+    // Real jobs are seconds apart. Back-to-back writes can share a timestamp, which leaves "newest" undefined.
+    utimesSync(join(workspaceDir, 'renders', log.file), 1_700_000_000 + index, 1_700_000_000 + index);
     updateBlenderJob(entry, { ...change, logFile: log.file });
     return entry.job;
   };
