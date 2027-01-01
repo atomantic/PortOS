@@ -109,7 +109,7 @@ describe('Voice Studio', () => {
     fireEvent.change(voiceName, { target: { value: 'Adam' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
     await waitFor(() => expect(api.renameStudioVoice).toHaveBeenCalledWith('sample-1', 'Adam', { silent: true }));
-    expect(await screen.findByText(/Saving variations under/)).toHaveTextContent('Adam');
+    await waitFor(() => expect(screen.getByText(/Saving variations under/)).toHaveTextContent('Adam'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Rename Adam' }));
     const outputInput = screen.getByLabelText('Rename output Adam');
@@ -129,6 +129,25 @@ describe('Voice Studio', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
     await waitFor(() => expect(api.renameStudioVoice).toHaveBeenCalledWith('voice-1', 'Rocket Raccoon Prime', { silent: true }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Save name' })).not.toBeInTheDocument());
+  });
+  it('keeps a typed library voice name when the voice changes elsewhere or the rename fails', async () => {
+    api.renameStudioVoice.mockRejectedValue(new Error('Voice store is busy'));
+    open('/voices/voice-1');
+    const voiceName = await screen.findByLabelText('Voice name');
+    fireEvent.change(voiceName, { target: { value: 'Typed name' } });
+
+    api.getStudioVoice.mockResolvedValue({ profile: { ...profile, label: 'Renamed elsewhere', inference: { ...profile.inference, seed: 7 } } });
+    for (const [event, handler] of socket.on.mock.calls) if (event === 'voice-studio:changed') handler();
+    expect(await screen.findByText(/^Seed 7 /)).toBeInTheDocument();
+    expect(voiceName).toHaveValue('Typed name');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    expect(await screen.findByText('Voice store is busy')).toHaveAttribute('role', 'alert');
+    expect(voiceName).toHaveValue('Typed name');
+
+    fireEvent.change(voiceName, { target: { value: '' } });
+    fireEvent.blur(voiceName);
+    await waitFor(() => expect(voiceName).toHaveValue('Renamed elsewhere'));
   });
   it('shows a ready runtime without offering setup or repair', async () => {
     open('/voices');

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { AudioLines, Loader2, ArrowLeft, Check, SlidersHorizontal } from '../icons';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
@@ -230,25 +230,22 @@ export function VoiceLibraryPanel({ library, profileId, context, onPick, docked 
 
 export function VoiceProfilePanel({ selected, params, universeId, characterId, character, putProfile, onProfileChanged }) {
   const savedName = selected.label || selected.voiceId || '';
-  const [name, setName] = useState(savedName);
+  // Only unsaved typing is state; null follows the saved name. An effect copying savedName here would overwrite typing.
+  const [draft, setDraft] = useState(null);
+  const name = draft ?? savedName;
   const [renameError, setRenameError] = useState('');
-  useEffect(() => {
-    setName(savedName);
+  const [commitName, renaming] = useAsyncAction(async () => {
+    const clean = name.trim();
     setRenameError('');
-  }, [selected.id, savedName]);
-  const [commitName, renaming] = useAsyncAction(async nextValue => {
-    const clean = (nextValue ?? name).trim();
-    if (!clean) {
-      setName(savedName);
+    if (!clean || clean === savedName) {
+      setDraft(null);
       return;
     }
-    setName(clean);
-    if (clean === savedName) return;
-    setRenameError('');
+    setDraft(clean);
     try {
       const result = await renameStudioVoice(selected.id, clean, { silent: true });
-      if (onProfileChanged) onProfileChanged(result.profile);
-      else putProfile();
+      onProfileChanged(result.profile);
+      setDraft(null);
     } catch (err) {
       setRenameError(err.message);
     }
@@ -266,8 +263,8 @@ export function VoiceProfilePanel({ selected, params, universeId, characterId, c
               maxLength={160}
               value={name}
               disabled={renaming}
-              onChange={e => setName(e.target.value)}
-              onBlur={() => commitName(name)}
+              onChange={e => setDraft(e.target.value)}
+              onBlur={commitName}
               onKeyDown={commitOnEnter}
             />
           </div>
@@ -277,7 +274,7 @@ export function VoiceProfilePanel({ selected, params, universeId, characterId, c
               className="port-btn port-btn-primary min-h-9 gap-1.5"
               disabled={renaming}
               onMouseDown={e => e.preventDefault()}
-              onClick={() => commitName(name)}
+              onClick={commitName}
             >
               <Check size={14} /> {renaming ? 'Saving…' : 'Save name'}
             </button>
