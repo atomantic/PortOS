@@ -20,7 +20,7 @@ import { isMemorySpotCheckDue } from './constants';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import { shuffle } from '../../../../../server/lib/arrayUtils.js';
 import { isPlainObject, POLLUTING_KEYS } from '../../../../../server/lib/objects.js';
-import { isRecallMatch, normalizeRecall, recallableWords, recallForms } from '../../../../../server/lib/post/postMemoryText.js';
+import { formatSequenceGraduatedHint, isRecallMatch, normalizeRecall, recallableWords, recallForms } from '../../../../../server/lib/post/postMemoryText.js';
 
 // Verdict container shared by the three answer-driven modes: it stays mounted for the whole question so the polite live region exists before its text changes, and takes focus (tabIndex -1, never a button) when the answer is submitted so keyboard focus is not dropped to <body>.
 const VERDICT_REGION_PROPS = { role: 'status', 'aria-live': 'polite', tabIndex: -1 };
@@ -519,7 +519,9 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
     // Graduated hints based on hintLevel:
     // 0 = show first letter of each word, 1 = show first letters of some, 2 = show word count only, 3 = no hints
     // A due recall check runs without hints: it measures what comes back unaided.
-    const hintLevel = spotCheckDue ? 3 : currentChunk.hintLevel;
+    const hintLevel = spotCheckDue
+      ? 3
+      : (Number.isFinite(currentChunk.hintLevel) ? Math.max(0, Math.floor(currentChunk.hintLevel)) : 0);
     const hintText = generateHint(currentLine.text, hintLevel);
     const canShowHint = !spotCheckDue && !showResult && hintText != null && !hintRevealed;
 
@@ -535,7 +537,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
           <div className="flex items-center gap-3 text-xs">
             <span className="text-gray-500">{currentChunk.label}</span>
             <span className={`font-mono ${currentChunk.accuracy >= 80 ? 'text-port-success' : currentChunk.accuracy >= 40 ? 'text-port-warning' : 'text-gray-500'}`}>{currentChunk.accuracy}% mastery</span>
-            <span className="text-gray-600">Hint level: {['Full', 'Partial', 'Minimal', 'None'][hintLevel]}</span>
+            <span className="text-gray-600">Hint level: {['Full', 'Partial', 'Minimal', 'None'][Math.min(3, hintLevel)]}</span>
           </div>
         )}
         promptContent={(
@@ -880,38 +882,11 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
 
 /**
  * Generate graduated hints based on mastery level.
- * hintLevel 0: show first letter of each word + word length
- * hintLevel 1: show first letter of every other word
- * hintLevel 2: show word count only
- * hintLevel 3: no hints
+ * Delegates to the shared formatter so standalone Memory Practice and daily
+ * POST sequence drills produce identical scaffolding across levels 0-3.
  */
 export function generateHint(text, hintLevel) {
-  if (hintLevel >= 3) return null;
-
-  const words = text.split(/\s+/);
-
-  if (hintLevel === 0) {
-    // Full hints: first letter + underscores for length
-    return words.map(w => {
-      const clean = w.replace(/[,.\-!?'"]/g, '');
-      if (clean.length <= 1) return w;
-      return w[0] + '_'.repeat(clean.length - 1) + w.slice(clean.length);
-    }).join(' ');
-  }
-
-  if (hintLevel === 1) {
-    // Partial: first letter of every other word
-    return words.map((w, i) => {
-      if (i % 2 === 0) {
-        const clean = w.replace(/[,.\-!?'"]/g, '');
-        return clean.length > 1 ? w[0] + '___' : w;
-      }
-      return '____';
-    }).join(' ');
-  }
-
-  // Minimal: word count only
-  return `(${words.length} words)`;
+  return formatSequenceGraduatedHint(text, hintLevel);
 }
 
 function clampCredit(value) {

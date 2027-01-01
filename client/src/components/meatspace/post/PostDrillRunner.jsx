@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { CheckCircle, XCircle } from '../../icons';
 
 import { LEARN_DRILL_TYPES, MEMORY_DRILL_TYPES, DRILL_LABELS } from './constants';
-import { formatSequenceFirstLetterHint, isMemorySequenceSelfPaced, normalizeRecall, scoreSequenceRecall } from '../../../../../server/lib/post/postMemoryText.js';
+import { formatSequenceGraduatedHint, isMemorySequenceSelfPaced, normalizeRecall, scoreSequenceRecall } from '../../../../../server/lib/post/postMemoryText.js';
 import { powersBreakdownFromPrompt } from '../../../lib/powersBreakdown.js';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import EstimationPrecision from './EstimationPrecision';
@@ -19,6 +19,7 @@ const INPUT_COPY = {
   estimation: { placeholder: 'Estimate', ariaLabel: 'Your estimate' },
 };
 const DEFAULT_INPUT_COPY = { placeholder: 'Answer', ariaLabel: 'Your answer' };
+const SEQUENCE_HINT_TIER_LABELS = ['Full hint', 'Partial hint', 'Minimal hint'];
 
 function PowersLesson({ prompt }) {
   const breakdown = powersBreakdownFromPrompt(prompt);
@@ -129,6 +130,13 @@ export default function PostDrillRunner({ session, onPracticeStart = null }) {
     && Array.isArray(question?.answers)
     && question.answers.length > 0;
   const spotCheckDue = isSequenceDrill && currentDrill?.spotCheckDue === true;
+  const effectiveHintLevel = spotCheckDue
+    ? 3
+    : (Number.isFinite(question?.hintLevel) ? Math.max(0, Math.floor(question.hintLevel)) : 0);
+  const sequenceHintText = isSequenceDrill && !spotCheckDue && question?.expected
+    ? formatSequenceGraduatedHint(question.expected, effectiveHintLevel)
+    : null;
+  const canRevealSequenceHint = isSequenceDrill && !spotCheckDue && sequenceHintText != null;
 
   // Keep ref current to avoid stale closure in timer
   useEffect(() => {
@@ -239,13 +247,13 @@ export default function PostDrillRunner({ session, onPracticeStart = null }) {
     }
     if (inputValue.trim() === '') return;
     notifyPracticeStart();
-    if (isSequenceDrill && !spotCheckDue && hintRevealed) {
+    if (canRevealSequenceHint && hintRevealed) {
       submitAnswer(inputValue.trim(), { hintUsed: true });
     } else {
       submitAnswer(inputValue.trim());
     }
     clearAnswer();
-  }, [clearAnswer, blankValues, hintRevealed, inputValue, isFillBlankQuestion, isSequenceDrill, notifyPracticeStart, question, spotCheckDue, submitAnswer]);
+  }, [clearAnswer, blankValues, canRevealSequenceHint, hintRevealed, inputValue, isFillBlankQuestion, notifyPracticeStart, question, submitAnswer]);
 
   if (state === 'loading') {
     return (
@@ -516,13 +524,13 @@ export default function PostDrillRunner({ session, onPracticeStart = null }) {
         <div className={`${promptClass} text-port-text`}>
           {question?.prompt}
         </div>
-        {isSequenceDrill && !spotCheckDue && hintRevealed && question?.expected && (
+        {canRevealSequenceHint && hintRevealed && (
           <div className="mt-4 rounded-lg border border-port-accent/30 bg-port-bg px-4 py-3 text-left">
             <div className="text-xs font-semibold text-port-accent mb-1">
-              First-letter hint · session score capped at 50% · 0% mastery &amp; SRS review credit
+              {SEQUENCE_HINT_TIER_LABELS[effectiveHintLevel] || SEQUENCE_HINT_TIER_LABELS[0]} · session score capped at 50% · 0% mastery &amp; SRS review credit
             </div>
             <div className="text-base font-mono break-words whitespace-pre-wrap text-port-text">
-              {formatSequenceFirstLetterHint(question.expected)}
+              {sequenceHintText}
             </div>
           </div>
         )}
@@ -595,7 +603,7 @@ export default function PostDrillRunner({ session, onPracticeStart = null }) {
 
       {/* Skip / Hint / Finish early */}
       <div className="flex flex-wrap items-center justify-center gap-3">
-        {isSequenceDrill && !spotCheckDue && question?.expected && !hintRevealed && (
+        {canRevealSequenceHint && !hintRevealed && (
           <button
             type="button"
             onClick={() => { setHintRevealed(true); inputRef.current?.focus(); }}
@@ -626,7 +634,11 @@ export default function PostDrillRunner({ session, onPracticeStart = null }) {
           <p className="text-center text-xs text-port-text-muted">
             Recall check due — hints are hidden so your first attempt counts cleanly.
           </p>
-        ) : !hintRevealed ? (
+        ) : effectiveHintLevel >= 3 ? (
+          <p className="text-center text-xs text-port-text-muted">
+            Mastered chunk — hints are off for unaided recall.
+          </p>
+        ) : canRevealSequenceHint && !hintRevealed ? (
           <p className="text-center text-xs text-port-text-muted">
             Hints cap session score at 50% and earn 0% mastery or SRS review credit.
           </p>
