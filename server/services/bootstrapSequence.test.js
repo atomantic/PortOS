@@ -16,6 +16,7 @@ import {
   initCosAfterSpawner,
   armCommissionScheduler,
   gateOnDatabase,
+  requireDatabaseConnection,
   runDbAndCatalogMigrations,
   warmMandatoryStores,
   runDatabasePhase,
@@ -63,6 +64,7 @@ describe('runPreRouteSequence — pre-route boot order', () => {
   const buildDeps = (recorder, overrides = {}) => {
     const { step } = recorder;
     return {
+      awaitDatabase: step('awaitDatabase', () => Promise.resolve()),
       applyDataMigrations: step('applyDataMigrations', () => Promise.resolve()),
       loadUsage: step('loadUsage', () => Promise.resolve()),
       verifyCollections: step('verifyCollections', () => Promise.resolve()),
@@ -82,6 +84,7 @@ describe('runPreRouteSequence — pre-route boot order', () => {
     const recorder = createRecorder();
     await runPreRouteSequence(buildDeps(recorder));
     expect(recorder.calls).toEqual([
+      'awaitDatabase',
       'applyDataMigrations',
       'loadUsage',
       'verifyCollections',
@@ -101,6 +104,7 @@ describe('runPreRouteSequence — pre-route boot order', () => {
     const { spawnerReady } = await runPreRouteSequence(gateStepsForSmokeBoot(buildDeps(recorder), 'preRoute', true));
     await spawnerReady;
     expect(recorder.calls).toEqual([
+      'awaitDatabase',
       'applyDataMigrations',
       'loadUsage',
       'verifyCollections',
@@ -138,7 +142,7 @@ describe('runPreRouteSequence — pre-route boot order', () => {
     await flush();
     // The toolkit reads stage-config.json / providers.json — a migration that
     // hasn't landed yet means "Stage X not found" on an updated install.
-    expect(recorder.calls).toEqual(['applyDataMigrations']);
+    expect(recorder.calls).toEqual(['awaitDatabase', 'applyDataMigrations']);
     gate.resolve();
     await done;
     expect(recorder.calls.indexOf('loadUsage')).toBeGreaterThan(recorder.calls.indexOf('applyDataMigrations'));
@@ -153,7 +157,7 @@ describe('runPreRouteSequence — pre-route boot order', () => {
     });
     const done = runPreRouteSequence(deps);
     await flush();
-    expect(recorder.calls).toEqual(['applyDataMigrations', 'loadUsage']);
+    expect(recorder.calls).toEqual(['awaitDatabase', 'applyDataMigrations', 'loadUsage']);
     gate.resolve();
     await done;
     expect(recorder.calls).toContain('verifyCollections');
@@ -208,6 +212,103 @@ describe('runPreRouteSequence — pre-route boot order', () => {
     });
     await runPreRouteSequence(deps);
     expect(executeRun).not.toHaveBeenCalled();
+  });
+});
+
+describe('waiting for PostgreSQL before the first step that reads it', () => {
+  const down = { connected: false, error: 'ECONNREFUSED' };
+  // A fake clock: sleeping is what moves time, so the retry window elapses instantly.
+  const fakeClock = () => {
+    let timeMs = 0;
+    return { sleep: vi.fn(async (ms) => { timeMs += ms; }), now: () => timeMs };
+  };
+
+  const bootDeps = (recorder, database) => {
+    const { step } = recorder;
+    return {
+      awaitDatabase: () => requireDatabaseConnection(database),
+      applyDataMigrations: step('applyDataMigrations'),
+      loadUsage: step('loadUsage'),
+      verifyCollections: step('verifyCollections'),
+      createToolkit: () => ({}),
+      registerToolkitShims: () => {},
+      warmProviders: () => {},
+      ensureLocalLlmBackend: () => {},
+      registerRunners: () => {},
+      initAutoFixer: () => {},
+      initTaskLearning: () => {},
+      startSpawner: step('startSpawner')
+    };
+  };
+
+  it('runs boot reads, CoS init and recovery once each, only after a probe connects', async () => {
+    const recorder = createRecorder();
+    const { step } = recorder;
+    const answers = [down, down, { connected: true }];
+    const onUnbootable = vi.fn();
+    const { spawnerReady } = await runPreRouteSequence(bootDeps(recorder, {
+      checkHealth: step('probe', async () => answers.shift()),
+      escapeHatch: false,
+      onUnbootable,
+      ...fakeClock()
+    }));
+    let cosStarted;
+    const initCos = step('initCos');
+    await runPostRouteSequence({
+      startBackgroundServices: () => { cosStarted = initCosAfterSpawner({ spawnerReady, initCos }); },
+      ensureSelf: () => {},
+      initSyncLog: () => {},
+      recoverStuckClassifications: () => {},
+      recoverInterruptedRepoClones: () => {},
+      initMediaJobQueue: () => {},
+      initMediaJobDependentHooks: () => {},
+      recoverStoryboardRuns: step('recoverStoryboardRuns'),
+      resumeMediaJobCompletions: () => {},
+      initSharing: () => {},
+      recoverCreativeDirectorProjects: () => {},
+      runDatabasePhase: () => {},
+      loadSeriesCoverBackfill: () => () => {},
+      startListening: () => {}
+    });
+    await cosStarted;
+
+    expect(recorder.calls.slice(0, 7)).toEqual([
+      'probe', 'probe', 'probe', 'applyDataMigrations', 'loadUsage', 'verifyCollections', 'startSpawner'
+    ]);
+    expect(recorder.calls.slice(7).sort()).toEqual(['initCos', 'recoverStoryboardRuns']);
+    expect(onUnbootable).not.toHaveBeenCalled();
+  });
+
+  it('refuses to start, without running a later step, when the window ends disconnected', async () => {
+    const recorder = createRecorder();
+    // A real process exit never returns to the sequence.
+    const onUnbootable = vi.fn(() => { throw new Error('exited'); });
+    const clock = fakeClock();
+    await expect(runPreRouteSequence(bootDeps(recorder, {
+      checkHealth: async () => down,
+      escapeHatch: false,
+      onUnbootable,
+      ...clock
+    }))).rejects.toThrow('exited');
+
+    expect(recorder.calls).toEqual([]);
+    expect(onUnbootable).toHaveBeenCalledTimes(1);
+    expect(clock.now()).toBeGreaterThanOrEqual(120000);
+    const refusals = console.error.mock.calls.filter(([line]) => line.includes('PostgreSQL is required but unreachable'));
+    expect(refusals).toHaveLength(1);
+  });
+
+  it('neither sleeps nor logs a retry when the database is already up', async () => {
+    const clock = fakeClock();
+    await requireDatabaseConnection({ checkHealth: async () => ({ connected: true }), escapeHatch: false, ...clock });
+    expect(clock.sleep).not.toHaveBeenCalled();
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
+  it('skips the probe on the file backend', async () => {
+    const checkHealth = vi.fn();
+    await requireDatabaseConnection({ checkHealth, escapeHatch: true });
+    expect(checkHealth).not.toHaveBeenCalled();
   });
 });
 
