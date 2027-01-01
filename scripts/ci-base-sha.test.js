@@ -294,8 +294,9 @@ describe('ci.yml server node_modules cache', () => {
       // Dependency identity. package.json rides along so that skipping `npm ci`
       // does not also skip its manifest-vs-lockfile agreement check.
       'server/package-lock.json', 'server/package.json',
-      // Whether install scripts ran at all, and which packages get rebuilt.
-      'server/.npmrc', 'scripts/trusted-rebuilds.js',
+      // Whether install scripts ran at all, which packages get rebuilt, and the
+      // rebuild stamp path/schema validated after restore.
+      'server/.npmrc', 'scripts/trusted-rebuilds.js', 'scripts/trusted-rebuild-stamp.js',
     ];
     for (const [id, body] of installers) {
       const entry = cacheEntry(body);
