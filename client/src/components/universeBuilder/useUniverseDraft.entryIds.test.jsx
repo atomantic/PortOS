@@ -1,6 +1,7 @@
-import { apiMocks, toastMock, universe, renderDraft, universeTwo, renderSelectable, } from './useUniverseDraft.testFixtures.jsx';
+import { apiMocks, toastMock, universe, renderDraft, universeTwo, renderSelectable, useUniverseDraft } from './useUniverseDraft.testFixtures.jsx';
+import useLockedEntryList from './useLockedEntryList.js';
 
-import { act, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Stand-in for the server's authoritative styleReferences list, keyed by
@@ -122,6 +123,406 @@ describe('useUniverseDraft', () => {
       expect(result.current.draft.compositeSheets[0].id).toBe('persisted-1');
       // Re-pointing an id is not a user edit.
       expect(result.current.isDraftDirty()).toBe(false);
+    });
+  });
+
+  describe('preserving active inline edits across handleSave refreshed fields', () => {
+    it('keeps composite board inline edit open when handleSave refreshes an unchanged legacy board with its persisted id and server metadata', async () => {
+      const legacyBoard = {
+        id: 'transient-1',
+        kind: 'reference_sheet',
+        label: 'Legacy board',
+        prompt: 'Original prompt',
+        locked: true,
+      };
+      apiMocks.getUniverse.mockResolvedValue({
+        ...universe,
+        compositeSheets: [legacyBoard],
+      });
+
+      const { result } = renderHook(() => {
+        const world = useUniverseDraft({ selectedId: 'u1', goToWorld: vi.fn() });
+        const sheets = useLockedEntryList({
+          entries: world.draft.compositeSheets,
+          onChange: world.updateCompositeSheets,
+          promptLimit: 4000,
+        });
+        return { world, sheets };
+      });
+
+      await waitFor(() => expect(result.current.world.draft.compositeSheets[0]?.id).toBe('transient-1'));
+
+      act(() => {
+        result.current.sheets.startEdit(0);
+        result.current.sheets.setEditPrompt('Unsaved inline board prompt');
+        // Edit an unrelated world field so compositeSheets is unchanged in the
+        // submitted payload and therefore refreshed from `stored` on save.
+        result.current.world.updateDraft({ premise: 'Updated world premise' });
+      });
+
+      expect(result.current.sheets.editIdx).toBe(0);
+
+      apiMocks.updateUniverse.mockImplementationOnce(async (id, payload) => ({
+        ...universe,
+        id,
+        ...payload,
+        compositeSheets: [{
+          id: 'persisted-1',
+          kind: 'reference_sheet',
+          label: 'Legacy board',
+          prompt: 'Original prompt',
+          locked: true,
+          imageRefs: ['board-render.png'],
+        }],
+        updatedAt: tickServerClock(),
+      }));
+
+      await act(async () => { await result.current.world.handleSave(); });
+
+      expect(result.current.world.draft.compositeSheets[0]).toEqual({
+        id: 'persisted-1',
+        kind: 'reference_sheet',
+        label: 'Legacy board',
+        prompt: 'Original prompt',
+        locked: true,
+        imageRefs: ['board-render.png'],
+      });
+      expect(result.current.world.isDraftDirty()).toBe(false);
+      expect(result.current.sheets.editIdx).toBe(0);
+      expect(result.current.sheets.editPrompt).toBe('Unsaved inline board prompt');
+
+      act(() => { result.current.sheets.saveEdit(); });
+
+      expect(result.current.sheets.editIdx).toBeNull();
+      expect(result.current.world.draft.compositeSheets[0]).toEqual({
+        id: 'persisted-1',
+        kind: 'reference_sheet',
+        label: 'Legacy board',
+        prompt: 'Unsaved inline board prompt',
+        locked: true,
+        imageRefs: ['board-render.png'],
+      });
+    });
+
+    it('keeps category variation inline edit open when handleSave refreshes unchanged categories with persisted ids and server metadata', async () => {
+      const legacyVariation = {
+        id: 'transient-var-1',
+        label: 'Hero',
+        prompt: 'Original hero prompt',
+        locked: true,
+      };
+      apiMocks.getUniverse.mockResolvedValue({
+        ...universe,
+        categories: {
+          heroes: { kind: 'characters', variations: [legacyVariation] },
+        },
+      });
+
+      const { result } = renderHook(() => {
+        const world = useUniverseDraft({ selectedId: 'u1', goToWorld: vi.fn() });
+        const variations = useLockedEntryList({
+          entries: world.draft.categories?.heroes?.variations || [],
+          onChange: (next) => world.updateCategory('heroes', next),
+          promptLimit: 4000,
+        });
+        return { world, variations };
+      });
+
+      await waitFor(() => expect(result.current.world.draft.categories?.heroes?.variations?.[0]?.id).toBe('transient-var-1'));
+
+      act(() => {
+        result.current.variations.startEdit(0);
+        result.current.variations.setEditPrompt('Unsaved inline hero prompt');
+        result.current.world.updateDraft({ premise: 'Updated world premise' });
+      });
+
+      expect(result.current.variations.editIdx).toBe(0);
+
+      apiMocks.updateUniverse.mockImplementationOnce(async (id, payload) => ({
+        ...universe,
+        id,
+        ...payload,
+        categories: {
+          heroes: {
+            kind: 'characters',
+            variations: [
+              {
+                id: 'persisted-var-1',
+                label: 'Hero',
+                prompt: 'Original hero prompt',
+                locked: true,
+                imageRefs: ['hero-render.png'],
+              },
+              {
+                id: 'server-var-2',
+                label: 'Sidekick',
+                prompt: 'Server-added sidekick',
+                locked: true,
+              },
+            ],
+          },
+        },
+        updatedAt: tickServerClock(),
+      }));
+
+      await act(async () => { await result.current.world.handleSave(); });
+
+      expect(result.current.world.draft.categories.heroes.variations).toEqual([
+        {
+          id: 'persisted-var-1',
+          label: 'Hero',
+          prompt: 'Original hero prompt',
+          locked: true,
+          imageRefs: ['hero-render.png'],
+        },
+        {
+          id: 'server-var-2',
+          label: 'Sidekick',
+          prompt: 'Server-added sidekick',
+          locked: true,
+        },
+      ]);
+      expect(result.current.world.isDraftDirty()).toBe(false);
+      expect(result.current.variations.editIdx).toBe(0);
+      expect(result.current.variations.editPrompt).toBe('Unsaved inline hero prompt');
+
+      act(() => { result.current.variations.saveEdit(); });
+
+      expect(result.current.variations.editIdx).toBeNull();
+      expect(result.current.world.draft.categories.heroes.variations[0]).toEqual({
+        id: 'persisted-var-1',
+        label: 'Hero',
+        prompt: 'Unsaved inline hero prompt',
+        locked: true,
+        imageRefs: ['hero-render.png'],
+      });
+      expect(result.current.world.draft.categories.heroes.variations[1].id).toBe('server-var-2');
+    });
+
+    it('closes active edit cleanly when handleSave refreshes a deleted board with a surviving duplicate-label sibling', async () => {
+      apiMocks.getUniverse.mockResolvedValue({
+        ...universe,
+        compositeSheets: [
+          { id: 'real-1', kind: 'reference_sheet', label: 'Dup', prompt: 'Prompt A', locked: true },
+          { id: 'real-2', kind: 'reference_sheet', label: 'Dup', prompt: 'Prompt B', locked: true },
+        ],
+      });
+
+      const { result } = renderHook(() => {
+        const world = useUniverseDraft({ selectedId: 'u1', goToWorld: vi.fn() });
+        const sheets = useLockedEntryList({
+          entries: world.draft.compositeSheets,
+          onChange: world.updateCompositeSheets,
+          promptLimit: 4000,
+        });
+        return { world, sheets };
+      });
+
+      await waitFor(() => expect(result.current.world.draft.compositeSheets).toHaveLength(2));
+
+      act(() => {
+        result.current.sheets.startEdit(0);
+        result.current.sheets.setEditPrompt('Edited A');
+        result.current.world.updateDraft({ premise: 'Updated premise' });
+      });
+
+      // Another tab deleted `real-1`, leaving only sibling `real-2` with the same label.
+      apiMocks.updateUniverse.mockImplementationOnce(async (id, payload) => ({
+        ...universe,
+        id,
+        ...payload,
+        compositeSheets: [
+          { id: 'real-2', kind: 'reference_sheet', label: 'Dup', prompt: 'Prompt B', locked: true },
+        ],
+        updatedAt: tickServerClock(),
+      }));
+
+      await act(async () => { await result.current.world.handleSave(); });
+
+      expect(result.current.world.draft.compositeSheets.map((s) => s.id)).toEqual(['real-2']);
+      expect(result.current.sheets.editIdx).toBeNull();
+    });
+
+    it('closes active edit cleanly when handleSave refreshes ambiguous duplicate-label entries', async () => {
+      apiMocks.getUniverse.mockResolvedValue({
+        ...universe,
+        categories: {
+          heroes: {
+            kind: 'characters',
+            variations: [
+              { id: 'transient-1', label: 'Dup', prompt: 'Prompt A', locked: true },
+              { id: 'transient-2', label: 'Dup', prompt: 'Prompt B', locked: true },
+            ],
+          },
+        },
+      });
+
+      const { result } = renderHook(() => {
+        const world = useUniverseDraft({ selectedId: 'u1', goToWorld: vi.fn() });
+        const variations = useLockedEntryList({
+          entries: world.draft.categories?.heroes?.variations || [],
+          onChange: (next) => world.updateCategory('heroes', next),
+          promptLimit: 4000,
+        });
+        return { world, variations };
+      });
+
+      await waitFor(() => expect(result.current.world.draft.categories?.heroes?.variations).toHaveLength(2));
+
+      act(() => {
+        result.current.variations.startEdit(0);
+        result.current.variations.setEditPrompt('Edited A');
+        result.current.world.updateDraft({ premise: 'Updated premise' });
+      });
+
+      // Ambiguous: two unmatched local entries share label 'Dup', while the
+      // server returns only one persisted entry with that label.
+      apiMocks.updateUniverse.mockImplementationOnce(async (id, payload) => ({
+        ...universe,
+        id,
+        ...payload,
+        categories: {
+          heroes: {
+            kind: 'characters',
+            variations: [
+              { id: 'persisted-2', label: 'Dup', prompt: 'Prompt B', locked: true },
+            ],
+          },
+        },
+        updatedAt: tickServerClock(),
+      }));
+
+      await act(async () => { await result.current.world.handleSave(); });
+
+      expect(result.current.world.draft.categories.heroes.variations.map((v) => v.id)).toEqual(['persisted-2']);
+      expect(result.current.variations.editIdx).toBeNull();
+    });
+
+    it('closes active edit cleanly and never overwrites a deleted-and-recreated same-label board with incompatible kind and prompt', async () => {
+      apiMocks.getUniverse.mockResolvedValue({
+        ...universe,
+        compositeSheets: [
+          {
+            id: 'sheet-original',
+            kind: 'reference_sheet',
+            label: 'Cast',
+            prompt: 'Old character reference',
+            locked: true,
+          },
+        ],
+      });
+
+      const { result } = renderHook(() => {
+        const world = useUniverseDraft({ selectedId: 'u1', goToWorld: vi.fn() });
+        const sheets = useLockedEntryList({
+          entries: world.draft.compositeSheets,
+          onChange: world.updateCompositeSheets,
+          promptLimit: 4000,
+        });
+        return { world, sheets };
+      });
+
+      await waitFor(() => expect(result.current.world.draft.compositeSheets[0]?.id).toBe('sheet-original'));
+
+      act(() => {
+        result.current.sheets.startEdit(0);
+        result.current.sheets.setEditPrompt('Edited old character reference');
+        result.current.world.updateDraft({ premise: 'Updated world premise' });
+      });
+
+      expect(result.current.sheets.editIdx).toBe(0);
+
+      // Another tab deleted `sheet-original` and created a new poster with the same label.
+      const replacementBoard = {
+        id: 'sheet-replacement',
+        kind: 'world_pitch_poster',
+        label: 'Cast',
+        prompt: 'New pitch poster',
+        locked: true,
+      };
+      apiMocks.updateUniverse.mockImplementationOnce(async (id, payload) => ({
+        ...universe,
+        id,
+        ...payload,
+        compositeSheets: [replacementBoard],
+        updatedAt: tickServerClock(),
+      }));
+
+      await act(async () => { await result.current.world.handleSave(); });
+
+      expect(result.current.world.draft.compositeSheets).toEqual([replacementBoard]);
+      expect(result.current.sheets.editIdx).toBeNull();
+
+      // Calling saveEdit after the replacement must be a no-op and never overwrite the new poster.
+      act(() => { result.current.sheets.saveEdit(); });
+      expect(result.current.world.draft.compositeSheets).toEqual([replacementBoard]);
+    });
+
+    it('closes active edit cleanly and never overwrites a deleted-and-recreated same-label variation with a different prompt', async () => {
+      apiMocks.getUniverse.mockResolvedValue({
+        ...universe,
+        categories: {
+          heroes: {
+            kind: 'characters',
+            variations: [
+              {
+                id: 'var-original',
+                label: 'Hero',
+                prompt: 'Old hero prompt',
+                locked: true,
+              },
+            ],
+          },
+        },
+      });
+
+      const { result } = renderHook(() => {
+        const world = useUniverseDraft({ selectedId: 'u1', goToWorld: vi.fn() });
+        const variations = useLockedEntryList({
+          entries: world.draft.categories?.heroes?.variations || [],
+          onChange: (next) => world.updateCategory('heroes', next),
+          promptLimit: 4000,
+        });
+        return { world, variations };
+      });
+
+      await waitFor(() => expect(result.current.world.draft.categories?.heroes?.variations?.[0]?.id).toBe('var-original'));
+
+      act(() => {
+        result.current.variations.startEdit(0);
+        result.current.variations.setEditPrompt('Edited old hero prompt');
+        result.current.world.updateDraft({ premise: 'Updated world premise' });
+      });
+
+      expect(result.current.variations.editIdx).toBe(0);
+
+      // Another tab deleted `var-original` and created a new variation with the same label.
+      const replacementVariation = {
+        id: 'var-replacement',
+        label: 'Hero',
+        prompt: 'New hero prompt',
+        locked: true,
+      };
+      apiMocks.updateUniverse.mockImplementationOnce(async (id, payload) => ({
+        ...universe,
+        id,
+        ...payload,
+        categories: {
+          heroes: {
+            kind: 'characters',
+            variations: [replacementVariation],
+          },
+        },
+        updatedAt: tickServerClock(),
+      }));
+
+      await act(async () => { await result.current.world.handleSave(); });
+
+      expect(result.current.world.draft.categories.heroes.variations).toEqual([replacementVariation]);
+      expect(result.current.variations.editIdx).toBeNull();
+
+      act(() => { result.current.variations.saveEdit(); });
+      expect(result.current.world.draft.categories.heroes.variations).toEqual([replacementVariation]);
     });
   });
 

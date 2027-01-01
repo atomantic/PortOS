@@ -167,6 +167,18 @@ export const compositeKindLabel = (kind) =>
 // onto the first match. Returns the SAME array when nothing changed (the common
 // case, since the sanitizer has already stamped ids on anything round-tripped)
 // so callers can skip the write.
+// Out-of-band lineage from an entry produced by `adoptServerEntryIds` back to
+// the pre-adoption entry object it replaced. Kept in a WeakMap so adopted
+// entries carry zero extra enumerable/serialized keys (preserving dirty-check
+// snapshots and API payloads) while letting list editors preserve row and edit
+// identity across id backfills (id-less -> server id) and legacy migrations
+// (transient id -> persisted id) without falling back to index or label matching.
+const adoptedEntrySource = new WeakMap();
+
+export const getAdoptedEntrySource = (entry) => (
+  entry && typeof entry === 'object' ? adoptedEntrySource.get(entry) ?? null : null
+);
+
 export const adoptServerEntryIds = (local, server) => {
   if (!Array.isArray(local) || !Array.isArray(server)) return local;
   const serverIds = new Set(server.map((entry) => entry?.id).filter(Boolean));
@@ -186,7 +198,9 @@ export const adoptServerEntryIds = (local, server) => {
     const id = idsByLabel.get(entry.label)?.shift();
     if (!id || id === entry.id) return entry;
     changed = true;
-    return { ...entry, id };
+    const adopted = { ...entry, id };
+    adoptedEntrySource.set(adopted, entry);
+    return adopted;
   });
   return changed ? next : local;
 };
@@ -207,4 +221,103 @@ export const adoptServerCategoryIds = (local, server) => {
     }
   }
   return changed ? next : local;
+};
+
+const normalizeEntryText = (value) => (typeof value === 'string' ? value.trim() : '');
+const normalizeEntryKind = (entry) => (typeof entry?.kind === 'string' ? entry.kind.trim() : '');
+
+// Conservative same-record check for unchanged fields refreshed from the server
+// during `handleSave`. A different persisted ID alone is NOT evidence of legacy
+// ID adoption — another tab may have deleted the record and created a different
+// board or variation with the same label. Only allow lineage when all stable
+// authored fields (`label`, `prompt`, `kind`, `locked`) match, preserving
+// metadata-only legacy adoption (e.g. persisted IDs + accrued `imageRefs`).
+const isSameRefreshedRecord = (localEntry, serverEntry) => {
+  const localLabel = normalizeEntryText(localEntry?.label);
+  const serverLabel = normalizeEntryText(serverEntry?.label);
+  if (!localLabel || localLabel !== serverLabel) return false;
+
+  const localPrompt = normalizeEntryText(localEntry?.prompt);
+  const serverPrompt = normalizeEntryText(serverEntry?.prompt);
+  if (!localPrompt || localPrompt !== serverPrompt) return false;
+
+  if (normalizeEntryKind(localEntry) !== normalizeEntryKind(serverEntry)) return false;
+
+  return (localEntry?.locked === false) === (serverEntry?.locked === false);
+};
+
+// Preserves out-of-band adoption lineage onto refreshed server entries when an
+// unchanged field (`compositeSheets` or `categories`) is replaced by the stored
+// server record during `handleSave`. All server fields/metadata (such as
+// `imageRefs`, updated prompts, or added/removed siblings) are retained from
+// `server`; lineage is only attached when an unmatched local entry and an
+// unmatched server entry share a unique label (1:1) AND match on stable
+// authored content (`prompt`, `kind`, `locked`), preventing deleted-and-recreated
+// or duplicate-label records from hijacking an active edit.
+export const preserveRefreshedEntryLineage = (local, server) => {
+  if (!Array.isArray(local) || !Array.isArray(server) || !local.length || !server.length) {
+    return server;
+  }
+  const serverIds = new Set(server.map((entry) => entry?.id).filter(Boolean));
+  const keepsOwnId = (entry) => !!entry?.id && serverIds.has(entry.id);
+  const claimed = new Set(local.filter(keepsOwnId).map((entry) => entry.id));
+
+  const unmatchedLocalByLabel = new Map();
+  for (const entry of local) {
+    if (!entry || keepsOwnId(entry)) continue;
+    const label = normalizeEntryText(entry.label);
+    if (!label) continue;
+    const group = unmatchedLocalByLabel.get(label);
+    if (group) group.push(entry);
+    else unmatchedLocalByLabel.set(label, [entry]);
+  }
+  if (!unmatchedLocalByLabel.size) return server;
+
+  const unmatchedServerByLabel = new Map();
+  for (const entry of server) {
+    if (!entry?.id || claimed.has(entry.id)) continue;
+    const label = normalizeEntryText(entry.label);
+    if (!label) continue;
+    const group = unmatchedServerByLabel.get(label);
+    if (group) group.push(entry);
+    else unmatchedServerByLabel.set(label, [entry]);
+  }
+
+  const sourceByServerEntry = new Map();
+  for (const [label, localGroup] of unmatchedLocalByLabel) {
+    const serverGroup = unmatchedServerByLabel.get(label);
+    if (
+      localGroup.length === 1
+      && serverGroup?.length === 1
+      && serverGroup[0].id !== localGroup[0].id
+      && isSameRefreshedRecord(localGroup[0], serverGroup[0])
+    ) {
+      sourceByServerEntry.set(serverGroup[0], localGroup[0]);
+    }
+  }
+  if (!sourceByServerEntry.size) return server;
+
+  return server.map((entry) => {
+    const source = sourceByServerEntry.get(entry);
+    if (!source) return entry;
+    const cloned = { ...entry };
+    adoptedEntrySource.set(cloned, source);
+    return cloned;
+  });
+};
+
+export const preserveRefreshedCategoryLineage = (local, server) => {
+  if (!local || typeof local !== 'object' || !server || typeof server !== 'object') return server;
+  let changed = false;
+  const next = {};
+  for (const [key, bucket] of Object.entries(server)) {
+    const variations = preserveRefreshedEntryLineage(local[key]?.variations, bucket?.variations);
+    if (variations !== bucket?.variations) {
+      changed = true;
+      next[key] = { ...bucket, variations };
+    } else {
+      next[key] = bucket;
+    }
+  }
+  return changed ? next : server;
 };

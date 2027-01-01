@@ -3,7 +3,8 @@ import {
   TRUNK_TABS, TRUNK_BY_ID, TRUNK_BY_KIND, BUCKET_CANON,
   groupBucketsByKind, normalizeCategoryKey, humanizeCategory,
   ensureDraftCategories, getCategoryKeys, compositeKindLabel, COMPOSITE_BOARD_KINDS,
-  adoptServerEntryIds, adoptServerCategoryIds,
+  adoptServerEntryIds, adoptServerCategoryIds, getAdoptedEntrySource,
+  preserveRefreshedEntryLineage, preserveRefreshedCategoryLineage,
 } from './universeBuilderShared.js';
 
 describe('universeBuilderShared — trunk maps', () => {
@@ -159,6 +160,26 @@ describe('adoptServerEntryIds', () => {
     const local = [{ label: 'Missing' }];
     expect(adoptServerEntryIds(local, [{ label: 'Other', id: 'x' }])).toBe(local);
   });
+
+  it('tracks out-of-band source lineage for adopted entries without adding enumerable keys', () => {
+    const idLess = { label: 'New', prompt: 'p' };
+    const transient = { id: 'transient-1', label: 'Legacy', prompt: 'q' };
+    const kept = { id: 'real-1', label: 'Kept', prompt: 'r' };
+    const next = adoptServerEntryIds(
+      [idLess, transient, kept],
+      [
+        { id: 'server-new', label: 'New' },
+        { id: 'persisted-1', label: 'Legacy' },
+        { id: 'real-1', label: 'Kept' },
+      ],
+    );
+    expect(getAdoptedEntrySource(next[0])).toBe(idLess);
+    expect(getAdoptedEntrySource(next[1])).toBe(transient);
+    expect(getAdoptedEntrySource(next[2])).toBeNull();
+    expect(getAdoptedEntrySource(null)).toBeNull();
+    expect(Object.keys(next[0]).sort()).toEqual(['id', 'label', 'prompt']);
+    expect(Object.keys(next[1]).sort()).toEqual(['id', 'label', 'prompt']);
+  });
 });
 
 describe('adoptServerCategoryIds', () => {
@@ -179,6 +200,122 @@ describe('adoptServerCategoryIds', () => {
     const local = { cast: { variations: [{ label: 'V', id: 'v1' }] } };
     expect(adoptServerCategoryIds(local, { cast: { variations: [{ label: 'V', id: 'v1' }] } })).toBe(local);
     expect(adoptServerCategoryIds(local, null)).toBe(local);
+  });
+});
+
+describe('preserveRefreshedEntryLineage', () => {
+  it('retains server metadata while attaching out-of-band lineage for unambiguous 1:1 adoption', () => {
+    const local = [{ id: 'transient-1', label: 'Legacy', prompt: 'old' }];
+    const server = [{ id: 'persisted-1', label: 'Legacy', prompt: 'old', imageRefs: ['thumb.png'] }];
+    const next = preserveRefreshedEntryLineage(local, server);
+    expect(next).not.toBe(server);
+    expect(next[0]).toEqual(server[0]);
+    expect(Object.keys(next[0]).sort()).toEqual(['id', 'imageRefs', 'label', 'prompt']);
+    expect(getAdoptedEntrySource(next[0])).toBe(local[0]);
+    // Original server object is left untouched.
+    expect(getAdoptedEntrySource(server[0])).toBeNull();
+  });
+
+  it('returns the original server array when ids already match or entry was deleted', () => {
+    const keptLocal = [{ id: 'real-1', label: 'A' }];
+    const keptServer = [{ id: 'real-1', label: 'A', imageRefs: ['x.png'] }];
+    expect(preserveRefreshedEntryLineage(keptLocal, keptServer)).toBe(keptServer);
+
+    const deletedLocal = [{ id: 'real-1', label: 'Dup' }, { id: 'real-2', label: 'Dup' }];
+    const deletedServer = [{ id: 'real-2', label: 'Dup' }];
+    expect(preserveRefreshedEntryLineage(deletedLocal, deletedServer)).toBe(deletedServer);
+  });
+
+  it('does not attach lineage for ambiguous duplicate-label matches', () => {
+    const twoLocal = [{ id: 't1', label: 'Dup', prompt: 'p' }, { id: 't2', label: 'Dup', prompt: 'p' }];
+    const oneServer = [{ id: 'p2', label: 'Dup', prompt: 'p' }];
+    expect(preserveRefreshedEntryLineage(twoLocal, oneServer)).toBe(oneServer);
+
+    const oneLocal = [{ id: 't1', label: 'Dup', prompt: 'p' }];
+    const twoServer = [{ id: 'p1', label: 'Dup', prompt: 'p' }, { id: 'p2', label: 'Dup', prompt: 'p' }];
+    expect(preserveRefreshedEntryLineage(oneLocal, twoServer)).toBe(twoServer);
+  });
+
+  it('rejects lineage when a same-label replacement differs in kind, prompt, or locked state', () => {
+    const originalBoard = [{
+      id: 'sheet-original',
+      kind: 'reference_sheet',
+      label: 'Cast',
+      prompt: 'Old character reference',
+      locked: true,
+    }];
+    const replacedKindAndPrompt = [{
+      id: 'sheet-replacement',
+      kind: 'world_pitch_poster',
+      label: 'Cast',
+      prompt: 'New pitch poster',
+      locked: true,
+    }];
+    expect(preserveRefreshedEntryLineage(originalBoard, replacedKindAndPrompt)).toBe(replacedKindAndPrompt);
+
+    const replacedPromptOnly = [{
+      id: 'sheet-replacement',
+      kind: 'reference_sheet',
+      label: 'Cast',
+      prompt: 'Different prompt',
+      locked: true,
+    }];
+    expect(preserveRefreshedEntryLineage(originalBoard, replacedPromptOnly)).toBe(replacedPromptOnly);
+
+    const replacedKindOnly = [{
+      id: 'sheet-replacement',
+      kind: 'world_pitch_poster',
+      label: 'Cast',
+      prompt: 'Old character reference',
+      locked: true,
+    }];
+    expect(preserveRefreshedEntryLineage(originalBoard, replacedKindOnly)).toBe(replacedKindOnly);
+
+    const replacedLockedOnly = [{
+      id: 'sheet-replacement',
+      kind: 'reference_sheet',
+      label: 'Cast',
+      prompt: 'Old character reference',
+      locked: false,
+    }];
+    expect(preserveRefreshedEntryLineage(originalBoard, replacedLockedOnly)).toBe(replacedLockedOnly);
+
+    // Missing prompt cannot be verified as the same record.
+    const noPromptLocal = [{ id: 't1', label: 'Cast' }];
+    const noPromptServer = [{ id: 'p1', label: 'Cast' }];
+    expect(preserveRefreshedEntryLineage(noPromptLocal, noPromptServer)).toBe(noPromptServer);
+  });
+});
+
+describe('preserveRefreshedCategoryLineage', () => {
+  it('preserves server buckets and attaches lineage only to unambiguously adopted variations', () => {
+    const localVar = { id: 'transient-v1', label: 'Hero', prompt: 'p' };
+    const local = {
+      heroes: { kind: 'characters', variations: [localVar] },
+    };
+    const untouchedBucket = { kind: 'places', variations: [{ id: 'p1', label: 'City', prompt: 'c' }] };
+    const server = {
+      heroes: {
+        kind: 'characters',
+        variations: [{ id: 'persisted-v1', label: 'Hero', prompt: 'p', imageRefs: ['hero.png'] }],
+      },
+      places: untouchedBucket,
+    };
+    const next = preserveRefreshedCategoryLineage(local, server);
+    expect(next.heroes.variations[0]).toEqual(server.heroes.variations[0]);
+    expect(getAdoptedEntrySource(next.heroes.variations[0])).toBe(localVar);
+    expect(next.places).toBe(untouchedBucket);
+  });
+
+  it('rejects lineage when a same-label variation replacement has a different prompt', () => {
+    const local = {
+      heroes: { kind: 'characters', variations: [{ id: 'var-original', label: 'Hero', prompt: 'Old prompt', locked: true }] },
+    };
+    const server = {
+      heroes: { kind: 'characters', variations: [{ id: 'var-replacement', label: 'Hero', prompt: 'New prompt', locked: true }] },
+    };
+    expect(preserveRefreshedCategoryLineage(local, server)).toBe(server);
+    expect(getAdoptedEntrySource(server.heroes.variations[0])).toBeNull();
   });
 });
 // @vitest-environment node

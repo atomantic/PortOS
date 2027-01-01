@@ -1,3 +1,4 @@
+import { StrictMode, useEffect, useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -7,13 +8,27 @@ import CompositeSheetsEditor from './CompositeSheetsEditor.jsx';
 // useMediaJobProgress (socket + fetch). Stub it so the rows render offline;
 // `job` is mutable so a test can drive the completion / failure paths.
 let job = { status: 'queued', filename: null, error: null };
+let activeSubscriptions = 0;
+let totalSubscriptionMounts = 0;
 vi.mock('../../hooks/useMediaJobProgress', () => ({
-  default: () => ({ progress: 0, step: 0, totalSteps: 0, currentImage: null, ...job }),
+  default: (jobId) => {
+    useEffect(() => {
+      if (!jobId) return undefined;
+      activeSubscriptions += 1;
+      totalSubscriptionMounts += 1;
+      return () => { activeSubscriptions -= 1; };
+    }, [jobId]);
+    return { progress: 0, step: 0, totalSteps: 0, currentImage: null, ...job };
+  },
 }));
 
 const sheet = (over = {}) => ({ kind: 'reference_sheet', label: 'Costume sheet', prompt: 'A clean sheet.', locked: true, ...over });
 
-beforeEach(() => { job = { status: 'queued', filename: null, error: null }; });
+beforeEach(() => {
+  job = { status: 'queued', filename: null, error: null };
+  activeSubscriptions = 0;
+  totalSubscriptionMounts = 0;
+});
 
 describe('CompositeSheetsEditor', () => {
   it('shows the empty state and count', () => {
@@ -219,5 +234,195 @@ describe('CompositeSheetsEditor', () => {
 
     await user.clear(promptInput);
     expect(saveBtn).toBeDisabled();
+  });
+
+  it('settles completion while edit mode is open and keeps a single subscription across display/edit toggles', async () => {
+    const user = userEvent.setup();
+    const onJobSettled = vi.fn();
+    const onJobFailed = vi.fn();
+    const onRender = vi.fn();
+    const onPreview = vi.fn();
+    const baseProps = {
+      sheets: [sheet({ id: 'sheet-1' })],
+      onChange: () => {},
+      canRender: true,
+      onRender,
+      onPreview,
+      pendingByEntryId: { 'sheet-1': 'job-edit-ok' },
+      onJobSettled,
+      onJobFailed,
+    };
+
+    const { rerender } = render(<CompositeSheetsEditor {...baseProps} />);
+    expect(activeSubscriptions).toBe(1);
+    expect(totalSubscriptionMounts).toBe(1);
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Board label')).toBeInTheDocument();
+    expect(activeSubscriptions).toBe(1);
+    expect(totalSubscriptionMounts).toBe(1);
+    expect(screen.queryByRole('button', { name: /render image for this item/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /preview/i })).toBeNull();
+
+    job = { status: 'completed', filename: 'board-edited.png', error: null };
+    rerender(<CompositeSheetsEditor {...baseProps} />);
+    await waitFor(() =>
+      expect(onJobSettled).toHaveBeenCalledWith('sheet-1', 'board-edited.png', 'job-edit-ok'),
+    );
+    expect(onJobSettled).toHaveBeenCalledTimes(1);
+    expect(onJobFailed).not.toHaveBeenCalled();
+
+    // Clearing the pending job while still editing returns to actionless edit mode.
+    rerender(<CompositeSheetsEditor {...baseProps} pendingByEntryId={{}} />);
+    expect(activeSubscriptions).toBe(0);
+    expect(screen.getByLabelText('Board label')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /render image for this item/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /preview/i })).toBeNull();
+    expect(onRender).not.toHaveBeenCalled();
+    expect(onPreview).not.toHaveBeenCalled();
+  });
+
+  it('settles failure callbacks while edit mode is open without unmounting the job watcher', async () => {
+    const user = userEvent.setup();
+    const onJobSettled = vi.fn();
+    const onJobFailed = vi.fn();
+    const baseProps = {
+      sheets: [sheet({ id: 'sheet-1' })],
+      onChange: () => {},
+      pendingByEntryId: { 'sheet-1': 'job-edit-fail' },
+      onJobSettled,
+      onJobFailed,
+    };
+
+    const { rerender } = render(<CompositeSheetsEditor {...baseProps} />);
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Board label')).toBeInTheDocument();
+    expect(activeSubscriptions).toBe(1);
+    expect(totalSubscriptionMounts).toBe(1);
+
+    job = { status: 'failed', filename: null, error: 'worker crashed' };
+    rerender(<CompositeSheetsEditor {...baseProps} />);
+    await waitFor(() =>
+      expect(onJobSettled).toHaveBeenCalledWith('sheet-1', null, 'job-edit-fail'),
+    );
+    expect(onJobFailed).toHaveBeenCalledWith('sheet-1', 'failed');
+    expect(onJobSettled).toHaveBeenCalledTimes(1);
+    expect(onJobFailed).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onJobSettled).toHaveBeenCalledTimes(1);
+    expect(onJobFailed).toHaveBeenCalledTimes(1);
+  });
+
+  it('fences terminal settlement to once per job across fresh inline callbacks and StrictMode replays', async () => {
+    const settledCalls = [];
+    const failedCalls = [];
+    const baseProps = {
+      sheets: [sheet({ id: 'sheet-1' })],
+      onChange: () => {},
+    };
+
+    job = { status: 'completed', filename: 'strict-board.png', error: null };
+    const { rerender, unmount } = render(
+      <StrictMode>
+        <CompositeSheetsEditor
+          {...baseProps}
+          pendingByEntryId={{ 'sheet-1': 'job-strict-ok' }}
+          onJobSettled={(...args) => settledCalls.push(args)}
+          onJobFailed={(...args) => failedCalls.push(args)}
+        />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(settledCalls).toHaveLength(1));
+    expect(settledCalls[0]).toEqual(['sheet-1', 'strict-board.png', 'job-strict-ok']);
+
+    rerender(
+      <StrictMode>
+        <CompositeSheetsEditor
+          {...baseProps}
+          pendingByEntryId={{ 'sheet-1': 'job-strict-ok' }}
+          onJobSettled={(...args) => settledCalls.push(args)}
+          onJobFailed={(...args) => failedCalls.push(args)}
+        />
+      </StrictMode>,
+    );
+    expect(settledCalls).toHaveLength(1);
+    expect(failedCalls).toHaveLength(0);
+    unmount();
+
+    job = { status: 'failed', filename: null, error: 'boom' };
+    render(
+      <StrictMode>
+        <CompositeSheetsEditor
+          {...baseProps}
+          pendingByEntryId={{ 'sheet-1': 'job-strict-fail' }}
+          onJobSettled={(...args) => settledCalls.push(args)}
+          onJobFailed={(...args) => failedCalls.push(args)}
+        />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(failedCalls).toHaveLength(1));
+    expect(settledCalls).toHaveLength(2);
+    expect(settledCalls[1]).toEqual(['sheet-1', null, 'job-strict-fail']);
+    expect(failedCalls[0]).toEqual(['sheet-1', 'failed']);
+  });
+
+  it('omits idle render and preview buttons in edit mode when no render job is in flight', async () => {
+    const user = userEvent.setup();
+    const onRender = vi.fn();
+    const onPreview = vi.fn();
+    render(
+      <CompositeSheetsEditor
+        sheets={[sheet({ id: 'sheet-1', label: 'Pitch', imageRefs: ['newest.png'] })]}
+        onChange={() => {}}
+        canRender
+        onRender={onRender}
+        onPreview={onPreview}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: /preview pitch render/i })).toBeInTheDocument();
+    expect(screen.getByTitle('Render this board')).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.queryByRole('button', { name: /preview/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /render image for this item/i })).toBeNull();
+    expect(screen.queryByTitle('Render this board')).toBeNull();
+    expect(onRender).not.toHaveBeenCalled();
+    expect(onPreview).not.toHaveBeenCalled();
+  });
+
+  it('preserves stable row identity across sibling removals and label edits', async () => {
+    const user = userEvent.setup();
+    function StatefulSheets() {
+      const [items, setItems] = useState([
+        sheet({ id: 's1', label: 'Alpha', prompt: 'alpha prompt' }),
+        sheet({ id: 's2', label: 'Beta', prompt: 'beta prompt' }),
+      ]);
+      return <CompositeSheetsEditor sheets={items} onChange={setItems} />;
+    }
+
+    render(<StatefulSheets />);
+    const betaRow = screen.getByText('Beta').closest('li');
+    expect(betaRow).not.toBeNull();
+
+    // Open edit mode on Beta, then remove Alpha above it.
+    await user.click(screen.getAllByRole('button', { name: 'Edit' })[1]);
+    const labelInput = screen.getByLabelText('Board label');
+    expect(labelInput).toHaveValue('Beta');
+    await user.clear(labelInput);
+    await user.type(labelInput, 'Beta Revised');
+
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    const confirmGroup = screen.getByRole('group', { name: 'Remove "Alpha"?' });
+    await user.click(within(confirmGroup).getByRole('button', { name: 'Remove' }));
+    // Beta stays open in edit mode on the exact same DOM row.
+    expect(screen.getByLabelText('Board label')).toHaveValue('Beta Revised');
+    expect(screen.getByLabelText('Board label').closest('li')).toBe(betaRow);
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Beta Revised')).toBeInTheDocument();
+    expect(screen.queryByText('Alpha')).toBeNull();
+    expect(screen.getByText('Beta Revised').closest('li')).toBe(betaRow);
   });
 });
