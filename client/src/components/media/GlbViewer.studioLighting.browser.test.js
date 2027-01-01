@@ -67,6 +67,13 @@ describe.skipIf(!chrome)('native GLB studio lighting', () => {
               const bytes = await new GLTFExporter().parseAsync(authored, {binary:true});
               const modelSrc = URL.createObjectURL(new Blob([bytes], {type:'model/gltf-binary'}));
               const handle = scene => {window.fixtureScene = scene;};
+              window.addIsolatedOutMesh = () => {
+                const hidden = new Mesh(new SphereGeometry(3), material);
+                hidden.position.x = 100;
+                hidden.layers.disableAll();
+                window.fixtureScene.add(hidden);
+                return hidden.uuid;
+              };
               createRoot(document.getElementById('root')).render(React.createElement(GlbViewer, {src:modelSrc, onSceneLoaded:handle}));
             `;
           },
@@ -107,6 +114,11 @@ describe.skipIf(!chrome)('native GLB studio lighting', () => {
         return { left:region(32,38,12,24), right:region(56,38,12,24), top:region(44,30,12,17), center:region(44,44,12,12) };
       });
       const preview = await sample();
+      if (query) await page.evaluate(() => {
+        window.fixtureScene.traverse(object => {
+          if (object.isSkinnedMesh) window.existingBox = { mesh: object, original: object.boundingBox, values: object.boundingBox.clone() };
+        });
+      });
       await page.getByRole('button',{name:'Studio lighting', exact:true}).click();
       await page.getByTestId('studio-lighting-panel').waitFor();
       const studio = await sample();
@@ -126,6 +138,19 @@ describe.skipIf(!chrome)('native GLB studio lighting', () => {
           return light.position.distanceTo(light.target.position);
         });
         expect(before).toBeGreaterThan(2);
+        const hidden = await page.evaluate(() => window.addIsolatedOutMesh());
+        await sample();
+        expect(await page.evaluate(() => {
+          let root = window.fixtureScene;
+          while (root.parent) root = root.parent;
+          const light = root.children.find(child => child.isSpotLight);
+          return light.position.distanceTo(light.target.position);
+        })).toBeCloseTo(before, 4);
+        await page.evaluate(uuid => {
+          const mesh = window.fixtureScene.getObjectByProperty('uuid', uuid);
+          mesh.removeFromParent();
+          mesh.geometry.dispose();
+        }, hidden);
         // Simulate an actual posed/imported rig changing size through its
         // bound joint, without changing raw geometry or mesh transform.
         await page.evaluate(() => {
@@ -151,6 +176,23 @@ describe.skipIf(!chrome)('native GLB studio lighting', () => {
         while (root.parent) root = root.parent;
         return root.children.filter(child => child.isDirectionalLight).length;
       })).toBe(2);
+      if (query) {
+        expect(await page.evaluate(() => {
+          const { mesh, original, values } = window.existingBox;
+          return mesh.boundingBox === original && mesh.boundingBox.equals(values);
+        })).toBe(true);
+        // Returning the rig to its original pose after leaving Studio must
+        // still display normally, without a stale lighting-owned mesh AABB.
+        await page.evaluate(() => {
+          window.fixtureScene.traverse(object => {
+            if (object.isBone) {
+              object.scale.multiplyScalar(2);
+              object.position.y -= .5;
+            }
+          });
+        });
+        expect((await sample()).center).toBeGreaterThan(preview.center * .8);
+      }
     } finally { await page.close(); }
   }, 60_000);
 });
