@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import DawBounceDialog from './DawBounceDialog.jsx';
 import { bounceDawSession, cancelDawBounce } from '../../../services/apiDaw.js';
+import { createMusicVideoFromTrack } from '../../../services/apiMusicVideoProjects.js';
+import { listTrackSummaries } from '../../../services/apiTracks.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
 
 vi.mock('../../../hooks/useSseProgress', async (importOriginal) => ({
@@ -13,7 +16,8 @@ vi.mock('../../../services/apiDaw.js', () => ({
   cancelDawBounce: vi.fn(),
   dawBounceEventsUrl: (jobId) => `/api/daw/bounces/${jobId}/events`,
 }));
-vi.mock('../../../services/apiTracks.js', () => ({
+vi.mock('../../../services/apiMusicVideoProjects.js', () => ({ createMusicVideoFromTrack: vi.fn() }));
+vi.mock('../../../services/apiTracks.js',() => ({
   listTrackSummaries: vi.fn(async () => []),
   trackAudioUrl: (filename) => `/api/${filename}`,
 }));
@@ -45,6 +49,64 @@ beforeEach(() => {
   view = render(dialogElement());
 });
 afterEach(() => cleanup());
+
+describe('DawBounceDialog destination', () => {
+  const song = { ...session, trackId: 'track-song', loopRange: { startSec: 0, endSec: 2 } };
+  const dialog = (current) => (
+    <MemoryRouter><DawBounceDialog open onClose={() => {}} session={current} live={{}} flush={async () => {}} onBounceComplete={syncSession} /></MemoryRouter>
+  );
+  const destination = () => screen.getByLabelText('Save as a take on');
+  beforeEach(() => {
+    cleanup();
+    listTrackSummaries.mockResolvedValue([{ id: 'track-song', title: 'Harbor Lights' }, { id: 'track-other', title: 'Other' }]);
+    bounceDawSession.mockResolvedValue({ jobId: 'job-1' });
+  });
+
+  it('starts on the project song, adds a take to it again and offers a Music Video', async () => {
+    view = render(dialog(song));
+    expect(await screen.findByText(/This song \(Harbor Lights\)\. Becomes the take this song plays/)).toBeInTheDocument();
+    expect(destination()).toHaveValue('existing');
+    expect(screen.getByLabelText('Track')).toHaveValue('track-song');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bounce' }));
+    await screen.findByRole('button', { name: 'Cancel bounce' });
+    stream = { latest: { type: 'complete', result: { durationSec: 3, audioFilename: 'mix.wav', trackId: 'track-song' } }, closed: false };
+    view.rerender(dialog(song));
+    expect(await screen.findByRole('button', { name: 'Create Music Video' })).toBeInTheDocument();
+    createMusicVideoFromTrack.mockResolvedValue({ project: { id: 'video-1' }, seeded: {} });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Music Video' }));
+    expect(createMusicVideoFromTrack).toHaveBeenCalledWith({ trackId: 'track-song' }, { silent: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bounce again' }));
+    await waitFor(() => expect(bounceDawSession).toHaveBeenCalledTimes(2));
+    const [, request] = bounceDawSession.mock.lastCall;
+    expect(request).toMatchObject({ saveToTrackId: 'track-song' });
+    expect(request).not.toHaveProperty('createTrackTitle');
+  });
+
+  it('switches an untouched destination to a new track for the loop range, and keeps a chosen one', async () => {
+    view = render(dialog(song));
+    await screen.findByText(/This song \(Harbor Lights\)/);
+    fireEvent.click(screen.getByRole('radio', { name: /Loop range/ }));
+    expect(destination()).toHaveValue('new');
+    fireEvent.click(screen.getByRole('radio', { name: 'Whole arrangement' }));
+    expect(destination()).toHaveValue('existing');
+
+    fireEvent.change(destination(), { target: { value: 'none' } });
+    fireEvent.click(screen.getByRole('radio', { name: /Loop range/ }));
+    expect(destination()).toHaveValue('none');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Whole arrangement' }));
+    fireEvent.change(destination(), { target: { value: 'existing' } });
+    fireEvent.click(screen.getByRole('radio', { name: /Loop range/ }));
+    expect(destination()).toHaveValue('existing');
+  });
+
+  it('starts on a new track when the project song is not in the library', async () => {
+    view = render(dialog({ ...session, trackId: 'track-deleted' }));
+    await waitFor(() => expect(destination()).toHaveValue('new'));
+  });
+});
 
 describe('DawBounceDialog cancel', () => {
   it('keeps the running bounce and its stream when cancelling fails, and lets Cancel be pressed again', async () => {

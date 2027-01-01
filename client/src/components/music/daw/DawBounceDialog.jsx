@@ -21,6 +21,7 @@ import { bounceDawSession, cancelDawBounce, dawBounceEventsUrl } from '../../../
 import { listTrackSummaries, trackAudioUrl } from '../../../services/apiTracks.js';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
 import { bounceSynthScores } from './dawBounceScores.js';
+import DawCreateMusicVideoButton from './DawCreateMusicVideoButton.jsx';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const FORMATS = [['wav', 'WAV (24-bit)'], ['flac', 'FLAC'], ['mp3', 'MP3 (320k)']];
@@ -38,8 +39,11 @@ function bounceRequest({ scope, range, loopRange, format, destination, trackTitl
 }
 
 export default function DawBounceDialog({ open, onClose, session, live, flush, onBounceComplete, onOpenTrack }) {
-  const [options, setOptions] = useState({ scope: 'mix', range: 'full', format: 'wav', destination: 'new', trackTitle: session.title, trackId: session.trackId ?? '' });
+  // A null destination or track means the user has not chosen one: it follows the project's song and the range.
+  const [options, setOptions] = useState({ scope: 'mix', range: 'full', format: 'wav', destination: null, trackTitle: session.title, trackId: null });
   const [tracks, setTracks] = useState(null);
+  // The track list loads on open, so its failure is not the bounce's: the bounce can still run.
+  const [tracksError, setTracksError] = useState('');
   const [job, setJob] = useState(null); // { jobId, syncSession }
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -48,15 +52,22 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
   const [starting, setStarting] = useState(false);
   const handledRef = useRef(null);
   const set = (fields) => setOptions((prev) => ({ ...prev, ...fields }));
+  const songId = session.trackId ?? '';
+  const song = tracks?.find((track) => track.id === songId);
+  const songDeleted = !!tracks && !!songId && !song;
+  // A loop range is a fragment, so it does not default to the song's playing take.
+  const destination = options.destination ?? (songId && !songDeleted && options.range === 'full' ? 'existing' : 'new');
+  const trackId = options.trackId ?? (songDeleted ? '' : songId);
 
   useEffect(() => {
-    if (!open || options.destination !== 'existing' || tracks) return undefined;
+    if (!open || destination !== 'existing' || tracks) return undefined;
     let live = true;
+    setTracksError('');
     listTrackSummaries({ silent: true })
       .then((list) => live && setTracks(Array.isArray(list) ? list : []))
-      .catch((err) => live && setError(err?.message || 'Could not load tracks'));
+      .catch((err) => live && setTracksError(err?.message || 'Could not load tracks'));
     return () => { live = false; };
-  }, [open, options.destination, tracks]);
+  }, [open, destination, tracks]);
 
   const running = !!job && !result && !error;
   const swapRef = useSwapFocus(running);
@@ -71,6 +82,8 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
     if (terminal) setCancelError('');
     if (latest.type === 'complete') {
       setResult(latest.result);
+      // A bounce can create a track, so the loaded list may not hold the project's new song.
+      if (latest.result?.trackId) setTracks(null);
       job.syncSession?.().catch(() => {
         if (handledRef.current === key) setError('The bounce was saved, but the project could not be refreshed.');
       });
@@ -96,7 +109,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
       await flush();
       const { synthScores, problem } = bounceSynthScores(session, live);
       if (problem) throw new Error(problem);
-      const { jobId } = await bounceDawSession(session.id, bounceRequest({ ...options, loopRange: session.loopRange, synthScores }), { silent: true });
+      const { jobId } = await bounceDawSession(session.id, bounceRequest({ ...options, destination, trackId, loopRange: session.loopRange, synthScores }), { silent: true });
       setJob({ jobId, syncSession: onBounceComplete });
     } catch (err) {
       setError(err?.message || 'Could not start the bounce');
@@ -117,7 +130,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
     onClose();
   };
   const synthProblem = bounceSynthScores(session, live).problem;
-  const invalid = (options.destination === 'new' && !options.trackTitle.trim()) || (options.destination === 'existing' && !options.trackId) || !!synthProblem;
+  const invalid = (destination === 'new' && !options.trackTitle.trim()) || (destination === 'existing' && !trackId) || !!synthProblem;
   const stemOwners = { lane: session.lanes, group: session.groups, return: session.returns ?? [] };
   const stemLabels = { lane: 'Lane', group: 'Bus', return: 'Return' };
   const files = result ? [{ label: 'Mix', audioFilename: result.audioFilename }, ...(result.stems ?? []).map((stem) => ({
@@ -156,25 +169,30 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
         </div>
         <div>
           <label htmlFor="daw-bounce-destination" className={LABEL_CLASS}>Save as a take on</label>
-          <select id="daw-bounce-destination" className={FIELD_CLASS} value={options.destination} onChange={(event) => set({ destination: event.target.value })}>
+          <select id="daw-bounce-destination" className={FIELD_CLASS} value={destination} onChange={(event) => set({ destination: event.target.value })}
+            aria-describedby={destination === 'existing' ? 'daw-bounce-take-note' : undefined}>
             <option value="new">A new track</option>
             <option value="existing">An existing track</option>
             <option value="none">No track (library file only)</option>
           </select>
         </div>
-        {options.destination === 'new' && (
+        {destination === 'new' && (
           <div className="sm:col-span-2">
             <label htmlFor="daw-bounce-title-input" className={LABEL_CLASS}>Track title</label>
             <input id="daw-bounce-title-input" className={FIELD_CLASS} maxLength={200} value={options.trackTitle} onChange={(event) => set({ trackTitle: event.target.value })} />
           </div>
         )}
-        {options.destination === 'existing' && (
+        {destination === 'existing' && (
           <div className="sm:col-span-2">
             <label htmlFor="daw-bounce-track" className={LABEL_CLASS}>Track</label>
-            <select id="daw-bounce-track" className={FIELD_CLASS} value={options.trackId} onChange={(event) => set({ trackId: event.target.value })}>
+            {/* Choosing a track also chooses the destination, so a later range change keeps both. */}
+            <select id="daw-bounce-track" className={FIELD_CLASS} value={trackId} onChange={(event) => set({ destination: 'existing', trackId: event.target.value })}>
               <option value="">{tracks ? 'Choose a track' : 'Loading tracks…'}</option>
               {(tracks ?? []).map((track) => <option key={track.id} value={track.id}>{track.title}</option>)}
             </select>
+            <p id="daw-bounce-take-note" className="mt-1 text-[11px] text-port-text-muted">
+              {song && trackId === songId ? `This song (${song.title}). ` : ''}Becomes the take this song plays. Older takes stay.
+            </p>
           </div>
         )}
       </fieldset>
@@ -189,6 +207,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
         </div>
       )}
       {synthProblem && !running && <p role="status" className="mt-3 text-xs text-port-warning">{synthProblem}</p>}
+      {destination === 'existing' && tracksError && <p role="alert" className="mt-3 text-xs text-port-error">{tracksError}</p>}
       {error && <p role="alert" className="mt-3 text-xs text-port-error">{error}</p>}
       {running && cancelError && <p role="alert" className="mt-3 text-xs text-port-error">Cancelling the bounce failed: {cancelError}</p>}
       {/* The status is there before its text, and holds no buttons: a screen reader then reads the result once, without the downloads. */}
@@ -201,6 +220,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
               : <> Saved to <Link className="text-port-accent hover:underline" to={`/music/daw/track/${encodeURIComponent(result.trackId)}`}>the track</Link>.</>
           )}
         </p>
+        {result?.trackId && <DawCreateMusicVideoButton key={result.trackId} trackId={result.trackId} className={GHOST_BTN} />}
         {result && (
           <ul className="space-y-1">
             {files.map((file) => (
