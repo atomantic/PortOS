@@ -404,18 +404,6 @@ function modelDayBucket(providerDay, model) {
   }));
 }
 
-/**
- * The estimated share of a bucket's counts, kept beside them as `estimated`.
- * The native usage overlay (lib/nativeUsageOverlay.js) replaces a provider
- * app's measured counts with the app's own history, but an estimate is usage
- * the app recorded nowhere (a `--no-session-persistence` / `--ephemeral`
- * one-shot, a session PortOS could not find), so the report keeps it.
- */
-const adjustEstimated = (bucket, counts, direction) => {
-  if (!bucket) return;
-  adjustCounts(mutableUsageChild(bucket, 'estimated'), counts, direction);
-};
-
 // The overlay adds `estimated` and `unpersisted` back separately, so a partly
 // estimated ephemeral record keeps only its measured part in `unpersisted`.
 const measuredPart = (record) => Object.fromEntries(USAGE_COUNT_FIELDS.map((field) =>
@@ -423,15 +411,22 @@ const measuredPart = (record) => Object.fromEntries(USAGE_COUNT_FIELDS.map((fiel
 
 /**
  * Add one record's counts to a provider or model day bucket. Every ledger writer
- * uses this. `record.estimated` is the estimated part of a `mixed` record, a
- * subset of its counts; an `estimate` record is estimated in full.
+ * uses this.
+ *
+ * The estimated share of a bucket's counts is kept beside them as `estimated`.
+ * The native usage overlay (lib/nativeUsageOverlay.js) replaces a provider
+ * app's measured counts with the app's own history, but an estimate is usage
+ * the app recorded nowhere (a `--no-session-persistence` / `--ephemeral`
+ * one-shot, a session PortOS could not find), so the report keeps it. An
+ * `estimate` record is estimated in full; a `mixed` one names its part in
+ * `record.estimated`.
  */
 function addToBucket(bucket, record) {
   const source = record.source || 'measured';
   const hadCounts = hasUsageCounts(bucket);
   adjustCounts(bucket, record, 1);
   const estimated = source === 'estimate' ? record : record.estimated;
-  if (estimated) adjustEstimated(bucket, estimated, 1);
+  if (estimated) adjustCounts(mutableUsageChild(bucket, 'estimated'), estimated, 1);
   if (record.nativeUsageUnpersisted && source !== 'estimate') {
     adjustCounts(mutableUsageChild(bucket, 'unpersisted'), measuredPart(record), 1);
   }
