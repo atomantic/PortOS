@@ -15,7 +15,7 @@ import { isPlainObject } from '../../lib/objects.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
 import { stripImageSidecarLocalFields, imageLiveStamp, sidecarPathForImage } from '../../lib/assetHash.js';
 import { GALLERY_IMAGE_EXTENSIONS, isSafeFilename } from '../../lib/pathSafety.js';
-import { isTombstoned } from '../../lib/tombstones.js';
+import { createTombstoneIndex } from '../../lib/tombstones.js';
 import { parseTsMs } from '../../lib/lwwTimestamp.js';
 import { sidecarEditQueue } from './sidecarStore.js';
 import { imageGenEvents } from '../imageGenEvents.js';
@@ -184,11 +184,12 @@ export async function applyRemoteImageTombstones(remoteTombstones, { forgetInMus
   if (!Array.isArray(remoteTombstones) || remoteTombstones.length === 0) return 0;
   await mergeMediaTombstones('image', remoteTombstones);
   const tombstones = await listMediaTombstones('image');
+  const tombstoneIndex = createTombstoneIndex(tombstones, 'key');
   const { deleteGalleryImage } = await import('../galleryImageDeletion.js');
   let removed = 0;
   for (const { key } of remoteTombstones) {
     const held = await readHeldImage(key);
-    if (!held || !isTombstoned(tombstones, key, held.createdAt, 'key')) continue;
+    if (!held || !tombstoneIndex.isTombstoned(key, held.createdAt)) continue;
     try {
       await deleteGalleryImage(key, { fromRemoteTombstone: true, forgetInMusicVideos });
       removed++;

@@ -89,6 +89,43 @@ export function tombstoneTimestamp(list, key, keyField = 'key') {
 }
 
 /**
+ * Build a one-pass keyed index over a tombstone list for repeated lookups inside
+ * merge or import loops (`O(T + N)` instead of `O(N * T)`).
+ *
+ * Maps each valid non-empty string key to its newest parseable `deletedAt`
+ * string and epoch millisecond timestamp. Non-array, empty, or malformed inputs
+ * produce an empty index whose `timestamp` returns `null` and `isTombstoned`
+ * returns `false`.
+ */
+export function createTombstoneIndex(list, keyField = 'key') {
+  const byKey = new Map();
+  if (Array.isArray(list)) {
+    for (const raw of list) {
+      if (!isPlainObject(raw)) continue;
+      const key = raw[keyField];
+      if (typeof key !== 'string' || key === '') continue;
+      const ms = parseTsMs(raw.deletedAt);
+      if (ms === null) continue;
+      const existing = byKey.get(key);
+      if (!existing || ms > existing.ms) {
+        byKey.set(key, { deletedAt: raw.deletedAt, ms });
+      }
+    }
+  }
+  return {
+    timestamp(key) {
+      return byKey.get(key)?.deletedAt ?? null;
+    },
+    isTombstoned(key, createdAt) {
+      const entry = byKey.get(key);
+      if (!entry) return false;
+      const createdMs = parseTsMs(createdAt);
+      return createdMs === null || createdMs <= entry.ms;
+    },
+  };
+}
+
+/**
  * True when `key` is tombstoned AND the record's own `createdAt` does not
  * supersede the deletion. A record with no (or an unparseable) creation stamp
  * never supersedes — records that predate the tombstone convention are exactly
