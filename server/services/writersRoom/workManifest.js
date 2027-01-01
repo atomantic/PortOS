@@ -1,5 +1,6 @@
 // Writers Room work-manifest access — shared read/save/announce primitives (manifest load, durable save, draft body read) used by the work, draft and exercise modules.
 
+import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js';
 import { readFile } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir } from '../../lib/fileUtils.js';
@@ -36,7 +37,7 @@ export async function loadManifest(workId) {
 export async function saveManifest(workId, manifest, { announce = true } = {}) {
   await ensureDir(`${wrWorkDir(workId)}/drafts`);
   await store().writeWork(manifest);
-  if (announce) emitRecordUpdated(WRITERS_ROOM_WORK_KIND, workId);
+  if (announce && !isTimelineImportWorkId(workId)) emitRecordUpdated(WRITERS_ROOM_WORK_KIND, workId);
 }
 
 export async function getWork(id) {

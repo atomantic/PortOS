@@ -12,6 +12,7 @@
  * Long prose stays an editable file; the DB only indexes it.
  */
 
+import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { writersRoomWorksQuerySchema } from '../../lib/pipeline/pipelineValidation.js';
@@ -480,7 +481,7 @@ export async function deleteWork(id) {
     // read immediately (readWork/listWorks filter `deleted`).
     await store().deleteWork(id);
     // Push the tombstone to subscribed peers immediately.
-    emitRecordDeleted(WRITERS_ROOM_WORK_KIND, id);
+    if (!isTimelineImportWorkId(id)) emitRecordDeleted(WRITERS_ROOM_WORK_KIND, id);
     announceWorkChanged(id, null, 'meta');
     return { ok: true };
   });

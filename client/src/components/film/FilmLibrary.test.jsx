@@ -190,6 +190,16 @@ describe('FilmLibrary row summary', () => {
   });
 });
 
+it('lists an edit-first Film without screenplay coverage and opens its owned cut', () => {
+  libraryItems = [{ ...harbor, title: 'Imported edit', timelineImport: { projectId: 'cut-1' } }];
+  renderAt('/film');
+  const row = screen.getByText('Imported edit').closest('li');
+  expect(row).toHaveTextContent('Independent cut · Local only');
+  expect(row.querySelector('a')).toHaveAttribute('href', '/film/work-1/cut/cut-1');
+  expect(row).not.toHaveTextContent('with picture');
+  libraryItems = [harbor];
+});
+
 describe('FilmLibrary release link', () => {
   it('offers Watch in the card menu for an http(s) release link and never links a javascript: value', () => {
     libraryItems = [harbor, { ...harbor, id: 'work-2', title: 'Quay', releaseUrl: 'https://example.com/watch?v=1' }, { ...harbor, id: 'work-3', title: 'Pier', releaseUrl: 'javascript:alert(1)' }];

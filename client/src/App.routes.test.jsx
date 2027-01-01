@@ -55,6 +55,12 @@ describe('page shells', () => {
     expect(page.closest('main')?.dataset.shell).toBe(shell);
   });
 
+  it('opens the Film cut in the timeline editor and full-width shell', async () => {
+    const page = await renderAt('/film/fixture-film/cut/fixture-cut');
+    expect(page.dataset.page).toBe('VideoTimelineEditor');
+    expect(page.closest('main')?.dataset.shell).toBe('full');
+  });
+
   it('opens the centralized Stitch page rather than treating stitch as an app id', async () => {
     const page = await renderAt('/apps/stitch');
     expect(page.dataset.page).toBe('AppsStitch');

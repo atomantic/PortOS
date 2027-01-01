@@ -14,6 +14,14 @@ const draftId = id => 'wr-draft-' + digest(id);
 const body = '';
 const blocked = () => new ServerError('Another Film or deleted work occupies this timeline’s Film identity. Resolve that work before adopting the cut.', { status: 409, code: 'FILM_ADOPTION_CONFLICT' });
 
+async function assertNotCreativeDirectorOwned(project) {
+  if (project.source?.adoptedTimeline) return;
+  const { listProjects } = await import('../creativeDirector/local.js');
+  if ((await listProjects()).some(owner => !owner.deleted && owner.timelineProjectId === project.id)) {
+    throw new ServerError('Creative Director owns this timeline. Keep using its assembly workflow for now.', { status: 409, code: 'FILM_ADOPTION_CONFLICT' });
+  }
+}
+
 async function existingOwner(project) {
   const work = await writersRoomStore().readWork(ownerId(project.id), { includeDeleted: true });
   if (work && (work.deleted || work.timelineImport?.projectId !== project.id || work.kind !== 'screenplay'
@@ -29,6 +37,7 @@ function assertAdoptable(project) {
 export async function previewTimelineAdoption(id) {
   const project = await getProject(id);
   assertAdoptable(project);
+  await assertNotCreativeDirectorOwned(project);
   const [existing, history] = await Promise.all([existingOwner(project), readHistorySnapshot()]);
   if (project.source && (!existing || project.source.workId !== existing.id)) throw blocked();
   return { revision: adoptionRevision(project), filmId: ownerId(id), name: project.name, adopted: !!project.source,
@@ -39,6 +48,7 @@ export async function previewTimelineAdoption(id) {
 export async function adoptTimelineAsFilm(id, revision) {
   const source = await adoptProjectOwner(id, revision, async project => {
     assertAdoptable(project);
+    await assertNotCreativeDirectorOwned(project);
     let work = await existingOwner(project);
     if (project.source) {
       if (!work || project.source.workId !== work.id) throw blocked();

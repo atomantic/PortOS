@@ -334,6 +334,9 @@ export function adoptProjectOwner(id, revision, prepareOwner) {
       throw new ServerError('The timeline changed or is rendering. Review the migration again.', { status: 409, code: 'CONFLICT' });
     }
     const source = timelineSourceSchema.parse(await prepareOwner(project));
+    if (activeTimelineJob(id) || deleting.has(id)) {
+      throw new ServerError('The timeline started rendering or is being removed. Review the migration again.', { status: 409, code: 'CONFLICT' });
+    }
     projects[index] = { ...raw, source, updatedAt: new Date().toISOString() };
     await saveProjects(projects);
     modelLifecycleEvents.emit('video-timeline:changed', { id, updatedAt: projects[index].updatedAt });

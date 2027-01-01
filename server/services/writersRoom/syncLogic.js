@@ -186,7 +186,7 @@ function preserveLocalLiveCounters(remote, local) {
 export function draftAssetEntries(work) {
   const drafts = Array.isArray(work?.drafts) ? work.drafts : [];
   const workId = work?.id;
-  if (!isStr(workId) || !WORK_ID_RE.test(workId)) return [];
+  if (!isStr(workId) || !WORK_ID_RE.test(workId) || isTimelineImportWorkId(workId)) return [];
   const out = [];
   for (const d of drafts) {
     const draftId = d?.id;

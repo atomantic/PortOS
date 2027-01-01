@@ -37,7 +37,7 @@ const desktopTimelineLayout = () => (
 
 export default function VideoTimelineEditor() {
   const { projectId, workId } = useParams();
-  return <TimelineProjectEditor key={projectId} projectId={projectId} workId={workId} />;
+  return <TimelineProjectEditor key={`${workId || ""}:${projectId}`} projectId={projectId} workId={workId} />;
 }
 
 function TimelineProjectEditor({ projectId, workId }) {
@@ -55,14 +55,15 @@ function TimelineProjectEditor({ projectId, workId }) {
   } = useTimelineProjectData(projectId);
   useRecordTitle(project && project.id === projectId ? project.name : undefined);
   const filmWorkId = project?.source?.kind === 'film' ? project.source.workId : null;
-  const [filmTitle, setFilmTitle] = useState('');
+  const [filmOwner, setFilmOwner] = useState(null);
+  const filmTitle = filmOwner?.id === filmWorkId ? filmOwner.title : '';
   useEffect(() => {
     if (!filmWorkId) return undefined;
     const controller = new AbortController();
     getWritersRoomWork(filmWorkId, { signal: controller.signal, silent: true })
-      .then(work => setFilmTitle(work?.title || ''), () => {});
+      .then(work => { if (!controller.signal.aborted) setFilmOwner({ id: filmWorkId, title: work?.title || '', adopted: work?.timelineImport?.projectId === projectId }); }, () => { if (!controller.signal.aborted) setFilmOwner({ id: filmWorkId, adopted: false }); });
     return () => controller.abort();
-  }, [filmWorkId]);
+  }, [filmWorkId, projectId]);
   const { saveError, hasConflict, unsaved, savePending, routeGuard, retrySave, keepMyVersion, loadSavedVersion, discardAndExit, flushForRender } = save;
   const nameChanged = nameDraft !== project?.name;
   const { segments, overlays, audio } = lanes;
@@ -177,7 +178,11 @@ function TimelineProjectEditor({ projectId, workId }) {
   if (ready && workId && (!project.source?.adoptedTimeline || project.source.workId !== workId)) {
     return <LoadFailedState title="This cut does not belong to this Film." />;
   }
-  if (ready && !workId && project.source?.adoptedTimeline && !unsaved && !savePending) {
+  if (ready && workId && filmOwner?.id !== workId) return <p role="status">Checking Film owner…</p>;
+  if (ready && workId && !filmOwner.adopted) {
+    return <div className="space-y-2"><LoadFailedState title="The Film owner is unavailable." /><Link to={`/media/timeline/${encodeURIComponent(projectId)}`} className="port-btn port-btn-secondary">Open original timeline</Link></div>;
+  }
+  if (ready && !workId && project.source?.adoptedTimeline && filmOwner?.id === filmWorkId && filmOwner.adopted && !unsaved && !savePending) {
     return <Navigate replace to={`/film/${encodeURIComponent(project.source.workId)}/cut/${encodeURIComponent(projectId)}`} />;
   }
 
