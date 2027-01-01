@@ -8,11 +8,13 @@ import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import toast from '../components/ui/Toast';
+import { useSocketResource } from '../hooks/useSocketResource.js';
 import useListResource from '../hooks/useListResource';
 import {
   listTimelineProjects,
   getVideoHistoryByIds,
   createTimelineProject,
+  earlierTimelineExports,
   timelineStorage,
   deleteTimelineProject,
 } from '../services/apiImageVideo.js';
@@ -21,6 +23,33 @@ import { formatBytes, formatDateTime, formatDurationSec, plural, timeAgo } from 
 import { firstProjectClipId, projectSummary } from '../lib/videoTimelineModel';
 
 const loadTimelineProjects = () => listTimelineProjects({ view: 'summary', silent: true });
+
+const EXPORT_EVENTS = ['media:history:changed', 'writers-room:film-cuts', 'media-publish:changed'];
+
+function EarlierExports() {
+  const [offset, setOffset] = useState(0);
+  const { data, loading, error, refetch } = useSocketResource(
+    ({ signal }) => earlierTimelineExports(offset, { signal, silent: true }),
+    { events: EXPORT_EVENTS, resourceKey: offset, coalesceMs: 150 },
+  );
+  if (error) return <ListLoadError what="earlier exports" error={error} onRetry={refetch} retrying={loading} />;
+  if (!data) return <p role="status">Checking earlier exports…</p>;
+  return (
+    <section className="rounded-lg border border-port-border p-3 text-sm space-y-2">
+      <h3 className="font-semibold">{plural(data.total, 'earlier export')} · {formatBytes(data.bytes)}</h3>
+      <p className="text-port-text-muted">Includes MP4s kept after timeline deletion. Open a file in Media History to review its uses before removing it.</p>
+      <ul className="divide-y divide-port-border max-h-72 overflow-y-auto">
+        {data.items.map(item => <li key={item.id} className="py-2 break-words">
+          <Link className="text-port-accent" to={`/media/history?preview=video%3A${encodeURIComponent(item.id)}`}>{item.name}</Link>
+          <p className="text-xs text-port-text-muted">{[item.missingTimeline ? 'No timeline' : 'Earlier render', formatDateTime(item.at),
+            item.bytes == null ? 'Unavailable locally' : formatBytes(item.bytes), ...item.reasons].join(' · ')}</p>
+        </li>)}
+      </ul>
+      {offset > 0 && <button type="button" className="port-studio-btn" onClick={() => setOffset(Math.max(0, offset - data.limit))}>Previous</button>}
+      {offset + data.limit < data.total && <button type="button" className="port-studio-btn" onClick={() => setOffset(offset + data.limit)}>Next</button>}
+    </section>
+  );
+}
 
 function DeleteTimeline({ project, onDelete, onCancel }) {
   const [inventory, setInventory] = useState(null);
@@ -65,6 +94,7 @@ export default function VideoTimeline() {
   const {
     items: allProjects, state: projectsState, error: projectsError, retry: retryProjects, setItems: setProjects,
   } = projectsResource;
+  const [storageOpen, setStorageOpen] = useState(false);
   const showFilm = searchParams.get('film') === '1';
   const projects = useMemo(() => allProjects.filter(item => showFilm || !item.filmWorkId || item.independent), [allProjects, showFilm]);
   const firstClipIds = useMemo(() => [...new Set(projects.map(firstProjectClipId).filter(Boolean))], [projects]);
@@ -142,6 +172,7 @@ export default function VideoTimeline() {
               return next;
             })}>{showFilm ? 'Hide Film cuts' : 'Show Film cuts'}</button>
         )}
+        <button type="button" className="port-btn port-btn-secondary" aria-expanded={storageOpen} onClick={() => setStorageOpen(open => !open)}>Earlier exports</button>
         <Link className="port-btn port-btn-tint" to="/media/publish">Publish renders</Link>
         <button
           type="button"
@@ -153,6 +184,7 @@ export default function VideoTimeline() {
         </button>
       </div>
 
+      {storageOpen && <EarlierExports />}
       {loading && <PageSkeleton header="none" label="Loading timeline projects" layout="grid" cards={3} gridColsClass="sm:grid-cols-2 lg:grid-cols-3" />}
 
       {projectsState === 'error' && (

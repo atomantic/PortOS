@@ -11,7 +11,7 @@ vi.mock('../../lib/paths.js', async original => makePathsProxy(await original(),
 vi.mock('../../lib/fileUtils.js', async original => makePathsProxy(await original(), isolated));
 vi.mock('../instanceIdentity.js', () => mockTestIdentity());
 vi.mock('../../lib/databaseMaintenanceJournal.js', async original => ({ ...await original(), assertDatabaseAdmission: () => {} }));
-vi.mock('../mediaUsage.js', () => ({ assertMediaKeysDeletable: vi.fn(async () => {}), readUsage: async () => ({ unreadFilmTitles: [], unreadableTitles: [] }) }));
+vi.mock('../mediaUsage.js', () => ({ assertMediaKeysDeletable: vi.fn(async () => {}), readUsage: async () => ({ index: {}, unreadFilmTitles: [], unreadableTitles: [] }) }));
 vi.mock('../mediaCollections.js', () => ({ listCollections: async () => [], findOrCreateFilmCollection: async () => ({ id: 'film-example' }), bulkUpdateCollectionItems: vi.fn(async () => ({})) }));
 vi.mock('../../lib/pgFileFacade.js', async original => ({ ...await original(), isFileBackend: () => false }));
 vi.mock('../mediaAssetIndex/index.js', () => ({ unindexVideo: async () => {}, indexVideo: async () => {} }));
@@ -27,7 +27,7 @@ const { findFfmpeg, findFfprobe } = await import('../../lib/ffmpeg.js');
 const { PATHS } = await import('../../lib/paths.js');
 const { renderFilm } = await import('./filmOutput.js');
 const { getRenderJobStatus, listProjects, deleteProject, keepProjectRender, updateProject } = await import('../videoTimeline/local.js');
-const { renderInventory } = await import('../videoTimeline/renderStorage.js');
+const { renderInventory, earlierExports } = await import('../videoTimeline/renderStorage.js');
 const { loadHistory } = await import('../videoGen/history.js');
 
 const setDraft = duration => {
@@ -76,5 +76,6 @@ it('reuses one output and protects a master pinned during encoding', async ({ sk
   expect(copy.source).toMatchObject({ independent: true, managed: false });
   await deleteProject(id, (await renderInventory(copy)).preview);
   expect(existsSync(latest)).toBe(true);
+  expect(await earlierExports(await listProjects())).toMatchObject([{ id: third.jobId, missingTimeline: true }]);
   expect(existsSync(source)).toBe(true);
 }, 100000);

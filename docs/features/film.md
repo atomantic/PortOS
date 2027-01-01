@@ -147,7 +147,8 @@ Editing a managed timeline makes it an independent copy. Film keeps earlier
 manual edits separate. Before deleting a timeline, expand the file summary
 to see the names, sizes and reasons for keeping exports. **Keep all exports**
 removes just the edit. Otherwise eligible files move to Trash, where they
-continue using space until Trash is emptied. Original takes stay in place.
+continue using space until Trash is emptied. Original takes stay in place. Open **Earlier exports** in
+Timeline to review older files and MP4s whose timelines have been removed.
 
 ### Shot effects
 

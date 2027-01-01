@@ -92,6 +92,13 @@ router.patch('/projects/:id', asyncHandler(async (req, res) => {
   res.json(await updateProject(req.params.id, patch, expectedUpdatedAt));
 }));
 
+router.get('/earlier-exports', asyncHandler(async (req, res) => {
+  const page = validateRequest(paginationQuerySchema, req.query);
+  const { earlierExports } = await import('../services/videoTimeline/renderStorage.js');
+  const rows = await earlierExports(await listProjects());
+  res.json({ ...paginateArray(rows, page, { defaultLimit: 25, maxLimit: 100 }), bytes: rows.reduce((sum, row) => sum + (row.bytes ?? 0), 0) });
+}));
+
 router.get('/projects/:id/storage', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const project = await getProject(req.params.id);

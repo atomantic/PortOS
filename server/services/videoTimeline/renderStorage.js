@@ -24,6 +24,30 @@ const shared = (history, entry) => history.some(other => other !== entry && (oth
   || sameFile(other.filename, entry.filename) || sameFile(other.thumbnail, entry.thumbnail)
   || other.upscaledFrom === entry.id || other.stitchedFrom?.includes?.(entry.id)));
 
+// Keep older exports discoverable even after the user deliberately removed just the timeline.
+export async function earlierExports(projects) {
+  const history = await readHistorySnapshot();
+  const latest = latestTimelineRenders(history);
+  const owners = new Map(projects.map(project => [project.id, project]));
+  const reviews = new Set((await listExportReviews()).map(review => review.historyId));
+  const { index } = await readUsage();
+  const rows = [];
+  for (const entry of history) {
+    if (!entry.timelineProjectId || !entry.filename || !entry.id) continue;
+    const project = owners.get(entry.timelineProjectId);
+    if (project && latest.get(project.id)?.id === entry.id) continue;
+    const path = safeUnder(PATHS.videos, entry.filename);
+    const info = path && await lstat(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    const references = index[`video:${entry.id}`] ?? [];
+    const reasons = new Set(references.map(ref => ref.label));
+    if (reviews.has(entry.id)) reasons.add('Export review');
+    if (project?.keptRenders?.includes(entry.id)) reasons.add('Kept master');
+    rows.push({ id: entry.id, name: project?.name || entry.prompt || entry.filename, at: entry.createdAt,
+      missingTimeline: !project, bytes: info?.isFile() ? info.size : null, reasons: [...reasons] });
+  }
+  return rows;
+}
+
 export async function renderInventory(project, replacementId = null) {
   const history = await readHistorySnapshot();
   const exports = history.filter(row => row.timelineProjectId === project.id && row.id !== replacementId);
@@ -67,15 +91,18 @@ export async function retireRenders(project, { preview, replacementId }) {
   const { rows, preview: current } = await renderInventory(project, replacementId);
   if (!replacementId && (!preview || current !== preview)) throw conflict();
   const { deleteHistoryItem } = await import('../videoGen/historyOps.js');
+  const { withReleaseWrite } = await import('../mediaPublish/releaseWrite.js');
   for (const row of rows) {
     if (row.reason) continue;
-    await assertMediaKeysDeletable(keys(row));
-    const result = await deleteHistoryItem(row.id, { onlyIf: (entry, history) => {
-      if (entry.timelineProjectId !== project.id || entry.filename !== row.filename || entry.pendingDelete) return false;
-      if (shared(history, entry) || sha256Text(JSON.stringify(entry)) !== row.identity) return false;
-      return !replacementId || latestTimelineRenders(history).get(project.id)?.id === replacementId;
-    } });
-    if (!result.ok) throw conflict();
+    await withReleaseWrite(`mp-${row.id}`, async () => {
+      await assertMediaKeysDeletable(keys(row));
+      const result = await deleteHistoryItem(row.id, { onlyIf: (entry, history) => {
+        if (entry.timelineProjectId !== project.id || entry.filename !== row.filename || entry.pendingDelete) return false;
+        if (shared(history, entry) || sha256Text(JSON.stringify(entry)) !== row.identity) return false;
+        return !replacementId || latestTimelineRenders(history).get(project.id)?.id === replacementId;
+      } });
+      if (!result.ok) throw conflict();
+    });
     await bulkUpdateCollectionItems(collectionId(project), { remove: [`video:${row.id}`] }).catch(error => {
       if (error.status !== 404) throw error;
     });

@@ -4,6 +4,7 @@
  * Publishing choices, draft copy and posted URLs never federate. Files stay in their original media libraries.
  * No row is created for a preview. An edit to the timeline never changes which master a draft names.
  */
+import { withReleaseWrite } from './releaseWrite.js';
 import { query, withTransaction } from '../../lib/db.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -58,7 +59,9 @@ export async function readRelease(id) {
   return present(render, rows[0]?.data);
 }
 
-export async function editRelease(id, change) {
+export const editRelease = (id, change) => withReleaseWrite(id, () => saveRelease(id, change));
+
+async function saveRelease(id, change) {
   const render = await renderFor(id);
   const result = await withTransaction(async client => {
     // Also serialize the first two saves when there is no row to lock yet.
