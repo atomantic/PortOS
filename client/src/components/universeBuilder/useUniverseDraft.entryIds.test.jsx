@@ -397,6 +397,133 @@ describe('useUniverseDraft', () => {
       expect(result.current.world.draft.categories.heroes.variations.map((v) => v.id)).toEqual(['persisted-2']);
       expect(result.current.variations.editIdx).toBeNull();
     });
+
+    it('closes active edit cleanly and never overwrites a deleted-and-recreated same-label board with incompatible kind and prompt', async () => {
+      apiMocks.getUniverse.mockResolvedValue({
+        ...universe,
+        compositeSheets: [
+          {
+            id: 'sheet-original',
+            kind: 'reference_sheet',
+            label: 'Cast',
+            prompt: 'Old character reference',
+            locked: true,
+          },
+        ],
+      });
+
+      const { result } = renderHook(() => {
+        const world = useUniverseDraft({ selectedId: 'u1', goToWorld: vi.fn() });
+        const sheets = useLockedEntryList({
+          entries: world.draft.compositeSheets,
+          onChange: world.updateCompositeSheets,
+          promptLimit: 4000,
+        });
+        return { world, sheets };
+      });
+
+      await waitFor(() => expect(result.current.world.draft.compositeSheets[0]?.id).toBe('sheet-original'));
+
+      act(() => {
+        result.current.sheets.startEdit(0);
+        result.current.sheets.setEditPrompt('Edited old character reference');
+        result.current.world.updateDraft({ premise: 'Updated world premise' });
+      });
+
+      expect(result.current.sheets.editIdx).toBe(0);
+
+      // Another tab deleted `sheet-original` and created a new poster with the same label.
+      const replacementBoard = {
+        id: 'sheet-replacement',
+        kind: 'world_pitch_poster',
+        label: 'Cast',
+        prompt: 'New pitch poster',
+        locked: true,
+      };
+      apiMocks.updateUniverse.mockImplementationOnce(async (id, payload) => ({
+        ...universe,
+        id,
+        ...payload,
+        compositeSheets: [replacementBoard],
+        updatedAt: tickServerClock(),
+      }));
+
+      await act(async () => { await result.current.world.handleSave(); });
+
+      expect(result.current.world.draft.compositeSheets).toEqual([replacementBoard]);
+      expect(result.current.sheets.editIdx).toBeNull();
+
+      // Calling saveEdit after the replacement must be a no-op and never overwrite the new poster.
+      act(() => { result.current.sheets.saveEdit(); });
+      expect(result.current.world.draft.compositeSheets).toEqual([replacementBoard]);
+    });
+
+    it('closes active edit cleanly and never overwrites a deleted-and-recreated same-label variation with a different prompt', async () => {
+      apiMocks.getUniverse.mockResolvedValue({
+        ...universe,
+        categories: {
+          heroes: {
+            kind: 'characters',
+            variations: [
+              {
+                id: 'var-original',
+                label: 'Hero',
+                prompt: 'Old hero prompt',
+                locked: true,
+              },
+            ],
+          },
+        },
+      });
+
+      const { result } = renderHook(() => {
+        const world = useUniverseDraft({ selectedId: 'u1', goToWorld: vi.fn() });
+        const variations = useLockedEntryList({
+          entries: world.draft.categories?.heroes?.variations || [],
+          onChange: (next) => world.updateCategory('heroes', next),
+          promptLimit: 4000,
+        });
+        return { world, variations };
+      });
+
+      await waitFor(() => expect(result.current.world.draft.categories?.heroes?.variations?.[0]?.id).toBe('var-original'));
+
+      act(() => {
+        result.current.variations.startEdit(0);
+        result.current.variations.setEditPrompt('Edited old hero prompt');
+        result.current.world.updateDraft({ premise: 'Updated world premise' });
+      });
+
+      expect(result.current.variations.editIdx).toBe(0);
+
+      // Another tab deleted `var-original` and created a new variation with the same label.
+      const replacementVariation = {
+        id: 'var-replacement',
+        label: 'Hero',
+        prompt: 'New hero prompt',
+        locked: true,
+      };
+      apiMocks.updateUniverse.mockImplementationOnce(async (id, payload) => ({
+        ...universe,
+        id,
+        ...payload,
+        categories: {
+          heroes: {
+            kind: 'characters',
+            variations: [replacementVariation],
+          },
+        },
+        updatedAt: tickServerClock(),
+      }));
+
+      await act(async () => { await result.current.world.handleSave(); });
+
+      expect(result.current.world.draft.categories.heroes.variations).toEqual([replacementVariation]);
+      expect(result.current.variations.editIdx).toBeNull();
+
+      act(() => { result.current.variations.saveEdit(); });
+      expect(result.current.world.draft.categories.heroes.variations).toEqual([replacementVariation]);
+    });
   });
 
   it('merges only pending canon additions onto a fresh server snapshot', async () => {

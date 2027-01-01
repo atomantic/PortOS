@@ -227,13 +227,63 @@ describe('preserveRefreshedEntryLineage', () => {
   });
 
   it('does not attach lineage for ambiguous duplicate-label matches', () => {
-    const twoLocal = [{ id: 't1', label: 'Dup' }, { id: 't2', label: 'Dup' }];
-    const oneServer = [{ id: 'p2', label: 'Dup' }];
+    const twoLocal = [{ id: 't1', label: 'Dup', prompt: 'p' }, { id: 't2', label: 'Dup', prompt: 'p' }];
+    const oneServer = [{ id: 'p2', label: 'Dup', prompt: 'p' }];
     expect(preserveRefreshedEntryLineage(twoLocal, oneServer)).toBe(oneServer);
 
-    const oneLocal = [{ id: 't1', label: 'Dup' }];
-    const twoServer = [{ id: 'p1', label: 'Dup' }, { id: 'p2', label: 'Dup' }];
+    const oneLocal = [{ id: 't1', label: 'Dup', prompt: 'p' }];
+    const twoServer = [{ id: 'p1', label: 'Dup', prompt: 'p' }, { id: 'p2', label: 'Dup', prompt: 'p' }];
     expect(preserveRefreshedEntryLineage(oneLocal, twoServer)).toBe(twoServer);
+  });
+
+  it('rejects lineage when a same-label replacement differs in kind, prompt, or locked state', () => {
+    const originalBoard = [{
+      id: 'sheet-original',
+      kind: 'reference_sheet',
+      label: 'Cast',
+      prompt: 'Old character reference',
+      locked: true,
+    }];
+    const replacedKindAndPrompt = [{
+      id: 'sheet-replacement',
+      kind: 'world_pitch_poster',
+      label: 'Cast',
+      prompt: 'New pitch poster',
+      locked: true,
+    }];
+    expect(preserveRefreshedEntryLineage(originalBoard, replacedKindAndPrompt)).toBe(replacedKindAndPrompt);
+
+    const replacedPromptOnly = [{
+      id: 'sheet-replacement',
+      kind: 'reference_sheet',
+      label: 'Cast',
+      prompt: 'Different prompt',
+      locked: true,
+    }];
+    expect(preserveRefreshedEntryLineage(originalBoard, replacedPromptOnly)).toBe(replacedPromptOnly);
+
+    const replacedKindOnly = [{
+      id: 'sheet-replacement',
+      kind: 'world_pitch_poster',
+      label: 'Cast',
+      prompt: 'Old character reference',
+      locked: true,
+    }];
+    expect(preserveRefreshedEntryLineage(originalBoard, replacedKindOnly)).toBe(replacedKindOnly);
+
+    const replacedLockedOnly = [{
+      id: 'sheet-replacement',
+      kind: 'reference_sheet',
+      label: 'Cast',
+      prompt: 'Old character reference',
+      locked: false,
+    }];
+    expect(preserveRefreshedEntryLineage(originalBoard, replacedLockedOnly)).toBe(replacedLockedOnly);
+
+    // Missing prompt cannot be verified as the same record.
+    const noPromptLocal = [{ id: 't1', label: 'Cast' }];
+    const noPromptServer = [{ id: 'p1', label: 'Cast' }];
+    expect(preserveRefreshedEntryLineage(noPromptLocal, noPromptServer)).toBe(noPromptServer);
   });
 });
 
@@ -243,7 +293,7 @@ describe('preserveRefreshedCategoryLineage', () => {
     const local = {
       heroes: { kind: 'characters', variations: [localVar] },
     };
-    const untouchedBucket = { kind: 'places', variations: [{ id: 'p1', label: 'City' }] };
+    const untouchedBucket = { kind: 'places', variations: [{ id: 'p1', label: 'City', prompt: 'c' }] };
     const server = {
       heroes: {
         kind: 'characters',
@@ -255,6 +305,17 @@ describe('preserveRefreshedCategoryLineage', () => {
     expect(next.heroes.variations[0]).toEqual(server.heroes.variations[0]);
     expect(getAdoptedEntrySource(next.heroes.variations[0])).toBe(localVar);
     expect(next.places).toBe(untouchedBucket);
+  });
+
+  it('rejects lineage when a same-label variation replacement has a different prompt', () => {
+    const local = {
+      heroes: { kind: 'characters', variations: [{ id: 'var-original', label: 'Hero', prompt: 'Old prompt', locked: true }] },
+    };
+    const server = {
+      heroes: { kind: 'characters', variations: [{ id: 'var-replacement', label: 'Hero', prompt: 'New prompt', locked: true }] },
+    };
+    expect(preserveRefreshedCategoryLineage(local, server)).toBe(server);
+    expect(getAdoptedEntrySource(server.heroes.variations[0])).toBeNull();
   });
 });
 // @vitest-environment node
