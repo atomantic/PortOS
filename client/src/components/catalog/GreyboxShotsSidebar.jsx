@@ -106,7 +106,7 @@ export default function GreyboxShotsSidebar({
               removing={exitingShots.some((item) => item.shot.id === s.id)}
               onExited={() => setExitingShots((previous) => previous.filter((item) => item.shot.id !== s.id))}>
               <button type="button" ref={s.id === shot?.id ? selectedShot : null} aria-pressed={s.id === shot?.id} onClick={() => selectShot(s.id)} title={s.label}
-                className={`w-full min-w-0 min-h-[44px] flex items-center gap-2 rounded-lg border px-2 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-port-accent ${s.id === shot?.id ? 'border-port-accent text-port-text bg-port-accent/10' : 'border-port-border text-port-text hover:border-port-accent/60'}`}>
+                className={`w-full min-w-0 min-h-[44px] flex items-center gap-2 rounded-lg border px-2 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-port-accent ${s.id === shot?.id ? 'border-port-accent text-port-text bg-port-accent/10' : 'border-port-border text-port-text hover:border-port-accent/60'}`}>
                 {capture
                   ? <MediaImage thumbnail src={`/data/images/${encodeURIComponent(capture.mediaKey)}`} alt="" loading="lazy" decoding="async" className="h-8 w-12 shrink-0 object-cover rounded" />
                   : <span className="h-8 w-12 shrink-0 rounded bg-port-bg border border-port-border flex items-center justify-center text-port-text-muted"><Camera size={14} aria-hidden="true" /></span>}
@@ -157,14 +157,14 @@ export default function GreyboxShotsSidebar({
               <ul ref={plateList} className="grid max-h-80 min-w-0 max-w-full grid-cols-[repeat(auto-fill,minmax(min(6rem,100%),1fr))] gap-2 overflow-y-auto overflow-x-hidden p-0.5" aria-label="Photo plate choices">
                 <li className="min-w-0">
                   <button type="button" ref={!shot.plate ? selectedPlate : null} aria-pressed={!shot.plate} onClick={() => setPlate(null)}
-                    className={`flex h-full min-h-[44px] w-full items-center justify-center rounded border p-2 text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-port-accent ${!shot.plate ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-port-text-muted'}`}>None</button>
+                    className={`flex h-full min-h-[44px] w-full items-center justify-center rounded border p-2 text-xs focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-port-accent ${!shot.plate ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-port-text-muted'}`}>None</button>
                 </li>
                 {plateChoices.map((m) => {
                   const chosen = shot.plate === m.mediaKey;
                   const label = m.caption || m.mediaKey;
                   return <li key={m.mediaKey} className="min-w-0">
                     <button type="button" ref={chosen ? selectedPlate : null} aria-pressed={chosen} aria-label={label} title={label} onClick={() => setPlate(m.mediaKey)}
-                      className={`block min-w-0 w-full rounded border p-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-port-accent ${chosen ? 'border-port-accent bg-port-accent/10' : 'border-port-border'}`}>
+                      className={`block min-w-0 w-full rounded border p-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-port-accent ${chosen ? 'border-port-accent bg-port-accent/10' : 'border-port-border'}`}>
                       <MediaImage thumbnail src={`/data/images/${encodeURIComponent(m.mediaKey)}`} alt="" loading="lazy" decoding="async" className="aspect-video w-full rounded object-cover" />
                       <span className="mt-1 block truncate px-0.5 text-[11px] text-port-text">{label}</span>
                       {chosen && <span className="block px-0.5 text-[10px] font-medium text-port-accent">Selected</span>}

@@ -190,6 +190,7 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
       await page.waitForFunction(() => window.savedScene?.shots.find(shot => shot.id === 'shot-23')?.plate === 'reference-0.png');
       expect(await first.getAttribute('aria-pressed')).toBe('true');
       expect(await first.evaluate(button => button === document.activeElement)).toBe(true);
+      expect(await first.evaluate(button => getComputedStyle(button).outlineOffset)).toBe('-2px');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     } finally { await page.close(); }
   }, 30000);
