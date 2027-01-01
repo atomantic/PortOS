@@ -6,7 +6,8 @@ import { musicVideoAllowsMedia } from '../../lib/musicVideo/musicVideoMediaPolic
 import { ServerError } from '../../lib/errorHandler.js';
 import { characterSheetReferenceCandidates } from '../../lib/characterSheetReferences.js';
 import { listPickableImages, pickGuideMedia } from '../../lib/catalog/catalogMediaLibrary.js';
-import { resolveGalleryImage, resolveImageRef } from '../../lib/pathSafety.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { resolveGalleryImageAsync, resolveImageRefAsync } from '../../lib/pathSafety.js';
 import { musicVideoCatalogPickPlans, musicVideoCatalogReferenceId } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { shotNumbers } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { musicVideoShotReferenceChecks } from './shots/shotReferenceCheck.js';
@@ -14,7 +15,9 @@ import { songTakeRef } from '../../lib/musicVideo/musicVideoSongSource.js';
 
 export const isCatalogCheckin = project => project?.castAndSets?.source === 'catalog';
 const TYPES = new Set(['character', 'place', 'object']);
-const existsOnDisk = filename => !!(resolveGalleryImage(filename) || resolveImageRef(filename));
+const EXISTENCE_CONCURRENCY = 16;
+const EXISTS_READS_KEY = Symbol('catalogCheckinExistsReads');
+const existsOnDisk = async (filename) => Boolean(await resolveGalleryImageAsync(filename) || await resolveImageRefAsync(filename));
 
 // Kept apart from `problems`, which refuse every render and empty the catalog
 // choices: one shot's pick must not stop the others. Outside `basis` too, so
@@ -101,6 +104,32 @@ export async function resolveCatalogCheckin(project, {
   const db = catalog || (subjects.some(subject => subject.ingredientId) ? await import('../catalog/catalogDB.js') : null);
   // Keyed by the catalog that answered, so a test double never serves another catalog's rows.
   const records = reads ? (reads.get(db) || reads.set(db, new Map()).get(db)) : new Map();
+  // Per-request existence lookup memoization, keyed by `exists` so injected callbacks never cross-pollinate.
+  let existenceCache;
+  if (reads) {
+    let byExists = reads.get(EXISTS_READS_KEY);
+    if (!byExists) {
+      byExists = new Map();
+      reads.set(EXISTS_READS_KEY, byExists);
+    }
+    existenceCache = byExists.get(exists);
+    if (!existenceCache) {
+      existenceCache = new Map();
+      byExists.set(exists, existenceCache);
+    }
+  } else {
+    existenceCache = new Map();
+  }
+  const checkExists = (filename) => {
+    if (typeof filename !== 'string' || !filename) return Promise.resolve(false);
+    let pending = existenceCache.get(filename);
+    if (!pending) {
+      // Store the in-flight promise immediately so concurrent projects sharing `reads` check each file once.
+      pending = Promise.resolve().then(() => exists(filename)).then(Boolean);
+      existenceCache.set(filename, pending);
+    }
+    return pending;
+  };
   const mediaKey = allowsImages ? 'media' : 'none';
   // Every linked record is requested up front so the reads overlap (#16210): one round trip
   // per subject in turn made a 24-subject check-in wait on 24 database replies in a row.
@@ -119,24 +148,47 @@ export async function resolveCatalogCheckin(project, {
       records.set(key, pending.catch(() => null));
     }
   }
+  const entries = [];
   for (const subject of subjects) {
     const item = { subjectId: subject.id, ingredientId: subject.ingredientId || null, formId: subject.castForm?.id || null, formLabel: null,
       kind: subject.kind, name: subject.name || '', description: '', images: [], pickableImages: [], retiredImages: [] };
     items.push(item);
-    const problem = (code, message) => problems.push({ subjectId: subject.id, code, message });
-    if (!subject.ingredientId) { problem('CATALOG_LINK_REQUIRED', `Link ${item.name || 'this subject'} to a catalog record.`); continue; }
+    const entry = { subject, item, problem: null, payload: null, media: null, rows: null, candidates: null };
+    entries.push(entry);
+    const setProblem = (code, message) => { entry.problem = { subjectId: subject.id, code, message }; };
+    if (!subject.ingredientId) { setProblem('CATALOG_LINK_REQUIRED', `Link ${item.name || 'this subject'} to a catalog record.`); continue; }
     const loaded = await records.get(`${mediaKey}:${subject.ingredientId}`);
-    if (!loaded) { problem('CATALOG_UNAVAILABLE', `The catalog for ${item.name} could not be read. Try again when it is available.`); continue; }
+    if (!loaded) { setProblem('CATALOG_UNAVAILABLE', `The catalog for ${item.name} could not be read. Try again when it is available.`); continue; }
     const [record, media] = loaded;
-    if (!record || record.deleted || record.type !== subject.kind) { problem('CATALOG_RECORD_MISSING', `Restore or relink the catalog record for ${item.name}.`); continue; }
+    if (!record || record.deleted || record.type !== subject.kind) { setProblem('CATALOG_RECORD_MISSING', `Restore or relink the catalog record for ${item.name}.`); continue; }
     item.ingredientId = record.id;
     item.name = record.name || item.name;
     const payload = record.payload || {};
     const form = item.formId ? (payload.forms || []).find(candidate => candidate.id === item.formId) : null;
-    if (item.formId && !form) { problem('CATALOG_FORM_MISSING', `Choose an existing catalog look for ${item.name}.`); continue; }
+    if (item.formId && !form) { setProblem('CATALOG_FORM_MISSING', `Choose an existing catalog look for ${item.name}.`); continue; }
     item.formLabel = form?.label || null;
     item.description = String(form ? form.description || '' : payload[subject.kind === 'character' ? 'physicalDescription' : 'description'] || payload.description || '');
-    const rows = (media || []).filter(row => !row.deleted && exists(row.mediaKey));
+    entry.payload = payload;
+    entry.media = media || [];
+  }
+  const mediaKeys = new Set();
+  for (const entry of entries) {
+    if (entry.problem || !entry.media) continue;
+    for (const row of entry.media) {
+      if (!row.deleted && typeof row.mediaKey === 'string' && row.mediaKey) mediaKeys.add(row.mediaKey);
+    }
+  }
+  const mediaExists = new Map();
+  if (mediaKeys.size) {
+    const uniqueMediaKeys = [...mediaKeys];
+    const resolvedFlags = await mapWithConcurrency(uniqueMediaKeys, EXISTENCE_CONCURRENCY, checkExists);
+    for (let i = 0; i < uniqueMediaKeys.length; i++) mediaExists.set(uniqueMediaKeys[i], resolvedFlags[i]);
+  }
+  const extraCandidates = new Set();
+  for (const entry of entries) {
+    if (entry.problem) continue;
+    const { subject, item, payload, media } = entry;
+    const rows = media.filter(row => !row.deleted && mediaExists.get(row.mediaKey));
     shotMedia[subject.ingredientId] = rows;
     shotMedia[item.ingredientId] = rows;
     // Scope before guide precedence: an unrelated canonical guide must not hide
@@ -145,18 +197,44 @@ export async function resolveCatalogCheckin(project, {
     const candidates = !allowsImages ? [] : subject.kind === 'character'
       ? characterSheetReferenceCandidates(payload, scopedRows, item.formId ? { formId: item.formId } : {}).filter(candidate => !candidate.leftOut && (!item.formId || candidate.scope === 'form')).map(candidate => candidate.filename)
       : pickGuideMedia(rows).map(row => row.mediaKey);
-    item.images = allowsImages ? [...new Set(candidates.filter(exists))] : [];
+    entry.rows = rows;
+    entry.candidates = candidates;
+    if (allowsImages) {
+      for (const key of candidates) {
+        if (typeof key === 'string' && key && !mediaExists.has(key)) extraCandidates.add(key);
+      }
+      if (subject.kind !== 'character') {
+        for (const row of listPickableImages(media)) {
+          if (typeof row.mediaKey === 'string' && row.mediaKey && !mediaExists.has(row.mediaKey)) extraCandidates.add(row.mediaKey);
+        }
+      }
+    }
+  }
+  if (extraCandidates.size) {
+    const extraKeys = [...extraCandidates];
+    const extraFlags = await mapWithConcurrency(extraKeys, EXISTENCE_CONCURRENCY, checkExists);
+    for (let i = 0; i < extraKeys.length; i++) mediaExists.set(extraKeys[i], extraFlags[i]);
+  }
+  for (const entry of entries) {
+    if (entry.problem) {
+      problems.push(entry.problem);
+      continue;
+    }
+    const { subject, item, media, rows, candidates } = entry;
+    item.images = allowsImages ? [...new Set(candidates.filter(key => mediaExists.get(key)))] : [];
     // Environments and objects: every other usable image stays choosable for an explicit shot pick,
     // but Auto only conditions on `images` (the 4-image budget). Character picks keep form scoping.
     item.pickableImages = allowsImages && subject.kind !== 'character'
-      ? [...new Set(listPickableImages(media).map(row => row.mediaKey).filter(key => exists(key) && !item.images.includes(key)))] : [];
+      ? [...new Set(listPickableImages(media).map(row => row.mediaKey).filter(key => mediaExists.get(key) && !item.images.includes(key)))] : [];
     // A place's look-around angle plates (#16145) carry their angle label and shared-geometry lineage to the shot picker.
     const offered = new Set([...item.images, ...item.pickableImages]);
     const angles = subject.kind === 'place' ? rows.filter(row => row.library?.angle && offered.has(row.mediaKey)) : [];
     if (angles.length) item.angles = Object.fromEntries(angles.map(row => [row.mediaKey, { label: row.library.variant?.label || '', ...row.library.angle }]));
     // Still on the record (even a file missing on disk) but not offered: a stale pick names it and is not cleared.
-    item.retiredImages = allowsImages ? [...new Set((media || []).filter(row => !row.deleted).map(row => row.mediaKey).filter(key => typeof key === 'string' && !item.images.includes(key) && !item.pickableImages.includes(key)))] : [];
-    if (allowsImages && !item.images.length) problem('CATALOG_IMAGES_REQUIRED', `Add a usable image to ${item.name}${item.formId ? "'s selected catalog look" : ' in the catalog'}.`);
+    item.retiredImages = allowsImages ? [...new Set(media.filter(row => !row.deleted).map(row => row.mediaKey).filter(key => typeof key === 'string' && !item.images.includes(key) && !item.pickableImages.includes(key)))] : [];
+    if (allowsImages && !item.images.length) {
+      problems.push({ subjectId: subject.id, code: 'CATALOG_IMAGES_REQUIRED', message: `Add a usable image to ${item.name}${item.formId ? "'s selected catalog look" : ' in the catalog'}.` });
+    }
   }
   if (!items.length) problems.push({ subjectId: null, code: 'CATALOG_SUBJECTS_REQUIRED', message: 'Add cast, environments or objects from the catalog before approving.' });
   // `retiredImages`, `pickableImages` and `angles` stay out of the basis: they widen or label the choice list for

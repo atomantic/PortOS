@@ -288,4 +288,69 @@ describe('catalog reads per check-in (#16210)', () => {
     expect(await run({})).toBe(1);
     expect(await run(null)).toBeGreaterThan(1);
   });
+
+  it('checks each unique filename at most once per check-in and shares existence reads across projects in one request', async () => {
+    const place = { id: 'subject-place', ingredientId: 'place-1', kind: 'place', name: 'Harbor' };
+    const actor = { id: 'subject-actor', ingredientId: 'char-1', kind: 'character', name: 'Lead' };
+    const mediaById = {
+      'place-1': [
+        { kind: 'reference', mediaKey: 'shared.png', createdAt: '2026-01-01T00:00:00.000Z' },
+        { kind: 'reference', mediaKey: 'extra-1.png', createdAt: '2026-01-02T00:00:00.000Z' },
+        { kind: 'reference', mediaKey: 'extra-2.png', createdAt: '2026-01-03T00:00:00.000Z' },
+        { kind: 'reference', mediaKey: 'extra-3.png', createdAt: '2026-01-04T00:00:00.000Z' },
+        { kind: 'reference', mediaKey: 'extra-4.png', createdAt: '2026-01-05T00:00:00.000Z' },
+        { kind: 'reference', mediaKey: 'missing.png', createdAt: '2026-01-06T00:00:00.000Z' },
+      ],
+      'char-1': [
+        { kind: 'portrait', mediaKey: 'shared.png' },
+        { kind: 'reference', mediaKey: 'actor-2.png' },
+      ],
+    };
+    const db = {
+      getIngredient: vi.fn(async (id) => ({
+        id,
+        type: id === 'place-1' ? 'place' : 'character',
+        name: id,
+        payload: id === 'char-1' ? { primaryImageRef: 'canon-only.png' } : {},
+      })),
+      listMediaForIngredient: vi.fn(async (id) => mediaById[id]),
+    };
+    const projectA = fixture({ concept: { subjects: [place, actor] } });
+    const projectB = fixture({ concept: { subjects: [place, actor] } });
+
+    const seen = new Map();
+    const asyncExists = vi.fn(async (filename) => {
+      seen.set(filename, (seen.get(filename) || 0) + 1);
+      await Promise.resolve();
+      return filename !== 'missing.png';
+    });
+    const syncExists = vi.fn((filename) => filename !== 'missing.png');
+
+    // Single check-in checks each unique filename once across rows, candidates, and pickableImages.
+    const single = await resolveCatalogCheckin(projectA, { catalog: db, exists: asyncExists });
+    expect([...seen.values()].every((count) => count === 1)).toBe(true);
+    expect(seen.has('shared.png')).toBe(true);
+    expect(seen.has('canon-only.png')).toBe(true);
+
+    // Sync and async `exists` callbacks produce identical payloads and basis hashes.
+    const fromSync = await resolveCatalogCheckin(projectA, { catalog: db, exists: syncExists });
+    expect(single).toEqual(fromSync);
+
+    // Shared `createCatalogReads()` checks each unique filename once across concurrent projects.
+    asyncExists.mockClear();
+    seen.clear();
+    const reads = createCatalogReads();
+    const [resA, resB] = await Promise.all([
+      resolveCatalogCheckin(projectA, { catalog: db, exists: asyncExists, reads }),
+      resolveCatalogCheckin(projectB, { catalog: db, exists: asyncExists, reads }),
+    ]);
+    expect(resA).toEqual(single);
+    expect(resB).toEqual(single);
+    expect([...seen.values()].every((count) => count === 1)).toBe(true);
+
+    // A new request's `createCatalogReads()` re-checks disk rather than caching across requests.
+    const beforeSecondRequest = asyncExists.mock.calls.length;
+    await resolveCatalogCheckin(projectA, { catalog: db, exists: asyncExists, reads: createCatalogReads() });
+    expect(asyncExists.mock.calls.length).toBe(beforeSecondRequest * 2);
+  });
 });
