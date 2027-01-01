@@ -510,16 +510,32 @@ export async function getFilmClipProvenance(workId, shotId, filename) {
   const { plan } = checkedFilmScript(manifest, body, { draftVersionId: active.id, expectedContentHash: active.contentHash });
   const shot = plan.scenes.find(item => item.sceneId === shotId);
   if (!shot?.takes.some(take => take.video && take.filename === filename)) throw fail('That clip is not a saved take on this shot.', 404);
-  const stem = filename.replace(/\\.[^.]+$/, '');
+  const unavailable = { model: null, prompt: null, sentPrompt: null, retry: null, retryBlocked: 'No verified generated render provenance is recorded for this take.' };
+  const stem = filename.replace(/\.[^.]+$/, '');
   let row = await getHistoryItem(stem);
-  if (row?.filename !== filename) row = (await readHistorySnapshot()).find(item => item.filename === filename);
-  if (!row || row.source === 'upload' || !row.modelId) return { model: null, prompt: null, sentPrompt: null, retry: null, retryBlocked: 'No generated render provenance is recorded for this take.' };
+  const canonical = Boolean(row);
+  // A canonical history ID wins over a duplicate filename elsewhere. An existing ID pointing at
+  // another file is not authority to read that other row, nor to fall back to a filename alias.
+  if (row && (row.id !== stem || row.filename !== filename)) return unavailable;
+  if (!row) {
+    const candidates = (await readHistorySnapshot()).filter(item => item.filename === filename);
+    if (candidates.length !== 1) return unavailable;
+    const candidate = candidates[0];
+    row = candidate.id ? await getHistoryItem(candidate.id) : null;
+    if (!row || row.id !== candidate.id || row.filename !== filename) return unavailable;
+  }
+  if (row.source === 'upload' || !row.modelId) return unavailable;
 
   const job = getJob(row.id);
   const tag = job?.params?.filmShot;
   const matches = candidate => candidate?.workId === workId && candidate.shotId === shotId && draftLineage(manifest.drafts, active.id).includes(candidate.draftId);
-  const archived = job?.status === 'completed' && job.result?.filename === filename && matches(tag) ? job : null;
+  const archived = job?.id === row.id && job.status === 'completed' && job.result?.filename === filename
+    && (!job.result.generationId || job.result.generationId === row.id) && matches(tag) ? job : null;
   const stored = matches(row.filmClipProvenance) && row.filmClipProvenance.historyId === row.id && row.filmClipProvenance.filename === filename ? row.filmClipProvenance : null;
+  // Explicit conflicting Film provenance takes precedence over a name match, and a noncanonical
+  // filename match needs corroborating origin evidence. Exact canonical legacy history can still
+  // describe its own recorded prompt when the bounded job archive is no longer available.
+  if ((tag && !archived) || (row.filmClipProvenance && !stored) || (!canonical && !archived && !stored)) return unavailable;
   let recipe = stored?.recipe ?? archived?.params?.filmShot?.clipRecipe ?? null;
   // Older plain Grok clips retain the exact source, override and dimensions in the bounded job archive.
   // Do not infer the motion from the assembled provider prompt, or guess at absent reference inputs.

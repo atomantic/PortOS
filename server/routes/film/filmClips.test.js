@@ -230,6 +230,27 @@ describe('Film clips batch', () => {
     expect((await request(app).get(endpoint('legacy.mp4'))).body).toMatchObject({ motion: null, prompt: 'Old composed text.', retry: null });
   });
 
+  it('prefers the exact canonical history id and refuses ambiguous filenames and conflicting Film origins', async () => {
+    const { workId, snapshot } = await screenplay({ script: SCRIPT.replace('The lamp turns.', '[[TAKE canonical.mp4 | Canonical]]\n[[TAKE ambiguous.mp4 | Ambiguous]]\n[[TAKE foreign.mp4 | Foreign]]\n[[TAKE mismatch.mp4 | Mismatch]]\nThe lamp turns.') });
+    const foreign = { workId, draftId: snapshot.draftVersionId, shotId: 'A2', historyId: 'foreign', filename: 'foreign.mp4', prompt: 'Unrelated secret' };
+    await writeFile(join(PATHS.data, 'video-history.json'), JSON.stringify([
+      { id: 'wrong', filename: 'canonical.mp4', modelId: 'grok', prompt: 'Wrong duplicate' },
+      { id: 'canonical', filename: 'canonical.mp4', modelId: 'grok', prompt: 'Correct original' },
+      { id: 'alias1', filename: 'ambiguous.mp4', modelId: 'grok', prompt: 'Wrong one' },
+      { id: 'alias2', filename: 'ambiguous.mp4', modelId: 'grok', prompt: 'Wrong two' },
+      { id: 'foreign', filename: 'foreign.mp4', modelId: 'grok', prompt: 'Wrong origin', filmClipProvenance: foreign },
+      { id: 'mismatch', filename: 'other.mp4', modelId: 'grok', prompt: 'Wrong file' },
+      { id: 'mismatch-alias', filename: 'mismatch.mp4', modelId: 'grok', prompt: 'Wrong fallback' },
+    ]));
+    const endpoint = source => `/api/writers-room/works/${workId}/film/shots/A1/clip-provenance?source=${source}`;
+    expect((await request(app).get(endpoint('canonical.mp4'))).body).toMatchObject({ model: 'grok', prompt: 'Correct original' });
+    for (const file of ['ambiguous.mp4', 'foreign.mp4', 'mismatch.mp4']) {
+      expect((await request(app).get(endpoint(file))).body).toMatchObject({ model: null, prompt: null, sentPrompt: null, retry: null });
+    }
+    state.jobs = [videoJob('canonical', 'completed', workId, snapshot, 'A2', { result: { filename: 'canonical.mp4' } })];
+    expect((await request(app).get(endpoint('canonical.mp4'))).body).toMatchObject({ model: null, prompt: null, sentPrompt: null, retry: null });
+  });
+
   it('counts a still that is not approved only when asked, and honors the shot range and the batch cap', async () => {
     const script = ['INT. ROOM - DAY', ...Array.from({ length: 43 }, (_, index) => `[[SHOT S${index + 1} 2s]]\n[[TAKE s${index + 1}.png | still | ${index === 0 ? 'rejected' : 'approved'}]]\nAction ${index + 1}.`)].join('\n');
     const { workId, snapshot } = await screenplay({ script });
