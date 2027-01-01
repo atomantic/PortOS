@@ -35,9 +35,9 @@ router.use(videoTimelineProposals);
 // Publishing reads one immutable history item. The existing kit, artwork and browser routes
 // use that same owner id, so no parallel path can skip their posting and review checks.
 router.get('/releases', asyncHandler(async (req, res) => {
-  const { archived, ...page } = validateRequest(releaseListQuerySchema, req.query);
+  const { archived, search, ...page } = validateRequest(releaseListQuerySchema, req.query);
   const { listReleases } = await import('../services/mediaPublish/releases.js');
-  res.json(paginateArray(await listReleases({ archived: archived === 'true' }), page, { defaultLimit: 50, maxLimit: 100 }));
+  res.json(paginateArray(await listReleases({ archived: archived === 'true', search }), page, { defaultLimit: 50, maxLimit: 100 }));
 }));
 
 router.get('/releases/:id', asyncHandler(async (req, res) => {

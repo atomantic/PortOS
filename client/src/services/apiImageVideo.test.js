@@ -46,6 +46,16 @@ it.each([false, true])('passes the release archive filter (%s) as a query parame
   expect(options).toEqual({ signal, silent: true });
 });
 
+it('passes a nonempty release search as one query parameter', async () => {
+  const { listMediaReleases } = await import('./apiImageVideo.js');
+  const signal = new AbortController().signal;
+  await listMediaReleases(0, { archived: true, search: 'A & B / 2', signal });
+  const [path, options] = request.mock.calls[0];
+  const { searchParams } = new URL(path, 'https://example.test');
+  expect(Object.fromEntries(searchParams)).toEqual({ limit: '25', offset: '0', archived: 'true', search: 'A & B / 2' });
+  expect(options).toEqual({ signal });
+});
+
 describe('getVideoHistoryByIds', () => {
   it('deduplicates references before chunking, and skips empty requests', async () => {
     const options = { silent: true };

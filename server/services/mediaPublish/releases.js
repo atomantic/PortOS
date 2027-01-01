@@ -19,6 +19,12 @@ import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js'
 import { getProject, listProjects } from '../videoTimeline/local.js';
 
 const unavailable = () => new ServerError('This timeline render is unavailable. Open the cut and render a new MP4.', { status: 404, code: 'RELEASE_NOT_FOUND' });
+const previewThumbnail = entry => typeof entry.thumbnail === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_. -]*\.(?:png|jpe?g|webp|avif)$/i.test(entry.thumbnail) ? entry.thumbnail : null;
+const renderMediaOf = entry => ({
+  width: entry.width,
+  height: entry.height,
+  durationSec: entry.durationSec || (entry.fps > 0 && entry.numFrames > 0 ? entry.numFrames / entry.fps : null),
+});
 const releaseId = item => `mp-${item.id}`;
 const defaults = () => ({ publishKit: { skippedTargets: ['suno', 'sunoHook', 'distrokid'] } });
 const sourceOf = (timeline, item) => ({
@@ -45,15 +51,15 @@ function present({ timeline, entry }, saved) {
   // Without a timeline, only a saved row can open the render.
   if (saved ? !savedFor(saved.source, entry) : !timeline) throw unavailable();
   const source = timeline ? sourceOf(timeline, entry) : orphanedSource(saved.source);
-  const durationSec = entry.durationSec || (entry.fps > 0 && entry.numFrames > 0 ? entry.numFrames / entry.fps : null);
+  const renderMedia = renderMediaOf(entry);
   // Read from the render's own dimensions, so later timeline edits never reframe an existing master.
   const aspectRatio = filmSourceAspect(entry.width, entry.height) === '4:3' ? '4:3'
     : entry.width && entry.width === entry.height ? '1:1' : entry.width < entry.height ? '9:16' : '16:9';
   return {
     ...(saved ?? defaults()), id: releaseId(entry), name: saved?.name ?? timeline.name,
     source, renderHistoryId: entry.id, status: 'complete',
-    audioAnalysis: { durationSec }, treatment: { brief: { aspectRatio } },
-    renderMedia: { width: entry.width, height: entry.height, durationSec },
+    audioAnalysis: { durationSec: renderMedia.durationSec }, treatment: { brief: { aspectRatio } },
+    renderMedia,
   };
 }
 
@@ -162,7 +168,17 @@ function releaseProgress(row, platforms) {
   return { status, included, posted, done };
 }
 
-export async function listReleases({ archived = false } = {}) {
+// Resolve against the current history too: a reused ID must not validate a
+// stale snapshot's file. Project and filename are part of the release binding.
+async function availablePreview(entry) {
+  const current = (await resolveRenderVideoFile(entry.id))?.entry;
+  if (!current || current.id !== entry.id || current.timelineProjectId !== entry.timelineProjectId || current.filename !== entry.filename) {
+    return { unavailable: true, thumbnail: null, renderMedia: null };
+  }
+  return { unavailable: false, thumbnail: previewThumbnail(current), renderMedia: renderMediaOf(current) };
+}
+
+export async function listReleases({ archived = false, search = '' } = {}) {
   const [timelines, history, { rows }, platforms] = await Promise.all([
     listProjects(), readHistorySnapshot(), query(`SELECT id, data->>'name' AS name, data->'source' AS source, data->>'archivedAt' AS "archivedAt",
       data#>'{publishKit,posts}' AS posts, data#>'{publishKit,skippedTargets}' AS "skippedTargets" FROM media_releases`),
@@ -177,23 +193,24 @@ export async function listReleases({ archived = false } = {}) {
   const add = (release, row) => {
     seen.add(release.id);
     if (Boolean(row?.archivedAt) !== archived) return;
-    releases.push({ ...release, archivedAt: row?.archivedAt || null, progress: releaseProgress(row, platforms) });
+    releases.push({ ...release, ...(release.unavailable ? { thumbnail: null, renderMedia: null } : {}), archivedAt: row?.archivedAt || null, progress: releaseProgress(row, platforms) });
   };
   for (const entry of history) {
     const timeline = cuts.get(entry.timelineProjectId);
     if (!entry.timelineProjectId || !entry.id || !entry.filename) continue;
     const id = releaseId(entry);
+    if (seen.has(id)) continue;
     const row = saved.get(id);
     if (!timeline) {
-      if (row && savedFor(row.source, entry)) add({ id, name: row.name, source: orphanedSource(row.source), older: true, started: true, unavailable: !await resolveRenderVideoFile(entry.id) }, row);
+      if (row && savedFor(row.source, entry)) add({ id, name: row.name, source: orphanedSource(row.source), older: true, started: true, ...await availablePreview(entry) }, row);
       continue;
     }
     const older = earlier.has(timeline.id) || latest.get(timeline.id)?.id !== entry.id || !!lastRenderOf(entry, timeline).lastRender.olderCut;
     if (row && !savedFor(row.source, entry)) continue;
     if (older && !row) continue;
-    const unavailable = !await resolveRenderVideoFile(entry.id);
-    if (!row && timeline.source?.managed && unavailable) continue;
-    add({ id, name: row?.name ?? timeline.name, source: sourceOf(timeline, entry), older, started: !!row, unavailable }, row);
+    const preview = await availablePreview(entry);
+    if (!row && timeline.source?.managed && preview.unavailable) continue;
+    add({ id, name: row?.name ?? timeline.name, source: sourceOf(timeline, entry), older, started: !!row, ...preview }, row);
   }
   // Keep saved releases reachable under their stored source, even if history was retired
   // or its current entry no longer matches the immutable release binding.
@@ -201,5 +218,6 @@ export async function listReleases({ archived = false } = {}) {
     if (!seen.has(row.id) && row.source) add({ id: row.id, name: row.name, source: row.source,
       older: true, started: true, unavailable: true }, row);
   }
-  return releases.sort((a, b) => String(b.source.renderedAt).localeCompare(String(a.source.renderedAt)));
+  const matching = search ? releases.filter(release => release.name?.toLowerCase().includes(search.toLowerCase())) : releases;
+  return matching.sort((a, b) => String(b.source.renderedAt).localeCompare(String(a.source.renderedAt)));
 }

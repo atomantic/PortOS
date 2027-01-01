@@ -96,6 +96,24 @@ describe('Media Publish', () => {
     expect(await screen.findByRole('button', { name: 'Archive Episode one' })).toBeVisible();
   });
 
+  it('renders only a local thumbnail, falls back on a missing image, and searches before pagination', async () => {
+    api.listMediaReleases.mockImplementation(async (_offset, { search }) => ({
+      items: search ? [] : [{ ...project, started: true, thumbnail: 'finished edit.jpg' }],
+      limit: 25, total: search ? 0 : 1,
+    }));
+    open('/media/publish');
+    await screen.findByRole('link', { name: /Episode one/ });
+    const image = document.querySelector('img');
+    expect(image).toHaveAttribute('src', '/data/video-thumbnails/finished%20edit.jpg');
+    expect(document.querySelector('video')).toBeNull();
+    fireEvent.error(image);
+    expect(screen.getByText('No preview')).toBeVisible();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search releases' }), { target: { value: 'Other edit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await screen.findByText('No releases match your search.')).toBeVisible();
+    expect(api.listMediaReleases).toHaveBeenLastCalledWith(0, expect.objectContaining({ search: 'Other edit', archived: false }));
+  });
+
   it.each([
     [1080, 1080, '1:1 · 1080 × 1080'], [960, 720, '4:3 · 960 × 720'],
     [1280, 720, '16:9 · 1280 × 720'], [1080, 1920, '9:16 · 1080 × 1920'],
