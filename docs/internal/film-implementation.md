@@ -50,6 +50,25 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 - **Fit music to cut.** `server/lib/musicFitPlan.js` (pure) picks the beat pairs, and `server/services/videoTimeline/musicFit.js` reads the saved cut and source for it. `POST /api/video-timeline/projects/:id/music-fit/plan` writes nothing. `.../music-fit/apply` plans again, refuses a changed plan id with 409 `MUSIC_FIT_STALE`, and publishes `music-fit-<title>-<ms>-<hash>.wav` by rename after checking its length, the source hash and the cut once more. The same recipe reuses its file. `renderFitRecipe` writes the same bytes again from the recipe in the WAV's comment tag. The join curve is `qsin` for unrelated sides and `tri` when both sides play the same recording, because `qsin` would add up to 3 dB there. `server/lib/musicFitJoin.js` holds the gains and ranges that the editor's audition shares with the render, and `server/lib/ffmpeg/audioSplice.js` is the splice shared with Music Video's range removal. The editor adopts the file with one `updateLanes` call.
 - Editable export: `POST /api/writers-room/works/:id/film-otio-export` (same body as the cut) is handled by `streamFilmOtioExport` in `server/services/writersRoom/filmOtioExport.js`. It shares `resolveFilmCut` with the cut, builds the timeline with `buildOtioTimeline` (`server/lib/video/otioExport.js`, also used by the Music Video export), and streams a ZIP64 of `timeline.otio` and `media/`. A retimed, reversed or mirrored shot is first baked to its own file with the cut's graph (`buildFfmpegArgs`, one segment) and Music Video's OTIO `encode`. There is no job: baking and refusals happen before the first byte.
 
+## Edit-first Film adoption
+
+`GET /api/video-timeline/projects/:id/film-adoption` previews exact cut counts
+and a revision; `POST` requires that revision. The timeline write queue and one
+backup publication lease cover owner creation and a source-only raw JSON write.
+The deterministic owner/draft IDs allow retry after a committed owner but failed
+timeline link; an occupied or deleted owner is a conflict, not a replacement.
+An adopted source is independent and never re-prepared from screenplay. Its
+original raw lane data, cut hash, history ids and Media Publish records are
+unchanged.
+
+The Film library links the local owner to `/film/:workId/cut/:projectId`, where
+the existing editor checks the binding. Legacy timeline routes remain. Reserved
+edit-first owner IDs do not federate; both the draft and the timeline are within
+local backup admission. Portable Film bundle export refuses edit-first owners
+until the cut model and media dependencies can be included. Promotion of
+Creative Director's future outputs and retirement of the standalone gallery
+are separate work.
+
 ## Suggested edits in the Video Timeline
 
 A proposal is data for one exact cut. `server/lib/video/timelineProposalValidation.js`

@@ -150,6 +150,21 @@ removes just the edit. Otherwise eligible files move to Trash, where they
 continue using space until Trash is emptied. Original takes stay in place. Open **Earlier exports** in
 Timeline to review older files and MP4s whose timelines have been removed.
 
+### Bring an existing Timeline into Film
+
+Open a standalone Video Timeline and choose **Move to Film**. Review the count
+of clips, overlays, audio tracks and existing renders, then choose **Adopt in
+Film**. This creates an independent Film project that opens directly in the
+same cut editor. It does not create screenplay shots, rerender media, copy
+assets, change release links, or remove the older Timeline gallery. Existing
+Timeline bookmarks still open the cut.
+
+The editable cut and its Film owner stay on this instance and are included in
+normal local backups. Film's portable project bundle does not yet support
+these independent timeline lanes; export the existing MP4 for now. Ordinary
+screenplay Film projects, their prepared cuts and Creative Director assembly
+retain their existing behavior.
+
 ### Shot effects
 
 In **Shots**, filter by **With active effects** to find treated shots. Choose

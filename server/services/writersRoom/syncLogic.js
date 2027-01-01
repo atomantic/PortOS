@@ -13,6 +13,7 @@
  * creativeDirector/projectsLogic.js.
  */
 
+import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js';
 import { compareNewerWins, parseTsMs } from '../../lib/lwwTimestamp.js';
 import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import { sanitizeSoftDeleteFields, stripLocalFilmAudioCandidates } from '../../lib/syncWire.js';
@@ -42,7 +43,7 @@ export function sanitizeWorkForSync(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   // The id is a filesystem path segment (works/<id>/...): drop a peer-supplied id
   // failing WORK_ID_RE BEFORE merge/persist instead of throwing in saveManifest.
-  if (!isStr(raw.id) || !WORK_ID_RE.test(raw.id)) return null;
+  if (!isStr(raw.id) || !WORK_ID_RE.test(raw.id) || isTimelineImportWorkId(raw.id) || raw.timelineImport) return null;
   const createdAt = isStr(raw.createdAt) ? raw.createdAt : new Date().toISOString();
   const updatedAt = isStr(raw.updatedAt) ? raw.updatedAt : createdAt;
   const { deleted, deletedAt } = sanitizeSoftDeleteFields(raw);
@@ -185,7 +186,7 @@ function preserveLocalLiveCounters(remote, local) {
 export function draftAssetEntries(work) {
   const drafts = Array.isArray(work?.drafts) ? work.drafts : [];
   const workId = work?.id;
-  if (!isStr(workId) || !WORK_ID_RE.test(workId)) return [];
+  if (!isStr(workId) || !WORK_ID_RE.test(workId) || isTimelineImportWorkId(workId)) return [];
   const out = [];
   for (const d of drafts) {
     const draftId = d?.id;

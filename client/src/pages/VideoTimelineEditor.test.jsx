@@ -60,10 +60,12 @@ vi.mock('../components/settings/MediaSettingsDrawer', () => ({
 vi.mock('../components/meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => null }));
 
 vi.mock('../services/apiSystem.js', () => ({ getSettings: vi.fn(async () => ({})) }));
-vi.mock('../services/apiWritersRoom.js', () => ({ getWritersRoomWork: vi.fn(async () => ({ title: 'Example Film' })) }));
+vi.mock('../services/apiWritersRoom.js', () => ({ getWritersRoomWork: vi.fn(async () => ({ title: 'Example Film', timelineImport: { projectId: 'p1' } })) }));
 
 const api = vi.hoisted(() => ({
   project: null,
+  previewTimelineFilmAdoption: vi.fn(),
+  adoptTimelineAsFilm: vi.fn(),
   getTimelineProject: vi.fn(),
   getGalleryImages: vi.fn(),
   getVideoHistoryByIds: vi.fn(),
@@ -87,6 +89,8 @@ vi.mock('../services/apiTracks.js', () => ({
 }));
 
 vi.mock('../services/apiImageVideo', () => ({
+  previewTimelineFilmAdoption: (...args) => api.previewTimelineFilmAdoption(...args),
+  adoptTimelineAsFilm: (...args) => api.adoptTimelineAsFilm(...args),
   listImageGalleryPage: (...args) => api.listImages(...args),
   listMediaCollectionSummaries: async () => api.collections,
   listMediaGalleryPage: (...args) => api.listClips(...args),
@@ -152,12 +156,13 @@ beforeEach(() => {
   api.cancelTimelineRender.mockReset().mockResolvedValue({ ok: true });
 });
 
-const renderEditorRoute = ({ strict = false, search = '' } = {}) => {
+const renderEditorRoute = ({ strict = false, search = '', path } = {}) => {
   const router = createMemoryRouter([
     { path: '/media/timeline/:projectId', element: <VideoTimelineEditor /> },
+    { path: '/film/:workId/cut/:projectId', element: <VideoTimelineEditor /> },
     { path: '/media/timeline', element: <div>Project index</div> },
     { path: '/media/history', element: <div>Media History</div> },
-  ], { initialEntries: [`/media/timeline/p1${search}`] });
+  ], { initialEntries: [path || `/media/timeline/p1${search}`] });
   const provider = <RouterProvider router={router} />;
   return { ...render(strict ? <StrictMode>{provider}</StrictMode> : provider), router };
 };
@@ -173,6 +178,39 @@ const deferred = () => {
   const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
   return { promise, resolve, reject };
 };
+
+describe('edit-first Film adoption', () => {
+  it('previews without saving, then adopts and opens the same timeline in Film', async () => {
+    api.project = project({ segments: [clipSegment], overlays: [overlayEntry] });
+    api.previewTimelineFilmAdoption.mockResolvedValue({ revision: 'test-revision', segments: 1, overlays: 1, audioTracks: 0, renders: 2 });
+    api.adoptTimelineAsFilm.mockImplementation(async () => {
+      api.project = { ...api.project, source: { kind: 'film', workId: 'example-work', adoptedTimeline: true, independent: true } };
+      return { filmId: 'example-work', projectId: 'p1' };
+    });
+    const { router } = renderEditorRoute();
+    expect(screen.getByRole('heading', { level: 1, name: 'Video timeline editor' })).toBeInTheDocument();
+    const move = await screen.findByRole('button', { name: 'Move to Film' });
+    await waitFor(() => expect(move).toBeEnabled());
+    fireEvent.click(move);
+    expect(await screen.findByRole('region', { name: 'Film migration preview' })).toHaveTextContent('2 existing renders');
+    expect(api.adoptTimelineAsFilm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Adopt in Film' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/film/example-work/cut/p1'));
+    expect(api.adoptTimelineAsFilm).toHaveBeenCalledWith('p1', 'test-revision');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Film cut editor' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue('Example Project'));
+  });
+
+  it('redirects a legacy bookmark but rejects a Film cut route with the wrong owner', async () => {
+    api.project = project({ source: { kind: 'film', workId: 'example-work', adoptedTimeline: true, independent: true } });
+    const { router, unmount } = renderEditorRoute();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/film/example-work/cut/p1'));
+    unmount();
+    renderEditorRoute({ path: '/film/other-work/cut/p1' });
+    expect(await screen.findByText('This cut does not belong to this Film.')).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: 'Project name' })).toBeNull();
+  });
+});
 
 describe('timeline block removal undo', () => {
   it('restores the removed block at its former position and selects it', async () => {

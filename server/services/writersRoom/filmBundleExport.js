@@ -97,6 +97,7 @@ async function snapshotFilmWork(workId, { signal, concurrency }) {
   return queueWorkWrite(workId, async () => {
     signal?.throwIfAborted();
     const work = stripLocalFilmAudioCandidates(await getWork(workId));
+    if (work.timelineImport) throw fail('This edit-first Film uses local timeline lanes. Export its rendered MP4; editable Film bundles do not yet include the timeline.', 422);
     if (!Array.isArray(work.drafts) || !work.drafts.length || work.drafts.length > 200) throw fail('Film needs between 1 and 200 draft versions');
     const { posterFile, filmIngredientRatings, ...workDetails } = work;
 

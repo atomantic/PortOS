@@ -102,7 +102,7 @@ export async function exportReviewSource(entry) {
   if (entry.timelineProjectId) {
     const { getProject } = await import('../videoTimeline/local.js');
     const project = await getProject(entry.timelineProjectId);
-    if (project?.source?.kind === 'film') return filmIntents(project);
+    if (project?.source?.kind === 'film' && !project.source.adoptedTimeline) return filmIntents(project);
     return { subject: { kind: 'timeline', timelineProjectId: entry.timelineProjectId, label: project?.name || entry.prompt || 'Timeline' }, intents: [] };
   }
   throw new ServerError('Only a rendered Film cut, Video Timeline or Music Video final can be reviewed here.', { status: 422, code: 'EXPORT_REVIEW_UNSUPPORTED' });

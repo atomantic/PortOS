@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from '../lib/router/index.js';
+import { Link, Navigate, useLocation, useNavigate, useParams } from '../lib/router/index.js';
 import { ChevronLeft, Clapperboard } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
@@ -62,6 +62,9 @@ function FilmWork({ workId, shotId, script }) {
         <p role="status" className="text-xs text-port-text-muted">Opening screenplay…</p>
       </PageLayout>
     );
+  }
+  if (data?.timelineImport?.projectId) {
+    return <Navigate replace to={`/film/${encodeURIComponent(workId)}/cut/${encodeURIComponent(data.timelineImport.projectId)}`} />;
   }
   if (typeof data?.activeDraftBody !== 'string') {
     return (

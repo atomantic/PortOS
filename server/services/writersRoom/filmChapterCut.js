@@ -266,6 +266,7 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
   const { getProject, updateProject } = await import('../videoTimeline/local.js');
   const existing = await getProject(projectId);
   const source = existing?.source;
+  if (source?.adoptedTimeline) throw invalid('This independent edit is owned by its original timeline. Edit the cut directly.', 409);
   if (source?.kind !== 'film' || source.workId !== workId) throw invalid('This cut is not part of this film.', 404);
   if (existing.updatedAt !== expectedUpdatedAt) throw invalid(STALE_WRITE, 409);
   const input = { ...snapshot, target: source.chapterId ? 'chapter' : 'film', ...(source.chapterId ? { chapterId: source.chapterId } : {}) };

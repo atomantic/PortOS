@@ -610,6 +610,29 @@ describe('the paired-peer pull gate on /data/* mounts', () => {
     expect(res.status).toBe(403);
   });
 
+  it('keeps local-only Film draft and bible files inaccessible to permitted peers, even with encoded IDs', async () => {
+    const id = 'wr-work-f11e-' + 'd'.repeat(64);
+    const dir = join(tempRoot, 'writers-room', 'works', id);
+    mkdirSync(join(dir, 'drafts'), { recursive: true });
+    writeFileSync(join(dir, 'drafts', 'd1.md'), 'local edit draft');
+    writeFileSync(join(dir, 'characters.json'), '{"characters":[]}');
+    // Explicitly seed the alias too, so the refusal is exercised on case-sensitive
+    // hosts instead of accidentally passing because a file was absent.
+    const aliasDir = join(tempRoot, 'writers-room', 'works', id.toUpperCase());
+    mkdirSync(join(aliasDir, 'drafts'), { recursive: true });
+    writeFileSync(join(aliasDir, 'drafts', 'd1.md'), 'local edit draft');
+    writeFileSync(join(aliasDir, 'characters.json'), '{"characters":[]}');
+    for (const resource of ['drafts/d1.md', 'characters.json']) {
+      const base = '/data/writers-room/works/';
+      expect((await asPeer('p-ok').get(`${base}${id}/${resource}`)).status).toBe(404);
+      expect((await asPeer('p-ok').get(`${base}%77${id.slice(1)}/${resource}`)).status).toBe(404);
+      expect((await asPeer('p-ok').get(`${base}${id.toUpperCase()}/${resource}`)).status).toBe(404);
+      expect((await asPeer('p-ok').get(`${base}%57${id.toUpperCase().slice(1)}/${resource}`)).status).toBe(404);
+      expect((await asSession.get(`${base}${id}/${resource}`)).status).toBe(200);
+      expect((await asSession.get(`${base}${id.toUpperCase()}/${resource}`)).status).toBe(200);
+    }
+  });
+
   it('serves permitted peers, operators and the unauthenticated local path', async () => {
     const ok = asPeer('p-ok');
     expect((await ok.get('/data/images/probe.png')).text).toBe('PNGBYTES');

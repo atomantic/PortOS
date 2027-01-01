@@ -6,7 +6,7 @@
  * lands in the existing video-history.json with a `timelineProjectId` flag.
  */
 
-import { timelineDeleteQuerySchema, keepRenderSchema, createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema, releaseArchiveSchema, releaseListQuerySchema, waveformQuerySchema } from '../lib/video/videoTimelineValidation.js';
+import { timelineAdoptionSchema, timelineDeleteQuerySchema, keepRenderSchema, createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema, releaseArchiveSchema, releaseListQuerySchema, waveformQuerySchema } from '../lib/video/videoTimelineValidation.js';
 import { musicFitApplySchema, musicFitPlanSchema } from '../lib/musicFitValidation.js';
 import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
@@ -91,6 +91,18 @@ router.get('/projects/:id', asyncHandler(async (req, res) => {
   const project = await getProject(req.params.id);
   if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
   res.json({ ...project, ...await projectRenderState(project.id, project) });
+}));
+
+router.get('/projects/:id/film-adoption', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { previewTimelineAdoption } = await import('../services/videoTimeline/filmAdoption.js');
+  res.json(await previewTimelineAdoption(req.params.id));
+}));
+
+router.post('/projects/:id/film-adoption', asyncHandler(async (req, res) => {
+  const { revision } = validateRequest(timelineAdoptionSchema, req.body);
+  const { adoptTimelineAsFilm } = await import('../services/videoTimeline/filmAdoption.js');
+  res.json(await adoptTimelineAsFilm(req.params.id, revision));
 }));
 
 router.patch('/projects/:id', asyncHandler(async (req, res) => {

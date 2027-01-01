@@ -1,5 +1,6 @@
 /** Fetch, verify, and publish missing assets from configured federation peers. */
 
+import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js';
 import { peerLogLabel } from '../instances/peerRecord.js';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -344,7 +345,7 @@ async function pullOneWorkBody(peer, base, entry) {
   const { workId, draftId } = entry || {};
   // Re-validate the path segments here even though diffWorkBodyManifest already
   // did — belt-and-suspenders against a future refactor that bypasses the diff.
-  if (typeof workId !== 'string' || !WORK_ID_RE.test(workId)) return;
+  if (typeof workId !== 'string' || !WORK_ID_RE.test(workId) || isTimelineImportWorkId(workId)) return;
   if (typeof draftId !== 'string' || !DRAFT_ID_RE.test(draftId)) return;
   const safeLabel = `${workId}/${draftId}.md`;
   const key = inflightKey(peer.instanceId, WRITERS_ROOM_DRAFT_ASSET_KIND, safeLabel);

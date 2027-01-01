@@ -168,6 +168,7 @@ export const timelineSourceSchema = z.object({
   // Whether Film gave the cut its name: false once the user typed one, absent on cuts made before this was recorded.
   managed: z.boolean().optional(),
   independent: z.boolean().optional(),
+  adoptedTimeline: z.boolean().optional(),
   namedByFilm: z.boolean().optional(),
   // The music files Film placed, so an update can take them out again; absent on cuts made before they were recorded.
   audioFiles: z.array(z.string().max(255)).optional(),
@@ -193,6 +194,8 @@ export const timelineFinishingSchema = z.object({
 export const projectListQuerySchema = paginationQuerySchema.extend({
   view: listViewSchema.default('full'),
 });
+
+export const timelineAdoptionSchema = z.object({ revision: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 
 export const createBodySchema = z.object({
   name: z.string().min(1).max(TIMELINE_NAME_MAX),

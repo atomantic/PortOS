@@ -14,6 +14,7 @@
  * from here, so importing it back would close a load-order cycle.
  */
 
+import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js';
 import { existsSync } from 'node:fs';
 import { sha256File, rmGuarded } from '../../lib/fileUtils.js';
 import { deleteSyncBaseHash, withBaseHashFlushBatch } from '../../lib/conflictJournal.js';
@@ -33,12 +34,13 @@ const store = () => writersRoomStore();
 
 /** One work's manifest including a tombstone (for the LWW compare + the push). */
 export async function getWorkForSync(id) {
+  if (isTimelineImportWorkId(id)) return null;
   return store().readWork(id, { includeDeleted: true });
 }
 
 /** Work ids — live only by default, or all (incl. tombstones) when asked. */
 export async function listWorkIdsForSync(options = {}) {
-  return store().listWorkIds(options);
+  return (await store().listWorkIds(options)).filter(id => !isTimelineImportWorkId(id));
 }
 
 /**
@@ -50,7 +52,7 @@ export async function listWorkIdsForSync(options = {}) {
 export async function listWorksForSync() {
   const works = await store().listWorkHeaders();
   return works
-    .filter((w) => w && typeof w.id === 'string')
+    .filter((w) => w && typeof w.id === 'string' && !isTimelineImportWorkId(w.id))
     .map((w) => ({ id: w.id, updatedAt: w.updatedAt }));
 }
 
@@ -78,7 +80,7 @@ export async function pruneTombstonedWorks(olderThanMs) {
   let pruned = 0;
   await withBaseHashFlushBatch(async () => {
     for (const id of ids) {
-      if (typeof id !== 'string' || !WORK_ID_RE.test(id)) continue;
+      if (typeof id !== 'string' || !WORK_ID_RE.test(id) || isTimelineImportWorkId(id)) continue;
       // Prune is housekeeping: never hold a work's queue through a whole backup.
       if (backupSnapshotCutPending()) {
         console.log('⏭️ wr: tombstone prune deferred, backup snapshot in progress');
@@ -241,7 +243,7 @@ export async function diffWorkBodyManifest(manifest, { expectedHashes = null } =
   for (const entry of manifest) {
     if (!entry || typeof entry !== 'object') continue;
     const { workId, draftId, sha256 } = entry;
-    if (typeof workId !== 'string' || !WORK_ID_RE.test(workId)) continue;
+    if (typeof workId !== 'string' || !WORK_ID_RE.test(workId) || isTimelineImportWorkId(workId)) continue;
     if (typeof draftId !== 'string' || !DRAFT_ID_RE.test(draftId)) continue;
     if (typeof sha256 !== 'string' || !sha256) continue;
     const sanitized = { kind: WRITERS_ROOM_DRAFT_ASSET_KIND, workId, draftId, sha256 };

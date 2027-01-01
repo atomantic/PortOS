@@ -1,4 +1,5 @@
 /** File-primary Writers Room bibles: optional peer assets, independent LWW per file. */
+import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js';
 import { z } from '../../lib/schema/index.js';
 import { withBibleWrite } from '../bibleStore.js';
 import { readFile } from 'node:fs/promises';
@@ -14,7 +15,7 @@ import { emitRecordUpdated } from '../sharing/recordEvents.js';
 export const BIBLE_FILES = Object.freeze({ character: 'characters', place: 'places', object: 'objects' });
 export const BIBLE_CONFLICT_KINDS = Object.freeze({ character: 'writersRoomCharacters', place: 'writersRoomPlaces', object: 'writersRoomObjects' });
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const validTarget = (workId, kind) => typeof workId === 'string' && WORK_ID_RE.test(workId) && Object.hasOwn(BIBLE_FILES, kind);
+const validTarget = (workId, kind) => typeof workId === 'string' && WORK_ID_RE.test(workId) && !isTimelineImportWorkId(workId) && Object.hasOwn(BIBLE_FILES, kind);
 export const workBiblePath = (workId, kind) => validTarget(workId, kind) ? join(wrWorkDir(workId), `${BIBLE_FILES[kind]}.json`) : null;
 const timestampSchema = z.string().datetime({ offset: true });
 const validDoc = (doc, kind) => isPlainObject(doc) && Array.isArray(doc[BIBLE_FILES[kind]]) && timestampSchema.safeParse(doc.updatedAt).success;
@@ -29,7 +30,7 @@ const readBytes = (path) => readFile(path).catch((err) => {
 });
 
 export async function buildWorkBibleManifest(work) {
-  if (!WORK_ID_RE.test(work?.id || '') || work.deleted) return [];
+  if (!WORK_ID_RE.test(work?.id || '') || isTimelineImportWorkId(work.id) || work.deleted) return [];
   const manifest = [];
   for (const kind of Object.keys(BIBLE_FILES)) {
     const entry = await readBibleManifestEntry(work.id, kind).catch((err) => {
