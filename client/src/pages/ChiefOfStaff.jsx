@@ -98,7 +98,7 @@ export default function ChiefOfStaff() {
   const cos = useCosPageData({ activeTab, selectedTask });
   const {
     status, statusReadFailed, loading, agentState, insights, tasks, tasksError, agents, agentsLoaded, agentsError,
-    providers, providersLoaded, activeProviderId, apps, appsStatus, readApps, learningDurations,
+    activeAgentCount, providers, providersLoaded, activeProviderId, apps, appsStatus, readApps, learningDurations,
     completedRevision, taskHistoryRevision, configAvatarStyle, avatarStyle, fetchData, fetchQueue,
     setAvatarStyle, handleForceEvaluate, handleTaskUnblocked, handleTaskDeleted, handleUserTaskAdded, liveStore,
   } = cos;
@@ -156,7 +156,7 @@ export default function ChiefOfStaff() {
   );
 
   const statusKnown = typeof status?.running === 'boolean';
-  const hasActiveAgentRun = Array.isArray(agents) && agents.some((agent) => agent?.status === 'running');
+  const hasActiveAgentRun = activeAgentCount > 0;
   const railCols = desktopPanelCollapsed
     ? 'cos-wide:grid-cols-[0px_1fr]'
     : 'cos-wide:grid-cols-[320px_1fr]';
