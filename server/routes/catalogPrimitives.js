@@ -68,6 +68,12 @@ router.post('/media/metahuman-build/:runId/check', asyncHandler(async (req, res)
   const { checkCatalogMetaHumanBuild } = await import('../services/catalog/catalogMetaHumanBuild.js');
   res.status(202).json(await checkCatalogMetaHumanBuild(req.params.id, runId, body));
 }));
+router.get('/media/metahuman-build/:runId/surface', asyncHandler(async (req, res) => {
+  (await import('../services/authGate.js')).assertHostControl(req);
+  const runId = validateRequest(catalogMetaHumanBuildRunSchema, req.params.runId);
+  const { measureCatalogMetaHumanBuild } = await import('../services/catalog/catalogMetaHumanBuild.js');
+  res.json(await measureCatalogMetaHumanBuild(req.params.id, runId));
+}));
 router.post('/media/metahuman-build/:runId/complete', asyncHandler(async (req, res) => {
   (await import('../services/authGate.js')).assertHostControl(req);
   const runId = validateRequest(catalogMetaHumanBuildRunSchema, req.params.runId);

@@ -14,7 +14,7 @@
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { blenderCheckFindings } from '../../lib/blenderCheckRecipes.js';
+import { blenderCheckFindings, blenderCheckViewFile } from '../../lib/blenderCheckRecipes.js';
 import { blenderCheckIdSchema, blenderCheckReportSchema } from '../../lib/blenderCheckValidation.js';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { atomicWrite, sha256File, sha256Text } from '../../lib/fileCore.js';
@@ -104,7 +104,7 @@ async function keepOutputs(id, recipe, directory, outputs) {
   if (!parsed.success) throw new Error('The check left a report PortOS does not understand.');
   const posed = new Set(parsed.data.expressions.filter((entry) => entry.shapes.length).map((entry) => entry.id));
   const expected = [
-    ...recipe.views.map((view) => ({ file: `${view}.png`, view })),
+    ...recipe.views.flatMap((view) => recipe.looks.map((look) => ({ file: blenderCheckViewFile(view, look), view, look }))),
     ...recipe.expressions.filter((expression) => posed.has(expression)).map((expression) => ({ file: `expression-${expression}.png`, view: 'face', expression })),
   ];
   const allowed = new Set(['report.json', ...expected.map(({ file }) => file)]);
@@ -169,12 +169,12 @@ const shown = ({ result, ...job }) => result ?? { ...job, failure: null };
  * Queue a check of `bytes`. `input` says where they came from. The same bytes
  * under the same recipe while one is unfinished answer with that check.
  */
-export async function startBlenderCheckOfBytes({ bytes, input }, { views, expressions, size }, { limits = BLENDER_CHECK_LIMITS } = {}) {
+export async function startBlenderCheckOfBytes({ bytes, input }, { views, looks = ['textured'], expressions, size }, { limits = BLENDER_CHECK_LIMITS } = {}) {
   const tool = await requireTrustedLocalBlender(BLENDER_CHECK_NEEDS_TRUSTED_LOCAL);
   const mechanism = await currentContainmentMechanism();
   if (!mechanism.supported) throw blenderRefusal(`A Blender check runs only inside the worker sandbox. ${mechanism.reason}`, 'BLENDER_CHECK_NEEDS_SANDBOX', 409);
   const format = assetFormat(bytes);
-  const recipe = { views, expressions, size };
+  const recipe = { views, looks, expressions, size };
   const [driver, executableSha256] = await Promise.all([readBlenderCheckDriver(), toolHash(tool.executable)]);
   const described = {
     input: { ...input, format, bytes: bytes.length, sha256: sha256Text(bytes) },

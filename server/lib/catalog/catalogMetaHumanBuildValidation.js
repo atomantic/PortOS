@@ -39,6 +39,13 @@ export const catalogMetaHumanFitEvidenceSchema = z.discriminatedUnion('status', 
   z.object({ status: z.literal('unavailable'), reason: limitations }).strict(),
 ]);
 
+// What the agent saw in its own renders. PortOS keeps these apart from what it measures.
+const visualCheck = z.object({ result: z.enum(['passed', 'failed', 'not-run']), note: z.string().trim().min(1).max(500).optional() }).strict().optional();
+const qualityChecksSchema = z.object({
+  startedFrom: z.enum(['selected', 'clean-baseline']).optional(),
+  reliefRenders: visualCheck, texture: visualCheck, blink: visualCheck, lipContact: visualCheck, facialAnimation: visualCheck,
+}).strict();
+
 export const catalogMetaHumanBuildCompleteSchema = z.object({
   report: z.string().trim().min(1).max(4000),
   fitEvidence: catalogMetaHumanFitEvidenceSchema.optional(),
@@ -48,4 +55,5 @@ export const catalogMetaHumanBuildCompleteSchema = z.object({
     visualChecksPassed: z.boolean(),
     reason: limitations,
   }).strict().optional(),
+  qualityChecks: qualityChecksSchema.optional(),
 }).strict();

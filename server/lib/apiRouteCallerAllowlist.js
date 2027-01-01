@@ -104,6 +104,7 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/creative-director/:id/treatment',
     // server/services/catalog/catalogMetaHumanBuild.js supplies these URLs to the queued modeling agent.
     'POST /api/catalog/ingredients/:id/media/metahuman-build/:runId/check',
+    'GET /api/catalog/ingredients/:id/media/metahuman-build/:runId/surface',
     'POST /api/catalog/ingredients/:id/media/metahuman-build/:runId/complete',
     // .agents/skills/portos-blender-model and the 3D task prompt (lib/blenderAgentReadiness.js): checks made for an agent.
     'POST /api/blender-checks',

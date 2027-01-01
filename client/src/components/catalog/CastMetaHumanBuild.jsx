@@ -3,6 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { Box, Loader2 } from '../icons';
 import AgentBlenderReadiness from '../blenderModels/AgentBlenderReadiness.jsx';
 import ProviderModelSelector from '../ProviderModelSelector';
+import { CastSurfaceResult } from '../media/CastFitEvidence.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import toast from '../ui/Toast';
@@ -70,7 +71,8 @@ function BuildForm({ record, inputs, missingMedia, onQueued, refinement }) {
       {loading && <p>Loading saved avatar…</p>}
       {error && <ListLoadError what="saved avatar" error={error} onRetry={refetch} />}
       {!loading && !error && (!validParent || !ready(chosenBase)) && <p className="text-port-warning">The saved avatar is missing, changed, or no longer voice ready. Reload or restore this model to refine it.</p>}
-      <p className="text-port-text-muted">This uses this exact saved model and the current references; any older reference lineage stays with the previous model. PortOS prepares a comparison grid of the current source views and selected model when native rendering is available. Results appear as a new candidate next to the existing one.</p>
+      {chosenBase?.build.castReferenceBuild && <CastSurfaceResult quality={chosenBase.build.castReferenceBuild.quality} />}
+      <p className="text-port-text-muted">This uses this exact saved model and the current references; any older reference lineage stays with the previous model. PortOS prepares a comparison grid of the current source views and selected model when native rendering is available. The agent also gets the original model and can restart from it if this one has surface damage. To branch from an earlier version, refine it from its own card. Results appear as a new candidate next to the existing one.</p>
     </div> : <div className="space-y-1">
       <label htmlFor={baseFieldId} className="block text-xs font-medium">Base MetaHuman</label>
       <select id={baseFieldId} className={inputClass} value={base} onChange={event => setBase(event.target.value)} disabled={loading || Boolean(error) || queuing}>

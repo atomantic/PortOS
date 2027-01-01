@@ -23,6 +23,23 @@ describe('Cast fitting evidence', () => {
     expect(screen.getByText('Uncertain profile depth.')).toBeInTheDocument();
   });
 
+  it('states the measured surface in one sentence and keeps measured and reported gates apart', () => {
+    const gates = [{ id: 'surface', source: 'portos-measured', status: 'passed' }, { id: 'likeness', source: 'agent-reported', status: 'failed', reason: 'Profile depth is uncertain.' },
+      { id: 'blink', source: 'agent-reported', status: 'not-evaluated', reason: 'The agent did not report this check.' }];
+    const surface = { status: 'accepted', failures: [] };
+    const { rerender } = render(<CastFitEvidence quality={{ gates, surface, startedFrom: 'clean-baseline' }} />);
+    expect(screen.getByText(/^Surface check passed/)).toBeInTheDocument();
+    expect(screen.getByText('Not fully accepted: Likeness, Blink')).toBeInTheDocument();
+    expect(screen.getByText('Likeness').closest('li')).toHaveTextContent('Likeness failed (reported by the agent): Profile depth is uncertain.');
+    expect(screen.getByText(/agent reports that it restarted/)).toBeInTheDocument();
+
+    rerender(<CastFitEvidence quality={{ gates, surface: { status: 'rejected', failures: [{ region: 'lip-rim', pose: 'neutral', check: 'foldChangeDegrees', value: 57, limit: 30 }] } }} />);
+    expect(screen.getByText('Surface check failed: lip rim.')).toBeInTheDocument();
+    rerender(<CastFitEvidence quality={{ gates, surface: { status: 'not-evaluated', reason: 'changed-topology', detail: 'The topology changed.' } }} />);
+    expect(screen.getByText('Surface not checked. The topology changed.')).toBeInTheDocument();
+    expect(screen.queryByText(/passed/)).toBeNull();
+  });
+
   it('allows an unavailable reason and no numerical evidence on older results', () => {
     const { rerender, container } = render(<CastFitEvidence evidence={{ status: 'unavailable', reason: 'No reliable landmarks.' }} />);
     expect(screen.getByText('No reliable landmarks.')).toBeInTheDocument();

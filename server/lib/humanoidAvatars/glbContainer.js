@@ -132,6 +132,30 @@ export function parseGlb(input) {
 }
 
 /**
+ * Read one dense accessor of a parsed GLB in place: `{ count, read(row, column) }`,
+ * or null when it is missing or not of `type` and an `allowed` component type.
+ * `bytes` is a DataView over `bin`. parseGlb has already bounded the range,
+ * including interleaved data, so nothing is copied.
+ */
+export function readAccessor(doc, bytes, index, type, allowed) {
+  const acc = Number.isInteger(index) ? doc.accessors[index] : null;
+  if (acc?.type !== type || !allowed.includes(acc.componentType)) return null;
+  const view = doc.bufferViews[acc.bufferView];
+  const offset = (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const size = COMPONENT_BYTES[acc.componentType];
+  const stride = view.byteStride ?? size * ACCESSOR_SHAPES[type];
+  return {
+    count: acc.count,
+    read(row, column = 0) {
+      const at = offset + row * stride + column * size;
+      if (acc.componentType === 5126) return bytes.getFloat32(at, true);
+      if (size === 4) return bytes.getUint32(at, true);
+      return size === 2 ? bytes.getUint16(at, true) : bytes.getUint8(at);
+    },
+  };
+}
+
+/**
  * Serialize a glTF 2.0 document and embedded binary buffer back to a .glb Uint8Array.
  */
 export function serializeGlb(doc, binBytes) {

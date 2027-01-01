@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { Matrix4 } from 'three/src/math/Matrix4.js';
 import { Quaternion } from 'three/src/math/Quaternion.js';
 import { Vector3 } from 'three/src/math/Vector3.js';
-import { parseGlb } from './glbContainer.js';
+import { parseGlb, readGlbDocument } from './glbContainer.js';
 
 const COMPONENT_BYTES = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const ELEMENT_COUNT = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
@@ -116,4 +116,28 @@ export function glbAppearanceFingerprint(input) {
     }));
   });
   return digest(JSON.stringify(appearances.sort()));
+}
+
+// The embedded bytes of every image `pick` finds on a material, as a set of hashes.
+function mapHashes({ doc, buffer }, pick) {
+  const hashes = new Set();
+  for (const material of Array.isArray(doc.materials) ? doc.materials : []) {
+    const texture = doc.textures?.[pick(material)?.index];
+    const view = doc.bufferViews?.[doc.images?.[texture?.extensions?.KHR_texture_basisu?.source ?? texture?.extensions?.EXT_texture_webp?.source ?? texture?.source]?.bufferView];
+    const start = view?.byteOffset ?? 0;
+    if (Number.isSafeInteger(view?.byteLength) && Number.isSafeInteger(start)) hashes.add(digest(buffer.subarray(start, start + view.byteLength)));
+  }
+  return hashes;
+}
+
+/** What became of the baseline's normal and roughness maps: 'kept' byte for byte, 'changed', 'removed', or 'none' to begin with. */
+export function compareSurfaceMaps(baseline, candidate) {
+  const [before, after] = [readGlbDocument(baseline), readGlbDocument(candidate)];
+  const state = (pick) => {
+    const had = [...mapHashes(before, pick)];
+    const has = mapHashes(after, pick);
+    if (!had.length) return 'none';
+    return had.every(hash => has.has(hash)) ? 'kept' : has.size ? 'changed' : 'removed';
+  };
+  return { normal: state(material => material?.normalTexture), roughness: state(material => material?.pbrMetallicRoughness?.metallicRoughnessTexture) };
 }

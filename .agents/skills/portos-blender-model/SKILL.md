@@ -20,9 +20,10 @@ needs Blender says so at the end of its prompt, from a check made in your sandbo
 incompatibility: do not reinstall Blender or change a sandbox, approval or Trusted local setting. Builds run on the
 PortOS host and are unaffected. To inspect any GLB or FBX there, without your own script:
 
-- `POST /api/blender-checks` `{ "source": { "kind": "upload", "filename": "..." }, "views": ["front", "side", "back", "face"], "expressions": ["jaw-open", "blink"], "size": 512 }`.
+- `POST /api/blender-checks` `{ "source": { "kind": "upload", "filename": "..." }, "views": ["front", "side", "back", "face"], "looks": ["textured", "clay", "grazing"], "expressions": ["jaw-open", "blink"], "size": 512 }`.
   Upload first with `node scripts/portos-api.js upload /api/uploads <file>`, or name a finished build with
-  `{ "kind": "blender-model", "modelId", "buildId" }`. Expressions: `jaw-open`, `blink`, `smile`, `pucker`, `tongue-out`.
+  `{ "kind": "blender-model", "modelId", "buildId" }`. `looks` (default `textured`) repeats each view
+  from the same camera in plain clay or under grazing light. Expressions: `jaw-open`, `blink`, `smile`, `pucker`, `tongue-out`.
 - `GET /api/blender-checks/<id>` until `status` is `done`, `error` or `canceled`. `done` gives `report` (bounds, meshes,
   skin, morphs, materials, skeletons), `findings`, `previews` and the hashes of the input, Blender and the check itself.
   Otherwise `failure` has the code, the stage and the message. `POST /api/blender-checks/<id>/cancel` stops it.

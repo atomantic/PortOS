@@ -1,4 +1,5 @@
 import { formatPercent } from '../../lib/formatters.js';
+import { CAST_QUALITY_GATES, castSurfaceSummary } from '../../../../server/lib/catalog/catalogMetaHumanQuality.js';
 
 const METRICS = {
   'landmark-mean': 'Mean landmark distance',
@@ -21,8 +22,40 @@ const OUTCOMES = {
   unverified: 'Likeness target unverified',
 };
 
-export default function CastFitEvidence({ evidence, likeness }) {
-  if (!evidence && !likeness) return null;
+const TONES = { success: 'text-port-success', warning: 'text-port-warning', error: 'text-port-error' };
+const GATE_STATUS = { failed: 'failed', 'not-evaluated': 'not evaluated' };
+
+/** The measured face surface of a saved model in one sentence. */
+export function CastSurfaceResult({ quality }) {
+  const { tone, text } = castSurfaceSummary(quality);
+  return <p className={`break-words text-xs ${TONES[tone]}`}>{text}</p>;
+}
+
+function QualityReport({ quality }) {
+  const open = quality.gates.filter(gate => gate.status !== 'passed');
+  return <div className="mt-2 space-y-1 rounded border border-port-border p-2 text-xs" aria-label="Quality checks">
+    <CastSurfaceResult quality={quality} />
+    {quality.startedFrom === 'clean-baseline' && <p>The agent reports that it restarted from the original model.</p>}
+    {open.length > 0 && <details>
+      <summary className="cursor-pointer">Not fully accepted: {open.map(gate => CAST_QUALITY_GATES[gate.id] || gate.id).join(', ')}</summary>
+      <ul className="mt-1 space-y-1">
+        {open.map(gate => <li key={gate.id} className="break-words">
+          <span className="font-medium text-port-text">{CAST_QUALITY_GATES[gate.id] || gate.id}</span> {GATE_STATUS[gate.status] || gate.status} ({gate.source === 'portos-measured' ? 'measured by PortOS' : 'reported by the agent'}){gate.reason && <>: {gate.reason}</>}
+        </li>)}
+      </ul>
+    </details>}
+  </div>;
+}
+
+export default function CastFitEvidence({ evidence, likeness, quality }) {
+  if (!evidence && !likeness && !quality) return null;
+  return <>
+    {quality && <QualityReport quality={quality} />}
+    {(evidence || likeness) && <AgentFitEvidence evidence={evidence} likeness={likeness} />}
+  </>;
+}
+
+function AgentFitEvidence({ evidence, likeness }) {
   return <div className="mt-2 space-y-1 rounded border border-port-border p-2 text-xs" aria-label="Agent-reported fit evidence">
     {likeness && <div className="space-y-1">
       <p className="font-medium text-port-text">Likeness target · {likeness.target.label}</p>

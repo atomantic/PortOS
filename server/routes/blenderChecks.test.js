@@ -116,7 +116,7 @@ describe('native Blender checks', () => {
     expect(run.entrypoint).toBe('portos_check_driver.py');
     expect(run.files.map(({ path }) => path)).toEqual(['portos_check_driver.py', 'portos_review_light.py', 'job.json', 'asset.glb']);
     expect(Buffer.compare(run.files[3].content, glb)).toBe(0);
-    expect(Object.keys(JSON.parse(run.files[2].content)).sort()).toEqual(['expressions', 'format', 'samples', 'size', 'threads', 'views']);
+    expect(Object.keys(JSON.parse(run.files[2].content)).sort()).toEqual(['expressions', 'format', 'looks', 'samples', 'size', 'threads', 'views']);
     expect(run.tool.argv('driver.py', '/workspace')).toEqual(expect.arrayContaining(['--background', '--factory-startup', '--disable-autoexec', 'driver.py']));
 
     const image = await callRoute(app, ['get', result.previews[0].url]);
@@ -125,6 +125,16 @@ describe('native Blender checks', () => {
       expect((await callRoute(app, ['get', `${BASE}/${result.id}/files/${name}`])).status, name).toBe(404);
     }
     expect(Buffer.compare(readFileSync(join(PATHS.uploads, 'example.glb')), glb)).toBe(0);
+  });
+
+  it('renders each view in every look asked for, from names the caller cannot choose', async () => {
+    const made = await picture(128);
+    const files = ['front.png', 'front-clay.png', 'front-grazing.png'];
+    state.behave = leaves({ 'report.json': Buffer.from(JSON.stringify(report())), ...Object.fromEntries(files.map((file) => [file, made])) });
+    const result = await finish({ looks: ['textured', 'clay', 'grazing'] });
+    expect(result.previews.map(({ file, view, look }) => [file, view, look])).toEqual(files.map((file, index) => [file, 'front', ['textured', 'clay', 'grazing'][index]]));
+    expect(JSON.parse(state.runs[0].files[2].content).looks).toEqual(['textured', 'clay', 'grazing']);
+    for (const looks of [[], ['clay', 'clay'], ['../clay']]) expect((await start({ looks })).status).toBe(400);
   });
 
   it.each([
