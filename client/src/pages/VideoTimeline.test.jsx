@@ -123,12 +123,13 @@ describe('VideoTimeline page', () => {
     deleteTimelineProject.mockResolvedValue({});
 
     render(<MemoryRouter><VideoTimeline /></MemoryRouter>);
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete project' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete project Example project' }));
     expect(deleteTimelineProject).not.toHaveBeenCalled();
+    expect(screen.getByRole('group', { name: 'Delete project Example project?' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(deleteTimelineProject).not.toHaveBeenCalled();
     expect(screen.getByText('Example project')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete project' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Delete project [^?]*$/ }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })); });
     expect(deleteTimelineProject).toHaveBeenCalledExactlyOnceWith('proj-1', { silent: true });
   });
@@ -169,7 +170,7 @@ describe('VideoTimeline page', () => {
     deleteTimelineProject.mockResolvedValue({});
     const user = userEvent.setup();
     render(<MemoryRouter><VideoTimeline /></MemoryRouter>);
-    const [trash] = await screen.findAllByRole('button', { name: 'Delete project' });
+    const [trash] = await screen.findAllByRole('button', { name: /^Delete project [^?]*$/ });
     act(() => trash.focus());
     await user.keyboard('{Enter}');
     act(() => screen.getByRole('button', { name: 'Delete' }).focus());

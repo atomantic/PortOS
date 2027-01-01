@@ -19,6 +19,22 @@ A task type's success record never holds it. A drop raises a health alert instea
 
 A held task is released by approving it. **Run Now** bypasses the held-kinds gate. The task it queues is held only if **Require approval** is enabled for that task type. Removing a kind from the list is the standing rule that stops holding it. See [ETHOS §4](../../ETHOS.md#4-unsupervised-operation-is-the-design-target-not-the-risk).
 
+## Permission requests from a running agent
+
+Unattended agents start with the permissions their provider settings give them, and most never ask for more. When a Claude Code terminal agent does ask, PortOS shows the exact operation at the top of **Chief of Staff → Tasks**, with its risks and a recommendation, and adds a Review Hub item.
+
+- **Allow once** covers that operation in that run. It is delivered one time and changes no setting or later request.
+- **Deny** tells the agent to continue with work it is already allowed to do.
+- **No answer within 10 minutes** declines the request. The run keeps its slot while it waits.
+
+The recommendation is a fixed check of the operation's text. It is advice, and PortOS never approves a request because of it or because of anything the agent writes. Questions about how to proceed, such as choosing between plans, are returned to the agent to decide within its existing authority. They grant nothing.
+
+If the run ends without finishing and a request was denied, missed or interrupted, only that task is held. Other work continues. **Unblock** resumes its kept work and grants no permission. The next run is told which operation did not happen and whether its checkout contains the commit where the earlier run paused. If it still needs an operation that you did not deny, it raises a new request.
+
+Only the operator can answer. With an instance password set, agents have their own session and are refused. Without one, PortOS accepts answers only from this machine, and it cannot tell a program running here from you. Set a password if that matters to you.
+
+Requests are stored in PostgreSQL on this machine for 30 days and are never sent to peers. Values that look like secrets are hidden. Claude Code sessions started with `--bare` or `--safe-mode`, headless runs and other providers have no structured request channel, so a terminal permission prompt there is declined as before and the run reports what blocked it.
+
 ## Execution and delivery outcomes
 
 A process exit and a completion sentinel describe execution. Delivery depends on task evidence. The completion envelope carries a Markdown `summary`, an optional task-specific `payload`, and `taskOutcome` with `status` and `reason`.

@@ -14,3 +14,12 @@ it('reports soundtrack load errors and clears the notice when a replacement load
   fireEvent.canPlay(container.querySelector('audio'));
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it('keeps the Mute button name and reports the state through aria-pressed', () => {
+  localStorage.clear();
+  render(<CodeAnimationTransport preview={preview} duration={5} audioUrl="/api/uploads/example.wav" />);
+  const mute = screen.getByRole('button', { name: 'Mute' });
+  expect(mute).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(mute);
+  expect(screen.getByRole('button', { name: 'Mute' })).toHaveAttribute('aria-pressed', 'true');
+});

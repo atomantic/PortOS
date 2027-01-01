@@ -389,8 +389,8 @@ describe('GlobalConfigControls — release options', () => {
 
   it('shows options ON by default and writes an explicit false when turned off', () => {
     const onUpdate = renderControls({ taskType: 'do-release', taskMetadata: { slashdoCommand: 'release', resolveBlockers: false } });
-    expect(screen.getByRole('button', { name: 'Disable merge dependency updates' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Disable merge dependency updates' }));
+    expect(screen.getByRole('button', { name: /^merge dependency updates$/i })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /^merge dependency updates$/i }));
     expect(onUpdate).toHaveBeenCalledWith('do-release', {
       taskMetadata: { slashdoCommand: 'release', resolveBlockers: false, mergeDependencyUpdates: false },
     });
@@ -398,7 +398,7 @@ describe('GlobalConfigControls — release options', () => {
 
   it('turns an explicitly disabled option back on', () => {
     const onUpdate = renderControls({ taskType: 'do-release', taskMetadata: { resolveBlockers: false } });
-    fireEvent.click(screen.getByRole('button', { name: 'Enable resolve blockers' }));
+    fireEvent.click(screen.getByRole('button', { name: /^resolve blockers$/i }));
     expect(onUpdate).toHaveBeenCalledWith('do-release', { taskMetadata: { resolveBlockers: true } });
   });
 });
@@ -406,15 +406,15 @@ describe('GlobalConfigControls — release options', () => {
 describe('GlobalConfigControls — stall nudge', () => {
   it('shows the nudge ON for a task that never set it and writes an explicit false when turned off', () => {
     const onUpdate = renderControls({ taskMetadata: { useWorktree: true } });
-    expect(screen.getByRole('button', { name: 'Disable stall nudge' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Disable stall nudge' }));
+    expect(screen.getByRole('button', { name: /^stall nudge$/i })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /^stall nudge$/i }));
     expect(onUpdate).toHaveBeenCalledWith('feature-ideas', { taskMetadata: { useWorktree: true, stallNudge: false } });
   });
 
   it('shows do-release with the nudge off and turns it back on', () => {
     const onUpdate = renderControls({ taskType: 'do-release', taskMetadata: { slashdoCommand: 'release', stallNudge: false } });
-    expect(screen.getByRole('button', { name: 'Enable stall nudge' })).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(screen.getByRole('button', { name: 'Enable stall nudge' }));
+    expect(screen.getByRole('button', { name: /^stall nudge$/i })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByRole('button', { name: /^stall nudge$/i }));
     expect(onUpdate).toHaveBeenCalledWith('do-release', { taskMetadata: { slashdoCommand: 'release', stallNudge: true } });
   });
 });
@@ -495,14 +495,14 @@ describe('GlobalConfigControls — cadence + perpetual', () => {
   it('toggling Perpetual writes only the flag, leaving the cron cadence intact', async () => {
     const onUpdate = renderControls({ config: { perpetual: false } });
     await act(async () => {
-      fireEvent.click(screen.getByLabelText('Enable perpetual drain'));
+      fireEvent.click(screen.getByLabelText('Perpetual drain'));
     });
     expect(onUpdate).toHaveBeenCalledWith('feature-ideas', { perpetual: true });
   });
 
   it('lets on-demand tasks drain manually without exposing a recheck timer', async () => {
     const onUpdate = renderControls({ config: { type: 'on-demand', perpetual: false } });
-    await act(async () => fireEvent.click(screen.getByLabelText('Enable perpetual drain')));
+    await act(async () => fireEvent.click(screen.getByLabelText('Perpetual drain')));
     expect(onUpdate).toHaveBeenCalledWith('feature-ideas', { perpetual: true, autoStart: false });
     cleanup();
     renderControls({ config: { type: 'on-demand', perpetual: true, autoStart: false } });

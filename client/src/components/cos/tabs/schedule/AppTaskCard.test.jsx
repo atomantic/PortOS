@@ -470,3 +470,9 @@ describe('AppTaskCard', () => {
     });
   });
 });
+
+it.each([true, false])('names the per-app switch the same whether it is on or off (on: %s)', (enabled) => {
+  renderCard({}, { appContext: { enabled, onToggle: vi.fn(), saving: false } });
+  expect(screen.getByRole('switch', { name: 'Enable code-review for this app' }))
+    .toHaveAttribute('aria-checked', String(enabled));
+});

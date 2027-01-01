@@ -43,6 +43,9 @@ import {
 } from '../../lib/tuiHandshake.js';
 
 const PROVIDER_SIGNAL_POLL_MS = 5000;
+// A provider hook reaches PortOS within a second or two of the dialog painting.
+const PERMISSION_CLAIM_GRACE_MS = 20_000;
+const PERMISSION_SETTLE_MS = 15_000;
 
 export function createPtyEventHandlers({
   agentId, task, runId, model, provider, securityScanGrant, tuiConfig, launchShape,
@@ -120,6 +123,35 @@ export function createPtyEventHandlers({
   // the launch posture already decided the run's scope — then nudged along
   // once the session goes quiet. See createToolPermissionGate.
   const toolPermissionGate = createToolPermissionGate();
+  // With a permission hook the provider asks PortOS directly, so the painted dialog is only a fallback: it is
+  // declined here when no structured request claims it in time (the hook may be disabled by policy).
+  const permissionsWaiting = new Set();
+  let unclaimedDialog = null;
+  let permissionQuietUntil = 0;
+  const onPermissionRequest = (requestId, waiting) => {
+    if (waiting && !permissionsWaiting.has(requestId)) appendLine(LIFECYCLE_LINES.permissionWaiting({ command: tuiConfig.command }));
+    if (waiting) permissionsWaiting.add(requestId);
+    else permissionsWaiting.delete(requestId);
+    unclaimedDialog = null;
+    // The silence so far was the wait, not a stall.
+    permissionQuietUntil = Date.now() + PERMISSION_SETTLE_MS;
+  };
+  const declineDialog = async (dialog, count) => {
+    if (count === 'exhausted') {
+      await finish({
+        success: false,
+        exitCode: 1,
+        error: `${tuiConfig.command} kept asking for tool permissions an unattended run cannot grant (${TOOL_PERMISSION_DECLINE_MAX} dialogs automatically declined)`,
+        reason: 'permission-prompt-loop',
+      });
+      return;
+    }
+    // "No" is the last option and option 1 is highlighted: arrow down to it,
+    // then Enter — lands under both of Ink's selection models, whereas a bare
+    // digit is immediate-select in some builds and ignored in others.
+    session.write(run.sessionId, `${'\x1b[B'.repeat(Math.max(0, dialog.noOption - 1))}${SUBMIT_KEY}`);
+    appendLine(LIFECYCLE_LINES.permissionDeclined({ command: tuiConfig.command, toolCall: dialog.toolCall || 'a tool call', count, max: TOOL_PERMISSION_DECLINE_MAX }));
+  };
   // The stall no detector can see, because nothing is on screen: a turn that
   // ended with the task unfinished. Reads pure silence. See createStallNudgeGate.
   const stallNudgeGate = createStallNudgeGate(
@@ -407,23 +439,13 @@ export function createPtyEventHandlers({
       // — and answer a dialog that is not there with keystrokes into a working
       // composer.
       const permissionDialog = delivery.promptSubmittedAt && isClaudeCommand(tuiConfig.command)
-        ? toolPermissionGate.observe(stripped, now)
+        ? toolPermissionGate.observe(stripped, now, { defer: !!tuiConfig.permissionChannel })
         : null;
-      if (permissionDialog === 'exhausted') {
-        await finish({
-          success: false,
-          exitCode: 1,
-          error: `${tuiConfig.command} kept asking for tool permissions an unattended run cannot grant (${TOOL_PERMISSION_DECLINE_MAX} dialogs automatically declined)`,
-          reason: 'permission-prompt-loop',
-        });
-        return;
-      }
-      if (permissionDialog) {
-        // "No" is the last option and option 1 is highlighted: arrow down to it,
-        // then Enter — lands under both of Ink's selection models, whereas a bare
-        // digit is immediate-select in some builds and ignored in others.
-        session.write(run.sessionId, `${'\x1b[B'.repeat(Math.max(0, permissionDialog.noOption - 1))}${SUBMIT_KEY}`);
-        appendLine(LIFECYCLE_LINES.permissionDeclined({ command: tuiConfig.command, toolCall: permissionDialog.toolCall || 'a tool call', count: permissionDialog.count, max: TOOL_PERMISSION_DECLINE_MAX }));
+      if (permissionDialog && tuiConfig.permissionChannel) {
+        if (!permissionsWaiting.size) unclaimedDialog ??= { dialog: permissionDialog, at: now };
+      } else if (permissionDialog) {
+        await declineDialog(permissionDialog, permissionDialog === 'exhausted' ? 'exhausted' : permissionDialog.count);
+        if (permissionDialog === 'exhausted') return;
       }
 
       if (!delivery.promptSentAt) {
@@ -492,6 +514,16 @@ export function createPtyEventHandlers({
       // One clock for every gate on this tick. They all measure the same silence,
       // so reading the wall four times only invites them to disagree about it.
       const now = Date.now();
+      // Every action below types into the session, and an open permission dialog has "Yes" highlighted.
+      if (permissionsWaiting.size || now < permissionQuietUntil) return;
+      if (unclaimedDialog) {
+        if (now - unclaimedDialog.at < PERMISSION_CLAIM_GRACE_MS) return;
+        const { dialog } = unclaimedDialog;
+        unclaimedDialog = null;
+        declineDialog(dialog, toolPermissionGate.decline(now)).catch(err =>
+          emitLog('error', `TUI agent ${agentId} permission decline failed: ${err?.message || err}`, { agentId }));
+        return;
+      }
       // A completed Codex turn that rejected account model access cannot be
       // repaired by any continuation nudge. Preserve its actionable outcome
       // without changing the pinned model or authentication/billing mode.
@@ -629,6 +661,7 @@ export function createPtyEventHandlers({
   return {
     handleData,
     handleExit,
+    onPermissionRequest,
     startProviderTimer,
     stopTimers() {
       if (providerSignalTimer) { clearInterval(providerSignalTimer); providerSignalTimer = null; }

@@ -582,7 +582,7 @@ async function launchPreparedAgent(d, prep, runtime, registered, dispatchedTask)
     }) }
     : runProvider;
   const cliConfig = !spawnHeadless
-    ? buildTuiSpawnConfig(launchProvider, selectedModel, { systemPromptFile, effort: taskEffort, maxConcurrentThreads, safetyProfile })
+    ? buildTuiSpawnConfig(launchProvider, selectedModel, { systemPromptFile, effort: taskEffort, maxConcurrentThreads, safetyProfile, permissionRequests: !leanMode })
     : buildCliSpawnConfig(launchProvider, selectedModel, cliSettingsEnv, { systemPromptFile, effort: taskEffort, maxConcurrentThreads, safetyProfile });
   const securityScanGrant = dispatchUseRunner && resolveTaskHookType(task) === 'security' && isCodexProvider(runProvider)
     ? securityScanGrantFromArgs(cliConfig.args)

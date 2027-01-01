@@ -86,7 +86,7 @@ function PoolEntry({ entry, index, count, busy, onMove, onToggle, onRebind, onRe
         </button>
         {toggleable && (
           <span className="flex items-center gap-2 text-xs text-gray-300">
-            <ToggleSwitch size="sm" enabled={entry.enabled} disabled={busy} ariaLabel={`${entry.enabled ? 'Turn off' : 'Turn on'} ${entryName(entry)}`} onChange={() => onToggle(entry, !entry.enabled)} />
+            <ToggleSwitch size="sm" enabled={entry.enabled} disabled={busy} ariaLabel={`Enable ${entryName(entry)}`} onChange={() => onToggle(entry, !entry.enabled)} />
             {entry.enabled ? 'On' : 'Off'}
           </span>
         )}

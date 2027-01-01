@@ -12,6 +12,7 @@
  * change touched the same file for no shared reason.
  */
 
+import { join } from 'node:path';
 import { formatShellCommandLine } from '../../lib/shellCd.js';
 import { resolveInteractiveShell } from '../../lib/interactiveShellResolver.js';
 import { buildCodexAgentThreadArgs, isClaudeCommand, applyLeanClaudeArgs } from '../../lib/provider/providerModels.js';
@@ -21,11 +22,15 @@ import { buildVendorSpawnConfig, injectTuiModelAndEffort, supportsTuiPublicRevie
 import { publicReviewPostureForProfile } from '../../lib/agent/agentExecutionProfiles.js';
 import { DEFAULT_TUI_PROMPT_DELAY_MS, inferTuiCommand, applyCommandDefaults } from '../../lib/tuiHandshake.js';
 
+// Claude Code adds this to the user's own plugins and settings; it replaces neither.
+const CLAUDE_PERMISSION_PLUGIN = join(import.meta.dirname, '../../lib/agentPermissionHook/claude');
+
 export function buildTuiSpawnConfig(provider, model, {
   systemPromptFile = null,
   effort = null,
   maxConcurrentThreads = null,
   safetyProfile = null,
+  permissionRequests = false,
   shell = resolveInteractiveShell(),
 } = {}) {
   // A public-content stage's argv is the vendor's maintained recipe, never the
@@ -81,6 +86,9 @@ export function buildTuiSpawnConfig(provider, model, {
   // before the system-prompt flag so `--bare` is present when the contract
   // file rides along.
   args = applyLeanClaudeArgs(provider, args, command);
+  // `--bare` and `--safe-mode` load no plugins, so such a session keeps the painted-dialog fallback.
+  const permissionChannel = permissionRequests && isClaudeCommand(command) && !args.some(arg => arg === '--bare' || arg === '--safe-mode');
+  if (permissionChannel) args = [...args, '--plugin-dir', CLAUDE_PERMISSION_PLUGIN];
   if (systemPromptFile && isClaudeCommand(command)) {
     args = [...args, '--append-system-prompt-file', systemPromptFile];
   }
@@ -101,6 +109,7 @@ export function buildTuiSpawnConfig(provider, model, {
     spawnCommand,
     spawnArgs,
     commandLine,
-    promptDelayMs: provider?.tuiPromptDelayMs || DEFAULT_TUI_PROMPT_DELAY_MS
+    promptDelayMs: provider?.tuiPromptDelayMs || DEFAULT_TUI_PROMPT_DELAY_MS,
+    ...(permissionChannel && { permissionChannel }),
   };
 }

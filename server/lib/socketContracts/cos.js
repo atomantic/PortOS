@@ -205,6 +205,11 @@ export const COS_SOCKET_CONTRACTS = {
       },
     },
   },
+  'cos:permission-requests:changed': {
+    direction: 'server-to-client',
+    summary: 'A live agent permission request was opened or settled; re-read the list. CoS subscribers only.',
+    payloadSchema: { type: 'object', required: ['taskId'], properties: { taskId: { type: ['string', 'null'] } }, additionalProperties: false },
+  },
   'cos:maintenance:updated': {
     direction: 'server-to-client',
     summary: 'A maintenance run was created or changed; `historyOnly` marks a change that only touches the run history.',

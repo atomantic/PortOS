@@ -19,6 +19,7 @@ import { createSessionTeardown } from './sessionTeardown.js';
  *   handleExit: (event: object) => Promise<void>,
  *   markCommandInjected: () => void,
  *   refuseScanner: () => Promise<void>,
+ *   onPermissionRequest: (requestId: string, waiting: boolean) => void,
  *   isTerminal: () => boolean,
  *   finish: (outcome: object) => Promise<void>,
  *   attachSession: (session: { sessionId: string, pid: number|null }) => void,
@@ -98,6 +99,7 @@ export function createTuiSessionController({
   return {
     handleData: pty.handleData,
     handleExit: pty.handleExit,
+    onPermissionRequest: pty.onPermissionRequest,
     refuseScanner: () => {
       run.terminalRefusal = { category: 'content-refusal', origin: 'provider', permanent: true, actionable: false, requiresFallback: false,
         message: 'Security scanner safety refusal; automatic continuation, retries and provider fallback are disabled.' };

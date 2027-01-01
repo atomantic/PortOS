@@ -31,6 +31,7 @@ import { join } from 'node:path';
 import * as shellService from '../shell.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { updateAgent } from '../cos/cosAgentLifecycle.js';
+import { issuePermissionChannel } from '../cos/cosPermissionRequests.js';
 import { createOutputSpooler } from '../agentTuiSpawning/outputSpooler.js';
 import { resolveErrorAnalysis } from '../agentTuiSpawning/finalizeHelpers.js';
 import { createTuiSessionController } from '../agentTuiSpawning/sessionController.js';
@@ -545,7 +546,7 @@ export async function spawnTuiAgent({
       tuiConfig,
       cwd,
       forgeTokenEnv,
-      agentApiEnv,
+      agentApiEnv: tuiConfig.permissionChannel ? { ...agentApiEnv, ...await issuePermissionChannel(agentId) } : agentApiEnv,
       doneSentinelPath,
       securityScanGrant,
       launchShape,
@@ -695,6 +696,7 @@ export async function spawnTuiAgent({
     providerId: provider.id,
     tuiSessionId: sessionId,
     refuseScanner: controller.refuseScanner,
+    onPermissionRequest: controller.onPermissionRequest,
     // killAgent awaits this before it completes the run, so the waiting
     // output.txt/raw.txt batches land before the run folder is archived.
     flushOutput: spooler.flushOutput,

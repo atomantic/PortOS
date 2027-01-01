@@ -563,6 +563,43 @@ describe('spawnTuiAgent runtime', () => {
     expect(agentLifecycle.finalizeAgent).not.toHaveBeenCalled();
   });
 
+  describe('with a structured permission channel', () => {
+    const DIALOG = ' Read(/data.reference/providers.json) Doyouwanttoproceed? ❯1. Yes 2. Yes,allowreadingfrom/data.referenceduringthissession 3. No Esc to cancel · Tab to amend ';
+    const openDialog = async () => {
+      runSpawn({ tuiConfig: { ...claudeTuiConfig, permissionChannel: true } });
+      await flushMicrotasks();
+      await sessionCallbacks.onData(Buffer.from(`${PASTE_OFF}Claude Code v2.1.260\n`));
+      await sessionCallbacks.onData(Buffer.from(PASTE_ON));
+      await vi.advanceTimersByTimeAsync(400);
+      await sessionCallbacks.onData(Buffer.from('do the thing\n'));
+      await vi.advanceTimersByTimeAsync(4000);
+      await sessionCallbacks.onData(Buffer.from('Working\n'));
+      vi.mocked(shellService.writeToSession).mockClear();
+      vi.mocked(shellService.pasteToSession).mockClear();
+      await sessionCallbacks.onData(Buffer.from(DIALOG));
+      await flushMicrotasks();
+      return [...activeAgents.values()][0].onPermissionRequest;
+    };
+
+    it('types nothing while the operator decides, then treats the wait as activity', async () => {
+      const onPermissionRequest = await openDialog();
+      onPermissionRequest('perm-1', true);
+      await vi.advanceTimersByTimeAsync(STALL_NUDGE_IDLE_MS + 2 * SIGNAL_POLL_MS);
+      onPermissionRequest('perm-1', false);
+      await vi.advanceTimersByTimeAsync(SIGNAL_POLL_MS);
+      expect(shellService.writeToSession).not.toHaveBeenCalled();
+      expect(shellService.pasteToSession).not.toHaveBeenCalled();
+    });
+
+    it('still declines a dialog that no structured request claims', async () => {
+      await openDialog();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(shellService.writeToSession).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(shellService.writeToSession).toHaveBeenCalledWith(SESSION_ID, '\x1b[B\x1b[B\r');
+    });
+  });
+
   it.each([
     { maxCostUsd: 'unlimited', timeLimitSeconds: 'unlimited', nudges: false },
     { maxCostUsd: 2, timeLimitSeconds: 180, nudges: true },

@@ -21,6 +21,11 @@ const NOTIFICATION_TYPE_CONFIG = {
     color: 'text-yellow-400',
     bgColor: 'bg-yellow-500/20'
   },
+  permission_request: {
+    icon: HelpCircle,
+    color: 'text-port-warning',
+    bgColor: 'bg-port-warning/20'
+  },
   code_review: {
     icon: Code,
     color: 'text-blue-400',

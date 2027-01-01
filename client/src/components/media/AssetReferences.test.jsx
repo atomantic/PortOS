@@ -32,10 +32,10 @@ describe('asset references on media cards', () => {
       const onClick = vi.fn();
       render(<MediaCard item={item} onPreview={onPreview} onClick={onClick} showCollectionMenu={false} showMoodBoardMenu={false} />);
 
-      clickMenuAction(screen, 'More actions', 'Copy ID');
+      clickMenuAction(screen, /^More actions for (video|image)\b/, 'Copy ID');
       await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(id));
       expect(await screen.findByRole('status')).toHaveTextContent('ID copied');
-      clickMenuAction(screen, 'More actions', 'Copy URL');
+      clickMenuAction(screen, /^More actions for (video|image)\b/, 'Copy URL');
       await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(absolute(path)));
       expect(await screen.findByRole('status')).toHaveTextContent('URL copied');
       expect(onClick).not.toHaveBeenCalled();
@@ -46,7 +46,7 @@ describe('asset references on media cards', () => {
   it.each(['missing', 'denied'])('offers selectable text when clipboard access is %s', async (mode) => {
     vi.stubGlobal('navigator', mode === 'missing' ? {} : { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
     render(<MediaCard item={video} showCollectionMenu={false} showMoodBoardMenu={false} />);
-    clickMenuAction(screen, 'More actions', 'Copy URL');
+    clickMenuAction(screen, /^More actions for (video|image)\b/, 'Copy URL');
     const input = await screen.findByRole('textbox', { name: 'URL to copy' });
     expect(input).toHaveValue(absolute('/data/videos/actual-clip.mp4'));
     expect(input).toHaveAttribute('readonly');
@@ -60,18 +60,18 @@ describe('asset references on media cards', () => {
 
   it('does not expose signed, credentialed, or missing file URLs', () => {
     const { rerender } = render(<MediaCard item={{ ...image, downloadUrl: 'https://user:secret@example.com/image.png' }} showCollectionMenu={false} showMoodBoardMenu={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('button', { name: /^More actions for (video|image)\b/ }));
     expect(screen.getByRole('menuitem', { name: 'Copy ID' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Copy URL' })).toBeNull();
     fireEvent.keyDown(document, { key: 'Escape' });
 
     rerender(<MediaCard item={{ ...image, downloadUrl: '/data/images/first.png?token=secret' }} showCollectionMenu={false} showMoodBoardMenu={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('button', { name: /^More actions for (video|image)\b/ }));
     expect(screen.queryByRole('menuitem', { name: 'Copy URL' })).toBeNull();
     fireEvent.keyDown(document, { key: 'Escape' });
 
     rerender(<MediaCard item={normalizeVideo({ id: 'legacy' })} showCollectionMenu={false} showMoodBoardMenu={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('button', { name: /^More actions for (video|image)\b/ }));
     expect(screen.queryByRole('menuitem', { name: 'Copy URL' })).toBeNull();
   });
 });

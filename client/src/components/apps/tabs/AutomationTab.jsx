@@ -309,7 +309,7 @@ export default function AutomationTab({ app }) {
                 size="sm"
                 activeColor="bg-port-success"
                 disabled={saving || taskTypes.length === 0}
-                ariaLabel={allEnabled ? 'Disable every scheduled task for this app' : 'Enable every scheduled task for this app'}
+                ariaLabel="Enable every scheduled task for this app"
               />
             </div>
           )}

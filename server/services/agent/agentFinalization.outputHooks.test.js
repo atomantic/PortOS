@@ -599,6 +599,22 @@ describe('recovery output-hook dispatch (#3182)', () => {
     expect(updateTask).not.toHaveBeenCalledWith(task.id, expect.objectContaining({ status: 'completed' }), 'internal');
   });
 
+  it('holds a failed run for the permission it was refused instead of retrying it', async () => {
+    const permissions = await import('../cos/cosPermissionRequests.js');
+    const taskOutcome = { status: 'blocked', reason: 'Permission needed.', recovery: { mode: 'approval', options: [] } };
+    const held = vi.spyOn(permissions, 'resolvePermissionHold').mockResolvedValue({ taskOutcome,
+      taskUpdate: { status: 'blocked', metadata: { blockedCategory: 'task-approval', permissionRequestId: 'perm-example' } } });
+    try {
+      const result = await finalizeAgent({ agentId: 'agent-example', task: TASK, success: false, exitCode: 1, error: 'stopped' });
+      expect(held).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'agent-example', deliverySuccess: false }));
+      expect(result).toMatchObject({ success: false, taskOutcome });
+      expect(updateTask).toHaveBeenLastCalledWith(TASK.id, expect.objectContaining({ status: 'blocked',
+        metadata: expect.objectContaining({ permissionRequestId: 'perm-example', taskOutcome }) }), TASK.taskType);
+    } finally {
+      held.mockRestore();
+    }
+  });
+
   it('retains explicit approval with choices instead of retrying', async () => {
     const taskOutcome = { status: 'blocked', reason: 'Continuing would exceed the authorized budget.',
       recovery: { mode: 'approval', options: ['Increase the budget and retry.', 'Keep the work stopped.'] } };

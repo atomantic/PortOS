@@ -146,7 +146,7 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
             onChange={appContext.onToggle}
             disabled={appContext.saving}
             size="sm"
-            ariaLabel={`${taskType} enabled for this app: ${appContext.enabled ? 'on' : 'off'}`}
+            ariaLabel={`Enable ${taskType} for this app`}
           />
           <span className="text-xs text-gray-500">Run Now runs it once, whatever this is set to.</span>
         </div>
