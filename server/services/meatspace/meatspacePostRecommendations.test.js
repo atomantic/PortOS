@@ -2643,6 +2643,20 @@ describe('benchmark cadence recommendations', () => {
     expect(recommendations[0].detail).toMatch(/14 days/);
   });
 
+  it('omits benchmark:foundation when mentalMath.enabled or cognitive.enabled is false', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-23T12:00:00.000Z'));
+    state.sessions = [];
+
+    state.config = { mentalMath: { enabled: false }, cognitive: { enabled: true } };
+    const noMath = await getPostRecommendations();
+    expect(noMath.recommendations.some(r => r.id === 'benchmark:foundation')).toBe(false);
+
+    state.config = { mentalMath: { enabled: true }, cognitive: { enabled: false } };
+    const noCognitive = await getPostRecommendations();
+    expect(noCognitive.recommendations.some(r => r.id === 'benchmark:foundation')).toBe(false);
+  });
+
   it('excludes lapsed sessions (including lapsed zero manual saves) and lapsed training from practicedToday and recentPractice', () => {
     const today = '2026-12-23';
     const lapsedPartialSession = {

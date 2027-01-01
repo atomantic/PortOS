@@ -684,7 +684,7 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     const forwardedNow = mock.getOutputMetrics.mock.calls[0][0].now;
     expect(forwardedNow).toBeInstanceOf(Date);
     expect(forwardedNow.getTime()).toBe(preMidnightStart.getTime());
-    expect(mock.getRetentionReport).toHaveBeenCalledWith(forwardedNow);
+    expect(mock.getRetentionReport).toHaveBeenCalledWith(forwardedNow, { postConfig: DEFAULT_POST_CONFIG });
     expect(mock.getLearnMetrics).toHaveBeenCalledWith(forwardedNow);
     expect(mock.getMorseDifficultySummary).toHaveBeenCalledWith(forwardedNow, { useLiveLevel: true });
 
@@ -726,7 +726,7 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     const backdatedReport = await getPortosMetricsReport({ now: explicitCutoff });
 
     expect(mock.getOutputMetrics).toHaveBeenCalledWith({ now: explicitCutoff });
-    expect(mock.getRetentionReport).toHaveBeenCalledWith(explicitCutoff);
+    expect(mock.getRetentionReport).toHaveBeenCalledWith(explicitCutoff, { postConfig: DEFAULT_POST_CONFIG });
     expect(mock.getLearnMetrics).toHaveBeenCalledWith(explicitCutoff);
     expect(mock.getMorseDifficultySummary).toHaveBeenCalledWith(explicitCutoff, { useLiveLevel: false });
     expect(backdatedReport.post.learning.difficulty.morse).toEqual({
@@ -749,5 +749,18 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(report.daily).toEqual([]);
     expect(mock.getPostSessions).not.toHaveBeenCalled();
     expect(mock.getPostConfig).not.toHaveBeenCalled();
+  });
+
+  it('does not forward unavailable postConfig to getRetentionReport and reports unavailable for skillRetention and benchmark', async () => {
+    mock.getPostConfig.mockRejectedValue(new Error('corrupt post-config.json'));
+
+    const report = await getPortosMetricsReport({ now: NOW });
+
+    expect(mock.getRetentionReport).toHaveBeenCalledWith(NOW);
+    expect(report.post.learning.benchmark).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.transfer).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.skillRetention).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.skillRetentionPct).toBeNull();
+    expect(report.post.learning.recallHorizons.skills).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
   });
 });
