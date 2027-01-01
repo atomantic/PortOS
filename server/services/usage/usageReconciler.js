@@ -168,6 +168,8 @@ export function recordsFromMeasured(providerId, recordedModel, measured, role) {
   // `mixed` on every record it produced: the two shapes fold into the same
   // per-model buckets, so no record can honestly claim to be purely measured.
   const source = measured.source || 'measured';
+  // An `estimate` record is estimated in full, so only a `mixed` one names a part.
+  const estimatedPart = (bucket) => (source === 'mixed' && bucket.estimated ? { estimated: bucket.estimated } : {});
   const repairIds = [
     ...(measured.longTurns || []).map((turn) => grokTurnRepairId(turn.sessionId, turn.key)),
     ...(measured.fastTurns || []).map((turn) => grokFastRepairId(turn.sessionId, turn.key)),
@@ -186,7 +188,8 @@ export function recordsFromMeasured(providerId, recordedModel, measured, role) {
       cacheWriteTokens: bucket.cacheWriteTokens,
       ...longUsageFrom(bucket),
       ...speedUsageFrom(bucket),
-      source
+      source,
+      ...estimatedPart(bucket)
     }))
     : [{
       providerId,
@@ -202,7 +205,8 @@ export function recordsFromMeasured(providerId, recordedModel, measured, role) {
       cacheWriteTokens: measured.cacheWriteTokens,
       ...longUsageFrom(measured),
       ...speedUsageFrom(measured),
-      source
+      source,
+      ...estimatedPart(measured)
     }];
   // One id list on the first record. recordRunUsage persists it in the same
   // save as the counts, and the array shape the tests lock stays unchanged
@@ -349,6 +353,9 @@ export async function reconcileRunUsage(run, estimate, { home = homedir(), provi
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
       source: estimateSource ?? 'estimate',
+      // A `mixed` fallback has measured output; its input is still the estimate.
+      // Provider-reported counts replace the estimate, so no part of them is estimated.
+      ...(estimateSource === 'mixed' && !reported ? { estimated: { tokensIn: Math.max(0, estimate?.tokensIn || 0) } } : {}),
       ...(reported || {}),
       ...(run?.nativeUsageUnpersisted === true ? { nativeUsageUnpersisted: true } : {}),
     };
