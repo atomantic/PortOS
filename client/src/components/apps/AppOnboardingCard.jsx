@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import useMounted from '../../hooks/useMounted.js';
 import { Wrench, Loader2 } from '../icons';
 import {
   previewAppOnboarding, configureAppOnboarding, verifyAppOnboarding, disableAppOnboarding, prepareAppOnboardingPr,
@@ -11,13 +12,8 @@ export default function AppOnboardingCard({ app, onRefresh, onStandardize, isOpe
   const [error, setError] = useState(null);
   const [reviewed, setReviewed] = useState(false);
   const [queued, setQueued] = useState(null);
-  const active = useRef(true);
+  const active = useMounted();
   const wasStandardizing = useRef(false);
-
-  useEffect(() => {
-    active.current = true;
-    return () => { active.current = false; };
-  }, []);
 
   const perform = async (action, request, apply) => {
     setBusy(action);
@@ -69,6 +65,8 @@ export default function AppOnboardingCard({ app, onRefresh, onStandardize, isOpe
   const locked = Boolean(busy || isOperating);
   const saved = app.privateLaunchEnabled || Boolean(app.privateLaunchPolicy) || plan?.status === 'configured';
   const separateHost = plan?.host && plan.host !== window.location.hostname;
+  const authoritativeLink = plan?.reachable === true && separateHost && app.privateLaunchHost === plan.host
+    && plan.url === `http://${app.privateLaunchHost}:${app.uiPort || app.devUiPort}/` && app.overallStatus === 'online';
   return (
     <section className="border border-port-border rounded-lg p-3 space-y-3">
       <div className="flex flex-wrap gap-2 items-center justify-between">
@@ -88,7 +86,7 @@ export default function AppOnboardingCard({ app, onRefresh, onStandardize, isOpe
           {busy === 'preview' && <div role="status" className="flex gap-2 items-center"><Loader2 size={14} className="animate-spin" /> Inspecting configuration</div>}
           {plan && (
             <>
-              <p role="status">{plan.message}</p>
+              <p role="status">{plan.reachable === true && !authoritativeLink ? 'A previous verification succeeded, but current app status has no verified launch link. Verify again or wait for the status refresh.' : plan.message}</p>
               {plan.status === 'needs-pm2' && (
                 <button type="button" disabled={locked} onClick={() => {
                   wasStandardizing.current = true;
@@ -110,7 +108,7 @@ export default function AppOnboardingCard({ app, onRefresh, onStandardize, isOpe
                 <div className="space-y-2">
                   <p className="text-port-text-muted">Restart or start the app from its normal controls, then verify the exact private listener.</p>
                   <button type="button" disabled={locked} onClick={verify} className="port-btn port-btn-primary">Verify private launch</button>
-                  {plan.reachable === true && app.overallStatus === 'online' && <a href={plan.url} target="_blank" rel="noopener noreferrer" className="port-btn port-btn-secondary">Open verified private endpoint</a>}
+                  {authoritativeLink && <a href={plan.url} target="_blank" rel="noopener noreferrer" className="port-btn port-btn-secondary">Open verified private endpoint</a>}
                 </div>
               )}
               <button type="button" disabled={locked} onClick={preview} className="port-btn port-btn-secondary">Refresh inspection</button>

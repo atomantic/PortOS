@@ -57,6 +57,7 @@ const isOffLimitsPort = (port, taken) => taken.has(port) || isBrowserUnsafePort(
  * @returns {string|null} Refusal reason, or null if standardization is allowed.
  */
 export function standardizeRefusalFor(app) {
+  if (app?.privateLaunchPolicy) return 'Stop and disable private launch before regenerating startup configuration';
   if (app?.id === PORTOS_APP_ID) {
     return 'PortOS manages its own ecosystem.config.cjs — that file is the canonical PORTS source and is not regenerated from an LLM analysis';
   }

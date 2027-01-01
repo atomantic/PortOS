@@ -12,7 +12,7 @@ vi.mock('../../services/apiApps.js', () => ({
 }));
 
 const app = { id: 'example-app', overallStatus: 'online', contributionMode: 'upstream' };
-const plan = { status: 'ready', token: 'fixture-token', host: '100.64.1.2', url: 'http://100.64.1.2:5701/', message: 'Ready' };
+const plan = { status: 'ready', token: 'fixture-token', host: '100.64.0.50', url: 'http://100.64.0.50:5701/', message: 'Ready' };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -25,7 +25,8 @@ beforeEach(() => {
 describe('standard onboarding UI', () => {
   it('requires explicit review before enabling private access, and verifies separately from running', async () => {
     const refresh = vi.fn();
-    render(<AppOnboardingCard app={app} onRefresh={refresh} onStandardize={vi.fn()} />);
+    const props = { app, onRefresh: refresh, onStandardize: vi.fn() };
+    const { rerender } = render(<AppOnboardingCard {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'Open onboarding' }));
     const configure = await screen.findByRole('button', { name: 'Save private launch setting' });
     expect(configure).toBeDisabled();
@@ -34,7 +35,12 @@ describe('standard onboarding UI', () => {
     fireEvent.click(configure);
     await waitFor(() => expect(configureAppOnboarding).toHaveBeenCalledWith(app.id, plan.token, { silent: true }));
     fireEvent.click(await screen.findByRole('button', { name: 'Verify private launch' }));
+    await waitFor(() => expect(verifyAppOnboarding).toHaveBeenCalled());
+    expect(screen.queryByRole('link', { name: 'Open verified private endpoint' })).not.toBeInTheDocument();
+    rerender(<AppOnboardingCard {...props} app={{ ...app, privateLaunchHost: plan.host, uiPort: 5701 }} />);
     expect(await screen.findByRole('link', { name: 'Open verified private endpoint' })).toHaveAttribute('href', plan.url);
+    rerender(<AppOnboardingCard {...props} app={{ ...app, privateLaunchHost: null, uiPort: 5701 }} />);
+    expect(screen.queryByRole('link', { name: 'Open verified private endpoint' })).not.toBeInTheDocument();
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 

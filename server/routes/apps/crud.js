@@ -20,6 +20,7 @@ import { Router } from '../../lib/http/index.js';
 import { join } from 'node:path';
 import { readJSONFile } from '../../lib/fileUtils.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { PRIVATE_LAUNCH_IDENTITY_FIELDS, privateLaunchIdentityDiffers } from '../../lib/privateLaunchState.js';
 import { openApp } from '../../lib/apps/readAccess.js';
 import * as appsService from '../../services/apps.js';
 import { notifyAppsChanged, PORTOS_APP_ID } from '../../services/apps.js';
@@ -256,7 +257,10 @@ router.put('/:id', asyncHandler(async (req, res, next) => {
   // ecosystem.config.cjs, so there's nothing to rewrite for it.
   const PORT_KEYS = ['apiPort', 'uiPort', 'devUiPort'];
   const hasPortUpdate = PORT_KEYS.some(key => key in data);
-  const existing = hasPortUpdate || data.lifecycle ? await appsService.getAppById(req.params.id) : null;
+  const existing = hasPortUpdate || PRIVATE_LAUNCH_IDENTITY_FIELDS.some(key => key in data) ? await appsService.getAppById(req.params.id) : null;
+  if (existing?.privateLaunchPolicy && privateLaunchIdentityDiffers(existing, data)) {
+    throw new ServerError('Stop and disable private launch before changing the managed app identity or ports.', { status: 409, code: 'PRIVATE_LAUNCH_ACTIVE' });
+  }
 
   if (data.lifecycle && existing && (!canUseAppLifecycle(existing) || !canUseAppLifecycle({ ...existing, ...data }))) {
     throw new ServerError('This built-in runtime requires its original update and recovery controls', { status: 422, code: 'APP_LIFECYCLE_UNSUPPORTED' });
@@ -334,6 +338,7 @@ router.delete('/:id', asyncHandler(async (req, res) => {
   const { acknowledgeWorktrees } = validateRequest(appRemovalQuerySchema, req.query);
   const app = await appsService.getAppById(id);
   if (!app) throw new ServerError('App not found', { status: 404, code: 'NOT_FOUND' });
+  if (app.privateLaunchPolicy) throw new ServerError('Stop and disable private launch before removing this app registration.', { status: 409, code: 'PRIVATE_LAUNCH_ACTIVE' });
   if (!acknowledgeWorktrees) {
     const preview = await getAppRemovalPreview(app);
     if (preview.remainingCount || preview.inventoryUnavailable) {

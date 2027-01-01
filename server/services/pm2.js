@@ -1,10 +1,10 @@
 import { spawn } from '../lib/childProcess.js';
 import { existsSync } from 'node:fs';
-import { writeFile, unlink } from 'node:fs/promises';
+import { writeFile, unlink, readFile, mkdtemp, rm } from 'node:fs/promises';
 import { join, dirname, resolve as resolvePath } from 'node:path';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { atomicWrite, safeJSONParse, tryReadFile } from '../lib/fileUtils.js';
 import { parseCommandArgs } from '../lib/commandSecurity.js';
 import { beginLoadSample, formatLoadAttribution, roundMs } from '../lib/eventLoopLagProbe.js';
@@ -13,6 +13,7 @@ import { serverSecretEnvKeys, withoutServerSecretsEnv } from '../lib/processEnv.
 // The leaf, not readinessNotify.js: its observer's lazy imports would join
 // pm2.js's ~280 suites to the CoS cluster's CI selection (#12285).
 import { noteReadinessChanged } from './readinessSignal.js';
+import { PRIVATE_LAUNCH_RUNNER_PATH } from '../lib/privateLaunchState.js';
 import { PM2_PRIVACY_KEYS } from '../lib/pm2Privacy.js';
 
 const IS_WIN = process.platform === 'win32';
@@ -900,7 +901,14 @@ async function spawnPm2StartEcosystem(cwd, ecosystemFile, processNames, pm2Home,
   const args = ['start', ecosystemFile];
   if (processNames.length > 0) args.push('--only', processNames.join(','));
   const env = buildEnv(pm2Home);
-  if (options?.privateHost) env.HOST = options.privateHost;
+  if (options?.privateHost) {
+    env.PORTOS_PRIVATE_APP_ID = options.privateAppId;
+    env.PORTOS_PRIVATE_TOKEN = options.privateLaunchToken;
+    env.PORTOS_PRIVATE_RUNNER = PRIVATE_LAUNCH_RUNNER_PATH;
+    env.PORTOS_PRIVATE_DATA_ROOT = PATHS.installRoot;
+    env.PORTOS_PRIVATE_CWD = cwd;
+    env.PORTOS_PRIVATE_ECOSYSTEM = options.originalEcosystem;
+  }
   const { stdout } = await execPm2(args, { cwd, env });
   clearJlistCache(pm2Home);
   return { success: true, output: stdout };
@@ -969,6 +977,29 @@ async function dropFromSavedList(names, pm2Home = null) {
   return dropped;
 }
 
+
+/** Remove only the selected PortOS private runner from both PM2 boot dumps.
+ * Unrelated or ordinary loopback registrations with the same display name
+ * are preserved. A failed/ambiguous read leaves the policy durably revoked. */
+export async function removeSavedPrivateLaunch(appId, name, pm2Home = null) {
+  const home = pm2Home || process.env.PM2_HOME || join(homedir(), '.pm2');
+  for (const filename of ['dump.pm2', 'dump.pm2.bak']) {
+    const path = join(home, filename);
+    let text;
+    try { text = await readFile(path, 'utf8'); }
+    catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+    const data = safeJSONParse(text, null, { allowArray: true, logError: false });
+    if (!Array.isArray(data)) throw new Error('PM2 boot list is unreadable; private launch remains revoked');
+    const kept = data.filter(row => {
+      if (row?.name !== name || (row.pm_exec_path || row.script) !== PRIVATE_LAUNCH_RUNNER_PATH) return true;
+      const args = Array.isArray(row.args) ? row.args : typeof row.args === 'string' ? row.args.trim().split(/\s+/) : [];
+      if (args[0] !== appId) throw new Error('PM2 saved private launch identity is ambiguous; policy retained');
+      return false;
+    });
+    if (kept.length !== data.length) await atomicWrite(path, kept);
+  }
+}
+
 /**
  * The app names in PM2's saved dump — i.e. what `pm2 resurrect` (and therefore
  * a boot-time `pm2 startup` unit) would bring back.
@@ -1001,7 +1032,7 @@ export async function startFromEcosystem(cwd, processNames = [], pm2Home = null,
   if (options?.privateHost) {
     const { isIP } = await import('node:net');
     const { isTailnetPeer } = await import('../lib/tailnetPeer.js');
-    if (processNames.length !== 1 || isIP(options.privateHost) !== 4 || !isTailnetPeer({ address: options.privateHost })) {
+    if (processNames.length !== 1 || isIP(options.privateHost) !== 4 || !isTailnetPeer({ address: options.privateHost }) || typeof options.privateAppId !== 'string' || !/^[a-f0-9]{64}$/.test(options.privateLaunchToken || '')) {
       throw new Error('Private launch requires one process and an exact Tailscale IPv4 address');
     }
   }
@@ -1017,7 +1048,7 @@ export async function startFromEcosystem(cwd, processNames = [], pm2Home = null,
     return startFromWrappedEcosystem(cwd, ecosystemFile, processNames, pm2Home, options);
   }
 
-  return spawnPm2StartEcosystem(cwd, ecosystemFile, processNames, pm2Home, options);
+  return spawnPm2StartEcosystem(cwd, ecosystemFile, processNames, pm2Home);
 }
 
 function findEcosystemFile(cwd) {
@@ -1108,16 +1139,33 @@ export async function restartFromEcosystem(name, cwd, pm2Home = null, options) {
  */
 async function startFromWrappedEcosystem(cwd, ecosystemFile, processNames, pm2Home, options) {
   const tempFile = `_portos_pm2_${randomUUID()}.config.cjs`;
-  const tempPath = join(cwd, tempFile);
-  const content = `const config = require(${JSON.stringify(`./${ecosystemFile}`)});
+  // Private launches pin the Git worktree. Put this transient wrapper outside
+  // it: the runner starts before PM2's CLI returns and rechecks checkout dirt.
+  const tempDir = options?.privateHost ? await mkdtemp(join(tmpdir(), 'portos-private-pm2-')) : null;
+  const tempPath = join(tempDir || cwd, tempFile);
+  const content = `const config = ${tempDir ? 'require(process.env.PORTOS_PRIVATE_ECOSYSTEM)' : `require(${JSON.stringify(`./${ecosystemFile}`)})`};
 const selected = ${JSON.stringify(processNames)};
-const privateHost = ${Boolean(options?.privateHost)} ? process.env.HOST : null;
+const privateLaunch = ${Boolean(options?.privateHost)} ? {
+  runner: process.env.PORTOS_PRIVATE_RUNNER,
+  appId: process.env.PORTOS_PRIVATE_APP_ID,
+  token: process.env.PORTOS_PRIVATE_TOKEN,
+  dataRoot: process.env.PORTOS_PRIVATE_DATA_ROOT,
+} : null;
 for (const app of config.apps || []) {
   if (selected.length && !selected.includes(app.name)) continue;
-  if (privateHost) {
-    app.env = { ...app.env, HOST: privateHost };
+  if (privateLaunch) {
+    app.cwd = require('node:path').resolve(process.env.PORTOS_PRIVATE_CWD, app.cwd || '.');
+    app.script = privateLaunch.runner;
+    app.args = [privateLaunch.appId, privateLaunch.token];
+    app.interpreter = 'node';
+    app.instances = 1;
+    app.exec_mode = 'fork';
+    app.env = { ...app.env, HOST: '127.0.0.1', PORTOS_DATA_ROOT: privateLaunch.dataRoot };
     app.watch = false;
     app.autorestart = false;
+    app.kill_timeout = 20000;
+    app.wait_ready = true;
+    app.listen_timeout = 45000;
   }
   if (${IS_WIN}) {
     if (app.script && !/\\.(?:js|mjs|cjs|ts)$/i.test(app.script) && app.interpreter !== 'none') app.interpreter = 'none';
@@ -1127,11 +1175,13 @@ for (const app of config.apps || []) {
 }
 module.exports = config;
 `;
-  await writeFile(tempPath, content, { flag: 'wx', mode: 0o600 });
   try {
-    return await spawnPm2StartEcosystem(cwd, tempFile, processNames, pm2Home, options);
+    await writeFile(tempPath, content, { flag: 'wx', mode: 0o600 });
+    return await spawnPm2StartEcosystem(cwd, tempDir ? tempPath : tempFile, processNames, pm2Home,
+      tempDir ? { ...options, originalEcosystem: join(cwd, ecosystemFile) } : options);
   } finally {
     // The CLI has closed, so it has finished evaluating this invocation's file.
     await unlink(tempPath).catch(() => {});
+    if (tempDir) await rm(tempDir, { recursive: true, force: true }).catch(() => {});
   }
 }

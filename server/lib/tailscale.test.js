@@ -221,7 +221,7 @@ describe('getTailscaleStatus', () => {
   it('normalizes the local MagicDNS name, suffix, and peer suggestions', async () => {
     mockStatusJSON({
       BackendState: 'Running',
-      Self: { DNSName: 'host-alpha.example-tailnet.ts.net.', TailscaleIPs: ['100.64.0.49'] },
+      Self: { DNSName: 'host-alpha.example-tailnet.ts.net.', TailscaleIPs: ['100.64.0.5'] },
       CurrentTailnet: { MagicDNSSuffix: 'example-tailnet.ts.net.' },
       Peer: {
         peer1: {

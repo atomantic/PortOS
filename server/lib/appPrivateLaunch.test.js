@@ -28,3 +28,9 @@ describe('non-executing launch compatibility inspection', () => {
     expect(viteSupportsPrivateHost(config.replace('strictPort: true', 'strictPort: true, proxy: {}'), false, null, 5701)).toBe(false);
   });
 });
+
+it('rejects lexical shadowing and Vite plugins whose behavior can change the listener', () => {
+  const source = "import http from 'node:http'; const HOST = process.env.HOST || '127.0.0.1'; function launch(HOST) { http.createServer(() => {}).listen(5701, HOST); } launch('0.0.0.0');";
+  expect(nodeSupportsPrivateHost(source, null, 5701)).toBe(false);
+  expect(viteSupportsPrivateHost("export default { plugins: [plugin()], server: { host: process.env.HOST || '127.0.0.1', port: 5701, strictPort: true } };", false, null, 5701)).toBe(false);
+});

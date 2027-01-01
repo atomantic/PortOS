@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, writeFile, rm, readFile, symlink, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { PRIVATE_LAUNCH_RUNNER_PATH } from '../lib/privateLaunchState.js';
 import {
   verifiedPrivateBinding, inspectAppOnboarding, configureAppOnboarding, privateLaunchOptions,
-  verifyAppOnboarding, privateLaunchPresentation, queueAppOnboardingPr,
+  verifyAppOnboarding, privateLaunchPresentation, queueAppOnboardingPr, disableAppOnboarding, resolvePrivateAppRuntime,
 } from './appOnboarding.js';
 
-const address = '100.64.1.2';
+const address = '100.64.0.50';
 const dns = 'example-device.example-tailnet.ts.net';
 const port = 5701;
 const config = `module.exports = { apps: [{ name: 'fixture-app', cwd: '.', script: 'serve.js', env: { PORT: ${port} } }] };`;
@@ -24,9 +25,13 @@ beforeEach(async () => {
     status: vi.fn(async () => ({ running: true, dnsName: dns, magicDnsSuffix: 'example-tailnet.ts.net', selfIps: [address] })),
     interfaces: vi.fn(() => ({ tunnel: [{ address, internal: false }] })),
     getApps: vi.fn(async () => [app]),
+    readRevision: vi.fn(async () => 'a'.repeat(40)),
     getStatus: vi.fn(async () => ({ status: 'online', pid: 123, cwd: root })),
     checkListener: vi.fn(async () => true),
     fetch: vi.fn(async () => ({ status: 200 })),
+    acquireGate: vi.fn(async () => async () => {}),
+    listenerAbsent: vi.fn(async () => true),
+    pm2: { deleteApp: vi.fn(async () => ({ success: true })), removeSavedPrivateLaunch: vi.fn(async () => {}), getAppStatusStrict: vi.fn() },
     apps: { getAppById: vi.fn(async () => app), updateApp: vi.fn(async () => app), notifyAppsChanged: vi.fn() },
   };
 });
@@ -41,13 +46,14 @@ async function configured() {
   const plan = await inspectAppOnboarding(app, deps);
   expect(plan.status).toBe('ready');
   app.privateLaunchPolicy = plan.policy;
+  deps.getStatus.mockResolvedValue({ status: 'online', pid: 123, cwd: root, script: PRIVATE_LAUNCH_RUNNER_PATH, args: [app.id, plan.token] });
   return plan;
 }
 
 describe('private onboarding', () => {
   it('requires an actual self IP on a non-loopback interface', async () => {
     expect(await verifiedPrivateBinding(deps)).toEqual({ host: address, dnsName: dns });
-    deps.interfaces.mockReturnValue({ other: [{ address: '100.64.1.3' }] });
+    deps.interfaces.mockReturnValue({ other: [{ address: '100.64.0.99' }] });
     expect(await verifiedPrivateBinding(deps)).toBeNull();
     deps.interfaces.mockReturnValue({ other: [{ address, internal: true }] });
     expect(await verifiedPrivateBinding(deps)).toBeNull();
@@ -104,9 +110,11 @@ describe('private onboarding', () => {
     await setup();
     const plan = await inspectAppOnboarding(app, deps);
     expect((await configureAppOnboarding(app, plan.token, deps)).status).toBe('configured');
-    expect(deps.apps.updateApp).toHaveBeenCalledWith(app.id, { privateLaunchPolicy: plan.policy });
+    expect(deps.apps.updateApp).toHaveBeenCalledWith(app.id, { privateLaunchPolicy: plan.policy }, { expectedPrivateLaunchIdentity: app });
     app.privateLaunchPolicy = plan.policy;
-    expect(await privateLaunchOptions(app, deps)).toEqual({ privateHost: address });
+    expect(await privateLaunchOptions(app, deps)).toEqual({ privateHost: address, privateAppId: app.id, privateLaunchToken: plan.token });
+    deps.readRevision.mockResolvedValueOnce('b'.repeat(40));
+    await expect(privateLaunchOptions(app, deps)).rejects.toThrow('refreshed onboarding plan');
     await writeFile(join(root, 'serve.js'), server + '\n// changed');
     await expect(privateLaunchOptions(app, deps)).rejects.toThrow('refreshed onboarding plan');
     await expect(configureAppOnboarding(app, plan.token, deps)).rejects.toThrow('no longer current');
@@ -122,14 +130,15 @@ describe('private onboarding', () => {
   });
 
   it('only verifies an online process with matching listener and successful exact HTTP response', async () => {
-    await configured();
+    const plan = await configured();
     deps.getStatus.mockResolvedValue({ status: 'stopped', cwd: root });
     expect((await verifyAppOnboarding(app, deps)).reachable).toBe(false);
     expect(deps.fetch).not.toHaveBeenCalled();
-    deps.getStatus.mockResolvedValue({ status: 'online', pid: 123, cwd: root });
+    deps.getStatus.mockResolvedValue({ status: 'online', pid: 123, cwd: root, script: PRIVATE_LAUNCH_RUNNER_PATH, args: [app.id, plan.token] });
     deps.checkListener.mockResolvedValueOnce(false);
     expect((await verifyAppOnboarding(app, deps)).reachable).toBe(false);
     expect(deps.fetch).not.toHaveBeenCalled();
+    expect(deps.pm2.deleteApp).toHaveBeenCalledWith('fixture-app', undefined);
     expect(await privateLaunchPresentation(app, deps)).toEqual({ privateLaunchEnabled: true, privateLaunchHost: null });
     expect((await verifyAppOnboarding(app, deps)).reachable).toBe(true);
     expect(await privateLaunchPresentation(app, deps)).toEqual({ privateLaunchEnabled: true, privateLaunchHost: address });
@@ -141,6 +150,32 @@ describe('private onboarding', () => {
     }));
     deps.fetch.mockResolvedValue({ status: 302 });
     expect((await verifyAppOnboarding(app, deps)).reachable).toBe(false);
+  });
+
+  it('revalidates persisted policy at the PM2 runner boundary, including revocation and source changes', async () => {
+    const plan = await configured();
+    const readRegistry = vi.fn(async () => [app]);
+    expect(await resolvePrivateAppRuntime(app.id, plan.token, { ...deps, readRegistry })).toMatchObject({
+      host: address, runtime: { launcher: { kind: 'node', file: 'serve.js' }, port },
+    });
+    app.privateLaunchPolicy = { ...plan.policy, revoking: true };
+    expect(await resolvePrivateAppRuntime(app.id, plan.token, { ...deps, readRegistry })).toBeNull();
+    app.privateLaunchPolicy = plan.policy;
+    await writeFile(join(root, 'serve.js'), server + '\n// modified');
+    expect(await resolvePrivateAppRuntime(app.id, plan.token, { ...deps, readRegistry })).toBeNull();
+  });
+
+  it('durably revokes before deleting registration and removing saved entries; clears policy last', async () => {
+    const plan = await configured();
+    deps.pm2.getAppStatusStrict.mockResolvedValueOnce({ status: 'online', pid: 123, cwd: root, script: PRIVATE_LAUNCH_RUNNER_PATH, args: [app.id, plan.token] })
+      .mockResolvedValueOnce({ status: 'not_found' });
+    await disableAppOnboarding(app, deps);
+    expect(deps.apps.updateApp).toHaveBeenNthCalledWith(1, app.id, { privateLaunchPolicy: { ...plan.policy, revoking: true } });
+    expect(deps.pm2.deleteApp).toHaveBeenCalledWith('fixture-app', undefined);
+    expect(deps.pm2.removeSavedPrivateLaunch).toHaveBeenCalledWith(app.id, 'fixture-app', undefined);
+    expect(deps.apps.updateApp).toHaveBeenNthCalledWith(2, app.id, { privateLaunchPolicy: null });
+    expect(deps.apps.updateApp.mock.invocationCallOrder[0]).toBeLessThan(deps.pm2.deleteApp.mock.invocationCallOrder[0]);
+    expect(deps.pm2.removeSavedPrivateLaunch.mock.invocationCallOrder[0]).toBeLessThan(deps.apps.updateApp.mock.invocationCallOrder[1]);
   });
 });
 
@@ -168,4 +203,28 @@ describe('portable onboarding PR tasks', () => {
     expect(task.prompt).not.toContain(dns);
     expect(deps.repositories.pinAppForkOperation).toHaveBeenCalledWith(app);
   });
+});
+
+it('pins an actual local Git revision and allows only the inspected uncommitted startup files', async () => {
+  await setup();
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const run = promisify(execFile);
+  const emptyConfig = join(root, '.fixture-git-config');
+  await writeFile(emptyConfig, '');
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyConfig };
+  const git = (...args) => run('git', ['-c', 'core.hooksPath=' + join(root, 'empty-hooks'), ...args], { cwd: root, env });
+  await git('init', '-q');
+  await git('add', 'serve.js', '.fixture-git-config');
+  await git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Fixture');
+  delete deps.readRevision;
+  const plan = await inspectAppOnboarding(app, deps);
+  expect(plan.status).toBe('ready');
+  app.privateLaunchPolicy = plan.policy;
+  await writeFile(join(root, 'new-unreviewed.js'), 'export default 1;');
+  expect((await inspectAppOnboarding(app, deps)).status).toBe('manual');
+  await rm(join(root, 'new-unreviewed.js'));
+  await git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-qm', 'New revision');
+  expect((await inspectAppOnboarding(app, deps)).status).toBe('ready');
+  await expect(privateLaunchOptions(app, deps)).rejects.toThrow('refreshed onboarding plan');
 });

@@ -17,7 +17,7 @@ vi.mock('../../services/appOperations.js', () => ({ claimRepoOperation: vi.fn(),
 vi.mock('../../lib/maintenanceAdmission.js', () => ({ maintenance: { run: (_type, _resource, callback) => callback() } }));
 const fixture = { id: 'example-app', repoPath: '/fixture/repo', contributionMode: 'upstream' };
 const base = '/api/apps/example-app/onboarding/';
-const plan = { status: 'ready', host: '100.64.1.2', dnsName: 'example-device.example-tailnet.ts.net', token: 'a'.repeat(64) };
+const plan = { status: 'ready', host: '100.64.0.50', dnsName: 'example-device.example-tailnet.ts.net', token: 'a'.repeat(64) };
 let app;
 
 beforeEach(() => {

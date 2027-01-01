@@ -76,9 +76,10 @@ const appText = (field) => `${SEED}app.${field}`;
 
 /** Private app fields. With a `lifecycle` the app list starts no PM2 read for the app, and without a status port no probe. */
 const SHAPED_APP = {
-  ...Object.fromEntries(['repoPath', 'pm2Home', 'appIconPath', 'envFile', 'buildCommand', 'updateCommand', 'editorCommand', 'forgeAccount', 'deploymentModel']
+  ...Object.fromEntries(['repoPath', 'pm2Home', 'appIconPath', 'envFile', 'buildCommand', 'updateCommand', 'editorCommand', 'forgeAccount', 'deploymentModel', 'privateLaunchHost']
     .map((field) => [field, appText(field)])),
   ...Object.fromEntries(['companionRepoPaths', 'startCommands', 'prReviewerAuthors', 'trustedIssueAuthors'].map((field) => [field, [appText(field)]])),
+  privateLaunchPolicy: { token: appText('privateLaunchPolicy') },
   lifecycle: { start: appText('lifecycle.start'), stop: appText('lifecycle.stop'), restart: appText('lifecycle.restart') },
   nativeLaunch: { label: 'Example', command: appText('nativeLaunch'), processName: 'example' },
   jira: { enabled: true, instanceId: appText('jira.instanceId'), projectKey: appText('jira.projectKey'), assignee: appText('jira.assignee') },

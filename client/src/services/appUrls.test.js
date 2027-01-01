@@ -83,9 +83,9 @@ describe('private launch URL', () => {
     expect(getPrimaryLaunchUrl({ ...app, privateLaunchHost: '192.168.1.1' })).toBeNull();
   });
   it('uses the verified private address only from a separate browser hostname', () => {
-    expect(getPrimaryLaunchUrl({ ...app, privateLaunchHost: '100.64.1.2' })).toBe('http://100.64.1.2:5701/');
-    vi.stubGlobal('window', { location: { hostname: '100.64.1.2' } });
-    try { expect(getPrimaryLaunchUrl({ ...app, privateLaunchHost: '100.64.1.2' })).toBeNull(); }
+    expect(getPrimaryLaunchUrl({ ...app, privateLaunchHost: '100.64.0.50' })).toBe('http://100.64.0.50:5701/');
+    vi.stubGlobal('window', { location: { hostname: '100.64.0.50' } });
+    try { expect(getPrimaryLaunchUrl({ ...app, privateLaunchHost: '100.64.0.50' })).toBeNull(); }
     finally { vi.unstubAllGlobals(); }
   });
 });

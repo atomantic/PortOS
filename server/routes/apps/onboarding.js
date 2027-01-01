@@ -67,8 +67,10 @@ router.post('/:id/onboarding/verify', loadApp, asyncHandler(async (req, res) => 
   requireOperator(req);
   validateRequest(appOnboardingActionSchema, req.body);
   const { inspectAppOnboarding, verifyAppOnboarding } = await import('../../services/appOnboarding.js');
-  requireSeparateHost(req, await inspectAppOnboarding(req.loadedApp));
-  res.json(await verifyAppOnboarding(req.loadedApp));
+  res.json(await withOnboardingMutation(req, async app => {
+    requireSeparateHost(req, await inspectAppOnboarding(app));
+    return verifyAppOnboarding(app);
+  }));
 }));
 
 router.post('/:id/onboarding/disable', loadApp, asyncHandler(async (req, res) => {

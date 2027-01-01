@@ -705,3 +705,17 @@ describe('apps.json write serialization', () => {
     expect(apps.find(({ id }) => id === 'app-a').description).toBe('a0');
   });
 });
+
+it('holds registration identity, port changes, archive and removal until a private policy is cleared', async () => {
+  invalidateCache();
+  readJSONFile.mockResolvedValue({ apps: { 'app-1': {
+    name: 'Fixture', repoPath: '/fixture/app', type: 'express', uiPort: 5701, pm2ProcessNames: ['fixture'],
+    privateLaunchPolicy: { processName: 'fixture', token: 'a'.repeat(64) },
+  } } });
+  for (const patch of [
+    { repoPath: '/fixture/other' }, { uiPort: 5702 }, { pm2Home: '/other/home' },
+    { pm2ProcessNames: ['other'] }, { type: 'desktop' }, { archived: true },
+  ]) await expect(updateApp('app-1', patch)).rejects.toMatchObject({ code: 'PRIVATE_LAUNCH_ACTIVE' });
+  await expect(deleteApp('app-1')).rejects.toMatchObject({ code: 'PRIVATE_LAUNCH_ACTIVE' });
+  expect((await updateApp('app-1', { description: 'Unrelated edit' })).description).toBe('Unrelated edit');
+});

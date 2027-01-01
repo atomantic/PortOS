@@ -376,11 +376,9 @@ export const searchDatadogErrors = (instanceId, serviceName, environment, fromTi
   });
 
 
-const appOnboarding = (id, action, body, options) => request(`/apps/${enc(id)}/onboarding/${action}`, {
-  method: 'POST', body: JSON.stringify(body), ...options
-});
-export const previewAppOnboarding = (id, options) => appOnboarding(id, 'preview', {}, options);
-export const configureAppOnboarding = (id, token, options) => appOnboarding(id, 'configure', { token, reviewedExposure: true }, options);
-export const verifyAppOnboarding = (id, options) => appOnboarding(id, 'verify', {}, options);
-export const disableAppOnboarding = (id, options) => appOnboarding(id, 'disable', {}, options);
-export const prepareAppOnboardingPr = (id, destination, options) => appOnboarding(id, 'prepare-pr', { destination }, options);
+const onboardingPost = (body, options) => ({ method: 'POST', body: JSON.stringify(body), ...options });
+export const previewAppOnboarding = (id, options) => request(`/apps/${enc(id)}/onboarding/preview`, onboardingPost({}, options));
+export const configureAppOnboarding = (id, token, options) => request(`/apps/${enc(id)}/onboarding/configure`, onboardingPost({ token, reviewedExposure: true }, options));
+export const verifyAppOnboarding = (id, options) => request(`/apps/${enc(id)}/onboarding/verify`, onboardingPost({}, options));
+export const disableAppOnboarding = (id, options) => request(`/apps/${enc(id)}/onboarding/disable`, onboardingPost({}, options));
+export const prepareAppOnboardingPr = (id, destination, options) => request(`/apps/${enc(id)}/onboarding/prepare-pr`, onboardingPost({ destination }, options));

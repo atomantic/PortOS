@@ -35,6 +35,9 @@ export function inspectPrivateEcosystem(source) {
     const name = string(app.get('name'));
     const cwd = app.has('cwd') ? string(app.get('cwd')) : '.';
     const script = string(app.get('script'));
+    if (app.has('instances') && app.get('instances')?.value !== 1) return null;
+    if (app.has('exec_mode') && !['fork', 'fork_mode'].includes(string(app.get('exec_mode')))) return null;
+    if (app.has('increment_var') || app.has('force')) return null;
     const argsNode = app.get('args');
     const args = argsNode?.type === 'ArrayExpression'
       ? argsNode.elements.map(string)
@@ -48,7 +51,7 @@ export function inspectPrivateEcosystem(source) {
     for (const [name, value] of app) {
       if (!/^env(?:_.+)?$/.test(name)) continue;
       const env = fields(value);
-      if (env.has('HOST') || env.has('__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS') || env.has('NODE_OPTIONS')) return null;
+      if (env.has('HOST') || env.has('__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS') || env.has('NODE_OPTIONS') || env.has('PORTOS_DATA_ROOT')) return null;
       if (name === 'env' && env.has('PORT')) {
         const value = env.get('PORT');
         port = value.type === 'NumericLiteral' ? value.value : Number(string(value));
@@ -110,7 +113,11 @@ export function nodeSupportsPrivateHost(source, envPort, intendedPort) {
       if (node.type === 'CallExpression' && member(node.callee, 'listen')) listeners.push(node);
       if (node.type === 'AssignmentExpression' && (envVar(node.left, 'HOST') || envVar(node.left, 'PORT') || hostNames.has(node.left?.name) || portNames.has(node.left?.name))) hostMutation = true;
     });
-    const portArgument = listeners[0]?.arguments[0];
+    // A name match inside a nested scope is not a binding proof. Only the
+    // ordinary top-level direct listen expression is supported.
+    const listener = listeners[0];
+    if (!program.body.some(statement => statement.type === 'ExpressionStatement' && statement.expression === listener)) return false;
+    const portArgument = listener.arguments[0];
     const explicitPort = portArgument?.type === 'NumericLiteral' && portArgument.value === intendedPort;
     const envPortMatches = envPort === intendedPort && (portNames.has(portArgument?.name) || portExpr(portArgument));
     return (explicitPort || envPortMatches) && !hostMutation && listeners.length === 1 && (serverNames.has(listeners[0].callee.object?.name) || factoryCall(listeners[0].callee.object)) && (hostNames.has(listeners[0].arguments[1]?.name) || hostExpr(listeners[0].arguments[1]));
@@ -131,7 +138,9 @@ export function viteSupportsPrivateHost(source, typescript = false, envPort, int
       if (!viteImport) return false;
       config = exported.arguments[0];
     }
-    const server = fields(fields(config).get('server'));
+    const configFields = fields(config);
+    if (configFields.has('plugins')) return false;
+    const server = fields(configFields.get('server'));
     const allowed = server.get('allowedHosts');
     if (allowed && !(allowed.type === 'ArrayExpression' && allowed.elements.every(element => string(element) !== null))) return false;
     if (['https', 'proxy', 'fs', 'middlewareMode'].some(field => server.has(field))) return false;
