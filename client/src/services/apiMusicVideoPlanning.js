@@ -72,6 +72,8 @@ export const cancelAutonomousMusicVideo = (id, options = {}) =>
 // board's scene ids. Every write names the treatment
 // revision it was made against; a stale one is a 409 (`TREATMENT_REVISION_CONFLICT`).
 export const getMusicVideoProject = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}`, options);
+// One project's list card, as the project list returns it.
+export const getMusicVideoProjectCard = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}?view=card`, options);
 // Body: { baseRevision, brief?, beats?, motifs?, shotDirections?, rebase? } → { project, treatment }.
 export const updateMusicVideoTreatment = (id, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/treatment`, {
   method: 'PATCH', body: JSON.stringify(body), ...options,

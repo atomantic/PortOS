@@ -66,6 +66,8 @@ const conflictJournalMock = vi.hoisted(() => {
 });
 vi.mock('../../lib/conflictJournal.js', () => conflictJournalMock);
 vi.mock('../creativeSketches/sketchWriter.js', () => ({ resolveSketchWriter: async () => ({}) }));
+// The provider check of a picture or video commission is covered in creativeSketches/sketchSet.test.js.
+vi.mock('../creativeDirector/agentBridge.js', () => ({ getStageAssignment: async () => ({}), stageProviderProblem: async () => null }));
 
 const {
   sanitizeCommission,
@@ -1292,6 +1294,7 @@ describe('listCommissionSummaries and narrow project status lookup', () => {
       schedule: standard.schedule,
       assignment: { providerId: 'openai', model: 'gpt-5' },
       lastOutcome: { state: 'rendering', reason: null, at: '2026-01-02T00:00:00.000Z' },
+      nextRunProblem: null,
       runs: [{ ranAt: '2026-01-02T00:00:00.000Z', status: 'started', projectId: 'cd-live' }],
     });
     expect(byId.get(sketches.id)).toEqual({
@@ -1303,6 +1306,7 @@ describe('listCommissionSummaries and narrow project status lookup', () => {
       schedule: sketches.schedule,
       assignment: { providerId: null, model: null },
       lastOutcome: null,
+      nextRunProblem: null,
       runs: [],
     });
 

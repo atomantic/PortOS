@@ -572,6 +572,7 @@ export const previewVideoPrompt = (fields, options = {}) => request('/video-gen/
 export const listMediaReleases = (offset = 0, { archived = false, view, search = '', ...options } = {}) => request(`/video-timeline/releases?limit=25&offset=${encodeURIComponent(offset)}${view ? `&view=${encodeURIComponent(view)}` : `&archived=${encodeURIComponent(archived)}`}${search ? `&search=${encodeURIComponent(search)}` : ''}`, options);
 export const setMediaReleaseArchived = (id, archived, { source, ...options } = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/archive`, { ...options, method: 'PATCH', body: JSON.stringify({ archived, source }) });
 export const getMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}`, options);
+export const carryEarlierMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/carry`, { ...options, method: 'POST' });
 export const setMediaReleaseTrack = (id, trackId, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/song`, {
   ...options, method: 'PATCH', body: JSON.stringify({ trackId }),
 });

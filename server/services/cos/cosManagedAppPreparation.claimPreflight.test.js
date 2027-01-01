@@ -115,6 +115,7 @@ import { getActiveApps } from '../apps.js';
 import { getTaskInputHook } from '../taskTypeHooks.js';
 import { getDueTasks, getPerpetualDrainState, recordPerpetualDispatch, recordPerpetualStall } from '../taskSchedule.js';
 import { emitLog } from './cosEvents.js';
+import { DEFAULT_TASK_PROMPTS } from '../taskPromptDefaults.js';
 import { storedForm } from '../../lib/cos/cosTaskRows.js';
 import { STITCH_EVALUATION_DELIVERY, applyStitchEvaluationDelivery } from '../../lib/stitchEvaluationTypes.js';
 import { prepareManagedAppImprovementTask, resolveTaskInputHook } from './cosManagedAppPreparation.js';
@@ -353,6 +354,66 @@ describe('scheduled claim-work pre-selection and server provisioning', () => {
     expect(held.skip).toMatchObject({ reason: 'upstream-claim-preflight' });
     expect(held.task).toBeNull();
   });
+
+  describe('claim-issue with a stored prompt', () => {
+    const upstreamApp = { ...APP, contributionMode: 'upstream' };
+    const pin = { originRepo: 'github.com/acme/widget', upstreamRepo: 'github.com/friend/widget', originId: 1, upstreamId: 2, baseBranch: 'main' };
+    const storedDefault = { type: 'cron', prompt: DEFAULT_TASK_PROMPTS['claim-issue'], promptSource: null, taskMetadata: { issueAuthorFilter: 'collaborators' } };
+
+    beforeEach(() => {
+      state.detection.candidates[0].contributionTargetAtQueue = pin;
+      state.preflight.forgeContext = { ...state.preflight.forgeContext, contributionTargetAtQueue: pin };
+    });
+
+    it.each([['upstream', upstreamApp], ['own-repository', APP]])('pins the verified issue for an %s app when the stored prompt is the shipped default', async (_mode, app) => {
+      state.interval = storedDefault;
+      const { task, skip } = await prepareManagedAppImprovementTask('claim-issue', app, COS_STATE);
+      expect(skip).toBeNull();
+      expect(task.metadata).toMatchObject({ claimTarget: '42', claimServerCheckout: true });
+    });
+
+    it('names a user-owned prompt as the reason an upstream claim was skipped', async () => {
+      state.interval = { ...storedDefault, prompt: 'Claim my way', promptCustomized: true, promptSource: 'user' };
+      const { task, skip } = await prepareManagedAppImprovementTask('claim-issue', upstreamApp, COS_STATE);
+      expect(task).toBeNull();
+      expect(skip).toMatchObject({ gate: 'upstream-claim-preflight', reason: 'custom-claim-prompt' });
+      expect(prepareAppIssueClaimMock).not.toHaveBeenCalled();
+      expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('built-in claim prompt'), expect.objectContaining({ reason: 'custom-claim-prompt' }));
+    });
+
+    it('reports an empty upstream queue as no eligible issue', async () => {
+      state.interval = storedDefault;
+      state.detection = { actionable: false, count: 0, reason: 'no-actionable-issues' };
+      const { task, skip } = await prepareManagedAppImprovementTask('claim-issue', upstreamApp, COS_STATE);
+      expect(task).toBeNull();
+      expect(skip).toMatchObject({ reason: 'no-upstream-candidate', remedy: expect.stringContaining('no-actionable-issues') });
+      expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('No eligible upstream issue'), expect.anything());
+    });
+
+    it.each([
+      ['transient', async () => ({ actionable: false, count: 0, reason: 'gh-unavailable', transient: true, cli: 'gh', remedy: 'Run gh auth login.' }), { cli: 'gh', remedy: 'Run gh auth login.' }],
+      ['rejected', async () => { throw new Error('network down'); }, { cli: null, remedy: null }],
+    ])('reports a %s issue check as unfinished, not as an empty queue', async (_kind, detect, expected) => {
+      state.interval = storedDefault;
+      detectActionableWorkMock.mockImplementationOnce(detect);
+      const { task, skip } = await prepareManagedAppImprovementTask('claim-issue', upstreamApp, COS_STATE);
+      expect(task).toBeNull();
+      expect(skip).toMatchObject({ gate: 'upstream-claim-probe', reason: 'upstream-probe-failed', ...expected });
+      expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('did not complete'), expect.anything());
+    });
+
+    it('logs a failed preflight without its credentials or usage text', async () => {
+      state.interval = storedDefault;
+      const token = `ghp_${'a'.repeat(36)}`;
+      prepareAppIssueClaimMock.mockRejectedValueOnce(new Error(`usage banner\nHTTP 502 with ${token}`));
+      await prepareManagedAppImprovementTask('claim-issue', upstreamApp, COS_STATE);
+      const line = emitLog.mock.calls.map(call => call[1]).find(message => message.includes('#42 did not complete'));
+      expect(line).toContain('HTTP 502');
+      expect(line).not.toContain(token);
+      expect(line).not.toContain('usage banner');
+    });
+  });
+
   it('does not pre-pin a single target when swarm mode is enabled', async () => {
     state.interval = { perpetual: true, taskMetadata: { issueAuthorFilter: 'self', swarmCount: 3 } };
 

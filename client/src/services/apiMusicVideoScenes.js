@@ -141,8 +141,9 @@ export const selectMusicVideoSceneTake = (id, sceneId, takeId, options = {}) => 
     method: 'POST', ...(expectedSelectedAssetId !== undefined ? { body: JSON.stringify({ expectedSelectedAssetId }) } : {}), ...rest,
   });
 };
-// The project's unused stills and clips (the shot card's "Swap from unused") → { collectionId, items }.
-export const getMusicVideoMediaPool = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/media-pool`, options);
+// The project's stills and clips (the shot card's "Swap" and the Assets step) → { collectionId, items }.
+// Prompts come cut short for labels; searchMusicVideoMediaPool searches whole ones.
+export const getMusicVideoMediaPool = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/media-pool?prompts=short`, options);
 /** Swap's prompt search: `{ items: [{ kind, assetId }] }`, the pool items whose prompts hold every word. */
 export const searchMusicVideoMediaPool = (id, q, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/media-pool/search?q=${encodeURIComponent(q)}`, options);

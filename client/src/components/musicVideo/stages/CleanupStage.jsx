@@ -25,15 +25,24 @@ export default function CleanupStage({ board }) {
   // Holds the project identity that owns the in-flight cleanup, so another project is never blocked by it.
   const cleaning = useRef(null);
   const refreshQueued = useRef(false);
+  // Holds the project identity that owns the in-flight read: one runs at a time and at most one more waits.
+  const reading = useRef(null);
   const mounted = useMounted();
   const refresh = useRef(null);
   refresh.current = () => {
-    // A newer read would supersede the cleanup reply, so defer it until cleanup settles.
-    if (cleaning.current === identityGeneration.current) { refreshQueued.current = true; return; }
+    const identity = identityGeneration.current;
+    // A newer read would supersede the cleanup reply, so defer it until cleanup or the current read settles.
+    if (cleaning.current === identity || reading.current === identity) { refreshQueued.current = true; return; }
+    reading.current = identity;
     const ticket = ++generation.current;
     getMusicVideoRenderCleanup(project.id, { silent: true }).then(next => {
       if (ticket === generation.current) { setInventory(next); setLoadError(null); }
-    }).catch(err => { if (ticket === generation.current) setLoadError(err.message); });
+    }).catch(err => { if (ticket === generation.current) setLoadError(err.message); })
+      .finally(() => {
+        if (identity !== identityGeneration.current) return;
+        reading.current = null;
+        if (refreshQueued.current) { refreshQueued.current = false; refresh.current(); }
+      });
   };
   useEffect(() => {
     identityGeneration.current += 1;

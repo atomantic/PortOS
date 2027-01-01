@@ -82,6 +82,7 @@ const RAW_NAV_COMMANDS = [
 
   { id: 'nav.catalog', path: '/catalog', label: 'Catalog', section: 'Create', navGroup: 'Media' },
   { id: 'nav.catalog.ingest', path: '/catalog/ingest', label: 'Catalog Ingest', section: 'Create' },
+  { id: 'nav.catalog.deleted', path: '/catalog?view=deleted', label: 'Catalog Recently Deleted', section: 'Create' },
   { id: 'nav.catalog.settings', path: '/catalog?settings=1', label: 'Catalog Types', section: 'Create', previousPaths: ['/settings/catalog'] },
   { id: 'nav.create.voice-designs', path: '/catalog/voices', label: 'Voices', section: 'Create', parentPath: '/catalog' },
   { id: 'nav.create.casting', path: '/catalog/casting', label: 'Casting', section: 'Create', parentPath: '/catalog', previousPaths: ['/casting'] },

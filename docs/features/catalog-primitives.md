@@ -35,6 +35,7 @@ Sources above 4 megapixels are sampled down in the same frame for the last two.
 - **Fork.** To use a primitive in another universe, fork it. The fork gets its own identity and history and records where it came from. Images are not reused unless you pick them, and voice, approvals, export consent, production uses and links between characters are never copied.
 - **Casting design.** On an unlocked character you can write new face ideas from a short brief, then render rounds that refine a face, vary one feature, blend in reference faces or change age. A take only counts toward likeness once you make it an anchor.
 - **Removal.** Removing a primitive from a universe keeps the record, its history and files. PortOS refuses to delete a primitive that containers still link to. It also refuses to remove universe canon that FableLoom or a local voice profile still uses, so reassign those first.
+- **Delete and restore.** Deleting keeps the record with its text, tags, pictures, history and links. Click **Undo** on the delete message, or open **Catalog → Recently deleted** and click **Restore** (`POST /api/catalog/ingredients/:id/restore`). The restore also reaches your other machines. PortOS never purges deleted records on its own.
 
 Request and response details are in the [catalog primitives contract](../internal/CATALOG_PRIMITIVES_CONTRACT.md) and the [API Explorer](../API.md).
 

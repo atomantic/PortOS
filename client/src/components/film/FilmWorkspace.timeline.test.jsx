@@ -116,9 +116,10 @@ describe('Film timeline editing (#24805)', () => {
     expect(onReplaceBody).toHaveBeenLastCalledWith('[[SHOT b 6s]]\nTwo.', 'Remove shot');
   });
 
-  it('carries the picture, the fade and the blocking onto the second half', () => {
+  it('carries the picture and the fade onto the second half, and holds the blocking for the saved script', () => {
     const withTake = '[[SHOT a 4s]]\nOne.\n[[TAKE a.mp4 | Wide]]\n\n[[SHOT b 6s]]\nTwo.';
-    const splitShot = vi.fn();
+    const changes = { a: { before: { transitionOut: 'fade' }, after: { transitionOut: undefined } } };
+    const splitShot = vi.fn(() => changes);
     const commit = vi.fn();
     const shot = { set: { kind: 'builtin', id: 'floor' }, blocking: [] };
     const { onReplaceBody } = mount(withTake, {
@@ -128,7 +129,10 @@ describe('Film timeline editing (#24805)', () => {
     timeline.props.onSplitShot('a', 1);
     expect(filmScript(onReplaceBody.mock.calls[0][0]).scenes[1].takes[0].filename).toBe('a.mp4');
     expect(splitShot).toHaveBeenCalledWith('a', 'a-2', 1, { video: true, lengthSec: 4 });
-    expect(commit.mock.calls[0][0]({ cast: [], shots: { a: shot } }).shots['a-2']).toEqual(shot);
+    expect(onReplaceBody.mock.calls[0].slice(1)).toEqual(['Split shot', {
+      save: true, settings: { finishing: changes, soundtrack: {}, blocking: { splits: [{ fromId: 'a', toId: 'a-2', ratio: 0.25 }] } },
+    }]);
+    expect(commit).not.toHaveBeenCalled();
   });
 
   it('explains why a provisional shot cannot be moved or split and promotes it in one click', () => {

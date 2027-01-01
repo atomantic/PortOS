@@ -1,12 +1,16 @@
 // Script edits for Film. A labelled edit is undoable from the board toast and Cmd/Ctrl+Z (Shift+Z redoes); typing is not. A choice about
-// a take or a shot's length also saves itself, unless the script already holds edits the director has not saved.
+// a take, a split or a shot's length also saves itself, unless the script already holds edits the director has not saved.
+//
+// An edit can change saved settings with the text. It passes them as `settings`, and its Undo and Redo change both:
+// `{ finishing, soundtrack }` are the fields it changed (settingChanges.js), and `blocking` is a split (blockingSplits.js).
 import { useCallback, useEffect, useRef } from 'react';
 import toast from '../../ui/Toast';
 import { showBoardUndoToast } from '../../ui/BoardUndoToast.jsx';
 import useBoardUndoShortcut from '../../../hooks/useBoardUndoShortcut.js';
 import useUndoStack from '../../../hooks/useUndoStack.js';
+import useUnsavedSettings from './useUnsavedSettings.js';
 
-export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScriptEditReset, finishing }) {
+export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScriptEditReset, finishing, soundtrack, previz }) {
   const { body, savedBody, saving, switchingDraft, setBody, bodyRef, savedBodyRef, saveQuietly } = draft;
   // `own` is the text whose unsaved part is only choices that save themselves; `sent` is the last text sent for one.
   // After a failed save the text stays `sent`, so it waits for the Save button or the next choice instead of retrying.
@@ -25,6 +29,14 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
     }
   }, [body, savedBody, saving, switchingDraft, saveQuietly]);
 
+  // The settings that save at once. Blocking follows the saved script instead (useUnsavedSettings.js).
+  const applySettings = (settings, redo) => {
+    const direction = redo ? 'redo' : 'undo';
+    if (settings.finishing) finishing.restoreFields(settings.finishing, direction);
+    if (settings.soundtrack) soundtrack.restoreFields(settings.soundtrack, direction);
+  };
+  const { track, revert: revertUnsavedSettings } = useUnsavedSettings({ draft, autosaving, previz, applySettings });
+
   // A body rewritten outside the script editor must remount it, or the editor keeps its stale excerpt.
   const replaceBodyRaw = (next) => { setBody(next); setScriptEditReset(value => value + 1); };
   // A Save, version switch, reload or a take filed onto the buffer moves the baseline: an undo must not drop a take that
@@ -38,36 +50,37 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
   // left, and redone only from the text the undo left. A redo of an edit that waited for Save waits for it again.
   const bodyUndo = useUndoStack({ baseline: base.moves,
     applies: ({ after }) => bodyRef.current === after,
-    capture: ({ before, after, saves, clipStart }) => ({ before: after, after: before, waits: !saves, clipStart }),
-    restore: ({ before, waits, clipStart }, _label, redo) => {
-      // The script chooses the take, but finishing owns the offset. Preserve a later manual reframe.
-      if (clipStart && (finishing.shots[clipStart.sceneId]?.clipStartSec ?? 0) === (redo ? clipStart.seconds : 0)) {
-        finishing.patchShot(clipStart.sceneId, { clipStartSec: redo ? 0 : clipStart.seconds });
+    capture: ({ before, after, saves, settings }) => ({ before: after, after: before, waits: !saves, settings }),
+    restore: ({ before, waits, settings }, _label, redo = false) => {
+      if (settings) {
+        applySettings(settings, redo);
+        if (before !== bodyRef.current) track(settings, redo, before);
       }
       if (!waits) savesItself(before);
       replaceBodyRaw(before);
     } });
   const { record, undo, clear } = bodyUndo;
   // The shot editor shows its own Undo button, so its edits raise no toast (`announce: false`).
-  const recordEdit = useCallback((next, label, announce, saves, clipStart) => {
+  const recordEdit = useCallback((next, label, announce, saves, settings) => {
     // An edit that changes nothing is not undoable, and leaves what can be redone.
-    if (next === bodyRef.current) return;
-    const id = record(label, { before: bodyRef.current, after: next, saves, clipStart });
+    if (next === bodyRef.current && !settings) return;
+    if (settings && next !== bodyRef.current) track(settings, true, next);
+    const id = record(label, { before: bodyRef.current, after: next, saves, settings });
     if (announce) showBoardUndoToast(label, async () => {
       if (undo(id)) return true;
       toast('That edit can no longer be undone.', { icon: 'ℹ️' });
       return false;
     });
-  }, [record, undo, bodyRef]);
+  }, [record, undo, bodyRef, track]);
   // Only typing passes no label. Stable, because the script editor's keystrokes go through it.
-  const editBody = useCallback((next, label, { announce = true, clipStart } = {}) => {
-    if (label) { recordEdit(next, label, announce, true, clipStart); savesItself(next); }
+  const editBody = useCallback((next, label, { announce = true, settings } = {}) => {
+    if (label) { recordEdit(next, label, announce, true, settings); savesItself(next); }
     setBody(next);
   }, [recordEdit, savesItself, setBody]);
   // A deleted file leaves the script for good: an earlier text would list it again.
   const dropDeletedTake = useCallback((next) => { clear(); savesItself(next); setBody(next); }, [clear, savesItself, setBody]);
-  const replaceBody = (next, label, { save = false, announce = true } = {}) => {
-    recordEdit(next, label || 'Edit script', !!label && announce, save);
+  const replaceBody = (next, label, { save = false, announce = true, settings } = {}) => {
+    recordEdit(next, label || 'Edit script', !!label && announce, save, settings);
     if (save) savesItself(next);
     replaceBodyRaw(next);
   };
@@ -76,5 +89,5 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
   useBoardUndoShortcut({ locked: switchingDraft || (saving && !autosaving), boardUndo: bodyUndo, undoing: false, onUndo: undoEdit, onRedo: redoEdit });
   const lastEdit = bodyUndo.top ? { label: bodyUndo.top.label, undo: undoEdit } : null;
   const nextEdit = bodyUndo.redoTop ? { label: bodyUndo.redoTop.label, redo: redoEdit } : null;
-  return { editBody, replaceBody, dropDeletedTake, autosaving, lastEdit, nextEdit, announcement: bodyUndo.announcement };
+  return { editBody, replaceBody, dropDeletedTake, revertUnsavedSettings, autosaving, lastEdit, nextEdit, announcement: bodyUndo.announcement };
 }

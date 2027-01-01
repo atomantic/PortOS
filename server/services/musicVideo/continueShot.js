@@ -4,9 +4,10 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { probeVideoGeometry, safeUnder } from '../../lib/ffmpeg.js';
 import { nextShot, previousShot, sceneClipInFrameSec, sceneClipOutFrameSec, shotHandoffSource } from '../../lib/musicVideo/musicVideoHandoffFrame.js';
-import { isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideo/musicVideoLayers.js';
+import { clipMirrored, isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideo/musicVideoLayers.js';
 import { songScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
-import { extractHandoffFrame } from '../../lib/video/handoffFrame.js';
+import { resolveGalleryImage } from '../../lib/pathSafety.js';
+import { extractHandoffFrame, flipHandoffStill } from '../../lib/video/handoffFrame.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { writeLocalImageSidecarIfMissing } from '../imageGen/imageRecords.js';
 import { useSceneHandoffFrame } from './projects/projectBoardEdits.js';
@@ -56,7 +57,20 @@ async function useNeighborFrame(projectId, sceneId, { fromNext = false, keepStil
     }
   }
   const source = shotHandoffSource(project, neighbor, { fps, edge });
-  if (source?.imageId) return useFrame(source.imageId, null, `The picture the ${direction} shot ${side} on`);
+  // The render applies Mirror per shot and flips this shot's frames again, so only a difference flips the picture.
+  const flip = clipMirrored(neighbor) !== clipMirrored(scene);
+  if (source?.imageId) {
+    let { imageId } = source;
+    if (flip) {
+      const stillPath = resolveGalleryImage(imageId);
+      if (!stillPath) throw refuse(`The ${direction} shot's still ${imageId} is not in the gallery`, `MUSIC_VIDEO_${direction.toUpperCase()}_STILL_MISSING`);
+      imageId = await flipHandoffStill({
+        filename: imageId, stillPath, stampSidecar: writeLocalImageSidecarIfMissing,
+        describe: `the ${direction} shot's still`, failureCode: 'MUSIC_VIDEO_HANDOFF_FRAME_FAILED',
+      });
+    }
+    return useFrame(imageId, null, `The picture the ${direction} shot ${side} on`);
+  }
   const entry = source?.clip ? await getHistoryItem(source.videoHistoryId ?? neighbor.videoHistoryId) : null;
   const videoPath = entry?.filename ? safeUnder(PATHS.videos, entry.filename) : null;
   if (!videoPath || !existsSync(videoPath)) {
@@ -68,7 +82,7 @@ async function useNeighborFrame(projectId, sceneId, { fromNext = false, keepStil
   if (atSec == null) throw refuse(`Could not read where the ${direction} shot ${side} in its clip`, `${clipErrorCode}_UNREADABLE`, 422);
 
   const imageId = await extractHandoffFrame({
-    videoPath, clipId: entry.id, atSec, stampSidecar: writeLocalImageSidecarIfMissing,
+    videoPath, clipId: entry.id, atSec, flip, stampSidecar: writeLocalImageSidecarIfMissing,
     source: { handoffFrom: { clip: entry.filename, atSec } },
     describe: `the ${direction} shot's ${edge} frame`, failureCode: 'MUSIC_VIDEO_HANDOFF_FRAME_FAILED',
   });

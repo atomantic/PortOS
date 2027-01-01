@@ -109,6 +109,16 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
     await close();
   });
 
+  it('reads the same live projects in batches as in one read', async () => {
+    for (const name of ['First', 'Second', 'Third']) await db.createProject({ name });
+    const removed = await db.createProject({ name: 'Removed' });
+    await db.deleteProject(removed.id);
+
+    const whole = await db.listProjects();
+    expect(whole.map((item) => item.name).sort()).toEqual(['First', 'Second', 'Third']);
+    expect(await db.listProjects({ batchSize: 2 })).toEqual(whole);
+  });
+
   it('commits a linked description with the project and rolls both back on a later failure', async () => {
     const catalog = await import('../../catalog/catalogDB.js');
     const { syncEditedSubjectDescriptions } = await import('../subjectDescriptionSync.js');

@@ -33,6 +33,8 @@ const sourceOf = (timeline, item) => ({
   kind: timeline.source?.kind === 'film' ? 'film' : 'timeline',
   timelineId: timeline.id,
   ...(timeline.source?.workId ? { workId: timeline.source.workId } : {}),
+  // Always present for a film (null = the whole work), so an older row without the key reads as unknown.
+  ...(timeline.source?.kind === 'film' ? { chapterId: timeline.source.chapterId ?? null } : {}),
   filename: item.filename, renderedAt: item.createdAt,
 });
 // A saved row speaks only for the exact cut and file it was written for.

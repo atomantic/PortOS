@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter } from '../../lib/router/index.js';
 import { filmScript } from '../../lib/filmScript.js';
 import { createDockPane } from '../../lib/dockLayout.js';
+import { fieldChanges, restoreChanges } from './undo/settingChanges.js';
 
 const api = vi.hoisted(() => ({ deleteImage: vi.fn(), deleteVideoHistoryItem: vi.fn(), trimVideo: vi.fn(), lookup: vi.fn() }));
 vi.mock('../../services/apiImageVideo.js', async (original) => ({ ...await original(), deleteImage: api.deleteImage,
@@ -45,8 +46,12 @@ function mount({ dirty = false } = {}) {
     const savedBodyRef = useRef(savedBody);
     const [saveQuietly] = useState(() => () => page.onSave(page.body));
     const [settings, setSettings] = useState({});
-    const finishing = { available: true, shots: { a: settings }, patchShot: (_, patch) => setSettings(prev => ({ ...prev, ...patch })) };
-    page.settings = settings;
+    const finishing = {
+      available: true, shots: { a: settings },
+      patchShot: (_, patch) => { setSettings(prev => ({ ...prev, ...patch })); return fieldChanges({ a: settings }, { a: { ...settings, ...patch } }); },
+      restoreFields: (changes, direction) => setSettings(prev => restoreChanges({ a: prev }, changes, direction).a),
+    };
+    Object.assign(page, { settings, finishing });
     const { editBody, dropDeletedTake, lastEdit, nextEdit } = useFilmBodyEdits({
       finishing,
       draft: { body, savedBody, setBody, bodyRef, savedBodyRef, saveQuietly }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(),
@@ -107,6 +112,11 @@ it('trims the dragged window of an alternate, then undoes and redoes the take an
   fireEvent.click(editor.getByRole('button', { name: 'Redo' }));
   expect(page.body).toBe(trimmed);
   expect(page.settings.clipStartSec).toBe(0);
+  // A start set by hand on the trimmed clip stays.
+  act(() => { page.finishing.patchShot('a', { clipStartSec: 0.25 }); });
+  fireEvent.click(editor.getByRole('button', { name: 'Undo' }));
+  expect(page.body).toBe(script);
+  expect(page.settings.clipStartSec).toBe(0.25);
 });
 
 // Uniquely catches a deleted clip staying listed in the saved script, or the shot's own listing blocking its delete.
