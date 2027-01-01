@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { releaseFrameMedia } from '../../../server/lib/musicVideo/musicVideoPublishExports.js';
 import { Link, useParams } from '../lib/router/index.js';
 import { formatDateTime, formatDurationSec } from '../lib/formatters.js';
 import { useSocketResource } from '../hooks/useSocketResource.js';
@@ -12,6 +13,15 @@ import useMusicVideoPublishKit from '../components/musicVideo/stages/useMusicVid
 const DETAIL_EVENTS = ['media-publish:changed'];
 const LIST_EVENTS = [...DETAIL_EVENTS, 'video-timeline:changed', 'media:history:changed'];
 const sourceLabel = source => source.kind === 'film' ? 'Film' : 'Timeline';
+
+function renderFrameLabel(media) {
+  const { width, height } = media || {};
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) return 'Aspect ratio unknown';
+  // Use the exact ratio, not a nearby preset: near-square landscape is not square.
+  let a = width, b = height;
+  while (b) [a, b] = [b, a % b];
+  return `${width / a}:${height / a} · ${width} × ${height}`;
+}
 
 function ReleaseIndex() {
   const [offset, setOffset] = useState(0);
@@ -57,6 +67,7 @@ function ReleaseIndex() {
 
 function ReleaseEditor({ project, replaceProject }) {
   const { source } = project;
+  const frameMedia = releaseFrameMedia(project);
   const publishing = useMusicVideoPublishing({ project, replaceProject });
   const publishKit = useMusicVideoPublishKit({ project, replaceProject, reloadProject: getMediaRelease });
   return (
@@ -66,7 +77,7 @@ function ReleaseEditor({ project, replaceProject }) {
           src={`/data/videos/${encodeURIComponent(source.filename)}`} />
         <div className="min-w-0 flex-1 basis-56 space-y-2 text-sm">
           <h2 className="break-words text-lg font-semibold">{project.name}</h2>
-          <p className="text-port-text-muted">{sourceLabel(source)} · {formatDurationSec(project.audioAnalysis.durationSec)} · Rendered {formatDateTime(source.renderedAt)}</p>
+          <p className="text-port-text-muted">{sourceLabel(source)} · {formatDurationSec(frameMedia.durationSec ?? project.audioAnalysis.durationSec)} · {renderFrameLabel(frameMedia)} · Rendered {formatDateTime(source.renderedAt)}</p>
           <p className="break-all text-xs text-port-text-muted">{source.filename}</p>
           <div className="flex flex-wrap gap-4 text-port-accent">
             {!source.timelineMissing && <Link to={`/media/timeline/${encodeURIComponent(source.timelineId)}`}>Open timeline</Link>}

@@ -50,6 +50,7 @@ function present({ timeline, entry }, saved) {
     ...(saved ?? defaults()), id: releaseId(entry), name: saved?.name ?? timeline.name,
     source, renderHistoryId: entry.id, status: 'complete',
     audioAnalysis: { durationSec }, treatment: { brief: { aspectRatio } },
+    renderMedia: { width: entry.width, height: entry.height, durationSec },
   };
 }
 

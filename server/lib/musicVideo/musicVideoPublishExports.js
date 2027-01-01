@@ -15,3 +15,41 @@ export function publishExportLabel(asset) {
   const layout = asset?.layout === 'crop' ? ' · Custom crop' : asset?.layout === 'framed' ? ' · Framed 16:9' : '';
   return `${label || 'Video export'}${layout} · ${publishExportDimensions(asset)}`;
 }
+
+const hasDimensions = (media) => Number.isSafeInteger(media?.width) && media.width > 0
+  && Number.isSafeInteger(media?.height) && media.height > 0;
+const hasDuration = (media) => Number.isFinite(media?.durationSec) && media.durationSec > 0;
+const pinnedMaster = (project) => {
+  const master = project?.publishKit?.master;
+  if (!master?.filename || !project.renderHistoryId || master.renderHistoryId !== project.renderHistoryId) return null;
+  if (project.source?.timelineId && project.source.filename !== master.filename) return null;
+  return master;
+};
+
+/** Resolve frame and runtime from the exact current master, then its render record. */
+export function releaseFrameMedia(project) {
+  const master = pinnedMaster(project);
+  const record = project?.source?.timelineId ? project.renderMedia : null;
+  const media = hasDimensions(master) ? master : record;
+  return {
+    width: media?.width, height: media?.height,
+    durationSec: hasDuration(master) ? master.durationSec : record?.durationSec,
+  };
+}
+
+/** A fresh, square-or-taller final render up to three minutes is a Short without reframing.
+ * Use actual render dimensions and duration, never mutable composition or song length.
+ * Older Film/Timeline kits can resolve these facts from the exact render record.
+ * https://support.google.com/youtube/answer/15424877
+ */
+export function shortsMasterChoice(project) {
+  const master = pinnedMaster(project);
+  if (!master) return null;
+  const media = releaseFrameMedia(project);
+  const { durationSec } = media;
+  if (!hasDimensions(media) || media.height < media.width
+      || !Number.isFinite(durationSec) || durationSec <= 0 || durationSec > 180) return null;
+  return { filename: master.filename, width: media.width, height: media.height, durationSec };
+}
+
+export const shortsMasterLabel = (master) => `Original master · ${master.width} × ${master.height} · no crop`;

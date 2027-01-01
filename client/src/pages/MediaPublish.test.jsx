@@ -72,6 +72,35 @@ describe('Media Publish', () => {
     expect(api.getMusicVideoPublishDrafts).toHaveBeenCalled();
   });
 
+  it.each([
+    [1080, 1080, '1:1 · 1080 × 1080'], [960, 720, '4:3 · 960 × 720'],
+    [1280, 720, '16:9 · 1280 × 720'], [1080, 1920, '9:16 · 1080 × 1920'],
+    [1000, 800, '5:4 · 1000 × 800'],
+    [1090, 1080, '109:108 · 1090 × 1080'], [1080, 1090, '108:109 · 1080 × 1090'],
+    [2048, 858, '1024:429 · 2048 × 858'],
+  ])('shows the exact release frame for %s × %s alongside its duration', async (width, height, label) => {
+    api.getMediaRelease.mockResolvedValue({ ...project, renderMedia: { width, height, durationSec: 90 }, treatment: { brief: { aspectRatio: '16:9' } } });
+    open('/media/publish/mp-final');
+    const metadata = await screen.findByText((_, element) => element?.tagName === 'P' && element.textContent.includes(label));
+    expect(metadata).toHaveTextContent('1:30');
+    expect(metadata).toHaveTextContent('Rendered');
+  });
+
+  it('shows fresh master-probed dimensions when the legacy history omitted them', async () => {
+    api.getMediaRelease.mockResolvedValue({ ...project, renderMedia: { durationSec: 200 }, audioAnalysis: { durationSec: 200 }, publishKit: { ...project.publishKit, master: { filename: project.source.filename, renderHistoryId: project.renderHistoryId, width: 960, height: 720, durationSec: 90 } } });
+    open('/media/publish/mp-final');
+    const frame = await screen.findByText(/4:3 · 960 × 720/);
+    expect(frame).toBeVisible();
+    expect(frame).toHaveTextContent('1:30');
+    expect(frame).not.toHaveTextContent('3:20');
+  });
+
+  it('identifies missing render dimensions rather than guessing an aspect from the project', async () => {
+    api.getMediaRelease.mockResolvedValue({ ...project, treatment: { brief: { aspectRatio: '16:9' } } });
+    open('/media/publish/mp-final');
+    expect(await screen.findByText(/Aspect ratio unknown/)).toBeVisible();
+  });
+
   it('jumps to a finished destination and opens its copy beside its posting controls', async () => {
     api.getMediaRelease.mockResolvedValue({ ...project, publishKit: {
       ...project.publishKit, builtAt: '2026-01-01', posts: { youtube: { url: 'https://example.org/video' } }, copy: { youtube: { title: 'Saved title' } },

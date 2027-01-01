@@ -91,6 +91,19 @@ describe('publishing a Film or Timeline render', () => {
     expect((await request(app).get(`${releases}/mp-original`)).body.treatment.brief.aspectRatio).toBe(aspectRatio);
   });
 
+  it('previews an existing square Film release as its exact master even without a vertical cut', async () => {
+    state.history = [{ ...master, width: 1080, height: 1080 }];
+    await request(app).patch(copy).send({ shorts: { title: 'Square film' } });
+    const record = state.records.get('mp-original');
+    record.publishKit.master = { filename: 'full.mp4', renderHistoryId: 'original' };
+    const detail = await request(app).get(`${releases}/mp-original`);
+    expect(detail.body.renderMedia).toEqual({ width: 1080, height: 1080, durationSec: 100 });
+    expect(buildPublishPayload('shorts', detail.body).video.name).toBe('full.mp4');
+    const preview = await request(app).post('/api/music-video/mp-original/publish/shorts/preview').send({});
+    expect(preview.status).toBe(200);
+    expect(JSON.stringify(preview.body)).toContain('Original master · 1080 × 1080 · no crop');
+  });
+
   it('queues Paint the title from a film release using the actual artwork admission policy', async () => {
     const { __setYoutubeThumbnailDepsForTests } = await import('../services/musicVideo/youtubeThumbnail.js');
     const { assertMusicVideoJobPolicy } = await import('../services/mediaJobQueue/execution.js');

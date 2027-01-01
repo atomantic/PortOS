@@ -193,11 +193,13 @@ describe('publishing kit build (#9281)', () => {
     const filename = `dimensions-${id}.mp4`;
     const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=s=${width}x${height}:r=1:d=1`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(PATHS.videos, filename)] });
     expect(made.ok).toBe(true);
-    await saveHistory([{ id: `render-${id}`, filename, durationSec: 1 }]);
+    await saveHistory([{ id: `render-${id}`, filename, durationSec: 2 }]);
     await projects.mutateProjectRecord(id, current => ({ project: { ...current, renderHistoryId: `render-${id}` } }));
     const { jobId } = await kit.startPublishKitBuild(id);
     expect((await buildEnded(jobId)).type).toBe('complete');
-    const social = (await projects.getProject(id)).publishKit.exports.find(e => e.kind === 'x-1080p');
+    const published = (await projects.getProject(id)).publishKit;
+    expect(published.master).toMatchObject({ width, height, durationSec: 1 });
+    const social = published.exports.find(e => e.kind === 'x-1080p');
     expect(social).toMatchObject({ width: outWidth, height: outHeight, label: 'X / social up to 1080p (12 Mbps)' });
     expect(await ffmpegService.probeVideoStreamInfo(join(PATHS.videos, social.filename))).toMatchObject({ width: outWidth, height: outHeight });
   });
@@ -446,7 +448,7 @@ describe('publishing kit build (#9281)', () => {
       expect(await ended).toEqual({ type: 'complete', result: { projectId: id } });
       const project = await projects.getProject(id);
       expect(project.renderHistoryId).toBe('new-render');
-      expect(project.publishKit.master).toEqual({ filename: 'original-master.mp4', renderHistoryId: 'original-render' });
+      expect(project.publishKit.master).toEqual({ filename: 'original-master.mp4', renderHistoryId: 'original-render', width: null, height: null, durationSec: 36 });
       expect(project.publishKit.exports.find(e => e.kind === 'x-1080p')).toMatchObject({ width: null, height: null });
     } finally {
       releaseEncode({ ok: true });
@@ -740,7 +742,7 @@ describe('publishing kit build (#9281)', () => {
     const { jobId } = await kit.startPublishKitBuild(id, { crop });
     expect((await buildEnded(jobId)).type).toBe('complete');
     const saved = (await projects.getProject(id)).publishKit;
-    expect(saved.master).toEqual({ filename, renderHistoryId });
+    expect(saved.master).toEqual({ filename, renderHistoryId, width: 320, height: 180, durationSec: 34 });
     const vertical = saved.exports.find(e => e.kind === 'vertical-9x16');
     expect(vertical).toMatchObject({ layout: 'crop', width: 1080, height: 1920, startSec: preview.startSec, endSec: preview.endSec });
 

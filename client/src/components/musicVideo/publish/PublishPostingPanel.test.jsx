@@ -327,6 +327,24 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(publishing.prepare).toHaveBeenCalledWith('tiktok', { cutId: 'full' });
   });
 
+  it('defaults Shorts to the eligible original master and allows an explicit vertical cut', () => {
+    const publishing = hook({ enabledTargets: ['shorts', 'tiktok'] });
+    const p = { ...project({ master: { filename: 'main.mp4', renderHistoryId: 'r1' }, exports: [{ kind: 'vertical-9x16', filename: 'v.mp4', layout: 'crop', startSec: 0, endSec: 30 }] }),
+      source: { timelineId: 't1', filename: 'main.mp4' }, renderHistoryId: 'r1', renderMedia: { width: 1080, height: 1080, durationSec: 112 } };
+    render(<PublishPostingPanel project={p} publishing={publishing} />);
+    expandAll();
+    const shorts = within(row('YouTube Shorts'));
+    const select = shorts.getByLabelText('Video to post');
+    expect(within(select).getByRole('option', { name: 'Original master · 1080 × 1080 · no crop (default)' }).selected).toBe(true);
+    expect(select).toHaveValue('');
+    fireEvent.click(shorts.getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenLastCalledWith('shorts', {});
+    fireEvent.change(select, { target: { value: 'kit-vertical' } });
+    fireEvent.click(shorts.getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenLastCalledWith('shorts', { cutId: 'kit-vertical' });
+    expect(within(row('TikTok')).queryByLabelText('Video to post')).toBeNull();
+  });
+
   it.each([[undefined, 'fit'], ['crop', 'custom crop']])('lets the director pick the %s 9:16 kit cut for Shorts', (layout, label) => {
     const publishing = hook();
     const p = { ...project({ master: { renderHistoryId: 'r1' }, exports: [{ kind: 'vertical-9x16', filename: 'v.mp4', startSec: 10, endSec: 40, layout }] }),
