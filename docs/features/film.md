@@ -513,7 +513,9 @@ Swapping in another clip can leave the shot's old still in place, and the next
 clip would render from it. In **Shots**, open **Render shots** and press **Check start stills**. Each
 clip's first picture, read with the cut's trim, speed, reverse and framing, is
 compared with the shot's still on this machine. Shots that differ, have no
-still or cannot be read are listed for you to look at.
+still or cannot be read are listed for you to look at. Until PortOS restarts, the
+next check reads only the shots whose take, still, trim, framing or files changed,
+and any it could not read.
 
 **Use clip picture as start** saves that picture to the gallery and lists it as
 the shot's still, keeping the clip in the cut and every other take. **Keep this

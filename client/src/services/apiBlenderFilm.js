@@ -17,7 +17,7 @@ export function createBlenderFilmApi(pathOf) {
     saveMusicVideoBlenderFile: (id, { path, content }, options = {}) => request(`${pathOf(id)}/file`, blenderJson('PUT', { path, content }, options)),
     deleteMusicVideoBlenderFile: (id, path, options = {}) =>
       request(`${pathOf(id)}/file?path=${encodeURIComponent(path)}`, blenderJson('DELETE', null, options)),
-    // 3D models copied from the library into src/models/: { models: [{ slug, kind, name, updateAvailable, sourceMissing, snippet }] }.
+    // 3D models copied from the library into src/models/: { models: [{ slug, kind, name, updateAvailable, sourceProblem?: 'missing' | 'invalid', sourceProblemMessage?, snippet }] }.
     listMusicVideoBlenderModels: (id, options = {}) => request(`${pathOf(id)}/models`, options),
     listMusicVideoBlenderCatalogModels: (id, options = {}) => request(`${pathOf(id)}/models/catalog`, options),
     // Body: { kind, id, mediaKey?, expectedSha256?, variant?, slug?, replace? } → 201 { model, snippet }; a taken slug is 409 unless replace.

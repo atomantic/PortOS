@@ -4,9 +4,12 @@ import { Link, MemoryRouter, Routes, Route, useLocation } from '../../lib/router
 import MusicDesigner from './MusicDesigner';
 import toast from '../ui/Toast';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
-import { createTrack, getTrack, updateTrack } from '../../services/apiTracks.js';
-import { describeMusic, generateLyrics, getSuperColliderStatus, previewMusicCode } from '../../services/apiMusic.js';
+import { createTrack, getTrack, importTrackFromSuno, updateTrack } from '../../services/apiTracks.js';
+import {
+  describeMusic, generateLyrics, generateSunoSong, getSunoCapabilities, getSunoStatus, getSuperColliderStatus, previewMusicCode,
+} from '../../services/apiMusic.js';
 import { findEnabledByLabelText } from '../../test/enabledBarrier.js';
+import { MockEventSource, lastEventSource } from '../../test/mockEventSource';
 
 vi.mock('../ui/Toast');
 
@@ -14,10 +17,17 @@ vi.mock('../../services/apiTracks.js', () => ({
   createTrack: vi.fn(),
   getTrack: vi.fn(),
   updateTrack: vi.fn(),
+  importTrackFromSuno: vi.fn(),
+  importTrackFromYoutube: vi.fn(),
+  cancelTrackImport: vi.fn(),
+  trackImportEventsUrl: (id) => `/events/${id}`,
 }));
 vi.mock('../../services/apiMusic.js', () => ({
   describeMusic: vi.fn(),
   generateLyrics: vi.fn(),
+  generateSunoSong: vi.fn(),
+  getSunoCapabilities: vi.fn(),
+  getSunoStatus: vi.fn(),
   getSuperColliderStatus: vi.fn(),
   previewMusicCode: vi.fn(),
 }));
@@ -392,6 +402,41 @@ describe('<MusicDesigner>', () => {
       fireEvent.change(prompt, { target: { value: 'A quiet piano loop with tape hiss.' } });
 
       expect(screen.getByTestId('gen-panel')).toHaveAttribute('data-prompt', 'A quiet piano loop with tape hiss.');
+    });
+  });
+
+  describe('Suno results', () => {
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('imports each result as a take of the draft and shows why an import failed', async () => {
+      MockEventSource.reset();
+      vi.stubGlobal('EventSource', MockEventSource);
+      const urls = ['ba144294-bf3b-4198-80e6-beb44ef5f863', '23f0b3ef-84a9-4f11-bbf9-5ed0d2ec3667']
+        .map((id) => `https://suno.com/song/${id}`);
+      getTrack.mockResolvedValue({ id: 'track-saved', title: 'My title', concept: '', prompt: 'Warm folk.', lyrics: 'My words' });
+      getSunoStatus.mockResolvedValue({ connected: true });
+      getSunoCapabilities.mockResolvedValue({ operations: ['create'] });
+      generateSunoSong.mockResolvedValue({ songs: urls.map((songUrl, i) => ({ id: `song-${i}`, songUrl })) });
+      importTrackFromSuno.mockResolvedValueOnce({ jobId: 'job-1' }).mockResolvedValueOnce({ jobId: 'job-2' });
+      renderAt('/music/generate/render?trackId=track-saved&engine=suno');
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Check available tools' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Create on Suno (uses credits)' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Import result 1' }));
+      await waitFor(() => expect(lastEventSource()).toBeDefined());
+      expect(importTrackFromSuno).toHaveBeenLastCalledWith(urls[0], { trackId: 'track-saved', silent: true });
+      await act(async () => { lastEventSource().emit({ type: 'complete', track: { id: 'track-saved', title: 'My title' }, source: 'suno' }); });
+
+      expect(screen.getByRole('link', { name: 'Open in DAW' })).toHaveAttribute('href', '/music/daw/track/track-saved');
+      expect(screen.getByTestId('location')).toHaveTextContent('/music/generate/render');
+      fireEvent.click(screen.getByRole('button', { name: 'Import result 2' }));
+      await waitFor(() => expect(lastEventSource().url).toContain('job-2'));
+      expect(importTrackFromSuno).toHaveBeenLastCalledWith(urls[1], { trackId: 'track-saved', silent: true });
+      await act(async () => { lastEventSource().emit({ type: 'error', error: 'The WAV did not arrive from Suno.' }); });
+
+      expect(screen.getByRole('alert')).toHaveTextContent('The WAV did not arrive from Suno.');
+      expect(updateTrack).not.toHaveBeenCalled();
+      expect(createTrack).not.toHaveBeenCalled();
     });
   });
 

@@ -255,7 +255,7 @@ describe('catalog and saved humanoid model sources', () => {
     expect(parseGlb(copied).doc).toMatchObject({ skins: [expect.any(Object)], images: [expect.objectContaining({ mimeType: 'image/png' })] });
     expect(res.body.snippet).toContain('models.load(ctx, "example-cast"');
     library.catalog[0].deleted = true;
-    expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ sourceMissing: true, updateAvailable: false });
+    expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ sourceProblem: 'missing', updateAvailable: false });
     expect(readFileSync(src('models', 'example-cast.glb')).equals(bytes)).toBe(true);
     expect((await post('/models/example-cast/update', {})).status).toBe(404);
   });
@@ -274,7 +274,7 @@ describe('catalog and saved humanoid model sources', () => {
     expect(existsSync(src('models', 'saved-avatar.glb'))).toBe(false);
     expect((await post('/models', { kind: 'humanoid-avatar', id: 'example-avatar', expectedSha256: sha(first) })).status).toBe(201);
     writeFileSync(file, Buffer.from('invalid updated source'));
-    expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ sourceMissing: true, updateAvailable: false });
+    expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ sourceProblem: 'invalid', updateAvailable: false });
     // A well-formed envelope alone does not make its geometry usable. Refuse
     // corrupt embedded views/accessors, including a huge sparse allocation,
     // before an explicit update can replace the last good snapshot.
@@ -290,13 +290,13 @@ describe('catalog and saved humanoid model sources', () => {
       writeFileSync(file, Buffer.from(serializeGlb(damaged, original)));
       const picker = (await request(app).get('/film/x/blender/models/catalog')).body.items;
       expect(picker.find(item => item.kind === 'humanoid-avatar')).toMatchObject({ available: false });
-      expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ sourceMissing: true, updateAvailable: false });
+      expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ sourceProblem: 'invalid', updateAvailable: false });
       expect((await post('/models/saved-avatar/update', {})).status).toBe(422);
       expect(readFileSync(src('models', 'saved-avatar.glb')).equals(first)).toBe(true);
       expect(JSON.parse(readFileSync(src('models', 'saved-avatar.json'), 'utf8')).sha256).toBe(sha(first));
     }
     writeFileSync(file, second);
-    expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ updateAvailable: true, sourceMissing: false });
+    expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ updateAvailable: true });
     expect(readFileSync(src('models', 'saved-avatar.glb')).equals(first)).toBe(true);
     writes.beforeWrite = path => { if (path === src('models', 'saved-avatar.json')) throw new Error('sidecar failure'); };
     expect((await post('/models/saved-avatar/update', {})).status).toBe(500);
@@ -331,7 +331,7 @@ describe('update a copy', () => {
   it('reports updateAvailable only after the source changes, and updates only on request', async () => {
     await post('/models', { kind: 'image-to-3d', id: 'a' });
     const list = () => request(app).get('/film/x/blender/models').then((res) => res.body.models[0]);
-    expect(await list()).toMatchObject({ updateAvailable: false, sourceMissing: false });
+    expect(await list()).toMatchObject({ updateAvailable: false });
     writeFileSync(library.glb, 'glb-v2');
     expect(await list()).toMatchObject({ updateAvailable: true });
     expect(readFileSync(src('models', 'robot-dog.glb'), 'utf8')).toBe('glb-v1');
@@ -344,7 +344,7 @@ describe('update a copy', () => {
   it('keeps the copy when its source is deleted, and update answers 404', async () => {
     await post('/models', { kind: 'image-to-3d', id: 'a' });
     library.records = {};
-    expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ sourceMissing: true, updateAvailable: false });
+    expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ sourceProblem: 'missing', updateAvailable: false });
     expect((await post('/models/robot-dog/update', {})).status).toBe(404);
     expect(existsSync(src('models', 'robot-dog.glb'))).toBe(true);
   });

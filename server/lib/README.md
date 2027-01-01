@@ -12,8 +12,8 @@ node scripts/lib-catalog.js <term> --dir server/lib
 ```
 
 The catalog is derived on demand from module headers: each module opens with a comment whose
-first paragraph is a one-sentence summary of at most 200 characters, followed by any longer
-rationale. `server/test/guards/modules/moduleSummaries.test.js` fails on a missing or over-length summary.
+first paragraph is a one-sentence summary, followed by any longer
+rationale. `server/test/guards/modules/moduleSummaries.test.js` fails on a missing summary.
 There is no barrel: import the module that declares what you need.
 
 Modules are named camelCase with a domain prefix (`database*`, `fableLoom*`, `maintenance*`,

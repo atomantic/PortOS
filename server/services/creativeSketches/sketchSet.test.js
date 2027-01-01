@@ -59,7 +59,7 @@ vi.mock('../videoGen/modelSelection.js', () => ({ resolveVideoModelSelection: as
 vi.mock('../musicCode.js', () => ({ writeMusicCode: f.code, saveCodeTakeToTrack: f.saveTake }));
 vi.mock('../../lib/songSynth/songSynthLocalRenderer.js', () => ({ renderLocalSongSynth: f.wav }));
 vi.mock('../tracks/index.js', () => ({ createTrack: async ({ title }) => ({ id: `track-${title}` }), deleteTrack: f.deleteTrack }));
-vi.mock('../creativeCommissions/surface.js', () => ({ surfaceCommissionBlocked: vi.fn(async () => {}), surfaceCommissionHistoryLoss: vi.fn(async () => {}) }));
+vi.mock('../creativeCommissions/surface.js', () => ({ surfaceCommissionBlocked: vi.fn(async () => {}), surfaceCommissionHistoryLoss: vi.fn(async () => {}), surfaceCommissionSetFailed: vi.fn(async () => {}) }));
 vi.mock('../promptRunner/windowCheck.js', () => ({ assertTextFitsKnownWindow: f.fits }));
 vi.mock('./seedSources.js', () => ({ readSeedCandidates: async () => f.candidates }));
 vi.mock('./store.js', () => ({
@@ -83,7 +83,7 @@ vi.mock('./store.js', () => ({
 
 const { createCommission, deleteCommission, getCommission, updateCommission } = await import('../creativeCommissions/store.js');
 const { runCommissionNow, runScheduledCommission } = await import('../creativeCommissions/scheduler.js');
-const { surfaceCommissionBlocked } = await import('../creativeCommissions/surface.js');
+const { surfaceCommissionBlocked, surfaceCommissionSetFailed } = await import('../creativeCommissions/surface.js');
 const { buildSketchSetPrompt } = await import('./sketchPrompt.js');
 const { retrySketch } = await import('./sketchSet.js');
 
@@ -334,6 +334,7 @@ describe('a sketch set', () => {
     await vi.waitFor(() => expect(f.sketches[0]).toMatchObject({ status: 'failed', failureReason: expect.stringContaining('8 seconds') }));
     expect(f.code).toHaveBeenCalledWith(expect.objectContaining({ localOnly: true }));
     expect(f.saveTake).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(surfaceCommissionSetFailed).toHaveBeenCalledExactlyOnceWith(f.sketches[0]));
   });
 });
 
@@ -394,6 +395,7 @@ describe('pausing or deleting a commission with a sketch set', () => {
     await vi.waitFor(() => expect(f.sketches.map(({ status, failureReason }) => ({ status, failureReason }))).toEqual(Array(4).fill(canceled)));
     expect(f.enqueue).not.toHaveBeenCalled();
     expect(f.code).not.toHaveBeenCalled();
+    expect(surfaceCommissionSetFailed).not.toHaveBeenCalled();
 
     f.sketches.length = 0;
     await runCommissionNow(id);

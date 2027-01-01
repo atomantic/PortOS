@@ -154,6 +154,20 @@ describe('production cleanup', () => {
     expect(getMusicVideoRenderCleanup).toHaveBeenCalledTimes(3);
   });
 
+  it('keeps one list read in flight and one waiting however often the project is saved', async () => {
+    const board = updatedAt => ({ project: { id: 'example-project', updatedAt } });
+    const { rerender } = render(<CleanupStage board={board('1')} />);
+    await supersededSafeToRemoveText.find();
+
+    let resolveRead;
+    getMusicVideoRenderCleanup.mockReturnValueOnce(new Promise(resolve => { resolveRead = resolve; }));
+    for (const updatedAt of ['2', '3', '4']) rerender(<CleanupStage board={board(updatedAt)} />);
+    expect(getMusicVideoRenderCleanup).toHaveBeenCalledTimes(2);
+
+    await act(async () => { resolveRead(inventory()); });
+    expect(getMusicVideoRenderCleanup).toHaveBeenCalledTimes(3);
+  });
+
   it('loads and enables another project while the previous cleanup is still in flight', async () => {
     cleanupMusicVideoRenders.mockReturnValueOnce(new Promise(() => {}));
     const { rerender } = render(<CleanupStage board={{ project: { id: 'old-project' } }} />);

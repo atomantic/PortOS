@@ -98,8 +98,11 @@ export default function IngredientPicker({
     const visible = items.filter((it) => !excludeSet.has(it.id));
     if (!preferUniverseId) return { filtered: byName(visible), leadingCount: 0 };
     const needle = q.toLowerCase();
+    // Same name/alias/tag substring the server search applies to the other rows.
+    const matches = (it) => [it.name, ...(Array.isArray(it.payload?.aliases) ? it.payload.aliases : []), ...(it.tags || [])]
+      .some((label) => String(label || '').toLowerCase().includes(needle));
     const leading = new Map(universeEntries
-      .filter((it) => !excludeSet.has(it.id) && (!type || it.type === type) && (!needle || String(it.name || '').toLowerCase().includes(needle)))
+      .filter((it) => !excludeSet.has(it.id) && (!type || it.type === type) && (!needle || matches(it)))
       .map((it) => [it.id, it]));
     for (const it of visible) if (it.owningUniverse?.id === preferUniverseId) leading.set(it.id, it);
     return { filtered: [...byName([...leading.values()]), ...byName(visible.filter((it) => !leading.has(it.id)))], leadingCount: leading.size };

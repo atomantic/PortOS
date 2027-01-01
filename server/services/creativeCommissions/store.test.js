@@ -31,6 +31,8 @@ const projectsMock = vi.hoisted(() => ({
   getProjectStatusesByIds: vi.fn(async () => []),
 }));
 vi.mock('../creativeDirector/local.js', () => projectsMock);
+const sketchStatesMock = vi.hoisted(() => vi.fn(async () => []));
+vi.mock('../creativeSketches/store.js', () => ({ getSketchStates: sketchStatesMock }));
 vi.mock('../../lib/collectionStore.js', () => ({ createCollectionStore: ({ type }) => makeMemStore(type) }));
 vi.mock('../../lib/fileUtils.js', () => ({ PATHS: { data: '/tmp/portos-test-data' } }));
 // Keep peer push inert, but model the conflict-journal batch boundary so the
@@ -506,6 +508,31 @@ describe('recordCommissionRun', () => {
     const [listed] = await listCommissions();
     expect(listed.runs[0]).toMatchObject({ reason: 'The model wrote 1 of 2 sketches.', note: 'No look.' });
     expect(listed.lastOutcome).toMatchObject({ state: 'completed', reason: 'The model wrote 1 of 2 sketches.' });
+  });
+
+  it('says what came of the ideas of each set from one read, and leaves the run rows alone', async () => {
+    const sets = { tune: ['s-1'], mixed: ['s-2', 's-3'], busy: ['s-4', 's-5'] };
+    const ids = {};
+    for (const [name, sketchIds] of Object.entries(sets)) {
+      ids[name] = (await createCommission({ ...validInput(), name })).id;
+      await recordCommissionRun(ids[name], { status: 'completed', sketchIds });
+    }
+    sketchStatesMock.mockClear().mockResolvedValueOnce([
+      { id: 's-1', status: 'failed', failureReason: 'The tune did not parse.' },
+      { id: 's-2', status: 'ready' }, { id: 's-3', status: 'failed', failureReason: 'No model' },
+      { id: 's-4', status: 'failed', failureReason: 'No model' }, { id: 's-5', status: 'queued' },
+    ]);
+    const outcomes = Object.fromEntries((await listCommissionSummaries()).map((c) => [c.name, c.lastOutcome]));
+    expect(sketchStatesMock).toHaveBeenCalledExactlyOnceWith(expect.arrayContaining(Object.values(sets).flat()));
+    expect(outcomes).toMatchObject({
+      tune: { state: 'failed', reason: 'The tune did not parse.' },
+      mixed: { state: 'completed', reason: '1 of 2 ideas did not finish.' },
+      busy: { state: 'rendering', reason: null },
+    });
+    expect((await getCommission(ids.tune)).runs.at(-1).status).toBe('completed');
+
+    sketchStatesMock.mockRejectedValueOnce(new Error('db unavailable'));
+    expect((await listCommissions()).map((c) => c.lastOutcome.state)).toEqual(['completed', 'completed', 'completed']);
   });
 
   it('announces a streak that began before skips were counted', async () => {

@@ -44,7 +44,8 @@ export function sidecarPathForImage(imageFilenameOrPath) {
  * that snapshot as fileStat.
  *
  * Returns `{ hash, sidecar, fileStat }` (latest sidecar JSON with the sha256 entry merged in, so
- * callers can skip a re-read), or null when the image is missing or unreadable.
+ * callers can skip a re-read), or null when the image is missing or unreadable. `sidecarUnread`
+ * is set when no sidecar could be read, so `sidecar` is not what is on disk.
  */
 export async function getOrComputeImageSha256(imagePath, fileStat) {
   const info = fileStat ?? await stat(imagePath).catch(() => null);
@@ -65,25 +66,26 @@ export async function getOrComputeImageSha256(imagePath, fileStat) {
   const entry = { value: hash, mtimeMs: info.mtimeMs, size: info.size };
   const fallback = { ...(sidecar || {}), sha256: entry };
   const filename = basename(imagePath);
+  const unread = sidecar ? {} : { sidecarUnread: true };
   if (!/^[\w.-]+\.png$/i.test(filename) || filename.includes('..')) {
     // Not a gallery filename the edit queue accepts: keep the plain write.
     await atomicWrite(sidecarPath, fallback).catch((err) => {
       console.error(`⚠️ assetHash: sidecar write failed for ${sidecarPath}: ${err?.message || err}`);
     });
-    return { hash, sidecar: fallback, fileStat: info };
+    return { hash, sidecar: fallback, fileStat: info, ...unread };
   }
   // Write via the gallery sidecar edit queue, which re-reads the CURRENT sidecar; our own
   // read-modify-write would drop an edit (hidden flag, supplying peer) landed since the
   // read above. services/ registers the writer (lib never imports upward); without one the
   // hash is simply not persisted.
-  if (!gallerySha256Writer) return { hash, sidecar: fallback, fileStat: info };
+  if (!gallerySha256Writer) return { hash, sidecar: fallback, fileStat: info, ...unread };
   const merged = await Promise.resolve()
     .then(() => gallerySha256Writer(filename, entry))
     .catch((err) => {
       console.error(`⚠️ assetHash: sidecar write failed for ${sidecarPath}: ${err?.message || err}`);
       return null;
     });
-  return { hash, sidecar: merged || fallback, fileStat: info };
+  return { hash, sidecar: merged || fallback, fileStat: info, ...unread };
 }
 
 let gallerySha256Writer = null;

@@ -8,16 +8,7 @@ Linux x86_64 host, a local Unix-socket Docker daemon, **8 GiB MemAvailable** and
 or inadequate prerequisite records `unavailable`, leaves runtime criteria
 `not-run` and exits 2. Preflight success alone is not acceptance.
 
-The manual-only `.github/workflows/eidoverse-acceptance.yml` is a candidate
-free CI route using standard public-repository `ubuntu-24.04`. GitHub documents
-only [14 GB storage for that runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners),
-so it is **not yet a verified suitable execution host**. The workflow measures
-actual Docker-root space and fails unavailable when short. It never lowers the
-threshold, installs Docker, deletes runner software, changes OS/security settings,
-uses paid runners, publishes images, or saves dependency/build caches.
-Run the workflow manually from Actions on the default branch.
-
-Before opting in, review the independent upstream checkout at
+Before building, review the independent upstream checkout at
 `959a95c3d3963c334422d170317062e00936c573`, its
 [AGPL license](https://github.com/anima-research/eidoverse-video/blob/959a95c3d3963c334422d170317062e00936c573/LICENSE),
 [setup](https://github.com/anima-research/eidoverse-video/blob/959a95c3d3963c334422d170317062e00936c573/docs/SETUP.md)
@@ -26,11 +17,9 @@ The base fetches GPL ffmpeg, OFL fonts, MIT SeedThree, Python/audio packages and
 Chrome, even with `AGENT=none`; no agent credentials or external rendering service
 are needed. The source commit is pinned, but `ubuntu:rolling` and several package
 downloads remain mutable. A passing run records the exact resulting image IDs
-and PortOS commit, not a claim of bit-for-bit reproducible image builds. The
-workflow's `reviewed_source` input defaults to false and must be explicitly set
-after source/license review before either image build is authorized.
+and PortOS commit, not a claim of bit-for-bit reproducible image builds.
 
-On a separately verified host, use a clean independent checkout at that revision:
+On a suitable host, use a clean independent checkout at that revision:
 
 ```sh
 node scripts/eidoverse-acceptance.js --preflight --report /tmp/eido-acceptance.json
@@ -67,11 +56,6 @@ Reports expose no Docker root, private scratch path, environment or full inspect
 dump. Harness validator tests use synthetic byte buffers to reject black frames,
 banded output, restarted state, wrong tones and unavailable prerequisites; their
 success is preparatory engineering, not real WebGPU evidence.
-The workflow retains only that redacted JSON and the six tiny previews for one
-day, with a 256 KiB total limit; it never uploads films, songs, build logs or
-container dumps. Its job summary records every criterion even when the host is
-unavailable or a build fails.
 
-Each production render has a 12-minute harness watchdog; the workflow bounds
-build time to 55 minutes and the entire job to 120 minutes. This validates Mesa
+Each production render has a 12-minute harness watchdog. This validates Mesa
 software WebGPU/libx264 only and makes no physical-GPU or speed claim.

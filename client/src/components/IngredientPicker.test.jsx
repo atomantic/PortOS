@@ -70,6 +70,19 @@ describe('IngredientPicker', () => {
     expect(screen.getAllByText('In the linked universe')).toHaveLength(2);
   });
 
+  it('keeps a linked universe entry that matches the search by alias or tag only', async () => {
+    const byAlias = { id: 'i-8', name: 'Gray Warden', type: 'character', payload: { aliases: ['Noir Keeper'] } };
+    const byTag = { id: 'i-9', name: 'Zed', type: 'character', payload: {}, tags: ['noir'] };
+    listCatalogIngredientsForRef.mockResolvedValue([{ ingredient: byAlias }, { ingredient: byTag }]);
+    listCatalogIngredients.mockImplementation(async ({ q }) => ({ items: q ? [] : sample }));
+    renderPicker({ preferUniverseId: 'uni-1' });
+    await screen.findByText('Zed');
+    fireEvent.change(screen.getByLabelText('Search ingredients'), { target: { value: 'noir' } });
+    await waitFor(() => expect(screen.queryByText('Ada Lovelace')).toBeNull());
+    expect(screen.getByText('Gray Warden')).toBeTruthy();
+    expect(screen.getByText('Zed')).toBeTruthy();
+  });
+
   it('keeps plain alphabetical order and reads no universe without a preference', async () => {
     renderPicker();
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeTruthy());
