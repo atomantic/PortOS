@@ -637,5 +637,154 @@ describe('XSavedPanel', () => {
     expect(within(items[5]).queryByRole('link', { name: 'Open agent task' })).toBeNull();
     for (const item of items.slice(2)) expect(within(item).queryByRole('link', { name: 'Open test render' })).toBeNull();
   });
+
+  it('preserves doneNote and renders the error inline in the failing card when marking done fails', async () => {
+    const user = userEvent.setup();
+    const otherPost = { ...videoPost, remoteId: '43', body: 'second post' };
+    api.getXSaved.mockResolvedValue({ watch, posts: [videoPost, otherPost] });
+    api.updateXSavedPost
+      .mockRejectedValueOnce(new Error('Could not save status'))
+      .mockResolvedValueOnce({ ...videoPost, state: 'done', note: 'Keep this note' });
+
+    renderPanel();
+    const cards = await screen.findAllByRole('article');
+    const firstCard = within(cards[0]);
+    const secondCard = within(cards[1]);
+    const noteField = firstCard.getByPlaceholderText('Optional note…');
+
+    await user.type(noteField, 'Keep this note');
+    await user.click(firstCard.getByRole('button', { name: 'Mark done' }));
+
+    expect(await firstCard.findByRole('alert')).toHaveTextContent('Could not save status');
+    expect(secondCard.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(noteField).toHaveValue('Keep this note');
+
+    await user.click(firstCard.getByRole('button', { name: 'Mark done' }));
+    await waitFor(() => expect(screen.queryByText('a short film')).not.toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps MoodBoardPicker open with typed input on failure and disables controls with Adding… while in flight', async () => {
+    const user = userEvent.setup();
+    const firstAttempt = Promise.withResolvers();
+    api.runXSavedAction
+      .mockReturnValueOnce(firstAttempt.promise)
+      .mockResolvedValueOnce({ post: videoPost, result: { status: 'done' } });
+
+    renderPanel();
+    const card = within(await screen.findByRole('article'));
+    await user.click(card.getByRole('button', { name: 'Add to a mood board' }));
+    const boardInput = card.getByLabelText('New mood board name');
+    const boardSelect = card.getByLabelText('Existing mood board');
+    await user.type(boardInput, 'Cyberpunk lighting');
+    await user.click(card.getByRole('button', { name: 'Add' }));
+
+    expect(boardSelect).toBeDisabled();
+    expect(boardInput).toBeDisabled();
+    expect(card.getByRole('button', { name: 'Adding…' })).toBeDisabled();
+    expect(card.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+    await act(async () => firstAttempt.reject(new Error('Mood board service unavailable')));
+
+    expect(await card.findByRole('alert')).toHaveTextContent('Mood board service unavailable');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(card.getByLabelText('New mood board name')).toHaveValue('Cyberpunk lighting');
+    expect(card.getByRole('button', { name: 'Add' })).toBeEnabled();
+
+    await user.click(card.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(card.queryByLabelText('New mood board name')).not.toBeInTheDocument());
+    expect(card.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('clears a card error when a subsequent action starts or when the post leaves the current filter', async () => {
+    const user = userEvent.setup();
+    const retryDeferred = Promise.withResolvers();
+    api.getXSaved
+      .mockResolvedValueOnce({ watch, posts: [videoPost], counts: { pending: 1, baseline: 0, done: 0, all: 1 } })
+      .mockResolvedValueOnce({ watch, posts: [videoPost], counts: { pending: 1, baseline: 0, done: 0, all: 1 } })
+      .mockResolvedValueOnce({ watch, posts: [], counts: { pending: 1, baseline: 0, done: 0, all: 1 } })
+      .mockResolvedValueOnce({ watch, posts: [videoPost], counts: { pending: 1, baseline: 0, done: 0, all: 1 } });
+    api.runXSavedAction
+      .mockRejectedValueOnce(new Error('Download failed'))
+      .mockReturnValueOnce(retryDeferred.promise);
+
+    renderPanel();
+    const card = within(await screen.findByRole('article'));
+    await user.click(card.getByRole('button', { name: 'Download the video' }));
+    expect(await card.findByRole('alert')).toHaveTextContent('Download failed');
+
+    // Switching to a tab where the post is absent clears its stale card error.
+    await user.click(screen.getByRole('button', { name: 'Done (0)' }));
+    await screen.findByText('No posts here.');
+    await user.click(screen.getByRole('button', { name: 'Needs a decision (1)' }));
+    const reloadedCard = within(await screen.findByRole('article'));
+    expect(reloadedCard.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Starting a new action clears an existing card error immediately while in flight.
+    api.runXSavedAction.mockReset();
+    api.runXSavedAction
+      .mockRejectedValueOnce(new Error('Temporary error'))
+      .mockReturnValueOnce(retryDeferred.promise);
+    api.getXSaved.mockResolvedValue({ watch, posts: [videoPost], counts: { pending: 1, baseline: 0, done: 0, all: 1 } });
+
+    await user.click(reloadedCard.getByRole('button', { name: 'Download the video' }));
+    expect(await reloadedCard.findByRole('alert')).toHaveTextContent('Temporary error');
+
+    await user.click(reloadedCard.getByRole('button', { name: 'Download the video' }));
+    expect(reloadedCard.queryByRole('alert')).not.toBeInTheDocument();
+    await act(async () => retryDeferred.resolve({ post: videoPost, result: { status: 'done' } }));
+  });
+
+  it('shows inline creator reference errors and scoped Saving… and Removing… labels only for its own mutations', async () => {
+    const user = userEvent.setup();
+    const saveDeferred = Promise.withResolvers();
+    const removeDeferred = Promise.withResolvers();
+    const downloadDeferred = Promise.withResolvers();
+    const savedRef = {
+      relevance: 'relevant', source: 'x-public', approximate: true, views: 5000, followers: 500,
+      note: 'Great pacing', publishedAt: null, observedAt: '2026-01-02T00:00:00.000Z',
+    };
+    api.updateXSavedPost
+      .mockReturnValueOnce(saveDeferred.promise)
+      .mockResolvedValueOnce({ ...videoPost, creatorReference: savedRef })
+      .mockReturnValueOnce(removeDeferred.promise);
+    api.runXSavedAction.mockReturnValueOnce(downloadDeferred.promise);
+
+    renderPanel();
+    const card = within(await screen.findByRole('article'));
+    const refSection = within(card.getByRole('region', { name: 'Creator reference' }));
+
+    await user.click(refSection.getByRole('button', { name: 'Add creator reference' }));
+    await user.type(refSection.getByLabelText('Community, technique or reference notes'), 'Great pacing');
+
+    // Another action on the same card disables the form without showing Saving….
+    await user.click(card.getByRole('button', { name: 'Download the video' }));
+    expect(refSection.getByRole('button', { name: 'Save creator reference' })).toBeDisabled();
+    expect(refSection.queryByRole('button', { name: 'Saving…' })).not.toBeInTheDocument();
+    await act(async () => downloadDeferred.resolve({ post: videoPost, result: { status: 'done' } }));
+
+    // Saving shows Saving… and renders inline error inside the Creator reference region on failure.
+    await user.click(refSection.getByRole('button', { name: 'Save creator reference' }));
+    expect(refSection.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    await act(async () => saveDeferred.reject(new Error('Could not save creator reference')));
+
+    expect(await refSection.findByRole('alert')).toHaveTextContent('Could not save creator reference');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(refSection.getByLabelText('Community, technique or reference notes')).toHaveValue('Great pacing');
+    expect(refSection.getByRole('button', { name: 'Save creator reference' })).toBeEnabled();
+
+    // Retry succeeds, then removing shows Removing… and disables Cancel while in flight.
+    await user.click(refSection.getByRole('button', { name: 'Save creator reference' }));
+    await refSection.findByRole('button', { name: 'Remove reference' });
+    await user.click(refSection.getByRole('button', { name: 'Remove reference' }));
+    await user.click(refSection.getByRole('button', { name: 'Confirm remove reference' }));
+
+    expect(refSection.getByRole('button', { name: 'Removing…' })).toBeDisabled();
+    expect(refSection.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+    await act(async () => removeDeferred.resolve({ ...videoPost, creatorReference: null }));
+    expect(await refSection.findByRole('button', { name: 'Add creator reference' })).toBeInTheDocument();
+  });
 });
 
