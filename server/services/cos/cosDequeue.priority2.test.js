@@ -8,8 +8,13 @@ const mocks = vi.hoisted(() => ({
   emitLog: vi.fn(),
   recordDecision: vi.fn(async () => {}),
   cooldownAppId: null,
+  heldTaskIds: new Set(),
 }));
 
+// The session-registry evidence behind a hold is covered by checkoutOwnership.test.js.
+vi.mock('../checkoutOwnership.js', () => ({
+  checkoutOwnerHoldReason: async (task) => (mocks.heldTaskIds.has(task.id) ? 'operator session' : null),
+}));
 vi.mock('./cosEvents.js', () => ({
   cosEvents: { emit: (...args) => mocks.emit(...args), on: vi.fn(), off: vi.fn() },
   emitLog: (...args) => mocks.emitLog(...args),
@@ -126,6 +131,7 @@ function resetFixtures(mode = 'execute') {
   mocks.dueFeatureAgents = [];
   mocks.featureAgentPending = [];
   mocks.userPending = [];
+  mocks.heldTaskIds = new Set();
 }
 
 beforeEach(() => {
@@ -222,6 +228,47 @@ describe('dequeueNextTask Priority-3.6 feature-agent tier', () => {
 
     expect(featureAgentIds()).toEqual([]);
     expect(mocks.featureAgentPending).toEqual([]);
+  });
+});
+
+describe('dequeueNextTask with a checkout task held for an operator session', () => {
+  const dequeuedLines = () => mocks.emitLog.mock.calls.filter(([, message]) => message.includes('Dequeued'));
+
+  beforeEach(() => {
+    mocks.state.config.maxConcurrentAgents = 1;
+    mocks.userPending = [ordinaryTask('held-checkout')];
+    mocks.heldTaskIds = new Set(['held-checkout']);
+  });
+
+  it.each(['user', 'system'])('gives the only free slot to the next runnable %s task', async (queue) => {
+    const next = ordinaryTask('runnable-task', 'enabled');
+    if (queue === 'user') mocks.userPending.push(next);
+    else mocks.cosTaskData.autoApproved = [next];
+
+    await dequeueNextTask();
+
+    expect(readyIds()).toEqual(['runnable-task']);
+  });
+
+  it('does not stop a due feature agent', async () => {
+    mocks.dueFeatureAgents = [dueAgent('a')];
+
+    await dequeueNextTask();
+
+    expect(featureAgentIds()).toHaveLength(1);
+    expect(readyIds()).toHaveLength(1);
+  });
+
+  it('logs no Dequeued line, then admits the task once the hold clears', async () => {
+    await dequeueNextTask();
+
+    expect(readyIds()).toEqual([]);
+    expect(dequeuedLines()).toEqual([]);
+
+    mocks.heldTaskIds.clear();
+    await dequeueNextTask();
+
+    expect(readyIds()).toEqual(['held-checkout']);
   });
 });
 

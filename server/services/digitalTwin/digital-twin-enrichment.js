@@ -8,6 +8,7 @@ import { requireEnabledProvider } from './digitalTwinProvider.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { isPlainObject } from '../../lib/objects.js';
+import { recordAnswerBlock } from '../../lib/digitalTwin/answerBlocks.js';
 import { answeredQuestionIndexes } from '../../lib/digitalTwin/enrichmentQuestions.js';
 import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, CATEGORY_DIMENSIONS, DIMENSION_LABELS, SCALE_WEIGHT, CONFIDENCE_BOOST } from './digital-twin-constants.js';
 import { DIGITAL_TWIN_DIR, generateId, now, ensureSoulDir, callProviderAI, ensureDocumentInMeta, UNREADABLE_REPLY } from './digital-twin-helpers.js';
@@ -152,9 +153,9 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
   };
 }
 
-// Count one answer and remember which predefined question it was for. Every answer writes the
-// list, so a count from an older version is read as answered text questions only once.
-function recordAnswer(enrichment, category, questionIndex = -1) {
+// Count one answer, and remember the text it adds to the document and which predefined question it was for.
+// Every answer writes the list, so a count from an older version is read as answered text questions only once.
+function recordAnswer(enrichment, category, addedText, questionIndex = -1) {
   const answered = new Set(answeredQuestionIndexes(enrichment, category));
   if (questionIndex !== -1) answered.add(questionIndex);
   enrichment.answeredQuestions = { ...enrichment.answeredQuestions, [category]: [...answered].sort((a, b) => a - b) };
@@ -162,6 +163,7 @@ function recordAnswer(enrichment, category, questionIndex = -1) {
   const count = (enrichment.questionsAnswered?.[category] || 0) + 1;
   enrichment.questionsAnswered = { ...enrichment.questionsAnswered, [category]: count };
   enrichment.lastSession = now();
+  recordAnswerBlock(enrichment, ENRICHMENT_CATEGORIES[category].targetDoc, addedText, enrichment.lastSession);
 
   // 3+ answers complete a category
   if (count >= 3 && !enrichment.completedCategories.includes(category)) {
@@ -265,7 +267,7 @@ async function processScaleAnswerLeased(data) {
   }
 
   // Before the rating is stored: a count without a list is split by the ratings it holds.
-  recordAnswer(meta.enrichment, category);
+  recordAnswer(meta.enrichment, category, formattedContent);
   meta.enrichment.scaleQuestionsAnswered = { ...meta.enrichment.scaleQuestionsAnswered, [scaleQuestionId]: scaleValue };
 
   // After the answer is recorded: the derived gaps count it.
@@ -344,7 +346,7 @@ async function persistEnrichmentAnswer(category, config, question, formattedCont
   }
 
   const meta = structuredClone(await loadMeta());
-  recordAnswer(meta.enrichment, category, config.questions.indexOf(question));
+  recordAnswer(meta.enrichment, category, formattedContent, config.questions.indexOf(question));
   const dimension = creditedDimension(category, requestedDimension);
 
   ensureDocumentInMeta(meta, config.targetDoc, config.label, config.targetCategory || 'enrichment');

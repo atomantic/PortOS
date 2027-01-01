@@ -828,6 +828,8 @@ export async function acceptGoalPhases(goalId, phases) {
     if (!goal) throw new ServerError('Goal not found', { status: 404, code: 'NOT_FOUND' });
     assertNoScheduledEvents(goal);
 
+    // One creation time for the whole plan: a merged list sorts by it, then by `order`.
+    const now = new Date().toISOString();
     goal.milestones = replaceOpenMilestones(goal.milestones, phases.map((phase, idx) => ({
       id: `ms-${uuidv4()}`,
       title: phase.title,
@@ -836,11 +838,11 @@ export async function acceptGoalPhases(goalId, phases) {
       order: phase.order ?? idx,
       completedAt: null,
       tasks: [],
-      createdAt: new Date().toISOString()
+      createdAt: now
     })));
 
-    goal.updatedAt = new Date().toISOString();
-    goals.updatedAt = new Date().toISOString();
+    goal.updatedAt = now;
+    goals.updatedAt = now;
     console.log(`🎯 Accepted ${phases.length} phases for goal ${goal.id}`);
     return goal;
   });

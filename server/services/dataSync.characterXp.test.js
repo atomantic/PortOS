@@ -25,7 +25,12 @@ vi.mock('../lib/fileUtils.js', async () => {
   return makeProxy(actual);
 });
 
+// Derived per-machine stats that the local writers attach to their result; not under test.
+vi.mock('./characterSkills.js', () => ({ getCharacterSkills: async () => [] }));
+vi.mock('./characterMetrics.js', () => ({ getCharacterMetrics: async () => [] }));
+
 const dataSync = await import('./dataSync.js');
+const { createDefaultCharacter, updateCharacterFields, addXP } = await import('./character.js');
 
 const CHARACTER_FILE = join(tempRoot, 'character.json');
 
@@ -196,5 +201,132 @@ describe('dataSync character — wire projection agrees with persistence', () =>
     // Legacy curve: 300 ≤ 350 < 900 ⇒ level 2. Max-only merging would have read 250 ⇒ level 1.
     expect(wire.level).toBe(2);
     expect(persisted.level).toBeUndefined();
+  });
+});
+
+// The typed identity (name/class/avatarPath) merges by its own edit time, not by `updatedAt`.
+describe('dataSync character — typed identity across machines', () => {
+  const identityOf = ({ name, class: title, avatarPath, identityUpdatedAt }) => ({ name, class: title, avatarPath, identityUpdatedAt });
+
+  // Run a local writer against `record` and return what it persisted.
+  const edit = async (record, write) => {
+    await persist(record);
+    await write();
+    return readPersisted();
+  };
+
+  // First sync in both directions, then each merged record redelivered to the other.
+  async function syncBoth(a, b, order = 'a-first') {
+    let onA = a;
+    let onB = b;
+    if (order === 'a-first') {
+      onA = (await deliver(onA, onB)).persisted;
+      onB = (await deliver(onB, onA)).persisted;
+    } else {
+      onB = (await deliver(onB, onA)).persisted;
+      onA = (await deliver(onA, onB)).persisted;
+    }
+    const againA = await deliver(onA, onB);
+    const againB = await deliver(onB, onA);
+    expect(againA.result.applied).toBe(false);
+    expect(againB.result.applied).toBe(false);
+    return [againA.persisted, againB.persisted];
+  }
+
+  const checksumOf = async (record) => {
+    await persist(record);
+    return (await dataSync.getSnapshot('character')).checksum;
+  };
+
+  const named = () => edit(baseRecord({ name: '' }), () => updateCharacterFields({ name: 'Sam Example', class: 'Engineer' }));
+
+  it.each(['a-first', 'b-first'])('a newly opened Character page does not blank the name and title (%s)', async (order) => {
+    const a = await named();
+    const b = createDefaultCharacter();
+
+    for (const record of await syncBoth(a, b, order)) {
+      expect(record).toMatchObject({ name: 'Sam Example', class: 'Engineer', identityUpdatedAt: a.identityUpdatedAt });
+    }
+  });
+
+  it('keeps the name and title when the new machine also earned XP before the first sync', async () => {
+    const a = await named();
+    const b = await edit(createDefaultCharacter(), () => addXP(25, 'test'));
+
+    for (const record of await syncBoth(a, b)) {
+      expect(record).toMatchObject({ name: 'Sam Example', class: 'Engineer', xp: 25 });
+    }
+  });
+
+  it('carries a name cleared on purpose to the other machine', async () => {
+    const shared = await named();
+    const cleared = await edit(shared, () => updateCharacterFields({ name: '', class: '' }));
+    expect(cleared.identityUpdatedAt > shared.identityUpdatedAt).toBe(true);
+    // The other machine has since bumped `updatedAt` without touching the identity.
+    const busy = { ...shared, updatedAt: '2999-01-01T00:00:00.000Z' };
+
+    for (const record of await syncBoth(cleared, busy)) {
+      expect(record).toMatchObject({ name: '', class: '' });
+    }
+  });
+
+  it('stamps the identity time only when a typed field really changes', async () => {
+    const a = await named();
+    const same = await edit(a, () => updateCharacterFields({ name: 'Sam Example' }));
+    const granted = await edit(a, () => addXP(5, 'test'));
+    const avatar = await edit(a, () => updateCharacterFields({ avatarPath: '/data/images/example.png' }));
+
+    expect(same.identityUpdatedAt).toBe(a.identityUpdatedAt);
+    expect(granted.identityUpdatedAt).toBe(a.identityUpdatedAt);
+    expect(avatar.identityUpdatedAt > a.identityUpdatedAt).toBe(true);
+    expect((await edit(createDefaultCharacter(), () => addXP(5, 'test'))).identityUpdatedAt).toBeUndefined();
+  });
+
+  it('dates an unstamped name by `updatedAt`, and a later XP grant does not make it look newer', async () => {
+    const legacy = baseRecord({ name: 'Old Name', updatedAt: '2026-03-01T00:00:00.000Z' });
+    const renamed = baseRecord({ name: 'New Name', identityUpdatedAt: '2026-04-01T00:00:00.000Z', updatedAt: '2026-04-01T00:00:00.000Z' });
+    const busy = await edit(legacy, () => addXP(5, 'test'));
+
+    expect(busy.identityUpdatedAt).toBe(legacy.updatedAt);
+    for (const record of await syncBoth(busy, renamed)) expect(record.name).toBe('New Name');
+  });
+
+  it('takes the newer of two unstamped names and records its time', async () => {
+    const older = baseRecord({ name: 'Older', updatedAt: '2026-03-01T00:00:00.000Z' });
+    const newer = baseRecord({ name: 'Newer', updatedAt: '2026-04-01T00:00:00.000Z' });
+
+    for (const record of await syncBoth(older, newer)) {
+      expect(record).toMatchObject({ name: 'Newer', identityUpdatedAt: newer.updatedAt });
+    }
+  });
+
+  it('applies a newer identity from a peer whose record is otherwise older', async () => {
+    const local = baseRecord({ name: 'Before', updatedAt: '2026-06-01T00:00:00.000Z', identityUpdatedAt: '2026-02-01T00:00:00.000Z' });
+    const remote = baseRecord({ name: 'After', updatedAt: '2026-05-01T00:00:00.000Z', identityUpdatedAt: '2026-03-01T00:00:00.000Z' });
+
+    const { result, persisted } = await deliver(local, remote);
+
+    expect(result.applied).toBe(true);
+    expect(identityOf(persisted)).toEqual(identityOf(remote));
+
+    // A newer time with unchanged values is a change too.
+    const restamped = await deliver(persisted, { ...remote, identityUpdatedAt: '2026-04-01T00:00:00.000Z' });
+    expect(restamped.result.applied).toBe(true);
+    expect(restamped.persisted.identityUpdatedAt).toBe('2026-04-01T00:00:00.000Z');
+  });
+
+  it('picks the same side on equal identity times and converges to one checksum', async () => {
+    const at = { identityUpdatedAt: '2026-02-01T00:00:00.000Z', updatedAt: '2026-02-01T00:00:00.000Z' };
+    const a = baseRecord({ name: 'Alpha', ...at });
+    const b = baseRecord({ name: 'Beta', avatarPath: '/data/images/example.png', ...at });
+
+    const onA = (await deliver(a, b)).persisted;
+    const onB = (await deliver(b, a)).persisted;
+
+    expect(identityOf(onA)).toEqual(identityOf(onB));
+    expect(onA.avatarPath).toBe('/data/images/example.png');
+    expect(await checksumOf(onA)).toBe(await checksumOf(onB));
+    expect((await deliver(onA, onB)).result.applied).toBe(false);
+    expect((await deliver(onB, onA)).result.applied).toBe(false);
   });
 });

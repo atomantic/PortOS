@@ -6,6 +6,7 @@ import { copyToClipboard } from '../../lib/clipboard.js';
 vi.mock('../../lib/clipboard.js', () => ({ copyToClipboard: vi.fn() }));
 import ActionQueueRow from '../review/ActionQueueRow';
 import ActionDetailDrawer from '../review/ActionDetailDrawer';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 const imageAttachment = {
   kind: 'image',
@@ -118,7 +119,7 @@ describe('XDraftAttachments', () => {
     expect(screen.getByText('1 attachment')).toBeInTheDocument();
     expect(screen.getByLabelText('Video preview: launch-cut.mp4')).toBeInTheDocument();
 
-    rerender(<ActionDetailDrawer item={item} onClose={vi.fn()} onDrill={vi.fn()} />);
+    rerender(<MemoryRouter><ActionDetailDrawer item={item} onClose={vi.fn()} onDrill={vi.fn()} /></MemoryRouter>);
     expect(screen.getByLabelText('Video preview: launch-cut.mp4')).toBeInTheDocument();
     expect(screen.getByText(/Video · MP4 · 1920×1080 · 12\.5s/)).toBeInTheDocument();
   });

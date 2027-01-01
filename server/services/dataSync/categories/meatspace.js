@@ -1,10 +1,11 @@
 /** Merges and snapshots the explicitly federated MeatSpace files under their local write queues. */
 
-import { invalidateMeatspace, meatspaceEvents } from '../../meatspace/meatspaceEvents.js';
+import { invalidateMeatspace, notifyMeatspaceProfileChange } from '../../meatspace/meatspaceEvents.js';
 import { join } from 'node:path';
 import { atomicWrite, readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { canonicalStringify, isEmptyScalar, isPlainObject } from '../../../lib/objects.js';
 import { parseTsMs } from '../../../lib/lwwTimestamp.js';
+import { mergeMeatspaceConfig } from '../../../lib/meatspaceProfileFields.js';
 import { createTombstoneIndex, mergeTombstones, pruneTombstones } from '../../../lib/tombstones.js';
 import { ROW_TOMBSTONES_KEY, mergeRowCopies, rowIdentityKeys, rowLiveStamp } from '../../../lib/meatspaceRowIdentity.js';
 import { DAILY_LOG_TOMBSTONES_KEY, dailyLogEventLiveStamp, legacyDailyLogEventKey, notifyDailyLogChange, queueDailyLogWrite, snapshotDailyLogResources } from '../../meatspace/meatspaceDailyLog.js';
@@ -27,7 +28,7 @@ export const MEATSPACE_FILES = {
   'blood-tests.json': { type: 'row-union', arrayKey: 'tests', mergeReferenceRanges: true, resource: 'blood' },
   'epigenetic-tests.json': { type: 'row-union', arrayKey: 'tests', resource: 'epigenetic' },
   'eyes.json': { type: 'row-union', arrayKey: 'exams', legacyIds: true, resource: 'eyes' },
-  'config.json': { type: 'object-lww' }
+  'config.json': { type: 'profile' } // per field, mergeMeatspaceConfig
 };
 
 const roundToHundredth = (value) => Math.round(value * 100) / 100;
@@ -153,8 +154,8 @@ function mergeMeatspaceDailyLogEntry(local, remote) {
   // mergeNonEmptyObject would refill the gap from the peer. The marker wins
   // against a body with no updatedAt (the copy an older peer still holds) and
   // against any body clock it is strictly newer than. A later re-log stamps
-  // updatedAt past the marker and drops it. This stays on meatspace schema 2 —
-  // a version bump would make older peers refuse the whole snapshot.
+  // updatedAt past the marker and drops it. The marker is additive: it needs no
+  // schema bump, which would make older peers refuse the whole snapshot.
   const localDeletedAt = typeof localEntry.bodyDeletedAt === 'string' && parseTsMs(localEntry.bodyDeletedAt) !== null
     ? localEntry.bodyDeletedAt : null;
   const remoteDeletedAt = typeof remoteEntry.bodyDeletedAt === 'string' && parseTsMs(remoteEntry.bodyDeletedAt) !== null
@@ -345,20 +346,6 @@ export function mergeRowUnionFile(localFile, remoteFile, { arrayKey, legacyIds =
   return mergedFile;
 }
 
-/**
- * LWW merge for single objects. Remote wins if its updatedAt is newer.
- */
-function mergeObjectLWW(local, remote, timestampField = 'updatedAt') {
-  if (!local) return { merged: remote, changed: true };
-  if (!remote) return { merged: local, changed: false };
-  const localTs = local[timestampField] || '';
-  const remoteTs = remote[timestampField] || '';
-  if (remoteTs > localTs) {
-    return { merged: remote, changed: true };
-  }
-  return { merged: local, changed: false };
-}
-
 export async function getMeatspaceSnapshot() {
   const filenames = Object.keys(MEATSPACE_FILES);
   // The files are independent — read them in parallel rather than one-at-a-time
@@ -369,6 +356,8 @@ export async function getMeatspaceSnapshot() {
   );
   const result = {};
   filenames.forEach((filename, i) => { result[filename] = contents[i]; });
+  // Writers add profile keys in different orders; converged machines must still hash alike.
+  result['config.json'] = JSON.parse(canonicalStringify(result['config.json']));
   return { data: result, checksum: computeChecksum(result) };
 }
 
@@ -479,16 +468,17 @@ export async function applyMeatspaceRemote(remoteData) {
 
     // Both branches below read-modify-write a file whose local writers run on
     // a shared queue, so the sync apply must take the same one.
-    if (config.type === 'object-lww') {
+    if (config.type === 'profile') {
+      if (!isPlainObject(remoteFile)) continue;
       const written = await queueConfigWrite(async () => {
         const local = await readJSONFile(filePath, null, { strict: true });
-        const { merged, changed } = mergeObjectLWW(local, remoteFile, 'updatedAt');
-        if (!changed) return false;
+        const merged = mergeMeatspaceConfig(local, remoteFile);
+        if (canonicalStringify(merged) === canonicalStringify(local)) return false;
         await atomicWrite(filePath, merged, { mode: 0o600, dirMode: 0o700 });
         return true;
       });
       if (written) {
-        if (filename === 'config.json') meatspaceEvents.emit('death-clock:changed', {});
+        notifyMeatspaceProfileChange();
         totalApplied++;
       }
     } else {

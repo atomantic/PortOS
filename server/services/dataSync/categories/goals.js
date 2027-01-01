@@ -6,17 +6,20 @@ import { readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { canonicalStringify } from '../../../lib/objects.js';
 import { parseTsMs } from '../../../lib/lwwTimestamp.js';
 import { askSourceId } from '../../../lib/askConversationIds.js';
+import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
 import { mergeTombstones } from '../../../lib/tombstones.js';
 import { GOAL_TOMBSTONES_KEY, reconcileGoalTombstones } from '../../identity/goalTombstones.js';
+import { mergeGoal } from '../../identity/goalEntries.js';
 import { editGoals } from '../../identity/store.js';
 import { mergeArraysByKey } from '../mergeByKey.js';
-import { computeChecksum } from '../snapshotHelpers.js';
 
 export const GOALS_FILE = join(PATHS.digitalTwin, 'goals.json');
 
 export async function getGoalsSnapshot() {
   const data = await readJSONFile(GOALS_FILE, { goals: [] }, { strict: true });
-  return { data, checksum: computeChecksum(data) };
+  // Each machine keeps its own goal order, so the checksum reads the goals by id.
+  const goals = Array.isArray(data.goals) ? data.goals.toSorted((a, b) => (a?.id < b?.id ? -1 : 1)) : data.goals;
+  return { data, checksum: canonicalSnapshotChecksum({ ...data, goals }) };
 }
 
 const GOALS_METADATA_FIELDS = ['birthDate', 'lifeExpectancy', 'timeHorizons'];
@@ -56,8 +59,7 @@ export async function applyGoalsRemote(remoteData) {
     // A tombstoned remote copy is filtered BEFORE the union so it neither counts
     // as a change nor as proof the remote document is fresher.
     const remoteGoals = reconcileGoalTombstones(remoteData.goals || [], tombstones).goals;
-    // Merge goals array by ID with LWW on updatedAt
-    const { merged: unionGoals } = mergeArraysByKey(localGoals, remoteGoals, 'id', 'updatedAt');
+    const { merged: unionGoals } = mergeArraysByKey(localGoals, remoteGoals, 'id', 'updatedAt', mergeGoal);
     const { goals: mergedGoals, tombstones: liveTombstones } = reconcileGoalTombstones(unionGoals, tombstones);
     const goalsChanged = canonicalStringify(mergedGoals) !== canonicalStringify(localGoals);
     const tombstonesChanged = canonicalStringify(liveTombstones) !== canonicalStringify(local[GOAL_TOMBSTONES_KEY] ?? []);
@@ -78,6 +80,11 @@ export async function applyGoalsRemote(remoteData) {
       // next edit, and leaving ours would let the same snapshot win again.
       if (parseTsMs(remoteData.updatedAt) !== null) winning.updatedAt = remoteData.updatedAt;
     }
+    // A birth date cannot be cleared on purpose, so a missing one never had a value:
+    // the known date stands on both machines, whichever document is newer.
+    const [newer, older] = remoteWins ? [remoteData, local] : [local, remoteData];
+    const birthDate = newer.birthDate || older.birthDate;
+    if (birthDate) winning.birthDate = birthDate;
     const metaChanged = Object.entries(winning).some(([field, value]) => !isDeepStrictEqual(value, local[field]));
 
     if (goalsChanged || tombstonesChanged || metaChanged) {
