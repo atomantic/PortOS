@@ -407,10 +407,8 @@ export async function restoreCommissionFeedback(id, patch) {
 
 /**
  * Soft-delete (tombstone) a feedback record so the removal federates. Idempotent.
- * No route calls this today (re-rating LWW-updates in place; a deleted commission
- * leaves its feedback records addressable for peers that still hold the
- * commission) — it exists so the tombstone/GC wiring stays consistent with the
- * record-kind pattern and a future "forget this reaction" affordance can reuse it.
+ * `clearCommissionFeedback` calls it when a reaction is taken back. A deleted
+ * commission leaves its records addressable for peers that still hold it.
  */
 export async function deleteCommissionFeedback(id) {
   const store = feedbackStore();

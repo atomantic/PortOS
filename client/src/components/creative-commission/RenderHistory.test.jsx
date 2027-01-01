@@ -82,6 +82,7 @@ describe('RenderHistory finished tune', () => {
     const { unmount } = mount({}, { feedback, sketchesByRun: new Map([['run-tune', [{ ...tune, rating: null, rated_at: null }]]]) });
     expect(screen.getByRole('button', { name: 'Dislike this result' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByDisplayValue('Too long')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open sketch' })).toHaveAttribute('href', '/creative-commission?sketch=s-tune');
     unmount();
     mount({}, { feedback });
     expect(screen.getByRole('button', { name: 'Like Slow bell' })).toHaveAttribute('aria-pressed', 'true');

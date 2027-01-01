@@ -39,6 +39,7 @@ export async function surfaceCommissionBlocked(commission, run) {
   await notify(commission.id, {
     title: `“${commission.name || 'Commission'}” ${run.status === 'failed' ? 'failed' : 'was skipped'}`,
     description: run.reason || run.error || 'No reason was recorded.',
+    link: `/creative-commission/${encodeURIComponent(commission.id)}?run=${encodeURIComponent(run.id)}`,
     metadata: { runId: run.id },
   });
 }

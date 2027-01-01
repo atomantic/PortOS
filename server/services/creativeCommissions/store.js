@@ -95,7 +95,7 @@ import {
   tombstoneFeedbackForCommissions,
   deleteCommissionFeedback,
 } from './feedbackStore.js';
-import { deterministicFeedbackId } from './feedbackLogic.js';
+import { deterministicFeedbackId, toInlineFeedback } from './feedbackLogic.js';
 import { isStr } from '../../lib/textUtils.js';
 import { codedError } from '../../lib/codedError.js';
 import { canonicalStringify } from '../../lib/objects.js';
@@ -504,13 +504,6 @@ export function assertValidSchedule(schedule) {
 }
 
 /**
- * Persist `feedback: []` on the machine-local commission after its legacy inline
- * reactions have been split into the federated store — WITHOUT bumping
- * `updatedAt` (the storage migration doesn't change scheduling, so it must not
- * re-arm crons or win an LWW it has no business in). Serialized on the per-id
- * queue like every other RMW here.
- */
-/**
  * Union the federated feedback view with any still-stored legacy INLINE reactions,
  * deduped by runId (the deterministic `cfeedback-<runId>` key) or, for run-less
  * reactions, by id. Federated wins on a collision. This keeps reads complete
@@ -534,6 +527,13 @@ function unionInlineFeedback(federated, inline) {
   return [...federated, ...extra].sort((a, b) => String(a.at).localeCompare(String(b.at)));
 }
 
+/**
+ * Persist `feedback: []` on the machine-local commission after its legacy inline
+ * reactions have been split into the federated store — WITHOUT bumping
+ * `updatedAt` (the storage migration doesn't change scheduling, so it must not
+ * re-arm crons or win an LWW it has no business in). Serialized on the per-id
+ * queue like every other RMW here.
+ */
 async function clearInlineFeedback(id) {
   const store = commissionStore();
   await store.queueRecordWrite(id, async () => {
@@ -1071,13 +1071,19 @@ export async function submitCommissionFeedback(id, input) {
   if (input?.runId && !input.sketchId && !commission.runs.some((r) => r.id === input.runId)) {
     throw codedError(`Run not found on commission: ${input.runId}`, ERR_VALIDATION);
   }
+  // The write below has landed when this reads, so a failed read must not answer with an empty list: the
+  // client replaces its copy with it. Fall back to the list loaded above, with this one reaction changed.
+  const feedbackAfterWrite = (ratedId, added) => listFeedbackForCommission(id).catch((err) => {
+    console.error(`❌ Feedback saved but could not be read back (${id}): ${err.message}`);
+    return [...commission.feedback.filter((f) => f.id !== ratedId), ...added];
+  });
   // Write to the FEDERATED feedback store (#2686): one record per reaction,
   // deterministic id per run (or per sketch, since one set's run holds several) so a
   // re-rating LWW-updates in place and the change propagates to every sync peer — the
   // machine-local commission no longer carries feedback inline.
   if (input?.runId && !input.sketchId && input.rating === null) {
     await clearCommissionFeedback(id, input.runId);
-    commission.feedback = await listFeedbackForCommission(id).catch(() => []);
+    commission.feedback = await feedbackAfterWrite(deterministicFeedbackId(input.runId), []);
     return commission;
   }
   const rec = await recordFeedback({
@@ -1090,7 +1096,7 @@ export async function submitCommissionFeedback(id, input) {
   });
   if (!rec) throw codedError('Invalid feedback: a non-zero rating (up/down) is required', ERR_VALIDATION);
   emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
-  commission.feedback = await listFeedbackForCommission(id).catch(() => []);
+  commission.feedback = await feedbackAfterWrite(rec.id, [toInlineFeedback(rec)]);
   return commission;
 }
 
