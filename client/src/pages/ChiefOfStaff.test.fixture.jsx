@@ -191,6 +191,12 @@ vi.mock('../components/cos/tabs/MindTab', () => ({
 }));
 
 const { default: ChiefOfStaff } = await import('./ChiefOfStaff');
+// Async act does not wait for a cold chunk, so load the Tasks tab's two lazy modules
+// here. `renderSettled` below can then commit them before it returns.
+await Promise.all([
+  import('../components/cos/PermissionRequests'),
+  import('../components/cos/tabs/TasksTab'),
+]);
 
 const config = {
   avatarStyle: 'svg',
@@ -209,13 +215,15 @@ const config = {
 // still jump a timer window instantly instead of sleeping through it.
 const withFakeTimers = () => vi.useFakeTimers({ shouldAdvanceTime: true });
 
-const renderPageAt = (tab) => render(
+const pageAt = (tab) => (
   <MemoryRouter initialEntries={[`/cos/${tab}`]}>
     <Routes>
       <Route path="/cos/:tab/:agentId?" element={<ChiefOfStaff />} />
     </Routes>
-  </MemoryRouter>,
+  </MemoryRouter>
 );
+
+const renderPageAt = (tab) => render(pageAt(tab));
 
 // #5857 — the page fans out several mocked reads on mount and each resolution
 // is its own macrotask, so a bare `findBy*` straight after render polls blind
@@ -236,11 +244,18 @@ const waitForPageShell = () => waitFor(() => expect(
   screen.queryByRole('status', { name: 'Loading Chief of Staff' }),
 ).toBeNull());
 
-const renderSettledAt = async (tab) => {
-  const result = renderPageAt(tab);
+// #28268 — the busy region leaves the DOM at a commit whose passive effects have
+// not run yet. On a slow host the test then resumed first, so the Tasks tab's
+// permission read and its socket listeners started inside the test body. Mounting
+// inside async act runs those effects, and the reads they start, before returning.
+const renderSettled = async (ui) => {
+  let result;
+  await act(async () => { result = render(ui); });
   await waitForPageShell();
   return result;
 };
+
+const renderSettledAt = (tab) => renderSettled(pageAt(tab));
 
 const renderSettledConfigTab = async () => {
   // The page shell settles before this lazy tab's import. Resolve that import
@@ -248,13 +263,10 @@ const renderSettledConfigTab = async () => {
   // Force Evaluate tests before their action even exists.
   await act(async () => { await import('../components/cos/tabs/ConfigTab'); });
   // #11548 — warming the module does not initialize React.lazy's thenable.
-  // Mount inside async act as well, so the resolved lazy retry commits before
-  // the caller starts its control query. The shell alone can still show the
+  // `renderSettledAt` mounts inside async act, so the resolved lazy retry commits
+  // before the caller starts its control query. The shell alone can still show the
   // configuration Suspense fallback even after the module import has resolved.
-  let result;
-  await act(async () => { result = renderPageAt('config'); });
-  await waitForPageShell();
-  return result;
+  return renderSettledAt('config');
 };
 
 function installChiefOfStaffHooks() {
@@ -316,6 +328,7 @@ export {
   withFakeTimers,
   renderPageAt,
   waitForPageShell,
+  renderSettled,
   renderSettledAt,
   renderSettledConfigTab,
   installChiefOfStaffHooks,
