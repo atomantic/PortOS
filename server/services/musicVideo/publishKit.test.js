@@ -448,7 +448,7 @@ describe('publishing kit build (#9281)', () => {
       expect(await ended).toEqual({ type: 'complete', result: { projectId: id } });
       const project = await projects.getProject(id);
       expect(project.renderHistoryId).toBe('new-render');
-      expect(project.publishKit.master).toEqual({ filename: 'original-master.mp4', renderHistoryId: 'original-render' });
+      expect(project.publishKit.master).toEqual({ filename: 'original-master.mp4', renderHistoryId: 'original-render', width: null, height: null, durationSec: 36 });
       expect(project.publishKit.exports.find(e => e.kind === 'x-1080p')).toMatchObject({ width: null, height: null });
     } finally {
       releaseEncode({ ok: true });
