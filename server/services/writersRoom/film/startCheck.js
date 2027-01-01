@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { findFfmpeg, probeVideoGeometry, runFfmpegProcess, safeUnder } from '../../../lib/ffmpeg.js';
+import { createRevisionCache, fileRevision } from '../../../lib/fileRevisionCache.js';
 import { requireFfmpeg } from '../../../lib/ffmpeg/missing.js';
 import { frameRatio } from '../../../lib/film/filmFrame.js';
 import { filmScript, setFilmStartStill, stableFilmShotIds } from '../../../lib/film/filmScript.js';
@@ -28,6 +29,10 @@ const CELL = 5;
 const MEAN_LIMIT = 12;
 const CHANGED_CELL = 40;
 const CHANGED_SHARE = 0.04;
+
+// One comparison per shot, kept until its inputs or files change. An entry is two JPEG previews of at most 320x568 as
+// base64: about 20 KB for ordinary pictures and under 260 KB for pure noise, so 500 shots never hold more than 130 MB.
+const comparisons = createRevisionCache(500);
 
 const refuse = (message, code, status = 409) => new ServerError(message, { status, code });
 const even = (value) => Math.round(value / 2) * 2;
@@ -80,6 +85,9 @@ async function preview(pixels, { width, height }) {
   return `data:image/jpeg;base64,${jpeg.toString('base64')}`;
 }
 
+const firstFrameSec = (shot, finishing, { durationSec, fps }) =>
+  filmShotSourceWindow(shot, finishing?.shots?.[shot.sceneId], { durationSec, fps }).firstFrameSec;
+
 /** The seek time of the first picture the cut shows of the shot's clip, or why it cannot be read. */
 async function clipHead(shot, inputs, finishing) {
   const videoPath = safeUnder(PATHS.videos, inputs.clip);
@@ -87,30 +95,53 @@ async function clipHead(shot, inputs, finishing) {
   const geometry = await probeVideoGeometry(videoPath);
   if (!(geometry?.durationSec > 0)) return { problem: `The length of ${inputs.clip} could not be read.` };
   if (inputs.clipStartSec >= geometry.durationSec) return { problem: 'The clip start is past the end of the clip.' };
-  const { firstFrameSec } = filmShotSourceWindow(shot, finishing?.shots?.[shot.sceneId], { durationSec: geometry.durationSec, fps: geometry.fps });
-  return { videoPath, atSec: firstFrameSec };
+  return { videoPath, geometry, atSec: firstFrameSec(shot, finishing, geometry) };
 }
 
-async function compareShot(ffmpeg, shot, inputs, finishing, size) {
-  const row = {
-    shotId: shot.sceneId, number: shot.number, clip: inputs.clip, still: inputs.still,
-    reversed: inputs.reverse, mirrored: inputs.picture.mirror === true, signature: filmStartSignature(inputs),
-  };
+/** What the pictures of one shot show: `{ status, atSec, reason?, headPreview?, stillPreview? }`, before `keptStart`. */
+async function comparePictures(ffmpeg, shot, inputs, finishing, size, stillPath) {
   const head = await clipHead(shot, inputs, finishing);
   const headPixels = head.problem ? null : await framePixels(ffmpeg, head.videoPath, inputs, size, head.atSec);
-  if (!headPixels) return { ...row, status: 'unreadable', reason: head.problem ?? `No picture could be read from ${inputs.clip}.` };
-  const stillPath = inputs.still ? safeUnder(PATHS.images, inputs.still) : null;
+  if (!headPixels) return { result: { status: 'unreadable', reason: head.problem ?? `No picture could be read from ${inputs.clip}.` } };
+  const { atSec, geometry } = head;
   const stillThere = Boolean(stillPath && existsSync(stillPath));
   const stillPixels = stillThere ? await framePixels(ffmpeg, stillPath, inputs, size) : null;
-  if (stillThere && !stillPixels) return { ...row, atSec: head.atSec, status: 'unreadable', reason: `The still ${inputs.still} could not be read.` };
+  if (stillThere && !stillPixels) return { result: { atSec, status: 'unreadable', reason: `The still ${inputs.still} could not be read.` } };
   const found = !stillPixels ? 'missing' : differs(headPixels, stillPixels, size) ? 'different' : 'match';
-  if (found === 'match') return { ...row, atSec: head.atSec, status: found };
+  if (found === 'match') return { geometry, result: { atSec, status: found } };
   return {
-    ...row, atSec: head.atSec,
-    status: inputs.keptStart === row.signature ? 'kept' : found,
-    ...(found === 'missing' ? { reason: inputs.still ? `The still ${inputs.still} is not in the gallery.` : 'This shot has no start still.' } : {}),
-    headPreview: await preview(headPixels, size),
-    stillPreview: await preview(stillPixels, size),
+    geometry,
+    result: {
+      atSec,
+      status: found,
+      ...(found === 'missing' ? { reason: inputs.still ? `The still ${inputs.still} is not in the gallery.` : 'This shot has no start still.' } : {}),
+      headPreview: await preview(headPixels, size),
+      stillPreview: await preview(stillPixels, size),
+    },
+  };
+}
+
+async function compareShot(workId, ffmpeg, shot, inputs, finishing, size) {
+  const signature = filmStartSignature(inputs);
+  const videoPath = safeUnder(PATHS.videos, inputs.clip);
+  const stillPath = inputs.still ? safeUnder(PATHS.images, inputs.still) : null;
+  const slot = JSON.stringify([workId, shot.sceneId]);
+  // The signature holds the clip start and the aspect that sets the comparison size. The files are read from disk,
+  // because either one can be replaced under the same name.
+  const revision = JSON.stringify([signature, size, ...await Promise.all([videoPath, stillPath].map(path => path && fileRevision(path)))]);
+  let entry = comparisons.get(slot, revision);
+  // A shot's length can move the first picture of a very short window without changing the signature.
+  if (!entry || firstFrameSec(shot, finishing, entry.geometry) !== entry.result.atSec) {
+    entry = await comparePictures(ffmpeg, shot, inputs, finishing, size, stillPath);
+    // An unreadable picture may be a passing failure, so the next check tries again.
+    if (entry.result.status !== 'unreadable') comparisons.set(slot, revision, entry);
+  }
+  const { status } = entry.result;
+  return {
+    shotId: shot.sceneId, number: shot.number, clip: inputs.clip, still: inputs.still,
+    reversed: inputs.reverse, mirrored: inputs.picture.mirror === true, signature,
+    ...entry.result,
+    status: inputs.keptStart === signature && (status === 'different' || status === 'missing') ? 'kept' : status,
   };
 }
 
@@ -124,7 +155,7 @@ export async function checkFilmStarts(workId) {
     return inputs ? [{ shot, inputs }] : [];
   });
   const shots = await mapWithConcurrency(checked, 3, ({ shot, inputs }) => compareShot(
-    ffmpeg, shot, inputs, finishing, { width: WIDTH, height: even(WIDTH / frameRatio(inputs.aspect)) },
+    workId, ffmpeg, shot, inputs, finishing, { width: WIDTH, height: even(WIDTH / frameRatio(inputs.aspect)) },
   ));
   console.log(`🎞️ Film start check: ${shots.filter(row => row.status !== 'match' && row.status !== 'kept').length} of ${shots.length} clip shots need a look`);
   return { draftId: draft.id, contentHash: draft.contentHash, shots };
