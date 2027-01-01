@@ -334,6 +334,42 @@ describe('World Projects', () => {
     expect(deleteImage).toHaveBeenCalledWith('fish.png');
   });
 
+  it('keeps the edit error when removing its new picture also fails, and logs the removal failure once', async () => {
+    const { id } = await create();
+    const { attachMedia } = await import('../../services/catalogDB/media.js');
+    const { deleteImage } = await import('../../services/imageGen/localGallery.js');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    attachMedia.mockRejectedValueOnce(new ServerError('Could not save picture', { status: 409, code: 'PICTURE_CONFLICT' }));
+    deleteImage.mockRejectedValueOnce(new Error('disk unavailable'));
+    try {
+      const result = await request(app).post(`${BASE}/${id}/concepts`).send({ name: 'Sister', type: 'character', description: 'Yellow.', dataBase64: 'YWJj' });
+      expect(result.status).toBe(409);
+      expect(result.body).toMatchObject({ error: 'Could not save picture', code: 'PICTURE_CONFLICT' });
+      expect(log.mock.calls.filter(([line]) => String(line).includes('Rollback could not'))).toEqual([
+        ['⚠️ Rollback could not remove the rejected picture fish.png: disk unavailable'],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('returns the edit error unchanged and logs nothing when the rejected picture is removed', async () => {
+    const { id } = await create();
+    const { attachMedia } = await import('../../services/catalogDB/media.js');
+    const { deleteImage } = await import('../../services/imageGen/localGallery.js');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    attachMedia.mockRejectedValueOnce(new ServerError('Could not save picture', { status: 409, code: 'PICTURE_CONFLICT' }));
+    try {
+      const result = await request(app).post(`${BASE}/${id}/concepts`).send({ name: 'Sister', type: 'character', description: 'Yellow.', dataBase64: 'YWJj' });
+      expect(result.status).toBe(409);
+      expect(result.body).toMatchObject({ error: 'Could not save picture', code: 'PICTURE_CONFLICT' });
+      expect(deleteImage).toHaveBeenLastCalledWith('fish.png');
+      expect(log.mock.calls.some(([line]) => String(line).includes('Rollback could not'))).toBe(false);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('links catalog items as concepts, reports what each holds, leaves one out of Build all and unlinks it', async () => {
     const { id } = await create();
     const concepts = `${BASE}/${id}/concepts`;
