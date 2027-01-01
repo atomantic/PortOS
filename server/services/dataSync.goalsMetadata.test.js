@@ -56,6 +56,13 @@ describe('dataSync goals — metadata LWW on the document clock', () => {
     expect(await readLocal()).toMatchObject({ lifeExpectancy: null, timeHorizons: null });
   });
 
+  it('does not let a newer document with a null birth date clear a stored one', async () => {
+    await dataSync.applyRemote('goals', { ...NEW_META, birthDate: null, goals: [], updatedAt: '2026-02-10T00:00:00.000Z' });
+    expect(await readLocal()).toMatchObject({
+      birthDate: OLD_META.birthDate, lifeExpectancy: NEW_META.lifeExpectancy, updatedAt: '2026-02-10T00:00:00.000Z'
+    });
+  });
+
   it('applies a newer metadata-only snapshot when both goal arrays are empty, carries its clock, and a replay is a no-op', async () => {
     const remote = { ...NEW_META, goals: [], updatedAt: '2026-02-10T00:00:00.000Z' };
 
