@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BadgeCheck, Copy, Link2, Loader2, Sparkles, Star, Trash2 } from '../icons';
 import Drawer from '../Drawer';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
@@ -19,9 +19,16 @@ export default function DeckCardDrawer({ deck, card, open, inFlight, onClose, on
   const [prompt, setPrompt] = useState('');
   const [negative, setNegative] = useState('');
   const swapRef = useSwapFocus(!!card && cardApproved(card));
+  const filledRef = useRef(null);
+  // Opening a card fills both fields. A later change to that card (a save, or prompts generated in the
+  // background) updates only a field that still holds the stored text, so typed text survives it.
   useEffect(() => {
-    setPrompt(card?.prompt || '');
-    setNegative(card?.negativePrompt || '');
+    const stored = { id: card?.id, prompt: card?.prompt || '', negative: card?.negativePrompt || '' };
+    const filled = filledRef.current;
+    filledRef.current = stored;
+    const sameCard = filled !== null && filled.id === stored.id;
+    setPrompt((typed) => (sameCard && typed !== filled.prompt ? typed : stored.prompt));
+    setNegative((typed) => (sameCard && typed !== filled.negative ? typed : stored.negative));
   }, [card?.id, card?.prompt, card?.negativePrompt]);
   // Compared trimmed because the server trims on save: a whitespace-only difference is nothing to lose.
   const dirty = !!card && (prompt.trim() !== (card.prompt || '').trim() || negative.trim() !== (card.negativePrompt || '').trim());

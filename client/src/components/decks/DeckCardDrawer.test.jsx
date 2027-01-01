@@ -196,6 +196,20 @@ describe('DeckCardDrawer unsaved text', () => {
     },
   );
 
+  it('keeps typed text when a background refresh changes the open card, and refreshes the untouched field', () => {
+    const ui = (next) => (
+      <DeckCardDrawer deck={deck} card={next} open inFlight={null}
+        onClose={vi.fn()} onSave={vi.fn()} onRender={vi.fn()} onPreview={vi.fn()} />
+    );
+    const { rerender } = renderInRouter(ui(card));
+    type('an unsaved idea');
+    rerender(ui({ ...card, prompt: 'a generated prompt', negativePrompt: 'generated negative' }));
+    expect(prompt()).toHaveValue('an unsaved idea');
+    expect(screen.getByLabelText(/Extra negative/)).toHaveValue('generated negative');
+    rerender(ui(other));
+    expect(prompt()).toHaveValue(other.prompt);
+  });
+
   it('never asks about a save, even when the server trims the text and Close is clicked mid-save', async () => {
     let finish;
     open(vi.fn(() => new Promise((resolve) => { finish = resolve; })));
