@@ -357,6 +357,17 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('GET', '/api/music-video/mv-example/shot-code')).toBe(false);
   });
 
+  it('gates Music Video composition document export on GET and HEAD while keeping document manifest reads open', () => {
+    const path = '/api/music-video/mv-example/composition/document/export';
+    expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/music-video/:id/composition/document/export');
+    expect(hostControlGetRouteFor('HEAD', `${path.toUpperCase()}/`)).toBe('GET /api/music-video/:id/composition/document/export');
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('GET', '/API/Music-Video/mv-example/Composition/Document/Export/')).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    expect(isHostControlRoute('OPTIONS', path)).toBe(false);
+    expect(isHostControlRoute('GET', '/api/music-video/mv-example/composition/document')).toBe(false);
+  });
+
   it('gates Music Video publish-kit ffprobe reads on GET and HEAD while keeping project reads open', () => {
     for (const [path, route] of [
       ['/api/music-video/mv-example/publish-kit/crop-preview', 'GET /api/music-video/:id/publish-kit/crop-preview'],

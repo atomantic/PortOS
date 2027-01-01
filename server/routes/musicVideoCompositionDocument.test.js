@@ -229,6 +229,47 @@ describe('music-video composition documents', () => {
     expect(versionsOf(project.id)).toEqual(before);
   });
 
+  it('requires host control on composition document export while preserving operator downloads and open manifest reads', async () => {
+    const created = await request(app).post(`/api/music-video/${project.id}/composition/document/template`).send({ template: 'layered' });
+    expect(created.status).toBe(201);
+    const exportPath = `/api/music-video/${project.id}/composition/document/export`;
+    const mixedCasePath = `/API/Music-Video/${project.id}/Composition/Document/Export/`;
+    const remote = appFor('192.0.2.10');
+
+    const remoteGet = await request(remote).get(exportPath);
+    expect([remoteGet.status, remoteGet.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+    const remoteMixed = await request(remote).get(mixedCasePath);
+    expect([remoteMixed.status, remoteMixed.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+    const remoteHead = await request(remote).head(`${exportPath.toUpperCase()}/`);
+    expect(remoteHead.status).toBe(403);
+
+    // Sibling document manifest read stays open on password-free remote requests.
+    const remoteManifest = await request(remote).get(`/api/music-video/${project.id}/composition/document`);
+    expect(remoteManifest.status).toBe(200);
+
+    // Local loopback operator on password-free install still downloads the ZIP archive.
+    const localZip = await fetchBytes(exportPath);
+    expect(localZip.status).toBe(200);
+    expect(localZip.headers['content-type']).toMatch(/^application\/zip\b/);
+    expect(readZipArchive(localZip.bytes).some((entry) => entry.name === 'index.html')).toBe(true);
+
+    // Authenticated remote operator session on password-enabled install still downloads the ZIP archive.
+    auth.enabled = true;
+    const operator = await createSession();
+    const server = await new Promise((resolve) => { const s = appFor('192.0.2.10').listen(0, '127.0.0.1', () => resolve(s)); });
+    try {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}${exportPath}`, {
+        headers: { Cookie: `portos_auth=${operator.token}` },
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toMatch(/^application\/zip\b/);
+      const bytes = Buffer.from(await res.arrayBuffer());
+      expect(readZipArchive(bytes).some((entry) => entry.name === 'index.html')).toBe(true);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
   it.each([
     'musicVideoLayeredEngine.txt', 'musicVideoLayeredEngineBeforeEffects.txt',
     'musicVideoLayeredEngineBeforePlannedCameraControls.txt',
