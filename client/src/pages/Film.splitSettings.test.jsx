@@ -88,9 +88,11 @@ const settled = async () => { await slotsSaved(); await settleFilm(); };
 describe('Film split and its settings (#28318)', () => {
   beforeEach(() => { vi.spyOn(toast, 'error'); });
   afterEach(() => {
-    expect(toast.error).not.toHaveBeenCalled();
+    const errors = [...toast.error.mock.calls];
     vi.restoreAllMocks();
     for (const mock of [getWritersRoomWork, saveWritersRoomDraft, snapshotWritersRoomDraft, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack]) mock.mockReset();
+    // Last, so that a failure here leaves nothing behind for the next test.
+    expect(errors).toEqual([]);
   });
 
   it('saves a split by itself, and Undo and Redo move every effect with the script', async () => {
