@@ -140,16 +140,21 @@ describe('Music Video Film publication', () => {
   it('files a date-stamped still as the selected take, keeping the plain still', async () => {
     await mkdir(PATHS.images, { recursive: true });
     const plain = await sharp({ create: { width: 320, height: 180, channels: 3, background: '#223344' } }).png().toBuffer();
-    await writeFile(join(PATHS.images, 'copy-photo.png'), plain);
+    const photos = ['copy-photo.png', 'copy-last.png'];
+    for (const name of photos) await writeFile(join(PATHS.images, name), plain);
     project.composition = { mode: 'composed' };
-    Object.assign(project.scenes[1], { visualLayer: 'still', referenceImageId: 'copy-photo.png', videoHistoryId: undefined,
-      imageTreatments: [{ ...imageTreatmentDefaults('quartz', 'copy-photo.png'), date: '1985-06-01' }] });
+    project.assetMarks = { 'image:copy-photo.png': 'good' };
+    Object.assign(project.scenes[1], { visualLayer: 'still', referenceImageId: photos[0], endImageId: photos[1], videoHistoryId: undefined,
+      imageTreatments: photos.map(name => ({ ...imageTreatmentDefaults('quartz', name), date: '1985-06-01' })) });
     await save(project);
     const info = await previewFilmCopy(project.id);
     const copy = await createFilmCopy(project.id, info.revision);
-    const { body } = await getWorkWithBody(copy.filmId);
+    const { manifest, body } = await getWorkWithBody(copy.filmId);
     const shot = filmScript(body).scenes[1];
-    const [stamped, kept] = shot.takes.map(take => take.filename);
+    const [stamped, kept, stampedEnd] = shot.takes.map(take => take.filename);
+    expect(manifest.drafts[1].finishing.shots.train.endFrame).toBe(stampedEnd);
+    expect(manifest.filmIngredientRatings).toMatchObject({ [stamped]: 'good', [kept]: 'good' });
+    expect(JSON.stringify(manifest) + body).not.toContain('mv-stamp');
     expect(kept).toBe('copy-photo.png');
     expect(filmDefaultTake(shot).filename).toBe(stamped);
     expect(await readFile(join(PATHS.images, stamped))).not.toEqual(plain);

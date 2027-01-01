@@ -3,7 +3,6 @@ import { filmDefaultTake, filmScript } from '../film/filmScript.js';
 import { resolveSoundtrackCues } from '../film/soundtrack/cues.js';
 import { finalApprovalPatch } from './musicVideoFinalApproval.js';
 import { planMusicVideoFilmCopy } from './filmCopyPlan.js';
-import { DEFAULT_NEW_PROJECT_TEMPLATE_EFFECTS } from './musicVideoTemplateEffects.js';
 import { SCENE_FIELD_RULES } from './sceneFieldRules.js';
 
 const history = [
@@ -191,6 +190,11 @@ describe('shot and video settings in a Film copy', () => {
       expect(quiet.finishing.shots[scene.sceneId]?.clipVolume).toBeUndefined();
       expect(quiet.report.warnings).toEqual([]);
     }
+    for (const change of [{ reverse: true }, { speedFps: 12 }]) {
+      const silent = plan({ scenes: [{ ...scene, videoHistoryId: 'moved', clipSound: ownSound, ...change }] });
+      expect(silent.finishing.shots[scene.sceneId].clipVolume).toBeUndefined();
+      expect(silent.report.warnings.join(' ')).not.toContain('keeps its volume');
+    }
   });
 
   it('uses the first photo of a sequence and says so', () => {
@@ -207,13 +211,15 @@ describe('shot and video settings in a Film copy', () => {
   const matched = { ...scene, takes: [{ kind: 'video', takeId: 'b', assetId: 'chosen', colorMatch: correction }] };
 
   it.each([
-    ['frame fit', { scenes: [{ ...scene, frameFit: 'vhs' }] }, { scenes: [{ ...scene, frameFit: 'fill' }] }, 'Frame fit'],
-    ['shot template effects', { scenes: [{ ...scene, templateEffects: { grain: 0.4 } }] },
-      { scenes: [{ ...scene, templateEffects: { grain: 0 } }] }, 'Template effects'],
-    ['video template effects', { templateEffects: { handheld: 0.5 } }, { templateEffects: DEFAULT_NEW_PROJECT_TEMPLATE_EFFECTS }, 'Template effects'],
+    ['VHS frame fit', { scenes: [{ ...scene, frameFit: 'vhs' }] }, { scenes: [{ ...scene, frameFit: 'fill' }] }, 'Frame fit'],
+    ['still frame fit', { scenes: [{ ...scene, frameFit: 'still' }] }, { scenes: [{ ...scene, frameFit: 'black' }] }, 'Frame fit'],
     ['grade', { composition: { mode: 'composed', grade: { preset: 'monochrome' } } },
       { composition: { mode: 'composed', grade: { preset: 'neutral' } } }, 'video grade'],
-    ['color match', { scenes: [matched] }, { scenes: [scene] }, 'color matching'],
+    ['grade outside a composed cut', { composition: { mode: 'composed', grade: { preset: 'monochrome' } } },
+      { composition: { mode: 'concat', grade: { preset: 'monochrome' } } }, 'video grade'],
+    ['color match', { composition: { mode: 'composed' }, scenes: [matched] },
+      { composition: { mode: 'composed' }, scenes: [scene] }, 'color matching'],
+    ['color match outside a composed cut', { composition: { mode: 'composed' }, scenes: [matched] }, { scenes: [matched] }, 'color matching'],
     ['camera move on a still', { composition: { mode: 'composed' }, scenes: [{ ...still, camera: { move: 'slow-dolly-in' } }] },
       { composition: { mode: 'composed' }, scenes: [{ ...still, stillMove: 'hold' }] }, 'Animated stills'],
   ])('warns about %s only when used', (_name, used, unused, text) => {
@@ -227,13 +233,14 @@ describe('shot and video settings in a Film copy', () => {
       'reverse', 'mirror', 'holdLastFrame', 'filmLook', 'transitionIn', 'transitionOut', 'wipeIn', 'wipeOut', 'glitches', 'cutEffect',
       'screenTravel', 'imageTreatments', 'preMusic', 'clipSound', 'finalApproval', 'referenceImageId', 'videoHistoryId', 'endImageId',
       'endFramePrompt', 'endFrameOff'];
-    const warned = ['camera', 'stillMove', 'frameFit', 'templateEffects', 'imageEffect', 'imageEffectSec', 'photoSequence',
+    const warned = ['camera', 'stillMove', 'frameFit', 'imageEffect', 'imageEffectSec', 'photoSequence',
       'shotSheet', 'textZone', 'lyricRole', 'lyricSize', 'lyricText'];
-    // Planning, generation and review records, plus card fields (a card shot blocks the copy).
+    // Planning, generation and review records, card fields (a card shot blocks the copy), and template
+    // effects, which only a document render draws and a document video cannot be copied.
     const notRelevant = ['order', 'direction', 'beatAligned', 'beatNeedsReview', 'pacingCut', 'loop', 'lyricAnchor',
       'voiceOverProposal', 'visualIntent', 'shotMode', 'coverage', 'performanceSpeaker', 'performanceStyle', 'panelId', 'panelRev',
       'panelArt', 'researchReferences', 'setReference', 'characterVariant', 'clipLengthSec', 'clipModelId', 'cardText', 'cardColor',
-      'codeOverlay', 'codeClip', 'code', 'lastFailure', 'cameoId', 'cameoVariantId', 'cameoLabel', 'shotSheetFields'];
+      'codeOverlay', 'codeClip', 'code', 'templateEffects', 'lastFailure', 'cameoId', 'cameoVariantId', 'cameoLabel', 'shotSheetFields'];
     expect([...carried, ...warned, ...notRelevant].sort()).toEqual(Object.keys(SCENE_FIELD_RULES).sort());
   });
 });

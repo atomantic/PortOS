@@ -54,8 +54,8 @@ image is unavailable, or when an end frame has no start frame.
 A still with a date stamp arrives as a new stamped picture, with the plain
 still kept as another take. A song shot's own sound keeps its volume; set the
 song's dip and the sound fades again in Film. A photo sequence becomes its first
-photo, so build a frame loop in Film. Frame fit, template effects, the video
-grade and shot color matching stay in Music Video.
+photo, so build a frame loop in Film. The still and VHS-blur frame fits, the
+video grade and shot color matching stay in Music Video.
 
 The Film links to existing gallery media. Its song is a score cue attached
 to the first shot on the music. Moving that shot in Film moves the cue.
