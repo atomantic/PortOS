@@ -39,6 +39,11 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
   // A ref (not `playing` state) because it must gate synchronously, before the
   // first await, where a state update wouldn't have rendered yet.
   const playingRef = useRef(false);
+  // Tracks the lowest character/effective WPM actually used to play prompts
+  // (including replays) during the active round so mid-round or post-playback
+  // slider bumps cannot retroactively qualify a slow round for advancement.
+  const roundMinWpmRef = useRef(null);
+  const roundMinEffectiveWpmRef = useRef(null);
 
   async function startRound() {
     if (playingRef.current) return;
@@ -48,6 +53,8 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
     setDone(false);
     setUnlockedLetter(null);
     setUnlockBlockedBySpeed(false);
+    roundMinWpmRef.current = null;
+    roundMinEffectiveWpmRef.current = null;
     roundStartRef.current = Date.now();
     await playPrompt(true);
   }
@@ -93,6 +100,10 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
       setVerdictOpen(false);
     }
     setPlaying(true);
+    const playedWpm = prefs.wpm;
+    const playedEffectiveWpm = Number.isFinite(prefs.effectiveWpm) ? Math.min(prefs.wpm, prefs.effectiveWpm) : prefs.wpm;
+    roundMinWpmRef.current = roundMinWpmRef.current == null ? playedWpm : Math.min(roundMinWpmRef.current, playedWpm);
+    roundMinEffectiveWpmRef.current = roundMinEffectiveWpmRef.current == null ? playedEffectiveWpm : Math.min(roundMinEffectiveWpmRef.current, playedEffectiveWpm);
     // Handle a synthesis failure locally: the handlers that call this function
     // intentionally fire-and-forget, so rethrowing would create an unhandled
     // rejection and strand the round's synchronous re-entrancy guard.
@@ -146,17 +157,18 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
     const accuracy = Math.round((correctCount / rs.length) * 100);
     const patch = { bestAccuracy: Math.max(prefs.bestAccuracy, accuracy) };
     const items = resultsToItems(rs);
-    if (!early && canAdvanceMorseLevel({ items, accuracy, wpm: prefs.wpm, effectiveWpm: prefs.effectiveWpm }) && prefs.kochLevel < KOCH_ORDER.length) {
+    const roundWpm = roundMinWpmRef.current ?? prefs.wpm;
+    const roundEffectiveWpm = roundMinEffectiveWpmRef.current ?? (Number.isFinite(prefs.effectiveWpm) ? Math.min(prefs.wpm, prefs.effectiveWpm) : prefs.wpm);
+    if (!early && canAdvanceMorseLevel({ items, accuracy, wpm: roundWpm, effectiveWpm: roundEffectiveWpm }) && prefs.kochLevel < KOCH_ORDER.length) {
       patch.kochLevel = prefs.kochLevel + 1;
     }
     const nextUnlockedLetter = patch.kochLevel ? KOCH_ORDER[patch.kochLevel - 1] : null;
-    const effectiveSpeed = Number.isFinite(prefs.effectiveWpm) ? prefs.effectiveWpm : prefs.wpm;
     setUnlockedLetter(nextUnlockedLetter);
     setUnlockBlockedBySpeed(
       !early &&
       !nextUnlockedLetter &&
       accuracy >= 90 &&
-      effectiveSpeed < MIN_ADVANCE_EFFECTIVE_WPM &&
+      roundEffectiveWpm < MIN_ADVANCE_EFFECTIVE_WPM &&
       prefs.kochLevel < KOCH_ORDER.length,
     );
     updatePrefs(patch);
@@ -174,8 +186,8 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
     const roundPayload = {
       mode: headCopy ? 'head-copy' : 'copy',
       kochLevel: prefs.kochLevel,
-      wpm: prefs.wpm,
-      farnsworthWpm: prefs.effectiveWpm,
+      wpm: roundWpm,
+      farnsworthWpm: roundEffectiveWpm,
       durationMs,
       items,
       samplerVersion: rs[0]?.selection?.samplerVersion || selection?.samplerVersion,
@@ -239,9 +251,17 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
   }
 
   const materialAvailability = getMorseMaterialAvailability({ kochOrder: KOCH_ORDER, kochLevel: prefs.kochLevel });
-  const materialFallbackNotice = getMorseMaterialFallbackNotice({ materialMode: prefs.materialMode, availability: materialAvailability })
-    || (selection?.fallbackUsed ? selection.fallbackReason : null);
-  const effectiveSpeed = Number.isFinite(prefs.effectiveWpm) ? prefs.effectiveWpm : prefs.wpm;
+  const nextPromptFallbackNotice = getMorseMaterialFallbackNotice({
+    materialMode: prefs.materialMode,
+    availability: materialAvailability,
+  });
+  const activeFallbackNotice = selection?.fallbackUsed
+    ? (getMorseMaterialFallbackNotice({
+        materialMode: selection.requestedMaterialMode,
+        availability: materialAvailability,
+      }) || selection.fallbackReason)
+    : null;
+  const effectiveSpeed = Number.isFinite(prefs.effectiveWpm) ? Math.min(prefs.wpm, prefs.effectiveWpm) : prefs.wpm;
   const belowAdvanceSpeed = effectiveSpeed < MIN_ADVANCE_EFFECTIVE_WPM && prefs.kochLevel < KOCH_ORDER.length;
 
   function raiseToAdvanceSpeed() {
@@ -266,9 +286,9 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
             : `Listen to a ${ROUND_SIZE}-question round. Hit 90% at ${MIN_ADVANCE_EFFECTIVE_WPM}+ WPM effective speed to unlock the next letter.`}
         </p>
         <p className="text-xs text-port-text-muted">{prefs.adaptivePractice ? 'Adaptive practice prioritizes repeated confusions while retaining full Koch-pool coverage.' : 'Balanced Koch-pool coverage is enabled.'}</p>
-        {materialFallbackNotice && (
+        {nextPromptFallbackNotice && (
           <p className="text-xs text-port-warning" role="status">
-            {materialFallbackNotice}
+            {nextPromptFallbackNotice}
           </p>
         )}
         {belowAdvanceSpeed && (
@@ -304,9 +324,9 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
   return (
     <div className="bg-port-card border border-port-border rounded-lg p-6 space-y-4">
       {playbackError && <p role="alert" className="text-sm text-port-error">{playbackError}</p>}
-      {materialFallbackNotice && (
+      {activeFallbackNotice && (
         <p className="text-xs text-port-warning text-center" role="status">
-          {materialFallbackNotice}
+          {activeFallbackNotice}
         </p>
       )}
       <div className="flex items-center justify-between gap-2 text-xs text-gray-500">

@@ -102,8 +102,12 @@ export default function MorseSendDrill({ keying, prefs, progress, onExit, onCont
   }
 
   const materialAvailability = getMorseMaterialAvailability({ kochOrder: KOCH_ORDER, kochLevel: prefs.kochLevel });
-  const materialFallbackNotice = getMorseMaterialFallbackNotice({ materialMode: prefs.materialMode, availability: materialAvailability })
-    || (selection?.fallbackUsed ? selection.fallbackReason : null);
+  const materialFallbackNotice = selection?.fallbackUsed
+    ? (getMorseMaterialFallbackNotice({
+        materialMode: selection.requestedMaterialMode,
+        availability: materialAvailability,
+      }) || selection.fallbackReason)
+    : null;
 
   return (
     <div className="bg-port-card border border-port-border rounded-lg p-6 space-y-5">
