@@ -247,7 +247,7 @@ describe('audit:ci core', () => {
     expect(buildCiAuditReport({ runs, jobsByRunId: partial }).clientShards.fullRuns).toBe(0);
   });
 
-  it('keeps 3-shard and 6-shard client runs apart in separate windows', () => {
+  it('reports 3-shard and 6-shard client runs of one window in separate tables', () => {
     const mkClient = (width, index, stepSec) => ({
       name: `Client tests (${index}/${width})`,
       conclusion: 'success',
@@ -277,7 +277,13 @@ describe('audit:ci core', () => {
     expect(only3.clientShards.fullRuns).toBe(0);
     expect(only3.clientPrShards.fullRuns).toBe(1);
     const md = renderCiAuditMarkdown(report);
-    expect(md).toContain('## Client test shards, pushes and pull requests ("Run client tests" step, 2 full runs)');
+    const prTable = md.split('## Client test shards, pushes and pull requests ("Run client tests" step, 2 full runs)')[1].split('\n## ')[0];
+    expect(prTable.match(/^\| \d\/\d .*/gm)).toEqual([
+      '| 1/3 | 2 | 35.0s | 39.0s | 40.0s |',
+      '| 2/3 | 2 | 75.0s | 87.0s | 90.0s |',
+      '| 3/3 | 2 | 75.0s | 87.0s | 90.0s |',
+    ]);
+    expect(prTable).toContain('Max/min shard ratio: p50 2.63x');
     expect(md).toContain('## Client test shards, complete matrix ("Run client tests" step, 1 full runs)');
     expect(md).not.toContain('No full runs with 6 shards');
   });
