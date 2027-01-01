@@ -10,6 +10,7 @@ import toast from '../components/ui/Toast';
 import ListLoadError from '../components/ui/ListLoadError';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import OverflowMenu from '../components/ui/OverflowMenu';
+import TabPills from '../components/ui/TabPills';
 import MediaJobsQueue from '../components/media/MediaJobsQueue';
 import MediaLibraryGrid from '../components/media/MediaLibraryGrid';
 import MediaPreview from '../components/media/MediaPreview';
@@ -32,13 +33,14 @@ import { pullMissingMetadata } from '../services/apiPeerSync.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
 import useMediaLibraryActions from '../hooks/useMediaLibraryActions';
 import useHydratedPreviewRoute from '../hooks/useHydratedPreviewRoute';
-import { galleryRowKey, useGalleryPage } from '../hooks/useGalleryPage';
+import { GALLERY_KINDS, galleryRowKey, useGalleryPage } from '../hooks/useGalleryPage';
 import useListResource from '../hooks/useListResource';
 import useCoalescedRead from '../hooks/useCoalescedRead';
 import useMounted from '../hooks/useMounted';
 import useRangePick from '../hooks/useRangePick';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import useRecordTitle from '../hooks/useRecordTitle.js';
+import useUrlParams from '../hooks/useUrlParams';
 import useSwapFocus from '../hooks/useSwapFocus.js';
 
 const COLLECTION_GALLERY_KEY = 'portos:mediaCollectionGalleryView';
@@ -121,7 +123,7 @@ function MediaCollectionDetailContent() {
   // call below, declared after `items` so the resolver can match against it.
   const [selectMode, setSelectMode] = useState(false);
   const selectRef = useSwapFocus(selectMode);
-  const [selected, setSelected] = useState(new Map());
+  const [picked, setSelected] = useState(new Map());
   const [galleryView, setGalleryView] = useState(() => safeReadStorage(COLLECTION_GALLERY_KEY) === '1');
   const [storageOpen, setStorageOpen] = useState(false);
   const toggleGalleryView = useCallback(() => {
@@ -138,7 +140,11 @@ function MediaCollectionDetailContent() {
   const { annotations, toggleStar, updateAnnotation, updateAnnotationsBulk, getCardProps } = useMediaAnnotations();
 
   // Compact rows (#8292): the full record is read when a card is opened or handed to a generator.
-  const page = useGalleryPage({ collectionId: id, kind: 'all', compact: true }, { media: true, preserveLoadedOnRefresh: true });
+  // `summary` adds the count of each kind.
+  const [searchParams, updateParams] = useUrlParams();
+  const kindParam = searchParams.get('kind');
+  const kind = GALLERY_KINDS.some(option => option.id === kindParam) ? kindParam : 'all';
+  const page = useGalleryPage({ collectionId: id, kind, compact: true, summary: true }, { media: true, preserveLoadedOnRefresh: true });
   const refresh = useCallback(async () => {
     setLoading(true);
     page.refresh();
@@ -167,9 +173,25 @@ function MediaCollectionDetailContent() {
       .map(item => ({ kind: 'image', data: { filename: item.ref, prompt: '', pendingDelete: item.pendingDelete } }));
     return remoteStubs.length ? [...page.items, ...remoteStubs] : page.items;
   }, [page.items, collection, isUnsorted]);
-  const isMember = useCallback(row => isUnsorted || locationByKey.has(galleryRowKey(row)), [isUnsorted, locationByKey]);
+  // An import or a derived copy joins the page before the reread, whatever its kind.
+  const isMember = useCallback(row => (kind === 'all' || row.kind === kind) && (isUnsorted || locationByKey.has(galleryRowKey(row))), [kind, isUnsorted, locationByKey]);
   const items = useMemo(() => galleryRows.filter(isMember).map(normalizeMediaRow), [galleryRows, isMember]);
   const lastPagedRow = page.items.findLast(isMember);
+  // The page drops its counts and total when the kind changes. Keeping the last counts holds the header and
+  // the filter in place while the next items load.
+  const lastCounts = useRef(null);
+  if (page.counts) lastCounts.current = page.counts;
+  const counts = lastCounts.current;
+  const switchingKind = page.loading && page.total === null && counts !== null;
+  const stubCount = galleryRows.length - page.items.length;
+  const countOf = { all: counts && counts.all + stubCount, image: counts && counts.image + stubCount, video: counts?.video };
+  const itemCount = countOf.all ?? page.total;
+  // A bulk action must not reach items that the filter hides, however the filter changed and whenever a
+  // failed action hands its items back.
+  const selected = useMemo(
+    () => (kind === 'all' ? picked : new Map([...picked].filter(([, item]) => item.kind === kind))),
+    [picked, kind],
+  );
   const remoteKeys = useMemo(() => (collection?.items || []).filter(item => item.location === 'remote').map(item => `${item.kind}:${item.ref}`), [collection]);
   const [runLocalize, localizing] = useAsyncAction(async () => {
     const result = await localizeMediaCollection(id, remoteKeys, { silent: true });
@@ -302,7 +324,7 @@ function MediaCollectionDetailContent() {
     if (!bulkBusy) returningBulkFocus.current = false;
   }, [bulkBusy, loading]);
 
-  if (loading || (page.loading && page.total === null && page.items.length === 0)) {
+  if (loading || (page.loading && page.total === null && page.items.length === 0 && !counts)) {
     return (
       <div ref={pageFocusRef} tabIndex={-1} role="region" aria-label="Media collection">
         <PageSkeleton
@@ -341,7 +363,7 @@ function MediaCollectionDetailContent() {
       return (
         <span className="inline-flex items-center gap-2" title={lockMsg}>
           <span className="min-w-0 wrap-anywhere">{collection.name}</span>
-          <Lock className="w-4 h-4 shrink-0 text-gray-500" aria-hidden="true" />
+          <Lock className="w-4 h-4 shrink-0 text-port-text-muted" aria-hidden="true" />
           <span className="sr-only">{lockMsg}</span>
         </span>
       );
@@ -365,16 +387,22 @@ function MediaCollectionDetailContent() {
     return (
       <button ref={renameRef} type="button" onClick={() => { setNameDraft(collection.name); setEditingName(true); }} className="hover:text-port-accent max-w-full inline-flex items-center gap-2 pointer-coarse:min-h-11">
         <span className="min-w-0 wrap-anywhere">{collection.name}</span>
-        <Pencil className="w-4 h-4 shrink-0 text-gray-500" />
+        <Pencil className="w-4 h-4 shrink-0 text-port-text-muted" />
       </button>
     );
   };
+
+  const emptyMessage = kind !== 'all'
+    ? `No ${isUnsorted ? `unsorted ${kind}s` : `${kind}s in this collection`}.`
+    : isUnsorted
+      ? 'Nothing unsorted — every image and video is in at least one collection.'
+      : 'This collection is empty. In the Library, open the ··· menu of an image or video and choose Add to collection.';
 
   return (
     <div ref={pageFocusRef} tabIndex={-1} role="region" aria-label="Media collection" className="space-y-4">
       <PageHeader
         leading={
-          <BackLink to="/media/collections" className="text-gray-400 hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center" title="Back" aria-label="Back">
+          <BackLink to="/media/collections" className="text-port-text-muted hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center" title="Back" aria-label="Back">
             <ArrowLeft className="w-5 h-5" />
           </BackLink>
         }
@@ -382,7 +410,7 @@ function MediaCollectionDetailContent() {
         title={renderTitle()}
         subtitle={
           <span className="inline-flex items-center gap-2">
-            <span>{page.total ?? '—'} item{page.total === 1 ? '' : 's'}</span>
+            <span>{itemCount ?? '—'} item{itemCount === 1 ? '' : 's'}</span>
             {remoteKeys.length > 0 && (
               <span className="text-port-accent inline-flex items-center gap-1" title="Hosted by a peer and streamed on demand — not stored on this machine">
                 <Cloud className="w-3.5 h-3.5" /> {remoteKeys.length} on peer
@@ -392,7 +420,7 @@ function MediaCollectionDetailContent() {
         }
         actions={!selectMode ? (
           <>
-            {isUnsorted && (
+            {isUnsorted && kind !== 'video' && (
               <button
                 type="button"
                 onClick={runPullPrompts}
@@ -418,7 +446,7 @@ function MediaCollectionDetailContent() {
                 {localizing ? 'Copying…' : `Copy ${remoteKeys.length} to this machine`}
               </button>
             )}
-            {items.length > 0 && (
+            {(items.length > 0 || switchingKind) && (
               <>
                 <button
                   type="button"
@@ -427,7 +455,7 @@ function MediaCollectionDetailContent() {
                   className={`min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 text-xs rounded border flex items-center gap-1.5 ${
                     galleryView
                       ? 'bg-port-accent/20 border-port-accent text-port-accent'
-                      : 'border-port-border bg-port-card hover:bg-port-border/50 text-gray-300 hover:text-white'
+                      : 'border-port-border bg-port-card hover:bg-port-border/50 text-port-text-muted hover:text-port-text'
                   }`}
                   title={galleryView ? 'Show card metadata and actions' : 'Hide metadata and show full-bleed thumbnail grid'}
                 >
@@ -437,14 +465,14 @@ function MediaCollectionDetailContent() {
                   ref={selectRef}
                   type="button"
                   onClick={() => setSelectMode(true)}
-                  className="min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-white rounded flex items-center gap-1.5"
+                  className="min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-port-text rounded flex items-center gap-1.5"
                   title="Select multiple to move, copy, star, or remove. Shift-click selects a range"
                 >
                   <CheckSquare className="w-3.5 h-3.5" /> Select
                 </button>
                 <Link
-                  to={`/media/history?collection=${encodeURIComponent(id)}`}
-                  className="min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-white rounded flex items-center gap-1.5"
+                  to={`/media/history?collection=${encodeURIComponent(id)}${kind === 'all' ? '' : `&kind=${kind}`}`}
+                  className="min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-port-text rounded flex items-center gap-1.5"
                   title="Search this collection in Media History"
                 >
                   <Search className="w-3.5 h-3.5" /> Search
@@ -458,6 +486,18 @@ function MediaCollectionDetailContent() {
           </>
         ) : undefined}
       />
+
+      {(countOf.all > 0 || kind !== 'all') && (
+        <TabPills
+          variant="filter"
+          size="sm"
+          ariaLabel="Show"
+          tabs={GALLERY_KINDS.map(option => ({ ...option, count: countOf[option.id] }))}
+          activeTab={kind}
+          onChange={next => updateParams({ kind: next === 'all' ? null : next }, { replace: true })}
+          className="w-fit"
+        />
+      )}
 
       <CollectionPrimaryControl collectionId={id} oneShot={isUnsorted} open={storageOpen} />
 
@@ -498,11 +538,11 @@ function MediaCollectionDetailContent() {
 
       {items.length === 0 && page.error ? (
         <ListLoadError what="the items" error={{ message: page.error }} onRetry={page.retry} />
+      ) : items.length === 0 && switchingKind ? (
+        <PageSkeleton header="none" label="Loading media" layout="grid" cards={10} gridColsClass={GALLERY_DENSITY.gridClassName} />
       ) : items.length === 0 ? (
-        <div className="text-gray-500 text-sm bg-port-card border border-port-border rounded-lg p-6 text-center">
-          {isUnsorted
-            ? 'Nothing unsorted — every image and video is in at least one collection.'
-            : 'This collection is empty. In the Library, open the ··· menu of an image or video and choose Add to collection.'}
+        <div className="text-port-text-muted text-sm bg-port-card border border-port-border rounded-lg p-6 text-center">
+          {emptyMessage}
         </div>
       ) : (
         <MediaLibraryGrid
