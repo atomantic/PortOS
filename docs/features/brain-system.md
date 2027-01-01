@@ -173,7 +173,10 @@ A web page can contain instructions meant for the agent. The agent therefore get
 
 Only CLIs with a documented switch for this are offered, and the server refuses every other provider. At present that is the **Claude Code CLI**, version 2.1.248 or later. An older version stops with an error instead of running with its tools on. A Claude Code provider on a local model, a hosted gateway or Amazon Bedrock is not offered, because web search does not work there. If Bedrock is turned on in Claude Code's own settings instead of on the provider, the run starts but cannot search. `webOnlyOneShotArgs` in `server/lib/provider/providerOneShotArgs.js` records why each other CLI is left out.
 
-Two limits remain:
+Claude Code reads pages from this machine, so each run goes through its own small proxy. The proxy listens on this machine only, needs a password made for that run, and stops when the run ends. It looks up every address once, refuses loopback, private, link-local and tailnet results and this machine's own network, and connects to the address it checked. A public name that points to a private address is therefore blocked. If the proxy cannot start, the run does not start. Page reads of private addresses and of names such as `*.local` and `*.ts.net` are also denied in Claude Code itself.
 
-- **Private addresses.** Claude Code reads pages from this machine. PortOS denies page reads of loopback, private, link-local and tailnet addresses, and of names such as `*.local` and `*.ts.net`. These rules match the name in the address. A public name that points to a private address is not blocked.
+If you use an HTTP or HTTPS proxy of your own (`HTTPS_PROXY` on the provider, in Claude Code's settings or in the environment of PortOS), the run's proxy passes the traffic on to it after the check. This machine must still be able to look up the names of the pages. Some proxies accept only names. They look up the name again, so their own rules decide what it can reach.
+
+One limit remains:
+
 - **Managed settings.** Settings an organization installs for Claude Code on this machine still apply, including its hooks.

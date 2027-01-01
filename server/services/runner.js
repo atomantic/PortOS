@@ -21,6 +21,7 @@ import { hasModelFlag, isClaudeProvider, isOpencodeCommand } from '../lib/provid
 import { extractBakedModel } from '../lib/aiToolkit/internal/bakedModel.js';
 import { buildCliArgs, prepareCliPrompt } from '../lib/cliProviderArgs.js';
 import { claudeMessagesOneShotArgs, imageReadOneShotArgs, toolFreeOneShotArgs } from '../lib/provider/providerVendors.js';
+import { denyWebOnlyHosts } from '../lib/provider/providerOneShotRecipes.js';
 import { buildCliChildEnv } from '../lib/cliChildEnv.js';
 import { getClaudeSettingsEnv } from '../lib/claudeSettingsEnv.js';
 import { resolveCliSpawn, needsProcessGroup, processGroupKillable, trackDetachedGroup } from '../lib/credentialBootstrap.js';
@@ -516,6 +517,7 @@ async function executeAdmittedCliRun({
   const cleanupVisionFiles = vision?.cleanup || (() => Promise.resolve());
   let cleanupPromptFile = () => {};
   let releaseOllamaWork = null;
+  let egress = null;
   let openCodeCwd;
   const removeOpenCodeCwd = async () => {
     if (openCodeCwd) await rm(openCodeCwd, { recursive: true, force: true }).catch((error) => {
@@ -525,6 +527,7 @@ async function executeAdmittedCliRun({
   // Everything staged for a child that never starts. The terminal handlers own it after the spawn.
   prelaunch.release = async () => {
     releaseOllamaWork?.();
+    await egress?.close();
     cleanupPromptFile();
     await cleanupVisionFiles().catch(() => {});
     if (isolateMtplxOpenCode) {
@@ -599,11 +602,17 @@ async function executeAdmittedCliRun({
   // Use a fresh cwd outside the workspace as well as private home and XDG roots.
   if (restrictedOpenCodeCommand) openCodeCwd = await mkdtemp(join(tmpdir(), 'portos-opencode-run-'));
   runCwd = openCodeCwd || vision?.invocation.cwd || effectiveCwd;
+  // A web-only run reaches the network only through its own egress guard. A guard
+  // that cannot start throws here, so the run does not start either.
+  if (webOnly) {
+    const { startWebOnlyEgress } = await import('../lib/egress/webOnlyEgress.js');
+    egress = await startWebOnlyEgress([launchProvider.envVars, restrictedSettingsEnv, process.env]);
+  }
   const childEnv = buildCliChildEnv({
     before: restrictedSettingsEnv, provider: launchProvider, cwd: runCwd, guard: true,
     model: launchModel,
     ...(toolFreeOpenCode ? { toolFree: true } : {}),
-    ...(webOnly ? { webOnly: true } : {}),
+    ...(webOnly ? { webOnly: true, webOnlyProxyUrl: egress.url } : {}),
     ...(toolFree && maxTokens != null ? { splashClaudeMaxTokens: maxTokens } : {}),
     ...(isolateMtplxOpenCode ? {
       openCodeIsolationDir: resolve(runDir, 'opencode'),
@@ -613,7 +622,7 @@ async function executeAdmittedCliRun({
   // Resolve against the child PATH and apply any credential wrapper after
   // preparing prompt delivery. The restricted recipe uses the probed binary.
   const runCommand = restrictedOpenCodeCommand || vision?.invocation.command || provider.command;
-  const launch = resolveCliSpawn(provider, runCommand, args, childEnv);
+  const launch = resolveCliSpawn(provider, runCommand, egress ? denyWebOnlyHosts(args, egress.endpointHosts) : args, childEnv);
   spawnCommand = launch.command;
   // A web-only run is stopped as a group too, so nothing the CLI started outlives a cancel.
   processGroup = needsProcessGroup(launch.wrapped || webOnly);
@@ -638,9 +647,9 @@ async function executeAdmittedCliRun({
   });
   prelaunch.spawned = true;
   // A failed spawn leaves `pid` unset and may never emit `exit`.
-  if (releaseOllamaWork) {
-    if (childProcess.pid == null) releaseOllamaWork();
-    else childProcess.once('exit', releaseOllamaWork);
+  for (const release of [releaseOllamaWork, egress?.close].filter(Boolean)) {
+    if (childProcess.pid == null) release();
+    else childProcess.once('exit', release);
   }
 
   // Remember the detached group so the graceful-shutdown sweep can reach it:
