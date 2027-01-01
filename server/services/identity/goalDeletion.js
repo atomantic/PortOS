@@ -51,7 +51,7 @@ export async function applyAppGoalChanges(doc, { remembered, storePath, appGoals
   return { ...unchanged, deletedIds: missing.map((goal) => goal.id), localGoals: withoutGoals(localGoals, missing, now) };
 }
 
-/** Remove what deleted goals leave outside goals.json. Call after the goals write, outside its queue. */
+/** Remove what deleted goals leave outside goals.json. Call after the goals write, and don't wait for it inside that queue. */
 export async function forgetDeletedGoals(goalIds) {
   if (goalIds.length === 0) return;
   const { forgetGoalCopies } = await import('../goalCopies.js');

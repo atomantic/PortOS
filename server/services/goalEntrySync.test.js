@@ -48,6 +48,7 @@ const { PATHS } = await import('../lib/fileUtils.js');
 const { editGoals } = await import('./identity/store.js');
 const { restoreMortalLoomSnapshot } = await import('./mortalLoomStore.js');
 const { appendTurn, createConversation, getConversation } = await import('./askConversations.js');
+const { queueCheckinsWrite } = await import('./telegramCheckins.js');
 const { listMortalLoomSnapshots, mortalLoomRevision } = await import('./mortalLoomCommit.js');
 const { computeEffectiveExcludes, isRestorePreservedPath } = await import('./backup/excludes.js');
 
@@ -589,7 +590,23 @@ describe('entries deleted in the companion app (#28246)', () => {
       });
       const { seen } = await deletedInApp();
       await withApp(seen, 2, nothing);
-      expect((await getConversation(chat.id)).turns[0].sources[0]).toMatchObject({ erased: true, snippet: '' });
+      await vi.waitFor(async () => {
+        expect((await getConversation(chat.id)).turns[0].sources[0]).toMatchObject({ erased: true, snippet: '' });
+      });
+    });
+
+    // The Telegram check-in log saves its answer on the goal while it holds its own write queue.
+    it('lets a write finish for a caller that holds a queue the cleanup needs', async () => {
+      await putStore(row(GOAL), row(TOP));
+      const seen = await withApp(documentWith(held(GOAL), held(TOP)), 1, nothing);
+      await putStore(row(TOP));
+      const answer = (note) => queueCheckinsWrite(() => goals.addProgressEntry(TOP, { date: '2026-01-05', note }));
+      const next = await withApp(seen, 2, async () => {
+        await answer('First');
+        await answer('Second');
+      });
+      expect(next.goals.find(({ id }) => id === TOP).progressLog.map(({ note }) => note).sort()).toEqual(['First', 'Second']);
+      expect(tombstoned(next)).toEqual([GOAL]);
     });
 
     it('records no deleted goal on the first write after the update', async () => {

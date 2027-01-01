@@ -224,7 +224,6 @@ async function stampDateInstance(before, next) {
  * @returns {Promise<object>} the saved goals document.
  */
 export function mutateGoals(fn, { localOnly = false } = {}) {
-  let appDeletedIds = [];
   return goalsQueue('goals', async () => {
     const local = await readJSONFile(GOALS_FILE, structuredClone(DEFAULT_GOALS), { strict: true });
     const enabled = await isMortalLoomEnabled();
@@ -250,14 +249,16 @@ export function mutateGoals(fn, { localOnly = false } = {}) {
       const goalsChanged = JSON.stringify(before.goals) !== JSON.stringify(next.goals);
       if (synced && goalsChanged) pushed = await mlApplyGoalChanges(before.goals, next.goals);
       await saveJSON(GOALS_FILE, synced ? retainedLocalGoals(appChanges?.localGoals ?? local.goals, before, next) : next);
-      appDeletedIds = appChanges?.deletedIds ?? [];
+      // Not awaited: a caller can hold a queue that the cleanup waits for, as the Telegram check-in log does.
+      forgetDeletedGoals(appChanges?.deletedIds ?? [])
+        .catch((err) => console.error(`❌ Cleanup after goals deleted in MortalLoom failed: ${err.code || err.name}`));
     }
     // Only after the goals write: a crash in between leaves the older memory, which repeats the check.
     if (appGoals) {
       await rememberAppEntries(storePath, remembered, { read: appGoals, pushed: pushed || appGoals, saved: next.goals, keptIds: appChanges.keptIds });
     }
     return next;
-  }).finally(() => forgetDeletedGoals(appDeletedIds));
+  });
 }
 
 /** Edit the fresh document in place while returning a caller-specific result. */
