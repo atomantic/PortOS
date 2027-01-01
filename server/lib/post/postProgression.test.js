@@ -543,4 +543,69 @@ describe('cognitive ladders', () => {
   it('resolveCognitiveProgression is null for a non-laddered type', () => {
     expect(resolveCognitiveProgression('reaction-time', {}, 0)).toBeNull();
   });
+
+  it('enables recentRunRecovery across cognitive ladders and reports consistent criteria and reasons', () => {
+    expect(COGNITIVE_MASTERY_DEFAULTS.recentRunRecovery).toBe(true);
+
+    const buildStat = (accuracies, extra = {}) => ({
+      samples: accuracies.length,
+      accuracy: accuracies.reduce((sum, a) => sum + a, 0) / accuracies.length,
+      runs: accuracies.map((accuracy, order) => ({ order, samples: 1, accuracy })),
+      ...extra,
+    });
+
+    const accuracyOnlyTypes = COGNITIVE_LADDER_TYPES.filter(type => !Array.isArray(COGNITIVE_LADDERS[type].speedTargetsMs));
+    const speedGatedTypes = COGNITIVE_LADDER_TYPES.filter(type => Array.isArray(COGNITIVE_LADDERS[type].speedTargetsMs));
+
+    for (const type of accuracyOnlyTypes) {
+      const promoted = resolveCognitiveProgression(type, {
+        0: buildStat([0.2, 0.3, 1.0, 1.0, 1.0]),
+      }, 0);
+      expect(promoted.level).toBe(1);
+      expect(promoted.levels[0].mastered).toBe(true);
+      expect(promoted.levels[0].criteria.accuracy.met).toBe(true);
+      expect(promoted.decision.action).toBe('promote');
+
+      const broken = resolveCognitiveProgression(type, {
+        0: buildStat([1.0, 1.0, 0.2, 1.0]),
+      }, 0);
+      expect(broken.level).toBe(0);
+      expect(broken.levels[0].mastered).toBe(false);
+      expect(broken.levels[0].criteria.accuracy.met).toBe(false);
+      expect(broken.decision).toEqual({ action: 'hold', reasons: ['accuracy'] });
+    }
+
+    for (const type of speedGatedTypes) {
+      const targetMs = COGNITIVE_LADDERS[type].speedTargetsMs[0];
+
+      // Passing streak + passing speed promotes to level 1.
+      const promoted = resolveCognitiveProgression(type, {
+        0: buildStat([0.2, 0.3, 1.0, 1.0, 1.0], { timedSamples: 5, avgResponseMs: targetMs - 100 }),
+      }, 0);
+      expect(promoted.level).toBe(1);
+      expect(promoted.levels[0].mastered).toBe(true);
+      expect(promoted.levels[0].criteria.accuracy.met).toBe(true);
+      expect(promoted.levels[0].criteria.speed.met).toBe(true);
+      expect(promoted.decision.action).toBe('promote');
+
+      // Passing streak + failing speed holds on speed only, with criteria.accuracy.met === true.
+      const slow = resolveCognitiveProgression(type, {
+        0: buildStat([0.2, 0.3, 1.0, 1.0, 1.0], { timedSamples: 5, avgResponseMs: targetMs + 1000 }),
+      }, 0);
+      expect(slow.level).toBe(0);
+      expect(slow.levels[0].mastered).toBe(false);
+      expect(slow.levels[0].criteria.accuracy.met).toBe(true);
+      expect(slow.levels[0].criteria.speed.met).toBe(false);
+      expect(slow.decision).toEqual({ action: 'hold', reasons: ['speed'] });
+
+      // Broken streak + passing speed holds on accuracy.
+      const broken = resolveCognitiveProgression(type, {
+        0: buildStat([1.0, 1.0, 0.2, 1.0], { timedSamples: 4, avgResponseMs: targetMs - 100 }),
+      }, 0);
+      expect(broken.level).toBe(0);
+      expect(broken.levels[0].mastered).toBe(false);
+      expect(broken.levels[0].criteria.accuracy.met).toBe(false);
+      expect(broken.decision).toEqual({ action: 'hold', reasons: ['accuracy'] });
+    }
+  });
 });
