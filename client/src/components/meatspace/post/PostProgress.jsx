@@ -540,6 +540,10 @@ function LadderGroupCard({ title, ladders }) {
           const targetAccuracy = info.thresholds?.targetAccuracy ?? 0;
           const minSamples = info.thresholds?.minSamples ?? 0;
           const sampleUnitLabel = info.sampleUnit === 'questions' ? 'answered questions' : 'exact-rung runs';
+          const timedSamples = Number.isFinite(current.timedSamples)
+            ? current.timedSamples
+            : (current.avgResponseMs > 0 ? (current.samples || 0) : 0);
+          const needsTimedSamples = current.targetMs != null && minSamples > 0 && timedSamples < minSamples;
           const label = info.label || info.description || '';
           const recovery = describeRecovery(info);
           const action = info.decision?.action || (info.currentMastered ? 'mastered' : 'hold');
@@ -575,9 +579,25 @@ function LadderGroupCard({ title, ladders }) {
                 )}
                 {current.incompleteSamples > 0 && <span>{current.incompleteSamples} incomplete excluded</span>}
                 {current.targetMs != null && (
-                  <span>{current.avgResponseMs > 0 ? `${(current.avgResponseMs / 1000).toFixed(1)}s` : '—'} / ≤{(current.targetMs / 1000).toFixed(1)}s</span>
+                  current.avgResponseMs > 0 ? (
+                    <>
+                      <span>{(current.avgResponseMs / 1000).toFixed(1)}s / ≤{(current.targetMs / 1000).toFixed(1)}s</span>
+                      {needsTimedSamples && <span>{timedSamples}/{minSamples} timed Test</span>}
+                    </>
+                  ) : (
+                    <span>
+                      {needsTimedSamples
+                        ? `${timedSamples}/${minSamples} timed Test (≤${(current.targetMs / 1000).toFixed(1)}s target)`
+                        : `— / ≤${(current.targetMs / 1000).toFixed(1)}s`}
+                    </span>
+                  )
                 )}
               </div>
+              {needsTimedSamples && (
+                <p className="mt-1.5 text-xs text-port-text-muted">
+                  Timed Test mode is needed to unlock the speed check (untimed Train runs do not count).
+                </p>
+              )}
               {recovery && (
                 <p className={`mt-2 text-xs ${recovery.tone === 'accent' ? 'text-port-accent' : 'text-port-warning'}`}>
                   {recovery.explanation}

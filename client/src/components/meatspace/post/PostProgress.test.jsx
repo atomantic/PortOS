@@ -225,6 +225,63 @@ describe('PostProgress', () => {
     expect(screen.getByText('Recovery complete — next qualifying run re-probes L1. Earned floor: L1 stays protected.')).toBeInTheDocument();
   });
 
+  it('shows timed Test progress in LadderGroupCard when speed-gated rungs lack timedSamples and hides it when met or accuracy-only', async () => {
+    getPostProgress.mockResolvedValue({
+      ...PROGRESS,
+      mastery: {
+        ...PROGRESS.mastery,
+        multiplication: {
+          ...PROGRESS.mastery.multiplication,
+          level: 0,
+          floorLevel: 0,
+          label: '1×1-digit',
+          levels: [
+            { level: 0, label: '1×1-digit', samples: 12, timedSamples: 0, accuracy: 1, avgResponseMs: 0, targetMs: 4400, mastered: false },
+          ],
+        },
+        powers: {
+          ...PROGRESS.mastery.powers,
+          level: 0,
+          floorLevel: 0,
+          label: 'Powers of 2 — recall table',
+          levels: [
+            { level: 0, label: 'Powers of 2 — recall table', samples: 16, timedSamples: 4, accuracy: 0.95, avgResponseMs: 2800, targetMs: 4000, mastered: false },
+          ],
+        },
+        cognitive: {
+          stroop: {
+            type: 'stroop',
+            level: 0,
+            label: '50% conflict · 10 trials',
+            levels: [
+              { level: 0, samples: 3, timedSamples: 3, accuracy: 0.95, completion: 1, incompleteSamples: 0, avgResponseMs: 1800, targetMs: 1500 },
+            ],
+            thresholds: { minSamples: 3, targetAccuracy: 0.85, minCompletion: 0.75 },
+            decision: { action: 'hold', reasons: ['speed'] },
+          },
+          'n-back': {
+            type: 'n-back',
+            level: 0,
+            label: '1-back @ 2500ms',
+            levels: [
+              { level: 0, samples: 3, timedSamples: 0, accuracy: 0.8, completion: 1, incompleteSamples: 0, avgResponseMs: 0, targetMs: null },
+            ],
+            thresholds: { minSamples: 3, targetAccuracy: 0.85, minCompletion: 0.75 },
+            decision: { action: 'hold', reasons: ['accuracy'] },
+          },
+        },
+      },
+    });
+    renderProgress();
+    await waitFor(() => expect(screen.getByText('0/12 timed Test (≤4.4s target)')).toBeInTheDocument());
+    expect(screen.getByText('2.8s / ≤4.0s')).toBeInTheDocument();
+    expect(screen.getByText('4/12 timed Test')).toBeInTheDocument();
+    expect(screen.getByText('1.8s / ≤1.5s')).toBeInTheDocument();
+    expect(screen.queryByText('3/3 timed Test')).not.toBeInTheDocument();
+    expect(screen.queryByText('0/3 timed Test')).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Timed Test mode is needed to unlock the speed check/)).toHaveLength(2);
+  });
+
   it('offers a per-domain trend selector', async () => {
     renderProgress();
     await waitFor(() => expect(screen.getByText('Trend focus:')).toBeInTheDocument());

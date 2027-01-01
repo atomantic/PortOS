@@ -42,8 +42,21 @@ export function ProgressiveBadge({ info, speedGated = false, managedLabel = 'Man
     gateParts.push(`${Math.round((current.completion || 0) * 100)}% avg completion`);
     if (current.incompleteSamples > 0) gateParts.push(`${current.incompleteSamples} incomplete excluded`);
   }
+  const timedSamples = Number.isFinite(current.timedSamples)
+    ? current.timedSamples
+    : (current.avgResponseMs > 0 ? (current.samples || 0) : 0);
+  const needsTimedSamples = current.targetMs != null && minSamples > 0 && timedSamples < minSamples;
   if (current.targetMs != null) {
-    gateParts.push(`${current.avgResponseMs > 0 ? `${(current.avgResponseMs / 1000).toFixed(1)}s` : '—'}/${(current.targetMs / 1000).toFixed(1)}s speed`);
+    if (current.avgResponseMs > 0) {
+      gateParts.push(`${(current.avgResponseMs / 1000).toFixed(1)}s/${(current.targetMs / 1000).toFixed(1)}s speed`);
+      if (needsTimedSamples) {
+        gateParts.push(`${timedSamples}/${minSamples} timed Test`);
+      }
+    } else if (needsTimedSamples) {
+      gateParts.push(`${timedSamples}/${minSamples} timed Test (≤${(current.targetMs / 1000).toFixed(1)}s target)`);
+    } else {
+      gateParts.push(`—/${(current.targetMs / 1000).toFixed(1)}s speed`);
+    }
   }
   const hasSpeedGate = speedGated || current.targetMs != null;
   const recovery = describeRecovery(info);
@@ -84,7 +97,7 @@ export function ProgressiveBadge({ info, speedGated = false, managedLabel = 'Man
         </p>
       )}
       <p className="text-xs text-port-text-muted">
-        {gateParts.join(' · ')}. Advances after {hasSpeedGate ? `≥${pct}% accuracy and the speed target` : `sustained ≥${pct}% accuracy`} at this exact rung. {managedLabel} {managedVerb(managedLabel)} ignored while progressive is on.
+        {gateParts.join(' · ')}. Advances after {hasSpeedGate ? `≥${pct}% accuracy and the speed target` : `sustained ≥${pct}% accuracy`} at this exact rung.{needsTimedSamples ? ' Untimed Train runs do not count toward the speed gate — run timed Test mode to unlock it.' : ''} {managedLabel} {managedVerb(managedLabel)} ignored while progressive is on.
       </p>
     </div>
   );

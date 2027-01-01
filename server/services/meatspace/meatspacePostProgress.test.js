@@ -3786,7 +3786,8 @@ describe('untimed Train response time isolation via timedSamples', () => {
         avgResponseMs: 0,
         mastered: false,
       });
-      expect(trainOnlyProgress[type].decision.reasons).toContain('speed');
+      expect(trainOnlyProgress[type].decision.reasons).toContain('timed_samples');
+      expect(trainOnlyProgress[type].decision.reasons).not.toContain('speed');
 
       // Mixed slow untimed Train runs + 3 fast timed scored runs unlock mastery cleanly.
       const mixedHistory = {
