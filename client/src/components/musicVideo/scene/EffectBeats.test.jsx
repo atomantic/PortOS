@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { measureTrackBeats } from '../../../services/apiTracks.js';
+import { sceneShotGlitchFrames } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import SceneGlitches from './SceneGlitches.jsx';
 import SceneTransitions from './SceneTransitions.jsx';
 
@@ -38,6 +39,19 @@ it('snaps to an explicit quarter beat and refuses hits outside the shot', () => 
   change('Hits', '1');
   fireEvent.click(screen.getByText('Apply timing'));
   expect(save).toHaveBeenCalledWith({ glitches: [{ ...scene.glitches[0], atSec: 0.5 }] });
+});
+
+it('keeps a hit on the same frame in a fractional cut and a shot-only preview', () => {
+  const save = vi.fn();
+  const shot = { ...scene, sceneId: 'test', startSec: 11.99 };
+  render(<SceneGlitches scene={shot} onChange={save} fieldId={fieldId} />);
+  change('Tempo (BPM)', '120');
+  change('Beat at (timeline s)', '12');
+  fireEvent.click(screen.getByText('Apply timing'));
+  const [patch] = save.mock.calls[0];
+  const onset = startSec => sceneShotGlitchFrames([{ ...shot, ...patch, startSec }], 24)[0].frame;
+  expect(onset(shot.startSec)).toBe(300);
+  expect(onset(0)).toBe(12);
 });
 
 it('edits a horizontal slit without dropping its length or height', () => {

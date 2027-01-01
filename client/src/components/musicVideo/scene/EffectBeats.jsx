@@ -26,18 +26,27 @@ function points(grid, track, start, span, division, bpm, origin) {
 
 // The legacy renderer floors effect starts, while signal tuning rounds them.
 // Place each onset on the requested picture frame after millisecond storage.
-function alignedHits(glitch, grid, span, peak, count, decay) {
+function alignedHits(glitch, grid, start, span, peak, count, decay) {
   const style = MUSIC_VIDEO_TRANSITION_STYLES[glitch?.style];
   if (!style) return [];
   const length = glitch.lengthSec ? Math.max(1, Math.round(glitch.lengthSec * FPS)) : style.frames.length;
-  const lead = peak ? Math.min(length - 1, Math.round(style.lead * length / style.frames.length)) : 0;
-  const frames = [...new Set(grid.map(t => Math.round(t * FPS)))]
-    .filter(f => f >= lead && f < Math.round(span * FPS));
+  const lead = peak ? Math.floor((style.lead + 0.5) * length / style.frames.length) : 0;
+  const first = Math.round(start * FPS);
+  const after = Math.round((start + span) * FPS);
+  const frames = [...new Set(grid.map(t => Math.round((start + t) * FPS) - first))]
+    .filter(f => f >= lead && f + first < after);
   if (!frames.length) return [];
   const desired = glitch.atSec * FPS + lead;
   const nearest = frames.reduce((a, b) => Math.abs(a - desired) <= Math.abs(b - desired) ? a : b);
   return frames.slice(frames.indexOf(nearest), frames.indexOf(nearest) + count).map((frame, i) => {
-    const hit = { ...glitch, atSec: Math.ceil(1000 * (frame - lead) / FPS) / 1000 };
+    // A preview starts at zero. The film starts on a rounded cut. Pick an
+    // offset inside both frame intervals, including after millisecond storage.
+    const local = (frame - lead) / FPS;
+    const onCut = local + (first / FPS - start);
+    const atSec = glitch.style === 'signal-tune'
+      ? round3(Math.max(0, (local + onCut) / 2))
+      : Math.ceil(Math.max(local, onCut) * 1000 - 1e-6) / 1000;
+    const hit = { ...glitch, atSec };
     if (count > 1) {
       delete hit.count;
       delete hit.everySec;
@@ -65,7 +74,7 @@ export default function EffectBeats({ track, scene, span, selected, disabled, on
   const start = scene.startSec ?? 0;
   const grid = source?.grid;
   const ticks = points(grid, track, start, span, division, Number(bpm), origin);
-  const hits = alignedHits(glitch, ticks, span, peak, total, decay);
+  const hits = alignedHits(glitch, ticks, start, span, peak, total, decay);
   const measure = async () => {
     setSource({ loading: true });
     const result = await measureTrackBeats(track.filename, { silent: true }).catch(() => null);
