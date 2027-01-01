@@ -317,12 +317,23 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
       return;
     }
     beforeNavigate?.();
-    const recommendation = (result?.recommendations || []).find(rec => !isOptionalBenchmarkRec(rec));
+    const recommendations = result?.recommendations || [];
+    const benchmarkDue = Boolean(
+      recommendations.some(rec => isOptionalBenchmarkRec(rec) && !rec.practicedToday)
+      || (result?.benchmark?.due && !result?.benchmark?.ranToday),
+    );
+    const recommendation = recommendations.find(rec => !isOptionalBenchmarkRec(rec));
     // The server sinks anything already practiced today to the bottom, so a top
     // rec still flagged means nothing NEW is left in the rotation — end at the
     // launcher rather than handing back the drill just finished (issue #3563).
     if (!recommendation || recommendation.practicedToday) {
-      if (recommendation) toast.success("That's everything in today's routine — nice work");
+      if (recommendation) {
+        toast.success(
+          benchmarkDue
+            ? "That's everything in today's routine — an optional Foundation Benchmark is due on the launcher"
+            : "That's everything in today's routine — nice work",
+        );
+      }
       navigate('/post/launcher');
       return;
     }
