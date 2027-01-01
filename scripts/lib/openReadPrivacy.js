@@ -76,9 +76,10 @@ const appText = (field) => `${SEED}app.${field}`;
 
 /** Private app fields. With a `lifecycle` the app list starts no PM2 read for the app, and without a status port no probe. */
 const SHAPED_APP = {
-  ...Object.fromEntries(['repoPath', 'pm2Home', 'appIconPath', 'envFile', 'buildCommand', 'updateCommand', 'editorCommand', 'forgeAccount', 'deploymentModel']
+  ...Object.fromEntries(['repoPath', 'pm2Home', 'appIconPath', 'envFile', 'buildCommand', 'updateCommand', 'editorCommand', 'forgeAccount', 'deploymentModel', 'privateLaunchHost']
     .map((field) => [field, appText(field)])),
   ...Object.fromEntries(['companionRepoPaths', 'startCommands', 'prReviewerAuthors', 'trustedIssueAuthors'].map((field) => [field, [appText(field)]])),
+  privateLaunchPolicy: { token: appText('privateLaunchPolicy') },
   lifecycle: { start: appText('lifecycle.start'), stop: appText('lifecycle.stop'), restart: appText('lifecycle.restart') },
   nativeLaunch: { label: 'Example', command: appText('nativeLaunch'), processName: 'example' },
   jira: { enabled: true, instanceId: appText('jira.instanceId'), projectKey: appText('jira.projectKey'), assignee: appText('jira.assignee') },
@@ -200,7 +201,10 @@ export async function checkOpenReads(port, root) {
     'GET /api/meatspace/birth-date': [named[BIRTH_DATE]],
     'GET /api/character': [`${SEED}character`, named[age]],
     'GET /api/cos/templates/popular': ['template.name', 'template', 'template.context'].map((name) => `${SEED}${name}`),
-    'GET /api/apps': privateValues(JSON.stringify(privateApp())),
+    // The stored launch host is deliberately untrusted: the app list replaces it
+    // with a verified runtime-derived host or null. An independent presentation
+    // test verifies an actual positive receipt, without exposing a smoke listener.
+    'GET /api/apps': privateValues(JSON.stringify(privateApp())).filter(value => value !== appText('privateLaunchHost')),
     'GET /api/artists': ['contactEmail', 'location', 'submissionNotes'].map((name) => `${SEED}artist.${name}`),
     [`GET ${film}`]: [named[basename(root)]],
     [`GET ${seededPath('/api/catalog/ingredients/:id/photoreal')}`]: [named[basename(root)]],
@@ -210,6 +214,7 @@ export async function checkOpenReads(port, root) {
   };
   for (const [route, expected] of Object.entries(readable)) {
     const found = privateValues(await operator(route));
+    if (route === 'GET /api/apps' && found.includes(appText('privateLaunchHost'))) throw new Error('Open read check: GET /api/apps trusts an unverified stored private launch host.');
     const missing = expected.filter((value) => !found.includes(value));
     if (missing.length) throw new Error(`Open read check: ${route} no longer shows ${missing.join(', ')} to this machine. Update the seeds in scripts/lib/openReadPrivacy.js.`);
   }

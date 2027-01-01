@@ -72,6 +72,7 @@ export function dataCacheEntry(name, type) {
 }
 
 export const CATEGORIES = {
+  'private-launch-locks': { label: 'Private Launch Admission Locks', description: 'Machine-local admission and revocation coordination for managed app listeners. Never delete while PortOS or its managed processes are running.', archivable: false, deletable: false },
   // Retired features (lib/retiredFeatures.js): an upgrade leaves their data in place. Removal happens under
   // Data Manager → Retired feature data, which also drops the feature's tables, so these rows offer no Purge.
   'agents': { label: 'Agents (retired)', description: 'Data from the removed Social Agents (Moltbook, Moltworld) feature, including platform account credentials. Delete it under Retired feature data.', archivable: false, deletable: false, retiredFeature: 'social-agents' },

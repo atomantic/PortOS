@@ -20,6 +20,7 @@ import { Router } from '../../lib/http/index.js';
 import { join } from 'node:path';
 import { readJSONFile } from '../../lib/fileUtils.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { PRIVATE_LAUNCH_IDENTITY_FIELDS, privateLaunchIdentityDiffers } from '../../lib/privateLaunchState.js';
 import { openApp } from '../../lib/apps/readAccess.js';
 import * as appsService from '../../services/apps.js';
 import { notifyAppsChanged, PORTOS_APP_ID } from '../../services/apps.js';
@@ -143,10 +144,13 @@ router.get('/', asyncHandler(async (req, res) => {
   if (view === 'metadata') {
     const metaApps = await enrichAppsMetadata(rawApps);
     if (!requestHasHostControl(req)) {
-      res.json(metaApps.map(openApp));
+      res.json(metaApps.map(app => openApp({ ...app, ...(app.privateLaunchPolicy ? { privateLaunchEnabled: true } : {}) })));
       return;
     }
-    const apps = await mapWithConcurrency(metaApps, GIT_REPO_PROBE_CONCURRENCY, withGitRepoFlag);
+    const apps = await mapWithConcurrency(metaApps, GIT_REPO_PROBE_CONCURRENCY, async app => ({
+      ...await withGitRepoFlag(app),
+      ...(app.privateLaunchPolicy ? await (await import('../../services/appOnboarding.js')).privateLaunchPresentation(app) : {}),
+    }));
     res.json(includeQuality === 'true' ? await enrichAppsWithQuality(apps) : apps);
     return;
   }
@@ -157,20 +161,23 @@ router.get('/', asyncHandler(async (req, res) => {
   });
   if (view === 'probe') {
     // The probe projection drops isGitRepo, so skip the per-checkout Git calls.
-    res.json(pm2Apps.map(({ id, name, icon, overallStatus, uiPort, apiPort, type, pm2ProcessNames }) => ({
+    res.json(pm2Apps.map(({ id, name, icon, overallStatus, uiPort, apiPort, type, pm2ProcessNames, privateLaunchPolicy }) => ({
       // A null uiPort keeps peers from linking to a port only this machine can reach.
       id, name, icon, overallStatus, apiPort, type,
-      uiPort: pm2ProcessNames?.includes(EIDOVERSE_PROCESS_NAME) ? null : uiPort,
+      uiPort: privateLaunchPolicy || pm2ProcessNames?.includes(EIDOVERSE_PROCESS_NAME) ? null : uiPort,
     })));
     return;
   }
 
   if (!requestHasHostControl(req)) {
-    res.json(pm2Apps.map(openApp));
+    res.json(pm2Apps.map(app => openApp({ ...app, ...(app.privateLaunchPolicy ? { privateLaunchEnabled: true } : {}) })));
     return;
   }
 
-  const apps = await mapWithConcurrency(pm2Apps, GIT_REPO_PROBE_CONCURRENCY, withGitRepoFlag);
+  const apps = await mapWithConcurrency(pm2Apps, GIT_REPO_PROBE_CONCURRENCY, async app => ({
+    ...await withGitRepoFlag(app),
+    ...(app.privateLaunchPolicy ? await (await import('../../services/appOnboarding.js')).privateLaunchPresentation(app) : {}),
+  }));
   res.json(includeQuality === 'true' ? await enrichAppsWithQuality(apps) : apps);
 }));
 
@@ -246,7 +253,8 @@ router.get('/:id', loadApp, asyncHandler(async (req, res) => {
     if (!['ENOTDIR', 'ENOENT'].includes(error.code)) console.warn(`⚠️ Dependency state unavailable: ${error.code || 'read failed'}`);
     return null;
   });
-  res.json({ ...enrichedApp, dependencyState, uiPort, devUiPort, apiPort, overallStatus, degraded, pm2Status: statuses, appVersion, hasSubmodules, hasDeployScript: deployScript, xcodeScripts });
+  const privateLaunch = app.privateLaunchPolicy ? await (await import('../../services/appOnboarding.js')).privateLaunchPresentation(app) : {};
+  res.json({ ...enrichedApp, ...privateLaunch, dependencyState, uiPort, devUiPort, apiPort, overallStatus, degraded, pm2Status: statuses, appVersion, hasSubmodules, hasDeployScript: deployScript, xcodeScripts });
 }));
 
 // POST /api/apps - Create new app
@@ -275,7 +283,10 @@ router.put('/:id', asyncHandler(async (req, res, next) => {
   // ecosystem.config.cjs, so there's nothing to rewrite for it.
   const PORT_KEYS = ['apiPort', 'uiPort', 'devUiPort'];
   const hasPortUpdate = PORT_KEYS.some(key => key in data);
-  const existing = hasPortUpdate || data.lifecycle ? await appsService.getAppById(req.params.id) : null;
+  const existing = hasPortUpdate || PRIVATE_LAUNCH_IDENTITY_FIELDS.some(key => key in data) ? await appsService.getAppById(req.params.id) : null;
+  if (existing?.privateLaunchPolicy && privateLaunchIdentityDiffers(existing, data)) {
+    throw new ServerError('Stop and disable private launch before changing the managed app identity or ports.', { status: 409, code: 'PRIVATE_LAUNCH_ACTIVE' });
+  }
 
   if (data.lifecycle && existing && (!canUseAppLifecycle(existing) || !canUseAppLifecycle({ ...existing, ...data }))) {
     throw new ServerError('This built-in runtime requires its original update and recovery controls', { status: 422, code: 'APP_LIFECYCLE_UNSUPPORTED' });
@@ -353,6 +364,7 @@ router.delete('/:id', asyncHandler(async (req, res) => {
   const { acknowledgeWorktrees } = validateRequest(appRemovalQuerySchema, req.query);
   const app = await appsService.getAppById(id);
   if (!app) throw new ServerError('App not found', { status: 404, code: 'NOT_FOUND' });
+  if (app.privateLaunchPolicy) throw new ServerError('Stop and disable private launch before removing this app registration.', { status: 409, code: 'PRIVATE_LAUNCH_ACTIVE' });
   if (!acknowledgeWorktrees) {
     const preview = await getAppRemovalPreview(app);
     if (preview.remainingCount || preview.inventoryUnavailable) {

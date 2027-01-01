@@ -165,3 +165,23 @@ describe('saveProcessList exclusions', () => {
     expect(await getSavedProcessNames(home)).toBeNull();
   });
 });
+
+it('retires only the selected private runner from both PM2 restart dumps', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'private-boot-fixture-'));
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const { removeSavedPrivateLaunch } = await import('./pm2.js');
+    const { PRIVATE_LAUNCH_RUNNER_PATH } = await import('../lib/privateLaunchState.js');
+    const ordinary = { name: 'fixture', pm_exec_path: '/fixture/server.js', env: { HOST: '127.0.0.1' } };
+    const privateRuntime = { name: 'fixture', pm_exec_path: PRIVATE_LAUNCH_RUNNER_PATH, args: ['fixture-app', 'a'.repeat(64)] };
+    const unrelated = { name: 'other', pm_exec_path: PRIVATE_LAUNCH_RUNNER_PATH, args: ['other-app', 'b'.repeat(64)] };
+    for (const file of ['dump.pm2', 'dump.pm2.bak']) await writeFile(join(home, file), JSON.stringify([ordinary, privateRuntime, unrelated]));
+    await removeSavedPrivateLaunch('fixture-app', 'fixture', home);
+    for (const file of ['dump.pm2', 'dump.pm2.bak']) {
+      expect(JSON.parse(await readFile(join(home, file), 'utf8'))).toEqual([ordinary, unrelated]);
+    }
+    await writeFile(join(home, 'dump.pm2.bak'), 'invalid');
+    await expect(removeSavedPrivateLaunch('fixture-app', 'fixture', home)).rejects.toThrow('unreadable');
+    expect(await readFile(join(home, 'dump.pm2.bak'), 'utf8')).toBe('invalid');
+  } finally { await rm(home, { recursive: true, force: true }); }
+});

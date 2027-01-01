@@ -1,10 +1,10 @@
 import { spawn } from '../lib/childProcess.js';
 import { existsSync } from 'node:fs';
-import { writeFile, unlink } from 'node:fs/promises';
+import { writeFile, unlink, readFile, mkdtemp, rm } from 'node:fs/promises';
 import { join, dirname, resolve as resolvePath } from 'node:path';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { atomicWrite, safeJSONParse, tryReadFile } from '../lib/fileUtils.js';
 import { parseCommandArgs } from '../lib/commandSecurity.js';
 import { beginLoadSample, formatLoadAttribution, roundMs } from '../lib/eventLoopLagProbe.js';
@@ -13,6 +13,7 @@ import { serverSecretEnvKeys, withoutServerSecretsEnv } from '../lib/processEnv.
 // The leaf, not readinessNotify.js: its observer's lazy imports would join
 // pm2.js's ~280 suites to the CoS cluster's CI selection (#12285).
 import { noteReadinessChanged } from './readinessSignal.js';
+import { PRIVATE_LAUNCH_RUNNER_PATH } from '../lib/privateLaunchState.js';
 import { PM2_PRIVACY_KEYS } from '../lib/pm2Privacy.js';
 
 const IS_WIN = process.platform === 'win32';
@@ -506,12 +507,15 @@ export async function getAppStatus(name, pm2Home = null) {
  * @returns {Promise<object|null>} Process status, `{ status: 'not_found' }`, or
  *   `null` on read failure.
  */
-export async function getAppStatusStrict(name, pm2Home = null, { includeScript = false } = {}) {
+export async function getAppStatusStrict(name, pm2Home = null, { includeScript = false, includeIdentity = false } = {}) {
   const processes = await fetchJlist(pm2Home);
   if (!processes) return null;
-  const proc = processes.find(p => p.name === name);
+  const matches = processes.filter(p => p.name === name);
+  if (includeIdentity && matches.length > 1) return null;
+  const proc = matches[0];
   if (!proc) return { name, status: 'not_found', pm2_env: null };
   const status = shapeProcStatus(proc);
+  if (includeIdentity) return { ...status, cwd: proc.pm2_env?.pm_cwd ?? null, script: proc.pm2_env?.pm_exec_path ?? null };
   return includeScript ? { ...status, script: proc.pm2_env?.pm_exec_path ?? null } : status;
 }
 
@@ -893,10 +897,19 @@ async function spawnPm2StartCommand(name, cwd, script, args, { autorestart, maxR
  * @param {string[]} processNames Processes to start (--only flag)
  * @param {string} pm2Home Optional custom PM2_HOME
  */
-async function spawnPm2StartEcosystem(cwd, ecosystemFile, processNames, pm2Home) {
+async function spawnPm2StartEcosystem(cwd, ecosystemFile, processNames, pm2Home, options) {
   const args = ['start', ecosystemFile];
   if (processNames.length > 0) args.push('--only', processNames.join(','));
-  const { stdout } = await execPm2(args, { cwd, env: buildEnv(pm2Home) });
+  const env = buildEnv(pm2Home);
+  if (options?.privateHost) {
+    env.PORTOS_PRIVATE_APP_ID = options.privateAppId;
+    env.PORTOS_PRIVATE_TOKEN = options.privateLaunchToken;
+    env.PORTOS_PRIVATE_RUNNER = PRIVATE_LAUNCH_RUNNER_PATH;
+    env.PORTOS_PRIVATE_DATA_ROOT = PATHS.installRoot;
+    env.PORTOS_PRIVATE_CWD = cwd;
+    env.PORTOS_PRIVATE_ECOSYSTEM = options.originalEcosystem;
+  }
+  const { stdout } = await execPm2(args, { cwd, env });
   clearJlistCache(pm2Home);
   return { success: true, output: stdout };
 }
@@ -964,6 +977,29 @@ async function dropFromSavedList(names, pm2Home = null) {
   return dropped;
 }
 
+
+/** Remove only the selected PortOS private runner from both PM2 boot dumps.
+ * Unrelated or ordinary loopback registrations with the same display name
+ * are preserved. A failed/ambiguous read leaves the policy durably revoked. */
+export async function removeSavedPrivateLaunch(appId, name, pm2Home = null) {
+  const home = pm2Home || process.env.PM2_HOME || join(homedir(), '.pm2');
+  for (const filename of ['dump.pm2', 'dump.pm2.bak']) {
+    const path = join(home, filename);
+    let text;
+    try { text = await readFile(path, 'utf8'); }
+    catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+    const data = safeJSONParse(text, null, { allowArray: true, logError: false });
+    if (!Array.isArray(data)) throw new Error('PM2 boot list is unreadable; private launch remains revoked');
+    const kept = data.filter(row => {
+      if (row?.name !== name || (row.pm_exec_path || row.script) !== PRIVATE_LAUNCH_RUNNER_PATH) return true;
+      const args = Array.isArray(row.args) ? row.args : typeof row.args === 'string' ? row.args.trim().split(/\s+/) : [];
+      if (args[0] !== appId) throw new Error('PM2 saved private launch identity is ambiguous; policy retained');
+      return false;
+    });
+    if (kept.length !== data.length) await atomicWrite(path, kept);
+  }
+}
+
 /**
  * The app names in PM2's saved dump — i.e. what `pm2 resurrect` (and therefore
  * a boot-time `pm2 startup` unit) would bring back.
@@ -992,7 +1028,14 @@ export async function getSavedProcessNames(pm2Home = null) {
  * @param {string[]} processNames Optional: specific processes to start (--only flag)
  * @param {string} pm2Home Optional custom PM2_HOME path
  */
-export async function startFromEcosystem(cwd, processNames = [], pm2Home = null) {
+export async function startFromEcosystem(cwd, processNames = [], pm2Home = null, options) {
+  if (options?.privateHost) {
+    const { isIP } = await import('node:net');
+    const { isTailnetPeer } = await import('../lib/tailnetPeer.js');
+    if (processNames.length !== 1 || isIP(options.privateHost) !== 4 || !isTailnetPeer({ address: options.privateHost }) || typeof options.privateAppId !== 'string' || !/^[a-f0-9]{64}$/.test(options.privateLaunchToken || '')) {
+      throw new Error('Private launch requires one process and an exact Tailscale IPv4 address');
+    }
+  }
   const ecosystemFile = findEcosystemFile(cwd);
 
   if (!ecosystemFile) {
@@ -1001,8 +1044,8 @@ export async function startFromEcosystem(cwd, processNames = [], pm2Home = null)
 
   // On Windows, PM2 fork mode can't execute .cmd batch files (npm, npx, etc.)
   // Load the config, patch non-JS scripts with interpreter:'none', write temp config
-  if (IS_WIN) {
-    return startFromEcosystemWindows(cwd, ecosystemFile, processNames, pm2Home);
+  if (IS_WIN || options?.privateHost) {
+    return startFromWrappedEcosystem(cwd, ecosystemFile, processNames, pm2Home, options);
   }
 
   return spawnPm2StartEcosystem(cwd, ecosystemFile, processNames, pm2Home);
@@ -1050,19 +1093,23 @@ async function declaredEcosystemNames(cwd) {
  *   `recreated` names the processes that were deleted and started fresh: their
  *   PM2 restart counters begin again at zero, possibly under the same pm_id.
  */
-export async function relaunchFromEcosystem(cwd, processNames = [], pm2Home = null) {
-  return relaunchDeclared(cwd, processNames, pm2Home, await declaredEcosystemNames(cwd));
+export async function relaunchFromEcosystem(cwd, processNames = [], pm2Home = null, options) {
+  return relaunchDeclared(cwd, processNames, pm2Home, await declaredEcosystemNames(cwd), options);
 }
 
-async function relaunchDeclared(cwd, processNames, pm2Home, declared) {
-  const registered = new Set((await listProcessesStrict(pm2Home) ?? []).map(proc => proc.name));
+async function relaunchDeclared(cwd, processNames, pm2Home, declared, options) {
+  if (options?.privateHost && (processNames.length !== 1 || !declared.has(processNames[0]))) throw new Error('Private launch requires its verified ecosystem process');
+  const inventory = await listProcessesStrict(pm2Home);
+  if (options?.privateHost && inventory === null) throw new Error('Private launch requires readable PM2 inventory');
+  const registered = new Set((inventory ?? []).map(proc => proc.name));
   const recreated = processNames.filter(name => declared.has(name) && registered.has(name));
   // Start even after a failed delete, so names already deleted are not left unregistered.
   let deleteError = null;
   for (const name of recreated) {
     await deleteApp(name, pm2Home).catch(error => { deleteError ??= error; });
   }
-  const started = await startFromEcosystem(cwd, processNames, pm2Home);
+  if (options?.privateHost && deleteError) throw deleteError;
+  const started = await startFromEcosystem(cwd, processNames, pm2Home, options);
   if (deleteError) throw deleteError;
   return { ...started, recreated };
 }
@@ -1075,10 +1122,13 @@ async function relaunchDeclared(cwd, processNames, pm2Home, declared) {
  * @param {string} cwd The app's repo path
  * @param {string|null} [pm2Home]
  */
-export async function restartFromEcosystem(name, cwd, pm2Home = null) {
+export async function restartFromEcosystem(name, cwd, pm2Home = null, options) {
   const declared = await declaredEcosystemNames(cwd);
-  if (!declared.has(name)) return restartApp(name, pm2Home);
-  return relaunchDeclared(cwd, [name], pm2Home, declared);
+  if (!declared.has(name)) {
+    if (options?.privateHost) throw new Error('Private launch requires its verified ecosystem process');
+    return restartApp(name, pm2Home);
+  }
+  return relaunchDeclared(cwd, [name], pm2Home, declared, options);
 }
 
 /**
@@ -1087,24 +1137,51 @@ export async function restartFromEcosystem(name, cwd, pm2Home = null) {
  * CLI's inheritance filter runs. Requiring the original file preserves its
  * relative imports and __dirname while this wrapper patches Windows launchers.
  */
-async function startFromEcosystemWindows(cwd, ecosystemFile, processNames, pm2Home) {
+async function startFromWrappedEcosystem(cwd, ecosystemFile, processNames, pm2Home, options) {
   const tempFile = `_portos_pm2_${randomUUID()}.config.cjs`;
-  const tempPath = join(cwd, tempFile);
-  const content = `const config = require(${JSON.stringify(`./${ecosystemFile}`)});
+  // Private launches pin the Git worktree. Put this transient wrapper outside
+  // it: the runner starts before PM2's CLI returns and rechecks checkout dirt.
+  const tempDir = options?.privateHost ? await mkdtemp(join(tmpdir(), 'portos-private-pm2-')) : null;
+  const tempPath = join(tempDir || cwd, tempFile);
+  const content = `const config = ${tempDir ? 'require(process.env.PORTOS_PRIVATE_ECOSYSTEM)' : `require(${JSON.stringify(`./${ecosystemFile}`)})`};
 const selected = ${JSON.stringify(processNames)};
+const privateLaunch = ${Boolean(options?.privateHost)} ? {
+  runner: process.env.PORTOS_PRIVATE_RUNNER,
+  appId: process.env.PORTOS_PRIVATE_APP_ID,
+  token: process.env.PORTOS_PRIVATE_TOKEN,
+  dataRoot: process.env.PORTOS_PRIVATE_DATA_ROOT,
+} : null;
 for (const app of config.apps || []) {
   if (selected.length && !selected.includes(app.name)) continue;
-  if (app.script && !/\\.(?:js|mjs|cjs|ts)$/i.test(app.script) && app.interpreter !== 'none') app.interpreter = 'none';
-  if (!app.windowsHide) app.windowsHide = true;
-  if (app.autorestart !== false && !app.max_restarts) app.max_restarts = 10;
+  if (privateLaunch) {
+    app.cwd = require('node:path').resolve(process.env.PORTOS_PRIVATE_CWD, app.cwd || '.');
+    app.script = privateLaunch.runner;
+    app.args = [privateLaunch.appId, privateLaunch.token];
+    app.interpreter = 'node';
+    app.instances = 1;
+    app.exec_mode = 'fork';
+    app.env = { ...app.env, HOST: '127.0.0.1', PORTOS_DATA_ROOT: privateLaunch.dataRoot };
+    app.watch = false;
+    app.autorestart = false;
+    app.kill_timeout = 20000;
+    app.wait_ready = true;
+    app.listen_timeout = 45000;
+  }
+  if (${IS_WIN}) {
+    if (app.script && !/\\.(?:js|mjs|cjs|ts)$/i.test(app.script) && app.interpreter !== 'none') app.interpreter = 'none';
+    if (!app.windowsHide) app.windowsHide = true;
+    if (app.autorestart !== false && !app.max_restarts) app.max_restarts = 10;
+  }
 }
 module.exports = config;
 `;
-  await writeFile(tempPath, content, { flag: 'wx', mode: 0o600 });
   try {
-    return await spawnPm2StartEcosystem(cwd, tempFile, processNames, pm2Home);
+    await writeFile(tempPath, content, { flag: 'wx', mode: 0o600 });
+    return await spawnPm2StartEcosystem(cwd, tempDir ? tempPath : tempFile, processNames, pm2Home,
+      tempDir ? { ...options, originalEcosystem: join(cwd, ecosystemFile) } : options);
   } finally {
     // The CLI has closed, so it has finished evaluating this invocation's file.
     await unlink(tempPath).catch(() => {});
+    if (tempDir) await rm(tempDir, { recursive: true, force: true }).catch(() => {});
   }
 }

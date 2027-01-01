@@ -164,6 +164,7 @@ export const registerAppHandlers = (socket, io) => {
         console.log(`🔧 Socket standardize started for ${app.name}`);
         const flow = await pm2Standardizer.runStandardizeFlow(app.repoPath, null, {
           overwriteEcosystem: data.overwriteEcosystem ?? false,
+          ...(data.onlyIfMissing ? { onlyIfMissing: true } : {}),
           onStep: ({ step, status, data: detail }) => {
             const frame = { appId: app.id, step, status, message: detail?.message, timestamp: Date.now() };
             recordOperationStep(operation, frame);

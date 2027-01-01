@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, isAbsolute } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { EventEmitter } from 'node:events';
@@ -63,4 +63,39 @@ describe('ecosystem launch credential boundary', () => {
     expect(process.env.PRIVACY_VAULT_KEY).toBe('vault');
     expect(process.env.PGPASSWORD).toBe('server-database');
   });
+});
+
+it('uses a revalidating private runner with a loopback saved environment and no runtime path in the checkout wrapper', async () => {
+  root = await mkdtemp(join(tmpdir(), 'portos-private-env-'));
+  const original = "module.exports = { apps: [{ name: 'example-app', script: 'serve.js', watch: true, autorestart: true, env: { PORT: 5701 } }] };";
+  await writeFile(join(root, 'ecosystem.config.cjs'), original);
+  const { readFile } = await import('node:fs/promises');
+  vi.resetModules();
+  const service = await import('./pm2.js');
+  let evaluated;
+  mockSpawn.mockImplementation((_bin, argv, options) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    const file = isAbsolute(argv[2]) ? argv[2] : join(root, argv[2]);
+    expect(file.startsWith(root + '/')).toBe(false);
+    void readFile(file, 'utf8').then(async source => {
+      expect(source).not.toContain('100.64.0.50');
+      expect(source).not.toContain(root);
+      const { stdout } = await execFileAsync(process.execPath, ['-e', 'process.stdout.write(JSON.stringify(require(process.argv[1])))', file], {
+        cwd: options.cwd, env: options.env,
+      });
+      evaluated = JSON.parse(stdout);
+      child.emit('close', 0);
+    }).catch(error => child.emit('error', error));
+    return child;
+  });
+  await expect(service.startFromEcosystem(root, ['example-app'], join(root, 'pm2'), { privateHost: '0.0.0.0' })).rejects.toThrow('exact Tailscale IPv4');
+  expect(mockSpawn).not.toHaveBeenCalled();
+  await service.startFromEcosystem(root, ['example-app'], join(root, 'pm2'), { privateHost: '100.64.0.50', privateAppId: 'fixture-app', privateLaunchToken: 'a'.repeat(64) });
+  expect(evaluated.apps[0]).toMatchObject({ watch: false, autorestart: false, wait_ready: true, args: ['fixture-app', 'a'.repeat(64)], env: { PORT: 5701, HOST: '127.0.0.1' } });
+  expect(evaluated.apps[0].script).toMatch(/privateAppLaunch\.js$/);
+  expect(JSON.stringify(evaluated)).not.toContain('100.64.0.50');
+  expect(await readFile(join(root, 'ecosystem.config.cjs'), 'utf8')).toBe(original);
+  expect((await readdir(root)).filter(name => name.startsWith('_portos_pm2_'))).toEqual([]);
 });

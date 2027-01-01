@@ -7,7 +7,7 @@ import * as pm2Service from '../services/pm2.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { assertAllowedWorkspaceDir } from '../lib/workspaceRoots.js';
-import { getAppById } from '../services/apps.js';
+import { getAllApps, getAppById } from '../services/apps.js';
 import { commandExecuteBodySchema, processListQuerySchema, processActionSchema } from '../lib/processValidation.js';
 
 const router = Router();
@@ -85,6 +85,12 @@ router.post('/processes/:name/action', requireHostControl, asyncHandler(async (r
   const before = await pm2Service.listProcessesStrict(home);
   if (!before) throw new ServerError('PM2 status unavailable', { status: 503, code: 'PM2_UNAVAILABLE' });
   if (!before.some(proc => proc.name === name)) throw new ServerError('Process not found', { status: 404, code: 'NOT_FOUND' });
+  // The saved PM2 environment for an onboarded process contains its last
+  // private bind. Only app-level Restart revalidates the current plan.
+  if (action === 'restart' && (await getAllApps()).some(candidate =>
+    candidate.privateLaunchPolicy?.processName === name && (candidate.pm2Home || null) === home)) {
+    throw new ServerError('Use the managed app Restart control to revalidate private launch.', { status: 409, code: 'PRIVATE_LAUNCH_RESTART_REQUIRED' });
+  }
   // Restart also starts an existing stopped process without inventing a script.
   if (action === 'stop') await pm2Service.stopApp(name, home);
   else await pm2Service.restartApp(name, home);

@@ -29,7 +29,7 @@ const installRoot = () => {
 const startServer = async (root, toDevice, seen = []) => {
   const read = (path) => JSON.parse(readFileSync(join(root, 'data', path), 'utf8'));
   const sent = {
-    '/api/settings': read('settings.json'), '/api/tools': [read('tools/example.json')], '/api/apps': read('apps.json').apps,
+    '/api/settings': read('settings.json'), '/api/tools': [read('tools/example.json')], '/api/apps': Object.values(read('apps.json').apps).map(app => ({ ...app, privateLaunchHost: null })),
     '/api/music-video/example-id/blender': { workspace: { path: root } },
     '/api/voice/avatar/library': read('settings.json').voiceAvatarChannels,
     '/api/catalog/ingredients/example-place/photoreal': { files: { blend: root } },
@@ -89,6 +89,7 @@ describe('checkOpenReads', () => {
   it('names each route that gives a private value away', async () => {
     const root = installRoot();
     const leaks = {
+      '/api/apps': [{ privateLaunchHost: 'private-seed-app.privateLaunchHost' }],
       '/api/tools': [{ config: { path: 'private-seed-tool.config' } }],
       '/api/catalog/ingredients/example-place/photoreal': { files: { blend: join(root, 'data') } },
       '/api/cos/learning/dashboard': { message: join(root, 'data') },
@@ -99,6 +100,7 @@ describe('checkOpenReads', () => {
       '/api/music-video/example-id/blender': { workspace: { path: join(root, 'data') } },
     };
     await expect(checkOpenReads(await startServer(root, (path) => leaks[path]), root)).rejects.toThrow([
+      '  GET /api/apps returns private-seed-app.privateLaunchHost',
       '  GET /api/catalog/ingredients/:id/photoreal returns the path of the data folder',
       '  GET /api/cos/config returns private-seed-mind',
       '  GET /api/cos/health returns the birth date, the exact age',

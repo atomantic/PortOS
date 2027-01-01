@@ -19,6 +19,17 @@ const isEidoverseApp = (app) => Boolean(app.pm2ProcessNames?.includes?.('eidover
  */
 export function getLaunchUrls(app) {
   if (!app) return { https: null, http: null, dev: null };
+  if (app.privateLaunchEnabled || app.privateLaunchPolicy) {
+    const host = app.privateLaunchHost;
+    const port = app.uiPort || app.devUiPort;
+    const octets = typeof host === 'string' ? host.split('.').map(Number) : [];
+    const privateIp = /^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host || '')
+      && octets[1] >= 64 && octets[1] <= 127 && octets.every(value => value <= 255);
+    // Ports do not separate browser cookies. A private policy with unknown or
+    // same-host address is not permission to fall back to the guessed hostname.
+    return { https: null, http: privateIp && host !== window.location.hostname && Number.isInteger(port) && port >= 1024 && port <= 65535
+      ? `http://${host}:${port}/` : null, dev: null };
+  }
   // The sequencer port is loopback-only; its UI is the gated same-origin page.
   if (isEidoverseApp(app)) return { https: null, http: `${window.location.origin}${EIDOVERSE_SOLO_PATH}`, dev: null };
   if (app.lifecycle?.launchUrl) {

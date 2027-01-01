@@ -374,3 +374,11 @@ export const searchDatadogErrors = (instanceId, serviceName, environment, fromTi
     body: JSON.stringify({ serviceName, environment, fromTime }),
     ...options
   });
+
+
+const onboardingPost = (body, options) => ({ method: 'POST', body: JSON.stringify(body), ...options });
+export const previewAppOnboarding = (id, options) => request(`/apps/${enc(id)}/onboarding/preview`, onboardingPost({}, options));
+export const configureAppOnboarding = (id, token, options) => request(`/apps/${enc(id)}/onboarding/configure`, onboardingPost({ token, reviewedExposure: true }, options));
+export const verifyAppOnboarding = (id, options) => request(`/apps/${enc(id)}/onboarding/verify`, onboardingPost({}, options));
+export const disableAppOnboarding = (id, options) => request(`/apps/${enc(id)}/onboarding/disable`, onboardingPost({}, options));
+export const prepareAppOnboardingPr = (id, destination, options) => request(`/apps/${enc(id)}/onboarding/prepare-pr`, onboardingPost({ destination }, options));

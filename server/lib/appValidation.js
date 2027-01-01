@@ -346,3 +346,14 @@ export const appRemovalQuerySchema = z.object({ acknowledgeWorktrees: z.enum(['t
 export const upstreamContributionsQuerySchema = z.object({
   cursor: z.string().min(1).max(2048).optional(),
 }).strict();
+
+
+// Dedicated onboarding operations; a normal app edit cannot grant a network bind.
+export const appOnboardingActionSchema = z.object({}).strict();
+export const appOnboardingConfigureSchema = z.object({
+  token: z.string().regex(/^[a-f0-9]{64}$/),
+  reviewedExposure: z.literal(true),
+}).strict();
+export const appOnboardingPrSchema = z.object({
+  destination: z.enum(['origin', 'upstream']),
+}).strict();

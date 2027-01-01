@@ -11,6 +11,7 @@ import {
 import { foldAppAuditOverrides } from '../lib/auditScheduleCompatibility.js';
 import { auditDomainFor } from '../lib/auditDomains.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
+import { privateLaunchIdentityDiffers } from '../lib/privateLaunchState.js';
 import { canUseAppLifecycle, NON_PM2_TYPES, usesPm2 } from './appProcessTypes.js';
 import { SELF_IMPROVEMENT_TASK_TYPES } from './taskScheduleRegistry.js';
 import { cosEvents } from './cos/cosEvents.js';
@@ -426,18 +427,25 @@ async function createAppUnlocked(appData) {
 /**
  * Update an existing app
  */
-export function updateApp(id, updates) {
-  return withAppsWrite(() => updateAppUnlocked(id, updates));
+export function updateApp(id, updates, options) {
+  return withAppsWrite(() => updateAppUnlocked(id, updates, options));
 }
 
 const defaultProcessNames = (name) => [name.toLowerCase().replace(/\s+/g, '-')];
 
-async function updateAppUnlocked(id, updates) {
+async function updateAppUnlocked(id, updates, { expectedPrivateLaunchIdentity } = {}) {
   const data = await loadApps();
 
   const existing = ownRecord(data.apps, id);
   if (!existing) {
     return null;
+  }
+
+  if (expectedPrivateLaunchIdentity && privateLaunchIdentityDiffers(existing, expectedPrivateLaunchIdentity, { complete: true })) {
+    throw new ServerError('App registration changed before private launch was saved. Refresh the inspection.', { status: 409, code: 'ONBOARDING_PLAN_CHANGED' });
+  }
+  if (existing.privateLaunchPolicy && privateLaunchIdentityDiffers(existing, updates)) {
+    throw new ServerError('Stop and disable private launch before changing the managed app identity or ports.', { status: 409, code: 'PRIVATE_LAUNCH_ACTIVE' });
   }
 
   // Remove id and uiUrl from updates if present (id is key, uiUrl is derived)
@@ -494,6 +502,9 @@ async function deleteAppUnlocked(id) {
     return false;
   }
 
+  if (data.apps[id].privateLaunchPolicy) {
+    throw new ServerError('Stop and disable private launch before removing this app registration.', { status: 409, code: 'PRIVATE_LAUNCH_ACTIVE' });
+  }
   delete data.apps[id];
   await saveApps(data);
   console.log(`🗑️ Removed app ${id} from registry`);

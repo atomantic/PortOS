@@ -94,6 +94,7 @@ async function readTailscaleStatus() {
     reason,
     sandboxed: bin ? isSandboxedTailscale(bin) : false,
     dnsName: null,
+    selfIps: [],
     magicDnsSuffix: null,
     peers: [],
   });
@@ -126,6 +127,7 @@ async function readTailscaleStatus() {
     reason: state === 'Running' ? 'running' : `tailscale-${(state || 'unknown').toLowerCase()}`,
     sandboxed: isSandboxedTailscale(bin),
     dnsName: trimDnsName(status?.Self?.DNSName),
+    selfIps: Array.isArray(status?.Self?.TailscaleIPs) ? status.Self.TailscaleIPs.filter(ip => typeof ip === 'string') : [],
     magicDnsSuffix: trimDnsName(
       status?.CurrentTailnet?.MagicDNSSuffix ?? status?.MagicDNSSuffix,
     ),
