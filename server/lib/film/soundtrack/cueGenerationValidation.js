@@ -4,6 +4,7 @@ import { FILM_SHOT_ID_PATTERN } from '../filmPrevizVocabulary.js';
 import { FRAME_ASPECTS } from '../filmFrame.js';
 import { cropFields } from '../shotEffectsValidation.js';
 import { runwayCreativeModelIdSchema } from '../../runwayCreativeValidation.js';
+import { performanceSchema } from '../../voice/sampleValidation.js';
 import { voiceOverLineSchema } from '../../projectVoiceOver.js';
 import { CLIP_SPEED_FPS_RANGE } from '../../musicVideo/musicVideoLayers.js';
 
@@ -48,4 +49,4 @@ export const filmTakeGenerationSchema = z.object({
   provider: z.string().trim().min(1).max(200), model: z.string().trim().min(1).max(200), input: z.string().min(1).max(8000),
 }).strict();
 /** One line spoken by a local voice into the audio library. */
-export const filmVoiceReadSchema = voiceOverLineSchema.pick({ text: true, voice: true }).strict();
+export const filmVoiceReadSchema = z.union([voiceOverLineSchema.pick({ text: true, voice: true }).strict(), performanceSchema]);

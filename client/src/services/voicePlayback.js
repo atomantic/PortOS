@@ -131,6 +131,7 @@ export const getVoiceOutputSpectrum = (bars = 12) => {
 // audio was cancelled without the user starting a new turn.
 const playback = {
   queue: Promise.resolve(),
+  decodeTail: null,
   decoding: new Set(),
   animation: null,
   source: null,
@@ -316,6 +317,7 @@ const stopPlayback = () => {
   playback.animation?.stop();
   playback.animation = null;
   playback.decoding.clear();
+  playback.decodeTail = null;
   const finish = playback.finishActive;
   playback.finishActive = null;
   if (playback.source) {
@@ -478,7 +480,10 @@ const enqueuePlay = (bytes, { animate = false } = {}) => {
   const ctx = ensureCtx();
   // decodeAudioData consumes its buffer; preserve the TTS bytes for Voice Call
   // and for the HTMLAudioElement fallback if Web Audio is blocked or stalled.
-  const decoded = ctx.decodeAudioData(bytes.slice(0)).then(
+  // A short final packet can decode faster than the packet preceding it.
+  // Preserve wire order without waiting for playback to finish before decoding.
+  const decode = () => ctx.decodeAudioData(bytes.slice(0));
+  const decoded = (playback.decodeTail ? playback.decodeTail.then(decode, decode) : decode()).then(
     (buffer) => {
       if (generation !== playback.decodeGeneration) return;
       playback.depth += 1;
@@ -491,8 +496,12 @@ const enqueuePlay = (bytes, { animate = false } = {}) => {
       playback.queue = playback.queue.catch(() => {}).then(() => playDecodedVoice(null, bytes, ctx, generation, animate));
     },
   );
+  playback.decodeTail = decoded;
   playback.decoding.add(decoded);
-  return decoded.finally(() => playback.decoding.delete(decoded));
+  return decoded.finally(() => {
+    if (playback.decodeTail === decoded) playback.decodeTail = null;
+    playback.decoding.delete(decoded);
+  });
 };
 
 export const isTtsActive = () => playback.depth > 0 || playback.source !== null || playback.audioElement !== null;

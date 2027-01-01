@@ -4,10 +4,21 @@ import { z } from '../schema/index.js';
 import { MAX_SAMPLE_FRAMES, MIN_SAMPLE_FRAMES, SAMPLE_CONTROLS, MAX_SAMPLE_OUTPUTS } from './sampleControls.js';
 
 const text = z.string().min(1).max(1000).refine(value => Boolean(value.trim()), 'Enter a line to speak.');
+const performanceFields = {
+  text, instructions: z.string().max(2000), direction: z.string().max(2000).optional(),
+  seed: z.number().int().min(0).max(2147483647),
+};
+export const performanceSchema = z.union([
+  z.object({ ...performanceFields, engine: z.enum(['auk', 'qwen-design']) }).strict(),
+  z.object({ ...performanceFields, engine: z.literal('zonos-small'),
+    referenceId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/).optional(),
+    rightsConfirmed: z.literal(true).optional(),
+  }).strict().refine(v => !v.referenceId || v.rightsConfirmed, 'Confirm permission to use this voice.'),
+]).refine(v => v.instructions.trim() || v.direction?.trim() || v.referenceId, 'Describe the voice or select a reference.');
+export const zonosActionSchema = z.object({ size: z.enum(['mini', 'small']), action: z.enum(['install', 'remove', 'cancel']) }).strict();
 export const studioRenderSchema = z.union([
-  z.object({ engine: z.literal('auk'), text, instructions: z.string().min(1).max(2000),
-    seed: z.number().int().min(0).max(2147483647) }).strict(),
-  z.object({ engine: z.enum(['piper', 'qwen3-tts']), text, voice: z.string().trim().min(1).max(160) }).strict(),
+  performanceSchema,
+  z.object({ engine: z.enum(['piper', 'qwen3-tts', 'zonos-mini']), text, voice: z.string().trim().min(1).max(160) }).strict(),
 ]);
 
 // Defaulting each control to its neutral initial value keeps saved sample profiles

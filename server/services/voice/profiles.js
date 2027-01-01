@@ -26,7 +26,7 @@ import { trimTo } from '../../lib/textUtils.js';
 import { storedSampleSchema } from '../../lib/voice/sampleValidation.js';
 import { toPgJson } from '../../lib/pgJson.js';
 
-const VOICE_PROFILE_ENGINES = new Set(['kokoro', 'piper', 'qwen3-tts', 'auk']);
+const VOICE_PROFILE_ENGINES = new Set(['kokoro', 'piper', 'qwen3-tts', 'auk', 'zonos-mini']);
 const VOICE_PROFILE_KINDS = new Set(['preset', 'designed', 'cloned', 'fine-tuned']);
 const VOICE_PROFILE_ROUTES = new Set(['studio', 'interactive']);
 

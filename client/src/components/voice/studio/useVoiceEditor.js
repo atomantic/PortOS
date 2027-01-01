@@ -28,6 +28,8 @@ function createInitialDraft(initialGenerator, reference) {
     engine: initialGenerator?.engine,
     choice: initialGenerator?.voice ?? '',
     text: initialGenerator?.text ?? 'I thought I knew this place. Then I heard the river calling my name.',
+    direction: initialGenerator?.direction ?? '',
+    referenceId: initialGenerator?.referenceId ?? '',
     instructions: initialGenerator?.instructions ?? '',
     seed: initialGenerator?.seed ?? 42,
   };
@@ -123,7 +125,7 @@ function useBaseTake(reference, initial, initialGenerator, sessionKey) {
     try {
       const blob = file || new Blob([await renderStudioBase(recipe, { ...options, signal: controller.signal })], { type: 'audio/wav' });
       if (!mounted.current || generationRef.current !== gen) return;
-      await accept(blob, file ? file.name.replace(/\.[^.]+$/, '') : recipe.voice || 'AuK voice', recipe, gen);
+      await accept(blob, file ? file.name.replace(/\.[^.]+$/, '') : recipe.voice || ({ auk: 'AuK voice', 'qwen-design': 'Qwen3 voice', 'zonos-small': 'Zonos voice' })[recipe.engine] || 'Voice', recipe, gen);
     } catch (err) {
       if (mounted.current && generationRef.current === gen && err?.name !== 'AbortError') setError(err.message);
     } finally {

@@ -13,6 +13,7 @@ import { describeTake, filmAudioSources } from './filmAudioSources.js';
 import FilmElevenLabsRead from './FilmElevenLabsRead.jsx';
 import FilmMusicModel from './FilmMusicModel.jsx';
 import FilmSunoSource from './FilmSunoSource.jsx';
+import AnimateVoice from './AnimateVoice.jsx';
 import FilmVoiceRead from './FilmVoiceRead.jsx';
 
 const FilmCodeSource = lazyWithReload(() => import('./FilmCodeSource.jsx'));
@@ -33,7 +34,7 @@ function Microphone({ target, track }) {
   );
 }
 
-function Review({ target, track, take, disabled, auditioning, broken, onLength, onAudition, onStopAudition, onApply, onDiscard }) {
+function Review({ shot, target, track, take, disabled, auditioning, broken, onLength, onAudition, onStopAudition, onApply, onDiscard }) {
   const playing = auditioning === take.filename;
   const lengthNote = track ? takeLengthNote(track, take) : '';
   const [unreadable, setUnreadable] = useState(false);
@@ -56,6 +57,7 @@ function Review({ target, track, take, disabled, auditioning, broken, onLength, 
       {lengthNote && <p role="status" className="text-port-warning">{lengthNote}</p>}
       {(broken || unreadable) && <p role="alert" className="text-port-error">This take is missing or could not play. Check the audio library and try again.</p>}
       <div className="flex flex-wrap gap-1.5">
+        <AnimateVoice role={target.role} shot={shot} take={take} />
         {onAudition && <button type="button" className={button} disabled={disabled && !playing}
           onClick={() => (playing ? onStopAudition() : onAudition(target, take))}>{playing ? 'Stop audition' : 'Audition with picture and mix'}</button>}
         <button type="button" className={`${button} port-studio-btn-primary`} disabled={disabled || measuring} onClick={() => onApply(false)}>{track ? 'Use this take' : 'Add to soundtrack'}</button>
@@ -165,7 +167,7 @@ export default function FilmAudioSources({ target, track = null, workId, title =
       )}
       {error && <p role="alert" className="text-port-error">{error}</p>}
       {take && (
-        <Review key={take.filename} target={target} track={track} take={take} disabled={disabled} auditioning={auditioning} broken={!!brokenFiles[take.filename]}
+        <Review shot={shot} key={take.filename} target={target} track={track} take={take} disabled={disabled} auditioning={auditioning} broken={!!brokenFiles[take.filename]}
           onLength={(seconds) => setTake((current) => (current === take ? { ...take, durationSec: Math.round(seconds * 1000) / 1000 } : current))}
           onAudition={onAudition} onStopAudition={onStopAudition} onApply={apply} onDiscard={leave} />
       )}

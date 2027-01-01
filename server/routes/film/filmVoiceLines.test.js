@@ -154,3 +154,22 @@ it('refuses voices that are not catalog voice ids', async () => {
     .send({ tracks: [], voices: { ADA: '../escape' }, baseRevision: null });
   expect(response.status).toBe(400);
 });
+
+it('keeps directed takes separate, records exact inputs and rejects ambiguous or unconfirmed reads', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Direction', kind: 'screenplay' })).body;
+  const read = payload => request(app).post(`/api/writers-room/works/${work.id}/film/voice-read`).send(payload);
+  const line = { text: 'Wait.', engine: 'auk', instructions: 'Low alto', direction: 'Softly', seed: 0 };
+  const wav = pcmToWavBuffer(new Float32Array(24000).fill(0.2), { sampleRate: 24000 });
+  synthesize.mockResolvedValueOnce({ wav }).mockResolvedValueOnce({ wav });
+  const a = await read(line);
+  expect(a.status, JSON.stringify(a.body)).toBe(201);
+  expect(synthesize).toHaveBeenLastCalledWith('Wait.', { engine: 'auk', instructions: 'Low alto\nSoftly', seed: 0, rate: 1 });
+  expect(a.body.generation.input).toBe('Low alto\nSoftly\nSeed 0\nWait.');
+  const b = await read({ ...line, direction: 'Laughing' });
+  expect(b.status).toBe(201);
+  expect(b.body.filename).not.toBe(a.body.filename);
+  expect(wavDurationMs(await readFile(join(ROOT(), 'music', a.body.filename)))).toBe(1000);
+  expect((await read({ ...line, voice: 'piper:alpha' })).status).toBe(400);
+  expect((await read({ ...line, engine: 'zonos-small', referenceId: 'sample' })).status).toBe(400);
+  expect((await read({ ...line, engine: 'zonos-small', referenceId: '../sample', rightsConfirmed: true })).status).toBe(400);
+});

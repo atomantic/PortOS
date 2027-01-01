@@ -148,6 +148,7 @@ export const voiceConfigPatchSchema = z.object({
       voicePath: z.string().max(512).optional(),
       speakerId: z.number().int().nullable().optional(),
     }).partial().optional(),
+    zonosMini: z.object({ voice: z.string().trim().min(1).max(64) }).strict().optional(),
     qwen3: z.object({
       modelId: z.string().max(128).optional(),
       voice: z.string().max(128).optional(),

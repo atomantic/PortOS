@@ -166,7 +166,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
         </div>
       )}
       {track && (
-        <FilmTakes target={target} track={track} disabled={locked || soundtrack.busy} auditioning={sources.auditioning} brokenFiles={sources.brokenFiles}
+        <FilmTakes shot={cue?.shot} target={target} track={track} disabled={locked || soundtrack.busy} auditioning={sources.auditioning} brokenFiles={sources.brokenFiles}
           onAudition={sources.onAudition} onStopAudition={sources.onStopAudition}
           onUse={(take) => { sources.onStopAudition?.(); soundtrack.applyTake(target, take); }} onRemove={(take) => soundtrack.dropTake(key, take.filename)} />
       )}
@@ -363,7 +363,7 @@ export default function FilmSoundtrackPanel({ soundtrack, follow, missing, shots
       <p role="status" className="text-[11px] text-port-text-muted">
         {soundtrack.uploading ? 'Importing audio…' : soundtrack.error ? `Not saved: ${soundtrack.error}` : soundtrack.busy ? 'Saving soundtrack…' : 'Tracks save with this draft version and play on the picture clock.'}
         {soundtrack.error && (
-          <button type="button" onClick={soundtrack.retry} className="ml-2 min-h-[44px] px-3 rounded border border-port-border text-white hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
+          <button type="button" onClick={soundtrack.retry} className="ml-2 min-h-[44px] px-3 rounded border border-port-border text-port-text hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
             Retry
           </button>
         )}

@@ -40,7 +40,8 @@ import {
   whisperActionSchema,
   voiceStudioProfilesQuerySchema,
 } from '../lib/voice/voiceValidation.js';
-import { studioRenderSchema, sampleCreateSchema, sampleOutputSchema, sampleOutputPatchSchema, sampleOutputParamsSchema } from '../lib/voice/sampleValidation.js';
+import { isDirectedEngine } from '../lib/voice/performance.js';
+import { zonosActionSchema, studioRenderSchema, sampleCreateSchema, sampleOutputSchema, sampleOutputPatchSchema, sampleOutputParamsSchema } from '../lib/voice/sampleValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { MAX_BASE64_UPLOAD_BYTES } from '../lib/uploadLimits.js';
@@ -314,9 +315,22 @@ router.patch('/profiles/:id', asyncHandler(async (req, res) => {
 }));
 router.get('/studio/status', asyncHandler(async (_req, res) => {
   const { getAukStatus } = await import('../services/voice/aukRuntime.js');
-  res.json(await getAukStatus());
+  const { zonosStatus } = await import('../services/voice/zonosInstall.js');
+  res.json({ ...await getAukStatus(), zonos: await zonosStatus() });
 }));
 router.post('/studio/setup', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  if (req.body?.size) {
+    const options = validateRequest(zonosActionSchema, req.body);
+    const { zonosJob, zonosStatus } = await import('../services/voice/zonosInstall.js');
+    if (options.action === 'cancel') {
+      if (zonosJob.status().context === options.size) await zonosJob.cancel();
+    } else {
+      const { configureZonos } = await import('../services/voice/zonosRuntime.js');
+      configureZonos(options, () => notifyStudio(req));
+    }
+    return res.status(202).json(await zonosStatus());
+  }
   validateRequest(facetimeActionSchema, req.body || {});
   const { startAukSetup } = await import('../services/voice/aukRuntime.js');
   res.status(202).json(startAukSetup(() => notifyStudio(req)));
@@ -346,7 +360,9 @@ router.post('/studio/render', asyncHandler(async (req, res) => {
   if (options.engine === 'qwen3-tts' && !(await listVoices(options.engine)).voices.some(v => v.voice === options.voice)) {
     throw new ServerError('Choose an available Qwen3 voice.', { status: 400 });
   }
-  const { wav } = await synthesize(text, { ...options, rate: 1 });
+  const { wav } = isDirectedEngine(options.engine)
+    ? await (await import('../services/voice/performance.js')).renderPerformance({ ...options, text })
+    : await synthesize(text, { ...options, rate: 1 });
   res.set('Cache-Control', 'private, no-store').type('audio/wav').send(wav);
 }));
 router.post('/studio/samples', asyncHandler(async (req, res) => {
@@ -406,7 +422,7 @@ router.post('/profiles/preset', asyncHandler(async (req, res) => {
       status: 409, code: 'VOICE_ENGINE_RETIRED',
     });
   }
-  const modelRevision = preset?.engine === 'qwen3-tts' ? DEFAULT_DESIGN_MODEL : `piper:${preset?.voice || ''}`;
+  const modelRevision = preset?.engine === 'qwen3-tts' ? DEFAULT_DESIGN_MODEL : preset?.voiceId;
   const profile = await promotePresetProfile({
     ...body,
     modelRevision,
