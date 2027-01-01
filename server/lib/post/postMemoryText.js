@@ -8,7 +8,31 @@
 
 const MIN_FILL_BLANK_WORDS = 3;
 
+// Versioned protocol marker distinguishing the sequential typed Speed Run flow
+// from legacy reveal-and-self-mark Speed Run clients (which remain exposure).
+export const SPEED_RUN_TYPED_PROTOCOL = 'typed-v1';
+
 export const memoryLineText = (line) => (typeof line === 'string' ? line : line?.text) || '';
+
+/**
+ * Canonical recallable lines for sequential typed Speed Run, preserving each
+ * line's 0-based index into `item.content.lines` so chunk attribution stays
+ * aligned with `chunk.lineRange`.
+ */
+export function speedRunRecallableLines(lines = []) {
+  const recallable = [];
+  for (let lineIndex = 0; lineIndex < (Array.isArray(lines) ? lines.length : 0); lineIndex++) {
+    const line = lines[lineIndex];
+    const text = memoryLineText(line);
+    if (!normalizeRecall(text)) continue;
+    recallable.push({
+      lineIndex,
+      text,
+      elements: Array.isArray(line?.elements) ? line.elements : [],
+    });
+  }
+  return recallable;
+}
 
 /**
  * Comparable form of recalled text. Only the words count: case, punctuation, the
