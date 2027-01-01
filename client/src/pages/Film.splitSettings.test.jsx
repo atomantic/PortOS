@@ -1,7 +1,7 @@
 // A split changes the script, which can wait for Save, and the shot's saved settings. These suites follow both halves through
 // Undo, Redo, a discard and the saved blocking, against a stand-in for the server's stored draft.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { mockApi } from '../test/mockApi.js';
 import { allDraftsLink, draft, editShot, openFilm, pushWorkChanged, slotsSaved, saveScript, saveScriptButton, settleFilm } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft, snapshotWritersRoomDraft } from '../services/apiWritersRoom.js';
@@ -89,6 +89,7 @@ describe('Film split and its settings (#28318)', () => {
   beforeEach(() => { vi.spyOn(toast, 'error'); });
   afterEach(() => {
     const errors = [...toast.error.mock.calls];
+    cleanup();
     vi.restoreAllMocks();
     for (const mock of [getWritersRoomWork, saveWritersRoomDraft, snapshotWritersRoomDraft, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack]) mock.mockReset();
     // Last, so that a failure here leaves nothing behind for the next test.
