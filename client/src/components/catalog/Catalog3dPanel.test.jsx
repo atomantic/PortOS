@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
-vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn(), acceptCatalogViewEdit: vi.fn() }));
+vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), recheckCatalogSurfaceMap: vi.fn(), generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), startCatalogMetaHumanBuild: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn(), acceptCatalogViewEdit: vi.fn() }));
 vi.mock('../imageGen/GalleryImagePicker', () => ({ default: ({ onSelect, multiple, excluded }) => (
   <div data-testid="picker" data-multiple={String(multiple)} data-excluded={excluded.join(',')}>
     <button type="button" onClick={() => onSelect({ filename: 'a.png' })}>pick a</button>
@@ -33,8 +33,15 @@ vi.mock('../../services/apiVoiceAvatar.js', () => ({
   patchAvatarChannel: vi.fn(),
 }));
 import { fetchAvatarLibrary, patchAvatarChannel } from '../../services/apiVoiceAvatar.js';
+vi.mock('../../services/apiHumanoidAvatars.js', () => ({ listHumanoidAvatars: vi.fn() }));
+vi.mock('../../hooks/useRunWithPicker', () => ({ default: () => ({
+  providers: [{ id: 'codex' }], selectorProps: {}, loading: false, error: null,
+  pin: { provider: 'codex', model: 'example-model', effort: 'max' },
+}) }));
+vi.mock('../ProviderModelSelector', () => ({ default: () => <div>Agent model and effort picker</div> }));
+import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars.js';
 import Catalog3dPanel from './Catalog3dPanel';
-import { attachCatalogExistingSurfaceMap, generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary, acceptCatalogViewEdit } from '../../services/apiCatalog';
+import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, generateCatalogSurfaceMap, generateCatalogView, startCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary, acceptCatalogViewEdit } from '../../services/apiCatalog';
 import { generateImage } from '../../services/apiImageVideo.js';
 import { cancelMediaJob } from '../../services/apiMediaJobs';
 
@@ -64,6 +71,7 @@ beforeEach(() => {
   acceptCatalogViewEdit.mockResolvedValue({});
   cancelMediaJob.mockResolvedValue({});
   generateCatalogSurfaceMap.mockResolvedValue({ jobId: 'job' });
+  recheckCatalogSurfaceMap.mockResolvedValue({ ok: true, registration: { status: 'mismatch' } });
   generateCatalogView.mockResolvedValue({ jobId: 'job' });
   updateCatalogIngredientMediaLibrary.mockResolvedValue({});
   attachCatalogExistingSurfaceMap.mockResolvedValue({ attached: true, check: { ok: true, reasons: [] } });
@@ -218,6 +226,22 @@ describe('Catalog3dPanel', () => {
     expect(screen.getByRole('button', { name: 'Use as front view' })).toBeDisabled();
   });
 
+  it('shows format separately from misregistration, keeps the full frame and can recheck without generating', async () => {
+    const candidate = depth('mismatch.png', 'front.png', { ok: true, reasons: [] });
+    candidate.library.map.registration = { status: 'mismatch', sourceKey: 'front.png', method: 'normalized-frame-v1', reasons: ['The silhouette is shifted.'] };
+    const onChanged = vi.fn();
+    await mountReady({ media: [media[0], candidate, media[5]], onChanged });
+    expect(screen.getByText('Format OK')).toBeTruthy();
+    expect(screen.getByText('Alignment mismatch')).toBeTruthy();
+    expect(screen.getByText('The silhouette is shifted.')).toBeTruthy();
+    expect(screen.getByText('Compare with source (overlay)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck alignment' }));
+    await waitFor(() => expect(recheckCatalogSurfaceMap).toHaveBeenCalledWith('prop', 'mismatch.png'));
+    expect(onChanged).toHaveBeenCalled();
+    expect(generateCatalogSurfaceMap).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Make another with Codex' })).toBeTruthy();
+  });
+
   it('puts an image in a view slot', async () => {
     const onChanged = vi.fn();
     await mountReady({ onChanged });
@@ -346,5 +370,39 @@ describe('Catalog3dPanel', () => {
     fireEvent.change(screen.getByLabelText('Camera height (m)'), { target: { value: '1.7' } });
     fireEvent.blur(screen.getByLabelText('Camera height (m)'));
     await waitFor(() => expect(updateCatalogIngredientMediaLibrary).toHaveBeenCalledWith('place', { mediaKey: 'front.png', kind: 'reference', view: { slot: 'front', cameraHeightM: 1.7 } }));
+  });
+});
+
+describe('Cast MetaHuman build', () => {
+  it('offers the agent workflow on editable characters, explains missing evidence, and queues a selected imported base with the provider pin', async () => {
+    listHumanoidAvatars.mockResolvedValue({ avatars: [
+      { id: 'avatar-base', spec: { name: 'Example base' }, build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17 } },
+      { id: 'avatar-partial', spec: { name: 'Partial base' }, build: { backend: 'metahuman', voiceLipSyncReady: false, mappedJointCount: 17 } },
+      { id: 'avatar-procedural', spec: { name: 'Procedural' }, build: { backend: 'procedural' } },
+    ] });
+    startCatalogMetaHumanBuild.mockResolvedValue({ taskId: 'task-modeling' });
+    await mountReady({ record: { id: 'cast-example', type: 'character' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    expect(screen.getByText('Agent model and effort picker')).toBeInTheDocument();
+    const select = await screen.findByLabelText('Base MetaHuman');
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Example base · Voice ready' })).toBeInTheDocument());
+    expect(screen.queryByRole('option', { name: /Procedural/ })).toBeNull();
+    expect(screen.getByRole('option', { name: /Partial base/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeDisabled();
+    fireEvent.change(select, { target: { value: 'avatar-base' } });
+    fireEvent.change(screen.getByLabelText('Modeling direction (optional)'), { target: { value: 'Match the outfit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
+    await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledWith('cast-example', {
+      baseAvatarId: 'avatar-base', direction: 'Match the outfit', provider: 'codex', model: 'example-model', effort: 'max',
+    }, { silent: true }));
+    expect(await screen.findByRole('link', { name: 'Follow the task' })).toHaveAttribute('href', '/cos/tasks?task=task-modeling&source=user');
+  });
+
+  it('does not offer a build on objects or read-only Cast entries', async () => {
+    const view = await mountReady();
+    expect(screen.queryByRole('button', { name: 'Create MetaHuman with agent' })).toBeNull();
+    view.unmount();
+    await mountReady({ record: { id: 'cast-example', type: 'character' }, readOnly: true });
+    expect(screen.queryByRole('button', { name: 'Create MetaHuman with agent' })).toBeNull();
   });
 });

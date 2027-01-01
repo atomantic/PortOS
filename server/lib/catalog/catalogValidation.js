@@ -439,6 +439,8 @@ export const catalogExistingSurfaceMapSchema = z.object({
   mapKey: z.string().trim().min(1).max(512),
 }).strict();
 
+export const catalogSurfaceMapRecheckSchema = z.object({ mapKey: z.string().trim().min(1).max(512) }).strict();
+
 // One view image made from the record's front view (or cover image); `mode` omitted uses the catalog default.
 export const catalogViewSchema = z.object({
   slot: z.enum(VIEW_SLOTS),

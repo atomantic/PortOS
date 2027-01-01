@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { expandHome } from './paths.js';
+import { castMetaHumanBuildDirectory, hasCastMetaHumanBuildBinding, isCastMetaHumanBuildTask } from './catalog/catalogMetaHumanBuildContract.js';
+import { PATHS, expandHome } from './paths.js';
 import { isTruthyMeta } from './metadataFlags.js';
 
 /**
@@ -35,6 +36,10 @@ export async function removeCreativeDirectorScratchCwd(agentId) {
 
 /** Spawn-site cwd for a CoS agent: CD scratch tasks always resolve to the per-agent scratch path (even if handed `PATHS.root`); everyone else keeps `workspacePath || fallbackRoot`. */
 export function resolveAgentCliCwd({ workspacePath, fallbackRoot, task, agentId } = {}) {
+  if (isCastMetaHumanBuildTask(task)) {
+    if (!hasCastMetaHumanBuildBinding(task)) throw new Error('Invalid Cast MetaHuman modeling workspace binding');
+    return castMetaHumanBuildDirectory(PATHS.data, task.metadata.castMetaHumanBuildRunId);
+  }
   if (usesCreativeDirectorScratchCwd(task)) return creativeDirectorScratchCwd(agentId);
   return workspacePath && typeof workspacePath === 'string' ? workspacePath : fallbackRoot;
 }

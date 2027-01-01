@@ -211,10 +211,10 @@ export async function getRegenAvailability({ sourceModelId } = {}) {
 // Read an image's pixel dimensions off disk, to size the regen render to the source (img2img resizes the init
 // image to width/height; a mismatch distorts composition). Null on read/decode failure so the caller can fall back
 // to the sidecar's recorded dimensions.
-export async function readImageDimensions(absPath) {
+export async function readImageDimensions(absPath, { oriented = false } = {}) {
   const { default: sharp } = await import('sharp');
   const meta = await sharp(absPath).metadata().catch(() => null);
-  if (meta?.width && meta?.height) return { width: meta.width, height: meta.height };
+  if (meta?.width && meta?.height) return oriented && meta.autoOrient ? { width: meta.autoOrient.width, height: meta.autoOrient.height } : { width: meta.width, height: meta.height };
   return null;
 }
 

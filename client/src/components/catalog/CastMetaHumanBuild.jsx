@@ -1,0 +1,105 @@
+import { useId, useMemo, useState } from 'react';
+import { Link } from '../../lib/router/index.js';
+import { Box, Loader2 } from '../icons';
+import ProviderModelSelector from '../ProviderModelSelector';
+import ListLoadError from '../ui/ListLoadError';
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import toast from '../ui/Toast';
+import { useSocketResource } from '../../hooks/useSocketResource';
+import useRunWithPicker from '../../hooks/useRunWithPicker';
+import useAsyncAction from '../../hooks/useAsyncAction';
+import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars.js';
+import { startCatalogMetaHumanBuild } from '../../services/apiCatalog';
+import { catalogMetaHumanInputs } from '../../../../server/lib/catalog/catalogMetaHumanInputs.js';
+import { isHumanoidVoiceReady } from '../../../../server/lib/voice/riggedAvatar.js';
+
+const AVATAR_EVENTS = ['voice:avatar:library:changed'];
+const DIRECTION_LIMIT = 2000;
+const inputClass = 'w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-port-text';
+
+async function loadBases({ signal }) {
+  const result = await listHumanoidAvatars({}, { signal, silent: true });
+  if (!Array.isArray(result?.avatars)) throw new Error('Invalid saved avatar list');
+  return result.avatars.filter(avatar => avatar.build?.backend === 'metahuman');
+}
+
+const ready = avatar => isHumanoidVoiceReady(avatar?.build) && avatar.build.mappedJointCount >= 10;
+
+function BuildForm({ record, inputs, missingMedia, onQueued }) {
+  const { data: bases, loading, error, refetch } = useSocketResource(loadBases, { events: AVATAR_EVENTS });
+  const picker = useRunWithPicker();
+  const [base, setBase] = useState('');
+  const [direction, setDirection] = useState('');
+  const baseFieldId = useId();
+  const directionId = useId();
+  const referenceCount = new Set(inputs.references.map(row => row.mediaKey)).size;
+  const missingFiles = [...inputs.references, ...inputs.maps].filter(row => missingMedia?.has(row.mediaKey));
+  const chosenBase = bases?.find(avatar => avatar.id === base);
+  const hasFront = !inputs.missingViews.includes('front');
+  const canQueue = hasFront && !missingFiles.length && !loading && !error && ready(chosenBase)
+    && !picker.loading && !picker.error && picker.providers.length > 0 && !isTextOverLimit(direction, DIRECTION_LIMIT);
+  const [queue, queuing] = useAsyncAction(async () => {
+    const result = await startCatalogMetaHumanBuild(record.id, {
+      baseAvatarId: base, direction, ...picker.pin,
+    }, { silent: true });
+    if (!result?.taskId) throw new Error('Modeling job was not queued');
+    onQueued(result.taskId);
+    toast.success('MetaHuman modeling agent queued');
+  });
+
+  return <form className="space-y-3" onSubmit={event => { event.preventDefault(); if (canQueue && !queuing) queue(); }}>
+    <div className="space-y-1 text-xs text-port-text-muted">
+      <p>{referenceCount} identity reference{referenceCount === 1 ? '' : 's'} · {inputs.maps.length} current map candidate{inputs.maps.length === 1 ? '' : 's'}. {inputs.excludedMaps > 0 && <>{inputs.excludedMaps} failed, rejected, misaligned or out-of-date map candidates excluded.</>}</p>
+      {!hasFront && <p className="text-port-warning">Choose a usable front view above before starting a model.</p>}
+      {hasFront && inputs.missingViews.length > 0 && <p className="text-port-warning">Missing {inputs.missingViews.join(' and ')} view. Add matching angles for higher fidelity.</p>}
+      {inputs.uncertainMaps > 0 && <p>{inputs.uncertainMaps} map candidate{inputs.uncertainMaps === 1 ? ' has' : 's have'} no confirmed alignment to the full reference view. The agent must compare framing and silhouette before use.</p>}
+      {inputs.missingMaps.length > 0 && <p>Format checks do not prove view alignment. Format-passing depth, normal or mask candidates are missing for {inputs.missingMaps.length} view/map combinations. They are optional; the agent will assess alignment and identify gaps.</p>}
+      {missingFiles.length > 0 && <p className="text-port-warning">Some reference files are missing on this instance. Restore or remove the missing images before building.</p>}
+    </div>
+    <div className="space-y-1">
+      <label htmlFor={baseFieldId} className="block text-xs font-medium">Base MetaHuman</label>
+      <select id={baseFieldId} className={inputClass} value={base} onChange={event => setBase(event.target.value)} disabled={loading || Boolean(error) || queuing}>
+        <option value="">{loading ? 'Loading imported MetaHumans…' : 'Choose imported MetaHuman'}</option>
+        {bases?.map(avatar => <option key={avatar.id} value={avatar.id} disabled={!ready(avatar)}>
+          {avatar.spec?.name || avatar.id} · {ready(avatar) ? 'Voice ready' : 'Needs skeleton or speech controls'}
+        </option>)}
+      </select>
+      {error && <ListLoadError what="imported MetaHumans" error={error} onRetry={refetch} />}
+      {!loading && !error && !bases?.some(ready) && <p className="text-xs text-port-warning">No voice-ready base available. <Link to="/3d/avatars" className="underline">Import a MetaHuman</Link> with its skeletal and facial controls first.</p>}
+      {!!bases?.some(ready) && <Link to="/3d/avatars" className="text-xs text-port-accent-text underline">Manage base avatars</Link>}
+    </div>
+    <div className="space-y-1">
+      <p className="text-xs font-medium">Run with</p>
+      <ProviderModelSelector {...picker.selectorProps} disabled={queuing} />
+    </div>
+    <div className="space-y-1">
+      <label htmlFor={directionId} className="block text-xs font-medium">Modeling direction (optional)</label>
+      <LimitedTextarea id={directionId} rows={3} limit={DIRECTION_LIMIT} className={inputClass}
+        value={direction} onChange={event => setDirection(event.target.value)} disabled={queuing}
+        placeholder="Which wardrobe, expression or material details should the agent prioritize?" />
+    </div>
+    <p className="text-xs text-port-text-muted">The agent uses the Cast's selected identity references and maps with local modeling tools; it works on local copies of the selected base and references, saves editable sources, tests a rigged GLB, and attaches a new model to Cast only when it passes the importer and retains working controls. MetaHuman assets are not for AI training. This does not activate a Voice Call avatar.</p>
+    <button type="submit" className="port-btn port-btn-primary text-xs" disabled={!canQueue || queuing}>
+      {queuing && <Loader2 size={13} aria-hidden="true" className="animate-spin" />}Queue MetaHuman modeling
+    </button>
+  </form>;
+}
+
+export default function CastMetaHumanBuild({ record, media, missingMedia }) {
+  const [open, setOpen] = useState(false);
+  const [taskId, setTaskId] = useState(null);
+  const inputs = useMemo(() => catalogMetaHumanInputs(media), [media]);
+  return <section className="space-y-2 rounded border border-port-border p-3" aria-label="MetaHuman modeling">
+    <div className="flex flex-wrap gap-2 justify-between items-start">
+      <div className="min-w-0">
+        <h4 className="text-xs font-semibold text-port-text flex items-center gap-1"><Box size={13} aria-hidden="true" />Build from a MetaHuman</h4>
+        <p className="text-xs text-port-text-muted">Customize an imported base with the Cast's identity and surface maps, for films and Voice Call.</p>
+      </div>
+      <button type="button" className="port-btn port-btn-secondary text-xs" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+        {open ? 'Hide build settings' : 'Create MetaHuman with agent'}
+      </button>
+    </div>
+    {open && <BuildForm record={record} inputs={inputs} missingMedia={missingMedia} onQueued={setTaskId} />}
+    {taskId && <p role="status" className="text-xs text-port-success">Modeling agent queued. <Link to={`/cos/tasks?task=${encodeURIComponent(taskId)}&source=user`} className="underline">Follow the task</Link>.</p>}
+  </section>;
+}

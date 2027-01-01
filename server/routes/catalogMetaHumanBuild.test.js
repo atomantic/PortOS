@@ -1,0 +1,212 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdir, readFile, readdir, symlink, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import express from '../lib/http/index.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import { request } from '../lib/testHelper.js';
+import { buildProceduralHumanoidGlb } from '../lib/humanoidAvatars/proceduralHumanoidGlb.js';
+import { parseGlb, serializeGlb } from '../lib/humanoidAvatars/glbContainer.js';
+import { AVATAR_PRESETS } from '../lib/humanoidAvatars/humanoidAvatarSpec.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+
+const root = () => lazyTempDataRoot('cast-metahuman-build-test-');
+vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: root }));
+const mocks = vi.hoisted(() => ({
+  task: vi.fn(), writable: vi.fn(), get: vi.fn(), media: vi.fn(), addTask: vi.fn(), running: vi.fn(), provider: vi.fn(), attachMedia: vi.fn(),
+}));
+vi.mock('../services/catalogDB/identityAccess.js', () => ({ assertCatalogIdentityWritable: mocks.writable }));
+vi.mock('../services/catalogDB/ingredients.js', () => ({ getIngredient: mocks.get }));
+vi.mock('../services/catalogDB/media.js', () => ({ listMediaForIngredient: mocks.media }));
+vi.mock('../services/catalog/catalogPrimitives.js', () => ({ getPrimitiveContext: vi.fn(), setPrimitiveOwner: vi.fn(), forkPrimitive: vi.fn() }));
+vi.mock('../services/catalog/catalogMedia.js', () => ({ uploadIngredientMediaFile: mocks.attachMedia }));
+vi.mock('../services/cos/cos.js', () => ({ isRunning: mocks.running }));
+vi.mock('../services/cos/cosTaskStore.js', () => ({ addTask: mocks.addTask }));
+vi.mock('../services/cos/cosTaskViews.js', () => ({ getTaskById: mocks.task }));
+vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => 'example-instance' }));
+vi.mock('../services/provider/pickedProvider.js', () => ({ resolvePickedProvider: mocks.provider }));
+vi.mock('../services/provider/providers.js', () => ({ getActiveProvider: mocks.provider }));
+vi.mock('../services/socketIo.js', () => ({ emitToOperators: vi.fn() }));
+
+const { PATHS } = await import('../lib/paths.js');
+const { importMetaHumanAvatar, getHumanoidAvatarGlbPath, listHumanoidAvatars } = await import('../services/humanoidAvatars/humanoidAvatarService.js');
+const { default: router } = await import('./catalogPrimitives.js');
+const { prepareCastMetaHumanBuildWorkspace } = await import('../services/catalog/catalogMetaHumanBuild.js');
+const { buildQueuedTask } = await import('../services/cos/cosTaskIntake.js');
+const { resolveAgentCliCwd } = await import('../lib/spawnCwd.js');
+const { getTaskOutputHook } = await import('../services/taskTypeHooks.js');
+const app = express();
+app.use(express.json());
+app.use((req, _res, next) => { if (req.headers.authorization === 'Bearer example-session') req.portosAuthContext = { enabled: true, authenticated: true, method: 'session' }; next(); });
+app.use('/ingredients/:id', router); app.use(errorMiddleware);
+const buildUrl = id => `/ingredients/${id}/media/metahuman-build`;
+const post = (url, body) => request(app).post(url).set('Authorization', 'Bearer example-session').send(body);
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ioAAAAASUVORK5CYII=', 'base64');
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const img = (mediaKey, library = {}, kind = 'reference') => ({ mediaKey, kind, library });
+const map = (mediaKey, source, type, ok) => ({ ...img(mediaKey, {
+  derivedFrom: { mediaKey: source, kind: 'reference' }, map: { type, ...(ok === undefined ? {} : { check: { ok, reasons: [] } }) },
+}), role: `map:${type}` });
+const refs = [
+  img('front.png', { view: { slot: 'front' } }),
+  img('side.png', { view: { slot: 'side' } }),
+  img('portrait.png', {}, 'portrait'),
+  img('guide.png', { guide: true }),
+  img('bad.png', { review: { status: 'bad' } }),
+  map('depth.png', 'front.png', 'depth', true),
+  map('unchecked.png', 'side.png', 'mask'),
+  map('failed.png', 'front.png', 'mask', false),
+  { ...map('bad-reviewed.png', 'front.png', 'normals', true), library: { ...map('bad-reviewed.png', 'front.png', 'normals', true).library, review: { status: 'bad' } } },
+  { ...map('mismatch.png', 'front.png', 'normals', true), library: {
+    derivedFrom: { mediaKey: 'front.png', kind: 'reference' },
+    map: { type: 'normals', check: { ok: true }, registration: { status: 'mismatch', sourceKey: 'front.png' } },
+  } },
+  map('stale.png', 'old.png', 'normals', true),
+];
+let baseAvatarId;
+let baseBytes;
+let candidate;
+let runsDir;
+let queuedTasks;
+
+beforeEach(async () => {
+  vi.resetAllMocks();
+  await mkdir(PATHS.images, { recursive: true });
+  await mkdir(PATHS.imageRefs, { recursive: true });
+  await mkdir(PATHS.models, { recursive: true });
+  for (const row of refs.filter(row => !['bad.png', 'bad-reviewed.png', 'failed.png', 'mismatch.png', 'stale.png'].includes(row.mediaKey))) {
+    await writeFile(join(row.mediaKey === 'portrait.png' ? PATHS.imageRefs : PATHS.images, row.mediaKey), png);
+  }
+  mocks.writable.mockImplementation(async id => id);
+  mocks.get.mockImplementation(async id => ({ id, type: 'character', name: 'Example cast', payload: { physicalDescription: 'Example likeness', notes: 'Unrelated private narrative' } }));
+  mocks.media.mockResolvedValue(refs);
+  mocks.running.mockReturnValue(true);
+  mocks.provider.mockResolvedValue({ id: 'codex', enabled: true, type: 'cli' });
+  queuedTasks = new Map();
+  mocks.addTask.mockImplementation(async input => {
+    const task = buildQueuedTask(input, 'user');
+    queuedTasks.set(task.id, { ...task, status: 'in_progress' });
+    return task;
+  });
+  mocks.task.mockImplementation(async id => queuedTasks.get(id));
+  mocks.attachMedia.mockImplementation(async ({ dataBase64 }) => {
+    await writeFile(join(PATHS.models, 'example-model.glb'), Buffer.from(dataBase64, 'base64'));
+    return { mediaKey: 'example-model.glb' };
+  });
+  const base = buildProceduralHumanoidGlb(AVATAR_PRESETS[0].spec);
+  candidate = buildProceduralHumanoidGlb(AVATAR_PRESETS[1].spec).glb;
+  const uploaded = await importMetaHumanAvatar({ name: 'Synthetic fixture', filename: 'base.glb', dataBase64: Buffer.from(base.glb).toString('base64') });
+  baseAvatarId = uploaded.avatar.id;
+  baseBytes = await readFile(await getHumanoidAvatarGlbPath(baseAvatarId));
+  runsDir = join(PATHS.data, 'humanoid-avatar-builds');
+});
+afterAll(cleanupTempDataRoots);
+
+describe('Cast MetaHuman modeling routes', () => {
+  it('queues a selected agent with the exact local reference/map snapshot; imports a derivative, attaches it with lineage, and does not replace the base', async () => {
+    const queued = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex', model: 'example-model', effort: 'max', direction: 'Retain the costume' });
+    expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+    const runId = queued.body.runId;
+    const directory = join(runsDir, runId);
+    const manifestPath = join(directory, 'manifest.json');
+    const manifestText = await readFile(manifestPath, 'utf8');
+    const manifest = JSON.parse(manifestText);
+    const task = queuedTasks.get(queued.body.taskId);
+    expect(task.id).toBe(`task-cast-metahuman-${runId}`);
+    expect(task.metadata.castMetaHumanBuildManifestSha256).toBe(sha(manifestText));
+    expect(await prepareCastMetaHumanBuildWorkspace(task)).toBe(directory);
+    expect(resolveAgentCliCwd({ task, workspacePath: PATHS.root, fallbackRoot: PATHS.root })).toBe(directory);
+    expect(manifest).toMatchObject({ castIngredientId: 'cast-example', base: { avatarId: baseAvatarId, sha256: sha(baseBytes) },
+      builtFrom: { front: 'front.png', side: 'side.png' }, appearance: { physicalDescription: 'Example likeness' },
+      missingViews: ['back'], excludedMaps: 4, direction: 'Retain the costume' });
+    expect(manifest.appearance.notes).toBeUndefined();
+    expect(manifest.references.map(row => row.mediaKey)).toEqual(['front.png', 'side.png', 'portrait.png', 'guide.png']);
+    expect(manifest.maps.map(row => row.mediaKey)).toEqual(['depth.png', 'unchecked.png']);
+    for (const row of [...manifest.references, ...manifest.maps]) expect(await readFile(join(directory, row.file))).toEqual(png);
+    expect(mocks.addTask).toHaveBeenCalledWith(expect.objectContaining({
+      provider: 'codex', model: 'example-model', effort: 'max', targetInstanceId: 'example-instance',
+      useWorktree: false, noCodeOutput: true, openPR: false,
+      prompt: expect.stringContaining(`/ingredients/cast-example/media/metahuman-build/${runId}/complete`),
+    }), 'user');
+
+    const hook = await getTaskOutputHook('cast-metahuman-build');
+    expect(await hook({ task })).toMatchObject({ accepted: false });
+    const output = join(directory, 'candidate.glb');
+    const complete = buildUrl('cast-example') + `/${runId}/complete`;
+    const report = { report: 'Synthetic fixture tested the rig and appearance.' };
+    await writeFile(output, baseBytes);
+    // The agent can edit its workspace, but not the authoritative CoS digest.
+    await writeFile(manifestPath, JSON.stringify({ ...manifest, base: { ...manifest.base, sha256: 'a'.repeat(64) } }));
+    expect((await post(complete, report)).status).toBe(409);
+    await expect(prepareCastMetaHumanBuildWorkspace(task)).rejects.toThrow(/manifest changed/);
+    await writeFile(manifestPath, manifestText);
+    const stagedBase = join(directory, manifest.base.file);
+    await writeFile(stagedBase, candidate);
+    expect((await post(complete, report)).status).toBe(409);
+    await writeFile(stagedBase, baseBytes);
+    expect((await post(complete, report)).status).toBe(422);
+    const { doc, bin } = parseGlb(baseBytes);
+    doc.asset.generator = 'different generator metadata';
+    doc.meshes[0].name = 'renamed mesh';
+    await writeFile(output, serializeGlb(doc, bin));
+    expect((await post(complete, report)).status).toBe(422);
+    expect(mocks.attachMedia).not.toHaveBeenCalled();
+    await writeFile(output, candidate);
+    queuedTasks.set(task.id, { ...task, status: 'completed' });
+    expect((await post(complete, report)).status).toBe(409);
+    queuedTasks.delete(task.id);
+    expect((await post(complete, report)).status).toBe(409);
+    queuedTasks.set(task.id, task);
+    expect((await post(buildUrl('other-cast') + `/${runId}/complete`, report)).status).toBe(409);
+    // The operator can replace a view while an agent runs. The result must still attest to the queued inputs, not the live selection.
+    const updatedRefs = refs.map(row => row.mediaKey === 'front.png' ? img('new-front.png', { view: { slot: 'front' } }) : row);
+    mocks.media.mockResolvedValue(updatedRefs);
+    const delivered = await post(complete, report);
+    expect(delivered.status, JSON.stringify(delivered.body)).toBe(200);
+    expect(delivered.body.avatar.id).not.toBe(baseAvatarId);
+    expect(delivered.body.avatar.build).toMatchObject({ backend: 'metahuman', voiceLipSyncReady: true, castReferenceBuild: {
+      runId, baseAvatarId, castIngredientId: 'cast-example', manifestSha256: sha(manifestText), builtFrom: manifest.builtFrom, report: report.report,
+    } });
+    expect(mocks.attachMedia).toHaveBeenCalledWith(expect.objectContaining({ ingredientId: 'cast-example', role: 'humanoid-avatar',
+      library: expect.objectContaining({ builtFrom: manifest.builtFrom, humanoidAvatar: expect.objectContaining({ voiceLipSyncReady: true }) }),
+    }));
+    expect(await readFile(await getHumanoidAvatarGlbPath(baseAvatarId))).toEqual(baseBytes);
+    queuedTasks.set(task.id, { ...task, status: 'completed' });
+    expect((await post(complete, report)).body.avatar.id).toBe(delivered.body.avatar.id);
+    expect(mocks.attachMedia).toHaveBeenCalledTimes(1);
+    const attached = mocks.attachMedia.mock.calls[0][0];
+    mocks.media.mockResolvedValueOnce([...refs, { kind: 'model', mediaKey: 'example-model.glb', library: attached.library }]);
+    expect(await hook({ task })).toEqual({ accepted: true });
+    mocks.media.mockResolvedValueOnce([...refs, { kind: 'model', mediaKey: 'example-model.glb', library: attached.library }]);
+    await unlink(join(PATHS.models, 'example-model.glb'));
+    expect(await hook({ task })).toMatchObject({ accepted: false });
+    expect((await listHumanoidAvatars({ castIngredientId: 'cast-example' })).some(avatar => avatar.id === delivered.body.avatar.id)).toBe(true);
+  });
+
+  it('does not queue from non-operator requests, invalid input, or an unusable front/base/provider', async () => {
+    expect((await request(app).post(buildUrl('cast-example')).send({ baseAvatarId })).status).toBe(403);
+    expect((await post(buildUrl('cast-example'), { baseAvatarId: '../other' })).status).toBe(400);
+    expect((await post(buildUrl('cast-example'), { baseAvatarId, sourcePath: '/tmp/invalid.glb' })).status).toBe(400);
+    mocks.media.mockResolvedValueOnce([]);
+    expect((await post(buildUrl('cast-example'), { baseAvatarId })).status).toBe(409);
+    mocks.provider.mockResolvedValueOnce({ id: 'api', type: 'api' });
+    expect((await post(buildUrl('cast-example'), { baseAvatarId, provider: 'api' })).status).toBe(409);
+    mocks.running.mockReturnValueOnce(false);
+    expect((await post(buildUrl('cast-example'), { baseAvatarId })).status).toBe(409);
+    expect(mocks.addTask).not.toHaveBeenCalled();
+  });
+
+  it('refuses path escapes or missing inputs and discards duplicate task staging', async () => {
+    const before = await readdir(runsDir).catch(() => []);
+    const outputOutside = join(PATHS.data, 'elsewhere.png');
+    await writeFile(outputOutside, png);
+    const link = join(PATHS.images, 'outside.png');
+    await symlink(outputOutside, link);
+    mocks.media.mockResolvedValueOnce([...refs, img('outside.png')]);
+    expect((await post(buildUrl('cast-example'), { baseAvatarId })).status).toBe(422);
+    expect(mocks.addTask).not.toHaveBeenCalled();
+    mocks.addTask.mockResolvedValueOnce({ id: 'task-active', duplicate: true });
+    expect((await post(buildUrl('cast-example'), { baseAvatarId })).status).toBe(409);
+    expect(await readdir(runsDir)).toEqual(before);
+  });
+});

@@ -12,6 +12,12 @@ Open **Catalog → Casting → Alba** and look for the **PortOS sample** tag. Th
 
 You can edit or remove the sample. Restarting PortOS preserves your changes. A cast member you already named Alba stays separate. Editing the catalog entry leaves the default call portrait and your channel assignments alone.
 
+## 3D reference maps
+
+A surface map belongs to one exact source view. Make or attach additional candidates without replacing the original. Generated maps request the full source frame and Codex surface-map jobs retain the provider's uncut output, even when its canvas ratio is wrong.
+
+**Format OK** checks the type of pixels, dimensions/ratio and encoding; it is not proof of geometric registration. **Outline aligned** means measurable foreground outlines agree in the original image coordinate frame, not that interior shape, relative depth, camera calibration or a UV normal texture is verified. **Alignment mismatch** means the measured outline or aspect is inconsistent with the source; default modeling excludes it. **Alignment uncertain** means the comparison cannot substantiate alignment, for example a textured background, ambiguous normal colors, foreground matching a uniform backdrop, or opaque depth without a silhouette. An inferred source outline needs two-sided displacement evidence before a mismatch is declared. Older maps start unchecked. Expand **Compare with source (overlay)** to see both full frames, or **Recheck alignment** to assess existing candidates without generating anything. A new map is a separate candidate; no registration check deletes originals or promotes a human-rejected candidate.
+
 ## Ownership, locks and forks
 
 - **Owning universe.** A primitive has one owning universe, separate from the places that use it. A record with no clear owner stays unresolved until you set one, and an established owner cannot be moved. Inferred prose mentions are labeled as such.

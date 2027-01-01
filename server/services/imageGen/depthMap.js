@@ -23,8 +23,10 @@ import {
   DEPTH_MAP_REQUIRED_FILES,
   depthMapStageReadiness,
   depthModelInputSize,
+  aspectMismatchReason,
 } from '../../lib/image/depthMap.js';
 import { assessSurfaceMap } from '../../lib/image/surfaceMapChecks.js';
+import { assessFrameRegistration } from '../../lib/image/surfaceMapRegistration.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { findCachedRepoFiles } from '../../lib/hfCache.js';
 import { detectVenvBasePythonSync, isBasePythonSupported } from '../../lib/pythonSetup.js';
@@ -188,12 +190,29 @@ async function sampleLumaPair(imagePath, mapPath, image) {
   return { width, height, image: imageLuma, map: mapLuma };
 }
 
-/** Does a map of `type` line up with its image? `{ ok, reasons, stats }`. */
+// Compare original oriented frames on one bounded sampling grid. A same-ratio
+// lower-resolution map is sampled in place, not reframed around its subject.
+async function checkRegistration(type, imagePath, mapPath, image, stats) {
+  if (!stats) return { status: 'uncertain', method: 'normalized-frame-v1', reasons: ['Map pixels are unavailable.'] };
+  const aspect = aspectMismatchReason('map', { imageWidth: image.width, imageHeight: image.height, stats }, DEPTH_MAP_CHECK);
+  if (aspect) return { status: 'mismatch', method: 'normalized-frame-v1', reasons: [aspect] };
+  const width = Math.max(1, Math.round(CHECK_SAMPLE_PX * Math.min(1, image.width / image.height)));
+  const height = Math.max(1, Math.round(CHECK_SAMPLE_PX * Math.min(1, image.height / image.width)));
+  const plane = path => sharp(path).autoOrient().toColourspace('srgb').ensureAlpha()
+    .resize(width, height, { fit: 'fill', kernel: 'nearest' }).raw().toBuffer();
+  const [source, candidate] = await Promise.all([plane(imagePath), plane(mapPath)]);
+  return assessFrameRegistration({ type, source, candidate, width, height });
+}
+
+/** Independent format and image-frame alignment verdicts. */
 export async function checkSurfaceMap({ type, imagePath, mapPath }) {
   const [image, stats] = await Promise.all([imageSize(imagePath), measureSurfaceMap(mapPath).catch(() => null)]);
   // Pixels that will not decode skip the comparison; the other checks still report.
   const luma = type === 'depth' && stats ? await sampleLumaPair(imagePath, mapPath, image).catch(() => null) : null;
-  return { ...assessSurfaceMap(type, { imageWidth: image.width, imageHeight: image.height, stats, luma }), stats };
+  const registration = await checkRegistration(type, imagePath, mapPath, image, stats).catch(() => ({
+    status: 'uncertain', method: 'normalized-frame-v1', reasons: ['The registration comparison could not read both images.'],
+  }));
+  return { ...assessSurfaceMap(type, { imageWidth: image.width, imageHeight: image.height, stats, luma }), stats, registration };
 }
 
 async function cachedModelDir() {

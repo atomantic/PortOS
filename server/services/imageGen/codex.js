@@ -250,7 +250,7 @@ async function generateImagePrepared({
   promptAdditions = [],
   codexPath, model, modelIsShippedDefault = false, effort, prompt = '', width, height, negativePrompt,
   initImagePath, initImageStrength, referenceImagePaths = [],
-  visualConditioning = null,
+  visualConditioning = null, catalogAttach = null,
   jobId: providedJobId = null, reviewedReferenceSnapshot = null,
   cleanC2PA = false,
   denoise = false,
@@ -349,7 +349,11 @@ async function generateImagePrepared({
     fullPrompt,
   ];
 
+  // Geometry evidence must keep the provider's entire frame. A crop may hide
+  // the very registration mismatch the catalog needs to diagnose.
+  const keepMapFrame = ['depth', 'normals', 'mask'].includes(catalogAttach?.surfaceMap);
   const meta = {
+    ...(keepMapFrame ? { aspectCropDisabled: 'surface-map' } : {}),
     id: jobId, prompt, negativePrompt: negativePrompt || '',
     width: width ? Number(width) : null, height: height ? Number(height) : null,
     filename, mode: IMAGE_GEN_MODE.CODEX, model: effectiveModel,
@@ -366,7 +370,7 @@ async function generateImagePrepared({
   runner.run(job, {
     bin: codexPath || undefined, args, scratchDir, meta, cleanC2PA, denoise,
     prepareAttempt: () => prepareCodexAttempt(job, stagedInputPaths),
-    conformAspect: conformImageAspect,
+    conformAspect: keepMapFrame ? undefined : conformImageAspect,
     recordUsage: recordCodexRender,
     referenceEventFields: referenceEventFields(meta),
   });

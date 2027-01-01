@@ -233,6 +233,7 @@ async function attachToCastLocked(
     role: 'humanoid-avatar',
     caption: `Humanoid avatar: ${existing.spec.name} (${existing.spec.style}, ${existing.build?.backend || 'procedural'})`,
     library: {
+      ...(existing.build?.castReferenceBuild?.castIngredientId === targetCastId && { builtFrom: existing.build.castReferenceBuild.builtFrom }),
       humanoidAvatar: {
         avatarId: id,
         backend: existing.build?.backend || 'procedural',
@@ -332,7 +333,7 @@ export async function importMetaHumanAvatar(
     dataDir = defaultAvatarsDir(),
     attachMediaFn = uploadIngredientMediaFile,
     convertFbxFn = convertMetaHumanFbxToGlb,
-    signal,
+    castReferenceBuild, validateNormalized, signal,
   } = {},
 ) {
   signal?.throwIfAborted();
@@ -433,6 +434,8 @@ export async function importMetaHumanAvatar(
       });
     }
 
+    validateNormalized?.(normalized, rawBytes);
+
     const baseName = sourceFilename.replace(/\.(glb|fbx)$/i, '').replace(/[_-]+/g, ' ').trim();
     const displayName = (typeof name === 'string' && name.trim()) || baseName || 'Imported MetaHuman';
     const spec = normalizeAvatarSpec({
@@ -451,7 +454,10 @@ export async function importMetaHumanAvatar(
         at: now,
         instructions: `Imported MetaHuman (${sourceFormat.toUpperCase()})`,
         summary: `Skeleton: ${normalized.skeleton} (${normalized.mappedJointCount}/17 joints), Voice morphs: ${Object.keys(normalized.mappedMorphs).length}/19 mapped (${normalized.morphFormat})`,
-      }],
+      }, ...(castReferenceBuild ? [{
+        at: now, instructions: 'Created from Cast references and a selected MetaHuman base',
+        summary: castReferenceBuild.report,
+      }] : [])],
       build: {
         backend: normalized.backendUsed,
         license: normalized.license,
@@ -472,6 +478,7 @@ export async function importMetaHumanAvatar(
         portraitCamera: normalized.portraitCamera,
         byteLength: normalized.byteLength,
         warnings: normalized.warnings,
+        ...(castReferenceBuild && { castReferenceBuild }),
         builtAt: now,
       },
       createdAt: now,

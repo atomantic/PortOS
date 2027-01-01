@@ -73,7 +73,7 @@ const CONTRACT = [
   '- Give parts plain Principled BSDF materials with the colours of the reference views. Keep the triangle budget modest (a prop a few thousand, a figure under 30000).',
 ].join('\n');
 const PLACE = 'If the place is outdoors, let its ground run plain to its edge on every side: the scene gives it a sky and carries the ground on to the horizon from there.';
-const MAPS = 'Use the depth maps (nearer is lighter) and normal maps for the shape and depth of each view, and the masks for the silhouette. Some candidates are poor: compare them with the view and use the ones that agree with it.';
+const MAPS = 'Use the depth maps (nearer is lighter) and normal maps for the shape and depth of each view, and the masks for the silhouette. Registration aligned means only that measurable silhouettes agree, not that geometry is calibrated. For unchecked or uncertain registration, compare the map with its source visually; omit it if it does not agree. Use the original views instead where maps are unverified or absent.';
 
 /** The modeler prompt; a retry adds the previous script and its build report's errors. */
 export async function buildModelerPrompt(context, { previous = null } = {}) {

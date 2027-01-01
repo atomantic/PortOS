@@ -34,12 +34,17 @@ import {
 } from './catalogMediaRefinement.js';
 import { catalogEvents } from './catalogEvents.js';
 
+const mapChecks = (sourceKey, check) => ({
+  check: { ok: check.ok, reasons: check.reasons },
+  ...(check.registration ? { registration: { ...check.registration, sourceKey } } : {}),
+});
+
 const mapLibrary = (source, type, sourceInfo, check) => ({
   derivedFrom: { mediaKey: source.mediaKey, kind: source.kind },
   // A map is never a likeness guide or a cover; it only feeds 3D work.
   likeness: false,
   guide: false,
-  map: { type, source: sourceInfo, ...(check ? { check: { ok: check.ok, reasons: check.reasons } } : {}) },
+  map: { type, source: sourceInfo, ...(check ? mapChecks(source.mediaKey, check) : {}) },
 });
 
 // The record and its image a map is made from. Without `kind`, the record's portrait row of that image wins.
@@ -73,10 +78,10 @@ export async function generateCatalogSurfaceMap(id, { mediaKey, kind, type, mode
     if (waitLocal) return done;
     return { started: true, local: true };
   }
-  const dimensions = await readEditSourceDimensions(source.mediaKey);
+  const dimensions = await readEditSourceDimensions(source.mediaKey, { oriented: true });
   const target = await resolveImageTargetLimits(await getSettings(), RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, { mode },
     'Choose a queueable image backend that accepts an input image');
-  const additions = [promptAddition(`surface-map-${type}`, SURFACE_MAP_LABELS[type], SURFACE_MAP_INSTRUCTIONS[type])];
+  const additions = [promptAddition(`surface-map-${type}`, SURFACE_MAP_LABELS[type], SURFACE_MAP_INSTRUCTIONS[type] + ` The source canvas is ${dimensions.width} × ${dimensions.height} pixels; if a different resolution is necessary, retain its aspect ratio and normalized coordinates exactly.`)];
   const body = {
     ...catalogImageBackend(target),
     prompt: additions[0].text, promptAdditions: additions,
@@ -187,7 +192,7 @@ export async function claimEmptyViewSlot(ingredientId, filename, slot) {
  * A failing map is rated bad, with the reasons as its feedback, but kept: the
  * person can still look at it and the modeling stage can still see it.
  */
-export async function checkCatalogSurfaceMap(ingredientId, filename) {
+export async function checkCatalogSurfaceMap(ingredientId, filename, { rateFailure = true } = {}) {
   const media = await listMediaForIngredient(ingredientId);
   const row = media.find((m) => !m.deleted && m.mediaKey === filename && mapTypeOfRole(m.role));
   if (!row) return null;
@@ -197,11 +202,20 @@ export async function checkCatalogSurfaceMap(ingredientId, filename) {
   if (!imagePath || !mapPath) return null;
   const { checkSurfaceMap } = await import('../imageGen/depthMap.js');
   const check = await checkSurfaceMap({ type, imagePath, mapPath });
-  await updateMediaLibrary(ingredientId, filename, row.kind, {
-    map: { ...row.library.map, check: { ok: check.ok, reasons: check.reasons } },
-    ...(check.ok ? {} : { review: { status: 'bad', feedback: check.reasons.join(' ') } }),
+  const updated = await updateMediaLibrary(ingredientId, filename, row.kind, {
+    map: { ...row.library.map, ...mapChecks(row.library.derivedFrom.mediaKey, check) },
+    ...(!rateFailure || check.ok || row.library?.review ? {} : { review: { status: 'bad', feedback: check.reasons.join(' ') } }),
   }, { onlyIfMapOf: { mediaKey: row.library.derivedFrom.mediaKey, kind: row.library.derivedFrom.kind, role: row.role } });
-  return check;
+  return updated === null ? null : check;
+}
+
+/** Recheck a retained map without spending a generation or replacing a human review. */
+export async function recheckCatalogSurfaceMap(ingredientId, filename) {
+  await assertCatalogIdentityWritable(ingredientId);
+  const check = await checkCatalogSurfaceMap(ingredientId, filename, { rateFailure: false });
+  if (!check) throw new ServerError('The map or its original source is unavailable or changed during the check.', { status: 409, code: 'SURFACE_MAP_CHECK_UNAVAILABLE' });
+  catalogEvents.emit('primitive-changed', { ingredientId });
+  return { ok: check.ok, reasons: check.reasons, registration: check.registration };
 }
 
 // One local estimate per source image, and one estimate at a time: each runs a depth model process.

@@ -102,6 +102,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/cos/tasks/user',
     '/api/creative-director/:id/plan',
     '/api/creative-director/:id/treatment',
+    // server/services/catalog/catalogMetaHumanBuild.js supplies this completion URL to the queued modeling agent.
+    'POST /api/catalog/ingredients/:id/media/metahuman-build/:runId/complete',
     '/api/datadog/instances/:id',
     '/api/jira/instances/:id',
     '/api/jira/instances/:id/tickets',

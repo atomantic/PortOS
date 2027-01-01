@@ -11,7 +11,7 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';
 import {
-  LOCAL_SURFACE_MAP_MODE, REFERENCE_SLOTS, REFERENCE_SLOT_LABELS, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES, mapCandidates, normalizeDimensions, viewImages,
+  LOCAL_SURFACE_MAP_MODE, REFERENCE_SLOTS, REFERENCE_SLOT_LABELS, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES, mapCandidates, normalizeDimensions, viewImages, isGeometryMapCandidate, surfaceMapRegistrationStatus,
 } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { getCatalogType } from '../../lib/catalog/catalogTypes.js';
 import { findingsBrief } from '../../lib/worldBuilder/worldBuilderRuns.js';
@@ -39,12 +39,13 @@ export async function conceptContext(catalogId, { mapsPerType = MAPS_PER_TYPE, s
     if (!view) continue;
     images.push({ label: REFERENCE_SLOT_LABELS[slot], mediaKey: view.mediaKey });
     for (const type of SURFACE_MAP_TYPES) {
-      const candidates = mapCandidates(media, view.mediaKey, type).filter((m) => !skipFailed || m.library?.map?.check?.ok !== false);
+      const candidates = mapCandidates(media, view.mediaKey, type).filter((m) => !skipFailed || isGeometryMapCandidate(m));
       for (const [index, m] of candidates.slice(0, mapsPerType).entries()) {
         const check = m.library?.map?.check;
+        const registration = surfaceMapRegistrationStatus(m);
         const source = m.library?.map?.source?.model || m.library?.map?.source?.mode || 'unknown model';
         images.push({
-          label: `${REFERENCE_SLOT_LABELS[slot]} ${SURFACE_MAP_LABELS[type].toLowerCase()} candidate ${index + 1} (${source}; format check ${check ? (check.ok ? 'passed' : 'failed') : 'not run'})`,
+          label: `${REFERENCE_SLOT_LABELS[slot]} ${SURFACE_MAP_LABELS[type].toLowerCase()} candidate ${index + 1} (${source}; format check ${check ? (check.ok ? 'passed' : 'failed') : 'not run'}; registration ${registration})`,
           mediaKey: m.mediaKey, slot, type,
         });
       }
