@@ -18,6 +18,7 @@ import { blenderCheckFindings } from '../../lib/blenderCheckRecipes.js';
 import { blenderCheckIdSchema, blenderCheckReportSchema } from '../../lib/blenderCheckValidation.js';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { atomicWrite, sha256File, sha256Text } from '../../lib/fileCore.js';
+import { fileRevision } from '../../lib/fileRevisionCache.js';
 import { readGlbDocument } from '../../lib/humanoidAvatars/glbContainer.js';
 import { PATHS } from '../../lib/paths.js';
 import { MAX_VOICE_RIG_BYTES } from '../../lib/voice/riggedAvatar.js';
@@ -89,8 +90,7 @@ async function readSource(source) {
 // A Blender binary is hundreds of megabytes: hash it once per installed file.
 let hashedTool = null;
 async function toolHash(executable) {
-  const info = await lstat(executable);
-  const identity = `${executable}:${info.ino}:${info.size}:${info.mtimeMs}`;
+  const identity = `${executable}:${await fileRevision(executable)}`;
   if (hashedTool?.identity !== identity) hashedTool = { identity, sha256: await sha256File(executable) };
   return hashedTool.sha256;
 }

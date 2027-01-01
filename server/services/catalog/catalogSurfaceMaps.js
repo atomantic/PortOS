@@ -20,6 +20,7 @@ import {
   LOCAL_DERIVED_MAPS, LOCAL_NORMALS_MODE, LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_INSTRUCTIONS, SURFACE_MAP_LABELS, frontViewSource,
   hasSurfaceMapOverride, isGeometryMapCandidate, isMapRole, mapCandidates, mapRole, mapTypeOfRole, surfaceMapRegistrationStatus, viewImages, viewInstruction,
 } from '../../lib/catalog/catalogSurfaceMaps.js';
+import { referenceReviewStatus } from '../../lib/catalog/catalogMediaLibrary.js';
 import { universeAestheticLine } from '../../lib/universe/universeVisualStyle.js';
 import { DEPTH_MAP_MODEL } from '../../lib/image/depthMap.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
@@ -302,10 +303,10 @@ export async function setCatalogSurfaceMapOverride(ingredientId, { mapKey, use, 
   await assertCatalogIdentityWritable(ingredientId);
   const row = (await listMediaForIngredient(ingredientId)).find((m) => !m.deleted && m.mediaKey === mapKey && mapTypeOfRole(m.role));
   if (!row?.library?.map || !row.library.derivedFrom) throw new ServerError('Map not found on this record', { status: 404 });
-  const { map, derivedFrom, review } = row.library;
+  const { map, derivedFrom } = row.library;
   const changed = () => new ServerError('The map, its source or its alignment verdict changed. Review it again before choosing it.', { status: 409, code: 'SURFACE_MAP_VERDICT_CHANGED' });
   if (use) {
-    if (map.check?.ok === false || ['bad', 'rejected'].includes(review?.status)) {
+    if (map.check?.ok === false || referenceReviewStatus(row) === 'bad') {
       throw new ServerError('This map failed its format check or is rated bad, so it stays out of modeling.', { status: 409, code: 'SURFACE_MAP_REJECTED' });
     }
     if (derivedFrom.mediaKey !== sourceKey || surfaceMapRegistrationStatus(row) !== status) throw changed();

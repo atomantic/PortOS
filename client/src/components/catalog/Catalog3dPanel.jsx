@@ -17,6 +17,7 @@ import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, setCatalogSu
 import { RENDER_TARGET } from '../../lib/imageGenModes';
 import { UNRESOLVED_RENDER_CFG } from '../../lib/pipelineImageDefaults';
 import { snapshotRigPortrait } from '../../../../server/lib/voice/riggedAvatar.js';
+import { referenceReviewStatus } from '../../../../server/lib/catalog/catalogMediaLibrary.js';
 import {
   DIMENSION_KEYS, DIMENSION_LABELS, LOCAL_DERIVED_MAPS, LOCAL_MASK_MODE, LOCAL_NORMALS_MODE, LOCAL_SURFACE_MAP_MODE, REFERENCE_SHEET_SLOT, REFERENCE_SLOTS, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES,
   OVERRIDABLE_REGISTRATIONS, hasSurfaceMapOverride, isGeometryMapCandidate, isMapRole, isModelStale, mapCandidates, modelMedia, normalizeDimensions,
@@ -96,7 +97,7 @@ function MapTile({ m, sourceImage, onRecheck, onOverride, missing, onDetach, arm
   const failed = check && !check.ok;
   const mismatch = registration === 'mismatch';
   const overridden = hasSurfaceMapOverride(m);
-  const ratedBad = ['bad', 'rejected'].includes(m.library?.review?.status);
+  const ratedBad = referenceReviewStatus(m) === 'bad';
   const advisory = surfaceMapAdvisory(map.source);
   const canOverride = onOverride && (overridden || (!failed && !ratedBad && OVERRIDABLE_REGISTRATIONS.includes(registration)));
   const registrationReason = registration === 'unchecked' ? 'No alignment check is saved. Compare with the source before modeling.' : map.registration.reasons?.join(' ');

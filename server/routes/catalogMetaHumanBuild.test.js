@@ -114,6 +114,20 @@ beforeEach(async () => {
 afterAll(cleanupTempDataRoots);
 
 describe('Cast MetaHuman modeling routes', () => {
+  it('hands the agent a mismatched map only when the person chose it, with the verdict and the choice', async () => {
+    const verdict = { status: 'mismatch', sourceKey: 'front.png', method: 'normalized-frame-v1:alpha:binary-mask' };
+    const mismatched = (mediaKey, override) => ({ ...map(mediaKey, 'front.png', 'mask', true), library: {
+      derivedFrom: { mediaKey: 'front.png', kind: 'reference' }, map: { type: 'mask', check: { ok: true }, registration: verdict, ...(override && { override }) },
+    } });
+    mocks.media.mockResolvedValue([refs[0], mismatched('depth.png', verdict), mismatched('mismatch.png')]);
+    const queued = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex' });
+    expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+    const { maps, excludedMaps } = JSON.parse(await readFile(join(runsDir, queued.body.runId, 'manifest.json'), 'utf8'));
+    expect(maps).toEqual([expect.objectContaining({ mediaKey: 'depth.png', map: expect.objectContaining({ registration: verdict, override: verdict }) })]);
+    expect(excludedMaps).toBe(1);
+    expect(mocks.addTask.mock.calls[0][0].prompt).toContain('A map with map.override was chosen by the person in spite of the alignment verdict');
+  });
+
   it('queues a selected agent with the exact local reference/map snapshot; imports a derivative, attaches it with lineage, and does not replace the base', async () => {
     const queued = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex', model: 'example-model', effort: 'max', direction: 'Retain the costume' });
     expect(queued.status, JSON.stringify(queued.body)).toBe(202);

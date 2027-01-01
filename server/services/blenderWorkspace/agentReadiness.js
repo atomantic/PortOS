@@ -12,13 +12,14 @@
  * completed answer is kept in memory for as long as Blender, the harness, its
  * sandbox mode, its configuration file and the operating system are unchanged.
  */
-import { mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir, platform, release, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   agentSandbox, BLENDER_AGENT_PROBE_ARGS, blenderReadinessGuidance, blenderReadinessSummary, classifyBlenderRun, taskNeedsBlender,
 } from '../../lib/blenderAgentReadiness.js';
 import { bufferedSpawn, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
+import { fileRevision } from '../../lib/fileRevisionCache.js';
 import { commandBasename, isClaudeCommand } from '../../lib/provider/providerModels.js';
 import { buildSafeCliBaseEnv, findCommandOnPath } from '../../lib/processEnv.js';
 import { buildVendorSpawnConfig } from '../../lib/provider/providerVendors.js';
@@ -36,11 +37,6 @@ const TRANSIENT = new Set(['timed-out', 'canceled', 'launch-failed']);
 const known = new Map();
 // the same identity → { run, abort, waiting }
 const running = new Map();
-
-const fileIdentity = async (path) => {
-  const info = path ? await stat(path).catch(() => null) : null;
-  return info ? `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}` : null;
-};
 
 /** The Blender the operator selected, else the newest installed application; `null` when there is none. */
 async function hostBlender() {
@@ -83,9 +79,9 @@ async function resolveRoute(provider, { headless = !isTuiProvider(provider), cwd
   const ignoresConfig = launch.args.includes('--ignore-user-config');
   const blender = await hostBlender();
   const identity = JSON.stringify([
-    platform(), release(), blender, await fileIdentity(blender), sandbox,
+    platform(), release(), blender, await fileRevision(blender), sandbox,
     // An uncontained route is the host itself, whichever harness starts it.
-    ...(contained ? [harness, await fileIdentity(harness), ignoresConfig || [codexHome, await fileIdentity(join(codexHome, 'config.toml'))],
+    ...(contained ? [harness, await fileRevision(harness), ignoresConfig || [codexHome, await fileRevision(join(codexHome, 'config.toml'))],
       // Codex may trust one project folder and not another.
       sandbox.mode === 'config' ? cwd : null] : []),
   ]);

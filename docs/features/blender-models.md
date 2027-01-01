@@ -53,7 +53,7 @@ A Cast modeling agent checks its own candidate or staged base with `POST /api/ca
 
 ### Checked on a real machine
 
-Apple M4 Pro, macOS 27.2.1, Codex CLI 0.180.0, with a generated character (16 skinned meshes, 17 bones, 19 face shapes). No user asset was used.
+An Apple Silicon Mac on macOS 27, Codex CLI 0.180.0, with a generated character (16 skinned meshes, 17 bones, 19 face shapes). No user asset was used.
 
 | Blender | On the host | In Codex's `workspace-write` sandbox | Native check |
 |---|---|---|---|
