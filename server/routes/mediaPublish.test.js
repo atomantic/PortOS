@@ -27,6 +27,9 @@ vi.mock('../services/videoGen/history.js', async original => ({
 vi.mock('../services/videoTimeline/local.js', async original => ({
   ...await original(), listProjects: async () => state.timelines, getProject: async id => state.timelines.find(t => t.id === id),
 }));
+vi.mock('../services/writersRoom/workManifest.js', async original => ({
+  ...await original(), getWork: async () => ({ activeDraftVersionId: 'active', drafts: [{ id: 'active', contentHash: 'current', finishing: { frame: { aspect: '16:9', height: 720 } } }] }),
+}));
 vi.mock('../services/socketIo.js', async original => ({ ...await original(), emitToOperators: state.emit }));
 vi.mock('../services/tracks/index.js', async original => ({
   ...await original(), getTrack: async id => id === 'score' ? { id, title: 'Soundtrack', audioFilename: 'score.wav' } : null,
@@ -159,6 +162,16 @@ describe('publishing a Film or Timeline render', () => {
     expect((await request(app).get(releases)).body.items).toMatchObject([{ id: 'mp-original', older: true }]);
     state.history[0].filename = 'next.mp4';
     expect((await request(app).get(`${releases}/mp-original`)).status).toBe(404);
+  });
+
+  it('lists the current Film once and labels a saved master on another timeline as earlier', async () => {
+    const film = (id, contentHash) => ({ ...cut, id, source: { ...cut.source, contentHash } });
+    state.timelines = [film('other', 'old'), film('cut', 'current')];
+    state.history.push({ ...master, id: 'earlier', timelineProjectId: 'other' });
+    const list = async () => (await request(app).get(releases)).body.items;
+    expect((await list()).map(row => row.id)).toEqual(['mp-original']);
+    state.records.set('mp-earlier', { name: 'Release', source: { timelineId: 'other', filename: master.filename } });
+    expect(await list()).toContainEqual(expect.objectContaining({ id: 'mp-earlier', older: true, started: true }));
   });
 
   it('keeps a saved release listed, readable and editable after its timeline is deleted', async () => {

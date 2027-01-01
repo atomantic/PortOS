@@ -11,12 +11,13 @@ import {
   projectSummary, workspaceLayoutButton, exportBundleSummary, REQUEST_REVIEW, requestReviewButton, settleFilm, pushSocket,
 } from '../test/filmPageMocks.jsx';
 import { deleteWritersRoomWork, getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, importFilmBundle, updateWritersRoomWork, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
-import { saveWritersRoomFinishing, createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut, listFilmStills } from '../services/apiFilm.js';
+import { saveWritersRoomFinishing, renderFilm, createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut, listFilmStills } from '../services/apiFilm.js';
 import { developIdea } from '../services/apiBrainThreads.js';
 import { getIdeaSuggestions } from '../services/apiBrainIdeas.js';
 import toast from '../components/ui/Toast';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { listImageStylePresets, renderTimelineProject, uploadGalleryVideo } from '../services/apiImageVideo.js';
+import { MockEventSource, lastEventSource } from '../test/mockEventSource.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
 
 describe('Film', () => {
@@ -587,19 +588,45 @@ describe('Film', () => {
       { ...source, projectId: 'part', chapterId: 'intro', name: 'Introduction', createdAt },
       { ...source, projectId: 'old', contentHash: 'before', finishingRevision: 'f0', name: 'Original', createdAt },
     ]);
-    createFilmChapterCut.mockResolvedValueOnce({ id: 'new', name: 'New full cut', source, createdAt });
-    renderTimelineProject.mockRejectedValueOnce(new Error('No encoder'));
+    renderFilm.mockRejectedValueOnce(new Error('No encoder'));
     await openFilm(savedWork({ id: 'one', contentHash: 'current', soundtrack: { revision: 's1', tracks: [] }, finishing: { revision: 'f1' } }));
     fireEvent.click(screen.getByRole('button', { name: 'Render & export' }));
     expect(await screen.findByText(/Changes since the last full cut/)).toHaveTextContent('script or take list, finishing settings');
     expect(createFilmChapterCut).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Render MP4' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('No encoder');
-    expect(createFilmChapterCut).toHaveBeenCalledWith('example', { target: 'film', ...source }, { silent: true });
-    expect(renderTimelineProject).toHaveBeenCalledWith('new', {}, { silent: true });
+    expect(renderFilm).toHaveBeenCalledWith('example', { target: 'film', ...source }, { silent: true });
+    expect(renderTimelineProject).not.toHaveBeenCalled();
+    expect(createFilmChapterCut).not.toHaveBeenCalled();
     expect(updateFilmCut).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Render New full cut' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Render MP4' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Other cuts (2)' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('watches an export inside Film and removes the player when the menu closes', async () => {
+    MockEventSource.reset();
+    vi.stubGlobal('EventSource', MockEventSource);
+    const source = { managed: true, draftId: 'one', contentHash: 'current', soundtrackRevision: null, finishingRevision: null };
+    const project = { id: 'managed', name: 'Example film', source };
+    renderFilm.mockResolvedValueOnce({ project, jobId: 'movie' });
+    try {
+      await openFilm(savedWork({ contentHash: 'current' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Render & export' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Render MP4' }));
+      expect(await screen.findByRole('button', { name: 'Cancel render' })).toBeEnabled();
+      expect(lastEventSource().url).toBe('/api/video-timeline/movie/events');
+      act(() => lastEventSource().emit({ type: 'progress', progress: 0.4 }));
+      expect(screen.getByRole('progressbar', { name: 'Rendering MP4' })).toHaveValue(0.4);
+      const lastRender = { historyId: 'movie', filename: 'example.mp4' };
+      listFilmCuts.mockResolvedValueOnce([{ ...source, projectId: project.id, name: project.name, lastRender }]);
+      act(() => lastEventSource().emit({ type: 'complete', result: { id: 'movie', filename: lastRender.filename } }));
+      expect(await screen.findByLabelText('Watch MP4')).toHaveAttribute('src', '/data/videos/example.mp4');
+      expect(screen.getByRole('button', { name: 'Check or rebuild MP4' })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Render & export' }));
+      expect(screen.queryByLabelText('Watch MP4')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('adds a chapter at a scene boundary and only prepares a cut from a saved revision', async () => {

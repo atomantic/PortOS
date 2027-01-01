@@ -3,35 +3,12 @@
 // Items feed the shared StageChecklist: `{ id, label, done, detail?, shots?: [{ sceneId, label, text }], action? }`.
 
 import { filmShotStatus, hasUsableFilmClip } from './filmScript.js';
-import { frameSize, hasFilmCrop } from '../../../server/lib/film/filmFrame.js';
-import { timelineCanvasDiffers, validTimelineCanvas } from '../../../server/lib/video/videoTimelineConstraints.js';
+import { currentFilmCut } from '../../../server/lib/film/filmCutStatus.js';
+export { filmCutFrameDiffers, filmCutChanges, filmCutIsStale } from '../../../server/lib/film/filmCutStatus.js';
 import { filmShotSourceWindow } from '../../../server/lib/film/retime/shotSourceWindow.js';
 
 /** Where a shot's own length is short of the shot by less than this (seconds) is rounding, not a short clip. */
 const SHORT_CLIP_SLACK_SEC = 0.05;
-
-// Some cuts predate the finishing revision and even the canvas. A current MP4 can still reveal a mismatch.
-export function filmCutFrameDiffers(cut, frame) {
-  const currentRender = cut.lastRender?.olderCut ? null : cut.lastRender?.canvas;
-  return timelineCanvasDiffers(validTimelineCanvas(cut.canvas) ? cut.canvas : currentRender, frameSize(frame));
-}
-
-// A copied draft can have the same saved inputs. Compare those, not the draft id.
-// A script revision includes the take list, even when the selected footage is unchanged.
-export function filmCutChanges(cut, revision) {
-  const changes = [];
-  if (cut.contentHash !== revision?.contentHash) changes.push('script or take list');
-  if (cut.soundtrackRevision !== undefined && cut.soundtrackRevision !== (revision?.soundtrack?.revision ?? null)) changes.push('soundtrack');
-  if (cut.finishingRevision !== undefined) {
-    if (cut.finishingRevision !== (revision?.finishing?.revision ?? null)) changes.push('finishing settings');
-  } else if (hasFilmCrop(revision?.finishing)) {
-    changes.push('unverified crop');
-  }
-  if (filmCutFrameDiffers(cut, revision?.finishing?.frame)) changes.push('frame size');
-  return changes;
-}
-
-export const filmCutIsStale = (cut, revision) => filmCutChanges(cut, revision).length > 0;
 
 const shotRef = (shot, text) => ({ sceneId: shot.sceneId, label: `Shot ${shot.number ?? shot.sceneId}`, text });
 const seconds = (n) => `${Math.round(n * 100) / 100} s`;
@@ -85,7 +62,7 @@ export function filmChecklist(plan, { voiceStatus, cuts = null, shortfalls, fail
   });
   if (Array.isArray(cuts) && revision) {
     const fullCuts = cuts.filter((cut) => !cut.chapterId);
-    const current = fullCuts.some((cut) => !filmCutIsStale(cut, revision));
+    const current = !!currentFilmCut(fullCuts, revision);
     items.push({
       id: 'cut', label: 'A cut exists and is current', done: current, shots: [],
       detail: fullCuts.length ? 'The saved cut is older than the script, soundtrack or finishing. Use Render & export to make a current cut.' : 'Choose Render & export to make a full-film cut.',

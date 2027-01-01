@@ -164,6 +164,8 @@ export const timelineSourceSchema = z.object({
   soundtrackRevision: z.string().max(128).nullable().optional(),
   finishingRevision: z.string().max(128).nullable().optional(),
   // Whether Film gave the cut its name: false once the user typed one, absent on cuts made before this was recorded.
+  managed: z.boolean().optional(),
+  independent: z.boolean().optional(),
   namedByFilm: z.boolean().optional(),
   // The music files Film placed, so an update can take them out again; absent on cuts made before they were recorded.
   audioFiles: z.array(z.string().max(255)).optional(),
@@ -197,6 +199,8 @@ export const createBodySchema = z.object({
 const PATCHABLE_KEYS = ['name', 'clips', 'segments', 'overlays', 'audio', 'finishing'];
 
 // `again` renders a cut that has not changed since its last render.
+export const timelineDeleteQuerySchema = z.object({ preview: z.string().regex(/^[0-9a-f]{64}$/).optional() }).strict();
+export const keepRenderSchema = z.object({ keep: z.boolean() }).strict();
 export const renderBodySchema = z.object({ again: z.boolean().optional() });
 
 export const updateBodySchema = z.object({

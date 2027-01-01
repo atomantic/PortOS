@@ -151,7 +151,7 @@ export default function FilmDraftActions({
         </button>
         <section id={exportId} ref={exportPanel} aria-label="Render &amp; export" tabIndex={-1} hidden={!exportsOpen}
           className="absolute right-0 z-30 mt-1 max-h-[calc(100dvh-7rem)] w-96 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border bg-port-card p-3 text-left shadow-lg max-lg:fixed max-lg:inset-x-2 max-lg:top-28 max-lg:max-h-[calc(100dvh-8rem)] max-lg:mx-auto max-lg:w-auto max-lg:max-w-sm">
-          <FilmChapters key={revision?.id} summaryRef={chaptersRef} workId={workId} workTitle={title} body={draft.body} plan={plan} disabled={busy}
+          <FilmChapters visible={exportsOpen} key={revision?.id} summaryRef={chaptersRef} workId={workId} workTitle={title} body={draft.body} plan={plan} disabled={busy}
             frame={finishing.frame} onEditFrame={showFrame} revision={revision} cuts={cuts} updateCuts={updateCuts} cutsError={cutsError} retryCuts={retryCuts} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
             onChange={onReplaceBody} onJump={(id) => { closeExports(); onView(id, script); }} onHoldShots={finishing.available ? finishing.holdShots : null} />
         </section>

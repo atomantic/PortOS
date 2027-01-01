@@ -4,10 +4,12 @@
  * Publishing choices, draft copy and posted URLs never federate. Files stay in their original media libraries.
  * No row is created for a preview. An edit to the timeline never changes which master a draft names.
  */
+import { withReleaseWrite } from './releaseWrite.js';
 import { query, withTransaction } from '../../lib/db.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { latestTimelineRenders, lastRenderOf } from '../../lib/video/timelineRenders.js';
+import { currentFilmCut } from '../../lib/film/filmCutStatus.js';
 import { filmSourceAspect } from '../../lib/film/filmFrame.js';
 import { readHistorySnapshot } from '../videoGen/history.js';
 import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js';
@@ -57,7 +59,9 @@ export async function readRelease(id) {
   return present(render, rows[0]?.data);
 }
 
-export async function editRelease(id, change) {
+export const editRelease = (id, change) => withReleaseWrite(id, () => saveRelease(id, change));
+
+async function saveRelease(id, change) {
   const render = await renderFor(id);
   const result = await withTransaction(async client => {
     // Also serialize the first two saves when there is no row to lock yet.
@@ -94,6 +98,35 @@ export async function setReleaseSong(id, trackId) {
   return project;
 }
 
+// Each Film target offers one current export, regardless of which timeline rendered most recently.
+async function currentFilmTimelines(timelines, latest) {
+  const groups = new Map();
+  for (const timeline of timelines) {
+    const { source, id, canvas } = timeline;
+    if (source?.kind !== 'film' || !source.contentHash || source.independent) continue;
+    const key = JSON.stringify([source.workId, source.chapterId ?? null]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ ...source, id, canvas, ...lastRenderOf(latest.get(id), timeline) });
+  }
+  const older = new Set();
+  if (!groups.size) return older;
+  const { getWork } = await import('../writersRoom/workManifest.js');
+  const revisions = new Map();
+  for (const group of groups.values()) {
+    const { workId } = group[0];
+    if (!revisions.has(workId)) {
+      const work = await getWork(workId).catch(error => {
+        if (error.status !== 404) throw error;
+        return null;
+      });
+      revisions.set(workId, work?.drafts.find(draft => draft.id === work.activeDraftVersionId));
+    }
+    const current = currentFilmCut(group, revisions.get(workId));
+    for (const item of group) if (item !== current) older.add(item.id);
+  }
+  return older;
+}
+
 /** Current renders are ready to start. Keep saved releases reachable after another render, under their own names. */
 export async function listReleases() {
   const [timelines, history, { rows }] = await Promise.all([
@@ -102,6 +135,7 @@ export async function listReleases() {
   const saved = new Map(rows.map(row => [row.id, row]));
   const cuts = new Map(timelines.map(t => [t.id, t]));
   const latest = latestTimelineRenders(history);
+  const earlier = await currentFilmTimelines(timelines, latest);
   const releases = [];
   for (const entry of history) {
     const timeline = cuts.get(entry.timelineProjectId);
@@ -112,7 +146,8 @@ export async function listReleases() {
       if (row && savedFor(row.source, entry)) releases.push({ id, name: row.name, source: orphanedSource(row.source), older: true, started: true });
       continue;
     }
-    const older = latest.get(timeline.id)?.id !== entry.id || !!lastRenderOf(entry, timeline).lastRender.olderCut;
+    const older = earlier.has(timeline.id) || latest.get(timeline.id)?.id !== entry.id || !!lastRenderOf(entry, timeline).lastRender.olderCut;
+    if (!row && timeline.source?.managed && !older && !await resolveRenderVideoFile(entry.id)) continue;
     if (older && !row) continue;
     releases.push({ id, name: row?.name ?? timeline.name, source: sourceOf(timeline, entry), older, started: !!row });
   }

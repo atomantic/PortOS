@@ -6,7 +6,7 @@
  * lands in the existing video-history.json with a `timelineProjectId` flag.
  */
 
-import { createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema, waveformQuerySchema } from '../lib/video/videoTimelineValidation.js';
+import { timelineDeleteQuerySchema, keepRenderSchema, createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema, waveformQuerySchema } from '../lib/video/videoTimelineValidation.js';
 import { musicFitApplySchema, musicFitPlanSchema } from '../lib/musicFitValidation.js';
 import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
@@ -20,6 +20,7 @@ import {
   getProject,
   createProject,
   updateProject,
+  keepProjectRender,
   deleteProject,
   projectRenderState,
   renderProject,
@@ -91,8 +92,30 @@ router.patch('/projects/:id', asyncHandler(async (req, res) => {
   res.json(await updateProject(req.params.id, patch, expectedUpdatedAt));
 }));
 
+router.get('/earlier-exports', asyncHandler(async (req, res) => {
+  const page = validateRequest(paginationQuerySchema, req.query);
+  const { earlierExports } = await import('../services/videoTimeline/renderStorage.js');
+  const rows = await earlierExports(await listProjects());
+  res.json({ ...paginateArray(rows, page, { defaultLimit: 25, maxLimit: 100 }), bytes: rows.reduce((sum, row) => sum + (row.bytes ?? 0), 0) });
+}));
+
+router.get('/projects/:id/storage', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const project = await getProject(req.params.id);
+  if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
+  const { renderInventory } = await import('../services/videoTimeline/renderStorage.js');
+  res.json(await renderInventory(project));
+}));
+
+router.put('/projects/:id/renders/:historyId/keep', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { keep } = validateRequest(keepRenderSchema, req.body);
+  res.json(await keepProjectRender(req.params.id, req.params.historyId, keep));
+}));
+
 router.delete('/projects/:id', asyncHandler(async (req, res) => {
-  res.json(await deleteProject(req.params.id));
+  const { preview } = validateRequest(timelineDeleteQuerySchema, req.query);
+  res.json(await (preview ? deleteProject(req.params.id, preview) : deleteProject(req.params.id)));
 }));
 
 router.post('/projects/:id/render', asyncHandler(async (req, res) => {
