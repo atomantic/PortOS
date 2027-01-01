@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { clamp } from '../lib/formatters';
-import { findSegmentAt, audioTrackStateAt, overlayOpacityAt, segmentVolumeAt, playedDuration, clipSourceTimeAt } from '../lib/videoTimelineModel';
+import { findSegmentAt, audioTrackStateAt, overlayOpacityAt, segmentVolumeAt, segmentSource, playedDuration, clipSourceTimeAt } from '../lib/videoTimelineModel';
 import { clipSpeedRate } from '../lib/musicVideoLayers.js';
+import { hasFrame } from '../lib/videoFrame.js';
 import { prepareMediaMix, setMediaLevel } from '../lib/mediaLevel.js';
 
 export function useTimelinePlayback({ playSegments, playTracks, clipVolume, total, metaFor, playheadRef, visible, onFrameRef, selectedOverlay = null }) {
@@ -9,19 +10,18 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
 
+  // The active clip's element. `TimelineStagePicture` gives each entry its own, so a cut changes which one this is.
   const videoRef = useRef(null);
-  const lastSrcRef = useRef('');
-  useEffect(() => {
-    // Reloads temporarily remove the video element while the project clock stays live.
-    if (!visible) lastSrcRef.current = '';
-  }, [visible]);
-  // The video.onloadedmetadata callback fires async after a src swap. Reading
-  // `playing` directly inside it captures the value at swap time — if the
-  // user pauses while metadata loads, the handler would still autoplay. A
-  // ref tracks the committed play/pause state for the metadata handler.
+  // Metadata can arrive after a clip became active. Reading `playing` from the
+  // render that mounted it would still autoplay if the user paused meanwhile,
+  // so a ref tracks the committed play/pause state for that handler.
   const playingRef = useRef(false);
   useEffect(() => { playingRef.current = playing; }, [playing]);
-  const playSegmentIndexRef = useRef(-1);
+  // The element the sync effect below last placed, and the entry it placed it for.
+  const placedRef = useRef({ video: null, index: -1 });
+  // The element that has had its picture since it was placed or last sought. A reversed or held clip seeks while
+  // the clock runs, and that must not stop it.
+  const framedRef = useRef(null);
   // The latest wanted source time and whether the element should stay paused, for the same late metadata handler.
   const wantRef = useRef({ time: 0, paused: false, rate: 1 });
   // One <audio> element per bed track, keyed by its client-side _key.
@@ -62,6 +62,9 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
 
   // A clip whose record is not there has nothing to play.
   const playable = activeSegment?.type === 'clip' && !!metaFor(activeSegment.clipId);
+  const activeSrc = activeSegment ? segmentSource(activeSegment, metaFor) : null;
+  // What plays after the cut, which the picture loads ahead of it.
+  const nextSegment = activeIndex >= 0 ? playSegments[activeIndex + 1] ?? null : null;
   const selectedOverlayVisible = Boolean(selectedOverlay && overlayOpacityAt(selectedOverlay, t, total) > 0);
 
   // Track discrete React-owned UI states (segment index, hold-tail, and whether the selected
@@ -104,7 +107,24 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
         selectedOverlay: selOverlay,
       } = liveRef.current;
 
-      const next = playheadRef.current + dt;
+      const video = videoRef.current;
+      const placed = placedRef.current;
+      const onPage = (index) => Boolean(video) && placed.video === video && placed.index === index;
+      const isClip = (entry) => entry?.type === 'clip' && !!getMeta(entry.clipId);
+
+      // No time passes while the clip at the playhead has no picture. A missing or failed one never will have.
+      const { index: hereIndex } = findSegmentAt(segs, playheadRef.current);
+      let waiting = false;
+      let loading = false;
+      if (isVisible && isClip(segs[hereIndex])) {
+        if (!onPage(hereIndex)) waiting = true; // The cut is not on the page yet.
+        else if (framedRef.current !== video && !video.error) {
+          if (hasFrame(video)) framedRef.current = video;
+          else waiting = loading = true;
+        }
+      }
+
+      let next = waiting ? playheadRef.current : playheadRef.current + dt;
       if (next >= endSec) {
         playheadRef.current = endSec;
         const endInfo = findSegmentAt(segs, endSec);
@@ -115,8 +135,13 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
         return;
       }
 
+      let segInfo = findSegmentAt(segs, next);
+      // A tick lands past a cut. The incoming clip starts on its first frame, which is where it waits.
+      if (segInfo.index !== hereIndex && isClip(segs[segInfo.index])) {
+        next = segInfo.startAtProj;
+        segInfo = { ...segInfo, within: 0 };
+      }
       playheadRef.current = next;
-      const segInfo = findSegmentAt(segs, next);
       const seg = segInfo.index >= 0 ? segs[segInfo.index] : null;
       const nextHolding = seg?.type === 'clip' && seg.holdSec > 0 && segInfo.within >= playedDuration(seg);
       const nextSelectedOverlayVisible = Boolean(selOverlay && overlayOpacityAt(selOverlay, next, endSec) > 0);
@@ -135,16 +160,14 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
       }
 
       // Per-frame media sync: reversed-clip stepping, late-metadata target, and clip volume fade.
-      const video = videoRef.current;
-      if (isVisible && video && seg) {
-        const segPlayable = seg.type === 'clip' && !!getMeta(seg.clipId);
-        if (segPlayable) {
+      if (isVisible && seg && onPage(segInfo.index)) {
+        if (isClip(seg)) {
           const wantTime = clipSourceTimeAt(seg, segInfo.within);
           const segReversed = seg.reverse === true;
           wantRef.current.time = wantTime;
           wantRef.current.paused = nextHolding || segReversed;
-          // Let the source change commit and each reverse seek finish. The next tick catches up.
-          if (segReversed && playSegmentIndexRef.current === segInfo.index && video.readyState >= 1
+          // Let each reverse seek finish. The next tick catches up.
+          if (segReversed && !waiting && video.readyState >= 1
             && !video.seeking && Math.abs(video.currentTime - wantTime) > 0.001) {
             video.currentTime = wantTime;
           }
@@ -161,7 +184,8 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
         const state = audioTrackStateAt(track, next);
         if (el.muted !== isMuted) el.muted = isMuted;
         setMediaLevel(el, state.volume, { mix: true });
-        if (!state.active) {
+        // The sound waits with a clip that is still loading, and goes on with it.
+        if (!state.active || loading) {
           if (!el.paused) el.pause();
           continue;
         }
@@ -176,22 +200,14 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
     return () => cancelAnimationFrame(frame);
   }, [playing, total, playheadRef, onFrameRef]);
 
-  // Sync the <video> element to project-time whenever the active segment or the
-  // scrub position changes. A still or a missing clip has no video source — the
-  // effect parks the element, or the clip before it would play on.
+  // Sync the active <video> element to project-time whenever the active segment or
+  // the scrub position changes. A still or a missing clip has no element here.
   useEffect(() => {
     const video = videoRef.current;
-    if (!visible || !video || !activeSegment) return;
-    if (!playable) {
-      lastSrcRef.current = '';
-      playSegmentIndexRef.current = activeIndex;
-      video.pause();
-      return;
-    }
-    const src = `/data/videos/${metaFor(activeSegment.clipId).filename}`;
+    if (!visible || !video || !playable) return;
     // Past the trim, a held clip keeps showing its last frame while the project clock runs on.
     // On a same-project reload while playing, seed `wantRef` from live `playheadRef.current`
-    // rather than stale boundary `t` so late `onloadedmetadata` seeks to the live frame.
+    // rather than stale boundary `t` so late metadata seeks to the live frame.
     let liveWithin = activeWithin;
     if (playing) {
       const liveInfo = findSegmentAt(liveRef.current.playSegments, clamp(playheadRef.current, 0, total));
@@ -201,38 +217,33 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
     const rate = clipSpeedRate(activeSegment);
     wantRef.current = { time: wantTime, paused: holding || reversed, rate };
     if (video.playbackRate !== rate) video.playbackRate = rate;
-    if (lastSrcRef.current !== src) {
-      lastSrcRef.current = src;
-      video.src = src;
-      // Wait for metadata before seeking — seek-before-load silently no-ops
-      // and the user sees frame 0 of the clip instead of `inSec + within`.
-      video.onloadedmetadata = () => {
-        // Rapid scrubbing across segment boundaries reassigns src (and this
-        // handler) before the prior metadata load fires; bail if this src is
-        // no longer the one we want so a stale load can't seek the new clip.
-        if (videoRef.current !== video || lastSrcRef.current !== src) return;
-        // A new source resets the element's rate, so set it again.
-        video.playbackRate = wantRef.current.rate;
-        video.currentTime = wantRef.current.time;
-        if (playingRef.current && !wantRef.current.paused) video.play().catch(() => {});
-      };
-    } else if (activeIndex !== playSegmentIndexRef.current) {
-      video.currentTime = wantTime;
+    if (placedRef.current.video !== video || placedRef.current.index !== activeIndex) {
+      // A preloaded clip already stands on its first frame. One still loading is placed when its metadata arrives,
+      // because a seek before that silently does nothing.
+      if (video.readyState >= 1 && Math.abs(video.currentTime - wantTime) > 0.001) video.currentTime = wantTime;
     } else if ((!playing || holding) && Math.abs(video.currentTime - wantTime) > 0.001) {
       // Paused scrubs and the final held frame take priority over an in-flight seek.
       // During playback only the animation loop steps a reversed clip.
       video.currentTime = wantTime;
     }
-    playSegmentIndexRef.current = activeIndex;
-  }, [activeSegment, activeIndex, activeWithin, playable, holding, reversed, metaFor, playing, visible, total, playheadRef]);
+    placedRef.current = { video, index: activeIndex };
+  }, [activeSegment, activeIndex, activeSrc, activeWithin, playable, holding, reversed, playing, visible, total, playheadRef]);
 
-  // Pause/play the underlying element in lockstep with `playing`.
+  // For the active clip whose metadata arrives after it was placed.
+  const placeLoadedVideo = useCallback((video) => {
+    // A new source resets the element's rate, so set it again.
+    video.playbackRate = wantRef.current.rate;
+    video.currentTime = wantRef.current.time;
+    if (playingRef.current && !wantRef.current.paused) video.play().catch(() => {});
+  }, []);
+
+  // Pause/play the active element in lockstep with `playing`. A cut brings another element, so it runs there too.
   useEffect(() => {
     const video = videoRef.current;
     if (!visible || !video) return;
     if (playing && playable && !holding && !reversed) video.play().catch(() => {});
     else video.pause();
-  }, [playing, playable, holding, reversed, visible]);
+  }, [playing, playable, holding, reversed, visible, activeIndex, activeSrc]);
 
   // The clip lane's own audio level — clipVolume × the segment's volume × its
   // fade ramp, the same product the export builds into each segment's chain.
@@ -251,7 +262,7 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
     // Only correct real drift — a media property write per frame queues a
     // `volumechange` event per frame for no audible gain.
     if (Math.abs(video.volume - vol) > 0.01) video.volume = vol;
-  }, [muted, activeClipVolume, visible, playing, activeSegment, activeIndex, clipVolume, total, playheadRef]);
+  }, [muted, activeClipVolume, visible, playing, activeSegment, activeIndex, activeSrc, clipVolume, total, playheadRef]);
 
   // Drive the bed <audio> elements from the same playhead the export mixes
   // against, so what the user hears while scrubbing is what amix will produce.
@@ -287,6 +298,8 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
   }, []);
 
   const seek = useCallback((seconds) => {
+    // A seek within a clip has to show its place before Play runs the clock again.
+    framedRef.current = null;
     playheadRef.current = seconds;
     setPlaying(false);
     setT(seconds);
@@ -311,6 +324,6 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
 
   return {
     t, playing, muted, seek, togglePlaying, toggleMuted,
-    videoRef, bedRegistry: bedRefs.current, activeSegment, playable, activeWithin, activeStart,
+    videoRef, bedRegistry: bedRefs.current, activeSegment, activeIndex, nextSegment, placeLoadedVideo, activeWithin, activeStart,
   };
 }

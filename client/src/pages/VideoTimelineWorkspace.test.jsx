@@ -31,9 +31,20 @@ function fixture() {
 beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  // jsdom loads no media, and the clock waits for the clip's picture. Every file is loaded unless a test says not.
+  vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4);
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+// The next clip is mounted hidden under the active one.
+const activeVideo = (container) => container.querySelector('video:not([aria-hidden])');
+// One element that has not loaded yet, until the test raises its `readyState`.
+function notLoaded(video) {
+  const media = { readyState: 0 };
+  Object.defineProperty(video, 'readyState', { configurable: true, get: () => media.readyState });
+  return media;
+}
 
 it('keeps a prepared voiceover boost in the preview and follows the fade through unity', () => {
   const gain = { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
@@ -97,16 +108,16 @@ it('crops the still and mirrored video at their own offsets, then restores the u
     { ...clip, _key: 'fit' },
   ];
   const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={segments} total={6} />);
-  const video = container.querySelector('video');
-  expect(video.parentElement.querySelector('img[src="/data/images/opening.png"]')).toHaveStyle({ objectFit: 'cover', objectPosition: '50% 100%' });
+  expect(container.querySelector('img[src="/data/images/opening.png"]')).toHaveStyle({ objectFit: 'cover', objectPosition: '50% 100%' });
   const slider = screen.getByRole('slider', { name: 'Playhead position' });
   fireEvent.change(slider, { target: { value: '2' } });
+  const video = activeVideo(container);
   expect(video).toHaveClass('-scale-x-100');
   expect(video).toHaveStyle({ objectFit: 'cover', objectPosition: '75% 50%' });
   expect(screen.getByTestId('overlay-preview').style.objectFit).toBe('');
   fireEvent.change(slider, { target: { value: '4' } });
-  expect(video.style.objectFit).toBe('');
-  expect(video.style.objectPosition).toBe('');
+  expect(activeVideo(container).style.objectFit).toBe('');
+  expect(activeVideo(container).style.objectPosition).toBe('');
 });
 
 it('halts playback at the timeline end and clamps the playhead when a trim shortens it', () => {
@@ -231,15 +242,15 @@ it('plays a 2x clip at double rate and steps a reversed clip backwards while pau
   const back = { _key: 'back', type: 'clip', clipId: 'clip-1', inSec: 1, outSec: 5, reverse: true };
   const props = { ...fixture(), playSegments: [fast, back], total: 6 };
   const { container } = render(<VideoTimelineWorkspace {...props} />);
-  const video = container.querySelector('video');
   const slider = screen.getByRole('slider', { name: 'Playhead position' });
 
   fireEvent.change(slider, { target: { value: '1.5' } });
-  fireEvent.loadedMetadata(video);
-  expect(video.playbackRate).toBe(2);
-  expect(video.currentTime).toBe(3);
+  fireEvent.loadedMetadata(activeVideo(container));
+  expect(activeVideo(container).playbackRate).toBe(2);
+  expect(activeVideo(container).currentTime).toBe(3);
 
   fireEvent.change(slider, { target: { value: '3' } });
+  const video = activeVideo(container);
   expect(video.playbackRate).toBe(1);
   expect(video.currentTime).toBeCloseTo(3.999);
 
@@ -253,7 +264,6 @@ it('steps a reversed clip backwards during playback without playing the element,
   const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[back]} total={4} />);
   const video = container.querySelector('video');
   expect(video).toHaveClass('-scale-x-100');
-  vi.spyOn(video, 'readyState', 'get').mockReturnValue(4);
   fireEvent.loadedMetadata(video);
   const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
   const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
@@ -271,26 +281,92 @@ it('steps a reversed clip backwards during playback without playing the element,
   expect(HTMLMediaElement.prototype.play.mock.contexts).not.toContain(video);
 });
 
-it('waits for the incoming reverse source before seeking to the live playhead', () => {
-  const back = { _key: 'back', type: 'clip', clipId: 'clip-2', inSec: 1, outSec: 5, reverse: true };
-  const props = { ...fixture(), playSegments: [clip, back], total: 6, metaFor: (id) => ({ ...meta, filename: `${id}.mp4` }) };
-  const { container } = render(<VideoTimelineWorkspace {...props} />);
-  const video = container.querySelector('video');
-  const ready = vi.spyOn(video, 'readyState', 'get').mockReturnValue(4);
-  fireEvent.loadedMetadata(video);
-  const seek = vi.spyOn(video, 'currentTime', 'set');
-  const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+// A clock that advances by the given milliseconds on each animation frame.
+function fakeFrames() {
+  let now = 100;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
   const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
   vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+  return (ms) => {
+    now += ms;
+    act(() => requestFrame.mock.lastCall[0](now));
+  };
+}
+
+it('holds the clock, the sound and the outgoing picture until a slow next clip has its first frame', () => {
+  const back = { _key: 'back', type: 'clip', clipId: 'clip-2', inSec: 1, outSec: 5, reverse: true };
+  const song = { ...bed, startSec: 0, durationSec: 6 };
+  const props = { ...fixture(), playSegments: [clip, back], playTracks: [song], lanes: { segments: [clip, back], overlays: [], audio: { clipVolume: 1, tracks: [song] } }, total: 6, metaFor: (id) => ({ ...meta, filename: `${id}.mp4` }) };
+  const { container } = render(<VideoTimelineWorkspace {...props} />);
+  const [outgoing, incoming] = container.querySelectorAll('video');
+  const audio = container.querySelector('audio');
+  const loading = notLoaded(incoming);
+  incoming.currentTime = 0;
+  vi.spyOn(audio, 'paused', 'get').mockReturnValue(false);
+  expect(incoming).toHaveAttribute('src', '/data/videos/clip-2.mp4');
+  expect(incoming).toHaveClass('invisible');
+  expect(incoming.muted).toBe(true);
+
+  const step = fakeFrames();
   fireEvent.click(screen.getByRole('button', { name: 'Play' }));
-  act(() => requestFrame.mock.lastCall[0](clock() + 2100));
-  expect(video.src).toContain('clip-2.mp4');
-  ready.mockReturnValue(0);
-  act(() => requestFrame.mock.lastCall[0](clock() + 2500));
-  expect(seek).not.toHaveBeenCalled();
-  ready.mockReturnValue(1);
-  fireEvent.loadedMetadata(video);
-  expect(video.currentTime).toBeCloseTo(4.499, 5);
+  step(2100); // Past the cut at 2 s: the clock lands on it.
+  HTMLMediaElement.prototype.pause.mockClear();
+  step(500);
+  step(500);
+  expect(props.playheadRef.current).toBe(2);
+  expect(HTMLMediaElement.prototype.pause.mock.contexts).toContain(audio);
+  expect(outgoing).not.toHaveClass('invisible');
+  expect(incoming).toHaveClass('invisible');
+  expect(incoming).not.toHaveAttribute('data-ready');
+  // A seek before the metadata would do nothing.
+  expect(incoming.currentTime).toBe(0);
+
+  loading.readyState = 4;
+  fireEvent.loadedMetadata(incoming);
+  fireEvent.loadedData(incoming);
+  // The first frame of a reversed clip is the last one of its trim.
+  expect(incoming.currentTime).toBeCloseTo(4.999, 5);
+  expect(incoming).toHaveAttribute('data-ready', 'true');
+  expect(incoming).not.toHaveClass('invisible');
+  expect(outgoing).not.toBeInTheDocument();
+
+  HTMLMediaElement.prototype.play.mockClear();
+  vi.spyOn(audio, 'paused', 'get').mockReturnValue(true);
+  step(500);
+  expect(props.playheadRef.current).toBeCloseTo(2.5);
+  expect(HTMLMediaElement.prototype.play.mock.contexts).toContain(audio);
+  expect(incoming.currentTime).toBeCloseTo(4.499, 5);
+});
+
+it('crosses a split of one file onto an element that already stands on its first frame', () => {
+  const head = { ...clip, _key: 'head', fadeInSec: 0 };
+  const tail = { ...clip, _key: 'tail', fadeInSec: 0, inSec: 7, outSec: 9 };
+  const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[head, tail]} total={4} />);
+  const [outgoing, incoming] = container.querySelectorAll('video');
+  fireEvent.loadedMetadata(incoming);
+  expect(incoming.currentTime).toBe(7);
+
+  const step = fakeFrames();
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  step(2100);
+  expect(activeVideo(container)).toBe(incoming);
+  expect(incoming).toHaveAttribute('data-ready', 'true');
+  expect(outgoing).not.toBeInTheDocument();
+  expect(HTMLMediaElement.prototype.play.mock.contexts).toContain(incoming);
+  step(500);
+  expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('2.5');
+});
+
+it('runs the clock over a clip that cannot be opened', () => {
+  const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[clip]} total={2} />);
+  const video = container.querySelector('video');
+  notLoaded(video);
+  vi.spyOn(video, 'error', 'get').mockReturnValue({ code: 4 });
+  const step = fakeFrames();
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  step(500);
+  step(500);
+  expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('1');
 });
 
 it('does not start a clip whose metadata loads while the playhead is in its held tail', () => {
@@ -414,11 +490,12 @@ it('drags the selected overlay in the preview, in canvas fractions, with one edi
   expect(props.patchLane.mock.calls[0][2]()).toEqual({ x: 0.3, y: 0.45 });
 });
 
-it('stops the clip before a missing one instead of playing it on', () => {
+it('stops the clip before a missing one instead of playing it on, and keeps the clock running over it', () => {
   const gone = { ...clip, _key: 'gone', clipId: 'gone' };
   const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[clip, gone, { ...clip, _key: 'after' }]} total={6}
     metaFor={(id) => (id === 'gone' ? undefined : meta)} isSegmentMissing={(segment) => segment.clipId === 'gone'} />);
   const video = container.querySelector('video');
+  const step = fakeFrames();
   seekTo(1);
   fireEvent.click(screen.getByRole('button', { name: 'Play' }));
   expect(video).not.toHaveClass('invisible');
@@ -426,12 +503,14 @@ it('stops the clip before a missing one instead of playing it on', () => {
   seekTo(3);
   HTMLMediaElement.prototype.play.mockClear();
   fireEvent.click(screen.getByRole('button', { name: 'Play' }));
-  expect(HTMLMediaElement.prototype.play.mock.contexts).not.toContain(video);
+  expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
   expect(HTMLMediaElement.prototype.pause.mock.contexts).toContain(video);
-  expect(video).toHaveClass('invisible');
+  expect(activeVideo(container)).toBeNull();
   expect(screen.getByText('Source missing')).toBeInTheDocument();
+  step(500);
+  expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('3.5');
   seekTo(5);
-  expect(video).not.toHaveClass('invisible');
+  expect(activeVideo(container)).not.toHaveClass('invisible');
   expect(screen.queryByText('Source missing')).toBeNull();
 });
 
@@ -541,33 +620,32 @@ it('commits React state on segment boundary, hold-tail transition, pause, and se
   onRender.mockClear();
   step(1000);
   expect(onRender).not.toHaveBeenCalled();
-  step(1200); // t = 2.2s -> enters segment 1
+  step(1200); // Past 2s: segment 1 starts on the cut.
   expect(onRender).toHaveBeenCalled();
   expect(screen.getByTestId('playing-clip')).toHaveStyle({ left: '120px', width: '240px' });
-  expect(ruler).toHaveAttribute('aria-valuenow', '2.2');
-  expect(ruler).toHaveAttribute('aria-valuetext', '0:02.20');
-  expect(screen.getByRole('button', { name: 'Split' })).not.toHaveAttribute('aria-disabled');
-
+  expect(ruler).toHaveAttribute('aria-valuenow', '2');
+  expect(ruler).toHaveAttribute('aria-valuetext', '0:02.00');
   fireEvent.loadedMetadata(video);
   onRender.mockClear();
-  step(800); // t = 3.0s -> still in played portion of segment 1
+  step(800); // t = 2.8s -> still in played portion of segment 1
   expect(onRender).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Split' })).not.toHaveAttribute('aria-disabled');
 
-  // Cross into held tail (playedDuration = 2s, so within >= 2s at t = 4.2s).
+  // Cross into held tail (playedDuration = 2s, so within >= 2s at t = 4.0s).
   HTMLMediaElement.prototype.pause.mockClear();
-  step(1200); // t = 4.2s
+  step(1200); // t = 4.0s
   expect(onRender).toHaveBeenCalled();
   expect(HTMLMediaElement.prototype.pause.mock.contexts).toContain(video);
   expect(video.currentTime).toBeCloseTo(1.999, 9);
 
   // Within held tail: zero React renders until Pause.
   onRender.mockClear();
-  step(500); // t = 4.7s
+  step(500); // t = 4.5s
   expect(onRender).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
   expect(onRender).toHaveBeenCalled();
-  expect(ruler).toHaveAttribute('aria-valuenow', '4.7');
-  expect(props.playheadRef.current).toBeCloseTo(4.7);
+  expect(ruler).toHaveAttribute('aria-valuenow', '4.5');
+  expect(props.playheadRef.current).toBeCloseTo(4.5);
 });
 
 it('evaluates cutClip against live playheadRef.current when clicking Split during active playback', () => {

@@ -1409,8 +1409,8 @@ describe('source-aware playback', () => {
     seekTo(0.5);
     expect(screen.queryByTestId('fade-scrim')).not.toBeInTheDocument();
 
-    // The next cut lands at 1s, so the still is up at 1.5s.
-    const previewStill = () => document.querySelector('img.object-contain[src="/data/images/plate.png"]');
+    // The next cut lands at 1s, so the still is up at 1.5s. Before that it waits hidden.
+    const previewStill = () => document.querySelector('img.object-contain[src="/data/images/plate.png"]:not([aria-hidden])');
     expect(previewStill()).toBeNull();
     seekTo(1.5);
     expect(previewStill()).not.toBeNull();
