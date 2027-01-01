@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
-import { submitPostSession, getPostSessions, getPostSession, getCognitiveProgress, generateDrill } from './meatspacePost.js';
+import { submitPostSession, getPostSessions, getPostSession, getCognitiveProgress, generateDrill, POST_BENCHMARK_PROTOCOL } from './meatspacePost.js';
 import { getPostStats } from './meatspacePostStats.js';
+import { getPostRecommendations } from './meatspacePostRecommendations.js';
 import { resolveDrillConfig, getAdaptivePreview } from './meatspacePostAdaptive.js';
 import { llmTaskResult } from './meatspacePost.testFixtures.js';
 
@@ -838,5 +839,169 @@ describe('progressive cognitive drills', () => {
     const stored = session.tasks[0];
     expect(stored.config.level).toBe(0);
     expect(Number.isFinite(stored.accuracy)).toBe(true);
+  });
+});
+
+describe('benchmark session isolation in getPostStats and getPostRecommendations', () => {
+  const benchmarkMeta = (overrides = {}) => ({
+    protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+    protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+    scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+    formId: 'a',
+    ...overrides,
+  });
+
+  const lowBenchmarkSession = (date, meta = benchmarkMeta()) => ({
+    id: `bench-${date}-${meta.scorerVersion}`,
+    date,
+    startedAt: `${date}T10:00:00.000Z`,
+    completedAt: `${date}T10:04:00.000Z`,
+    durationMs: 240000,
+    score: 25,
+    benchmark: meta,
+    tasks: [
+      {
+        module: 'mental-math',
+        type: 'doubling-chain',
+        config: { startValue: 5, steps: 8 },
+        score: 20,
+        accuracy: 0.2,
+        completion: 1,
+        totalCount: 8,
+      },
+      {
+        module: 'cognitive',
+        type: 'task-switching',
+        config: { seed: 'post-foundation-a', count: 12, ruleCount: 2, switchRatePct: 50, cueStimulusIntervalMs: 700, incongruentPct: 50, responseDeadlineMs: 2200 },
+        score: 30,
+        accuracy: 0.3,
+        completion: 1,
+        totalCount: 12,
+      },
+    ],
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    settingsState.current = { timezone: 'UTC' };
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    settingsState.current = { timezone: 'UTC' };
+  });
+
+  it('credits streak and completedToday on a benchmark-only day while excluding benchmark tasks from drill/module stats', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-31T15:00:00.000Z'));
+    const benchmark = lowBenchmarkSession('2026-12-31');
+
+    const stats = await getPostStats(30, { sessions: [benchmark], training: [] });
+    expect(stats.completedToday).toBe(true);
+    expect(stats.currentStreak).toBe(1);
+    expect(stats.longestStreak).toBe(1);
+    expect(stats.lastDate).toBe('2026-12-31');
+    expect(stats.sessionCount).toBe(1);
+    expect(stats.overall).toBeNull();
+    expect(stats.byModule).toEqual({});
+    expect(stats.byDrill).toEqual({});
+    expect(stats.byDrillCount).toEqual({});
+    expect(stats.byDrillAccuracy).toEqual({});
+    expect(stats.byDrillCompletion).toEqual({});
+    expect(stats.evidenceByDrillCount).toEqual({});
+    expect(stats.evidenceByDrillAccuracy).toEqual({});
+    expect(stats.evidenceByDrillCompletion).toEqual({});
+  });
+
+  it('computes getPostStats accuracy and module scores from non-benchmark sessions only when mixed with compatible and legacy benchmarks', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-31T15:00:00.000Z'));
+    const trainingSession = {
+      id: 'train-1',
+      date: '2026-12-30',
+      startedAt: '2026-12-30T10:00:00.000Z',
+      completedAt: '2026-12-30T10:05:00.000Z',
+      durationMs: 300000,
+      score: 92,
+      tasks: [
+        {
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: { level: 3, steps: 10 },
+          score: 92,
+          accuracy: 0.92,
+          completion: 1,
+          totalCount: 10,
+        },
+      ],
+    };
+
+    const stats = await getPostStats(30, {
+      sessions: [
+        trainingSession,
+        lowBenchmarkSession('2026-12-31', benchmarkMeta()),
+        lowBenchmarkSession('2026-12-31', benchmarkMeta({ scorerVersion: 'post-deterministic-v1' })),
+      ],
+      training: [],
+    });
+
+    expect(stats.completedToday).toBe(true);
+    expect(stats.currentStreak).toBe(2);
+    expect(stats.sessionCount).toBe(3);
+    expect(stats.overall).toBe(92);
+    expect(stats.byModule).toEqual({ 'mental-math': 92 });
+    expect(stats.byDrill).toEqual({ 'mental-math:doubling-chain': 92 });
+    expect(stats.byDrillCount).toEqual({ 'mental-math:doubling-chain': 1 });
+    expect(stats.byDrillAccuracy).toEqual({ 'mental-math:doubling-chain': 0.92 });
+    expect(stats.evidenceByDrillCount).toEqual({ 'mental-math:doubling-chain': 1 });
+    expect(stats.evidenceByDrillAccuracy).toEqual({ 'mental-math:doubling-chain': 0.92 });
+  });
+
+  it('does not push doubling-chain or task-switching into weakest-skill recommendations from a low-scoring benchmark', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-31T15:00:00.000Z'));
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      if (String(path).includes('post-config')) {
+        return Promise.resolve({
+          mentalMath: { enabled: true, drillTypes: { 'doubling-chain': { enabled: true }, estimation: { enabled: true } } },
+          cognitive: { enabled: true, drillTypes: { 'task-switching': { enabled: true } } },
+        });
+      }
+      return Promise.resolve(defaultValue);
+    });
+
+    const history = {
+      sessions: [
+        {
+          id: 'train-est',
+          date: '2026-12-30',
+          startedAt: '2026-12-30T10:00:00.000Z',
+          completedAt: '2026-12-30T10:05:00.000Z',
+          durationMs: 300000,
+          score: 65,
+          tasks: [
+            {
+              module: 'mental-math',
+              type: 'estimation',
+              config: { level: 0, tolerancePct: 20 },
+              score: 65,
+              accuracy: 0.65,
+              completion: 1,
+              totalCount: 5,
+            },
+          ],
+        },
+        lowBenchmarkSession('2026-12-31'),
+      ],
+      training: [],
+    };
+
+    const { recommendations } = await getPostRecommendations({ history });
+    const weakRec = recommendations.find((rec) => rec.kind === 'weak-skill');
+    expect(weakRec?.drillType).not.toBe('doubling-chain');
+    expect(weakRec?.drillType).not.toBe('task-switching');
+    expect(
+      recommendations.some((rec) => rec.kind === 'weak-skill' && ['doubling-chain', 'task-switching'].includes(rec.drillType)),
+    ).toBe(false);
   });
 });

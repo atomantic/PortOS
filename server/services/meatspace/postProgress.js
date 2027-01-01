@@ -41,7 +41,7 @@ import {
 import { todayInTimezone } from '../../lib/timezone.js';
 import { scrubHomePath } from '../../lib/homePath.js';
 import { getUserTimezone } from '../userTimezone.js';
-import { POST_BENCHMARK_PROTOCOL, benchmarkCompatibility } from './postBenchmark.js';
+import { POST_BENCHMARK_PROTOCOL, benchmarkCompatibility, isBenchmarkSession } from './postBenchmark.js';
 import { loadPostHistory } from './postSessionHistory.js';
 import {
   deriveTaskAccuracy,
@@ -102,19 +102,31 @@ function buildPreparedHistoryIndex(history, timezone) {
   });
   const evidenceSessions = skillEvidenceSessions(scoredSessions, training);
 
-  const annotated = new Array(evidenceSessions.length);
   const sessionDayKeys = new Array(scoredSessions.length);
+  const nonBenchmarkDayKeys = [];
+  for (let i = 0; i < scoredSessions.length; i += 1) {
+    const session = scoredSessions[i];
+    const dayKey = recordDayKey(session, timezone);
+    sessionDayKeys[i] = dayKey;
+    if (!isBenchmarkSession(session)) {
+      nonBenchmarkDayKeys.push(dayKey);
+    }
+  }
+
+  const evidenceSessionCount = nonBenchmarkDayKeys.length;
+  const annotated = new Array(evidenceSessions.length);
   const trainingDayKeys = new Array(training.length);
   const trainingTasks = new Array(training.length);
 
   for (let i = 0; i < evidenceSessions.length; i += 1) {
     const session = evidenceSessions[i];
-    const dayKey = recordDayKey(session, timezone);
-    if (i < scoredSessions.length) {
-      sessionDayKeys[i] = dayKey;
+    let dayKey;
+    if (i < evidenceSessionCount) {
+      dayKey = nonBenchmarkDayKeys[i];
     } else {
-      const trainingIndex = i - scoredSessions.length;
+      const trainingIndex = i - evidenceSessionCount;
       const entry = training[trainingIndex];
+      dayKey = recordDayKey(session, timezone);
       // Preserve exact recordDayKey semantics if a synthetic training entry
       // carries `startedAt`/`completedAt` in addition to `timestamp`.
       trainingDayKeys[trainingIndex] = (entry?.startedAt != null || entry?.completedAt != null)
@@ -591,7 +603,9 @@ function taskPracticeOutcomes(task) {
  *   - `practicedSkillIds`: unique skill IDs exercised by normal tasks.
  */
 export function getSessionSkillContext(session) {
-  if (isLapsedPostRecord(session)) return { practicedSkillIds: [], practiceResults: [], reviewResults: [] };
+  if (isLapsedPostRecord(session) || isBenchmarkSession(session)) {
+    return { practicedSkillIds: [], practiceResults: [], reviewResults: [] };
+  }
   const practicedSkillIds = new Set();
   const practiceResultsBySkill = new Map();
   const reviewResults = [];
@@ -823,6 +837,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
     day.durationMs += sessionDurationMs(s);
     if (typeof s.score === 'number' && !Number.isNaN(s.score)) day.scores.push(s.score);
 
+    const isBenchmark = isBenchmarkSession(s);
     const sessionAccs = [];
     const sessionResp = [];
     for (const task of s.tasks || []) {
@@ -830,8 +845,10 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
       const resp = deriveTaskAvgResponseMs(task);
       if (acc != null) sessionAccs.push(acc);
       if (resp != null) sessionResp.push(resp);
-      pushMetricSeries(domainMap, task.module, date, task.score, acc, resp);
-      pushMetricSeries(drillMap, task.type, date, task.score, acc, resp);
+      if (!isBenchmark) {
+        pushMetricSeries(domainMap, task.module, date, task.score, acc, resp);
+        pushMetricSeries(drillMap, task.type, date, task.score, acc, resp);
+      }
     }
     const sAcc = mean(sessionAccs);
     if (sAcc != null) day.accs.push(sAcc);
