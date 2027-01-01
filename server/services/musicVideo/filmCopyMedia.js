@@ -1,4 +1,4 @@
-// Stage Film-only credits and sound files privately, then publish them by content after the source revision is locked.
+// Stage Film-only credits, date-stamped stills and sound files privately, then publish them by content after the source revision is locked.
 
 import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
@@ -41,7 +41,18 @@ export async function stageFilmCopyMedia(plan, folder, signal) {
     files.set(sha256, path);
     return filmBundleAssetLocalName(asset);
   };
-  let body = plan.body;
+  let { body, finishing, ratings } = plan;
+  for (const [index, still] of plan.stills.entries()) {
+    signal?.throwIfAborted();
+    const { resolveTreatedShotImage } = await import('./imageTreatments.js');
+    const path = await resolveTreatedShotImage({ imageTreatments: [still.treatment] }, still.imageId,
+      join(PATHS.images, still.imageId), still.aspect);
+    const filename = await stage('images', `stamp-${index}`, path);
+    body = body.replaceAll(`[[TAKE ${still.id} |`, `[[TAKE ${filename} |`);
+    const shots = Object.entries(finishing.shots).map(([id, shot]) => [id, shot.endFrame === still.id ? { ...shot, endFrame: filename } : shot]);
+    finishing = { ...finishing, shots: Object.fromEntries(shots) };
+    ratings = Object.fromEntries(Object.entries(ratings).map(([name, rating]) => [name === still.id ? filename : name, rating]));
+  }
   if (plan.credits) {
     const { renderStatsOutroClip } = await import('./statsOutro.js');
     const outputPath = join(folder, 'credits.mp4');
@@ -57,7 +68,7 @@ export async function stageFilmCopyMedia(plan, folder, signal) {
     signal?.throwIfAborted();
     sounds.set(layer.id, await stage('music', layer.id, await stageSound(layer, folder, signal)));
   }
-  return { assets, files, body, cues: plan.cues.map(cue => sounds.has(cue.id) ? { ...cue, filename: sounds.get(cue.id) } : cue) };
+  return { assets, files, body, finishing, ratings, cues: plan.cues.map(cue => sounds.has(cue.id) ? { ...cue, filename: sounds.get(cue.id) } : cue) };
 }
 
 export async function publishFilmCopyMedia({ assets, files }, creditsSec) {
