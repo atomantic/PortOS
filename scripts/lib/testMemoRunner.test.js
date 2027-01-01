@@ -704,7 +704,9 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(recordTemporary({ files: ['untracked/input.txt', 'ignored/input.txt'], directories: ['untracked', 'ignored'] }).written).toBe(2);
   });
 
-  it('enforces runtime read-coverage checks for db and client scopes including happy-dom workers', () => {
+  // The happy-dom worker half of the client contract lives in client/src/test/memoReadObserver.test.js
+  // where client/node_modules (including happy-dom) is installed; the server CI job only installs server/.
+  it('enforces runtime read-coverage checks for db and client scopes', () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'memo-read-scopes-')));
     memoDir = mkdtempSync(join(tmpdir(), 'memo-read-scopes-store-'));
     const dbReadsDir = join(memoDir, 'db-reads');
@@ -726,6 +728,7 @@ describe('planTestMemo and recordTestMemo', () => {
     const rootFromModule = "resolve(dirname(fileURLToPath(import.meta.url)), '../..')";
     const dbFiles = ['server/lib/escaping.db.test.js', 'server/lib/keyed.db.test.js', 'server/lib/whole.db.test.js'];
     const clientFiles = ['client/src/escaping.test.js', 'client/src/keyed.test.js', 'client/src/whole.test.js'];
+    const serverVitest = join(repoRootDir, 'server/node_modules/vitest/vitest.mjs');
     writeRepo(root, {
       ...FILES,
       'docker-compose.yml': `services:\n  db:\n    image: pgvector/pgvector:pg17@sha256:${'a'.repeat(64)}\n`,
@@ -761,7 +764,6 @@ describe('planTestMemo and recordTestMemo', () => {
         "import { vitestCaptureProjects } from '../scripts/vitestCiPool.js';",
         'const test = {',
         '  globals: true,',
-        "  environment: 'happy-dom',",
         '  provide: { memoReadDirectory: process.env.PORTOS_CI_TEST_SELECTION ? process.env.PORTOS_TEST_MEMO_SERVED_DIR : undefined },',
         "  setupFiles: ['./src/test/setup.js'],",
         "  include: ['src/**/*.test.js'],",
@@ -773,9 +775,9 @@ describe('planTestMemo and recordTestMemo', () => {
       ].join('\n'),
       'client/src/escapingClient.js': `${imports} const DEFAULT_ROOT = ${rootFromModule}; const target = r => join(r, 'client', 'fixtures', 'tracked.css'); export function readCss({ repoRoot = DEFAULT_ROOT } = {}) { return readFileSync(target(repoRoot), 'utf8'); }`,
       'client/src/keyedClient.js': `${imports} const ROOT = ${rootFromModule}; export function readCss() { return readFileSync(join(ROOT, 'client/fixtures/tracked.css'), 'utf8'); }`,
-      [clientFiles[0]]: "import { readCss } from './escapingClient.js'; it('reads in happy-dom', () => { expect(typeof document).toBe('object'); expect(readCss()).toContain('red'); });",
-      [clientFiles[1]]: "import { readCss } from './keyedClient.js'; it('reads in happy-dom', () => { expect(typeof document).toBe('object'); expect(readCss()).toContain('red'); });",
-      [clientFiles[2]]: "vi.mock('node:fs', () => ({ readFileSync: vi.fn() })); it('mocks in happy-dom', () => { expect(typeof document).toBe('object'); });",
+      [clientFiles[0]]: "import { readCss } from './escapingClient.js'; it('reads', () => expect(readCss()).toContain('red'));",
+      [clientFiles[1]]: "import { readCss } from './keyedClient.js'; it('reads', () => expect(readCss()).toContain('red'));",
+      [clientFiles[2]]: "vi.mock('node:fs', () => ({ readFileSync: vi.fn() })); it('mocks', () => {});",
     });
     execFileSync('git', ['init', '-q'], { cwd: root });
     execFileSync('git', ['add', '.'], { cwd: root });
@@ -784,7 +786,7 @@ describe('planTestMemo and recordTestMemo', () => {
     const dbPrepared = plan({
       scope: 'db', repoFiles: dbFiles, listTests: () => dbFiles.map(file => file.slice('server/'.length)),
     });
-    const dbRun = spawnSync(process.execPath, [join(repoRootDir, 'server/node_modules/vitest/vitest.mjs'),
+    const dbRun = spawnSync(process.execPath, [serverVitest,
       'run', '--config', 'vitest.config.db.js', ...dbFiles.map(file => file.slice('server/'.length)), '--experimental.recordDependencies'], {
       cwd: join(root, 'server'), encoding: 'utf8', timeout: 60000,
       env: { ...process.env, PORTOS_CI_TEST_SELECTION: 'active', PORTOS_TEST_MEMO_SERVED_DIR: dbReadsDir },
@@ -803,11 +805,11 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(readMemoRecord(memoDir, 'db', dbFiles[0])).toBeNull();
     for (const file of [dbFiles[1], dbFiles[2]]) expect(readMemoRecord(memoDir, 'db', file)).toBeTruthy();
 
-    // Client scope (happy-dom + vitestCaptureProjects): collects worker reads, refuses unkeyed tracked read, records keyed and whole-mock tests.
+    // Client scope (vitestCaptureProjects): collects worker reads, refuses unkeyed tracked read, records keyed and whole-mock tests.
     const clientPrepared = plan({
       scope: 'client', repoFiles: clientFiles, listTests: () => clientFiles.map(file => file.slice('client/'.length)),
     });
-    const clientRun = spawnSync(process.execPath, [join(repoRootDir, 'client/node_modules/vitest/vitest.mjs'),
+    const clientRun = spawnSync(process.execPath, [serverVitest,
       'run', ...clientFiles.map(file => file.slice('client/'.length)), '--experimental.recordDependencies'], {
       cwd: join(root, 'client'), encoding: 'utf8', timeout: 60000,
       env: { ...process.env, PORTOS_CI_TEST_SELECTION: 'active', PORTOS_TEST_MEMO_SERVED_DIR: clientReadsDir },
@@ -827,7 +829,7 @@ describe('planTestMemo and recordTestMemo', () => {
     for (const file of [clientFiles[1], clientFiles[2]]) expect(readMemoRecord(memoDir, 'client', file)).toBeTruthy();
 
     // Nested Vitest isolation: clearing PORTOS_CI_TEST_SELECTION keeps memoReadDirectory undefined.
-    const nestedRun = spawnSync(process.execPath, [join(repoRootDir, 'client/node_modules/vitest/vitest.mjs'),
+    const nestedRun = spawnSync(process.execPath, [serverVitest,
       'run', clientFiles[1].slice('client/'.length), '--experimental.recordDependencies'], {
       cwd: join(root, 'client'), encoding: 'utf8', timeout: 60000,
       env: { ...process.env, PORTOS_CI_TEST_SELECTION: '', PORTOS_TEST_MEMO_SERVED_DIR: nestedReadsDir },
