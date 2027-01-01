@@ -167,8 +167,8 @@ describe('CreativeCommissions sketch set updates', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('shows a set that is still being made as Rendering and reads it again when an idea settles', async () => {
-    const row = (lastOutcome) => [{ id: 'commission-1', name: 'Example Commission', enabled: true, schedule: {}, runs: [], lastOutcome }];
     const at = '2026-12-12T00:00:00.000Z';
+    const row = (lastOutcome) => [{ id: 'commission-1', name: 'Example Commission', enabled: true, schedule: {}, runs: lastOutcome ? [{ ranAt: at, status: 'completed' }] : [], lastOutcome }];
     listCommissions.mockResolvedValueOnce(row(null)).mockResolvedValue(row({ state: 'failed', reason: 'The tune did not parse.', at }));
     runCommissionNow.mockResolvedValueOnce({ status: 'completed', rendering: true, commission: { id: 'commission-1', runs: [{ ranAt: at, status: 'completed' }] } });
     await renderPage();
