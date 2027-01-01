@@ -5,7 +5,7 @@
  * page reading and nothing else (`webOnly`, see `webOnlyOneShotArgs`), in an empty scratch directory.
  * Its answer is stored as text and shown inertly; PortOS never acts on it. Failures are not handed to
  * the investigation queue, because that would put page text in front of an agent that has tools.
- * Every run starts from a request. Nothing here runs at boot or when a page is opened.
+ * Every run starts from a request or a schedule the user set. Nothing here runs at boot or when a page is opened.
  */
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -19,10 +19,11 @@ import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { isWebOnlyOneShotProvider } from '../../lib/provider/providerVendors.js';
 import { providerLabel } from '../../lib/provider/providerTypes.js';
 import { runCancellablePrompt } from '../cancellablePrompt.js';
-import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
+import { assertResearchEnabled } from './feature.js';
 import { buildResearchPrompt } from './prompt.js';
 import { parseResearchReport } from './reportParser.js';
-import { insertRunningReport, interruptUnfinishedReports, researchQuestionKey, setReportRun, settleReport } from './store.js';
+import { notifyScheduledVersion } from './scheduledNotice.js';
+import { insertRunningReport, interruptUnfinishedReports, pruneVersions, readReport, researchQuestionKey, setReportRun, settleReport } from './store.js';
 
 const PROBLEM_MAX_CHARS = 500;
 
@@ -35,11 +36,15 @@ export const deps = {
 const active = new Map();
 
 /** Mark reports that say `running` but have no run in this process, such as after a restart. Starts nothing. */
-export const settleInterruptedResearch = () => interruptUnfinishedReports([...active.keys()]);
+export async function settleInterruptedResearch() {
+  const ids = await interruptUnfinishedReports([...active.keys()]);
+  for (const id of ids) await notifyScheduledVersion(id);
+  return ids;
+}
 
-export async function assertResearchEnabled() {
-  if (!await isInstanceFeatureEnabled('brain-research')) {
-    throw new ServerError('Web research is turned off. Turn it on in Settings > Features.', { status: 409, code: 'RESEARCH_FEATURE_OFF' });
+export function requireHostControl(hasHostControl) {
+  if (hasHostControl !== true) {
+    throw new ServerError('Research starts an agent on this machine, so it needs host control: an operator session, or a local connection when no password is set.', { status: 403, code: 'HOST_CONTROL_FORBIDDEN' });
   }
 }
 
@@ -52,9 +57,7 @@ async function resolveResearchProvider({ providerId, model }, hasHostControl) {
   if (!isWebOnlyOneShotProvider(provider)) {
     throw new ServerError(`Provider '${providerLabel(provider)}' cannot search the web with its other tools off. Pick the Claude Code CLI.`, { status: 422, code: 'RESEARCH_NEEDS_WEB_ONLY' });
   }
-  if (hasHostControl !== true) {
-    throw new ServerError('Research starts an agent on this machine, so it needs host control: an operator session, or a local connection when no password is set.', { status: 403, code: 'HOST_CONTROL_FORBIDDEN' });
-  }
+  requireHostControl(hasHostControl);
   return { provider, model: selectedModel };
 }
 
@@ -112,15 +115,19 @@ async function execute(id, run, request) {
       : { status: 'failed', problem: String(error?.message || 'Research failed').slice(0, PROBLEM_MAX_CHARS) };
   }
   run.status = 'saving';
-  await settleReport(id, { ...outcome, runId: run.runId ?? null });
+  const saved = await settleReport(id, { ...outcome, runId: run.runId ?? null });
   console.log(`🔎 Research ${id} finished: ${outcome.status}`);
+  if (!saved) return;
+  // Before pruning, so the version it is compared with is still there.
+  await notifyScheduledVersion(id);
+  await pruneVersions(saved.seriesId);
 }
 
 /**
  * Start one research run. Answers with the saved `running` report; the result arrives as a
- * `brain:research:changed` event.
+ * `brain:research:changed` event. `seriesId` saves it as a new version of that report.
  */
-export async function startResearch(input, { hasHostControl = false } = {}) {
+export async function startResearch(input, { hasHostControl = false, seriesId, scheduled } = {}) {
   const id = randomUUID();
   const { provider, model } = await resolveResearchProvider(input, hasHostControl);
   const run = reserve(id, input.question);
@@ -131,7 +138,7 @@ export async function startResearch(input, { hasHostControl = false } = {}) {
     await assertResearchEnabled();
     // A row whose process is gone (its final save failed) must not hold its question.
     await settleInterruptedResearch();
-    report = await insertRunningReport({ id, question: input.question, depth: input.depth, providerId: provider.id, model, effort: input.effort, sentPrompt, promptAdditions });
+    report = await insertRunningReport({ id, question: input.question, depth: input.depth, providerId: provider.id, model, effort: input.effort, sentPrompt, promptAdditions, seriesId, scheduled });
   } catch (error) {
     active.delete(id);
     throw error;
@@ -140,6 +147,12 @@ export async function startResearch(input, { hasHostControl = false } = {}) {
     .catch((error) => console.error(`❌ Research ${id} could not be saved: ${error.code || error.message}`))
     .finally(() => active.delete(id));
   return report;
+}
+
+/** Ask a report's question again with the same settings, as a new version. The earlier versions stay. */
+export async function refreshResearch(reportId, { hasHostControl, scheduled } = {}) {
+  const { question, depth, providerId, model, effort, seriesId } = await readReport(reportId);
+  return startResearch({ question, depth, providerId, model, effort }, { hasHostControl, seriesId, scheduled });
 }
 
 /** Stop a run. The report becomes `cancelled` once its process has ended. */

@@ -18,4 +18,13 @@ export const startResearch = (input, options = {}) => post('/brain/research', in
 
 export const cancelResearch = (id, options = {}) => post(reportPath(id, '/cancel'), {}, options);
 
-export const deleteResearchReport = (id, options = {}) => request(reportPath(id), { method: 'DELETE', ...options });
+// Asks the same question again with the same settings. Resolves to the new running version.
+export const refreshResearch = (id, options = {}) => post(reportPath(id, '/refresh'), {}, options);
+
+// `cadence` is 'weekly', 'monthly' or null for none. Resolves to `{ schedule }`.
+export const setResearchSchedule = (id, cadence, options = {}) => request(reportPath(id, '/schedule'), { method: 'PUT', body: JSON.stringify({ cadence }), ...options });
+
+export const pinResearchReport = (id, pinned, options = {}) => request(reportPath(id), { method: 'PATCH', body: JSON.stringify({ pinned }), ...options });
+
+// `versions` is 'one' or 'all'.
+export const deleteResearchReport = (id, { versions = 'one', ...options } = {}) => request(reportPath(id, queryString({ versions })), { method: 'DELETE', ...options });

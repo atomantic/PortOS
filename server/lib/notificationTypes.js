@@ -23,6 +23,7 @@ const NOTIFICATION_CATALOG = {
   SCHEDULED_SEND: { key: 'scheduled_send', label: 'Scheduled Message Problems' },
   SHARE_BLOCKED: { key: 'share_blocked', label: 'Blocked Shares' },
   YOUTUBE_COMMENT: { key: 'youtube_comment', label: 'YouTube Comments' },
+  RESEARCH_REFRESH: { key: 'research_refresh', label: 'Research Refreshes' },
   GITHUB_AUDIT: { key: 'github_audit', label: 'GitHub Audit Reports' },
   MIND_RENDER_PROPOSAL: { key: 'mind_render_proposal', label: 'Mind Render Proposals' },
   MIND_MOOD_BOARD_IMPORT: { key: 'mind_mood_board_import', label: 'Mind Mood Board Imports' },

@@ -3010,6 +3010,23 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_research_reports_running ON research_repor
 
 CREATE INDEX IF NOT EXISTS idx_research_reports_recent ON research_reports (created_at DESC, id DESC);
 
+ALTER TABLE research_reports ADD COLUMN IF NOT EXISTS series_id UUID;
+
+ALTER TABLE research_reports ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE research_reports ADD COLUMN IF NOT EXISTS scheduled BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE INDEX IF NOT EXISTS idx_research_reports_series ON research_reports ((COALESCE(series_id, id)), created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS research_schedules (
+    series_id UUID PRIMARY KEY,
+    cadence TEXT NOT NULL CHECK (cadence IN ('weekly', 'monthly')),
+    anchor_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    claimed_at TIMESTAMPTZ,
+    skipped_at TIMESTAMPTZ,
+    skip_reason TEXT
+  );
+
 CREATE TABLE IF NOT EXISTS record_audit (
       id BIGSERIAL PRIMARY KEY,
       table_name TEXT NOT NULL,

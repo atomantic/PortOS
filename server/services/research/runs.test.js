@@ -3,15 +3,18 @@ import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ rows: new Map(), enabled: true, shuttingDown: false, stopped: [] }));
+const state = vi.hoisted(() => ({ rows: new Map(), enabled: true, shuttingDown: false, stopped: [], after: [] }));
 vi.mock('../instanceFeatures.js', () => ({ isInstanceFeatureEnabled: async () => state.enabled }));
 vi.mock('../../lib/hostShutdown.js', () => ({ isHostShuttingDown: () => state.shuttingDown }));
 vi.mock('../runner.js', () => ({ stopRun: async (runId) => { state.stopped.push(runId); state.end?.(runId); return true; } }));
+vi.mock('./scheduledNotice.js', () => ({ notifyScheduledVersion: async (id) => { state.after.push(`notify ${id} ${state.rows.get(id).status}`); } }));
 vi.mock('./store.js', () => ({
   researchQuestionKey: (question) => question.trim().toLowerCase(),
-  insertRunningReport: async (report) => { const row = { ...report, status: 'running' }; state.rows.set(report.id, row); return row; },
+  insertRunningReport: async (report) => { const row = { ...report, seriesId: report.seriesId ?? report.id, status: 'running' }; state.rows.set(report.id, row); return row; },
   setReportRun: async (id, runId) => { state.rows.get(id).runId = runId; },
-  settleReport: async (id, patch) => { Object.assign(state.rows.get(id), patch); },
+  settleReport: async (id, patch) => Object.assign(state.rows.get(id), patch),
+  readReport: async (id) => state.rows.get(id),
+  pruneVersions: async (seriesId) => { state.after.push(`prune ${seriesId}`); },
   interruptUnfinishedReports: async (live) => {
     const ids = [...state.rows.values()].filter((row) => row.status === 'running' && !live.includes(row.id)).map((row) => row.id);
     for (const id of ids) state.rows.get(id).status = 'interrupted';
@@ -19,7 +22,7 @@ vi.mock('./store.js', () => ({
   },
 }));
 
-const { deps, startResearch, cancelResearch, reconcileResearch } = await import('./runs.js');
+const { deps, startResearch, refreshResearch, cancelResearch, reconcileResearch } = await import('./runs.js');
 const { buildResearchPrompt } = await import('./prompt.js');
 
 const CLAUDE = { id: 'claude-code', type: 'cli', command: 'claude' };
@@ -46,6 +49,7 @@ beforeEach(async () => {
   await vi.waitFor(() => expect([...state.rows.values()].every((row) => row.status !== 'running')).toBe(true));
   state.rows.clear();
   state.stopped = [];
+  state.after = [];
   deps.resolve = vi.fn(async () => ({ provider: CLAUDE, selectedModel: 'claude-example-1' }));
 });
 
@@ -134,6 +138,34 @@ describe('startResearch', () => {
     expect(state.rows.get(cut.id).status).toBe('running');
     expect(await cancelResearch(cut.id)).toMatchObject({ ok: true });
     expect(state.rows.get(cut.id).status).toBe('interrupted');
+  });
+});
+
+describe('refreshResearch', () => {
+  it('asks the same question with the same settings as a new version, and keeps the earlier one', async () => {
+    const calls = pendingRuns();
+    const first = await startResearch(input, operator);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    calls[0].resolve(REPORT);
+    await settled(first.id, 'complete');
+    await vi.waitFor(() => expect(state.after).toEqual([`notify ${first.id} complete`, `prune ${first.id}`]));
+
+    const second = await refreshResearch(first.id, { ...operator, scheduled: true });
+    expect(second).toMatchObject({ seriesId: first.id, scheduled: true, question: input.question, depth: 'quick', providerId: 'claude-code', model: 'claude-example-1', effort: 'high' });
+    expect(deps.resolve).toHaveBeenLastCalledWith({ providerId: 'claude-code', model: 'claude-example-1' });
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1].args).toMatchObject({ prompt: calls[0].args.prompt, effort: 'high', webOnly: true, allowFallback: false });
+    calls[1].reject(new Error('Example usage limit'));
+    await settled(second.id, 'failed');
+    expect(state.rows.get(first.id)).toMatchObject({ status: 'complete', body: 'They do [1].' });
+    await vi.waitFor(() => expect(state.after.slice(2)).toEqual([`notify ${second.id} failed`, `prune ${first.id}`]));
+  });
+
+  it('needs host control', async () => {
+    pendingRuns();
+    state.rows.set('saved', { ...input, id: 'saved', seriesId: 'saved', status: 'complete' });
+    await expect(refreshResearch('saved')).rejects.toMatchObject({ status: 403 });
+    expect(deps.run).not.toHaveBeenCalled();
   });
 });
 
