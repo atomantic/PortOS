@@ -11,7 +11,7 @@ import {
 } from '../musicVideo/musicVideoTransitions.js';
 import { MUSIC_VIDEO_WIPE_SEC } from '../musicVideo/musicVideoWipes.js';
 import { MAX_VOLUME } from '../video/videoTimelineConstraints.js';
-import { writersRoomFinishingSchema, writersRoomSnapshotSchema } from '../writersRoomValidation.js';
+import { writersRoomFinishingPatchSchema, writersRoomFinishingSchema, writersRoomSnapshotSchema } from '../writersRoomValidation.js';
 
 describe('Film shot prompt in finishing', () => {
   it('keeps a shot prompt and drops a blank or cleared one', () => {
@@ -165,6 +165,6 @@ describe('Film editing guide for agents', () => {
     }
     const [version, finishing] = [...doc.matchAll(/```json\n([\s\S]*?)```/g)].map(([, body]) => JSON.parse(body));
     expect(writersRoomSnapshotSchema.safeParse(version).success).toBe(true);
-    expect(writersRoomFinishingSchema.safeParse(finishing).success).toBe(true);
+    expect(writersRoomFinishingPatchSchema.safeParse(finishing).success).toBe(true);
   });
 });

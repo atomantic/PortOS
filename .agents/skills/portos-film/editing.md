@@ -20,12 +20,10 @@ A shot's number is its position in the script. The API takes its id, the `<id>` 
 
 ## 3. What to send
 
-Shot settings are saved with `PUT .../works/:id/versions/:draftId/finishing`, under `shots.<shotId>`. The save replaces the whole finishing object. Read that version's `finishing` first (`drafts[]` in the work) and send back all of `filmLook`, `frame`, `shots` and `cameras`, with its `revision` as `baseRevision` (`null` if it has no finishing). Change only what was asked. `null`, or leaving a field out, clears it.
+Send only what was asked with `PATCH .../works/:id/versions/:draftId/finishing`. A field you leave out keeps its value and `null` clears it; a shot set to `null` loses all its settings. Each field of a shot is replaced as a whole, except `textEffect`, where you send only the parts that change. `filmLook`, `frame` and `cameras` beside `shots` set the whole film. Add `baseRevision` (`finishing.revision`) to have a stale change refused with 409. An id that is not in the script is refused with 422, listing the ids.
 
 ```json
 {
-  "baseRevision": "<finishing.revision>",
-  "filmLook": null,
   "shots": {
     "<shotId>": {
       "speedFps": -12,
@@ -46,7 +44,7 @@ Shot settings are saved with `PUT .../works/:id/versions/:draftId/finishing`, un
 | "flip it" | `mirror` | `true` | true or false |
 | "turn the clip's sound up" | `clipVolume` | `1` | 0 to 4. 1 is as recorded. Absent is silent |
 | "reframe", "crop" | `framing` | `{"fit":"crop","x":20,"y":50}` | `x`, `y` 0 to 100, or `{"fit":"fit"}` |
-| "warmer", "grainier" | `filmLook` | `{"grain":0.3,"warmth":0.2}` | Each control has its own range. Replaces the film's look on this shot. A `preset` name alone changes nothing: send the control values |
+| "warmer", "grainier" | `filmLook` | `{"grain":0.3,"warmth":0.2}` | Each control has its own range. Replaces the film's look on this shot. A `preset` name alone gives that preset's look |
 | "glitch into the shot" | `transitionIn` | `"film-burn"` | A transition style name |
 | "glitch out of the shot" | `transitionOut` | `"vhs-glitch"` | A transition style name |
 | "wipe in" | `wipeIn` | `{"style":"iris","lengthSec":0.25}` | `lengthSec` 0.04 to 2 |

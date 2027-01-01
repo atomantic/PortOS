@@ -69,3 +69,17 @@ export function pruneShotFinishing(shots, liveIds) {
   const gone = new Set(stale);
   return Object.fromEntries(Object.entries(shots).filter(([id]) => !gone.has(id)));
 }
+
+/**
+ * `shots` with one shot's partial settings merged in. Each field replaces the saved one and an empty value clears it.
+ * `textFields` changes only those fields of the shot's text, so a title design that lands while words are typed is kept.
+ */
+export function applyShotPatch(shots, sceneId, { textFields, ...patch }) {
+  const entry = { ...shots[sceneId], ...patch };
+  if (textFields) entry.textEffect = { ...entry.textEffect, ...textFields };
+  const cleaned = cleanShotFinishing(entry);
+  const next = { ...shots };
+  if (cleaned) next[sceneId] = cleaned;
+  else delete next[sceneId];
+  return next;
+}
