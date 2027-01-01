@@ -13,7 +13,7 @@ const ACCESSOR_SHAPES = Object.freeze({ SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MA
  * Validate dense, bounded bufferViews and accessors so a small malformed GLB
  * cannot request huge allocations via inflated accessor counts or out-of-range offsets.
  */
-function validateBoundedAccessors(doc, binByteLength) {
+export function validateBoundedAccessors(doc, binByteLength) {
   if (!Array.isArray(doc.buffers) || doc.buffers.length !== 1
     || !Number.isSafeInteger(doc.buffers[0]?.byteLength) || doc.buffers[0].byteLength <= 0
     || doc.buffers[0].byteLength > binByteLength) {
@@ -34,8 +34,9 @@ function validateBoundedAccessors(doc, binByteLength) {
   for (const acc of doc.accessors) {
     const component = COMPONENT_BYTES[acc?.componentType];
     const shape = ACCESSOR_SHAPES[acc?.type];
-    const bv = doc.bufferViews[acc?.bufferView];
-    if (!component || !shape || !bv || acc.sparse || !Number.isSafeInteger(acc.count) || acc.count <= 0) {
+    const viewIndex = acc?.bufferView;
+    const bv = Number.isSafeInteger(viewIndex) && viewIndex >= 0 ? doc.bufferViews[viewIndex] : null;
+    if (!Number.isInteger(component) || !Number.isInteger(shape) || !bv || acc.sparse || !Number.isSafeInteger(acc.count) || acc.count <= 0) {
       throw new Error('GLB requires dense, bounded accessors.');
     }
     const element = acc.type.startsWith('MAT')

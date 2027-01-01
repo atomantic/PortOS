@@ -15,7 +15,7 @@ import { MAX_CAST_GUIDES, normalizeLibrary } from '../../lib/catalog/catalogMedi
 import { viewEditRole } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { assertCatalogIdentityWritable, assertCatalogIdentitiesWritable, assertCatalogAssociationRemovable } from './identityAccess.js';
 import { toPgJson } from '../../lib/pgJson.js';
-import { canonicalIngredientMapping } from './identitySql.js';
+import { canonicalIngredientMapping, survivingIngredientPredicate } from './identitySql.js';
 
 const hasOwn = (value, key) => Object.hasOwn(value || {}, key);
 const hasMeaningfulMetadata = (value) => value && typeof value === 'object'
@@ -389,6 +389,21 @@ export async function attachMediaBatch(items = [], { client, skipWritableCheck =
 export async function listMediaForIngredient(ingredientId) {
   const byIngredient = await listMediaForIngredients([ingredientId]);
   return byIngredient.get(ingredientId);
+}
+
+/** Local and shared live model attachments; never offer archived identity media as a new film source. */
+export async function listCatalogModelAttachments({ ingredientId = null, mediaKey = null } = {}) {
+  const { rows } = await query(
+    `SELECT m.*, i.name AS ingredient_name, i.type AS ingredient_type
+      FROM catalog_identity_read_media m
+      JOIN catalog_ingredients i ON i.id = m.ingredient_id
+      WHERE m.kind = 'model' AND m.deleted = false AND NOT m.identity_retained
+        AND i.deleted = false AND ${survivingIngredientPredicate('i')}
+        AND ($1::text IS NULL OR i.id = $1) AND ($2::text IS NULL OR m.media_key = $2)
+      ORDER BY lower(i.name), m.created_at DESC, m.media_key`,
+    [ingredientId, mediaKey],
+  );
+  return rows.map(row => ({ ...rowToMedia(row), ingredientName: row.ingredient_name, ingredientType: row.ingredient_type }));
 }
 
 // Preserve the detail page's portrait/reference precedence without fetching

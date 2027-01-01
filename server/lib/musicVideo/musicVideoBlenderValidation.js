@@ -52,12 +52,15 @@ const modelSlug = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, 'slug must be l
 
 // Add a library model to the film; `slug` omitted lets the server name and de-duplicate it.
 export const musicVideoBlenderModelAddSchema = z.object({
-  kind: z.enum(['image-to-3d', 'threejs', 'blender-model']),
+  kind: z.enum(['image-to-3d', 'threejs', 'blender-model', 'catalog-model', 'humanoid-avatar']),
   id: z.string().min(1).max(120),
+  mediaKey: z.string().min(1).max(512).optional(),
+  expectedSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   variant: z.enum(['mesh', 'rigged', 'animated']).optional(),
   slug: modelSlug.optional(),
   replace: z.boolean().optional(),
-}).strict();
+}).strict().refine(input => (input.kind === 'catalog-model') === Boolean(input.mediaKey), 'Choose the exact catalog model attachment; mediaKey is only for catalog models')
+  .refine(input => !input.expectedSha256 || ['catalog-model', 'humanoid-avatar'].includes(input.kind), 'Expected source hash is only for catalog and humanoid models');
 
 export const musicVideoBlenderModelSlugSchema = z.object({ slug: modelSlug }).strict();
 

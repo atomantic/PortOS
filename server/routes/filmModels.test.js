@@ -11,6 +11,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
+import { buildProceduralHumanoidGlb } from '../lib/humanoidAvatars/proceduralHumanoidGlb.js';
+import { parseGlb, serializeGlb } from '../lib/humanoidAvatars/glbContainer.js';
+import { AVATAR_PRESETS } from '../lib/humanoidAvatars/humanoidAvatarSpec.js';
 
 const writes = vi.hoisted(() => ({ beforeWrite: null }));
 vi.mock('../lib/fileCore.js', async (importOriginal) => {
@@ -24,7 +27,24 @@ vi.mock('../lib/fileCore.js', async (importOriginal) => {
   };
 });
 
-const library = vi.hoisted(() => ({ glb: null, records: {}, sources: {} }));
+const library = vi.hoisted(() => ({ glb: null, records: {}, sources: {}, catalog: [], avatars: [], modelRoot: null, dataRoot: null }));
+vi.mock('../lib/fileUtils.js', async original => {
+  const actual = await original();
+  return { ...actual, PATHS: { ...actual.PATHS, get models() { return library.modelRoot; }, get data() { return library.dataRoot; } } };
+});
+vi.mock('../services/catalogDB/media.js', () => ({
+  listCatalogModelAttachments: async ({ ingredientId, mediaKey } = {}) => library.catalog.filter(row =>
+    !row.deleted && !row.retained && row.kind === 'model' && (!ingredientId || row.ingredientId === ingredientId) && (!mediaKey || row.mediaKey === mediaKey)),
+}));
+vi.mock('../services/humanoidAvatars/humanoidAvatarService.js', () => ({
+  listHumanoidAvatars: async () => library.avatars,
+  getHumanoidAvatar: async id => {
+    const record = library.avatars.find(row => row.id === id);
+    if (!record) throw new ServerError('Avatar not found', { status: 404 });
+    return record;
+  },
+  getHumanoidAvatarGlbPath: async id => join(library.dataRoot, 'humanoid-avatars', id, 'avatar.glb'),
+}));
 vi.mock('../services/imageTo3d/db.js', () => ({ getModel: async (id) => library.records[id] ?? null }));
 vi.mock('../services/imageTo3d/models.js', () => ({
   getModelAsset: async (id) => {
@@ -66,6 +86,11 @@ beforeEach(() => {
   app.use(express.json());
   app.use('/film', createFilmRoutes({ resolveOwner: (...args) => resolveOwner(...args), readState: async () => ({}) }));
   app.use(errorMiddleware);
+  library.dataRoot = join(owner.workspaceDir, 'library');
+  library.modelRoot = join(library.dataRoot, 'models');
+  mkdirSync(library.modelRoot, { recursive: true });
+  library.catalog = [];
+  library.avatars = [];
   library.glb = join(owner.workspaceDir, 'library.glb');
   writeFileSync(library.glb, 'glb-v1');
   library.records = { a: { id: 'a', name: 'Robot Dog', status: 'ready', updatedAt: '2026-01-01T00:00:00.000Z' } };
@@ -172,6 +197,133 @@ describe('add a model', () => {
     expect(readdirSync(outside)).toEqual([]);
     expect((await post('/models', { kind: 'image-to-3d', id: 'a', slug: '../x' })).status).toBe(400);
     expect((await post('/models/..%2Fx/update', {})).status).toBe(400);
+  });
+});
+
+// Generate a real skinned/morph-capable GLB with an embedded image. The film
+// must preserve the original bytes; no exporter or pose conversion runs.
+const rig = () => {
+  const { doc, bin } = parseGlb(buildProceduralHumanoidGlb(AVATAR_PRESETS[0].spec).glb);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWkYAAAAASUVORK5CYII=', 'base64');
+  const offset = Math.ceil(bin.length / 4) * 4;
+  const data = Buffer.concat([Buffer.from(bin), Buffer.alloc(offset - bin.length), png]);
+  const view = doc.bufferViews.length;
+  doc.bufferViews.push({ buffer: 0, byteOffset: offset, byteLength: png.length });
+  doc.images = [{ bufferView: view, mimeType: 'image/png' }];
+  doc.textures = [{ source: 0 }];
+  doc.materials[0].pbrMetallicRoughness.baseColorTexture = { index: 0 };
+  return Buffer.from(serializeGlb(doc, data));
+};
+const catalogModel = (key, bytes = rig(), fields = {}) => {
+  const row = { ingredientId: 'cast-example', ingredientType: 'character', ingredientName: 'Example Cast', mediaKey: key, kind: 'model', role: 'humanoid-avatar',
+    library: { humanoidAvatar: { avatarId: 'example-avatar', backend: 'procedural', skeleton: 'mixamo' } }, ...fields };
+  library.catalog.push(row);
+  if (bytes) writeFileSync(join(library.modelRoot, key), bytes);
+  return row;
+};
+const avatarModel = (bytes, fields = {}) => {
+  const record = { id: 'example-avatar', spec: { name: 'Saved Avatar', castIngredientId: 'cast-example' }, build: { backend: 'procedural', skeleton: 'mixamo' },
+    updatedAt: '2026-01-01T00:00:00Z', ...fields };
+  library.avatars.push(record);
+  const folder = join(library.dataRoot, 'humanoid-avatars', record.id);
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, 'avatar.glb');
+  if (bytes) writeFileSync(file, bytes);
+  return file;
+};
+
+describe('catalog and saved humanoid model sources', () => {
+  it('lists exact attachment identities, deduplicates identical saved avatar, and copies a real rig byte-for-byte', async () => {
+    const bytes = rig();
+    catalogModel('attached.glb', bytes);
+    catalogModel('second.glb', bytes);
+    catalogModel('missing.glb', null);
+    avatarModel(bytes, { castMediaKey: 'attached.glb' });
+    const libraryResponse = await request(app).get('/film/x/blender/models/catalog');
+    expect(libraryResponse.status).toBe(200);
+    const entries = libraryResponse.body.items;
+    expect(entries.map(({ kind, mediaKey, available }) => [kind, mediaKey, available])).toEqual([
+      ['catalog-model', 'attached.glb', true], ['catalog-model', 'second.glb', true], ['catalog-model', 'missing.glb', false],
+    ]);
+    expect(entries[0]).toMatchObject({ id: 'cast-example', sha256: sha(bytes), detail: expect.stringContaining('rigged') });
+    const res = await post('/models', { kind: 'catalog-model', id: 'cast-example', mediaKey: 'attached.glb', expectedSha256: entries[0].sha256 });
+    expect(res.status).toBe(201);
+    expect(res.body.model).toMatchObject({ slug: 'example-cast', kind: 'catalog-model', sourceId: 'cast-example', sourceMediaKey: 'attached.glb',
+      sourceProvenance: { ingredientId: 'cast-example', mediaKey: 'attached.glb', avatarId: 'example-avatar', backend: 'procedural' }, sha256: sha(bytes) });
+    const copied = readFileSync(src('models', 'example-cast.glb'));
+    expect(copied.equals(bytes)).toBe(true);
+    expect(parseGlb(copied).doc).toMatchObject({ skins: [expect.any(Object)], images: [expect.objectContaining({ mimeType: 'image/png' })] });
+    expect(res.body.snippet).toContain('models.load(ctx, "example-cast"');
+    library.catalog[0].deleted = true;
+    expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ sourceMissing: true, updateAvailable: false });
+    expect(readFileSync(src('models', 'example-cast.glb')).equals(bytes)).toBe(true);
+    expect((await post('/models/example-cast/update', {})).status).toBe(404);
+  });
+
+  it('shows distinct saved revisions, pins picker hashes and only updates a snapshot explicitly', async () => {
+    const first = rig();
+    catalogModel('attached.glb', first);
+    const { doc, bin } = parseGlb(first);
+    doc.asset.generator = 'Synthetic revision two';
+    const second = Buffer.from(serializeGlb(doc, bin));
+    const file = avatarModel(second, { castMediaKey: 'attached.glb' });
+    const listed = (await request(app).get('/film/x/blender/models/catalog')).body.items;
+    expect(listed.map(i => i.kind)).toEqual(['catalog-model', 'humanoid-avatar']);
+    writeFileSync(file, first);
+    expect((await post('/models', { kind: 'humanoid-avatar', id: 'example-avatar', expectedSha256: listed[1].sha256 })).body.code).toBe('MODEL_SOURCE_CHANGED');
+    expect(existsSync(src('models', 'saved-avatar.glb'))).toBe(false);
+    expect((await post('/models', { kind: 'humanoid-avatar', id: 'example-avatar', expectedSha256: sha(first) })).status).toBe(201);
+    writeFileSync(file, Buffer.from('invalid updated source'));
+    expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ sourceMissing: true, updateAvailable: false });
+    // A well-formed envelope alone does not make its geometry usable. Refuse
+    // corrupt embedded views/accessors, including a huge sparse allocation,
+    // before an explicit update can replace the last good snapshot.
+    for (const damage of [
+      doc => { doc.bufferViews[0].byteOffset = bin.length + 4; },
+      doc => { doc.accessors[0].count = Number.MAX_SAFE_INTEGER; },
+      doc => { doc.accessors[0].sparse = { count: 1 }; },
+      doc => { doc.images[0].bufferView = doc.bufferViews.length; },
+      doc => { doc.meshes[0].primitives[0].attributes.POSITION = doc.accessors.length; },
+    ]) {
+      const { doc: damaged, bin: original } = parseGlb(first);
+      damage(damaged);
+      writeFileSync(file, Buffer.from(serializeGlb(damaged, original)));
+      const picker = (await request(app).get('/film/x/blender/models/catalog')).body.items;
+      expect(picker.find(item => item.kind === 'humanoid-avatar')).toMatchObject({ available: false });
+      expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ sourceMissing: true, updateAvailable: false });
+      expect((await post('/models/saved-avatar/update', {})).status).toBe(422);
+      expect(readFileSync(src('models', 'saved-avatar.glb')).equals(first)).toBe(true);
+      expect(JSON.parse(readFileSync(src('models', 'saved-avatar.json'), 'utf8')).sha256).toBe(sha(first));
+    }
+    writeFileSync(file, second);
+    expect((await request(app).get('/film/x/blender/models')).body.models[0]).toMatchObject({ updateAvailable: true, sourceMissing: false });
+    expect(readFileSync(src('models', 'saved-avatar.glb')).equals(first)).toBe(true);
+    writes.beforeWrite = path => { if (path === src('models', 'saved-avatar.json')) throw new Error('sidecar failure'); };
+    expect((await post('/models/saved-avatar/update', {})).status).toBe(500);
+    expect(readFileSync(src('models', 'saved-avatar.glb')).equals(first)).toBe(true);
+    expect(JSON.parse(readFileSync(src('models', 'saved-avatar.json'), 'utf8')).sha256).toBe(sha(first));
+    writes.beforeWrite = null;
+    expect((await post('/models/saved-avatar/update', {})).status).toBe(200);
+    expect(readFileSync(src('models', 'saved-avatar.glb')).equals(second)).toBe(true);
+  });
+
+  it('requires attached model identity, rejects outside/symlink/non-GLB/external URI sources', async () => {
+    catalogModel('valid.glb');
+    catalogModel('bad.glb', Buffer.from('not GLB'));
+    catalogModel('linked.glb', null);
+    const { doc, bin } = parseGlb(rig());
+    doc.images = [{ uri: '../../outside.png' }];
+    catalogModel('external.glb', Buffer.from(serializeGlb(doc, bin)));
+    symlinkSync(join(library.modelRoot, 'valid.glb'), join(library.modelRoot, 'linked.glb'));
+    expect((await post('/models', { kind: 'catalog-model', id: 'other', mediaKey: 'valid.glb' })).status).toBe(404);
+    expect((await post('/models', { kind: 'catalog-model', id: 'cast-example' })).status).toBe(400);
+    for (const key of ['bad.glb', 'linked.glb', 'external.glb', '../valid.glb']) {
+      const res = await post('/models', { kind: 'catalog-model', id: 'cast-example', mediaKey: key });
+      expect(res.status).toBeGreaterThanOrEqual(400);
+    }
+    expect(existsSync(src('models', 'example-cast.glb'))).toBe(false);
+    // None of the corrupt or linked assets masquerades as a ready picker row.
+    expect((await request(app).get('/film/x/blender/models/catalog')).body.items.map(i => i.available)).toEqual([true, false, false, false]);
   });
 });
 

@@ -20,6 +20,8 @@ Only a build without errors can be published. Building, canceling or failing a j
 
 **Make showcase film** opens an editable Code Animation project from the published build. It copies the GLB and available reference material. Start stills and cuts from the film when ready. See [Blender films](./music-video.md#blender-films) for the film workflow.
 
+In Film or Code Animation, open **Files → Add 3D model** to copy a Cast or other catalog GLB attachment, or a saved humanoid avatar. Select the specific attachment or saved revision. The film stores its own exact GLB bytes and source identity, including the rig, animation and embedded textures. A missing, invalid, or deleted library source leaves the film copy intact; a changed library source is only adopted using **Update copy**. GLBs must contain their own mesh data and textures (no external file dependencies) and use dense, uncompressed geometry accessors. For sparse or compressed geometry, export an uncompressed dense GLB before adding it. Adding a model does not automatically edit shots, activate an avatar, or change its voice configuration. Use the generated Blender loading snippet to place and animate the copied model.
+
 To export procedural surface detail, use the starter and authoring skill's bake contract. Bakes feed baked material maps into the GLB. Check the rendered comparison and build report before publishing.
 
 The workspace is under `data/blender-models/<id>/`. Backups include `src/` and `builds/`. Comparison renders are regenerable. Deleting a model keeps its source directory and removes build and render outputs.

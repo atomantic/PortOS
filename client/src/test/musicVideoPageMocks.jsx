@@ -144,6 +144,7 @@ vi.mock('../services/apiMusicVideo.js', async (importOriginal) => ({
     musicVideoFilmApi: await mockApi(async () => (await importOriginal()).musicVideoFilmApi, {
       getMusicVideoBlender: vi.fn(() => new Promise(() => {})),
       listMusicVideoBlenderModels: vi.fn(async () => ({ models: [] })),
+      listMusicVideoBlenderCatalogModels: vi.fn(async () => ({ items: [] })),
       listMusicVideoBlenderFiles: vi.fn(async () => ({ files: [] })),
       getMusicVideoBlenderUsage: vi.fn(() => new Promise(() => {})),
       musicVideoBlenderMediaUrl: (id, path) => `/api/music-video/${id}/blender/media?path=${encodeURIComponent(path)}`,

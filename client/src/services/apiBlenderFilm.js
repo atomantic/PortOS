@@ -19,7 +19,8 @@ export function createBlenderFilmApi(pathOf) {
       request(`${pathOf(id)}/file?path=${encodeURIComponent(path)}`, blenderJson('DELETE', null, options)),
     // 3D models copied from the library into src/models/: { models: [{ slug, kind, name, updateAvailable, sourceMissing, snippet }] }.
     listMusicVideoBlenderModels: (id, options = {}) => request(`${pathOf(id)}/models`, options),
-    // Body: { kind: 'image-to-3d' | 'threejs', id, variant?, slug?, replace? } → 201 { model, snippet }; a taken slug is 409 unless replace.
+    listMusicVideoBlenderCatalogModels: (id, options = {}) => request(`${pathOf(id)}/models/catalog`, options),
+    // Body: { kind, id, mediaKey?, expectedSha256?, variant?, slug?, replace? } → 201 { model, snippet }; a taken slug is 409 unless replace.
     addMusicVideoBlenderModel: (id, body, options = {}) => request(`${pathOf(id)}/models`, blenderJson('POST', body, options)),
     // Re-copies one model from its library source → { model, snippet }; never runs by itself.
     updateMusicVideoBlenderModel: (id, slug, options = {}) => request(`${pathOf(id)}/models/${encodeURIComponent(slug)}/update`, blenderJson('POST', {}, options)),

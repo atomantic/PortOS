@@ -21,6 +21,7 @@ describe('BlenderModelsPanel', () => {
   it('lists only finished library models, adds one and shows the load snippet', async () => {
     const api = {
       listMusicVideoBlenderModels: vi.fn(async () => ({ models: [] })),
+      listMusicVideoBlenderCatalogModels: vi.fn(async () => ({ items: [] })),
       addMusicVideoBlenderModel: vi.fn(async () => ({ snippet: 'models.load(ctx, "robot-dog")' })),
       updateMusicVideoBlenderModel: vi.fn(),
     };
@@ -33,6 +34,26 @@ describe('BlenderModelsPanel', () => {
     expect(api.addMusicVideoBlenderModel).toHaveBeenCalledWith('p1', { kind: 'image-to-3d', id: 'a' }, { silent: true });
     expect(await screen.findByLabelText('Snippet to load the model')).toHaveTextContent('robot-dog');
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('lists exact Cast attachments and saved avatars and posts the selected byte identity without losing other libraries', async () => {
+    const api = {
+      listMusicVideoBlenderModels: vi.fn(async () => ({ models: [] })),
+      listMusicVideoBlenderCatalogModels: vi.fn(async () => ({ items: [
+        { kind: 'catalog-model', id: 'cast-1', mediaKey: 'one.glb', name: 'Example cast', detail: 'Cast GLB · one.glb', available: true, sha256: 'a'.repeat(64) },
+        { kind: 'catalog-model', id: 'cast-1', mediaKey: 'two.glb', name: 'Example cast', detail: 'Cast GLB · two.glb', available: true, sha256: 'b'.repeat(64) },
+        { kind: 'humanoid-avatar', id: 'avatar-1', name: 'Saved rig', detail: 'Saved humanoid GLB', available: false },
+      ], errors: ['Some saved avatars could not be loaded.'] })),
+      addMusicVideoBlenderModel: vi.fn(async () => ({ snippet: 'models.load(ctx, "example-cast")' })),
+    };
+    renderPanel(api);
+    await userEvent.click(screen.getByRole('button', { name: /Add 3D model/ }));
+    const selected = await screen.findByText(/two.glb/);
+    expect(screen.getByText(/Robot Dog/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Unavailable' })).toBeDisabled();
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('Some saved avatars could not be loaded.');
+    await userEvent.click(selected.closest('li').querySelector('button'));
+    expect(api.addMusicVideoBlenderModel).toHaveBeenCalledWith('p1', { kind: 'catalog-model', id: 'cast-1', mediaKey: 'two.glb', expectedSha256: 'b'.repeat(64) }, { silent: true });
   });
 
   it('offers Update copy only for a copy whose source changed, and updates on request', async () => {
