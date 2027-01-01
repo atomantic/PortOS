@@ -4032,4 +4032,110 @@ describe('untimed Train response time isolation via timedSamples', () => {
     expect(legacyProgress.streak).toEqual({ current: 2, longest: 2, lastActiveDate: day, completedToday: true });
     expect(legacyProgress.series.byDay.map((row) => row.date)).toEqual(['2026-08-29', day]);
   });
+
+  it('promotes math and cognitive ladders via recentRunRecovery while preserving minCompletion and speed gates', async () => {
+    const day = '2026-08-30';
+    const opts = { now: `${day}T12:00:00.000Z`, timezone: 'UTC' };
+    const makeTask = (module, type, accuracy, { responseMs = 900, completion = 1 } = {}) => {
+      const totalCount = 10;
+      const answeredCount = Math.round(totalCount * completion);
+      const correctCount = Math.round(answeredCount * accuracy);
+      return {
+        module,
+        type,
+        config: { level: 0 },
+        score: Math.round(accuracy * 100),
+        accuracy,
+        totalCount,
+        answeredCount,
+        questions: Array.from({ length: totalCount }, (_, idx) => ({
+          prompt: `q-${idx}`,
+          answered: idx < answeredCount ? 'ok' : null,
+          correct: idx < correctCount,
+          ...(idx < answeredCount ? { responseMs } : {}),
+        })),
+      };
+    };
+    const buildHistory = (runsByType) => ({
+      sessions: Object.entries(runsByType).flatMap(([key, entries]) => {
+        const [module, type] = key.split(':');
+        return entries.map((entry, idx) => ({
+          date: day,
+          startedAt: `${day}T09:${String(idx).padStart(2, '0')}:00.000Z`,
+          completedAt: `${day}T09:${String(idx).padStart(2, '0')}:30.000Z`,
+          durationMs: 30000,
+          score: Math.round(entry.accuracy * 100),
+          tasks: [makeTask(module, type, entry.accuracy, entry)],
+        }));
+      }),
+      training: [],
+    });
+
+    const recoveryRuns = [0.2, 0.3, 1.0, 1.0, 1.0].map(accuracy => ({ accuracy }));
+    const fastRecoveryRuns = [0.2, 0.3, 1.0, 1.0, 1.0].map(accuracy => ({ accuracy, responseMs: 900 }));
+    const slowRecoveryRuns = [0.2, 0.3, 1.0, 1.0, 1.0].map(accuracy => ({ accuracy, responseMs: 4000 }));
+    const incompleteStreakRuns = [
+      { accuracy: 0.2 },
+      { accuracy: 0.3 },
+      { accuracy: 1.0 },
+      { accuracy: 1.0 },
+      { accuracy: 1.0, completion: 0.5 },
+    ];
+    const brokenStreakRuns = [1.0, 1.0, 0.2, 1.0].map(accuracy => ({ accuracy }));
+
+    // Passing streak promotes math ladders, accuracy-only cognitive ladders, and fast speed-gated cognitive ladders.
+    const promotedHistory = buildHistory({
+      'mental-math:doubling-chain': recoveryRuns,
+      'mental-math:serial-subtraction': recoveryRuns,
+      'mental-math:estimation': recoveryRuns,
+      'cognitive:mental-rotation': recoveryRuns,
+      'cognitive:n-back': recoveryRuns,
+      'cognitive:stroop': fastRecoveryRuns,
+      'cognitive:schulte-table': fastRecoveryRuns,
+      'cognitive:task-switching': fastRecoveryRuns,
+      'cognitive:flanker': fastRecoveryRuns,
+    });
+    const mathPromoted = await getMathLaddersProgress(promotedHistory, opts);
+    expect(mathPromoted['doubling-chain'].level).toBe(1);
+    expect(mathPromoted['serial-subtraction'].level).toBe(1);
+    expect(mathPromoted.estimation.level).toBe(1);
+
+    const cogPromoted = await getCognitiveProgress(promotedHistory, opts);
+    expect(cogPromoted['mental-rotation'].level).toBe(1);
+    expect(cogPromoted['n-back'].level).toBe(1);
+    expect(cogPromoted.stroop.level).toBe(1);
+    expect(cogPromoted['schulte-table'].level).toBe(1);
+    expect(cogPromoted['task-switching'].level).toBe(1);
+    expect(cogPromoted.flanker.level).toBe(1);
+
+    // Slow speed-gated ladder clears accuracy via streak recovery but holds on speed alone.
+    const slowHistory = buildHistory({
+      'cognitive:stroop': slowRecoveryRuns,
+    });
+    const cogSlow = await getCognitiveProgress(slowHistory, opts);
+    expect(cogSlow.stroop.level).toBe(0);
+    expect(cogSlow.stroop.levels[0].mastered).toBe(false);
+    expect(cogSlow.stroop.levels[0].criteria.accuracy.met).toBe(true);
+    expect(cogSlow.stroop.levels[0].criteria.speed.met).toBe(false);
+    expect(cogSlow.stroop.decision).toEqual({ action: 'hold', reasons: ['speed'] });
+
+    // Incomplete runs below minCompletion never enter bucket.runs or complete a streak, and broken streaks hold.
+    const blockedHistory = buildHistory({
+      'mental-math:estimation': incompleteStreakRuns,
+      'mental-math:doubling-chain': brokenStreakRuns,
+      'cognitive:mental-rotation': incompleteStreakRuns,
+      'cognitive:n-back': brokenStreakRuns,
+    });
+    const mathBlocked = await getMathLaddersProgress(blockedHistory, opts);
+    expect(mathBlocked.estimation.level).toBe(0);
+    expect(mathBlocked.estimation.levels[0].incompleteSamples).toBe(1);
+    expect(mathBlocked['doubling-chain'].level).toBe(0);
+
+    const cogBlocked = await getCognitiveProgress(blockedHistory, opts);
+    expect(cogBlocked['mental-rotation'].level).toBe(0);
+    expect(cogBlocked['mental-rotation'].levels[0].incompleteSamples).toBe(1);
+    expect(cogBlocked['mental-rotation'].levels[0].criteria.accuracy.met).toBe(false);
+    expect(cogBlocked['n-back'].level).toBe(0);
+    expect(cogBlocked['n-back'].decision).toEqual({ action: 'hold', reasons: ['accuracy'] });
+  });
 });
