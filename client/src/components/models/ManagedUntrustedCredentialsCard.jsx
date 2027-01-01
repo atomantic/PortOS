@@ -67,7 +67,7 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
 
   const load = () => Promise.all([
     getManagedUntrustedCredentials({ silent: true }),
-    getApps({ silent: true }),
+    getApps({ silent: true, view: 'nav' }),
     getSettings({ silent: true }),
   ]).then(([list, appList, settings]) => {
     if (!Array.isArray(list?.credentials) || !Array.isArray(appList)) throw new Error('Invalid managed app list');

@@ -28,7 +28,7 @@ import { QUICK_COMMANDS } from '../components/shell/quickCommands';
 const isItermShellPath = (pathname) => pathname === '/shell/iterm' || pathname.startsWith('/shell/iterm/');
 
 async function fetchAppFolders() {
-  const apps = await getApps({ silent: true });
+  const apps = await getApps({ silent: true, view: 'picker' });
   return (apps || [])
     .filter(app => app.repoPath)
     .map(app => ({ name: app.name, path: app.repoPath }))

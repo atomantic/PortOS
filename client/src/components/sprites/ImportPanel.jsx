@@ -19,7 +19,7 @@ import useListResource from '../../hooks/useListResource';
 // Sprite sources are managed apps (we import/sync from an app's checkout), so
 // the picker is the source of truth for the path — no free-text root. Archived
 // apps and apps with no repoPath can't be a source.
-const fetchSourceApps = () => getApps({ silent: true })
+const fetchSourceApps = () => getApps({ silent: true, view: 'picker' })
   .then((list) => (list || []).filter((a) => a.repoPath && !a.archived));
 
 export default function ImportPanel({ onImported }) {
