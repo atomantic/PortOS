@@ -150,9 +150,12 @@ describe('installed oMLX models', () => {
     expect((await listOmlxModels())[0].installed).toBe(true);
   });
 
-  it('does not pass off an earlier revision as the reviewed one', async () => {
+  it.each([
+    ['an earlier revision', { revision: 'older', files: Object.keys(FILES) }],
+    ['a file list without the main weights', { revision, files: [] }],
+  ])('does not pass off %s as the reviewed model', async (_label, marker) => {
     await install(model);
-    await writeFile(path('models', model, '.portos-model.json'), JSON.stringify({ repo, revision: 'older', files: Object.keys(FILES) }));
+    await writeFile(path('models', model, '.portos-model.json'), JSON.stringify({ repo, ...marker }));
     expect((await listOmlxModels())[0]).toMatchObject({ installed: false, conflict: false });
     await expect(downloadOmlxModel({ model })).resolves.toMatchObject({ success: true, sizeBytes: TOTAL });
     expect(JSON.parse(await readFile(path('models', model, '.portos-model.json'), 'utf8')).revision).toBe(revision);

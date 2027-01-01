@@ -164,8 +164,8 @@ describe('oMLX settings at start', () => {
     const reviewed = omlxModelById('ajax-9b-8bit');
     const model = join(mocks.state, 'models', reviewed.id);
     await mkdir(join(model, 'ajax-adapter'), { recursive: true });
-    for (const file of ['config.json', 'mtp.safetensors', 'ajax-adapter/adapter_config.json', 'ajax-adapter/adapters.safetensors']) await writeFile(join(model, file), 'x');
-    await writeFile(join(model, '.portos-model.json'), JSON.stringify({ repo: reviewed.repo, revision: reviewed.revision, files: [] }));
+    for (const file of ['config.json', 'model.safetensors', 'mtp.safetensors', 'ajax-adapter/adapter_config.json', 'ajax-adapter/adapters.safetensors']) await writeFile(join(model, file), 'x');
+    await writeFile(join(model, '.portos-model.json'), JSON.stringify({ repo: reviewed.repo, revision: reviewed.revision, files: ['model.safetensors'] }));
     mocks.daemon.launch.mockImplementation(async () => {
       const { models } = JSON.parse(await readFile(join(mocks.state, 'model_settings.json'), 'utf8'));
       expect(models).toEqual({ 'ajax-9b-8bit': { mtp_enabled: true, lora_adapter: join(model, 'ajax-adapter') } });

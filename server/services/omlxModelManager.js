@@ -32,6 +32,7 @@ function requireModel(id) {
   return model;
 }
 
+const isMainWeights = (name) => /^model.*\.safetensors$/.test(name);
 const requiredFiles = ({ adapterDir }) => ['config.json', 'mtp.safetensors', `${adapterDir}/adapter_config.json`, `${adapterDir}/adapters.safetensors`];
 
 /**
@@ -44,7 +45,7 @@ async function placedModel(model) {
   if (!await isDirectory(dir)) return null;
   const marker = await readJSONFile(join(dir, MARKER), null, { logError: false });
   if (marker?.repo !== model.repo) return 'conflict';
-  if (marker.revision !== model.revision || !Array.isArray(marker.files)) return 'incomplete';
+  if (marker.revision !== model.revision || !marker.files?.some?.(isMainWeights)) return 'incomplete';
   const sizes = await Promise.all([...requiredFiles(model), ...marker.files].map((name) => fileSize(join(dir, name))));
   return sizes.every((size) => size > 0) ? 'ready' : 'incomplete';
 }
@@ -103,7 +104,7 @@ async function planDownload(model, { token, signal } = {}) {
   const byName = new Map((metadata?.siblings ?? []).map((row) => [row?.rfilename, row]));
   const names = selectOmlxRepoFiles(model, metadata?.siblings);
   const missing = requiredFiles(model).find((name) => !names.includes(name));
-  if (missing || !names.some((name) => /^model.*\.safetensors$/.test(name))) {
+  if (missing || !names.some(isMainWeights)) {
     throw new ServerError(`Hugging Face repo ${repo} no longer lists ${missing ?? 'the model weights'} at the reviewed revision.`, {
       status: 502, code: 'OMLX_INCOMPLETE_REPO',
     });
