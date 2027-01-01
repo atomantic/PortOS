@@ -13,6 +13,7 @@ import GitHubIssueClaim from './GitHubIssueClaim';
 import GitHubPullRequestActions from './GitHubPullRequestActions';
 import { AGENT_REFUSED_LABELS, AGENT_RULE_KINDS, DECISION_ACTIONS, DECISION_VIEW, REASON_LABELS, REASON_WHY, TONE_EDGE, TRUST_VIEW, notificationAudienceLabel, subjectStatusChip } from './githubTriageLabels';
 import { timeAgo } from '../../lib/formatters';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { applyGitHubNotificationAction, resolveGitHubNotificationWithAgent, setGitHubNotificationMute } from '../../services/apiGithub.js';
 
 // The generic agent lane (GENERIC_AGENT_LANE on the server): on your own PR it
@@ -125,6 +126,14 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
   });
   const [reviewing, setReviewing] = useState(false);
   const [picking, setPicking] = useState(false);
+  // The suggestion button stays while the agent form is open, so Cancel returns to it rather than to Resolve with agent.
+  const [fromSuggestion, setFromSuggestion] = useState(false);
+  const reviewRef = useSwapFocus(reviewing);
+  const agentRef = useSwapFocus(picking);
+  const pickAgent = (suggested) => {
+    setFromSuggestion(suggested);
+    setPicking(true);
+  };
   const handled = notification.state !== 'open';
   const trust = TRUST_VIEW[notification.trust];
   const decision = DECISION_VIEW[notification.decision];
@@ -199,9 +208,10 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             {decision && (suggestion ? (
               <button
+                ref={fromSuggestion && !picking ? agentRef : undefined}
                 type="button"
                 disabled={busy || (suggestion.action === 'agent' && !canResolve)}
-                onClick={() => (suggestion.action === 'agent' ? setPicking(true) : onAction(notification, suggestion.action))}
+                onClick={() => (suggestion.action === 'agent' ? pickAgent(true) : onAction(notification, suggestion.action))}
                 aria-describedby={suggestion.action === 'agent' && agent?.refused ? refusedId : undefined}
                 className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium hover:brightness-125 disabled:opacity-50 ${SUGGESTION_TONES[decision.tone] || SUGGESTION_TONES.muted}`}
                 aria-label={named(suggestion.label)}
@@ -220,15 +230,19 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
               </Link>
             )}
           </div>
+          {/* The group holds focus while the environments load. */}
           {reviewing && (
-            <GitHubDeploymentReview
-              notification={notification}
-              onCancel={() => setReviewing(false)}
-              onReviewed={(updated) => { setReviewing(false); applyUpdate(notification, updated); }}
-            />
+            <div ref={reviewRef} role="group" aria-label={`Review deployment for ${notification.title}`}>
+              <GitHubDeploymentReview
+                notification={notification}
+                onCancel={() => setReviewing(false)}
+                onReviewed={(updated) => { setReviewing(false); applyUpdate(notification, updated); }}
+              />
+            </div>
           )}
           {picking && canResolve && (
             <GitHubAgentPinForm
+              ref={agentRef}
               pin={agent.pin}
               label={`Agent for ${notification.title}`}
               submitLabel={busy ? 'Starting…' : 'Start agent'}
@@ -246,6 +260,7 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
           {!handled && notification.deployment && !reviewing && (
             <button
+              ref={reviewRef}
               type="button"
               disabled={busy}
               onClick={() => setReviewing(true)}
@@ -260,9 +275,10 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
             busy={busy} runMutation={runMutation} />}
           {agent && !picking && (!notification.pullRequest || (agent.lane === GENERIC_LANE && canResolve)) && (
             <button
+              ref={fromSuggestion ? undefined : agentRef}
               type="button"
               disabled={busy || !canResolve}
-              onClick={() => setPicking(true)}
+              onClick={() => pickAgent(false)}
               aria-describedby={agent.refused ? refusedId : undefined}
               className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${canResolve
                 ? 'bg-port-accent text-port-on-accent'

@@ -388,8 +388,7 @@ async function downloadSunoAudio(page, songId, path, {
   let download;
   let stage = 'open-song';
   let stopped;
-  let rejectStop;
-  const stopPromise = new Promise((_, reject) => { rejectStop = reject; });
+  const { promise: stopPromise, reject: rejectStop } = Promise.withResolvers();
   // The operation may already be cancelled before its first await.
   stopPromise.catch(() => {});
   const error = (code, reason, status = 502, detail = `WAV export ${reason}`) => new ServerError(`Suno: ${detail}`, {

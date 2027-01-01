@@ -254,8 +254,7 @@ const songImportTails = new Map();
 
 function acquireSunoSongImport(songId) {
   const previous = songImportTails.get(songId) || Promise.resolve();
-  let release;
-  const gate = new Promise((resolve) => { release = resolve; });
+  const { promise: gate, resolve: release } = Promise.withResolvers();
   songImportTails.set(songId, gate);
   return previous.then(() => () => {
     release();

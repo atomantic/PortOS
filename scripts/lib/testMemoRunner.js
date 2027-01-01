@@ -89,7 +89,7 @@ function createMemoRunAnalysis({ scope, repoRoot, env = process.env, platform, a
       const again = createTestMemoAnalyzer({ ...options, toolVersion: freshToolVersion });
       fresh = { analyzer: again, baseClosure: again.workspaceBase(WORKSPACE_BASE_INPUTS[scope], WORKSPACE_SETUP_ENTRIES[scope]) };
     }
-    return fresh.analyzer.analyzeTest(test, { baseClosure: fresh.baseClosure, recorded, served, readCoverage: scope === 'server' });
+    return fresh.analyzer.analyzeTest(test, { baseClosure: fresh.baseClosure, recorded, served, readCoverage: true });
   };
   return { analyze, freshAnalyze };
 }
@@ -235,7 +235,7 @@ const CHANGED_DURING_RUN = 'an input changed while the run was in flight';
 export function recordTestMemo({ scope, repoRoot, memoDir, plan, passed, dependencies, reads, served = new Map(), source, commit, writeEntry = writeMemoEntry, writeRecord = writeMemoRecord }) {
   let written = 0;
   const unrecorded = [];
-  const checkReads = scope === 'server' ? createReadCoverageCheck(repoRoot, reads) : null;
+  const checkReads = createReadCoverageCheck(repoRoot, reads);
   for (const test of passed) {
     const info = plan.verdicts.get(test);
     if (!info) {

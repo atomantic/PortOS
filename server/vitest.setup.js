@@ -12,7 +12,7 @@
 
 import { vi, afterAll, afterEach, inject } from 'vitest';
 import { dirname } from 'node:path';
-import { observeMemoReads } from './test/memoReadObserver.js';
+import { observeMemoReads } from '../scripts/lib/testMemo/readObserver.js';
 import { mockNoPeers } from './lib/mockPathsDataRoot.js';
 import { drainDetachedWrites } from './lib/fileWriteQueue.js';
 import './test/admissionSetup.js';

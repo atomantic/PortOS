@@ -124,8 +124,7 @@ export const ensureRealtimeSidecar = async (realtime = {}, { persona = '', timez
       }),
     );
     child.stdin?.on('error', () => {}); // A sidecar that already exited makes writes to its stdin fail; nothing writes it.
-    let resolveExited;
-    const exited = new Promise((resolve) => { resolveExited = resolve; });
+    const { promise: exited, resolve: resolveExited } = Promise.withResolvers();
     const proc = { child, port, token, key, exited, idleTimer: null };
     proc.ready = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

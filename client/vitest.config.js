@@ -43,6 +43,9 @@ const config = defineConfig({
     },
     // Leave one of the four CI cores available for Chromium and DOM spikes.
     ...vitestCiPool({ maxWorkers: 3 }),
+    // Both values belong to the outer launcher. A fixture's nested Vitest
+    // inherits its served directory but workers below clear its selection.
+    provide: { memoReadDirectory: process.env.PORTOS_CI_TEST_SELECTION ? process.env.PORTOS_TEST_MEMO_SERVED_DIR : undefined },
     // Both derived from the Testing Library async budget rather than written as
     // literals — an inner `waitFor` bound that reaches its enclosing budget can
     // never report its own failure. `hookTimeout` is set for the same reason as

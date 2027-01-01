@@ -11,8 +11,8 @@ export function createMutex() {
   let lock = Promise.resolve();
   return async function withLock(fn) {
     const release = lock;
-    let resolve;
-    lock = new Promise(r => { resolve = r; });
+    const { promise, resolve } = Promise.withResolvers();
+    lock = promise;
     await release;
     try {
       return await fn();

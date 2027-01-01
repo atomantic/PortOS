@@ -64,6 +64,7 @@ export default function CapabilityBadges({ capabilities, unknownLabel = 'capabil
       <span
         key={capability}
         title={meta.label}
+        role="img"
         aria-label={meta.label}
         className={`inline-flex items-center justify-center w-5 h-5 rounded border ${meta.cls}`}
       >

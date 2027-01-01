@@ -86,6 +86,7 @@ export default memo(function CatalogBrowser({
                   actionInProgress={actionInProgress}
                   install={install}
                   installAudio={installAudio}
+                  headingLevel={activeCategory === 'all' ? 'h4' : 'h3'}
                 />
               ))}
             </div>
@@ -106,6 +107,7 @@ export default memo(function CatalogBrowser({
                   actionInProgress={actionInProgress}
                   install={install}
                   installAudio={installAudio}
+                  headingLevel="h4"
                 />
               ))}
             </div>

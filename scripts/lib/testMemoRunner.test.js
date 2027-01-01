@@ -667,8 +667,8 @@ describe('planTestMemo and recordTestMemo', () => {
       'server/lib/temporary.test.js': "import { readdirSync } from 'node:fs'; import { tmpdir } from 'node:os'; it('lists', () => expect(readdirSync(tmpdir())).toBeInstanceOf(Array));",
       'server/lib/whole.test.js': "vi.mock('node:fs', () => ({ readFile: vi.fn() })); it('works', () => {});",
       'server/lib/partial.test.js': "vi.mock('node:fs', async original => ({ ...await original(), readFile: vi.fn() })); it('works', () => {});",
-      'server/test/memoReadObserver.js': readFileSync(join(repoRootDir, 'server/test/memoReadObserver.js'), 'utf8'),
-      'server/vitest.setup.js': "import { dirname } from 'node:path'; import { observeMemoReads } from './test/memoReadObserver.js'; const worker = globalThis.__vitest_worker__; afterAll(observeMemoReads(process.env.PORTOS_TEST_MEMO_SERVED_DIR, dirname(worker.config.root), worker));",
+      'scripts/lib/testMemo/readObserver.js': readFileSync(join(repoRootDir, 'scripts/lib/testMemo/readObserver.js'), 'utf8'),
+      'server/vitest.setup.js': "import { dirname } from 'node:path'; import { observeMemoReads } from '../scripts/lib/testMemo/readObserver.js'; const worker = globalThis.__vitest_worker__; afterAll(observeMemoReads(process.env.PORTOS_TEST_MEMO_SERVED_DIR, dirname(worker.config.root), worker));",
       'server/vitest.config.js': "export default { cacheDir: '.cache/vitest', test: { globals: true, setupFiles: ['./vitest.setup.js'], maxWorkers: 1 } };",
     });
     execFileSync('git', ['init', '-q'], { cwd: root });
@@ -703,6 +703,140 @@ describe('planTestMemo and recordTestMemo', () => {
     writeRepo(root, { 'untracked/input.txt': 'temporary', '.git/info/exclude': '/ignored/\n', 'ignored/input.txt': 'ignored' });
     expect(recordTemporary({ files: ['untracked/input.txt', 'ignored/input.txt'], directories: ['untracked', 'ignored'] }).written).toBe(2);
   });
+
+  // The happy-dom worker half of the client contract lives in client/src/test/memoReadObserver.test.js
+  // where client/node_modules (including happy-dom) is installed; the server CI job only installs server/.
+  it('enforces runtime read-coverage checks for db and client scopes', () => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'memo-read-scopes-')));
+    memoDir = mkdtempSync(join(tmpdir(), 'memo-read-scopes-store-'));
+    const dbReadsDir = join(memoDir, 'db-reads');
+    const clientReadsDir = join(memoDir, 'client-reads');
+    const nestedReadsDir = join(memoDir, 'nested-reads');
+    for (const dir of [dbReadsDir, clientReadsDir, nestedReadsDir]) mkdirSync(dir, { recursive: true });
+    const observerSource = readFileSync(join(repoRootDir, 'scripts/lib/testMemo/readObserver.js'), 'utf8');
+    const setupBody = (observerRel) => [
+      "import { afterAll, inject } from 'vitest';",
+      "import { dirname } from 'node:path';",
+      `import { observeMemoReads } from '${observerRel}';`,
+      "const readDirectory = inject('memoReadDirectory');",
+      'const worker = globalThis.__vitest_worker__;',
+      'if (readDirectory && worker.dependencies) {',
+      '  afterAll(observeMemoReads(readDirectory, dirname(worker.config.root), worker));',
+      '}',
+    ].join('\n');
+    const imports = "import { readFileSync } from 'node:fs'; import { dirname, join, resolve } from 'node:path'; import { fileURLToPath } from 'node:url';";
+    const rootFromModule = "resolve(dirname(fileURLToPath(import.meta.url)), '../..')";
+    const dbFiles = ['server/lib/escaping.db.test.js', 'server/lib/keyed.db.test.js', 'server/lib/whole.db.test.js'];
+    const clientFiles = ['client/src/escaping.test.js', 'client/src/keyed.test.js', 'client/src/whole.test.js'];
+    const serverVitest = join(repoRootDir, 'server/node_modules/vitest/vitest.mjs');
+    writeRepo(root, {
+      ...FILES,
+      'docker-compose.yml': `services:\n  db:\n    image: pgvector/pgvector:pg17@sha256:${'a'.repeat(64)}\n`,
+      'server/scripts/init-db.sql': 'SELECT 1;\n',
+      'server/scripts/setup-db-test.mjs': 'export const ok = true;\n',
+      'server/fixtures/tracked.sql': 'SELECT 42;\n',
+      'client/fixtures/tracked.css': '.tracked { color: red; }\n',
+      'scripts/lib/cosWorkerBudget.js': 'export const cosWorkerBudget = ({ maxWorkers = 4 } = {}) => maxWorkers;\n',
+      'scripts/vitestCiPool.js': readFileSync(join(repoRootDir, 'scripts/vitestCiPool.js'), 'utf8'),
+      'scripts/lib/testMemo/readObserver.js': observerSource,
+      'server/vitest.setup.js': setupBody('../scripts/lib/testMemo/readObserver.js'),
+      'server/vitest.config.db.js': [
+        'export default {',
+        "  cacheDir: '.cache/vitest-db',",
+        '  test: {',
+        '    globals: true,',
+        '    provide: { memoReadDirectory: process.env.PORTOS_CI_TEST_SELECTION ? process.env.PORTOS_TEST_MEMO_SERVED_DIR : undefined },',
+        "    setupFiles: ['./vitest.setup.js'],",
+        '    fileParallelism: false,',
+        '  },',
+        '};',
+      ].join('\n'),
+      'server/lib/escapingDb.js': `${imports} const DEFAULT_ROOT = ${rootFromModule}; const target = r => join(r, 'server', 'fixtures', 'tracked.sql'); export function readSql({ repoRoot = DEFAULT_ROOT } = {}) { return readFileSync(target(repoRoot), 'utf8'); }`,
+      'server/lib/keyedDb.js': `${imports} const ROOT = ${rootFromModule}; export function readSql() { return readFileSync(join(ROOT, 'server/fixtures/tracked.sql'), 'utf8'); }`,
+      [dbFiles[0]]: "import { readSql } from './escapingDb.js'; it('reads', () => expect(readSql()).toContain('42'));",
+      [dbFiles[1]]: "import { readSql } from './keyedDb.js'; it('reads', () => expect(readSql()).toContain('42'));",
+      [dbFiles[2]]: "vi.mock('node:fs', () => ({ readFileSync: vi.fn() })); it('mocks', () => {});",
+      'client/package.json': '{"name":"client","type":"module"}',
+      'client/package-lock.json': '{}',
+      'client/node_modules/vitest/package.json': '{"name":"vitest","version":"5.0.4"}',
+      'client/src/test/setup.js': setupBody('../../../scripts/lib/testMemo/readObserver.js'),
+      'client/vitest.config.js': [
+        "import { vitestCaptureProjects } from '../scripts/vitestCiPool.js';",
+        'const test = {',
+        '  globals: true,',
+        '  provide: { memoReadDirectory: process.env.PORTOS_CI_TEST_SELECTION ? process.env.PORTOS_TEST_MEMO_SERVED_DIR : undefined },',
+        "  setupFiles: ['./src/test/setup.js'],",
+        "  include: ['src/**/*.test.js'],",
+        '  exclude: [],',
+        '  maxWorkers: 1,',
+        '};',
+        "test.projects = vitestCaptureProjects(test, { cacheDir: '.cache/vitest', exclusiveTests: [] });",
+        "export default { cacheDir: '.cache/vitest', test };",
+      ].join('\n'),
+      'client/src/escapingClient.js': `${imports} const DEFAULT_ROOT = ${rootFromModule}; const target = r => join(r, 'client', 'fixtures', 'tracked.css'); export function readCss({ repoRoot = DEFAULT_ROOT } = {}) { return readFileSync(target(repoRoot), 'utf8'); }`,
+      'client/src/keyedClient.js': `${imports} const ROOT = ${rootFromModule}; export function readCss() { return readFileSync(join(ROOT, 'client/fixtures/tracked.css'), 'utf8'); }`,
+      [clientFiles[0]]: "import { readCss } from './escapingClient.js'; it('reads', () => expect(readCss()).toContain('red'));",
+      [clientFiles[1]]: "import { readCss } from './keyedClient.js'; it('reads', () => expect(readCss()).toContain('red'));",
+      [clientFiles[2]]: "vi.mock('node:fs', () => ({ readFileSync: vi.fn() })); it('mocks', () => {});",
+    });
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['add', '.'], { cwd: root });
+
+    // DB scope: collects worker reads, refuses unkeyed tracked read, records keyed and whole-mock tests.
+    const dbPrepared = plan({
+      scope: 'db', repoFiles: dbFiles, listTests: () => dbFiles.map(file => file.slice('server/'.length)),
+    });
+    const dbRun = spawnSync(process.execPath, [serverVitest,
+      'run', '--config', 'vitest.config.db.js', ...dbFiles.map(file => file.slice('server/'.length)), '--experimental.recordDependencies'], {
+      cwd: join(root, 'server'), encoding: 'utf8', timeout: 60000,
+      env: { ...process.env, PORTOS_CI_TEST_SELECTION: 'active', PORTOS_TEST_MEMO_SERVED_DIR: dbReadsDir },
+    });
+    expect(dbRun.status, dbRun.stdout + dbRun.stderr).toBe(0);
+    const dbDeps = readVitestDependencies(findVitestDependenciesFile(root, 'db'), 'db');
+    const dbReads = readMemoReads(dbReadsDir);
+    expect(dbReads.get(dbFiles[0]).files).toContain('server/fixtures/tracked.sql');
+    expect(dbReads.get(dbFiles[1]).files).toContain('server/fixtures/tracked.sql');
+    dbReads.delete(dbFiles[2]); // Wholesale fs mock survives missing worker read record.
+    const dbRecorded = recordObservedTestMemo({
+      scope: 'db', repoRoot: root, memoDir, plan: dbPrepared, passed: dbFiles, dependencies: dbDeps, reads: dbReads,
+    });
+    expect(dbRecorded.unrecorded.map(({ test }) => test)).toEqual([dbFiles[0]]);
+    expect(dbRecorded.unrecorded[0].reason).toContain('read outside key: server/fixtures/tracked.sql');
+    expect(readMemoRecord(memoDir, 'db', dbFiles[0])).toBeNull();
+    for (const file of [dbFiles[1], dbFiles[2]]) expect(readMemoRecord(memoDir, 'db', file)).toBeTruthy();
+
+    // Client scope (vitestCaptureProjects): collects worker reads, refuses unkeyed tracked read, records keyed and whole-mock tests.
+    const clientPrepared = plan({
+      scope: 'client', repoFiles: clientFiles, listTests: () => clientFiles.map(file => file.slice('client/'.length)),
+    });
+    const clientRun = spawnSync(process.execPath, [serverVitest,
+      'run', ...clientFiles.map(file => file.slice('client/'.length)), '--experimental.recordDependencies'], {
+      cwd: join(root, 'client'), encoding: 'utf8', timeout: 60000,
+      env: { ...process.env, PORTOS_CI_TEST_SELECTION: 'active', PORTOS_TEST_MEMO_SERVED_DIR: clientReadsDir },
+    });
+    expect(clientRun.status, clientRun.stdout + clientRun.stderr).toBe(0);
+    const clientDeps = readVitestDependencies(findVitestDependenciesFile(root, 'client'), 'client');
+    const clientReads = readMemoReads(clientReadsDir);
+    expect(clientReads.get(clientFiles[0]).files).toContain('client/fixtures/tracked.css');
+    expect(clientReads.get(clientFiles[1]).files).toContain('client/fixtures/tracked.css');
+    clientReads.delete(clientFiles[2]); // Wholesale fs mock survives missing worker read record.
+    const clientRecorded = recordObservedTestMemo({
+      scope: 'client', repoRoot: root, memoDir, plan: clientPrepared, passed: clientFiles, dependencies: clientDeps, reads: clientReads,
+    });
+    expect(clientRecorded.unrecorded.map(({ test }) => test)).toEqual([clientFiles[0]]);
+    expect(clientRecorded.unrecorded[0].reason).toContain('read outside key: client/fixtures/tracked.css');
+    expect(readMemoRecord(memoDir, 'client', clientFiles[0])).toBeNull();
+    for (const file of [clientFiles[1], clientFiles[2]]) expect(readMemoRecord(memoDir, 'client', file)).toBeTruthy();
+
+    // Nested Vitest isolation: clearing PORTOS_CI_TEST_SELECTION keeps memoReadDirectory undefined.
+    const nestedRun = spawnSync(process.execPath, [serverVitest,
+      'run', clientFiles[1].slice('client/'.length), '--experimental.recordDependencies'], {
+      cwd: join(root, 'client'), encoding: 'utf8', timeout: 60000,
+      env: { ...process.env, PORTOS_CI_TEST_SELECTION: '', PORTOS_TEST_MEMO_SERVED_DIR: nestedReadsDir },
+    });
+    expect(nestedRun.status, nestedRun.stdout + nestedRun.stderr).toBe(0);
+    expect(readMemoReads(nestedReadsDir).size).toBe(0);
+  }, 120000);
 
   // #16545: a passed file that stores nothing re-runs on every trusted run,
   // and the only trace used to be a lower count in one summary line.

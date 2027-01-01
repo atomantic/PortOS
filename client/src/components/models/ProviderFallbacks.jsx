@@ -4,6 +4,7 @@ import toast from '../ui/Toast';
 import { Link } from '../../lib/router/index.js';
 import { PROVIDERS_PAGE_PATH } from '../../../../server/lib/navManifest.js';
 import { getProviders, getProviderFallbacks, saveProviderFallbacks } from '../../services/apiProviders.js';
+import { ReorderLiveRegion, useReorderFeedback } from '../ui/ReorderControls';
 import ListLoadError from '../ui/ListLoadError';
 import PageSkeleton from '../ui/PageSkeleton';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
@@ -55,11 +56,21 @@ export default function ProviderFallbacks() {
 
   const update = useCallback((next) => { setEntries(next); setDirty(true); }, []);
   const patch = (i, changes) => update(entries.map((e, at) => (at === i ? { ...e, ...changes } : e)));
+  const { announcement, registerControl, announceMove } = useReorderFeedback();
   const move = (i, delta) => {
     const next = [...entries];
     const [item] = next.splice(i, 1);
     next.splice(i + delta, 0, item);
     update(next);
+    const to = i + delta;
+    // Focus stays on the pressed arrow, or goes to the other one when this end disables it.
+    const pressed = delta < 0 ? 'up' : 'down';
+    const other = delta < 0 ? 'down' : 'up';
+    const atEnd = to === 0 || to === next.length - 1;
+    announceMove(
+      `${byId[item.providerId]?.name || item.providerId} moved to step ${to + 1} of ${next.length}`,
+      `${item.rowId}:${atEnd ? other : pressed}`,
+    );
   };
   const add = () => {
     if (!providers.length) return;
@@ -133,9 +144,9 @@ export default function ProviderFallbacks() {
                 />
               </div>
               <div className="ml-auto flex gap-1">
-                <button type="button" aria-label={`Move step ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}
+                <button type="button" ref={registerControl(`${entry.rowId}:up`)} aria-label={`Move step ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}
                   className="port-btn port-btn-secondary inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 disabled:opacity-30"><ArrowUp size={14} aria-hidden="true" /></button>
-                <button type="button" aria-label={`Move step ${i + 1} down`} disabled={i === entries.length - 1} onClick={() => move(i, 1)}
+                <button type="button" ref={registerControl(`${entry.rowId}:down`)} aria-label={`Move step ${i + 1} down`} disabled={i === entries.length - 1} onClick={() => move(i, 1)}
                   className="port-btn port-btn-secondary inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 disabled:opacity-30"><ArrowDown size={14} aria-hidden="true" /></button>
                 <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => update(entries.filter((_, at) => at !== i))}
                   className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-port-error hover:bg-port-error/10"><Trash2 size={14} aria-hidden="true" /></button>
@@ -144,6 +155,7 @@ export default function ProviderFallbacks() {
           );
         })}
       </ol>
+      <ReorderLiveRegion announcement={announcement} />
 
       {!providers.length && (
         <p className="text-sm text-port-text-muted">

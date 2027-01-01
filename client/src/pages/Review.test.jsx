@@ -226,7 +226,7 @@ it('shows the harness update destination beside snooze in the action row', async
   }] });
   render(<Review />);
   expect(await screen.findByRole('combobox', { name: 'Snooze Example CLI update available' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Open harness' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open harness: Example CLI update available' }));
   expect(routerState.navigate).toHaveBeenCalledWith('/ai/harnesses/example');
   expect(resolveReviewQueueItem).not.toHaveBeenCalled();
 });
@@ -393,7 +393,7 @@ describe('Review queue-card actions', () => {
     getReviewQueue.mockResolvedValueOnce({ partial: false, items: [item], sources: {} });
     render(<Review />);
     const controls = openDetails ? within(await screen.findByRole('dialog', { name: item.title })) : screen;
-    fireEvent.click(await controls.findByRole('button', { name: 'Mark done' }));
+    fireEvent.click(await controls.findByRole('button', { name: 'Mark done: Music video needs you' }));
     await waitFor(() => expect(triageReviewQueueItem).toHaveBeenCalledWith(item.id, {
       operation: 'mark-done', observed: { occurrence: null, revision: item.revision },
     }));
@@ -424,7 +424,7 @@ describe('Review queue-card actions', () => {
     };
     getReviewQueue.mockResolvedValueOnce({ partial: false, items: [item], sources: {} });
     render(<Review />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark resolved' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark resolved: Low success rate: example' }));
     await waitFor(() => expect(resolveReviewQueueItem).toHaveBeenCalledWith(item.id, { operation: 'complete' }));
     await waitFor(() => expect(screen.queryByText(item.title)).not.toBeInTheDocument());
   });
@@ -449,7 +449,7 @@ describe('Review queue-card actions', () => {
     });
 
     render(<Review />);
-    const approve = await screen.findByRole('button', { name: 'Approve' });
+    const approve = await screen.findByRole('button', { name: 'Approve: Memory approval' });
     fireEvent.click(approve);
 
     await waitFor(() => expect(resolveReviewQueueItem).toHaveBeenCalledWith(
@@ -495,7 +495,7 @@ describe('Review queue-card actions', () => {
 
     render(<Review />);
     const snooze = await screen.findByRole('combobox', { name: 'Snooze Optional answer ready' });
-    expect(screen.getByRole('button', { name: 'Dismiss this recommendation' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dismiss Optional answer ready' })).toBeInTheDocument();
 
     fireEvent.change(snooze, { target: { value: String(60 * 60 * 1000) } });
 
@@ -521,7 +521,7 @@ describe('Review queue-card actions', () => {
     getReviewQueue.mockResolvedValueOnce({ items: [TRIAGE_RECOMMENDATION], sources: {}, partial: false });
 
     render(<Review />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss this recommendation' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss Optional answer ready' }));
 
     await waitFor(() => expect(triageReviewQueueItem).toHaveBeenCalledWith(
       TRIAGE_RECOMMENDATION.id,
@@ -552,7 +552,7 @@ it('reconciles an Ask promotion from its deep-linked drawer', async () => {
   getReviewQueue.mockResolvedValueOnce({ items: [item], sources: {}, partial: false });
   render(<Review />);
   const drawer = within(await screen.findByRole('dialog', { name: item.title }));
-  const promote = drawer.getByRole('button', { name: 'Brain' });
+  const promote = drawer.getByRole('button', { name: 'Brain: Optional answer ready' });
   act(() => {
     fireEvent.click(promote);
     fireEvent.click(promote);
@@ -638,7 +638,7 @@ describe('unsaved commitment edits guard the drawer exits', () => {
 
 describe.each([
   ['resolve', resolveReviewQueueItem, 'Mark resolved', 'complete'],
-  ['triage', triageReviewQueueItem, 'Dismiss this recommendation', 'dismiss'],
+  ['triage', triageReviewQueueItem, 'Dismiss Optional answer ready', 'dismiss'],
 ])('Review Hub %s navigation', (_kind, mutate, button, operation) => {
   const action = {
     ...TRIAGE_RECOMMENDATION,
@@ -723,7 +723,7 @@ describe('Review queue keyboard focus (#24035)', () => {
   }));
   const wrapperOf = title => screen.getByRole('button', { name: `Open action ${title}` }).closest('[tabindex="-1"]');
   const dismiss = title => {
-    const button = within(wrapperOf(title)).getByRole('button', { name: 'Dismiss this recommendation' });
+    const button = within(wrapperOf(title)).getByRole('button', { name: `Dismiss ${title}` });
     button.focus();
     fireEvent.click(button);
   };
@@ -1082,14 +1082,14 @@ describe('Stored items in Actions', () => {
     expect(screen.getByLabelText('Quick add action')).toBeEnabled();
   });
 
-  it.each([['Mark resolved', 'complete'], ['Dismiss', 'dismiss']])('shows a stored item once and can %s it', async (label, operation) => {
+  it.each([['Mark resolved', 'complete', 'Mark resolved: Older review item'], ['Dismiss', 'dismiss', 'Dismiss: Older review item']])('shows a stored item once and can %s it', async (_label, operation, name) => {
     getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [storedAction] });
     render(<Review />);
 
     expect(await screen.findByText(storedAction.title)).toBeInTheDocument();
     expect(screen.getAllByText(storedAction.title)).toHaveLength(1);
     expect(screen.getByText('1 pending')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: label }));
+    fireEvent.click(screen.getByRole('button', { name }));
 
     expect(resolveReviewQueueItem).toHaveBeenCalledWith(storedAction.id, { operation });
     expect(triageReviewQueueItem).not.toHaveBeenCalled();
@@ -1103,7 +1103,7 @@ describe('Stored items in Actions', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null);
     render(<Review />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Open source' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open source: Older review item' }));
     expect(open).toHaveBeenCalledWith('https://example.com/report', '_blank', 'noopener,noreferrer');
   });
 
@@ -1141,7 +1141,7 @@ describe('the Brain’s daily question', () => {
     expect(orderIn(drawer)).toEqual(ORDER);
     expect(orderIn(document.body)).toEqual([...ORDER, ...ORDER]);
     expect(screen.queryByRole('combobox', { name: `Snooze ${QUESTION.title}` })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Dismiss this recommendation' })).toBeNull();
+    expect(screen.queryByRole('button', { name: `Dismiss ${QUESTION.title}` })).toBeNull();
   });
 
   it('offers Undo after Drop, which brings the question back', async () => {
@@ -1171,9 +1171,86 @@ describe('POST drill return path', () => {
     routerState.searchParams = new URLSearchParams('view=all');
     getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [DAILY_POST] });
     render(<Review />);
-    fireEvent.click(await screen.findByRole('button', { name: 'One drill, about a minute' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'One drill, about a minute: Daily POST' }));
     expect(routerState.navigate).toHaveBeenCalledWith(
       '/post/launcher?start=one&from=review&returnTo=%2Freview%3Fview%3Dall',
     );
+  });
+});
+
+describe('Review queue row names and result announcements', () => {
+  const queueItem = (title, overrides = {}) => ({
+    id: `ask:${title.replace(/\s+/g, '-').toLowerCase()}`, source: 'ask', sourceLabel: 'Ask answers',
+    required: true, title, summary: 'Example summary', operations: [],
+    triageOperations: [
+      { id: 'mark-done', label: 'Mark done', available: true },
+      { id: 'dismiss', label: 'Dismiss', available: true },
+    ],
+    drillTo: '/example/source', drillLabel: 'Open source',
+    ...overrides,
+  });
+  const queueOf = (items) => ({ partial: false, sources: {}, items });
+  // The live region is the only sr-only status; the page's other status paragraphs are visible.
+  const liveStatus = () => screen.getAllByRole('status').find(el => el.classList.contains('sr-only'));
+
+  it('gives every row button a name that starts with its visible text and names its item', async () => {
+    const items = ['Example action one', 'Example action two', 'Example action three'].map(title => queueItem(title, {
+      operations: [{ id: 'complete', label: 'Mark resolved', available: true }], promoteTargets: ['brain', 'task'],
+    }));
+    getReviewQueue.mockResolvedValueOnce(queueOf(items));
+    render(<Review />);
+    const list = await screen.findByRole('group', { name: 'Action list' });
+    for (const item of items) {
+      for (const name of [`Mark done: ${item.title}`, `Dismiss ${item.title}`, `Open source: ${item.title}`]) {
+        expect(within(list).getAllByRole('button', { name })).toHaveLength(1);
+      }
+    }
+    const named = within(list).getAllByRole('button').map(button => [button.getAttribute('aria-label'), button.textContent.trim()]);
+    expect(new Set(named.map(([label, text]) => label || text)).size).toBe(named.length);
+    // The row's own opener covers the whole card, so its text is not a label.
+    const actions = named.filter(([label, text]) => label && text && !label.startsWith('Open action '));
+    expect(actions.filter(([label, text]) => !label.startsWith(text))).toEqual([]);
+  });
+
+  it('announces the outcome and the count left after the user clears one of several items', async () => {
+    const [one, two, three] = ['Example action one', 'Example action two', 'Example action three'].map(title => queueItem(title));
+    getReviewQueue.mockResolvedValueOnce(queueOf([one, two, three]));
+    // The refresh after the dismissal no longer carries the cleared item.
+    getReviewQueue.mockResolvedValueOnce(queueOf([two, three]));
+    render(<Review />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss Example action one' }));
+    await waitFor(() => expect(liveStatus()).toHaveTextContent('Example action one dismissed. 2 required.'));
+  });
+
+  it('announces that nothing needs the user after clearing the last item in Today', async () => {
+    const only = queueItem('Example action one');
+    getReviewQueue.mockResolvedValueOnce(queueOf([only]));
+    getReviewQueue.mockResolvedValueOnce(queueOf([]));
+    render(<Review />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss Example action one' }));
+    await waitFor(() => expect(liveStatus()).toHaveTextContent('Example action one dismissed. Nothing needs you today'));
+  });
+
+  it('announces nothing when a live refresh changes the queue', async () => {
+    const [one, two] = ['Example action one', 'Example action two'].map(title => queueItem(title));
+    getReviewQueue.mockResolvedValueOnce(queueOf([one, two]));
+    getReviewQueue.mockResolvedValueOnce(queueOf([two]));
+    render(<Review />);
+    await screen.findByRole('button', { name: 'Dismiss Example action one' });
+    await act(async () => socketHandler('review:queue:changed')?.());
+    await screen.findByText('1 required');
+    expect(liveStatus().textContent.trim()).toBe('');
+  });
+
+  it('announces nothing when the action fails and the item stays', async () => {
+    const [one, two] = ['Example action one', 'Example action two'].map(title => queueItem(title));
+    getReviewQueue.mockResolvedValueOnce(queueOf([one, two]));
+    triageReviewQueueItem.mockRejectedValueOnce(new Error('Example failure'));
+    render(<Review />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss Example action one' }));
+    await waitFor(() => expect(triageReviewQueueItem).toHaveBeenCalledTimes(1));
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    expect(screen.getByRole('button', { name: 'Dismiss Example action one' })).toBeInTheDocument();
+    expect(liveStatus().textContent.trim()).toBe('');
   });
 });

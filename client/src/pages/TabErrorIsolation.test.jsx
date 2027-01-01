@@ -381,7 +381,7 @@ describe('multi-tab hub error isolation', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     // Header close button remains interactive.
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Connection Settings' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

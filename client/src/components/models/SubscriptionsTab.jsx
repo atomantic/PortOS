@@ -155,10 +155,10 @@ function SubscriptionRow({ row, savingsRow, quota, quotaLoading, resetTimeZone, 
     <div className="bg-port-card border border-port-border rounded-xl p-3 sm:p-4 space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-sm sm:text-base font-semibold text-white truncate">
+          <h2 className="text-sm sm:text-base font-semibold text-white truncate">
             {row.label}
             {shownTier && <Pill tone="context" size="xs" className="ml-2 align-middle">{shownTier}</Pill>}
-          </h3>
+          </h2>
           <p className="text-[10px] sm:text-xs text-gray-500 mt-0.5">
             {toggleable
               ? `${row.providers.length} provider${row.providers.length === 1 ? '' : 's'} · ${row.enabled ? 'on' : 'off'}`
@@ -172,7 +172,7 @@ function SubscriptionRow({ row, savingsRow, quota, quotaLoading, resetTimeZone, 
             enabled={row.enabled}
             disabled={busy || !toggleable}
             onChange={() => onToggle(row)}
-            ariaLabel={`${row.enabled ? 'Disable' : 'Enable'} the ${row.label} subscription`}
+            ariaLabel={`${row.label} subscription`}
           />
         </div>
       </div>
@@ -429,7 +429,7 @@ export default function SubscriptionsTab() {
       )}
 
       {rows.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start" aria-label="AI subscriptions">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start" role="group" aria-label="AI subscriptions">
           {rows.map((row) => (
             <SubscriptionRow
               key={row.family}

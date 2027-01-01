@@ -132,7 +132,7 @@ describe('Drawer', () => {
     it('fires onClose from the header close button', () => {
       const onClose = vi.fn();
       render(<Drawer open onClose={onClose} title="X">b</Drawer>);
-      fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close X' }));
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
@@ -346,5 +346,23 @@ describe('Drawer', () => {
       expect(panel.id).not.toContain('undefined');
       expect(panel.getAttribute('aria-labelledby')).not.toContain('undefined');
     });
+  });
+});
+
+describe('Drawer close button name', () => {
+  it('names the close button after a string title when closeLabel is not passed', () => {
+    render(<Drawer open onClose={() => {}} title="Sync Details">b</Drawer>);
+    expect(screen.getByRole('button', { name: 'Close Sync Details' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close settings' })).toBeNull();
+  });
+
+  it('keeps an explicit closeLabel', () => {
+    render(<Drawer open onClose={() => {}} title="Sync Details" closeLabel="Close sync details">b</Drawer>);
+    expect(screen.getByRole('button', { name: 'Close sync details' })).toBeInTheDocument();
+  });
+
+  it('falls back to a bare Close when the title is not a string', () => {
+    render(<Drawer open onClose={() => {}} title={<span>Shot <em>editor</em></span>}>b</Drawer>);
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
   });
 });

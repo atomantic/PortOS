@@ -21,10 +21,8 @@ import { PROJECT_RUNNING_STATUSES } from '../../lib/creative/creativeDirectorPre
 
 // cos.start() awaits this before resetOrphanedTasks(), which would otherwise respawn
 // stale CD tasks before recoverInFlightProjects() retires them (two agents, one project).
-let resolveRecoveryDone;
-export const cdRecoveryDone = new Promise((resolve) => {
-  resolveRecoveryDone = resolve;
-});
+const { promise: cdRecoveryDone, resolve: resolveRecoveryDone } = Promise.withResolvers();
+export { cdRecoveryDone };
 
 // Auto-advanced on boot: the user expects them to keep running.
 const RECOVERABLE_STATUSES = PROJECT_RUNNING_STATUSES;

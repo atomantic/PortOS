@@ -36,7 +36,7 @@ function BenchmarkChart({ rows, suite }) {
         </ScatterChart>
       </ResponsiveContainer>
     </div> : <p className="py-8 text-center text-sm text-port-text-muted">No published results for this filter combination.</p>}
-    <div className="flex flex-wrap gap-3 px-3 py-2 text-xs" aria-label="Coding benchmark chart legend">{models.map((model, index) => <span key={model} className="inline-flex items-center gap-1.5">
+    <div className="flex flex-wrap gap-3 px-3 py-2 text-xs" role="group" aria-label="Coding benchmark chart legend">{models.map((model, index) => <span key={model} className="inline-flex items-center gap-1.5">
       <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: colors[index % colors.length] }} />{model}
     </span>)}</div>
     <BenchmarkSource suite={suite} />

@@ -213,7 +213,7 @@ describe('Privacy Center', () => {
       fireEvent.change(screen.getByLabelText('Name'), { target: { value: member.displayName } });
       fireEvent.click(screen.getByRole('button', { name: 'Add member' }));
       await screen.findByText('New member', { selector: 'span' });
-      fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close Household' }));
       expect(await screen.findByRole('option', { name: /New member/ })).toBeInTheDocument();
       await act(async () => resolveOld(SUBJECTS));
       expect(screen.getByRole('option', { name: /New member/ })).toBeInTheDocument();
@@ -311,7 +311,7 @@ describe('Privacy Center', () => {
       fireEvent.change(screen.getByLabelText('Relationship'), { target: { value: 'parent' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await screen.findByText('Jordan', { selector: 'span' });
-      fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close Household' }));
       expect(await screen.findByRole('option', { name: /Jordan · Parent/ })).toBeInTheDocument();
     });
 

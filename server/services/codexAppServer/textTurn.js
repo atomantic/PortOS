@@ -293,9 +293,7 @@ export async function runCodexTextTurn({
   }
 
   const acc = createTurnAccumulator({ threadId });
-  let settle = null;
-  let fail = null;
-  const finished = new Promise((resolve, reject) => { settle = resolve; fail = reject; });
+  const { promise: finished, resolve: settle, reject: fail } = Promise.withResolvers();
   // `finished` is not awaited until `turn/start` answers, and it can be rejected
   // before then (a lost child, an abort, the deadline). Without this parked
   // handler that rejection is an UNHANDLED one — which is a process-level crash

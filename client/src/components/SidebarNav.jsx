@@ -906,7 +906,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
         aria-hidden={!desktopNav && !mobileNavActive ? true : undefined}
         role={mobileNavActive ? 'dialog' : undefined}
         aria-modal={mobileNavActive ? 'true' : undefined}
-        aria-label={mobileNavActive ? 'Navigation menu' : undefined}
+        aria-label={mobileNavActive ? 'Navigation menu' : 'App sidebar'}
         className={`
           port-app-sidebar
           fixed inset-y-0 left-0 z-50 h-dvh-screen print:hidden

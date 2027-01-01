@@ -166,8 +166,7 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
 export async function runHarnessAction({ runtime: runtimeId, action = 'update', io = null, onEvent = null, preflightTimeoutMs = 15_000 }) {
   const row = validateHarnessActionTarget(runtimeId, action);
   let terminal = null;
-  let settle;
-  const completed = new Promise((resolve) => { settle = resolve; });
+  const { promise: completed, resolve: settle } = Promise.withResolvers();
   const send = (frame) => {
     if (frame?.type === 'complete' || frame?.type === 'error') terminal = frame;
     try { onEvent?.(frame); } catch { /* observer error must not disrupt updater */ }

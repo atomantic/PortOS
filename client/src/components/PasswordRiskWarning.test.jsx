@@ -77,7 +77,7 @@ describe('password risk warning', () => {
 
     fireEvent.click(checkbox);
     fireEvent.click(screen.getByRole('button', { name: 'Accept risk and dismiss' }));
-    expect(screen.getByRole('button', { name: 'Close settings' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Close Route drawer' })).toHaveFocus();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(closeDrawer).toHaveBeenCalledOnce();
   });

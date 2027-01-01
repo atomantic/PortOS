@@ -68,7 +68,7 @@ export default function Drawer({
   footer = null,        // primary/secondary `.port-btn` actions below the body scroll region
   closeOnEsc = true,
   closeOnBackdrop = true,
-  closeLabel = 'Close settings',
+  closeLabel,            // close button name; default names the drawer: `Close ${title}`, or `Close` for a non-string title
   headerActions = null,  // buttons beside Close (e.g. previous / next record)
   showHeader = true,     // false: the child draws its own header, Close included (the shot editor)
   aiPrivate = false,     // the whole drawer is content AI prompts must not see (lib/aiPrivate)
@@ -82,6 +82,9 @@ export default function Drawer({
   const backdropRef = useFocusTrapPortalRef(panelRef);
   const bodyRef = useRef(null);
   useFocusTrap(open, panelRef, { isolateBackground: true });
+
+  // A React-node title cannot be spliced into a name, so it falls back to a bare "Close".
+  const defaultCloseLabel = typeof title === 'string' && title.trim() ? `Close ${title}` : 'Close';
 
   const tabList = Array.isArray(tabs) ? tabs.filter(Boolean) : null;
   const hasTabs = !!(tabList && tabList.length);
@@ -130,7 +133,7 @@ export default function Drawer({
         aria-hidden="true"
       />
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: click is only contained, not an action; the dialog stays keyboard-operable through its own controls */}
-      <aside
+      <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
@@ -153,7 +156,7 @@ export default function Drawer({
             type="button"
             onClick={onClose}
             className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-port-border/50 min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
-            aria-label={closeLabel}
+            aria-label={closeLabel || defaultCloseLabel}
           >
             <X className="w-5 h-5" />
           </button>
@@ -186,7 +189,7 @@ export default function Drawer({
           {children}
         </TabPanel>
         {footer && <footer className="shrink-0 border-t border-port-border p-4">{footer}</footer>}
-      </aside>
+      </div>
     </div>
   );
 

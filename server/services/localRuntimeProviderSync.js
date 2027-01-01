@@ -28,7 +28,11 @@ export async function syncRuntimeProviderModels({ kind, io = null, waitForReady 
   if (slot) {
     // Every queued caller shares the one trailing pass, which uses the latest caller's readiness wait.
     slot.pending = { io, waitForReady };
-    slot.trailing ??= new Promise((resolve) => { slot.release = resolve; });
+    if (!slot.trailing) {
+      const { promise, resolve } = Promise.withResolvers();
+      slot.trailing = promise;
+      slot.release = resolve;
+    }
     return slot.trailing;
   }
   const mine = { pending: null, trailing: null, release: null };

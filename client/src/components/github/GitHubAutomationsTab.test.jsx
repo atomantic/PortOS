@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { expectDistinctButtonNames } from '../../test/buttonNames.js';
@@ -66,6 +66,70 @@ describe('GitHubAutomationsTab', () => {
     screen.getByRole('button', { name: 'Cancel' }).focus();
     await user.keyboard('{Enter}');
     expect(screen.getByRole('button', { name: 'Edit agent defaults: Example' })).toHaveFocus();
+  });
+
+  const ruleAccount = {
+    id: 'acct-1', label: 'Example', mode: 'observe', enabled: true,
+    agentRules: [{ id: 'rule-1', kind: 'ci-activity', repo: '*', action: 'done' }],
+    defaultAgentRules: [{ id: 'default-1', kind: 'security-alert', repo: '*', action: 'agent' }],
+  };
+  const withRules = () => {
+    api.getGitHubAutomationActivity.mockResolvedValue({ actions: [] });
+    api.getGitHubAutomations.mockResolvedValue({ ...overview, accounts: [ruleAccount] });
+  };
+  const prefillUrl = '/devtools/github/automations?ruleAccount=acct-1&ruleKind=ci-activity&ruleRepo=example%2Frepo';
+  const renderPrefilled = (outside) => render(<MemoryRouter initialEntries={[prefillUrl]}>{outside}<GitHubAutomationsTab /></MemoryRouter>);
+
+  it.each(['Add rule: Example', 'Override default Security alerts rule: Example'])('moves focus into the new rule that "%s" opens, and to Add rule on Cancel', async (opener) => {
+    const user = userEvent.setup();
+    withRules();
+    renderTab();
+    (await screen.findByRole('button', { name: opener })).focus();
+    await user.keyboard('{Enter}');
+    const form = screen.getByRole('form', { name: 'New automation rule' });
+    expect(form).toHaveFocus();
+    await user.tab();
+    expect(within(form).getByRole('combobox', { name: 'When I get' })).toHaveFocus();
+    within(form).getByRole('button', { name: 'Cancel' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Add rule: Example' })).toHaveFocus();
+  });
+
+  it.each([
+    ['the page body', null],
+    ['the main content', <main key="main" id="main-content" tabIndex={-1} aria-label="Main" />],
+  ])('scrolls a prefilled rule into view once and focuses it from %s', async (_from, main) => {
+    const user = userEvent.setup();
+    withRules();
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    renderPrefilled(main);
+    if (main) screen.getByRole('main').focus();
+    const form = await screen.findByRole('form', { name: 'New automation rule' });
+    expect(form).toHaveFocus();
+    expect(scroll.mock.contexts).toEqual([form]);
+
+    await user.tab();
+    expect(within(form).getByRole('combobox', { name: 'When I get' })).toHaveFocus();
+    api.getGitHubAutomations.mockResolvedValue({ ...overview, accounts: [{ ...ruleAccount, label: 'Renamed' }] });
+    await act(async () => socket.handlers['github:notifications:changed']());
+    await screen.findByText('Renamed');
+    expect(scroll).toHaveBeenCalledTimes(1);
+
+    within(form).getByRole('button', { name: 'Cancel' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('button', { name: 'Add rule: Renamed' })).toHaveFocus();
+    scroll.mockRestore();
+  });
+
+  it('shows a prefilled rule without taking focus from what the user moved to', async () => {
+    withRules();
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    renderPrefilled(<button type="button">Elsewhere</button>);
+    screen.getByRole('button', { name: 'Elsewhere' }).focus();
+    const form = await screen.findByRole('form', { name: 'New automation rule' });
+    expect(scroll.mock.contexts).toEqual([form]);
+    expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
+    scroll.mockRestore();
   });
 
   it('shows a failed activity read as an error with Retry, not as "nothing yet"', async () => {

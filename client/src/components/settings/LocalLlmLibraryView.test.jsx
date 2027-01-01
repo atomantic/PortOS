@@ -635,10 +635,10 @@ describe('LocalLlmLibraryView recommendations', () => {
 
     expect(await screen.findByText('Gated')).toBeInTheDocument();
     expect(screen.getByText(/manual publisher approval.*Hugging Face token/i)).toBeInTheDocument();
-    const termsLink = screen.getByRole('link', { name: 'Accept terms' });
+    const termsLink = screen.getByRole('link', { name: /^Accept terms / });
     expect(termsLink).toHaveAttribute('href', 'https://huggingface.co/orcarouter/Qwen3.8-27B-Uncensored-MLX');
     expect(termsLink).toHaveAttribute('target', '_blank');
-    const cardInstall = screen.getAllByRole('button', { name: 'Install', exact: true }).find((button) => !button.disabled);
+    const cardInstall = screen.getAllByRole('button', { name: /^Install( |$)/ }).find((button) => !button.disabled);
     expect(cardInstall).toBeTruthy();
     expect(cardInstall).toHaveClass('port-btn-secondary');
     expect(termsLink.compareDocumentPosition(cardInstall) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -667,7 +667,7 @@ describe('LocalLlmLibraryView recommendations', () => {
 
     expect(await screen.findByText('Gated')).toBeInTheDocument();
     expect(screen.getByText(/automatic approval.*Hugging Face token/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Accept terms' })).toHaveAttribute('href', 'https://huggingface.co/example-org/Auto-Gated-GGUF');
+    expect(screen.getByRole('link', { name: /^Accept terms / })).toHaveAttribute('href', 'https://huggingface.co/example-org/Auto-Gated-GGUF');
   });
 
   it('omits the Gated badge and Accept terms link for ungated Ollama registry models like gemma3:4b', async () => {
@@ -692,8 +692,8 @@ describe('LocalLlmLibraryView recommendations', () => {
 
     expect(await screen.findByText('Gemma 3 4B IT')).toBeInTheDocument();
     expect(screen.queryByText('Gated')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Accept terms' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Visit' })).toHaveAttribute('href', 'https://huggingface.co/google/gemma-3-4b-it');
+    expect(screen.queryByRole('link', { name: /^Accept terms / })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Visit / })).toHaveAttribute('href', 'https://huggingface.co/google/gemma-3-4b-it');
   });
 
   it('toggles research references on to display reference-only entries with badge, View on Hugging Face, and collapsed provenance disclosure', async () => {
@@ -727,15 +727,28 @@ describe('LocalLlmLibraryView recommendations', () => {
     const refsSection = await screen.findByRole('region', { name: 'Research references' });
     expect(within(refsSection).getByText('Reference only')).toBeInTheDocument();
     expect(within(refsSection).queryByText('Gated')).not.toBeInTheDocument();
-    expect(within(refsSection).getByRole('link', { name: 'View on Hugging Face' })).toHaveAttribute('href', `https://huggingface.co/${repo}`);
-    expect(within(refsSection).queryByRole('link', { name: 'Accept terms' })).not.toBeInTheDocument();
+    expect(within(refsSection).getByRole('link', { name: /^View on Hugging Face / })).toHaveAttribute('href', `https://huggingface.co/${repo}`);
+    expect(within(refsSection).queryByRole('link', { name: /^Accept terms / })).not.toBeInTheDocument();
     const summary = within(refsSection).getByText('Safety & provenance');
     const details = summary.closest('details');
     expect(details).not.toHaveAttribute('open');
     expect(within(details).getByText(/weights not inspected/)).toBeInTheDocument();
     expect(within(details).getByRole('link', { name: 'Reviewed revision' })).toHaveAttribute('href', `https://huggingface.co/${repo}/tree/deadbeef`);
     // The independent custom-model form retains its disabled Install button.
-    expect(screen.getAllByRole('button', { name: 'Install', exact: true }).every((button) => button.disabled)).toBe(true);
+    expect(screen.getAllByRole('button', { name: /^Install( |$)/ }).every((button) => button.disabled)).toBe(true);
+  });
+
+  it('names each catalog card control after its model, under a heading', async () => {
+    getLocalLlmCatalog.mockResolvedValue({ models: ['7B', '14B'].map((size) => ({
+      id: `example:${size}`, key: `example-${size}`, name: `Example ${size}`, category: 'general', params: size,
+      repository: `example/Model-${size}`, capabilities: ['chat'],
+    })) });
+    await renderLibrary('recommended');
+    for (const size of ['7B', '14B']) {
+      expect(await screen.findByRole('button', { name: `Install Example ${size}` })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: `Visit Example ${size}` })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 4, name: `Example ${size}` })).toBeInTheDocument();
+    }
   });
 
   it('shows exact custom GGUF file choices without fake quant install targets', async () => {
@@ -810,7 +823,7 @@ describe('LocalLlmLibraryView recommendations', () => {
     });
     await renderLibrary('recommended');
     expect(await screen.findByText('Qwen3.8 27B')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /^Redownload$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Redownload / }));
     await clickStartDownload();
     await waitFor(() => expect(installLocalLlmModel).toHaveBeenCalledWith(
       'ollama',
@@ -891,7 +904,7 @@ describe('audio library installation terminal evidence', () => {
       repository: 'example/audio', engine: 'musicgen', category: 'audio', size: '1 GB', params: '1B' }] });
     await renderLibrary('recommended');
     const card = (await screen.findByText('Example audio')).closest('.flex-col');
-    fireEvent.click(within(card).getByRole('button', { name: /^Install$/ }));
+    fireEvent.click(within(card).getByRole('button', { name: /^Install / }));
     await waitFor(() => expect(api.installAudioModel).toHaveBeenCalled());
     await waitFor(() => expect(succeeds ? toast.success : toast.error).toHaveBeenCalledTimes(1));
     expect(succeeds ? toast.error : toast.success).not.toHaveBeenCalled();

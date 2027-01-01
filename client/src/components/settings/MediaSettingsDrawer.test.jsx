@@ -37,14 +37,14 @@ beforeEach(() => {
 describe('MediaSettingsDrawer', () => {
   it('closes immediately when the form is clean', async () => {
     const onClose = await renderDrawer();
-    fireEvent.click(screen.getByRole('button', { name: /Close settings/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Media Gen Settings' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('asks before closing a dirty form and keeps it open on Keep editing', async () => {
     const onClose = await renderDrawer();
     setForm({ isDirty: true, saving: false });
-    fireEvent.click(screen.getByRole('button', { name: /Close settings/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Media Gen Settings' }));
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByText('Discard unsaved media settings?')).toBeTruthy();
 
@@ -56,7 +56,7 @@ describe('MediaSettingsDrawer', () => {
   it('closes after Discard is confirmed', async () => {
     const onClose = await renderDrawer();
     setForm({ isDirty: true, saving: false });
-    fireEvent.click(screen.getByRole('button', { name: /Close settings/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Media Gen Settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -72,7 +72,7 @@ describe('MediaSettingsDrawer', () => {
   it('stays open on X, Esc and backdrop while a save is in flight', async () => {
     const onClose = await renderDrawer();
     setForm({ isDirty: true, saving: true });
-    fireEvent.click(screen.getByRole('button', { name: /Close settings/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Media Gen Settings' }));
     fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.click(document.querySelector('.absolute.inset-0.bg-black\\/60'));
     expect(onClose).not.toHaveBeenCalled();
@@ -106,7 +106,7 @@ describe('MediaSettingsDrawer', () => {
     // Unsaved edit guards dismissal until discarded or saved.
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: /Close settings/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Media Gen Settings' }));
     expect(screen.getByText('Discard unsaved media settings?')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
 
@@ -116,7 +116,7 @@ describe('MediaSettingsDrawer', () => {
     expect(updateSettings).toHaveBeenCalledWith({ videoAudioTrackLimit: 425 }, { silent: true });
     expect(button).toBeDisabled();
 
-    fireEvent.click(screen.getByRole('button', { name: /Close settings/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Media Gen Settings' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

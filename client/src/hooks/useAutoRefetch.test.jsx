@@ -413,6 +413,37 @@ describe('useAutoRefetch', () => {
       expect(maxActive()).toBe(1);
     });
 
+    it('queues a trailing refetch even when Promise.withResolvers is unavailable', async () => {
+      const { fn, calls } = deferredFetch();
+      const { result } = renderHook(() => useAutoRefetch(fn, 60_000));
+      expect(fn).toHaveBeenCalledTimes(1);
+
+      const originalDescriptor = Object.getOwnPropertyDescriptor(Promise, 'withResolvers');
+      Object.defineProperty(Promise, 'withResolvers', {
+        value: undefined,
+        configurable: true,
+        writable: true,
+      });
+      let trailing;
+      try {
+        act(() => {
+          trailing = result.current.refetch();
+        });
+      } finally {
+        if (originalDescriptor) {
+          Object.defineProperty(Promise, 'withResolvers', originalDescriptor);
+        } else {
+          delete Promise.withResolvers;
+        }
+      }
+
+      await act(async () => { calls[0].resolve('older'); });
+      expect(fn).toHaveBeenCalledTimes(2);
+      await act(async () => { calls[1].resolve('newer'); });
+      await expect(trailing).resolves.toBe('newer');
+      expect(result.current.data).toBe('newer');
+    });
+
     it('serializes pollOnly fetches so side-effect writes land in request order', async () => {
       const { fn, calls, maxActive } = deferredFetch();
       const writes = [];

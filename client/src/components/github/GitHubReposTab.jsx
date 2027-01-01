@@ -563,26 +563,20 @@ export default function GitHubReposTab() {
                       >
                         {repo.name}
                       </a>
-                      {repo.isPrivate && (
-                        <span className="text-xs px-1.5 py-0.5 rounded bg-purple-900/50 text-purple-400 border border-purple-800">private</span>
-                      )}
+                      {repo.isPrivate && <Pill tone="muted">private</Pill>}
                       {repo.isFork && (
                         <a
                           href={`https://github.com/${repo.forkSource}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-xs px-1.5 py-0.5 rounded bg-cyan-900/50 text-cyan-400 border border-cyan-800 hover:bg-cyan-900/70"
+                          className="inline-flex hover:underline"
                           title={`Forked from ${repo.forkSource}`}
                         >
-                          fork: {repo.forkSource}
+                          <Pill tone="accent">fork: {repo.forkSource}</Pill>
                         </a>
                       )}
-                      {repo.isArchived && (
-                        <Pill tone="muted">archived</Pill>
-                      )}
-                      {repo.flags?.npmProject && (
-                        <span className="text-xs px-1.5 py-0.5 rounded bg-red-900/50 text-red-400 border border-red-800">npm</span>
-                      )}
+                      {repo.isArchived && <Pill tone="muted">archived</Pill>}
+                      {repo.flags?.npmProject && <Pill tone="muted">npm</Pill>}
                       {assigned.filter(s => !selectable.includes(s)).map(s => (
                         <span key={s} className="max-w-full [overflow-wrap:anywhere] text-xs px-1.5 py-0.5 rounded bg-port-accent/10 text-port-accent border border-port-accent/30">
                           {s}

@@ -9,8 +9,7 @@
 const line = [];
 
 export function takeTurn() {
-  let grant;
-  const granted = new Promise((resolve) => { grant = resolve; });
+  const { promise: granted, resolve: grant } = Promise.withResolvers();
   const turn = { grant };
   line.push(turn);
   if (line.length === 1) grant();

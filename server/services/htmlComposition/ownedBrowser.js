@@ -202,8 +202,7 @@ export async function launchCompositionBrowser({
     }
     return profileCleanup;
   };
-  let closeResolve;
-  const childClosed = new Promise(resolve => { closeResolve = resolve; });
+  const { promise: childClosed, resolve: closeResolve } = Promise.withResolvers();
   const onExit = () => {
     exited = true;
     observed.exitMs ??= observedMs();

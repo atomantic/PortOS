@@ -135,6 +135,8 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
   const [report, setReport] = useState(null);
   const [reportError, setReportError] = useState(null);
   const reportRequest = useRef(0);
+  // Which row's evidence a keyboard user just opened or closed, so focus can follow.
+  const evidenceFocus = useRef({ opened: null, closed: null });
   const runtimes = report?.runtimes;
   const runtimeLabelFor = useCallback((id) => backendLabel(runtimes, id), [runtimes]);
   const [loading, setLoading] = useState(true);
@@ -538,6 +540,7 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
             <div className="space-y-2">
             {report.ranked.length > 0 ? (
               <div className="space-y-2">
+                <h2 className="sr-only">Ranked models</h2>
                 {report.ranked.map((entry, index) => (
                 <RankedAssessmentRow
                   key={entryKey(entry)}
@@ -555,6 +558,7 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
                   capabilityTests={capabilityReport?.tests}
                   onOpenCapabilityTest={openCapabilityTest}
                   search={location.search}
+                  evidenceFocus={evidenceFocus}
                 />
                 ))}
               </div>
@@ -602,6 +606,7 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
                     <button
                       onClick={() => openTarget(entry)}
                       disabled={busy}
+                      aria-label={`Measure ${entry.modelId}`}
                       className="flex items-center gap-1 px-2 py-1 pointer-coarse:min-h-11 text-xs rounded border border-port-border text-port-text hover:border-port-accent transition-colors disabled:opacity-50 shrink-0"
                     >
                       <Play size={11} /> Measure
@@ -619,6 +624,7 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
               loading={selectedEvidenceLoading}
               selected={Boolean(selectedKey)}
               search={location.search}
+              evidenceFocus={evidenceFocus}
             />
           </div>
         </>

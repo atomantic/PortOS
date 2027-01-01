@@ -60,7 +60,7 @@ const FORMAT_META = {
 
 
 export default function CatalogModelCard({
-  model: m, selected, variantId, onVariantChange, busy, actionInProgress, install, installAudio,
+  model: m, selected, variantId, onVariantChange, busy, actionInProgress, install, installAudio, headingLevel: Heading = 'h3',
 }) {
   const isHf = m.source === 'huggingface';
   const isAudio = m.category === 'audio';
@@ -120,7 +120,7 @@ export default function CatalogModelCard({
     <div className={`flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 rounded-lg p-3 ${m.featured ? 'bg-port-accent/5 border border-port-accent/60 ring-1 ring-port-accent/20' : 'bg-port-bg border border-port-border'}`}>
       <div className="flex-1 min-w-0">
         <div className="text-sm text-port-text break-words">
-          {m.name} <span className="text-xs text-port-text-muted">· {m.params}</span>
+          <Heading className="inline text-sm font-normal">{m.name}</Heading> <span className="text-xs text-port-text-muted">· {m.params}</span>
           {isReferenceOnly && (
             <span
               title="Reference only — inspect on Hugging Face; not directly installable from PortOS"
@@ -177,7 +177,7 @@ export default function CatalogModelCard({
         ) : null}
         {hasSafetyDetails && (
           <details className="mt-1.5 text-xs text-port-text-muted">
-            <summary className="cursor-pointer hover:text-port-text">Safety &amp; provenance</summary>
+            <summary className="cursor-pointer hover:text-port-text" aria-label={`Safety & provenance ${m.name}`}>Safety &amp; provenance</summary>
             <div className="mt-1 space-y-1 pl-2 border-l border-port-border">
               {m.publisherReview && (
                 <p className="text-[11px] text-port-text-muted">
@@ -216,6 +216,7 @@ export default function CatalogModelCard({
           <FormField label="Quant" labelClassName="text-[11px] text-gray-500" className="flex items-center gap-1.5 flex-wrap mt-1">
             <select
               id={`quant-${m.key}`}
+              aria-label={`Quant ${m.name}`}
               value={chosenId}
               onChange={(e) => onVariantChange(m.key, e.target.value)}
               disabled={busy}
@@ -266,7 +267,7 @@ export default function CatalogModelCard({
         </div>
         {!isAudio && m.installable !== false && (
           <div className="mt-1 flex">
-            <ModelScanBadge target={scanTargetFromModelId(selected, chosenId)} request={{ backend: selected, modelId: chosenId }} />
+            <ModelScanBadge target={scanTargetFromModelId(selected, chosenId)} request={{ backend: selected, modelId: chosenId }} itemName={m.name} />
           </div>
         )}
       </div>
@@ -280,6 +281,7 @@ export default function CatalogModelCard({
             {!isAudio && (selected !== 'lmstudio' || /@/.test(chosenId || '')) && (
               <button
                 onClick={() => install(chosenId, { force: true })}
+                aria-label={`Redownload ${m.name}`}
                 disabled={busy}
                 title="Pull this build again. Updated GGUF files keep the same name, so an existing install will not refresh until you redownload."
                 className="port-studio-btn port-btn-tint px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
@@ -294,6 +296,7 @@ export default function CatalogModelCard({
                 target="_blank"
                 rel="noopener noreferrer"
                 title={externalLinkTitle}
+                aria-label={`${externalLinkLabel} ${m.name}`}
                 className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border/60 hover:bg-port-border text-port-text rounded flex items-center gap-1"
               >
                 <ExternalLink size={12} />
@@ -310,6 +313,7 @@ export default function CatalogModelCard({
               target="_blank"
               rel="noopener noreferrer"
               title={externalLinkTitle}
+              aria-label={`${externalLinkLabel} ${m.name}`}
               className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border/60 hover:bg-port-border text-port-text rounded flex items-center gap-1"
             >
               <ExternalLink size={12} />
@@ -327,6 +331,7 @@ export default function CatalogModelCard({
                 target="_blank"
                 rel="noopener noreferrer"
                 title={externalLinkTitle}
+                aria-label={`Accept terms ${m.name}`}
                 className="port-studio-btn port-btn-tint px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded flex items-center gap-1"
               >
                 <ExternalLink size={12} />
@@ -335,6 +340,7 @@ export default function CatalogModelCard({
             )}
             <button
               onClick={() => (isAudio ? installAudio(m) : install(chosenId))}
+              aria-label={`Install ${m.name}`}
               disabled={busy || !!chosenUnsupported}
               title={chosenUnsupported || undefined}
               className="port-studio-btn port-btn-secondary px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
@@ -347,6 +353,7 @@ export default function CatalogModelCard({
           <>
             <button
               onClick={() => (isAudio ? installAudio(m) : install(chosenId))}
+              aria-label={`Install ${m.name}`}
               disabled={busy || !!chosenUnsupported}
               title={chosenUnsupported || undefined}
               className="port-studio-btn port-btn-tint px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
@@ -360,6 +367,7 @@ export default function CatalogModelCard({
                 target="_blank"
                 rel="noopener noreferrer"
                 title={externalLinkTitle}
+                aria-label={`${externalLinkLabel} ${m.name}`}
                 className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border/60 hover:bg-port-border text-port-text rounded flex items-center gap-1"
               >
                 <ExternalLink size={12} />

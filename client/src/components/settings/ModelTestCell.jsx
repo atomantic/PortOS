@@ -36,7 +36,7 @@ function VerdictChip({ verdict, children, title }) {
  * a button that offers the run. `label` names the test inside the chip itself,
  * for surfaces that list tests in a row rather than under a column header.
  */
-function TestCell({ slot, onOpen, disabled, label }) {
+function TestCell({ slot, onOpen, disabled, label, testName, modelName }) {
   if (!slot) return null;
   if (slot.state === 'not-applicable') {
     // A quiet dash keeps the matrix scannable; the model's own badges already
@@ -52,9 +52,13 @@ function TestCell({ slot, onOpen, disabled, label }) {
     return <span className="text-[11px] text-gray-600 italic" title={slot.reason || undefined}>can&rsquo;t run here</span>;
   }
   const verdict = slot.result?.verdict || null;
+  // The name starts with the chip's visible text, then says which test and model it runs.
+  const visible = verdict ? label || slot.result.summary : label || 'not run';
+  const name = modelName ? [visible, testName !== visible && testName, modelName].filter(Boolean).join(' ') : undefined;
   return (
     <button
       type="button"
+      aria-label={name}
       onClick={onOpen}
       disabled={disabled}
       className="text-left pointer-coarse:min-h-11 disabled:opacity-50"

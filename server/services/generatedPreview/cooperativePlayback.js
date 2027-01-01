@@ -55,8 +55,7 @@ export function createCooperativePlayback(session, { seekPage, capture, emitFram
     const startedAt = performance.now();
     const timeoutMs = AUTHORED_METHOD_MS[method];
     let timer;
-    let rejectClosed;
-    const canceled = new Promise((_, reject) => { rejectClosed = reject; });
+    const { promise: canceled, reject: rejectClosed } = Promise.withResolvers();
     pendingCalls.add(rejectClosed);
     const invocation = `globalThis.${AUTHORED_PREVIEW_PLAYBACK_TARGET}.${method}(${JSON.stringify(args)})`;
     // CDP awaits returned Promises, so enforce the synchronous clock contract

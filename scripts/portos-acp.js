@@ -344,8 +344,7 @@ const createAcpAgent = ({ client, store, send, log = () => {}, defaultMode = DEF
     const subscription = new AbortController();
     const onCancel = () => subscription.abort();
     signal.addEventListener('abort', onCancel, { once: true });
-    let finish;
-    const finished = new Promise((resolve) => { finish = resolve; });
+    const { promise: finished, resolve: finish } = Promise.withResolvers();
     try {
       // Subscribe BEFORE posting, so the turn's first events cannot slip past.
       const { done } = await client.stream({

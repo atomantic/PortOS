@@ -102,6 +102,7 @@ function DeleteAction({
   prompt,
   ariaLabel,
   label,
+  itemName,
   confirmText = 'Delete',
   busyText = 'Deleting…',
   busy = false,
@@ -132,6 +133,7 @@ function DeleteAction({
       onClick={() => confirm.requestDelete(confirmKey)}
       disabled={busy || disabled}
       title={title}
+      aria-label={itemName ? `${busy ? busyText : label} ${itemName}` : undefined}
       className={className}
     >
       <Icon className="w-3 h-3" /> {busy ? busyText : label}
@@ -480,11 +482,11 @@ export default function MediaModels() {
               )}
             </div>
             <div className="flex flex-wrap gap-1 shrink-0">
-              <button type="button" aria-label={`${m.enabled === false ? 'Enable' : 'Disable'} ${m.name}`} aria-pressed={m.enabled !== false} disabled={busy !== null} onClick={() => toggleEnabled(m)} className={`px-2 py-1.5 pointer-coarse:min-h-11 text-xs border rounded disabled:opacity-50 ${m.enabled === false ? 'bg-port-warning/15 text-port-warning border-port-warning/40' : 'bg-port-success/15 text-port-success border-port-success/40'}`}>
+              <button type="button" disabled={busy !== null} onClick={() => toggleEnabled(m)} aria-label={`${m.enabled === false ? 'Disabled — enable' : 'Enabled — disable'} ${m.name}`} className={`px-2 py-1.5 pointer-coarse:min-h-11 text-xs border rounded disabled:opacity-50 ${m.enabled === false ? 'bg-port-warning/15 text-port-warning border-port-warning/40' : 'bg-port-success/15 text-port-success border-port-success/40'}`}>
                 {m.enabled === false ? 'Disabled — enable' : 'Enabled — disable'}
               </button>
               {!m.builtIn && (
-                <button type="button" onClick={() => startEdit(m)} disabled={busy === m.id} className="px-2 py-1.5 pointer-coarse:min-h-11 text-xs bg-port-card border border-port-border rounded text-port-text hover:bg-port-bg disabled:opacity-50 flex items-center gap-1">
+                <button type="button" onClick={() => startEdit(m)} aria-label={`Edit ${m.name}`} disabled={busy === m.id} className="px-2 py-1.5 pointer-coarse:min-h-11 text-xs bg-port-card border border-port-border rounded text-port-text hover:bg-port-bg disabled:opacity-50 flex items-center gap-1">
                   <Pencil className="w-3 h-3" /> Edit
                 </button>
               )}
@@ -496,6 +498,7 @@ export default function MediaModels() {
                   confirmKey={`weights:${rowKey}`}
                   prompt={`Delete ${cached.sizeHuman} of weights?`}
                   ariaLabel={`Confirm deleting cached weights for ${m.name}`}
+                  itemName={m.name}
                   label="Delete weights"
                   title="Delete the downloaded weights (re-downloads on next use)"
                   busy={weightsBusy}
@@ -508,6 +511,7 @@ export default function MediaModels() {
                   confirmKey={`entry:${rowKey}`}
                   prompt="Remove from catalog?"
                   ariaLabel={`Confirm removing ${m.name} from the catalog`}
+                  itemName={m.name}
                   label="Remove"
                   confirmText="Remove"
                   busyText="Removing…"
@@ -557,6 +561,7 @@ export default function MediaModels() {
                 status={status}
                 onDownload={() => textEncoderDownloads.start(downloadId)}
                 onCancel={textEncoderDownloads.cancel}
+                itemName={encoder.label}
                 estimateLabel={estimateLabel}
               />
               {cached && (
@@ -565,6 +570,7 @@ export default function MediaModels() {
                   confirmKey={`text-encoder:${encoder.id}`}
                   prompt={`Delete ${cached.sizeHuman} of ${encoder.label} weights?`}
                   ariaLabel={`Confirm deleting cached weights for ${encoder.label}`}
+                  itemName={encoder.label}
                   label="Delete weights"
                   title="Delete this text encoder's downloaded weights (re-download before using it again)"
                   busy={busy === cached.id}
@@ -589,7 +595,7 @@ export default function MediaModels() {
         </Banner>
       )}
       <p className="text-xs text-port-text-muted">
-        This page manages image and video models and the Hugging Face cache. <Link to="/models/status" className="text-port-accent hover:underline">Status</Link> lists every downloaded model, whatever runs it.
+        This page manages image and video models and the Hugging Face cache. <Link to="/models/status" className="text-port-accent underline">Status</Link> lists every downloaded model, whatever runs it.
       </p>
 
       <div className="bg-port-card border border-port-border rounded-xl p-4 space-y-3">
@@ -732,6 +738,7 @@ export default function MediaModels() {
                   confirmKey={`cache:${m.id}`}
                   prompt={`Delete ${m.sizeHuman}?`}
                   ariaLabel={`Confirm deleting cached weights for ${m.label || m.repo}`}
+                  itemName={m.label || m.repo}
                   label="Delete"
                   busy={busy === m.id}
                   onConfirm={() => handleDeleteModel(m.id)}
@@ -768,6 +775,7 @@ export default function MediaModels() {
                   confirmKey={`lora:${l.filename}`}
                   prompt={`Delete ${l.sizeHuman}?`}
                   ariaLabel={`Confirm deleting LoRA ${l.name}`}
+                  itemName={l.name}
                   label="Delete"
                   busy={busy === l.filename}
                   onConfirm={() => handleDeleteLora(l.filename)}

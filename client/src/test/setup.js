@@ -1,7 +1,17 @@
-import { afterEach, expect } from 'vitest';
+import { afterAll, afterEach, expect, inject } from 'vitest';
+import { dirname } from 'node:path';
+import { observeMemoReads } from '../../../scripts/lib/testMemo/readObserver.js';
 import { installTestStorage } from './storagePolyfill.js';
 import { createUnexpectedFetchGuard } from './networkGuard.js';
 import { __setPostPromptDwellMsForTests } from '../lib/postPromptDwell.js';
+
+// Registered first so Vitest's reverse-order afterAll hooks finish the record
+// after the suite's own cleanup reads. Nested non-recording runs have no deps.
+const readDirectory = inject('memoReadDirectory');
+const worker = globalThis.__vitest_worker__;
+if (readDirectory && worker.dependencies) {
+  afterAll(observeMemoReads(readDirectory, dirname(worker.config.root), worker));
+}
 
 // Guarantee a working localStorage/sessionStorage before any test runs, regardless
 // of how the environment exposes Storage. See storagePolyfill.js / #1438.

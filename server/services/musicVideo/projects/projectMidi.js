@@ -73,8 +73,7 @@ export async function startProjectMidiTranscription(project, { model, onSettled 
  * Rejects only when the job cannot start (no runtime, no audio).
  */
 export async function transcribeProjectMidi(project, { model } = {}) {
-  let resolveDone;
-  const done = new Promise((resolve) => { resolveDone = resolve; });
+  const { promise: done, resolve: resolveDone } = Promise.withResolvers();
   await startProjectMidiTranscription(project, { model, onSettled: (frame) => resolveDone(frame) });
   return done;
 }

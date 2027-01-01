@@ -65,7 +65,7 @@ export default function ComparisonResearch({
     <h3 className="font-semibold text-lg">Refresh model research with an agent</h3>
     <p className="text-sm text-port-text-muted leading-relaxed">Choose a browsing-capable provider, model, thinking effort, and speed. The investigating agent will find the data, update this instance, and make a PR to PortOS to include the data in the shipped app. Running research uses that provider’s quota or API budget.</p>
 
-    <div className="flex flex-wrap items-center gap-2 pt-1 pb-1" aria-label="Research scope">
+    <div className="flex flex-wrap items-center gap-2 pt-1 pb-1" role="group" aria-label="Research scope">
       <span className="text-xs text-port-text-muted font-medium">Scope:</span>
       <button
         type="button"

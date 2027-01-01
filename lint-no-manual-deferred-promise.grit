@@ -1,0 +1,195 @@
+language js
+
+// Node 24+ provides ES2024 Promise.withResolvers() natively.
+// Conservatively flag manual deferred promises that only perform plain `=`
+// captures of resolve/reject into simple local mutable (let/var) bindings.
+// Property/computed targets, destructuring, compound/logical operators,
+// self/parameter assignments, and non-local/const bindings are excluded because
+// they may execute setters/getters or throw synchronously (which new Promise
+// converts into a rejection rather than a synchronous throw).
+or {
+  JsNewExpression(
+    callee = `Promise`,
+    arguments = JsCallArguments(args = [
+      or {
+        JsArrowFunctionExpression(
+          parameters = or {
+            JsIdentifierBinding() as $resolve,
+            JsParameters(items = [JsFormalParameter(binding = JsIdentifierBinding() as $resolve)])
+          },
+          body = or {
+            (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs, right = $resolve) as $assign where {
+              $assign <: r"^[\w$]+\s*=\s*[\w$]+$",
+              not $lhs <: $resolve
+            }),
+            JsParenthesizedExpression(expression = (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs, right = $resolve) as $assign where {
+              $assign <: r"^[\w$]+\s*=\s*[\w$]+$",
+              not $lhs <: $resolve
+            })),
+            JsFunctionBody(statements = [
+              JsExpressionStatement(expression = (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs, right = $resolve) as $assign where {
+                $assign <: r"^[\w$]+\s*=\s*[\w$]+$",
+                not $lhs <: $resolve
+              }))
+            ])
+          }
+        ),
+        JsArrowFunctionExpression(
+          parameters = JsParameters(items = [
+            JsFormalParameter(binding = JsIdentifierBinding() as $resolve),
+            JsFormalParameter(binding = JsIdentifierBinding() as $reject)
+          ]),
+          body = or {
+            (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs, right = or { $resolve, $reject }) as $assign where {
+              $assign <: r"^[\w$]+\s*=\s*[\w$]+$",
+              not $lhs <: $resolve,
+              not $lhs <: $reject
+            }),
+            JsParenthesizedExpression(expression = (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs, right = or { $resolve, $reject }) as $assign where {
+              $assign <: r"^[\w$]+\s*=\s*[\w$]+$",
+              not $lhs <: $resolve,
+              not $lhs <: $reject
+            })),
+            JsFunctionBody(statements = [
+              JsExpressionStatement(expression = (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs, right = or { $resolve, $reject }) as $assign where {
+                $assign <: r"^[\w$]+\s*=\s*[\w$]+$",
+                not $lhs <: $resolve,
+                not $lhs <: $reject
+              }))
+            ])
+          }
+        ),
+        JsFunctionExpression(
+          parameters = JsParameters(items = [JsFormalParameter(binding = JsIdentifierBinding() as $resolve)]),
+          body = JsFunctionBody(statements = [
+            JsExpressionStatement(expression = (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs, right = $resolve) as $assign where {
+              $assign <: r"^[\w$]+\s*=\s*[\w$]+$",
+              not $lhs <: $resolve
+            }))
+          ])
+        ),
+        JsFunctionExpression(
+          parameters = JsParameters(items = [
+            JsFormalParameter(binding = JsIdentifierBinding() as $resolve),
+            JsFormalParameter(binding = JsIdentifierBinding() as $reject)
+          ]),
+          body = JsFunctionBody(statements = [
+            JsExpressionStatement(expression = (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs, right = or { $resolve, $reject }) as $assign where {
+              $assign <: r"^[\w$]+\s*=\s*[\w$]+$",
+              not $lhs <: $resolve,
+              not $lhs <: $reject
+            }))
+          ])
+        )
+      }
+    ])
+  ) as $expr where {
+    $expr <: within (or {
+      JsModule(items = some JsVariableStatement(declaration = JsVariableDeclaration(declarators = some JsVariableDeclarator(id = $lhs)) as $decl)),
+      JsFunctionBody(statements = some JsVariableStatement(declaration = JsVariableDeclaration(declarators = some JsVariableDeclarator(id = $lhs)) as $decl)),
+      JsBlockStatement(statements = some JsVariableStatement(declaration = JsVariableDeclaration(declarators = some JsVariableDeclarator(id = $lhs)) as $decl))
+    } where {
+      $decl <: r"(?s)^\s*(?:let|var)\b.*"
+    }),
+    register_diagnostic(
+      span = $expr,
+      message = "Use Promise.withResolvers() instead of capturing resolve/reject in outer variables inside new Promise(...).",
+      severity = "error"
+    )
+  },
+  JsNewExpression(
+    callee = `Promise`,
+    arguments = JsCallArguments(args = [
+      or {
+        JsArrowFunctionExpression(
+          parameters = JsParameters(items = [
+            JsFormalParameter(binding = JsIdentifierBinding() as $resolve),
+            JsFormalParameter(binding = JsIdentifierBinding() as $reject)
+          ]),
+          body = or {
+            JsFunctionBody(statements = [
+              JsExpressionStatement(expression = (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs1, right = $resolve) as $assign1 where {
+                $assign1 <: r"^[\w$]+\s*=\s*[\w$]+$",
+                not $lhs1 <: $resolve,
+                not $lhs1 <: $reject
+              })),
+              JsExpressionStatement(expression = (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs2, right = $reject) as $assign2 where {
+                $assign2 <: r"^[\w$]+\s*=\s*[\w$]+$",
+                not $lhs2 <: $resolve,
+                not $lhs2 <: $reject,
+                not $lhs2 <: $lhs1
+              }))
+            ]),
+            JsFunctionBody(statements = [
+              JsExpressionStatement(expression = (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs1, right = $reject) as $assign1 where {
+                $assign1 <: r"^[\w$]+\s*=\s*[\w$]+$",
+                not $lhs1 <: $resolve,
+                not $lhs1 <: $reject
+              })),
+              JsExpressionStatement(expression = (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs2, right = $resolve) as $assign2 where {
+                $assign2 <: r"^[\w$]+\s*=\s*[\w$]+$",
+                not $lhs2 <: $resolve,
+                not $lhs2 <: $reject,
+                not $lhs2 <: $lhs1
+              }))
+            ])
+          }
+        ),
+        JsFunctionExpression(
+          parameters = JsParameters(items = [
+            JsFormalParameter(binding = JsIdentifierBinding() as $resolve),
+            JsFormalParameter(binding = JsIdentifierBinding() as $reject)
+          ]),
+          body = or {
+            JsFunctionBody(statements = [
+              JsExpressionStatement(expression = (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs1, right = $resolve) as $assign1 where {
+                $assign1 <: r"^[\w$]+\s*=\s*[\w$]+$",
+                not $lhs1 <: $resolve,
+                not $lhs1 <: $reject
+              })),
+              JsExpressionStatement(expression = (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs2, right = $reject) as $assign2 where {
+                $assign2 <: r"^[\w$]+\s*=\s*[\w$]+$",
+                not $lhs2 <: $resolve,
+                not $lhs2 <: $reject,
+                not $lhs2 <: $lhs1
+              }))
+            ]),
+            JsFunctionBody(statements = [
+              JsExpressionStatement(expression = (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs1, right = $reject) as $assign1 where {
+                $assign1 <: r"^[\w$]+\s*=\s*[\w$]+$",
+                not $lhs1 <: $resolve,
+                not $lhs1 <: $reject
+              })),
+              JsExpressionStatement(expression = (JsAssignmentExpression(left = JsIdentifierAssignment() as $lhs2, right = $resolve) as $assign2 where {
+                $assign2 <: r"^[\w$]+\s*=\s*[\w$]+$",
+                not $lhs2 <: $resolve,
+                not $lhs2 <: $reject,
+                not $lhs2 <: $lhs1
+              }))
+            ])
+          }
+        )
+      }
+    ])
+  ) as $expr where {
+    $expr <: within (or {
+      JsModule(items = some JsVariableStatement(declaration = JsVariableDeclaration(declarators = some JsVariableDeclarator(id = $lhs1)) as $decl1)),
+      JsFunctionBody(statements = some JsVariableStatement(declaration = JsVariableDeclaration(declarators = some JsVariableDeclarator(id = $lhs1)) as $decl1)),
+      JsBlockStatement(statements = some JsVariableStatement(declaration = JsVariableDeclaration(declarators = some JsVariableDeclarator(id = $lhs1)) as $decl1))
+    } where {
+      $decl1 <: r"(?s)^\s*(?:let|var)\b.*"
+    }),
+    $expr <: within (or {
+      JsModule(items = some JsVariableStatement(declaration = JsVariableDeclaration(declarators = some JsVariableDeclarator(id = $lhs2)) as $decl2)),
+      JsFunctionBody(statements = some JsVariableStatement(declaration = JsVariableDeclaration(declarators = some JsVariableDeclarator(id = $lhs2)) as $decl2)),
+      JsBlockStatement(statements = some JsVariableStatement(declaration = JsVariableDeclaration(declarators = some JsVariableDeclarator(id = $lhs2)) as $decl2))
+    } where {
+      $decl2 <: r"(?s)^\s*(?:let|var)\b.*"
+    }),
+    register_diagnostic(
+      span = $expr,
+      message = "Use Promise.withResolvers() instead of capturing resolve/reject in outer variables inside new Promise(...).",
+      severity = "error"
+    )
+  }
+}

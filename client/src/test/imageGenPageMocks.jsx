@@ -321,7 +321,7 @@ vi.mock('../components/media/MediaPreview', () => ({
 // integration suite.
 vi.mock('../components/settings/MediaSettingsDrawer', () => ({ default: ({ open, onClose }) => open ? (
   <div role="dialog" aria-label="Media Generation Settings">
-    <button type="button" onClick={onClose}>Close settings</button>
+    <button type="button" onClick={onClose}>Close Media Gen Settings</button>
   </div>
 ) : null }));
 vi.mock('../components/imageGen/Flux2InstallModal', () => ({ default: ({ open, onComplete }) => open ? (

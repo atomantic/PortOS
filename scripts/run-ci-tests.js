@@ -337,7 +337,7 @@ async function executeTestPasses(passes, {
   } finally {
     delete process.env[SERVED_FILES_ENV];
     if (servedDir) {
-      if (scope === 'server') reads = readMemoReads(servedDir);
+      reads = readMemoReads(servedDir);
       served = readServedFiles(servedDir, repoRoot);
       rmSync(servedDir, { recursive: true, force: true });
     }
