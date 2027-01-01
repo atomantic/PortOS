@@ -1,7 +1,7 @@
 /**
  * Music Video "Test this shot first" (#25125) through the real router and project store: only the media
- * queue's enqueue and the clip submit are doubled. A preview queues nothing, a submit queues only the named
- * shot, and the outcome is computed from what the director observed, never from a finished job.
+ * queue's enqueue is doubled. A preview queues nothing, a submit queues only the named shot, and the
+ * outcome is computed from what the director observed, never from a finished job.
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
@@ -15,10 +15,8 @@ import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/m
 const ROOT = () => lazyTempDataRoot('mv-shot-tests-route-test-');
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../services/settings.js', () => ({
-  getSettings: vi.fn(async () => ({ imageGen: { mode: 'codex', codex: { enabled: true, codexPath: '/bin/codex' } } })),
+  getSettings: vi.fn(async () => ({ imageGen: { mode: 'codex', codex: { enabled: true, codexPath: '/bin/codex' }, grok: { enabled: true, grokPath: '/bin/grok' } } })),
 }));
-// The real clip submit checks this machine's video hardware, which differs between a Mac and CI.
-vi.mock('../services/videoGen/submitJob.js', () => ({ submitVideoGenJob: vi.fn(async () => ({ jobId: 'clip-job-1' })) }));
 
 const queue = vi.hoisted(() => ({ jobs: [] }));
 vi.mock('../services/mediaJobQueue/index.js', async (importOriginal) => {
@@ -125,7 +123,9 @@ describe('Music Video shot tests', () => {
   });
 
   it('judges a still test and a clip test on the same shot each against its own route', async () => {
-    // A hosted backend, so building the clip request selects no local model.
+    // A hosted backend submits from a machine that cannot run the default local video model.
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    vi.spyOn(process, 'arch', 'get').mockReturnValue('x64');
     await projects.updateProject(project.id, { videoSettings: { backend: 'grok' } });
     const still = (await request(app).post(url()).send(angleTest())).body;
     writeFileSync(join(ROOT(), 'images', 'pose.png'), 'png-bytes');
