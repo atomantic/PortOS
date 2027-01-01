@@ -18,6 +18,9 @@ export const startResearch = (input, options = {}) => post('/brain/research', in
 
 export const cancelResearch = (id, options = {}) => post(reportPath(id, '/cancel'), {}, options);
 
+// Looks for each source's quote on its page again. Resolves to the report, marked `checking`.
+export const checkResearchSources = (id, options = {}) => post(reportPath(id, '/check'), {}, options);
+
 // Asks the same question again with the same settings. Resolves to the new running version.
 export const refreshResearch = (id, options = {}) => post(reportPath(id, '/refresh'), {}, options);
 

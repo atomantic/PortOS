@@ -8,10 +8,10 @@ import { delimiter, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { connect as connectTls, getCACertificates } from 'node:tls';
 import { domainToASCII } from 'node:url';
+import { bypassesProxy, unbracket } from './egress/upstreamProxy.js';
 
 const HTTP_PROXY_PROTOCOLS = ['http:', 'https:'];
 const SOCKS_PROXY_PROTOCOLS = ['socks5:', 'socks5h:'];
-const unbracket = (host) => host.replace(/^\[(.*)\]$/, '$1');
 const pemCertificates = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
 
 function parseProxy(value) {
@@ -59,18 +59,6 @@ async function readTrust(env, signal) {
     signal?.throwIfAborted();
     throw new TypeError('Could not load artifact CA certificates. Check CURL_CA_BUNDLE, SSL_CERT_FILE and SSL_CERT_DIR.');
   }
-}
-
-function bypassSocksProxy(url, exclusions) {
-  const host = unbracket(url.hostname).toLowerCase();
-  return exclusions.split(/[\s,]+/).some((exclusion) => {
-    if (exclusion === '*') return true;
-    if (!exclusion) return false;
-    const port = isIP(unbracket(exclusion)) ? null : exclusion.match(/:(\d+)$/);
-    if (port && port[1] !== (url.port || '443')) return false;
-    const domain = unbracket(port ? exclusion.slice(0, port.index) : exclusion).toLowerCase().replace(/^\*?\./, '');
-    return host === domain || (!isIP(host) && host.endsWith('.' + domain));
-  });
 }
 
 function socksAddress(host) {
@@ -178,7 +166,7 @@ export async function createArtifactHttpTransport(env, { signal } = {}) {
     if (target.protocol !== 'https:' || target.username || target.password) {
       throw new TypeError('Artifact requests require an HTTPS URL without credentials.');
     }
-    const route = proxy?.socks && !bypassSocksProxy(target, noProxy)
+    const route = proxy?.socks && !bypassesProxy(target, noProxy)
       ? { createConnection: (_options, callback) => {
         socksSocket(proxy, target, ca, options.signal).then(socket => callback(null, socket), callback);
       } }

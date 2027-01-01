@@ -141,16 +141,20 @@ const hasWebSearchBackend = (provider) => !hasLocalRuntimeMarker(provider) && !p
  * recipe REPLACES `provider.args`; model and effort come from the provider's
  * fields through the vendor builder.
  *
- * Only Claude Code qualifies. Checked against each installed CLI's `--help` and
- * its documentation, and left out because tools stay reachable:
+ * Only Claude Code qualifies. Last rechecked 2027-01-01 against each installed
+ * CLI's `--help` (and, for grok, codex, gemini and agy, its documentation), and
+ * left out because tools stay reachable:
  *   - codex 0.180: no tool allowlist, only per-feature `--disable` flags over a
- *     growing default-on list (shell, exec, plugins, hooks, apps, browser).
- *   - grok 1.0: `--tools` leaves MCP meta-tools and stock profile tools in, and
- *     user hooks, plugins and MCP config still load.
- *   - gemini 0.74: needs policy files, and hooks in user settings still run.
- *   - agy 1.6: a deny list only, so a new tool starts allowed.
- *   - cursor-agent: print mode "has access to all tools".
- *   - opencode, kimi, kilo, pi, hermes: no documented web-only switch.
+ *     growing default-on list (apps, browser and computer use among them).
+ *   - grok 1.0.122: `--tools` leaves MCP meta-tools available unless each is denied,
+ *     and no flag turns off user hooks, plugins or MCP config.
+ *   - gemini 0.74: an `--admin-policy` file can deny tools, but no flag turns off
+ *     hooks from user settings.
+ *   - agy 1.6.7: permission rules only, no tool allowlist or hook/plugin switch.
+ *   - cursor-agent 2026.09.18: print mode "Has access to all tools".
+ *   - opencode 2.7: `run --help` has no tool, MCP or plugin switch.
+ *   - kimi, kilo, pi, hermes: no documented web-only switch (not installed at
+ *     the last recheck, so not rechecked then).
  * Claude Code itself is out where its WebSearch tool has no backend: on a local
  * runtime, a hosted gateway or Amazon Bedrock (tools-reference, "WebSearch tool
  * behavior"). Those records could read pages but never find one.

@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, readdir, symlink, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import express from '../lib/http/index.js';
@@ -59,6 +59,22 @@ const img = (mediaKey, library = {}, kind = 'reference') => ({ mediaKey, kind, l
 const map = (mediaKey, source, type, ok) => ({ ...img(mediaKey, {
   derivedFrom: { mediaKey: source, kind: 'reference' }, map: { type, ...(ok === undefined ? {} : { check: { ok, reasons: [] } }) },
 }), role: `map:${type}` });
+/** The model with its head's vertices moved: `move(x, y, z, vertex)` in the head's own metres. */
+const reshape = (glb, move) => {
+  const { doc, bin } = parseGlb(new Uint8Array(glb));
+  const accessor = doc.accessors[doc.meshes.find(mesh => mesh.name === 'Head').primitives[0].attributes.POSITION];
+  const view = doc.bufferViews[accessor.bufferView];
+  const bytes = new DataView(bin.buffer, bin.byteOffset + (view.byteOffset || 0) + (accessor.byteOffset || 0));
+  for (let vertex = 0; vertex < accessor.count; vertex++) {
+    const at = vertex * (view.byteStride || 12);
+    const next = move(...[0, 4, 8].map(axis => bytes.getFloat32(at + axis, true)), vertex);
+    next.forEach((value, axis) => bytes.setFloat32(at + axis * 4, value, true));
+  }
+  return Buffer.from(serializeGlb(doc, bin));
+};
+const smoother = glb => reshape(glb, (x, y, z) => [x * 1.04, y, z]);
+// Every second vertex of the face's front pushed 3 mm out, the rest 3 mm in.
+const crumpled = glb => reshape(glb, (x, y, z, vertex) => [x, y, z > 0.08 ? z + (vertex % 2 ? 0.003 : -0.003) : z]);
 const refs = [
   img('front.png', { view: { slot: 'front' } }),
   img('side.png', { view: { slot: 'side' } }),
@@ -340,6 +356,7 @@ describe('Cast MetaHuman modeling routes', () => {
     expect(mocks.addTask.mock.lastCall[0].prompt).toContain('MEASURE BEFORE EDITING');
     expect(mocks.addTask.mock.lastCall[0].prompt).toContain('Do not stop after a first plausible pass');
     expect(mocks.addTask.mock.lastCall[0].prompt).toContain('or explain concretely');
+    expect(mocks.addTask.mock.lastCall[0].prompt).toContain('restart from clean.glb');
     const unavailable = { status: 'unavailable', reason: 'No reliable semantic landmarks for this synthetic rig.' };
     const refined = await post(second.complete, { report: 'Second modeling pass', fitEvidence: unavailable });
     expect(refined.status, JSON.stringify(refined.body)).toBe(200);
@@ -354,6 +371,135 @@ describe('Cast MetaHuman modeling routes', () => {
     mocks.media.mockResolvedValue([...latest, ...saved]);
     const third = await start({ baseAvatarId: child.id, refinement: { mediaKey: child.castMediaKey, revision: humanoidModelRevision(child) } });
     expect(third.manifest.refinement).toMatchObject({ avatarId: child.id, rootAvatarId: baseAvatarId, iteration: 2, runId: second.queued.body.runId });
+  });
+
+  describe('surface quality', () => {
+    const start = async (body) => {
+      const queued = await post(buildUrl('cast-example'), { provider: 'codex', ...body });
+      expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+      const directory = join(runsDir, queued.body.runId);
+      const url = `${buildUrl('cast-example')}/${queued.body.runId}`;
+      return { queued, directory, manifest: JSON.parse(await readFile(join(directory, 'manifest.json'), 'utf8')),
+        put: bytes => writeFile(join(directory, 'candidate.glb'), bytes),
+        measure: () => request(app).get(`${url}/surface`).set('Authorization', 'Bearer example-session'),
+        deliver: (body = {}) => post(`${url}/complete`, { report: 'Synthetic pass', ...body }) };
+    };
+    const avatarBytes = async id => readFile(await getHumanoidAvatarGlbPath(id));
+    /** A saved Cast model made before surfaces were measured, damaged by its earlier pass. */
+    const damagedParent = async () => {
+      const saved = [];
+      mocks.attachMedia.mockImplementation(async ({ filename, dataBase64, library }) => {
+        await writeFile(join(PATHS.models, filename), Buffer.from(dataBase64, 'base64'));
+        saved.push({ kind: 'model', mediaKey: filename, library });
+        mocks.media.mockResolvedValue([...refs, ...saved]);
+        return { mediaKey: filename };
+      });
+      const { avatar } = await importMetaHumanAvatar({ name: 'Earlier pass', filename: 'earlier.glb', dataBase64: crumpled(baseBytes).toString('base64'), castIngredientId: 'cast-example', attachToCast: true },
+        { castReferenceBuild: { runId: 'earlier-run', castIngredientId: 'cast-example', baseAvatarId, baseSha256: sha(baseBytes), builtFrom: {}, report: 'Lower landmark error' } });
+      return { avatar, body: { baseAvatarId: avatar.id, refinement: { mediaKey: avatar.castMediaKey, revision: humanoidModelRevision(avatar) } } };
+    };
+
+    it('refuses to deliver a damaged surface on a new build, whatever the agent reports, then takes a smooth one', async () => {
+      const run = await start({ baseAvatarId, likenessTarget: 'high' });
+      expect(run.manifest.surfaceBaseline).toMatchObject({ role: 'selected-base', file: 'base.glb', sha256: sha(baseBytes) });
+      expect((await run.measure()).status).toBe(422);
+      await run.put(crumpled(baseBytes));
+      const measured = await run.measure();
+      expect(measured.body).toMatchObject({ status: 'rejected', candidateSha256: sha(crumpled(baseBytes)), baseline: { role: 'selected-base' } });
+      const passed = { result: 'passed' };
+      const qualityChecks = { startedFrom: 'selected', reliefRenders: passed, texture: passed, blink: passed, lipContact: passed, facialAnimation: passed };
+      const refused = await run.deliver({ qualityChecks });
+      expect([refused.status, refused.body.code]).toEqual([422, 'CAST_METAHUMAN_SURFACE_REJECTED']);
+      expect(refused.body.error).toMatch(/clean baseline: .*folds turned/);
+      expect(refused.body.context.surface.failures[0]).toMatchObject({ pose: 'neutral', limit: expect.any(Number) });
+      expect(mocks.attachMedia).not.toHaveBeenCalled();
+
+      await run.put(smoother(baseBytes));
+      expect((await run.measure()).body).toMatchObject({ status: 'accepted', maps: { normal: 'none' } });
+      expect(mocks.attachMedia).not.toHaveBeenCalled();
+      expect((await run.deliver({ qualityChecks: { ...qualityChecks, surface: passed } })).status).toBe(400);
+      const delivered = await run.deliver({ qualityChecks, likenessIteration: { stop: 'plateau', iterationCount: 3, visualChecksPassed: true, reason: 'No candidate was both closer and clean.' } });
+      expect(delivered.status, JSON.stringify(delivered.body)).toBe(200);
+      const { quality } = delivered.body.avatar.build.castReferenceBuild;
+      expect(quality).toMatchObject({ surface: { status: 'accepted', geometryChanged: true }, startedFrom: 'selected' });
+      expect(quality.blockedBy).toContain('likeness');
+      expect(quality.gates.find(gate => gate.id === 'surface')).toMatchObject({ status: 'passed', source: 'portos-measured' });
+    });
+
+    it('measures a refinement against the original, tells the agent the selected model is damaged, and leaves every version alone', async () => {
+      const parent = await damagedParent();
+      const parentBytes = await avatarBytes(parent.avatar.id);
+      const before = await listHumanoidAvatars({ castIngredientId: 'cast-example' });
+      const run = await start(parent.body);
+      expect(run.manifest.surfaceBaseline).toMatchObject({ role: 'clean-original', file: 'clean.glb', sha256: sha(baseBytes), avatarId: baseAvatarId });
+      expect(await readFile(join(run.directory, 'clean.glb'))).toEqual(baseBytes);
+      expect(await readFile(join(run.directory, 'base.glb'))).toEqual(parentBytes);
+      expect(run.manifest.refinement.surface).toMatchObject({ status: 'rejected', failures: expect.arrayContaining([expect.objectContaining({ check: 'foldChangeDegrees' })]) });
+      // Carrying the earlier damage along adds none to the previous model, and is still refused.
+      await run.put(smoother(parentBytes));
+      expect((await run.deliver()).body.code).toBe('CAST_METAHUMAN_SURFACE_REJECTED');
+      await run.put(baseBytes);
+      expect((await run.deliver()).body.error).toMatch(/same geometry and materials/);
+      await writeFile(join(run.directory, 'clean.glb'), parentBytes);
+      expect((await run.measure()).status).toBe(409);
+      await writeFile(join(run.directory, 'clean.glb'), baseBytes);
+
+      await run.put(smoother(baseBytes));
+      const delivered = await run.deliver({ qualityChecks: { startedFrom: 'clean-baseline' } });
+      expect(delivered.status, JSON.stringify(delivered.body)).toBe(200);
+      expect(delivered.body.avatar.build.castReferenceBuild).toMatchObject({ baseAvatarId: parent.avatar.id,
+        quality: { baseline: { role: 'clean-original', avatarId: baseAvatarId }, startedFrom: 'clean-baseline', surface: { status: 'accepted' } } });
+      expect(await avatarBytes(baseAvatarId)).toEqual(baseBytes);
+      expect(await avatarBytes(parent.avatar.id)).toEqual(parentBytes);
+      const after = await listHumanoidAvatars({ castIngredientId: 'cast-example' });
+      expect(after.filter(row => row.id !== delivered.body.avatar.id)).toEqual(before);
+      // The earlier version can still be chosen as the start of another refinement.
+      expect((await start(parent.body)).manifest.base.avatarId).toBe(parent.avatar.id);
+    });
+
+    it('does not pass a refinement whose original is gone, and still refuses new damage', async () => {
+      const parent = await damagedParent();
+      await rm(join(PATHS.data, 'humanoid-avatars', baseAvatarId), { recursive: true });
+      const run = await start(parent.body);
+      expect(run.manifest.surfaceBaseline).toMatchObject({ role: 'previous-model', file: 'base.glb', reason: expect.stringMatching(/could not be staged/) });
+      expect(run.manifest.refinement.surface).toBeUndefined();
+      const parentBytes = await avatarBytes(parent.avatar.id);
+      await run.put(crumpled(parentBytes));
+      expect((await run.deliver()).body.error).toMatch(/against the previous model/);
+      await run.put(smoother(parentBytes));
+      const delivered = await run.deliver();
+      expect(delivered.status, JSON.stringify(delivered.body)).toBe(200);
+      const { quality } = delivered.body.avatar.build.castReferenceBuild;
+      expect(quality).toMatchObject({ surface: { status: 'not-evaluated', reason: 'missing-baseline' } });
+      expect(quality.blockedBy).toContain('surface');
+    });
+
+    it('delivers a changed topology as not evaluated, never as passed', async () => {
+      const run = await start({ baseAvatarId });
+      const { doc, bin } = parseGlb(smoother(baseBytes));
+      const [head] = doc.meshes.find(mesh => mesh.name === 'Head').primitives;
+      doc.accessors[head.indices].count -= 3;
+      await run.put(serializeGlb(doc, bin));
+      const delivered = await run.deliver();
+      expect(delivered.status, JSON.stringify(delivered.body)).toBe(200);
+      const { quality } = delivered.body.avatar.build.castReferenceBuild;
+      expect(quality).toMatchObject({ status: 'incomplete', surface: { status: 'not-evaluated', reason: 'changed-topology' } });
+      expect(quality.blockedBy).toEqual(expect.arrayContaining(['surface', 'animation-controls', 'blink']));
+    });
+
+    it('measures a run that was queued before the baseline was pinned, and only while its task runs', async () => {
+      const run = await start({ baseAvatarId });
+      const { surfaceBaseline: _pinned, ...earlier } = run.manifest;
+      const text = JSON.stringify(earlier);
+      await writeFile(join(run.directory, 'manifest.json'), text);
+      const task = queuedTasks.get(run.queued.body.taskId);
+      queuedTasks.set(task.id, { ...task, metadata: { ...task.metadata, castMetaHumanBuildManifestSha256: sha(text) } });
+      await run.put(smoother(baseBytes));
+      expect((await run.measure()).body).toMatchObject({ status: 'accepted', baseline: { role: 'selected-base' } });
+      expect((await request(app).get(`${buildUrl('cast-example')}/${run.queued.body.runId}/surface`)).status).toBe(403);
+      queuedTasks.set(task.id, { ...queuedTasks.get(task.id), status: 'completed' });
+      expect((await run.measure()).status).toBe(409);
+    });
   });
 
   it('does not queue from non-operator requests, invalid input, or an unusable front/base/provider', async () => {

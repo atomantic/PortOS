@@ -142,9 +142,8 @@ export function BrowserSidebar({ status }) {
         <h3 className="font-semibold text-white mb-3">Usage</h3>
         <ul className="space-y-2 text-sm text-gray-400">
           <li>1. Launch the browser using the controls</li>
-          <li>2. To sign in to sites, disable headless in Config, restart, then navigate to the login page</li>
-          <li>3. Auth cookies persist across restarts in the browser profile</li>
-          <li>4. Switch back to headless after authenticating</li>
+          <li>2. To sign in to a site, open its login page, choose View on that page, then Control this tab</li>
+          <li>3. Sign-ins stay in the browser profile across restarts</li>
         </ul>
       </div>
     </div>

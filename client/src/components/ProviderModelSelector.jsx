@@ -87,6 +87,8 @@
  *   away for every other provider, so no caller-side guard is needed. Omit both
  *   props for the two-select picker.
  * @param {function} [props.onEffortChange] - Called with the new effort string.
+ * @param {boolean} [props.hideExecutionOptions=false] - Hide the execution-option controls, for a run
+ *   that ignores them (web-only).
  * @param {boolean} [props.highlightToolUse] - Opt-in for AGENT / CoS-task pickers:
  *   marks each LOCAL (Ollama / LM Studio) model option with a tool-use indicator
  *   and warns below the select when the chosen local model can't call tools (it
@@ -303,7 +305,7 @@ export default function ProviderModelSelector(props) {
     compact = false, dense = false, emptyProviderOption, emptyModelOption,
     alwaysShowModel = false, includeDefaultModel = false, compose = true, composeMethods,
     layout = 'row', highlightToolUse = false, highlightVision = false,
-    effort, onEffortChange, executionOptions, onExecutionOptionsChange, selectionPolicy,
+    effort, onEffortChange, executionOptions, onExecutionOptionsChange, hideExecutionOptions = false, selectionPolicy,
   } = props;
   const generatedProviderSelectId = useId();
   const providerSelectId = idProp || generatedProviderSelectId;
@@ -400,9 +402,9 @@ export default function ProviderModelSelector(props) {
             effectiveDefaultModel, effectiveModel, modelOptions, unlistedModel, showModel, modelLoading, showEffort, emptyModelOption, modelAllowed,
             capability, toolHint, effort, effortAllowed, disabled, modelDisabled, loading }} onModelChange={handleModelChange}
             onEffortChange={(value) => { beginSelection(); onEffortChange(value); }} />
-          <ProviderExecutionOptions {...{ compact, loading, catalogLoading: catalog.loading,
+          {!hideExecutionOptions && <ProviderExecutionOptions {...{ compact, loading, catalogLoading: catalog.loading,
             fieldClass, selectClass, selectedProvider, effectiveModel, onExecutionOptionsChange, executionOptions,
-            changeExecutionOptions, disabled, executionOptionsSaving, composingSelection, providerAllowed }} />
+            changeExecutionOptions, disabled, executionOptionsSaving, composingSelection, providerAllowed }} />}
         </>
       )}
       {composeEnabled && (

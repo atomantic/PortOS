@@ -73,6 +73,16 @@ export async function settleReport(id, { status, body = null, sources = null, ra
 }
 
 /**
+ * Keep the outcome of a source check. Only `sources` changes. False when the report is gone. The
+ * caller announces it once the check is no longer running.
+ */
+export async function saveSourceChecks(id, sources) {
+  const { rowCount } = await query("UPDATE research_reports SET sources = $2::jsonb, updated_at = NOW() WHERE id = $1 AND status = 'complete'",
+    [id, toPgJson(sources)]);
+  return rowCount > 0;
+}
+
+/**
  * Mark reports that still say `running` but have no process as interrupted. The
  * caller names the runs it owns. A database write only: nothing is started again.
  */

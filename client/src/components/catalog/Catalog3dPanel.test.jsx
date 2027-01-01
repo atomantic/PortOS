@@ -475,6 +475,8 @@ describe('Cast MetaHuman build', () => {
     const form = screen.getByRole('region', { name: 'MetaHuman refinement' });
     await waitFor(() => expect(within(form).getByRole('button', { name: 'Queue refinement' })).toBeEnabled());
     expect(within(form).queryByLabelText('Base MetaHuman')).toBeNull();
+    // A model made before the surface was measured is never shown as clean.
+    expect(within(form).getByText(/^Surface not checked/)).toBeTruthy();
     fireEvent.change(within(form).getByLabelText('Likeness target'), { target: { value: 'production' } });
     fireEvent.change(within(form).getByLabelText('Refinement feedback (optional)'), { target: { value: 'Improve the silhouette' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Queue refinement' }));

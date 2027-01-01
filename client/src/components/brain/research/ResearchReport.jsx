@@ -4,11 +4,11 @@
  */
 import { useCallback, useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
+import { CITATION_RE, citedNumbers } from '../../../../../server/lib/brain/researchCitations.js';
 import { RESEARCH_DEPTHS } from '../../../../../server/lib/brain/researchSpec.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { formatDateTime } from '../../../lib/formatters';
-import { isHttpUrl } from '../../../lib/urlNormalize.js';
-import { cancelResearch, deleteResearchReport, getResearchReport } from '../../../services/apiResearch.js';
+import { cancelResearch, checkResearchSources, deleteResearchReport, getResearchReport } from '../../../services/apiResearch.js';
 import { runPath } from '../../cos/crossLinks.js';
 import MarkdownOutput from '../../cos/MarkdownOutput.jsx';
 import SentPromptPanel from '../../media/SentPromptPanel.jsx';
@@ -18,55 +18,39 @@ import Pill from '../../ui/Pill.jsx';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import ResearchActions from './ResearchActions.jsx';
 import ResearchChanges from './ResearchChanges.jsx';
+import ResearchSources, { showSource, SourceCheckSummary } from './ResearchSources.jsx';
 import { RESEARCH_EVENTS, RESEARCH_STATUS_PILL } from './researchStatus.js';
 import ResearchVersions from './ResearchVersions.jsx';
 
-const sourceElementId = (number) => `research-source-${number}`;
-function showSource(number) {
-  const element = document.getElementById(sourceElementId(number));
-  element?.scrollIntoView({ block: 'center' });
-  element?.focus({ preventScroll: true });
-}
-
-/** Turn `[2]` and `[1, 3]` into buttons that go to those sources. */
-function citationLinks(text) {
+/** Turn `[2]` and `[1, 3]` into buttons that go to those sources, and mark a number with no source. */
+const citationLinks = (numbers) => (text) => (
   // The pattern captures, so the odd parts are the citations.
-  return text.split(/(\[\d{1,3}(?:\s*,\s*\d{1,3})*\])/).flatMap((part, index) => (index % 2
-    ? part.match(/\d+/g).map((digits) => ({ ref: `[${digits}]`, onClick: () => showSource(Number(digits)) }))
-    : part || []));
-}
+  text.split(CITATION_RE).flatMap((part, index) => (index % 2
+    ? part.match(/\d+/g).map((digits) => (numbers.has(Number(digits))
+      ? { ref: `[${digits}]`, onClick: () => showSource(Number(digits)) }
+      : { ref: `[${digits}: no source]`, className: 'text-port-warning' }))
+    : part || []))
+);
 
-function Sources({ sources }) {
+function CompleteReport({ report, onCheck }) {
+  const numbers = new Set(report.sources.map((source) => source.number));
+  const dangling = citedNumbers(report.body).filter((number) => !numbers.has(number));
   return (
-    <section aria-labelledby="research-sources">
-      <h3 id="research-sources" className="mb-2 text-base font-semibold text-port-text">Sources</h3>
-      <ol className="space-y-3">
-        {sources.map(({ number, title, url, quote }) => (
-          <li key={number} id={sourceElementId(number)} tabIndex={-1} className="flex gap-2 rounded text-sm focus:outline-hidden focus:ring-2 focus:ring-port-accent">
-            <span className="shrink-0 text-port-text-muted">[{number}]</span>
-            <div className="min-w-0 break-words">
-              {isHttpUrl(url)
-                ? <a href={url} target="_blank" rel="noopener noreferrer" className="text-port-accent hover:underline">{title}</a>
-                : <span className="text-port-text">{title}</span>}
-              <p className="break-all text-xs text-port-text-muted">{url}</p>
-              <blockquote className="mt-1 border-l-2 border-port-border pl-2 text-xs text-port-text">{quote}</blockquote>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
+    <>
+      <SourceCheckSummary sources={report.sources} checking={report.checking === true} onCheck={onCheck} />
+      {dangling.length > 0 && (
+        <p className="text-sm text-port-warning">
+          {dangling.length === 1 ? 'Citation' : 'Citations'} {dangling.map((number) => `[${number}]`).join(', ')} {dangling.length === 1 ? 'points' : 'point'} to no source.
+        </p>
+      )}
+      <MarkdownOutput content={report.body} allowImages={false} webLinksOnly linkifyText={citationLinks(numbers)} />
+      <ResearchSources sources={report.sources} />
+    </>
   );
 }
 
-function Body({ report }) {
-  if (report.status === 'complete') {
-    return (
-      <>
-        <MarkdownOutput content={report.body} allowImages={false} webLinksOnly linkifyText={citationLinks} />
-        <Sources sources={report.sources} />
-      </>
-    );
-  }
+function Body({ report, onCheck }) {
+  if (report.status === 'complete') return <CompleteReport report={report} onCheck={onCheck} />;
   if (report.status === 'partial') {
     return (
       <>
@@ -102,6 +86,13 @@ export default function ResearchReport({ reportId, onDeleted, onRefreshed }) {
     // A failed request shows its own message. The run goes on, so Cancel comes back.
     await cancelResearch(reportId).catch(() => setCancelling(false));
   };
+  const checkSources = async () => {
+    // The button is off as soon as it is pressed. A failed request shows its own message.
+    updateData((current) => ({ ...current, checking: true }));
+    await checkResearchSources(reportId).catch(() => null);
+    // The check may already have finished, so read the report rather than keep this answer.
+    refetch();
+  };
   const remove = async (versions) => {
     setConfirming(false);
     const done = await deleteResearchReport(reportId, { versions }).catch(() => null);
@@ -124,7 +115,7 @@ export default function ResearchReport({ reportId, onDeleted, onRefreshed }) {
       </header>
       {error && <ListLoadError what="the latest state" error={error} onRetry={refetch} />}
       <ResearchActions report={report} onRefreshed={onRefreshed} onSaved={(patch) => updateData((current) => ({ ...current, ...patch }), { reconcilePending: true })} />
-      <Body report={report} />
+      <Body report={report} onCheck={checkSources} />
       <ResearchChanges report={report} />
       <ResearchVersions report={report} />
       <div className="text-xs">

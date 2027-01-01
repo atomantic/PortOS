@@ -6,7 +6,10 @@
  * downloads the image files itself and puts them on the shot as research
  * references (`scene.researchReferences`), which lead its frame conditioning.
  *
- * Containment: the agent prompt carries only the director's subject text. Its
+ * Containment: the agent reads untrusted web pages. A provider with an enforced
+ * web-only mode runs in it (web search and page reading, no other tool, saved
+ * args and execution options dropped); any other agent CLI keeps its tools.
+ * The agent prompt carries only the director's subject text. Its
  * answer is reduced to http(s) URLs; nothing it read or wrote (titles,
  * captions, page text) reaches an image or video model, and the reference label
  * is the director's own subject. Downloads go through the SSRF-guarded public
@@ -22,6 +25,7 @@ import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/crea
 import { ServerError } from '../../lib/errorHandler.js';
 import { execGit } from '../../lib/execGit.js';
 import { extractJson } from '../../lib/jsonExtract.js';
+import { isWebOnlyOneShotProvider } from '../../lib/provider/providerVendors.js';
 import { PROVIDER_TYPES } from '../../lib/aiToolkit/constants.js';
 import { MUSIC_VIDEO_RESEARCH_REFERENCE_LIMIT } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { MUSIC_VIDEO_CAMEO_MAX_REFERENCES, findMusicVideoCameo } from '../../lib/musicVideo/musicVideoCameos.js';
@@ -146,7 +150,7 @@ async function resolveResearchProvider({ providerId, model }, hasHostControl) {
   if (provider.type === PROVIDER_TYPES.API) {
     throw new ServerError(`Provider '${provider.id}' is a direct API model with no web search. Pick an agent CLI that can search the web, such as Claude Code, Codex, Gemini or Grok.`, { status: 422, code: 'RESEARCH_NEEDS_WEB_SEARCH' });
   }
-  // The agent runs with its tools (web search), so it needs host control.
+  // The agent runs with tools (at least web search), so it needs host control.
   if (hasHostControl !== true) {
     throw new ServerError(`Provider '${provider.id}' searches the web with its tools, so research needs host control: an operator session, or a local connection when no password is set.`, { status: 403, code: 'HOST_CONTROL_FORBIDDEN' });
   }
@@ -169,7 +173,9 @@ async function researchSubjectImages({ subject, count = RESEARCH_SEED_DEFAULT_CO
       console.warn(`⚠️ Research scratch git init failed: ${err.message}`);
     });
     result = await runCancellablePrompt(deps.run, {
-      provider, model: selectedModel, effort: effort || undefined, executionOptions,
+      provider, model: selectedModel, effort: effort || undefined,
+      // Decided from the resolved record, never from the request.
+      ...(isWebOnlyOneShotProvider(provider) ? { webOnly: true } : { executionOptions }),
       prompt: withCreativeLatitude(researchSeedPrompt(subject, count)), source: 'music-video-research-seed', allowFallback: false, cwd, timeout: RUN_TIMEOUT_MS,
     }, signal);
   } finally {

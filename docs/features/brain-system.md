@@ -145,13 +145,27 @@ The run continues when you leave the page, and its result appears without a relo
 
 | State | Meaning |
 |---|---|
-| Complete | The answer has numbered citations and a source list, each source with a title, an address and a quote. |
+| Complete | The answer has numbered citations and a source list, each source with a title, an address and a quote. At least one citation points to a listed source. |
 | Partial | The answer did not have that form. PortOS keeps the raw text and the reason, and lists no sources. |
 | Failed | The agent gave no answer, or its run ended with an error or at the time limit. |
 | Cancelled | You cancelled it, stopped it on the Runs page, or turned the feature off. |
 | Interrupted | PortOS restarted during the run. It is not started again. |
 
-PortOS does not check the sources. A quote is what the agent says the page contains, so open the source before you rely on it. Reports show no images or HTML, and their links open only http and https addresses. Reports stay on this machine, in its database and in its backups, and do not sync to your other machines. Deleting a report also removes the copies of its text that Ask saved as sources, and keeps the run record under **Chief of Staff → Runs**.
+### Source checks
+
+When a report completes, PortOS opens each cited address and looks for that source's quote in the page text. **Check again** on the report repeats it. A report saved before this check existed says its sources have not been checked; **Check sources** runs it. Nothing is checked when PortOS starts or when you open a page, and no model is used.
+
+| Result | Meaning |
+|---|---|
+| Quote found | The words are on the page. PortOS keeps a short excerpt around them. |
+| Quote not found | The page loaded as text, and the words are not in it. |
+| Could not check | PortOS could not read the page (an address it does not open, an HTTP error, a timeout, more than 2 MiB, or not text, such as a PDF), or the source has no quote to look for. This is no fault of the source: many good sites refuse automated readers. |
+
+"Quote found" means only that the words are on the page. It does not mean that the claim is right or that the report is verified, so open the source before you rely on it. Only differences in spacing, quotation marks and case are ignored: a changed word or number does not match, and neither does a quote the agent shortened with an ellipsis. A page that builds its text with scripts, or hides it from automated readers, can show Quote not found.
+
+Only public addresses are opened, and a redirect is checked the same way; PortOS follows one redirect. One page at a time is read from each cited site. PortOS does not keep the pages. A citation number with no entry in the source list is marked in the text.
+
+Reports show no images or HTML, and their links open only http and https addresses. Reports stay on this machine, in its database and in its backups, and do not sync to your other machines. Deleting a report also removes the copies of its text that Ask saved as sources, and keeps the run record under **Chief of Staff → Runs**.
 
 ### Ask about a report
 
@@ -180,7 +194,10 @@ A web page can contain instructions meant for the agent. The agent therefore get
 
 Only CLIs with a documented switch for this are offered, and the server refuses every other provider. At present that is the **Claude Code CLI**, version 2.1.248 or later. An older version stops with an error instead of running with its tools on. A Claude Code provider on a local model, a hosted gateway or Amazon Bedrock is not offered, because web search does not work there. If Bedrock is turned on in Claude Code's own settings instead of on the provider, the run starts but cannot search. `webOnlyOneShotArgs` in `server/lib/provider/providerOneShotArgs.js` records why each other CLI is left out.
 
-Two limits remain:
+Claude Code reads pages from this machine, so each run goes through its own small proxy. The proxy listens on this machine only, needs a password made for that run, and stops when the run ends. It looks up every address once, refuses loopback, private, link-local and tailnet results and this machine's own network, and connects to the address it checked. A public name that points to a private address is therefore blocked. If the proxy cannot start, the run does not start. Page reads of private addresses and of names such as `*.local` and `*.ts.net` are also denied in Claude Code itself.
 
-- **Private addresses.** Claude Code reads pages from this machine. PortOS denies page reads of loopback, private, link-local and tailnet addresses, and of names such as `*.local` and `*.ts.net`. These rules match the name in the address. A public name that points to a private address is not blocked.
+If you use an HTTP or HTTPS proxy of your own (`HTTPS_PROXY` on the provider, in Claude Code's settings or in the environment of PortOS), the run's proxy passes the traffic on to it after the check. This machine must still be able to look up the names of the pages. Some proxies accept only names. They look up the name again, so their own rules decide what it can reach.
+
+One limit remains:
+
 - **Managed settings.** Settings an organization installs for Claude Code on this machine still apply, including its hooks.

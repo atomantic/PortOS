@@ -3,7 +3,11 @@ import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ rows: new Map(), enabled: true, shuttingDown: false, stopped: [], after: [] }));
+const state = vi.hoisted(() => ({ rows: new Map(), enabled: true, shuttingDown: false, stopped: [], checked: [], checksStopped: 0, after: [] }));
+vi.mock('./sourceChecks.js', () => ({
+  startSourceCheck: async (id) => { state.checked.push(id); },
+  cancelSourceChecks: () => { state.checksStopped += 1; },
+}));
 vi.mock('../instanceFeatures.js', () => ({ isInstanceFeatureEnabled: async () => state.enabled }));
 vi.mock('../../lib/hostShutdown.js', () => ({ isHostShuttingDown: () => state.shuttingDown }));
 vi.mock('../runner.js', () => ({ stopRun: async (runId) => { state.stopped.push(runId); state.end?.(runId); return true; } }));
@@ -72,6 +76,7 @@ describe('startResearch', () => {
     await settled(report.id, 'complete');
     expect(state.rows.get(report.id)).toMatchObject({ body: 'They do [1].', sources: [{ number: 1, url: 'https://example.com/a' }], runId: 'run-1', model: 'claude-example-1' });
     expect(existsSync(args.cwd)).toBe(false);
+    await vi.waitFor(() => expect(state.checked).toContain(report.id));
   });
 
   it('keeps an unreadable answer as a partial report, and an empty one as a failure', async () => {
@@ -86,6 +91,8 @@ describe('startResearch', () => {
     expect(state.rows.get(partial.id)).toMatchObject({ rawText: 'They do, I think.', problem: expect.stringContaining('no source list') });
     expect(state.rows.get(partial.id)).not.toHaveProperty('sources');
     expect(state.rows.get(empty.id).problem).toMatch(/without an answer/);
+    expect(state.checked).not.toContain(partial.id);
+    expect(state.checked).not.toContain(empty.id);
   });
 
   it('runs a question once at a time, and at most two questions together', async () => {
@@ -185,6 +192,7 @@ describe('stopping research', () => {
     const report = await startResearch(input, operator);
     await vi.waitFor(() => expect(calls).toHaveLength(1));
     await reconcileResearch({ enabled: false });
+    expect(state.checksStopped).toBeGreaterThan(0);
     await settled(report.id, 'cancelled');
     expect(state.rows.get(report.id).problem).toBe('Web research was turned off.');
   });

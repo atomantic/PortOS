@@ -10,7 +10,7 @@ vi.mock('../../../services/socket', async () => {
 const state = vi.hoisted(() => ({ enabled: true }));
 const api = vi.hoisted(() => ({
   listResearchReports: vi.fn(), getResearchReport: vi.fn(), previewResearch: vi.fn(), startResearch: vi.fn(), cancelResearch: vi.fn(), deleteResearchReport: vi.fn(),
-  refreshResearch: vi.fn(), setResearchSchedule: vi.fn(), pinResearchReport: vi.fn(),
+  refreshResearch: vi.fn(), setResearchSchedule: vi.fn(), pinResearchReport: vi.fn(), checkResearchSources: vi.fn(),
 }));
 vi.mock('../../../services/apiResearch.js', () => api);
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: vi.fn() }));
@@ -153,6 +153,42 @@ describe('one report', () => {
     api.getResearchReport.mockResolvedValue(report({ status: 'cancelled', body: null, sources: null, sourceCount: null }));
     await act(async () => { socket.emit('brain:research:changed', { id: ID, status: 'cancelled' }); });
     expect(await screen.findByText('This run was cancelled.')).toBeInTheDocument();
+  });
+
+  it('shows an unchecked report as not checked, checks it on request and follows the result', async () => {
+    const source = (number, check) => ({ number, title: `Page ${number}`, url: `https://example.com/${number}`, quote: 'They do.', ...(check && { check }) });
+    const sources = [source(1), source(2), source(3)];
+    api.getResearchReport.mockResolvedValue(report({ body: 'They do [1].', sources }));
+    api.checkResearchSources.mockResolvedValue({});
+    show(`/brain/research/${ID}`);
+    expect(await screen.findByText('Sources have not been checked.')).toBeInTheDocument();
+    expect(screen.getAllByText('Not checked')).toHaveLength(3);
+    expect(api.checkResearchSources).not.toHaveBeenCalled();
+    api.getResearchReport.mockResolvedValue(report({ body: 'They do [1].', sources, checking: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check sources' }));
+    expect(await screen.findByText('Checking sources…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check sources' })).toBeDisabled();
+    expect(api.checkResearchSources).toHaveBeenCalledWith(ID);
+
+    const checkedAt = '2026-01-01T11:00:00.000Z';
+    api.getResearchReport.mockResolvedValue(report({ checking: false, sources: [
+      source(1, { result: 'found', excerpt: 'Yes, they do.', checkedAt }),
+      source(2, { result: 'not_found', checkedAt }),
+      source(3, { result: 'unchecked', reason: 'The page is too large.', checkedAt }),
+    ] }));
+    await act(async () => { socket.emit('brain:research:changed', { id: ID, status: 'complete' }); });
+    expect(await screen.findByText('1 of 3 quotes found, 1 not found, 1 could not be checked')).toBeInTheDocument();
+    for (const text of ['Quote found', 'Quote not found', 'Could not check', 'The page is too large.']) expect(screen.getByText(text, { exact: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled();
+    expect(screen.getByText('They do', { exact: false, selector: 'p' })).toBeInTheDocument();
+  });
+
+  it('marks a citation number that points to no source', async () => {
+    api.getResearchReport.mockResolvedValue(report({ body: 'They do [1, 7].' }));
+    show(`/brain/research/${ID}`);
+    expect(await screen.findByText('Citation [7] points to no source.')).toBeInTheDocument();
+    expect(screen.getByText('[7: no source]')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /7/ })).not.toBeInTheDocument();
   });
 
   it('asks before it deletes a report, then returns to the list', async () => {

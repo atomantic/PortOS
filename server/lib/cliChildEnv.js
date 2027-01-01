@@ -291,7 +291,7 @@ export function buildPublicReviewActionsCliEnv(env = {}) {
 }
 
 // A web-only run reads untrusted pages (#28167), so its env is an allowlist:
-// runtime essentials, the model account and its routing, proxy and CA settings.
+// runtime essentials, the model account and its routing and CA settings.
 // Everything else a provider saved is dropped, such as `CLAUDE_CODE_PLUGIN_DIRS`,
 // `CLAUDE_CODE_EXTRA_BODY`, `CLAUDE_CODE_SHELL_PREFIX`, `NODE_OPTIONS` or a forge
 // token, because those add tools, run code or carry a credential it cannot need.
@@ -300,7 +300,6 @@ const WEB_ONLY_ENV_KEYS = new Set([
   'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME',
   'SystemRoot', 'SystemDrive', 'ComSpec', 'PATHEXT', 'USERPROFILE', 'APPDATA',
   'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'HOMEDRIVE', 'HOMEPATH',
-  'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
   'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS',
   'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_REFRESH_TOKEN', 'CLAUDE_CODE_OAUTH_SCOPES',
   'CLAUDE_CODE_CERT_STORE', 'CLAUDE_CODE_CLIENT_CERT', 'CLAUDE_CODE_CLIENT_KEY', 'CLAUDE_CODE_CLIENT_KEY_PASSPHRASE',
@@ -317,8 +316,14 @@ const WEB_ONLY_ENV_KEYS = new Set([
 // Keys, endpoints and model aliases of the Claude account itself.
 const WEB_ONLY_ENV_PREFIXES = ['ANTHROPIC_', 'LC_'];
 
-/** The env half of the web-only posture (`webOnlyOneShotArgs` is the argv half). */
-function buildWebOnlyCliEnv(env = {}) {
+/**
+ * The env half of the web-only posture (`webOnlyOneShotArgs` is the argv half).
+ * `proxyUrl` is the run's egress guard (`egress/webOnlyEgress.js`, #28183). Saved
+ * proxy settings, `NO_PROXY` included, are not in the allowlist, so nothing can
+ * route around it; the guard itself chains to the user's proxy.
+ */
+function buildWebOnlyCliEnv(env, proxyUrl) {
+  if (!proxyUrl) throw new Error('A web-only run needs its egress guard');
   return {
     ...Object.fromEntries(Object.entries(env).filter(([key, value]) => value != null
       && (WEB_ONLY_ENV_KEYS.has(key) || WEB_ONLY_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))))),
@@ -326,6 +331,7 @@ function buildWebOnlyCliEnv(env = {}) {
     CLAUDE_CODE_SAFE_MODE: '1',
     // Connectors of a claude.ai sign-in arrive from the account, not from a config file.
     ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+    HTTPS_PROXY: proxyUrl, https_proxy: proxyUrl, HTTP_PROXY: proxyUrl, http_proxy: proxyUrl,
   };
 }
 
@@ -350,6 +356,7 @@ function buildWebOnlyCliEnv(env = {}) {
  * @param {object|null} [options.bootstrapEnv] - Explicit credential-command output; only recognized auth keys pass, in ordinary runs or an opted-in no-tool review.
  * @param {boolean} [options.toolFree=false] - see `composeProviderEnv`.
  * @param {boolean} [options.webOnly=false] - keep only what `buildWebOnlyCliEnv` allows.
+ * @param {string} [options.webOnlyProxyUrl] - the run's egress guard; required with `webOnly`, else this throws.
  * @param {number} [options.splashClaudeMaxTokens] - output allowance for a managed Splash Claude launch.
  * @param {string} [options.openCodeIsolationDir] - private per-run directory for the restricted MTPLX OpenCode recipe.
  * @param {boolean} [options.guard=false] - prepend the pm2 guard shim onto the
@@ -369,6 +376,7 @@ export function buildCliChildEnv({
   safetyProfile = null,
   toolFree = false,
   webOnly = false,
+  webOnlyProxyUrl,
   splashClaudeMaxTokens,
   openCodeIsolationDir,
   openCodeNpmCache,
@@ -380,7 +388,7 @@ export function buildCliChildEnv({
   ), join(resolve(cwd || process.cwd()), '.cache'));
 
   const env = webOnly
-    ? buildWebOnlyCliEnv(composed)
+    ? buildWebOnlyCliEnv(composed, webOnlyProxyUrl)
     : isPublicReviewNoToolProfile(safetyProfile)
     ? buildPublicReviewCliEnv(composed)
     : isPublicReviewRestrictedProfile(safetyProfile)

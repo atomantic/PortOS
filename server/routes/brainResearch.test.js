@@ -5,9 +5,10 @@ import { request } from '../lib/testHelper.js';
 
 const mocks = vi.hoisted(() => ({
   enabled: true, start: vi.fn(), refresh: vi.fn(), cancel: vi.fn(), list: vi.fn(), versions: vi.fn(), read: vi.fn(), pin: vi.fn(), remove: vi.fn(),
-  schedule: vi.fn(), setSchedule: vi.fn(), sync: vi.fn(),
+  schedule: vi.fn(), setSchedule: vi.fn(), sync: vi.fn(), check: vi.fn(), stopCheck: vi.fn(),
 }));
 const services = Object.values(mocks).filter((mock) => typeof mock === 'function');
+vi.mock('../services/research/sourceChecks.js', () => ({ startSourceCheck: mocks.check, cancelSourceCheck: mocks.stopCheck, isCheckingSources: () => true }));
 vi.mock('../services/research/feature.js', () => ({
   assertResearchEnabled: async () => { if (!mocks.enabled) throw new ServerError('off', { status: 409, code: 'RESEARCH_FEATURE_OFF' }); },
 }));
@@ -25,11 +26,13 @@ app.use((req, _res, next) => { req.portosAuthContext = { enabled: true, authenti
 app.use('/api/brain/research', routes);
 app.use(errorMiddleware);
 const ID = '00000000-0000-4000-8000-000000000001';
+const OLDER = '00000000-0000-4000-8000-000000000002';
 const input = { question: ' Do otters hold hands? ', depth: 'quick', providerId: 'claude-code' };
 
 beforeEach(() => {
   mocks.enabled = true;
   for (const mock of services) mock.mockReset().mockResolvedValue({ ok: true });
+  mocks.remove.mockResolvedValue({ ok: true, ids: [ID] });
 });
 
 describe('/api/brain/research', () => {
@@ -67,7 +70,7 @@ describe('/api/brain/research', () => {
     mocks.read.mockResolvedValue({ id: ID, seriesId: 'first' });
     mocks.versions.mockResolvedValue([{ id: ID }]);
     mocks.schedule.mockResolvedValue({ cadence: 'weekly' });
-    expect((await request(app).get(`/api/brain/research/${ID}`)).body).toEqual({ id: ID, seriesId: 'first', versions: [{ id: ID }], schedule: { cadence: 'weekly' } });
+    expect((await request(app).get(`/api/brain/research/${ID}`)).body).toEqual({ id: ID, seriesId: 'first', versions: [{ id: ID }], schedule: { cadence: 'weekly' }, checking: true });
     expect(mocks.versions).toHaveBeenCalledWith('first');
     expect(mocks.schedule).toHaveBeenCalledWith('first');
   });
@@ -94,9 +97,10 @@ describe('/api/brain/research', () => {
     await request(app).delete(`/api/brain/research/${ID}`);
     expect(mocks.remove).toHaveBeenLastCalledWith(ID, { all: false });
     expect(mocks.sync).not.toHaveBeenCalled();
-    mocks.remove.mockResolvedValue({ ok: true, unscheduled: true });
+    mocks.remove.mockResolvedValue({ ok: true, ids: [ID, OLDER], unscheduled: true });
     await request(app).delete(`/api/brain/research/${ID}?versions=all`);
     expect(mocks.remove).toHaveBeenLastCalledWith(ID, { all: true });
+    expect(mocks.stopCheck).toHaveBeenCalledWith(OLDER);
     expect(mocks.sync).toHaveBeenCalledOnce();
     expect((await request(app).delete(`/api/brain/research/${ID}?versions=some`)).status).toBe(400);
   });
@@ -106,11 +110,20 @@ describe('/api/brain/research', () => {
     expect((await request(app).post(`/api/brain/research/${ID}/cancel`).send({})).status).toBe(404);
   });
 
+  it('starts a source check, says when one is running, and stops it with a deleted report', async () => {
+    expect((await request(app).post(`/api/brain/research/${ID}/check`).send({})).status).toBe(202);
+    expect(mocks.check).toHaveBeenCalledWith(ID);
+    expect((await request(app).get(`/api/brain/research/${ID}`)).body).toMatchObject({ checking: true });
+    await request(app).delete(`/api/brain/research/${ID}`);
+    expect(mocks.stopCheck).toHaveBeenCalledWith(ID);
+  });
+
   it('refuses every route while the feature is off', async () => {
     mocks.enabled = false;
     const calls = [
       request(app).get('/api/brain/research'), request(app).get(`/api/brain/research/${ID}`), request(app).post('/api/brain/research').send(input),
       request(app).post('/api/brain/research/preview').send(input), request(app).post(`/api/brain/research/${ID}/cancel`).send({}), request(app).delete(`/api/brain/research/${ID}`),
+      request(app).post(`/api/brain/research/${ID}/check`).send({}),
       request(app).post(`/api/brain/research/${ID}/refresh`).send({}), request(app).put(`/api/brain/research/${ID}/schedule`).send({ cadence: 'weekly' }), request(app).patch(`/api/brain/research/${ID}`).send({ pinned: true }),
     ];
     for (const response of await Promise.all(calls)) expect(response.body.code).toBe('RESEARCH_FEATURE_OFF');

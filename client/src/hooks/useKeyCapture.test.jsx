@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, fireEvent, cleanup } from '@testing-library/react';
 import useKeyCapture from './useKeyCapture';
@@ -66,6 +67,25 @@ describe('useKeyCapture', () => {
       fireEvent.keyDown(getByLabelText('note'), { code: 'Space', key: ' ' });
       expect(claimed).not.toHaveBeenCalled();
       expect(global).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('offers every key of its own hidden field, also with single-key shortcuts switched off', () => {
+    withGlobalHotkey((hotkey) => {
+      localStorage.setItem('portos:singleCharShortcuts', 'false');
+      const onKeyDown = vi.fn(() => true);
+      const Surface = () => {
+        const ownFieldRef = useRef(null);
+        useKeyCapture({ ownFieldRef, onKeyDown });
+        return <><input ref={ownFieldRef} aria-label="own" /><input aria-label="other" /></>;
+      };
+      const { getByLabelText } = render(<Surface />);
+      fireEvent.keyDown(getByLabelText('own'), { key: 'a', code: 'KeyA' });
+      expect(onKeyDown).toHaveBeenCalledTimes(1);
+      expect(hotkey).not.toHaveBeenCalled();
+      fireEvent.keyDown(getByLabelText('other'), { key: 'a', code: 'KeyA' });
+      expect(onKeyDown).toHaveBeenCalledTimes(1);
+      localStorage.removeItem('portos:singleCharShortcuts');
     });
   });
 

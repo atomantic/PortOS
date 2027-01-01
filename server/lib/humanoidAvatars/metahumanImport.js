@@ -13,7 +13,7 @@ import { Quaternion } from 'three/src/math/Quaternion.js';
 import { Vector3 } from 'three/src/math/Vector3.js';
 import { SKELETON_BONE_MAPPINGS } from '../rigging/skeletonMapping.js';
 import { inspectVoiceRigGlb, isRigCamera, MAX_VOICE_RIG_BYTES, RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
-import { parseGlb, serializeGlb } from './glbContainer.js';
+import { parseGlb, readAccessor, serializeGlb } from './glbContainer.js';
 import { METAHUMAN_LICENSE_LABEL, METAHUMAN_LICENSE_NOTICE } from './humanoidAvatarSpec.js';
 
 const GLTF_FLOAT = 5126;
@@ -198,7 +198,8 @@ export function detectSkeleton(doc) {
   };
 }
 
-function extractMeshTargetNames(mesh) {
+/** The morph target names an exporter wrote for a mesh, in target order; empty when it wrote none. */
+export function extractMeshTargetNames(mesh) {
   if (Array.isArray(mesh?.extras?.targetNames)) return mesh.extras.targetNames;
   const primNames = mesh?.primitives?.[0]?.extras?.targetNames;
   if (Array.isArray(primNames)) return primNames;
@@ -324,9 +325,12 @@ export function detectFaceMorphs(doc, sceneMeshes) {
 
 const finiteTuple = (value, length) => Array.isArray(value) && value.length === length && value.every(Number.isFinite);
 
-// Follow the same scene as GLTFLoader. A file can have several LOD scenes
-// and the mesh with the most controls might never appear in the call.
-function sceneMeshTransforms(doc) {
+/**
+ * The world matrix, skin and default morph weights of each mesh in the scene shown.
+ * Follow the same scene as GLTFLoader. A file can have several LOD scenes
+ * and the mesh with the most controls might never appear in the call.
+ */
+export function sceneMeshTransforms(doc) {
   const roots = doc.scenes?.[doc.scene ?? 0]?.nodes;
   if (!Array.isArray(roots)) return null;
   const meshes = new Map();
@@ -346,31 +350,12 @@ function sceneMeshTransforms(doc) {
     );
     if (parent) world.premultiply(parent);
     worlds.set(index, world);
-    if (Number.isInteger(node.mesh)) meshes.set(node.mesh, { world, skin: node.skin });
+    if (Number.isInteger(node.mesh)) meshes.set(node.mesh, { world, skin: node.skin, weights: node.weights });
     if (Array.isArray(node.children)) {
       for (const child of node.children) pending.push({ index: child, parent: world });
     }
   }
   return { meshes, worlds };
-}
-
-// parseGlb already bounds each dense accessor, including interleaved data.
-// Read in place so inspecting a face never duplicates its vertex buffers.
-function skinAttribute(doc, bytes, index, type, allowed) {
-  const acc = Number.isInteger(index) ? doc.accessors[index] : null;
-  if (acc?.type !== type || !allowed.includes(acc.componentType)) return null;
-  const view = doc.bufferViews[acc.bufferView];
-  const offset = (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-  const size = acc.componentType === GLTF_FLOAT ? 4 : acc.componentType === 5123 ? 2 : 1;
-  const stride = view.byteStride ?? size * (type === 'MAT4' ? 16 : type === 'VEC3' ? 3 : 4);
-  return {
-    count: acc.count,
-    read(row, column) {
-      const at = offset + row * stride + column * size;
-      if (size === 4) return bytes.getFloat32(at, true);
-      return size === 2 ? bytes.getUint16(at, true) : bytes.getUint8(at);
-    },
-  };
 }
 
 // glTF skins place vertices with jointWorld × inverseBind. Applying the mesh
@@ -380,7 +365,7 @@ function skinnedFaceBounds(doc, bin, skinIndex, worlds, mesh) {
   const skin = doc.skins?.[skinIndex];
   if (!Array.isArray(skin?.joints) || !Array.isArray(mesh?.primitives)) return null;
   const bytes = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
-  const inverse = skinAttribute(doc, bytes, skin.inverseBindMatrices, 'MAT4', [GLTF_FLOAT]);
+  const inverse = readAccessor(doc, bytes, skin.inverseBindMatrices, 'MAT4', [GLTF_FLOAT]);
   if (skin.inverseBindMatrices !== undefined && (!inverse || inverse.count < skin.joints.length)) return null;
   const palette = new Map();
   function matrixFor(id) {
@@ -402,9 +387,9 @@ function skinnedFaceBounds(doc, bin, skinIndex, worlds, mesh) {
   let remaining = bin.byteLength;
   for (const prim of mesh.primitives) {
     const { POSITION, JOINTS_0, WEIGHTS_0 } = prim?.attributes ?? {};
-    const points = skinAttribute(doc, bytes, POSITION, 'VEC3', [GLTF_FLOAT]);
-    const joints = skinAttribute(doc, bytes, JOINTS_0, 'VEC4', [5121, 5123]);
-    const weights = skinAttribute(doc, bytes, WEIGHTS_0, 'VEC4', [5121, 5123, GLTF_FLOAT]);
+    const points = readAccessor(doc, bytes, POSITION, 'VEC3', [GLTF_FLOAT]);
+    const joints = readAccessor(doc, bytes, JOINTS_0, 'VEC4', [5121, 5123]);
+    const weights = readAccessor(doc, bytes, WEIGHTS_0, 'VEC4', [5121, 5123, GLTF_FLOAT]);
     if (!points || joints?.count !== points.count || weights?.count !== points.count) return null;
     // Repeated material references and overlapping views cannot amplify work
     // beyond one dense float position stream the size of the entire buffer.

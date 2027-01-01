@@ -730,7 +730,7 @@ describe('navigateToUrlPinned tab ownership (closeAfterRead)', () => {
   // Minimal CDP: PUT /json/new hands out a blank tab, /json/close/<id> is
   // recorded, and the socket answers Page.navigate with a frameId + a pinned
   // main-frame Document response, then Runtime.evaluate with `evalValue`.
-  async function startFakeCdp({ evalValue = null, remoteIPAddress = '93.184.216.34', navigateError = null, status = 200, createTargetError = false, children = [], sharedWorkers = [], rejectAutoAttach = null, dropBrowserSession = false } = {}) {
+  async function startFakeCdp({ evalValue = null, remoteIPAddress = '93.184.216.34', navigateError = null, status = 200, createTargetError = false, children = [], sharedWorkers = [], rejectAutoAttach = null, dropBrowserSession = false, topFrameId = 'F1', navigateResult = {}, earlierEvents = [] } = {}) {
     const contextCommands = [];
     const childCommands = {};
     const pageCommands = [];
@@ -812,14 +812,16 @@ describe('navigateToUrlPinned tab ownership (closeAfterRead)', () => {
             return;
           }
           const url = msg.params.url;
-          ws.send(JSON.stringify({ id: msg.id, result: { frameId: 'F1' } }));
+          for (const event of earlierEvents) ws.send(JSON.stringify(event));
+          ws.send(JSON.stringify({ id: msg.id, result: { frameId: topFrameId, loaderId: 'R1', ...navigateResult } }));
+          if (navigateResult.errorText) return;
           ws.send(JSON.stringify({
             method: 'Network.requestWillBeSent',
-            params: { requestId: 'R1', loaderId: 'R1', frameId: 'F1', type: 'Document', request: { url } },
+            params: { requestId: 'R1', loaderId: 'R1', frameId: topFrameId, type: 'Document', request: { url } },
           }));
           ws.send(JSON.stringify({
             method: 'Network.responseReceived',
-            params: { requestId: 'R1', loaderId: 'R1', frameId: 'F1', type: 'Document', response: { url, remoteIPAddress, status } },
+            params: { requestId: 'R1', loaderId: 'R1', frameId: topFrameId, type: 'Document', response: { url, remoteIPAddress, status } },
           }));
           children.forEach(attach);
           return;
@@ -1031,6 +1033,41 @@ describe('navigateToUrlPinned tab ownership (closeAfterRead)', () => {
     it.each(['page', 'browser'])('refuses when Chrome rejects auto-attach on the %s session', async (rejectAutoAttach) => {
       await expect(read({ rejectAutoAttach })).rejects.toThrow(/auto-attach|Target\.setAutoAttach/);
       expect(fake.closed).toEqual(fake.opened);
+    });
+  });
+
+  describe('navigateOpenTabPinned', () => {
+    const URL_A = 'https://example.com/a';
+    // In the list of the fake, and as in Chrome also the id of its top frame.
+    const TAB = 'private-tab';
+    const open = async (options, tab = TAB) => {
+      fake = await startFakeCdp({ topFrameId: TAB, ...options });
+      await importServicePointedAtFake();
+      const { navigateOpenTabPinned } = await import('./browser/pinnedNavigation.js');
+      return navigateOpenTabPinned(tab, URL_A, { verifyRemoteIp: (ip) => ip !== '127.0.0.1' });
+    };
+
+    it('keeps the tab and does not judge what the page being left still loads', async () => {
+      const old = (method, params, extra) => ({ method, params: { requestId: 'OLD', loaderId: 'L0', ...params }, ...extra });
+      await open({ earlierEvents: [
+        old('Network.requestWillBeSent', { type: 'Fetch', frameId: TAB, request: { url: 'http://127.0.0.1/poll' } }),
+        old('Network.responseReceived', { type: 'Fetch', response: { url: 'http://127.0.0.1/poll', remoteIPAddress: '127.0.0.1', status: 200 } }),
+        old('Network.responseReceived', { type: 'Document', frameId: 'old-child', response: { url: 'http://127.0.0.1/frame', remoteIPAddress: '127.0.0.1', status: 200 } }),
+      ] });
+      expect([fake.navigations, fake.opened, fake.closed]).toEqual([[URL_A], [], []]);
+    });
+
+    it.each([
+      ['a refused connection', { remoteIPAddress: '127.0.0.1' }, /refusing to ingest/, [URL_A, 'about:blank']],
+      ['an address that does not answer', { navigateResult: { errorText: 'net::ERR_CONNECTION_REFUSED' } }, /did not answer/, [URL_A]],
+    ])('keeps the tab after %s', async (_label, options, message, navigations) => {
+      await expect(open(options)).rejects.toThrow(message);
+      expect([fake.navigations, fake.closed]).toEqual([navigations, []]);
+    });
+
+    it('refuses a tab that is gone', async () => {
+      await expect(open({}, 'gone')).rejects.toThrow('no longer open');
+      expect(fake.navigations).toEqual([]);
     });
   });
 

@@ -32,7 +32,7 @@ function SourceList({ heading, sources }) {
 
 function Comparison({ earlierId, report }) {
   const read = useCallback(({ signal }) => getResearchReport(earlierId, { signal, silent: true }), [earlierId]);
-  // A complete version does not change, so there is nothing to follow.
+  // The text and addresses of a complete version do not change, so there is nothing to follow.
   const { data: earlier, error, refetch } = useSocketResource(read, { events: NO_EVENTS, resourceKey: earlierId });
   if (error) return <ListLoadError what="the earlier version" error={error} onRetry={refetch} />;
   if (!earlier) return <StackedCardsSkeleton label="Loading the earlier version" cards={1} />;

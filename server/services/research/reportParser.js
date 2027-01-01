@@ -1,8 +1,10 @@
 /**
  * Read a research answer strictly: a Markdown body with numbered citations, then the source list
- * `prompt.js` asks for. Nothing is repaired or guessed. An answer that is off in any way is
- * reported as unreadable with the reason, and the caller keeps its raw text.
+ * `prompt.js` asks for. Nothing is repaired or guessed. An answer whose source list is off in any way, or
+ * that cites none of it, is reported as unreadable with the reason, and the caller keeps its raw text.
  */
+
+import { citedNumbers } from '../../lib/brain/researchCitations.js';
 
 const SOURCES_HEADING = /^##\s+Sources\s*$/i;
 const MAX_SOURCES = 200;
@@ -13,12 +15,6 @@ const httpUrl = (value) => {
   try { url = new URL(value); } catch { return null; }
   return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
 };
-
-/** The source numbers the text cites, ignoring code: `[2]` and `[1, 3]`. */
-function citedNumbers(body) {
-  const prose = body.replace(/^```[\s\S]*?^```/gm, '').replace(/`[^`\n]*`/g, '');
-  return new Set([...prose.matchAll(/\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]/g)].flatMap((match) => match[1].split(',').map(Number)));
-}
 
 const unreadable = (problem) => ({ ok: false, problem });
 
@@ -51,9 +47,7 @@ export function parseResearchReport(text) {
     sources.push({ number, title: title[2], url, quote: quote[1] });
   }
 
-  const cited = citedNumbers(body);
-  if (!cited.size) return unreadable('The text cites none of its sources.');
-  const missing = [...cited].filter((number) => number < 1 || number > sources.length);
-  if (missing.length) return unreadable(`The text cites source ${missing.join(', ')}, which is not in the source list.`);
+  // A citation of a number that is not listed stays in the report, and the page marks it.
+  if (!citedNumbers(body).some((number) => number >= 1 && number <= sources.length)) return unreadable('The text cites none of its sources.');
   return { ok: true, body, sources };
 }

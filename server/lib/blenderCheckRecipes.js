@@ -7,6 +7,10 @@
 import { OPENXR_MORPH_ALIASES } from './humanoidAvatars/metahumanImport.js';
 
 export const BLENDER_CHECK_VIEWS = Object.freeze(['front', 'side', 'back', 'face']);
+/** How a view is lit and shaded: as authored, in plain clay, or in clay under light that skims the surface and shows every dent. */
+export const BLENDER_CHECK_LOOKS = Object.freeze(['textured', 'clay', 'grazing']);
+/** The picture of one view and look. The driver writes the same names. */
+export const blenderCheckViewFile = (view, look) => look === 'textured' ? `${view}.png` : `${view}-${look}.png`;
 
 const EXPRESSIONS = Object.freeze({
   'jaw-open': ['jaw_drop'],

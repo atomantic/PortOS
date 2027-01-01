@@ -1,8 +1,7 @@
 /** Convert a public page or feed into deterministic watch entries and evaluate keyword rules. */
 
 import { sha256Text } from '../lib/fileCore.js';
-import { htmlToText } from '../lib/htmlToText.js';
-import { fetchPublicText } from '../lib/safeUrlFetch.js';
+import { fetchPageText, renderPageText } from '../lib/fetchPageText.js';
 import { parseFeed } from './feeds.js';
 
 const MAX_ENTRIES = 2000;
@@ -37,47 +36,31 @@ function feedEntries(text, url) {
 
 function pageEntries(text, type, url) {
   if (text.includes('\0')) throw new Error('The response contains binary data.');
-  // Source-code line wrapping in HTML is whitespace. Only rendered block boundaries split it.
-  const rendered = type === 'text/plain' ? text : htmlToText(normalize(text), { pageBlocks: true });
-  return rendered.split(/\r\n?|\n/u).map(normalize).filter(Boolean).map(block => ({
+  return renderPageText(text, type).split(/\r\n?|\n/u).map(normalize).filter(Boolean).map(block => ({
     key: sha256Text(block),
     text: block,
     url,
   }));
 }
 
+const isFeedType = (type) => !type || type.startsWith('text/') || /(?:\/|\+)xml$/.test(type);
+const FETCH_ERRORS = {
+  unsafe: 'The source must resolve to a public HTTP or HTTPS address.',
+  type: 'The source returned an unsupported content type.',
+  size: 'The response exceeded 512 KiB.',
+  timeout: 'The source request timed out.',
+  failed: 'The request failed, timed out, or was refused by the public URL guard.',
+  unreadable: 'The response could not be read.',
+};
+
 export async function observeSource(url, mode) {
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
-  let contentType = '';
-  let responseUrl = url;
-  let failure = 'The request failed, timed out, or was refused by the public URL guard.';
-  try {
-    const text = await fetchPublicText(url, {
-      blockPrivate: true,
-      timeoutMs: TIMEOUT_MS,
-      maxBytes: MAX_BYTES,
-      signal,
-      acceptResponse(response, finalUrl) {
-        responseUrl = finalUrl;
-        contentType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-        if (!response.ok || response.status === 206) {
-          failure = `The source returned HTTP ${response.status}.`;
-          return false;
-        }
-        const acceptable = mode === 'feed_items'
-          ? !contentType || contentType.startsWith('text/') || /(?:\/|\+)xml$/.test(contentType)
-          : ['', 'text/html', 'text/plain', 'application/xhtml+xml'].includes(contentType);
-        failure = acceptable ? 'The response exceeded 512 KiB.' : 'The source returned an unsupported content type.';
-        return acceptable;
-      },
-    });
-    if (text == null) return { error: signal.aborted ? 'The source request timed out.' : failure };
-    return normalizeObservation(text, contentType, responseUrl, mode);
-  } catch (error) {
-    if (signal.aborted) return { error: 'The source request timed out.' };
-    if (error.code === 'UNSAFE_URL' || error.status === 400) return { error: 'The source must resolve to a public HTTP or HTTPS address.' };
-    return { error: 'The response could not be read.' };
-  }
+  const page = await fetchPageText(url, {
+    maxBytes: MAX_BYTES,
+    timeoutMs: TIMEOUT_MS,
+    accepts: mode === 'feed_items' ? isFeedType : undefined,
+  });
+  if (page.failure) return { error: page.failure === 'status' ? `The source returned HTTP ${page.status}.` : FETCH_ERRORS[page.failure] };
+  return normalizeObservation(page.text, page.contentType, page.url, mode);
 }
 
 function normalizeObservation(text, contentType, url, mode) {

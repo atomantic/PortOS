@@ -1286,7 +1286,8 @@ export default function HumanoidAvatarEditor() {
                         <summary className="cursor-pointer font-medium text-port-text">Cast modeling report</summary>
                         {selectedAvatar.build.castReferenceBuild.refinement && <p className="mt-1">Refinement {selectedAvatar.build.castReferenceBuild.refinement.iteration} · previous model preserved.</p>}
                         <p className="mt-1 whitespace-pre-wrap break-words">{selectedAvatar.build.castReferenceBuild.report}</p>
-                        <CastFitEvidence evidence={selectedAvatar.build.castReferenceBuild.fitEvidence} likeness={selectedAvatar.build.castReferenceBuild.likeness} />
+                        <CastFitEvidence evidence={selectedAvatar.build.castReferenceBuild.fitEvidence} likeness={selectedAvatar.build.castReferenceBuild.likeness}
+                          quality={selectedAvatar.build.castReferenceBuild.quality} />
                         <p className="mt-1">
                           {selectedAvatar.build.castReferenceBuild.references?.length ?? 0} reference attachments
                           {' · '}{selectedAvatar.build.castReferenceBuild.maps?.length ?? 0} map candidates

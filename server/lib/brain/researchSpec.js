@@ -18,6 +18,13 @@ export const RESEARCH_MAX_ACTIVE = 2;
  */
 export const RESEARCH_STATUSES = Object.freeze(['running', 'complete', 'partial', 'failed', 'cancelled', 'interrupted']);
 
+/**
+ * What PortOS found when it looked for a source's quote on its page. `unchecked` means the page could
+ * not be read or there was nothing to look for, and says nothing against the source. A source
+ * without a `check` has not been looked at.
+ */
+export const SOURCE_CHECK_RESULTS = Object.freeze(['found', 'not_found', 'unchecked']);
+
 /** How often a report can be researched again on its own. No schedule exists until the user sets one. */
 export const RESEARCH_CADENCES = Object.freeze(['weekly', 'monthly']);
 

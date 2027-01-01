@@ -115,14 +115,18 @@ export function isPrivateAddress(ip) {
     if (embeddedV4s.length > 0) return embeddedV4s.some(isPrivateAddress);
     const firstWord = parseInt(literal.split(':')[0], 16); // NaN for a leading `::`
     return (firstWord & 0xfe00) === 0xfc00 // ULA fc00::/7
-      || (firstWord & 0xffc0) === 0xfe80; // link-local fe80::/10
+      || (firstWord & 0xff80) === 0xfe80 // link-local fe80::/10 and deprecated site-local fec0::/10
+      || (firstWord & 0xff00) === 0xff00; // multicast ff00::/8
   }
-  const [a, b] = literal.split('.').map(Number);
+  // 198.18.0.0/15 is deliberately absent: fake-IP VPN clients answer every public name from it.
+  const [a, b, c] = literal.split('.').map(Number);
   return a === 0 || a === 10 || a === 127
     || (a === 172 && b >= 16 && b <= 31)
     || (a === 192 && b === 168)
     || (a === 100 && b >= 64 && b <= 127) // CGNAT 100.64/10 (Tailscale et al.)
-    || (a === 169 && b === 254);
+    || (a === 169 && b === 254)
+    || (a === 192 && b === 0 && c === 0) // IETF protocol assignments 192.0.0.0/24
+    || a >= 224; // multicast, reserved, broadcast
 }
 
 /**
@@ -151,9 +155,13 @@ export function isPublicPinnedHost(host) {
  * connect time, exactly the rebinding window this guard exists to close (an
  * attacker can fail the validation lookup, then answer a private IP at connect).
  *
- * @returns {Promise<{ safe: boolean, address?: string|null, family?: number }>}
+ * `allAddresses` asks for every answer, refuses the name when ANY of them is
+ * blocked, and also returns the whole vetted list as `addresses`, so a caller
+ * can fall back from a dead IPv6 route without resolving again.
+ *
+ * @returns {Promise<{ safe: boolean, address?: string|null, family?: number, addresses?: {address: string, family: number}[] }>}
  */
-export async function resolvePublicHttpUrl(target, { blockPrivate = false } = {}) {
+export async function resolvePublicHttpUrl(target, { blockPrivate = false, allAddresses = false } = {}) {
   if (!isSafeIngestUrl(target)) return { safe: false };
   const { hostname } = new URL(target);
   // Host literals were already classified by isSafeIngestUrl and need no pinning
@@ -165,10 +173,15 @@ export async function resolvePublicHttpUrl(target, { blockPrivate = false } = {}
     if (blockPrivate && isPrivateAddress(hostname)) return { safe: false };
     return { safe: true, address: null };
   }
+  const blocked = ({ address }) => isBlockedIngestHost(address) || (blockPrivate && isPrivateAddress(address));
+  if (allAddresses) {
+    const addresses = await dns.lookup(hostname, { all: true }).catch(() => []);
+    if (!addresses.length || addresses.some(blocked)) return { safe: false };
+    return { safe: true, ...addresses[0], addresses };
+  }
   const resolved = await dns.lookup(hostname).catch(() => null);
   if (!resolved?.address) return { safe: false }; // can't vet → can't safely pin → fail closed
-  if (isBlockedIngestHost(resolved.address)) return { safe: false };
-  if (blockPrivate && isPrivateAddress(resolved.address)) return { safe: false };
+  if (blocked(resolved)) return { safe: false };
   return { safe: true, address: resolved.address, family: resolved.family };
 }
 
@@ -180,13 +193,12 @@ export async function isPublicHttpUrlSafe(target, { blockPrivate = false } = {})
   return (await resolvePublicHttpUrl(target, { blockPrivate })).safe;
 }
 
-// Supply the vetted address in either lookup callback shape used by node:net.
-export function buildPinnedLookup(address, family) {
-  const fam = family || (address.includes(':') ? 6 : 4);
+// Supply the vetted address (or every vetted `addresses` entry) in either lookup callback shape used by node:net.
+export function buildPinnedLookup(address, family, addresses) {
+  const entry = { address, family: family || (address.includes(':') ? 6 : 4) };
   return (_hostname, options, callback) => {
     const cb = typeof options === 'function' ? options : callback;
-    const entry = { address, family: fam };
-    cb(null, options?.all ? [entry] : entry.address, entry.family);
+    cb(null, options?.all ? (addresses ?? [entry]) : entry.address, entry.family);
   };
 }
 

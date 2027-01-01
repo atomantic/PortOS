@@ -23,6 +23,7 @@ import { assertResearchEnabled } from './feature.js';
 import { buildResearchPrompt } from './prompt.js';
 import { parseResearchReport } from './reportParser.js';
 import { notifyScheduledVersion } from './scheduledNotice.js';
+import { cancelSourceChecks, startSourceCheck } from './sourceChecks.js';
 import { insertRunningReport, interruptUnfinishedReports, pruneVersions, readReport, researchQuestionKey, setReportRun, settleReport } from './store.js';
 
 const PROBLEM_MAX_CHARS = 500;
@@ -118,6 +119,10 @@ async function execute(id, run, request) {
   const saved = await settleReport(id, { ...outcome, runId: run.runId ?? null });
   console.log(`🔎 Research ${id} finished: ${outcome.status}`);
   if (!saved) return;
+  // Not awaited: checking must not hold a research slot. Its failure leaves the report as it is.
+  if (saved.status === 'complete') {
+    void startSourceCheck(id).catch((error) => console.error(`❌ Research ${id} sources were not checked: ${error.code || error.message}`));
+  }
   // Before pruning, so the version it is compared with is still there.
   await notifyScheduledVersion(id);
   await pruneVersions(saved.seriesId);
@@ -169,8 +174,9 @@ export async function cancelResearch(id, reason = null) {
   return { ok: true, id };
 }
 
-/** Turning the feature off stops its runs. Each settles as `cancelled` when its process has ended. */
+/** Turning the feature off stops its runs and source checks. Each settles as `cancelled` when its process has ended. */
 export async function reconcileResearch({ enabled }) {
   if (enabled) return;
+  cancelSourceChecks();
   await Promise.all([...active.keys()].map((id) => cancelResearch(id, 'Web research was turned off.')));
 }

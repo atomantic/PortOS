@@ -5,7 +5,7 @@ import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { claimScheduledRun, listSchedules, readSchedule, recordSkip, saveSchedule } from './scheduleStore.js';
 import {
-  deleteReport, insertRunningReport, interruptUnfinishedReports, listReports, listVersions, pruneVersions, readPreviousComplete, readReport, setPinned, setReportRun, settleReport,
+  deleteReport, insertRunningReport, interruptUnfinishedReports, listReports, listVersions, pruneVersions, readPreviousComplete, readReport, saveSourceChecks, setPinned, setReportRun, settleReport,
 } from './store.js';
 
 const { emit, erase } = vi.hoisted(() => ({ emit: vi.fn(), erase: vi.fn() }));
@@ -84,6 +84,16 @@ describe.runIf(runDb)('research report store', () => {
     expect((await listReports({ q: 'OTTERS', limit: 20, offset: 0 })).items.map((item) => item.question)).toEqual(['Second?']);
     expect((await listReports({ q: '0%', limit: 20, offset: 0 })).total).toBe(1);
     expect((await listReports({ q: '_', limit: 20, offset: 0 })).total).toBe(0);
+  });
+
+  it('adds source checks to a complete report without touching it, and none to a deleted one', async () => {
+    const { id } = await ask('Checked?');
+    await settleReport(id, { status: 'complete', body: 'They do [1].', sources: SOURCES });
+    const checked = [{ ...SOURCES[0], check: { result: 'found', checkedAt: '2026-01-01T00:00:00.000Z', excerpt: 'They do.' } }];
+    expect(await saveSourceChecks(id, checked)).toBe(true);
+    expect(await readReport(id)).toMatchObject({ status: 'complete', body: 'They do [1].', sources: checked });
+    await deleteReport(id);
+    expect(await saveSourceChecks(id, checked)).toBe(false);
   });
 
   it('deletes a finished report, and refuses a running or missing one', async () => {

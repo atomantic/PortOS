@@ -401,6 +401,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/catalog/voice-designs',
   'GET /api/catalog/voice-designs/:id',
   'GET /api/catalog/ingredients/:id/idea-review',
+  // Reads two models of up to 128 MiB from a modeling run's workspace and measures them.
+  'GET /api/catalog/ingredients/:id/media/metahuman-build/:runId/surface',
   'GET /api/voice/status',
   // Consented performer transcripts, source filenames, consent records and fine-tune runs (#22848).
   'GET /api/voice/profiles',

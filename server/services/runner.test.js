@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import EventEmitter from 'node:events';
+import net from 'node:net';
 import { join } from 'node:path';
 import { ChildProcess } from '../lib/childProcess.js';
 import { sampleCliActivity } from '../lib/cliRunActivity.js';
@@ -446,6 +447,9 @@ it('starts a web-only run with the fixed argv, a reduced env and its own process
   expect(options.env).not.toHaveProperty('GH_TOKEN');
   expect(options.env.CLAUDE_CODE_SAFE_MODE).toBe('1');
   expect(options.detached).toBe(process.platform !== 'win32');
+  // The caller's scratch directory stays the cwd, and the reply is plain text on stdout.
+  expect(options.cwd).toBe(TEST_WORKSPACE);
+  expect(args).not.toContain('--output-format');
   child.emit('close', 0);
   await flushMicrotasks();
 });
@@ -463,6 +467,67 @@ it.skipIf(process.platform === 'win32')('cancels a web-only run by stopping its 
   child.emit('close', null);
   await run;
   killSpy.mockRestore();
+});
+
+describe('egress guard of a web-only run', () => {
+  const guardListening = (url) => new Promise((resolve) => {
+    const socket = net.connect(Number(new URL(url).port), '127.0.0.1');
+    socket.on('connect', () => { socket.destroy(); resolve(true); });
+    socket.on('error', () => resolve(false));
+  });
+  const launch = async (runId, provider = {}, options = {}) => {
+    const child = makeChild();
+    child.pid = 636363;
+    spawn.mockReturnValueOnce(child);
+    await executeCliRun({ runId, prompt: 'Example question', workspacePath: TEST_WORKSPACE, webOnly: true, ...options,
+      provider: { id: 'claude-code', type: 'cli', command: 'claude', args: [], ...provider } });
+    const [, args, { env }] = spawn.mock.calls.at(-1);
+    return { child, args, env };
+  };
+
+  it.each([['completes', 0, null], ['fails', 1, null], ['is killed', null, 'SIGTERM']])('is up while the run lives and ends when it %s', async (label, code, signal) => {
+    const { child, env } = await launch(`web-only-guard-${label}`);
+    expect(await guardListening(env.HTTPS_PROXY)).toBe(true);
+    child.emit('exit', code, signal);
+    expect(await guardListening(env.HTTPS_PROXY)).toBe(false);
+    child.emit('close', code, signal);
+    await flushMicrotasks();
+  });
+
+  it('wins over saved proxy settings, and denies page reads of a configured model gateway', async () => {
+    const { child, args, env } = await launch('web-only-saved-proxy', {
+      envVars: { HTTPS_PROXY: 'http://proxy.example.com', NO_PROXY: '*', ANTHROPIC_BASE_URL: 'https://gateway.example.com/v1' },
+    });
+    expect(env.HTTPS_PROXY).toMatch(/^http:\/\/portos:[0-9a-f]+@127\.0\.0\.1:\d+$/);
+    for (const key of ['https_proxy', 'HTTP_PROXY', 'http_proxy']) expect(env[key]).toBe(env.HTTPS_PROXY);
+    expect(env).not.toHaveProperty('NO_PROXY');
+    expect(args).toContain('WebFetch(domain:gateway.example.com)');
+    child.emit('exit', 0, null);
+    child.emit('close', 0);
+    await flushMicrotasks();
+  });
+
+  it('spawns nothing when the guard cannot start', async () => {
+    await expect(executeCliRun({ runId: 'web-only-no-guard', prompt: 'Example question', workspacePath: TEST_WORKSPACE, webOnly: true,
+      provider: { id: 'claude-code', type: 'cli', command: 'claude', envVars: { HTTPS_PROXY: 'socks5://proxy.example.com' } } })).rejects.toThrow(/http:\/\/ or https:\/\//);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('ends the guard when the run is refused before its spawn', async () => {
+    let url;
+    const egress = await import('../lib/egress/webOnlyEgress.js');
+    const original = egress.startWebOnlyEgress;
+    const spy = vi.spyOn(egress, 'startWebOnlyEgress').mockImplementation(async (...args) => {
+      const guard = await original(...args);
+      url = guard.url;
+      return guard;
+    });
+    await expect(executeCliRun({ runId: 'web-only-late-refusal', prompt: 'Example question', workspacePath: TEST_WORKSPACE, webOnly: true,
+      provider: { id: 'claude-code', type: 'cli', command: 'claude' }, beforeExecute: () => { throw new Error('refused'); } })).rejects.toThrow('refused');
+    spy.mockRestore();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(await guardListening(url)).toBe(false);
+  });
 });
 
 it('refuses a web-only run on a provider without that mode, and spawns nothing', async () => {

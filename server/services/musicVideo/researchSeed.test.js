@@ -123,6 +123,30 @@ describe('Research and seed imports', () => {
   });
 });
 
+describe('Research and seed tool posture', () => {
+  const claude = { id: 'claude-code', type: 'cli', command: 'claude', args: ['--dangerously-skip-permissions'] };
+  const codex = { id: 'codex', type: 'cli', command: 'codex' };
+  const executionOptions = { serviceTier: 'fast' };
+
+  // Catches a qualifying agent reading web pages with its other tools on, and a non-qualifying one being refused or losing its options.
+  it.each([
+    ['a qualifying agent web-only, without its saved execution options', claude, { webOnly: true }, 'executionOptions'],
+    ['any other agent as before', codex, { executionOptions }, 'webOnly'],
+  ])('runs %s', async (_name, provider, expected, absent) => {
+    deps.resolve = vi.fn(async () => ({ provider, selectedModel: 'example-model' }));
+    deps.run = vi.fn(async () => ({ text: answer([]) }));
+    const input = { subject: 'Example Breed', providerId: provider.id, effort: 'high', executionOptions };
+    const { sentPrompt } = await startSceneResearch('mv-1', 's1', { ...input, preview: true }, { hasHostControl: true });
+    const done = settle();
+    await startSceneResearch('mv-1', 's1', input, { hasHostControl: true });
+    await done;
+    const [args] = deps.run.mock.calls[0];
+    expect(args).toMatchObject({ ...expected, provider, model: 'example-model', effort: 'high', allowFallback: false, timeout: 10 * 60_000, prompt: sentPrompt });
+    expect(args[absent]).toBeUndefined();
+    expect(args.cwd).toContain('portos-research-');
+  });
+});
+
 describe('startSceneResearch', () => {
   // Catches duplicate provider runs when two starts resolve their provider together.
   it('starts only one research run when provider resolution overlaps', async () => {
