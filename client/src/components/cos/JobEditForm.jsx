@@ -24,7 +24,7 @@ export function TaskMetadataFields({ data, onChange }) {
   return (
     <div className="flex items-center gap-2 flex-wrap">
       <span className="text-xs text-gray-400">Options:</span>
-      {fields.map(({ field, shortLabel, label }) => {
+      {fields.map(({ field, label }) => {
         const effective = !!data.taskMetadata?.[field];
         return (
           <button
@@ -34,10 +34,10 @@ export function TaskMetadataFields({ data, onChange }) {
             aria-pressed={effective}
             aria-label={`${label}: ${effective ? 'on' : 'off'}`}
             title={`${label}: ${effective ? 'on' : 'off'}`}
-            className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(effective, true)}`}
+            className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-3 rounded transition-colors border ${agentOptionButtonClass(effective, true)}`}
           >
             {effective && <Check size={12} aria-hidden="true" />}
-            {shortLabel}
+            {label}
           </button>
         );
       })}

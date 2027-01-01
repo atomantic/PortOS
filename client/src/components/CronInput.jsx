@@ -85,7 +85,7 @@ export default function CronInput({ value, onSave, onCancel, onDirtyChange, clas
           onClick={handleSave}
           disabled={!isValid}
           title={isValid ? 'Save schedule changes' : validationError}
-          className={`inline-flex min-h-[40px] items-center justify-center rounded px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${isDirty
+          className={`inline-flex min-h-[40px] pointer-coarse:min-h-11 items-center justify-center rounded px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${isDirty
             ? 'bg-port-accent text-port-on-accent shadow-sm ring-2 ring-port-accent/50 hover:bg-port-accent/80'
             : 'bg-port-accent/20 text-port-accent hover:bg-port-accent/30'}`}
         >

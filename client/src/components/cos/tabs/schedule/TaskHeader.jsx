@@ -35,7 +35,7 @@ export default function TaskHeader({ taskType, config, orderStep, onTitleClick, 
               type="button"
               onClick={onTitleClick}
               aria-expanded={titleExpanded}
-              className="font-mono text-sm text-white truncate leading-tight text-left min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent"
+              className="font-mono text-sm text-white truncate leading-tight text-left min-w-0 pointer-coarse:min-h-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent"
               title={config.displayName || taskType}
             >
               {config.displayName || taskType}

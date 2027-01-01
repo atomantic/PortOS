@@ -57,7 +57,7 @@ export default function TaskModelQuickControls({ pins, providers, loading = fals
           onClick={activate}
           disabled={disabled}
           aria-label={`Change model: ${summary}`}
-          className="flex w-full min-h-[36px] items-center gap-2 rounded-lg border border-port-border bg-port-bg px-3 py-1.5 text-left text-sm text-white hover:border-port-accent disabled:opacity-50"
+          className="flex w-full min-h-[36px] pointer-coarse:min-h-11 items-center gap-2 rounded-lg border border-port-border bg-port-bg px-3 py-1.5 text-left text-sm text-white hover:border-port-accent disabled:opacity-50"
         >
           <span className="min-w-0 flex-1 truncate">{loading ? 'Loading providers…' : summary}</span>
           {toolWarn && (
