@@ -46,7 +46,7 @@ import ThreadPasteBlocks from '../ThreadPasteBlocks';
 import { THREAD_REF_KIND_IDS, threadRefLabel } from '../../../lib/threadRefKinds.js';
 import {
   THREAD_STATUSES, THREAD_PRIORITIES, THREAD_ACTIVE_STATUSES,
-  isTerminalThreadStatus, isThreadOverdue, threadNextLine, compareThreads,
+  isTerminalThreadStatus, isThreadOverdue, threadNextLine, compareThreads, dueAtPatch,
 } from '../../../lib/brainThreads.js';
 import { tagsToArray, tagsToInput } from '../../../lib/tribe.js';
 import { formatCount, formatDateShort, localDateKey } from '../../../lib/formatters';
@@ -103,16 +103,6 @@ const toDraft = (thread) => ({
   tags: tagsToInput(thread.tags),
   notes: thread.notes ?? '',
 });
-
-// The form edits a calendar day, but a scheduled step is due at a time of day
-// (its reminder fires then), so a moved day keeps its local time.
-const pad2 = (n) => String(n).padStart(2, '0');
-function dueAtPatch(draftDay, stored) {
-  if (!draftDay) return null;
-  const prev = typeof stored === 'string' && Number.isFinite(Date.parse(stored)) ? new Date(stored) : null;
-  const time = prev ? `${pad2(prev.getHours())}:${pad2(prev.getMinutes())}` : '00:00';
-  return new Date(`${draftDay}T${time}:00`).toISOString();
-}
 
 const draftToPatch = (draft, stored = {}) => ({
   title: draft.title.trim(),
