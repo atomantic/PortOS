@@ -1275,6 +1275,21 @@ export default function HumanoidAvatarEditor() {
                       </p>
                     )}
 
+                    {selectedAvatar.build.castReferenceBuild && (
+                      <details className="rounded border border-port-border p-2 text-xs text-port-text-muted">
+                        <summary className="cursor-pointer font-medium text-port-text">Cast modeling report</summary>
+                        <p className="mt-1 whitespace-pre-wrap break-words">{selectedAvatar.build.castReferenceBuild.report}</p>
+                        <p className="mt-1">
+                          {selectedAvatar.build.castReferenceBuild.references?.length ?? 0} reference attachments
+                          {' · '}{selectedAvatar.build.castReferenceBuild.maps?.length ?? 0} map candidates
+                          {' · '}Generated from an imported MetaHuman
+                        </p>
+                        {selectedAvatar.build.castReferenceBuild.baseAvatarId && (
+                          <Link to={`/3d/avatars/${encodeURIComponent(selectedAvatar.build.castReferenceBuild.baseAvatarId)}`}
+                            className="text-port-accent-text underline">Open source base avatar</Link>
+                        )}
+                      </details>
+                    )}
                     <div className="space-y-1 rounded border border-port-border bg-port-bg/60 p-2 font-mono text-[11px] text-port-text-muted" data-testid="procedural-rig-telemetry">
                       <div>{selectedAvatar.build.skeleton} · {selectedAvatar.build.boneCount} bones · {selectedMappedMorphs}/19 face controls</div>
                       <div>{selectedAvatar.build.backend} · {selectedAvatar.build.license} · {formatBytes(selectedAvatar.build.byteLength)}</div>

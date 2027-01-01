@@ -11,6 +11,9 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
+const prepareMetaHumanWorkspace = vi.hoisted(() => vi.fn());
+vi.mock('../catalog/catalogMetaHumanBuild.js', () => ({ prepareCastMetaHumanBuildWorkspace: prepareMetaHumanWorkspace }));
+
 const recoveryCheck = vi.hoisted(() => vi.fn(async () => null));
 const pendingGuardCheck = vi.hoisted(() => vi.fn(async () => null));
 const auditTargets = vi.hoisted(() => ({
@@ -140,6 +143,26 @@ it('isolates a Stitch evaluation from its managed checkout even with conflicting
   expect(createWorktree).not.toHaveBeenCalled();
   expect(ensureLatest).not.toHaveBeenCalled();
 });
+describe('Cast MetaHuman modeling workspace', () => {
+  const task = { id: 'task-cast-metahuman-example', metadata: { analysisType: 'cast-metahuman-build', app: 'portos-default', useWorktree: false } };
+  it('launches in the bound modeling directory without inspecting or updating the managed checkout', async () => {
+    prepareMetaHumanWorkspace.mockResolvedValueOnce('/modeling/example');
+    const result = await prepareAgentWorkspace({ agentId: 'agent-example', task });
+    expect(result).toMatchObject({ outcome: 'ready', workspacePath: '/modeling/example', resolvedApp: null, worktreeInfo: null });
+    expect(prepareMetaHumanWorkspace).toHaveBeenCalledWith(task);
+    expect(getAppWorkspace).not.toHaveBeenCalled();
+    expect(createWorktree).not.toHaveBeenCalled();
+    expect(ensureLatest).not.toHaveBeenCalled();
+  });
+  it('blocks rather than falling back to the live checkout when the workspace binding fails', async () => {
+    prepareMetaHumanWorkspace.mockRejectedValueOnce(new Error('manifest changed'));
+    const result = await prepareAgentWorkspace({ agentId: 'agent-example', task });
+    expect(result).toMatchObject({ outcome: 'blocked', reason: expect.stringContaining('manifest changed') });
+    expect(getAppWorkspace).not.toHaveBeenCalled();
+    expect(createWorktree).not.toHaveBeenCalled();
+  });
+});
+
 describe('upstream quality workspace admission', () => {
   it.each([true, false])('creates the exact upstream checkout, never pulling the fork runtime branch (fileIssues=%s)', async fileIssues => {
     const baseSha = 'a'.repeat(40);
