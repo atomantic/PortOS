@@ -5,6 +5,9 @@ import { clipSpeedRate } from '../lib/musicVideoLayers.js';
 import { hasFrame } from '../lib/videoFrame.js';
 import { prepareMediaMix, setMediaLevel } from '../lib/mediaLevel.js';
 
+// A clip still without a picture after this long is not waited for any further.
+const MAX_PICTURE_WAIT_MS = 8000;
+
 export function useTimelinePlayback({ playSegments, playTracks, clipVolume, total, metaFor, playheadRef, visible, onFrameRef, selectedOverlay = null }) {
   const [t, setT] = useState(0); // project-time in seconds (committed on boundaries, pause, seek, end, clamp)
   const [playing, setPlaying] = useState(false);
@@ -24,6 +27,26 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
   const framedRef = useRef(null);
   // The latest wanted source time and whether the element should stay paused, for the same late metadata handler.
   const wantRef = useRef({ time: 0, paused: false, rate: 1 });
+  const [buffering, setBuffering] = useState(false);
+  // Elements the browser would not start with sound. They stay muted, or it pauses them.
+  const silencedRef = useRef(new WeakSet());
+  const [soundBlocked, setSoundBlocked] = useState(false);
+  // WebKit allows sound element by element, so the one a cut brings can be refused without a press.
+  const playClip = useCallback((video) => {
+    video.play().catch((error) => {
+      // A pause, or a cut that has moved on, ends a request without anything being wrong.
+      if (error?.name === 'AbortError' || videoRef.current !== video) return;
+      if (error?.name === 'NotAllowedError' && !silencedRef.current.has(video)) {
+        silencedRef.current.add(video);
+        video.muted = true;
+        setSoundBlocked(true);
+        if (playingRef.current) playClip(video);
+      } else {
+        // This element will not start, so the clock does not wait for it.
+        framedRef.current = video;
+      }
+    });
+  }, []);
   // One <audio> element per bed track, keyed by its client-side _key.
   const bedRefs = useRef(new Map());
 
@@ -93,9 +116,13 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
   useEffect(() => {
     if (!playing) return;
     let lastTick = performance.now();
+    // The element the clock is waiting for, and since when.
+    let wait = null;
+    let waitShown = false;
+    // Sound paused for a wait goes on from the clock's exact place.
+    let resync = false;
     const tick = (now) => {
       const dt = (now - lastTick) / 1000;
-      lastTick = now;
       const {
         playSegments: segs,
         playTracks: tracks,
@@ -112,19 +139,28 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
       const onPage = (index) => Boolean(video) && placed.video === video && placed.index === index;
       const isClip = (entry) => entry?.type === 'clip' && !!getMeta(entry.clipId);
 
-      // No time passes while the clip at the playhead has no picture. A missing or failed one never will have.
+      // The clock stands while the clip at the playhead has no picture. A missing or failed one never will have.
       const { index: hereIndex } = findSegmentAt(segs, playheadRef.current);
-      let waiting = false;
+      let mounting = false;
       let loading = false;
       if (isVisible && isClip(segs[hereIndex])) {
-        if (!onPage(hereIndex)) waiting = true; // The cut is not on the page yet.
+        if (!onPage(hereIndex)) mounting = true; // The cut is not on the page yet.
         else if (framedRef.current !== video && !video.error) {
-          if (hasFrame(video)) framedRef.current = video;
-          else waiting = loading = true;
+          if (wait?.video !== video) wait = { video, since: now };
+          if (hasFrame(video) || now - wait.since >= MAX_PICTURE_WAIT_MS) framedRef.current = video;
+          else loading = true;
         }
       }
+      if (loading !== waitShown) {
+        waitShown = loading;
+        setBuffering(loading);
+      }
+      const waiting = mounting || loading;
 
       let next = waiting ? playheadRef.current : playheadRef.current + dt;
+      // The sound plays on while a cut mounts, so that time is counted on the next tick. While a clip loads, the
+      // sound is paused and no time passes.
+      if (!mounting) lastTick = now;
       if (next >= endSec) {
         playheadRef.current = endSec;
         const endInfo = findSegmentAt(segs, endSec);
@@ -138,6 +174,8 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
       let segInfo = findSegmentAt(segs, next);
       // A tick lands past a cut. The incoming clip starts on its first frame, which is where it waits.
       if (segInfo.index !== hereIndex && isClip(segs[segInfo.index])) {
+        // The time past the cut is kept for the next tick, or every cut would leave the sound further ahead.
+        lastTick = now - (next - segInfo.startAtProj) * 1000;
         next = segInfo.startAtProj;
         segInfo = { ...segInfo, within: 0 };
       }
@@ -172,12 +210,14 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
             video.currentTime = wantTime;
           }
         }
-        if (video.muted !== isMuted) video.muted = isMuted;
+        const videoMuted = isMuted || silencedRef.current.has(video);
+        if (video.muted !== videoMuted) video.muted = videoMuted;
         const vol = segmentVolumeAt(seg, clipVol, segInfo.within);
         if (Math.abs(video.volume - vol) > 0.01) video.volume = vol;
       }
 
       // Per-frame audio bed drift and volume sync.
+      if (loading) resync = true;
       for (const track of tracks) {
         const el = bedRefs.current.get(track._key);
         if (!el) continue;
@@ -189,15 +229,19 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
           if (!el.paused) el.pause();
           continue;
         }
-        if (Math.abs(el.currentTime - state.sourceTime) > 0.25) el.currentTime = state.sourceTime;
+        if (resync || Math.abs(el.currentTime - state.sourceTime) > 0.25) el.currentTime = state.sourceTime;
         if (el.paused) el.play().catch(() => {});
       }
+      if (!loading) resync = false;
 
       onFrameRef?.current?.(next, segInfo, seg);
       frame = requestAnimationFrame(tick);
     };
     let frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      if (waitShown) setBuffering(false);
+    };
   }, [playing, total, playheadRef, onFrameRef]);
 
   // Sync the active <video> element to project-time whenever the active segment or
@@ -234,16 +278,18 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
     // A new source resets the element's rate, so set it again.
     video.playbackRate = wantRef.current.rate;
     video.currentTime = wantRef.current.time;
-    if (playingRef.current && !wantRef.current.paused) video.play().catch(() => {});
-  }, []);
+    if (playingRef.current && !wantRef.current.paused) playClip(video);
+  }, [playClip]);
 
   // Pause/play the active element in lockstep with `playing`. A cut brings another element, so it runs there too.
+  // The key tells a removed split apart from the part that takes its index and file.
+  const activeKey = activeSegment?._key;
   useEffect(() => {
     const video = videoRef.current;
     if (!visible || !video) return;
-    if (playing && playable && !holding && !reversed) video.play().catch(() => {});
+    if (playing && playable && !holding && !reversed) playClip(video);
     else video.pause();
-  }, [playing, playable, holding, reversed, visible, activeIndex, activeSrc]);
+  }, [playing, playable, holding, reversed, visible, activeIndex, activeKey, activeSrc, playClip]);
 
   // The clip lane's own audio level — clipVolume × the segment's volume × its
   // fade ramp, the same product the export builds into each segment's chain.
@@ -253,7 +299,8 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
   useEffect(() => {
     const video = videoRef.current;
     if (!visible || !video) return;
-    if (video.muted !== muted) video.muted = muted;
+    const videoMuted = muted || silencedRef.current.has(video);
+    if (video.muted !== videoMuted) video.muted = videoMuted;
     let vol = activeClipVolume;
     if (playing && activeSegment) {
       const liveInfo = findSegmentAt(liveRef.current.playSegments, clamp(playheadRef.current, 0, total));
@@ -321,9 +368,12 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
     setPlaying(true);
   }, [playing, total, playheadRef]);
   const toggleMuted = useCallback(() => setMuted((current) => !current), []);
+  // What the player says over the picture.
+  const status = (buffering && 'Buffering preview…')
+    || (soundBlocked && 'The browser blocked the clip’s sound.') || null;
 
   return {
-    t, playing, muted, seek, togglePlaying, toggleMuted,
+    t, playing, muted, seek, togglePlaying, toggleMuted, status,
     videoRef, bedRegistry: bedRefs.current, activeSegment, activeIndex, nextSegment, placeLoadedVideo, activeWithin, activeStart,
   };
 }

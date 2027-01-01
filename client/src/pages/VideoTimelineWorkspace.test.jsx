@@ -1,4 +1,4 @@
-import { Profiler } from 'react';
+import { Profiler, StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import toast from '../components/ui/Toast';
@@ -31,11 +31,15 @@ function fixture() {
 beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
   // jsdom loads no media, and the clock waits for the clip's picture. Every file is loaded unless a test says not.
   vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4);
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 // The next clip is mounted hidden under the active one.
 const activeVideo = (container) => container.querySelector('video:not([aria-hidden])');
@@ -281,16 +285,19 @@ it('steps a reversed clip backwards during playback without playing the element,
   expect(HTMLMediaElement.prototype.play.mock.contexts).not.toContain(video);
 });
 
-// A clock that advances by the given milliseconds on each animation frame.
+// A clock that advances by the given milliseconds on each animation frame. Frames given together run with no render
+// between them.
 function fakeFrames() {
   let now = 100;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
   vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
-  return (ms) => {
-    now += ms;
-    act(() => requestFrame.mock.lastCall[0](now));
-  };
+  return (...frames) => act(() => {
+    for (const ms of frames) {
+      now += ms;
+      requestFrame.mock.lastCall[0](now);
+    }
+  });
 }
 
 it('holds the clock, the sound and the outgoing picture until a slow next clip has its first frame', () => {
@@ -318,6 +325,7 @@ it('holds the clock, the sound and the outgoing picture until a slow next clip h
   expect(outgoing).not.toHaveClass('invisible');
   expect(incoming).toHaveClass('invisible');
   expect(incoming).not.toHaveAttribute('data-ready');
+  expect(screen.getByText('Buffering preview…')).toHaveAttribute('role', 'status');
   // A seek before the metadata would do nothing.
   expect(incoming.currentTime).toBe(0);
 
@@ -332,7 +340,11 @@ it('holds the clock, the sound and the outgoing picture until a slow next clip h
 
   HTMLMediaElement.prototype.play.mockClear();
   vi.spyOn(audio, 'paused', 'get').mockReturnValue(true);
+  // Off by less than the drift that is corrected while playing.
+  audio.currentTime = 6.4;
   step(500);
+  expect(audio.currentTime).toBeCloseTo(6.5);
+  expect(screen.queryByText('Buffering preview…')).toBeNull();
   expect(props.playheadRef.current).toBeCloseTo(2.5);
   expect(HTMLMediaElement.prototype.play.mock.contexts).toContain(audio);
   expect(incoming.currentTime).toBeCloseTo(4.499, 5);
@@ -354,7 +366,111 @@ it('crosses a split of one file onto an element that already stands on its first
   expect(outgoing).not.toBeInTheDocument();
   expect(HTMLMediaElement.prototype.play.mock.contexts).toContain(incoming);
   step(500);
-  expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('2.5');
+  expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('2.6');
+});
+
+it('loses no time over several cuts, so the clock stays with the music', () => {
+  const parts = Array.from({ length: 5 }, (_, i) => ({ ...clip, _key: `part-${i}`, fadeInSec: 0, inSec: i, outSec: i + 1 }));
+  const props = { ...fixture(), playSegments: parts, total: 5 };
+  render(<VideoTimelineWorkspace {...props} />);
+  const step = fakeFrames();
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  step(400);
+  step(400);
+  step(400); // Crosses 1 s and lands on the cut.
+  step(400);
+  expect(props.playheadRef.current).toBeCloseTo(1.6);
+  step(500, 300); // The second frame comes before the cut at 2 s is on the page.
+  expect(props.playheadRef.current).toBe(2);
+  step(400);
+  step(400);
+  step(400);
+  step(700);
+  step(200);
+  // The sum of all the frames.
+  expect(props.playheadRef.current).toBeCloseTo(4.5);
+});
+
+const head = { ...clip, _key: 'head', fadeInSec: 0, inSec: 0, outSec: 2 };
+const tail = { ...clip, _key: 'tail', fadeInSec: 0, inSec: 2, outSec: 4 };
+
+it('plays the second part of a split when the first is removed during playback', () => {
+  const props = { ...fixture(), playSegments: [head, tail], total: 4 };
+  const { container, rerender } = render(<VideoTimelineWorkspace {...props} />);
+  const [, second] = container.querySelectorAll('video');
+  const step = fakeFrames();
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  step(500);
+  HTMLMediaElement.prototype.play.mockClear();
+  // The second part takes the index and the file of the first.
+  rerender(<VideoTimelineWorkspace {...props} playSegments={[tail]} total={2} />);
+  expect(activeVideo(container)).toBe(second);
+  expect(HTMLMediaElement.prototype.play.mock.contexts).toContain(second);
+});
+
+it('plays a clip muted, and says so, when the browser refuses its sound', async () => {
+  const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[head, tail]} total={4} />);
+  const [, incoming] = container.querySelectorAll('video');
+  HTMLMediaElement.prototype.play.mockImplementation(function play() {
+    return this === incoming && !this.muted ? Promise.reject(new DOMException('', 'NotAllowedError')) : Promise.resolve();
+  });
+  const step = fakeFrames();
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  step(2100);
+  await act(async () => {});
+  expect(incoming.muted).toBe(true);
+  expect(HTMLMediaElement.prototype.play.mock.contexts.filter((el) => el === incoming)).toHaveLength(2);
+  expect(screen.getByText('The browser blocked the clip’s sound.')).toHaveAttribute('role', 'status');
+  // Neither a frame nor the mute button gives it the sound back, which would pause it.
+  step(500);
+  fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
+  expect(incoming.muted).toBe(true);
+  expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('2.6');
+});
+
+it('does not wait for a clip the browser will not start', async () => {
+  const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[head]} total={2} />);
+  notLoaded(container.querySelector('video'));
+  HTMLMediaElement.prototype.play.mockRejectedValue(new DOMException('', 'NotSupportedError'));
+  const step = fakeFrames();
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  await act(async () => {});
+  step(500);
+  expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('0.5');
+});
+
+it('stops waiting for a clip that has no picture after eight seconds', () => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[head]} total={2} />);
+  notLoaded(container.querySelector('video'));
+  const slider = screen.getByRole('slider', { name: 'Playhead position' });
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  act(() => { vi.advanceTimersByTime(7900); });
+  expect(slider).toHaveValue('0');
+  expect(screen.getByText('Buffering preview…')).toHaveAttribute('role', 'status');
+  act(() => { vi.advanceTimersByTime(600); });
+  expect(Number(slider.value)).toBeGreaterThan(0.3);
+  expect(screen.queryByText('Buffering preview…')).toBeNull();
+});
+
+it('lets go of the file of a clip that leaves the page', () => {
+  const parts = ['one', 'two', 'three'].map((id) => ({ ...clip, _key: id, clipId: id, fadeInSec: 0 }));
+  const { container } = render(
+    <StrictMode>
+      <VideoTimelineWorkspace {...fixture()} playSegments={parts} total={6} metaFor={(id) => ({ ...meta, filename: `${id}.mp4` })} />
+    </StrictMode>,
+  );
+  const first = activeVideo(container);
+  expect(first).toHaveAttribute('src', '/data/videos/one.mp4');
+  HTMLMediaElement.prototype.load.mockClear();
+  HTMLMediaElement.prototype.pause.mockClear();
+  seekTo(5);
+  expect(first).not.toBeInTheDocument();
+  expect(first).not.toHaveAttribute('src');
+  expect(HTMLMediaElement.prototype.pause.mock.contexts).toContain(first);
+  expect(HTMLMediaElement.prototype.load.mock.contexts).toContain(first);
+  expect(activeVideo(container)).toHaveAttribute('src', '/data/videos/three.mp4');
 });
 
 it('runs the clock over a clip that cannot be opened', () => {
@@ -627,25 +743,25 @@ it('commits React state on segment boundary, hold-tail transition, pause, and se
   expect(ruler).toHaveAttribute('aria-valuetext', '0:02.00');
   fireEvent.loadedMetadata(video);
   onRender.mockClear();
-  step(800); // t = 2.8s -> still in played portion of segment 1
+  step(800); // t = 3.0s -> still in played portion of segment 1
   expect(onRender).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Split' })).not.toHaveAttribute('aria-disabled');
 
-  // Cross into held tail (playedDuration = 2s, so within >= 2s at t = 4.0s).
+  // Cross into held tail (playedDuration = 2s, so within >= 2s at t = 4.2s).
   HTMLMediaElement.prototype.pause.mockClear();
-  step(1200); // t = 4.0s
+  step(1200); // t = 4.2s
   expect(onRender).toHaveBeenCalled();
   expect(HTMLMediaElement.prototype.pause.mock.contexts).toContain(video);
   expect(video.currentTime).toBeCloseTo(1.999, 9);
 
   // Within held tail: zero React renders until Pause.
   onRender.mockClear();
-  step(500); // t = 4.5s
+  step(500); // t = 4.7s
   expect(onRender).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
   expect(onRender).toHaveBeenCalled();
-  expect(ruler).toHaveAttribute('aria-valuenow', '4.5');
-  expect(props.playheadRef.current).toBeCloseTo(4.5);
+  expect(ruler).toHaveAttribute('aria-valuenow', '4.7');
+  expect(props.playheadRef.current).toBeCloseTo(4.7);
 });
 
 it('evaluates cutClip against live playheadRef.current when clicking Split during active playback', () => {

@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from '../components/icons';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
-import TimelineStagePicture from '../components/media/TimelineStagePicture.jsx';
+import TimelineStagePicture, { TimelinePlayerStatus } from '../components/media/TimelineStagePicture.jsx';
 import WaveformToggle from '../components/media/waveform/WaveformToggle.jsx';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
 import toast from '../components/ui/Toast';
@@ -98,7 +98,7 @@ export default function VideoTimelineWorkspace({
 
   const {
     t, playing, muted, seek, togglePlaying, toggleMuted,
-    videoRef, bedRegistry, activeSegment, activeIndex, nextSegment, placeLoadedVideo, activeWithin, activeStart,
+    videoRef, bedRegistry, activeSegment, activeIndex, nextSegment, placeLoadedVideo, activeWithin, activeStart, status,
   } = useTimelinePlayback({
     playSegments, playTracks, clipVolume: audio.clipVolume, total, metaFor, playheadRef, visible, onFrameRef, selectedOverlay,
   });
@@ -315,6 +315,7 @@ export default function VideoTimelineWorkspace({
             Add clips to start
           </div>
         )}
+        <TimelinePlayerStatus>{status}</TimelinePlayerStatus>
       </div>
 
       {renderOnly.length > 0 && (
