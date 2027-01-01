@@ -233,7 +233,9 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
       const query = next.toString();
       search = query ? `?${query}` : '';
     }
-    navigate(`${base}/${reading ? 'script' : 'shot'}${id ? `/${encodeURIComponent(id)}` : ''}${search}`, { replace: true, state: locationState });
+    // The shot view has no address without a shot: the film's own address opens the first one.
+    const view = reading ? '/script' : id ? '/shot' : '';
+    navigate(`${base}${view}${id ? `/${encodeURIComponent(id)}` : ''}${search}`, { replace: true, state: locationState });
   }, [navigate, base, script, locationSearch, locationState]);
 
   const handleChangeRequest = (next) => {

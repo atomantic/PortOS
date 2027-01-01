@@ -54,7 +54,8 @@ describe('IssueJudgePanel', () => {
   });
 
   it('dispatches judgeIssue with the resolved stage on click and shows the result', async () => {
-    getIssueJudge.mockResolvedValue(null);
+    // The panel reads again after the verdict lands, and the server has saved it by then.
+    getIssueJudge.mockResolvedValueOnce(null).mockResolvedValue(completeJudge());
     render(<IssueJudgePanel issue={proseIssue()} stageId="prose" />);
     await waitFor(() => expect(screen.getByText(/Judge quality/)).toBeInTheDocument());
     fireEvent.click(screen.getByText(/Judge quality/));
