@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { TASK_READINESS_REASONS } from '../../../../../../server/lib/taskReadinessReasons.js';
 import { describe, it, expect, vi } from 'vitest';
-import { isManualOnlyCadence, getTaskStatusGroup, TASK_READINESS_REASON_RENDERING, taskSortKey, TASK_FILTERS, STATUS_GROUPS, describeNextRun, coverageTone, setMetadataOverride, setMetadataField, fileIssuesEffective, managedAgentOptionsFor, prReviewerStageRole, stagePublicReviewPosture, togglePrReviewerActions, suggestedOrderSteps, compareBySuggestedOrder, taskDisplayLabel } from './scheduleConstants';
+import { isManualOnlyCadence, getTaskStatusGroup, TASK_READINESS_REASON_RENDERING, taskSortKey, TASK_FILTERS, STATUS_GROUPS, describeAppCadence, describeNextRun, coverageTone, setMetadataOverride, setMetadataField, fileIssuesEffective, managedAgentOptionsFor, prReviewerStageRole, stagePublicReviewPosture, togglePrReviewerActions, suggestedOrderSteps, compareBySuggestedOrder, taskDisplayLabel } from './scheduleConstants';
 
 describe('pr-reviewer pipeline helpers', () => {
   it('recognizes semantic roles and legacy prompt-key stages', () => {
@@ -471,6 +471,67 @@ describe('isManualOnlyCadence', () => {
   it('answers for a missing or empty cadence without throwing', () => {
     expect(isManualOnlyCadence()).toBe(false);
     expect(isManualOnlyCadence({})).toBe(false);
+  });
+});
+
+describe('describeAppCadence', () => {
+  const inherited = (config) => describeAppCadence(config, null);
+
+  it('reads an app-own cron as its time, and falls back to readable text for a missing or unreadable one', () => {
+    expect(describeAppCadence({ type: 'on-demand' }, '0 7 * * 1-5')).toEqual({ text: 'Weekdays at 07:00', manualOnly: false });
+    expect(describeAppCadence({ type: 'on-demand' }, 'cron')).toEqual({ text: 'Scheduled, no time set', manualOnly: false });
+    expect(describeAppCadence({ type: 'on-demand' }, '0 9,12 * * *')).toEqual({ text: 'Scheduled at a custom time', manualOnly: false });
+  });
+
+  it('never starts an app-own on-demand task, even one that drains perpetually', () => {
+    expect(describeAppCadence({ type: 'cron', cronExpression: '0 7 * * *' }, 'on-demand'))
+      .toEqual({ text: 'Manual trigger only', manualOnly: true });
+    expect(describeAppCadence({ type: 'cron', cronExpression: '0 7 * * *', perpetual: true, autoStart: true }, 'on-demand'))
+      .toEqual({ text: 'Manual trigger only', manualOnly: true });
+  });
+
+  it('decodes a retired app override the same way the server does', () => {
+    expect(describeAppCadence({ type: 'on-demand' }, 'rotation')).toEqual({ text: 'at 07:00', manualOnly: false });
+  });
+
+  it('reads an inherited cron as its time and says it comes from the global schedule', () => {
+    expect(describeAppCadence({ type: 'cron', cronExpression: '0 7 * * *' }, null))
+      .toEqual({ text: 'at 07:00 (global schedule)', manualOnly: false });
+    expect(describeAppCadence({ type: 'cron' }, null)).toEqual({ text: 'Scheduled, no time set (global schedule)', manualOnly: false });
+    expect(describeAppCadence({ type: 'cron', cronExpression: '0 9,12 * * *' }, undefined))
+      .toEqual({ text: 'Scheduled at a custom time (global schedule)', manualOnly: false });
+  });
+
+  it('reads an inherited quiet start as waiting for agents to finish', () => {
+    expect(inherited({ type: 'on-demand', autoStart: false, quietStartMinutes: 15 }))
+      .toEqual({ text: 'when agents are done', manualOnly: false });
+  });
+
+  it('runs an inherited perpetual on-demand task by itself unless its global autoStart is false', () => {
+    expect(inherited({ type: 'on-demand', perpetual: true })).toEqual({ text: 'runs until its work is done', manualOnly: false });
+    expect(inherited({ type: 'on-demand', perpetual: true, autoStart: true }))
+      .toEqual({ text: 'runs until its work is done', manualOnly: false });
+    expect(inherited({ type: 'on-demand', perpetual: true, autoStart: false }))
+      .toEqual({ text: 'Manual trigger only', manualOnly: true });
+  });
+
+  it('calls an inherited on-demand task manual, and so any global row the server cannot read', () => {
+    expect(inherited({ type: 'on-demand' })).toEqual({ text: 'Manual trigger only', manualOnly: true });
+    expect(inherited({ type: 'rotation' })).toEqual({ text: 'Manual trigger only', manualOnly: true });
+    expect(inherited(undefined)).toEqual({ text: 'Manual trigger only', manualOnly: true });
+  });
+});
+
+describe('describeNextRun readable cron', () => {
+  it('names a cron it cannot read without echoing the raw expression', () => {
+    const out = describeNextRun({ enabled: true, type: 'cron', cronExpression: '0 9,12 * * *', status: { nextRunAt: '2999-01-01T00:00:00Z' } });
+    expect(out.text).toMatch(/^in /);
+    expect(out.text).not.toContain('0 9,12');
+    expect(out.title).toContain('0 9,12 * * *');
+  });
+
+  it('never prints an unknown stored type as a raw word', () => {
+    expect(describeNextRun({ enabled: true, type: 'rotation' }).text).toBe('Unknown schedule — pending');
   });
 });
 

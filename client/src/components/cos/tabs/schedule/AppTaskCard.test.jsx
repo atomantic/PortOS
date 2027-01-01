@@ -187,6 +187,22 @@ describe('AppTaskCard', () => {
     expect(screen.getByText('feature-ideas')).toBeTruthy();
   });
 
+  it('words the app switch for a manual-only task as an opt-in, and keeps the schedule label otherwise', () => {
+    const appContext = { enabled: true, onToggle: vi.fn(), saving: false, cadence: 'Manual trigger only', manualOnly: true };
+    const { unmount } = render(<AppTaskCard taskType="security" config={{ ...baseConfig, type: 'on-demand' }} onTrigger={vi.fn()} onConfigure={vi.fn()} appContext={appContext} />);
+    expect(screen.getByText('Allow automatic runs for this app')).toBeVisible();
+    expect(screen.getByText('This task has no schedule. Choose Scheduled below to give it one.')).toBeVisible();
+    expect(screen.queryByText('Runs on schedule for this app')).toBeNull();
+    expect(screen.getByText('Manual trigger only')).toBeVisible();
+    unmount();
+
+    render(<AppTaskCard taskType="security" config={{ ...baseConfig, type: 'cron', cronExpression: '0 7 * * *' }} onTrigger={vi.fn()} onConfigure={vi.fn()}
+      appContext={{ ...appContext, cadence: 'at 07:00 (global schedule)', manualOnly: false }} />);
+    expect(screen.getByText('Runs on schedule for this app')).toBeVisible();
+    expect(screen.queryByText(/Choose Scheduled below/)).toBeNull();
+    expect(screen.getByText('at 07:00 (global schedule)')).toBeVisible();
+  });
+
   it('shows "Manual trigger only" for on-demand tasks', () => {
     renderCard({ type: 'on-demand' });
     expect(screen.getByText('Manual trigger only')).toBeTruthy();

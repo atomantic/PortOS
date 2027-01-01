@@ -145,7 +145,8 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
 
       {appContext && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-3">
-          <span className="text-xs text-port-text-muted">Runs on schedule for this app</span>
+          <span className="text-xs text-port-text-muted">{appContext.manualOnly ? 'Allow automatic runs for this app' : 'Runs on schedule for this app'}</span>
+          {appContext.manualOnly && <span className="text-xs text-port-text-muted">This task has no schedule. Choose Scheduled below to give it one.</span>}
           <ToggleSwitch
             enabled={appContext.enabled}
             onChange={appContext.onToggle}
