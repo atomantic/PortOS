@@ -584,10 +584,20 @@ export async function listCommissionSummariesPage({ limit, offset }) {
   return { items: (await attachLastOutcome(recs)).map(summarizeCommission), total };
 }
 
+// A `completed` set only queued its renders and tunes: its ideas say what came of them.
+function setOutcome(run, sketchById) {
+  const ideas = (run.sketchIds ?? []).map((id) => sketchById.get(id)).filter(Boolean);
+  const failed = ideas.filter((idea) => idea.status === 'failed');
+  if (ideas.length && failed.length === ideas.length) return { state: 'failed', reason: failed.find((idea) => idea.failureReason)?.failureReason ?? null };
+  if (ideas.some((idea) => ['queued', 'running'].includes(idea.status))) return { state: 'rendering', reason: null };
+  return { state: 'completed', reason: failed.length ? `${failed.length} of ${ideas.length} ideas did not finish.` : run.reason ?? null };
+}
+
 /**
  * Add `lastOutcome: { state, reason, at }` for the newest run, derived on read:
- * a `started` row never changes, so its Creative Director project holds the
- * answer. `null` means unknown (no run, or the project is gone or unreadable).
+ * a run row never changes, so its Creative Director project, or the ideas of its
+ * sketch set, hold the answer. `null` means unknown (no run, or the project is
+ * gone or unreadable). Unreadable ideas leave a set `completed`.
  */
 async function attachLastOutcome(recs) {
   const projectIds = recs.map((r) => r.runs.at(-1))
@@ -602,13 +612,26 @@ async function attachLastOutcome(recs) {
     });
   }
   const byId = new Map(projects.map((p) => [p.id, p]));
+  const sketchIds = recs.map((r) => r.runs.at(-1))
+    .filter((run) => run?.status === 'completed')
+    .flatMap((run) => run.sketchIds ?? []);
+  let sketches = [];
+  if (sketchIds.length) {
+    sketches = await import('../creativeSketches/store.js')
+      .then(({ getSketchStates }) => getSketchStates(sketchIds))
+      .catch((err) => {
+        console.log(`⚠️ Commission set outcomes unavailable: ${err.message}`);
+        return [];
+      });
+  }
+  const sketchById = new Map(sketches.map((s) => [s.id, s]));
   return recs.map((rec) => {
     const run = rec.runs.at(-1);
     const project = byId.get(run?.projectId);
     let outcome = null;
     if (run?.status === 'skipped') outcome = { state: 'skipped', reason: run.reason };
     else if (run?.status === 'failed') outcome = { state: 'failed', reason: run.error };
-    else if (run?.status === 'completed') outcome = { state: 'completed', reason: run.reason ?? null };
+    else if (run?.status === 'completed') outcome = setOutcome(run, sketchById);
     else if (project) outcome = { state: project.status, reason: project.failureReason || null };
     return { ...rec, lastOutcome: outcome && { ...outcome, at: run.ranAt } };
   });
