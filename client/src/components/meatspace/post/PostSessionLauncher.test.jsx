@@ -2561,6 +2561,95 @@ describe('PostSessionLauncher unavailable drill banner', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('shows learn-load-failed reason and /post/learn link when Learn cards fail to load', async () => {
+    getLearnDecks.mockRejectedValue(new Error('network down'));
+    const onDrillStartConsumed = vi.fn();
+
+    renderWithProps({
+      startDrill: 'learn-cards',
+      onDrillStartConsumed,
+    }, '/post/launcher?mode=train&drill=learn-cards');
+
+    await waitFor(() => expect(onDrillStartConsumed).toHaveBeenCalledTimes(1));
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/Cannot start Learn Cards/i);
+    expect(alert).toHaveTextContent(/Learn cards could not be loaded/i);
+    expect(alert).not.toHaveTextContent(/no Learn cards are due or available today/i);
+    expect(screen.getByRole('link', { name: /Open Learn/i })).toHaveAttribute('href', '/post/learn');
+  });
+
+  it('shows providers-load-failed reason instead of claiming no provider is configured when provider read fails', async () => {
+    getProviders.mockRejectedValue(new Error('providers unavailable'));
+    const onDrillStartConsumed = vi.fn();
+
+    renderWithProps({
+      startDrill: 'wit-comeback',
+      onDrillStartConsumed,
+    }, '/post/launcher?mode=train&drill=wit-comeback');
+
+    await waitFor(() => expect(onDrillStartConsumed).toHaveBeenCalledTimes(1));
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/Cannot start Wit & Comeback/i);
+    expect(alert).toHaveTextContent(/AI providers could not be loaded/i);
+    expect(alert).not.toHaveTextContent(/no AI provider is configured/i);
+    expect(screen.getByRole('link', { name: /Configure AI provider/i })).toHaveAttribute(
+      'href',
+      '/post/config?tab=ai-drills',
+    );
+  });
+
+  it('preserves validated returnTo (including nested query/fragment) on remediation links while keeping destination query params', async () => {
+    getProviders.mockResolvedValue({ activeProvider: null, providers: [] });
+    const onDrillStartConsumed = vi.fn();
+    const returnTo = '/review?view=today&filter=due#section-2';
+    const encodedReturnTo = encodeURIComponent(returnTo);
+
+    const { rerender } = renderWithProps({
+      startDrill: 'wit-comeback',
+      onDrillStartConsumed,
+    }, `/post/launcher?mode=train&drill=wit-comeback&returnTo=${encodedReturnTo}`);
+
+    await waitFor(() => expect(onDrillStartConsumed).toHaveBeenCalledTimes(1));
+
+    // Simulate PostTab stripping ?drill while preserving returnTo in the URL.
+    rerender(
+      <MemoryRouter initialEntries={[`/post/launcher?mode=train&returnTo=${encodedReturnTo}`]}>
+        <PostSessionLauncher
+          config={launcherConfig}
+          recentSessions={[]}
+          stats={null}
+          statsWeek={null}
+          startDrill={null}
+          onDrillStartConsumed={onDrillStartConsumed}
+          onStart={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    const link = screen.getByRole('link', { name: /Configure AI provider/i });
+    expect(link).toHaveAttribute(
+      'href',
+      `/post/config?tab=ai-drills&returnTo=${encodedReturnTo}`,
+    );
+  });
+
+  it('rejects invalid off-origin returnTo values on remediation links', async () => {
+    getProviders.mockResolvedValue({ activeProvider: null, providers: [] });
+    const onDrillStartConsumed = vi.fn();
+    const evilReturnTo = encodeURIComponent('https://evil.example/phish?x=1#frag');
+
+    renderWithProps({
+      startDrill: 'wit-comeback',
+      onDrillStartConsumed,
+    }, `/post/launcher?mode=train&drill=wit-comeback&returnTo=${evilReturnTo}`);
+
+    await waitFor(() => expect(onDrillStartConsumed).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('link', { name: /Configure AI provider/i })).toHaveAttribute(
+      'href',
+      '/post/config?tab=ai-drills',
+    );
+  });
+
   it('shows no-learn-cards reason and /post/learn link when zero Learn cards are available', async () => {
     getLearnDecks.mockResolvedValue([{ id: 'deck-1', title: 'Spanish', dueCount: 0, newCount: 0 }]);
     const onDrillStartConsumed = vi.fn();

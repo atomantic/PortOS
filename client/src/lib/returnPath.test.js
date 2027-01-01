@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendPostReturnPath, buildPostLauncherLink, readReturnPath, returnPageLabel } from './returnPath.js';
+import { appendPostReturnPath, appendReturnPath, buildPostLauncherLink, readReturnPath, returnPageLabel } from './returnPath.js';
 
 const read = (returnTo) => readReturnPath(`?${new URLSearchParams({ start: 'one', returnTo })}`);
 
@@ -56,6 +56,33 @@ describe('buildPostLauncherLink', () => {
       .toBe('/post/launcher?mode=test');
     expect(buildPostLauncherLink({ start: null, mode: 'invalid', drill: '   ' }))
       .toBe('/post/launcher');
+  });
+});
+
+describe('appendReturnPath', () => {
+  it('appends validated returnTo while preserving destination query params and hash', () => {
+    expect(appendReturnPath('/post/config?tab=ai-drills', '/review?view=today#notes'))
+      .toBe('/post/config?tab=ai-drills&returnTo=%2Freview%3Fview%3Dtoday%23notes');
+    expect(appendReturnPath('/post/learn', '/review?view=today'))
+      .toBe('/post/learn?returnTo=%2Freview%3Fview%3Dtoday');
+    expect(appendReturnPath('/post/memory#top', '/post/explore'))
+      .toBe('/post/memory?returnTo=%2Fpost%2Fexplore#top');
+  });
+
+  it('rejects off-origin or invalid returnTo values and leaves destination intact', () => {
+    expect(appendReturnPath('/post/config?tab=ai-drills', 'https://evil.example/phish'))
+      .toBe('/post/config?tab=ai-drills');
+    expect(appendReturnPath('/post/config?tab=ai-drills', '//evil.example/phish'))
+      .toBe('/post/config?tab=ai-drills');
+    expect(appendReturnPath('/post/config?tab=ai-drills', '/.//evil.example/phish'))
+      .toBe('/post/config?tab=ai-drills');
+    expect(appendReturnPath('/post/config?tab=ai-drills', null))
+      .toBe('/post/config?tab=ai-drills');
+  });
+
+  it('leaves external destination URLs unchanged', () => {
+    expect(appendReturnPath('https://example.com/post/config', '/review'))
+      .toBe('https://example.com/post/config');
   });
 });
 

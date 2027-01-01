@@ -16,7 +16,7 @@ import {
 import useUserTimezone from '../../../hooks/useUserTimezone.js';
 import { todayKeyInTimezone } from '../../../lib/timezone.js';
 import { normalizeQuickDurationMinutes } from '../../../lib/postQuickSession.js';
-import { readReturnPath } from '../../../lib/returnPath.js';
+import { appendReturnPath, readReturnPath } from '../../../lib/returnPath.js';
 import PostStartCard from './PostStartCard';
 import PostAnalyticsSection from './PostAnalyticsSection';
 import PostDrillsSidebar from './PostDrillsSidebar';
@@ -83,6 +83,11 @@ const UNAVAILABLE_DRILL_REASON_META = {
     actionLabel: 'Configure AI provider',
     actionTo: '/post/config?tab=ai-drills',
   },
+  'providers-load-failed': {
+    message: (label) => `Cannot start ${label}: your AI providers could not be loaded.`,
+    actionLabel: 'Configure AI provider',
+    actionTo: '/post/config?tab=ai-drills',
+  },
   'memory-load-failed': {
     message: (label) => `Cannot start ${label}: your memory items could not be loaded.`,
     actionLabel: 'Open Memory',
@@ -92,6 +97,11 @@ const UNAVAILABLE_DRILL_REASON_META = {
     message: (label) => `Cannot start ${label}: no compatible memory items are enabled.`,
     actionLabel: 'Open Memory',
     actionTo: '/post/memory',
+  },
+  'learn-load-failed': {
+    message: (label) => `Cannot start ${label}: your Learn cards could not be loaded.`,
+    actionLabel: 'Open Learn',
+    actionTo: '/post/learn',
   },
   'no-learn-cards': {
     message: (label) => `Cannot start ${label}: no Learn cards are due or available today.`,
@@ -122,13 +132,18 @@ function resolveRequestedTrainingDrill(
   type,
   config,
   drillCatalog,
-  { hasLlmProvider, providersLoading, memoryItemsState, learnDecksState },
+  { hasLlmProvider, providersLoading, providersError, memoryItemsState, learnDecksState },
 ) {
   const enabledEntry = drillCatalog.allEnabledDrills.find(d => d.type === type);
   if (enabledEntry) {
     if (enabledEntry.source === 'llm') {
       if (!drillCatalog.llmProviderId && providersLoading) return { status: 'loading' };
-      if (!hasLlmProvider) return { status: 'unavailable', reason: 'no-llm-provider' };
+      if (!hasLlmProvider) {
+        return {
+          status: 'unavailable',
+          reason: providersError ? 'providers-load-failed' : 'no-llm-provider',
+        };
+      }
     }
     return { status: 'ready', drillConfig: buildFocusDrillConfig(enabledEntry, drillCatalog) };
   }
@@ -148,7 +163,12 @@ function resolveRequestedTrainingDrill(
   }
   if (topic.module === 'llm-drills') {
     if (!drillCatalog.llmProviderId && providersLoading) return { status: 'loading' };
-    if (!hasLlmProvider) return { status: 'unavailable', reason: 'no-llm-provider' };
+    if (!hasLlmProvider) {
+      return {
+        status: 'unavailable',
+        reason: providersError ? 'providers-load-failed' : 'no-llm-provider',
+      };
+    }
     const cfg = config.llmDrills?.drillTypes?.[type] || {};
     return { status: 'ready', drillConfig: buildFocusDrillConfig({ type, cfg, source: 'llm' }, drillCatalog) };
   }
@@ -163,6 +183,7 @@ function resolveRequestedTrainingDrill(
   }
   if (topic.module === 'learn') {
     if (learnDecksState.status === 'loading') return { status: 'loading' };
+    if (learnDecksState.status !== 'ready') return { status: 'unavailable', reason: 'learn-load-failed' };
     const available = (drillCatalog.learnDueCount || 0) + (drillCatalog.learnNewAvailableToday || 0);
     if (available <= 0) return { status: 'unavailable', reason: 'no-learn-cards' };
     const stored = config.learn?.drillTypes?.[type] || {};
@@ -242,7 +263,7 @@ export default function PostSessionLauncher({
   const oneDrillDispatchedRef = useRef(false);
   const drillDispatchedRef = useRef(false);
   const {
-    quickDurationMin, setQuickDurationMin, providers, providersLoading, reviewReps, reviewRepsError, loadReviewReps,
+    quickDurationMin, setQuickDurationMin, providers, providersLoading, providersError, reviewReps, reviewRepsError, loadReviewReps,
     recommendations, recommendationsLoaded, loadRecommendations, benchmarkStatus, recentPractice, morseWpm, todayMinutesTotal,
     memoryItemsState, learnDecksState, cognitiveProgress, drillSourcesSettled,
   } = usePostLauncherData(config, timezone);
@@ -335,6 +356,7 @@ export default function PostSessionLauncher({
     ? resolveRequestedTrainingDrill(startDrill, config, drillCatalog, {
       hasLlmProvider,
       providersLoading,
+      providersError,
       memoryItemsState,
       learnDecksState,
     })
@@ -692,11 +714,15 @@ export default function PostSessionLauncher({
     : '';
   const activeRunDrillWord = activeRun?.totalCount === 1 ? 'drill' : 'drills';
 
+  const validatedReturnTo = readReturnPath(location.search);
   const activeUnavailableNotice = unavailableDrillNotice && !(startDrill && requestedDrill?.status === 'ready')
     ? unavailableDrillNotice
     : null;
   const unavailableNoticeMeta = activeUnavailableNotice
     ? (UNAVAILABLE_DRILL_REASON_META[activeUnavailableNotice.reason] || UNAVAILABLE_DRILL_REASON_META['unknown-drill'])
+    : null;
+  const unavailableActionTo = unavailableNoticeMeta
+    ? appendReturnPath(unavailableNoticeMeta.actionTo, validatedReturnTo ?? activeUnavailableNotice?.returnTo)
     : null;
 
   return (
@@ -708,6 +734,7 @@ export default function PostSessionLauncher({
             type: startDrill,
             label: DRILL_LABELS[startDrill] || startDrill,
             reason: requestedDrill.reason,
+            returnTo: validatedReturnTo,
           })}
           onConsumed={onDrillStartConsumed}
         />
@@ -723,7 +750,7 @@ export default function PostSessionLauncher({
           </div>
           <div className="flex items-center gap-3 shrink-0">
             <Link
-              to={unavailableNoticeMeta.actionTo}
+              to={unavailableActionTo}
               className="inline-flex items-center gap-1.5 text-sm font-medium text-port-accent hover:underline"
             >
               {unavailableNoticeMeta.actionLabel}
