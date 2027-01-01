@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import useDraftSlotSave from './useDraftSlotSave.js';
+import { fieldChanges, restoreChanges } from './undo/settingChanges.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
 import { splitShotEffects } from '../../../../server/lib/film/shotText.js';
 import { cleanShotFinishing, pruneShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
@@ -69,8 +70,23 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     commit((state) => (isDefaultFrame(state.frame) && isDefaultFrame(frame) ? state : { ...state, frame, frameEdited: true }));
   }, [commit]);
 
-  const patchShot = useCallback((sceneId, patch) => {
-    commit((state) => ({ ...state, shots: applyShotPatch(state.shots, sceneId, patch) }));
+  // Edits the shots in one save and returns the fields that changed, for the undo entry of a script edit (undo/settingChanges.js).
+  const editShots = (edit) => {
+    let changes = {};
+    commit((state) => {
+      const shots = edit(state.shots);
+      if (shots === state.shots) return state;
+      changes = fieldChanges(state.shots, shots);
+      return { ...state, shots };
+    });
+    return changes;
+  };
+
+  const patchShot = useCallback((sceneId, patch) => editShots((shots) => applyShotPatch(shots, sceneId, patch)), [commit]);
+
+  // Puts the fields a script edit changed back ('undo') or makes them again ('redo') in one save, and keeps a later change by hand.
+  const restoreFields = useCallback((changes, direction) => {
+    editShots((shots) => restoreChanges(shots, changes, direction));
   }, [commit]);
 
   // One camera edit (filmCameraEdits.js) on `{ cameras, shots }`, saved with the rest of the slot so grade, frame and other shot settings stay as they are.
@@ -92,28 +108,28 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
   // Splitting a shot at `firstSec` moves what belonged to its end onto `toId` and copies what belonged to the whole shot.
   // A video take's source window is `[clipStartSec, clipStartSec + lengthSec × rate]`, read backwards when reversed,
   // so each half takes its own part of it and the picture does not jump at the cut.
-  const splitShot = useCallback((fromId, toId, firstSec, { video = false, lengthSec } = {}) => {
-    commit((state) => {
+  const splitShot = useCallback((fromId, toId, firstSec, { video = false, lengthSec } = {}) => (
+    editShots((current) => {
       // A video shot with no saved finishing still needs the second half's clip start.
-      if (!state.shots[fromId] && !video) return state;
-      const from = state.shots[fromId] ?? {};
+      if (!current[fromId] && !video) return current;
+      const from = current[fromId] ?? {};
       const [firstEffects, secondEffects] = splitShotEffects(from, firstSec);
       const { filmLook, clipVolume, prompt, motionMode, motionPrompt, frameReferences, clipReferences, endFrame, endFramePrompt, startFrameLayout, clipStartSec, speedFps, reverse, holdLastFrame, screenTravel, mirror, framing, camera } = from;
       // Forward, the second half starts after the source the first one played. Reversed, the first half plays the
       // later part of the source, so its start moves and the second half keeps the original one.
       const laterStart = (sec) => Math.round(((clipStartSec ?? 0) + sec * clipSpeedRate({ speedFps })) * 1000) / 1000;
-      const shots = applyShotPatch(state.shots, fromId, {
+      const shots = applyShotPatch(current, fromId, {
         ...firstEffects,
         // The picture the shot ends on is now the second half's.
         endFrame: null, endFramePrompt: null,
         ...(video && reverse ? { clipStartSec: laterStart(lengthSec - firstSec) } : {}),
       });
-      return { ...state, shots: applyShotPatch(shots, toId, {
+      return applyShotPatch(shots, toId, {
         filmLook, clipVolume, prompt, motionMode, motionPrompt, frameReferences, clipReferences, endFrame, endFramePrompt, startFrameLayout, speedFps, reverse, holdLastFrame, screenTravel, mirror, framing, camera, ...secondEffects,
         ...(video ? { clipStartSec: reverse ? clipStartSec : laterStart(firstSec) } : {}),
-      }) };
-    });
-  }, [commit]);
+      });
+    })
+  ), [commit]);
 
   // Drops the settings of shots no longer in the script; only ever called from an explicit click, so undoing a deletion keeps them.
   const pruneShots = useCallback((liveIds) => {
@@ -163,6 +179,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     saveFilmLook,
     saveFrame,
     patchShot,
+    restoreFields,
     editCameras,
     holdShots,
     splitShot,

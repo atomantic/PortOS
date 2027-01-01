@@ -36,7 +36,8 @@ const mergeSlots = (current, fresh, slots, draftId) => ({
   }),
 });
 
-export default function useFilmWorkSync({ work, onChange, draft, renaming, onTextApplied }) {
+// `onDiscardText` runs before unsaved text is dropped for the saved one, to take back what that text already saved elsewhere.
+export default function useFilmWorkSync({ work, onChange, draft, renaming, onTextApplied, onDiscardText }) {
   const mounted = useMounted();
   const [elsewhere, setElsewhere] = useState(false);
   const queue = useRef(new Map());
@@ -45,7 +46,7 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
   const slotWrites = useRef(0);
   const busyRef = useRef(false);
   const latest = useRef({});
-  latest.current = { work, onChange, draft, renaming, onTextApplied };
+  latest.current = { work, onChange, draft, renaming, onTextApplied, onDiscardText };
 
   // A render the server filed on a shot the unsaved text no longer has one of: the file stays in Media History only.
   const noteUnfiled = (dropped) => {
@@ -151,7 +152,8 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
       return null;
     });
     if (!mounted.current || !fresh) return;
-    const { draft: editor, onChange: change, onTextApplied: textApplied } = latest.current;
+    const { draft: editor, onChange: change, onTextApplied: textApplied, onDiscardText: discardText } = latest.current;
+    discardText?.();
     editor.setBody(editor.savedBodyRef.current);
     change(fresh);
     setElsewhere(false);

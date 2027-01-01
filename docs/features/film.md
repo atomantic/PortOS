@@ -57,6 +57,13 @@ humanoid avatar at each instance's blocking marks. Use **Attach to Cast** in the
 Humanoid Avatar editor to make the model available to the Stage. Cast without a
 supported avatar still appear as capsule figures.
 
+To split a shot, move the playhead to the new cut and press the scissors on the
+Timeline toolbar. The second half takes the fade out, the effect on the cut, the
+end frame, and the text and glitches that come after the cut. Both halves keep
+the look, and 3D blocking keeps its timing. A split, a coverage plan and a
+lengthened shot save by themselves. **Undo** restores the shot with its effects,
+clip start, speed and blocking, and keeps a setting you changed after the split.
+
 To join two shots, select one and use **Merge with previous** or **Merge with
 next** on the Timeline toolbar or in the Shots panel's **More shot actions**
 menu. On a narrow Timeline the toolbar shows these actions as icons; each keeps
@@ -475,8 +482,9 @@ next clip from a still, choose **Use as start frame** instead. **Use in cut**
 brings back a take you approved earlier.
 
 Choices about takes save by themselves, and **Undo** reverses the last one. If you
-have typed script changes that are not saved, your choices wait with them for
-**Save script**.
+have typed script changes that are not saved, your choices and splits wait with
+them for **Save script**. If you discard those changes instead, the effects a
+split moved go back to its shot.
 
 Stills, clips and some voices cost money or quota. You choose the provider, and
 the page shows what will be sent before you start. You can also render on your
