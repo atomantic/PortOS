@@ -38,7 +38,7 @@ export default function OmlxModels({ status, busy, download, cancelling, onDownl
                       <Trash2 size={13} />Remove
                     </button>
                   </div>
-                ) : !active && (
+                ) : !active && !model.conflict && (
                   <button type="button" onClick={() => onDownload(model.id)} disabled={busy || downloading}
                     aria-label={`${model.resumable ? 'Resume download of' : 'Download'} ${model.label}`}
                     className={`port-btn port-btn-tint ${PM2_CARD_BTN_CLASS}`}>
@@ -46,6 +46,11 @@ export default function OmlxModels({ status, busy, download, cancelling, onDownl
                   </button>
                 )}
               </div>
+              {model.conflict && (
+                <p role="note" className="text-xs text-port-warning">
+                  The oMLX models folder already has a folder named <code>{model.id}</code> that PortOS did not download. PortOS leaves it unchanged. Rename or move it to download this build.
+                </p>
+              )}
               {model.warning && <p role="note" className="flex items-start gap-1.5 text-xs text-port-warning"><AlertTriangle size={14} className="shrink-0" aria-hidden="true" />{model.warning}</p>}
               {active && <CheckpointDownloadProgress download={download ?? { model: model.id }} onCancel={() => onCancel(model.id)} cancelling={cancelling} />}
               {confirmRemove === model.id && (

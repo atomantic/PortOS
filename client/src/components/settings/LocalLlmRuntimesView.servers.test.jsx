@@ -206,11 +206,14 @@ describe('LocalLlmRuntimesView runtime servers', () => {
     const { getManagedInklingRuntimeStatus } = await import('../../services/apiLocalLlm.js');
     getManagedInklingRuntimeStatus.mockResolvedValue({
       supported: true, installed: true, state: 'running', managed: true,
-      models: [{ id: 'ready', label: 'Ready', repo: 'org/ready', downloadBytes: 1, contextWindow: 262144, license: 'MIT', installed: true }],
+      models: [{ id: 'ready', label: 'Ready', repo: 'org/ready', downloadBytes: 1, contextWindow: 262144, license: 'MIT', installed: true },
+        { id: 'mine', label: 'Mine', repo: 'org/mine', downloadBytes: 1, contextWindow: 262144, license: 'MIT', installed: false, conflict: true }],
     });
     await renderRuntimes('omlx');
     expect(screen.getByRole('button', { name: 'Remove Ready' })).toBeDisabled();
     expect(screen.getByText(/Stop and start it to serve a model/)).toBeVisible();
+    expect(screen.getByText(/PortOS did not download/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Download Mine' })).not.toBeInTheDocument();
   });
 
   it('confirms Slotstream uninstall and refreshes the runtime row without touching checkpoints', async () => {

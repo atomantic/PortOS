@@ -2,7 +2,7 @@
  * Download, list and remove the reviewed checkpoints of the managed oMLX server.
  *
  * oMLX serves every directory under its models folder, so a transfer is collected in a sibling folder and moved in
- * once every file is verified and prepared. A directory in the models folder is therefore always complete.
+ * once every file is verified and prepared, with a marker that tells it from a directory the operator put there.
  */
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -19,6 +19,7 @@ import { omlxData } from './omlxManagedRuntime.js';
 import { prepareOmlxMtpHead } from './omlxMtpHead.js';
 
 const METADATA_TIMEOUT_MS = 15_000;
+const MARKER = '.portos-model.json';
 
 const modelDir = (id) => join(omlxData(), 'models', id);
 const downloadDir = (id) => join(omlxData(), 'downloads', id);
@@ -31,14 +32,30 @@ function requireModel(id) {
   return model;
 }
 
-/** The reviewed checkpoints with what is on disk. `resumable` means an interrupted download left files to continue from. */
+/** 'ready' for a checkpoint PortOS finished, 'conflict' for anything else under its name, or null. */
+async function placedModel({ id, repo }) {
+  if (!await isDirectory(modelDir(id))) return null;
+  const marker = await readJSONFile(join(modelDir(id), MARKER), null, { logError: false });
+  return marker?.repo === repo ? 'ready' : 'conflict';
+}
+
+const conflictError = ({ id }) => new ServerError(
+  `The oMLX models folder already has a "${id}" folder that PortOS did not download. Rename or move it, then try again.`,
+  { status: 409, code: 'OMLX_MODEL_CONFLICT' },
+);
+
+/**
+ * The reviewed checkpoints with what is on disk. `resumable` means an interrupted download left files to continue
+ * from. `conflict` means the operator has another folder under that name, which PortOS leaves alone.
+ */
 export async function listOmlxModels() {
   return Promise.all(OMLX_MODELS.map(async ({ id, label, repo, downloadBytes, contextWindow, license }) => {
-    const installed = await isDirectory(modelDir(id));
+    const placed = await placedModel({ id, repo });
+    const installed = placed === 'ready';
     return {
-      id, label, repo, downloadBytes, contextWindow, license, installed, warning: localModelSafety(repo).warning,
+      id, label, repo, downloadBytes, contextWindow, license, installed, conflict: placed === 'conflict', warning: localModelSafety(repo).warning,
       downloading: downloads.isInFlight(downloadDir(id)),
-      resumable: !installed && await isDirectory(downloadDir(id)),
+      resumable: !placed && await isDirectory(downloadDir(id)),
     };
   }));
 }
@@ -97,8 +114,10 @@ const remainingBytes = (plan) => Math.max(0, plan.totalBytes - plan.finishedByte
 export async function previewOmlxDownload({ model: id }) {
   const model = requireModel(id);
   const destPath = modelDir(model.id);
+  const placed = await placedModel(model);
+  if (placed === 'conflict') throw conflictError(model);
   const plan = await planDownload(model, { token: await getHfToken() });
-  const alreadyDownloaded = await isDirectory(destPath);
+  const alreadyDownloaded = placed === 'ready';
   const assessment = await assessDownloadPreflight({ destPath, expectedBytes: alreadyDownloaded ? 0 : remainingBytes(plan) });
   return {
     kind: 'omlx', ...assessment, expectedBytes: plan.totalBytes, destPath,
@@ -110,7 +129,9 @@ export async function previewOmlxDownload({ model: id }) {
 export async function downloadOmlxModel({ model: id, onProgress = () => {} }) {
   const model = requireModel(id);
   const staging = downloadDir(model.id);
-  if (await isDirectory(modelDir(model.id))) return { success: true, model: model.id, alreadyDownloaded: true };
+  const placed = await placedModel(model);
+  if (placed === 'conflict') throw conflictError(model);
+  if (placed) return { success: true, model: model.id, alreadyDownloaded: true };
   return downloads.download(staging, {
     fields: { model: model.id }, onProgress,
     onFailure: (error, cancelled, emit) => reportFailure(model, error, cancelled, emit),
@@ -148,6 +169,7 @@ export async function downloadOmlxModel({ model: id, onProgress = () => {} }) {
     if (model.zeroCenteredMtpNorms) await prepareOmlxMtpHead(staging);
     slot.throwIfAborted();
     await mkdir(dirname(modelDir(model.id)), { recursive: true, mode: 0o700 });
+    await atomicWrite(join(staging, MARKER), { repo: model.repo, revision: model.revision });
     await rename(staging, modelDir(model.id));
     console.log(`✅ oMLX model ready: ${model.id}`);
     emit('complete', { received: totalBytes, total: totalBytes, message: `${model.label} downloaded` });
@@ -179,7 +201,11 @@ export async function removeOmlxModel({ model: id }) {
   });
   const { withStoppedOmlx } = await import('./omlxServerManager.js');
   return downloads.remove(downloadDir(model.id), busy, () => withStoppedOmlx(async () => {
-    await rm(modelDir(model.id), { recursive: true, force: true });
+    const placed = await placedModel(model);
+    if (placed === 'conflict') throw conflictError(model);
+    await rm(downloadDir(model.id), { recursive: true, force: true });
+    // Moved out first, so an interrupted delete never leaves half a model where oMLX looks.
+    if (placed) await rename(modelDir(model.id), downloadDir(model.id));
     await rm(downloadDir(model.id), { recursive: true, force: true });
     return { success: true, model: model.id };
   }));

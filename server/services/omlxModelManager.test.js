@@ -111,9 +111,11 @@ describe('oMLX model downloads', () => {
 });
 
 describe('installed oMLX models', () => {
-  const install = async (name) => {
+  const install = async (name, { managed = true } = {}) => {
     await mkdir(path('models', name), { recursive: true });
     await writeFile(path('models', name, 'config.json'), '{}');
+    const reviewed = OMLX_MODELS.find(({ id }) => id === name);
+    if (reviewed && managed) await writeFile(path('models', name, '.portos-model.json'), JSON.stringify({ repo: reviewed.repo }));
   };
 
   it('writes the adapter setting only for reviewed models that are installed', async () => {
@@ -128,6 +130,19 @@ describe('installed oMLX models', () => {
       models: { 'operator-model': { ttl: 60 }, [model]: { mtp_enabled: true, lora_adapter: path('models', model, 'ajax-adapter') } },
     });
     expect(await installedOmlxModelIds()).toEqual([model, 'operator-model']);
+  });
+
+  it('leaves a folder the operator put under a reviewed name alone and says so', async () => {
+    await install(model, { managed: false });
+    const settings = { version: 3, models: { [model]: { lora_adapter: '/operator/adapter' } } };
+    await writeFile(path('model_settings.json'), JSON.stringify(settings));
+    await writeOmlxModelSettings();
+    expect(JSON.parse(await readFile(path('model_settings.json'), 'utf8'))).toEqual(settings);
+    expect((await listOmlxModels())[0]).toMatchObject({ installed: false, conflict: true, resumable: false });
+    for (const action of [downloadOmlxModel, previewOmlxDownload, removeOmlxModel]) {
+      await expect(action({ model })).rejects.toMatchObject({ status: 409, code: 'OMLX_MODEL_CONFLICT' });
+    }
+    expect(await readFile(path('models', model, 'config.json'), 'utf8')).toBe('{}');
   });
 
   it('removes a model and its partial download only while oMLX is stopped', async () => {

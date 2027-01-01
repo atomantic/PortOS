@@ -200,7 +200,8 @@ Apache-2.0, have a 262K context and had their refusals removed by the
 publisher. PortOS pins the revision, verifies each weight file, resumes an
 interrupted transfer and moves the model into oMLX only when it is complete.
 oMLX looks for models when it starts, so stop and start it after a download.
-Stop it before **Remove**.
+Stop it before **Remove**. A folder of your own with the same name is left
+unchanged, and PortOS asks you to rename it before it downloads that build.
 
 Ajax needs its separate adapter on every request, which is why it runs here:
 Splash has no support for the Qwen3.5 9B architecture, and Ollama and LM Studio do
