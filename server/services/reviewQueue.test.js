@@ -773,6 +773,29 @@ describe('reviewQueue.buildQueue', () => {
       .toEqual([{ id: 'reopen', label: 'Reopen', available: true }]);
   });
 
+  it('lists History newest first across sources, with undated rows last, whatever the ids say', async () => {
+    brainStorage.getThreadListRows.mockResolvedValue([
+      { id: 'mmm', title: 'Finished loop', status: 'done', updatedAt: '2026-09-10T10:00:00.000Z' },
+    ]);
+    storedItems.mockReturnValue([
+      { id: 'zzz', type: 'alert', title: 'Newest alert', status: 'dismissed', updatedAt: '2026-09-20T10:00:00.000Z' },
+      { id: 'aaa', type: 'alert', title: 'Oldest alert', status: 'dismissed', updatedAt: '2026-09-01T10:00:00.000Z' },
+      { id: 'bbb', type: 'todo', title: 'Undated todo', status: 'completed' },
+      { id: 'qqq', type: 'todo', title: 'Done todo', status: 'completed', updatedAt: '2026-09-15T10:00:00.000Z' },
+      { id: 'aab', type: 'alert', title: 'Undated alert', status: 'dismissed' },
+    ]);
+
+    const history = await buildQueue({ query: { view: 'history' } });
+    expect(history.items.map((item) => item.id)).toEqual([
+      'history:zzz',
+      'todo:qqq',
+      'threads:mmm',
+      'history:aaa',
+      'history:aab',
+      'todo:bbb',
+    ]);
+  });
+
   it('bounds stored history after excluding pending rows and manual todos', async () => {
     const historyRows = Array.from({ length: REVIEW_QUEUE_SOURCE_READ_LIMIT + 2 }, (_, index) => ({
       id: `alert-${index}`, type: 'alert', title: 'Past alert', status: 'completed',
