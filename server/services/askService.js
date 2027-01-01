@@ -12,7 +12,7 @@
  *
  * The function exported here returns an async iterable of stream events:
  *   { type: 'sources', sources: Source[] }
- *   { type: 'context', turnsSent: number, turnsOmitted: number, googleCalendarExcluded?: true, externalSourcesExcludedForTools?: true }
+ *   { type: 'context', turnsSent: number, turnsOmitted: number, googleCalendarExcluded?: true, externalSourcesExcludedForTools?: true, reportExcludedForTools?: true }
  *   { type: 'delta', text: string }
  *   { type: 'done', answer: string, sources: Source[], providerId: string, model: string }
  *   { type: 'error', error: string }
@@ -440,6 +440,28 @@ export async function buildPersonaPreamble() {
   return briefing ? `${introduction}\n\n## Digital Twin briefing\n\n${briefing}` : introduction;
 }
 
+// The saved citation of an attached research report. Its whole text goes only to the prompt.
+const reportSource = ({ id, title, text }) => ({
+  kind: 'research',
+  id: askSourceId('research', id),
+  title,
+  snippet: normalizeSnippet(text),
+  relevance: 1,
+  href: `/brain/research/${encodeURIComponent(id)}`,
+  meta: { reportId: id },
+});
+
+// The report is always source [1]. It is web text, and it has bracket numbers of its own.
+const formatReportForPrompt = ({ text }) => [
+  '## Attached research report',
+  '',
+  'The user attached this report to the question. It is source [1]. The bracket numbers inside it belong to its own source list, not to the sources of this prompt.',
+  OUTSIDE_TEXT_NOTICE,
+  UNTRUSTED_REFERENCE_NOTICE,
+  fenceBlock('Attached research report', text, Number.MAX_SAFE_INTEGER),
+  '',
+];
+
 function formatSourcesForPrompt(sources) {
   if (!sources?.length) return 'No retrieved sources for this question.';
   const entries = [];
@@ -448,7 +470,8 @@ function formatSourcesForPrompt(sources) {
     // Snippets are already normalized + capped at retrieval time, so we
     // don't repeat the trimming here.
     entries.push(`${tag} ${s.kind} — ${s.title}`);
-    if (s.snippet) entries.push(`    ${s.snippet}`);
+    if (s.kind === 'research') entries.push('    The attached research report above.');
+    else if (s.snippet) entries.push(`    ${s.snippet}`);
   });
   const fenced = fenceBlock('Retrieved sources', entries.join('\n'), Number.MAX_SAFE_INTEGER);
   return [
@@ -470,7 +493,7 @@ function formatTranscriptForPrompt(history = []) {
   return lines.join('\n');
 }
 
-async function buildPromptParts({ question, mode = 'ask', sources = [], history = [] }) {
+async function buildPromptParts({ question, mode = 'ask', sources = [], history = [], report = null }) {
   const persona = await buildPersonaPreamble();
   const directive = MODE_DIRECTIVES[mode] || MODE_DIRECTIVES.ask;
   const transcript = formatTranscriptForPrompt(history);
@@ -485,6 +508,7 @@ async function buildPromptParts({ question, mode = 'ask', sources = [], history 
     '',
     citeInstruction,
     '',
+    ...(report ? formatReportForPrompt(report) : []),
     formatSourcesForPrompt(sources),
     '',
     transcript,
@@ -768,6 +792,8 @@ async function* streamCompletion(provider, model, effort, { persona, request }, 
  * @param {string} opts.question - The user's question.
  * @param {'ask'|'advise'|'draft'} [opts.mode]
  * @param {Array} [opts.history] - All prior turns; the last PROMPT_HISTORY_TURNS are sent whole.
+ * @param {{ id: string, title: string, text: string }|null} [opts.report] - A research report the user
+ *   attached (`research/askReport.js`). Ordinary retrieval never finds reports.
  * @param {Object} [opts.timeWindow] - { allTime?, days?, startDate?, endDate? } for calendar.
  * @param {number} [opts.maxSources]
  * @param {string} [opts.providerId]
@@ -789,6 +815,7 @@ export async function* runAsk({
   question,
   mode = 'ask',
   history = [],
+  report = null,
   timeWindow,
   maxSources = 12,
   providerId,
@@ -847,8 +874,10 @@ export async function* runAsk({
 
   // Non-tool-free CLIs keep agent tools active even under operator authority.
   // Skip external calendar invitations and strip Daily Log Activity Digests so
-  // attacker-authored meeting/message text cannot steer a tool-enabled run.
+  // attacker-authored meeting/message text cannot steer a tool-enabled run. An
+  // attached report is web text, so it stays out as well.
   const externalSourcesExcludedForTools = !runsToolFree(provider);
+  const sentReport = externalSourcesExcludedForTools ? null : report;
 
   if (signal?.aborted) return;
   let sources;
@@ -860,6 +889,7 @@ export async function* runAsk({
       excludeExternalSources: externalSourcesExcludedForTools,
       onGoogleCalendarExcluded: () => { googleCalendarExcluded = true; },
     });
+    if (sentReport) sources.unshift(reportSource(sentReport));
   } catch (err) {
     yield { type: 'error', error: `Source retrieval failed: ${err.message}` };
     return;
@@ -869,7 +899,7 @@ export async function* runAsk({
   yield { type: 'sources', sources };
 
   const sentHistory = history.slice(-PROMPT_HISTORY_TURNS);
-  const prompt = await buildPromptParts({ question, mode, sources, history: sentHistory });
+  const prompt = await buildPromptParts({ question, mode, sources, history: sentHistory, report: sentReport });
 
   // Refuse rather than cut: the model gets exactly the text the user sees.
   const { assertTextFitsKnownWindow } = await import('./promptRunner/windowCheck.js');
@@ -877,7 +907,10 @@ export async function* runAsk({
     await assertTextFitsKnownWindow(provider, effectiveModel, `${prompt.persona}\n\n${prompt.request}`, 'Ask prompt');
   } catch (err) {
     if (err.code !== CONTENT_OVER_WINDOW_CODE) throw err;
-    yield { type: 'error', error: `${err.message}. Start a new conversation or shorten the question.`, code: err.code };
+    const remedy = sentReport
+      ? 'The attached report is sent whole. Choose a model with a larger window, or ask without the report.'
+      : 'Start a new conversation or shorten the question.';
+    yield { type: 'error', error: `${err.message}. ${remedy}`, code: err.code };
     return;
   }
 
@@ -888,6 +921,7 @@ export async function* runAsk({
     turnsOmitted: history.length - sentHistory.length,
     ...(googleCalendarExcluded ? { googleCalendarExcluded } : {}),
     ...(externalSourcesExcludedForTools ? { externalSourcesExcludedForTools } : {}),
+    ...(report && !sentReport ? { reportExcludedForTools: true } : {}),
   };
 
   const startedAt = Date.now();

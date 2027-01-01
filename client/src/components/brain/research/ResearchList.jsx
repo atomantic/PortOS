@@ -58,6 +58,8 @@ export default function ResearchList() {
                   <p className="break-words text-xs text-port-text-muted">
                     {formatDateTime(report.createdAt)}, {RESEARCH_DEPTHS[report.depth].label}
                     {report.sourceCount !== null && `, ${plural(report.sourceCount, 'source')}`}
+                    {report.versionCount > 1 && `, ${plural(report.versionCount, 'version')}`}
+                    {report.cadence && `, refreshed ${report.cadence}`}
                   </p>
                 </div>
                 <Pill tone={tone} className="self-start">{label}</Pill>

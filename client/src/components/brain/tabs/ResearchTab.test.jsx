@@ -9,7 +9,8 @@ vi.mock('../../../services/socket', async () => {
 });
 const state = vi.hoisted(() => ({ enabled: true }));
 const api = vi.hoisted(() => ({
-  listResearchReports: vi.fn(), getResearchReport: vi.fn(), previewResearch: vi.fn(), startResearch: vi.fn(), cancelResearch: vi.fn(), deleteResearchReport: vi.fn(), checkResearchSources: vi.fn(),
+  listResearchReports: vi.fn(), getResearchReport: vi.fn(), previewResearch: vi.fn(), startResearch: vi.fn(), cancelResearch: vi.fn(), deleteResearchReport: vi.fn(),
+  refreshResearch: vi.fn(), setResearchSchedule: vi.fn(), pinResearchReport: vi.fn(), checkResearchSources: vi.fn(),
 }));
 vi.mock('../../../services/apiResearch.js', () => api);
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: vi.fn() }));
@@ -22,8 +23,9 @@ import ResearchTab from './ResearchTab';
 const ID = '00000000-0000-4000-8000-000000000001';
 const CLAUDE = { id: 'claude-code', name: 'Claude Code', type: 'cli', command: 'claude', enabled: true, webOnlyOneShot: true, models: ['claude-example-1'], defaultModel: 'claude-example-1' };
 const CODEX = { id: 'codex', name: 'Codex', type: 'cli', command: 'codex', enabled: true, webOnlyOneShot: false, models: ['example'], defaultModel: 'example' };
+const version = (patch = {}) => ({ id: ID, status: 'complete', pinned: false, scheduled: false, sourceCount: 1, createdAt: '2026-01-01T10:00:00.000Z', ...patch });
 const report = (patch = {}) => ({
-  id: ID, question: 'Do otters hold hands?', depth: 'quick', providerId: 'claude-code', model: 'claude-example-1', effort: null, status: 'complete',
+  id: ID, seriesId: ID, pinned: false, scheduled: false, schedule: null, versions: [version({ status: patch.status ?? 'complete' })], question: 'Do otters hold hands?', depth: 'quick', providerId: 'claude-code', model: 'claude-example-1', effort: null, status: 'complete',
   sourceCount: 1, problem: null, runId: 'run-1', createdAt: '2026-01-01T10:00:00.000Z', finishedAt: '2026-01-01T10:05:00.000Z',
   sentPrompt: 'Do otters hold hands?\n\nInstructions', promptAdditions: [{ id: 'research-instructions', label: 'Research instructions', text: 'Instructions' }],
   body: 'They do [1].', sources: [{ number: 1, title: 'Example page', url: 'https://example.com/a', quote: 'They do.' }], rawText: null, ...patch,
@@ -197,11 +199,89 @@ describe('one report', () => {
     expect(api.deleteResearchReport).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(await screen.findByRole('heading', { name: 'Reports' })).toBeInTheDocument();
+    expect(api.deleteResearchReport).toHaveBeenCalledWith(ID, { versions: 'one' });
   });
 
   it('says so when the report does not exist', async () => {
     api.getResearchReport.mockRejectedValue(Object.assign(new Error('Report not found.'), { status: 404 }));
     show(`/brain/research/${ID}`);
     expect(await screen.findByText(/does not exist or was deleted/)).toBeInTheDocument();
+  });
+});
+
+describe('following up and refreshing', () => {
+  const OLD = '00000000-0000-4000-8000-000000000002';
+  const two = [version({ createdAt: '2026-02-01T10:00:00.000Z', scheduled: true }), version({ id: OLD, pinned: true })];
+  const source = (number, page, title) => ({ number, title, url: `https://example.com/${page}`, quote: 'They do.' });
+
+  it('opens Ask with this report, and only for a report that has text', async () => {
+    api.getResearchReport.mockResolvedValue(report());
+    const { unmount } = show(`/brain/research/${ID}`);
+    expect(await screen.findByRole('link', { name: 'Ask about this' })).toHaveAttribute('href', `/ask?report=${ID}`);
+    unmount();
+    api.getResearchReport.mockResolvedValue(report({ status: 'failed', body: null, sources: null, problem: 'Example' }));
+    show(`/brain/research/${ID}`);
+    expect(await screen.findByRole('button', { name: 'Research again' })).toBeEnabled();
+    expect(screen.queryByRole('link', { name: 'Ask about this' })).not.toBeInTheDocument();
+  });
+
+  it('researches the question again and opens the new version', async () => {
+    api.getResearchReport.mockImplementation(async (id) => (id === ID ? report() : report({ id: OLD, status: 'running', body: null, sources: null })));
+    api.refreshResearch.mockResolvedValue(report({ id: OLD, status: 'running' }));
+    show(`/brain/research/${ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Research again' }));
+    expect(await screen.findByRole('button', { name: 'Cancel research' })).toBeInTheDocument();
+    expect(api.refreshResearch).toHaveBeenCalledWith(ID);
+  });
+
+  it('has no schedule by default, names the provider and model beside it, and shows a skipped run', async () => {
+    api.getResearchReport.mockResolvedValue(report());
+    api.setResearchSchedule.mockResolvedValue({ schedule: { cadence: 'weekly', nextRunAt: '2026-01-08T10:00:00.000Z', skippedAt: null, skipReason: null } });
+    show(`/brain/research/${ID}`);
+    const schedule = await screen.findByRole('combobox', { name: 'Research again automatically' });
+    expect(schedule).toHaveValue('');
+    expect(schedule).toHaveAccessibleDescription(/claude-code, claude-example-1/);
+    expect(api.setResearchSchedule).not.toHaveBeenCalled();
+    fireEvent.change(schedule, { target: { value: 'weekly' } });
+    await waitFor(() => expect(schedule).toHaveValue('weekly'));
+    expect(api.setResearchSchedule).toHaveBeenCalledWith(ID, 'weekly');
+    expect(schedule).toHaveAccessibleDescription(/Next run: /);
+    fireEvent.change(schedule, { target: { value: '' } });
+    await waitFor(() => expect(api.setResearchSchedule).toHaveBeenLastCalledWith(ID, null));
+
+    api.getResearchReport.mockResolvedValue(report({ schedule: { cadence: 'weekly', nextRunAt: '2026-01-15T10:00:00.000Z', skippedAt: '2026-01-08T10:00:00.000Z', skipReason: 'Example provider is turned off.' } }));
+    await act(async () => { socket.emit('brain:research:changed', { id: 'newest', status: 'complete', seriesId: ID }); });
+    expect(await screen.findByText(/was skipped: Example provider is turned off\./)).toBeInTheDocument();
+  });
+
+  it('lists the versions, and shows what changed without a model', async () => {
+    const after = report({ versions: two, body: 'They hold hands [1].\n\nThey also float [2].', sources: [source(1, 'a', 'Kept page'), source(2, 'new', 'New page')] });
+    const before = report({ id: OLD, versions: two, body: 'They hold hands [1].\n\nThey never float [2].', sources: [source(1, 'a#top', 'Kept page'), source(2, 'gone', 'Gone page')] });
+    api.getResearchReport.mockImplementation(async (id) => (id === ID ? after : before));
+    show(`/brain/research/${ID}`);
+    const changes = await screen.findByRole('region', { name: 'What changed' });
+    const added = (await within(changes).findByRole('heading', { name: 'Added: 1 source' })).parentElement;
+    expect(within(added).getByRole('link', { name: 'New page' })).toHaveAttribute('href', 'https://example.com/new');
+    const removed = within(changes).getByRole('heading', { name: 'Removed: 1 source' }).parentElement;
+    expect(within(removed).getByRole('link')).toHaveTextContent('Gone page');
+    expect(changes).toHaveTextContent('They never float');
+    expect(changes).toHaveTextContent('They also float');
+    const versions = screen.getByRole('region', { name: 'Versions' });
+    expect(within(versions).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([`/brain/research/${ID}`, `/brain/research/${OLD}`]);
+    expect(within(versions).getByText('Pinned')).toBeInTheDocument();
+  });
+
+  it('pins a version, and can delete every version', async () => {
+    api.getResearchReport.mockImplementation(async (id) => report({ id, versions: two }));
+    api.pinResearchReport.mockResolvedValue(report({ pinned: true }));
+    api.deleteResearchReport.mockResolvedValue({ ok: true });
+    show(`/brain/research/${ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pin this version' }));
+    expect(await screen.findByRole('button', { name: 'Unpin this version' })).toBeInTheDocument();
+    expect(api.pinResearchReport).toHaveBeenCalledWith(ID, true);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete report' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all 2 versions' }));
+    expect(await screen.findByRole('heading', { name: 'Reports' })).toBeInTheDocument();
+    expect(api.deleteResearchReport).toHaveBeenCalledWith(ID, { versions: 'all' });
   });
 });

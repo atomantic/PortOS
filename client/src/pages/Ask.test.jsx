@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider, useParams } from '../lib/router/index.js';
 import { getAskConversation, listAskConversations, streamAskTurn } from '../services/apiAsk.js';
 import { getGoals } from '../services/apiGoals.js';
+import { getResearchReport } from '../services/apiResearch.js';
 import Ask from './Ask.jsx';
 
 const { getSettings, getActiveProvider, getProviders } = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ vi.mock('../services/apiAppShell.js', async (importOriginal) => ({ ...(await imp
 vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getProviders }));
 vi.mock('../services/apiDefaultModel.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
 vi.mock('../services/apiGoals.js', () => ({ getGoals: vi.fn(async () => ({ goals: [] })) }));
+vi.mock('../services/apiResearch.js', () => ({ getResearchReport: vi.fn() }));
 
 const id = 'ask_123456789_abcdef01';
 function Destination() {
@@ -199,6 +201,55 @@ describe('Ask', () => {
     showAsk(`/ask/${id}`);
     await userEvent.setup().click(await screen.findByRole('button', { name: /Cited record/ }));
     expect(await screen.findByRole('heading', { name: `${recordType}: note / one` })).toBeInTheDocument();
+  });
+
+  describe('with an attached research report', () => {
+    const reportId = '00000000-0000-4000-8000-000000000001';
+    beforeEach(() => { getResearchReport.mockResolvedValue({ id: reportId, question: 'Do otters hold hands?' }); });
+    const attached = () => screen.queryByRole('group', { name: 'Attached research report' });
+
+    it('shows the report before it is sent, and keeps it with the conversation', async () => {
+      streamAskTurn.mockImplementation(async (_body, { onEvent }) => {
+        onEvent({ event: 'open', data: { conversationId: id } });
+        onEvent({ event: 'done', data: { turn: { id: 'answer', role: 'assistant', content: 'To stay together [1].' } } });
+      });
+      showAsk(`/ask?report=${reportId}`);
+      expect(await screen.findByRole('link', { name: 'Do otters hold hands?' })).toHaveAttribute('href', `/brain/research/${reportId}`);
+      expect(streamAskTurn).not.toHaveBeenCalled();
+      const user = userEvent.setup();
+      await user.type(screen.getByRole('textbox', { name: 'Question' }), 'Why?');
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      expect(streamAskTurn.mock.calls[0][0]).toMatchObject({ question: 'Why?', reportId, conversationId: undefined });
+      expect(await screen.findByText(/To stay together/)).toBeInTheDocument();
+      expect(attached()).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Remove report' })).not.toBeInTheDocument();
+
+      await user.type(screen.getByRole('textbox', { name: 'Question' }), 'And then?');
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      expect(streamAskTurn.mock.calls[1][0]).toMatchObject({ conversationId: id });
+      expect(streamAskTurn.mock.calls[1][0]).not.toHaveProperty('reportId');
+    });
+
+    it('can be removed before the first question, and is absent from an ordinary one', async () => {
+      showAsk(`/ask?report=${reportId}`);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Remove report' }));
+      expect(attached()).not.toBeInTheDocument();
+      await user.type(screen.getByRole('textbox', { name: 'Question' }), 'Ordinary?');
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      expect(streamAskTurn.mock.calls[0][0]).not.toHaveProperty('reportId');
+    });
+
+    it('says when the report was deleted, and when a provider with tools did not get it', async () => {
+      getResearchReport.mockRejectedValue(Object.assign(new Error('Report not found.'), { status: 404 }));
+      getAskConversation.mockResolvedValue({ conversation: { id, reportId, turns: [
+        { id: 'q1', role: 'user', content: 'Question' },
+        { id: 'a1', role: 'assistant', content: 'Answer', context: { turnsSent: 0, turnsOmitted: 0, externalSourcesExcludedForTools: true, reportExcludedForTools: true } },
+      ] } });
+      showAsk(`/ask/${id}`);
+      expect(await screen.findByText(/This report was deleted/)).toBeInTheDocument();
+      expect(screen.getByText(/The attached report was not sent/)).toBeInTheDocument();
+    });
   });
 
   it('shows an erased source as deleted, without a link', async () => {

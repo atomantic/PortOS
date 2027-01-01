@@ -24,3 +24,9 @@ export const RESEARCH_STATUSES = Object.freeze(['running', 'complete', 'partial'
  * without a `check` has not been looked at.
  */
 export const SOURCE_CHECK_RESULTS = Object.freeze(['found', 'not_found', 'unchecked']);
+
+/** How often a report can be researched again on its own. No schedule exists until the user sets one. */
+export const RESEARCH_CADENCES = Object.freeze(['weekly', 'monthly']);
+
+/** Complete versions kept for each report, and as many that did not complete. Pinned versions are kept as well. */
+export const RESEARCH_MAX_VERSIONS = 10;

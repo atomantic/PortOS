@@ -9,7 +9,8 @@
  * pinned them via setPromoted().
  *
  * Conversation shape:
- *   { id, title, mode, createdAt, updatedAt, promoted, turns[] }
+ *   { id, title, mode, createdAt, updatedAt, promoted, reportId?, turns[] }
+ * `reportId` is the research report the user attached when the conversation started.
  * Turn shape:
  *   { id, role: 'user'|'assistant', content, sources?, context?, mode?, providerId?, model?, promotions?, createdAt }
  *
@@ -211,7 +212,7 @@ export async function listConversations({ limit = 50 } = {}) {
   return summaries;
 }
 
-export function createConversation({ mode = 'ask', title = '', requestedId } = {}) {
+export function createConversation({ mode = 'ask', title = '', requestedId, reportId } = {}) {
   if (!VALID_MODES.has(mode)) return Promise.reject(new Error(`Invalid mode: ${mode}`));
   const id = requestedId ?? generateId();
   return queueConversationWrite(id, async () => {
@@ -232,6 +233,7 @@ export function createConversation({ mode = 'ask', title = '', requestedId } = {
       createdAt: now,
       updatedAt: now,
       promoted: false,
+      ...(reportId ? { reportId } : {}),
       turns: [],
     };
     await atomicWrite(pathFor(id), conv, { mode: 0o600, dirMode: 0o700 });

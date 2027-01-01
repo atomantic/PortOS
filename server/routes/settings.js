@@ -272,7 +272,8 @@ async function reconcileDockerContainmentOnToggle(enabled) {
     .catch((err) => console.error(`❌ Docker containment reconcile (feature-toggle) failed: ${err.message}`));
 }
 
-// Turning web research off stops the runs in progress (#28167). Turning it on starts nothing.
+// Turning web research off stops the runs in progress (#28167). Turning it on starts none. Its refresh
+// schedules follow the saved setting by themselves (`research/schedules.js`).
 async function reconcileResearchOnToggle(enabled) {
   const { reconcileResearch } = await import('../services/research/runs.js');
   await reconcileResearch({ enabled })

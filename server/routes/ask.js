@@ -154,11 +154,16 @@ router.post('/', asyncHandler(async (req, res) => {
       throw new ServerError('Question already exists', { status: 409, code: 'DUPLICATE_REQUEST' });
     }
 
+    // Read the attached report first, so a deleted one is refused before the question is saved.
+    const reportId = body.reportId ?? conversation?.reportId;
+    const report = reportId ? await (await import('../services/research/askReport.js')).readReportForAsk(reportId) : null;
+    if (signal.aborted) return;
+
     // Once creation starts, finish saving the question even if the reader
     // disconnects. Stop waits for this write and can recover the saved turn.
     persistenceStarted = true;
     if (!conversation) {
-      conversation = await convs.createConversation({ mode: body.mode, title: body.question, requestedId: body.requestId });
+      conversation = await convs.createConversation({ mode: body.mode, title: body.question, requestedId: body.requestId, reportId });
       if (!conversation) throw new ServerError('Conversation already exists', { status: 409, code: 'DUPLICATE_REQUEST' });
     }
     const { conversation: afterUser, turn: userTurn } = await convs.appendTurn(conversation.id, {
@@ -168,7 +173,7 @@ router.post('/', asyncHandler(async (req, res) => {
       mode: body.mode,
     });
     if (signal.aborted) return;
-    await streamAnswer(res, { body, provider, conversation: afterUser, userTurn, signal, abort });
+    await streamAnswer(res, { body, provider, report, conversation: afterUser, userTurn, signal, abort });
   } finally {
     if (key) activeStreams.delete(key);
     finish();
@@ -180,7 +185,7 @@ async function discardRefusedQuestion(conversationId, turnId) {
   if (remaining && !remaining.turns?.length) await convs.deleteConversation(conversationId);
 }
 
-async function streamAnswer(res, { body, provider, conversation, userTurn, signal, abort }) {
+async function streamAnswer(res, { body, provider, report, conversation, userTurn, signal, abort }) {
   // Honour socket backpressure — for long answers with many delta frames,
   // a slow reader could otherwise force Node to buffer unbounded SSE data
   // in memory. If `res.write` returns false, `awaitWritableDrain` parks on
@@ -231,6 +236,7 @@ async function streamAnswer(res, { body, provider, conversation, userTurn, signa
       question: body.question,
       mode: body.mode,
       history,
+      report,
       timeWindow: body.timeWindow,
       maxSources: body.maxSources,
       providerId: body.providerId,
@@ -249,6 +255,7 @@ async function streamAnswer(res, { body, provider, conversation, userTurn, signa
           turnsOmitted: evt.turnsOmitted,
           ...(evt.googleCalendarExcluded ? { googleCalendarExcluded: true } : {}),
           ...(evt.externalSourcesExcludedForTools ? { externalSourcesExcludedForTools: true } : {}),
+          ...(evt.reportExcludedForTools ? { reportExcludedForTools: true } : {}),
         };
         await send('context', assistantContext);
       } else if (evt.type === 'delta') {

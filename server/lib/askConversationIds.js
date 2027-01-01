@@ -10,6 +10,7 @@ export const ASK_SOURCE_KINDS = Object.freeze({
   goal: 'erased',
   calendar: 'erased',
   catalog: 'reversible',
+  research: 'erased',
 });
 
 /** The source id saved with a citation. `brain-note` and `catalog` record ids are `<subkind or type>:<id>`. */

@@ -19,10 +19,11 @@ export default function ResearchTab() {
       </p>
     );
   }
-  if (reportId) return <ResearchReport key={reportId} reportId={reportId} onDeleted={() => navigate('/brain/research')} />;
+  const open = (report) => navigate(`/brain/research/${report.id}`);
+  if (reportId) return <ResearchReport key={reportId} reportId={reportId} onDeleted={() => navigate('/brain/research')} onRefreshed={open} />;
   return (
     <div className="max-w-4xl space-y-6">
-      <ResearchForm onStarted={(report) => navigate(`/brain/research/${report.id}`)} />
+      <ResearchForm onStarted={open} />
       <ResearchList />
     </div>
   );

@@ -2,7 +2,7 @@
  * One research question and its report. The text was written from untrusted web pages, so it renders
  * inertly: no HTML, no images, and links only to http and https addresses.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { CITATION_RE, citedNumbers } from '../../../../../server/lib/brain/researchCitations.js';
 import { RESEARCH_DEPTHS } from '../../../../../server/lib/brain/researchSpec.js';
@@ -16,8 +16,11 @@ import InlineConfirmRow from '../../ui/InlineConfirmRow.jsx';
 import ListLoadError from '../../ui/ListLoadError.jsx';
 import Pill from '../../ui/Pill.jsx';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
+import ResearchActions from './ResearchActions.jsx';
+import ResearchChanges from './ResearchChanges.jsx';
 import ResearchSources, { showSource, SourceCheckSummary } from './ResearchSources.jsx';
 import { RESEARCH_EVENTS, RESEARCH_STATUS_PILL } from './researchStatus.js';
+import ResearchVersions from './ResearchVersions.jsx';
 
 /** Turn `[2]` and `[1, 3]` into buttons that go to those sources, and mark a number with no source. */
 const citationLinks = (numbers) => (text) => (
@@ -62,11 +65,13 @@ function Body({ report, onCheck }) {
   return <p className="text-sm text-port-text">{report.problem ?? 'This run was cancelled.'}</p>;
 }
 
-export default function ResearchReport({ reportId, onDeleted }) {
+export default function ResearchReport({ reportId, onDeleted, onRefreshed }) {
+  const seriesId = useRef(null);
   const read = useCallback(({ signal }) => getResearchReport(reportId, { signal, silent: true }), [reportId]);
   const { data: report, error, refetch, updateData } = useSocketResource(read, {
-    events: RESEARCH_EVENTS, resourceKey: reportId, matchesEvent: (payload) => payload?.id === reportId,
+    events: RESEARCH_EVENTS, resourceKey: reportId, matchesEvent: (payload) => payload?.id === reportId || (seriesId.current !== null && payload?.seriesId === seriesId.current),
   });
+  seriesId.current = report?.seriesId ?? null;
   const [confirming, setConfirming] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
@@ -88,11 +93,12 @@ export default function ResearchReport({ reportId, onDeleted }) {
     // The check may already have finished, so read the report rather than keep this answer.
     refetch();
   };
-  const remove = async () => {
+  const remove = async (versions) => {
     setConfirming(false);
-    const done = await deleteResearchReport(reportId).catch(() => null);
+    const done = await deleteResearchReport(reportId, { versions }).catch(() => null);
     if (done) onDeleted();
   };
+  const versionCount = report.versions.length;
 
   return (
     <article className="max-w-3xl space-y-4">
@@ -108,14 +114,27 @@ export default function ResearchReport({ reportId, onDeleted }) {
         </div>
       </header>
       {error && <ListLoadError what="the latest state" error={error} onRetry={refetch} />}
+      <ResearchActions report={report} onRefreshed={onRefreshed} onSaved={(patch) => updateData((current) => ({ ...current, ...patch }), { reconcilePending: true })} />
       <Body report={report} onCheck={checkSources} />
+      <ResearchChanges report={report} />
+      <ResearchVersions report={report} />
       <div className="text-xs">
         <SentPromptPanel prompt={report.question} sentPrompt={report.sentPrompt} additions={report.promptAdditions} />
       </div>
       {running
         ? <button type="button" className="port-btn port-btn-secondary" disabled={cancelling} onClick={cancel}>{cancelling ? 'Cancelling…' : 'Cancel research'}</button>
         : confirming
-          ? <InlineConfirmRow question="Delete this report?" onConfirm={remove} onCancel={() => setConfirming(false)} />
+          ? (
+            <InlineConfirmRow
+              question={versionCount > 1 ? 'Delete this version, or the whole report?' : 'Delete this report?'}
+              description={report.schedule ? 'Its schedule is removed with the last version.' : undefined}
+              confirmText={versionCount > 1 ? 'Delete this version' : 'Delete'}
+              alternateAction={versionCount > 1 && (
+                <button type="button" className="port-btn port-btn-danger" onClick={() => remove('all')}>Delete all {versionCount} versions</button>
+              )}
+              onConfirm={() => remove('one')} onCancel={() => setConfirming(false)}
+            />
+          )
           : <button type="button" className="port-btn port-btn-danger" onClick={() => setConfirming(true)}>Delete report</button>}
     </article>
   );

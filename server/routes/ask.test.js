@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request as httpRequest } from 'node:http';
 import { request, startLoopbackServer, closeLoopbackServer, waitForAbort } from '../lib/testHelper.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { reviewEvents } from '../services/reviewEvents.js';
 
 vi.mock('../services/askConversations.js', () => ({
@@ -28,6 +28,8 @@ vi.mock('../services/askService.js', () => ({
   resolveAskProvider: vi.fn(async () => null),
 }));
 
+vi.mock('../services/research/askReport.js', () => ({ readReportForAsk: vi.fn() }));
+
 vi.mock('../services/brain/brain.js', () => ({
   captureThought: vi.fn(),
 }));
@@ -42,6 +44,7 @@ vi.mock('../services/identity.js', () => ({
 
 const convs = await import('../services/askConversations.js');
 const svc = await import('../services/askService.js');
+const { readReportForAsk } = await import('../services/research/askReport.js');
 const brainService = await import('../services/brain/brain.js');
 const { addTask } = await import('../services/cos/cosTaskStore.js');
 const identityService = await import('../services/identity.js');
@@ -399,6 +402,46 @@ describe('POST /api/ask (host control)', () => {
     // Password-free install, loopback connection: the operator.
     expect(svc.resolveAskProvider).toHaveBeenCalledWith('claude-code', { hasHostControl: true });
     expect(svc.runAsk.mock.calls[0][0].provider).toBe(provider);
+  });
+});
+
+describe('POST /api/ask (attached research report)', () => {
+  const reportId = '00000000-0000-4000-8000-000000000001';
+  const report = { id: reportId, title: 'Do otters hold hands?', text: 'They do [1].' };
+  const conversationId = 'ask_lwgnewabc_abcdef00';
+  beforeEach(() => {
+    readReportForAsk.mockReset().mockResolvedValue(report);
+    convs.createConversation.mockResolvedValue({ id: conversationId, mode: 'ask', turns: [], reportId });
+    convs.appendTurn.mockImplementation(async (id, turn) => ({ conversation: { id, mode: 'ask', turns: [{ ...turn, id: 'tid' }] }, turn: { ...turn, id: 'tid' } }));
+    svc.runAsk.mockImplementation(async function* () { yield { type: 'done', answer: 'Yes [1].', sources: [], providerId: 'fake', model: 'm' }; });
+  });
+  const send = (body) => request(makeApp()).post('/api/ask').send({ question: 'Why?', ...body });
+
+  it('keeps the report with a new conversation and sends it with each later question', async () => {
+    await send({ reportId });
+    expect(convs.createConversation).toHaveBeenCalledWith(expect.objectContaining({ reportId }));
+    expect(svc.runAsk).toHaveBeenLastCalledWith(expect.objectContaining({ report }));
+    convs.getConversation.mockResolvedValue({ id: conversationId, mode: 'ask', turns: [], reportId });
+    await send({ conversationId });
+    expect(readReportForAsk).toHaveBeenCalledTimes(2);
+    expect(svc.runAsk).toHaveBeenLastCalledWith(expect.objectContaining({ report }));
+  });
+
+  it('reads no report for an ordinary question', async () => {
+    await send({});
+    expect(readReportForAsk).not.toHaveBeenCalled();
+    expect(svc.runAsk).toHaveBeenCalledWith(expect.objectContaining({ report: null }));
+  });
+
+  it('refuses a report that is gone before it saves the question, and a report for a saved conversation', async () => {
+    readReportForAsk.mockRejectedValue(new ServerError('The attached report was deleted.', { status: 409, code: 'ASK_REPORT_UNAVAILABLE' }));
+    const gone = await send({ reportId });
+    expect(gone.status).toBe(409);
+    expect(gone.body.code).toBe('ASK_REPORT_UNAVAILABLE');
+    expect((await send({ reportId, conversationId })).status).toBe(400);
+    expect((await send({ reportId: '../secrets' })).status).toBe(400);
+    expect(convs.createConversation).not.toHaveBeenCalled();
+    expect(convs.appendTurn).not.toHaveBeenCalled();
   });
 });
 

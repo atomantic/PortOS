@@ -1,6 +1,6 @@
 /** Request schemas for `/api/brain/research`. */
 import { z } from '../schema/index.js';
-import { RESEARCH_DEPTH_IDS, RESEARCH_QUESTION_MAX_CHARS } from './researchSpec.js';
+import { RESEARCH_CADENCES, RESEARCH_DEPTH_IDS, RESEARCH_QUESTION_MAX_CHARS } from './researchSpec.js';
 
 // Not trimmed: the question goes to the agent exactly as written.
 const question = z.string()
@@ -24,3 +24,10 @@ export const researchListQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
 });
+
+export const researchPinSchema = z.strictObject({ pinned: z.boolean() });
+
+// `null` removes the schedule.
+export const researchScheduleSchema = z.strictObject({ cadence: z.enum(RESEARCH_CADENCES).nullable() });
+
+export const researchDeleteQuerySchema = z.strictObject({ versions: z.enum(['one', 'all']).default('one') });

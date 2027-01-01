@@ -45,6 +45,7 @@ const UNAUDITED_SYSTEM = [
   'track_audio_intel', // Derived per-file measurements expire with the audio hash.
   'continuity_reports', // Model-generated findings can be regenerated from the render and its inputs.
   'research_reports', // Model-written reports the user deletes on purpose; a private question must not stay in the audit log.
+  'research_schedules', // A per-report refresh choice the user sets again with one select.
   // External mirrors (re-fetchable from the source service)
   'stacker_news_accounts', 'stacker_news_credentials', 'stacker_news_territories',
   'stacker_news_items', 'stacker_news_media', 'stacker_news_analyses', 'stacker_news_actions',

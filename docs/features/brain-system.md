@@ -165,7 +165,28 @@ When a report completes, PortOS opens each cited address and looks for that sour
 
 Only public addresses are opened, and a redirect is checked the same way; PortOS follows one redirect. One page at a time is read from each cited site. PortOS does not keep the pages. A citation number with no entry in the source list is marked in the text.
 
-Reports show no images or HTML, and their links open only http and https addresses. Reports stay on this machine, in its database and in its backups, and do not sync to your other machines. Deleting a report keeps the run record under **Chief of Staff → Runs**.
+Reports show no images or HTML, and their links open only http and https addresses. Reports stay on this machine, in its database and in its backups, and do not sync to your other machines. Deleting a report also removes the copies of its text that Ask saved as sources, and keeps the run record under **Chief of Staff → Runs**.
+
+### Ask about a report
+
+**Ask about this** opens a new Ask conversation with the report attached. The report shows above the question box, and you can remove it until you send the first question. The conversation keeps it after that. Each question sends the whole report, marked as text from the web, and answers can cite it. If it does not fit the model, the question is refused instead of cut.
+
+The report follows the rule for other outside text: a provider that can use tools on this computer does not get it, and the answer says so. Ask never finds reports by itself, so an ordinary question does not use them. After you delete a report, a conversation that had it attached takes no more questions.
+
+### Research it again
+
+**Research again** asks the same question with the same depth, provider, model and effort, and saves a new version. Earlier versions stay. **What changed** lists the added and removed sources and compares the two texts line by line. No model takes part. Two addresses that differ only after `#` count as one source.
+
+PortOS keeps the newest 10 complete versions of a report and the newest 10 that did not complete. **Pin this version** keeps a version for good, outside that count.
+
+**Research again automatically** is **Never** until you choose **Weekly** or **Monthly**. Choosing one is your consent for those runs, and the provider and model they use show beside it. Setting it needs the same host control as starting research.
+
+- A run comes at the weekday or the day of the month, and the time, at which you set it. A monthly run set after the 28th comes on the 28th.
+- A run that cannot start, for example because its provider is turned off, is skipped. The reason shows on the report. PortOS does not queue it, and never uses another provider.
+- A run that was due while PortOS was not running, or while the feature was off, is not made up. A restart does not start a run twice.
+- You get a notification only when a scheduled version has a source that the last complete version did not have, or when it did not complete. A run you cancelled sends none.
+- Turning the feature off stops every schedule. Turning it on again resumes them.
+- Deleting the last version of a report deletes its schedule.
 
 ### What the agent can do
 

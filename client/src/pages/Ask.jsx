@@ -1,7 +1,7 @@
 import useListResource from '../hooks/useListResource';
 import ListLoadError from '../components/ui/ListLoadError';
 import { useEffect, useRef, useState, useCallback, memo } from 'react';
-import { useParams, useNavigate } from '../lib/router/index.js';
+import { useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { Send, Loader2, MessageCircle, Trash2, Pin, Brain, Calendar, Target, BookOpen, FileText, ExternalLink, ListTodo, CheckCircle2, AlertTriangle, ChevronDown } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
@@ -26,6 +26,7 @@ import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel
 import { pickedSelection } from '../lib/providers/providerModels';
 import { DefaultModelRunsOn, describeDefaultModel } from '../components/models/DefaultModelWidget';
 import { modKey } from '../lib/platform';
+import AskReport from './AskReport.jsx';
 import AskScope, { askScopePayload, validAskScope } from './AskScope.jsx';
 import MarkdownOutput from '../components/cos/MarkdownOutput.jsx';
 import { taskPath } from '../components/cos/crossLinks.js';
@@ -48,15 +49,16 @@ const KIND_META = {
   autobiography: { icon: BookOpen, label: 'Autobiography', tone: 'text-amber-400' },
   goal: { icon: Target, label: 'Goal', tone: 'text-emerald-400' },
   calendar: { icon: Calendar, label: 'Calendar', tone: 'text-cyan-400' },
+  research: { icon: FileText, label: 'Research report', tone: 'text-port-accent' },
 };
 
 function SourceChip({ source, index }) {
-  const meta = KIND_META[source.kind] || { icon: FileText, label: source.kind, tone: 'text-gray-400' };
+  const meta = KIND_META[source.kind] || { icon: FileText, label: source.kind, tone: 'text-port-text-muted' };
   const Icon = meta.icon;
   const navigate = useNavigate();
   if (source.erased) {
     return (
-      <span className="inline-flex items-center min-h-[44px] gap-1.5 px-2 py-1 rounded-md bg-port-bg border border-port-border text-xs text-gray-500">
+      <span className="inline-flex items-center min-h-[44px] gap-1.5 px-2 py-1 rounded-md bg-port-bg border border-port-border text-xs text-port-text-muted">
         <span>[{index + 1}]</span>
         <span>Source deleted</span>
       </span>
@@ -88,10 +90,10 @@ function SourceChip({ source, index }) {
       title={source.snippet || source.title}
       className="inline-flex items-center min-h-[44px] min-w-[44px] gap-1.5 max-w-[260px] truncate px-2 py-1 rounded-md bg-port-bg border border-port-border hover:border-port-accent/60 transition-colors text-xs"
     >
-      <span className="text-gray-500">[{index + 1}]</span>
+      <span className="text-port-text-muted">[{index + 1}]</span>
       <Icon size={12} className={meta.tone} />
       <span className="truncate">{source.title}</span>
-      {source.href && <ExternalLink size={10} className="text-gray-500 shrink-0" />}
+      {source.href && <ExternalLink size={10} className="text-port-text-muted shrink-0" />}
     </button>
   );
 }
@@ -134,10 +136,10 @@ function Sidebar({ conversations, activeId, onPick, onNew, isConfirmingDelete, o
         {listState === 'error' && <ListLoadError what="conversations" error={listError} onRetry={onRetry} className="m-2" />}
         {listState === 'loading' && <div className="p-3 text-xs"><BrailleSpinner text="Loading…" /></div>}
         {listState === 'ready' && conversations.length === 0 && (
-          <div className="p-3 text-xs text-gray-500">No conversations yet. Ask yourself something.</div>
+          <div className="p-3 text-xs text-port-text-muted">No conversations yet. Ask yourself something.</div>
         )}
         {listState === 'ready' && conversations.length > 0 && filtered.length === 0 && (
-          <div className="p-3 text-xs text-gray-500">No matching conversations.</div>
+          <div className="p-3 text-xs text-port-text-muted">No matching conversations.</div>
         )}
         {filtered.map((c) => {
           // Lock conversation switching while a stream is in flight on a
@@ -158,11 +160,11 @@ function Sidebar({ conversations, activeId, onPick, onNew, isConfirmingDelete, o
                 className="flex-1 min-w-0 min-h-[44px] text-left pl-3 pr-14 py-2 hover:bg-port-border/30 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent focus:outline-hidden focus-visible:ring-1 focus-visible:ring-port-accent"
               >
                 <div className="text-sm truncate">{c.title}</div>
-                <div className="text-xs text-gray-500 flex items-center gap-1.5">
+                <div className="text-xs text-port-text-muted flex items-center gap-1.5">
                   <span>{c.mode}</span>
                   <span>·</span>
                   <span>{c.turnCount} turns</span>
-                  {c.promoted && <Pin size={10} className="text-amber-400" />}
+                  {c.promoted && <Pin size={10} className="text-port-warning" />}
                 </div>
               </button>
               {isConfirmingDelete(c.id) ? (
@@ -180,7 +182,7 @@ function Sidebar({ conversations, activeId, onPick, onNew, isConfirmingDelete, o
                   type="button"
                   disabled={streaming && c.id === activeId}
                   onClick={() => onRequestDelete(c.id)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center opacity-40 sm:opacity-0 sm:group-hover:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100 text-gray-500 hover:text-port-error transition-opacity disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-gray-500"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center opacity-40 sm:opacity-0 sm:group-hover:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100 text-port-text-muted hover:text-port-error transition-opacity disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-port-text-muted"
                   aria-label={`Delete conversation: ${c.title}`}
                   title="Delete conversation"
                 >
@@ -272,7 +274,7 @@ function PromoteButton({ label, savedLabel, icon: Icon, savedRef, pending, disab
   const cls = `inline-flex items-center min-h-[44px] min-w-[44px] gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition-colors border ${
     isSaved
       ? 'bg-port-success/15 border-port-success/40 text-port-success hover:bg-port-success/20'
-      : 'bg-port-bg border-port-border text-gray-300 hover:border-port-accent/60 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed'
+      : 'bg-port-bg border-port-border text-port-text hover:border-port-accent/60 disabled:opacity-50 disabled:cursor-not-allowed'
   }`;
   const handleClick = () => {
     if (isSaved && href) navigate(href);
@@ -295,7 +297,7 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
         type="button"
         onClick={onToggle}
         disabled={disabled}
-        className="inline-flex items-center min-h-[44px] min-w-[44px] gap-1.5 px-2 py-1 rounded-md text-xs font-medium bg-port-bg border border-port-border text-gray-300 hover:border-port-accent/60 hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        className="inline-flex items-center min-h-[44px] min-w-[44px] gap-1.5 px-2 py-1 rounded-md text-xs font-medium bg-port-bg border border-port-border text-port-text hover:border-port-accent/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {pending ? <Loader2 size={12} className="animate-spin" /> : <Target size={12} />}
         <span>Attach to goal…</span>
@@ -310,7 +312,7 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
           ref={toggleRef}
           type="button"
           onClick={onToggle}
-          className="min-h-[44px] min-w-[44px] text-xs text-gray-500 hover:text-white"
+          className="min-h-[44px] min-w-[44px] text-xs text-port-text-muted hover:text-port-text"
           aria-label="Cancel goal picker"
         >
           Cancel
@@ -321,12 +323,12 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
   if (goalsState === 'loading') {
     return (
       <div className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
-        <span className="text-xs text-gray-400"><BrailleSpinner text="Loading goals…" /></span>
+        <span className="text-xs text-port-text-muted"><BrailleSpinner text="Loading goals…" /></span>
         <button
           ref={toggleRef}
           type="button"
           onClick={onToggle}
-          className="min-h-[44px] min-w-[44px] text-xs text-gray-500 hover:text-white"
+          className="min-h-[44px] min-w-[44px] text-xs text-port-text-muted hover:text-port-text"
           aria-label="Cancel goal picker"
         >
           Cancel
@@ -344,7 +346,7 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
           if (id) onPick(id);
         }}
         disabled={pending}
-        className="min-h-[44px] min-w-[44px] max-w-full px-2 py-1 rounded-md text-xs bg-port-bg border border-port-border text-gray-300 focus:outline-hidden focus:border-port-accent/60"
+        className="min-h-[44px] min-w-[44px] max-w-full px-2 py-1 rounded-md text-xs bg-port-bg border border-port-border text-port-text focus:outline-hidden focus:border-port-accent/60"
       >
         <option value="" disabled>Pick a goal…</option>
         {(goals || []).map((g) => (
@@ -355,7 +357,7 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
         ref={toggleRef}
         type="button"
         onClick={onToggle}
-        className="min-h-[44px] min-w-[44px] text-xs text-gray-500 hover:text-white"
+        className="min-h-[44px] min-w-[44px] text-xs text-port-text-muted hover:text-port-text"
         aria-label="Cancel goal picker"
       >
         Cancel
@@ -372,7 +374,7 @@ function HistoryChip({ context }) {
   return (
     <span
       data-testid="ask-history-chip"
-      className={`text-xs px-1.5 py-0.5 rounded ${omitted ? 'bg-port-warning/20 text-port-warning' : 'bg-port-border text-gray-400'}`}
+      className={`text-xs px-1.5 py-0.5 rounded ${omitted ? 'bg-port-warning/20 text-port-warning' : 'bg-port-border text-port-text-muted'}`}
     >
       {omitted
         ? `Sent the last ${turnsSent} earlier turns; ${turnsOmitted} older ${turnsOmitted === 1 ? 'turn was' : 'turns were'} not sent`
@@ -399,11 +401,11 @@ const Turn = memo(function Turn({ turn, sources, context, conversationId, goals,
         ) : turn.content ? (
           <MarkdownOutput content={turn.content} preserveLineBreaks allowImages={false} />
         ) : (
-          <InlineStatus className="text-sm text-gray-500 gap-1">thinking…</InlineStatus>
+          <InlineStatus className="text-sm text-port-text-muted gap-1">thinking…</InlineStatus>
         )}
         {!isUser && turn.id !== 'streaming' && turn.content && (
           <button type="button" onClick={() => copyToClipboard(turn.content, 'Answer copied')}
-            className="mt-2 min-h-[44px] rounded-md border border-port-border px-2 text-xs text-gray-300 hover:text-white hover:border-port-accent">
+            className="mt-2 min-h-[44px] rounded-md border border-port-border px-2 text-xs text-port-text hover:border-port-accent">
             Copy
           </button>
         )}
@@ -415,7 +417,7 @@ const Turn = memo(function Turn({ turn, sources, context, conversationId, goals,
         )}
         {!isUser && turnContext?.externalSourcesExcludedForTools && (
           <InlineStatus icon={AlertTriangle} spin={false} className="mt-2 text-xs text-port-warning">
-            Calendar events and Activity Digests were not searched. They can contain text from other people, and this provider can use tools on this computer. Choose an API provider to include them.
+            {turnContext.reportExcludedForTools && 'The attached report was not sent, so this answer does not use it. '}Calendar events and Activity Digests were not searched. {turnContext.reportExcludedForTools ? 'All of these' : 'They'} can contain text from other people, and this provider can use tools on this computer. Choose an API provider to include them.
           </InlineStatus>
         )}
         {!isUser && turnSources.length > 0 && (
@@ -442,6 +444,9 @@ const Turn = memo(function Turn({ turn, sources, context, conversationId, goals,
 export default function Ask() {
   const { conversationId } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  // `/ask?report=<id>` starts a conversation about that report. A saved conversation keeps its own.
+  const newReportId = conversationId ? null : searchParams.get('report');
 
   const {
     items: conversations, state: listState, error: listError, retry: refreshList, setItems: setConversations,
@@ -642,7 +647,7 @@ export default function Ask() {
     const optimisticUserTurn = { id: requestId, role: 'user', content: trimmed, createdAt: nowIso };
     setActiveConv((prev) => prev
       ? { ...prev, turns: [...(prev.turns || []), optimisticUserTurn] }
-      : { id: 'pending', title: trimmed.slice(0, 80), mode, turns: [optimisticUserTurn], createdAt: nowIso, updatedAt: nowIso },
+      : { id: 'pending', title: trimmed.slice(0, 80), mode, turns: [optimisticUserTurn], createdAt: nowIso, updatedAt: nowIso, ...(newReportId ? { reportId: newReportId } : {}) },
     );
 
     // Only forward conversationId when it's a real persisted id. The
@@ -683,6 +688,7 @@ export default function Ask() {
         requestId,
         question: trimmed,
         mode,
+        ...(newReportId ? { reportId: newReportId } : {}),
         ...askScopePayload(scope),
         ...pickedSelection({ providerId, model, effort }),
       },
@@ -779,7 +785,7 @@ export default function Ask() {
         if (!prev || prev.id === 'pending' || !persistedConvId) return null;
         return { ...prev, turns: (prev.turns || []).filter((t) => t.id !== optimisticUserTurn.id) };
       });
-      if (!persistedConvId) navigate('/ask', { replace: true });
+      if (!persistedConvId) navigate(newReportId ? `/ask?report=${encodeURIComponent(newReportId)}` : '/ask', { replace: true });
       setQuestion((draft) => draft || question);
       refreshList();
       return;
@@ -837,7 +843,7 @@ export default function Ask() {
       });
     }
     refreshList();
-  }, [activeConv, convLoadError, conversationId, effort, followTranscript, loadingConv, mode, model, navigate, providerId, question, refreshList, scope, scopeValid]);
+  }, [activeConv, convLoadError, conversationId, effort, followTranscript, loadingConv, mode, model, navigate, newReportId, providerId, question, refreshList, scope, scopeValid]);
 
   // Effects run after render, so a route switch can otherwise render the old
   // conversation once under the new URL before the fetch effect clears it.
@@ -845,6 +851,7 @@ export default function Ask() {
     ? (!conversationId || conversationId === activeConv.id ? activeConv : null)
     : activeConv?.id === conversationId ? activeConv : null;
   const turns = visibleConv?.turns || [];
+  const attachedReportId = visibleConv?.reportId ?? newReportId;
   const showEmptyState = !conversationId && !streaming;
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const showMobileSidebarToggle = conversations.length > 0 || listState === 'error';
@@ -864,7 +871,7 @@ export default function Ask() {
                   onClick={() => setMode(m.id)}
                   title={m.help}
                   className={`min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                    mode === m.id ? 'bg-port-accent/20 text-port-accent border border-port-accent/40' : 'text-gray-400 hover:text-white border border-transparent'
+                    mode === m.id ? 'bg-port-accent/20 text-port-accent border border-port-accent/40' : 'text-port-text-muted hover:text-port-text border border-transparent'
                   }`}
                 >
                   {m.label}
@@ -875,7 +882,7 @@ export default function Ask() {
                   onClick={handlePromote}
                   aria-label={visibleConv.promoted ? 'Unpin conversation' : 'Pin conversation'}
                   title={visibleConv.promoted ? 'Unpin (allow auto-expiry after 30d)' : 'Pin (exempt from auto-expiry)'}
-                  className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded-md transition-colors ${visibleConv.promoted ? 'text-amber-400 hover:text-amber-300' : 'text-gray-500 hover:text-white'}`}
+                  className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded-md transition-colors ${visibleConv.promoted ? 'text-port-warning' : 'text-port-text-muted hover:text-port-text'}`}
                 >
                   <Pin size={14} />
                 </button>
@@ -952,7 +959,7 @@ export default function Ask() {
               <AlertTriangle size={28} className="mx-auto text-port-error opacity-80" aria-hidden="true" />
               <div className="space-y-1">
                 <h2 className="text-sm font-medium text-port-error">Could not load conversation</h2>
-                <p className="text-xs text-gray-400 break-words">{convLoadError}</p>
+                <p className="text-xs text-port-text-muted break-words">{convLoadError}</p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                 <button
@@ -974,8 +981,8 @@ export default function Ask() {
             </div>
           )}
           {showEmptyState && (
-            <div className="max-w-2xl mx-auto mt-4 sm:mt-8 text-center text-gray-400 space-y-3">
-              <h2 className="text-xl text-white">Talk to your digital twin.</h2>
+            <div className="max-w-2xl mx-auto mt-4 sm:mt-8 text-center text-port-text-muted space-y-3">
+              <h2 className="text-xl text-port-text">Talk to your digital twin.</h2>
               <p className="text-sm">
                 Every question pulls from your memory, brain notes, autobiography, goals, and calendar in parallel — answers come back in your voice with the sources cited.
               </p>
@@ -987,8 +994,8 @@ export default function Ask() {
                   <button type="button" key={m.id} aria-pressed={mode === m.id}
                     onClick={() => { setMode(m.id); questionRef.current?.focus(); }}
                     className="p-3 text-left bg-port-card border border-port-border rounded-lg hover:border-port-accent aria-pressed:border-port-accent">
-                    <div className="text-sm text-white font-medium">{m.label}</div>
-                    <div className="text-xs text-gray-500 mt-1">{m.help}</div>
+                    <div className="text-sm text-port-text font-medium">{m.label}</div>
+                    <div className="text-xs text-port-text-muted mt-1">{m.help}</div>
                   </button>
                 ))}
               </div>
@@ -1021,6 +1028,7 @@ export default function Ask() {
               {describeDefaultModel(defaultModel)} is unavailable. Choose another model or use the system default.
             </p>
           )}
+          {attachedReportId && <AskReport reportId={attachedReportId} onRemove={visibleConv ? undefined : () => navigate('/ask', { replace: true })} />}
           <AskScope scope={scope} setScope={setScope} disabled={streaming} />
           <div className="flex items-end gap-2">
             <textarea
