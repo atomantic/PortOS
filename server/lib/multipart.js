@@ -285,7 +285,9 @@ function streamMultipart(req, res, boundary, acceptedNames, maxSize, maxParts, f
       if (isMatchingFile) {
         bytesWritten += chunk.length;
         if (bytesWritten > maxSize) {
-          const err = new Error(`File too large (max ${maxSize} bytes)`);
+          // Upload caps are whole megabytes; only a sub-megabyte one is clearer in bytes.
+          const limit = maxSize >= 1024 * 1024 ? `${+(maxSize / (1024 * 1024)).toFixed(1)} MB` : `${maxSize} bytes`;
+          const err = new Error(`File too large (max ${limit})`);
           err.status = 413; err.code = 'PAYLOAD_TOO_LARGE';
           fail(err);
           return false;

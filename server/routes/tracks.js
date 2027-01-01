@@ -122,7 +122,7 @@ const router = Router();
 // Synced lyrics (#23603): alignment job, cues and export; its own module.
 router.use(trackLyricsRouter);
 
-// Reuse the pipeline audio stage's multipart upload contract (50MB, audio MIME).
+// Reuse the pipeline audio stage's multipart upload contract (audio MIME); the cap is per route.
 const audioUpload = (fileSize) => uploadSingle('track', {
   limits: { fileSize },
   fileFilter: (_req, file, cb) => {
@@ -137,7 +137,6 @@ const audioUpload = (fileSize) => uploadSingle('track', {
   },
 });
 
-const musicUpload = audioUpload(MUSIC_UPLOAD_MAX_BYTES);
 const soundtrackUpload = audioUpload(SOUNDTRACK_UPLOAD_MAX_BYTES);
 const codeUpload = audioUpload(SYNTH_WAV_MAX_BYTES);
 
@@ -303,7 +302,7 @@ router.post('/:id/merge', asyncHandler(async (req, res) => {
 
 // Upload an audio file into the shared library and attach it to this track.
 // `source=suno` records the take as a Suno export (see the header note).
-router.post('/:id/audio/upload', musicUpload, asyncHandler(async (req, res) => {
+router.post('/:id/audio/upload', soundtrackUpload, asyncHandler(async (req, res) => {
   const { track, take } = await checkBeforeImport(req, async () => ({
     take: validateRequest(audioUploadSchema, req.body ?? {}),
     track: await requireTrack(req.params.id),
