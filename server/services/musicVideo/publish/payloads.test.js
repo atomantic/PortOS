@@ -146,6 +146,14 @@ describe('buildPublishPayload (#9282)', () => {
     expect(buildPublishPayload('shorts', p).video.name).toBe('cut-a.mp4');
   });
 
+  it('uses fresh probed dimensions for a timeline with missing or contradictory history metadata', () => {
+    const p = { ...project({ master: { filename: 'master.mp4', renderHistoryId: 'r1', width: 1080, height: 1080, durationSec: 90 } }, []),
+      source: { timelineId: 't1', filename: 'master.mp4' }, renderHistoryId: 'r1', renderMedia: { width: null, height: null, durationSec: null } };
+    expect(buildPublishPayload('shorts', p).video.name).toBe('master.mp4');
+    expect(buildPublishPayload('shorts', { ...p, renderMedia: { width: 1920, height: 1080, durationSec: 200 } }).video.name).toBe('master.mp4');
+    expect(() => buildPublishPayload('shorts', { ...p, publishKit: { ...p.publishKit, master: { ...p.publishKit.master, durationSec: 181 } }, renderMedia: { width: 1080, height: 1080, durationSec: 90 } })).toThrow(expect.objectContaining({ code: 'PUBLISH_ASSET_MISSING' }));
+  });
+
   it('does not use a stale master or infer eligibility from the mutable song/brief', () => {
     const p = { ...project({ master: { filename: 'master.mp4', renderHistoryId: 'old', width: 1080, height: 1080, durationSec: 90 } }), renderHistoryId: 'r1', audioAnalysis: { durationSec: 90 }, treatment: { brief: { aspectRatio: '1:1' } } };
     expect(() => buildPublishPayload('shorts', p)).toThrow(expect.objectContaining({ code: 'PUBLISH_CUT_STALE' }));

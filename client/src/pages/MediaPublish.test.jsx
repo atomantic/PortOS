@@ -76,12 +76,20 @@ describe('Media Publish', () => {
     [1080, 1080, '1:1 · 1080 × 1080'], [960, 720, '4:3 · 960 × 720'],
     [1280, 720, '16:9 · 1280 × 720'], [1080, 1920, '9:16 · 1080 × 1920'],
     [1000, 800, '5:4 · 1000 × 800'],
+    [1090, 1080, '109:108 · 1090 × 1080'], [1080, 1090, '108:109 · 1080 × 1090'],
+    [2048, 858, '1024:429 · 2048 × 858'],
   ])('shows the exact release frame for %s × %s alongside its duration', async (width, height, label) => {
     api.getMediaRelease.mockResolvedValue({ ...project, renderMedia: { width, height, durationSec: 90 }, treatment: { brief: { aspectRatio: '16:9' } } });
     open('/media/publish/mp-final');
     const metadata = await screen.findByText((_, element) => element?.tagName === 'P' && element.textContent.includes(label));
     expect(metadata).toHaveTextContent('1:30');
     expect(metadata).toHaveTextContent('Rendered');
+  });
+
+  it('shows fresh master-probed dimensions when the legacy history omitted them', async () => {
+    api.getMediaRelease.mockResolvedValue({ ...project, renderMedia: {}, publishKit: { ...project.publishKit, master: { filename: project.source.filename, renderHistoryId: project.renderHistoryId, width: 960, height: 720 } } });
+    open('/media/publish/mp-final');
+    expect(await screen.findByText(/4:3 · 960 × 720/)).toBeVisible();
   });
 
   it('identifies missing render dimensions rather than guessing an aspect from the project', async () => {
