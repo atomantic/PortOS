@@ -11,6 +11,7 @@ import { timeAgo } from '../../../lib/formatters';
 import AddToThreadButton from '../../threads/AddToThreadButton';
 import RunActionButton from './RunActionButton';
 import { ACTION_ORDER, ISSUE_ACTIONS, RUN_STATUS_LABEL } from './useIssueRuns';
+import { queuedTaskPath } from '../../cos/crossLinks.js';
 
 // Compact, content-width row buttons (right-aligned, wrap on narrow rows); touch
 // devices get a taller 36px target instead of full-width 44px slabs.
@@ -56,9 +57,9 @@ function LabelChip({ label }) {
 }
 
 export default memo(function IssueRow({
-  issue, appId, appName, forge, forgeLabel, isOpen, toggleExpanded, claimStatus, replanStatus, handleRun, invalidReviewOverride, contextOverLimit
+  issue, appId, appName, forge, forgeLabel, isOpen, toggleExpanded, claimRun, replanRun, handleRun, invalidReviewOverride, contextOverLimit
 }) {
-  const statuses = { claim: claimStatus, replan: replanStatus };
+  const runs = { claim: claimRun, replan: replanRun };
 
   return (
     <div className={`${issueRowTint(issue)} @container`}>
@@ -115,16 +116,18 @@ export default memo(function IssueRow({
         <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 @min-[40rem]:max-w-[45%]">
           {ACTION_ORDER.map(action => {
             const spec = ISSUE_ACTIONS[action];
-            const state = statuses[action];
+            const run = runs[action];
+            const state = run?.status;
             const Icon = spec.icon;
-            // A launched run swaps its button for a link to the agent
-            // queue: the run is no longer this row's to start, and the
-            // one thing the user wants next is to watch it.
+            // A launched run swaps its button for a link to its task: the
+            // run is no longer this row's to start, and the one thing the
+            // user wants next is to watch it. A queued task has no agent
+            // yet, so the agent queue would not show it.
             if (state && state !== 'queuing') {
               return (
                 <Link
                   key={action}
-                  to="/cos/agents"
+                  to={queuedTaskPath(run.taskId)}
                   aria-label={`${spec.label} #${issue.number}: ${RUN_STATUS_LABEL[state] || 'Queued — view'}`}
                   className={`${ISSUE_ACTION_BUTTON} bg-port-success/20 text-port-success hover:bg-port-success/30 border border-port-border flex items-center gap-1.5 whitespace-nowrap transition-colors`}
                 >

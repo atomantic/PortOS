@@ -321,9 +321,9 @@ describe('GitTab clean-on-origin action gating', () => {
 
 describe('GitTab managed repository sources', () => {
   it.each([
-    ['Open PR with agent', null, 'Pull request agent queued for Example App — check Chief of Staff → Agents', 409, 'COS_PAUSED'],
-    ['Reconcile', null, 'Branch reconcile queued for Example App — check Chief of Staff → Agents', 403, 'HOST_CONTROL_FORBIDDEN'],
-    ['Create Release PR', 'Start Release', 'Release task queued for Example App — check Chief of Staff → Agents', 503, 'COS_UNAVAILABLE'],
+    ['Open PR with agent', null, 'Pull request agent queued for Example App — check Chief of Staff → Tasks', 409, 'COS_PAUSED'],
+    ['Reconcile', null, 'Branch reconcile queued for Example App — check Chief of Staff → Tasks', 403, 'HOST_CONTROL_FORBIDDEN'],
+    ['Create Release PR', 'Start Release', 'Release task queued for Example App — check Chief of Staff → Tasks', 503, 'COS_UNAVAILABLE'],
   ])('keeps the queue success visible for %s when the background evaluation is refused', async (action, confirm, message, status, code) => {
     const actual = await vi.importActual('../../../services/apiAgents.js');
     forceCosEvaluate.mockImplementationOnce(actual.forceCosEvaluate);

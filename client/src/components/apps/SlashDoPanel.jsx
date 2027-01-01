@@ -8,6 +8,7 @@ import ProviderModelSelector from '../ProviderModelSelector';
 import useRunWithPicker from '../../hooks/useRunWithPicker.js';
 import SlashDoRunDrawer from './SlashDoRunDrawer';
 import { createSlashdoTask } from '../../services/apiAgents.js';
+import { queuedTaskPath } from '../cos/crossLinks.js';
 
 // The launchable set comes from `client/src/lib/slashdoCatalog.js` — the mirror of
 // the server catalog that also backs the CoS quick templates and the
@@ -28,9 +29,9 @@ export default function SlashDoPanel({ appId, appName, appType }) {
 
   const commands = slashdoWorkflowsForApp(isSwiftApp);
 
-  const goToQueue = (label) => {
+  const goToQueue = (label, taskId) => {
     toast.success(`Queued ${label} agent task`);
-    navigate('/cos/agents');
+    navigate(queuedTaskPath(taskId));
   };
 
   const handleRun = async (command) => {
@@ -45,7 +46,7 @@ export default function SlashDoPanel({ appId, appName, appType }) {
       return null;
     });
     setLoading(null);
-    if (result) goToQueue(label);
+    if (result) goToQueue(label, result.id);
   };
 
   return (
@@ -82,10 +83,10 @@ export default function SlashDoPanel({ appId, appName, appType }) {
           appName={appName}
           agentPicker={picker}
           onClose={() => setDrawerCommand(null)}
-          onQueued={() => {
+          onQueued={(task) => {
             const label = slashdoLabel(drawerCommand.command);
             setDrawerCommand(null);
-            goToQueue(label);
+            goToQueue(label, task?.id);
           }}
         />
       )}
