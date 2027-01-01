@@ -80,6 +80,10 @@ ${block}`;
     expect(lock).not.toMatch(/^[a-z][^\n]* @ /im);
   });
 
+  it('omits unused sentencepiece and protobuf from the mflux lock', () => {
+    expect(lock).not.toMatch(/^(?:sentencepiece|protobuf)==/m);
+  });
+
   it('rejects the non-Apple mflux profile before any Python or installer subprocess', () => {
     const result = runBlock({ oldPython: false, appleSilicon: false });
     expect(result.status).toBe(1);
@@ -164,6 +168,12 @@ describe('FLUX.2 install is hash-pinned on every platform', () => {
 
   it('syncs the lock on every run instead of skipping because an unlocked venv already imports', () => {
     expect(section).not.toMatch(/FLUX2_FORCE_REINSTALL:-\}" != "1"|already ready/);
+  });
+
+  it('omits unused sentencepiece and protobuf from every FLUX.2 lock', () => {
+    for (const name of ['requirements-flux2-mlx.lock.txt', 'requirements-flux2-cuda-linux.lock.txt', 'requirements-flux2-cuda-windows.lock.txt']) {
+      expect(readFileSync(join(REQUIREMENTS_DIR, name), 'utf8'), name).not.toMatch(/^(?:sentencepiece|protobuf)==/m);
+    }
   });
 
   it('installs nothing on Linux/Windows outside the hash-pinned CUDA locks', () => {

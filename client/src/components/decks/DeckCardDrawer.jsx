@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BadgeCheck, Copy, Link2, Loader2, Sparkles, Star, Trash2 } from '../icons';
 import Drawer from '../Drawer';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import { cardActiveImageRef, cardApproved, composeCardRenderPrompt, deckCardAspectStyle } from '../../lib/decks';
 import { copyToClipboard } from '../../lib/clipboard';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
 
 const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 
@@ -17,19 +19,52 @@ export default function DeckCardDrawer({ deck, card, open, inFlight, onClose, on
   const [prompt, setPrompt] = useState('');
   const [negative, setNegative] = useState('');
   const swapRef = useSwapFocus(!!card && cardApproved(card));
+  const filledRef = useRef(null);
+  // Opening a card fills both fields. A later change to that card (a save, or prompts generated in the
+  // background) updates only a field that still holds the stored text, so typed text survives it.
   useEffect(() => {
-    setPrompt(card?.prompt || '');
-    setNegative(card?.negativePrompt || '');
+    const stored = { id: card?.id, prompt: card?.prompt || '', negative: card?.negativePrompt || '' };
+    const filled = filledRef.current;
+    filledRef.current = stored;
+    const sameCard = filled !== null && filled.id === stored.id;
+    setPrompt((typed) => (sameCard && typed !== filled.prompt ? typed : stored.prompt));
+    setNegative((typed) => (sameCard && typed !== filled.negative ? typed : stored.negative));
   }, [card?.id, card?.prompt, card?.negativePrompt]);
+  // Compared trimmed because the server trims on save: a whitespace-only difference is nothing to lose.
+  const dirty = !!card && (prompt.trim() !== (card.prompt || '').trim() || negative.trim() !== (card.negativePrompt || '').trim());
+  // The open card is `?card=`, so Close, Back and a card switch are all navigations the guard parks.
+  const leaveGuard = useUnsavedChangesGuard(dirty, { searchParam: 'card' });
 
   if (!card) return null;
-  const dirty = prompt !== (card.prompt || '') || negative !== (card.negativePrompt || '');
+  const discardAndLeave = () => {
+    setPrompt(card.prompt || '');
+    setNegative(card.negativePrompt || '');
+    leaveGuard.proceed();
+  };
   const composed = composeCardRenderPrompt(deck, { ...card, prompt, negativePrompt: negative });
   const refs = Array.isArray(card.imageRefs) ? card.imageRefs : [];
   const activeRef = cardActiveImageRef(card);
 
   return (
-    <Drawer open={open} onClose={onClose} title={card.name} subtitle={card.groupLabel} size="md" closeLabel="Close card">
+    <Drawer
+      open={open}
+      onClose={onClose}
+      title={card.name}
+      subtitle={card.groupLabel}
+      size="md"
+      closeLabel="Close card"
+      closeOnEsc={!dirty && !saving}
+      closeOnBackdrop={!dirty && !saving}
+      beforeBody={(
+        <UnsavedChangesConfirm
+          guard={leaveGuard}
+          when={!saving}
+          question="Discard your unsaved changes to this card?"
+          label={`Discard unsaved changes to ${card.name}`}
+          onDiscard={discardAndLeave}
+        />
+      )}
+    >
       <div className="p-4 space-y-4">
         {card.canonRef?.name ? (
           <p className="inline-flex items-center gap-1.5 text-xs text-gray-300 rounded border border-port-border px-2 py-1">

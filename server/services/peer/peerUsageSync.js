@@ -205,7 +205,8 @@ async function buildSelfEntry() {
     const { value: imageProjection, info: imageStat } = imageResult;
     // An unreadable store publishes no history rather than failing every sync read.
     const local = await readLocalTranscriptUsage().catch(() => null);
-    const claudeCode = local?.updatedAt ? local : null;
+    // Day zones describe this machine's file. They stay out of the payload: peers read plain day keys.
+    const { dayZone: _dayZone, earlierZones: _earlierZones, ...claudeCode } = local?.updatedAt ? local : {};
     // capturedAt is the LWW stamp AND manifest fingerprint: the newest of every
     // component, so a transcript-store refresh alone still gets pulled by peers.
     const blockEvents = sanitizeBlocks(getUsage()?.blockEvents);
@@ -213,11 +214,11 @@ async function buildSelfEntry() {
     // unrelated counter update need not hash the entire receipt list again.
     const projection = {
       instanceId, name: name || instanceId, usage, quotas, quotaReported,
-      ...(claudeCode && { claudeCode }), ...(providerClasses && { providerClasses }),
+      ...(claudeCode.updatedAt && { claudeCode }), ...(providerClasses && { providerClasses }),
       ...(imageProjection && { imageReceiptsFingerprint: imageProjection.imageReceiptProjection ?? imageProjection.imageReceiptsFingerprint }),
       ...(blockEvents && { blockEvents }),
     };
-    const capturedAt = await versionSelfProjection(projection, [usage.lastUpdated, quotasAt, claudeCode?.updatedAt, providerStat?.mtime?.toISOString(), imageStat?.mtime?.toISOString()]);
+    const capturedAt = await versionSelfProjection(projection, [usage.lastUpdated, quotasAt, claudeCode.updatedAt, providerStat?.mtime?.toISOString(), imageStat?.mtime?.toISOString()]);
     return { ...projection, ...imageProjection, capturedAt };
   });
 }

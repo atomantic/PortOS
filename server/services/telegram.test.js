@@ -290,6 +290,21 @@ describe('telegram service', () => {
     expect(h.sendMessage).toHaveBeenCalledWith('42', expect.stringContaining('<b>Unread notifications:</b> 37'), { parse_mode: 'HTML' });
   });
 
+  it.each([
+    ['a saved destination with no enabled value', { destPath: '/backups' }, 'enabled'],
+    ['a saved destination with enabled true', { destPath: '/backups', enabled: true }, 'enabled'],
+    ['enabled without a destination', { enabled: true, destPath: null }, 'no destination'],
+    ['enabled false', { enabled: false, destPath: '/backups' }, 'disabled'],
+    ['no backup key at all', undefined, 'no destination'],
+  ])('reports the backup state in /status for %s', async (_label, backup, expected) => {
+    cfg.settings = { ...defaultSettings(), backup };
+    if (backup === undefined) delete cfg.settings.backup;
+    const telegram = await loadTelegramActive();
+    await telegram.init(false);
+    await h.textHandlers.find(({ regex }) => regex.test('/status')).fn({ chat: { id: 42 }, text: '/status' });
+    expect(h.sendMessage).toHaveBeenCalledWith('42', expect.stringContaining(`<b>Backup:</b> ${expected}`), { parse_mode: 'HTML' });
+  });
+
   it('says that an answer to an expired check-in question was not recorded', async () => {
     vi.useFakeTimers();
     const telegram = await loadTelegramActive();

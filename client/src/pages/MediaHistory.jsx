@@ -45,7 +45,7 @@ import { useMediaAnnotations } from '../hooks/useMediaAnnotations';
 import useMediaLibraryActions from '../hooks/useMediaLibraryActions';
 import useHydratedPreviewRoute from '../hooks/useHydratedPreviewRoute';
 import ListLoadError from '../components/ui/ListLoadError';
-import { useGalleryPage } from '../hooks/useGalleryPage';
+import { GALLERY_KINDS, useGalleryPage } from '../hooks/useGalleryPage';
 import { subscribeSocketEvent, subscribeSocketReconcile, useSocketEvent } from '../hooks/useSocketEvent';
 import useMounted from '../hooks/useMounted';
 import useRangePick from '../hooks/useRangePick';
@@ -75,12 +75,6 @@ function readInitialDensity() {
 const VIDEO_SIZE_FILTERS = [
   [25 * 1024 ** 2, '25 MB'], [100 * 1024 ** 2, '100 MB'], [500 * 1024 ** 2, '500 MB'],
   [1024 ** 3, '1 GB'], [5 * 1024 ** 3, '5 GB'],
-];
-
-const FILTERS = [
-  { id: 'all', label: 'All' },
-  { id: 'image', label: 'Images' },
-  { id: 'video', label: 'Videos' },
 ];
 
 // The start of the day after `until` in local time, or undefined unless it is a real YYYY-MM-DD day.
@@ -134,7 +128,7 @@ export default function MediaHistory() {
   const [searchParams, updateParams] = useUrlParams();
   const viewParam = searchParams.get('view');
   const kind = searchParams.get('kind');
-  const filter = FILTERS.some(f => f.id === kind) ? kind : 'all';
+  const filter = GALLERY_KINDS.some(f => f.id === kind) ? kind : 'all';
   // Keep the location current even when navigation beats the existing 250ms
   // request debounce in useGalleryPage.
   const query = searchParams.get('q') || '';
@@ -458,7 +452,7 @@ export default function MediaHistory() {
           />
         </div>
         <div className="flex items-center gap-1 flex-wrap text-xs">
-          {FILTERS.map((f) => (
+          {GALLERY_KINDS.map((f) => (
             <button
               key={f.id}
               type="button"

@@ -15,14 +15,16 @@ import { compareSemver } from './versionUtils.js';
 /**
  * The first semver-looking token in a `--version` banner, or `null`.
  *
- * Each banner holds one `x.y.z` run; the word boundary keeps a build hash from matching. `null`
- * (not `''`) is the NOT-KNOWN sentinel, so an unparseable banner never reads as out of date.
+ * Each banner holds one `x.y.z` run, optionally written `v`-prefixed (`opencode v2.7.0`, `v0.6.0`).
+ * The `\b` before the optional `v` keeps a build hash or a word-fused token (`grokv1.2.3`) from
+ * matching; `null` (not `''`) is the NOT-KNOWN sentinel, so an unparseable banner never reads as
+ * out of date.
  * @param {string|null|undefined} stdout
  * @returns {string|null}
  */
 export function parseHarnessVersion(stdout) {
   if (typeof stdout !== 'string') return null;
-  const match = stdout.match(/\b(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)\b/);
+  const match = stdout.match(/\bv?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)\b/);
   return match ? match[1] : null;
 }
 

@@ -30,6 +30,8 @@ vi.mock('../services/nativeUsageHistory.js', () => ({
   describeNativeUsageSources: vi.fn(() => []),
 }));
 
+vi.mock('../services/userTimezone.js', () => ({ userLocalToday: vi.fn(async () => '2026-02-10') }));
+
 vi.mock('../services/usage/usageFleetBilling.js', () => ({
   getApiBilledInstanceIds: vi.fn(async () => []),
   setInstanceUsesSubscriptions: vi.fn(async () => []),
@@ -294,7 +296,8 @@ describe('usage routes', () => {
       providers: [{ id: 'claude-code' }],
       from: '2026-02-01',
       to: '2026-02-07',
-      firstActivityDay: null
+      firstActivityDay: null,
+      today: '2026-02-10',
     });
   });
 

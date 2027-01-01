@@ -21,7 +21,7 @@ describe('chart coverage recovery', () => {
     fireEvent.click(screen.getByText('What’s missing and how to fix it'));
     expect(screen.getByText('Studio · CLI')).toBeVisible();
     expect(screen.getByText(/Provider ID: shared-cli/)).toHaveTextContent('1,234,567 recorded tokens · 12 sessions. Cost unknown.');
-    expect(screen.getByText(/Observed 2026-10-03 to 2026-10-29 UTC/)).toBeVisible();
+    expect(screen.getByText(/Observed 2026-10-03 to 2026-10-29 in that instance’s timezone/)).toBeVisible();
     expect(screen.getByText('Models: example-model.')).toBeVisible();
     expect(screen.getByText(/older peer version/)).toBeVisible();
     expect(screen.getByText(/monthly token totals can count some activity twice/)).toBeVisible();

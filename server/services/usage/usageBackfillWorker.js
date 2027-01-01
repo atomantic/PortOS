@@ -66,7 +66,7 @@ const workspaceAncestors = (path) => {
  * only for the families each settled pass actually covered. Each re-read stops
  * at the moment that pass was reconciled: a message written later (inside the
  * trailing slack) was never seen, so it still belongs to whichever run owns it.
- * A run marked only in usage.json carries no such moment and is re-read whole.
+ * A run marked only in the usage ledger carries no such moment and is re-read whole.
  */
 async function claimSettledUsage(runs, candidates, { home, providers }) {
   const below = new Map();
@@ -229,6 +229,8 @@ export async function scanHistoricalUsage({
       corrections.push({
         runId: candidate.runId,
         metadataPath: candidate.metadataPath,
+        endTime: candidate.metadata.endTime,
+        // The UTC day, where a run recorded before #15371 left its estimate.
         day: candidate.metadata.endTime.slice(0, 10),
         providerId: candidate.metadata.providerId,
         model: candidate.metadata.model ?? null,
@@ -241,7 +243,6 @@ export async function scanHistoricalUsage({
           deferredSession: candidate.metadata.usageSessionDeferred === true,
           providerName: candidate.metadata.providerName,
           startTime: candidate.metadata.startTime,
-          endTime: candidate.metadata.endTime,
         } : {}),
         siblings,
         siblingScanned: candidate.siblingPending

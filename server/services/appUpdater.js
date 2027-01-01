@@ -243,12 +243,15 @@ async function observeRestart(name, pm2Home, before, recreated = false) {
   let timer;
   const deadline = new Promise(resolve => { timer = setTimeout(resolve, RESTART_WATCH_MS, null); });
   const baselines = new Map();
+  // The last PM2 read that completed. A null sample (the read missed the deadline or PM2 gave no answer)
+  // is not a verdict, so it must not erase the earlier answers.
   let current;
   try {
     do {
-      current = await Promise.race([readRestartProcesses(name, pm2Home), deadline]);
-      if (current?.length === 0) return 'PM2 reports no matching process';
-      for (const process of current ?? []) {
+      const sample = await Promise.race([readRestartProcesses(name, pm2Home), deadline]);
+      if (sample !== null) current = sample;
+      if (sample?.length === 0) return 'PM2 reports no matching process';
+      for (const process of sample ?? []) {
         if (['errored', 'stopped'].includes(process.status)) return `PM2 reports ${process.status}`;
         if (!baselines.has(process.pm_id)) {
           // A recreated entry starts at zero, so crashes before our first sample still count.

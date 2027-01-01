@@ -785,6 +785,8 @@ describe('recordCompletedRunUsage', () => {
     const record = recordRunUsage.mock.calls[0][0];
     expect(record).toMatchObject({ source: 'mixed', tokensOut: 50 });
     expect(record.tokensIn).toBeGreaterThan(0);
+    // Only the input is estimated; the stream measured the output.
+    expect(record.estimated).toEqual({ tokensIn: record.tokensIn });
   });
 
   it('falls back to the chars estimate when an opencode stream carries no usage frames', async () => {
@@ -1638,6 +1640,26 @@ describe('workspace-less Antigravity transcripts (#22882)', () => {
     await writeUnlogged('conv-matching', `read ${WORKSPACE}/README.md`);
     const results = await Promise.all([readMeasuredUsage({ ...agy, home }), readMeasuredUsage({ ...agy, home })]);
     expect(results.filter(Boolean)).toHaveLength(1);
+  });
+});
+
+describe('a run that folds measured and estimated sessions', () => {
+  it('names the estimated part of each mixed record', async () => {
+    await writeAgySession({ steps: [JSON.stringify({
+      step_index: 0, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE',
+      created_at: '2026-07-01T10:05:00Z', content: 'ok', input_tokens: 100_000, output_tokens: 10
+    })] });
+    const dir = join(home, '.gemini', 'antigravity-cli', 'brain', 'conv-bbbb', '.system_generated', 'logs');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'transcript.jsonl'), agyStepLine({
+      index: 0, type: 'USER_INPUT', createdAt: '2026-07-01T10:10:00Z', content: WORKSPACE.padEnd(20_000, 'x')
+    }));
+
+    const measured = await readMeasuredUsage({ workspacePath: WORKSPACE, ...RUN_WINDOW, family: 'agy', home });
+    const [record] = recordsFromMeasured('antigravity-cli', 'example-agy-model', measured, 'parent');
+
+    expect(record).toMatchObject({ source: 'mixed', tokensIn: 105_000, estimated: { tokensIn: 5000 } });
+    for (const [field, count] of Object.entries(record.estimated)) expect(count).toBeLessThanOrEqual(record[field]);
   });
 });
 

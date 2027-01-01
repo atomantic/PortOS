@@ -7,12 +7,14 @@
 # wheel (the only build pinned to torch 2.14.1). diffusers 0.42.1 is a tagged
 # release carrying Flux2KleinPipeline + QwenImage21Pipeline and sdnq is on PyPI,
 # so no git source (which cannot be hash-pinned) is needed.
+#
+# sentencepiece and protobuf are left out on purpose: transformers 5 loads each
+# pinned tokenizer from its tokenizer.json, and no runtime imports them. Do not
+# add them back (#28203).
 torch==2.14.1+cu126
 torchvision==0.29.2
 accelerate==1.15.0
 transformers==5.22.2
-sentencepiece==0.2.3
-protobuf==7.36.2
 safetensors==0.8.0
 huggingface-hub[hf_xet]==2.4.0
 diffusers==0.42.1

@@ -1,7 +1,7 @@
 /** Replace historical estimates and record nested CLI measurements on the private usage draft. */
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { POLLUTING_KEYS } from '../../lib/objects.js';
-import { countFields, hasUsageCounts, isUsageKey, mergeSource, usageModelKey } from '../../lib/usageReport.js';
+import { countFields, hasUsageCounts, isUsageKey, usageModelKey } from '../../lib/usageReport.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { adjustCounts, datedUsageDay, rebuildDayTotals } from '../../lib/usageBuckets.js';
 
@@ -13,6 +13,17 @@ const recordTotals = (records) => (Array.isArray(records) ? records : [records])
 }, zeroCounts());
 
 const BACKFILL_YIELD_INTERVAL = 25;
+
+/**
+ * The ledger day of a scanned run: its local day, or its UTC day when only that
+ * one holds the estimate to replace (days written before #15371 keep UTC keys).
+ */
+function correctionDay(usageData, { day, endTime, estimate, providerId }, timezone) {
+  if (!endTime) return day;
+  const localDay = todayInTimezone(timezone, new Date(endTime));
+  const holdsProvider = (key) => Boolean(usageData.dailyActivity?.[key]?.byProvider?.[providerId]);
+  return estimate && !holdsProvider(localDay) && holdsProvider(day) ? day : localDay;
+}
 
 const isParentCorrectionPending = (usageData, correction) => Boolean(correction?.measured)
   && !usageData.reconciledRuns[correction.runId]
@@ -60,11 +71,13 @@ async function collectEstimateScopes(usageData, eligible) {
 function settleCorrectedSources(scopes) {
   for (const [bucket, { original, removed }] of scopes) {
     const hasResidual = countFields.some((field) => (original[field] || 0) > (removed[field] || 0));
-    bucket.source = hasUsageCounts(bucket) ? (hasResidual ? 'mixed' : 'measured') : null;
+    // A `mixed` replacement record leaves an estimated part of its own.
+    const partlyEstimated = hasResidual || hasUsageCounts(bucket.estimated);
+    bucket.source = hasUsageCounts(bucket) ? (partlyEstimated ? 'mixed' : 'measured') : null;
   }
 }
 
-function replaceEstimateWithMeasured(modelDayBucket, providerDay, { model, estimate, measured }) {
+function replaceEstimateWithMeasured({ modelDayBucket, addToBucket }, providerDay, { model, estimate, measured }) {
   const measuredRecords = [measured].flat();
   adjustCounts(providerDay, estimate, -1);
   adjustCounts(model ? providerDay.byModel?.[model] : null, estimate, -1);
@@ -72,12 +85,8 @@ function replaceEstimateWithMeasured(modelDayBucket, providerDay, { model, estim
   const estimatedModel = model ? providerDay?.byModel?.[model] : null;
   if (estimatedModel?.estimated) adjustCounts(estimatedModel.estimated, estimate, -1);
   for (const record of measuredRecords) {
-    adjustCounts(providerDay, record, 1);
-    if (!record?.model) continue;
-    const target = modelDayBucket(providerDay, record.model);
-    const hadCounts = hasUsageCounts(target);
-    adjustCounts(target, record, 1);
-    target.source = hadCounts ? mergeSource(target.source, 'measured') : 'measured';
+    addToBucket(providerDay, record);
+    if (record.model) addToBucket(modelDayBucket(providerDay, record.model), record);
   }
   return measuredRecords;
 }
@@ -145,14 +154,16 @@ function addSiblingRecords(day, siblings, addUsageRecord, rememberRepairIds) {
  * reconciliation cannot resurrect the removed estimate as a synthetic legacy row.
  */
 export async function correctUsageDraft(usageData, corrections, {
-  refreshDayKeyTimezone, modelDayBucket, addUsageRecord, applySessionCounts, rememberRepairIds,
+  refreshDayKeyTimezone, modelDayBucket, addToBucket, addUsageRecord, applySessionCounts, rememberRepairIds,
 }) {
   usageData.reconciledRuns ??= {};
   // Additive: absent on every install that predates the sibling scan, which
   // reads as "no run has had its nested sessions attributed yet".
   usageData.siblingReconciledRuns ??= {};
-  const eligible = corrections.filter((correction) => isEligibleCorrection(usageData, correction));
-  const timezone = eligible.some((correction) => correction.unrecorded) ? await refreshDayKeyTimezone() : null;
+  const timezone = corrections.some((correction) => correction?.endTime) ? await refreshDayKeyTimezone() : null;
+  const eligible = corrections.filter(Boolean)
+    .map((correction) => ({ ...correction, day: correctionDay(usageData, correction, timezone) }))
+    .filter((correction) => isEligibleCorrection(usageData, correction));
   const scopes = await collectEstimateScopes(usageData, eligible);
   const correctedRunIds = [];
 
@@ -161,8 +172,7 @@ export async function correctUsageDraft(usageData, corrections, {
     const { runId } = correction;
     const applyParent = isParentCorrectionPending(usageData, correction);
     const applySiblings = isSiblingCorrectionPending(usageData, correction);
-    const day = datedUsageDay(usageData, correction.unrecorded
-      ? todayInTimezone(timezone, new Date(correction.endTime)) : correction.day);
+    const day = datedUsageDay(usageData, correction.day);
 
     if (applyParent) {
       if (correction.unrecorded) {
@@ -173,7 +183,7 @@ export async function correctUsageDraft(usageData, corrections, {
             datedUsageDay(usageData, todayInTimezone(timezone, at)), at);
         }
       } else {
-        const measuredRecords = replaceEstimateWithMeasured(modelDayBucket, day.byProvider[correction.providerId], correction);
+        const measuredRecords = replaceEstimateWithMeasured({ modelDayBucket, addToBucket }, day.byProvider[correction.providerId], correction);
         applyAllTimeCorrection(usageData, correction, measuredRecords);
       }
       usageData.reconciledRuns[runId] = new Date().toISOString();

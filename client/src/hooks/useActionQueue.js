@@ -20,7 +20,7 @@ const EVENTS = [
   'cos:tasks:changed', 'cos:agent:completed',
   'messages:changed', 'messages:draft:created', 'messages:draft:sent',
   'github:notifications:changed', 'x:changed', 'stacker-news:changed',
-  'backup:started', 'backup:completed', 'backup:failed',
+  'backup:changed', 'backup:started', 'backup:completed', 'backup:failed',
   'sharing:watcher:changed',
   'review:item:created', 'review:item:updated', 'review:item:deleted',
   'review:queue:changed',

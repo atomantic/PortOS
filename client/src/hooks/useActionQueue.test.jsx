@@ -106,6 +106,15 @@ it('refreshes the shared review and bell snapshot on sharing watcher changes', a
   expect(screen.getByTestId('bell')).toHaveTextContent('Sharing paused');
   expect(mocks.getReviewQueue).toHaveBeenCalledTimes(2);
 });
+it('refreshes the shared snapshot when a scheduled backup changes', async () => {
+  render(<><Consumer name="review" /><Consumer name="bell" /></>);
+  await settle();
+  mocks.getReviewQueue.mockResolvedValue(snapshot('Backup failed'));
+  await emit('backup:changed');
+  expect(screen.getByTestId('review')).toHaveTextContent('Backup failed');
+  expect(screen.getByTestId('bell')).toHaveTextContent('Backup failed');
+  expect(mocks.getReviewQueue).toHaveBeenCalledTimes(2);
+});
 it.each([
   ['notifications:removed', 'Music video needs you'],
   ['review:queue:changed', 'Scheduled task parked'],

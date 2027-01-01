@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const ledger = vi.hoisted(() => ({ grokRepairIds: [] }));
 const written = vi.hoisted(() => []);
+const userZone = vi.hoisted(() => ({ value: 'UTC' }));
 const paths = vi.hoisted(() => ({ data: '' }));
 
 vi.mock('./usage/usage.js', async (importOriginal) => ({
@@ -22,6 +23,8 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => ({
   ...await importOriginal(),
   PATHS: paths,
 }));
+
+vi.mock('./userTimezone.js', async (importOriginal) => ({ ...(await importOriginal()), getUserTimezone: vi.fn(async () => userZone.value) }));
 
 const { applyGrokUsageRepair, planGrokUsageRepairFromDisk } = await import('./grokUsageBackfill.js');
 const { addDatedUsageBatch } = await import('./usage/usage.js');
@@ -71,6 +74,15 @@ afterEach(async () => {
 });
 
 describe('planGrokUsageRepairFromDisk', () => {
+  it('files gallery and session media under the configured local day', async () => {
+    await writeGrokSession({ summary: { created_at: '2026-10-04T02:00:00.000Z' } });
+    userZone.value = 'America/Los_Angeles';
+    const plan = await planGrokUsageRepairFromDisk({ home, dataDir }).finally(() => { userZone.value = 'UTC'; });
+    expect(plan.additions.map(({ repairId, day }) => [repairId, day])).toEqual([
+      ['session-image:session-1:0', '2026-10-03'], ['gallery:job-1', '2026-10-01'],
+    ]);
+  });
+
   it('plans gallery images without writing the ledger', async () => {
     const plan = await planGrokUsageRepairFromDisk({ home, dataDir });
     expect(plan.additions.map((item) => item.repairId)).toEqual(['gallery:job-1']);

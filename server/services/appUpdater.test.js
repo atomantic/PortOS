@@ -238,6 +238,61 @@ describe('managed app updates', () => {
     expect(mock.logs).not.toHaveBeenCalled();
   });
 
+  // The deadline is a real 10 s timer, so these fake only setTimeout and move the fake clock to the deadline
+  // when the stuck read is in flight, the way a real watch would reach it.
+  describe('when a PM2 read never settles before the deadline', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function stallNextRead(settle) {
+      let markStalled;
+      const stalled = new Promise(resolve => { markStalled = resolve; });
+      mock.status.mockImplementationOnce(() => {
+        markStalled();
+        return new Promise(settle);
+      });
+      return stalled;
+    }
+
+    it('judges the restart by the last read that completed, not the deadline', async () => {
+      mock.status.mockResolvedValueOnce({ status: 'online', pm_id: 1, restarts: 9 })
+        .mockResolvedValueOnce({ status: 'online', pm_id: 1, restarts: 10 })
+        .mockResolvedValueOnce({ status: 'online', pm_id: 1, restarts: 10 });
+      let failStalledRead;
+      const stalled = stallNextRead((_resolve, reject) => { failStalledRead = reject; });
+
+      const run = updateApp({ repoPath: repo, pm2ProcessNames: ['example-api'] }, vi.fn());
+      await stalled;
+      mock.time = 10_000;
+      await vi.advanceTimersByTimeAsync(10_000);
+      const result = await run;
+
+      expect(result.steps.at(-1)).toEqual({ step: 'restart', success: true });
+      // The stalled read rejecting after the deadline won must not surface as an unhandled rejection.
+      failStalledRead(new Error('PM2 went away'));
+      await new Promise(resolve => process.nextTick(resolve));
+    });
+
+    it('still reports an unverified status when no read completed before the deadline', async () => {
+      mock.status.mockResolvedValueOnce({ status: 'online', pm_id: 1, restarts: 9 });
+      const stalled = stallNextRead(() => {});
+
+      const run = updateApp({ repoPath: repo, pm2ProcessNames: ['example-api'] }, vi.fn());
+      await stalled;
+      mock.time = 10_000;
+      await vi.advanceTimersByTimeAsync(10_000);
+      const result = await run;
+
+      expect(result.steps.at(-1)).toEqual({
+        step: 'restart', success: false, message: 'example-api: PM2 status could not be verified',
+      });
+    });
+  });
+
   it('counts crashes that happen before the first status read of a recreated PM2 entry', async () => {
     mock.status.mockResolvedValueOnce({ status: 'online', pm_id: 1, restarts: 9 })
       .mockResolvedValue({ status: 'online', pm_id: 2, restarts: 2 });

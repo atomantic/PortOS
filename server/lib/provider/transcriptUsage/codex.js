@@ -109,7 +109,7 @@ const CODEX_USAGE_FIELDS = ['tokensIn', 'tokensOut', 'cacheReadTokens', 'cacheWr
  * when a cumulative reset makes the split ambiguous; the caller then uses
  * the endpoint fallback.
  */
-function splitCodexSpeed(snapshots, billed, frontierIndex) {
+function splitCodexSpeed(snapshots, billed, frontierIndex, usageDayOf) {
   const covered = emptySpeed();
   const pending = emptySpeed();
   const coveredDays = new Map();
@@ -145,9 +145,11 @@ function splitCodexSpeed(snapshots, billed, frontierIndex) {
     if ((snap.tier === 'fast' || snap.tier === 'ultrafast')
       && /^\d{4}-\d{2}-\d{2}$/.test(day)
       && CODEX_USAGE_FIELDS.some((field) => under[field])) {
-      const bucket = coveredDays.get(day) || emptySpeed();
+      const usageDay = usageDayOf?.(snap.ts);
+      const key = `${day}|${usageDay ?? ''}`;
+      const bucket = coveredDays.get(key) || { day, ...(usageDay && { usageDay }), ...emptySpeed() };
       addSpeed(bucket, snap.tier, under);
-      coveredDays.set(day, bucket);
+      coveredDays.set(key, bucket);
     }
     previous = snap.total;
   }
@@ -197,7 +199,8 @@ function speedAfterCodexFrontier(snapshots, frontierIndex, billed) {
  * ceiling, including when the ceiling falls between two snapshots, so a
  * high-water reconcile does not re-bill speed already inside the base it
  * subtracts. `includeCoveredSpeed` reports that already-billed speed, by UTC
- * day, for a historical repair; it is not part of the billable delta.
+ * day, for a historical repair; it is not part of the billable delta. With
+ * `usageDayOf(ms)` each UTC day is also split by the usage day it returns.
  *
  * `input_tokens` is the *total* input including the cached portion, so the
  * uncached input we bill at the standard rate is `input - cached`, with
@@ -212,13 +215,13 @@ function speedAfterCodexFrontier(snapshots, frontierIndex, billed) {
  * PortOS runs attributes each run only its own increment.
  *
  * @param {string|object[]} jsonlText raw file contents (may end mid-line), or already-parsed records
- * @param {{ from?: number|null, to?: number|null, billedBaseline?: object|null, includeCoveredSpeed?: boolean }} [window]
+ * @param {{ from?: number|null, to?: number|null, billedBaseline?: object|null, includeCoveredSpeed?: boolean, usageDayOf?: (ms: number) => string }} [window]
  * @returns {{ sessionId: string|null, cwd: string|null, model: string|null,
  *   models: string[], messages: number, tokensIn: number, tokensOut: number,
  *   cacheReadTokens: number, cacheWriteTokens: number,
  *   firstTs: string|null, lastTs: string|null }}
  */
-export function parseCodexRollout(jsonlText, { from = null, to = null, billedBaseline = null, includeCoveredSpeed = false } = {}) {
+export function parseCodexRollout(jsonlText, { from = null, to = null, billedBaseline = null, includeCoveredSpeed = false, usageDayOf = null } = {}) {
   let sessionId = null;
   let cwd = null;
   let model = null;
@@ -302,7 +305,7 @@ export function parseCodexRollout(jsonlText, { from = null, to = null, billedBas
       if (codexSnapshotCovered(codexUsageFromTotal(snap.total), snap.messages, billedBaseline)) frontierIndex = index;
     });
   }
-  const split = useFrontier ? splitCodexSpeed(snapshots, billedBaseline, frontierIndex) : null;
+  const split = useFrontier ? splitCodexSpeed(snapshots, billedBaseline, frontierIndex, usageDayOf) : null;
   const speed = split
     ? split.pending
     : (useFrontier
@@ -351,9 +354,7 @@ export function parseCodexRollout(jsonlText, { from = null, to = null, billedBas
       : (coveredIndex >= 0
         ? attributeCodexSpeed(snapshots.slice(0, coveredIndex + 1), null)
         : emptySpeed());
-    result.coveredSpeedDays = split
-      ? [...split.coveredDays.entries()].map(([day, bucket]) => ({ day, ...bucket }))
-      : [];
+    result.coveredSpeedDays = split ? [...split.coveredDays.values()] : [];
     result.frontierTs = coveredIndex >= 0 ? snapshots[coveredIndex].timestamp : null;
   }
   return result;

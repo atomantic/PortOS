@@ -1,8 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request as httpRequest } from 'node:http';
 import { request, startLoopbackServer, closeLoopbackServer, waitForAbort } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { reviewEvents } from '../services/reviewEvents.js';
 
 vi.mock('../services/askConversations.js', () => ({
   listConversations: vi.fn(),
@@ -54,8 +55,21 @@ const makeApp = () => {
   return app;
 };
 
+// Listeners added by a test are removed in afterEach so they never leak.
+const queueListeners = [];
+const listenQueueChanged = () => {
+  const fn = vi.fn();
+  queueListeners.push(fn);
+  reviewEvents.on('queue:changed', fn);
+  return fn;
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+afterEach(() => {
+  for (const fn of queueListeners.splice(0)) reviewEvents.off('queue:changed', fn);
 });
 
 describe('GET /api/ask', () => {
@@ -85,36 +99,54 @@ describe('GET /api/ask/:id', () => {
 });
 
 describe('DELETE /api/ask/:id', () => {
-  it('deletes when the service confirms', async () => {
+  it('deletes when the service confirms and emits one queue:changed', async () => {
     convs.deleteConversation.mockResolvedValue(true);
+    const queueChanged = listenQueueChanged();
     const res = await request(makeApp()).delete('/api/ask/ask_lwg2x4abc_a1b2c3d4');
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(true);
+    expect(queueChanged).toHaveBeenCalledTimes(1);
   });
 
-  it('404s when nothing was removed', async () => {
+  it('404s when nothing was removed and emits nothing', async () => {
     convs.deleteConversation.mockResolvedValue(false);
+    const queueChanged = listenQueueChanged();
     const res = await request(makeApp()).delete('/api/ask/ask_lwg2x4abc_a1b2c3d4');
     expect(res.status).toBe(404);
+    expect(queueChanged).not.toHaveBeenCalled();
   });
 });
 
 describe('POST /api/ask/:id/promote', () => {
   it('promotes the conversation', async () => {
     convs.setPromoted.mockResolvedValue({ id: 'ask_lwg2x4abc_a1b2c3d4', promoted: true });
+    const queueChanged = listenQueueChanged();
     const res = await request(makeApp())
       .post('/api/ask/ask_lwg2x4abc_a1b2c3d4/promote')
       .send({ promoted: true });
     expect(res.status).toBe(200);
     expect(convs.setPromoted).toHaveBeenCalledWith('ask_lwg2x4abc_a1b2c3d4', true);
+    expect(queueChanged).toHaveBeenCalledTimes(1);
   });
 
-  it('404s when the conversation does not exist', async () => {
+  it('unpinning also emits one queue:changed', async () => {
+    convs.setPromoted.mockResolvedValue({ id: 'ask_lwg2x4abc_a1b2c3d4', promoted: false });
+    const queueChanged = listenQueueChanged();
+    const res = await request(makeApp())
+      .post('/api/ask/ask_lwg2x4abc_a1b2c3d4/promote')
+      .send({ promoted: false });
+    expect(res.status).toBe(200);
+    expect(queueChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('404s when the conversation does not exist and emits nothing', async () => {
     convs.setPromoted.mockResolvedValue(null);
+    const queueChanged = listenQueueChanged();
     const res = await request(makeApp())
       .post('/api/ask/ask_lwg2x4abc_a1b2c3d4/promote')
       .send({ promoted: true });
     expect(res.status).toBe(404);
+    expect(queueChanged).not.toHaveBeenCalled();
   });
 });
 
@@ -134,12 +166,14 @@ describe('POST /api/ask/:id/turns/:turnId/promote', () => {
     convs.getConversation.mockResolvedValue(fullConv);
     convs.recordTurnPromotion.mockResolvedValue({ ...fullConv, promoted: true });
     brainService.captureThought.mockResolvedValue({ inboxLog: { id: 'inbox-1' } });
+    const queueChanged = listenQueueChanged();
 
     const res = await request(makeApp())
       .post(`/api/ask/${convId}/turns/a1/promote`)
       .send({ target: 'brain' });
 
     expect(res.status).toBe(200);
+    expect(queueChanged).toHaveBeenCalledTimes(1);
     expect(res.body.ok).toBe(true);
     expect(res.body.target).toBe('brain');
     expect(res.body.ref).toEqual({ type: 'brain', id: 'inbox-1' });
@@ -241,27 +275,31 @@ describe('POST /api/ask/:id/turns/:turnId/promote', () => {
     expect(brainService.captureThought).not.toHaveBeenCalled();
   });
 
-  it('404s when the turn id is not in the conversation', async () => {
+  it('404s when the turn id is not in the conversation and emits nothing', async () => {
     convs.getConversation.mockResolvedValue(fullConv);
+    const queueChanged = listenQueueChanged();
 
     const res = await request(makeApp())
       .post(`/api/ask/${convId}/turns/missing/promote`)
       .send({ target: 'brain' });
 
     expect(res.status).toBe(404);
+    expect(queueChanged).not.toHaveBeenCalled();
   });
 
-  it('rejects promoting an empty turn', async () => {
+  it('rejects promoting an empty turn and emits nothing', async () => {
     convs.getConversation.mockResolvedValue({
       ...fullConv,
       turns: [{ id: 'a1', role: 'assistant', content: '   ' }],
     });
+    const queueChanged = listenQueueChanged();
 
     const res = await request(makeApp())
       .post(`/api/ask/${convId}/turns/a1/promote`)
       .send({ target: 'brain' });
 
     expect(res.status).toBe(400);
+    expect(queueChanged).not.toHaveBeenCalled();
   });
 
   it('404s when the conversation does not exist', async () => {
@@ -381,6 +419,7 @@ describe('POST /api/ask (streaming happy path)', () => {
       yield { type: 'done', answer: 'Hi there.', sources: [], providerId: 'fake', model: 'm' };
     });
 
+    const queueChanged = listenQueueChanged();
     const res = await request(makeApp())
       .post('/api/ask')
       .send({
@@ -409,6 +448,8 @@ describe('POST /api/ask (streaming happy path)', () => {
     const roles = convs.appendTurn.mock.calls.map((c) => c[1].role);
     expect(roles).toContain('user');
     expect(roles).toContain('assistant');
+    // Two deltas stream, but the answer is saved once: one refresh, not per chunk.
+    expect(queueChanged).toHaveBeenCalledTimes(1);
     await new Promise((resolve) => setImmediate(resolve));
     expect(providerSignal.aborted).toBe(false);
   });
@@ -544,6 +585,7 @@ describe('POST /api/ask (streaming happy path)', () => {
     convs.getConversation.mockImplementation(async () => structuredClone(conversation));
     const write = Promise.withResolvers();
     const saving = Promise.withResolvers();
+    const queueChanged = listenQueueChanged();
     convs.appendTurn.mockImplementation(async (_id, turn) => {
       if (turn.role === 'assistant') {
         saving.resolve();
@@ -579,6 +621,7 @@ describe('POST /api/ask (streaming happy path)', () => {
       write.resolve();
 
       await stopped;
+      expect(queueChanged).toHaveBeenCalledTimes(1);
       const response = readStop.mock.calls[0][0];
       expect(response.status).toBe(200);
       const data = await response.json();

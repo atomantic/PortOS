@@ -53,7 +53,7 @@ export default function HarnessBackupPreview() {
         {!result.complete ? <p className="text-port-warning">Preview incomplete. {incompleteText(result.reason)}</p> : <>
           <p>{formatCount(result.filesScanned)} logs read. {result.includesLive ? 'Backup and active logs compared together.' : 'No active logs folder was found.'}</p>
           {result.from ? <>
-            <p>{result.from} to {result.to} (UTC): {formatCount(result.observedTokens)} tokens observed, {formatCount(result.savedTokens)} saved on the observed dates.</p>
+            <p>{result.from} to {result.to} (your configured timezone): {formatCount(result.observedTokens)} tokens observed, {formatCount(result.savedTokens)} saved on the observed dates.</p>
             <p>{formatCount(result.daysAboveSaved)} observed dates exceed the saved totals.</p>
           </> : <p>No usage counters were found in these logs.</p>}
           <p className="text-gray-400">Totals alone cannot prove that every backup session is already saved. Don’t remove the backup based on this preview.</p>
