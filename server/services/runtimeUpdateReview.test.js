@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { __testing } from './runtimeUpdateReview.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { __testing as restartTesting } from './browserUpdateRestart.js';
+import { parseHarnessVersion } from '../lib/harnessOutput.js';
 
 const { createRuntimeUpdateReviewMonitor } = __testing;
 const { createBrowserRestartController } = restartTesting;
@@ -415,6 +416,17 @@ describe('runtime update review monitor', () => {
     await monitor.refresh();
     expect(monitor.items().find((item) => item.id === 'harness:unknown')).toMatchObject({ revision: '1.0.0:1.1.0', unverified: true, unverifiedPrevious: true });
     monitor.stop();
+  });
+
+  it('reads a v-prefixed harness banner as verified, so an installed harness at or above the published version adds no row', async () => {
+    const installed = parseHarnessVersion('opencode v2.7.0');
+    expect(installed).toBe('2.7.0');
+    for (const latestVersion of ['2.7.0', '2.6.0']) {
+      const { monitor } = fixture({ node: status(), harnesses: [harness({ id: 'opencode', package: 'opencode-ai', version: installed, latestVersion })] });
+      await monitor.refresh();
+      expect(monitor.items().filter(({ id }) => id === 'harness:opencode')).toEqual([]);
+      expect(monitor.snapshot().incomplete).toBe(false);
+    }
   });
 
   it('filters cached unknown-only rows after restart while keeping known actions', async () => {

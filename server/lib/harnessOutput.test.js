@@ -17,6 +17,10 @@ describe('parseHarnessVersion', () => {
     ['grok 1.0.13 (5e9a58528b76) [stable]', '1.0.13'],        // grok — hash must not win
     ['0.32.0', '0.32.0'],                                     // kimi
     ['2.0.0-beta.3', '2.0.0-beta.3'],                         // prerelease suffix kept
+    ['opencode v2.7.0', '2.7.0'],                             // opencode 2: v-prefixed banner
+    ['v2.7.0', '2.7.0'],                                      // bare v-prefixed version
+    ['v0.6.0\n', '0.6.0'],                                    // tailcat's banner shape
+    ['(v1.2.3)', '1.2.3'],                                    // v after a bracket
   ])('reads %j as %j', (banner, expected) => {
     expect(parseHarnessVersion(banner)).toBe(expected);
   });

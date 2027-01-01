@@ -1,7 +1,7 @@
 /**
  * Tailcat CLI version floor for managed install/detect.
  *
- * `MIN_TAILCAT_VERSION` (`0.6.0`: modern `tailcat serve` defaults `--psk` on), `parseTailcatVersion` (handles the CLI's `v0.6.0` banner that `parseHarnessVersion` cannot), `isTailcatVersionAtLeast`, and `tailcatVersionTooOldMessage` for operator-facing upgrade guidance. Consumed by `services/tailcatPeer.js` so Dial-them and They-dial-us refuse ≤0.5.x: such clients can still DERP-ping while TCP `forward` / health probes time out with `context deadline exceeded`, and PortOS refuses an older binary rather than silently disabling PSK.
+ * `MIN_TAILCAT_VERSION` (`0.6.0`: modern `tailcat serve` defaults `--psk` on), `parseTailcatVersion` (accepts the CLI's `v0.6.0` banner with an unanchored `v?`, where `parseHarnessVersion` needs a word boundary), `isTailcatVersionAtLeast`, and `tailcatVersionTooOldMessage` for operator-facing upgrade guidance. Consumed by `services/tailcatPeer.js` so Dial-them and They-dial-us refuse ≤0.5.x: such clients can still DERP-ping while TCP `forward` / health probes time out with `context deadline exceeded`, and PortOS refuses an older binary rather than silently disabling PSK.
  */
 
 import { compareSemver } from './versionUtils.js';
@@ -20,7 +20,7 @@ export const PINNED_TAILCAT_VERSION = '0.6.0';
  */
 export function parseTailcatVersion(text) {
   if (typeof text !== 'string') return null;
-  // `v?` must be in the match: a word boundary can't split `v0.6.0` (`v` and `0` are both word chars), so parseHarnessVersion would return null.
+  // Kept separate from parseHarnessVersion: this accepts a `v` embedded anywhere in the banner, where that one needs a word boundary before it.
   const match = text.match(/v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)/i);
   return match ? match[1] : null;
 }
