@@ -57,6 +57,10 @@ song's dip and the sound fades again in Film. A photo sequence becomes its first
 photo, so build a frame loop in Film. The still and VHS-blur frame fits, the
 video grade and shot color matching stay in Music Video.
 
+A clip set to fill the frame (the default) that is not the project's shape gets
+a centred crop in its Film shot's framing. A clip whose size Media History does
+not record gets one too. A clip with black bars keeps Film's default.
+
 The Film links to existing gallery media. Its song is a score cue attached
 to the first shot on the music. Moving that shot in Film moves the cue.
 Source approvals are recorded for reference. Review and later edits are

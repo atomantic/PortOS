@@ -137,6 +137,16 @@ describe('Music Video Film publication', () => {
     expect(manifest.drafts[1].finishing.shots.train.clipReferences).toBeUndefined();
   });
 
+  it('saves a centred crop on a clip of another shape, as Music Video zoomed it', async () => {
+    await saveHistory(records.map((entry, i) => ({ ...entry, width: i === 1 ? 768 : 1280, height: i === 1 ? 512 : 720 })));
+    const info = await previewFilmCopy(project.id);
+    const copy = await createFilmCopy(project.id, info.revision);
+    const { manifest } = await getWorkWithBody(copy.filmId);
+    const { shots } = manifest.drafts[1].finishing;
+    expect(shots.train.framing).toEqual({ fit: 'crop', x: 50, y: 50 });
+    expect(shots.arrive?.framing).toBeUndefined();
+  });
+
   it('files a date-stamped still as the selected take, keeping the plain still', async () => {
     await mkdir(PATHS.images, { recursive: true });
     const plain = await sharp({ create: { width: 320, height: 180, channels: 3, background: '#223344' } }).png().toBuffer();

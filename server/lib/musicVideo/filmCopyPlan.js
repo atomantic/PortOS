@@ -1,6 +1,7 @@
 // Translate a Music Video into a Film screenplay, soundtrack and finishing, checking the planned cut before publication.
 
 import { stillMoveForCamera } from '../cameraMovements.js';
+import { frameRatio } from '../film/filmFrame.js';
 import { filmDefaultTake, filmScript } from '../film/filmScript.js';
 import { FILM_SHOT_ID_PATTERN } from '../film/filmPrevizVocabulary.js';
 import { FILM_SHOT_PROMPT_MAX } from '../film/shotEffectsValidation.js';
@@ -181,6 +182,10 @@ function shotSettings(shot, played, edit, video, endFrame, context) {
     if (sound) warnings.add("A shot's own sound keeps its volume. Set the song's dip and the sound fades again in Film.");
     settings.reverse = clipReversed(scene);
     const entry = history.get(played.videoHistoryId);
+    // Music Video zooms a `fill` clip (the default) over the frame; Film pads it unless the shot crops. Only a clip of
+    // another shape is cropped, because the editor export re-renders every cropped shot. An unknown size is cropped.
+    const otherShape = !(Math.abs(entry?.width / entry?.height - frameRatio(musicVideoAspect(project))) < 0.002);
+    if (otherShape && !['black', 'still', 'vhs'].includes(scene.frameFit)) settings.framing = { fit: 'crop', x: 50, y: 50 };
     const duration = historySourceDuration(entry);
     if (duration == null) warnings.add('Some clip lengths are unknown. Check their ends in Film.');
     else {
