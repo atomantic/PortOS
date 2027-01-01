@@ -15,7 +15,7 @@ import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/m
 const ROOT = () => lazyTempDataRoot('mv-shot-tests-route-test-');
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../services/settings.js', () => ({
-  getSettings: vi.fn(async () => ({ imageGen: { mode: 'codex', codex: { enabled: true, codexPath: '/bin/codex' } } })),
+  getSettings: vi.fn(async () => ({ imageGen: { mode: 'codex', codex: { enabled: true, codexPath: '/bin/codex' }, grok: { enabled: true, grokPath: '/bin/grok' } } })),
 }));
 
 const queue = vi.hoisted(() => ({ jobs: [] }));
@@ -123,6 +123,8 @@ describe('Music Video shot tests', () => {
   });
 
   it('judges a still test and a clip test on the same shot each against its own route', async () => {
+    // A hosted backend: the default local video model needs hardware a CI runner lacks.
+    await projects.updateProject(project.id, { videoSettings: { backend: 'grok' } });
     const still = (await request(app).post(url()).send(angleTest())).body;
     writeFileSync(join(ROOT(), 'images', 'pose.png'), 'png-bytes');
     await request(app).post(`/api/music-video/${project.id}/scenes/${shot.sceneId}/takes`).send({ kind: 'image', assetId: 'pose.png' });
