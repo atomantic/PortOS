@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
 const mockApi = vi.hoisted(() => ({
   getCapabilities: vi.fn(),
-  getDatabaseStatus: vi.fn(),
+  getDatabaseConnectivity: vi.fn(),
   invalidateReads: vi.fn(),
 }));
 
@@ -12,7 +12,7 @@ vi.mock('../services/apiAppShell.js', () => ({
   getCapabilities: mockApi.getCapabilities,
 }));
 vi.mock('../services/apiDatabase.js', () => ({
-  getDatabaseStatus: mockApi.getDatabaseStatus,
+  getDatabaseConnectivity: mockApi.getDatabaseConnectivity,
 }));
 vi.mock('../services/apiCore.js', () => ({
   invalidateReads: mockApi.invalidateReads,

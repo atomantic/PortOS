@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AlertTriangle, X } from './icons';
 import { Link } from '../lib/router/index.js';
 import { invalidateReads } from '../services/apiCore.js';
-import { getDatabaseStatus } from '../services/apiDatabase.js';
+import { getDatabaseConnectivity } from '../services/apiDatabase.js';
 import {
   dismissDatabaseBanner,
   getDatabaseStatusSnapshot,
@@ -47,9 +47,9 @@ export default function DatabaseStatusBanner() {
         return;
       }
       try {
-        const status = await getDatabaseStatus({ silent: true });
+        const database = await getDatabaseConnectivity({ silent: true });
         if (cancelled) return;
-        if (status?.connected) {
+        if (database?.connected === true) {
           invalidateReads('/');
           reportDatabaseAvailable();
           return;
@@ -75,15 +75,15 @@ export default function DatabaseStatusBanner() {
     setRetryNote('');
     setDatabaseChecking(true);
     try {
-      const status = await getDatabaseStatus({ silent: true });
-      if (status?.connected) {
+      const database = await getDatabaseConnectivity({ silent: true });
+      if (database?.connected === true) {
         invalidateReads('/');
         reportDatabaseAvailable();
         return;
       }
-      setRetryNote('Still unreachable.');
+      setRetryNote(database?.connected === false ? 'Still unreachable.' : 'Could not check the database.');
     } catch {
-      setRetryNote('Still unreachable.');
+      setRetryNote('Could not check the database.');
     } finally {
       setDatabaseChecking(false);
     }

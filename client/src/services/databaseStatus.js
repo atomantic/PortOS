@@ -4,7 +4,7 @@
  * Both HTTP (`apiCore.js`) and socket (`useErrorNotifications.js`) error
  * channels report `DATABASE_UNAVAILABLE` and `DATABASE_STATUS_UNAVAILABLE` here
  * instead of stacking duplicate error toasts. `DatabaseStatusBanner` subscribes
- * via `useSyncExternalStore`, polls `/api/database/status` with backoff while
+ * via `useSyncExternalStore`, polls `/api/system/health/details` with backoff while
  * unavailable, and clears the outage state once PostgreSQL connectivity recovers.
  */
 
