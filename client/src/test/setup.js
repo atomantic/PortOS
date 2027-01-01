@@ -31,14 +31,16 @@ if (hasDom) {
   // the 1500ms production default; PostPromptShown tests reset to the production default.
   __setPostPromptDwellMsForTests(0);
   const [
-    { cleanup: cleanupReact, configure },
+    { cleanup: cleanupReact, configure, getConfig },
     { installFormValidityFix },
     { ASYNC_UTIL_TIMEOUT_MS },
+    { drainReactWorkAfter },
     { actWarningEntry, formatActWarningError },
   ] = await Promise.all([
     import('@testing-library/react'),
     import('./formValidityPolyfill.js'),
     import('./timeouts.js'),
+    import('./reactWorkDrain.js'),
     import('./actWarnings.js'),
     import('@testing-library/jest-dom/vitest'),
   ]);
@@ -47,7 +49,10 @@ if (hasDom) {
   // The suite-wide Testing Library async budget. The value, and why the per-test
   // and hook budgets in vitest.config.js are derived from it rather than written
   // alongside it, live in timeouts.js — read that before changing this.
-  configure({ asyncUtilTimeout: ASYNC_UTIL_TIMEOUT_MS });
+  configure({
+    asyncUtilTimeout: ASYNC_UTIL_TIMEOUT_MS,
+    asyncWrapper: drainReactWorkAfter(getConfig().asyncWrapper),
+  });
 
   // Make constraint validation match a browser so implicit form submission isn't
   // swallowed by a float-modulo step check. See formValidityPolyfill.js / #6144.
