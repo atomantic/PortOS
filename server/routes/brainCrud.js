@@ -13,13 +13,17 @@ import { searchMemoryPage } from '../services/brain/conversationText.js';
 import { listOwnWriting } from '../services/chatgptImport.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { partialWithoutDefaults } from '../lib/zodCompat.js';
 import {
   peopleInputSchema,
+  peopleUpdateInputSchema,
   projectInputSchema,
+  projectUpdateInputSchema,
   ideaInputSchema,
+  ideaUpdateInputSchema,
   adminInputSchema,
+  adminUpdateInputSchema,
   memoryInputSchema,
+  memoryUpdateInputSchema,
   entityQuerySchema,
   yourWritingQuerySchema,
   conversationStorySchema,
@@ -58,10 +62,12 @@ async function handleEntityList(req, res, { type, fetchLegacy, fallbackKey, alwa
   });
 }
 
-function registerEntityCrudRoutes({
+// The route graph derives mounted paths and OpenAPI inputs from literal route
+// declarations. Share the behavior, but keep registration and body validation
+// visible at each call site rather than constructing paths/schemas dynamically.
+function entityCrudHandlers({
   type,
   notFoundLabel,
-  schema,
   supportsStatusFilter,
   list,
   getById,
@@ -69,50 +75,43 @@ function registerEntityCrudRoutes({
   update,
   remove
 }) {
-  const basePath = `/${type}`;
-  const updateSchema = partialWithoutDefaults(schema);
   const notFound = () => new ServerError(`${notFoundLabel} not found`, { status: 404, code: 'NOT_FOUND' });
 
-  router.get(basePath, asyncHandler(async (req, res) => {
-    await handleEntityList(req, res, {
-      type,
-      fetchLegacy: supportsStatusFilter
-        ? (query) => list(query.status ? { status: query.status } : undefined)
-        : () => list(),
-      fallbackKey: type
-    });
-  }));
-
-  router.get(`${basePath}/:id`, asyncHandler(async (req, res) => {
-    const record = await getById(req.params.id);
-    if (!record) throw notFound();
-    res.json(record);
-  }));
-
-  router.post(basePath, asyncHandler(async (req, res) => {
-    const data = validateRequest(schema, req.body);
-    const record = await create(data);
-    res.status(201).json(record);
-  }));
-
-  router.put(`${basePath}/:id`, asyncHandler(async (req, res) => {
-    const data = validateRequest(updateSchema, req.body);
-    const record = await update(req.params.id, data);
-    if (!record) throw notFound();
-    res.json(record);
-  }));
-
-  router.delete(`${basePath}/:id`, asyncHandler(async (req, res) => {
-    const deleted = await remove(req.params.id);
-    if (!deleted) throw notFound();
-    res.status(204).send();
-  }));
+  return {
+    list: asyncHandler(async (req, res) => {
+      await handleEntityList(req, res, {
+        type,
+        fetchLegacy: supportsStatusFilter
+          ? (query) => list(query.status ? { status: query.status } : undefined)
+          : () => list(),
+        fallbackKey: type
+      });
+    }),
+    get: asyncHandler(async (req, res) => {
+      const record = await getById(req.params.id);
+      if (!record) throw notFound();
+      res.json(record);
+    }),
+    create: async (res, data) => {
+      const record = await create(data);
+      res.status(201).json(record);
+    },
+    update: async (req, res, data) => {
+      const record = await update(req.params.id, data);
+      if (!record) throw notFound();
+      res.json(record);
+    },
+    remove: asyncHandler(async (req, res) => {
+      const deleted = await remove(req.params.id);
+      if (!deleted) throw notFound();
+      res.status(204).send();
+    })
+  };
 }
 
-registerEntityCrudRoutes({
+const people = entityCrudHandlers({
   type: 'people',
   notFoundLabel: 'Person',
-  schema: peopleInputSchema,
   supportsStatusFilter: false,
   list: () => brainStorage.getPeople(),
   getById: (id) => brainStorage.getPersonById(id),
@@ -120,11 +119,15 @@ registerEntityCrudRoutes({
   update: (id, data) => brainStorage.updatePerson(id, data),
   remove: (id) => brainStorage.deletePerson(id)
 });
+router.get('/people', people.list);
+router.get('/people/:id', people.get);
+router.post('/people', asyncHandler(async (req, res) => people.create(res, validateRequest(peopleInputSchema, req.body))));
+router.put('/people/:id', asyncHandler(async (req, res) => people.update(req, res, validateRequest(peopleUpdateInputSchema, req.body))));
+router.delete('/people/:id', people.remove);
 
-registerEntityCrudRoutes({
+const projects = entityCrudHandlers({
   type: 'projects',
   notFoundLabel: 'Project',
-  schema: projectInputSchema,
   supportsStatusFilter: true,
   list: (filter) => brainStorage.getProjects(filter),
   getById: (id) => brainStorage.getProjectById(id),
@@ -132,11 +135,15 @@ registerEntityCrudRoutes({
   update: (id, data) => brainStorage.updateProject(id, data),
   remove: (id) => brainStorage.deleteProject(id)
 });
+router.get('/projects', projects.list);
+router.get('/projects/:id', projects.get);
+router.post('/projects', asyncHandler(async (req, res) => projects.create(res, validateRequest(projectInputSchema, req.body))));
+router.put('/projects/:id', asyncHandler(async (req, res) => projects.update(req, res, validateRequest(projectUpdateInputSchema, req.body))));
+router.delete('/projects/:id', projects.remove);
 
-registerEntityCrudRoutes({
+const ideas = entityCrudHandlers({
   type: 'ideas',
   notFoundLabel: 'Idea',
-  schema: ideaInputSchema,
   supportsStatusFilter: true,
   list: (filter) => brainStorage.getIdeas(filter),
   getById: (id) => brainStorage.getIdeaById(id),
@@ -144,11 +151,15 @@ registerEntityCrudRoutes({
   update: (id, data) => brainStorage.updateIdea(id, data),
   remove: (id) => brainStorage.deleteIdea(id)
 });
+router.get('/ideas', ideas.list);
+router.get('/ideas/:id', ideas.get);
+router.post('/ideas', asyncHandler(async (req, res) => ideas.create(res, validateRequest(ideaInputSchema, req.body))));
+router.put('/ideas/:id', asyncHandler(async (req, res) => ideas.update(req, res, validateRequest(ideaUpdateInputSchema, req.body))));
+router.delete('/ideas/:id', ideas.remove);
 
-registerEntityCrudRoutes({
+const admin = entityCrudHandlers({
   type: 'admin',
   notFoundLabel: 'Admin item',
-  schema: adminInputSchema,
   supportsStatusFilter: true,
   list: (filter) => brainStorage.getAdminItems(filter),
   getById: (id) => brainStorage.getAdminById(id),
@@ -156,12 +167,15 @@ registerEntityCrudRoutes({
   update: (id, data) => brainStorage.updateAdminItem(id, data),
   remove: (id) => brainStorage.deleteAdminItem(id)
 });
+router.get('/admin', admin.list);
+router.get('/admin/:id', admin.get);
+router.post('/admin', asyncHandler(async (req, res) => admin.create(res, validateRequest(adminInputSchema, req.body))));
+router.put('/admin/:id', asyncHandler(async (req, res) => admin.update(req, res, validateRequest(adminUpdateInputSchema, req.body))));
+router.delete('/admin/:id', admin.remove);
 
 // =============================================================================
 // MEMORIES CRUD
 // =============================================================================
-
-const memoryUpdateSchema = partialWithoutDefaults(memoryInputSchema);
 
 router.get('/memories', asyncHandler(async (req, res) => {
   if (req.query.yourWriting !== undefined) {
@@ -204,7 +218,7 @@ router.post('/memories', asyncHandler(async (req, res) => {
 }));
 
 router.put('/memories/:id', asyncHandler(async (req, res) => {
-  const data = validateRequest(memoryUpdateSchema, req.body);
+  const data = validateRequest(memoryUpdateInputSchema, req.body);
   const memory = await brainStorage.updateMemoryEntry(req.params.id, data);
   if (!memory) {
     throw new ServerError('Memory not found', { status: 404, code: 'NOT_FOUND' });

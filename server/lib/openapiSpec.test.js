@@ -41,6 +41,26 @@ describe('buildOpenApiSpec', () => {
     expect(body.additionalProperties).toBe(false);
   });
 
+  it('publishes all Brain CRUD paths with distinct create and partial update body schemas', async () => {
+    const spec = await getInternalSpec();
+    for (const [entity, requiredField] of [['people', 'name'], ['projects', 'name'], ['ideas', 'title'], ['admin', 'title'], ['memories', 'title']]) {
+      const listPath = spec.paths[`/api/brain/${entity}`];
+      const recordPath = spec.paths[`/api/brain/${entity}/{id}`];
+      expect(listPath.get, entity).toBeDefined();
+      expect(recordPath.get, entity).toBeDefined();
+      expect(recordPath.delete, entity).toBeDefined();
+      const create = listPath.post.requestBody.content['application/json'].schema;
+      const update = recordPath.put.requestBody.content['application/json'].schema;
+      expect(create.required, entity).toContain(requiredField);
+      expect(update.required ?? [], entity).toEqual([]);
+      expect(update.properties[requiredField], entity).toEqual(create.properties[requiredField]);
+      if (create.properties.status) {
+        expect(create.properties.status.default, entity).toBeDefined();
+        expect(update.properties.status.default, entity).toBeUndefined();
+      }
+    }
+  });
+
   it('includes NO paths when nothing is exposed', () => {
     const spec = buildOpenApiSpec({}, {});
     expect(Object.keys(spec.paths)).toHaveLength(0);
