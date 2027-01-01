@@ -1,4 +1,4 @@
-// Check a server verdict against the tracked files and directories its Vitest worker read.
+// Check a test verdict against the tracked files and directories its Vitest worker read.
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
