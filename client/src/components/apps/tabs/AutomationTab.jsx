@@ -7,7 +7,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import Banner from '../../ui/Banner';
 import useListResource from '../../../hooks/useListResource.js';
-import { setMetadataOverride } from '../../cos/tabs/schedule/scheduleConstants.js';
+import { describeAppCadence, setMetadataOverride } from '../../cos/tabs/schedule/scheduleConstants.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import CronInput from '../../CronInput';
 import ToggleSwitch from '../../ToggleSwitch';
@@ -16,7 +16,6 @@ import { getAppTaskTypes, updateAppTaskTypeOverride, toggleAllAppTaskTypes } fro
 import { getCosSchedule, getCosStatus, resumeCos, startCos, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { AGENT_OPTIONS, hasProviderPin, providerPinDivergesFromSchedule, agentOptionButtonClass } from '../../cos/constants';
-import { quietStartMinutes } from '../../../../../server/lib/cos/quietStart.js';
 import { requiresInstallWideTarget } from '../../../../../server/lib/taskTargetScope.js';
 import { appTaskOptions, readOnlyManagedNote, toggleAppFileIssues, toggleAppTaskOption } from '../../cos/appTaskOptions';
 import { isCronExpression, describeCron } from '../../../lib/cronHelpers';
@@ -398,10 +397,7 @@ export default function AutomationTab({ app }) {
             const managedNoteId = `managed-note-${taskType}`;
             const isEnabled = override.enabled === true;
             const overrideInterval = override.interval || null;
-            const effectiveLabel = isCronExpression(overrideInterval)
-              ? describeCron(overrideInterval) || 'scheduled'
-              : overrideInterval || (quietStartMinutes(globalConfig) !== null ? 'when agents are done' : globalConfig.type || 'rotation');
-            const intervalSuffix = !overrideInterval && globalConfig.intervalMs ? ` (${Math.round(globalConfig.intervalMs / 3600000)}h)` : '';
+            const cadence = describeAppCadence(globalConfig, overrideInterval);
             const isExpanded = expandedTaskType === taskType;
             // The per-app pin outranks the task's Schedule pin at spawn for EVERY
             // task type (#4783), so it always counts toward "effective".
@@ -434,7 +430,8 @@ export default function AutomationTab({ app }) {
                   saving,
                   expanded: isExpanded,
                   interval: overrideInterval,
-                  cadence: `${effectiveLabel}${intervalSuffix}`,
+                  cadence: cadence.text,
+                  manualOnly: cadence.manualOnly,
                   taskMetadata: override.taskMetadata,
                 }}
               >

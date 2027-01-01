@@ -4,6 +4,7 @@ import { formatDateTime, timeAgo, timeUntil } from '../../../../lib/formatters';
 import { describeCron, summarizeAppSchedules } from '../../../../lib/cronHelpers';
 import { formatSkipCauses } from '../../../../lib/perpetualSkipCauses';
 import { quietStartMinutes } from '../../../../../../server/lib/cos/quietStart.js';
+import { INTERVAL_TYPES, decodeIntervalType } from '../../../../../../server/lib/cos/scheduleCadence.js';
 import { TASK_READINESS_REASON } from '../../../../../../server/lib/taskReadinessReasons.js';
 
 // The cadence model is two variants; `perpetual` is an orthogonal flag that
@@ -343,6 +344,46 @@ function describeFailureParks(config) {
   };
 }
 
+// describeCron's reading of a cron expression, or null when it cannot read it
+// (describeCron then hands the expression back unchanged).
+const readableCron = (expression) => {
+  const expr = typeof expression === 'string' ? expression.trim() : '';
+  const readable = expr ? describeCron(expr) : '';
+  return readable && readable !== expr ? readable : null;
+};
+
+// The time a cron expression runs at, in words. A missing or unreadable one
+// still gets a readable phrase; the raw expression stays in a tooltip.
+const cronTimeText = (expression) => readableCron(expression) ?? (
+  typeof expression === 'string' && expression.trim() ? 'Scheduled at a custom time' : 'Scheduled, no time set'
+);
+
+/**
+ * What an app's Automation card says about when a task starts for that app,
+ * and whether only a person starts it (`manualOnly`). Mirrors the ON_DEMAND
+ * rule in `server/services/taskScheduleEvaluator.js`: an app's own cadence
+ * replaces the global one, and an app's own on-demand never starts itself. An
+ * inherited on-demand task starts itself only when it is perpetual and its
+ * global `autoStart` is not false.
+ */
+export function describeAppCadence(globalConfig, overrideInterval) {
+  if (overrideInterval) {
+    const own = decodeIntervalType(overrideInterval);
+    return own.type === INTERVAL_TYPES.CRON
+      ? { text: cronTimeText(own.cronExpression), manualOnly: false }
+      : { text: 'Manual trigger only', manualOnly: true };
+  }
+  const config = globalConfig || {};
+  if (quietStartMinutes(config) !== null) return { text: 'when agents are done', manualOnly: false };
+  if (config.type === INTERVAL_TYPES.CRON) {
+    return { text: `${cronTimeText(config.cronExpression)} (global schedule)`, manualOnly: false };
+  }
+  if (config.perpetual === true && config.autoStart !== false) {
+    return { text: 'runs until its work is done', manualOnly: false };
+  }
+  return { text: 'Manual trigger only', manualOnly: true };
+}
+
 // Describe a task's "next run" line for the card: text + Tailwind tone, plus an
 // optional title and a `warn` flag for the dependency-wait icon. Pure so it can
 // be unit-tested without rendering.
@@ -372,7 +413,7 @@ export function describeNextRun(config) {
     // start is not a park recheck, so neither "draining" nor "parked" applies.
     const idleUntil = config.status?.idleUntil;
     if (idleUntil) {
-      const desc = config.type === 'cron' && config.cronExpression ? describeCron(config.cronExpression) : null;
+      const desc = config.type === 'cron' ? readableCron(config.cronExpression) : null;
       return {
         text: `next run ${timeUntil(idleUntil, 'soon')}${desc ? ` · ${desc}` : ''}`,
         deadline: idleUntil,
@@ -419,11 +460,12 @@ export function describeNextRun(config) {
   // the tooltip always names both rather than letting the row imply one.
   const appSuffix = perApp ? `\nScheduled per app:\n${perApp.detail}` : '';
   const next = config.status?.nextRunAt;
-  const cronDesc = config.type === 'cron' && config.cronExpression ? describeCron(config.cronExpression) : null;
+  const hasGlobalCron = config.type === 'cron' && Boolean(config.cronExpression);
+  const cronDesc = config.type === 'cron' ? readableCron(config.cronExpression) : null;
   // A task with no cadence of its own but a cron on one of its apps has a real
   // next run — it just belongs to the app, not to this row. Saying "Manual
   // trigger only" (what the on-demand group used to say) is simply wrong.
-  if (perApp && !cronDesc) {
+  if (perApp && !hasGlobalCron) {
     // The status time covers every app the task dispatches, cooldowns included.
     const perAppNext = next || perApp.nextRunAt;
     return {
@@ -439,7 +481,7 @@ export function describeNextRun(config) {
   return {
     text: next
       ? (cronDesc ? `${timeUntil(next, 'soon')} · ${cronDesc}` : timeUntil(next, 'soon'))
-      : `${cronDesc || INTERVAL_LABELS[config.type] || config.type} — pending`,
+      : `${cronDesc || INTERVAL_LABELS[config.type] || 'Unknown schedule'} — pending`,
     deadline: next,
     tone: 'text-gray-300',
     title: `${cronTitle || ''}${appSuffix}`.trim() || undefined,
