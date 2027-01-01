@@ -425,7 +425,7 @@ function rememberRepairIds(ids) {
 
 
 /**
- * Run ids whose completion accounting has already landed. Kept with usage.json
+ * Run ids whose completion accounting has already landed. Kept with the usage ledger
  * so a historical pass remains idempotent even when a run's metadata marker
  * could not be written.
  */

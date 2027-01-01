@@ -19,23 +19,12 @@ import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { mergeCodexBoundary, SPEED_LEDGER_FIELDS } from '../lib/usageFields.js';
-import { familyForProvider } from '../lib/provider/providerFamilies.js';
 import { parseCodexRollout } from '../lib/provider/providerTranscriptUsage.js';
 import { codexSpeedRepairId, indexLegacyCodexKeys, readCodexAccountingSources, resolveCodexBoundary } from './codexUsageSources.js';
 import { addDatedUsageBatch, backupUsageRepairLedger, loadUsage } from './usage/usage.js';
+import { familyUsageProviderId } from './usage/mediaUsageLedger.js';
 
 const INDEXING_PASSES = 20;
-
-/** CLI, then TUI, then any Codex family record, else the id `codex`. */
-function codexUsageProviderIdFromList(providers) {
-  const codex = (providers || []).filter((provider) => (
-    provider && provider.enabled !== false && familyForProvider(provider) === 'codex'
-  ));
-  const preferred = codex.find((provider) => provider.type === 'cli')
-    || codex.find((provider) => provider.type === 'tui')
-    || codex[0];
-  return preferred?.id || 'codex';
-}
 
 function highWaterMap(reconciledRuns) {
   const merged = new Map();
@@ -174,7 +163,7 @@ export async function applyCodexSpeedRepair({
     home,
     repairIds: usage.grokRepairIds || [],
     reconciledRuns: usage.reconciledRuns || {},
-    providerId: providerId || codexUsageProviderIdFromList(providers || []),
+    providerId: providerId || familyUsageProviderId(providers, 'codex', 'codex'),
   });
   const note = plan.notes[0] || null;
   if (plan.additions.length === 0) {

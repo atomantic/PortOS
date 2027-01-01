@@ -1829,8 +1829,8 @@ describe('nested sibling-family attribution', () => {
       providers: [CLAUDE_PROVIDER, AGY_PROVIDER]
     });
     const agy = records.find((record) => record.providerId === 'antigravity-cli');
-    // Antigravity writes no token counts at all — this row is honest chars/4 of
-    // the real transcript and must never claim to be measured.
+    // This fixture's transcript has no token counts, so the row is chars/4 of the
+    // real transcript and must never claim to be measured.
     expect(agy.source).toBe('estimate');
     expect(agy.tokensIn).toBe(100);
     expect(agy.tokensOut).toBe(50);
