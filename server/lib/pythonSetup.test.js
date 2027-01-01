@@ -822,3 +822,110 @@ describe('createVenv', () => {
     });
   });
 });
+
+describe('venv resolvers', () => {
+  beforeEach(resetState);
+
+  const VENV_RESOLVER_CASES = [
+    ['venv-flux2', 'FLUX2_VENV_DEFAULT', 'resolveFlux2Python'],
+    ['venv-musicgen', 'MUSICGEN_VENV_DEFAULT', 'resolveMusicgenPython'],
+    ['venv-audioldm2', 'AUDIOLDM2_VENV_DEFAULT', 'resolveAudioldm2Python'],
+    ['venv-acestep', 'ACESTEP_VENV_DEFAULT', 'resolveAcestepPython'],
+    ['venv-acestep15', 'ACESTEP15_VENV_DEFAULT', 'resolveAcestep15Python'],
+    ['venv-minimax-music3', 'MINIMAX_MUSIC3_VENV_DEFAULT', 'resolveMinimaxMusic3Python'],
+    ['venv-minimax-music3-mlx', 'MINIMAX_MUSIC3_MLX_VENV_DEFAULT', 'resolveMinimaxMusic3MlxPython'],
+    ['venv-muscriptor', 'MUSCRIPTOR_VENV_DEFAULT', 'resolveMuscriptorPython'],
+  ];
+
+  it.each(VENV_RESOLVER_CASES)(
+    'prefers ~/.portos/%s over PATHS.data/python/%s and falls back when absent',
+    async (venvName, defaultExport, resolverExport) => {
+      const homeBin = `/Users/test/.portos/${venvName}/bin/python3`;
+      const dataBin = `/data/python/${venvName}/bin/python3`;
+      const mod = await loadModule();
+
+      expect(posixPath(mod[defaultExport])).toBe(homeBin);
+      expect(mod[resolverExport]()).toBeNull();
+
+      mockState.presentPaths.add(dataBin);
+      expect(posixPath(mod[resolverExport]())).toBe(dataBin);
+
+      // Reload to verify fresh preference order when both candidates exist.
+      mockState.presentPaths.add(homeBin);
+      const freshMod = await loadModule();
+      expect(posixPath(freshMod[resolverExport]())).toBe(homeBin);
+    },
+  );
+
+  it('uses Windows Scripts/python.exe paths across all resolvers including MINIMAX_MUSIC3_MLX and MFLUX', async () => {
+    mockState.platform = 'win32';
+    mockState.homedir = 'C:/Users/example';
+
+    const mod = await loadModule();
+    for (const [venvName, defaultExport, resolverExport] of VENV_RESOLVER_CASES) {
+      const homeBin = `C:/Users/example/.portos/${venvName}/Scripts/python.exe`;
+      const dataBin = `/data/python/${venvName}/Scripts/python.exe`;
+
+      expect(posixPath(mod[defaultExport])).toBe(homeBin);
+      mockState.presentPaths.add(dataBin);
+      expect(posixPath(mod[resolverExport]())).toBe(dataBin);
+    }
+
+    // MFLUX candidates are exposed through NUMPY_PYTHON_RESOLVERS right after resolveFlux2Python.
+    const mfluxCandidates = mod.NUMPY_PYTHON_RESOLVERS.slice(1, 3).map((fn) => posixPath(fn()));
+    expect(mfluxCandidates).toEqual([
+      'C:/Users/example/.portos/venv-mflux/Scripts/python.exe',
+      '/data/python/venv-mflux/Scripts/python.exe',
+    ]);
+  });
+
+  it('re-validates cached hits and falls back to the next candidate or null when a binary disappears', async () => {
+    const homeBin = '/Users/test/.portos/venv-musicgen/bin/python3';
+    const dataBin = '/data/python/venv-musicgen/bin/python3';
+    mockState.presentPaths.add(homeBin);
+    mockState.presentPaths.add(dataBin);
+
+    const { resolveMusicgenPython } = await loadModule();
+    expect(posixPath(resolveMusicgenPython())).toBe(homeBin);
+
+    // Deleting the cached ~/.portos binary falls through to PATHS.data/python.
+    mockState.presentPaths.delete(homeBin);
+    expect(posixPath(resolveMusicgenPython())).toBe(dataBin);
+
+    // Deleting the fallback binary returns null.
+    mockState.presentPaths.delete(dataBin);
+    expect(resolveMusicgenPython()).toBeNull();
+  });
+
+  it('invalidates cached FLUX2 path via invalidateFlux2Health()', async () => {
+    const homeBin = '/Users/test/.portos/venv-flux2/bin/python3';
+    const dataBin = '/data/python/venv-flux2/bin/python3';
+    mockState.presentPaths.add(dataBin);
+
+    const { resolveFlux2Python, invalidateFlux2Health } = await loadModule();
+    expect(posixPath(resolveFlux2Python())).toBe(dataBin);
+
+    // Higher-priority ~/.portos binary appears, but the cached data/python hit stays until invalidated.
+    mockState.presentPaths.add(homeBin);
+    expect(posixPath(resolveFlux2Python())).toBe(dataBin);
+
+    invalidateFlux2Health();
+    expect(posixPath(resolveFlux2Python())).toBe(homeBin);
+  });
+
+  it('invalidates cached MUSCRIPTOR path via invalidateMuscriptorPython()', async () => {
+    const homeBin = '/Users/test/.portos/venv-muscriptor/bin/python3';
+    const dataBin = '/data/python/venv-muscriptor/bin/python3';
+    mockState.presentPaths.add(dataBin);
+
+    const { resolveMuscriptorPython, invalidateMuscriptorPython } = await loadModule();
+    expect(posixPath(resolveMuscriptorPython())).toBe(dataBin);
+
+    // Higher-priority ~/.portos binary appears, but the cached data/python hit stays until invalidated.
+    mockState.presentPaths.add(homeBin);
+    expect(posixPath(resolveMuscriptorPython())).toBe(dataBin);
+
+    invalidateMuscriptorPython();
+    expect(posixPath(resolveMuscriptorPython())).toBe(homeBin);
+  });
+});

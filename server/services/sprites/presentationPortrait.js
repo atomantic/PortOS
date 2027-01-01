@@ -12,7 +12,7 @@ import { loadManifest } from './reference.js';
 import { resolveChromaKey } from './animationWorkflow.js';
 import { decodeTransparentSpriteSource, sha256Buffer } from './walkPostprocess.js';
 
-export const PRESENTATION_PORTRAIT_SIZE = 512;
+const PRESENTATION_PORTRAIT_SIZE = 512;
 
 export async function buildPresentationPortrait(recordId, record) {
   const manifest = await loadManifest(recordId);

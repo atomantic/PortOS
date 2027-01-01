@@ -73,7 +73,7 @@ const DEGENERATE_FRAME_DETAIL = {
  * still reaches the existing `imageError` / `INVALID_IMAGE` handling rather
  * than being mislabeled as empty.
  */
-export async function assertFrameHasContent(src) {
+async function assertFrameHasContent(src) {
   const stats = await describeFrameStats(src);
   if (!isDegenerateFrame(stats)) return stats;
   const detail = DEGENERATE_FRAME_DETAIL[stats.reason] || 'no content';

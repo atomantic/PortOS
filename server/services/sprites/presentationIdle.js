@@ -19,7 +19,7 @@ import { resolveChromaKey, lockedAnchorFor, lockedMainFor } from './animationWor
 import { verifyPackagedFrames } from './walkFrames.js';
 import { decodeTransparentSpriteSource, sha256Buffer } from './walkPostprocess.js';
 
-export const PRESENTATION_IDLE_TRACK_ID = 'idle-loop';
+const PRESENTATION_IDLE_TRACK_ID = 'idle-loop';
 export const PRESENTATION_IDLE_CELL_SIZE = 512;
 export const PRESENTATION_IDLE_LAYOUT_KIND = 'portos-presentation-animation-layout';
 

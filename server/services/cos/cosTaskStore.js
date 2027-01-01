@@ -659,6 +659,19 @@ async function prepareTaskUpdate(current, updates, taskType, { now, suppressDequ
       delete updatedMetadata[key];
     }
   }
+  // The approval hold's deciding run is evidence for the next attempt, not
+  // delivery ownership or permission to perform the previously refused action.
+  // The ordinary revive clears the failure budget and delivery owner, which
+  // otherwise hides the report (and its retained work) from the new briefing.
+  if (transition.isRevive) {
+    delete updatedMetadata.approvalRetrySourceAgentId;
+    if (current.metadata?.blockedCategory === 'task-approval'
+      && current.metadata.taskOutcome?.recovery?.mode === 'approval'
+      && typeof current.metadata.deliveryDecisionAgentId === 'string') {
+      updatedMetadata.approvalRetrySourceAgentId = current.metadata.deliveryDecisionAgentId;
+    }
+  }
+  if (transition.isTerminal) delete updatedMetadata.approvalRetrySourceAgentId;
   const retainedBudget = retainedRetryBudgetSource({ current, updates, transition, expectedStatus, expectedTask, recoveryOwner, preserveRetryBudget, spawnBudgetOperation });
   for (const key of retainedBudget ? RETRY_BUDGET_KEYS : []) {
     if (Object.hasOwn(retainedBudget, key)) updatedMetadata[key] = retainedBudget[key];

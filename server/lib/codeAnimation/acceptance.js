@@ -11,7 +11,7 @@
  * `unverified` and never a pass.
  */
 
-export const ACCEPTANCE_DIMENSIONS = ['technical', 'visual', 'temporal', 'sound'];
+const ACCEPTANCE_DIMENSIONS = ['technical', 'visual', 'temporal', 'sound'];
 
 const CHECK_DIMENSION = {
   'frame-size': 'technical', 'blank-frame': 'technical', 'renderer-runtime': 'technical', 'baked-scene': 'technical',
@@ -24,8 +24,8 @@ const FINDING_DIMENSION = {
   'visual-review': 'visual',
 };
 
-export const dimensionOfCheck = name => CHECK_DIMENSION[name] || (/audio|sound|hear/.test(name) ? 'sound' : 'technical');
-export const dimensionOfFinding = kind => FINDING_DIMENSION[kind] || 'technical';
+const dimensionOfCheck = name => CHECK_DIMENSION[name] || (/audio|sound|hear/.test(name) ? 'sound' : 'technical');
+const dimensionOfFinding = kind => FINDING_DIMENSION[kind] || 'technical';
 
 // Nothing in the pipeline listens to the film; these stay unverified until a reviewer says otherwise.
 const ALWAYS_UNVERIFIED = [

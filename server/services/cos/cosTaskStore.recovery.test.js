@@ -22,6 +22,24 @@ import { LEGACY_FORGE_MAINTENANCE_REASON } from '../../lib/forgeMaintenanceTasks
 
 // The spawn budget is one counter. It guards provider spend, so the store, not
 // each caller's task snapshot, decides what a write may do to it.
+describe('approval hold retry evidence', () => {
+  it('retains the deciding agent as context, not authority, until the next outcome', async () => {
+    const id = 'sys-approval-example';
+    await seed('internal', [{ id, status: 'blocked', priority: 'MEDIUM', description: 'Claim fixture', metadata: {
+      blockedCategory: 'task-approval', deliveryDecisionAgentId: 'agent-prior', failureCount: 1,
+      totalSpawnCount: 2, taskOutcome: { status: 'blocked', reason: 'Permission missing', recovery: { mode: 'approval' } },
+    } }]);
+    const revived = await updateTask(id, { status: 'pending' }, 'internal');
+    expect(revived.metadata).toMatchObject({ approvalRetrySourceAgentId: 'agent-prior', totalSpawnCount: 2 });
+    expect(revived.metadata.deliveryDecisionAgentId).toBeUndefined();
+    expect(revived.metadata.failureCount).toBeUndefined();
+    const running = await updateTask(id, { status: 'in_progress' }, 'internal');
+    expect(running.metadata.approvalRetrySourceAgentId).toBe('agent-prior');
+    const completed = await updateTask(id, { status: 'completed' }, 'internal');
+    expect(completed.metadata.approvalRetrySourceAgentId).toBeUndefined();
+  });
+});
+
 describe('monotonic spawn counter', () => {
   const dispatch = (count, at) => ({ status: 'in_progress', metadata: { totalSpawnCount: count,
     claimedBy: 'instance-example', claimedAt: at, lastSpawnedAt: at } });

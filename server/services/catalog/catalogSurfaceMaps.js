@@ -91,7 +91,7 @@ export async function generateCatalogSurfaceMap(id, { mediaKey, kind, type, mode
 }
 
 // An existing image filed as a candidate map; its own generation metadata names the model when it has one.
-export const EXISTING_SURFACE_MAP_MODE = 'existing';
+const EXISTING_SURFACE_MAP_MODE = 'existing';
 
 /**
  * File an image already in the library (`mapKey`, made elsewhere: another

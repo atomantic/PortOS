@@ -60,9 +60,9 @@ export { median };
 // animates) is now a separate, per-run value carried in the manifest.
 export const WALK_FPS = 12;
 export const MAX_SOURCE_SECONDS = 8;
-export const MAX_SOURCE_DIMENSION = 512;
+const MAX_SOURCE_DIMENSION = 512;
 export const WALK_CELL_SIZE = 384;
-export const WALK_PIVOT = [WALK_CELL_SIZE / 2, 352]; // [192, 352]
+const WALK_PIVOT = [WALK_CELL_SIZE / 2, 352]; // [192, 352]
 
 // Border-key acceptance thresholds. The key channels must dominate the dark
 // channels by ≥ KEY_DOMINANCE_MIN, and each channel group must be balanced
@@ -308,7 +308,7 @@ function candLess(a, b) {
  * 48×48 RGB comparison signature: composite over the neutral gray, bilinear
  * downscale. Drives cycle selection and loop-seam validation.
  */
-export async function signatureOf(frame) {
+async function signatureOf(frame) {
   const { default: sharp } = await import('sharp');
   return sharp(frame.data, { raw: { width: frame.width, height: frame.height, channels: 4 } })
     .flatten({ background: SIGNATURE_BACKGROUND })
@@ -328,7 +328,7 @@ export function imageDistance(a, b) {
  * The shortest gait period a probe will consider. Below this a "cycle" is more
  * likely to be a half-stride or an artifact of AI frame boiling than a real one.
  */
-export const GAIT_MIN_PERIOD = 6;
+const GAIT_MIN_PERIOD = 6;
 
 /**
  * How much shorter than the requested phase count a TRUE gait period may be and
@@ -453,7 +453,7 @@ export function isPeriodAgreement(cycleLength, lag) {
  * splitting this out (#3052): the gait's real period is a property of the CLIP
  * and has nothing to do with how many phases the user asked for.
  */
-export function findCycleWindow(signatures, frameCount, minLength) {
+function findCycleWindow(signatures, frameCount, minLength) {
   const n = signatures.length;
   let best = null; // [score, start, cycleLength, seam, motion]
   // Widen the ceiling with frameCount so a larger requested count can still find

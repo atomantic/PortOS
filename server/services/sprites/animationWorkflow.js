@@ -74,7 +74,7 @@ export const LOCAL_VIDEO_PROVIDER_ID = 'minimax-h3-local';
 import { ANIMATION_PROVIDER_IDS } from '../../lib/spriteVocabulary.js';
 
 /** Absent → grok, so pre-existing clients and persisted retries render where they always did. */
-export const DEFAULT_ANIMATION_PROVIDER = 'grok';
+const DEFAULT_ANIMATION_PROVIDER = 'grok';
 
 /**
  * Normalize a request's `provider` to one of ANIMATION_PROVIDER_IDS. An unknown

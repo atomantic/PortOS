@@ -49,7 +49,10 @@ export function isFailureBlockedImprovement(task) {
 }
 
 export function improvementQueuePauseUntil(task, now) {
-  if (!isFailureBlockedImprovement(task) || !task.metadata?.app || isRecoveryTask(task)
+  // A decision held for the operator is not an app-wide failure. Keep the
+  // exact type and retained work deduplicated; other types can still run.
+  if (!isFailureBlockedImprovement(task) || task.metadata?.blockedCategory === 'task-approval'
+    || !task.metadata?.app || isRecoveryTask(task)
     || RECURRING_IMPROVEMENT_COORDINATOR_TYPES.has(improvementTaskType(task))) return null;
   // Older task rows can lack blockedAt. Use the stored failure/update time
   // where available. With no valid timestamp the task only holds its type.

@@ -24,10 +24,10 @@ import { PHOTOGRAPHY_FIELDS, VISUAL_PROFILE_TEXT_MAX } from '../universe/univers
 export const FABLELOOM_RUNTIME_VERSION = '1.0.0';
 
 export const FABLELOOM_PLAYBACK_MODES = Object.freeze(['cut', 'decision']);
-export const FABLELOOM_PLAYBACK_MODE_DEFAULT = 'decision';
+const FABLELOOM_PLAYBACK_MODE_DEFAULT = 'decision';
 
 export const FABLELOOM_PROTAGONIST_PRESENCE = Object.freeze(['offscreen', 'onscreen']);
-export const FABLELOOM_PROTAGONIST_PRESENCE_DEFAULT = 'offscreen';
+const FABLELOOM_PROTAGONIST_PRESENCE_DEFAULT = 'offscreen';
 
 /**
  * Resolve the visual presence contract for one scene. Explicit live-window
@@ -64,11 +64,11 @@ export const liveCharacterId = (node, loom = null) => loom?.protagonistCharacter
   || (node?.interactionWindow?.enabled && node.interactionWindow.protagonistCharacterId) || null;
 
 export const FABLELOOM_AUDIO_TARGETS = Object.freeze(['host', 'audience']);
-export const FABLELOOM_AUDIO_TARGET_DEFAULT = 'host';
+const FABLELOOM_AUDIO_TARGET_DEFAULT = 'host';
 
 // Loops always play in order. The field stays readable for older installs and exported players.
 export const FABLELOOM_HOLD_ROTATION_MODES = Object.freeze(['deterministic', 'shuffle', 'sequential']);
-export const FABLELOOM_HOLD_ROTATION_MODE_DEFAULT = 'deterministic';
+const FABLELOOM_HOLD_ROTATION_MODE_DEFAULT = 'deterministic';
 
 export const isFableLoomPlaybackMode = (value) => FABLELOOM_PLAYBACK_MODES.includes(value);
 export const asFableLoomPlaybackMode = (value) => (

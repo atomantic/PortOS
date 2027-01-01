@@ -28,7 +28,7 @@ export const DEFAULT_LOOK_AROUND_MODEL = 'minimax/h3-max-turbo/image-to-video';
 // The media row role the kept clip carries on the place, beside its angle plates.
 export const LOOK_AROUND_CLIP_ROLE = 'look-around';
 // How many angles the picker suggests from one clip, spread across its sweep.
-export const LOOK_AROUND_STRIP_SIZE = 12;
+const LOOK_AROUND_STRIP_SIZE = 12;
 export const LOOK_AROUND_MAX_ANGLES = 24;
 
 /**

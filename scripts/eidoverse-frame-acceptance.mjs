@@ -24,6 +24,7 @@ import { createServer } from 'node:http';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { createEidoverseHost } from '../server/services/eidoverse/eidoverseHost.js';
@@ -49,7 +50,6 @@ const check = (name, ok, detail = '') => {
   if (ok) { pass += 1; console.log(`  ✅ ${name}`); }
   else { fail += 1; console.log(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); }
 };
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const until = async (want, ms = 15000) => {
   for (const end = Date.now() + ms; Date.now() < end;) {
     if (await want()) return true;

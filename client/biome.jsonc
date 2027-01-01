@@ -126,7 +126,7 @@
   "plugins": [
     {
       "path": "./lint-react-legacy-apis.grit",
-      "includes": ["src/**", "!src/**/*.test.js", "!src/**/*.test.jsx"]
+      "includes": ["src/**"]
     },
     {
       "path": "./lint-no-global-shadow.grit",

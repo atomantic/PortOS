@@ -20,7 +20,7 @@ const assessment = z.object({
   nextStep: z.string().trim().min(1).max(500),
 }).strict();
 
-export function buildIdeaReviewInput({ name, payload }) {
+function buildIdeaReviewInput({ name, payload }) {
   const text = [payload?.summary, payload?.description, payload?.notes]
     .filter((value, index, values) => typeof value === 'string' && value.trim() && values.indexOf(value) === index)
     .join('\n\n');
@@ -35,7 +35,7 @@ export function buildIdeaReviewInput({ name, payload }) {
   return { digest: createHash('sha256').update(material).digest('hex'), prompt, hasText: !!text };
 }
 
-export function parseIdeaAssessment(text) {
+function parseIdeaAssessment(text) {
   return assessment.parse(JSON.parse(text.trim().replace(/^\x60\x60\x60(?:json)?\s*([\s\S]*?)\s*\x60\x60\x60$/i, '$1')));
 }
 

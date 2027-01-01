@@ -39,13 +39,19 @@ function canSettleFailedImprovement(task) {
 // A generic project claim block is not necessarily waiting on CI. Before a
 // cooldown spends another agent or a spent budget leaves a permanent hold,
 // verify branch/issue evidence. Human decisions and explicit delivery waits
-// retain their existing owners.
+// retain their existing owners. A generic approval hold can only become moot
+// if the exact work was independently merged and all its claims retired; this
+// check never grants the declined permission or resumes that operation.
 function canVerifyBlockedProjectClaim(task, taskType = 'internal') {
   const m = task?.metadata || {};
+  const approvalHold = m.blockedCategory === 'task-approval' && m.deliveryDecisionAgentId
+    && m.taskOutcome?.status === 'blocked' && m.taskOutcome.recovery?.mode === 'approval'
+    && !m.taskOutcome.recovery.code;
   return taskType === 'internal' && task?.status === 'blocked'
-    && (m.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY
+    && (approvalHold || m.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY
       || m.blockedCategory === 'task-recovery-exhausted' && m.deliveryDecisionAgentId && m.taskOutcome?.status === 'blocked')
-    && hasClaimFlowContract(task) && !isRecoveryTask(task) && !m.blocker && !m.githubCiWait && !m.taskOutcome?.recovery
+    && hasClaimFlowContract(task) && !isRecoveryTask(task) && !m.blocker && !m.githubCiWait
+    && (approvalHold || !m.taskOutcome?.recovery)
     && !isTruthyMeta(task.approvalRequired) && !isTruthyMeta(m.approvalRequired)
     && explicitPrCompletion(task) !== PR_COMPLETIONS.LEAVE_OPEN;
 }
@@ -53,7 +59,7 @@ function canVerifyBlockedProjectClaim(task, taskType = 'internal') {
 function canSettleBlockedClaim(task, taskType = 'user') {
   if (task.status !== 'blocked' || isRecoveryTask(task) || !hasClaimFlowContract(task)) return false;
   const m = task.metadata || {};
-  if (m.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY
+  if (m.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY || m.blockedCategory === 'task-approval'
     || taskType === 'internal' && m.blockedCategory === 'task-recovery-exhausted' && m.deliveryDecisionAgentId) {
     return canVerifyBlockedProjectClaim(task, taskType);
   }
@@ -121,7 +127,9 @@ export async function settleClosedBlockedClaims(tasks, appsById, now, taskType =
     }
     const numbers = issues.map(({ number }) => `#${number}`).join(', ');
     const note = issues.length === 1 ? `Issue ${numbers} is closed.` : `Issues ${numbers} are closed.`;
-    return { task, note: verifiedDelivery ? `${note} Historical claims were merged and their checkout and refs are gone.` : note };
+    const approvalNote = task.metadata.blockedCategory === 'task-approval'
+      ? ' The approval hold became moot; no permission was granted and no held operation was retried.' : '';
+    return { task, note: verifiedDelivery ? `${note} Historical claims were merged and their checkout and refs are gone.${approvalNote}` : note };
   });
   const settled = new Set();
   for (const { task, note } of closed.filter(Boolean)) {

@@ -39,6 +39,18 @@ const NEXT_BLOCK_WAIT_MS = 60 * 60_000;
  * }}
  */
 export function resolveFailedTaskDecision(task, errorAnalysis, { agentId = null, now = Date.now() } = {}) {
+  if (errorAnalysis?.category === 'permission-denied' && errorAnalysis.completionReason === 'permission-prompt-loop') {
+    const reason = errorAnalysis.message;
+    return { status: 'blocked', investigationAnalysis: null, metadataUpdates: {
+      failureCount: (Number(task.metadata?.failureCount) || 0) + 1,
+      lastErrorCategory: 'permission-denied', blockedCategory: 'task-approval',
+      blockedReason: reason, deliveryDecisionAgentId: agentId,
+      taskOutcome: { status: 'blocked', reason, recovery: { mode: 'approval', options: [
+        'Inspect the requested operation and continue the retained work only within verified permissions.',
+        'Leave the operation held and preserve the work without further automatic attempts.',
+      ] } },
+    } };
+  }
   // A PERMANENT failure (#6124) re-fails identically on every re-dispatch — a
   // pipeline stage whose agent finished with no parseable output has nothing a
   // retry could read differently. Block on the FIRST occurrence, ahead of the

@@ -250,14 +250,14 @@ export const COMPLETION_REASON_ANALYSES = {
     suggestedFix: 'The TUI session was killed rather than exiting on its own — usually a PortOS restart taking its child processes down. The task resumes from the preserved worktree; no agent-side fix is needed.'
   },
   // The TUI spawner declined TOOL_PERMISSION_DECLINE_MAX permission dialogs
-  // (createToolPermissionGate) and the model was still reaching outside the
-  // run's scope. Registered so the post-mortem does not fall through to the
-  // transcript keyword sweep — which would scrape the dialog chrome itself.
+  // (createToolPermissionGate). The dialog is evidence of a missing permission,
+  // not proof of why it was requested. A provider fallback must not replay it.
   'permission-prompt-loop': {
-    category: 'timeout',
+    category: 'permission-denied',
     actionable: false,
-    message: 'Agent kept asking for tool permissions an unattended run cannot grant',
-    suggestedFix: 'Every permission dialog was declined and the model kept reaching outside the run\'s allowed scope (paths outside the worktree, tools the posture forbids). A fallback provider retries the task; if it recurs, pin the stage to a stronger model or remove the outside-path references from its prompt.'
+    permanent: true,
+    message: 'Unattended tool permission dialogs were automatically declined; the remaining operation needs review',
+    suggestedFix: 'Inspect the exact requested operation and retained work. Continue only independent authorized steps or obtain the required explicit permission. Do not switch providers or execution paths to repeat a refused operation.'
   },
   'command-not-found': {
     category: 'spawn-error',
@@ -523,6 +523,10 @@ export function analyzeAgentFailure(output, task, model, options = {}) {
     completionReason,
     analysisOutput
   );
+
+  if (completionReason === 'permission-prompt-loop' && structuralDef) {
+    return { ...runAttribution, ...structuralReasonAnalysis(structuralDef, completionReason, options?.completionError) };
+  }
 
   // Agent produced no meaningful output — likely failed to start. Measured on
   // the CLEANED window: a transcript that is nothing but cursor repaints carries

@@ -11,10 +11,10 @@ import {
 } from '../htmlStoryBench.js';
 import { CODE_ANIMATION_BEAT_VIDEO, CODE_ANIMATION_FIXED_BENCHMARK_ID, CODE_ANIMATION_VARIATIONS_ID } from './benchmarkCatalog.js';
 
-export const CODE_ANIMATION_ASSET_PURE = 'pure-code';
-export const CODE_ANIMATION_ASSET_MUSIC = 'music';
+const CODE_ANIMATION_ASSET_PURE = 'pure-code';
+const CODE_ANIMATION_ASSET_MUSIC = 'music';
 export const CODE_ANIMATION_ASSET_CREATIVE = 'creative';
-export const CODE_ANIMATION_MUSIC_TOOLS = Object.freeze(['music_create', 'music_analyze', 'music_import_suno']);
+const CODE_ANIMATION_MUSIC_TOOLS = Object.freeze(['music_create', 'music_analyze', 'music_import_suno']);
 
 export const CODE_ANIMATION_ASSET_MODES = Object.freeze([
   Object.freeze({

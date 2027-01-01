@@ -618,6 +618,11 @@ describe('python lint (ruff) stage', () => {
     }
     expect(pythonLintSelected(planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } }))).toBe(false);
     expect(pythonLintSelected(planWith({ lint: { mode: 'full', files: [] } }))).toBe(true);
+
+    const sharedArchivePlan = planWith({ lint: { mode: 'files', files: ['scripts/lib/ciToolArchive.js'] } });
+    expect(workflowLintSelected(sharedArchivePlan)).toBe(true);
+    expect(pythonLintSelected(sharedArchivePlan)).toBe(true);
+    expect(shellLintSelected(sharedArchivePlan)).toBe(false);
   });
 
   it('runs ruff with the same CI lint env as the client/server lint stage', () => {

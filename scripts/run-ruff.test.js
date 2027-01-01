@@ -213,6 +213,7 @@ describe('Python file selection', () => {
 
     for (const file of [
       'scripts/lib/ruff.js',
+      'scripts/lib/ciToolArchive.js',
       'scripts/install-ruff.js',
       'scripts/run-ruff.js',
       'scripts/fixtures/ruff/undefined-name.py',

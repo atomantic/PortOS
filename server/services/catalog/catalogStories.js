@@ -29,7 +29,7 @@ import { getIngredient, listIngredients } from '../catalogDB/ingredients.js';
 import { linkIngredientToRef } from '../catalogDB/refs.js';
 
 export const STORY_KINDS = Object.freeze(['storyboard', 'music-video', 'series', 'work']);
-export const JOINABLE_STORY_KINDS = Object.freeze(['storyboard', 'music-video', 'series', 'work']);
+const JOINABLE_STORY_KINDS = Object.freeze(['storyboard', 'music-video', 'series', 'work']);
 const STORY_KINDS_SQL = STORY_KINDS.map((kind) => `'${kind}'`).join(', ');
 const MEMBER_CONTEXT_LIMIT = 60;
 
