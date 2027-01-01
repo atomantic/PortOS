@@ -456,7 +456,7 @@ describe('Cast MetaHuman build', () => {
     fireEvent.change(screen.getByLabelText('Modeling direction (optional)'), { target: { value: 'Match the outfit' } });
     fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
     await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledWith('cast-example', {
-      baseAvatarId: 'avatar-base', direction: 'Match the outfit', provider: 'codex', model: 'example-model', effort: 'max',
+      baseAvatarId: 'avatar-base', direction: 'Match the outfit', likenessTarget: 'high', provider: 'codex', model: 'example-model', effort: 'max',
     }, { silent: true }));
     expect(await screen.findByRole('link', { name: 'Follow the task' })).toHaveAttribute('href', '/cos/tasks?task=task-modeling&source=user');
   });
@@ -475,11 +475,12 @@ describe('Cast MetaHuman build', () => {
     const form = screen.getByRole('region', { name: 'MetaHuman refinement' });
     await waitFor(() => expect(within(form).getByRole('button', { name: 'Queue refinement' })).toBeEnabled());
     expect(within(form).queryByLabelText('Base MetaHuman')).toBeNull();
+    fireEvent.change(within(form).getByLabelText('Likeness target'), { target: { value: 'production' } });
     fireEvent.change(within(form).getByLabelText('Refinement feedback (optional)'), { target: { value: 'Improve the silhouette' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Queue refinement' }));
     await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledWith('cast-example', {
       baseAvatarId: 'avatar-prior', refinement: { mediaKey: 'prior.glb', revision: 'revision-one' },
-      direction: 'Improve the silhouette', provider: 'codex', model: 'example-model', effort: 'max',
+      direction: 'Improve the silhouette', likenessTarget: 'production', provider: 'codex', model: 'example-model', effort: 'max',
     }, { silent: true }));
     expect(screen.getAllByTestId('glb')).toHaveLength(3);
     expect(screen.getAllByText(/Out of date: a view image changed/)).toHaveLength(2);

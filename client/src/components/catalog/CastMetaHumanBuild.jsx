@@ -12,6 +12,8 @@ import useAsyncAction from '../../hooks/useAsyncAction';
 import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars.js';
 import { startCatalogMetaHumanBuild } from '../../services/apiCatalog';
 import { catalogMetaHumanInputs } from '../../../../server/lib/catalog/catalogMetaHumanInputs.js';
+import { CAST_LIKENESS_TARGETS, DEFAULT_CAST_LIKENESS_TARGET } from '../../../../server/lib/catalog/catalogMetaHumanLikeness.js';
+import { formatPercent } from '../../lib/formatters.js';
 import { humanoidModelRevision, isHumanoidVoiceReady } from '../../../../server/lib/voice/riggedAvatar.js';
 
 const AVATAR_EVENTS = ['voice:avatar:library:changed'];
@@ -30,6 +32,9 @@ function BuildForm({ record, inputs, missingMedia, onQueued, refinement }) {
   const { data: bases, loading, error, refetch } = useSocketResource(loadBases, { events: AVATAR_EVENTS });
   const [base, setBase] = useState(refinement?.library.humanoidAvatar.avatarId || '');
   const [direction, setDirection] = useState('');
+  const [likenessTarget, setLikenessTarget] = useState(DEFAULT_CAST_LIKENESS_TARGET);
+  const target = CAST_LIKENESS_TARGETS[likenessTarget];
+  const likenessId = useId();
   const baseFieldId = useId();
   const directionId = useId();
   const referenceCount = new Set(inputs.references.map(row => row.mediaKey)).size;
@@ -43,7 +48,7 @@ function BuildForm({ record, inputs, missingMedia, onQueued, refinement }) {
     && !picker.loading && !picker.error && picker.providers.length > 0 && !isTextOverLimit(direction, DIRECTION_LIMIT);
   const [queue, queuing] = useAsyncAction(async () => {
     const result = await startCatalogMetaHumanBuild(record.id, {
-      baseAvatarId: base, direction, ...picker.pin,
+      baseAvatarId: base, direction, likenessTarget, ...picker.pin,
       ...(refinement && { refinement: { mediaKey: refinement.mediaKey, revision: humanoidModelRevision(chosenBase) } }),
     }, { silent: true });
     if (!result?.taskId) throw new Error('Modeling job was not queued');
@@ -82,6 +87,13 @@ function BuildForm({ record, inputs, missingMedia, onQueued, refinement }) {
       <p className="text-xs font-medium">Run with</p>
       <ProviderModelSelector {...picker.selectorProps} disabled={queuing} />
       {!picker.loading && !picker.error && <AgentBlenderReadiness key={picker.pin.provider ?? ''} provider={picker.pin.provider} disabled={queuing} />}
+    </div>
+    <div className="space-y-1">
+      <label htmlFor={likenessId} className="block text-xs font-medium">Likeness target</label>
+      <select id={likenessId} className={inputClass} value={likenessTarget} onChange={event => setLikenessTarget(event.target.value)} disabled={queuing}>
+        {Object.entries(CAST_LIKENESS_TARGETS).map(([level, preset]) => <option key={level} value={level}>{preset.label}</option>)}
+      </select>
+      <p className="text-xs text-port-text-muted">The agent iterates within this run toward the selected target: landmark distance ≤ {formatPercent(target.landmarkTolerance * 100, { decimals: 1 })}, contour distance ≤ {formatPercent(target.contourTolerance * 100, { decimals: 1 })} of each chosen reference dimension, with holdout and visual checks. These are residual goals, not an identity percentage. Higher precision may take longer; ambiguous or insufficient references can prevent verification. The report distinguishes a reached goal from a plateau or incomplete evidence.</p>
     </div>
     <div className="space-y-1">
       <label htmlFor={directionId} className="block text-xs font-medium">{refinement ? 'Refinement feedback (optional)' : 'Modeling direction (optional)'}</label>
