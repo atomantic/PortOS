@@ -32,6 +32,7 @@ const MACHINE_LOCAL_PATHS = Object.freeze([
   // Restore keeps the local login even after the Social Agents feature was retired.
   { path: 'agents/accounts.json', reason: 'Machine-local agent platform credentials — never export credentials', atomicTemp: true, tempReason: 'Unpublished agent platform credential writes' },
   { path: 'digital-twin/taste-memory-run.json', reason: 'Machine-local record of the last aesthetic memory run, with its prompt', atomicTemp: true },
+  { path: 'digital-twin/mortalloom-goal-entries.json', reason: 'Machine-local memory of the MortalLoom goal entries; an older copy would report deletions that did not happen', atomicTemp: true },
   { path: 'homebrew-checkpoints', kind: 'directory', reason: 'Machine-local PostgreSQL rollback dump for Homebrew upgrades' },
   { path: 'backup-admission', kind: 'directory', reason: 'Machine-local publication ownership and snapshot fences' },
   { path: 'backup-restore', kind: 'directory', reason: 'Machine-local file restore waiting for a PortOS start, and the result of the last one' },

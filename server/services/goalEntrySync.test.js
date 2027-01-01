@@ -5,10 +5,24 @@ import { mockPathsDataRoot, mockNoPeers, mockNoPeerSync, mockTestIdentity } from
 
 // Two machines share one temp data root: a test swaps which document sits in goals.json.
 // The real goal writers, snapshot and merge run; no database or live peer is touched (#28235).
+// The companion app's store is a scratch file, off unless a test turns it on (#28246).
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-goal-entry-sync-' });
 vi.mock('../lib/fileUtils.js', async (original) => new Proxy(makeProxy(await original()), {
   get: (target, key) => key === 'dataPath' ? (...parts) => join(tempRoot, ...parts) : target[key],
 }));
+const h = vi.hoisted(() => ({ mortalloom: undefined }));
+vi.mock('./settings.js', async (original) => ({ ...await original(), getSettings: async () => ({ mortalloom: h.mortalloom }) }));
+// Stands in for the native atomic-replace helper of the shared store.
+vi.mock('../lib/childProcess.js', async (original) => {
+  const { promisify } = await import('node:util');
+  const execFile = Object.assign(vi.fn(), { [promisify.custom]: async (file, [action, target, _mode, _before, after]) => {
+    if (file === '/usr/bin/swiftc') return { stdout: '', stderr: '' };
+    if (action !== 'commit') throw new Error('Unexpected helper command');
+    await writeFile(target, await readFile(after), { mode: 0o600 });
+    return { stdout: 'ok' };
+  } });
+  return { ...await original(), execFile };
+});
 vi.mock('./instances.js', async (importOriginal) => mockNoPeers({}, {
   peerLogLabel: (await importOriginal()).peerLogLabel,
   resolveEffectiveCategories: () => ({}),
@@ -31,6 +45,10 @@ const goals = await import('./identity/goals.js');
 const todos = await import('./identity/todos.js');
 const { removeScheduledEvents } = await import('./goalCalendarScheduler.js');
 const { PATHS } = await import('../lib/fileUtils.js');
+const { editGoals } = await import('./identity/store.js');
+const { restoreMortalLoomSnapshot } = await import('./mortalLoomStore.js');
+const { listMortalLoomSnapshots, mortalLoomRevision } = await import('./mortalLoomCommit.js');
+const { computeEffectiveExcludes, isRestorePreservedPath } = await import('./backup/excludes.js');
 
 const goalsPath = join(PATHS.digitalTwin, 'goals.json');
 const read = async () => JSON.parse(await readFile(goalsPath, 'utf8'));
@@ -93,6 +111,7 @@ async function syncBoth(a, b) {
 }
 
 beforeEach(async () => {
+  h.mortalloom = undefined;
   await rm(tempRoot, { recursive: true, force: true });
 });
 afterEach(() => vi.useRealTimers());
@@ -274,5 +293,228 @@ describe('a goal from an older peer (#28235)', () => {
     const a = documentWith(marathon({ progressLog: [{ date: '2026-01-02', note: 'Old entry' }] }));
     const b = documentWith(marathon({ updatedAt: at(1), progressLog: [{ date: '2026-01-03', note: 'Other entry' }] }));
     expect((await syncBoth(a, b)).progressLog.map(({ note }) => note)).toEqual(['Old entry', 'Other entry']);
+  });
+});
+
+describe('entries deleted in the companion app (#28246)', () => {
+  const GOAL = 'AAAAAAAA-0000-4000-8000-000000000001';
+  const FIVE_K = 'BBBBBBBB-0000-4000-8000-000000000002';
+  const TEN_K = 'CCCCCCCC-0000-4000-8000-000000000003';
+  const PEER = 'DDDDDDDD-0000-4000-8000-000000000004';
+  const CHECK_IN = 'EEEEEEEE-0000-4000-8000-000000000005';
+  const storePath = join(tempRoot, 'app', 'MortalLoom.json');
+  const memoryPath = join(PATHS.digitalTwin, 'mortalloom-goal-entries.json');
+
+  const native = (id) => ({ id, title: `Milestone ${id}`, completed: false });
+  const checkIn = { id: CHECK_IN, date: '2026-01-02', progressPct: 10, note: 'From the app' };
+  const appGoal = (fields = {}) => ({
+    id: GOAL, title: 'Run a marathon', createdDate: '2026-01-01', status: 'active',
+    milestones: [native(FIVE_K)], checkIns: [checkIn], ...fields,
+  });
+  const appStore = (fields) => ({
+    profile: { lifestyle: { smokingStatus: 'never', dietQuality: 'good', stressLevel: 'low', exerciseMinutesPerWeek: 0, sleepHoursPerNight: 8 } },
+    alcoholDrinks: [], alcoholPresets: [], nicotineEntries: [], nicotinePresets: [], bloodTests: [], eyeExams: [], epigeneticTests: [],
+    ...fields,
+  });
+  const putStore = async (...goalList) => {
+    await mkdir(dirname(storePath), { recursive: true });
+    await writeFile(storePath, JSON.stringify(appStore({ goals: goalList })));
+  };
+  const readStore = async () => JSON.parse(await readFile(storePath, 'utf8'));
+  const emptied = () => appGoal({ milestones: [], checkIns: [] });
+
+  /** The PortOS copy of the app's goal, with milestone ids as `local` writes them. */
+  const portosDoc = ({ milestoneId = FIVE_K, ...extra } = {}) => documentWith(marathon({
+    id: GOAL, milestones: [milestone(milestoneId)], checkIns: [{ ...checkIn }], ...extra,
+  }));
+  /** A write on the machine that syncs with the app. */
+  const withApp = async (doc, minute, action) => {
+    h.mortalloom = { enabled: true, path: storePath };
+    return onMachine(doc, at(minute), action);
+  };
+  /** Any write that touches nothing the app shares. */
+  const write = () => todos.addTodo(GOAL, { title: 'buy shoes' });
+  const rename = () => goals.updateGoal(GOAL, { title: 'Run the city marathon' });
+  /** The other machine has no app, and a data folder of its own. */
+  const onPeer = async (work) => {
+    const memory = await readFile(memoryPath, 'utf8').catch(() => null);
+    const app = h.mortalloom;
+    h.mortalloom = undefined;
+    const result = await work();
+    h.mortalloom = app;
+    if (memory === null) await rm(memoryPath, { force: true });
+    else await writeFile(memoryPath, memory);
+    return result;
+  };
+  const peerPull = (doc, from) => onPeer(async () => only((await pull(doc, from)).doc));
+  /** This machine takes the other copy; its app sync stays as it was. */
+  const take = async (doc, from) => (await pull(doc, from)).doc;
+
+  it.each([['the app id', FIVE_K], ['a prefixed PortOS id', `ms-${FIVE_K}`]])(
+    'removes the deleted milestone and check-in from the peer, kept under %s', async (_label, milestoneId) => {
+      await putStore(appGoal());
+      const start = portosDoc({ milestoneId });
+      const seen = await withApp(start, 1, write);
+      await putStore(emptied());
+      const renamed = await withApp(seen, 2, rename);
+
+      expect(only(renamed).removedEntries).toEqual({ [milestoneId]: at(2), [CHECK_IN]: at(2) });
+      const peer = await peerPull(start, renamed);
+      expect(peer).toMatchObject({ title: 'Run the city marathon', milestones: [], checkIns: [] });
+    });
+
+  it('records nothing for entries the app never held', async () => {
+    await putStore(appGoal());
+    const seen = await withApp(portosDoc(), 1, write);
+    // Shares its UUID with the app's check-in, but the `ci-` row is PortOS's own.
+    const portosOnly = { id: `ci-${CHECK_IN}`, date: '2026-01-03', assessment: 'PortOS only' };
+    const fromPeer = portosDoc({ milestones: [milestone(FIVE_K), milestone(PEER)], checkIns: [checkIn, portosOnly] });
+    const merged = await take(seen, fromPeer);
+    await putStore(appGoal({ checkIns: [] }));
+    const next = await withApp(merged, 2, rename);
+
+    expect(only(next).removedEntries).toEqual({ [CHECK_IN]: at(2) });
+    const peer = await peerPull(fromPeer, next);
+    expect(idsOf(peer.milestones)).toEqual([FIVE_K, PEER]);
+    expect(idsOf(peer.checkIns)).toEqual([portosOnly.id]);
+  });
+
+  it('records nothing on the first write after the update', async () => {
+    await putStore(emptied());
+    expect(only(await withApp(portosDoc(), 1, rename))).not.toHaveProperty('removedEntries');
+  });
+
+  it('records nothing and keeps what it knew while the app store is missing', async () => {
+    await putStore(appGoal());
+    const seen = await withApp(portosDoc(), 1, write);
+    await rm(storePath);
+    const during = await withApp(seen, 2, write);
+    expect(only(during)).not.toHaveProperty('removedEntries');
+
+    await putStore(emptied());
+    expect(Object.keys(only(await withApp(during, 3, write)).removedEntries)).toEqual([CHECK_IN, FIVE_K].sort());
+  });
+
+  it.each([['corrupt', '{"goals": ['], ['a goals value that is no list', JSON.stringify({ goals: {} })]])(
+    'writes and records nothing when the app store is %s', async (_label, content) => {
+      await putStore(appGoal());
+      const seen = await withApp(portosDoc(), 1, write);
+      await writeFile(storePath, content);
+      await expect(withApp(seen, 2, write)).rejects.toThrow();
+      expect(await read()).toEqual(seen);
+    });
+
+  it('records nothing when the app store has no goals list', async () => {
+    await putStore(appGoal());
+    const seen = await withApp(portosDoc(), 1, write);
+    await writeFile(storePath, JSON.stringify(appStore({})));
+    expect(only(await withApp(seen, 2, write))).not.toHaveProperty('removedEntries');
+  });
+
+  it('records nothing for a goal without entry lists, or a goal that left the store', async () => {
+    await putStore(appGoal());
+    const seen = await withApp(portosDoc(), 1, write);
+    const { milestones: _milestones, checkIns: _checkIns, ...bare } = appGoal();
+    await putStore(bare);
+    expect(only(await withApp(seen, 2, write))).not.toHaveProperty('removedEntries');
+
+    await putStore(appGoal());
+    const again = await withApp(seen, 3, write);
+    await putStore();
+    const gone = await withApp(again, 4, write);
+    expect(only(gone)).not.toHaveProperty('removedEntries');
+    expect(idsOf(only(gone).milestones)).toEqual([FIVE_K]);
+  });
+
+  it.each([['corrupt', '{"goals": {'], ['about another store file', null]])(
+    'records nothing when the remembered file is %s', async (_label, content) => {
+      await putStore(appGoal());
+      const seen = await withApp(portosDoc(), 1, write);
+      const memory = JSON.parse(await readFile(memoryPath, 'utf8'));
+      await writeFile(memoryPath, content ?? JSON.stringify({ ...memory, storePath: join(tempRoot, 'old.json') }));
+      await putStore(emptied());
+      expect(only(await withApp(seen, 2, write))).not.toHaveProperty('removedEntries');
+    });
+
+  it('starts over after a goal write with sync off', async () => {
+    await putStore(appGoal());
+    const seen = await withApp(portosDoc(), 1, write);
+    h.mortalloom = { enabled: false, path: storePath };
+    const off = await onMachine(seen, at(2), write);
+    await putStore(emptied());
+    expect(only(await withApp(off, 3, write))).not.toHaveProperty('removedEntries');
+  });
+
+  it('remembers what a write pushed into the app, so that a later deletion there is recorded', async () => {
+    await putStore(appGoal());
+    const added = await withApp(portosDoc(), 1, () => goals.addMilestone(GOAL, { title: '10k' }));
+    const addedId = only(added).milestones[1].id;
+    expect((await readStore()).goals[0].milestones).toHaveLength(2);
+    await putStore(appGoal());
+    expect(Object.keys(only(await withApp(added, 2, write)).removedEntries)).toEqual([addedId]);
+  });
+
+  it('records a deletion that happens in the app while a write that pushes is running', async () => {
+    await putStore(appGoal());
+    h.mortalloom = { enabled: true, path: storePath };
+    const during = await onMachine(portosDoc(), at(1), () => editGoals(async (doc) => {
+      await putStore(appGoal({ milestones: [] }));
+      doc.goals[0].title = 'Run the city marathon';
+    }));
+    expect(only(await withApp(during, 2, write)).removedEntries).toEqual({ [FIVE_K]: at(2) });
+  });
+
+  it('repeats no record and adds none when a crash left the older memory', async () => {
+    await putStore(appGoal({ milestones: [native(FIVE_K), native(TEN_K)] }));
+    const seen = await withApp(portosDoc({ milestones: [milestone(FIVE_K), milestone(TEN_K)] }), 1, write);
+    const older = await readFile(memoryPath, 'utf8');
+    await putStore(appGoal({ milestones: [native(TEN_K)] }));
+    const recorded = await withApp(seen, 2, write);
+    await writeFile(memoryPath, older);
+    expect(only(await withApp(recorded, 3, write)).removedEntries).toEqual({ [FIVE_K]: at(2) });
+  });
+
+  it('gives an entry that the app holds again back to the peer', async () => {
+    await putStore(appGoal());
+    const start = portosDoc();
+    const seen = await withApp(start, 1, write);
+    await putStore(emptied());
+    const recorded = await withApp(seen, 2, write);
+    const without = await onPeer(async () => take(start, recorded));
+    expect(only(without).milestones).toEqual([]);
+
+    await putStore(appGoal());
+    const back = await withApp(recorded, 3, write);
+    const peer = await peerPull(without, back);
+    expect(idsOf(peer.milestones)).toEqual([FIVE_K]);
+    expect(idsOf(peer.checkIns)).toEqual([CHECK_IN]);
+    // It also survives the peer's copy, which still carries the old removal, coming home.
+    expect(idsOf(only(await take(back, documentWith(peer))).milestones)).toEqual([FIVE_K]);
+  });
+
+  it('does not take a peer deletion of an entry the app still holds for a re-added one', async () => {
+    await putStore(appGoal());
+    const start = portosDoc();
+    const seen = await withApp(start, 1, write);
+    const deleted = await onPeer(() => onMachine(start, at(2), () => goals.deleteMilestone(GOAL, FIVE_K)));
+    const merged = await take(seen, deleted);
+    const next = await withApp(merged, 3, write);
+    expect((await peerPull(deleted, next)).milestones).toEqual([]);
+  });
+
+  it('treats a restored recovery copy as a rollback, not as deletions', async () => {
+    await putStore(appGoal());
+    const added = await withApp(portosDoc(), 1, () => goals.addMilestone(GOAL, { title: '10k' }));
+    const [copy] = await listMortalLoomSnapshots(storePath);
+    await restoreMortalLoomSnapshot({ id: copy.id, expectedRevision: mortalLoomRevision(await readFile(storePath)) });
+    expect((await readStore()).goals[0].milestones).toHaveLength(1);
+    expect(only(await withApp(added, 2, write))).not.toHaveProperty('removedEntries');
+  });
+
+  it('keeps the remembered file out of backups and restores', () => {
+    const file = 'digital-twin/mortalloom-goal-entries.json';
+    expect(memoryPath.endsWith(file)).toBe(true);
+    expect(computeEffectiveExcludes()).toContain(`/${file}`);
+    expect(isRestorePreservedPath(file)).toBe(true);
   });
 });

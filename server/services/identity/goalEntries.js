@@ -111,6 +111,21 @@ export function stampGoalEntries(before, next, now = new Date().toISOString()) {
   }
 }
 
+/**
+ * The same records for what happened in the companion app's store, which no local write shows:
+ * `gone` entries were deleted there, `back` entries are there again. Mutates `goal`.
+ */
+export function stampAppChanges(goal, gone, back, now = new Date().toISOString()) {
+  const removals = readRemovals(goal);
+  for (const entry of back) {
+    const removedAt = removals.get(entry.id);
+    if (removedAt && !compareNewerWins(liveStamp(entry), removedAt)) entry.updatedAt = supersedingTimestamp(removedAt, now);
+  }
+  if (gone.length === 0) return;
+  for (const entry of gone) removals.set(entry.id, supersedingTimestamp(liveStamp(entry), now));
+  writeRemovals(goal, removals);
+}
+
 // === Merging two copies ===
 
 const ownText = (record) => canonicalStringify(isPlainObject(record)
