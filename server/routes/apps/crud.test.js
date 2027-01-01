@@ -373,8 +373,9 @@ describe('Apps CRUD Routes', () => {
       const gitDir = mkdtempSync(join(tmpdir(), 'portos-picker-nogit-'));
       try {
         execFileSync('git', ['init', '-q'], { cwd: gitDir });
+        const appIconPath = join(gitDir, 'public', 'icon.png');
         appsService.getAllApps.mockResolvedValue([{
-          id: 'app-001', name: 'Test App', icon: 'package', archived: false, type: 'express',
+          id: 'app-001', name: 'Test App', icon: 'package', appIconPath, archived: false, type: 'express',
           repoPath: gitDir,
           jira: { enabled: true, projectKey: 'SECRET', boardId: 42 },
           workTracker: 'github',
@@ -396,7 +397,7 @@ describe('Apps CRUD Routes', () => {
 
         expect(response.status).toBe(200);
         expect(response.body).toEqual([{
-          id: 'app-001', name: 'Test App', icon: 'package', archived: false, type: 'express',
+          id: 'app-001', name: 'Test App', icon: 'package', appIconPath, archived: false, type: 'express',
           repoPath: gitDir,
           jira: { enabled: true },
           workTracker: 'github',
@@ -452,7 +453,7 @@ describe('Apps CRUD Routes', () => {
       try {
         execFileSync('git', ['init', '-q'], { cwd: gitDir });
         appsService.getAllApps.mockResolvedValue([{
-          id: 'app-001', name: 'Test App', icon: 'package', archived: false, type: 'express',
+          id: 'app-001', name: 'Test App', icon: 'package', appIconPath: join(gitDir, 'public', 'icon.png'), archived: false, type: 'express',
           repoPath: gitDir,
           jira: { enabled: true, projectKey: 'SECRET' },
           workTracker: 'jira',
@@ -493,6 +494,7 @@ describe('Apps CRUD Routes', () => {
             autoApprovePR: false,
             adminMerge: false,
           }]);
+          expect(response.body[0]).not.toHaveProperty('appIconPath');
           expect(response.body[0]).not.toHaveProperty('repoPath');
           expect(response.body[0]).not.toHaveProperty('nativeLaunch');
           expect(response.body[0]).not.toHaveProperty('isGitRepo');

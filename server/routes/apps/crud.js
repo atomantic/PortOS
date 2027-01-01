@@ -104,11 +104,11 @@ router.get('/status', asyncHandler(async (_req, res) => {
 }));
 
 const projectPickerApp = ({
-  id, name, icon, archived, type, repoPath, jira, workTracker,
+  id, name, icon, appIconPath, archived, type, repoPath, jira, workTracker,
   defaultUseWorktree, defaultOpenPR, defaultPrCompletion,
   useAutoMerge, autoApprovePR, adminMerge, nativeLaunch,
 }) => ({
-  id, name, icon, archived, type, repoPath,
+  id, name, icon, appIconPath, archived, type, repoPath,
   jira: jira == null ? jira : { enabled: jira.enabled },
   workTracker, defaultUseWorktree, defaultOpenPR, defaultPrCompletion,
   useAutoMerge, autoApprovePR, adminMerge, nativeLaunch,
