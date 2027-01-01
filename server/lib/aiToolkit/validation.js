@@ -7,6 +7,7 @@ import { z } from './internal/schema/index.js';
 import { MAX_MODEL_ACCESS_PATTERNS, MAX_MODEL_ACCESS_PATTERN_LENGTH, MODEL_ACCESS_MODES } from './internal/modelAccess.js';
 import { basename, extname } from 'node:path';
 import { EFFORT_LEVELS } from '../provider/providerEffortLevels.js';
+import { isDerivedPreset } from '../provider/providerGraphRecords.js';
 import { MAX_TIMEOUT, MIN_TIMEOUT } from './constants.js';
 import { MAX_PROVIDER_REF_LENGTH, PRESET_ID_RE, PRESET_ONLY_MESSAGE, parseProviderRef } from '../provider/providerRef.js';
 
@@ -270,6 +271,24 @@ const providerModeOverrideSchema = z.object({
 export const PROVIDER_MODE_OVERRIDE_KEYS = Object.freeze(Object.keys(providerModeOverrideSchema.shape));
 
 /**
+ * A create must name what it runs, or the stored provider fails later with an
+ * internal error. A derived preset gets its command or endpoint from its service
+ * when it is stored, so it is exempt. Messages match the provider form's.
+ */
+function requireRunnableTarget(data, ctx) {
+  if (isDerivedPreset(data)) return;
+  if ((data.type === 'cli' || data.type === 'tui') && !data.command) {
+    ctx.addIssue({ code: 'custom', path: ['command'], message: 'Command is required' });
+  }
+  if (data.type === 'api' && !data.endpoint) {
+    ctx.addIssue({ code: 'custom', path: ['endpoint'], message: 'Endpoint is required' });
+  }
+}
+
+/** POST /api/providers from the toolkit router (the PortOS handler shadows it in production). */
+export const providerCreateRecordSchema = providerSchema.superRefine(requireRunnableTarget);
+
+/**
  * POST /api/providers — the create body, which may declare BOTH execution modes
  * of one harness. Both keys are required: the map's presence IS the "make me a
  * pair" request (an empty `cli: {}` is normal; the body's own args describe the
@@ -283,7 +302,7 @@ export const providerCreateSchema = providerSchema.extend({
     cli: providerModeOverrideSchema,
     tui: providerModeOverrideSchema,
   }).strict().optional(),
-});
+}).superRefine(requireRunnableTarget);
 
 
 // PUT /api/providers/active. The slug shape keeps `__proto__` from reaching the
