@@ -210,6 +210,18 @@ describe('shot and video settings in a Film copy', () => {
     expect(finishing.shots[scene.sceneId]?.framing).toEqual(cropped ? { fit: 'crop', x: 50, y: 50 } : undefined);
   });
 
+  it.each([
+    ['another shape', { width: 768, height: 512 }, {}, true],
+    ['another shape, whatever the clip frame fit says', { width: 768, height: 512 }, { frameFit: 'black' }, true],
+    ['an unrecorded size', null, {}, true],
+    ['the project shape', { width: 1280, height: 720 }, {}, false],
+    ['a stamped copy, rendered at the project shape', { width: 768, height: 512 }, { imageTreatments: [stamp('start.png')] }, false],
+  ])('crops a still as Music Video zooms it: %s', (_name, size, change, cropped) => {
+    const { finishing } = planMusicVideoFilmCopy({ ...base, composition: { mode: 'composed' }, scenes: [{ ...still, ...change }] },
+      { history, tracks, imageSize: () => size });
+    expect(finishing.shots[still.sceneId]?.framing).toEqual(cropped ? { fit: 'crop', x: 50, y: 50 } : undefined);
+  });
+
   it('uses the first photo of a sequence and says so', () => {
     const photoSequence = { imageIds: ['one.png', 'two.png', 'three.png'], intervalFrames: 6 };
     const { body, report } = composed({ scenes: [{ ...still, photoSequence }] });

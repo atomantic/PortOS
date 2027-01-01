@@ -48,12 +48,12 @@ async function readPlan(project) {
   for (const scene of project.scenes ?? []) for (const layer of scene.preMusic?.layers ?? []) if (layer.trackId) ids.add(layer.trackId);
   const [history, tracks, picks] = await Promise.all([readHistorySnapshot(),
     mapWithConcurrency([...ids].filter(Boolean), 6, id => getTrack(id)), readConditioning(source)]);
-  // Collect just the validated basenames the plan uses, then check them in parallel.
-  const files = new Map();
+  // Collect just the validated basenames the plan uses, then check (and measure the stills) in parallel.
+  const files = new Map(), stills = new Set();
   const plan = planMusicVideoFilmCopy(source, { history, tracks, ...picks, hasFile(area, file) {
     files.set(area + '/' + file, join(PATHS[area], file));
     return true;
-  } });
+  }, imageSize: file => { stills.add(file); } });
   const media = await mapWithConcurrency([...files], 12, async ([key, path]) => {
     const stat = await lstat(path).catch(error => {
       if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
@@ -62,8 +62,13 @@ async function readPlan(project) {
     return [key, stat?.isFile() && stat.size ? [stat.size, stat.mtimeMs] : null];
   });
   const missing = new Set(media.filter(([, value]) => !value).map(([key]) => key));
-  const checked = missing.size ? planMusicVideoFilmCopy(source, { history, tracks, ...picks,
-    hasFile: (area, file) => !missing.has(area + '/' + file) }) : plan;
+  const sizes = new Map();
+  if (stills.size) {
+    const { readImageSize } = await import('../../lib/reactorStartingFrame.js');
+    await mapWithConcurrency([...stills], 12, async file => sizes.set(file, await readImageSize(join(PATHS.images, file))));
+  }
+  const checked = missing.size || stills.size ? planMusicVideoFilmCopy(source, { history, tracks, ...picks,
+    hasFile: (area, file) => !missing.has(area + '/' + file), imageSize: file => sizes.get(file) }) : plan;
   const revision = digest([project, checked.body, checked.cues, checked.finishing, media]);
   const workId = 'wr-work-' + identity(revision, 'work');
   return { ...checked, revision, workId };
