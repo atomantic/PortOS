@@ -12,6 +12,7 @@ import { unlink, stat, lstat } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { PATHS, atomicWrite, readJSONFile } from '../../../lib/fileUtils.js';
 import { join, basename } from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { safeUnder } from '../../../lib/ffmpeg.js';
 import { ServerError } from '../../../lib/errorHandler.js';
@@ -62,15 +63,24 @@ async function upscaleFileReason(entry) {
   return null;
 }
 
-// Include legacy and nested references (takes, proof, kits, clone provenance).
-const references = (value, ids) => {
+// Records walked, and projects read, between event-loop turns.
+const OWNER_BATCH = 10;
+// Adds to `found` each of `ids` a record names, including legacy and nested places (takes, proof, kits, clone provenance).
+const collectReferences = (value, ids, found) => {
   if (typeof value === 'string') {
-    if (ids.has(value)) return true;
+    if (ids.has(value)) found.add(value);
     const path = /^https?:\/\//.test(value) && URL.canParse(value) ? new URL(value).pathname : value.split(/[?#]/, 1)[0];
-    return ids.has(path);
+    if (ids.has(path)) found.add(path);
+  } else if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) collectReferences(child, ids, found);
   }
-  return value && typeof value === 'object' && Object.values(value).some(child => references(child, ids));
 };
+async function walkInTurns(records, visit) {
+  for (let start = 0; start < records.length; start += OWNER_BATCH) {
+    records.slice(start, start + OWNER_BATCH).forEach(visit);
+    await nextTurn();
+  }
+}
 const size = async path => path ? stat(path).then(info => info.size, error => {
   if (error.code === 'ENOENT') return null;
   throw error;
@@ -145,11 +155,10 @@ async function finalInventory(project, history, pending, observed, boardOwners =
     import('../publishKit.js'), import('../dcp.js'), import('../../mediaJobQueue/index.js'),
     import('../../fableLoom/store.js'),
   ]);
-  // Whole-database owner reads run only when a candidate reaches the reference check.
-  let owners = null;
-  const loadOwners = () => owners ??= (async () => {
+  // One group per kind of owner record. Read only when a candidate reaches the reference check.
+  const loadOwners = async () => {
     // Completed run receipts describe history, rather than a live media dependency.
-    const projects = (await listProjects({ stored: true })).map(({ productionRuns, autonomousRun, ...record }) => ({
+    const projects = (await listProjects({ stored: true, batchSize: OWNER_BATCH })).map(({ productionRuns, autonomousRun, ...record }) => ({
       ...record, productionRuns: productionRuns?.filter(run => run.status !== 'completed'),
       autonomousRun: autonomousRun?.status === 'completed' ? null : autonomousRun,
     }));
@@ -162,16 +171,45 @@ async function finalInventory(project, history, pending, observed, boardOwners =
       && !(String(collection.id).startsWith('mvc-') && !liveMusicVideoCollections.has(collection.id)));
     return [projects, (await listCutEdits()).map(({ data }) => data), listJobs().filter(job => ['queued', 'running'].includes(job.status)),
       ...(await Promise.all([collections, timeline.listProjects(), director.listProjects(), boardOwners ?? listBoards(),
-        loomOwners ?? looms.listRaw().then(records => records.filter(record => record?.deleted !== true))]))].flat();
-  })();
-  const isReferenced = async (entry, ids) => [...history, ...pending].some(other => other.id !== entry.id && references(other, ids))
-    || (await loadOwners()).some(owner => references(owner, ids)) || isUsedElsewhere(entry);
+        loomOwners ?? looms.listRaw().then(records => records.filter(record => record?.deleted !== true))]))];
+  };
+  // Searches the history, journal and owner records once for every candidate together, and returns
+  // the ids of the candidates they name. A candidate's own row does not count.
+  const namedCandidates = async (candidates) => {
+    const named = new Set();
+    if (!candidates.length) return named;
+    const wanted = new Set(candidates.flatMap(({ ids }) => [...ids]));
+    const rowsNaming = new Map();
+    await walkInTurns([...history, ...pending], row => {
+      const found = new Set();
+      collectReferences(row, wanted, found);
+      for (const identity of found) {
+        if (!rowsNaming.has(identity)) rowsNaming.set(identity, new Set());
+        rowsNaming.get(identity).add(row.id);
+      }
+    });
+    const namedByAnotherRow = ({ entry, ids }) => [...ids].some(identity => {
+      const rows = rowsNaming.get(identity);
+      return rows && (rows.size > 1 || !rows.has(entry.id));
+    });
+    const unnamed = candidates.filter(candidate => !namedByAnotherRow(candidate));
+    const found = new Set();
+    if (unnamed.length) {
+      for (const group of await loadOwners()) await walkInTurns(group, owner => collectReferences(owner, wanted, found));
+    }
+    for (const candidate of candidates) {
+      if (!unnamed.includes(candidate) || [...candidate.ids].some(identity => found.has(identity))) named.add(candidate.entry.id);
+    }
+    return named;
+  };
   const kitActive = isPublishKitBuildActive(projectId) || isDcpActive(projectId);
   const current = history.find(entry => entry.id === project.renderHistoryId);
   const hasCurrent = observed.hasCurrent && isDeepStrictEqual(current, observed.current);
   const finals = [];
   const pendingIds = new Set(pending.map(entry => entry.id));
   const previousId = previousFinalId(project, history, pending, observed.files);
+  // Finals no rule below decides; their references are searched for together afterwards.
+  const candidates = [];
   for (const entry of retirementEntries(history, pending)) {
     // One status per identity; conflicting journal rows remain intact on disk.
     if (finals.some(other => other.id === entry.id)) continue;
@@ -198,11 +236,15 @@ async function finalInventory(project, history, pending, observed, boardOwners =
     const decided = identityConflict(entry, history, pending) ? 'Conflicting history or cleanup journal ID or filename'
       : fileInventory.videoStatus === 'invalid' ? 'Invalid render filename' : !hasCurrent ? 'No completed replacement'
         : kitActive ? 'In use by a publishing-kit or cinema-package build' : null;
-    // Owner reads are needed only for candidates no earlier rule has already decided.
-    const reason = decided ?? (await isReferenced(entry, ids) ? 'Referenced by saved media or production records'
-      : entry.id === previousId && !includePrevious ? 'Previous final kept so you can switch back to it' : null);
-    finals.push({ id: entry.id, pending: pendingIds.has(entry.id), filename: entry.filename, createdAt: entry.createdAt, ...fileInventory, reason,
-      ...(entry.id === previousId && { previous: true }) });
+    const final = { id: entry.id, pending: pendingIds.has(entry.id), filename: entry.filename, createdAt: entry.createdAt, ...fileInventory, reason: decided,
+      ...(entry.id === previousId && { previous: true }) };
+    finals.push(final);
+    if (!decided) candidates.push({ entry, ids, final });
+  }
+  const named = await namedCandidates(candidates);
+  for (const { entry, final } of candidates) {
+    final.reason = named.has(entry.id) || await isUsedElsewhere(entry) ? 'Referenced by saved media or production records'
+      : entry.id === previousId && !includePrevious ? 'Previous final kept so you can switch back to it' : null;
   }
   return finals;
 }

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { query, withTransaction } from '../lib/db.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { makeSyncKind } from '../lib/projectStoreKit.js';
@@ -146,12 +147,21 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     };
   }
 
-  async function listProjects({ includeDeleted = false, statusFilter, excludeStatuses } = {}) {
+  // `batchSize` reads the bodies a few rows at a time, so parsing every record at once does not stall the event loop.
+  async function listProjects({ includeDeleted = false, statusFilter, excludeStatuses, batchSize } = {}) {
     const excluded = resolveExcludedStatuses(excludeStatuses, statusFilter);
     const { where, params } = buildListWhere({ includeDeleted, excluded });
-    const sql = `SELECT id, data FROM ${table}${where} ORDER BY created_at ASC, id ASC`;
+    const sql = `SELECT id${batchSize ? '' : ', data'} FROM ${table}${where} ORDER BY created_at ASC, id ASC`;
     const result = params.length ? await query(sql, params) : await query(sql);
-    return result.rows.map(rowToProject);
+    if (!batchSize) return result.rows.map(rowToProject);
+    // Ids are taken once, so a delete between batches cannot shift a live record out of the read.
+    const ids = result.rows.map(row => row.id);
+    const projects = [];
+    for (let start = 0; start < ids.length; start += batchSize) {
+      projects.push(...await readProjectsByIds(ids.slice(start, start + batchSize), { includeDeleted }));
+      await nextTurn();
+    }
+    return projects;
   }
 
   async function listProjectSummaries({ includeDeleted = false, statusFilter, excludeStatuses } = {}) {
