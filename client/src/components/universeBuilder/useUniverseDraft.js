@@ -47,6 +47,8 @@ import {
   ensureDraftCategories,
   humanizeCategory,
   normalizeCategoryKey,
+  preserveRefreshedCategoryLineage,
+  preserveRefreshedEntryLineage,
 } from '../../lib/universeBuilderShared';
 
 // Distinguishes "this request failed" from "this request returned nothing". A unique
@@ -459,14 +461,21 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
       ...Object.fromEntries(refreshed.map((key) => [key, stored[key]])),
     });
     // Re-derive from the CURRENT draft: edits made while the save was in flight must survive, and
-    // adopting an id is additive to whatever the row looks like now.
+    // adopting an id is additive to whatever the row looks like now. For unchanged fields refreshed
+    // from `stored`, retain server metadata while preserving explicit adoption lineage onto the
+    // displayed entries so open inline editors keep their target identity.
     setDraft((d) => {
       const current = generalFields(d);
+      const refreshedKeys = new Set(refreshed.filter((key) => sameJsonShape(current[key], submitted[key])));
       return {
         ...d,
-        compositeSheets: adoptServerEntryIds(d.compositeSheets, result.compositeSheets),
-        categories: adoptServerCategoryIds(d.categories, result.categories),
-        ...Object.fromEntries(refreshed.filter((key) => sameJsonShape(current[key], submitted[key])).map((key) => [key, stored[key]])),
+        ...Object.fromEntries([...refreshedKeys].map((key) => [key, stored[key]])),
+        compositeSheets: refreshedKeys.has('compositeSheets')
+          ? preserveRefreshedEntryLineage(d.compositeSheets, stored.compositeSheets)
+          : adoptServerEntryIds(d.compositeSheets, result.compositeSheets),
+        categories: refreshedKeys.has('categories')
+          ? preserveRefreshedCategoryLineage(d.categories, stored.categories)
+          : adoptServerCategoryIds(d.categories, result.categories),
       };
     });
     toast.success(selectedId ? 'World updated' : 'World created');

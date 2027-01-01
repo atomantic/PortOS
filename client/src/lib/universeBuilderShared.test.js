@@ -4,6 +4,7 @@ import {
   groupBucketsByKind, normalizeCategoryKey, humanizeCategory,
   ensureDraftCategories, getCategoryKeys, compositeKindLabel, COMPOSITE_BOARD_KINDS,
   adoptServerEntryIds, adoptServerCategoryIds, getAdoptedEntrySource,
+  preserveRefreshedEntryLineage, preserveRefreshedCategoryLineage,
 } from './universeBuilderShared.js';
 
 describe('universeBuilderShared — trunk maps', () => {
@@ -199,6 +200,61 @@ describe('adoptServerCategoryIds', () => {
     const local = { cast: { variations: [{ label: 'V', id: 'v1' }] } };
     expect(adoptServerCategoryIds(local, { cast: { variations: [{ label: 'V', id: 'v1' }] } })).toBe(local);
     expect(adoptServerCategoryIds(local, null)).toBe(local);
+  });
+});
+
+describe('preserveRefreshedEntryLineage', () => {
+  it('retains server metadata while attaching out-of-band lineage for unambiguous 1:1 adoption', () => {
+    const local = [{ id: 'transient-1', label: 'Legacy', prompt: 'old' }];
+    const server = [{ id: 'persisted-1', label: 'Legacy', prompt: 'old', imageRefs: ['thumb.png'] }];
+    const next = preserveRefreshedEntryLineage(local, server);
+    expect(next).not.toBe(server);
+    expect(next[0]).toEqual(server[0]);
+    expect(Object.keys(next[0]).sort()).toEqual(['id', 'imageRefs', 'label', 'prompt']);
+    expect(getAdoptedEntrySource(next[0])).toBe(local[0]);
+    // Original server object is left untouched.
+    expect(getAdoptedEntrySource(server[0])).toBeNull();
+  });
+
+  it('returns the original server array when ids already match or entry was deleted', () => {
+    const keptLocal = [{ id: 'real-1', label: 'A' }];
+    const keptServer = [{ id: 'real-1', label: 'A', imageRefs: ['x.png'] }];
+    expect(preserveRefreshedEntryLineage(keptLocal, keptServer)).toBe(keptServer);
+
+    const deletedLocal = [{ id: 'real-1', label: 'Dup' }, { id: 'real-2', label: 'Dup' }];
+    const deletedServer = [{ id: 'real-2', label: 'Dup' }];
+    expect(preserveRefreshedEntryLineage(deletedLocal, deletedServer)).toBe(deletedServer);
+  });
+
+  it('does not attach lineage for ambiguous duplicate-label matches', () => {
+    const twoLocal = [{ id: 't1', label: 'Dup' }, { id: 't2', label: 'Dup' }];
+    const oneServer = [{ id: 'p2', label: 'Dup' }];
+    expect(preserveRefreshedEntryLineage(twoLocal, oneServer)).toBe(oneServer);
+
+    const oneLocal = [{ id: 't1', label: 'Dup' }];
+    const twoServer = [{ id: 'p1', label: 'Dup' }, { id: 'p2', label: 'Dup' }];
+    expect(preserveRefreshedEntryLineage(oneLocal, twoServer)).toBe(twoServer);
+  });
+});
+
+describe('preserveRefreshedCategoryLineage', () => {
+  it('preserves server buckets and attaches lineage only to unambiguously adopted variations', () => {
+    const localVar = { id: 'transient-v1', label: 'Hero', prompt: 'p' };
+    const local = {
+      heroes: { kind: 'characters', variations: [localVar] },
+    };
+    const untouchedBucket = { kind: 'places', variations: [{ id: 'p1', label: 'City' }] };
+    const server = {
+      heroes: {
+        kind: 'characters',
+        variations: [{ id: 'persisted-v1', label: 'Hero', prompt: 'p', imageRefs: ['hero.png'] }],
+      },
+      places: untouchedBucket,
+    };
+    const next = preserveRefreshedCategoryLineage(local, server);
+    expect(next.heroes.variations[0]).toEqual(server.heroes.variations[0]);
+    expect(getAdoptedEntrySource(next.heroes.variations[0])).toBe(localVar);
+    expect(next.places).toBe(untouchedBucket);
   });
 });
 // @vitest-environment node

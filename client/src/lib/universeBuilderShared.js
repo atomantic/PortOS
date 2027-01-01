@@ -222,3 +222,69 @@ export const adoptServerCategoryIds = (local, server) => {
   }
   return changed ? next : local;
 };
+
+// Preserves out-of-band adoption lineage onto refreshed server entries when an
+// unchanged field (`compositeSheets` or `categories`) is replaced by the stored
+// server record during `handleSave`. All server fields/metadata (such as
+// `imageRefs`, updated prompts, or added/removed siblings) are retained from
+// `server`; lineage is only attached when an unmatched local entry and an
+// unmatched server entry share a unique label (1:1), preventing deleted or
+// duplicate-label records from hijacking an active edit.
+export const preserveRefreshedEntryLineage = (local, server) => {
+  if (!Array.isArray(local) || !Array.isArray(server) || !local.length || !server.length) {
+    return server;
+  }
+  const serverIds = new Set(server.map((entry) => entry?.id).filter(Boolean));
+  const keepsOwnId = (entry) => !!entry?.id && serverIds.has(entry.id);
+  const claimed = new Set(local.filter(keepsOwnId).map((entry) => entry.id));
+
+  const unmatchedLocalByLabel = new Map();
+  for (const entry of local) {
+    if (!entry || keepsOwnId(entry) || typeof entry.label !== 'string') continue;
+    const group = unmatchedLocalByLabel.get(entry.label);
+    if (group) group.push(entry);
+    else unmatchedLocalByLabel.set(entry.label, [entry]);
+  }
+  if (!unmatchedLocalByLabel.size) return server;
+
+  const unmatchedServerByLabel = new Map();
+  for (const entry of server) {
+    if (!entry?.id || typeof entry.label !== 'string' || claimed.has(entry.id)) continue;
+    const group = unmatchedServerByLabel.get(entry.label);
+    if (group) group.push(entry);
+    else unmatchedServerByLabel.set(entry.label, [entry]);
+  }
+
+  const sourceByServerEntry = new Map();
+  for (const [label, localGroup] of unmatchedLocalByLabel) {
+    const serverGroup = unmatchedServerByLabel.get(label);
+    if (localGroup.length === 1 && serverGroup?.length === 1 && serverGroup[0].id !== localGroup[0].id) {
+      sourceByServerEntry.set(serverGroup[0], localGroup[0]);
+    }
+  }
+  if (!sourceByServerEntry.size) return server;
+
+  return server.map((entry) => {
+    const source = sourceByServerEntry.get(entry);
+    if (!source) return entry;
+    const cloned = { ...entry };
+    adoptedEntrySource.set(cloned, source);
+    return cloned;
+  });
+};
+
+export const preserveRefreshedCategoryLineage = (local, server) => {
+  if (!local || typeof local !== 'object' || !server || typeof server !== 'object') return server;
+  let changed = false;
+  const next = {};
+  for (const [key, bucket] of Object.entries(server)) {
+    const variations = preserveRefreshedEntryLineage(local[key]?.variations, bucket?.variations);
+    if (variations !== bucket?.variations) {
+      changed = true;
+      next[key] = { ...bucket, variations };
+    } else {
+      next[key] = bucket;
+    }
+  }
+  return changed ? next : server;
+};
