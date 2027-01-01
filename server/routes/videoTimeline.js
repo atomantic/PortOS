@@ -47,7 +47,15 @@ router.get('/releases/:id', asyncHandler(async (req, res) => {
   const release = await reconcileInterruptedImageRenders(await readRelease(req.params.id));
   const { getActivePublishKitBuild } = await import('../services/musicVideo/publishKit.js');
   const { activeDcp } = await import('../services/musicVideo/dcp.js');
-  res.json({ ...release, activePublishKitBuild: getActivePublishKitBuild(release.id), activeDcpBuild: activeDcp(release.id) });
+  const { findEarlierRelease } = await import('../services/mediaPublish/releaseCarry.js');
+  res.json({ ...release, earlierRelease: await findEarlierRelease(release),
+    activePublishKitBuild: getActivePublishKitBuild(release.id), activeDcpBuild: activeDcp(release.id) });
+}));
+
+// One click, never automatic: a new render can be a different cut that needs other words.
+router.post('/releases/:id/carry', asyncHandler(async (req, res) => {
+  const { carryEarlierRelease } = await import('../services/mediaPublish/releaseCarry.js');
+  res.json(await carryEarlierRelease(req.params.id));
 }));
 
 router.patch('/releases/:id/archive', asyncHandler(async (req, res) => {

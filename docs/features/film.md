@@ -308,6 +308,12 @@ same frame size. To keep work from an earlier timeline, choose **Update cut**
 there before rendering. The earlier MP4 keeps its own review. **Publish**
 opens the matching MP4 in Media Publish.
 
+A new render starts its own release. While that release has no text or artwork,
+**Use text and artwork from the last release** copies the posts, links, notes,
+destinations, song, cover and thumbnail from the newest release of the same work
+and chapter (or the same timeline), in any shape. Posted links, done marks and
+built files stay with the older release. Review the copy before you post it.
+
 The videos rendered from a film's cuts go to one media collection. The
 collections that older cuts had stay. Deleting one deletes it on your other
 machines too.
