@@ -122,10 +122,10 @@ function MapTile({ m, sourceImage, onRecheck, onOverride, missing, onDetach, arm
           {ratedBad && !failed && <p className="text-[11px] text-port-warning">Rated bad, so it is left out of modeling.</p>}
           {overridden && !failed && !ratedBad && <p role="status" className="text-[11px] text-port-warning">Used for modeling by your choice. The alignment verdict still stands.</p>}
           {sourceImage && !missing && <MapOverlay sourceKey={sourceImage.mediaKey} mapKey={m.mediaKey} evidence={registration === 'unchecked' ? null : map.registration.evidence} />}
-          {onRecheck && <button type="button" onClick={onRecheck} disabled={disabled || missing} className="port-btn port-btn-secondary w-full justify-center text-[11px] px-2">Recheck alignment</button>}
-          {canOverride && <button type="button" onClick={onOverride} disabled={disabled} className="port-btn port-btn-secondary w-full justify-center text-[11px] px-2">
+          {onRecheck && <button type="button" onClick={onRecheck} disabled={disabled || missing} className="port-btn port-btn-secondary w-full justify-center whitespace-normal text-center text-[11px] px-2">Recheck alignment</button>}
+          {canOverride && <button type="button" onClick={onOverride} disabled={disabled} className="port-btn port-btn-secondary w-full justify-center whitespace-normal text-center text-[11px] px-2">
             {overridden ? 'Undo my choice' : mismatch ? 'Use for modeling anyway' : 'Prefer for modeling'}</button>}
-          {(failed || mismatch) && onRemake && <button type="button" onClick={onRemake} disabled={disabled} className="port-btn port-btn-secondary w-full justify-center text-[11px] px-2">{remakeLabel}</button>}
+          {(failed || mismatch) && onRemake && <button type="button" onClick={onRemake} disabled={disabled} className="port-btn port-btn-secondary w-full justify-center whitespace-normal text-center text-[11px] px-2">{remakeLabel}</button>}
         </div>
       )} />
   );
