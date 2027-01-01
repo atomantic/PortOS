@@ -5,13 +5,13 @@
  * "how much AI did I burn?" is a question about the FLEET, not about whichever
  * box the user happens to have open. This service is the `usage` sync
  * category's store: each instance publishes a digest of its own
- * `data/usage.json` (aggregate counters only — see `buildUsageDigest`) and
+ * the usage ledger (aggregate counters only — see `buildUsageDigest`) and
  * keeps every peer's digest side by side under `data/peer-usage.json`.
  *
  * Two invariants make that safe to run continuously:
  *
  *  - **Never merged into local usage.** A peer's counters live in their own
- *    per-instance slot. Summing them into `usage.json` would double-count on
+ *    per-instance slot. Summing them into the usage ledger would double-count on
  *    the very next round trip (our snapshot would ship the inflated total back)
  *    and would corrupt this machine's own history irreversibly.
  *  - **Idempotent, per-instance LWW.** A digest is replaced whole, keyed by its
@@ -20,7 +20,7 @@
  *    instances, so a chain (A↔B↔C) converges without A and C ever talking.
  *
  * Storage: `ephemeral-file` — derived, replicated state (each peer's own
- * `usage.json` is authoritative), so a lost file self-heals next sync cycle.
+ * usage ledger is authoritative), so a lost file self-heals next sync cycle.
  * Federates through the default-on `usage` snapshot category with tombstones
  * keyed on `instanceId`, so a removed peer's digest retires everywhere. Capped at
  * 64 instances (oldest `capturedAt` evicted).
@@ -343,7 +343,7 @@ const canApplyEntry = (rawEntry, previous) => compareNewerWins(rawEntry?.capture
 /**
  * dataSync `applyRemote` for the `usage` category. Per-instance LWW on
  * `capturedAt`; our own slot is skipped outright (we are the authority on our
- * own counters), and nothing is ever summed into `data/usage.json`.
+ * own counters), and nothing is ever summed into the local usage ledger.
  */
 export async function applyUsageRemote(remoteData, _source, { fetchReceiptPart } = {}) {
   // A peer still running the retired cutover barrier (#15098) stamps `cutover` on

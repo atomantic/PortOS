@@ -161,7 +161,7 @@ const asRecordList = (records) => (Array.isArray(records) ? records : [records])
  * backfill needs that split — a parent record REPLACES an earlier estimate,
  * while a sibling record is a pure addition to a different provider's bucket —
  * and provider ids alone can't express it. `recordRunUsage` reads only the
- * count fields, so the marker never reaches usage.json.
+ * count fields, so the marker never reaches the usage ledger.
  */
 export function recordsFromMeasured(providerId, recordedModel, measured, role) {
   // A family that mixed a measured session with an estimated one reports

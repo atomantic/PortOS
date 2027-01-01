@@ -2,8 +2,8 @@
  * Apply the Grok usage repair to the server's in-memory ledger.
  *
  * Reconcile on the Usage page calls this from the historical-backfill job, on
- * the same thread that owns usage.json. A separate process writing that file
- * would lose to the server's next save. Repair ids already on the ledger make
+ * the same thread that owns the usage ledger. A separate process writing the
+ * ledger would lose to the server's next save. Repair ids already on the ledger make
  * a repeat a no-op. The on-disk ledger is copied before the first write of a
  * batch that has something to add.
  *

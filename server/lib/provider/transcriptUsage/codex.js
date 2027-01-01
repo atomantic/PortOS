@@ -329,8 +329,8 @@ export function parseCodexRollout(jsonlText, { from = null, to = null, billedBas
     cwd,
     model,
     models: model ? [model] : [],
-    // Codex reports one model per rollout (no mid-session switch in the format),
-    // so the whole delta is that model's — mirrored into `byModel` for shape
+    // This reader bills the whole delta to the rollout's first model (`model ??=`
+    // above); nativeUsageHistory splits by call on each turn_context. Mirrored into `byModel` for shape
     // parity with the Claude parser so callers need no per-family branch. A
     // model-less rollout (no session_meta.model, no turn_context.model) still
     // gets its own UNKNOWN_MODEL bucket rather than an empty byModel — an
