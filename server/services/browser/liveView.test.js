@@ -214,6 +214,17 @@ describe('while open', () => {
     expect(socket.of('browser-live:frame')).toHaveLength(1);
   });
 
+  it('starts frames once when the viewer pauses and resumes while the view attaches', async () => {
+    const check = Promise.withResolvers();
+    access.check.mockReturnValueOnce(check.promise);
+    const socket = makeSocket('one');
+    await open(socket);
+    for (const paused of [true, false]) socket.receive('browser-live:pause', { viewId: ids[0], paused });
+    check.resolve(true);
+    await settle();
+    expect(session.count('Page.startScreencast')).toBe(1);
+  });
+
   it('does not start frames when the viewer paused during the attach', async () => {
     const attach = Promise.withResolvers();
     cdp.open.mockReturnValue(attach.promise);

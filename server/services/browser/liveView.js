@@ -136,9 +136,10 @@ async function openView(socket, data) {
   // dialogs to this session, which would leave them unanswered.
   // Chrome sends no frames for a hidden tab.
   await session.send('Page.bringToFront');
-  view.attached = true;
   await emitToViewer(view, 'browser-live:state', view.tab);
   if (view.closed) return;
+  // From here on pauseView controls the screencast, so nothing may be awaited before the start below.
+  view.attached = true;
   // A failed read means the session is ending, which ends the view, or Chrome was busy.
   view.tabTimer = setInterval(() => { readTab(view).catch(() => {}); }, TAB_READ_MS);
   if (!view.paused) await startScreencast(view);
