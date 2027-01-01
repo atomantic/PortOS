@@ -135,6 +135,51 @@ def load_qwen_fp8_transformer(spec, base_path, dtype):
     return transformer.eval()
 
 
+# The pipelines whose processor reads input images.
+IMAGE_PROCESSOR_CLASSES = {
+    "QwenImage21Pipeline": "Qwen3VLProcessor",
+    "QwenImageEditPipeline": "Qwen2VLProcessor",
+}
+
+
+def image_only_processor(base):
+    """`base` without its video processor, the only part that needs torchvision.
+
+    transformers then picks its Pillow image processor by itself. Its resizing
+    rounds slightly differently from torchvision's (usually within 2/255; more on
+    hard edges when one side grows and the other shrinks)."""
+
+    class ImageOnly(base):
+        def __init__(self, image_processor=None, tokenizer=None, chat_template=None, **kwargs):
+            super().__init__(image_processor, tokenizer, None, chat_template=chat_template, **kwargs)
+
+        def __call__(self, images=None, text=None, videos=None, **kwargs):
+            # The base class would drop video silently when it has no video processor.
+            if videos is not None:
+                raise ValueError("Video input is not supported by this image runtime.")
+            return super().__call__(images=images, text=text, **kwargs)
+
+        @classmethod
+        def get_attributes(cls):
+            return ["image_processor", "tokenizer"]
+
+    ImageOnly.__name__ = base.__name__
+    return ImageOnly
+
+
+def load_image_only_processor(pipeline_class: str, repo: str, revision=None):
+    import transformers
+
+    if not os.path.isdir(repo):
+        from huggingface_hub import snapshot_download
+
+        # Load from the folder, as diffusers does: by repo id the tokenizer loader
+        # looks for a processor/config.json that no cache holds, and fails offline.
+        repo = snapshot_download(repo_id=repo, revision=revision, allow_patterns=["processor/*"])
+    base = getattr(transformers, IMAGE_PROCESSOR_CLASSES[pipeline_class])
+    return image_only_processor(base).from_pretrained(os.path.join(repo, "processor"))
+
+
 def load_pipeline(
     repo: str,
     device: str,
@@ -197,6 +242,9 @@ def load_pipeline(
                 extra_kwargs["dtype"] = {"default": dtype, "vae": torch.float32} if device == "mps" else dtype
             else:
                 extra_kwargs["torch_dtype"] = dtype
+            # After the FP8 branch, so that path reads its verified local snapshot.
+            if pipeline_class in IMAGE_PROCESSOR_CLASSES:
+                extra_kwargs["processor"] = load_image_only_processor(pipeline_class, repo, revision)
             pipe = cls.from_pretrained(repo, low_cpu_mem_usage=True, revision=revision, **extra_kwargs)
         else:
             from diffusers import AutoPipelineForText2Image

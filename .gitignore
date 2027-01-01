@@ -61,6 +61,7 @@ npm-debug.log*
 !docs/media/portos-logo.png
 !data.reference/templates/*.png
 !data.reference/avatar/alba/*.png
+!scripts/ml/fixtures/image_only_processor/*.png
 
 # OS files
 .DS_Store

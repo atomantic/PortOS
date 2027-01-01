@@ -1691,6 +1691,9 @@ if [[ "$INSTALL_FLUX2" == "1" ]]; then
       exit 1
     fi
     "$FLUX2_PY" -m pip install --require-hashes --no-deps --only-binary :all: -r "$SCRIPT_DIR/ml/requirements/requirements-flux2-mlx.lock.txt"
+    # torchvision left this lock, and pip keeps unlisted packages: a leftover build
+    # matches only an older torch and breaks the diffusers imports.
+    "$FLUX2_PY" -m pip uninstall --yes torchvision
   else
     # Direct pins: scripts/ml/requirements/requirements-flux2-cuda.txt.
     sync_cuda_lock_venv FLUX.2 "$FLUX2_VENV" requirements-flux2-cuda
