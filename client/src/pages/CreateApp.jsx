@@ -561,7 +561,7 @@ export default function CreateApp() {
           </div>
 
           {/* Right column — detection status rail */}
-          <aside className="space-y-3 @5xl/page:sticky @5xl/page:top-4 self-start">
+          <aside aria-label="Detection status" className="space-y-3 @5xl/page:sticky @5xl/page:top-4 self-start">
             {/* Detection Progress */}
             {detecting && (
               <div className="bg-port-card border border-port-border rounded-xl p-4 space-y-2">

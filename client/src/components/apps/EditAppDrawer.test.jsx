@@ -203,7 +203,7 @@ describe('EditAppDrawer unsaved changes', () => {
     await waitFor(() => expect(updateApp).toHaveBeenCalledWith(APP.id, { name: 'Updated App' }, { silent: true }));
   });
 
-  it.each(['Close settings', 'Cancel'])('closes a clean drawer immediately via %s', async (action) => {
+  it.each(['Close Edit App', 'Cancel'])('closes a clean drawer immediately via %s', async (action) => {
     const onClose = vi.fn();
     renderDrawer({ onClose });
     await openTab('Workflow');
@@ -220,7 +220,7 @@ describe('EditAppDrawer unsaved changes', () => {
     await openTab('Commands');
     fireEvent.change(screen.getByLabelText('Build Command'), { target: { value: 'npm run build' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Edit App' }));
     const prompt = screen.getByRole('group', { name: 'Discard unsaved changes?' });
     expect(prompt).toHaveFocus();
     expect(onClose).not.toHaveBeenCalled();

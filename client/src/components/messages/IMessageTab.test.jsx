@@ -84,7 +84,7 @@ describe('IMessageTab — settings drawer', () => {
     renderTab('/messages/imessage?settings=1');
     await screen.findByText('iMessage ingestion');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close iMessage Settings' }));
 
     await waitFor(() => expect(screen.getByTestId('search').textContent).toBe(''));
     expect(screen.queryByText('iMessage ingestion')).toBeNull();

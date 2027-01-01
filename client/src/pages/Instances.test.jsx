@@ -589,7 +589,7 @@ describe('Instances page connection drawers', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry instance settings' }));
     expect(await within(screen.getByRole('dialog')).findByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
     expect(unavailable).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Connection settings' }));
     expect(screen.getByRole('button', { name: 'Sync now' })).toBeEnabled();
     expect(getInstances).toHaveBeenLastCalledWith({ silent: true });
     getInstances.mockRejectedValueOnce(new Error('Refresh failed'));
@@ -599,7 +599,7 @@ describe('Instances page connection drawers', () => {
     expect(screen.getByRole('button', { name: 'Sync now' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Connection settings' }));
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Connection settings' }));
     getInstances.mockResolvedValueOnce({ self: { name: 'Recovered' }, peers: [], syncStatus: { cursors: {} } });
     fireEvent.click(screen.getByRole('button', { name: 'Retry snapshot' }));
     expect(await screen.findByText('No peers registered yet')).toBeInTheDocument();
@@ -655,7 +655,7 @@ describe('Instances page connection drawers', () => {
     fireEvent.click(sections().getByRole('tab', { name: 'Tailcat' }));
     fireEvent.click(sections().getByRole('tab', { name: 'This instance' }));
     expect(screen.getByLabelText('Instance name')).toHaveValue('Draft name');
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Connection settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add peer' }));
     expect(screen.getByRole('button', { name: 'They dial us' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Dial them' }));
@@ -764,7 +764,7 @@ describe('Instances page connection drawers', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Tailcat needs attention/ }));
     expect(await screen.findByText('Saved forward')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Retry', exact: true })).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Connection settings' }));
     fireEvent.click(screen.getByRole('button', { name: /render routing needs attention/ }));
     const select = screen.getByLabelText('Image');
     expect(select).toBeEnabled();
@@ -772,7 +772,7 @@ describe('Instances page connection drawers', () => {
     getSettings.mockResolvedValue({ federation: { mediaRouting: { image: { peerId: peer.id, engine: 'comfy', modelId: 'old-model' } } } });
     fireEvent.change(select, { target: { value: '' } });
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('federation', { mediaRouting: { image: null } }, { silent: true }));
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Connection settings' }));
     expect(screen.queryByRole('button', { name: /render routing needs attention/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add your first peer' }));
     expect(screen.getByRole('dialog', { name: 'Add peer' })).toBeInTheDocument();

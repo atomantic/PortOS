@@ -568,7 +568,7 @@ describe('WorkEditor async buffer ownership (#9738)', () => {
     await act(async () => { fireEvent.click(screen.getByLabelText('Work menu')); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Polish/ })); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stub polish refresh' })); });
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Polish' }));
   };
 
   it('keeps edits made during the polish refresh GET and moves the baseline to the server body', async () => {

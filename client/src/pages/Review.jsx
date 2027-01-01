@@ -1,4 +1,4 @@
-import { useState, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useState, useLayoutEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams } from '../lib/router/index.js';
 import {
   ClipboardList,
@@ -51,6 +51,13 @@ const ACTION_VIEW_IDS = new Set(ACTION_VIEWS.map(({ id }) => id));
 
 const queueItemKey = (item) => JSON.stringify([item.id || '', item.occurrence ?? '', item.revision ?? '']);
 
+// Past-tense outcome per queue operation, spoken after the user's own action clears a row.
+const QUEUE_OUTCOME = {
+  resolve: 'cleared', approve: 'approved', reject: 'rejected', complete: 'completed', dismiss: 'dismissed', reopen: 'reopened',
+  snooze: 'snoozed', unsnooze: 'unsnoozed', 'mark-done': 'marked done', promote: 'promoted',
+};
+const queueOutcomeText = (item, operation) => `${item.title || 'Action'} ${QUEUE_OUTCOME[operation] || 'cleared'}`;
+
 export default function Review() {
   const navigate = useNavigate();
   const { actionId } = useParams();
@@ -76,6 +83,11 @@ export default function Review() {
   // The list stays mounted in a view after its last row leaves; it is the focus fallback.
   const [emptiedView, setEmptiedView] = useState(null);
   const [resolvingQueueIds, setResolvingQueueIds] = useState(() => new Set());
+  // Set only by the user's own action once its refresh has landed; the effect below reads the
+  // summary from that render, so the count is the one the screen shows after the row is gone.
+  const [pendingOutcome, setPendingOutcome] = useState(null);
+  // Alternating a trailing no-break space makes an identical repeat a DOM change, so it is read again.
+  const [announcement, setAnnouncement] = useState({ text: '', flip: false });
   const [pendingHarnessUpdate, setPendingHarnessUpdate] = useState(null);
   const [updatingNode, setUpdatingNode] = useState(false);
   const { polling: nodeRestarting, captureBaseline } = usePortosRestartWatch({
@@ -157,8 +169,9 @@ export default function Review() {
   };
 
   // A local dismissal only bridges the refresh. The server's snapshot then decides,
-  // so an unsnoozed or reopened item with the same key shows again.
-  const refetchAfterDismiss = async (item) => {
+  // so an unsnoozed or reopened item with the same key shows again. `outcome` is set
+  // only for the user's own action and is announced once the refreshed queue renders.
+  const refetchAfterDismiss = async (item, outcome) => {
     await fetchQueue();
     const key = queueItemKey(item);
     setDismissedQueueIds(prev => {
@@ -166,6 +179,7 @@ export default function Review() {
       next.delete(key);
       return next;
     });
+    if (outcome) setPendingOutcome(outcome);
   };
 
   const reviewReturnTo = actionId
@@ -193,13 +207,13 @@ export default function Review() {
     if (leaving && actionId === item.id) {
       navigate(`/review?view=${actionView}`, { replace: true });
     }
-    void (leaving ? refetchAfterDismiss(item) : fetchQueue());
+    void (leaving ? refetchAfterDismiss(item, queueOutcomeText(item, 'resolve')) : fetchQueue());
   };
 
-  const reconcileQueueOperation = async (item) => {
+  const reconcileQueueOperation = async (item, outcome) => {
     // Dismiss immediately, then re-read the canonical source for status views.
     handleQueueDismiss(item);
-    await refetchAfterDismiss(item);
+    await refetchAfterDismiss(item, outcome);
     // The refresh can remove the drawer while its action is still in the URL.
     const route = currentActionRoute.current;
     if (actionId === item.id && route?.actionId === actionId && route.actionView === actionView) {
@@ -207,12 +221,12 @@ export default function Review() {
     }
   };
 
-  const runQueueOperation = useSingleFlight(async (item, perform) => {
+  const runQueueOperation = useSingleFlight(async (item, perform, outcome) => {
     setResolvingQueueIds(prev => new Set(prev).add(item.id));
     try {
       // The API helpers toast failures. Keep the lock through reconciliation.
       const ok = await perform().then(() => true, () => false);
-      if (ok) await reconcileQueueOperation(item);
+      if (ok) await reconcileQueueOperation(item, outcome);
       return ok;
     } finally {
       setResolvingQueueIds(prev => {
@@ -224,13 +238,13 @@ export default function Review() {
   }, item => item.id);
 
   const handleQueueResolve = (item, operation) => runQueueOperation(item, () =>
-    resolveReviewQueueItem(item.id, operation ? { operation } : {}));
+    resolveReviewQueueItem(item.id, operation ? { operation } : {}), queueOutcomeText(item, operation || 'resolve'));
 
   const handleQueueTriage = (item, operation, input = {}) => runQueueOperation(item, () =>
-    triageReviewQueueItem(item.id, { operation, ...input }));
+    triageReviewQueueItem(item.id, { operation, ...input }), queueOutcomeText(item, operation));
 
   const handleQueuePromoteAsk = (item, target, goalId) => runQueueOperation(item, () =>
-    promoteAskReviewQueueItem(item.id, target, goalId ? { goalId } : {}));
+    promoteAskReviewQueueItem(item.id, target, goalId ? { goalId } : {}), queueOutcomeText(item, 'promote'));
 
   const backToActions = () => navigate(`/review?view=${actionView}`, { replace: true });
 
@@ -247,9 +261,20 @@ export default function Review() {
   const emptyQueue = queue && !lowerBound && queueItems.length === 0 && queueSourceErrors.length === 0;
   const emptyToday = emptyQueue && actionView === 'today';
   const pendingCount = queue && actionView !== 'history' ? queueItems.length : null;
+  // Shown in the triage line and announced, so the two never disagree.
+  const summaryText = emptyToday ? 'Nothing needs you today'
+    : checksIncomplete ? 'Checks incomplete'
+    : `${lowerBound ? 'At least ' : ''}${formatCount(requiredCount)} required`;
+
+  useEffect(() => {
+    if (!pendingOutcome) return;
+    setAnnouncement(prev => ({ text: `${pendingOutcome}. ${summaryText}.`, flip: !prev.flip }));
+    setPendingOutcome(null);
+  }, [pendingOutcome, summaryText]);
 
   return (
     <div className="flex flex-col h-full min-h-0">
+      <p role="status" className="sr-only">{announcement.text}{announcement.flip ? '\u00A0' : ''}</p>
       {(updatingNode || nodeRestarting) && <p role="status" className="rounded border border-port-warning/30 bg-port-warning/10 px-3 py-2 text-sm text-port-warning">Updating Node.js. This page reloads when PortOS is back.</p>}
       <PageHeader
         icon={ClipboardList}
@@ -281,13 +306,11 @@ export default function Review() {
           <section className="flex flex-wrap gap-2">
             {emptyToday && (
               <span className="text-sm text-port-text">
-                <span className="font-medium text-port-success">Nothing needs you today</span>
+                <span className="font-medium text-port-success">{summaryText}</span>
                 {' · '}0 required
               </span>
             )}
-            {queue && !emptyToday && (checksIncomplete
-              ? <span className="text-sm text-port-text-muted">Checks incomplete</span>
-              : <span className="text-sm text-port-text">{lowerBound ? 'At least ' : ''}{formatCount(requiredCount)} required</span>)}
+            {queue && !emptyToday && <span className={`text-sm ${checksIncomplete ? 'text-port-text-muted' : 'text-port-text'}`}>{summaryText}</span>}
             {queueLoading && !queue && <span role="status">Loading actions…</span>}
             {queueError && <span role="alert">Actions unavailable{queue ? ' — showing last known actions' : ''}. <button type="button" onClick={fetchQueue} className="inline-flex items-center rounded border border-port-border px-2 py-1 text-xs text-gray-300 hover:text-white pointer-coarse:min-h-11">Retry</button></span>}
           </section>

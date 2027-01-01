@@ -18,7 +18,7 @@ describe('ImageGen settings close refresh', () => {
     await waitFor(() => expect(state.getImageGenStatus).toHaveBeenCalled());
     const statusCallsBeforeClose = state.getImageGenStatus.mock.calls.length;
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Media Gen Settings' }));
 
     await waitFor(() => expect(state.hfTokenRefresh).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(state.getImageGenStatus).toHaveBeenCalledTimes(statusCallsBeforeClose + 1));

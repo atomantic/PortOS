@@ -175,7 +175,7 @@ describe('Catalog page', () => {
     expect(screen.getByText(/Define custom ingredient types for the Catalog/i)).toBeTruthy();
     expect(screen.getByTestId('catalog-location').textContent).toBe('/catalog?settings=1');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Catalog settings' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Catalog settings' })).toBeNull());
     expect(screen.getByTestId('catalog-location').textContent).toBe('/catalog');
   });

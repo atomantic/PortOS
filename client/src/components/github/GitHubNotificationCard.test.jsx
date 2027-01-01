@@ -1,14 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiGithub.js', () => ({
   actOnGitHubNotificationPullRequest: vi.fn(),
   applyGitHubNotificationAction: vi.fn(),
+  claimGitHubNotificationIssue: vi.fn(),
+  getGitHubDeploymentReview: vi.fn(async () => ({ environments: [{ environmentId: 1, name: 'production', canApprove: true, reviewers: [] }] })),
   resolveGitHubNotificationWithAgent: vi.fn(),
 }));
+vi.mock('../../hooks/useRunWithPicker', () => ({ default: () => ({ providers: [], pin: {}, selectorProps: {} }) }));
+vi.mock('../ProviderModelSelector', () => ({ default: () => <select aria-label="Provider" /> }));
 vi.mock('../../hooks/useCosTaskUpdates', () => ({ useCosTaskUpdates: () => {} }));
 
+const { claimGitHubNotificationIssue } = await import('../../services/apiGithub.js');
 const GitHubNotificationCard = (await import('./GitHubNotificationCard')).default;
 
 // Your PR into someone else's repo, as the inbox lists it.
@@ -85,5 +91,66 @@ describe('GitHubNotificationCard merge button visibility', () => {
     renderCard(mergeablePr({ mergeState: 'clean' }));
     expect(screen.getByText('Ready to merge')).toBeTruthy();
     expect(screen.getByRole('button', { name: /^Merge$/ })).toBeTruthy();
+  });
+});
+
+describe('GitHubNotificationCard keyboard focus around its forms', () => {
+  const thread = {
+    accountId: 'acct-a', threadId: '9', repoFullName: 'example-org/project', reason: 'comment', subjectType: 'Issue',
+    title: 'Example thread', state: 'open', unread: true, decision: 'surface', updatedAt: '2026-11-06T10:00:00Z',
+  };
+  const agent = { lane: 'notification-resolve', refused: null, pin: null };
+  const cases = [
+    { opener: 'Resolve with agent', extra: { agent }, form: ['form', { name: 'Agent for Example thread' }], first: ['combobox', { name: 'Provider' }] },
+    { opener: 'Review deployment', extra: { deployment: { name: 'Deploy' } }, form: ['group', { name: 'Review deployment for Example thread' }], first: ['checkbox', { name: /production/ }] },
+    { opener: 'Claim issue', extra: { claimIssue: 12 }, form: ['form', { name: 'Claim GitHub issue #12' }], first: ['combobox', { name: 'Provider' }] },
+  ];
+
+  it.each(cases)('moves focus into the "$opener" form and back on Cancel', async ({ opener, extra, form, first }) => {
+    const user = userEvent.setup();
+    renderCard({ ...thread, ...extra });
+    screen.getByRole('button', { name: opener }).focus();
+    await user.keyboard('{Enter}');
+    const opened = screen.getByRole(...form);
+    expect(opened).toHaveFocus();
+    const field = await within(opened).findByRole(...first);
+    await user.tab();
+    expect(field).toHaveFocus();
+    within(opened).getByRole('button', { name: 'Cancel' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: opener })).toHaveFocus();
+  });
+
+  it.each(cases)('leaves focus alone when the mouse opens the "$opener" form', async ({ opener, extra, form }) => {
+    const user = userEvent.setup();
+    renderCard({ ...thread, ...extra });
+    await user.click(screen.getByRole('button', { name: opener }));
+    expect(screen.getByRole(...form)).not.toHaveFocus();
+  });
+
+  it('moves focus to the queued claim link that replaces the form', async () => {
+    const user = userEvent.setup();
+    vi.mocked(claimGitHubNotificationIssue).mockResolvedValue({ taskId: 'task-1' });
+    renderCard({ ...thread, claimIssue: 12 });
+    screen.getByRole('button', { name: 'Claim issue' }).focus();
+    await user.keyboard('{Enter}');
+    screen.getByRole('button', { name: 'Queue claim' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('link', { name: 'Claim queued' })).toHaveFocus();
+  });
+
+  it('returns focus to the suggestion button when that opened the agent form', async () => {
+    const user = userEvent.setup();
+    renderCard({ ...thread, agent, decision: 'suggest-review' });
+    const suggestion = screen.getByRole('button', { name: 'Do:Review' });
+    suggestion.focus();
+    await user.keyboard('{Enter}');
+    expect(suggestion).toHaveFocus();
+    await user.tab();
+    const form = screen.getByRole('form', { name: 'Agent for Example thread' });
+    expect(within(form).getByRole('combobox', { name: 'Provider' })).toHaveFocus();
+    within(form).getByRole('button', { name: 'Cancel' }).focus();
+    await user.keyboard('{Enter}');
+    expect(suggestion).toHaveFocus();
   });
 });

@@ -113,6 +113,7 @@ function Sidebar({ conversations, activeId, onPick, onNew, isConfirmingDelete, o
   return (
     <aside
       id="ask-conversations-sidebar"
+      aria-label="Conversations"
       className={`${mobileOpen || listState === 'error' ? 'block' : 'hidden'} md:block w-full shrink-0 max-h-[40vh] overflow-y-auto md:w-64 md:max-h-none border-b md:border-b-0 md:border-r border-port-border bg-port-card md:h-full`}
     >
       <div className="p-3 border-b border-port-border flex items-center gap-2">
