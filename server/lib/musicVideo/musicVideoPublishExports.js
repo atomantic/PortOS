@@ -63,4 +63,4 @@ export function includedPublishTargets(platforms, kit = {}) {
 }
 
 // A saved link or a mark-done timestamp is a receipt. Ratings alone are not publication.
-export const hasPublishReceipt = post => Boolean(post?.postedAt || (typeof post?.url === 'string' && post.url.trim()));
+export const hasPublishReceipt = post => Boolean(post?.posted === true || post?.postedAt || (typeof post?.url === 'string' && post.url.trim()));

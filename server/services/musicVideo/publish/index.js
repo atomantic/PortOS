@@ -8,6 +8,7 @@
  * preparation runs in a serialized, dedicated browser tab. Existing drafts can
  * be discarded or replaced.
  */
+import { hasPublishReceipt } from '../../../lib/musicVideo/musicVideoPublishExports.js';
 import { ACCOUNT_OPTION } from '../../../lib/musicVideo/musicVideoPublishAccount.js';
 import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -242,7 +243,7 @@ export async function preparePublishDraft(projectId, target, options = {}, deps 
   // A platform already posted to gets a second draft only when the director says so:
   // otherwise one stray click is one duplicate post.
   const existing = project.publishKit?.posts?.[target];
-  if (existing && options.again !== true) {
+  if (hasPublishReceipt(existing) && options.again !== true) {
     const urls = existing.url ? [existing.url] : [];
     throw new ServerError(`Already posted to ${adapter.label}. Confirm "Post again" to fill another draft`, { status: 409, code: 'PUBLISH_ALREADY_POSTED', context: { target, urls } });
   }

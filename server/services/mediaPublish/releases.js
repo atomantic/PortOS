@@ -183,7 +183,6 @@ export async function listReleases({ archived = false } = {}) {
     const timeline = cuts.get(entry.timelineProjectId);
     if (!entry.timelineProjectId || !entry.id || !entry.filename) continue;
     const id = releaseId(entry);
-    seen.add(id);
     const row = saved.get(id);
     if (!timeline) {
       if (row && savedFor(row.source, entry)) add({ id, name: row.name, source: orphanedSource(row.source), older: true, started: true, unavailable: !await resolveRenderVideoFile(entry.id) }, row);
@@ -196,7 +195,8 @@ export async function listReleases({ archived = false } = {}) {
     if (!row && timeline.source?.managed && unavailable) continue;
     add({ id, name: row?.name ?? timeline.name, source: sourceOf(timeline, entry), older, started: !!row, unavailable }, row);
   }
-  // Keep historical receipts reachable even if the render history itself was retired.
+  // Keep saved releases reachable under their stored source, even if history was retired
+  // or its current entry no longer matches the immutable release binding.
   for (const row of rows) {
     if (!seen.has(row.id) && row.source) add({ id: row.id, name: row.name, source: row.source,
       older: true, started: true, unavailable: true }, row);

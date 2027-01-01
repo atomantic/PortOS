@@ -217,6 +217,15 @@ describe('publishing a Film or Timeline render', () => {
     expect((await request(app).get(`${releases}/mp-original`)).status).toBe(200);
     await request(app).patch(copy).send({ x: { hook: 'Updated draft' } });
     expect(state.records.get('mp-original').archivedAt).toBeTruthy();
+    // Reused history id must never rebind to the replacement file or hide the saved workflow.
+    state.history = [{ ...master, filename: 'replacement.mp4' }];
+    expect((await request(app).get(releases + '?archived=true')).body.items).toMatchObject([{ id: 'mp-original', unavailable: true, source: before.source,
+      progress: { posted: [{ target: 'youtube', url: 'https://example.org/video' }] } }]);
+    expect((await request(app).get(`${releases}/mp-original`)).status).toBe(404);
+    expect((await request(app).patch(endpoint).send({ archived: false })).body.archivedAt).toBeNull();
+    expect((await request(app).get(releases)).body.items).toMatchObject([{ id: 'mp-original', unavailable: true, source: before.source,
+      progress: { posted: [{ target: 'youtube', url: 'https://example.org/video' }] } }]);
+    await request(app).patch(endpoint).send({ archived: true });
     state.history = [];
     expect((await request(app).get(releases + '?archived=true')).body.items).toMatchObject([{ id: 'mp-original', unavailable: true }]);
     expect((await request(app).patch(endpoint).send({ archived: false })).body.archivedAt).toBeNull();
@@ -259,7 +268,7 @@ describe('publishing a Film or Timeline render', () => {
     state.timelines = [];
     state.history = [{ ...master, ...patch }];
     await writeFile(join(PATHS.videos, 'other.mp4'), 'other cut');
-    expect((await request(app).get(releases)).body.items).toEqual([]);
+    expect((await request(app).get(releases)).body.items).toMatchObject([{ id: 'mp-original', unavailable: true, source: stored.source }]);
     expect((await request(app).get(`${releases}/mp-original`)).status).toBe(404);
     expect((await request(app).patch(copy).send({ x: { hook: 'Overwritten' } })).status).toBe(404);
     expect(state.records.get('mp-original')).toEqual(stored);

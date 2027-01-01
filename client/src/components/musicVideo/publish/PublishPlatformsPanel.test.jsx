@@ -8,6 +8,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import PublishPlatformsPanel from './PublishPlatformsPanel.jsx';
 import PublishKitPanel from './PublishKitPanel.jsx';
 
+vi.mock('./PostReminder.jsx', () => ({ default: () => null }));
 vi.mock('../../media/MediaJobsQueue.jsx', () => ({ default: () => null }));
 
 // Publish cards and platform rows fold when done; open everything so a test sees the whole page.
@@ -40,6 +41,16 @@ describe('PublishPlatformsPanel: merged release destinations (#9287)', () => {
     fireEvent.change(account, { target: { value: 'gof_music' } });
     fireEvent.blur(account);
     expect(p.setPlatform).toHaveBeenCalledWith('x', { account: 'gof_music' });
+  });
+
+  it('counts genuine receipts only and agrees with posting status', () => {
+    const p = publishing({ platforms: { x: { enabled: true }, reddit: { enabled: true } }, enabledTargets: ['x', 'reddit'] });
+    render(<PublishPlatformsPanel publishing={p} project={{ id: 'mv-1', publishKit: {
+      posts: { x: { reception: 'good' }, reddit: { postedAt: '2026-01-01' } },
+    } }} />);
+    expect(screen.getByText('2 of 2 included · 1 done')).toBeVisible();
+    expect(screen.getByRole('option', { name: 'X thread · To do' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Reddit · Done' })).toBeInTheDocument();
   });
 
   it('turns a platform off for all releases from its row menu', () => {

@@ -59,6 +59,7 @@ describe('publishing platforms (#9287)', () => {
     const history = await publishHistory([
       { name: 'Song A', publishKit: { posts: { reddit: { url: 'u', reception: 'poor', notes: 'downvoted', ratedAt: '2026-01-01' }, x: { url: 'u', reception: 'good', ratedAt: '2026-01-02' } } } },
       { name: 'Song B', publishKit: { posts: { reddit: { url: 'u', reception: 'mixed', notes: 'a few comments', ratedAt: '2026-02-01' }, youtube: { url: 'u' } } } },
+      { name: 'Unposted rating', publishKit: { posts: { reddit: { reception: 'good' } } } },
       { name: 'No kit' },
     ]);
     expect(history.reddit).toMatchObject({ posts: 2, poor: 1, mixed: 1, good: 0 });

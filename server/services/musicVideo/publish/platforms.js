@@ -10,6 +10,7 @@
  * rating and notes; `publishHistory` rolls those up across every project so
  * the director, and the copy prompt, can see what landed.
  */
+import { hasPublishReceipt } from '../../../lib/musicVideo/musicVideoPublishExports.js';
 import { MUSIC_VIDEO_PUBLISH_TARGETS } from '../../../lib/musicVideo/musicVideoValidation.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { getSettings, getSettingsWithStatus, updateSettingsWith } from '../../settings.js';
@@ -133,7 +134,7 @@ function summarizePublishHistory(projects = []) {
     if (!posts || typeof posts !== 'object') continue;
     for (const [target, post] of Object.entries(posts)) {
       const h = history[target];
-      if (!h || !post || typeof post !== 'object') continue;
+      if (!h || !hasPublishReceipt(post)) continue;
       h.posts += 1;
       if (RECEPTIONS.includes(post.reception)) h[post.reception] += 1;
       if (post.notes || post.reception) h.notes.push({ project: project.name || 'Untitled', reception: post.reception || null, notes: post.notes || '', at: post.ratedAt || post.postedAt || null });

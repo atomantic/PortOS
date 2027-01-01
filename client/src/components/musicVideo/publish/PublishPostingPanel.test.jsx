@@ -37,6 +37,19 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(within(row('YouTube')).getByRole('link', { name: /Posted.*youtu.be/ })).toHaveAttribute('href', 'https://youtu.be/abc');
   });
 
+  it('does not mark a rating-only record as posted, but preserves explicit mark-done and link receipts', () => {
+    const publishing = hook({ enabledTargets: ['youtube', 'distrokid', 'reddit'] });
+    render(<PublishPostingPanel project={project({ posts: {
+      youtube: { reception: 'good' }, distrokid: { postedAt: '2026-01-01' }, reddit: { url: 'https://example.org/post' },
+    } })} publishing={publishing} />);
+    expandAll();
+    expect(within(row('YouTube')).getByText('To do')).toBeVisible();
+    expect(within(row('YouTube')).getByRole('button', { name: 'Fill draft' })).toBeVisible();
+    expect(within(row('YouTube')).getByRole('button', { name: 'Mark YouTube done' })).toBeVisible();
+    expect(within(row('DistroKid')).getByText('Done')).toBeVisible();
+    expect(within(row('Reddit')).getByText('Done')).toBeVisible();
+  });
+
   it.each([['YouTube', 'youtube'], ['YouTube Shorts', 'shorts']])('saves and fills an explicit disclosure only for %s', (label, target) => {
     const savePostOptions = vi.fn(async () => true);
     const publishing = hook({ savePostOptions });
