@@ -419,7 +419,7 @@ describe('stalledProgressions', () => {
     });
   });
 
-  it('flags speed gate when multiplication or powers rung has enough samples but timedSamples < minSamples', () => {
+  it('flags timed_samples gate and remainingTimedSamples when multiplication or powers rung has enough samples but timedSamples < minSamples', () => {
     const mulUntimedOnly = {
       level: 0,
       atHardest: false,
@@ -445,15 +445,100 @@ describe('stalledProgressions', () => {
     const mul = out.find((o) => o.drillType === 'multiplication');
     expect(mul).toMatchObject({
       remainingSamples: 0,
-      blockingGates: ['speed'],
+      remainingTimedSamples: 12,
+      blockingGates: ['timed_samples'],
       targetMs: 4400,
     });
     const powers = out.find((o) => o.drillType === 'powers');
     expect(powers).toMatchObject({
       remainingSamples: 0,
-      blockingGates: ['speed'],
+      remainingTimedSamples: 8,
+      blockingGates: ['timed_samples'],
       targetMs: 4000,
     });
+  });
+
+  it('emits timed_samples and remainingTimedSamples across all 4 speed-gated cognitive ladders when timedSamples < minSamples', () => {
+    const makeCog = (nextLabel, timedSamples, avgResponseMs, targetMs, extraReasons = []) => ({
+      level: 0,
+      atHardest: false,
+      currentMastered: false,
+      thresholds: { minSamples: 3, targetAccuracy: 0.85 },
+      decision: { action: 'hold', reasons: [...extraReasons, 'timed_samples'] },
+      levels: [
+        {
+          level: 0,
+          label: 'Level 0',
+          samples: 4,
+          timedSamples,
+          accuracy: extraReasons.includes('accuracy') ? 0.75 : 0.95,
+          avgResponseMs,
+          targetMs,
+          mastered: false,
+          criteria: {
+            speed: { actualMs: avgResponseMs, targetMs, timedSamples, met: false },
+          },
+        },
+        { level: 1, label: nextLabel, samples: 0, timedSamples: 0, mastered: false },
+      ],
+    });
+    const cog = {
+      'schulte-table': makeCog('5×5', 0, 0, 2500),
+      stroop: makeCog('65% conflict · 12 trials', 1, 1200, 1500),
+      'task-switching': makeCog('2 rules · 50% switches · 50% conflict', 2, 1400, 1800),
+      flanker: makeCog('40% conflict · distance 3 · strength 2', 0, 0, 1400, ['accuracy']),
+    };
+
+    const out = stalledProgressions(null, null, cog, {});
+    expect(out.find((o) => o.drillType === 'schulte-table')).toMatchObject({
+      sampleUnit: 'runs',
+      remainingSamples: 0,
+      remainingTimedSamples: 3,
+      blockingGates: ['timed_samples'],
+    });
+    expect(out.find((o) => o.drillType === 'stroop')).toMatchObject({
+      sampleUnit: 'runs',
+      remainingSamples: 0,
+      remainingTimedSamples: 2,
+      blockingGates: ['timed_samples'],
+    });
+    expect(out.find((o) => o.drillType === 'task-switching')).toMatchObject({
+      sampleUnit: 'runs',
+      remainingSamples: 0,
+      remainingTimedSamples: 1,
+      blockingGates: ['timed_samples'],
+    });
+    expect(out.find((o) => o.drillType === 'flanker')).toMatchObject({
+      sampleUnit: 'runs',
+      remainingSamples: 0,
+      remainingTimedSamples: 3,
+      blockingGates: ['accuracy', 'timed_samples'],
+    });
+  });
+
+  it('classifies timedSamples >= minSamples with avgResponseMs === 0 as timed_samples without fabricating a missing count', () => {
+    const historicalMul = {
+      level: 0,
+      atHardest: false,
+      currentMastered: false,
+      thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+      levels: [
+        { level: 0, label: '1×1-digit', samples: 12, timedSamples: 12, accuracy: 1, avgResponseMs: 0, targetMs: 4400, mastered: false },
+        { level: 1, label: '1×2-digit', samples: 0, timedSamples: 0, mastered: false },
+      ],
+    };
+    const out = stalledProgressions(historicalMul, null, {}, {});
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({
+      drillType: 'multiplication',
+      remainingSamples: 0,
+      remainingTimedSamples: 0,
+      blockingGates: ['timed_samples'],
+      targetMs: 4400,
+    });
+    const detail = formatStalledProgressionDetail(out[0]);
+    expect(detail).toBe('Complete timed Test answered questions to unlock the speed check and reach 1×2-digit');
+    expect(detail).not.toMatch(/\b\d+\s+timed Test/);
   });
 
   it('derives blockingGates cleanly for minimal fixtures omitting sampleUnit, accuracy, targetMs, and decision', () => {
@@ -719,6 +804,68 @@ describe('formatStalledProgressionDetail and composePostRecommendations stalled 
     });
     expect(bothDetail).toBe('Hit 90% accuracy and ≤2s avg response to reach Fast 4-color');
     expect(bothDetail).not.toMatch(/clean rep/i);
+
+    // Distinct timed_samples copy across all 6 speed-gated drills
+    expect(formatStalledProgressionDetail({
+      drillType: 'multiplication',
+      sampleUnit: 'questions',
+      remainingSamples: 0,
+      remainingTimedSamples: 12,
+      blockingGates: ['timed_samples'],
+      targetMs: 4400,
+      nextLabel: '1×2-digit',
+    })).toBe('Complete 12 timed Test answered questions to unlock the speed check and reach 1×2-digit');
+
+    expect(formatStalledProgressionDetail({
+      drillType: 'powers',
+      sampleUnit: 'questions',
+      remainingSamples: 0,
+      remainingTimedSamples: 1,
+      blockingGates: ['timed_samples'],
+      targetMs: 4000,
+      nextLabel: 'Small squares & cubes',
+    })).toBe('Complete 1 timed Test answered question to unlock the speed check and reach Small squares & cubes');
+
+    expect(formatStalledProgressionDetail({
+      drillType: 'schulte-table',
+      sampleUnit: 'runs',
+      remainingSamples: 0,
+      remainingTimedSamples: 3,
+      blockingGates: ['timed_samples'],
+      targetMs: 2500,
+      nextLabel: '5×5',
+    })).toBe('Complete 3 timed Test qualifying runs to unlock the speed check and reach 5×5');
+
+    expect(formatStalledProgressionDetail({
+      drillType: 'stroop',
+      sampleUnit: 'runs',
+      remainingSamples: 0,
+      remainingTimedSamples: 2,
+      blockingGates: ['timed_samples'],
+      targetMs: 1500,
+      nextLabel: '65% conflict · 12 trials',
+    })).toBe('Complete 2 timed Test qualifying runs to unlock the speed check and reach 65% conflict · 12 trials');
+
+    expect(formatStalledProgressionDetail({
+      drillType: 'task-switching',
+      sampleUnit: 'runs',
+      remainingSamples: 0,
+      remainingTimedSamples: 1,
+      blockingGates: ['timed_samples'],
+      targetMs: 1800,
+      nextLabel: '2 rules · 50% switches · 50% conflict',
+    })).toBe('Complete 1 timed Test qualifying run to unlock the speed check and reach 2 rules · 50% switches · 50% conflict');
+
+    expect(formatStalledProgressionDetail({
+      drillType: 'flanker',
+      sampleUnit: 'runs',
+      remainingSamples: 0,
+      remainingTimedSamples: 3,
+      blockingGates: ['accuracy', 'timed_samples'],
+      targetAccuracy: 0.85,
+      targetMs: 1400,
+      nextLabel: '40% conflict · distance 3 · strength 2',
+    })).toBe('Complete 3 timed Test qualifying runs and hit 85% accuracy to reach 40% conflict · distance 3 · strength 2');
 
     expect(formatStalledProgressionDetail({
       drillType: 'morse-copy',
