@@ -7,7 +7,6 @@ import { z } from './internal/schema/index.js';
 import { MAX_MODEL_ACCESS_PATTERNS, MAX_MODEL_ACCESS_PATTERN_LENGTH, MODEL_ACCESS_MODES } from './internal/modelAccess.js';
 import { basename, extname } from 'node:path';
 import { EFFORT_LEVELS } from '../provider/providerEffortLevels.js';
-import { isDerivedPreset } from '../provider/providerGraphRecords.js';
 import { MAX_TIMEOUT, MIN_TIMEOUT } from './constants.js';
 import { MAX_PROVIDER_REF_LENGTH, PRESET_ID_RE, PRESET_ONLY_MESSAGE, parseProviderRef } from '../provider/providerRef.js';
 
@@ -272,11 +271,13 @@ export const PROVIDER_MODE_OVERRIDE_KEYS = Object.freeze(Object.keys(providerMod
 
 /**
  * A create must name what it runs, or the stored provider fails later with an
- * internal error. A derived preset gets its command or endpoint from its service
- * when it is stored, so it is exempt. Messages match the provider form's.
+ * internal error. A derived preset (`isDerivedPreset` in providerGraphRecords.js,
+ * not imported here because it pulls the provider graph into boot) gets its
+ * command or endpoint from its service when it is stored, so it is exempt.
+ * Messages match the provider form's.
  */
 function requireRunnableTarget(data, ctx) {
-  if (isDerivedPreset(data)) return;
+  if (data.harnessId && data.method && data.serviceId) return;
   if ((data.type === 'cli' || data.type === 'tui') && !data.command) {
     ctx.addIssue({ code: 'custom', path: ['command'], message: 'Command is required' });
   }
