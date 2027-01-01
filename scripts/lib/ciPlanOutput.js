@@ -29,7 +29,7 @@ export const FULL_SUITE_SHARDS = { server: 4, client: 6, browser: FULL_BROWSER_S
 // Outside the complete matrix the client suite takes three shards: a pull request leaves the
 // real-Chromium suites out, and `main` runs only those whose files a merge touched. After an edit
 // to widely used client code that is most of them, and two shards took 4 to 5 minutes longer.
-const PR_CLIENT_SHARDS = 3;
+export const PR_CLIENT_SHARDS = 3;
 
 /** Matrix values of `count` runners. */
 export const shardIndexes = (count) => Array.from({ length: count }, (_, index) => index + 1);

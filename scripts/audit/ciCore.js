@@ -1,7 +1,7 @@
 /** Pure aggregation and formatting for `npm run audit:ci` (#24221). */
 
 import { parseArgs } from 'node:util';
-import { FULL_SUITE_SHARDS } from '../lib/ciPlanOutput.js';
+import { FULL_SUITE_SHARDS, PR_CLIENT_SHARDS } from '../lib/ciPlanOutput.js';
 import { aggregateTimingRuns, rebalanceServerShards, shardRatio } from '../lib/serverShardRebalance.js';
 import { table } from './report.js';
 
@@ -19,9 +19,12 @@ export const CI_AUDIT_USAGE = `Usage: npm run audit:ci -- [--runs <integer betwe
 export const GH_UNAVAILABLE_NEXT_STEP = 'Install GitHub CLI (gh) and authenticate with `gh auth login`, then rerun.';
 
 const SHARD_SUFFIX_RE = /\s+\(\d+\/\d+\)$/;
+const CLIENT_SHARD_SCOPE = { jobRe: /^Client tests \((\d+)\/(\d+)\)$/, step: 'Run client tests' };
+// Keys are stats names. Both client widths share one job pattern; collectShardRun keeps their runs apart by width.
 const SHARD_SCOPES = Object.freeze({
   server: { jobRe: /^Server tests \((\d+)\/(\d+)\)$/, step: 'Run server tests' },
-  client: { jobRe: /^Client tests \((\d+)\/(\d+)\)$/, step: 'Run client tests' },
+  client: CLIENT_SHARD_SCOPE,
+  clientPr: CLIENT_SHARD_SCOPE,
 });
 
 /** Parse CLI arguments for `scripts/audit/ci.js`. */
@@ -238,6 +241,7 @@ export function buildCiAuditReport({
   sinceMatched = true,
   shardCount = FULL_SUITE_SHARDS.server,
   clientShardCount = FULL_SUITE_SHARDS.client,
+  clientPrShardCount = PR_CLIENT_SHARDS,
 }) {
   const nonCancelled = [];
   let cancelledSkipped = 0;
@@ -252,6 +256,7 @@ export function buildCiAuditReport({
   const shardStats = {
     server: newShardStats(shardCount),
     client: newShardStats(clientShardCount),
+    clientPr: newShardStats(clientPrShardCount),
   };
 
   for (const run of nonCancelled) {
@@ -331,6 +336,7 @@ export function buildCiAuditReport({
     },
     serverShards: summarizeShardStats(shardStats.server),
     clientShards: summarizeShardStats(shardStats.client),
+    clientPrShards: summarizeShardStats(shardStats.clientPr),
     timings: {
       server: summarizeWorkspaceTimings('server', timings.server),
       client: summarizeWorkspaceTimings('client', timings.client),
@@ -341,9 +347,11 @@ export function buildCiAuditReport({
 const fmtSec = (value) => (value === null ? 'n/a' : `${value.toFixed(1)}s`);
 const fmtRatio = (value) => (value === null ? 'n/a' : `${value.toFixed(2)}x`);
 
-function shardSection(scope, stats) {
+function shardSection(heading, scope, stats) {
+  const title = `## ${heading} ("${SHARD_SCOPES[scope].step}" step, ${stats.fullRuns} full runs)`;
+  if (stats.fullRuns === 0) return [title, `No full runs with ${stats.shardCount} shards in this window.`];
   return [
-    `## ${scope[0].toUpperCase()}${scope.slice(1)} test shards ("${SHARD_SCOPES[scope].step}" step, ${stats.fullRuns} full runs)`,
+    title,
     table(
       ['Shard', 'Runs', 'p50', 'p90', 'Max'],
       stats.shards.map(({ shard, runs, p50s, p90s, maxs }) => [
@@ -400,7 +408,7 @@ function renderWindow(window) {
 
 /** Render the `audit:ci` report as Markdown. */
 export function renderCiAuditMarkdown(report) {
-  const { serverShards, clientShards, queueWait, timings } = report;
+  const { serverShards, clientShards, clientPrShards, queueWait, timings } = report;
   const sections = [
     `# CI audit (last ${report.runsFetched} completed runs)`,
     renderWindow(report.window),
@@ -420,8 +428,9 @@ export function renderCiAuditMarkdown(report) {
     queueWait.jobs > 0
       ? `p50: ${fmtSec(queueWait.p50s)}, p90: ${fmtSec(queueWait.p90s)} (${queueWait.jobs} jobs).`
       : 'No job queue-wait samples available.',
-    ...shardSection('server', serverShards),
-    ...shardSection('client', clientShards),
+    ...shardSection('Server test shards', 'server', serverShards),
+    ...shardSection('Client test shards, pushes and pull requests', 'clientPr', clientPrShards),
+    ...shardSection('Client test shards, complete matrix', 'client', clientShards),
     '## Shard balance (predicted cold run, from timing artifacts)',
     Object.entries(timings).map(([scope, entry]) => balanceLine(scope, entry)).join('\n'),
     ...Object.entries(timings).flatMap(([scope, entry]) => slowestSection(scope, entry)),
