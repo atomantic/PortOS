@@ -25,7 +25,7 @@ it.each(['touch browser', 'Home Screen app'])('prepares both video downloads in 
     <MediaCard item={{ kind: 'video', key: 'video:clip', id: 'clip', downloadUrl: '/data/videos/clip.mp4', prompt: 'Example clip' }} showCollectionMenu={false} showMoodBoardMenu={false} />
     <RenderStatusPanel renderHistoryId="draft" finalVideo={{ src: '/data/videos/draft.mp4' }} />
   </>);
-  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('button', { name: /^More actions for (video|image)\b/ }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Download' }));
   expect(await screen.findByRole('status')).toHaveTextContent('Loading the file onto this device');
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();

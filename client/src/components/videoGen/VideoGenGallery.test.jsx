@@ -48,7 +48,7 @@ const renderGallery = ({ records, models, hidden = [], showHidden = false, onFin
   return { onFinish };
 };
 
-const openMore = () => fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+const openMore = () => fireEvent.click(screen.getByRole('button', { name: /^More actions for (video|image)\b/ }));
 
 describe('VideoGenGallery — Finish action (#3696)', () => {
   it('offers Finish for a reproducible text-to-video draft with an available delivery model', () => {

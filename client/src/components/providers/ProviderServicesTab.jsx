@@ -159,7 +159,7 @@ function ServiceCard({
               size="sm"
               enabled={service.enabled}
               disabled={busy}
-              ariaLabel={`${service.enabled ? 'Disable' : 'Enable'} ${serviceName(service)}`}
+              ariaLabel={`Enable ${serviceName(service)}`}
               onChange={() => onToggle(service, !service.enabled)}
             />
             {service.enabled ? 'Enabled' : 'Disabled'}

@@ -126,7 +126,7 @@ export default function HarnessCard({
               size="sm"
               enabled={harness.enabled}
               disabled={busy}
-              ariaLabel={`${harness.enabled ? 'Disable' : 'Enable'} ${harness.label}`}
+              ariaLabel={`Enable ${harness.label}`}
               onChange={() => onToggle(harness, !harness.enabled)}
             />
             {harness.enabled ? 'Enabled' : 'Disabled'}

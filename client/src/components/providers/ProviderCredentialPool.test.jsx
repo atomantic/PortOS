@@ -115,15 +115,15 @@ describe('ProviderCredentialPool', () => {
       .mockResolvedValueOnce(pool([PRIMARY, { ...BACKUP, enabled: false, withheld: 'disabled' }]))
       .mockResolvedValueOnce(pool());
     expect(screen.getAllByRole('switch')).toHaveLength(1);
-    const turnOff = screen.getByRole('switch', { name: 'Turn off Backup key ••••5678' });
+    const turnOff = screen.getByRole('switch', { name: 'Enable Backup key ••••5678' });
     expect(turnOff).toBeChecked();
     fireEvent.click(turnOff);
 
-    const turnOn = await screen.findByRole('switch', { name: 'Turn on Backup key ••••5678' });
+    const turnOn = await screen.findByRole('switch', { name: 'Enable Backup key ••••5678' });
     expect(turnOn).not.toBeChecked();
     fireEvent.click(turnOn);
 
-    expect(await screen.findByRole('switch', { name: 'Turn off Backup key ••••5678' })).toBeChecked();
+    expect(await screen.findByRole('switch', { name: 'Enable Backup key ••••5678' })).toBeChecked();
     expect(updateServiceCredentialPoolKey).toHaveBeenNthCalledWith(1, SERVICE.slug, BACKUP.id, { enabled: false });
     expect(updateServiceCredentialPoolKey).toHaveBeenNthCalledWith(2, SERVICE.slug, BACKUP.id, { enabled: true });
   });

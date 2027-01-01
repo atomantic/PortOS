@@ -90,7 +90,7 @@ describe('HistoryPage list resources (#12171)', () => {
     const user = userEvent.setup();
     renderHistory();
 
-    const disclosure = await screen.findByRole('button', { name: 'Expand command details for Example target' });
+    const disclosure = await screen.findByRole('button', { name: /^Expand command details for Example target at / });
     const remove = screen.getByRole('button', { name: /^Delete command entry/ });
     for (const action of [disclosure, remove]) {
       expect(action.parentElement.closest('button, [role="button"], [role="link"]')).toBeNull();
@@ -123,6 +123,8 @@ describe('HistoryPage list resources (#12171)', () => {
 
     expect(await screen.findByText('Showing 100 of 150')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Expand start details/ })).toHaveLength(100);
+    expect(screen.getByRole('button', { name: /^Expand start details for Target 2 at / })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Delete start entry for Target 2 at / })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('Showing 150 of 150')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Expand start details/ })).toHaveLength(150);
@@ -149,7 +151,7 @@ describe('HistoryPage list resources (#12171)', () => {
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('Showing 149 of 149')).toBeInTheDocument();
     expect(api.getHistory).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 100, offset: 99 }));
-    expect(screen.getByRole('button', { name: 'Expand start details for Target 101' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Expand start details for Target 101 at / })).toBeInTheDocument();
   });
 
   it('restarts at the first page when a filter changes', async () => {

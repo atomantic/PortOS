@@ -45,7 +45,7 @@ it('says that the app default decides worktree and PR when the schedule has no c
     config={{ taskMetadata }} />);
   showOptions();
   expect(screen.getAllByText('app default decides')).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Enable worktree' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Worktree' }));
   expect(saved).toEqual([{ useWorktree: true, openPR: false }]);
 });
 
@@ -76,4 +76,23 @@ describe('global toggles on a read-only task', () => {
     expect(screen.getByText('This task only reads the app, so Worktree is always off.')).toBeInTheDocument();
     expect(screen.queryByText(/prompt handles it/)).not.toBeInTheDocument();
   });
+});
+
+it.each([true, false])('keeps each option name the same and describes it (on: %s)', (on) => {
+  render(<SwarmAndAgentOptionsSection taskType="security" editMetadata={() => {}}
+    config={{ taskMetadata: { useWorktree: on, stallNudge: on } }} />);
+  showOptions();
+  for (const name of ['Worktree', 'Stall nudge']) {
+    const toggle = screen.getByRole('button', { name });
+    expect(toggle).toHaveAttribute('aria-pressed', String(on));
+    expect(toggle).toHaveAccessibleDescription(/\S/);
+  }
+  expect(screen.getByRole('button', { name: 'Open PR' })).toHaveAccessibleDescription(/^app default decides/);
+});
+
+it.each([true, false])('keeps the File issues only name the same (on: %s)', (on) => {
+  render(<SwarmAndAgentOptionsSection taskType="security" editMetadata={() => {}}
+    config={{ fileIssuesCapable: true, taskMetadata: { fileIssues: on } }} />);
+  showOptions();
+  expect(screen.getByRole('button', { name: 'File issues only' })).toHaveAttribute('aria-pressed', String(on));
 });

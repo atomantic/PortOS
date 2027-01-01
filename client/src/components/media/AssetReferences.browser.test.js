@@ -97,13 +97,13 @@ describe.skipIf(!executablePath)('asset references on touch cards', () => {
       const take = page.locator('#takes li').first();
       const activate = control => width < 500 ? control.tap() : control.click();
       // Primary card labels stay untruncated at every width, including 390px phones.
-      for (const [card, primaryName] of [[imageCard, 'Remix'], [videoCard, 'Continue']]) {
-        const primary = card.getByRole('button', { name: primaryName, exact: true });
+      for (const [card, primaryName] of [[imageCard, /^Remix image\b/], [videoCard, /^Continue video\b/]]) {
+        const primary = card.getByRole('button', { name: primaryName });
         await primary.scrollIntoViewIfNeeded();
         expect(await primary.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       }
       // Overflow triggers keep a 44px touch target and stay within their card.
-      for (const [card, triggerName, fullTarget] of [[videoCard, 'More actions', true], [take, 'More actions for clip take 1', width < 500]]) {
+      for (const [card, triggerName, fullTarget] of [[videoCard, /^More actions for (video|image)\b/, true], [take, 'More actions for clip take 1', width < 500]]) {
         const trigger = card.getByRole('button', { name: triggerName, exact: true });
         await trigger.scrollIntoViewIfNeeded();
         const rect = await trigger.boundingBox();
@@ -115,7 +115,7 @@ describe.skipIf(!executablePath)('asset references on touch cards', () => {
         expect(rect.x).toBeGreaterThanOrEqual(parent.x);
         expect(rect.x + rect.width).toBeLessThanOrEqual(parent.x + parent.width);
       }
-      await activate(videoCard.getByRole('button', { name: 'More actions', exact: true }));
+      await activate(videoCard.getByRole('button', { name: /^More actions for (video|image)\b/ }));
       const copyIdItem = page.getByRole('menuitem', { name: 'Copy ID', exact: true });
       await copyIdItem.waitFor();
       expect((await copyIdItem.boundingBox()).height).toBeGreaterThanOrEqual(44);
@@ -132,7 +132,7 @@ describe.skipIf(!executablePath)('asset references on touch cards', () => {
       expect(await take.locator('video').count()).toBe(1);
       expect(await page.evaluate(() => window.copied)).toEqual(['clip-1', origin + 'data/videos/shot-original.webm']);
       await page.evaluate(() => { window.denyCopy = true; });
-      await activate(videoCard.getByRole('button', { name: 'More actions', exact: true }));
+      await activate(videoCard.getByRole('button', { name: /^More actions for (video|image)\b/ }));
       const cardCopyUrl = page.getByRole('menuitem', { name: 'Copy URL', exact: true });
       await cardCopyUrl.waitFor();
       await activate(cardCopyUrl);

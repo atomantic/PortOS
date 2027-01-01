@@ -91,6 +91,7 @@ export default function RetiredFeatureDataSection({ onRemoved }) {
                   type="button"
                   onClick={() => setConfirming(feature.id)}
                   disabled={removing}
+                  aria-label={`Delete ${feature.label} data`}
                   className="border border-port-error/40 text-port-error hover:bg-port-error/10 disabled:opacity-40 px-3 py-1.5 rounded text-xs font-medium flex items-center gap-1.5 min-h-[44px] pointer-fine:sm:min-h-0"
                 >
                   <Trash2 size={12} />

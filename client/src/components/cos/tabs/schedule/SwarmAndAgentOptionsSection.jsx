@@ -143,7 +143,7 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, activeCo
                   label={label}
                   description={description}
                   enabled={enabled}
-                  ariaLabel={`${enabled ? 'Disable' : 'Enable'} ${label.toLowerCase()}`}
+                  ariaLabel={label}
                   onToggle={() => onMetadataChange(field, !enabled)}
                 />
               );
@@ -157,7 +157,7 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, activeCo
           label="File issues only"
           description={FILE_ISSUES_DESCRIPTION}
           enabled={fileIssuesEffective(config)}
-          ariaLabel={fileIssuesEffective(config) ? 'File issues only (on)' : 'File issues only (off)'}
+          ariaLabel="File issues only"
           onToggle={() => onMetadataChange('fileIssues', !fileIssuesEffective(config))}
         />
       )}
@@ -180,7 +180,7 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, activeCo
                 description={managed ? lockedHint : description}
                 enabled={enabled}
                 locked={managed}
-                ariaLabel={managed ? `${label} (managed by task)` : `${enabled ? 'Disable' : 'Enable'} ${label.toLowerCase()}`}
+                ariaLabel={managed ? `${label} (managed by task)` : label}
                 title={managed ? lockedHint : undefined}
                 onToggle={() => editMetadata((metadata) => setMetadataField(metadata, field, !enabled))}
               />
@@ -190,7 +190,7 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, activeCo
             label={STALL_NUDGE_OPTION.label}
             description={STALL_NUDGE_OPTION.description}
             enabled={stallNudgeEnabled}
-            ariaLabel={`${stallNudgeEnabled ? 'Disable' : 'Enable'} ${STALL_NUDGE_OPTION.label.toLowerCase()}`}
+            ariaLabel={STALL_NUDGE_OPTION.label}
             onToggle={() => onMetadataChange('stallNudge', !stallNudgeEnabled)}
           />
         </div>

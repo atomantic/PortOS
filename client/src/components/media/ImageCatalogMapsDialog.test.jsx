@@ -34,7 +34,7 @@ const lamp = { id: 'cat-2', name: 'Example lamp', type: 'object', payload: {} };
 
 const openFromMenu = async (label) => {
   render(<MemoryRouter><MediaCard item={item} showCollectionMenu={false} showMoodBoardMenu={false} /></MemoryRouter>);
-  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('button', { name: /^More actions for (video|image)\b/ }));
   fireEvent.click(screen.getByRole('menuitem', { name: label }));
   return screen.findByRole('dialog', { name: 'Catalog and 3D maps' });
 };

@@ -606,7 +606,7 @@ it('shows backup and retired-data actions while the first storage measurement is
   expect(screen.getByRole('heading', { name: 'Data Manager' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Backup Archives' })).toBeInTheDocument();
   expect(screen.getByText('Measuring storage…')).toBeInTheDocument();
-  expect(await screen.findByRole('button', { name: 'Delete backup' })).toBeEnabled();
+  expect(await screen.findByRole('button', { name: /^Delete backup / })).toBeEnabled();
   expect(await screen.findByRole('heading', { name: 'Retired feature data' })).toBeInTheDocument();
   expect(screen.queryByText(UNKNOWN_DESCRIPTION)).not.toBeInTheDocument();
 
@@ -709,7 +709,8 @@ describe('DataManager backup deletion (#8922)', () => {
     render(<DataManager />);
     await waitFor(() => expect(screen.getByText('backup-2025-01-01.tar.gz')).toBeInTheDocument());
 
-    const deleteButton = screen.getAllByRole('button', { name: 'Delete backup' })[0];
+    const deleteButton = screen.getByRole('button', { name: 'Delete backup backup-2025-01-01.tar.gz' });
+    expect(screen.getByRole('button', { name: 'Delete backup backup-2025-01-02.tar.gz' })).toBeInTheDocument();
     fireEvent.click(deleteButton);
 
     const confirmButton = await screen.findByRole('button', { name: 'Delete' });
@@ -723,7 +724,7 @@ describe('DataManager backup deletion (#8922)', () => {
     expect(screen.getByText('backup-2025-01-02.tar.gz')).toBeInTheDocument();
 
     // Retrying the same row succeeds and removes it.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Delete backup' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Delete backup / })[0]);
     const retryConfirm = await screen.findByRole('button', { name: 'Delete' });
     await act(async () => {
       fireEvent.click(retryConfirm);
@@ -740,7 +741,7 @@ describe('DataManager backup deletion (#8922)', () => {
     await waitFor(() => expect(screen.getByText('backup-2025-01-01.tar.gz')).toBeInTheDocument());
     expect(screen.getByText('backup-2025-01-02.tar.gz')).toBeInTheDocument();
 
-    const deleteButtons = screen.getAllByRole('button', { name: 'Delete backup' });
+    const deleteButtons = screen.getAllByRole('button', { name: /^Delete backup / });
     fireEvent.click(deleteButtons[0]);
 
     const confirmButton = await screen.findByRole('button', { name: 'Delete' });
@@ -852,7 +853,7 @@ describe('DataManager independent read failures (#9446)', () => {
     await screen.findByRole('alert');
     if (resource === 'overview') {
       expect(screen.getByText(archive.name)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Delete backup' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /^Delete backup / })).toBeEnabled();
       expect(screen.queryByText(UNKNOWN_DESCRIPTION)).not.toBeInTheDocument();
     } else {
       expect(screen.getByText(UNKNOWN_DESCRIPTION)).toBeInTheDocument();

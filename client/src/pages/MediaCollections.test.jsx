@@ -501,7 +501,8 @@ describe('MediaCollections', () => {
     // Scope to the Alpha card — every card renders the same delete label, and
     // indexing a match list would silently target whichever row sorted first.
     const alphaCard = screen.getByTitle('Alpha').closest('.bg-port-card');
-    await user.click(within(alphaCard).getByRole('button', { name: 'Delete collection' }));
+    expect(screen.getByRole('button', { name: 'Delete collection Beta' })).toBeInTheDocument();
+    await user.click(within(alphaCard).getByRole('button', { name: 'Delete collection Alpha' }));
     await user.click(within(alphaCard).getByRole('button', { name: 'Delete', exact: true }));
     expect(await screen.findByText(/Couldn't load collections/)).toBeInTheDocument();
     expect(screen.getByText('Alpha')).toBeInTheDocument();
@@ -533,12 +534,12 @@ describe('MediaCollections', () => {
     renderPage();
     await screen.findByText('Alpha');
     expect(screen.queryByText('Unsorted')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Delete collection' }));
+    await user.click(screen.getByRole('button', { name: /^Delete collection / }));
     expect(deleteMediaCollection).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
     expect(deleteMediaCollection).not.toHaveBeenCalled();
     expect(screen.getByText('Alpha')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Delete collection' }));
+    await user.click(screen.getByRole('button', { name: /^Delete collection / }));
     await user.click(screen.getByRole('button', { name: 'Delete', exact: true }));
     expect(deleteMediaCollection).toHaveBeenCalledWith('col-1', { silent: true });
     const unsorted = await screen.findByTitle('Unsorted');
