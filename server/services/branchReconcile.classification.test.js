@@ -431,6 +431,32 @@ describe('gatherBranchState', () => {
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();
   });
+
+  it('bounds per-branch inspection concurrency to 5 and preserves exact candidate order', async () => {
+    const names = Array.from({ length: 12 }, (_, idx) => `feature/branch-${String(idx).padStart(2, '0')}`);
+    git.getBranches.mockResolvedValue(names.map((name) => ({
+      name, isDefault: false, current: false, tracking: null, merged: false,
+    })));
+    wt.listWorktrees.mockResolvedValue([]);
+
+    let inFlight = 0;
+    let peakInFlight = 0;
+    git.hasBranchMergeEvidence.mockImplementation(async (_repo, branch) => {
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      // Earlier branches resolve slower than later ones so out-of-order completion would scramble results.
+      const idx = names.indexOf(branch);
+      await new Promise((resolve) => setTimeout(resolve, (names.length - idx) * 3));
+      inFlight -= 1;
+      return idx % 2 === 0;
+    });
+
+    const inputs = await gatherBranchState('/repo', { defaultBranch: 'main', hasOrigin: false, origin: null });
+    expect(peakInFlight).toBeGreaterThan(1);
+    expect(peakInFlight).toBeLessThanOrEqual(5);
+    expect(inputs.map((row) => row.branch)).toEqual(names);
+    expect(inputs.map((row) => row.isMerged)).toEqual(names.map((_, idx) => idx % 2 === 0));
+  });
 });
 
 describe('isAbandonedAgentWorktree', () => {
@@ -605,6 +631,42 @@ describe('gatherDivergence', () => {
     const d = await gatherDivergence('/repo', 'orphan', 'main');
     expect(d.behind).toBe(5);
     expect(d.collisionPaths).toEqual([]);
+  });
+
+  it('deduplicates concurrent defaultChanges diff lookups sharing a mergeBase', async () => {
+    let defaultDiffCalls = 0;
+    let releaseDefaultDiff;
+    const defaultDiffGate = new Promise((resolve) => { releaseDefaultDiff = resolve; });
+
+    execGit.mockImplementation(async (args) => {
+      if (args[0] === 'merge-base') return { stdout: 'shared-base\n', exitCode: 0 };
+      if (args[0] === 'diff' && args[args.length - 1] === 'main') {
+        defaultDiffCalls += 1;
+        await defaultDiffGate;
+        return { stdout: 'server/shared.js\nserver/other.js\n', exitCode: 0 };
+      }
+      if (args[0] === 'diff') {
+        const branch = args[args.length - 1];
+        return { stdout: branch === 'b1' ? 'server/shared.js\n' : branch === 'b2' ? 'server/other.js\n' : '', exitCode: 0 };
+      }
+      return { stdout: '', exitCode: 0 };
+    });
+
+    const defaultChanges = new Map();
+    const p1 = gatherDivergence('/repo', 'b1', 'main', [], { counts: { ahead: 1, behind: 2 }, defaultChanges });
+    const p2 = gatherDivergence('/repo', 'b2', 'main', [], { counts: { ahead: 1, behind: 2 }, defaultChanges });
+    const p3 = gatherDivergence('/repo', 'b3', 'main', ['server/shared.js'], { counts: { ahead: 0, behind: 2 }, defaultChanges });
+
+    // Let all three reach the shared merge-base lookup before releasing the diff.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(defaultDiffCalls).toBe(1);
+    releaseDefaultDiff();
+
+    const [d1, d2, d3] = await Promise.all([p1, p2, p3]);
+    expect(defaultDiffCalls).toBe(1);
+    expect(d1.collisionPaths).toEqual(['server/shared.js']);
+    expect(d2.collisionPaths).toEqual(['server/other.js']);
+    expect(d3.collisionPaths).toEqual(['server/shared.js']);
   });
 });
 
