@@ -125,7 +125,7 @@ export default function AppOnboardingCard({ app, onRefresh, onStandardize, isOpe
           )}
           <div className="border-t border-port-border pt-2 space-y-2">
             <p className="font-medium text-port-text">Prepare portable pull request</p>
-            <p className="text-port-text-muted">Queue a CoS task in an isolated worktree. It will leave a PR open for review, with no machine-specific addresses, paths, or local credentials.</p>
+            <p className="text-port-text-muted">Queue a Chief of Staff task in an isolated worktree. It will leave a PR open for review, with no machine-specific addresses, paths, or local credentials.</p>
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={locked || app.isGitRepo === false} onClick={() => prepare('origin')} className="port-btn port-btn-secondary">Prepare PR to {app.contributionMode === 'upstream' ? 'fork' : 'repository'}</button>
               {app.contributionMode === 'upstream' && (
