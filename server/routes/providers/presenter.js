@@ -6,7 +6,7 @@ import { withRefreshCapability } from '../../lib/aiToolkit/internal/modelFetcher
 import { applyModelAccess } from '../../lib/aiToolkit/internal/modelAccess.js';
 import { harnessCatalogRuntime } from '../../services/harnesses.js';
 import {
-  isAuthoringOneShotProvider,
+  isAuthoringOneShotProvider, isWebOnlyOneShotProvider,
   isToolFreeOneShotProvider,
   enforcedPublicReviewPosturesForProvider,
   publicReviewPosturesForProvider,
@@ -112,6 +112,8 @@ export const presentProvider = (provider, capabilities = captureSystemCapabiliti
     // Can run a Music Video frame check: sees an image with no host-writing tool (#15576).
     imageReview: canReviewImages(provider),
     authoringOneShot: isAuthoringOneShotProvider(provider),
+    // Can research the web with no other tool (#28167).
+    webOnlyOneShot: isWebOnlyOneShotProvider(provider),
     publicReviewPostures,
     publicReviewEnforcedPostures: enforcedPublicReviewPosturesForProvider(provider),
     publicReviewSupported: publicReviewPostures.includes(PUBLIC_REVIEW_NO_TOOL_POSTURE),

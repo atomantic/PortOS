@@ -453,6 +453,15 @@ describe('provider payloads carry the model-access-scoped catalog', () => {
   };
   const resolved = { ...WRAPPER, modelAccessEffective: { mode: 'allow', patterns: ['meta/*'] }, modelAccessSource: 'nvidia-nim' };
 
+  it('marks only the providers that can run with web access alone, overriding stored claims', async () => {
+    const providers = [{ ...NVIDIA, webOnlyOneShot: true },
+      { id: 'headless', type: 'cli', command: 'claude', models: ['example-model'] },
+      { id: 'interactive', type: 'tui', command: 'claude', models: ['example-model'], webOnlyOneShot: true },
+      { id: 'agent', type: 'cli', command: 'codex', models: ['example-model'], webOnlyOneShot: true }];
+    const res = await request(appWith({ getAllProviders: vi.fn().mockResolvedValue({ providers }) })).get('/api/providers');
+    expect(res.body.providers.map(p => [p.id, p.webOnlyOneShot])).toEqual([['nvidia-nim', false], ['headless', true], ['interactive', false], ['agent', false]]);
+  });
+
   it('offers an honest tool-free authoring capability, overriding stored claims', async () => {
     const providers = [NVIDIA,
       { id: 'headless', type: 'cli', command: 'claude', models: ['example-model'] },

@@ -71,6 +71,30 @@ describe('promptRunner — happy paths', () => {
     expect(runner.executeCliRun).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ toolFree: true, maxTokens: 48_000 }));
   });
 
+  it('sends a web-only run to the CLI with the chosen model, without the arguments saved on the provider', async () => {
+    runner.executeCliRun.mockImplementation(async ({ onComplete }) => onComplete({ success: true, text: 'ok' }));
+    runner.extractBakedModel.mockImplementation((args) => (args?.length ? 'baked-model' : null));
+    const provider = cliProvider({ command: 'claude', models: ['m-default', 'm-chosen'], args: ['--model', 'baked-model', '--dangerously-skip-permissions'] });
+    const result = await runPromptThroughProvider({ provider, model: 'm-chosen', prompt: 'p', source: 'brain-research', webOnly: true, allowFallback: false })
+      .finally(() => runner.extractBakedModel.mockImplementation(() => null));
+    expect(result.model).toBe('m-chosen');
+    expect(runner.executeCliRun).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      webOnly: true, toolFree: false, prompt: 'p', provider: expect.objectContaining({ id: provider.id, defaultModel: 'm-chosen', args: [] }),
+    }));
+  });
+
+  it.each([
+    ['a provider without a web-only mode', { provider: cliProvider({ command: 'codex' }), allowFallback: false }, { status: 422, code: 'PROVIDER_NOT_WEB_ONLY' }],
+    ['a direct API provider', { provider: apiProvider(), allowFallback: false }, { status: 422, code: 'PROVIDER_NOT_WEB_ONLY' }],
+    ['a run that may fall back', { provider: cliProvider({ command: 'claude' }) }, { message: expect.stringContaining('pinned provider') }],
+    ['a run that is also tool-free', { provider: cliProvider({ command: 'claude' }), allowFallback: false, toolFree: true }, { message: expect.stringContaining('pinned provider') }],
+  ])('refuses a web-only run on %s before it creates a run', async (_name, args, error) => {
+    await expect(runPromptThroughProvider({ prompt: 'p', source: 'brain-research', webOnly: true, ...args })).rejects.toMatchObject(error);
+    expect(runner.createRun).not.toHaveBeenCalled();
+    expect(runner.executeCliRun).not.toHaveBeenCalled();
+    expect(runner.executeApiRun).not.toHaveBeenCalled();
+  });
+
   it('returns the first-turn output evidence alongside the CLI final response without a retry', async () => {
     const reasoningOutputLimit = { stopReason: 'max_tokens', outputTokens: 48000, thinkingTokens: 47998 };
     runner.executeCliRun.mockImplementation(async ({ onComplete }) => onComplete({

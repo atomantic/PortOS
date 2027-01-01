@@ -2983,6 +2983,33 @@ CREATE INDEX IF NOT EXISTS idx_deck_cards_deck ON deck_cards (deck_id, position)
 
 CREATE INDEX IF NOT EXISTS idx_decks_deleted ON decks (deleted, updated_at DESC);
 
+CREATE TABLE IF NOT EXISTS research_reports (
+    id UUID PRIMARY KEY,
+    question TEXT NOT NULL,
+    question_key TEXT NOT NULL,
+    depth TEXT NOT NULL CHECK (depth IN ('quick', 'thorough')),
+    provider_id TEXT NOT NULL,
+    model TEXT,
+    effort TEXT,
+    status TEXT NOT NULL CHECK (status IN ('running', 'complete', 'partial', 'failed', 'cancelled', 'interrupted')),
+    sent_prompt TEXT NOT NULL,
+    prompt_additions JSONB NOT NULL,
+    body TEXT,
+    sources JSONB,
+    raw_text TEXT,
+    problem TEXT,
+    run_id TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    finished_at TIMESTAMPTZ,
+    CHECK (status <> 'complete' OR (body IS NOT NULL AND sources IS NOT NULL)),
+    CHECK (status <> 'partial' OR raw_text IS NOT NULL)
+  );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_research_reports_running ON research_reports (question_key) WHERE status = 'running';
+
+CREATE INDEX IF NOT EXISTS idx_research_reports_recent ON research_reports (created_at DESC, id DESC);
+
 CREATE TABLE IF NOT EXISTS record_audit (
       id BIGSERIAL PRIMARY KEY,
       table_name TEXT NOT NULL,

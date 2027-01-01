@@ -124,6 +124,12 @@ export const INSTANCE_FEATURES = Object.freeze([
     defaultEnabled: false,
   }),
   Object.freeze({
+    id: 'brain-research',
+    label: 'Web research',
+    description: 'Ask a question under Brain > Research. An agent you choose searches and reads public web pages, and PortOS saves its cited report. Turning it off stops the research that is running.',
+    defaultEnabled: false,
+  }),
+  Object.freeze({
     id: 'facetime',
     label: 'FaceTime Audio',
     description: 'Machine-local FaceTime Audio call controls and setup checks. Turning it on installs the call helper on this Mac.',

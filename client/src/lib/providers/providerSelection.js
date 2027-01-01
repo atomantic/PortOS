@@ -39,6 +39,9 @@ export const supportsStrictToolFreeOneShot = (provider) => provider?.enabled !==
 
 export const strictToolFreeOneShotSelectionPolicy = Object.freeze({ provider: supportsStrictToolFreeOneShot });
 
+/** Can research the web with every other tool off: a headless CLI the server verified (`webOnlyOneShotArgs`). */
+export const supportsWebOnlyOneShot = (provider) => provider?.enabled !== false && provider?.webOnlyOneShot === true;
+
 // The two enforceable public-review postures (MIRROR of
 // `server/lib/agent/agentExecutionProfiles.js`); the server publishes each provider's
 // `publicReviewPostures`.

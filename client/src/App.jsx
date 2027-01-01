@@ -337,6 +337,7 @@ const routeContent = (
           <Route path="cos/:tab" element={<ChiefOfStaff />} />
           <Route path="calendar/:tab" element={<CalendarPage />} />
           <Route path="brain/links/:id/scan-report" element={<BrainScanReport />} />
+          <Route path="brain/research/:reportId" element={<Brain tab="research" />} />
           <Route path="brain/:tab/:recordType/:recordId" element={<Brain />} />
           <Route path="brain/:tab" element={<Brain />} />
           <Route path="digital-twin/:tab" element={<DigitalTwin />} />

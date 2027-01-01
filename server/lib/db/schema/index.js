@@ -44,6 +44,7 @@ import { stackerNewsDdl } from './stackerNews.js';
 import { xDdl } from './x.js';
 import { mindToolRecipesDdl } from './mindToolRecipes.js';
 import { decksDdl } from './decks.js';
+import { researchDdl } from './research.js';
 import { githubNotificationsDdl } from './githubNotifications.js';
 import { auditDdl, auditedTables, buildAuditTriggers } from './audit.js';
 import { syncFeedDdl, syncFeedTables, buildSyncFeedTriggers } from './syncFeed.js';
@@ -84,6 +85,7 @@ export {
   githubNotificationsDdl,
   mindToolRecipesDdl,
   decksDdl,
+  researchDdl,
   auditDdl,
   auditedTables,
   buildAuditTriggers,
@@ -141,6 +143,7 @@ export function buildCatalogDdl() {
     ...githubNotificationsDdl,
     ...mindToolRecipesDdl,
     ...decksDdl,
+    ...researchDdl,
     ...auditDdl,
     ...buildAuditTriggers(),
     ...syncFeedDdl,

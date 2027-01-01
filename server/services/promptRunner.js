@@ -199,6 +199,10 @@ const COMPLETION_ARGS = new Set([
  *   (#9008). A headless CLI run gets no approval-bypass flag and, where the vendor has one, its
  *   tool-disable switch (`toolFreeOneShotArgs`). Rides every fallback tier; does not reach TUI runs,
  *   so a caller that must stay tool-free gates on `isToolFreeOneShotProvider` and disables fallback.
+ * @param {boolean} [args.webOnly=false] — the prompt sends the CLI to read untrusted web pages (#28167).
+ *   It gets web search and page reading and no other tool (`webOnlyOneShotArgs`), with saved provider
+ *   args dropped and its env reduced to an allowlist. Needs `allowFallback: false`; a provider with no
+ *   enforced web-only mode is refused (422 `PROVIDER_NOT_WEB_ONLY`) before a run record exists.
  * @param {boolean} [args.captureClaudeOutputLimit=false] — capture first-turn counts on a pinned tool-free Splash Claude run.
  * @param {boolean} [args.isolateMtplxOpenCode=false] — select the isolated local MTPLX recipe for a pinned tool-free CLI request.
  * @param {*} [args.responseSchema] — the caller's declared response schema (#2350): a Zod-style

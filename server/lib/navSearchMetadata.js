@@ -133,6 +133,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.brain.memory': { aliases: ['brain-memory', 'memory'] },
   'nav.brain.notes': { aliases: ['brain-notes', 'notes', 'obsidian'] },
   'nav.brain.graph': { aliases: ['brain-graph', 'memory-graph'] },
+  'nav.brain.research': { aliases: ['brain-research', 'web-research'], keywords: ['report', 'sources', 'citations', 'question', 'investigate'] },
   'nav.brain.feeds': { aliases: ['brain-feeds', 'feeds', 'rss'], keywords: ['rss', 'subscriptions'] },
   'nav.brain.trust': { aliases: ['brain-trust'] },
   'nav.brain.import': { aliases: ['brain-import', 'import-chatgpt', 'chatgpt-import'], keywords: ['chatgpt', 'openai', 'export', 'third-party'] },

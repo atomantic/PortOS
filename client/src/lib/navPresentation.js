@@ -141,6 +141,7 @@ export const NAV_PRESENTATION = {
   '/brain/memory': { icon: Database },
   '/brain/notes': { icon: FileText },
   '/brain/question': { icon: MessageCircle },
+  '/brain/research': { icon: Telescope },
   '/brain/spotify': { icon: Music },
   '/brain/threads': { icon: ListTodo },
   '/brain/youtube': { icon: Video },

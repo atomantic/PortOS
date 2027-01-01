@@ -14,6 +14,9 @@ const INLINE_RE = /(!\[[^\]]*\]\([^)]+\)|`[^`]*`|\*\*[^*]+\*\*|\*[^*]+\*|(?<!\w)
 // and would leave the origin (mirrors sanitizeNext in pages/Login.jsx).
 const safeSrc = (url) => (/^(https?:\/\/|\/(?![/\\]))/.test(url) ? url : null);
 
+// Markdown written from untrusted web pages must not offer a link into this app.
+const safeHref = (url, webLinksOnly) => (webLinksOnly && !/^https?:\/\//.test(url) ? null : safeSrc(url));
+
 const LINK_CLASS = 'text-port-accent hover:underline';
 
 // Literal text — outside code spans, links, and image syntax — is the ONE place
@@ -48,7 +51,7 @@ function renderText(text, linkifyText, key) {
   });
 }
 
-function parseInline(text, { linkifyText, allowImages }) {
+function parseInline(text, { linkifyText, allowImages, webLinksOnly }) {
   const parts = [];
   let last = 0;
   let m;
@@ -74,7 +77,7 @@ function parseInline(text, { linkifyText, allowImages }) {
     } else {
       const lm = s.match(/\[([^\]]+)\]\(([^)]+)\)/);
       if (lm) {
-        const href = safeSrc(lm[2]);
+        const href = safeHref(lm[2], webLinksOnly);
         parts.push(href
           ? <a key={m.index} href={href} className={LINK_CLASS} target="_blank" rel="noopener noreferrer">{lm[1]}</a>
           : <span key={m.index} className="text-port-accent">{lm[1]}</span>);
@@ -98,8 +101,8 @@ const H_STYLES = [
   'text-xs font-semibold text-gray-300 mt-2 mb-0.5',
 ];
 
-function parseBlocks(md, baseLevel, { linkifyText, preserveLineBreaks, allowImages }) {
-  const inline = (text) => parseInline(text, { linkifyText, allowImages });
+function parseBlocks(md, baseLevel, { linkifyText, preserveLineBreaks, allowImages, webLinksOnly }) {
+  const inline = (text) => parseInline(text, { linkifyText, allowImages, webLinksOnly });
   const lines = (md || '').split('\n');
   const blocks = [];
   let i = 0;
@@ -214,10 +217,13 @@ function parseBlocks(md, baseLevel, { linkifyText, preserveLineBreaks, allowImag
 // own tracker, and how a vault note turns `[[wikilinks]]` into in-app buttons
 // and `#tags` into tinted spans. Omit it and the text renders exactly as
 // before.
-const MarkdownOutput = memo(function MarkdownOutput({ content, baseLevel = 3, linkifyText = null, preserveLineBreaks = false, allowImages = true }) {
+//
+// For text made from untrusted pages, pass `allowImages={false}` (an image embed
+// shows as its alt text, so nothing is fetched) and `webLinksOnly`.
+const MarkdownOutput = memo(function MarkdownOutput({ content, baseLevel = 3, linkifyText = null, preserveLineBreaks = false, allowImages = true, webLinksOnly = false }) {
   const blocks = useMemo(
-    () => parseBlocks(content, baseLevel, { linkifyText, preserveLineBreaks, allowImages }),
-    [content, baseLevel, linkifyText, preserveLineBreaks, allowImages],
+    () => parseBlocks(content, baseLevel, { linkifyText, preserveLineBreaks, allowImages, webLinksOnly }),
+    [content, baseLevel, linkifyText, preserveLineBreaks, allowImages, webLinksOnly],
   );
   return (
     <div className="markdown-output min-w-0 overflow-hidden break-words">

@@ -234,6 +234,15 @@ export const FEATURE_AREAS = Object.freeze([
     ],
   }),
 
+  area({
+    id: 'brain-research', label: 'Web research', instanceFeatureId: 'brain-research',
+    codeGlobs: [
+      'server/services/research/**',
+      'server/lib/db/schema/research.js',
+      'client/src/services/apiResearch.js',
+    ],
+  }),
+
   // Always-installed areas.
   area({
     id: 'dashboard', label: 'Dashboard', navPathPrefixes: ['/', '/dashboard'],

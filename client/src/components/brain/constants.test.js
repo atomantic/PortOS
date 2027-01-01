@@ -18,7 +18,7 @@ describe('Brain TABS ↔ nav manifest', () => {
   it('renders the brain tabGroup in page order with a presentation entry each', () => {
     expectPageNavTabs(TABS, [
       'inbox:Inbox', 'threads:Threads', 'ideas:Ideas', 'question:Question', 'daily-log:Daily Log', 'links:Links',
-      'meditation:Meditation', 'memory:Memory', 'notes:Notes', 'graph:Graph',
+      'meditation:Meditation', 'memory:Memory', 'notes:Notes', 'graph:Graph', 'research:Research',
       'feeds:Feeds', 'trust:Trust', 'import:Import', 'spotify:Spotify',
       'youtube:YouTube', 'config:Config',
     ]);
