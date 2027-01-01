@@ -76,7 +76,8 @@ describe('goal deletion across snapshot-federated peers (#9816)', () => {
 
     // B was offline for the delete; A's snapshot carries the tombstone to it.
     const peerB = await pull(staleB, await snapshotOf(peerA));
-    expect(peerB.goals).toEqual([goal('goal-other', { progress: 40 })]);
+    // A's write filled in the empty lists that the old goal lacked; B takes those too.
+    expect(peerB.goals).toEqual([goal('goal-other', { progress: 40, todos: [], checkIns: [], scheduledEvents: [], progressHistory: [] })]);
     expect(peerB.goalTombstones).toEqual(peerA.goalTombstones);
 
     // B's answer back, and B's pre-delete snapshot replayed any number of times,
