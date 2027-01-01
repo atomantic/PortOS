@@ -126,6 +126,10 @@ const renderAt = (path) => render(
   </MemoryRouter>,
 );
 
+// A panel mounts only after the game read, so `findBy*` can return before its effects run: a socket
+// event sent then finds no listener (#28270). Mounting inside async act runs them first.
+const renderSettledAt = (path) => act(async () => { renderAt(path); });
+
 describe('Tabletop page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -416,7 +420,7 @@ describe('Tabletop page', () => {
       ...baseGame,
       components: [{ ...baseGame.components[0], imageRefs: ['first.png'], primaryImageRef: 'first.png', render: { jobId: 'job-r', status: 'running' } }],
     });
-    renderAt('/tabletop/tabletop-1/components');
+    await renderSettledAt('/tabletop/tabletop-1/components');
     expect(await screen.findByText('Approved')).toBeInTheDocument();
 
     await act(async () => { socket.emit('image-gen:completed', { generationId: 'job-r', filename: 'second.png' }); });
@@ -1181,9 +1185,8 @@ describe('Tabletop gallery toggle with a dirty component editor', () => {
   });
 
   const openDirtyEditor = async () => {
-    renderAt('/tabletop/tabletop-1/components?component=cmp-1');
+    await renderSettledAt('/tabletop/tabletop-1/components?component=cmp-1');
     const field = await screen.findByLabelText('Deck or set');
-    await act(async () => {});
     fireEvent.change(field, { target: { value: 'New deck' } });
     return field;
   };
@@ -1216,9 +1219,8 @@ describe('Tabletop gallery toggle with a dirty component editor', () => {
   });
 
   it('switches straight to gallery from a clean editor', async () => {
-    renderAt('/tabletop/tabletop-1/components?component=cmp-1');
+    await renderSettledAt('/tabletop/tabletop-1/components?component=cmp-1');
     await screen.findByLabelText('Deck or set');
-    await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: /^gallery$/i }));
 
     await waitFor(() => expect(screen.getByRole('button', { name: /^gallery$/i })).toHaveAttribute('aria-pressed', 'true'));
