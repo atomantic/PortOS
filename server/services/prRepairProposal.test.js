@@ -162,4 +162,126 @@ describe('outside repair proposal', () => {
     await expect(proposePrRepair(opts, f.deps)).rejects.toMatchObject({ code: 'PR_REPAIR_UNAVAILABLE' });
     expect(f.completion).not.toHaveBeenCalled();
   });
+
+  it('overlaps pre-model evidence collection and post-model freshness checks when feedback is included', async () => {
+    const f = fixture();
+    const reviews = [{ user: { login: 'reviewer' }, state: 'CHANGES_REQUESTED', commit_id: head, body: 'Update logic' }];
+    const threads = { data: { repository: { nameWithOwner: 'acme/widget', pullRequest: { number: 7, headRefOid: head, reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] } } } } };
+    let preStageActive = 0;
+    let maxPreStageActive = 0;
+    let postStageActive = 0;
+    let maxPostStageActive = 0;
+    let readCalls = 0;
+    let feedbackPhase = 0;
+    f.read.mockImplementation(async () => {
+      readCalls++;
+      if (readCalls === 2) {
+        postStageActive++;
+        maxPostStageActive = Math.max(maxPostStageActive, postStageActive);
+        await Promise.resolve();
+        await Promise.resolve();
+        postStageActive--;
+      }
+      return { ...row, reviewDecision: 'CHANGES_REQUESTED' };
+    });
+    f.execGh.mockImplementation(async args => {
+      const endpoint = args[3] || '';
+      if (args[0] === 'run' && args[1] === 'list') {
+        preStageActive++;
+        maxPreStageActive = Math.max(maxPreStageActive, preStageActive);
+        await Promise.resolve();
+        await Promise.resolve();
+        preStageActive--;
+        return JSON.stringify([{ databaseId: 100, headSha: head, conclusion: 'failure' }]);
+      }
+      if (args[0] === 'run' && args[1] === 'view') return 'assertion failed';
+      if (endpoint.includes('/reviews?per_page=100')) {
+        feedbackPhase++;
+        if (feedbackPhase === 1) {
+          preStageActive++;
+          maxPreStageActive = Math.max(maxPreStageActive, preStageActive);
+          await Promise.resolve();
+          await Promise.resolve();
+          preStageActive--;
+        } else {
+          postStageActive++;
+          maxPostStageActive = Math.max(maxPostStageActive, postStageActive);
+          await Promise.resolve();
+          await Promise.resolve();
+          postStageActive--;
+        }
+        return JSON.stringify(reviews);
+      }
+      if (args[1] === 'graphql') return JSON.stringify(threads);
+      return JSON.stringify(fileEvidence(args));
+    });
+    const report = await proposePrRepair({ ...opts, pullRequest: { ...row, reviewDecision: 'CHANGES_REQUESTED' } }, f.deps);
+    expect(report.edits).toHaveLength(1);
+    expect(maxPreStageActive).toBeGreaterThanOrEqual(2);
+    expect(maxPostStageActive).toBeGreaterThanOrEqual(2);
+  });
+
+  it('verifies valid unique edits concurrently with concurrency 4 in deterministic input order and skips fetching invalid or duplicate paths', async () => {
+    const f = fixture();
+    const names = Array.from({ length: 6 }, (_, i) => `f${i + 1}.js`);
+    const root = 'b'.repeat(40);
+    const subtree = 'c'.repeat(40);
+    const blobs = new Map(names.map(name => {
+      const content = `old-${name}\n`;
+      return [name, { content, sha: gitBlobOid(Buffer.from(content)) }];
+    }));
+    let contentInFlight = 0;
+    let maxContentInFlight = 0;
+    f.execGh.mockImplementation(async args => {
+      if (args[0] === 'run' && args[1] === 'list') return JSON.stringify([{ databaseId: 100, headSha: head, conclusion: 'failure' }]);
+      if (args[0] === 'run' && args[1] === 'view') return 'assertion failed';
+      const endpoint = args[3] || '';
+      if (endpoint.endsWith(`/git/commits/${head}`)) return JSON.stringify({ sha: head, tree: { sha: root } });
+      if (endpoint.endsWith(`/git/trees/${root}`)) return JSON.stringify({ sha: root, truncated: false, tree: [{ path: 'test', type: 'tree', mode: '040000', sha: subtree }] });
+      if (endpoint.endsWith(`/git/trees/${subtree}`)) {
+        return JSON.stringify({ sha: subtree, truncated: false, tree: names.map(name => ({ path: name, type: 'blob', mode: '100644', sha: blobs.get(name).sha })) });
+      }
+      if (endpoint.includes('/contents/test/')) {
+        contentInFlight++;
+        maxContentInFlight = Math.max(maxContentInFlight, contentInFlight);
+        await Promise.resolve();
+        await Promise.resolve();
+        contentInFlight--;
+        const name = endpoint.split('/contents/test/')[1].split('?')[0];
+        const blob = blobs.get(name);
+        return JSON.stringify({ type: 'file', encoding: 'base64', path: `test/${name}`, sha: blob.sha, size: Buffer.byteLength(blob.content), content: Buffer.from(blob.content).toString('base64') });
+      }
+      throw new Error(`Unexpected forge call: ${endpoint}`);
+    });
+    f.completion.mockResolvedValue({ ok: true, content: JSON.stringify({
+      diagnosis: 'Multi-file fix',
+      edits: names.map(name => ({ path: `test/${name}`, before: `old-${name}`, after: `new-${name}` })),
+      verification: 'Re-run unit tests',
+    }) });
+    const report = await proposePrRepair(opts, f.deps);
+    expect(maxContentInFlight).toBe(4);
+    expect(report.rejected).toEqual([]);
+    expect(report.edits.map(edit => edit.path)).toEqual(names.map(name => `test/${name}`));
+    const diffHeaders = report.patch.match(/^diff --git a\/(.+) b\//gm);
+    expect(diffHeaders).toEqual(names.map(name => `diff --git a/test/${name} b/`));
+
+    f.execGh.mockClear();
+    f.completion.mockResolvedValue({ ok: true, content: JSON.stringify({
+      diagnosis: 'Mixed validity',
+      edits: [
+        { path: '../escape', before: 'old', after: 'new' },
+        { path: 'test/f1.js', before: 'old-f1.js', after: 'new-f1.js' },
+        { path: 'test/f1.js', before: 'old-f1.js', after: 'dup-f1.js' },
+        { path: 'test/f2.js', before: 'missing', after: 'new-f2.js' },
+      ],
+      verification: 'Inspect CI',
+    }) });
+    const mixed = await proposePrRepair(opts, f.deps);
+    expect(mixed.rejected).toEqual(['../escape', 'test/f1.js', 'test/f2.js']);
+    expect(mixed.edits).toEqual([]);
+    expect(mixed.patch).toBe('');
+    const contentCalls = f.execGh.mock.calls.filter(([args]) => args[3]?.includes('/contents/')).map(([args]) => args[3]);
+    expect(contentCalls).toHaveLength(2);
+    expect(contentCalls.some(url => url.includes('escape'))).toBe(false);
+  });
 });

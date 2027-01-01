@@ -2,6 +2,7 @@
  * downloads of external check URLs, no checkout, and no raw transport errors. */
 import { ServerError } from '../lib/errorHandler.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
 import { stripAnsi } from '../lib/ansiStrip.js';
 
@@ -9,6 +10,7 @@ const SHA = /^[a-f0-9]{40}$/i;
 const FAILED = new Set(['FAILURE', 'FAILED', 'ERROR', 'CANCELLED', 'CANCELED', 'TIMED_OUT', 'ACTION_REQUIRED']);
 const MAX_LOG_CHARS = 40_000;
 const MAX_CHECKS = 10;
+const GH_CONCURRENCY = 4;
 const problem = message => { throw new ServerError(message, { status: 409, code: 'PR_REPAIR_UNAVAILABLE' }); };
 const json = raw => safeJSONParse(raw, null, { logError: false });
 const redact = raw => scrubSecretTokens(stripAnsi(raw).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, ''));
@@ -45,9 +47,12 @@ function actionJobUrl(raw, host, repo) {
 async function verifiedCheckSha(api, repo, number, head, base, candidate) {
   if (candidate === head) return true;
   if (!SHA.test(candidate || '') || !SHA.test(base || '')) return false;
-  const pr = await api(`repos/${repo}/pulls/${number}`, 'the PR merge revision');
+  const [pr, commit] = await Promise.all([
+    api(`repos/${repo}/pulls/${number}`, 'the PR merge revision'),
+    api(`repos/${repo}/git/commits/${candidate}`, 'the synthetic merge commit').catch(error => ({ error })),
+  ]);
   if (pr?.state !== 'open' || pr.number !== number || pr.head?.sha !== head || pr.base?.sha !== base || pr.merge_commit_sha !== candidate) return false;
-  const commit = await api(`repos/${repo}/git/commits/${candidate}`, 'the synthetic merge commit');
+  if (commit?.error) throw commit.error;
   return commit?.sha === candidate && commit.parents?.length === 2 && commit.parents[0]?.sha === base && commit.parents[1]?.sha === head;
 }
 
@@ -73,18 +78,28 @@ export async function collectRepairLogs({ runGh, parsed, repo, number, head, bas
   const jobs = failed.map(check => actionJobUrl(check.url, parsed.host, repo));
   if (jobs.every(Boolean)) {
     const seen = new Set();
-    for (const [index, job] of jobs.entries()) {
+    for (const job of jobs) {
       if (seen.has(job.jobId)) problem('The failing checks did not identify distinct GitHub Actions jobs.');
       seen.add(job.jobId);
+    }
+    const shaChecks = new Map();
+    const verifySha = candidate => {
+      if (candidate === head) return Promise.resolve(true);
+      if (!SHA.test(candidate || '') || !SHA.test(base || '')) return Promise.resolve(false);
+      if (!shaChecks.has(candidate)) shaChecks.set(candidate, verifiedCheckSha(api, repo, number, head, base, candidate));
+      return shaChecks.get(candidate);
+    };
+    const rawLogs = await mapWithConcurrency(jobs, GH_CONCURRENCY, async (job, index) => {
       const detail = await api(`repos/${repo}/actions/jobs/${job.jobId}`, 'the failed Actions job');
       if (detail?.id !== job.jobId || detail.run_id !== job.runId || detail.status !== 'completed'
         || !FAILED.has(detail.conclusion?.toUpperCase()) || detail.name !== failed[index].name
-        || !await verifiedCheckSha(api, repo, number, head, base, detail.head_sha)) {
+        || !await verifySha(detail.head_sha)) {
         problem('A failing Actions job could not be tied to the current PR head or verified synthetic merge revision. Refresh and inspect its check.');
       }
       const raw = await runGh(['run', 'view', String(job.runId), '--repo', repoSpec, '--job', String(job.jobId), '--log-failed'], 'the failed Actions job log');
-      append(job, raw);
-    }
+      return { entry: job, raw };
+    });
+    for (const { entry, raw } of rawLogs) append(entry, raw);
     return logs;
   }
   // Older rollups sometimes lack URLs. Do not silently substitute unrelated
@@ -96,10 +111,11 @@ export async function collectRepairLogs({ runGh, parsed, repo, number, head, bas
     || listed.some(run => !positiveId(run.databaseId) || run.headSha !== head || run.conclusion !== 'failure')) {
     problem('Could not identify failing GitHub Actions runs at this exact commit. Open the failed checks to inspect their logs.');
   }
-  for (const run of listed) {
-    const raw = await runGh(['run', 'view', String(run.databaseId), '--repo', repoSpec, '--log-failed'], 'failed Actions run logs');
-    append({ runId: run.databaseId }, raw);
-  }
+  const rawRuns = await mapWithConcurrency(listed, GH_CONCURRENCY, async run => ({
+    entry: { runId: run.databaseId },
+    raw: await runGh(['run', 'view', String(run.databaseId), '--repo', repoSpec, '--log-failed'], 'failed Actions run logs'),
+  }));
+  for (const { entry, raw } of rawRuns) append(entry, raw);
   return logs;
 }
 
@@ -108,11 +124,14 @@ const THREAD_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repositor
 /** Read unresolved threads (including older-head requests that still apply),
  * and the latest decisive review per author. Never imply pagination succeeded. */
 export async function collectRepairFeedback({ runGh, parsed, repo, number, head, required }) {
-  const raw = await runGh(['api', '--hostname', parsed.host, `repos/${repo}/pulls/${number}/reviews?per_page=100`], 'pull request review summaries');
-  const reviews = json(raw);
+  const [rawReviews, rawThreads] = await Promise.all([
+    runGh(['api', '--hostname', parsed.host, `repos/${repo}/pulls/${number}/reviews?per_page=100`], 'pull request review summaries'),
+    runGh(['api', 'graphql', '--hostname', parsed.host,
+      '-f', `query=${THREAD_QUERY}`, '-f', `owner=${parsed.owner}`, '-f', `repo=${parsed.repo}`, '-F', `number=${number}`], 'unresolved review threads'),
+  ]);
+  const reviews = json(rawReviews);
   if (!Array.isArray(reviews) || reviews.length >= 100) problem('The complete review summaries could not be read within the repair evidence bound.');
-  const data = json(await runGh(['api', 'graphql', '--hostname', parsed.host,
-    '-f', `query=${THREAD_QUERY}`, '-f', `owner=${parsed.owner}`, '-f', `repo=${parsed.repo}`, '-F', `number=${number}`], 'unresolved review threads'));
+  const data = json(rawThreads);
   const repository = data?.data?.repository;
   const pr = repository?.pullRequest;
   const threads = pr?.reviewThreads;

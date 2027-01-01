@@ -50,4 +50,103 @@ describe('exact bounded repair evidence', () => {
     response.data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage = true;
     await expect(collectRepairFeedback({ ...args, runGh, required: true })).rejects.toThrow('thread list');
   });
+
+  it('fetches job details and logs with bounded concurrency of 4 in input order and pre-validates duplicate jobIds', async () => {
+    const checks = Array.from({ length: 6 }, (_, i) => ({
+      name: `check-${i}`, status: 'FAILURE', url: `https://github.com/acme/widget/actions/runs/10/job/${20 + i}`,
+    }));
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const runGh = vi.fn(async command => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await Promise.resolve();
+      await Promise.resolve();
+      inFlight--;
+      if (command[0] === 'run') return `failed log for job ${command[6]}`;
+      const jobId = Number(command.at(-1).split('/').at(-1));
+      return JSON.stringify({ id: jobId, run_id: 10, status: 'completed', conclusion: 'failure', name: `check-${jobId - 20}`, head_sha: head });
+    });
+    const logs = await collectRepairLogs({ ...args, checks, runGh });
+    expect(maxInFlight).toBe(4);
+    expect(logs.map(entry => entry.jobId)).toEqual([20, 21, 22, 23, 24, 25]);
+    expect(logs.map(entry => entry.log)).toEqual([20, 21, 22, 23, 24, 25].map(id => `failed log for job ${id}`));
+
+    runGh.mockClear();
+    await expect(collectRepairLogs({ ...args, checks: [checks[0], { ...checks[0], name: 'dup' }], runGh })).rejects.toThrow('distinct GitHub Actions jobs');
+    expect(runGh).not.toHaveBeenCalled();
+  });
+
+  it('memoizes verifiedCheckSha per collectRepairLogs call for shared synthetic merge SHAs without caching across calls', async () => {
+    const checks = Array.from({ length: 6 }, (_, i) => ({
+      name: `check-${i}`, status: 'FAILURE', url: `https://github.com/acme/widget/actions/runs/10/job/${20 + i}`,
+    }));
+    let prCalls = 0;
+    let commitCalls = 0;
+    const runGh = vi.fn(async command => {
+      await Promise.resolve();
+      if (command[0] === 'run') return `merge log ${command[6]}`;
+      const endpoint = command.at(-1);
+      if (endpoint.includes('/actions/jobs/')) {
+        const jobId = Number(endpoint.split('/').at(-1));
+        return JSON.stringify({ id: jobId, run_id: 10, status: 'completed', conclusion: 'failure', name: `check-${jobId - 20}`, head_sha: merge });
+      }
+      if (endpoint.endsWith('/pulls/7')) {
+        prCalls++;
+        return JSON.stringify({ number: 7, state: 'open', head: { sha: head }, base: { sha: base }, merge_commit_sha: merge });
+      }
+      if (endpoint.endsWith(`/git/commits/${merge}`)) {
+        commitCalls++;
+        return JSON.stringify({ sha: merge, parents: [{ sha: base }, { sha: head }] });
+      }
+      throw Error('Unexpected request');
+    });
+    const first = await collectRepairLogs({ ...args, checks, runGh });
+    expect(first.map(entry => entry.jobId)).toEqual([20, 21, 22, 23, 24, 25]);
+    expect(prCalls).toBe(1);
+    expect(commitCalls).toBe(1);
+
+    await collectRepairLogs({ ...args, checks, runGh });
+    expect(prCalls).toBe(2);
+    expect(commitCalls).toBe(2);
+  });
+
+  it('fetches fallback run logs with bounded concurrency of 4 in deterministic order', async () => {
+    const checks = Array.from({ length: 6 }, (_, i) => ({ name: `check-${i}`, status: 'FAILURE' }));
+    const runs = Array.from({ length: 6 }, (_, i) => ({ databaseId: 100 + i, headSha: head, conclusion: 'failure' }));
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const runGh = vi.fn(async command => {
+      if (command[0] === 'run' && command[1] === 'list') return JSON.stringify(runs);
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await Promise.resolve();
+      await Promise.resolve();
+      inFlight--;
+      return `run log ${command[2]}`;
+    });
+    const logs = await collectRepairLogs({ ...args, checks, runGh });
+    expect(maxInFlight).toBe(4);
+    expect(logs.map(entry => entry.runId)).toEqual([100, 101, 102, 103, 104, 105]);
+    expect(logs.map(entry => entry.log)).toEqual([100, 101, 102, 103, 104, 105].map(id => `run log ${id}`));
+  });
+
+  it('runs REST review summaries and GraphQL review threads concurrently in collectRepairFeedback', async () => {
+    const reviews = [{ user: { login: 'reviewer' }, state: 'CHANGES_REQUESTED', commit_id: base, body: 'Fix edge case' }];
+    const thread = { id: 'thread', isResolved: false, isOutdated: false, path: 'lib.js', line: 1, comments: { pageInfo: { hasNextPage: false }, nodes: [{ body: 'Handle null', author: { login: 'reviewer' }, commit: { oid: head } }] } };
+    const response = { data: { repository: { nameWithOwner: 'acme/widget', pullRequest: { number: 7, headRefOid: head, reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [thread] } } } } };
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const runGh = vi.fn(async command => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await Promise.resolve();
+      await Promise.resolve();
+      inFlight--;
+      return JSON.stringify(command[1] === 'graphql' ? response : reviews);
+    });
+    const feedback = await collectRepairFeedback({ ...args, runGh, required: true });
+    expect(maxInFlight).toBe(2);
+    expect(feedback).toHaveLength(2);
+  });
 });
