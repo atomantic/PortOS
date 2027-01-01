@@ -27,7 +27,7 @@ import ApiExplorer from './ApiExplorer';
 import { expectNoDanglingAriaRefs } from '../test/ariaRefAssertions.js';
 
 const catalog = {
-  stats: { operations: 2050, sourceFiles: 221, domains: 124, mounts: 145, modeled: 10, generated: 2040 },
+  stats: { operations: 2050, sourceFiles: 221, domains: 124, mounts: 145, modeled: 10, generated: 2040, specVersion: '1.7.1', openApiVersion: '3.0.3' },
   domains: [
     { id: 'apps', label: 'Apps', operations: 2 },
     { id: 'cos', label: 'Cos', operations: 1 },
@@ -560,5 +560,116 @@ describe('ApiExplorer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.queryByText('tool.item-101')).toBeNull();
     expect(screen.getByRole('button', { name: 'Show 25 more' })).toBeInTheDocument();
+  });
+
+  it('displays server specVersion and openApiVersion on the Internal REST reference surface', async () => {
+    renderPage('/api-reference/rest');
+    expect(await screen.findByText('/api/cos/mind/tools')).toBeInTheDocument();
+    const openApiCard = screen.getByText('OpenAPI').parentElement;
+    const specVersionCard = screen.getByText('Spec version').parentElement;
+    expect(within(openApiCard).getByText('3.0.3')).toBeInTheDocument();
+    expect(within(specVersionCard).getByText('1.7.1')).toBeInTheDocument();
+  });
+
+  it('shows an explanatory empty state with a settings link when Exposed REST has zero paths and no active filters', async () => {
+    api.getOpenApiSpec.mockResolvedValue({
+      openapi: '3.0.3',
+      info: { title: 'PortOS Public API', version: '1.7.1' },
+      paths: {},
+    });
+
+    renderPage('/api-reference/rest');
+    expect(await screen.findByText('/api/cos/mind/tools')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Exposed' }));
+
+    expect(await screen.findByText(/No REST APIs are exposed externally yet/i)).toBeInTheDocument();
+    expect(screen.queryByText('No operations match these filters.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    const settingsLink = screen.getByRole('link', { name: /Configure API access/i });
+    expect(settingsLink).toHaveAttribute('href', '/settings/api-access');
+
+    // Applying a filter switches back to the filter-miss state with Clear filters.
+    fireEvent.change(screen.getByPlaceholderText('Search method, path, summary, or tag'), { target: { value: 'voice' } });
+    expect(screen.getByText('No operations match these filters.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Configure API access/i })).toBeNull();
+    const empty = screen.getByText('No operations match these filters.').parentElement;
+    fireEvent.click(within(empty).getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText(/No REST APIs are exposed externally yet/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Configure API access/i })).toHaveAttribute('href', '/settings/api-access');
+  });
+
+  it('shows non-filter-blaming unfiltered empty states in CatalogView, EventCatalogView, and AgentToolsView', async () => {
+    api.getApiCatalog.mockResolvedValueOnce({
+      ...catalog,
+      stats: { ...catalog.stats, operations: 0, domains: 0, modeled: 0, generated: 0 },
+      domains: [],
+      operations: [],
+    });
+    const catalogRender = renderPage('/api-reference/catalog');
+    expect(await screen.findByText('No API operations are available.')).toBeInTheDocument();
+    expect(screen.queryByText('No operations match these filters.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    catalogRender.unmount();
+
+    api.getSocketEventCatalog.mockResolvedValueOnce({
+      stats: { events: 0, sourceFiles: 0, clientToServer: 0, serverToClient: 0, modeled: 0, generated: 0 },
+      domains: [],
+      events: [],
+    });
+    const eventsRender = renderPage('/api-reference/events');
+    expect(await screen.findByText('No Socket.IO events are available.')).toBeInTheDocument();
+    expect(screen.queryByText('No events match these filters.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    eventsRender.unmount();
+
+    api.getCosToolCatalog.mockImplementation(({ scope }) => Promise.resolve(
+      scope === 'agent'
+        ? { stats: { total: 0, granted: 0 }, tools: [] }
+        : { stats: { total: 0, granted: 0 }, tools: [] },
+    ));
+    renderPage('/api-reference/tools');
+    expect(await screen.findByText('No agent tools are available.')).toBeInTheDocument();
+    expect(screen.queryByText('No tools match these filters.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+  });
+
+  it('matches multi-word domainLabel queries in CatalogView and EventCatalogView', async () => {
+    api.getApiCatalog.mockResolvedValueOnce({
+      ...catalog,
+      domains: [
+        ...catalog.domains,
+        { id: 'image-gen', label: 'Image Gen', operations: 1 },
+      ],
+      operations: [
+        ...catalog.operations,
+        { method: 'GET', path: '/api/image-gen/models', summary: 'Read Models', domain: 'image-gen', domainLabel: 'Image Gen', contractStatus: 'generated', sideEffect: 'read', access: 'authenticated-ui' },
+      ],
+    });
+    const catalogRender = renderPage('/api-reference/catalog');
+    expect(await screen.findByText('/api/image-gen/models')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('Search method, path, summary, or domain'), { target: { value: 'Image Gen' } });
+    expect(screen.getByText('/api/image-gen/models')).toBeInTheDocument();
+    expect(screen.queryByText('/api/cos/mind/tools')).toBeNull();
+    catalogRender.unmount();
+
+    api.getSocketEventCatalog.mockResolvedValueOnce({
+      stats: { events: 2, sourceFiles: 2, clientToServer: 0, serverToClient: 2, modeled: 0, generated: 2 },
+      domains: [
+        { id: 'cos', label: 'Cos', events: 1 },
+        { id: 'video-gen', label: 'Video Gen', events: 1 },
+      ],
+      events: [
+        ...socketEvents.events,
+        {
+          event: 'video-gen:progress', directions: ['server-to-client'], summary: 'Render progress update',
+          domain: 'video-gen', domainLabel: 'Video Gen', contractStatus: 'generated', modeledDirections: [], payloadSchemas: {},
+        },
+      ],
+    });
+    renderPage('/api-reference/events');
+    expect(await screen.findByText('video-gen:progress')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('Search event, summary, or domain'), { target: { value: 'Video Gen' } });
+    expect(screen.getByText('video-gen:progress')).toBeInTheDocument();
+    expect(screen.queryByText('cos:mind:event')).toBeNull();
   });
 });

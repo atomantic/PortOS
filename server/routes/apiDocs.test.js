@@ -9,6 +9,8 @@ vi.mock('../services/settings.js', () => ({
 }));
 
 import apiDocsRoutes from './apiDocs.js';
+import { OPENAPI_VERSION } from '../lib/openapiDowngrade.js';
+import { getRunningVersion } from '../lib/runningVersion.js';
 
 const buildApp = () => {
   const app = express();
@@ -62,6 +64,8 @@ describe('GET /api/api-docs/openapi.json', () => {
     const res = await request(buildApp()).get('/api/api-docs/catalog.json');
     expect(res.status).toBe(200);
     expect(res.body.stats.operations).toBeGreaterThan(2000);
+    expect(res.body.stats.specVersion).toBe(getRunningVersion());
+    expect(res.body.stats.openApiVersion).toBe(OPENAPI_VERSION);
     expect(res.body.operations[0].contractStatus).toMatch(/modeled|generated/);
     expect(res.body.externallyExposableApis.map((entry) => entry.id)).toEqual(['voice']);
   });
