@@ -118,7 +118,7 @@ describe('installed oMLX models', () => {
     if (!reviewed || !managed) return;
     await mkdir(path('models', name, 'ajax-adapter'));
     for (const file of Object.keys(FILES)) await writeFile(path('models', name, file), FILES[file]);
-    await writeFile(path('models', name, '.portos-model.json'), JSON.stringify({ repo: reviewed.repo, files: Object.keys(FILES) }));
+    await writeFile(path('models', name, '.portos-model.json'), JSON.stringify({ repo: reviewed.repo, revision: reviewed.revision, files: Object.keys(FILES) }));
   };
 
   it('writes the adapter setting only for reviewed models that are installed', async () => {
@@ -148,6 +148,14 @@ describe('installed oMLX models', () => {
     expect(await exists(path('models', model, 'config.json'))).toBe(true);
     await expect(downloadOmlxModel({ model })).resolves.toMatchObject({ success: true });
     expect((await listOmlxModels())[0].installed).toBe(true);
+  });
+
+  it('does not pass off an earlier revision as the reviewed one', async () => {
+    await install(model);
+    await writeFile(path('models', model, '.portos-model.json'), JSON.stringify({ repo, revision: 'older', files: Object.keys(FILES) }));
+    expect((await listOmlxModels())[0]).toMatchObject({ installed: false, conflict: false });
+    await expect(downloadOmlxModel({ model })).resolves.toMatchObject({ success: true, sizeBytes: TOTAL });
+    expect(JSON.parse(await readFile(path('models', model, '.portos-model.json'), 'utf8')).revision).toBe(revision);
   });
 
   it('leaves a folder the operator put under a reviewed name alone and says so', async () => {

@@ -46,6 +46,7 @@ vi.mock('./omlxManagedRuntime.js', () => ({
 
 import { composeProviderEnv } from '../lib/cliChildEnv.js';
 import { localServerKeyForUrl } from '../lib/localServerKeys.js';
+import { omlxModelById } from '../lib/omlxModels.js';
 import { getOmlxRuntimeStatus, installOmlxRuntime, probeOmlxEndpoint, startOmlxServer, stopOmlxServer, uninstallOmlxRuntime, withStoppedOmlx } from './omlxServerManager.js';
 
 beforeEach(() => vi.resetAllMocks());
@@ -160,10 +161,11 @@ describe('oMLX settings at start', () => {
   });
 
   it('tells oMLX about the adapter of a downloaded model before it launches', async () => {
-    const model = join(mocks.state, 'models', 'ajax-9b-8bit');
+    const reviewed = omlxModelById('ajax-9b-8bit');
+    const model = join(mocks.state, 'models', reviewed.id);
     await mkdir(join(model, 'ajax-adapter'), { recursive: true });
     for (const file of ['config.json', 'mtp.safetensors', 'ajax-adapter/adapter_config.json', 'ajax-adapter/adapters.safetensors']) await writeFile(join(model, file), 'x');
-    await writeFile(join(model, '.portos-model.json'), JSON.stringify({ repo: 'pewdsiepie/Ajax-9B-MLX-8bit' }));
+    await writeFile(join(model, '.portos-model.json'), JSON.stringify({ repo: reviewed.repo, revision: reviewed.revision, files: [] }));
     mocks.daemon.launch.mockImplementation(async () => {
       const { models } = JSON.parse(await readFile(join(mocks.state, 'model_settings.json'), 'utf8'));
       expect(models).toEqual({ 'ajax-9b-8bit': { mtp_enabled: true, lora_adapter: join(model, 'ajax-adapter') } });

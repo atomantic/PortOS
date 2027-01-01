@@ -35,16 +35,17 @@ function requireModel(id) {
 const requiredFiles = ({ adapterDir }) => ['config.json', 'mtp.safetensors', `${adapterDir}/adapter_config.json`, `${adapterDir}/adapters.safetensors`];
 
 /**
- * 'ready' for a checkpoint PortOS finished, 'incomplete' for one that has since lost files, 'conflict' for anything
- * else under its name, or null. An incomplete one is PortOS's own, so downloading again replaces it.
+ * 'ready' for a checkpoint PortOS finished, 'incomplete' for one that has since lost files or is from another
+ * revision, 'conflict' for anything else under its name, or null. An incomplete one is PortOS's own, so downloading
+ * again replaces it.
  */
 async function placedModel(model) {
   const dir = modelDir(model.id);
   if (!await isDirectory(dir)) return null;
   const marker = await readJSONFile(join(dir, MARKER), null, { logError: false });
   if (marker?.repo !== model.repo) return 'conflict';
-  const files = Array.isArray(marker.files) ? marker.files : [];
-  const sizes = await Promise.all([...requiredFiles(model), ...files].map((name) => fileSize(join(dir, name))));
+  if (marker.revision !== model.revision || !Array.isArray(marker.files)) return 'incomplete';
+  const sizes = await Promise.all([...requiredFiles(model), ...marker.files].map((name) => fileSize(join(dir, name))));
   return sizes.every((size) => size > 0) ? 'ready' : 'incomplete';
 }
 
