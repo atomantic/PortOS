@@ -524,6 +524,7 @@ describe('Film', () => {
     const cut = { projectId: 'harbor', name: 'Harbor', draftId: 'one', contentHash: 'old', createdAt: '2026-01-02T00:00:00.000Z' };
     listFilmCuts.mockResolvedValueOnce([cut]);
     await openChapters(work);
+    fireEvent.click(screen.getByRole('button', { name: 'Other cuts (1)' }));
     expect(cutLink('Harbor')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: /to do$/ }));
     const checklist = screen.getByRole('region', { name: 'Before a full cut' });
@@ -554,15 +555,51 @@ describe('Film', () => {
     renderTimelineProject.mockRejectedValueOnce(new Error('No video source'));
     open('/film/example/script', savedWork({ contentHash: 'current' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Render & export' }));
-    const chapters = screen.getByText('Chapters', { selector: 'summary' });
-    expect(projectSummary().parentElement.open).toBe(true);
-    expect(chapters.parentElement.open).toBe(true);
-    expect(chapters).toHaveFocus();
+    const panel = screen.getByRole('region', { name: 'Render & export' });
+    expect(projectSummary().parentElement.open).toBe(false);
+    expect(screen.getByText('Chapters', { selector: 'summary' }).parentElement.open).toBe(false);
+    await waitFor(() => expect(panel).toHaveFocus());
     expect(screen.queryByRole('link', { name: /Download MP4/ })).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Render Harbor' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('No video source');
     expect(renderTimelineProject).toHaveBeenCalledWith('harbor', {}, { silent: true });
     expect(createFilmChapterCut).not.toHaveBeenCalled();
+  });
+
+  it('waits for the cut list and retries failed reads before offering to render', async () => {
+    const pending = Promise.withResolvers();
+    listFilmCuts.mockReturnValueOnce(pending.promise).mockResolvedValueOnce([]);
+    await openFilm(savedWork({ contentHash: 'current' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Render & export' }));
+    expect(screen.getByText('Checking saved cuts…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Render MP4' })).toBeNull();
+    await act(async () => pending.reject(new Error('Offline')));
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not check saved cuts');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: 'Render MP4' })).toBeEnabled();
+    expect(createFilmChapterCut).not.toHaveBeenCalled();
+  });
+
+  it('renders the saved film in one step when only previous cuts and a matching chapter exist', async () => {
+    const source = { draftId: 'one', contentHash: 'current', soundtrackRevision: 's1', finishingRevision: 'f1' };
+    const createdAt = '2026-01-02T00:00:00.000Z';
+    listFilmCuts.mockResolvedValueOnce([
+      { ...source, projectId: 'part', chapterId: 'intro', name: 'Introduction', createdAt },
+      { ...source, projectId: 'old', contentHash: 'before', finishingRevision: 'f0', name: 'Original', createdAt },
+    ]);
+    createFilmChapterCut.mockResolvedValueOnce({ id: 'new', name: 'New full cut', source, createdAt });
+    renderTimelineProject.mockRejectedValueOnce(new Error('No encoder'));
+    await openFilm(savedWork({ id: 'one', contentHash: 'current', soundtrack: { revision: 's1', tracks: [] }, finishing: { revision: 'f1' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Render & export' }));
+    expect(await screen.findByText(/Changes since the last full cut/)).toHaveTextContent('script or take list, finishing settings');
+    expect(createFilmChapterCut).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Render MP4' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No encoder');
+    expect(createFilmChapterCut).toHaveBeenCalledWith('example', { target: 'film', ...source }, { silent: true });
+    expect(renderTimelineProject).toHaveBeenCalledWith('new', {}, { silent: true });
+    expect(updateFilmCut).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Render New full cut' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Other cuts (2)' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('adds a chapter at a scene boundary and only prepares a cut from a saved revision', async () => {
@@ -603,17 +640,19 @@ describe('Film', () => {
     });
     await openChapters(savedWork({ id: 'wr-draft-1', contentHash: 'hash-now', soundtrack: { revision: 's1', tracks: [] }, finishing: { revision: 'f1' } }));
     expect(await waitFor(() => cutLink('Fresh cut'))).toBeInTheDocument();
+    expect(staleBadges()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Other cuts (3)' }));
     const stale = staleBadges().map(badge => badge.closest('li'));
     expect(stale.map(row => row.textContent)).toEqual([expect.stringMatching(/Soundtrack cut/), expect.stringMatching(/Finishing cut/)]);
-    expect(within(stale[0]).getByText('Stale')).toHaveAttribute('title', 'The script, soundtrack, or finishing changed since this cut was prepared.');
+    expect(stale[0]).toHaveTextContent('Earlier edit · soundtrack');
+    expect(stale[1]).toHaveTextContent('Earlier edit · finishing settings');
     fireEvent.click(fullCutButton());
     await waitFor(() => expect(createFilmChapterCut).toHaveBeenCalledWith('example', {
       target: 'film', draftId: 'wr-draft-1', contentHash: 'hash-now', soundtrackRevision: 's1', finishingRevision: 'f1',
     }, { silent: true }));
     expect(await screen.findByRole('link', { name: 'Open Journey · Full film' })).toBeInTheDocument();
-    // The new cut moves the older ones down, so one stale cut waits behind the button.
-    expect(staleBadges()).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 cuts' }));
+    // The new cut takes the main slot and the existing timelines remain accessible.
+    expect(cutLink('Fresh cut')).toBeInTheDocument();
     expect(staleBadges()).toHaveLength(2);
   });
 
@@ -651,6 +690,7 @@ describe('Film', () => {
     await openChapters(savedWork({ id: 'wr-draft-1', contentHash: 'hash-now', soundtrack: { revision: 's1', tracks: [] }, finishing: { revision: 'f1' } }));
     expect(await waitFor(() => cutLink('Fresh cut'))).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Update Fresh cut' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Other cuts (1)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Update Old cut' }));
     await waitFor(() => expect(updateFilmCut).toHaveBeenCalledWith('example', 'old', {
       draftId: 'wr-draft-1', contentHash: 'hash-now', soundtrackRevision: 's1', finishingRevision: 'f1', expectedUpdatedAt: row.updatedAt,
@@ -744,6 +784,7 @@ describe('Film', () => {
       expect(screen.getAllByRole('link', { name: /Share MP4/ })).toHaveLength(1);
       expect(screen.getByRole('link', { name: 'Publish renders' })).toHaveAttribute('href', '/media/publish');
       expect(screen.getByRole('link', { name: 'Publish Harbor' })).toHaveAttribute('href', '/media/publish/mp-h1');
+      fireEvent.click(screen.getByRole('button', { name: 'Other cuts (2)' }));
       expect(screen.queryByRole('link', { name: /Publish (River|Lake)/ })).not.toBeInTheDocument();
       expect(screen.getAllByRole('link', { name: /Download older MP4/ })).toHaveLength(2);
       expect(navigator.share).not.toHaveBeenCalled();
@@ -762,6 +803,7 @@ describe('Film', () => {
     expect(await waitFor(() => cutLink('Fresh cut'))).toHaveAttribute('href', '/media/timeline/fresh');
     expect(screen.getByRole('link', { name: 'Open render of Fresh cut' })).toHaveAttribute('href', '/media/history?preview=video%3Ah1');
     expect(screen.queryByRole('link', { name: /Download MP4/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Other cuts (1)' }));
     expect(screen.queryByRole('link', { name: 'Open render of Old cut' })).not.toBeInTheDocument();
     const stale = staleBadges();
     expect(stale).toHaveLength(1);
@@ -1024,7 +1066,7 @@ describe('Film header (#25818)', () => {
     const menu = summary.closest('details');
     const group = (name) => within(within(menu).getByRole('region', { name }));
     expect(group('Version').getByRole('button', { name: 'New version' })).toBeEnabled();
-    expect(group('Version').getByText('Chapters', { selector: 'summary' })).toBeInTheDocument();
+    expect(group('Version').getByRole('button', { name: 'Chapters' })).toBeInTheDocument();
     expect(group('Share').getByRole('button', { name: 'Export .fountain' })).toBeInTheDocument();
     expect(exportBundleSummary(group('Share'))).toBeInTheDocument();
     expect(group('Open').getByRole('link', { name: 'Open in Writers Room' })).toHaveAttribute('href', '/writers-room/works/example');

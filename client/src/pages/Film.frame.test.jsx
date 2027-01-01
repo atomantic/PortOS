@@ -25,6 +25,7 @@ it('edits the active version from the header, serializes changes and keeps Film 
   fireEvent.change(aspect, { target: { value: '4:3' } });
   fireEvent.change(screen.getByLabelText('Frame height'), { target: { value: '720' } });
   renderMenu();
+  fireEvent.click(screen.getByText('Timeline options'));
   expect(fullCutButton()).toBeDisabled();
   expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1);
   const frame = { aspect: '4:3', height: 1080 };
@@ -34,7 +35,7 @@ it('edits the active version from the header, serializes changes and keeps Film 
   expect(saveWritersRoomFinishing).toHaveBeenLastCalledWith('example', 'one',
     expect.objectContaining({ baseRevision: 'f2', frame: { aspect: '4:3', height: 720 }, shots }), { silent: true });
   expect(projectFrame('4:3 · 960×720')).toBeInTheDocument();
-  expect(screen.getByText('Next cut · 4:3 · 960×720')).toBeInTheDocument();
+  expect(screen.getByText('4:3 · 960×720')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Edit frame' }));
   expect(aspect).toHaveFocus();
   fireEvent.click(projectSummary());
@@ -143,11 +144,13 @@ it('keeps the previous widescreen export visible but out of Publish after a cut 
   updateFilmCut.mockResolvedValueOnce({ project: { ...cut, source, id: 'first', canvas }, overlaysPastEnd: [] });
   await openFilm(savedWork({ contentHash: 'script', finishing: { revision: 'f2', frame: { aspect: '4:3', height: 1080 } } }));
   renderMenu();
-  expect(screen.getByText('Next cut · 4:3 · 1440×1080')).toBeInTheDocument();
-  expect(screen.getByText(/Cut · 16:9 · 1920×1080 · Update/)).toBeInTheDocument();
+  expect(screen.getByText('4:3 · 1440×1080')).toBeInTheDocument();
+  expect(screen.getByText(/Changes since the last full cut · frame size/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Other cuts (1)' }));
+  expect(screen.getByText(/Cut · 16:9 · 1920×1080/)).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Publish Harbor' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Update Harbor' }));
-  expect(await screen.findByText('Cut · 4:3 · 1440×1080')).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Render Harbor' })).toBeInTheDocument();
   expect(screen.getByText('Older MP4 · 16:9 · 1920×1080')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Download older MP4 of Harbor' })).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Publish Harbor' })).not.toBeInTheDocument();

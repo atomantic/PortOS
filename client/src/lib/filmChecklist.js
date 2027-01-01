@@ -16,17 +16,22 @@ export function filmCutFrameDiffers(cut, frame) {
   return timelineCanvasDiffers(validTimelineCanvas(cut.canvas) ? cut.canvas : currentRender, frameSize(frame));
 }
 
-/**
- * True when a saved cut was prepared from different script text, soundtrack or finishing than are saved now.
- * The draft id is not compared: New version copies the body and those revisions, so the cut still matches.
- */
-export const filmCutIsStale = (cut, revision) => cut.contentHash !== revision?.contentHash
-  || (cut.soundtrackRevision !== undefined && cut.soundtrackRevision !== (revision?.soundtrack?.revision ?? null))
-  // The dimensions alone cannot tell us whether a legacy cut used the requested crop.
-  || (cut.finishingRevision !== undefined
-    ? cut.finishingRevision !== (revision?.finishing?.revision ?? null)
-    : hasFilmCrop(revision?.finishing))
-  || filmCutFrameDiffers(cut, revision?.finishing?.frame);
+// A copied draft can have the same saved inputs. Compare those, not the draft id.
+// A script revision includes the take list, even when the selected footage is unchanged.
+export function filmCutChanges(cut, revision) {
+  const changes = [];
+  if (cut.contentHash !== revision?.contentHash) changes.push('script or take list');
+  if (cut.soundtrackRevision !== undefined && cut.soundtrackRevision !== (revision?.soundtrack?.revision ?? null)) changes.push('soundtrack');
+  if (cut.finishingRevision !== undefined) {
+    if (cut.finishingRevision !== (revision?.finishing?.revision ?? null)) changes.push('finishing settings');
+  } else if (hasFilmCrop(revision?.finishing)) {
+    changes.push('unverified crop');
+  }
+  if (filmCutFrameDiffers(cut, revision?.finishing?.frame)) changes.push('frame size');
+  return changes;
+}
+
+export const filmCutIsStale = (cut, revision) => filmCutChanges(cut, revision).length > 0;
 
 const shotRef = (shot, text) => ({ sceneId: shot.sceneId, label: `Shot ${shot.number ?? shot.sceneId}`, text });
 const seconds = (n) => `${Math.round(n * 100) / 100} s`;
@@ -83,7 +88,7 @@ export function filmChecklist(plan, { voiceStatus, cuts = null, shortfalls, fail
     const current = fullCuts.some((cut) => !filmCutIsStale(cut, revision));
     items.push({
       id: 'cut', label: 'A cut exists and is current', done: current, shots: [],
-      detail: fullCuts.length ? 'The saved cut is older than the script, soundtrack or finishing. Prepare it again from Chapters.' : 'Prepare a full-film cut from Chapters.',
+      detail: fullCuts.length ? 'The saved cut is older than the script, soundtrack or finishing. Use Render & export to make a current cut.' : 'Choose Render & export to make a full-film cut.',
     });
   }
   return items;
