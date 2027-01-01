@@ -33,6 +33,8 @@ vi.mock('../../lib/maintenanceAdmission.js', async original => {
   const actual = await original();
   return { ...actual, maintenance: { ...actual.maintenance, held: () => false, agentDiskPressure: () => null, continueSettlement: work => work() } };
 });
+// A busy test host must not defer the scheduled claim.
+vi.mock('../../lib/cos/scheduledClaimCpuAdmission.js', async original => ({ ...(await original()), scheduledClaimCpuHoldReason: vi.fn(() => null) }));
 vi.mock('./cosDequeue.js', async original => {
   const actual = await original();
   return {
