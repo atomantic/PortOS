@@ -948,30 +948,38 @@ describe('submitPractice', () => {
     expect(trainingWrite[1].entries.at(-1)).not.toHaveProperty('total');
   });
 
-  it('scores speed-run as retrieval, updating chunk/element mastery, overallPct, schedule, and stored training run', async () => {
+  it('scores typed speed-run as retrieval, deriving canonical chunks/elements and preserving early-finish prefix outside due audits', async () => {
     const saveRunSpy = vi.spyOn(postRunStore, 'saveStoredTrainingRun');
     try {
+      const line0 = ELEMENTS_SONG.content.lines[0].text;
+      const line1 = ELEMENTS_SONG.content.lines[1].text;
+      const line2 = ELEMENTS_SONG.content.lines[2].text;
       const result = await submitPractice('elements-song', {
         mode: 'speed-run',
+        protocol: 'typed-v1',
         chunkId: null,
         results: [
-          { chunkId: 'verse-1', correct: true, expected: 'There is antimony', answered: 'There is antimony', elements: ['Sb'] },
-          { chunkId: 'verse-1', correct: true, expected: 'Antimony again', answered: 'Antimony again', elements: ['Sb'] },
-          { chunkId: 'verse-1', correct: true, expected: 'Antimony and arsenic', answered: 'Antimony and arsenic', elements: ['Sb', 'As'] },
+          // Forged client chunkId, elements, and correct flags must be ignored in favor of canonical content + isRecallMatch.
+          { lineIndex: 0, chunkId: 'verse-5', correct: false, expected: line0, answered: line0.toLowerCase(), elements: ['Au'] },
+          { lineIndex: 1, chunkId: 'coda', correct: false, expected: line1, answered: line1, elements: ['Ag'] },
+          { lineIndex: 2, chunkId: 'appendix', correct: true, expected: line2, answered: 'wrong answer', elements: ['Au'] },
         ],
         totalMs: 9500,
       });
 
       expect(result).toBeTruthy();
       expect(result.mastery.chunks['verse-1']).toMatchObject({
-        correct: 3,
+        correct: 2,
         attempts: 3,
-        recent: [1, 1, 1],
+        recent: [1, 1, 0],
       });
-      expect(result.mastery.elements.Sb).toMatchObject({ correct: 3, attempts: 3 });
-      expect(result.mastery.elements.As).toMatchObject({ correct: 1, attempts: 1 });
-      expect(result.mastery.overallPct).toBeGreaterThan(0);
-      expect(result.schedule.intervalDays).toBeGreaterThan(0);
+      expect(result.mastery.chunks['verse-5']).toBeUndefined();
+      expect(result.mastery.chunks.coda).toBeUndefined();
+      expect(result.mastery.elements.Sb).toMatchObject({ correct: 1, attempts: 1 });
+      expect(result.mastery.elements.H).toMatchObject({ correct: 1, attempts: 1 });
+      expect(result.mastery.elements.Ni).toMatchObject({ correct: 0, attempts: 1 });
+      expect(result.mastery.elements.Au).toBeUndefined();
+      expect(result.mastery.elements.Ag).toBeUndefined();
       expect(result.schedule.lastReviewed).toEqual(expect.any(String));
 
       expect(saveRunSpy).toHaveBeenCalledTimes(1);
@@ -979,33 +987,104 @@ describe('submitPractice', () => {
       expect(savedRun.attempts[0]).toMatchObject({
         module: 'memory',
         drillType: 'speed-run',
-        correct: true,
-        score: 100,
+        correct: false,
+        score: expect.closeTo(66.6667, 2),
         latencyMs: 9500,
         completion: 1,
         hintUsed: false,
       });
       expect(savedRun.attempts[0].data).toMatchObject({
         mode: 'speed-run',
-        correct: 3,
+        correct: 2,
         total: 3,
         totalMs: 9500,
       });
-      expect(JSON.stringify(savedRun.attempts[0].data)).not.toContain('There is antimony');
+      expect(JSON.stringify(savedRun.attempts[0].data)).not.toContain('antimony');
     } finally {
       saveRunSpy.mockRestore();
     }
   });
 
-  it('records a real recall check during a due spot check on speed-run without stamping studiedWhileDueAt', async () => {
+  it('keeps legacy speed-run submissions without typed protocol as passive exposure even on a due attested item', async () => {
+    const saveRunSpy = vi.spyOn(postRunStore, 'saveStoredTrainingRun');
+    try {
+      const dueAttested = {
+        id: 'due-legacy-poem',
+        title: 'Due Legacy Poem',
+        type: 'poem',
+        builtin: false,
+        content: {
+          lines: [{ text: 'First line' }, { text: 'Second line' }],
+          chunks: [{ id: 'verse-1', label: 'Verse 1', lineRange: [0, 1] }],
+        },
+        mastery: {
+          overallPct: 100,
+          chunks: {
+            'verse-1': {
+              correct: 0,
+              attempts: 0,
+              masteredAt: '2026-06-01T00:00:00.000Z',
+              masterySource: 'attested',
+            },
+          },
+          elements: {},
+          retention: {
+            status: 'attested',
+            attestedAt: '2026-06-01T00:00:00.000Z',
+            spotCheckAt: '2026-06-15T00:00:00.000Z',
+            spotCheckCompletedAt: null,
+            lapsedAt: null,
+          },
+        },
+        schedule: { ease: 2.5, intervalDays: 30, nextReview: '2026-06-15T00:00:00.000Z', lastReviewed: null },
+      };
+
+      readJSONFile.mockReset();
+      readJSONFile
+        .mockResolvedValueOnce({ items: [dueAttested] })
+        .mockResolvedValueOnce({ items: [dueAttested] })
+        .mockResolvedValueOnce({ entries: [] });
+
+      const result = await submitPractice('due-legacy-poem', {
+        mode: 'speed-run',
+        chunkId: null,
+        results: [
+          { correct: true, expected: 'First line', answered: 'First line' },
+          { correct: true, expected: 'Second line', answered: 'Second line' },
+        ],
+        totalMs: 4200,
+      });
+
+      expect(result).toBeTruthy();
+      expect(result.mastery.retention.status).toBe('attested');
+      expect(result.mastery.retention.spotCheckCompletedAt).toBeNull();
+      expect(result.mastery.recallChecks).toBeUndefined();
+      // Passive exposure while due stamps studiedWhileDueAt on disk.
+      const memoryWrite = atomicWrite.mock.calls.find(([p]) => String(p).includes('post-memory-items'));
+      expect(memoryWrite).toBeTruthy();
+      const persisted = memoryWrite[1].items.find(i => i.id === 'due-legacy-poem');
+      expect(persisted.mastery.retention.studiedWhileDueAt).toEqual(expect.any(String));
+      expect(persisted.mastery.retention.spotCheckCompletedAt).toBeNull();
+      expect(saveRunSpy.mock.calls[0][0].attempts[0]).toMatchObject({
+        drillType: 'speed-run',
+        correct: null,
+        score: null,
+        completion: null,
+      });
+    } finally {
+      saveRunSpy.mockRestore();
+    }
+  });
+
+  it('records a real recall check during a due spot check on typed speed-run without stamping studiedWhileDueAt', async () => {
     const dueItem = {
       id: 'due-speed-poem',
       title: 'Due Speed Poem',
       type: 'poem',
       builtin: false,
       content: {
-        lines: [{ text: 'First line' }, { text: 'Second line' }],
-        chunks: [{ id: 'verse-1', label: 'Verse 1', lineRange: [0, 1] }],
+        lines: [{ text: 'First line' }, { text: '***' }, { text: 'Second line' }],
+        chunks: [{ id: 'verse-1', label: 'Verse 1', lineRange: [0, 2] }],
       },
       mastery: {
         overallPct: 100,
@@ -1037,10 +1116,11 @@ describe('submitPractice', () => {
 
     const result = await submitPractice('due-speed-poem', {
       mode: 'speed-run',
+      protocol: 'typed-v1',
       chunkId: null,
       results: [
-        { chunkId: 'verse-1', correct: true, expected: 'First line', answered: 'First line' },
-        { chunkId: 'verse-1', correct: true, expected: 'Second line', answered: 'Second line' },
+        { lineIndex: 0, correct: true, expected: 'First line', answered: 'first line' },
+        { lineIndex: 2, correct: true, expected: 'Second line', answered: 'Second line!' },
       ],
       totalMs: 4200,
     });
@@ -1050,6 +1130,168 @@ describe('submitPractice', () => {
     expect(result.mastery.retention.spotCheckCompletedAt).toEqual(expect.any(String));
     expect(result.mastery.recallChecks).toHaveLength(1);
     expect(result.mastery.recallChecks[0]).toMatchObject({ correct: 2, total: 2 });
+  });
+
+  it('re-checks typed speed-run answers with isRecallMatch and refuses stale, reordered, or partial due submissions', async () => {
+    const makeDuePoem = () => ({
+      id: 'due-verify-poem',
+      title: 'Due Verify Poem',
+      type: 'poem',
+      builtin: false,
+      content: {
+        lines: [{ text: 'First line' }, { text: 'Second line' }],
+        chunks: [{ id: 'verse-1', label: 'Verse 1', lineRange: [0, 1] }],
+      },
+      mastery: {
+        overallPct: 100,
+        chunks: {
+          'verse-1': {
+            correct: 3,
+            attempts: 3,
+            recent: [1, 1, 1],
+            masteredAt: '2026-06-01T00:00:00.000Z',
+            lastPracticed: '2026-06-01T00:00:00.000Z',
+          },
+        },
+        elements: {},
+        retention: {
+          status: 'mastered',
+          masteredAt: '2026-06-01T00:00:00.000Z',
+          spotCheckAt: '2026-06-15T00:00:00.000Z',
+          spotCheckCompletedAt: null,
+          lapsedAt: null,
+        },
+      },
+      schedule: { ease: 2.5, intervalDays: 30, nextReview: '2026-06-15T00:00:00.000Z', lastReviewed: '2026-06-01T00:00:00.000Z' },
+    });
+
+    // Forged `correct: true` with wrong typed answers must fail and lapse the spot check.
+    readJSONFile.mockReset();
+    readJSONFile
+      .mockResolvedValueOnce({ items: [makeDuePoem()] })
+      .mockResolvedValueOnce({ entries: [] });
+
+    const forgedResult = await submitPractice('due-verify-poem', {
+      mode: 'speed-run',
+      protocol: 'typed-v1',
+      chunkId: null,
+      results: [
+        { lineIndex: 0, correct: true, expected: 'First line', answered: 'Wrong answer' },
+        { lineIndex: 1, correct: true, expected: 'Second line', answered: 'Wrong answer' },
+      ],
+      totalMs: 3000,
+    });
+    expect(forgedResult.mastery.retention.status).toBe('lapsed');
+    expect(forgedResult.mastery.retention.spotCheckCompletedAt).toBeNull();
+    expect(forgedResult.mastery.recallChecks[0]).toMatchObject({ correct: 0, total: 2 });
+
+    // Partial sequence during a due spot check must be refused.
+    readJSONFile.mockReset();
+    readJSONFile.mockResolvedValueOnce({ items: [makeDuePoem()] });
+    await expect(submitPractice('due-verify-poem', {
+      mode: 'speed-run',
+      protocol: 'typed-v1',
+      chunkId: null,
+      results: [{ lineIndex: 0, correct: true, expected: 'First line', answered: 'First line' }],
+      totalMs: 1500,
+    })).rejects.toThrow(/full sequence/i);
+
+    // Invented/stale expected line must be refused.
+    readJSONFile.mockReset();
+    readJSONFile.mockResolvedValueOnce({ items: [makeDuePoem()] });
+    await expect(submitPractice('due-verify-poem', {
+      mode: 'speed-run',
+      protocol: 'typed-v1',
+      chunkId: null,
+      results: [
+        { lineIndex: 0, correct: true, expected: 'Invented line', answered: 'Invented line' },
+        { lineIndex: 1, correct: true, expected: 'Second line', answered: 'Second line' },
+      ],
+      totalMs: 1500,
+    })).rejects.toThrow(/does not match stored line/i);
+
+    // Reordered lineIndex must be refused.
+    readJSONFile.mockReset();
+    readJSONFile.mockResolvedValueOnce({ items: [makeDuePoem()] });
+    await expect(submitPractice('due-verify-poem', {
+      mode: 'speed-run',
+      protocol: 'typed-v1',
+      chunkId: null,
+      results: [
+        { lineIndex: 1, correct: true, expected: 'Second line', answered: 'Second line' },
+        { lineIndex: 0, correct: true, expected: 'First line', answered: 'First line' },
+      ],
+      totalMs: 1500,
+    })).rejects.toThrow(/lineIndex mismatch/i);
+  });
+
+  it('honors studiedWhileDueAt on a due typed speed-run so reading the answers first cannot verify mastery', async () => {
+    const now = new Date('2026-08-01T00:00:00.000Z');
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    try {
+      const studiedDueItem = {
+        id: 'studied-due-poem',
+        title: 'Studied Due Poem',
+        type: 'poem',
+        builtin: false,
+        content: {
+          lines: [{ text: 'First line' }, { text: 'Second line' }, { text: 'Third line' }],
+          chunks: [{ id: 'verse-1', label: 'Verse 1', lineRange: [0, 2] }],
+        },
+        mastery: {
+          overallPct: 100,
+          chunks: {
+            'verse-1': {
+              correct: 3,
+              attempts: 3,
+              recent: [1, 1, 1],
+              masteredAt: '2026-06-01T00:00:00.000Z',
+              masterySource: 'attested',
+            },
+          },
+          elements: {},
+          retention: {
+            status: 'attested',
+            attestedAt: '2026-06-01T00:00:00.000Z',
+            spotCheckAt: '2026-07-01T00:00:00.000Z',
+            spotCheckCompletedAt: null,
+            lapsedAt: null,
+            studiedWhileDueAt: '2026-07-31T23:55:00.000Z',
+          },
+        },
+        schedule: { ease: 2.5, intervalDays: 30, nextReview: '2026-07-01T00:00:00.000Z', lastReviewed: null },
+      };
+
+      readJSONFile.mockReset();
+      readJSONFile
+        .mockResolvedValueOnce({ items: [studiedDueItem] })
+        .mockResolvedValueOnce({ entries: [] });
+
+      const result = await submitPractice('studied-due-poem', {
+        mode: 'speed-run',
+        protocol: 'typed-v1',
+        chunkId: null,
+        results: [
+          { lineIndex: 0, correct: true, expected: 'First line', answered: 'First line' },
+          { lineIndex: 1, correct: true, expected: 'Second line', answered: 'Second line' },
+          { lineIndex: 2, correct: true, expected: 'Third line', answered: 'Third line' },
+        ],
+        totalMs: 4000,
+      });
+
+      expect(result.mastery.recallChecks).toHaveLength(1);
+      expect(result.mastery.recallChecks[0]).toMatchObject({ correct: 0, total: 3 });
+      expect(result.mastery.retention.status).toBe('lapsed');
+      expect(result.mastery.retention.spotCheckCompletedAt).toBeNull();
+      expect(result.mastery.retention.lapsedAt).toBe(now.toISOString());
+      expect(result.mastery.chunks['verse-1'].masteredAt).toBeUndefined();
+      expect(result.mastery.chunks['verse-1'].masterySource).toBeUndefined();
+      expect(result.mastery.overallPct).toBe(0);
+      expect(isMemoryItemDue({ mastery: result.mastery, schedule: result.schedule }, now)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stamps the training-log entry date in the user local timezone (issue #2681)', async () => {

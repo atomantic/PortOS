@@ -3,6 +3,9 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { ServerError } from '../../../lib/errorHandler.js';
+import { POLLUTING_KEYS } from '../../../lib/objects.js';
+import { SPEED_RUN_TYPED_PROTOCOL, isRecallMatch, speedRunRecallableLines } from '../../../lib/post/postMemoryText.js';
 import { getUserTimezone, userLocalToday } from '../../userTimezone.js';
 import { advanceSchedule, mergeScheduleAdvance } from '../../../lib/spacedRepetition.js';
 import { saveStoredTrainingRun } from '../../postRunStore.js';
@@ -27,10 +30,88 @@ import {
   unhintedRecallCredit,
 } from './mastery.js';
 
-// Only these modes are scored retrieval. Learn, flash-card study, and other
-// non-scored surfaces may record time/activity, but must never promote mastery
-// or move the spaced-repetition schedule from a self-reported exposure.
-const RETRIEVAL_PRACTICE_MODES = new Set(['spaced', 'sequence', 'fill-blank', 'element-flash', 'speed-run']);
+// Only these modes are unconditionally scored retrieval. Learn, flash-card
+// study, legacy reveal-and-self-mark speed-run (without the typed protocol
+// marker), and other non-scored surfaces may record time/activity, but must
+// never promote mastery or move the spaced-repetition schedule from exposure.
+const RETRIEVAL_PRACTICE_MODES = new Set(['spaced', 'sequence', 'fill-blank', 'element-flash']);
+
+function findChunkForLine(item, lineIndex) {
+  for (const chunk of item.content?.chunks || []) {
+    const [start, end] = Array.isArray(chunk?.lineRange) ? chunk.lineRange : [];
+    if (Number.isInteger(start) && Number.isInteger(end) && lineIndex >= start && lineIndex <= end) {
+      return chunk.id;
+    }
+  }
+  return null;
+}
+
+function canonicalLineElements(item, rawElements) {
+  const elementMap = item?.content?.elementMap;
+  if (!elementMap || typeof elementMap !== 'object' || !Array.isArray(rawElements) || rawElements.length === 0) {
+    return undefined;
+  }
+  const normalized = [];
+  const seen = new Set();
+  for (const sym of rawElements) {
+    if (typeof sym !== 'string' || !sym || POLLUTING_KEYS.has(sym) || seen.has(sym)) continue;
+    if (!Object.hasOwn(elementMap, sym)) continue;
+    seen.add(sym);
+    normalized.push(sym);
+  }
+  return normalized.length > 0 ? normalized : undefined;
+}
+
+/**
+ * Validate and re-score a typed Speed Run submission against the item's
+ * current canonical recallable lines. Client-supplied `correct`, `chunkId`,
+ * `element`, and `elements` are ignored in favor of server-derived identity
+ * and shared `isRecallMatch` scoring.
+ */
+function scoreTypedSpeedRunResults(item, results, { spotCheckDue }) {
+  const canonicalLines = speedRunRecallableLines(item.content?.lines);
+  if (!canonicalLines.length) {
+    throw new ServerError('Memory item has no recallable lines for typed speed-run', { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  if (!Array.isArray(results) || results.length === 0) {
+    throw new ServerError('Typed speed-run requires at least one result', { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  if (results.length > canonicalLines.length) {
+    throw new ServerError('Typed speed-run results exceed stored recallable lines', { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  if (spotCheckDue && results.length !== canonicalLines.length) {
+    throw new ServerError('A due Speed Run recall check requires completing the full sequence', { status: 400, code: 'VALIDATION_ERROR' });
+  }
+
+  return results.map((submitted, position) => {
+    const canonical = canonicalLines[position];
+    if (!submitted || typeof submitted !== 'object') {
+      throw new ServerError(`Malformed typed speed-run result at position ${position}`, { status: 400, code: 'VALIDATION_ERROR' });
+    }
+    if (submitted.retry === true || submitted.hintUsed === true) {
+      throw new ServerError(`Typed speed-run does not allow hints or retries at position ${position}`, { status: 400, code: 'VALIDATION_ERROR' });
+    }
+    if (!Number.isInteger(submitted.lineIndex) || submitted.lineIndex !== canonical.lineIndex) {
+      throw new ServerError(`Typed speed-run lineIndex mismatch at position ${position}`, { status: 400, code: 'VALIDATION_ERROR' });
+    }
+    if (typeof submitted.expected !== 'string' || submitted.expected !== canonical.text) {
+      throw new ServerError(`Typed speed-run expected text does not match stored line at position ${position}`, { status: 400, code: 'VALIDATION_ERROR' });
+    }
+    if (typeof submitted.answered !== 'string') {
+      throw new ServerError(`Typed speed-run answered text must be a string at position ${position}`, { status: 400, code: 'VALIDATION_ERROR' });
+    }
+    const derivedChunkId = findChunkForLine(item, canonical.lineIndex);
+    const derivedElements = canonicalLineElements(item, canonical.elements);
+    return {
+      lineIndex: canonical.lineIndex,
+      ...(derivedChunkId ? { chunkId: derivedChunkId } : {}),
+      ...(derivedElements ? { elements: derivedElements } : {}),
+      expected: canonical.text,
+      answered: submitted.answered,
+      correct: isRecallMatch(submitted.answered, canonical.text),
+    };
+  });
+}
 
 function roundCredit(value) {
   return Math.round(value * 10000) / 10000;
@@ -118,7 +199,11 @@ async function saveMemoryPracticeRun({ memoryItemId, mode, chunkId, results, tot
 }
 
 export async function submitPractice(id, practiceData) {
-  const { mode, chunkId, results = [], totalMs } = practiceData;
+  const { mode, protocol, chunkId, results = [], totalMs } = practiceData;
+  const isTypedSpeedRun = mode === 'speed-run' && protocol === SPEED_RUN_TYPED_PROTOCOL;
+  if (protocol !== undefined && !isTypedSpeedRun) {
+    throw new ServerError('Unsupported practice protocol', { status: 400, code: 'VALIDATION_ERROR' });
+  }
   const nowDate = new Date();
   const now = nowDate.toISOString();
   // Day-key in the user's local timezone (issue #2681): this practice is a
@@ -134,8 +219,9 @@ export async function submitPractice(id, practiceData) {
   // Passive study is activity, not retrieval. Keep the event for time/streak
   // reporting, but do not touch mastery, retention, schedule, or correctness.
   // This also makes old clients that sent a synthetic `{ correct: true }` learn
-  // result harmless: the service ignores the payload entirely in this branch.
-  if (!RETRIEVAL_PRACTICE_MODES.has(mode)) {
+  // result or legacy reveal-and-self-mark speed-run harmless: the service
+  // ignores the payload entirely in this branch.
+  if (!RETRIEVAL_PRACTICE_MODES.has(mode) && !isTypedSpeedRun) {
     const item = await getMemoryItem(id);
     if (!item) return null;
     // Re-reading the text right before its recall check gives the answers away.
@@ -156,15 +242,15 @@ export async function submitPractice(id, practiceData) {
 
   // Only the item load/edit/save runs under the store queue; the training-log
   // append does not depend on the item pre-image, so it stays outside the lock.
-  const applied = await queueMemoryWrite(() => applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now, timezone }));
+  const applied = await queueMemoryWrite(() => applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now, timezone, isTypedSpeedRun }));
   if (!applied) return null;
-  const { item, correctCount, totalCount } = applied;
+  const { item, correctCount, totalCount, scoredResults } = applied;
 
   const practiceId = await saveMemoryPracticeRun({
     memoryItemId: id,
     mode,
-    chunkId,
-    results,
+    chunkId: isTypedSpeedRun ? null : chunkId,
+    results: scoredResults,
     totalMs,
     date: todayLocal,
     timestamp: now,
@@ -183,35 +269,50 @@ async function markStudiedWhileDueLocked(id, now) {
 }
 
 // Mutation half of submitPractice. Callers must hold queueMemoryWrite.
-async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now, timezone }) {
+async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now, timezone, isTypedSpeedRun = false }) {
   const items = await loadMemoryItems();
   const item = items.find(i => i.id === id);
   if (!item) return null;
 
-  const firstAttempts = filterFirstAttempts(results);
+  const spotCheckDue = isMemorySpotCheckDue(item, nowDate);
+  if (isTypedSpeedRun && chunkId != null) {
+    throw new ServerError('Typed speed-run does not accept a top-level chunkId', { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  const effectiveResults = isTypedSpeedRun
+    ? scoreTypedSpeedRunResults(item, results, { spotCheckDue })
+    : results;
+  const firstAttempts = isTypedSpeedRun ? effectiveResults : filterFirstAttempts(effectiveResults);
   if (!firstAttempts.length) {
-    return { item, correctCount: 0, totalCount: 0 };
+    return { item, correctCount: 0, totalCount: 0, scoredResults: effectiveResults };
   }
 
   const correctCount = roundCredit(firstAttempts.reduce((sum, r) => sum + unhintedRecallCredit(r), 0));
   const ratio = meanUnhintedRecallCredit(firstAttempts);
-  const spotCheckDue = isMemorySpotCheckDue(item, nowDate);
+  // Reading/exposing the text while a spot check is due invalidates unaided
+  // recall credit for the audit verdict, matching `recordRecallCheck`.
+  const studiedWhileDue = spotCheckDue && typeof item.mastery?.retention?.studiedWhileDueAt === 'string';
+  const spotCheckRatio = studiedWhileDue ? 0 : ratio;
   if (spotCheckDue) {
     recordRecallCheck(item, firstAttempts, nowDate);
   } else if (isMemoryItemDue(item, nowDate)) {
     const delayedResults = collectDelayedRecallResults(item, firstAttempts, nowDate, chunkId);
     if (delayedResults.length) recordRecallCheck(item, delayedResults, nowDate);
   }
-  if (spotCheckDue && !meetsAccuracyThreshold(ratio, MASTERY_TARGET_ACCURACY)) {
+  if (spotCheckDue && !meetsAccuracyThreshold(spotCheckRatio, MASTERY_TARGET_ACCURACY)) {
     resumeTrainingAfterFailedSpotCheck(item, nowDate);
   }
 
-  // Update chunk mastery
+  // Update chunk and element mastery. When answers followed passive study while
+  // a spot check was due, record 0-credit attempts so lapsed units do not fall
+  // back to cumulative accuracy or re-verify mastery from post-study answers.
+  const masteryAttempts = studiedWhileDue
+    ? firstAttempts.map(r => ({ ...r, correct: false, answered: '' }))
+    : firstAttempts;
   if (chunkId) {
-    recordChunkResults(item, chunkId, firstAttempts, now);
+    recordChunkResults(item, chunkId, masteryAttempts, now);
   } else {
     const resultsByChunk = new Map();
-    for (const result of firstAttempts) {
+    for (const result of masteryAttempts) {
       if (!result.chunkId) continue;
       const bucket = resultsByChunk.get(result.chunkId) || [];
       bucket.push(result);
@@ -223,7 +324,7 @@ async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now
   }
 
   // Update element-level mastery (for elements song)
-  for (const r of firstAttempts) {
+  for (const r of masteryAttempts) {
     for (const [symbol, recalled] of resolveElementOutcomes(item, r)) {
       recordElementOutcome(item, symbol, recalled, now);
     }
@@ -238,18 +339,18 @@ async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now
   // staying due today. `mergeScheduleAdvance` gates interval growth to once per
   // day so the per-chunk submits of a spaced session don't compound the interval,
   // while a miss anywhere still resets the item to due-now.
-  if (spotCheckDue && meetsAccuracyThreshold(ratio, MASTERY_TARGET_ACCURACY)) {
+  if (spotCheckDue && meetsAccuracyThreshold(spotCheckRatio, MASTERY_TARGET_ACCURACY)) {
     completeSpotCheck(item, nowDate);
   } else if (!spotCheckDue && promoteCompletedMastery(item, nowDate)) {
     item.mastery.overallPct = computeOverallMastery(item);
   } else if (!['attested', 'mastered'].includes(item.mastery.retention?.status)) {
-    const advanced = advanceSchedule(item.schedule, ratio, nowDate);
+    const advanced = advanceSchedule(item.schedule, spotCheckDue ? spotCheckRatio : ratio, nowDate);
     item.schedule = mergeScheduleAdvance(item.schedule, advanced, nowDate, timezone);
   }
 
   item.updatedAt = now;
   await saveMemoryItems(items);
-  return { item, correctCount, totalCount: firstAttempts.length };
+  return { item, correctCount, totalCount: firstAttempts.length, scoredResults: effectiveResults };
 }
 
 /**

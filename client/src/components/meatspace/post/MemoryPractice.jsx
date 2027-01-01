@@ -20,7 +20,7 @@ import { isMemorySpotCheckDue } from './constants';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import { shuffle } from '../../../../../server/lib/arrayUtils.js';
 import { isPlainObject, POLLUTING_KEYS } from '../../../../../server/lib/objects.js';
-import { isRecallMatch, normalizeRecall, recallableWords, recallForms } from '../../../../../server/lib/post/postMemoryText.js';
+import { SPEED_RUN_TYPED_PROTOCOL, isRecallMatch, normalizeRecall, recallableWords, recallForms, speedRunRecallableLines } from '../../../../../server/lib/post/postMemoryText.js';
 
 // Verdict container shared by the three answer-driven modes: it stays mounted for the whole question so the polite live region exists before its text changes, and takes focus (tabIndex -1, never a button) when the answer is submitted so keyboard focus is not dropped to <body>.
 const VERDICT_REGION_PROPS = { role: 'status', 'aria-live': 'polite', tabIndex: -1 };
@@ -197,8 +197,10 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   const [answer, setAnswer] = useState('');
   const [showResult, setShowResult] = useState(null); // null | 'correct' | 'wrong'
   const [done, setDone] = useState(false);
-  const [startTime] = useState(Date.now());
+  const [startTime] = useState(() => Date.now());
   const [elapsedMs, setElapsedMs] = useState(0);
+  const [completedMs, setCompletedMs] = useState(null);
+  const completedMsRef = useRef(null);
   const inputRef = useRef(null);
   const verdictRef = useRef(null);
   const spacedSavesRef = useRef([]);
@@ -239,10 +241,25 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   const [hintRevealed, setHintRevealed] = useState(false);
 
   const lines = item.content?.lines || [];
+  const speedRunLines = useMemo(() => speedRunRecallableLines(lines), [lines]);
   const chunks = item.content?.chunks || [];
   const retention = mastery.retention || { status: 'learning' };
   const spotCheckDue = isMemorySpotCheckDue({ ...item, mastery });
   const canFinishEarly = !spotCheckDue && results.length > 0;
+
+  const freezeRoundDuration = useCallback(() => {
+    if (completedMsRef.current !== null) return completedMsRef.current;
+    const duration = Math.max(0, Date.now() - startTime);
+    completedMsRef.current = duration;
+    setCompletedMs(duration);
+    setElapsedMs(duration);
+    return duration;
+  }, [startTime]);
+
+  const completeRound = useCallback(() => {
+    freezeRoundDuration();
+    setDone(true);
+  }, [freezeRoundDuration]);
 
   async function confirmAttestation() {
     setAttesting(true);
@@ -270,13 +287,13 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   }, [mode, currentIdx, spacedLineIdx]);
 
   useEffect(() => {
-    if (mode !== 'speed-run' || done) return undefined;
+    if (mode !== 'speed-run' || done || completedMs !== null) return undefined;
     // biome-ignore lint/plugin/lint-no-view-interval: Elapsed-time clock tick; no I/O.
     const tickId = setInterval(() => {
       setElapsedMs(Date.now() - startTime);
     }, 1000);
     return () => clearInterval(tickId);
-  }, [mode, done, startTime]);
+  }, [mode, done, completedMs, startTime]);
 
   // The answer field unmounts on submit; hand focus to the verdict region (a non-button, so the still-down Enter cannot activate Next) and let a second Enter advance.
   const answerAdvance = {
@@ -312,7 +329,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
       if (chunkMasteryState !== 'ready' || !chunkMastery || chunkMastery.length === 0) return;
       const currentChunk = chunkMastery[spacedChunkIdx];
       if (!currentChunk) {
-        setDone(true);
+        completeRound();
         return;
       }
       const [chunkStart, chunkEnd] = currentChunk.lineRange;
@@ -325,11 +342,11 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
         setHintRevealed(false);
       }
     } else if (mode === 'sequence' && !lines[currentIdx + 1]) {
-      setDone(true);
-    } else if (mode === 'speed-run' && !lines[currentIdx]) {
-      setDone(true);
+      completeRound();
+    } else if (mode === 'speed-run' && speedRunLines.length > 0 && !speedRunLines[currentIdx]) {
+      completeRound();
     }
-  }, [mode, chunkMastery, chunkMasteryState, spacedChunkIdx, spacedLineIdx, currentIdx, done]);
+  }, [mode, chunkMastery, chunkMasteryState, spacedChunkIdx, spacedLineIdx, currentIdx, done, speedRunLines, completeRound]);
 
   // Spaced repetition persists each completed chunk as the user advances (see
   // advanceSpaced), so the done-screen save only covers the other modes and the
@@ -450,7 +467,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
             </>
           )}
           <div className="text-gray-500 text-xs mt-1">
-            {Math.round((Date.now() - startTime) / 1000)}s elapsed
+            {Math.round((completedMs ?? elapsedMs) / 1000)}s elapsed
           </div>
         </div>
 
@@ -621,7 +638,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
             </button>
           ) : (
             <button
-              onClick={() => { notifyPracticeStart(); setDone(true); setResults([]); }}
+              onClick={() => { notifyPracticeStart(); completeRound(); setResults([]); }}
               className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-success hover:bg-port-success/80 text-white rounded-lg transition-colors"
             >
               <Check size={16} />
@@ -711,29 +728,40 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
 
   // SPEED RUN mode — timed sequential typed recall of the full sequence with no hints
   if (mode === 'speed-run') {
-    const currentLine = lines[currentIdx];
+    if (speedRunLines.length === 0) {
+      return (
+        <div className="space-y-6 max-w-2xl">
+          <ModeHeader title={`Speed Run — ${item.title}`} onBack={onExitMode} />
+          <div className="bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-500">
+            No recallable lines available for Speed Run.
+          </div>
+        </div>
+      );
+    }
+
+    const currentLine = speedRunLines[currentIdx];
 
     if (!currentLine) {
       // Saved + marked done by the terminal-transition effect.
       return null;
     }
 
-    const recentLines = lines.slice(Math.max(0, currentIdx - 2), currentIdx);
-    const submitSpeedRun = (skipped = false) => handleCheckSpeedRunAnswer(currentLine.text, skipped);
+    const recentLines = speedRunLines.slice(Math.max(0, currentIdx - 2), currentIdx);
+    const submitSpeedRun = (skipped = false) => handleCheckSpeedRunAnswer(currentLine, skipped);
 
     return (
       <RecallSessionShell
         {...recallBase}
-        onFinishEarly={canFinishEarly && results.length < lines.length ? finishEarly : undefined}
+        onFinishEarly={canFinishEarly && results.length < speedRunLines.length ? finishEarly : undefined}
         title={`Speed Run — ${item.title}`}
-        status={`${currentIdx + 1} / ${lines.length}`}
-        progress={[currentIdx + 1, lines.length]}
+        status={`${currentIdx + 1} / ${speedRunLines.length}`}
+        progress={[currentIdx + 1, speedRunLines.length]}
         subHeader={(
           <div className="flex items-center justify-between text-xs text-port-text-muted">
-            <span>Line {currentIdx + 1} of {lines.length}</span>
+            <span>Line {currentIdx + 1} of {speedRunLines.length}</span>
             <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-port-text" data-testid="speed-run-timer">
               <Timer size={14} aria-hidden="true" />
-              {formatElapsed(elapsedMs)}
+              {formatElapsed(completedMs ?? elapsedMs)}
             </span>
           </div>
         )}
@@ -741,8 +769,8 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
           <>
             {recentLines.length > 0 && (
               <div className="mb-4 space-y-1">
-                {recentLines.map((l, i) => (
-                  <div key={currentIdx - recentLines.length + i} className="text-port-text-muted text-sm">{l.text}</div>
+                {recentLines.map((l) => (
+                  <div key={l.lineIndex} className="text-port-text-muted text-sm">{l.text}</div>
                 ))}
               </div>
             )}
@@ -753,7 +781,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
         )}
         verdictContent={<LineVerdict showResult={showResult} answer={answer} expected={currentLine.text} />}
         inputControl={<AnswerTextarea inputRef={inputRef} value={answer} onChange={setAnswer} onSubmit={() => submitSpeedRun(false)} placeholder="Type the line..." />}
-        nextLabel={currentIdx + 1 < lines.length ? 'Next' : 'Finish'}
+        nextLabel={currentIdx + 1 < speedRunLines.length ? 'Next' : 'Finish'}
         onNext={nextSpeedRunLine}
         onSubmit={submitSpeedRun}
       />
@@ -801,7 +829,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
       }
     }
     setShowResult(null);
-    setDone(true);
+    completeRound();
   }
 
   function submitRecallCheck(result, skipped = false) {
@@ -812,7 +840,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   }
 
   function advanceLinearQuestion(totalQuestions) {
-    if (currentIdx + 1 >= totalQuestions) { setDone(true); return; }
+    if (currentIdx + 1 >= totalQuestions) { completeRound(); return; }
     setCurrentIdx(prev => prev + 1);
     setAnswer('');
     setShowResult(null);
@@ -822,8 +850,11 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   function nextSequenceQuestion() { advanceLinearQuestion(lines.length - 1); }
   function handleCheckFillBlank(blankWords, skipped = false) { submitRecallCheck(checkFillBlank(answer, blankWords, skipped), skipped); }
   function nextFillBlank() { advanceLinearQuestion(lines.length); }
-  function handleCheckSpeedRunAnswer(expected, skipped = false) { submitRecallCheck(checkSpeedRunAnswer(answer, expected, skipped), skipped); }
-  function nextSpeedRunLine() { advanceLinearQuestion(lines.length); }
+  function handleCheckSpeedRunAnswer(targetLine, skipped = false) {
+    if (currentIdx + 1 >= speedRunLines.length) freezeRoundDuration();
+    submitRecallCheck({ ...checkSpeedRunAnswer(answer, targetLine.text, skipped), lineIndex: targetLine.lineIndex }, skipped);
+  }
+  function nextSpeedRunLine() { advanceLinearQuestion(speedRunLines.length); }
 
   function handleCheckSpacedAnswer(expected, { id: chunkId, hintLevel }, skipped = false) {
     // Say when a hint was revealed on screen: the server never counts that as unaided recall.
@@ -849,7 +880,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
         setSpacedChunkIdx(prev => prev + 1);
         setSpacedLineIdx(0);
       } else {
-        setDone(true);
+        completeRound();
       }
     }
     setAnswer('');
@@ -858,12 +889,36 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   }
 
   async function savePractice(practiceMode, practiceResults) {
+    const totalMs = completedMsRef.current ?? freezeRoundDuration();
     if (practiceMode === 'learn') {
       await submitMemoryPractice(item.id, {
         mode: practiceMode,
         chunkId: null,
         results: [],
-        totalMs: Date.now() - startTime,
+        totalMs,
+      });
+      return;
+    }
+    if (practiceMode === 'speed-run') {
+      await submitMemoryPractice(item.id, {
+        mode: 'speed-run',
+        protocol: SPEED_RUN_TYPED_PROTOCOL,
+        chunkId: null,
+        results: practiceResults.map((r, idx) => {
+          const targetIndex = Number.isInteger(r.lineIndex) ? r.lineIndex : (speedRunLines[idx]?.lineIndex ?? idx);
+          const targetElements = normalizeTargetElements(item, lines[targetIndex]?.elements);
+          return {
+            lineIndex: targetIndex,
+            chunkId: findChunkForLine(item, targetIndex) ?? undefined,
+            correct: r.correct,
+            word: r.expected?.split(' ')[0],
+            element: r.element || null,
+            ...(targetElements ? { elements: targetElements } : {}),
+            expected: r.expected,
+            answered: r.answered,
+          };
+        }),
+        totalMs,
       });
       return;
     }
@@ -873,7 +928,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
       chunkId: null,
       results: practiceResults.map((r, line) => {
         const targetIndex = practiceMode === 'sequence' ? line + 1 : line;
-        const targetElements = (practiceMode === 'sequence' || practiceMode === 'speed-run')
+        const targetElements = practiceMode === 'sequence'
           ? normalizeTargetElements(item, lines[targetIndex]?.elements)
           : null;
         return {
@@ -886,13 +941,14 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
           answered: r.answered,
         };
       }),
-      totalMs: Date.now() - startTime,
+      totalMs,
     });
   }
 
   // One aggregate result for the whole spaced run: no individual chunk may
   // decide a due retention audit.
   function saveSpotCheck() {
+    const totalMs = completedMsRef.current ?? freezeRoundDuration();
     return submitMemoryPractice(item.id, {
       mode: 'sequence',
       chunkId: null,
@@ -902,7 +958,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
         answered: result.answered,
         chunkId: result.chunkId,
       })),
-      totalMs: Date.now() - startTime,
+      totalMs,
     });
   }
 

@@ -1176,11 +1176,13 @@ describe('MemoryPractice speed-run mode', () => {
       expect(memoryPracticeSchema.safeParse(payload).success).toBe(true);
       expect(payload).toMatchObject({
         mode: 'speed-run',
+        protocol: 'typed-v1',
         chunkId: null,
         totalMs: 5000,
       });
       expect(payload.results).toEqual([
         {
+          lineIndex: 0,
           chunkId: 'chunk-1',
           correct: true,
           word: 'Hydrogen',
@@ -1190,6 +1192,7 @@ describe('MemoryPractice speed-run mode', () => {
           answered: 'hydrogen intro',
         },
         {
+          lineIndex: 1,
           chunkId: 'chunk-1',
           correct: false,
           word: 'Helium',
@@ -1199,6 +1202,7 @@ describe('MemoryPractice speed-run mode', () => {
           answered: 'Helium only',
         },
         {
+          lineIndex: 2,
           chunkId: 'chunk-2',
           correct: true,
           word: 'Plain',
@@ -1208,6 +1212,87 @@ describe('MemoryPractice speed-run mode', () => {
         },
       ]);
       expect(Object.hasOwn(payload.results[2], 'elements')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('freezes round duration on completion and reuses it across display and failed-save retries', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-31T12:00:00.000Z'));
+      submitMemoryPractice
+        .mockRejectedValueOnce(new Error('Network offline'))
+        .mockResolvedValueOnce({ mastery: speedRunItem.mastery });
+      const onBack = vi.fn();
+
+      const shortItem = {
+        ...speedRunItem,
+        content: {
+          ...speedRunItem.content,
+          lines: [
+            { text: 'Hydrogen intro', elements: ['H'] },
+            { text: 'Plain bridge line', elements: [] },
+          ],
+          chunks: [{ id: 'chunk-1', label: 'Part 1', lineRange: [0, 1] }],
+        },
+      };
+
+      render(
+        <MemoryPractice
+          itemId={shortItem.id}
+          item={shortItem}
+          mode="speed-run"
+          onSelectMode={() => {}}
+          onExitMode={() => {}}
+          onBack={onBack}
+          onContinue={() => {}}
+        />
+      );
+
+      // Answer line 1 at 2s and line 2 (last answer) at 5s.
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Hydrogen intro' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Plain bridge line' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+
+      // Waiting 4s on the final verdict must not drift the frozen timer.
+      act(() => {
+        vi.advanceTimersByTime(4000);
+      });
+      expect(screen.getByTestId('speed-run-timer')).toHaveTextContent('0:05');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Network offline');
+      expect(screen.getByText('5s elapsed')).toBeInTheDocument();
+      expect(submitMemoryPractice).toHaveBeenCalledTimes(1);
+      expect(submitMemoryPractice.mock.calls[0][1].totalMs).toBe(5000);
+
+      // Retry 12 seconds later: both display and retried payload must keep 5000ms, not 17000ms.
+      act(() => {
+        vi.advanceTimersByTime(12000);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save Progress' }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(screen.getByText('5s elapsed')).toBeInTheDocument();
+      expect(submitMemoryPractice).toHaveBeenCalledTimes(2);
+      expect(submitMemoryPractice.mock.calls[1][1].totalMs).toBe(5000);
+      expect(onBack).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }
@@ -1257,6 +1342,7 @@ describe('MemoryPractice speed-run mode', () => {
 
     await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
     expect(submitMemoryPractice.mock.calls[0][1].mode).toBe('speed-run');
+    expect(submitMemoryPractice.mock.calls[0][1].protocol).toBe('typed-v1');
     expect(submitMemoryPractice.mock.calls[0][1].results).toHaveLength(3);
   });
 });
