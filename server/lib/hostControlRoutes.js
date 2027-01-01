@@ -345,7 +345,11 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Runs host process, forge and runtime probes (#19495).
   'GET /api/commands/processes',
   'GET /api/apps/:id/issues',
+  'GET /api/apps/:id/fork-issues',
+  'GET /api/apps/:id/upstream-issues',
   'GET /api/apps/:id/pull-requests',
+  'GET /api/apps/:id/upstream-pull-requests',
+  'GET /api/apps/:id/pull-requests/:number/repair-resolution',
   'GET /api/apps/:id/upstream-contributions',
   'GET /api/apps/:id/work-items',
   'GET /api/apps/:id/lane-health',
