@@ -1,24 +1,43 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import UpstreamContributions from './UpstreamContributions';
 import { followUpAppUpstreamContribution, getAppUpstreamContributions } from '../../../services/apiApps.js';
 
 vi.mock('../../../services/apiApps.js', () => ({ getAppUpstreamContributions: vi.fn(), followUpAppUpstreamContribution: vi.fn() }));
-const payload = (contributions, nextCursor = null) => ({
-  enabled: true, origin: 'example/fork', upstream: 'upstream/widget', originRepo: 'github.com/example/fork', upstreamRepo: 'github.com/upstream/widget', originRepositoryId: 1, upstreamRepositoryId: 2, contributions, nextCursor,
+const payload = (contributions, nextCursor = null, extra = {}) => ({
+  enabled: true, origin: 'example/fork', upstream: 'upstream/widget', originRepo: 'github.com/example/fork', upstreamRepo: 'github.com/upstream/widget', originRepositoryId: 1, upstreamRepositoryId: 2, contributions, nextCursor, ...extra,
 });
 const row = (number, extra = {}) => ({
   number, title: 'Fix widget', url: `https://github.com/upstream/widget/pull/${number}`, state: 'open',
   isDraft: false, headBranch: 'fix', baseBranch: 'main', reviewDecision: 'CHANGES_REQUESTED', checkState: 'FAILURE',
   updatedAt: '2026-10-01T12:00:00Z', ...extra,
 });
+
+function LocationProbe() {
+  const { pathname, search } = useLocation();
+  return <output data-testid="location">{pathname}{search}</output>;
+}
+
+function renderContributions(appId = 'example') {
+  return render(
+    <MemoryRouter initialEntries={[`/apps/${appId}/pull-requests`]}>
+      <LocationProbe />
+      <Routes>
+        <Route path="/apps/:appId/pull-requests" element={<UpstreamContributions appId={appId} />} />
+        <Route path="/cos/tasks" element={<div>CoS Tasks Destination</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
 beforeEach(() => vi.resetAllMocks());
 
 it('reserves layout and announces loading while discovering upstream contributions', async () => {
   let finish;
   getAppUpstreamContributions.mockReturnValue(new Promise(resolve => { finish = resolve; }));
-  render(<UpstreamContributions appId="example" />);
+  renderContributions();
   expect(await screen.findByRole('status', { name: 'Loading upstream contributions' })).toHaveAttribute('aria-busy', 'true');
   finish(payload([]));
   await screen.findByText('No contributions found in the scanned upstream history.');
@@ -30,7 +49,7 @@ it('shows review/check, draft and historical states with upstream links but no m
     row(1), row(2, { isDraft: true }), row(3, { state: 'merged' }), row(4, { state: 'closed' }),
     row(5, { reviewDecision: 'REVIEW_REQUIRED', checkState: 'PENDING' }),
   ]));
-  render(<UpstreamContributions appId="example" />);
+  renderContributions();
   const list = await screen.findByRole('list');
   expect(within(list).getByRole('link', { name: '#1 Fix widget' })).toHaveAttribute('href', 'https://github.com/upstream/widget/pull/1');
   expect(within(list).getByText('Changes requested')).toBeInTheDocument();
@@ -47,7 +66,7 @@ it('allows more history even on an empty filtered page, retries failure and dedu
     .mockRejectedValueOnce(new Error('Could not connect'))
     .mockResolvedValueOnce(payload([row(1)], 'second'))
     .mockResolvedValueOnce(payload([row(1, { state: 'merged' }), row(2)]));
-  render(<UpstreamContributions appId="example" />);
+  renderContributions();
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Load more upstream history' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not connect');
@@ -60,16 +79,90 @@ it('allows more history even on an empty filtered page, retries failure and dedu
   expect(getAppUpstreamContributions.mock.calls.map(call => call[1])).toEqual([null, 'first', 'first', 'second']);
 });
 
-it('queues only an eligible upstream PR at its displayed exact head and links to the created task', async () => {
+it('queues only an eligible upstream PR at its displayed exact head and navigates to the created task via client router', async () => {
   const headSha = 'a'.repeat(40);
   getAppUpstreamContributions.mockResolvedValue(payload([
     row(1, { headSha, followUpEligible: true }),
     row(2, { state: 'merged', headSha, followUpEligible: false }),
   ]));
   followUpAppUpstreamContribution.mockResolvedValue({ task: { id: 'task-1' }, started: true });
-  render(<UpstreamContributions appId="example" />);
-  await userEvent.click(await screen.findByRole('button', { name: 'Follow up on fork' }));
+  renderContributions();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Follow up on fork' }));
   expect(followUpAppUpstreamContribution).toHaveBeenCalledExactlyOnceWith('example', 1, { headSha, headBranch: 'fix', baseBranch: 'main', originRepo: 'github.com/example/fork', upstreamRepo: 'github.com/upstream/widget', originRepositoryId: 1, upstreamRepositoryId: 2 });
-  expect(await screen.findByRole('link', { name: 'View follow-up task' })).toHaveAttribute('href', '/cos/tasks?task=task-1&source=user');
+  const taskLink = await screen.findByRole('link', { name: 'View follow-up task' });
+  expect(taskLink).toHaveAttribute('href', '/cos/tasks?task=task-1&source=user');
   expect(screen.queryByRole('button', { name: 'Follow up on fork' })).toBeNull();
+
+  await user.click(taskLink);
+  expect(await screen.findByText('CoS Tasks Destination')).toBeInTheDocument();
+  expect(screen.getByTestId('location')).toHaveTextContent('/cos/tasks?task=task-1&source=user');
+});
+
+it('keeps rows and queued follow-up links visible during refresh and clears links only when head commit or topology changes', async () => {
+  const sha1 = 'a'.repeat(40);
+  const sha2 = 'b'.repeat(40);
+  let resolveRefresh;
+  getAppUpstreamContributions
+    .mockResolvedValueOnce(payload([row(1, { headSha: sha1, followUpEligible: true })]))
+    .mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve; }))
+    .mockResolvedValueOnce(payload([row(1, { headSha: sha2, followUpEligible: true })]))
+    .mockResolvedValueOnce(payload([row(1, { headSha: sha2, followUpEligible: true })], null, { upstream: 'other/widget', upstreamRepositoryId: 99 }));
+  followUpAppUpstreamContribution
+    .mockResolvedValueOnce({ task: { id: 'task-1' }, started: true })
+    .mockResolvedValueOnce({ task: { id: 'task-2' }, started: true });
+
+  renderContributions();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Follow up on fork' }));
+  expect(await screen.findByRole('link', { name: 'View follow-up task' })).toHaveAttribute('href', '/cos/tasks?task=task-1&source=user');
+
+  await user.click(screen.getByRole('button', { name: 'Refresh' }));
+  const refreshingBtn = screen.getByRole('button', { name: 'Refreshing…' });
+  expect(refreshingBtn).toBeDisabled();
+  expect(refreshingBtn).toHaveAttribute('aria-busy', 'true');
+  expect(screen.queryByRole('status', { name: 'Loading upstream contributions' })).toBeNull();
+  expect(screen.getByRole('link', { name: '#1 Fix widget' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'View follow-up task' })).toHaveAttribute('href', '/cos/tasks?task=task-1&source=user');
+
+  resolveRefresh(payload([row(1, { headSha: sha1, checkState: 'SUCCESS', followUpEligible: true })]));
+  expect(await screen.findByText('Checks passed')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'View follow-up task' })).toHaveAttribute('href', '/cos/tasks?task=task-1&source=user');
+
+  await user.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByRole('button', { name: 'Follow up on fork' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'View follow-up task' })).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Follow up on fork' }));
+  expect(await screen.findByRole('link', { name: 'View follow-up task' })).toHaveAttribute('href', '/cos/tasks?task=task-2&source=user');
+
+  await user.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('example/fork → other/widget')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Follow up on fork' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'View follow-up task' })).toBeNull();
+});
+
+it('shows an inline warning alert with Retry above the existing snapshot when refresh fails and recovers on Retry', async () => {
+  const headSha = 'a'.repeat(40);
+  getAppUpstreamContributions
+    .mockResolvedValueOnce(payload([row(1, { headSha, followUpEligible: true })]))
+    .mockRejectedValueOnce(new Error('GitHub rate limited'))
+    .mockResolvedValueOnce(payload([row(1, { headSha, checkState: 'SUCCESS', followUpEligible: true })]));
+  followUpAppUpstreamContribution.mockResolvedValue({ task: { id: 'task-1' }, started: true });
+
+  renderContributions();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Follow up on fork' }));
+  expect(await screen.findByRole('link', { name: 'View follow-up task' })).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Refresh' }));
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('GitHub rate limited — showing the last loaded snapshot.');
+  expect(screen.getByRole('link', { name: '#1 Fix widget' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'View follow-up task' })).toHaveAttribute('href', '/cos/tasks?task=task-1&source=user');
+
+  await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('Checks passed')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('link', { name: 'View follow-up task' })).toHaveAttribute('href', '/cos/tasks?task=task-1&source=user');
 });
