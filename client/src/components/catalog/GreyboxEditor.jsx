@@ -2,15 +2,15 @@ import { useId, useState } from 'react';
 import { newGreyboxItem, withoutGreyboxItem } from '../../lib/greybox';
 import { GREYBOX_PRACTICAL_LIGHTS } from '../../../../server/lib/greybox/greyboxVocabulary.js';
 
-const inputClass = 'w-full min-w-0 min-h-[44px] rounded-lg bg-port-bg border border-port-border px-2 text-sm text-white';
-const buttonClass = 'min-h-[44px] rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent disabled:opacity-40';
+const inputClass = 'w-full min-w-0 min-h-[44px] rounded-lg bg-port-bg border border-port-border px-2 text-sm text-port-text';
+const buttonClass = 'min-h-[44px] rounded-lg border border-port-border px-3 text-sm text-port-text hover:border-port-accent disabled:opacity-40';
 const LIGHT_LABELS = { lamp: 'Lamp (a pool of light below)', headlight: 'Headlight (a beam along +Z)', window: 'Window (a soft glow)' };
 const collections = [['parts', 'Parts'], ['anchors', 'Anchors'], ['landmarks', 'Landmarks'], ['zones', 'Zones']];
 
 function Field({ label, value, onChange, numeric = false, ...props }) {
   const id = useId();
   return (
-    <label htmlFor={id} className="block min-w-0 text-xs text-gray-400">{label}
+    <label htmlFor={id} className="block min-w-0 text-xs text-port-text-muted">{label}
       <input id={id} className={inputClass} type={numeric ? 'number' : 'text'} step={numeric ? '0.1' : undefined} value={value}
         onChange={(e) => onChange(numeric ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)} {...props} />
     </label>
@@ -19,13 +19,13 @@ function Field({ label, value, onChange, numeric = false, ...props }) {
 
 function Picker({ label, value, onChange, children }) {
   const id = useId();
-  return <label htmlFor={id} className="block text-xs text-gray-400">{label}<select id={id} className={inputClass} value={value} onChange={(e) => onChange(e.target.value)}>{children}</select></label>;
+  return <label htmlFor={id} className="block min-w-0 max-w-full text-xs text-port-text-muted [overflow-wrap:anywhere]">{label}<select id={id} className={inputClass} value={value} onChange={(e) => onChange(e.target.value)}>{children}</select></label>;
 }
 
 function VectorFields({ label, value, onChange, axes = ['X', 'Y', 'Z'], positive = false }) {
   return (
     <fieldset className="min-w-0">
-      <legend className="text-xs text-gray-400">{label}</legend>
+      <legend className="text-xs text-port-text-muted">{label}</legend>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         {value.map((entry, index) => <Field key={axes[index]} label={`${label} ${axes[index]}`} value={entry} numeric min={positive ? 0.1 : -1000} max={1000}
           onChange={(next) => onChange(value.map((old, i) => i === index ? next : old))} />)}
@@ -70,9 +70,9 @@ export default function GreyboxEditor({ scene, shotId, selected, onSelect, onCha
   const updateFigures = (figures) => onChange({ ...scene, shots: scene.shots.map((item) => item.id === shotId ? { ...item, figures } : item) });
   return (
     <fieldset disabled={disabled} className="space-y-3 min-w-0">
-      <legend className="text-sm font-medium text-white mb-2">Edit layout by hand</legend>
-      {collections.map(([key, title]) => <details key={key} className="rounded-lg border border-port-border p-3">
-        <summary className="cursor-pointer text-sm text-white min-h-[32px]">{title} ({scene[key].length})</summary>
+      <legend className="text-sm font-medium text-port-text mb-2">Edit layout by hand</legend>
+      {collections.map(([key, title]) => <details key={key} className="min-w-0 rounded-lg border border-port-border p-3">
+        <summary className="cursor-pointer text-sm text-port-text min-h-[32px] [overflow-wrap:anywhere]">{title} ({scene[key].length})</summary>
         <div className="space-y-3 pt-2">
           <div className="flex flex-wrap items-end gap-2">
             {key === 'parts' && <Picker label="New part shape" value={partType} onChange={setPartType}>{['box', 'plane', 'cylinder', 'extrude'].map((type) => <option key={type} value={type}>{type}</option>)}</Picker>}
@@ -93,10 +93,10 @@ export default function GreyboxEditor({ scene, shotId, selected, onSelect, onCha
           </div>)}
         </div>
       </details>)}
-      {shot && <details className="rounded-lg border border-port-border p-3">
-        <summary className="cursor-pointer text-sm text-white min-h-[32px]">Figures in “{shot.label}”</summary>
-        <p className="text-xs text-gray-400 my-2">Choose the anchors that appear in this shot. Removing an anchor also removes it from every shot.</p>
-        {scene.anchors.length === 0 && <p className="text-xs text-gray-400">Add an anchor first.</p>}
+      {shot && <details className="min-w-0 rounded-lg border border-port-border p-3">
+        <summary className="cursor-pointer text-sm text-port-text min-h-[32px] [overflow-wrap:anywhere]">Figures in “{shot.label}”</summary>
+        <p className="text-xs text-port-text-muted my-2">Choose the anchors that appear in this shot. Removing an anchor also removes it from every shot.</p>
+        {scene.anchors.length === 0 && <p className="text-xs text-port-text-muted">Add an anchor first.</p>}
         {scene.anchors.map((anchor) => <FigureRow key={anchor.id} anchor={anchor} figure={shot.figures.find((figure) => figure.anchorId === anchor.id)}
           onToggle={(checked) => updateFigures(checked ? [...shot.figures, { anchorId: anchor.id, pose: '' }] : shot.figures.filter((figure) => figure.anchorId !== anchor.id))}
           onPose={(pose) => updateFigures(shot.figures.map((figure) => figure.anchorId === anchor.id ? { ...figure, pose } : figure))} />)}
@@ -107,8 +107,8 @@ export default function GreyboxEditor({ scene, shotId, selected, onSelect, onCha
 
 function FigureRow({ anchor, figure, onToggle, onPose }) {
   const id = useId();
-  return <div className="space-y-2 py-2">
-    <label htmlFor={id} className="flex items-center gap-2 min-h-[44px] text-sm text-gray-200"><input id={id} type="checkbox" checked={!!figure} onChange={(e) => onToggle(e.target.checked)} />{anchor.label}</label>
+  return <div className="min-w-0 space-y-2 py-2">
+    <label htmlFor={id} className="flex min-w-0 items-center gap-2 min-h-[44px] text-sm text-port-text [overflow-wrap:anywhere]"><input id={id} type="checkbox" checked={!!figure} onChange={(e) => onToggle(e.target.checked)} />{anchor.label}</label>
     {figure && <Field label={`Pose for ${anchor.label}`} value={figure.pose || ''} maxLength={120} onChange={onPose} />}
   </div>;
 }
