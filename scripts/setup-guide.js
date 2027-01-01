@@ -81,12 +81,9 @@ export function formatSetupSummary(guide) {
 }
 
 async function probeHealthScheme(port) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 1500);
   const response = await fetch(`http://localhost:${port}/api/system/health`, {
-    signal: controller.signal,
+    signal: AbortSignal.timeout(1500),
   }).catch(() => null);
-  clearTimeout(timer);
   if (!response?.ok) return null;
   const health = await response.json().catch(() => null);
   return ['http', 'https'].includes(health?.scheme) ? health.scheme : null;

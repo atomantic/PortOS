@@ -497,16 +497,15 @@ async function scanCodexSources({ from, to, home = homedir(), limits: overrides 
   const routine = accounting && cache;
   const limits = scanLimits(overrides, routine ? CODEX_ROUTINE_LIMITS : CODEX_PREVIEW_LIMITS);
   if (typeof home !== 'string' || !home) throw problem('INVALID_HOME');
-  const controller = new AbortController();
+  const timeoutSignal = AbortSignal.timeout(limits.milliseconds);
   const started = performance.now();
-  const timer = setTimeout(() => controller.abort(), limits.milliseconds);
   const coverage = { complete: false, filesDiscovered: 0, filesInspected: 0, filesCached: 0, filesPending: 0, entriesVisited: 0,
     decodedBytes: 0, recordsRead: 0, logicalSessions: 0, resolvedSessions: 0, unresolvedSessions: 0, duplicateCopies: 0, issues: {} };
   const state = {
     limits, coverage, routine, started, floor: modifiedSince, retainedRecords: 0, revalidatedBytes: 0, unverifiedCoarseSources: false,
-    signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+    signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal,
     stopped: null,
-    stopReason: () => signal?.aborted ? 'cancelled' : controller.signal.aborted || performance.now() - started >= limits.milliseconds ? 'time_limit' : null,
+    stopReason: () => signal?.aborted ? 'cancelled' : timeoutSignal.aborted || performance.now() - started >= limits.milliseconds ? 'time_limit' : null,
     check() { const reason = this.stopped || this.stopReason(); if (reason) throw problem(reason); },
     issue(reason) { coverage.issues[reason] = (coverage.issues[reason] ?? 0) + 1; }
   };
@@ -561,8 +560,6 @@ async function scanCodexSources({ from, to, home = homedir(), limits: overrides 
     const reason = state.stopReason() || error.code;
     state.stopped = ['cancelled', 'time_limit', 'file_limit', 'entry_limit', 'decoded_byte_limit', 'record_limit'].includes(reason) ? reason : 'discovery_failed';
     if (!coverage.issues[state.stopped]) state.issue(state.stopped);
-  } finally {
-    clearTimeout(timer);
   }
   const byModel = Object.create(null);
   const totals = emptyTotals();

@@ -149,14 +149,14 @@ export function createRemoteMediaExecutor({
     { respectCancel = true, timeoutScale = 1, timeoutMs = requestTimeoutMs * timeoutScale } = {},
   ) {
     const controller = new AbortController();
-    const timer = timeoutMs === null ? null : setTimeout(() => controller.abort(), timeoutMs);
-    timer?.unref?.();
+    const signal = timeoutMs === null
+      ? controller.signal
+      : AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
     state.requestController = controller;
     if (respectCancel && state.cancelRequested) controller.abort();
     try {
-      return await fn(controller.signal);
+      return await fn(signal);
     } finally {
-      if (timer) clearTimeout(timer);
       if (state.requestController === controller) state.requestController = null;
     }
   }

@@ -266,19 +266,16 @@ async function probeBoundary(workspaceRoot) {
 }
 
 async function probeLimit(workspaceRoot, kind, limits, expected, worker = runContainedWorker) {
-  const controller = new AbortController();
-  const timer = kind === 'cancel' ? setTimeout(() => controller.abort(), 300) : null;
-  try {
-    const run = await worker({
-      tool: probeTool(), workspaceRoot, entrypoint: 'limit.cjs', tickMs: 100, signal: controller.signal,
-      files: [{ path: 'limit.cjs', content: LIMIT_SCRIPTS[kind] }],
-      limits: { wallSeconds: 20, diskBytes: 1024 * 1024, maxFiles: 10_000, memoryBytes: 1024 * 1024 * 1024, openFiles: 256, ...limits },
-    }).catch((error) => ({ status: 'failed', reason: error.message, processGroupClear: false }));
-    return {
-      id: `limit-${kind}`, passed: run.status === 'terminated' && run.reason === expected && run.processGroupClear,
-      detail: `Terminated by ${run.reason ?? run.status}; process group ${run.processGroupClear ? 'empty' : 'NOT empty'} afterwards.`,
-    };
-  } finally { clearTimeout(timer); }
+  const run = await worker({
+    tool: probeTool(), workspaceRoot, entrypoint: 'limit.cjs', tickMs: 100,
+    signal: kind === 'cancel' ? AbortSignal.timeout(300) : undefined,
+    files: [{ path: 'limit.cjs', content: LIMIT_SCRIPTS[kind] }],
+    limits: { wallSeconds: 20, diskBytes: 1024 * 1024, maxFiles: 10_000, memoryBytes: 1024 * 1024 * 1024, openFiles: 256, ...limits },
+  }).catch((error) => ({ status: 'failed', reason: error.message, processGroupClear: false }));
+  return {
+    id: `limit-${kind}`, passed: run.status === 'terminated' && run.reason === expected && run.processGroupClear,
+    detail: `Terminated by ${run.reason ?? run.status}; process group ${run.processGroupClear ? 'empty' : 'NOT empty'} afterwards.`,
+  };
 }
 
 async function runProbe(generation, expectedConfiguration) {
