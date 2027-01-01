@@ -112,7 +112,7 @@ export default function Game() {
     listGeneration.current += 1;
     const result = await Promise.all([
       listGames(silent),
-      getApps(silent),
+      getApps({ ...silent, view: 'picker' }),
       listSpriteRecords(silent),
       listTrackSummaries(silent),
     ]).catch(() => null);

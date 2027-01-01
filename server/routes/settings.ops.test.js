@@ -233,7 +233,9 @@ describe('PUT /api/settings/credentials/:id per-credential rules (#21638)', () =
   it.each(['98765', 'not a token', '123:a/../b', '123:'])('refuses a malformed Telegram token with 400 and stores nothing (%j)', async (value) => {
     const res = await request(buildApp()).put('/api/settings/credentials/telegram').send({ value });
     expect(res.status).toBe(400);
-    expect(JSON.stringify(res.body)).not.toContain(value);
+    // The epoch `timestamp` can contain a short numeric value by chance.
+    const { timestamp, ...body } = res.body;
+    expect(JSON.stringify(body)).not.toContain(value);
     expect(store.secrets?.telegram?.token).toBeUndefined();
     expect(telegramInit).not.toHaveBeenCalled();
   });

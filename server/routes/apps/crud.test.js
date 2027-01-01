@@ -369,6 +369,204 @@ describe('Apps CRUD Routes', () => {
       expect(pm2Service.listProcessesStrict).not.toHaveBeenCalled();
     });
 
+    it('returns the picker projection in memory with zero PM2, disk script, ecosystem, or Git probes', async () => {
+      const gitDir = mkdtempSync(join(tmpdir(), 'portos-picker-nogit-'));
+      try {
+        execFileSync('git', ['init', '-q'], { cwd: gitDir });
+        const appIconPath = join(gitDir, 'public', 'icon.png');
+        appsService.getAllApps.mockResolvedValue([{
+          id: 'app-001', name: 'Test App', icon: 'package', appIconPath, archived: false, type: 'express',
+          repoPath: gitDir,
+          jira: { enabled: true, projectKey: 'SECRET', boardId: 42 },
+          workTracker: 'github',
+          defaultUseWorktree: true,
+          defaultOpenPR: true,
+          defaultPrCompletion: 'auto-merge',
+          useAutoMerge: true,
+          autoApprovePR: false,
+          adminMerge: false,
+          nativeLaunch: { command: 'open', app: 'Example.app' },
+          pm2ProcessNames: ['test-app'],
+          buildCommand: 'npm run build',
+          featurePriorities: [{ id: 'p0', note: 'Operator note' }],
+          taskTypeOverrides: { example: { interval: 60 } },
+        }]);
+        execGit.mockClear();
+
+        const response = await request(app).get('/api/apps?view=picker');
+
+        expect(response.status).toBe(200);
+        expect(response.body).toEqual([{
+          id: 'app-001', name: 'Test App', icon: 'package', appIconPath, archived: false, type: 'express',
+          repoPath: gitDir,
+          jira: { enabled: true },
+          workTracker: 'github',
+          defaultUseWorktree: true,
+          defaultOpenPR: true,
+          defaultPrCompletion: 'auto-merge',
+          useAutoMerge: true,
+          autoApprovePR: false,
+          adminMerge: false,
+          nativeLaunch: { command: 'open', app: 'Example.app' },
+        }]);
+        expect(pm2Service.listProcessesStrict).not.toHaveBeenCalled();
+        expect(streamingDetect.parseEcosystemFromPath).not.toHaveBeenCalled();
+        expect(hasDeployScript).not.toHaveBeenCalled();
+        expect(checkScripts).not.toHaveBeenCalled();
+        expect(execGit).not.toHaveBeenCalled();
+      } finally {
+        rmSync(gitDir, { recursive: true, force: true });
+      }
+    });
+
+    it('attaches isGitRepo on view=picker&includeGit=true for host-control callers without PM2 or disk script probes', async () => {
+      const plainDir = mkdtempSync(join(tmpdir(), 'portos-picker-plain-'));
+      const gitDir = mkdtempSync(join(tmpdir(), 'portos-picker-git-'));
+      try {
+        execFileSync('git', ['init', '-q'], { cwd: gitDir });
+        appsService.getAllApps.mockResolvedValue([
+          { id: 'plain', name: 'Plain', repoPath: plainDir, pm2ProcessNames: ['plain'] },
+          { id: 'repo', name: 'Repo', repoPath: gitDir, pm2ProcessNames: ['repo'] },
+          { id: 'gone', name: 'Gone', repoPath: join(plainDir, 'missing'), pm2ProcessNames: [] },
+        ]);
+        execGit.mockClear();
+
+        const response = await request(app).get('/api/apps?view=picker&includeGit=true');
+
+        expect(response.status).toBe(200);
+        expect(Object.fromEntries(response.body.map(a => [a.id, a.isGitRepo]))).toEqual({
+          plain: false, repo: true, gone: undefined,
+        });
+        expect(pm2Service.listProcessesStrict).not.toHaveBeenCalled();
+        expect(streamingDetect.parseEcosystemFromPath).not.toHaveBeenCalled();
+        expect(hasDeployScript).not.toHaveBeenCalled();
+        expect(checkScripts).not.toHaveBeenCalled();
+        expect(execGit).toHaveBeenCalledTimes(2);
+      } finally {
+        rmSync(plainDir, { recursive: true, force: true });
+        rmSync(gitDir, { recursive: true, force: true });
+      }
+    });
+
+    it('applies openApp to view=picker for non-host-control callers and skips Git probes even when includeGit=true', async () => {
+      const gitDir = mkdtempSync(join(tmpdir(), 'portos-picker-remote-'));
+      try {
+        execFileSync('git', ['init', '-q'], { cwd: gitDir });
+        appsService.getAllApps.mockResolvedValue([{
+          id: 'app-001', name: 'Test App', icon: 'package', appIconPath: join(gitDir, 'public', 'icon.png'), archived: false, type: 'express',
+          repoPath: gitDir,
+          jira: { enabled: true, projectKey: 'SECRET' },
+          workTracker: 'jira',
+          defaultUseWorktree: true,
+          defaultOpenPR: false,
+          defaultPrCompletion: 'draft',
+          useAutoMerge: false,
+          autoApprovePR: false,
+          adminMerge: false,
+          nativeLaunch: { command: 'open', app: 'Example.app' },
+          pm2ProcessNames: ['test-app'],
+        }]);
+
+        const remoteApp = express();
+        remoteApp.use((req, _res, next) => {
+          Object.defineProperty(req.socket, 'remoteAddress', { value: '192.0.2.10' });
+          next();
+        });
+        remoteApp.use(app);
+
+        for (const [router, headers, query] of [
+          [remoteApp, {}, '/api/apps?view=picker'],
+          [remoteApp, {}, '/api/apps?view=picker&includeGit=true'],
+          [app, { Authorization: 'Bearer mu1_example' }, '/api/apps?view=picker&includeGit=true'],
+          [app, { Authorization: 'Bearer mv1_example' }, '/api/apps?view=picker&includeGit=true'],
+        ]) {
+          execGit.mockClear();
+          const response = await callRoute(router, ['get', query], headers);
+          expect(response.status).toBe(200);
+          expect(response.body).toEqual([{
+            id: 'app-001', name: 'Test App', icon: 'package', archived: false, type: 'express',
+            jira: { enabled: true },
+            workTracker: 'jira',
+            defaultUseWorktree: true,
+            defaultOpenPR: false,
+            defaultPrCompletion: 'draft',
+            useAutoMerge: false,
+            autoApprovePR: false,
+            adminMerge: false,
+          }]);
+          expect(response.body[0]).not.toHaveProperty('appIconPath');
+          expect(response.body[0]).not.toHaveProperty('repoPath');
+          expect(response.body[0]).not.toHaveProperty('nativeLaunch');
+          expect(response.body[0]).not.toHaveProperty('isGitRepo');
+          expect(execGit).not.toHaveBeenCalled();
+          expect(pm2Service.listProcessesStrict).not.toHaveBeenCalled();
+        }
+      } finally {
+        rmSync(gitDir, { recursive: true, force: true });
+      }
+    });
+
+    it('rejects invalid includeGit query values with 400', async () => {
+      appsService.getAllApps.mockResolvedValue([]);
+      const response = await request(app).get('/api/apps?view=picker&includeGit=maybe');
+      expect(response.status).toBe(400);
+    });
+
+    it('reduces 50-app list payload size substantially for view=picker and view=nav compared to default', async () => {
+      const mockApps = Array.from({ length: 50 }, (_, index) => ({
+        id: `app-${String(index + 1).padStart(3, '0')}`,
+        name: `Example Service ${index + 1}`,
+        description: `Managed application ${index + 1} with build commands and process metadata`,
+        icon: 'package',
+        archived: false,
+        type: 'express',
+        repoPath: `/example/repos/service-${index + 1}`,
+        pm2Home: `/example/pm2/service-${index + 1}`,
+        pm2ProcessNames: [`service-${index + 1}-api`, `service-${index + 1}-ui`],
+        processes: [
+          { name: `service-${index + 1}-api`, ports: { api: 6000 + index } },
+          { name: `service-${index + 1}-ui`, ports: { ui: 7000 + index } },
+        ],
+        buildCommand: 'npm run build && npm run verify',
+        updateCommand: 'git pull --ff-only && npm ci',
+        editorCommand: 'code .',
+        jira: { enabled: index % 2 === 0, projectKey: `PROJ${index}`, boardId: 100 + index },
+        datadog: { enabled: false, serviceName: `service-${index + 1}` },
+        workTracker: 'github',
+        defaultUseWorktree: true,
+        defaultOpenPR: true,
+        defaultPrCompletion: 'auto-merge',
+        useAutoMerge: false,
+        autoApprovePR: false,
+        adminMerge: false,
+        featurePriorities: [{ id: 'p0', label: 'Core workflow', paths: ['server/routes/**'] }],
+        taskTypeOverrides: { 'code-quality': { enabled: true, interval: 86400000 } },
+      }));
+      const mockPm2 = mockApps.flatMap((a, index) => [
+        { name: `service-${index + 1}-api`, status: 'online', cpu: 2.5, memory: 64_000_000, uptime: 123456, restarts: 0 },
+        { name: `service-${index + 1}-ui`, status: 'online', cpu: 1.2, memory: 48_000_000, uptime: 123456, restarts: 0 },
+      ]);
+      appsService.getAllApps.mockResolvedValue(mockApps);
+      pm2Service.listProcessesStrict.mockResolvedValue(mockPm2);
+      streamingDetect.parseEcosystemFromPath.mockResolvedValue([]);
+
+      const [defaultRes, pickerRes, navRes] = await Promise.all([
+        request(app).get('/api/apps'),
+        request(app).get('/api/apps?view=picker'),
+        request(app).get('/api/apps?view=nav'),
+      ]);
+
+      expect(defaultRes.status).toBe(200);
+      expect(pickerRes.status).toBe(200);
+      expect(navRes.status).toBe(200);
+
+      const defaultBytes = Buffer.byteLength(JSON.stringify(defaultRes.body));
+      const pickerBytes = Buffer.byteLength(JSON.stringify(pickerRes.body));
+      const navBytes = Buffer.byteLength(JSON.stringify(navRes.body));
+      expect(pickerBytes / defaultBytes).toBeLessThan(0.35);
+      expect(navBytes / defaultBytes).toBeLessThan(0.2);
+    });
+
     it('returns the metadata projection without invoking PM2 enrichment and preserves host-control filtering', async () => {
       const mockApps = [
         {

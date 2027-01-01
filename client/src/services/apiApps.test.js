@@ -94,11 +94,20 @@ it('requests quality only for opted-in views and preserves caller request option
   await getApps({ includeQuality: true, signal });
   await getApp('portos-default', { includeQuality: true, signal });
   await getApps({ view: 'nav' });
+  await getApps({ view: 'picker' });
+  await getApps({ view: 'picker', includeGit: true });
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-    '/api/apps', '/api/apps/portos-default', '/api/apps?includeQuality=true', '/api/apps/portos-default?includeQuality=true', '/api/apps?view=nav',
+    '/api/apps',
+    '/api/apps/portos-default',
+    '/api/apps?includeQuality=true',
+    '/api/apps/portos-default?includeQuality=true',
+    '/api/apps?view=nav',
+    '/api/apps?view=picker',
+    '/api/apps?view=picker&includeGit=true',
   ]);
   expect(fetch.mock.calls[2][1]).toMatchObject({ signal });
   expect(fetch.mock.calls[2][1]).not.toHaveProperty('includeQuality');
+  expect(fetch.mock.calls[6][1]).not.toHaveProperty('includeGit');
 });
 
 it('sends the unfinished-worktree override only when explicitly acknowledged', async () => {

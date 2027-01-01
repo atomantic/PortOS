@@ -21,7 +21,7 @@ import useListResource from '../../../hooks/useListResource';
 import { ownWrite } from '../../../services/socketWriteOrigin.js';
 import { useCosJobsResource } from '../useCosJobsResource';
 
-const fetchApps = () => getApps({ silent: true }).then(data => data?.apps || data || []);
+const fetchApps = () => getApps({ silent: true, view: 'nav' }).then(data => data?.apps || data || []);
 
 export default function JobsTab() {
   const timezone = useUserTimezone();

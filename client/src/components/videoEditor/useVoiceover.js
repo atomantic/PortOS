@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useAudioSessionClaim from '../../hooks/useAudioSessionClaim.js';
 import { openAnalysisMic } from '../../lib/audioRecorder.js';
 import { trackAudioUrl } from '../../services/apiTracks.js';
@@ -45,7 +45,7 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
   const loading = useRef(null);
   const elapsed = useRef(null);
   const latest = useRef(null);
-  latest.current = { read, seek };
+  latest.current = { read, seek, duration, minStartSec, add, newTrackBlocked, targetBlocked, prepare, keepOriginal, phase, take, blocked };
   const { claim, release } = useAudioSessionClaim('play-and-record');
   const capturing = phase === 'arming' || phase === 'recording';
   useEffect(() => () => {
@@ -56,7 +56,7 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
     setSilent(false);
   }, [setSilent]);
 
-  const finish = (session, message = '') => {
+  const finish = useCallback((session, message = '') => {
     if (session !== current.current) return;
     current.current = null;
     closeInput(session);
@@ -64,8 +64,8 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
     setSilent(false);
     setPhase('idle');
     setError(message);
-  };
-  const stop = () => {
+  }, [setSilent]);
+  const stop = useCallback(() => {
     const session = current.current;
     if (!session || session.stopping) return;
     if (!session.recorder || session.recorder.state === 'inactive') {
@@ -76,7 +76,7 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
     setPhase('encoding');
     closeInput(session);
     latest.current.seek(session.start, false);
-  };
+  }, [finish]);
   // Background tabs suspend the picture clock. Never leave the microphone
   // running in a hidden editor waiting for another animation frame.
   useEffect(() => {
@@ -86,14 +86,16 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
     return () => document.removeEventListener('visibilitychange', hidden);
   }, [capturing, stop]);
 
-  const begin = async (target) => {
-    if (current.current || blockedFor(target)) return;
-    const clock = target ? { t: target.startSec } : read?.();
-    if (!Number.isFinite(clock?.t) || clock.t < 0 || clock.unknownSongOffset || clock.t >= duration - 0.05) {
+  const begin = useCallback(async (target) => {
+    const live = latest.current;
+    const isBlocked = target?.key ? live.targetBlocked : live.newTrackBlocked;
+    if (current.current || isBlocked) return;
+    const clock = target ? { t: target.startSec } : live.read?.();
+    if (!Number.isFinite(clock?.t) || clock.t < 0 || clock.unknownSongOffset || clock.t >= live.duration - 0.05) {
       setError('Open the picture preview and place the playhead inside the timeline.');
       return;
     }
-    if (clock.t < minStartSec) {
+    if (clock.t < live.minStartSec) {
       setError('Place the playhead on the song to record a voiceover. Edit opening sound on the shot.');
       return;
     }
@@ -107,8 +109,8 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
     setError('');
     setPhase('arming');
     setSilent(true);
-    seek(startSec, false);
-    prepare?.();
+    live.seek(startSec, false);
+    live.prepare?.();
     claim();
     try {
       const { stream } = await openAnalysisMic();
@@ -151,7 +153,7 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
             setPhase('recording');
           }
         } else {
-          if (!next?.playing || next.t >= duration || next.t < startSec - 0.05) { stop(); return; }
+          if (!next?.playing || next.t >= latest.current.duration || next.t < startSec - 0.05) { stop(); return; }
           if (elapsed.current) elapsed.current.textContent = (next.t - startSec).toFixed(1) + 's';
         }
         session.frame = requestAnimationFrame(tick);
@@ -161,14 +163,16 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
     } catch (err) {
       finish(session, err?.name === 'NotAllowedError' ? 'Allow microphone access in your browser, then try again.' : err.message || 'Could not open microphone.');
     }
-  };
-  const touchUp = async ({ id, role, filename, origin, label, startSec }) => {
-    if (phase !== 'idle' || take || targetBlocked || loading.current) return;
+  }, [claim, release, setSilent, finish, stop]);
+  const start = useCallback(() => begin(), [begin]);
+  const touchUp = useCallback(async ({ id, role, filename, origin, label, startSec }) => {
+    const live = latest.current;
+    if (live.phase !== 'idle' || live.take || live.targetBlocked || loading.current) return;
     const controller = new AbortController();
     loading.current = controller;
     setError('');
     setPhase('encoding');
-    seek(startSec, false);
+    live.seek(startSec, false);
     try {
       const response = await fetch(trackAudioUrl(filename), { mode: 'same-origin', signal: controller.signal });
       if (!response.ok) throw new Error('Recording unavailable. Check the soundtrack file and try again.');
@@ -180,16 +184,17 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
       loading.current = null;
       if (!controller.signal.aborted) setPhase('idle');
     }
-  };
-  const save = async (name, keep = false, adjusted = null) => {
-    if (!take || phase !== 'idle' || blocked || current.current) return;
+  }, []);
+  const save = useCallback(async (name, keep = false, adjusted = null) => {
+    const live = latest.current;
+    if (!live.take || live.phase !== 'idle' || live.blocked || current.current) return;
     setPhase('saving');
     setError('');
     const title = name.trim() || 'Voiceover';
     try {
-      const file = new File([adjusted ?? take.file], title + '.wav', { type: 'audio/wav' });
-      const original = adjusted && keepOriginal && !take.target?.sourceFilename ? take.file : null;
-      const layer = await add(file, take.startSec, { target: take.target, keep, durationSec: take.durationSec, original });
+      const file = new File([adjusted ?? live.take.file], title + '.wav', { type: 'audio/wav' });
+      const original = adjusted && live.keepOriginal && !live.take.target?.sourceFilename ? live.take.file : null;
+      const layer = await live.add(file, live.take.startSec, { target: live.take.target, keep, durationSec: live.take.durationSec, original });
       setSavedLayerId(layer?.id);
       setTake(null);
     } catch (err) {
@@ -197,14 +202,21 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
     } finally {
       setPhase('idle');
     }
-  };
-  const retry = () => {
-    const target = take?.target;
-    if (!target || phase !== 'idle' || blockedFor(target)) return;
+  }, []);
+  const retry = useCallback(() => {
+    const live = latest.current;
+    const target = live.take?.target;
+    const isBlocked = target?.key ? live.targetBlocked : live.newTrackBlocked;
+    if (!target || live.phase !== 'idle' || isBlocked) return;
     setTake(null);
     void begin(target);
-  };
-  return { phase, take, savedLayerId, error, elapsed, capturing, start: () => begin(), startFor: begin, retry, stop, save, blocked, newTrackBlocked, targetBlocked,
-    touchUp, keepOriginal,
-    dismiss: () => setError(''), discard: () => { setTake(null); setError(''); } };
+  }, [begin]);
+  const dismiss = useCallback(() => setError(''), []);
+  const discard = useCallback(() => { setTake(null); setError(''); }, []);
+  return useMemo(() => ({
+    phase, take, savedLayerId, error, elapsed, capturing,
+    start, startFor: begin, retry, stop, save,
+    blocked, newTrackBlocked, targetBlocked,
+    touchUp, keepOriginal, dismiss, discard,
+  }), [phase, take, savedLayerId, error, capturing, start, begin, retry, stop, save, blocked, newTrackBlocked, targetBlocked, touchUp, keepOriginal, dismiss, discard]);
 }

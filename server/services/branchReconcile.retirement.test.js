@@ -616,7 +616,7 @@ describe('orphaned remote branches', () => {
       git.hasBranchMergeEvidence.mockResolvedValue(true);
 
       await reapOrphanedRemotes('/repo', 'main', { reap: true });
-      expect(git.hasBranchMergeEvidence).toHaveBeenCalledWith('/repo', 'sha-from-ls-remote', 'main');
+      expect(git.hasBranchMergeEvidence).toHaveBeenCalledWith('/repo', 'sha-from-ls-remote', 'main', expect.any(Map));
     });
 
     it('never deletes an unmerged remote-only branch — it may be a peer\'s live work', async () => {
@@ -661,6 +661,43 @@ describe('orphaned remote branches', () => {
       const res = await reapOrphanedRemotes('/repo', 'main', { reap: true });
       expect(res.remoteUnavailable).toBe(true);
       expect(git.deleteBranch).not.toHaveBeenCalled();
+    });
+
+    it('bounds orphan merge checks to 5, shares observedTips, and preserves reported/candidate order', async () => {
+      const pairs = Array.from({ length: 12 }, (_, idx) => [
+        `orphan/branch-${String(idx).padStart(2, '0')}`,
+        `sha-${String(idx).padStart(2, '0')}`,
+      ]);
+      mockRemote(lsRemote(pairs));
+      git.getBranches.mockResolvedValue([]);
+
+      let inFlight = 0;
+      let peakInFlight = 0;
+      const tipMaps = new Set();
+      git.hasBranchMergeEvidence.mockImplementation(async (_repo, sha, _target, observedTips) => {
+        inFlight += 1;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        tipMaps.add(observedTips);
+        const idx = pairs.findIndex(([, s]) => s === sha);
+        await new Promise((resolve) => setTimeout(resolve, (pairs.length - idx) * 3));
+        inFlight -= 1;
+        return idx % 2 === 0;
+      });
+
+      const res = await reapOrphanedRemotes('/repo', 'main', { reap: true });
+      expect(peakInFlight).toBeGreaterThan(1);
+      expect(peakInFlight).toBeLessThanOrEqual(5);
+      expect(tipMaps.size).toBe(1);
+      expect([...tipMaps][0]).toBeInstanceOf(Map);
+
+      const expectedCandidates = pairs.filter((_, idx) => idx % 2 === 0).map(([branch]) => branch);
+      const expectedReported = pairs.filter((_, idx) => idx % 2 === 1).map(([branch]) => ({
+        branch,
+        reason: 'unmerged-remote-only',
+      }));
+      expect(git.deleteMergedRemoteBranches).toHaveBeenCalledWith('/repo', expectedCandidates, { defaultBranch: 'main' });
+      expect(res.reaped).toEqual(expectedCandidates);
+      expect(res.reported).toEqual(expectedReported);
     });
 
   });

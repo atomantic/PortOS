@@ -345,7 +345,11 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Runs host process, forge and runtime probes (#19495).
   'GET /api/commands/processes',
   'GET /api/apps/:id/issues',
+  'GET /api/apps/:id/fork-issues',
+  'GET /api/apps/:id/upstream-issues',
   'GET /api/apps/:id/pull-requests',
+  'GET /api/apps/:id/upstream-pull-requests',
+  'GET /api/apps/:id/pull-requests/:number/repair-resolution',
   'GET /api/apps/:id/upstream-contributions',
   'GET /api/apps/:id/work-items',
   'GET /api/apps/:id/lane-health',
@@ -386,6 +390,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music-video/:id/bundle-check',
   'GET /api/music-video/:id/film-copy',
   'GET /api/music-video/:id/bundle-stream',
+  // Uncached in-memory ZIP compression of up to 1,024 composition document files (128 MiB).
+  'GET /api/music-video/:id/composition/document/export',
   // Stages scene .glb models into a temp directory and streams a ZIP archive.
   'GET /api/world-builder/projects/:id/scene/asset-pack',
   // Private performance directions and their saved briefs.

@@ -42,7 +42,7 @@ export default function EventCatalogView() {
       (direction === 'all' || event.directions.includes(direction))
       && (domain === 'all' || event.domain === domain)
       && (coverage === 'all' || event.contractStatus === coverage)
-      && (!needle || `${event.event} ${event.summary} ${event.domain}`.toLowerCase().includes(needle)));
+      && (!needle || `${event.event} ${event.summary} ${event.domain} ${event.domainLabel || ''}`.toLowerCase().includes(needle)));
   }, [catalog, coverage, direction, domain, query]);
 
   const { visible: visibleEvents, remaining: remainingEvents, showMore: showMoreEvents } = usePagedList(
@@ -113,6 +113,7 @@ export default function EventCatalogView() {
           </a>
         )}
         emptyMessage="No events match these filters."
+        unfilteredEmptyMessage="No Socket.IO events are available."
         remaining={remainingEvents}
         onShowMore={showMoreEvents}
       >

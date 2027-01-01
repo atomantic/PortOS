@@ -17,11 +17,9 @@ import FilmShotFraming from './stage/FilmShotFraming.jsx';
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
 import MediaComparePane from '../media/MediaComparePane.jsx';
-import FilmTakeReasons, { useFilmTakeReasons } from './FilmTakeReasons.jsx';
+import { useFilmTakeReasons } from './FilmTakeReasons.jsx';
 import FilmSaveError from './FilmSaveError.jsx';
-import FilmTakeDelete from './FilmTakeDelete.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
-import FilmTakeNote from './FilmTakeNote.jsx';
 import RejectUnused from '../shotStudio/RejectUnused.jsx';
 import FilmStillCheck from './FilmStillCheck.jsx';
 import FilmStillRefine from './FilmStillRefine.jsx';
@@ -82,7 +80,6 @@ function ComparePicture({ take, thumbnail = false, onDuration = null, playback =
   );
 }
 
-const REVIEWS = [['approved', 'Approve'], ['rejected', 'Reject']];
 const keyOf = item => item.file || item.src;
 const matchesGroup = (item, group) => group === 'all' || Boolean(item.video) === (group === 'clip');
 
@@ -97,64 +94,11 @@ function TakeChoice({ take, current, busy, onChoose }) {
   );
 }
 
-function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, onKeep, onRemove, onDelete, workId, shotId, onRefine, onRefineStill = null, onCheckStill = null, onTreatStill = null, onNote = null, repair = null, version = null }) {
-  const selected = take && !take.file && take.src === current?.src;
-  const rejected = Boolean(take && !take.file && take.review === 'rejected');
-  return (
-    <>
-      {take && !take.file && take.filename && onReview && (
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label={`Review ${take.name}`}>
-          {REVIEWS.map(([review, label]) => (
-            <button key={review} type="button" aria-pressed={take.review === review} disabled={busy}
-              className={`port-studio-btn ${take.review === review ? 'port-studio-btn-primary' : ''}`}
-              onClick={() => onReview(take, take.review === review ? null : review)}>{label}</button>
-          ))}
-        </div>
-      )}
-      <FilmTakeDelete take={take} workId={workId} shotId={shotId} inUse={selected} onDelete={onDelete} disabled={busy} className="port-studio-btn text-port-error" />
-      <FilmTakeReasons take={rejected ? take : reasonTake} shown={take} onReview={onReview} disabled={busy} />
-      {take && !take.file && take.filename && onNote && <FilmTakeNote key={`${workId ?? ''}:${shotId ?? ''}:${take.filename}:${take.start ?? ''}:${take.end ?? ''}`} take={take} onNote={onNote} disabled={busy} />}
-      {take?.file && onKeep && (
-        <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={busy} onClick={() => onKeep(take)}>Keep this take</button>
-      )}
-      {repair && repairTake(take, version) && (
-        repair.pin?.media.id === take.filename
-          ? <span className="text-xs font-medium text-port-accent">Baseline</span>
-          : (
-            <button type="button" className="port-studio-btn" disabled={repair.busy || repair.status !== 'ready'}
-              onClick={() => repair.keep(repairTake(take, version), { request: {}, version })}>Use as baseline</button>
-          )
-      )}
-      {take && !take.file && onRemove && (
-        <button type="button" className="port-studio-btn" disabled={busy}
-          onClick={() => onRemove(take)}>Remove from shot</button>
-      )}
-      {take?.video && !take.file && take.filename && onRefine && (
-        // The edit is checked against the saved script, so unsaved take edits must be saved first.
-        <button type="button" className="port-studio-btn" disabled={busy || dirty}
-          title={dirty ? 'Save the script before editing a clip.' : undefined} onClick={() => onRefine(take)}>Edit clip</button>
-      )}
-      {!take?.video && !take?.file && take?.filename && !rejected && onCheckStill && (
-        <button type="button" className="port-studio-btn" disabled={busy || dirty}
-          title={dirty ? 'Save the script before checking a still.' : undefined} onClick={() => onCheckStill(take)}>Check still</button>
-      )}
-      {!take?.video && !take?.file && take?.filename && !rejected && onTreatStill && (
-        <button type="button" className="port-studio-btn" disabled={busy || dirty}
-          title={dirty ? 'Save the script before dating a still.' : undefined} onClick={() => onTreatStill(take)}>Date stamp</button>
-      )}
-      {!take?.video && !take?.file && take?.filename && !rejected && onRefineStill && (
-        // Like the clip edit, this reads the saved script.
-        <button type="button" className="port-studio-btn" disabled={busy || dirty}
-          title={dirty ? 'Save the script before editing a still.' : undefined} onClick={() => onRefineStill(take)}>Edit still</button>
-      )}
-    </>
-  );
-}
-
-function ComparisonPane({ side, take, other, choices, onPick, frameAspect, shortfalls, travel, actions, onDuration, playback }) {
+function ComparisonPane({ side, take, other, choices, onPick, frameAspect, shortfalls, travel, actions, onChoose, onDuration, playback }) {
   return (
     <MediaComparePane ariaLabel={`${side} take`} ratio={frameRatio(frameAspect)} stageClassName="grid w-full min-w-0 grid-cols-1 grid-rows-1 place-items-center rounded-lg"
       stageStyle={{ maxWidth: `${(playback.clock.handles ? 32 : 60) * frameRatio(frameAspect)}dvh` }}
+      actionsClassName="w-full"
       header={(
         <label className="mb-2 flex items-center gap-2 text-xs" htmlFor={`film-compare-${side.toLowerCase()}`}>
           {side} take
@@ -173,10 +117,12 @@ function ComparisonPane({ side, take, other, choices, onPick, frameAspect, short
         </>
       )}
       actions={take.previous ? null : (
-        <>
-          <TakeChoice take={take} {...actions} />
-          <TakeActions take={take} {...actions} />
-        </>
+        <FilmTakeActionBar
+          take={take}
+          {...actions}
+          primaryAction={<TakeChoice take={take} current={actions.current} busy={actions.busy} onChoose={onChoose} />}
+          menuLabel={`More actions for ${side.toLowerCase()} take`}
+        />
       )}>
       <ComparePicture take={take} onDuration={onDuration} playback={playback} />
     </MediaComparePane>
@@ -212,7 +158,7 @@ function FilmAdjacentCuts({ previous, next, clock, finishing, frameAspect, sound
   );
 }
 
-function FilmComparison({ shot, scenes, left, right, choices, shortfalls, travel, onPickLeft, onPickRight, frameAspect, actions, finishingShots, repair, repairOwner, playRef }) {
+function FilmComparison({ shot, scenes, left, right, choices, shortfalls, travel, onPickLeft, onPickRight, frameAspect, actions, onChoose, finishingShots, repair, repairOwner, playRef }) {
   const [durations, setDurations] = useState({});
   const { previous, next } = takeRepairNeighbors(scenes, shot.sceneId);
   const clock = useFilmCompareClock(shot, previous, next);
@@ -233,9 +179,9 @@ function FilmComparison({ shot, scenes, left, right, choices, shortfalls, travel
         frameAspect={frameAspect} sound={sound} />}
       <div className="grid min-w-0 gap-3 @lg:grid-cols-2">
         <ComparisonPane side="Left" take={left} other={right} choices={choices} onPick={onPickLeft}
-          frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} onDuration={onDuration} playback={{ shot, settings, clock, sourceTime: clock.sourceTime, muted: sound !== 'Left' }} />
+          frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} onChoose={onChoose} onDuration={onDuration} playback={{ shot, settings, clock, sourceTime: clock.sourceTime, muted: sound !== 'Left' }} />
         <ComparisonPane side="Right" take={right} other={left} choices={choices} onPick={onPickRight}
-          frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} onDuration={onDuration} playback={{ shot, settings, clock, sourceTime: clock.sourceTime, muted: sound !== 'Right' }} />
+          frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} onChoose={onChoose} onDuration={onDuration} playback={{ shot, settings, clock, sourceTime: clock.sourceTime, muted: sound !== 'Right' }} />
       </div>
       {repairOwner && (
         <FilmRepairPanel repair={repair} shot={shot} scenes={scenes} pair={[right, left]} owner={repairOwner}
@@ -344,14 +290,49 @@ export default function FilmShotEditor({
     setCandidate(keyOf(take));
     setPanel({ kind, filename: take.filename });
   } : null);
-  const actions = { current, busy, dirty, onChoose, onReview: review, onKeep, onRemove, onDelete, workId, shotId: shot.sceneId, onRefine, onRefineStill: openPanel('refine'), onCheckStill: openPanel('check'), onTreatStill: openPanel('treat'), onNote, repair: repairOwner ? repair : null, version };
+  const onRefineStill = openPanel('refine');
+  const onCheckStill = openPanel('check');
+  const onTreatStill = openPanel('treat');
   // A saved take of this shot can be edited; a rejected still can't, as in its own actions.
   const editable = Boolean(preview?.filename) && !preview.file && !preview.previous;
   const editPreview = !editable ? null : preview.video ? onRefine && (() => onRefine(preview))
-    : preview.review !== 'rejected' && actions.onRefineStill ? () => actions.onRefineStill(preview) : null;
+    : preview.review !== 'rejected' && onRefineStill ? () => onRefineStill(preview) : null;
   const savedFinishing = finishingShots?.[shot.sceneId] ?? null;
   // Takes nobody has judged that the shot does not use: the take in the cut, its start still and its end frame stay.
   const frameRoles = filmFrameRoles(shot, savedFinishing);
+  const extend = continuity?.stable ? {
+    workId: continuity.workId,
+    draftId: continuity.draftId,
+    shotId: shot.sceneId,
+    blocked: dirty ? 'Save the script before you extend a clip.' : '',
+    onQueued: inlineRender?.clipJobs?.add,
+  } : null;
+  const buildActionProps = ({ inCompare = false } = {}) => ({
+    shot,
+    workId,
+    shotId: shot.sceneId,
+    current,
+    frameRoles,
+    busy,
+    dirty,
+    posterFile,
+    onReview: review,
+    onKeep,
+    onRemove,
+    onDelete,
+    onNote,
+    onStartFrame,
+    onEndFrame,
+    onSetPoster,
+    onRefine: !inCompare && inlineRender && workId ? null : onRefine,
+    onRefineStill: !inCompare && inlineRender && workId ? null : onRefineStill,
+    onCheckStill,
+    onTreatStill,
+    repair: repairOwner && (inCompare || compareChoices.length < 2) ? repair : null,
+    version,
+    extend,
+    gifExportDuration: shot.endSec - shot.startSec,
+  });
   const inUse = [current?.filename, frameRoles.start, frameRoles.end];
   const unused = shot.takes.filter(item => !item.review && !inUse.includes(item.filename));
   const activeStartSec = scrubStartSec ?? savedFinishing?.clipStartSec ?? 0;
@@ -456,7 +437,7 @@ export default function FilmShotEditor({
         <button type="button" className="port-btn port-btn-secondary" disabled={busy} title={nextEdit.label}
           onClick={() => nextEdit.redo()}><Redo2 size={14} aria-hidden="true" /> Redo</button>
       )}
-      {!comparing && <TakeChoice take={preview} {...actions} />}
+      {!comparing && <TakeChoice take={preview} current={current} busy={busy} onChoose={onChoose} />}
       {unsaved && (
         <button type="button" className="port-btn port-btn-primary" disabled={busy}
           onClick={() => onSave()}>{busy ? 'Saving…' : 'Save script'}</button>
@@ -479,7 +460,7 @@ export default function FilmShotEditor({
         {comparing ? (
           <FilmComparison shot={shot} scenes={scenes} left={left} right={right} choices={compareChoices} shortfalls={shortfalls} travel={travel}
             onPickLeft={item => setCandidate(keyOf(item))} onPickRight={item => setOtherCandidate(keyOf(item))}
-            frameAspect={frameAspect} actions={actions} finishingShots={finishingShots} repair={repair} repairOwner={repairOwner} playRef={playRef} />
+            frameAspect={frameAspect} actions={buildActionProps({ inCompare: true })} onChoose={onChoose} finishingShots={finishingShots} repair={repair} repairOwner={repairOwner} playRef={playRef} />
         ) : (
           <div className="grid min-w-0 gap-3 @3xl:h-full @3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @3xl:grid-rows-1">
             {/* Each desktop column scrolls as a unit. Timing must always follow the picture in normal flow. */}
@@ -627,37 +608,8 @@ export default function FilmShotEditor({
                 {preview && (
                   <FilmTakeActionBar
                     take={preview}
-                    shot={shot}
-                    workId={workId}
-                    shotId={shot.sceneId}
-                    current={current}
-                    frameRoles={frameRoles}
+                    {...buildActionProps()}
                     reasonTake={reasonTake(preview)}
-                    busy={busy}
-                    dirty={dirty}
-                    posterFile={posterFile}
-                    onReview={review}
-                    onKeep={onKeep}
-                    onRemove={onRemove}
-                    onDelete={onDelete}
-                    onNote={onNote}
-                    onStartFrame={onStartFrame}
-                    onEndFrame={onEndFrame}
-                    onSetPoster={onSetPoster}
-                    onRefine={inlineRender && workId ? null : onRefine}
-                    onRefineStill={inlineRender && workId ? null : actions.onRefineStill}
-                    onCheckStill={actions.onCheckStill}
-                    onTreatStill={actions.onTreatStill}
-                    repair={compareChoices.length < 2 ? actions.repair : null}
-                    version={version}
-                    extend={continuity?.stable ? {
-                      workId: continuity.workId,
-                      draftId: continuity.draftId,
-                      shotId: shot.sceneId,
-                      blocked: dirty ? 'Save the script before you extend a clip.' : '',
-                      onQueued: inlineRender?.clipJobs?.add,
-                    } : null}
-                    gifExportDuration={shot.endSec - shot.startSec}
                     header={<p className="truncate text-xs font-medium" title={preview.name}>Take · {preview.name}</p>}
                   />
                 )}

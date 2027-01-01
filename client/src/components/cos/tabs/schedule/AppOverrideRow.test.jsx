@@ -44,6 +44,32 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe('AppOverrideRow — custom app icon', () => {
+  it('renders the custom app icon asset when appIconPath is present and omits it when absent', () => {
+    const { rerender } = render(
+      <AppOverrideRow
+        app={{ ...APP, appIconPath: '/example/icon.png' }}
+        taskType="feature-ideas"
+        config={{ type: 'daily', taskMetadata: {} }}
+        override={null}
+        onUpdate={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('img', { name: 'Application icon' })).toHaveAttribute('src', expect.stringMatching(/\/api\/apps\/app-1\/icon$/));
+
+    rerender(
+      <AppOverrideRow
+        app={APP}
+        taskType="feature-ideas"
+        config={{ type: 'daily', taskMetadata: {} }}
+        override={null}
+        onUpdate={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+});
+
 describe('AppOverrideRow — task-managed private assessment', () => {
   const managedAgentOptions = Object.keys(PRIVATE_SECURITY_DELIVERY).filter((field) => field !== 'executionProfile');
   const renderPrivate = (override) => renderRow({

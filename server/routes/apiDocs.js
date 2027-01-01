@@ -48,7 +48,7 @@ router.get('/internal/openapi.json', asyncHandler(async (req, res) => {
 
 // GET /api/api-docs/catalog.json — compact searchable metadata for the UI.
 router.get('/catalog.json', asyncHandler(async (_req, res) => {
-  res.json(buildApiCatalog(await getSettings()));
+  res.json(buildApiCatalog(await getSettings(), { version: getRunningVersion() }));
 }));
 
 // GET /api/api-docs/events.json — searchable Socket.IO event metadata.

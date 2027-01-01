@@ -233,7 +233,7 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
   // a Retry instead of the "no managed apps" copy it reserves for a real empty list.
   const loadPublishTargets = async () => {
     setAppsError(null);
-    const list = await getApps({ silent: true }).catch((err) => {
+    const list = await getApps({ silent: true, view: 'picker' }).catch((err) => {
       if (mountedRef.current) setAppsError(err instanceof Error ? err : new Error('Request failed'));
       return null;
     });

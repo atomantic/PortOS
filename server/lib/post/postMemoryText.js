@@ -309,19 +309,55 @@ export function scoreMemorySequenceDrill(questions = [], timeLimitMs = 120000, {
 
 /**
  * Format an on-demand initial-letter hint for a target lyric line.
- * Reveals the first letter of each word followed by underscores for the
- * remaining word characters while preserving trailing punctuation.
+ * Reveals the first letter/number of each token and masks all remaining
+ * letters/numbers with underscores while preserving punctuation (including
+ * internal apostrophes/hyphens), standalone punctuation, and one-letter tokens.
  */
 export function formatSequenceFirstLetterHint(expected) {
   const text = String(expected ?? '').trim();
   if (!text) return '';
   return text.split(/\s+/).map((token) => {
-    const match = token.match(/^([^\p{L}\p{N}]*)([\p{L}\p{N}]+)([^\p{L}\p{N}]*)$/u);
-    if (!match) return token;
-    const [, lead, core, trail] = match;
-    if (core.length <= 1) return token;
-    return `${lead}${core[0]}${'_'.repeat(core.length - 1)}${trail}`;
+    let revealedFirst = false;
+    return token.replace(/[\p{L}\p{N}]/gu, (char) => {
+      if (!revealedFirst) {
+        revealedFirst = true;
+        return char;
+      }
+      return '_';
+    });
   }).join(' ');
+}
+
+/**
+ * Format a graduated recall hint based on chunk mastery level:
+ * - 0 (or missing/invalid): full first-letter hint for every word
+ * - 1: partial hint showing the first letter of every other word
+ * - 2: minimal hint showing only the word count
+ * - 3+: null (no hint for mastered chunks or due spot checks)
+ */
+export function formatSequenceGraduatedHint(expected, hintLevel = 0) {
+  const level = Number.isFinite(hintLevel) ? Math.max(0, Math.floor(hintLevel)) : 0;
+  if (level >= 3) return null;
+
+  const text = String(expected ?? '').trim();
+  if (!text) return null;
+
+  if (level === 0) {
+    return formatSequenceFirstLetterHint(text);
+  }
+
+  const words = text.split(/\s+/);
+  if (level === 1) {
+    return words.map((token, index) => {
+      if (index % 2 !== 0) return '____';
+      const wordChars = token.match(/[\p{L}\p{N}]/gu);
+      if (!wordChars || wordChars.length <= 1) return token;
+      const firstWordIndex = token.search(/[\p{L}\p{N}]/u);
+      return `${token.slice(0, firstWordIndex)}${wordChars[0]}___`;
+    }).join(' ');
+  }
+
+  return words.length === 1 ? '(1 word)' : `(${words.length} words)`;
 }
 
 /** Indexes of the words that can be hidden. A lone dash or symbol cannot be recalled. */

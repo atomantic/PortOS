@@ -31,7 +31,7 @@ export default function CatalogView({ catalog, error, onRetry, retrying }) {
       (method === 'all' || operation.method === method)
       && (domain === 'all' || operation.domain === domain)
       && (coverage === 'all' || operation.contractStatus === coverage)
-      && (!needle || `${operation.method} ${operation.path} ${operation.summary} ${operation.domain}`.toLowerCase().includes(needle)));
+      && (!needle || `${operation.method} ${operation.path} ${operation.summary} ${operation.domain} ${operation.domainLabel || ''}`.toLowerCase().includes(needle)));
   }, [catalog, coverage, domain, method, query]);
 
   const { visible, remaining, showMore } = usePagedList(filtered, PAGE_SIZE, `${coverage}|${domain}|${method}|${query}`);
@@ -101,6 +101,7 @@ export default function CatalogView({ catalog, error, onRetry, retrying }) {
           </>
         )}
         emptyMessage="No operations match these filters."
+        unfilteredEmptyMessage="No API operations are available."
         remaining={remaining}
         onShowMore={showMore}
       >

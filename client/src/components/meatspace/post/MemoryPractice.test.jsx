@@ -13,6 +13,7 @@ import MemoryPractice, {
   checkSpacedAnswer,
 } from './MemoryPractice';
 import { memoryPracticeSchema } from '../../../../../server/lib/post/postValidation.js';
+import { formatSequenceGraduatedHint } from '../../../../../server/lib/post/postMemoryText.js';
 
 const { submitMemoryPractice, getChunkMastery, getMemoryItem, attestMemoryMastery } = vi.hoisted(() => ({
   submitMemoryPractice: vi.fn(),
@@ -203,8 +204,14 @@ describe('generateHint', () => {
     expect(generateHint('the quick, brown fox.', 0)).toBe('t__ q____, b____ f__.');
   });
 
-  it('hintLevel 0 leaves single-character words untouched', () => {
-    expect(generateHint('a b cat', 0)).toBe('a b c__');
+  it('hintLevel 0 leaves single-character words and standalone punctuation untouched', () => {
+    expect(generateHint('a b cat — ...', 0)).toBe('a b c__ — ...');
+  });
+
+  it('hintLevel 0 masks remaining letters of contractions and hyphenated words while preserving punctuation', () => {
+    const compoundLine = "I don't miss a well-known line, I'm sure!";
+    expect(generateHint(compoundLine, 0)).toBe("I d__'_ m___ a w___-_____ l___, I'_ s___!");
+    expect(generateHint(compoundLine, 0)).toBe(formatSequenceGraduatedHint(compoundLine, 0));
   });
 
   it('hintLevel 1 shows first letter of every other word (0-indexed), blanks the rest', () => {
@@ -218,6 +225,13 @@ describe('generateHint', () => {
   it('hintLevel 3 (or above) shows no hint at all', () => {
     expect(generateHint(text, 3)).toBeNull();
     expect(generateHint(text, 4)).toBeNull();
+  });
+
+  it('defaults omitted hintLevel to level 0 and matches formatSequenceGraduatedHint across all levels', () => {
+    expect(generateHint('the quick, brown fox.')).toBe('t__ q____, b____ f__.');
+    for (const level of [undefined, 0, 1, 2, 3]) {
+      expect(generateHint('the quick, brown fox.', level)).toBe(formatSequenceGraduatedHint('the quick, brown fox.', level));
+    }
   });
 });
 

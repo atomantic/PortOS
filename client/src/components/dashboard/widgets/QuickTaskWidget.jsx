@@ -8,7 +8,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 
 const fetchProviders = () => getProviders({ silent: true }).then(data => data?.providers || []);
-const fetchApps = () => getApps({ silent: true }).then(data => (Array.isArray(data) ? data : data?.apps || []));
+const fetchApps = () => getApps({ silent: true, view: 'picker', includeGit: true }).then(data => (Array.isArray(data) ? data : data?.apps || []));
 
 export default function QuickTaskWidget() {
   const providersList = useListResource(fetchProviders);

@@ -56,7 +56,7 @@ export function useRepoStudyConfig({ enabled = true, resetKey = null, initialStu
   useEffect(() => {
     if (!enabled || typeof getApps !== 'function') return undefined;
     let active = true;
-    getApps({ silent: true }).then((apps) => {
+    getApps({ silent: true, view: 'picker' }).then((apps) => {
       if (!active) return;
       const eligible = (Array.isArray(apps) ? apps : [])
         .filter(app => app?.id && app.repoPath && !app.archived)

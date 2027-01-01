@@ -1013,3 +1013,186 @@ describe('due review vs daily-capped new-card intake', () => {
     });
   });
 });
+
+describe('multi-deck round-robin new-card allocation', () => {
+  beforeEach(() => {
+    state.decks = [];
+    state.lastDeletedAt = null;
+    state.sessions = [];
+    state.entries = [];
+    vi.mocked(getUserTimezone).mockResolvedValue('UTC');
+  });
+
+  const makeNewCard = (id, index) => ({
+    id,
+    prompt: `Prompt ${id}`,
+    answer: `Answer ${index}`,
+    addedAt: '2026-03-01T12:00:00.000Z',
+    firstPracticedAt: null,
+    weekCheck: null,
+    review: { reviewStage: -1, status: 'fresh', nextReviewAt: '2026-03-01T12:00:00.000Z', verificationPasses: 0, reviewHistory: [] },
+  });
+
+  const makeIntroducedCard = (id, index, firstPracticedAt, nextReviewAt) => ({
+    id,
+    prompt: `Introduced ${id}`,
+    answer: `Answer ${index}`,
+    addedAt: '2026-03-01T12:00:00.000Z',
+    firstPracticedAt,
+    weekCheck: null,
+    review: {
+      reviewStage: 0,
+      status: 'fresh',
+      nextReviewAt,
+      verificationPasses: 1,
+      reviewHistory: [],
+    },
+  });
+
+  it('interleaves 5 new cards across 3 decks (2/2/1) on Day 1, unlocks secondary decks for extra practice, and starts Day 2 with the deck having fewest introduced cards', async () => {
+    const day1 = new Date('2026-03-05T15:00:00.000Z');
+    const day2 = new Date('2026-03-06T15:00:00.000Z');
+    state.decks = [
+      {
+        id: 'deck-1',
+        title: 'Deck 1',
+        createdAt: '2026-03-01T10:00:00.000Z',
+        cards: Array.from({ length: 6 }, (_, idx) => makeNewCard(`d1-${idx + 1}`, idx + 1)),
+      },
+      {
+        id: 'deck-2',
+        title: 'Deck 2',
+        createdAt: '2026-03-01T11:00:00.000Z',
+        cards: Array.from({ length: 6 }, (_, idx) => makeNewCard(`d2-${idx + 1}`, idx + 1)),
+      },
+      {
+        id: 'deck-3',
+        title: 'Deck 3',
+        createdAt: '2026-03-01T12:00:00.000Z',
+        cards: Array.from({ length: 6 }, (_, idx) => makeNewCard(`d3-${idx + 1}`, idx + 1)),
+      },
+    ];
+
+    // Day 1: 5 daily new-card slots split 2/2/1 across Deck 1, Deck 2, Deck 3.
+    const drillDay1 = await generateLearnDrill({ count: 10 }, day1);
+    expect(drillDay1.extraPractice).toBe(false);
+    expect(drillDay1.questions.map(q => q.cardId)).toEqual(['d1-1', 'd2-1', 'd3-1', 'd1-2', 'd2-2']);
+    expect(drillDay1.questions.every(q => q.isNew === true)).toBe(true);
+
+    await applySessionToLearnCards([{
+      type: 'learn-cards',
+      questions: drillDay1.questions.map(q => ({ cardId: q.cardId, correct: true })),
+    }], day1);
+
+    // Same-day secondary deck launch now serves introduced cards as extra practice instead of null.
+    const extraDeck2 = await generateLearnDrill({ count: 10, deckId: 'deck-2' }, day1);
+    expect(extraDeck2.extraPractice).toBe(true);
+    expect(extraDeck2.questions.map(q => q.cardId)).toEqual(['d2-1', 'd2-2']);
+
+    const extraDeck3 = await generateLearnDrill({ count: 10, deckId: 'deck-3' }, day1);
+    expect(extraDeck3.extraPractice).toBe(true);
+    expect(extraDeck3.questions.map(q => q.cardId)).toEqual(['d3-1']);
+
+    // Day 2: 5 due cards come first, then 5 new cards start with Deck 3 (1 introduced < 2 introduced).
+    const drillDay2 = await generateLearnDrill({ count: 10 }, day2);
+    expect(drillDay2.extraPractice).toBe(false);
+    const dueIds = drillDay2.questions.filter(q => !q.isNew).map(q => q.cardId);
+    const newIds = drillDay2.questions.filter(q => q.isNew).map(q => q.cardId);
+    expect(dueIds).toHaveLength(5);
+    expect(new Set(dueIds)).toEqual(new Set(['d1-1', 'd2-1', 'd3-1', 'd1-2', 'd2-2']));
+    // New cards start with Deck 3, then tie-break Deck 1 before Deck 2 by creation order.
+    expect(newIds).toEqual(['d3-2', 'd1-3', 'd2-3', 'd3-3', 'd1-4']);
+  });
+
+  it('skips decks with zero new cards and decks that exhaust mid-round without reducing newQuota', async () => {
+    const now = new Date('2026-03-05T15:00:00.000Z');
+    state.decks = [
+      {
+        id: 'deck-empty-new',
+        title: 'Already Introduced Deck',
+        createdAt: '2026-03-01T10:00:00.000Z',
+        cards: [
+          makeIntroducedCard('e-1', 1, '2026-03-04T12:00:00.000Z', '2026-03-07T12:00:00.000Z'),
+        ],
+      },
+      {
+        id: 'deck-small',
+        title: 'Small Deck',
+        createdAt: '2026-03-01T11:00:00.000Z',
+        cards: [makeNewCard('s-1', 1)],
+      },
+      {
+        id: 'deck-large',
+        title: 'Large Deck',
+        createdAt: '2026-03-01T12:00:00.000Z',
+        cards: Array.from({ length: 5 }, (_, idx) => makeNewCard(`l-${idx + 1}`, idx + 1)),
+      },
+    ];
+
+    const drill = await generateLearnDrill({ count: 10 }, now);
+    expect(drill.extraPractice).toBe(false);
+    expect(drill.questions.map(q => q.cardId)).toEqual(['s-1', 'l-1', 'l-2', 'l-3', 'l-4']);
+  });
+
+  it('keeps overdue due-card priority ahead of round-robin new introductions when count limits newQuota', async () => {
+    const now = new Date('2026-03-05T15:00:00.000Z');
+    state.decks = [
+      {
+        id: 'deck-1',
+        title: 'Deck 1',
+        createdAt: '2026-03-01T10:00:00.000Z',
+        cards: [
+          makeIntroducedCard('d1-due', 1, '2026-03-01T12:00:00.000Z', '2026-03-04T12:00:00.000Z'),
+          makeNewCard('d1-new-1', 2),
+          makeNewCard('d1-new-2', 3),
+        ],
+      },
+      {
+        id: 'deck-2',
+        title: 'Deck 2',
+        createdAt: '2026-03-01T11:00:00.000Z',
+        cards: [
+          makeIntroducedCard('d2-due', 1, '2026-03-01T12:00:00.000Z', '2026-03-03T12:00:00.000Z'),
+          makeNewCard('d2-new-1', 2),
+        ],
+      },
+      {
+        id: 'deck-3',
+        title: 'Deck 3',
+        createdAt: '2026-03-01T12:00:00.000Z',
+        cards: [
+          makeNewCard('d3-new-1', 1),
+        ],
+      },
+    ];
+
+    // count=4: 2 due cards first (d2-due is more overdue than d1-due), then 2 new slots:
+    // Deck 3 has 0 introduced (first), then Deck 1 and Deck 2 tie at 1 introduced (Deck 1 earlier createdAt).
+    const drill = await generateLearnDrill({ count: 4 }, now);
+    expect(drill.extraPractice).toBe(false);
+    expect(drill.questions.map(q => q.cardId)).toEqual(['d2-due', 'd1-due', 'd3-new-1', 'd1-new-1']);
+  });
+
+  it('keeps single-deck deckId drills scoped to that deck while enforcing DAILY_NEW_CARD_CAP', async () => {
+    const now = new Date('2026-03-05T15:00:00.000Z');
+    state.decks = [
+      {
+        id: 'deck-1',
+        title: 'Deck 1',
+        createdAt: '2026-03-01T10:00:00.000Z',
+        cards: Array.from({ length: 7 }, (_, idx) => makeNewCard(`d1-${idx + 1}`, idx + 1)),
+      },
+      {
+        id: 'deck-2',
+        title: 'Deck 2',
+        createdAt: '2026-03-01T11:00:00.000Z',
+        cards: Array.from({ length: 7 }, (_, idx) => makeNewCard(`d2-${idx + 1}`, idx + 1)),
+      },
+    ];
+
+    const singleDeckDrill = await generateLearnDrill({ count: 10, deckId: 'deck-2' }, now);
+    expect(singleDeckDrill.extraPractice).toBe(false);
+    expect(singleDeckDrill.questions).toHaveLength(DAILY_NEW_CARD_CAP);
+    expect(singleDeckDrill.questions.map(q => q.cardId)).toEqual(['d2-1', 'd2-2', 'd2-3', 'd2-4', 'd2-5']);
+  });
+});

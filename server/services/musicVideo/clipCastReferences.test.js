@@ -8,8 +8,10 @@ vi.mock('./projects/projects.js', () => ({ getProject: (...args) => getProject(.
 vi.mock('./cast/castGuideMedia.js', () => ({ loadSceneCastMedia: (...args) => loadSceneCastMedia(...args) }));
 vi.mock('../../lib/pathSafety.js', () => ({
   resolveImageRef: file => file === 'guide-refs.png' ? '/inputs/guide-refs.png' : null,
+  resolveImageRefAsync: async file => file === 'guide-refs.png' ? '/inputs/guide-refs.png' : null,
   isSafeFilename: () => true,
   resolveGalleryImage: (file) => (['gone.png', 'guide-refs.png'].includes(file) ? null : `/gallery/${file}`),
+  resolveGalleryImageAsync: async (file) => (['gone.png', 'guide-refs.png'].includes(file) ? null : `/gallery/${file}`),
   resolveImageInputPath: (file) => (file === 'gone.png' ? null : file === 'guide-refs.png' ? `/inputs/${file}` : `/gallery/${file}`),
 }));
 

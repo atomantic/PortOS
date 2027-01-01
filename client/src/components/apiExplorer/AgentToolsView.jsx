@@ -138,6 +138,7 @@ export default function AgentToolsView() {
         filtersActive={filtersActive}
         onClearFilters={clearFilters}
         emptyMessage="No tools match these filters."
+        unfilteredEmptyMessage="No agent tools are available."
         remaining={remainingTools}
         onShowMore={showMoreTools}
         layout="cards"
