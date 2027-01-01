@@ -1,7 +1,8 @@
 /**
- * Conservative image-frame contour comparison. This is not camera calibration
- * or metric geometry: even an aligned outline says nothing about interior depth.
- * Samples use the same normalized grid, never a subject-centered crop.
+ * Conservative image-frame contour comparison on a shared normalized grid.
+ *
+ * This is not camera calibration or metric geometry: even an aligned outline
+ * says nothing about interior depth. Never crop or recenter the subject.
  */
 const ALPHA_LOW = 16;
 const ALPHA_HIGH = 239;

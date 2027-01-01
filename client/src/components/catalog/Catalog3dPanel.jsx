@@ -69,8 +69,8 @@ function MapTile({ m, sourceImage, onRecheck, missing, onDetach, armedDetach, on
       onDetach={onDetach} armedDetach={armedDetach} onArmDetach={onArmDetach}
       extraContent={(
         <div className="px-2 pb-2 space-y-1">
-          {failed && <p className="text-[11px] text-port-error break-words">{check.reasons.join(' ')}</p>}
-          <p title={registrationReason} className={`text-[11px] break-words ${mismatch ? 'text-port-error' : registered ? 'text-port-success' : 'text-port-warning'}`}>
+          {failed && <p role="status" className="text-[11px] text-port-error break-words">{check.reasons.join(' ')}</p>}
+          <p role="status" title={registrationReason} className={`text-[11px] break-words ${mismatch ? 'text-port-error' : registered ? 'text-port-success' : 'text-port-warning'}`}>
             {registered ? 'Outline aligned' : mismatch ? 'Alignment mismatch' : registration === 'uncertain' ? 'Alignment uncertain' : 'Alignment unchecked'}
           </p>
           {registrationReason && <p className="text-[11px] text-port-text-muted break-words">{registrationReason}</p>}
