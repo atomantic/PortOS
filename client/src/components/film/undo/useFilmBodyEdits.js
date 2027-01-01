@@ -2,13 +2,13 @@
 // a take, a split or a shot's length also saves itself, unless the script already holds edits the director has not saved.
 //
 // An edit can change saved settings with the text. It passes them as `settings`, and its Undo and Redo change both:
-// `{ finishing, soundtrack }` are the fields it changed (settingChanges.js), and `blocking` is a split useHeldBlocking carries.
+// `{ finishing, soundtrack }` are the fields it changed (settingChanges.js), and `blocking` is a split (blockingSplits.js).
 import { useCallback, useEffect, useRef } from 'react';
 import toast from '../../ui/Toast';
 import { showBoardUndoToast } from '../../ui/BoardUndoToast.jsx';
 import useBoardUndoShortcut from '../../../hooks/useBoardUndoShortcut.js';
 import useUndoStack from '../../../hooks/useUndoStack.js';
-import useHeldBlocking from './useHeldBlocking.js';
+import useUnsavedSettings from './useUnsavedSettings.js';
 
 export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScriptEditReset, finishing, soundtrack, previz }) {
   const { body, savedBody, saving, switchingDraft, setBody, bodyRef, savedBodyRef, saveQuietly } = draft;
@@ -29,31 +29,13 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
     }
   }, [body, savedBody, saving, switchingDraft, saveQuietly]);
 
-  const holdBlocking = useHeldBlocking({ draft, previz });
+  // The settings that save at once. Blocking follows the saved script instead (useUnsavedSettings.js).
   const applySettings = (settings, redo) => {
     const direction = redo ? 'redo' : 'undo';
     if (settings.finishing) finishing.restoreFields(settings.finishing, direction);
     if (settings.soundtrack) soundtrack.restoreFields(settings.soundtrack, direction);
-    if (settings.blocking) holdBlocking(settings.blocking);
   };
-  // Settings save at once while the text can wait for Save. The setting changes of text that is not saved yet, oldest
-  // first, so discarding that text can take them back too. `sending` marks those the save in flight covers.
-  const unsaved = useRef([]);
-  const sending = useRef(null);
-  useEffect(() => {
-    if (saving) {
-      sending.current ??= { body, count: unsaved.current.length };
-      return;
-    }
-    const landed = sending.current?.body === savedBody ? sending.current.count : 0;
-    sending.current = null;
-    unsaved.current = body === savedBody ? [] : unsaved.current.slice(landed);
-  }, [body, savedBody, saving]);
-  const revertUnsavedSettings = () => {
-    const changes = unsaved.current;
-    unsaved.current = [];
-    for (const { settings, redo } of [...changes].reverse()) applySettings(settings, !redo);
-  };
+  const { track, revert: revertUnsavedSettings } = useUnsavedSettings({ draft, autosaving, previz, applySettings });
 
   // A body rewritten outside the script editor must remount it, or the editor keeps its stale excerpt.
   const replaceBodyRaw = (next) => { setBody(next); setScriptEditReset(value => value + 1); };
@@ -72,7 +54,7 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
     restore: ({ before, waits, settings }, _label, redo = false) => {
       if (settings) {
         applySettings(settings, redo);
-        if (before !== bodyRef.current) unsaved.current.push({ settings, redo });
+        if (before !== bodyRef.current) track(settings, redo, before);
       }
       if (!waits) savesItself(before);
       replaceBodyRaw(before);
@@ -82,15 +64,14 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
   const recordEdit = useCallback((next, label, announce, saves, settings) => {
     // An edit that changes nothing is not undoable, and leaves what can be redone.
     if (next === bodyRef.current && !settings) return;
-    if (settings && next !== bodyRef.current) unsaved.current.push({ settings, redo: true });
-    if (settings?.blocking) holdBlocking(settings.blocking);
+    if (settings && next !== bodyRef.current) track(settings, true, next);
     const id = record(label, { before: bodyRef.current, after: next, saves, settings });
     if (announce) showBoardUndoToast(label, async () => {
       if (undo(id)) return true;
       toast('That edit can no longer be undone.', { icon: 'ℹ️' });
       return false;
     });
-  }, [record, undo, bodyRef, holdBlocking]);
+  }, [record, undo, bodyRef, track]);
   // Only typing passes no label. Stable, because the script editor's keystrokes go through it.
   const editBody = useCallback((next, label, { announce = true, settings } = {}) => {
     if (label) { recordEdit(next, label, announce, true, settings); savesItself(next); }

@@ -118,7 +118,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
   const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1),
-    onDiscardText: () => revertUnsavedSettings() });
+    onDiscardText: savedText => revertUnsavedSettings(savedText) });
   const { trackWrite, syncSlot, request } = sync;
   const plan = useMemo(() => filmScript(draft.body), [draft.body]);
   const soundtrack = useFilmSoundtrack({ work: data, plan, onChange: trackWrite, onConflict: () => syncSlot('soundtrack'),

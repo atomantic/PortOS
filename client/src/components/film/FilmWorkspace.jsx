@@ -769,8 +769,8 @@ export default function FilmWorkspace({
       const source = plan.scenes.find((item) => item.sceneId === fromId);
       if (source) settings.soundtrack = joinChanges(settings.soundtrack, soundtrack.splitShot?.({ ...source, startSec: 0, endSec: lengthSec }, finishing.shots?.[fromId], { toId, firstSec }));
     }
-    const blocked = previz.available ? splits.filter(({ fromId }) => Object.hasOwn(previz.previz.shots, fromId)) : [];
-    if (blocked.length) settings.blocking = { splits: blocked.map(({ fromId, toId, firstSec, lengthSec }) => ({ fromId, toId, ratio: firstSec / lengthSec })) };
+    // A shot that an earlier split just made has no blocking yet, so its own split is held as well.
+    if (previz.available && Object.keys(previz.previz.shots).length) settings.blocking = { splits: splits.map(({ fromId, toId, firstSec, lengthSec }) => ({ fromId, toId, ratio: firstSec / lengthSec })) };
     return settings;
   }
   // Plan coverage (#25122) is bound to this exact script text: any edit since makes a plan stale.

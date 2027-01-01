@@ -8,7 +8,8 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `shell/FilmLibraryPage.jsx`, `shell/FilmImportNotices.jsx` | New-screenplay and import shell; import notices. |
 | `shell/FilmDraftActions.jsx`, `shell/FilmProjectMenu.jsx` | Header (Save while unsaved, script/rehearse, Project, layout menu); the Project popover (rename, status, links; Version, Share with bundle export, and Open; delete once archived). |
 | `shell/useFilmWorkSettings.js`, `undo/useFilmBodyEdits.js` | Poster and picture-style saves; labelled script edits with undo. |
-| `undo/settingChanges.js`, `undo/useHeldBlocking.js` | The setting fields a script edit changed, which its undo entry puts back; a split's 3D blocking, held until the script is saved. |
+| `undo/settingChanges.js`, `undo/blockingSplits.js` | The setting fields a script edit changed, which its undo entry puts back; a split's 3D blocking, made or taken back. |
+| `undo/useUnsavedSettings.js` | Settings of script edits that are not saved yet: taken back with a discarded script, and blocking held until the script is saved. |
 | `FilmScriptEditor.jsx`, `FilmChapters.jsx` | Screenplay and chapter editing and cut export. |
 | `FilmShotsPanel.jsx`, `FilmShotEditor.jsx`, `FilmShotPrompt.jsx`, `FilmStagePanel.jsx` | Shot list, takes, prompts and stage preview. |
 | `versions/FilmVersionList.jsx`, `versions/FilmVersionChanges.jsx`, `versions/filmVersionText.js` | The version list, the Project menu's changes since the parent version, and the stretches Play changes runs. |
