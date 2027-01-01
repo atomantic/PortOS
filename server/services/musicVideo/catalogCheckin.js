@@ -19,6 +19,35 @@ const EXISTENCE_CONCURRENCY = 16;
 const EXISTS_READS_KEY = Symbol('catalogCheckinExistsReads');
 const existsOnDisk = async (filename) => Boolean(await resolveGalleryImageAsync(filename) || await resolveImageRefAsync(filename));
 
+function createConcurrencyLimiter(limit) {
+  let active = 0;
+  let head = 0;
+  const queue = [];
+  const drain = () => {
+    while (active < limit && head < queue.length) {
+      const task = queue[head];
+      queue[head] = undefined;
+      head += 1;
+      if (head === queue.length) {
+        queue.length = 0;
+        head = 0;
+      }
+      active += 1;
+      Promise.resolve()
+        .then(task.fn)
+        .then(task.resolve, task.reject)
+        .finally(() => {
+          active -= 1;
+          drain();
+        });
+    }
+  };
+  return (fn) => new Promise((resolve, reject) => {
+    queue.push({ fn, resolve, reject });
+    drain();
+  });
+}
+
 // Kept apart from `problems`, which refuse every render and empty the catalog
 // choices: one shot's pick must not stop the others. Outside `basis` too, so
 // editing a shot's references never invalidates approval or a prepared render.
@@ -104,28 +133,38 @@ export async function resolveCatalogCheckin(project, {
   const db = catalog || (subjects.some(subject => subject.ingredientId) ? await import('../catalog/catalogDB.js') : null);
   // Keyed by the catalog that answered, so a test double never serves another catalog's rows.
   const records = reads ? (reads.get(db) || reads.set(db, new Map()).get(db)) : new Map();
-  // Per-request existence lookup memoization, keyed by `exists` so injected callbacks never cross-pollinate.
+  // Per-request existence lookup memoization and admission control:
+  // - `byExists` isolates caches by `exists` callback so injected doubles never cross-pollinate.
+  // - `runExistence` caps simultaneous actual existence callbacks across every concurrent
+  //   `resolveCatalogCheckin` sharing `reads` (e.g. `Promise.all` over full project lists).
   let existenceCache;
+  let runExistence;
   if (reads) {
-    let byExists = reads.get(EXISTS_READS_KEY);
-    if (!byExists) {
-      byExists = new Map();
-      reads.set(EXISTS_READS_KEY, byExists);
+    let existsContext = reads.get(EXISTS_READS_KEY);
+    if (!existsContext) {
+      existsContext = {
+        byExists: new Map(),
+        runExistence: createConcurrencyLimiter(EXISTENCE_CONCURRENCY),
+      };
+      reads.set(EXISTS_READS_KEY, existsContext);
     }
-    existenceCache = byExists.get(exists);
+    runExistence = existsContext.runExistence;
+    existenceCache = existsContext.byExists.get(exists);
     if (!existenceCache) {
       existenceCache = new Map();
-      byExists.set(exists, existenceCache);
+      existsContext.byExists.set(exists, existenceCache);
     }
   } else {
     existenceCache = new Map();
+    runExistence = createConcurrencyLimiter(EXISTENCE_CONCURRENCY);
   }
   const checkExists = (filename) => {
     if (typeof filename !== 'string' || !filename) return Promise.resolve(false);
     let pending = existenceCache.get(filename);
     if (!pending) {
-      // Store the in-flight promise immediately so concurrent projects sharing `reads` check each file once.
-      pending = Promise.resolve().then(() => exists(filename)).then(Boolean);
+      // Store the in-flight promise immediately so concurrent projects sharing `reads` check each file once,
+      // while routing the actual callback through the request-owned bounded queue.
+      pending = runExistence(() => exists(filename)).then(Boolean);
       existenceCache.set(filename, pending);
     }
     return pending;
