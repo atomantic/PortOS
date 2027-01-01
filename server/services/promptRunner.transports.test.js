@@ -78,6 +78,7 @@ describe('promptRunner — happy paths', () => {
     const result = await runPromptThroughProvider({ provider, model: 'm-chosen', prompt: 'p', source: 'brain-research', webOnly: true, allowFallback: false })
       .finally(() => runner.extractBakedModel.mockImplementation(() => null));
     expect(result.model).toBe('m-chosen');
+    expect(runner.createRun).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'p' }));
     expect(runner.executeCliRun).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       webOnly: true, toolFree: false, prompt: 'p', provider: expect.objectContaining({ id: provider.id, defaultModel: 'm-chosen', args: [] }),
     }));

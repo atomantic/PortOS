@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import ResearchSeedForm from './ResearchSeedForm.jsx';
 import { ResearchRunsScope } from '../../hooks/useMusicVideoResearchRuns.js';
 
-const mocks = vi.hoisted(() => ({ handlers: new Set(), runs: vi.fn(), cancel: vi.fn() }));
+const mocks = vi.hoisted(() => ({ handlers: new Set(), runs: vi.fn(), cancel: vi.fn(), llm: {} }));
 
 vi.mock('../../hooks/useSocketEvent', () => ({
   subscribeSocketEvent: (_event, handler) => { mocks.handlers.add(handler); return () => mocks.handlers.delete(handler); },
@@ -12,8 +12,8 @@ vi.mock('../../services/apiMusicVideoStories.js', () => ({
   getMusicVideoResearchRuns: (...args) => mocks.runs(...args),
   cancelMusicVideoResearch: (...args) => mocks.cancel(...args),
 }));
-vi.mock('../../hooks/useProviderModels.js', () => ({ default: () => ({ providers: [], availableModels: [] }) }));
-vi.mock('../ProviderModelSelector.jsx', () => ({ default: () => null }));
+vi.mock('../../hooks/useProviderModels.js', () => ({ default: () => ({ providers: [], availableModels: [], ...mocks.llm }) }));
+vi.mock('../ProviderModelSelector.jsx', () => ({ default: ({ hideExecutionOptions }) => (hideExecutionOptions ? null : <span>Execution options</span>) }));
 vi.mock('../media/SentPromptPanel.jsx', () => ({ default: () => null }));
 
 const emit = (event) => act(async () => { mocks.handlers.forEach((handler) => handler(event)); });
@@ -24,6 +24,7 @@ const form = () => render(scoped(
 
 beforeEach(() => {
   mocks.handlers.clear();
+  mocks.llm = {};
   mocks.runs.mockReset().mockResolvedValue({ runs: [] });
   mocks.cancel.mockReset().mockResolvedValue({ ok: true });
 });
@@ -71,6 +72,26 @@ describe('ResearchSeedForm cancel', () => {
     await emit({ projectId: 'mv-1', sceneId: 's1', runId: 'run-9', status: 'running' });
     expect(await screen.findByRole('button', { name: 'Cancel research' })).toBeInTheDocument();
     expect(mocks.runs).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ResearchSeedForm agent tools note', () => {
+  const providers = [
+    { id: 'claude-code', type: 'cli', webOnlyOneShot: true },
+    { id: 'codex', type: 'cli', webOnlyOneShot: false },
+  ];
+
+  // Catches the picker promising a restriction the run does not have, or offering options the run ignores.
+  it.each([
+    ['claude-code', /web search and page reading only/, false],
+    ['codex', /This agent keeps its other tools/, true],
+    ['composed@example', /Any other agent keeps its other tools/, true],
+  ])('says what %s can do while it reads pages', (selectedProviderId, note, offersOptions) => {
+    mocks.llm = { providers, selectedProviderId };
+    form();
+    fireEvent.click(screen.getByRole('button', { name: /Research and seed/ }));
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(screen.queryByText('Execution options') !== null).toBe(offersOptions);
   });
 });
 

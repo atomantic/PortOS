@@ -5,6 +5,7 @@ import SentPromptPanel from '../media/SentPromptPanel.jsx';
 import InfoTooltip from '../ui/InfoTooltip';
 import JobProgress from '../ui/JobProgress.jsx';
 import useProviderModels from '../../hooks/useProviderModels.js';
+import { supportsWebOnlyOneShot } from '../../lib/providers/providerSelection.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import useMusicVideoResearchRuns from '../../hooks/useMusicVideoResearchRuns.js';
 import { cancelMusicVideoResearch } from '../../services/apiMusicVideoStories.js';
@@ -12,6 +13,13 @@ import { cancelMusicVideoResearch } from '../../services/apiMusicVideoStories.js
 const BUTTON = 'inline-flex min-h-[44px] items-center gap-1 rounded border border-port-border px-3 py-1.5 text-sm disabled:opacity-50 pointer-fine:sm:min-h-0';
 const COUNTS = [1, 2, 3, 4];
 const OPEN_HINT = 'Opens a short form first (subject, photo count, agent); nothing runs until you press Find photos there.';
+
+/** What the agent can do while it reads untrusted pages. A composed pick has no record here to judge by. */
+const toolsNote = (picked) => {
+  if (supportsWebOnlyOneShot(picked)) return 'This agent gets web search and page reading only. Its other tools are off while it reads web pages.';
+  if (picked) return 'This agent keeps its other tools (such as commands, files and MCP servers) while it reads web pages.';
+  return 'Only the Claude Code CLI can be limited to web search and page reading. Any other agent keeps its other tools while it reads web pages.';
+};
 
 /**
  * Research and seed (#14822), shared by a shot and a roster cameo: the subject,
@@ -35,8 +43,9 @@ export default function ResearchSeedForm({ projectId, match, start, onSaved, roo
   const saved = useRef(onSaved);
   saved.current = onSaved;
   const searchProviders = (llm.providers || []).filter((p) => p?.type !== 'api');
-  const apiPicked = (llm.providers || []).find((p) => p?.id === llm.selectedProviderId)?.type === 'api';
-  const providerId = apiPicked ? '' : llm.selectedProviderId;
+  const picked = (llm.providers || []).find((p) => p?.id === llm.selectedProviderId);
+  const providerId = picked?.type === 'api' ? '' : llm.selectedProviderId;
+  const webOnly = supportsWebOnlyOneShot(picked);
   const [key, value] = Object.entries(match)[0];
   const fieldId = `mv-research-${value}`;
 
@@ -123,7 +132,8 @@ export default function ResearchSeedForm({ projectId, match, start, onSaved, roo
           <ProviderModelSelector providers={searchProviders} composeMethods={['cli', 'tui']} emptyProviderOption="Pick an agent that can search the web" selectedProviderId={providerId} selectedModel={llm.selectedModel}
             availableModels={llm.availableModels} onProviderChange={(id) => { llm.setSelectedProviderId(id); setEffort(''); setExecutionOptions({}); }} onModelChange={llm.setSelectedModel}
             effort={effort} onEffortChange={setEffort} executionOptions={executionOptions} onExecutionOptionsChange={setExecutionOptions}
-            loading={llm.loading} disabled={running || disabled} />
+            hideExecutionOptions={webOnly} loading={llm.loading} disabled={running || disabled} />
+          {providerId && <p className="text-xs text-port-text-muted">{toolsNote(picked)}</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={BUTTON} disabled={!ready || room < 1} onClick={() => run()}>
               <Search size={14} aria-hidden="true" /> {running ? 'Researching…' : 'Find photos'}
