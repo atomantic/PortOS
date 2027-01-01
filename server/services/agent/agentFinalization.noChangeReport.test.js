@@ -153,7 +153,7 @@ describe('finalize upstream audit with no local changes', () => {
   const baseSha = 'a'.repeat(40);
   function upstreamAudit(issueOnlyAudit) {
     const contributionExecution = { issueOnlyAudit, assignedBranch: 'cos/audit', baseSha, sourceWorkspace: '/runtime' };
-    getAgentRecord.mockResolvedValue({ metadata: { contributionExecution, primaryCheckoutBaseline: { branch: 'runtime', head: 'b'.repeat(40) } } });
+    getAgentRecord.mockResolvedValue({ metadata: { contributionExecution, model: 'actual-model', effort: 'high', primaryCheckoutBaseline: { branch: 'runtime', head: 'b'.repeat(40) } } });
     contributionDelivery.publishContribution.mockResolvedValue({ empty: true, branch: 'cos/audit' });
     contributionDelivery.settleAuditFindings.mockResolvedValue({ status: 'complete' });
     return { ...analysisTask, metadata: { ...analysisTask.metadata, contributionExecution, auditDispositionVersion: 1, fileIssues: issueOnlyAudit,
@@ -166,6 +166,7 @@ describe('finalize upstream audit with no local changes', () => {
       expect(completion()).toMatchObject({ success: true, validationPassed: true, taskOutcome: { status: 'no-action-needed' } });
       expect(updateAgent).toHaveBeenCalledWith('agent-1', { metadata: { contributionUnchangedHead: baseSha } });
       expect(contributionDelivery.settleAuditFindings).toHaveBeenCalled();
+      expect(contributionDelivery.publishContribution).toHaveBeenCalledWith(expect.objectContaining({ codingRun: { model: 'actual-model', effort: 'high' } }));
     } finally { getAgentRecord.mockResolvedValue(null); }
   });
   it('holds a deferred finding that has no verified upstream issue receipt, even after a clean checkout', async () => {

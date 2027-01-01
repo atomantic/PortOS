@@ -52,6 +52,35 @@ describe('upstream contribution description', () => {
     expect(body).not.toContain(dir);
   });
 
+  it('attributes coding from the recorded run and local review only from final-commit reports', async () => {
+    const git = vi.fn(async args => ({
+      stdout: args[0] === 'log'
+        ? ['Earlier change', 'Review: earlier-model (effort: high)', 'Final change',
+          'Review: self-review\nReview: vendor/reviewer-2 (effort: xhigh)\nReview: vendor/reviewer-2 (effort: xhigh)\nReview: unverified (effort: unknown)\nReview: /Users/example/private-model (effort: high)\nReview: ghp_abcdefghijklmnopqrstuvwxyz1234 (effort: high)'].join('\0') + '\0'
+        : args.includes('--name-status') ? 'M\0game.js\0' : '',
+      exitCode: 0,
+    }));
+    const { body } = await readContributionSummary({ git, workspacePath: '/fixture', baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40),
+      codingRun: { model: 'coding-family-2', effort: 'medium' } });
+    expect(body).toContain('## AI contribution');
+    expect(body).toContain('- Coding: `coding-family-2` (effort: `medium`).');
+    expect(body).toContain('- Self-review (author-reported): `coding-family-2` (effort: `medium`).');
+    expect(body.match(/Review \(author-reported\): `vendor\/reviewer-2` \(effort: `xhigh`\)/g)).toHaveLength(1);
+    for (const hidden of ['earlier-model', 'unverified (effort', '/Users/example', 'ghp_abcdefghijklmnopqrstuvwxyz1234', 'left open for upstream maintainer review']) {
+      expect(body).not.toContain(hidden);
+    }
+  });
+
+  it('does not invent unavailable coding/review attribution or publish unsafe model values', async () => {
+    const git = vi.fn(async args => ({ stdout: args[0] === 'log' ? 'Change\0\0' : args.includes('--name-status') ? 'M\0game.js\0' : '', exitCode: 0 }));
+    const { body } = await readContributionSummary({ git, workspacePath: '/fixture', baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40),
+      codingRun: { model: 'https://private.invalid/model', effort: 'invented', providerId: 'not-a-model' } });
+    expect(body).toContain('- Coding: model not recorded (effort: not recorded).');
+    expect(body).not.toContain('private.invalid');
+    expect(body).not.toContain('not-a-model');
+    expect(body).not.toContain('author-reported):');
+  });
+
   it('uses a complete word title and never claims project tests passed when the publisher did not run them', async () => {
     const subject = 'Add a series of stages for the game that allow the player to walk between rooms and restore saved state without restarting the entire expedition';
     const git = vi.fn(async args => ({

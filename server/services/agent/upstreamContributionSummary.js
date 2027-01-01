@@ -2,6 +2,7 @@
 
 import { scrubSecretTokens } from '../../lib/secretText.js';
 import { scrubHomePath } from '../../lib/homePath.js';
+import { EFFORT_LEVELS } from '../../lib/provider/providerEffortLevels.js';
 
 const TITLE_LIMIT = 110;
 const SUBJECT_LIMIT = 220;
@@ -58,6 +59,41 @@ function commitRecords(stdout) {
   return commits;
 }
 
+// Publish only a bounded public model identifier and a supported effort value.
+function publicModelId(value) {
+  if (typeof value !== 'string' || value.length > 160
+    || !/^[A-Za-z0-9][A-Za-z0-9._-]*(?:[/:][A-Za-z0-9][A-Za-z0-9._-]*){0,2}$/.test(value)
+    || publicText(value) !== value || /^(?:users|home|tmp|var)\//i.test(value)) return null;
+  return value;
+}
+
+function attributionLine(label, { model = null, effort = null } = {}) {
+  const publicModel = publicModelId(model);
+  const publicEffort = EFFORT_LEVELS.includes(effort) ? effort : null;
+  return '- ' + label + ': ' + (publicModel ? '`' + publicModel + '`' : 'model not recorded')
+    + ' (effort: ' + (publicEffort ? '`' + publicEffort + '`' : 'not recorded') + ').';
+}
+
+// Contribution mode deliberately leaves the maintainer's review workflow alone.
+// A local review can be reported by the coding agent, but a commit note is not
+// independent reviewer evidence and must never be presented as such.
+function reportedReviewLines(commits, codingRun) {
+  const lines = new Set();
+  const finalCommitBody = commits.at(-1)?.body || '';
+  for (const rawLine of finalCommitBody.split(/\r?\n/)) {
+    if (rawLine === 'Review: self-review') {
+      lines.add(attributionLine('Self-review (author-reported)', codingRun));
+    } else {
+      const match = /^Review: (\S+) \(effort: ([a-z]+)\)$/.exec(rawLine);
+      if (match && publicModelId(match[1]) && EFFORT_LEVELS.includes(match[2])) {
+        lines.add(attributionLine('Review (author-reported)', { model: match[1], effort: match[2] }));
+      }
+    }
+    if (lines.size >= DETAIL_LIMIT) break;
+  }
+  return [...lines];
+}
+
 function commitNotes(commits) {
   const notes = [];
   let remaining = COMMIT_NOTES_LIMIT;
@@ -67,7 +103,7 @@ function commitNotes(commits) {
       // Git trailers and internal run identifiers belong in the commit only.
       // Notes are author-provided descriptions, never validated test evidence.
       const line = publicText(rawLine);
-      if (!line || /^(?:\[resume\]|(?:co-authored-by|signed-off-by|reviewed-by|tested-by|acked-by|refs|closes|fixes|resolves|task(?: id)?|agent(?: id)?|session(?: id)?|model|provider|worktree|runner|transcript)\s*:)/i.test(line)
+      if (!line || /^(?:\[resume\]|(?:co-authored-by|signed-off-by|reviewed-by|tested-by|acked-by|refs|closes|fixes|resolves|review|task(?: id)?|agent(?: id)?|session(?: id)?|model|provider|worktree|runner|transcript)\s*:)/i.test(line)
         || /\b(?:agent|task|sys)-[a-z0-9-]{8,}\b/i.test(rawLine)) continue;
       const text = wordLimit(line.replace(/^[-*]\s+/, ''), NOTE_LINE_LIMIT);
       if (!text || text.length > remaining) { omitted = true; continue; }
@@ -92,7 +128,7 @@ function changedFiles(stdout) {
 }
 
 /** Reads only immutable commit objects; no worktree code, hooks, tests or task transcripts are run or published. */
-export async function readContributionSummary({ git, workspacePath, baseSha, headSha, gitOptions = {}, issue = null }) {
+export async function readContributionSummary({ git, workspacePath, baseSha, headSha, gitOptions = {}, issue = null, codingRun = {} }) {
   const options = { ...gitOptions, maxBuffer: 512_000 };
   const range = baseSha + '..' + headSha;
   const diffArgs = ['--no-ext-diff', '--no-textconv', '--no-renames', baseSha, headSha, '--'];
@@ -139,7 +175,9 @@ export async function readContributionSummary({ git, workspacePath, baseSha, hea
     '- `git diff --check`: ' + (check?.exitCode === 0 ? 'passed.' : check?.exitCode === 2 ? 'reported whitespace errors; inspect the diff.' : 'result unavailable.'),
     '- Project test results are not independently verified by the publisher; review and upstream CI are still required.',
     '',
-    'This PR is left open for upstream maintainer review.',
+    '## AI contribution',
+    attributionLine('Coding', codingRun),
+    ...reportedReviewLines(commits, codingRun),
   ].join('\n');
   return { title, body };
 }

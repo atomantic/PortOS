@@ -127,7 +127,10 @@ describe('upstream contribution publication', () => {
     const task = taskFor();
     task.description = '[Resume] Private task text should never be published';
     task.metadata.claimTarget = '17';
-    const result = await publishContribution({ task, pin, workspacePath: '/isolated', agentId: 'agent-1', ...deps });
+    task.metadata.model = 'queued-model';
+    task.metadata.effort = 'max';
+    task.metadata.reviewLoopReviewerModels = { claude: 'unused-reviewer' };
+    const result = await publishContribution({ task, pin, workspacePath: '/isolated', agentId: 'agent-1', codingRun: { model: 'actual-model', effort: 'low' }, ...deps });
     expect(result).toMatchObject(receipt);
     expect(deps.git.mock.calls.find(([a]) => a[0] === 'push')[0]).toEqual([
       'push', '--no-follow-tags', '--recurse-submodules=no', 'origin', head + ':refs/heads/' + assignedBranch,
@@ -140,6 +143,10 @@ describe('upstream contribution publication', () => {
     expect(body).toContain('Refs #17');
     expect(body).toContain('`git diff --check`: passed.');
     expect(body).toContain('not independently verified');
+    expect(body).toContain('- Coding: `actual-model` (effort: `low`).');
+    expect(body).not.toContain('queued-model');
+    expect(body).not.toContain('unused-reviewer');
+    expect(body).not.toContain('left open for upstream maintainer review');
     expect(body).not.toContain('Private task text');
     expect(body).not.toContain('[Resume]');
     expect(deps.git.mock.calls.findIndex(([a]) => a[0] === 'log')).toBeLessThan(deps.git.mock.calls.findIndex(([a]) => a[0] === 'push'));
