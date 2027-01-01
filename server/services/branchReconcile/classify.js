@@ -83,8 +83,8 @@ const CLASSIFY_RULES = [
         && !openPr && !liveOwnerReason && !worktreeLocked && !worktreeStatusUnavailable && !prStateUnavailable) },
   { id: 'completion-policy', state: 'WIP', when: ({ completionPolicyReason, completionReviewUnshipped, isMerged, openPr }) => Boolean(completionPolicyReason)
     && !(completionReviewUnshipped && !isMerged && !openPr) },
-  { id: 'abandoned-wip', state: 'ABANDONED_WIP', when: ({ worktreeDirty, liveOwnerReason, abandonedAgentWorktree, abandonedClaimWorktree }) => Boolean(worktreeDirty && !liveOwnerReason && (abandonedAgentWorktree || abandonedClaimWorktree)) },
-  { id: 'merged', state: 'MERGED', when: ({ isMerged }) => Boolean(isMerged) },
+  { id: 'abandoned-wip', state: 'ABANDONED_WIP', when: ({ worktreeDirty, liveOwnerReason, abandonedAgentWorktree, abandonedClaimWorktree, manualHandoff }) => Boolean(worktreeDirty && !liveOwnerReason && (manualHandoff || abandonedAgentWorktree || abandonedClaimWorktree)) },
+  { id: 'merged', state: 'MERGED', when: ({ isMerged, manualHandoff, openPr }) => Boolean(isMerged && !(manualHandoff && openPr)) },
   { id: 'live-owner', state: 'WIP', when: ({ liveOwnerReason }) => Boolean(liveOwnerReason) },
   { id: 'dirty', state: 'WIP', when: ({ worktreeDirty }) => Boolean(worktreeDirty) },
   { id: 'open-pr', state: ({ openPr }) => (openPr.mergeable === 'CONFLICTING' ? 'CONFLICTED' : 'IN_REVIEW'), when: ({ openPr }) => Boolean(openPr) },

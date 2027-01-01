@@ -119,13 +119,14 @@ async function resolveDeliveryHoldReason(app, result, branch, actions, { inFligh
  * unowned unpublished fast-forward are cognitive. Splits the in-flight set (plus review-held open PRs) into branches
  * a coordinator must drive and routine delivery holds.
  */
-async function classifyInFlightDelivery(app, result, actions) {
+async function classifyInFlightDelivery(app, result, actions, manualReconcile) {
   const routineDeliveryHolds = [];
   const cognitiveInFlight = [];
   const reviewHeldOpen = (result.wip || []).filter(isReviewHeldOpen);
   for (const branch of [...result.inFlight, ...reviewHeldOpen]) {
     const heldForReview = reviewHeldOpen.includes(branch);
-    if (branch.state !== 'IN_REVIEW' && !heldForReview) { cognitiveInFlight.push(branch); continue; }
+    // A user sweep drives unowned open PRs even without a PortOS review record.
+    if ((manualReconcile || branch.state !== 'IN_REVIEW') && !heldForReview) { cognitiveInFlight.push(branch); continue; }
     const { fastForward, repair, ...hold } = await resolveDeliveryHoldReason(app, result, branch, actions, { inFlight: !heldForReview });
     if (fastForward) cognitiveInFlight.push({ ...branch, unpublishedFastForward: fastForward });
     else if (repair) cognitiveInFlight.push({ ...branch, state: 'IN_REVIEW', deliveryRepair: repair });
@@ -153,10 +154,11 @@ const MERGEABLE_RECONCILE_STATES = new Set(['NEEDS_PR', 'IN_REVIEW', 'CONFLICTED
 
 // Only this deterministic scan writes the assignment. Schedule/run overrides
 // cannot supply it; registration snapshots it before any coordinator executes.
-const buildReconcileAssignment = (app, origin, actionable, actions) => {
+const buildReconcileAssignment = (app, origin, actionable, actions, manualReconcile) => {
   const targets = actionable.filter(branch => branch.state !== 'COMPARE_SHIPPED_CLAIM');
   return origin && targets.length ? {
     appId: app.id, repoPath: app.repoPath,
+    ...(manualReconcile && { manualReconcile: true }),
     origin: { host: origin.host, fullName: origin.fullName },
     targets: targets.map(branch => ({ branch: branch.branch, workspacePath: branch.worktreePath || null,
       merge: actions.autoMerge !== false && MERGEABLE_RECONCILE_STATES.has(branch.state) })),
@@ -174,7 +176,7 @@ const buildReconcileAssignment = (app, origin, actionable, actions) => {
  * the branches of the last finished sweep alone until they or the default branch
  * change.
  */
-export async function resolveBranchReconcileBlock(app, taskType, metadata, taskSchedule, { onlyChanged = false } = {}) {
+export async function resolveBranchReconcileBlock(app, taskType, metadata, taskSchedule, { onlyChanged = false, manualReconcile = false } = {}) {
   if (taskType !== 'branch-reconcile') return { skip: false, block: '' };
   if (app.contributionMode === 'upstream') return { skip: true, block: '' };
   const { reconcile, filterActionable, limitBranchesForAgent, formatInFlightForPrompt, actionableSignature, describeIdleReconcilePark } = await import('../branchReconcile.js');
@@ -206,6 +208,7 @@ export async function resolveBranchReconcileBlock(app, taskType, metadata, taskS
     appId: app.id,
     cleanup: actions.cleanupMerged !== false,
     checkNotPlannedClaims: true,
+    ...(manualReconcile && { manualReconcile: true }),
     // A fresh SUPERSEDED verdict is terminal: nothing else retires the branch,
     // so holding it only re-reports it. Backup-first, behind the same owner gates.
     reapSuperseded: actions.cleanupMerged !== false && metadata.reapSuperseded !== false,
@@ -271,7 +274,7 @@ export async function resolveBranchReconcileBlock(app, taskType, metadata, taskS
   const backedUp = retirements.retired.filter(row => row.delivery === 'superseded');
   if (backedUp.length) emitLog('info', `🔀 branch-reconcile ${app.name}: backed up and retired ${backedUp.length} shipped stale checkout(s)`, { appId: app.id });
   const supersededSuffix = countSuffix(result.superseded, 'branch(es) verified superseded, reap held back', (b) => b.holdReason);
-  const { cognitiveInFlight, routineDeliveryHolds } = await classifyInFlightDelivery(app, result, actions);
+  const { cognitiveInFlight, routineDeliveryHolds } = await classifyInFlightDelivery(app, result, actions, manualReconcile);
   const allActionable = filterActionable(cognitiveInFlight, actions);
   const actionableNames = new Set(allActionable.map(branch => branch.branch));
   // A row already accounted for as actionable, a held retirement, or a routine
@@ -351,11 +354,14 @@ export async function resolveBranchReconcileBlock(app, taskType, metadata, taskS
     actionableCount: actionable.length,
     label: '🔀 branch-reconcile',
     unit: 'branch(es)',
-    branchAttempts
+    branchAttempts,
+    // Size the manual sweep once. A moving backlog cannot grow its budget.
+    ...(manualReconcile && !drain.dispatchCount && { sweepBatches: Math.ceil(allActionable.length / actionable.length) }),
   });
   if (!dispatch) return { skip: true };
   const origin = await getOriginInfo(app.repoPath).catch(() => null);
-  metadata.reconcileAssignment = buildReconcileAssignment(app, origin, actionable, actions);
+  if (manualReconcile) metadata.manualReconcile = true;
+  metadata.reconcileAssignment = buildReconcileAssignment(app, origin, actionable, actions, manualReconcile);
   metadata.perpetual = true;
   const supersededBlock = formatSupersededForPrompt(result.superseded || []);
   const block = [

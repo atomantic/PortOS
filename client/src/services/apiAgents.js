@@ -378,7 +378,7 @@ export const triggerCosOnDemandTask = (taskType, appId = null, options = {}) => 
   const { silent, headers, signal, ...bodyOverrides } = options;
   return request('/cos/schedule/trigger', {
     method: 'POST',
-    body: JSON.stringify({ taskType, appId, ...bodyOverrides }),
+    body: JSON.stringify({ taskType, appId, ...(taskType === 'branch-reconcile' && appId && { manualReconcile: true }), ...bodyOverrides }),
     ...(silent !== undefined ? { silent } : {}),
     ...(headers ? { headers } : {}),
     ...(signal ? { signal } : {}),

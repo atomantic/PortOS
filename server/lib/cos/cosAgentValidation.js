@@ -134,6 +134,7 @@ export const claimOwnershipSchema = z.discriminatedUnion('action', [
 export const cosTaskReorderBodySchema = z.object({ taskIds: z.array(nonEmptyString) });
 export const cosTaskSpawnBodySchema = z.object({ resetSpawnBudget: z.boolean().default(false) }).strict();
 export const cosScheduleTriggerBodySchema = z.object({
+  manualReconcile: z.boolean().optional(),
   taskType: nonEmptyString,
   appId: nullishString,
   provider: z.preprocess(emptyToUndefined, providerRefSchema.optional()),

@@ -23,7 +23,7 @@ const outcomes = { 'app-1': { status: 'incomplete', observedAt: '2026-10-01T00:0
 
 function open() {
   const view = render(<BranchReconcileOutcome outcomes={outcomes} apps={[{ id: 'app-1', name: 'Example App' }]} />);
-  fireEvent.click(screen.getByText(/Example App · Incomplete · 2 remaining/));
+  fireEvent.click(screen.getByText(/Example App · 2 remaining/));
   fireEvent.click(screen.getByRole('button', { name: 'Retire checkout…' }));
   return view;
 }
@@ -39,7 +39,7 @@ describe('BranchReconcileOutcome checkout retirement', () => {
     };
     const view = row => {
       render(<BranchReconcileOutcome outcomes={{ 'app-1': { status: 'incomplete', observedAt: '2026-10-01T00:00:00Z', remaining: [row] } }} apps={[{ id: 'app-1', name: 'Example App' }]} />);
-      fireEvent.click(screen.getByText(/Example App · Incomplete · 1 remaining/));
+      fireEvent.click(screen.getByText(/Example App · 1 remaining/));
     };
 
     it('shows the verdict and sends the exact release to the back-up-and-retire action only after confirmation', async () => {
@@ -96,7 +96,7 @@ describe('BranchReconcileOutcome checkout retirement', () => {
 
   it('presents checkout retirement as a visible action before asking for confirmation', () => {
     render(<BranchReconcileOutcome outcomes={outcomes} apps={[{ id: 'app-1', name: 'Example App' }]} />);
-    fireEvent.click(screen.getByText(/Example App · Incomplete · 2 remaining/));
+    fireEvent.click(screen.getByText(/Example App · 2 remaining/));
     const button = screen.getByRole('button', { name: 'Retire checkout…' });
     expect(button).toHaveClass('rounded', 'border', 'border-port-border');
     fireEvent.click(button);
@@ -108,7 +108,7 @@ describe('BranchReconcileOutcome checkout retirement', () => {
     render(<BranchReconcileOutcome outcomes={{ 'app-1': { status: 'incomplete', remaining: [{ branch: 'fix/local', reason: 'actionable' }], remoteInventory: {
       reported: [{ branch: 'feature/peer-only', reason: 'unmerged-remote-only' }],
     } } }} apps={[{ id: 'app-1', name: 'Example App' }]} />);
-    expect(screen.getByText(/Example App · Incomplete · 1 remaining/)).toBeInTheDocument();
+    expect(screen.getByText(/Example App · 1 remaining/)).toBeInTheDocument();
     expect(screen.getByText('Remote-only inventory · 1 informational')).toBeInTheDocument();
     expect(screen.getByText('feature/peer-only: unmerged-remote-only')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Retire checkout/ })).toBeNull();
@@ -128,7 +128,7 @@ describe('BranchReconcileOutcome checkout retirement', () => {
     expect(retire).toHaveBeenCalledWith({
       appId: 'app-1', path: held.path, head: held.head, branch: held.branch, locked: true, lockReason: 'owner handoff',
     }, { silent: true });
-    expect(screen.getByText(/Example App · Incomplete · 1 remaining/)).toBeVisible();
+    expect(screen.getByText(/Example App · 1 remaining/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Retire checkout…' })).toBeNull();
 
     // A checkout recreated at the same path is new evidence, not the retired row.
@@ -172,7 +172,7 @@ it('refreshes one app immediately, excludes legacy remote holds, and restores au
   refresh.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
   const stale = { 'app-1': { status: 'incomplete', remaining: [held, { branch: 'peer-only', reason: 'remote-branch-held' }] } };
   const { rerender } = render(<BranchReconcileOutcome outcomes={stale} apps={[]} />);
-  fireEvent.click(screen.getByText(/app-1 · Incomplete · 1 remaining/));
+  fireEvent.click(screen.getByText(/app-1 · 1 remaining/));
   expect(screen.getByText('Remote-only inventory · 1 informational')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Refresh inventory' }));
   expect(screen.getByRole('button', { name: 'Refreshing inventory…' })).toBeDisabled();
@@ -187,7 +187,7 @@ it('refreshes one app immediately, excludes legacy remote holds, and restores au
 it('keeps the previous inventory and permits retry when a refresh fails', async () => {
   refresh.mockRejectedValue(new Error('Repository scan unavailable'));
   render(<BranchReconcileOutcome outcomes={outcomes} apps={[]} />);
-  fireEvent.click(screen.getByText(/app-1 · Incomplete/));
+  fireEvent.click(screen.getByText(/app-1 · 2 remaining/));
   fireEvent.click(screen.getByRole('button', { name: 'Refresh inventory' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Repository scan unavailable');
   expect(screen.getByText('/example/held')).toBeVisible();
@@ -201,14 +201,14 @@ it('ignores a late refresh from an older schedule generation without discarding 
     .mockImplementationOnce(() => new Promise(resolve => { finishNew = resolve; }));
   const source = { ...outcomes, 'app-2': outcomes['app-1'] };
   const { rerender } = render(<BranchReconcileOutcome outcomes={source} apps={[]} />);
-  fireEvent.click(within(screen.getByText(/app-1 · Incomplete/).closest('details')).getByRole('button', { name: 'Refresh inventory', hidden: true }));
+  fireEvent.click(within(screen.getByText(/app-1 · 2 remaining/).closest('details')).getByRole('button', { name: 'Refresh inventory', hidden: true }));
   rerender(<BranchReconcileOutcome outcomes={{ ...source }} apps={[]} />);
-  fireEvent.click(within(screen.getByText(/app-2 · Incomplete/).closest('details')).getByRole('button', { name: 'Refresh inventory', hidden: true }));
+  fireEvent.click(within(screen.getByText(/app-2 · 2 remaining/).closest('details')).getByRole('button', { name: 'Refresh inventory', hidden: true }));
   await act(async () => finishNew({ appId: 'app-2', outcome: { status: 'incomplete', remaining: [held] } }));
-  expect(screen.getByText(/app-2 · Incomplete · 1 remaining/)).toBeInTheDocument();
+  expect(screen.getByText(/app-2 · 1 remaining/)).toBeInTheDocument();
   await act(async () => finishOld({ appId: 'app-1', outcome: { status: 'incomplete', remaining: [held] } }));
-  expect(screen.getByText(/app-2 · Incomplete · 1 remaining/)).toBeInTheDocument();
-  expect(screen.getByText(/app-1 · Incomplete · 2 remaining/)).toBeInTheDocument();
+  expect(screen.getByText(/app-2 · 1 remaining/)).toBeInTheDocument();
+  expect(screen.getByText(/app-1 · 2 remaining/)).toBeInTheDocument();
 });
 
 describe('BranchReconcileOutcome on-demand inventory', () => {
@@ -222,10 +222,20 @@ describe('BranchReconcileOutcome on-demand inventory', () => {
       unknown: { ...summary, remainingCount: null },
     }} />);
     expect([...container.querySelectorAll('summary')].map(row => row.textContent)).toEqual([
-      'busy · Incomplete · 5 remaining',
+      'busy · 5 remaining',
       'missing · Incomplete · 0 remaining · 1 unresolved missing checkouts',
       'unknown · Incomplete',
     ]);
+  });
+
+  it('groups detached checkout paths behind a separate disclosure and keeps individual recovery available', () => {
+    const detached = { path: '/example/review', detached: true, locked: false, head: 'b'.repeat(40), reason: 'worktree-unmanaged-location' };
+    render(<BranchReconcileOutcome apps={[]} outcomes={{ app: { status: 'incomplete', remaining: [detached] } }} />);
+    fireEvent.click(screen.getByText('app · 1 remaining'));
+    expect(screen.getByText(detached.path)).not.toBeVisible();
+    fireEvent.click(screen.getByText('Detached checkouts · 1'));
+    expect(screen.getByText(detached.path)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Retire checkout…' })).toBeEnabled();
   });
 
   it('shows counts from the compact list row and loads the full inventory when opened', async () => {
@@ -233,7 +243,7 @@ describe('BranchReconcileOutcome on-demand inventory', () => {
     loadOutcomes.mockResolvedValue({ outcomes: { 'app-1': { ...summary, remaining: [{ branch: 'fix/loaded', reason: 'actionable' }] } } });
     render(<BranchReconcileOutcome outcomes={{ 'app-1': summary }} apps={[{ id: 'app-1', name: 'Example App' }]} />);
     expect(loadOutcomes).not.toHaveBeenCalled();
-    const details = screen.getByText(/Example App · Incomplete · 1 remaining/).closest('details');
+    const details = screen.getByText(/Example App · 1 remaining/).closest('details');
     // jsdom dispatches `toggle` on a later task; settle it and the load inside act.
     await act(async () => { details.open = true; await new Promise(resolve => setTimeout(resolve, 0)); });
     expect(await screen.findByText(/fix\/loaded: actionable/)).toBeTruthy();

@@ -406,7 +406,7 @@ export async function recordCleanInputBaseline(taskType, appId, head) {
  * automated, and therefore NOT allowed to clear its own brakes.
  */
 export async function triggerOnDemandTask(taskType, appId = null, {
-  emit = true, origin = ON_DEMAND_ORIGINS.USER, targetPullRequest = null, burn = null,
+  emit = true, origin = ON_DEMAND_ORIGINS.USER, manualReconcile = false, targetPullRequest = null, burn = null,
   provider = null, model = null, effort = null, executionOptions, targetModels = null, expectedHeadSha = null, expectedReviewTarget = null,
 } = {}) {
   taskType = auditDomainFor(taskType);
@@ -437,7 +437,11 @@ export async function triggerOnDemandTask(taskType, appId = null, {
   // prepareManagedAppImprovementTask as the MOST specific pin, above
   // the schedule interval and the app's own per-app override.
   const providerOverride = (provider || model || effort || executionOptions) ? { provider, model, effort, ...(executionOptions !== undefined ? { executionOptions } : {}) } : null;
-  const manual = isManualOnDemandRequest({ origin, burn: burnProvenance });
+  // The generic trigger also serves automation. Only an explicit app-scoped
+  // operator run and its own continuations carry the external checkout handoff.
+  const handoff = manualReconcile === true && taskType === 'branch-reconcile' && appId
+    && (origin === ON_DEMAND_ORIGINS.USER || origin === ON_DEMAND_ORIGINS.REFILL);
+  const manual = isManualOnDemandRequest({ origin, burn: burnProvenance, taskType, manualReconcile: handoff });
   // Unattended launches (a step outside a manual run, refill) of an input-gated audit are declined while
   // nothing it reads changed since its last clean run; a human Run always goes.
   if (!manual && await inputsUnchangedForTask(taskType, appId, await loadSchedule())) {
@@ -487,6 +491,7 @@ export async function triggerOnDemandTask(taskType, appId = null, {
       taskType,
       appId,
       origin,
+      ...(handoff && { manualReconcile: true }),
       requestedAt: new Date().toISOString(),
       ...(scopedPullRequest ? { targetPullRequest: scopedPullRequest } : {}),
       ...(expectedHeadSha ? { expectedHeadSha } : {}),
@@ -548,10 +553,10 @@ export async function triggerOnDemandTask(taskType, appId = null, {
  * completion handler owns dequeue, and the automated origin must preserve the
  * drain's park, convergence signature, and dispatch counter.
  */
-export async function queuePerpetualRefill(taskType, appId) {
+export async function queuePerpetualRefill(taskType, appId, manualReconcile = false) {
   return triggerOnDemandTask(taskType, appId, {
     emit: false,
-    origin: ON_DEMAND_ORIGINS.REFILL,
+    origin: ON_DEMAND_ORIGINS.REFILL, manualReconcile,
   });
 }
 

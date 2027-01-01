@@ -120,6 +120,7 @@ function taskProvenance({ task, privacyFactsIncluded = false, resolvedAppName })
     taskOnDemand: isTruthyMeta(metadata.onDemand),
     // WHO asked: a human Run keeps draining, an automated origin such as a scheduled step is one unit and stops.
     taskOnDemandOrigin: metadata.onDemandOrigin || null,
+    ...(metadata.manualReconcile === true && { taskManualReconcile: true }),
     // The single PR a pr-reviewer run was narrowed to; without it `perpetualRefillPlan`'s untargeted re-issue would widen a
     // per-row click into a sweep of every open PR.
     taskTargetPullRequest: metadata.targetPullRequest || null,
