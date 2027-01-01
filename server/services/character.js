@@ -24,6 +24,7 @@ import { getCharacterMetrics } from './characterMetrics.js';
 import { createSignalContext } from './characterSignals.js';
 import { createMutex } from '../lib/asyncMutex.js';
 import { requireDiceNotation } from '../lib/diceNotation.js';
+import { supersedingTimestamp } from '../lib/tombstones.js';
 
 const CHARACTER_FILE = path.join(PATHS.data, 'character.json');
 
@@ -301,7 +302,8 @@ async function mutateCharacter(mutate) {
     const priorIdentityTime = identityTime(character);
     const result = await mutate(character);
     if (IDENTITY_FIELDS.some((field) => (character[field] ?? '') !== (before[field] ?? ''))) {
-      character.identityUpdatedAt = new Date().toISOString();
+      // Past the prior time even in the same millisecond, or when it came from a clock that runs ahead.
+      character.identityUpdatedAt = supersedingTimestamp(priorIdentityTime);
     } else if (priorIdentityTime) {
       // Pin an unstamped identity before persistRaw moves `updatedAt`, so an XP grant or a
       // rest can't make an old name look newly typed.

@@ -126,6 +126,16 @@ export function stampAppChanges(goal, gone, back, now = new Date().toISOString()
   writeRemovals(goal, removals);
 }
 
+/**
+ * Put `record` just past the copy of it that peers have, so that an edit from the companion app wins
+ * there. Just past, not now: a machine that shares the store and sees the edit too must not outrank
+ * the machine that made it. A `record` that is already newer keeps its stamp. Mutates `record`.
+ */
+export function stampAppEdit(record, saved) {
+  const known = ownStamp(saved);
+  if (!compareNewerWins(ownStamp(record), known)) record.updatedAt = supersedingTimestamp(known, known ?? undefined);
+}
+
 // === Merging two copies ===
 
 const ownText = (record) => canonicalStringify(isPlainObject(record)
@@ -186,9 +196,13 @@ function keepOneOfEachReview(entries) {
   return entries.filter((entry) => !entry?.sourceKey || bySource.get(entry.sourceKey).value === entry);
 }
 
-const newestPointMs = ({ progressHistory }) => (
-  toMs(newestOf(Array.isArray(progressHistory) ? progressHistory.map(ownStamp) : []))
-);
+/** The latest dated point of the progress history and its stamp, or `null`. */
+export function newestProgressPoint({ progressHistory }) {
+  const points = (Array.isArray(progressHistory) ? progressHistory : []).map((point) => ({ point, stamp: ownStamp(point) }));
+  return points.reduce((newest, each) => (compareNewerWins(each.stamp, newest?.stamp) ? each : newest), null);
+}
+
+const newestPointMs = (goal) => toMs(newestProgressPoint(goal)?.stamp);
 
 /**
  * Merge two copies of one goal. Single values come from the copy with the newer `updatedAt`, except

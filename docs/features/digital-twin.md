@@ -4,6 +4,8 @@ Open **Digital Twin** to capture identity and calibrate how a model represents d
 
 You can work on the same goal on more than one of your machines, also while they are offline. When they sync, every machine has the progress entries, to-dos, milestones and check-ins that you added on any of them. If you changed the same entry on two machines, the last change wins. An entry that you deleted stays deleted, unless another machine changed it after that. For the goal's own fields, such as the title, horizon and target date, the copy of the goal that changed last wins. A machine with an older PortOS version still replaces the whole goal until you update it.
 
+If you sync goals with the MortalLoom app on one machine, changes from your other machines reach the app too. Where you changed the same field of a goal in the app, the app's value stays. A goal or entry that you deleted on another machine is deleted in the app as well. While the app's file is missing or can't be used, goal changes wait for a later sync.
+
 A goal or an open milestone with a target date gives one notification on the morning of that day, on the machine where you set the date.
 
 ## Calibrate and test

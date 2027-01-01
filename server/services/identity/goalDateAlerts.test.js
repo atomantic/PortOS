@@ -16,14 +16,14 @@ vi.mock('../mortalLoomStore.js', () => ({
 }));
 
 import { _stopGoalDateAlerts, initGoalDateAlerts } from './goalDateAlerts.js';
-import { editGoals } from './store.js';
+import { editGoals, mergePeerGoals } from './store.js';
 import { clearAll, getNotifications, notificationEvents } from '../notifications.js';
 
 const goal = (overrides = {}) => ({ id: 'goal-1', title: 'Example goal', status: 'active', targetDate: '2026-03-10', milestones: [], ...overrides });
 /** A goal write by the user on this machine. */
 const save = (...goals) => editGoals((doc) => { doc.goals = goals; });
 /** Goals that came from another machine keep what that machine stored. */
-const receive = (...goals) => editGoals((doc) => { doc.goals = goals; }, { localOnly: true });
+const receive = (...goals) => mergePeerGoals((doc) => { doc.goals = goals; });
 
 const alerts = vi.fn();
 const titles = async () => (await getNotifications({ type: 'goal_check_in' })).map(({ title }) => title).sort();
