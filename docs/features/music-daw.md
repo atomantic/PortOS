@@ -180,7 +180,9 @@ marked cached and are reused, never measured again.
   **Download .mid** saves the transcription.
 - **Align Lyrics** times the track's lyric sheet against the take, using a
   separated vocal stem when there is one.
-- **Create Music Video** starts a project from the track with its cached
+- **Create Music Video** uses the project's song (a bounce to a track changes
+  it), or the selected clip's track when the project has none, and the button's
+  row names it. It starts a project from that track with its cached
   analysis, aligned lyrics, vocal stem and MIDI already on it (`POST
   /api/music-video/from-track`), then opens its setup. Pieces the track does not
   have yet are skipped; the director's own Analyze, Align and Separate steps
