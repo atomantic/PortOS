@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const fixture = vi.hoisted(() => ({
@@ -172,6 +172,60 @@ describe('coalesced async database admission', () => {
     fixture.syncErrorForPath = { path: restoreRecoveryFile, error: eacces };
     await expect(query('SELECT 1')).rejects.toMatchObject({ status: 503, code: 'DATABASE_RESTORE_RECOVERY' });
     expect(pool.query).toHaveBeenCalledOnce();
+  });
+
+  it('fails closed on real ENOTDIR authority paths (symlink through regular file and non-directory parent)', async () => {
+    const regularFile = join(fixture.dataRoot, 'regular-file');
+    writeFileSync(regularFile, 'not-a-directory');
+    try {
+      // 1. Parent path component is a regular file -> real ENOTDIR on authority read()
+      const parentNotDirAuthority = createDatabaseAuthority(regularFile);
+      expect(() => parentNotDirAuthority.read()).toThrow(expect.objectContaining({
+        status: 503,
+        code: 'DATABASE_MAINTENANCE',
+      }));
+
+      // 2. database-authority.json symlinked through a regular file -> real ENOTDIR
+      //    while both other fence files are absent.
+      symlinkSync(join(regularFile, 'child'), authorityFile);
+      const authority = createDatabaseAuthority(fixture.dataRoot);
+      expect(() => authority.read()).toThrow(expect.objectContaining({
+        status: 503,
+        code: 'DATABASE_MAINTENANCE',
+      }));
+      await expect(query('SELECT direct_enotdir')).rejects.toMatchObject({
+        status: 503,
+        code: 'DATABASE_MAINTENANCE',
+      });
+      rmSync(authorityFile, { force: true });
+
+      // 3. Same ENOTDIR symlink appearing between the async probe and final sync check
+      //    must still fail closed before fn() runs.
+      fixture.lstatGate = Promise.withResolvers();
+      const midProbeQuery = query('SELECT mid_probe_enotdir');
+      await vi.waitFor(() => {
+        expect(fixture.asyncCalls.some(c => c.path === maintenanceDir && c.name === 'lstat')).toBe(true);
+        expect(fixture.asyncCalls.some(c => c.path === authorityFile && c.name === 'stat')).toBe(true);
+      });
+      await new Promise(resolve => setImmediate(resolve));
+
+      symlinkSync(join(regularFile, 'child'), authorityFile);
+      fixture.lstatGate.resolve();
+
+      await expect(midProbeQuery).rejects.toMatchObject({
+        status: 503,
+        code: 'DATABASE_MAINTENANCE',
+      });
+      expect(pool.query).not.toHaveBeenCalled();
+      rmSync(authorityFile, { force: true });
+
+      // 4. Dangling symlink (ENOENT target) still behaves identically to plain statSync -> null.
+      symlinkSync(join(fixture.dataRoot, 'missing-target'), authorityFile);
+      expect(authority.read()).toBeNull();
+    } finally {
+      rmSync(authorityFile, { force: true });
+      rmSync(regularFile, { force: true });
+    }
   });
 
   it('rejects subsequent query() and withTransaction() with exact 503 codes when fences appear', async () => {
