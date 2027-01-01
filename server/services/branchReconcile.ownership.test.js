@@ -433,6 +433,8 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch-reconcile worktree ownership (re
     await writeFile(join(tree, 'unfinished.txt'), 'uncommitted');
     const opts = { appId: 'app-1', activeAgentIds: new Set(), claimOwners: { agents: [], readAgents: async () => [] } };
     injected.gitSpawns = [];
+    expect((await reconcile(repo, opts)).skipped).toEqual([expect.objectContaining({ branch, reason: 'worktree-unmanaged-location' })]);
+    opts.manualReconcile = true;
     const dirty = await reconcile(repo, opts);
     expect(dirty.skipped).toEqual([expect.objectContaining({ branch, reason: 'worktree-dirty' })]);
     expect(existsSync(join(tree, 'unfinished.txt'))).toBe(true);

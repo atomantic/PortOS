@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mocks = vi.hoisted(() => ({
   resolveAppContributionTarget: vi.fn(), readContributionRuntimeBranches: vi.fn(), readRepoBranchSnapshot: vi.fn(),
   resolveForgeExecOptions: vi.fn(), execGh: vi.fn(), getAppById: vi.fn(), cleanupMerged: vi.fn(),
-  gatherRecoveryWorktrees: vi.fn(), readClaimOwnershipAgents: vi.fn(), getOriginInfo: vi.fn(),
+  gatherRecoveryWorktrees: vi.fn(), readClaimOwnershipAgents: vi.fn(), getOriginInfo: vi.fn(), readPendingMergeBranches: vi.fn(),
 }));
 vi.mock('../managedAppRepositories.js', () => ({ resolveAppContributionTarget: mocks.resolveAppContributionTarget,
   configuredRuntimeBranch: vi.fn(), isBranchName: branch => Boolean(branch) }));
@@ -12,12 +12,13 @@ vi.mock('../upstreamContributionFollowUp.js', async importOriginal => ({
 vi.mock('../repoBranchSnapshot.js', () => ({ readRepoBranchSnapshot: mocks.readRepoBranchSnapshot, repoObservationEnv: () => ({}) }));
 vi.mock('../forgeExecOptions.js', () => ({ resolveForgeExecOptions: mocks.resolveForgeExecOptions }));
 vi.mock('../github/ghCli.js', () => ({ execGh: mocks.execGh }));
+vi.mock('../reconcileOwnership.js', () => ({ readPendingMergeBranches: mocks.readPendingMergeBranches }));
 vi.mock('../apps.js', () => ({ getAppById: mocks.getAppById }));
 vi.mock('../cos/cosClaimOwnership.js', () => ({ readClaimOwnershipAgents: mocks.readClaimOwnershipAgents }));
 vi.mock('../../lib/gitRemote.js', () => ({ getOriginInfo: mocks.getOriginInfo }));
 vi.mock('../../lib/git/runningCheckoutGuard.js', () => ({ runningCheckoutRefusal: () => null }));
 vi.mock('./retireCheckouts.js', () => ({ cleanupMerged: mocks.cleanupMerged, gatherRecoveryWorktrees: mocks.gatherRecoveryWorktrees,
-  gatherDetachedWorktrees: vi.fn(), reapDetachedWorktrees: vi.fn(), externalDetachedHasWork: vi.fn() }));
+  gatherDetachedWorktrees: vi.fn(), reapDetachedWorktrees: vi.fn(), externalDetachedHasWork: vi.fn(), worktreeAgeMs: vi.fn() }));
 import { contributionDisposition, reconcileUpstream } from './upstreamCleanup.js';
 const tip = 'a'.repeat(40);
 const target = { origin: { repositoryId: 1, fullName: 'example/fork', owner: 'example', branch: 'main', host: 'github.com' },
@@ -36,6 +37,7 @@ describe('exact upstream contribution retirement', () => {
     mocks.getAppById.mockResolvedValue(app);
     mocks.getOriginInfo.mockResolvedValue({ fullName: 'example/fork', host: 'github.com' });
     mocks.readClaimOwnershipAgents.mockResolvedValue([]);
+    mocks.readPendingMergeBranches.mockResolvedValue(undefined);
     mocks.gatherRecoveryWorktrees.mockResolvedValue([]);
     mocks.cleanupMerged.mockResolvedValue({ cleaned: ['fix/widget'], skipped: [] });
   });
@@ -56,9 +58,16 @@ describe('exact upstream contribution retirement', () => {
       skipped: [{ branch: 'fix/local', reason: 'upstream-contribution-unverified' }], orphanRemotes: { reaped: [] } });
     expect(mocks.cleanupMerged).toHaveBeenCalledTimes(1);
     const [repo, head, rows, options] = mocks.cleanupMerged.mock.calls[0];
-    expect([repo, head, rows[0].branch, options.manualReconcile]).toEqual([app.repoPath, tip, 'fix/widget', true]);
+    expect([repo, head, rows[0].branch, options.manualReconcile]).toEqual([app.repoPath, tip, 'fix/widget', false]);
     expect(await options.upstreamRetirementGuard(tip, null)).toBeNull();
     expect(await options.upstreamRetirementGuard('d'.repeat(40), null)).toBe('branch-head-changed');
+    expect(await options.upstreamRetirementGuard(tip, '/external/checkout')).toBe('worktree-unmanaged-location');
+    mocks.execGh.mockResolvedValueOnce(JSON.stringify([pr, { ...pr, number: 8, state: 'open' }]));
+    expect(await options.upstreamRetirementGuard(tip, null)).toBe('upstream-pr-awaiting-maintainer');
+    mocks.resolveAppContributionTarget.mockResolvedValueOnce({ ...target, upstream: { ...target.upstream, repositoryId: 42 } });
+    expect(await options.upstreamRetirementGuard(tip, null)).toBe('upstream-contribution-target-changed');
+    mocks.readPendingMergeBranches.mockResolvedValueOnce(new Set(['fix/widget']));
+    expect(await options.upstreamRetirementGuard(tip, null)).toBe('pending-merge-owner');
     mocks.readContributionRuntimeBranches.mockResolvedValue(['fix/widget']);
     expect(await options.upstreamRetirementGuard(tip, null)).toBe('protected-branch');
   });

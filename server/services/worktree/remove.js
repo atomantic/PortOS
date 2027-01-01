@@ -253,6 +253,7 @@ function removalOutcome(worktreePath, { directory, registration }, failure = nul
  *   Callers that share claim ownership hold its lock through this operation.
  * @param {string} [opts.worktreesRoot] - managed root for residue cleanup.
  * @param {boolean} [opts.force=true] - allow Git to remove a dirty checkout.
+ * @param {boolean} [opts.allowFallback=true] - permit the legacy residue/prune fallback after Git refuses.
  * Local content is not a hold here: callers retire only merged deliveries,
  * throwaway checkouts or a rolled-back add, whose ignored and uncommitted
  * bytes are disposable.
@@ -267,7 +268,7 @@ export async function forceRemoveWorktreeDir(repo, worktreePath, opts = {}) {
 // Hold reasons that mean the cleanup could not even decide, rather than a gate declining.
 const REMOVAL_FAULT_HOLDS = new Set(['worktree-ownership-unreadable', 'worktree-removal-refused']);
 
-async function forceRemoveWorktreeDirAdmitted(repo, worktreePath, { label, log = 'remove', subject = worktreePath, verifyRemoval, beforeMutation, force = true, worktreesRoot } = {}) {
+async function forceRemoveWorktreeDirAdmitted(repo, worktreePath, { label, log = 'remove', subject = worktreePath, verifyRemoval, beforeMutation, force = true, worktreesRoot, allowFallback = true } = {}) {
   const logAll = label && log === 'all';
   let lastFailure = null;
   let heldReason = null;
@@ -289,6 +290,7 @@ async function forceRemoveWorktreeDirAdmitted(repo, worktreePath, { label, log =
   if (!heldReason) await execGit(['worktree', 'remove', worktreePath, ...(force ? ['--force'] : [])], repo, { timeout: WORKTREE_ADD_TIMEOUT_MS }).catch(async (err) => {
     lastFailure = errorExcerpt(err);
     if (label) console.log(`⚠️ ${label}: ${err.message}`);
+    if (!allowFallback) { heldReason = (await check()).reason || 'worktree-removal-refused'; return; }
     // The caller's guard may require a holder, so re-running it after Git drops
     // the registration would reject the very residue we were admitted to remove.
     if (admission.holder && await removeUnregisteredWorktreeResidue(repo, worktreePath, { worktreesRoot, beforeMutation })) return;
