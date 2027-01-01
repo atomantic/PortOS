@@ -21,6 +21,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.templates': { aliases: ['templates', 'app-templates'], keywords: ['app template', 'create app', 'pre-configured', 'starter'] },
   'nav.catalog': { aliases: ['catalog', 'ingredients', 'creative-catalog'], keywords: ['character', 'place', 'object', 'idea', 'scene', 'concept', 'inventory', 'reference', 'creative'] },
   'nav.catalog.ingest': { aliases: ['catalog-ingest', 'ingest', 'paste-scrap', 'extract-ingredients'], keywords: ['paste', 'snippet', 'scene', 'idea', 'extract', 'scrap', 'import-catalog'] },
+  'nav.catalog.deleted': { aliases: ['recently deleted', 'catalog-deleted', 'restore-ingredient'], keywords: ['catalog', 'trash', 'undelete', 'restore', 'deleted', 'recover'] },
   'nav.catalog.settings': { aliases: ['catalog settings', 'catalog-settings', 'settings-catalog', 'catalog-types'], keywords: ['catalog', 'types', 'labels', 'character', 'place', 'object', 'taxonomy'] },
   'nav.create.voice-designs': { aliases: ['voice designs', 'catalog voices', 'voice styles'], keywords: ['timbre', 'voice direction', 'performance', 'creative catalog'] },
   'nav.create.casting': { aliases: ['casting', 'cast', 'characters', 'actors', 'casting-sheets', 'cast-list'], keywords: ['character', 'casting sheet', 'turnaround', 'wardrobe', 'looks', 'performer', 'actor', 'reference'] },

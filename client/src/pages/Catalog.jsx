@@ -12,14 +12,15 @@
  * and "Orphaned" albums. The "+ New" inline form mirrors the Pipeline
  * series-create pattern; "Ingest" links to the paste-and-extract page, and
  * "Settings" opens the catalog type and field configuration in a drawer.
- * Delete uses an armed two-click confirm (no window.confirm); the multi-select
+ * Delete uses an armed two-click confirm (no window.confirm) and its toast has
+ * Undo; "Recently deleted" (`?view=deleted`) restores later. The multi-select
  * action bar can Remix the selection into Story Builder or place it into a
  * universe/series.
  */
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate, useLocation } from '../lib/router/index.js';
-import { Sparkles, Plus, FileInput, Loader2, RefreshCw, X, LayoutGrid, Library, Download, Settings as SettingsIcon } from '../components/icons';
+import { Sparkles, Plus, FileInput, Loader2, RefreshCw, X, LayoutGrid, Library, Download, Settings as SettingsIcon, Trash2 } from '../components/icons';
 import Drawer from '../components/Drawer';
 import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
@@ -48,6 +49,8 @@ import { PICTURE_GRID_CLASS } from '../components/catalog/CardCover';
 import CatalogAlbumsView from '../components/catalog/CatalogAlbumsView';
 import CatalogCreateForm from '../components/catalog/CatalogCreateForm';
 import CatalogSelectionBar from '../components/catalog/CatalogSelectionBar';
+import CatalogDeletedView from '../components/catalog/CatalogDeletedView';
+import { CATALOG_RESTORED_EVENT, showCatalogDeletedToast } from '../components/catalog/catalogRestore';
 import { CatalogTypesTab } from '../components/settings/CatalogTypesTab';
 import { catalogReferenceRole } from '../lib/catalogTypes';
 import { CATALOG_NAV_TABS } from '../lib/creativeLibraries';
@@ -124,7 +127,8 @@ export default function Catalog() {
   // share loses, while the filter itself (URL-driven) survives either.
   const selectedScrap = searchParams.get('scrap') || '';
   const scrapTitle = location.state?.scrapTitle || '';
-  const view = selectedScrap ? 'grid' : (searchParams.get('view') === 'albums' ? 'albums' : 'grid');
+  const viewParam = searchParams.get('view');
+  const view = !selectedScrap && (viewParam === 'albums' || viewParam === 'deleted') ? viewParam : 'grid';
 
   // Two-stage search: `searchInput` is what the user is typing; `q` is the
   // debounced value that drives the list fetch (and is mirrored to the URL).
@@ -248,12 +252,16 @@ export default function Catalog() {
 
   const loadFirstPage = () => setListVersion((version) => version + 1);
 
+  // Set for a reload that keeps the current cards (and the reading position) on screen.
+  const quietReload = useRef(false);
+
   // All first-page reads use the current filters, including reloads triggered
   // by a mutation that started before the user changed filters.
   useEffect(() => {
     if (view !== 'grid') return undefined;
     const generation = ++pageGeneration.current;
-    setLoading(true);
+    if (!quietReload.current) setLoading(true);
+    quietReload.current = false;
     setLoadingMore(false);
     const loadList = async () => {
       const list = [];
@@ -286,6 +294,20 @@ export default function Catalog() {
 
   useEffect(() => loadStats(), [loadStats]);
   useEffect(() => loadFacets(), [loadFacets]);
+
+  useEffect(() => {
+    const onRestored = () => {
+      if (view === 'grid') {
+        quietReload.current = true;
+        setListVersion((version) => version + 1);
+      }
+      loadStats();
+      loadFacets();
+      setDataVersion((v) => v + 1);
+    };
+    window.addEventListener(CATALOG_RESTORED_EVENT, onRestored);
+    return () => window.removeEventListener(CATALOG_RESTORED_EVENT, onRestored);
+  }, [view, loadStats, loadFacets]);
 
   const loadMore = () => {
     const generation = pageGeneration.current;
@@ -443,6 +465,7 @@ export default function Catalog() {
         return false;
       });
     if (ok) {
+      showCatalogDeletedToast(it);
       loadStats();
       loadFacets();
       setDataVersion((v) => v + 1);
@@ -657,6 +680,14 @@ export default function Catalog() {
             >
               <Library size={16} className="shrink-0" aria-hidden="true" /> Albums
             </button>
+            <button
+              type="button"
+              onClick={() => updateParams({ view: 'deleted', scrap: '' })}
+              aria-pressed={view === 'deleted'}
+              className={`inline-flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-sm font-medium ${view === 'deleted' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-300 hover:text-white'}`}
+            >
+              <Trash2 size={16} className="shrink-0" aria-hidden="true" /> Recently deleted
+            </button>
           </div>
           <button
             type="button"
@@ -732,6 +763,8 @@ export default function Catalog() {
       </div>
       <div className="flex-1 min-h-0 overflow-auto p-4">
       <TabbedSectionOutlet label="Catalog" resetKey="catalog">
+      {/* Search and filters narrow the live catalog only. */}
+      {view !== 'deleted' && <>
       {/* Search sits directly under the header so the primary way to find an
           ingredient stays above the fold on a phone, ahead of the filters. */}
       <SearchField label="Search catalog" value={searchInput} onChange={setSearchInput} placeholder="Search by name, tag, or text…" className="mb-4" />
@@ -841,6 +874,7 @@ export default function Catalog() {
           </button>
         )}
       </div>
+      </>}
 
       {showForm && (
         <CatalogCreateForm
@@ -856,7 +890,9 @@ export default function Catalog() {
         />
       )}
 
-      {view === 'albums' ? !facets && facetsError ? (
+      {view === 'deleted' ? (
+        <CatalogDeletedView getType={getType} />
+      ) : view === 'albums' ? !facets && facetsError ? (
         <ListLoadError what="catalog albums" error={facetsError} onRetry={loadFacets} />
       ) : (
         <CatalogAlbumsView
