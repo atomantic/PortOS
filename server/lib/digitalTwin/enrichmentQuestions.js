@@ -225,6 +225,7 @@ export const enrichCategoryOf = (filename) =>
 /**
  * `enrichment` without the text answers of a category whose document is deleted, so Enrich asks them again.
  * The ratings stay, because they live on in the traits, and `questionsAnswered` goes on counting them.
+ * `answerBlocks` stays too: it tells a sync that the answers were deleted here, if the document is made again.
  */
 export function withoutTextAnswers(enrichment, category) {
   const without = (map) => {

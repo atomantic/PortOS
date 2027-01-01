@@ -11,6 +11,7 @@ import { normalizeTombstones, mergeTombstones, createTombstoneIndex, pruneTombst
 import { compareNewerWins, parseTsMs } from '../lwwTimestamp.js';
 import { mergeTasteMemory } from './tasteMemory.js';
 import { answeredAfter, answerStamp } from './tasteSections.js';
+import { mergeAnswerBlocks } from './answerBlocks.js';
 import { ENRICHMENT_CATEGORIES, answeredQuestionIndexes, withoutTextAnswers } from './enrichmentQuestions.js';
 
 /** LWW for single objects — remote wins when its timestamp is strictly newer. */
@@ -390,6 +391,9 @@ function mergeEnrichment(local, remote) {
   if (l.redirectedAnswers || r.redirectedAnswers) {
     merged.redirectedAnswers = mergeRedirectedAnswers(l.redirectedAnswers, r.redirectedAnswers);
   }
+
+  const answerBlocks = mergeAnswerBlocks(l.answerBlocks, r.answerBlocks);
+  if (Object.keys(answerBlocks).length) merged.answerBlocks = answerBlocks;
 
   if (isPlainObject(r.listItems)) mergeLists(merged, l, r, remoteNewer);
   if (isPlainObject(r.scaleQuestionsAnswered)) {
