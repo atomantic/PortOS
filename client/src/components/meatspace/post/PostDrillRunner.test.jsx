@@ -482,13 +482,96 @@ describe('PostDrillRunner memory-sequence scaffolding', () => {
     const hintBtn = screen.getByRole('button', { name: 'Show hint' });
     fireEvent.click(hintBtn);
 
-    expect(screen.getByText(/First-letter hint · session score capped at 50% · 0% mastery & SRS review credit/)).toBeInTheDocument();
+    expect(screen.getByText(/Full hint · session score capped at 50% · 0% mastery & SRS review credit/)).toBeInTheDocument();
     expect(screen.getByText('A__ h_______ a__ o_____ a__ n_______ a__ r______,')).toBeInTheDocument();
 
     const input = screen.getByLabelText('Your answer');
     fireEvent.change(input, { target: { value: expectedLine } });
     fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
 
+    expect(submitAnswer).toHaveBeenCalledWith(expectedLine, { hintUsed: true });
+  });
+
+  it('reveals alternating first-letter hints for hintLevel 1 with Partial hint label', () => {
+    const submitAnswer = vi.fn();
+    const base = makeSequenceSession({ submitAnswer });
+    render(<PostDrillRunner session={{
+      ...base,
+      currentDrill: {
+        ...base.currentDrill,
+        questions: [{ ...base.currentDrill.questions[0], hintLevel: 1 }],
+      },
+    }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show hint' }));
+
+    expect(screen.getByText(/Partial hint · session score capped at 50% · 0% mastery & SRS review credit/)).toBeInTheDocument();
+    expect(screen.getByText('A___ ____ a___ ____ a___ ____ a___ ____')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: expectedLine } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    expect(submitAnswer).toHaveBeenCalledWith(expectedLine, { hintUsed: true });
+  });
+
+  it('reveals word-count-only hints for hintLevel 2 with Minimal hint label', () => {
+    const submitAnswer = vi.fn();
+    const base = makeSequenceSession({ submitAnswer });
+    render(<PostDrillRunner session={{
+      ...base,
+      currentDrill: {
+        ...base.currentDrill,
+        questions: [{ ...base.currentDrill.questions[0], hintLevel: 2 }],
+      },
+    }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show hint' }));
+
+    expect(screen.getByText(/Minimal hint · session score capped at 50% · 0% mastery & SRS review credit/)).toBeInTheDocument();
+    expect(screen.getByText('(8 words)')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: expectedLine } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    expect(submitAnswer).toHaveBeenCalledWith(expectedLine, { hintUsed: true });
+  });
+
+  it('hides Show hint, shows a mastered unaided-recall note, and never sends hintUsed for hintLevel 3', () => {
+    const submitAnswer = vi.fn();
+    const base = makeSequenceSession({ submitAnswer });
+    render(<PostDrillRunner session={{
+      ...base,
+      currentDrill: {
+        ...base.currentDrill,
+        questions: [{ ...base.currentDrill.questions[0], hintLevel: 3 }],
+      },
+    }} />);
+
+    expect(screen.queryByRole('button', { name: 'Show hint' })).toBeNull();
+    expect(screen.getByText(/Mastered chunk — hints are off for unaided recall\./)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: expectedLine } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    expect(submitAnswer).toHaveBeenCalledWith(expectedLine);
+  });
+
+  it('falls back to level 0 full hints when hintLevel is omitted on legacy or unchunked questions', () => {
+    const submitAnswer = vi.fn();
+    const base = makeSequenceSession({ submitAnswer });
+    const { hintLevel: _omitted, ...legacyQuestion } = base.currentDrill.questions[0];
+    render(<PostDrillRunner session={{
+      ...base,
+      currentDrill: {
+        ...base.currentDrill,
+        questions: [legacyQuestion],
+      },
+    }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show hint' }));
+
+    expect(screen.getByText(/Full hint · session score capped at 50% · 0% mastery & SRS review credit/)).toBeInTheDocument();
+    expect(screen.getByText('A__ h_______ a__ o_____ a__ n_______ a__ r______,')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: expectedLine } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
     expect(submitAnswer).toHaveBeenCalledWith(expectedLine, { hintUsed: true });
   });
 

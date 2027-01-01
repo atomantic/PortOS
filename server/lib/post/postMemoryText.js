@@ -300,6 +300,41 @@ export function formatSequenceFirstLetterHint(expected) {
   }).join(' ');
 }
 
+/**
+ * Format a graduated recall hint based on chunk mastery level:
+ * - 0 (or missing/invalid): full first-letter hint for every word
+ * - 1: partial hint showing the first letter of every other word
+ * - 2: minimal hint showing only the word count
+ * - 3+: null (no hint for mastered chunks or due spot checks)
+ */
+export function formatSequenceGraduatedHint(expected, hintLevel = 0) {
+  const level = Number.isFinite(hintLevel) ? Math.max(0, Math.floor(hintLevel)) : 0;
+  if (level >= 3) return null;
+
+  const text = String(expected ?? '').trim();
+  if (!text) return null;
+
+  if (level === 0) {
+    return formatSequenceFirstLetterHint(text);
+  }
+
+  const words = text.split(/\s+/);
+  if (level === 1) {
+    return words.map((token, index) => {
+      if (index % 2 !== 0) return '____';
+      const match = token.match(/^([^\p{L}\p{N}]*)([\p{L}\p{N}]+)([^\p{L}\p{N}]*)$/u);
+      if (match) {
+        const [, lead, core] = match;
+        return core.length > 1 ? `${lead}${core[0]}___` : token;
+      }
+      const clean = token.replace(/[^\p{L}\p{N}]/gu, '');
+      return clean.length > 1 ? `${token[0]}___` : token;
+    }).join(' ');
+  }
+
+  return words.length === 1 ? '(1 word)' : `(${words.length} words)`;
+}
+
 /** Indexes of the words that can be hidden. A lone dash or symbol cannot be recalled. */
 export const recallableWords = (words) => words.flatMap((word, index) => (normalizeRecall(word) ? [index] : []));
 

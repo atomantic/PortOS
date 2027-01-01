@@ -12,6 +12,7 @@ import MemoryPractice, {
   checkSpacedAnswer,
 } from './MemoryPractice';
 import { memoryPracticeSchema } from '../../../../../server/lib/post/postValidation.js';
+import { formatSequenceGraduatedHint } from '../../../../../server/lib/post/postMemoryText.js';
 
 const { submitMemoryPractice, getChunkMastery, getMemoryItem, attestMemoryMastery } = vi.hoisted(() => ({
   submitMemoryPractice: vi.fn(),
@@ -192,6 +193,13 @@ describe('generateHint', () => {
   it('hintLevel 3 (or above) shows no hint at all', () => {
     expect(generateHint(text, 3)).toBeNull();
     expect(generateHint(text, 4)).toBeNull();
+  });
+
+  it('defaults omitted hintLevel to level 0 and matches formatSequenceGraduatedHint across all levels', () => {
+    expect(generateHint('the quick, brown fox.')).toBe('t__ q____, b____ f__.');
+    for (const level of [undefined, 0, 1, 2, 3]) {
+      expect(generateHint('the quick, brown fox.', level)).toBe(formatSequenceGraduatedHint('the quick, brown fox.', level));
+    }
   });
 });
 

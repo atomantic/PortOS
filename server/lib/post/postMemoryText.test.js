@@ -3,6 +3,7 @@ import {
   SEQUENCE_HINT_CREDIT_CAP,
   SEQUENCE_MAX_ALIGNMENT_WORDS,
   formatSequenceFirstLetterHint,
+  formatSequenceGraduatedHint,
   isMemorySequenceSelfPaced,
   isRecallMatch,
   scoreMemorySequenceDrill,
@@ -223,5 +224,35 @@ describe('isMemorySequenceSelfPaced', () => {
 describe('formatSequenceFirstLetterHint', () => {
   it('reveals first letters and preserves punctuation', () => {
     expect(formatSequenceFirstLetterHint('And hydrogen, oxygen!')).toBe('A__ h_______, o_____!');
+  });
+});
+
+describe('formatSequenceGraduatedHint', () => {
+  const line = 'the quick, brown fox.';
+
+  it('returns full first-letter hints at level 0 and when hintLevel is omitted or invalid', () => {
+    expect(formatSequenceGraduatedHint(line, 0)).toBe('t__ q____, b____ f__.');
+    expect(formatSequenceGraduatedHint(line)).toBe('t__ q____, b____ f__.');
+    expect(formatSequenceGraduatedHint(line, undefined)).toBe('t__ q____, b____ f__.');
+    expect(formatSequenceGraduatedHint(line, null)).toBe('t__ q____, b____ f__.');
+    expect(formatSequenceGraduatedHint('a b cat', 0)).toBe('a b c__');
+  });
+
+  it('returns alternating first-letter hints at level 1', () => {
+    expect(formatSequenceGraduatedHint('the quick brown fox', 1)).toBe('t___ ____ b___ ____');
+    expect(formatSequenceGraduatedHint('a quick b fox', 1)).toBe('a ____ b ____');
+    expect(formatSequenceGraduatedHint('(Oh) quick brown fox', 1)).toBe('(O___ ____ b___ ____');
+  });
+
+  it('returns word count only at level 2', () => {
+    expect(formatSequenceGraduatedHint('the quick brown fox', 2)).toBe('(4 words)');
+    expect(formatSequenceGraduatedHint('hello', 2)).toBe('(1 word)');
+  });
+
+  it('returns null at level 3 or higher and for blank expected text', () => {
+    expect(formatSequenceGraduatedHint(line, 3)).toBeNull();
+    expect(formatSequenceGraduatedHint(line, 4)).toBeNull();
+    expect(formatSequenceGraduatedHint('', 0)).toBeNull();
+    expect(formatSequenceGraduatedHint('   ', 1)).toBeNull();
   });
 });
