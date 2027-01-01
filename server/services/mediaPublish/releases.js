@@ -14,7 +14,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { latestTimelineRenders, lastRenderOf } from '../../lib/video/timelineRenders.js';
 import { currentFilmCut } from '../../lib/film/filmCutStatus.js';
 import { filmSourceAspect } from '../../lib/film/filmFrame.js';
-import { readHistorySnapshot } from '../videoGen/history.js';
+import { getHistoryItem, readHistorySnapshot } from '../videoGen/history.js';
 import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js';
 import { getProject, listProjects } from '../videoTimeline/local.js';
 
@@ -26,6 +26,7 @@ const renderMediaOf = entry => ({
   durationSec: entry.durationSec || (entry.fps > 0 && entry.numFrames > 0 ? entry.numFrames / entry.fps : null),
 });
 const releaseId = item => `mp-${item.id}`;
+const isPrepared = row => !!row && row.unprepared !== true;
 const defaults = () => ({ publishKit: { skippedTargets: ['suno', 'sunoHook', 'distrokid'] } });
 const sourceOf = (timeline, item) => ({
   kind: timeline.source?.kind === 'film' ? 'film' : 'timeline',
@@ -56,7 +57,7 @@ function present({ timeline, entry }, saved) {
   const aspectRatio = filmSourceAspect(entry.width, entry.height) === '4:3' ? '4:3'
     : entry.width && entry.width === entry.height ? '1:1' : entry.width < entry.height ? '9:16' : '16:9';
   return {
-    ...(saved ?? defaults()), id: releaseId(entry), name: saved?.name ?? timeline.name,
+    ...(isPrepared(saved) ? saved : { ...defaults(), archivedAt: saved?.archivedAt }), id: releaseId(entry), name: saved?.name ?? timeline.name,
     source, renderHistoryId: entry.id, status: 'complete',
     audioAnalysis: { durationSec: renderMedia.durationSec }, treatment: { brief: { aspectRatio } },
     renderMedia,
@@ -139,16 +140,27 @@ async function currentFilmTimelines(timelines, latest) {
 
 /** Current renders are ready to start. Keep saved releases reachable after another render, under their own names. */
 // Archive is a reversible list preference, not media retirement. It also works when the
-// saved release's original render is missing. Only existing workflows can be archived.
-export async function setReleaseArchived(id, archived) {
+// saved release's original render is missing. A new marker stores only the
+// immutable render binding and archive preference, never a publishing kit.
+export async function setReleaseArchived(id, archived, expected) {
   if (!/^mp-[a-zA-Z0-9_-]{1,128}$/.test(id)) throw unavailable();
   return withReleaseWrite(id, async () => {
     const result = await withTransaction(async client => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`media-release:${id}`]);
       const { rows } = await client.query('SELECT data FROM media_releases WHERE id = $1 FOR UPDATE', [id]);
-      if (!rows.length) throw unavailable();
-      const data = { ...rows[0].data, archivedAt: archived ? rows[0].data.archivedAt || new Date().toISOString() : null };
-      await client.query('UPDATE media_releases SET data = $2::jsonb, updated_at = NOW() WHERE id = $1', [id, toPgJson(data)]);
+      let current = rows[0]?.data;
+      if (current && expected && (current.source.timelineId !== expected.timelineId || current.source.filename !== expected.filename)) throw unavailable();
+      if (!current) {
+        if (!archived || !expected) throw unavailable();
+        const entry = await getHistoryItem(id.slice(3));
+        if (!entry?.timelineProjectId || releaseId(entry) !== id || !savedFor(expected, entry)) throw unavailable();
+        const timeline = await getProject(entry.timelineProjectId);
+        if (!timeline) throw unavailable();
+        current = { name: timeline.name, source: sourceOf(timeline, entry), renderHistoryId: entry.id, unprepared: true };
+      }
+      const data = { ...current, archivedAt: archived ? current.archivedAt || new Date().toISOString() : null };
+      await client.query(`INSERT INTO media_releases (id, data) VALUES ($1, $2::jsonb)
+        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`, [id, toPgJson(data)]);
       return { id, archivedAt: data.archivedAt };
     });
     const { emitToOperators } = await import('../socketIo.js');
@@ -158,13 +170,13 @@ export async function setReleaseArchived(id, archived) {
 }
 
 function releaseProgress(row, platforms) {
-  const kit = row ? { posts: row.posts, skippedTargets: row.skippedTargets } : defaults().publishKit;
+  const kit = isPrepared(row) ? { posts: row.posts, skippedTargets: row.skippedTargets } : defaults().publishKit;
   const included = includedPublishTargets(platforms, kit);
   const posted = MUSIC_VIDEO_PUBLISH_TARGETS.filter(target => hasPublishReceipt(kit.posts?.[target]))
     .map(target => ({ target, url: kit.posts[target].url || null }));
   const done = included?.filter(target => posted.some(post => post.target === target)).length ?? null;
   const status = included === null ? 'unknown' : included.length === 0 ? 'no-targets'
-    : done === included.length ? 'complete' : row ? 'in-progress' : 'not-started';
+    : done === included.length ? 'complete' : isPrepared(row) ? 'in-progress' : 'not-started';
   return { status, included, posted, done };
 }
 
@@ -178,9 +190,9 @@ async function availablePreview(entry) {
   return { unavailable: false, thumbnail: previewThumbnail(current), renderMedia: renderMediaOf(current) };
 }
 
-export async function listReleases({ archived = false, search = '' } = {}) {
+export async function listReleases({ archived = false, view, search = '' } = {}) {
   const [timelines, history, { rows }, platforms] = await Promise.all([
-    listProjects(), readHistorySnapshot(), query(`SELECT id, data->>'name' AS name, data->'source' AS source, data->>'archivedAt' AS "archivedAt",
+    listProjects(), readHistorySnapshot(), query(`SELECT id, data->>'name' AS name, data->'source' AS source, data->>'archivedAt' AS "archivedAt", data->'unprepared' AS unprepared,
       data#>'{publishKit,posts}' AS posts, data#>'{publishKit,skippedTargets}' AS "skippedTargets" FROM media_releases`),
     getPublishPlatformsSnapshot(),
   ]);
@@ -192,8 +204,13 @@ export async function listReleases({ archived = false, search = '' } = {}) {
   const seen = new Set();
   const add = (release, row) => {
     seen.add(release.id);
-    if (Boolean(row?.archivedAt) !== archived) return;
-    releases.push({ ...release, ...(release.unavailable ? { thumbnail: null, renderMedia: null } : {}), archivedAt: row?.archivedAt || null, progress: releaseProgress(row, platforms) });
+    const isArchived = Boolean(row?.archivedAt);
+    if (isArchived !== (view ? view === 'archived' : archived)) return;
+    const progress = releaseProgress(row, platforms);
+    if (view === 'completed' && (!release.started || progress.status !== 'complete') ||
+        view === 'active' && (!release.started || progress.status === 'complete') ||
+        view === 'unprepared' && release.started) return;
+    releases.push({ ...release, ...(release.unavailable ? { thumbnail: null, renderMedia: null } : {}), archivedAt: row?.archivedAt || null, progress });
   };
   for (const entry of history) {
     const timeline = cuts.get(entry.timelineProjectId);
@@ -202,7 +219,7 @@ export async function listReleases({ archived = false, search = '' } = {}) {
     if (seen.has(id)) continue;
     const row = saved.get(id);
     if (!timeline) {
-      if (row && savedFor(row.source, entry)) add({ id, name: row.name, source: orphanedSource(row.source), older: true, started: true, ...await availablePreview(entry) }, row);
+      if (row && savedFor(row.source, entry)) add({ id, name: row.name, source: orphanedSource(row.source), older: true, started: isPrepared(row), ...await availablePreview(entry) }, row);
       continue;
     }
     const older = earlier.has(timeline.id) || latest.get(timeline.id)?.id !== entry.id || !!lastRenderOf(entry, timeline).lastRender.olderCut;
@@ -210,13 +227,13 @@ export async function listReleases({ archived = false, search = '' } = {}) {
     if (older && !row) continue;
     const preview = await availablePreview(entry);
     if (!row && timeline.source?.managed && preview.unavailable) continue;
-    add({ id, name: row?.name ?? timeline.name, source: sourceOf(timeline, entry), older, started: !!row, ...preview }, row);
+    add({ id, name: row?.name ?? timeline.name, source: sourceOf(timeline, entry), older, started: isPrepared(row), ...preview }, row);
   }
   // Keep saved releases reachable under their stored source, even if history was retired
   // or its current entry no longer matches the immutable release binding.
   for (const row of rows) {
     if (!seen.has(row.id) && row.source) add({ id: row.id, name: row.name, source: row.source,
-      older: true, started: true, unavailable: true }, row);
+      older: true, started: isPrepared(row), unavailable: true }, row);
   }
   const matching = search ? releases.filter(release => release.name?.toLowerCase().includes(search.toLowerCase())) : releases;
   return matching.sort((a, b) => String(b.source.renderedAt).localeCompare(String(a.source.renderedAt)));

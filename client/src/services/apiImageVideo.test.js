@@ -56,6 +56,24 @@ it('passes a nonempty release search as one query parameter', async () => {
   expect(options).toEqual({ signal });
 });
 
+it.each(['active', 'unprepared', 'completed', 'archived'])('requests the explicit release view %s without the legacy archive filter', async view => {
+  const { listMediaReleases } = await import('./apiImageVideo.js');
+  await listMediaReleases(25, { view, search: 'My edit', silent: true });
+  const [path, options] = request.mock.calls[0];
+  const { searchParams } = new URL(path, 'https://example.test');
+  expect(Object.fromEntries(searchParams)).toEqual({ limit: '25', offset: '25', view, search: 'My edit' });
+  expect(options).toEqual({ silent: true });
+});
+
+it('serializes the exact master source in an archive request', async () => {
+  const { setMediaReleaseArchived } = await import('./apiImageVideo.js');
+  const source = { timelineId: 'cut', filename: 'final edit.mp4' };
+  await setMediaReleaseArchived('mp-original', true, { source, silent: true });
+  expect(request).toHaveBeenCalledWith('/video-timeline/releases/mp-original/archive', {
+    silent: true, method: 'PATCH', body: JSON.stringify({ archived: true, source }),
+  });
+});
+
 describe('getVideoHistoryByIds', () => {
   it('deduplicates references before chunking, and skips empty requests', async () => {
     const options = { silent: true };

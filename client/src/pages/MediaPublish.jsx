@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { releaseFrameMedia } from '../../../server/lib/musicVideo/musicVideoPublishExports.js';
 import { Link, useParams } from '../lib/router/index.js';
 import { formatDateTime, formatDurationSec } from '../lib/formatters.js';
@@ -70,31 +70,37 @@ function ReleasePreview({ thumbnail }) {
 
 function ReleaseIndex() {
   const [offset, setOffset] = useState(0);
-  const [archived, setArchived] = useState(false);
+  const [view, setView] = useState('active');
+  const archived = view === 'archived';
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(null);
   const { data, loading, error, refetch, updateData } = useSocketResource(
-    ({ signal }) => listMediaReleases(offset, { archived, search, signal, silent: true }),
-    { events: LIST_EVENTS, resourceKey: `${archived}:${offset}:${search}`, coalesceMs: 150 },
+    ({ signal }) => listMediaReleases(offset, { view, search, signal, silent: true }),
+    { events: LIST_EVENTS, resourceKey: `${view}:${offset}:${search}`, coalesceMs: 150 },
   );
-  const changeArchive = async id => {
+  // Realtime completion or an archive can shrink the last page. Clamp against
+  // the total rather than a captured row list that may already have changed.
+  useEffect(() => {
+    if (!busy && data && offset > 0 && offset >= data.total) {
+      setOffset(Math.max(0, Math.floor((data.total - 1) / data.limit) * data.limit));
+    }
+  }, [busy, data, offset]);
+  const changeArchive = async (id, source) => {
     setBusy(id);
     try {
-      await setMediaReleaseArchived(id, !archived);
-      const remaining = data.items.filter(item => item.id !== id);
+      await setMediaReleaseArchived(id, !archived, { source: { timelineId: source.timelineId, filename: source.filename } });
       updateData(current => current && current.items.some(item => item.id === id)
         ? { ...current, items: current.items.filter(item => item.id !== id), total: Math.max(0, current.total - 1) }
         : current, { reconcilePending: true });
-      if (!remaining.length && offset) setOffset(Math.max(0, offset - 25));
-      else await refetch();
+      await refetch();
     } catch { /* request reports failures; do not remove the row */ }
     finally { setBusy(null); }
   };
   return (
     <div className="@container w-full min-w-0 space-y-4 text-sm">
       <h2 className="text-lg font-semibold">Media Publish</h2>
-      <p className="text-port-text-muted">Prepare a finished render or resume a saved release. Archived releases keep their renders, drafts and posted links.</p>
+      <p className="text-port-text-muted">Prepare a finished render or resume a saved release. Completed releases have posted to every included destination. Archived releases keep their renders, drafts and posted links.</p>
       <nav aria-label="Open an editor" className="flex flex-wrap gap-4 text-port-accent">
         <Link to="/film">Film</Link>
         <Link to="/media/timeline">Timeline</Link>
@@ -102,9 +108,9 @@ function ReleaseIndex() {
       </nav>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div aria-label="Release view" className="flex flex-wrap gap-2">
-          {[false, true].map(value => <button key={String(value)} type="button" aria-pressed={archived === value}
-            disabled={!!busy} className={`port-btn ${archived === value ? 'port-btn-primary' : 'port-btn-secondary'}`}
-            onClick={() => { setArchived(value); setOffset(0); }}>{value ? 'Archived' : 'Active releases'}</button>)}
+          {[['active', 'Active'], ['unprepared', 'Unprepared'], ['completed', 'Completed'], ['archived', 'Archived']].map(([value, label]) => <button key={value} type="button" aria-pressed={view === value}
+            disabled={!!busy} className={`port-btn ${view === value ? 'port-btn-primary' : 'port-btn-secondary'}`}
+            onClick={() => { setView(value); setOffset(0); }}>{label}</button>)}
         </div>
         <form className="flex min-w-0 flex-wrap items-end gap-2" onSubmit={event => {
           event.preventDefault();
@@ -122,7 +128,7 @@ function ReleaseIndex() {
       </div>
       {error && <ListLoadError what="releases" error={error} onRetry={refetch} retrying={loading} />}
       {loading && !data && <p role="status">Loading renders…</p>}
-      {data && !data.items.length && <p>{offset ? 'No more renders on this page.' : search ? 'No releases match your search.' : archived ? 'No archived releases.' : 'No active releases. Render an MP4 in Film or Timeline to start a release, or restore an archived release.'}</p>}
+      {data && !data.items.length && <p>{offset ? 'No more renders on this page.' : search ? 'No releases match your search.' : archived ? 'No archived releases.' : view === 'completed' ? 'No completed releases. Post to every included destination to complete a release.' : view === 'unprepared' ? 'No unprepared renders. Render an MP4 in Film or Timeline to start a release.' : 'No active releases. Prepare a render in Unprepared or restore an archived release.'}</p>}
       {data && data.items.length > 0 && (
         <ul className="grid grid-cols-1 gap-4 @[36rem]:grid-cols-2 @[58rem]:grid-cols-3 @[79rem]:grid-cols-4 @[100rem]:grid-cols-5">
           {data.items.map(({ id, source, name, older, started, progress, unavailable, thumbnail, renderMedia }) => (
@@ -139,8 +145,8 @@ function ReleaseIndex() {
                       </Link>}
                     <p className="text-xs text-port-text-muted">{sourceLabel(source)} · {formatDateTime(source.renderedAt)}{older && ' · Earlier render'}{!started && ' · Unprepared render'}{unavailable && ' · Original render unavailable'}</p>
                   </div>
-                  {started && <button type="button" disabled={!!busy} className="port-btn port-btn-secondary"
-                    aria-label={`${archived ? 'Restore' : 'Archive'} ${name}`} onClick={() => changeArchive(id)}>{busy === id ? 'Saving…' : archived ? 'Restore' : 'Archive'}</button>}
+                  <button type="button" disabled={!!busy} className="port-btn port-btn-secondary"
+                    aria-label={`${archived ? 'Restore' : 'Archive'} ${name}`} onClick={() => changeArchive(id, source)}>{busy === id ? 'Saving…' : archived ? 'Restore' : 'Archive'}</button>
                 </div>
                 {(renderMedia?.durationSec > 0 || renderMedia?.width > 0 && renderMedia?.height > 0) && (
                   <p className="text-xs text-port-text-muted">{[
