@@ -14,6 +14,7 @@ import {
   socketHasHostControl,
   verifyPeerToken,
 } from '../authGate.js';
+import { closeLiveViewForSocket } from '../browser/liveView.js';
 import { closeGeneratedPreviewsForSocket } from '../generatedPreview/sessions.js';
 
 // A verified peer or a socket that identifies itself as a relay belongs to
@@ -87,6 +88,7 @@ export function registerAuthHandlers(socket, _io) {
           }
           // After the refusal so the client settles on the error before the close.
           if (event.startsWith('generated-preview:')) await closeGeneratedPreviewsForSocket(socket.id);
+          if (event.startsWith('browser-live:')) closeLiveViewForSocket(socket.id, 'forbidden');
           return;
         }
         if (await verifyRequestSession({ headers: socket.handshake?.headers || {} })) return next();

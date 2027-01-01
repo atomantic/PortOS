@@ -45,6 +45,7 @@ const OPEN_SOCKET_EVENTS = {
   // Owner-scoped teardown / cleanup / unsubscribe — releases only this socket's
   // own membership or preview/voice state, never starts host work.
   'agent-processes:unsubscribe': 'cleanup',
+  'browser-live:close': 'cleanup',
   'browser:unsubscribe': 'cleanup',
   'code-animation:unsubscribe': 'cleanup',
   'codex-account:unsubscribe': 'cleanup',

@@ -12,6 +12,8 @@ PortOS Server (5555)
   │     ├── Health check → portos-browser health endpoint (5557)
   │     ├── CDP pages → CDP debug endpoint (5556)
   │     └── PM2 commands → pm2 start/stop/restart portos-browser
+  ├── browser-live:* socket events → browser/liveView.js
+  │     └── Screencast of one tab → CDP debug endpoint (5556)
   └── Browser Page UI → /browser
         └── Updates when the server reports a change
 
@@ -49,6 +51,18 @@ Defined in `ecosystem.config.cjs` (`PORTS`); see [ports](../PORTS.md).
 
 Browser management relies on PortOS's network-level access control (see [Security Model](../API.md#security-model)). The `cdpHost` config is restricted to localhost values (`127.0.0.1`, `localhost`, `::1`) to prevent SSRF via CDP endpoint redirection. Do not expose the PortOS server to untrusted networks.
 
+## Live tab view
+
+**View** on an open page shows a live picture of that tab at `/browser/live/:targetId`. The address works after a reload for as long as the tab stays open. A closed or unknown tab shows a message and a link back to the list. This view is for watching only: it sends no clicks or typing to the tab.
+
+Opening the view brings the tab to the front inside PortOS Browser, because Chrome sends no picture for a hidden tab. Automation that depends on the front tab may be affected. If another tab is brought to the front later, the view pauses and offers **Show this tab**. It works with headless mode on or off.
+
+- **Access.** Every `browser-live:*` event except `close` needs [host control](../API.md#security-model), like the shell. PortOS checks it again before each picture and once a second, so an expired or revoked session ends the view.
+- **Privacy.** The CDP port stays on loopback. Pictures go only to the page that asked. They are never saved, logged or sent to a model.
+- **Slow connections.** One picture is on its way at a time and only the newest one waits. Chrome continues after the page has taken a picture, so a slow connection lowers the rate instead of building a queue.
+- **Limits.** PortOS keeps three live views open. A fourth ends the oldest. Each connection has one view.
+- **Ending.** Pictures stop while the PortOS page is hidden. Leaving the page, losing the connection, closing the tab or stopping the browser ends the view and its CDP session.
+
 ## Model-blind website-login fill
 
 The `browser.vault.fill` agent tool types a saved [Privacy Vault website login](./privacy-center.md#website-logins) into one managed-browser tab without the caller ever seeing it. `fields` defaults to `identifier` and `password`; request `totp` on the 2FA step for the current code. The response is metadata only, for example `{ ok, origin, filledFields, identifierFilled, totpFilled, submitted: false }`, and the form is never submitted.
@@ -67,8 +81,9 @@ A script attached directly to the CDP port can still read the DOM; that is host-
 ## Use the page
 
 1. Choose **Launch**. The page shows the connection, the open pages and the process.
-2. To sign in to a site, open it in the browser window. If **Headless mode** is on, turn it off in **Config** and restart first. Sign-ins stay in the browser profile across restarts.
-3. **Config** sets headless mode, the Chrome binary and, on macOS, the app bundle. Save, then restart the browser to apply a change.
+2. Choose **View** on an open page to [watch that tab](#live-tab-view) from any device.
+3. To sign in to a site, open it in the browser window. If **Headless mode** is on, turn it off in **Config** and restart first. Sign-ins stay in the browser profile across restarts.
+4. **Config** sets headless mode, the Chrome binary and, on macOS, the app bundle. Save, then restart the browser to apply a change.
 
 The settings are stored in `data/browser-config.json`. The CDP port, CDP host and health port are read-only on a normal install, because the browser process takes them from `PORTS` in `ecosystem.config.cjs`. They can be edited only on an isolated server without shared sidecars, which uses the saved values for its own CDP listener.
 

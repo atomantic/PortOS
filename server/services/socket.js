@@ -6,6 +6,7 @@ import { getBuildId } from '../lib/buildId.js';
 import { errorRecoverSchema, validateSocketData } from '../lib/socketValidation.js';
 import { registerAgentProcessHandlers } from '../sockets/agentProcesses.js';
 import { registerEidoverseTravelHandlers } from '../sockets/eidoverseTravel.js';
+import { registerBrowserLiveHandlers } from './browser/liveView.js';
 import { registerBrowserStatusSocket } from './browserStatus.js';
 import { registerGeneratedPreviewHandlers } from './generatedPreview/sessions.js';
 import { getImporterProgressFrames } from './importerEvents.js';
@@ -136,6 +137,7 @@ const SOCKET_HANDLER_REGISTRARS = [
   lazyShellSockets.register,
   lazyItermSockets.register,
   registerGeneratedPreviewHandlers,
+  registerBrowserLiveHandlers,
   registerLifecycleHandlers,
 ];
 

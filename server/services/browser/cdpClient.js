@@ -167,9 +167,10 @@ export async function listCdpPages({ strict = false } = {}) {
  * params, sessionId)` resolves with the command's `result` or rejects (the
  * rejection carries the raw CDP error as `cdpError`, never in its message);
  * `on(method, fn)` subscribes to events as `fn(params, sessionId)`; `isOpen()`
- * tells whether events can still arrive; `close()` tears it down and rejects
- * anything pending. `sessionId` names a flattened child session and is absent for
- * the target itself. Rejects when the socket cannot open within `commandTimeoutMs`.
+ * tells whether events can still arrive; `onClose(fn)` runs when the connection
+ * ends from either side; `close()` tears it down and rejects anything pending.
+ * `sessionId` names a flattened child session and is absent for the target
+ * itself. Rejects when the socket cannot open within `commandTimeoutMs`.
  */
 export async function openCdpSession(webSocketDebuggerUrl, { commandTimeoutMs = CDP_DEFAULT_TIMEOUT_MS } = {}) {
   if (!usesInstallSidecars()) assertBrowserAllowed(canUseBrowserCdp(await loadConfig()));
@@ -246,6 +247,7 @@ export async function openCdpSession(webSocketDebuggerUrl, { commandTimeoutMs = 
       listeners.get(method).push(fn);
     },
     isOpen: () => !closed,
+    onClose(fn) { ws.once('close', () => fn()); },
     close() {
       closed = true;
       failPending(new Error('CDP session closed'));
