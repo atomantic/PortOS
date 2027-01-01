@@ -1,6 +1,8 @@
 /** Validate saved-draft identity and chapter scope for a Film timeline handoff. */
 import { z } from '../schema/index.js';
 
+export const filmCopyQuerySchema = z.object({ independent: z.literal('true').optional() }).strict();
+
 export const filmChapterCutSchema = z.object({
   target: z.enum(['film', 'chapter']),
   chapterId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/).nullable().optional(),

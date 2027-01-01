@@ -36,7 +36,7 @@ function EarlierExports() {
   if (!data) return <p role="status">Checking earlier exports…</p>;
   return (
     <section className="rounded-lg border border-port-border p-3 text-sm space-y-2">
-      <h3 className="font-semibold">{plural(data.total, 'earlier export')} · {formatBytes(data.bytes)}</h3>
+      <h2 className="font-semibold">{plural(data.total, 'earlier export')} · {formatBytes(data.bytes)}</h2>
       <p className="text-port-text-muted">Includes MP4s kept after timeline deletion. Open a file in Media History to review its uses before removing it.</p>
       <ul className="divide-y divide-port-border max-h-72 overflow-y-auto">
         {data.items.map(item => <li key={item.id} className="py-2 break-words">

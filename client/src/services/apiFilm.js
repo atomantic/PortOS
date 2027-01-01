@@ -22,7 +22,7 @@ export const renderFilm = (id, input, options = {}) => request(`/writers-room/wo
   method: 'POST', body: JSON.stringify(input), ...options,
 });
 
-export const createFilmChapterCut = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film-timeline-copy`, {
+export const createFilmChapterCut = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film-chapter-cut?independent=true`, {
   ...options, method: 'POST', body: JSON.stringify(input),
 });
 

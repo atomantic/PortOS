@@ -73,7 +73,7 @@ vi.mock('../videoGen/history.js', () => ({
   mutateVideoHistory: vi.fn(async (fn) => fn([])),
 }));
 
-import { renderProject, projectRenderState, getRenderJobStatus, cancelRender } from './local.js';
+import { activeTimelineJob, renderProject, projectRenderState, getRenderJobStatus, cancelRender } from './local.js';
 import { unlink, writeFile } from 'node:fs/promises';
 import { FILTER_GRAPH_ARG_LIMIT } from '../../lib/ffmpegFilterGraph.js';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
@@ -258,13 +258,13 @@ describe('renderProject admission and cancellation', () => {
 });
 
 describe('renderProject terminal handling (#2386)', () => {
-  it('announces the finished render of a Film cut so its Open render link appears live', async () => {
+  it('notifies Film when a render becomes active and when the finished MP4 is available', async () => {
     const pid = 'timeline-film';
     const source = { kind: 'film', workId: 'work-1', draftId: 'wr-draft-1', contentHash: 'a'.repeat(64), chapterId: null };
     readJSONFile.mockResolvedValue([{ id: pid, name: 'P', clips: [{ clipId: 'c1', inSec: 0, outSec: 2 }], source }]);
     loadHistory.mockResolvedValue([{ id: 'c1', filename: 'a.mp4', numFrames: 48, fps: 24, width: 768, height: 512 }]);
     const seen = [];
-    const listener = (event) => seen.push(event);
+    const listener = (event) => seen.push({ ...event, active: activeTimelineJob(pid) });
     writersRoomEvents.on('film-cuts', listener);
     try {
       const { jobId } = await renderProject(pid);
@@ -272,7 +272,10 @@ describe('renderProject terminal handling (#2386)', () => {
       proc.emit('spawn');
       proc.emit('close', 0, null);
       await vi.waitFor(() => expect(getRenderJobStatus(jobId).status).toBe('complete'));
-      expect(seen).toEqual([{ workId: 'work-1' }]);
+      expect(seen).toEqual([
+        { workId: 'work-1', active: jobId },
+        { workId: 'work-1', active: undefined },
+      ]);
     } finally {
       writersRoomEvents.off('film-cuts', listener);
     }

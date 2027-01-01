@@ -1027,7 +1027,6 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false, 
             // Serialized append through the single shared history tail so a concurrent
             // download/render/timeline write can't clobber this entry.
             await mutateVideoHistory((history) => { history.unshift(meta); return history; });
-            announceFilmCuts(project);
             await fileOwnedMediaBestEffort('timeline', project, [videoItem(jobId)]);
             return thumb;
           } catch (error) {

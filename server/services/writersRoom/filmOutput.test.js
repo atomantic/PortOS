@@ -14,7 +14,7 @@ vi.mock('../../lib/databaseMaintenanceJournal.js', async original => ({ ...await
 vi.mock('../mediaUsage.js', () => ({ assertMediaKeysDeletable: vi.fn(async () => {}), readUsage: async () => ({ index: {}, unreadFilmTitles: [], unreadableTitles: [] }) }));
 vi.mock('../mediaCollections.js', () => ({ listCollections: async () => [], findOrCreateFilmCollection: async () => ({ id: 'film-example' }), bulkUpdateCollectionItems: vi.fn(async () => ({})) }));
 vi.mock('../../lib/pgFileFacade.js', async original => ({ ...await original(), isFileBackend: () => false }));
-vi.mock('../mediaAssetIndex/index.js', () => ({ unindexVideo: async () => {}, indexVideo: async () => {} }));
+vi.mock('../mediaAssetIndex/index.js', () => ({ unindexVideo: async () => {} }));
 vi.mock('../mediaJobQueue/state.js', () => ({ listJobs: () => [] }));
 vi.mock('../musicVideo/mediaPoolDelete.js', () => ({ forgetDeletedMusicVideoAssets: vi.fn() }));
 vi.mock('../../lib/trashFiles.js', () => ({ trashFiles: paths => Promise.all(paths.filter(Boolean).map(path => rm(path, { force: true }))) }));
