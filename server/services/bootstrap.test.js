@@ -215,6 +215,7 @@ vi.mock('./seriesAutopilotScheduler.js', () => ({ startSeriesAutopilotScheduler:
 vi.mock('./creativeCommissions/scheduler.js', () => ({ startCommissionScheduler: asyncNoop }));
 vi.mock('./creativeSketches/store.js', () => ({ failInterruptedSketches: asyncNoop, takeMediaRating: asyncNoop }));
 vi.mock('./research/runs.js', () => ({ settleInterruptedResearch: asyncNoop }));
+vi.mock('./research/schedules.js', () => ({ syncResearchSchedules: asyncNoop }));
 vi.mock('./eidoverse/eidoverseControllerRuntime.js', () => ({ startEidoverseControllerSupervisor: asyncNoop }));
 vi.mock('./imessageScheduler.js', () => ({ startImessageScheduler: asyncNoop }));
 vi.mock('./signalScheduler.js', () => ({ startSignalScheduler: asyncNoop }));

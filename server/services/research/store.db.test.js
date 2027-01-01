@@ -1,12 +1,16 @@
-/** Exercise research reports in disposable PostgreSQL: one run per question, settling, restart, paging and search. */
+/** Exercise research reports in disposable PostgreSQL: one run per question, settling, restart, paging, search, versions and schedules. */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
-import { deleteReport, insertRunningReport, interruptUnfinishedReports, listReports, readReport, setReportRun, settleReport } from './store.js';
+import { claimScheduledRun, listSchedules, readSchedule, recordSkip, saveSchedule } from './scheduleStore.js';
+import {
+  deleteReport, insertRunningReport, interruptUnfinishedReports, listReports, listVersions, pruneVersions, readPreviousComplete, readReport, setPinned, setReportRun, settleReport,
+} from './store.js';
 
-const emit = vi.hoisted(() => vi.fn());
+const { emit, erase } = vi.hoisted(() => ({ emit: vi.fn(), erase: vi.fn() }));
 vi.mock('../socketIo.js', () => ({ emitToOperators: emit }));
+vi.mock('../askConversations.js', () => ({ eraseSourceIds: erase }));
 
 const health = await checkHealth().catch(() => ({ connected: false }));
 const runDb = requireDbOrSkip('research/store', health.connected, 'disposable PostgreSQL unavailable');
@@ -20,7 +24,9 @@ describe.runIf(runDb)('research report store', () => {
   beforeEach(async () => {
     await ensureSchema();
     await query('DELETE FROM research_reports');
+    await query('DELETE FROM research_schedules');
     emit.mockClear();
+    erase.mockClear();
   });
   afterAll(() => close());
 
@@ -85,7 +91,83 @@ describe.runIf(runDb)('research report store', () => {
     await expect(deleteReport(id)).rejects.toMatchObject({ status: 409, code: 'RESEARCH_RUNNING' });
     await settleReport(id, { status: 'failed', problem: 'Example' });
     await deleteReport(id);
+    expect(erase).toHaveBeenCalledWith([`research:${id}`]);
     await expect(readReport(id)).rejects.toMatchObject({ status: 404 });
     await expect(deleteReport(id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  describe('versions', () => {
+    const settleAs = (id, status, text = 'They do [1].') => settleReport(id, status === 'complete' ? { status, body: text, sources: SOURCES } : { status, problem: 'Example' });
+    async function version(seriesId, status = 'complete', text) {
+      const { id } = await ask('Do otters hold hands?', { seriesId });
+      await settleAs(id, status, text);
+      return id;
+    }
+
+    it('keeps every version, lists the report once as its newest match, and finds the complete one before', async () => {
+      const first = await version(null, 'complete', 'About whales [1].');
+      const failed = await version(first, 'failed');
+      const last = await version(first);
+      const other = await ask('Another?');
+      expect((await readReport(first)).seriesId).toBe(first);
+      expect((await readReport(last)).seriesId).toBe(first);
+      expect(emit).toHaveBeenLastCalledWith('brain:research:changed', { id: other.id, status: 'running', seriesId: other.id });
+      expect(await listVersions(first)).toEqual([last, failed, first].map((id) => expect.objectContaining({ id, pinned: false, scheduled: false, sourceCount: id === failed ? null : 1 })));
+      expect(await readPreviousComplete(await readReport(last))).toMatchObject({ id: first });
+      expect(await readPreviousComplete(await readReport(first))).toBeNull();
+
+      await saveSchedule(first, 'weekly');
+      const page = await listReports({ limit: 20, offset: 0 });
+      expect(page.total).toBe(2);
+      expect(page.items).toMatchObject([{ id: other.id, versionCount: 1, cadence: null }, { id: last, versionCount: 3, cadence: 'weekly' }]);
+      expect(await listReports({ q: 'whales', limit: 20, offset: 0 })).toMatchObject({ total: 1, items: [{ id: first, versionCount: 3 }] });
+    });
+
+    it('keeps the newest versions of each outcome, and never deletes a pinned or running one', async () => {
+      const pinned = await version(null);
+      await setPinned(pinned, true);
+      const complete = [await version(pinned), await version(pinned), await version(pinned)];
+      const failed = [await version(pinned, 'failed'), await version(pinned, 'failed'), await version(pinned, 'failed')];
+      const other = await version(null);
+      const running = await ask('Do otters hold hands?', { seriesId: pinned });
+      expect((await pruneVersions(pinned, 2)).sort()).toEqual([complete[0], failed[0]].sort());
+      expect(erase.mock.lastCall[0].sort()).toEqual([complete[0], failed[0]].map((id) => `research:${id}`).sort());
+      expect((await listVersions(pinned)).map(({ id }) => id)).toEqual([running.id, failed[2], failed[1], complete[2], complete[1], pinned]);
+      expect(await pruneVersions(pinned, 2)).toEqual([]);
+      expect(await readReport(other)).toMatchObject({ id: other });
+    });
+
+    it('deletes one version or all of them, and the schedule with the last one', async () => {
+      const first = await version(null);
+      const second = await version(first);
+      await saveSchedule(first, 'monthly');
+      // The report keeps its identity when its first version goes.
+      expect(await deleteReport(first)).toEqual({ ok: true, ids: [first], unscheduled: false });
+      const third = await ask('Do otters hold hands?', { seriesId: (await readReport(second)).seriesId });
+      await expect(deleteReport(second, { all: true })).rejects.toMatchObject({ code: 'RESEARCH_RUNNING' });
+      await settleAs(third.id, 'complete');
+      const result = await deleteReport(second, { all: true });
+      expect(result).toMatchObject({ ok: true, unscheduled: true });
+      expect(result.ids.sort()).toEqual([second, third.id].sort());
+      expect(await listSchedules()).toEqual([]);
+    });
+
+    it('has no schedule until one is set, and gives each due run out once', async () => {
+      const first = await version(null);
+      const last = await version(first);
+      expect(await listSchedules()).toEqual([]);
+      expect(await claimScheduledRun(first)).toBeNull();
+      await saveSchedule(first, 'weekly');
+      // Two timers, or a restart in the same slot, get one run between them.
+      const claims = await Promise.all([claimScheduledRun(first), claimScheduledRun(first)]);
+      expect(claims.filter(Boolean)).toEqual([{ id: last, status: 'complete' }]);
+      await recordSkip(first, 'Example provider is turned off.');
+      expect(await readSchedule(first)).toMatchObject({ cadence: 'weekly', skipReason: 'Example provider is turned off.', skippedAt: expect.any(Date) });
+      await query(`UPDATE research_schedules SET claimed_at = NOW() - INTERVAL '7 days'`);
+      expect(await claimScheduledRun(first)).toEqual({ id: last, status: 'complete' });
+      expect(await readSchedule(first)).toMatchObject({ skippedAt: null, skipReason: null });
+      await saveSchedule(first, null);
+      expect(await readSchedule(first)).toBeNull();
+    });
   });
 });

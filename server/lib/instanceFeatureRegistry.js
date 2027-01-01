@@ -126,7 +126,7 @@ export const INSTANCE_FEATURES = Object.freeze([
   Object.freeze({
     id: 'brain-research',
     label: 'Web research',
-    description: 'Ask a question under Brain > Research. An agent you choose searches and reads public web pages, and PortOS saves its cited report. Turning it off stops the research that is running.',
+    description: 'Ask a question under Brain > Research. An agent you choose searches and reads public web pages, and PortOS saves its cited report. Turning it off stops the research that is running and every refresh schedule.',
     defaultEnabled: false,
   }),
   Object.freeze({

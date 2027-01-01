@@ -1,14 +1,18 @@
-/** Web research routes: ask a question, follow and cancel its run, and read the saved reports. */
+/** Web research routes: ask a question, follow and cancel its run, read the saved reports, and refresh them by hand or on a schedule. */
 import { Router } from '../lib/http/index.js';
-import { researchListQuerySchema, researchPreviewSchema, researchReportIdSchema, researchStartSchema } from '../lib/brain/researchValidation.js';
+import {
+  researchDeleteQuerySchema, researchListQuerySchema, researchPinSchema, researchPreviewSchema, researchReportIdSchema, researchScheduleSchema, researchStartSchema,
+} from '../lib/brain/researchValidation.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { assertResearchEnabled } from '../services/research/feature.js';
 import { buildResearchPrompt } from '../services/research/prompt.js';
-import { assertResearchEnabled, cancelResearch, startResearch } from '../services/research/runs.js';
-import { deleteReport, listReports, readReport } from '../services/research/store.js';
+import { cancelResearch, refreshResearch, startResearch } from '../services/research/runs.js';
+import { getResearchSchedule, setResearchSchedule, syncResearchSchedules } from '../services/research/schedules.js';
+import { deleteReport, listReports, listVersions, readReport, setPinned } from '../services/research/store.js';
 
 const router = Router();
 
@@ -37,7 +41,25 @@ router.post('/', asyncHandler(async (req, res) => {
 }));
 
 router.get('/:reportId', asyncHandler(async (req, res) => {
-  res.json(await readReport(reportId(req)));
+  const report = await readReport(reportId(req));
+  const [versions, schedule] = await Promise.all([listVersions(report.seriesId), getResearchSchedule(report.seriesId)]);
+  res.json({ ...report, versions, schedule });
+}));
+
+router.patch('/:reportId', asyncHandler(async (req, res) => {
+  const id = reportId(req);
+  res.json(await setPinned(id, validateRequest(researchPinSchema, req.body).pinned));
+}));
+
+// Ask the same question again, as a new version.
+router.post('/:reportId/refresh', asyncHandler(async (req, res) => {
+  res.status(202).json(await refreshResearch(reportId(req), { hasHostControl: requestHasHostControl(req) }));
+}));
+
+router.put('/:reportId/schedule', asyncHandler(async (req, res) => {
+  const id = reportId(req);
+  const { cadence } = validateRequest(researchScheduleSchema, req.body);
+  res.json({ schedule: await setResearchSchedule(id, cadence, { hasHostControl: requestHasHostControl(req) }) });
 }));
 
 router.post('/:reportId/cancel', asyncHandler(async (req, res) => {
@@ -45,8 +67,13 @@ router.post('/:reportId/cancel', asyncHandler(async (req, res) => {
   res.status(202).json(assertCancelResult(await cancelResearch(id), { notFoundMessage: 'This question is not being researched.' }));
 }));
 
+// `?versions=all` deletes every version of the report.
 router.delete('/:reportId', asyncHandler(async (req, res) => {
-  res.json(await deleteReport(reportId(req)));
+  const { versions } = validateRequest(researchDeleteQuerySchema, req.query);
+  const { reportId: id } = validateRequest(researchReportIdSchema, req.params);
+  const result = await deleteReport(id, { all: versions === 'all' });
+  if (result.unscheduled) await syncResearchSchedules();
+  res.json(result);
 }));
 
 export default router;

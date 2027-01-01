@@ -12,6 +12,8 @@ export const idSchema = z.string().regex(CONV_ID_RE, 'invalid conversation id');
 export const askBodySchema = z.object({
   conversationId: idSchema.optional(),
   requestId: idSchema.optional(),
+  // The research report the user attached. A conversation keeps the one it started with.
+  reportId: z.string().uuid().optional(),
   question: z.string().trim().min(1).max(4000),
   mode: z.enum([...VALID_MODES]).optional().default('ask'),
   providerId: z.string().min(1).max(200).optional(),
@@ -30,6 +32,8 @@ export const askBodySchema = z.object({
     ({ allTime, days, startDate, endDate }) => !allTime || !(days || startDate || endDate),
     { message: 'allTime cannot be combined with dates or days', path: ['allTime'] },
   ).optional(),
+}).refine(({ conversationId, reportId }) => !(conversationId && reportId), {
+  message: 'A report can only be attached to a new conversation', path: ['reportId'],
 });
 
 export const promoteBodySchema = z.object({

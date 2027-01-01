@@ -34,6 +34,7 @@ export const BRAIN_SOCKET_CONTRACTS = {
       properties: {
         id: { type: 'string' },
         status: { type: 'string', enum: [...RESEARCH_STATUSES, 'deleted'] },
+        seriesId: { type: 'string', description: 'The report this is a version of, for a page open on another version.' },
       },
       required: ['id', 'status'],
       additionalProperties: false,
