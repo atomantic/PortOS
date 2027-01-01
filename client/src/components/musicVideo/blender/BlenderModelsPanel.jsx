@@ -8,6 +8,7 @@ import { listThreejsModelSummaries } from '../../../services/apiThreejsModels.js
 import { useFilmApi } from './FilmApiContext.jsx';
 import { buttonCls } from './blenderStyles.js';
 
+const sourceKey = item => JSON.stringify([item.kind, item.id, item.mediaKey || null]);
 const asList = (answer) => (Array.isArray(answer) ? answer : Array.isArray(answer?.items) ? answer.items : []);
 
 /**
@@ -32,18 +33,25 @@ export default function BlenderModelsPanel({ projectId, onChanged }) {
     if (!picking) return undefined;
     let active = true;
     setLibrary({ state: 'loading', items: [] });
-    Promise.all([listImageTo3dModelSummaries({ silent: true }), listThreejsModelSummaries({ silent: true })])
-      .then(([meshes, scenes]) => {
+    Promise.allSettled([listImageTo3dModelSummaries({ silent: true }), listThreejsModelSummaries({ silent: true }),
+      api.listMusicVideoBlenderCatalogModels(projectId, { silent: true })])
+      .then(([meshes, scenes, cast]) => {
         if (!active) return;
         const items = [
-          ...asList(meshes).filter((model) => model.status === 'ready').map((model) => ({ kind: 'image-to-3d', id: model.id, name: model.name, detail: model.retarget?.status === 'ready' ? 'animated GLB' : model.rig?.status === 'ready' ? 'rigged GLB' : 'mesh GLB' })),
-          ...asList(scenes).filter((model) => model.hasSpec).map((model) => ({ kind: 'threejs', id: model.id, name: model.name, detail: 'Three.js module' })),
+          ...asList(meshes.value).filter((model) => model.status === 'ready').map((model) => ({ kind: 'image-to-3d', id: model.id, name: model.name, detail: model.retarget?.status === 'ready' ? 'animated GLB' : model.rig?.status === 'ready' ? 'rigged GLB' : 'mesh GLB' })),
+          ...asList(scenes.value).filter((model) => model.hasSpec).map((model) => ({ kind: 'threejs', id: model.id, name: model.name, detail: 'Three.js module' })),
+          ...asList(cast.value?.items),
         ];
-        setLibrary({ state: 'ready', items });
+        const errors = [
+          ...(meshes.status === 'rejected' ? ['Image-to-3D models could not be loaded.'] : []),
+          ...(scenes.status === 'rejected' ? ['Three.js models could not be loaded.'] : []),
+          ...(cast.status === 'rejected' ? ['Cast and humanoid models could not be loaded.'] : cast.value?.errors || []),
+        ];
+        setLibrary({ state: 'ready', items, message: errors.join(' ') });
       })
       .catch((error) => { if (active) setLibrary({ state: 'error', items: [], message: error?.message }); });
     return () => { active = false; };
-  }, [picking]);
+  }, [picking, api, projectId]);
 
   const run = async (key, call) => {
     setBusy(key);
@@ -61,7 +69,11 @@ export default function BlenderModelsPanel({ projectId, onChanged }) {
     }
   };
   const add = async (item) => {
-    if (await run(`${item.kind}:${item.id}`, () => api.addMusicVideoBlenderModel(projectId, { kind: item.kind, id: item.id }, { silent: true }))) setPicking(false);
+    if (await run(sourceKey(item), () => api.addMusicVideoBlenderModel(projectId, {
+      kind: item.kind, id: item.id,
+      ...(item.mediaKey ? { mediaKey: item.mediaKey } : {}),
+      ...(item.sha256 ? { expectedSha256: item.sha256 } : {}),
+    }, { silent: true }))) setPicking(false);
   };
 
   return (
@@ -77,13 +89,14 @@ export default function BlenderModelsPanel({ projectId, onChanged }) {
         <div className="min-w-0 rounded border border-port-border p-1.5">
           {library.state === 'loading' && <p role="status" className="text-xs text-port-text-muted">Loading the 3D library…</p>}
           {library.state === 'error' && <p role="alert" className="text-xs text-port-error">Could not load the library{library.message ? `: ${library.message}` : ''}</p>}
-          {library.state === 'ready' && library.items.length === 0 && <p className="text-xs text-port-text-muted">No finished image-to-3D or Three.js models yet.</p>}
+          {library.state === 'ready' && library.message && <p role="status" className="text-xs text-port-warning">{library.message}</p>}
+          {library.state === 'ready' && library.items.length === 0 && <p className="text-xs text-port-text-muted">No finished library models yet.</p>}
           <ul className="max-h-48 divide-y divide-port-border overflow-y-auto">
             {library.items.map((item) => (
-              <li key={`${item.kind}:${item.id}`} className="flex min-w-0 items-center gap-2 py-1">
+              <li key={sourceKey(item)} className="flex min-w-0 items-center gap-2 py-1">
                 <span className="min-w-0 flex-1 break-words text-xs">{item.name} <span className="text-port-text-muted">· {item.detail}</span></span>
-                <button type="button" className={`${buttonCls} shrink-0`} disabled={busy !== null} onClick={() => add(item)}>
-                  {busy === `${item.kind}:${item.id}` ? 'Copying…' : 'Add'}
+                <button type="button" className={`${buttonCls} shrink-0`} disabled={busy !== null || item.available === false} onClick={() => add(item)}>
+                  {busy === sourceKey(item) ? 'Copying…' : item.available === false ? 'Unavailable' : 'Add'}
                 </button>
               </li>
             ))}

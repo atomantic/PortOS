@@ -79,6 +79,12 @@ router.delete('/:id/blender/file', asyncHandler(async (req, res) => {
   res.json(await stateOf(await ownerOf(req)));
 }));
 
+router.get('/:id/blender/models/catalog', asyncHandler(async (req, res) => {
+  await ownerOf(req);
+  const { listCatalogFilmModelSources } = await import('../services/film/catalogModelSources.js');
+  res.json(await listCatalogFilmModelSources());
+}));
+
 // Library 3D models copied into src/models/ (services/film/models.js).
 router.get('/:id/blender/models', asyncHandler(async (req, res) => {
   const { listFilmModels } = await import('../services/film/models.js');
