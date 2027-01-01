@@ -63,7 +63,7 @@ describe('preset-only surfaces refuse a composite and name the rule', () => {
   });
 
   it("a record's fallbackProvider", () => {
-    const base = { name: 'Claude', type: 'cli' };
+    const base = { name: 'Claude', type: 'cli', command: 'claude' };
     expect(providerSchema.safeParse({ ...base, fallbackProvider: 'codex' }).success).toBe(true);
     expect(providerSchema.safeParse({ ...base, fallbackProvider: null }).success).toBe(true);
     const result = providerSchema.safeParse({ ...base, fallbackProvider: 'pi.tui@nvidia-nim' });

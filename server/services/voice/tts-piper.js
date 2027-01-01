@@ -12,6 +12,7 @@ import { PIPER_VOICES, findPiperVoice } from './piper-voices.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { inspectVoiceAssetAsync, isManagedVoiceAsset, isVoiceAssetUsable } from '../../lib/voice/modelAssets.js';
+import { ServerError } from '../../lib/errorHandler.js';
 
 const PIPER_TIMEOUT_MS = 30_000;
 const VOICES_DIR = join(voiceHome(), 'voices');
@@ -31,7 +32,10 @@ export const synthesizePiper = async (text, cfg, signal) => {
     const next = isManagedVoiceAsset(voicePath, VOICES_DIR)
       ? 'Open Settings → Voice and use Save & Reconcile to install or repair the selected voice.'
       : 'Choose a compatible voice in Settings → Voice, or replace the custom model and its config with a compatible pair.';
-    throw new Error(`Piper voice not usable (${asset.reason}). ${next}`);
+    throw new ServerError(`Piper voice not usable (${asset.reason}). ${next}`, {
+      status: 503,
+      code: 'PIPER_VOICE_UNAVAILABLE',
+    });
   }
 
   const rate = Math.max(0.25, Math.min(4, cfg.rate ?? 1.0));

@@ -17,7 +17,12 @@ async function withPicture(dataBase64, save) {
     try {
       return await save(picture);
     } catch (error) {
-      await deleteImage(picture.filename);
+      // The edit's own error is what the caller needs; a failed cleanup must not replace it.
+      try {
+        await deleteImage(picture.filename);
+      } catch (cleanupError) {
+        console.log(`⚠️ Rollback could not remove the rejected picture ${picture.filename}: ${cleanupError.message}`);
+      }
       throw error;
     }
   });

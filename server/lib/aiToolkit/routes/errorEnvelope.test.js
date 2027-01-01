@@ -74,6 +74,17 @@ describe('issue-1084: toolkit routes emit the PortOS error envelope', () => {
     expect(providers.createProvider).not.toHaveBeenCalled();
   });
 
+  it('providers 400 (POST api provider without an endpoint) → VALIDATION_ERROR naming endpoint', async () => {
+    const providers = { createProvider: vi.fn() };
+    const app = portosApp('/api/providers', (opts) => createProvidersRoutes(providers, opts));
+
+    const res = await request(app).post('/api/providers').send({ name: 'Example', type: 'api' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expect(res.body.context?.details).toEqual([expect.objectContaining({ path: 'endpoint', message: 'Endpoint is required' })]);
+    expect(providers.createProvider).not.toHaveBeenCalled();
+  });
+
   // issue-3615 — a refresh that fails must tell the user WHY. This is the seam
   // the fix lives on: the service throws with a real message and a status, and
   // the route must pass both through instead of flattening every failure into
