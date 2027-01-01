@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Play } from '../../../icons';
 import { formatCount, formatDateTime } from '../../../../lib/formatters';
-import { retireBranchReconcileCheckout, retireSupersededBranchReconcileCheckout, refreshBranchReconcileInventory, getBranchReconcileOutcomes } from '../../../../services/apiAgents.js';
+import { retireBranchReconcileCheckout, retireSupersededBranchReconcileCheckout, archivePrunableBranchReconcileCheckout, refreshBranchReconcileInventory, getBranchReconcileOutcomes } from '../../../../services/apiAgents.js';
 import useMounted from '../../../../hooks/useMounted';
 import { isHttpUrl } from '../../../../lib/urlNormalize';
 
@@ -12,6 +12,7 @@ const STATUS_LABELS = { drained: 'No remaining work in last scan', incomplete: '
 const isInventoriedCheckout = entry => Boolean(!entry.checkoutMissing && entry.path && entry.head && typeof entry.locked === 'boolean');
 // A held checkout whose uncommitted edits a SUPERSEDED verdict covers (#21425).
 // The row only describes it; the server re-proves the verdict before removal.
+const isPrunableHold = entry => entry.reason === 'worktree-prunable' && Boolean(entry.path && entry.head && entry.locked === false);
 const isSupersededHold = entry => entry.delivery === 'superseded' && Boolean(entry.supersededVerdict) && Boolean(entry.branch) && entry.locked === false;
 const checkoutKey = (appId, entry) => `${appId}\0${entry.path}\0${entry.head}`;
 const NONE = new Set();
@@ -29,7 +30,9 @@ function InventoryEntry({ appId, entry, onRetired }) {
       {entry.locked && <p>Lock: {entry.lockReason || 'No reason recorded'}</p>}
       {entry.managed === false && <p>Outside managed worktree roots</p>}
       {isSupersededHold(entry) && <SupersededVerdict verdict={entry.supersededVerdict} />}
-      {appId !== 'null' && isInventoriedCheckout(entry) && (isSupersededHold(entry)
+      {appId !== 'null' && (isInventoriedCheckout(entry) || isPrunableHold(entry)) && (isPrunableHold(entry)
+        ? !entry.locked && <RetireCheckout prunable key={JSON.stringify([appId, entry.path, entry.head, entry.branch, entry.reason])} appId={appId} entry={entry} onRetired={onRetired} />
+        : isSupersededHold(entry)
         ? <RetireCheckout superseded key={JSON.stringify([appId, entry.path, entry.head, entry.branch, entry.locked, entry.lockReason, entry.reason, 'superseded'])} appId={appId} entry={entry} onRetired={onRetired} />
         : <RetireCheckout key={JSON.stringify([appId, entry.path, entry.head, entry.branch, entry.locked, entry.lockReason, entry.reason])} appId={appId} entry={entry} onRetired={onRetired} />)}
     </li>
@@ -48,14 +51,14 @@ function SupersededVerdict({ verdict }) {
 
 // The confirmation IS the scoped release: it names this row's path, HEAD,
 // branch and lock text, and the server refuses if any of them changed since.
-function RetireCheckout({ appId, entry, onRetired, superseded = false }) {
+function RetireCheckout({ appId, entry, onRetired, superseded = false, prunable = false }) {
   const [state, setState] = useState('idle');
   const [error, setError] = useState(null);
-  const release = { appId, path: entry.path, head: entry.head, branch: entry.branch ?? null, locked: entry.locked, lockReason: entry.lockReason ?? null };
+  const release = { appId, path: entry.path, head: entry.head, branch: entry.branch ?? null, locked: entry.locked, lockReason: entry.lockReason ?? null, ...(prunable && { directoryPresent: !entry.checkoutMissing }) };
   const retire = async () => {
     setState('pending');
     setError(null);
-    const result = await (superseded ? retireSupersededBranchReconcileCheckout : retireBranchReconcileCheckout)(release, { silent: true }).catch(err => {
+    const result = await (prunable ? archivePrunableBranchReconcileCheckout : superseded ? retireSupersededBranchReconcileCheckout : retireBranchReconcileCheckout)(release, { silent: true }).catch(err => {
       setError(err?.message || 'Checkout retirement failed');
       return null;
     });
@@ -68,14 +71,18 @@ function RetireCheckout({ appId, entry, onRetired, superseded = false }) {
   if (state === 'idle') {
     return (
       <div className="pt-1">
-        <button type="button" className="rounded border border-port-border px-2 py-1 text-port-accent hover:border-port-accent" onClick={() => setState('confirming')}>{superseded ? 'Back up and retire…' : 'Retire checkout…'}</button>
+        <button type="button" className="rounded border border-port-border px-2 py-1 text-port-accent hover:border-port-accent" onClick={() => setState('confirming')}>{prunable ? entry.checkoutMissing ? 'Archive missing registration…' : 'Archive broken checkout…' : superseded ? 'Back up and retire…' : 'Retire checkout…'}</button>
         {error && <p role="alert" className="text-port-error break-words">{error}</p>}
       </div>
     );
   }
   return (
     <div className="mt-1 space-y-1 rounded border border-port-warning/50 p-2">
-      {superseded ? (
+      {prunable ? (
+        <p className="text-port-text">{entry.checkoutMissing
+          ? 'Archive this missing checkout registration? Only the Git metadata and a recovery commit reference can be saved; the original directory is not currently present. PortOS requires a verified local, same-device parent and refuses an unknown or offline mount.'
+          : 'Archive this exact broken checkout? All remaining files, including ignored files and symbolic links, are preserved in a local recovery archive with the Git registration metadata and a recovery commit reference.'} Only this registration is retired. Its branch, if any, is kept. A changed directory or registration, active owner or mount keeps the checkout held.</p>
+      ) : superseded ? (
         <p className="text-port-text">
           Back up and retire this superseded checkout? Its uncommitted tracked changes and untracked files are saved to a restorable backup first, then the checkout and branch {entry.branch} are removed. Git-ignored files are discarded. A changed HEAD, edit or verdict, a lock or a live owner keeps everything in place.
         </p>
@@ -87,7 +94,7 @@ function RetireCheckout({ appId, entry, onRetired, superseded = false }) {
       <div className="flex gap-2">
         <button type="button" className="rounded border border-port-border px-2 py-1" disabled={state === 'pending'} onClick={() => setState('idle')}>Cancel</button>
         <button type="button" className="rounded bg-port-error/80 px-2 py-1 text-port-on-accent disabled:opacity-50" disabled={state === 'pending'} onClick={retire}>
-          {state === 'pending' ? 'Retiring…' : superseded ? 'Yes, back up and retire' : 'Yes, retire checkout'}
+          {state === 'pending' ? 'Retiring…' : prunable ? entry.checkoutMissing ? 'Yes, archive missing registration' : 'Yes, archive broken checkout' : superseded ? 'Yes, back up and retire' : 'Yes, retire checkout'}
         </button>
       </div>
     </div>
@@ -180,9 +187,10 @@ export default function BranchReconcileOutcome({ outcomes, apps, onTrigger, disa
         const branches = remaining?.filter(entry => !entry.detached) || [];
         const remainingCount = summaryOnly ? outcome.remainingCount : remaining?.length;
         const historicalCount = summaryOnly ? outcome.historicalCount ?? 0 : historical.length;
+        const archiveCount = summaryOnly ? outcome.archiveCount ?? 0 : (outcome.retired || []).filter(row => row.archiveDir).length;
         // Nothing to reconcile, so no row. A running sweep or an inventory that
         // was never read is not a known zero and stays listed.
-        if (outcome.observedAt && outcome.status !== 'running' && remainingCount === 0 && historicalCount === 0) return null;
+        if (outcome.observedAt && outcome.status !== 'running' && remainingCount === 0 && historicalCount === 0 && archiveCount === 0) return null;
         const app = apps?.find(candidate => candidate.id === appId);
         const canRun = onTrigger && appsStatus === 'ready' && app && !app.archived && appId !== 'null'
           && outcome.status !== 'running' && remainingCount !== 0;
@@ -198,6 +206,7 @@ export default function BranchReconcileOutcome({ outcomes, apps, onTrigger, disa
               {(!remainingCount || outcome.status === 'running') && ' · ' + (STATUS_LABELS[outcome.status] || 'Outcome unavailable')}
               {typeof remainingCount === 'number' && ` · ${formatCount(remainingCount)} remaining`}
               {historicalCount > 0 && ` · ${formatCount(historicalCount)} unresolved missing checkouts`}
+              {archiveCount > 0 && ` · ${formatCount(archiveCount)} recovery archives`}
             </summary>
             <div className="space-y-2 border-t border-port-border p-2 text-port-text-muted">
               <p>{outcome.observedAt ? `Last inventory: ${formatDateTime(outcome.observedAt)}` : 'No readable inventory yet.'}</p>
@@ -249,6 +258,7 @@ export default function BranchReconcileOutcome({ outcomes, apps, onTrigger, disa
                     {outcome.retired.map(item => (
                       <li key={`${item.path}:${item.retiredAt}`} className="break-all">
                         {item.branch || 'Detached checkout'} · {formatDateTime(item.retiredAt)}
+                        {item.archiveDir && <p className="break-all">Recovery archive: {item.archiveDir}</p>}
                       </li>
                     ))}
                   </ul>

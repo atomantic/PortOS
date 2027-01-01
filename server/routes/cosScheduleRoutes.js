@@ -9,6 +9,7 @@ import {
   branchReconcileRefreshBodySchema,
   branchReconcileOutcomesQuerySchema,
   heldCheckoutRetireBodySchema,
+  archivePrunableCheckoutBodySchema,
   scheduleTaskSettingsSchema,
   maintenanceRunStartSchema,
   maintenanceRunArchiveSchema,
@@ -155,6 +156,20 @@ router.post('/schedule/branch-reconcile/checkouts/retire', asyncHandler(async (r
   const { retireInventoriedCheckout } = await import('../services/heldCheckoutRecovery.js');
   const result = await retireInventoriedCheckout({ appId, release });
   if (!result.ok) refuseRetirement(result);
+  res.json(result);
+}));
+
+// Explicit local archive of one positively identified broken registration.
+router.post('/schedule/branch-reconcile/checkouts/archive-prunable', asyncHandler(async (req, res) => {
+  const { appId, ...release } = validateRequest(archivePrunableCheckoutBodySchema, req.body);
+  const { archiveInventoriedPrunableCheckout } = await import('../services/prunableCheckoutRecovery.js');
+  const result = await archiveInventoriedPrunableCheckout({ appId, release });
+  if (!result.ok) {
+    if (result.archiveDir) throw new ServerError(`Checkout recovery incomplete: ${result.reason}. Recovery archive: ${result.archiveDir}`, {
+      status: 409, code: 'CHECKOUT_RETIREMENT_REFUSED', context: { reason: result.reason, archiveDir: result.archiveDir },
+    });
+    refuseRetirement(result);
+  }
   res.json(result);
 }));
 

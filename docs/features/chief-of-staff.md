@@ -71,6 +71,14 @@ Retirement follows confirmed delivery and ownership checks. CoS reconciles the e
 
 Cleanup runs once when an agent completes. A step that could not finish, for example because the agent still used its checkout or its pull request was still open, is saved as pending and runs again when the agent's process exits, when its review follow-up completes and when Chief of Staff starts. While Chief of Staff auto-run is on, PortOS also asks every 30 minutes whether the pull request of a pending run has merged, and finishes the cleanup when it has. A repeated cleanup never opens a second pull request or queues a second follow-up. Runs older than the live run history are not tried again: run branch reconcile for a branch or checkout that is still left.
 
+#### Broken worktree registrations
+
+A **worktree-prunable** inventory row means Git still remembers a linked checkout but its connection to the checkout directory is broken. The ordinary branch-reconcile sweep does not treat this as evidence that the checkout was safely removed.
+
+In the schedule inventory, select **Archive broken checkout…** to explicitly recover one registration whose directory still exists, or **Archive missing registration…** when the directory is absent and its local parent can be verified. PortOS checks the exact Git registration, commit, directory presence, owner and mount state again. If these are ambiguous, including a missing parent or unavailable process information, it keeps the registration. This action never merges, publishes or deletes a branch.
+
+The recovery archive under the instance's CoS data directory, `held-checkout-archives/prunable-…`, contains a manifest, Git administration metadata and the full residual checkout directory if it was present. No symbolic links are followed or ignored files discarded. The original commit is retained in the local repository at the manifest's `refs/portos/recovered/…` ref. The recent retirement history shows the archive path. To recover work, create a new checkout at that ref and selectively restore files from the archived checkout; the saved Git administration metadata is available for diagnosis, not intended to overwrite the live repository. If recovery stops partway through, the archive and ref are kept and the error identifies the archive location.
+
 ### Branches somebody still works on
 
 Branch reconcile finishes branches that were left behind. Workers outside PortOS leave no record there, so before it hands an unfinished branch to an agent it looks for activity. A branch is in use, and stays where it is, while one of these is true:

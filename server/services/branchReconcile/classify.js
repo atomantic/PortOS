@@ -338,6 +338,7 @@ const supersededVerdictDisplay = ({ replacedBy, replacedByNote }) => ({
 });
 
 const HOLD_NEXT_ACTIONS = {
+  'worktree-prunable': 'Git registration is broken. Archive the exact residual checkout and its commit before retiring the registration; missing directories stay held for manual investigation.',
   'review-owner-ambiguous': 'Resolve competing or unverified execution owners before resuming the original review workflow.',
   'review-task-missing': 'The original owner task is missing. Restore its trusted task record before resuming review; do not recreate its budgets or infer its policy from PR text.',
   'review-task-unavailable': 'The original owner task could not be read. Restore task-store availability and rerun reconciliation; an unavailable read does not establish that history is missing.',

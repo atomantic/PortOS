@@ -164,6 +164,9 @@ export const heldCheckoutRetireBodySchema = z.object({
   lockReason: z.string().nullable(),
 });
 
+// Broken-registration recovery binds whether the operator saw a directory.
+export const archivePrunableCheckoutBodySchema = heldCheckoutRetireBodySchema.extend({ path: nonEmptyString, directoryPresent: z.boolean() }).strict();
+
 // A branch-reconcile inventory refresh names only the app to scan.
 export const branchReconcileRefreshBodySchema = heldCheckoutRetireBodySchema.pick({ appId: true }).strict();
 
