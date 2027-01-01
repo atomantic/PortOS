@@ -13,6 +13,7 @@ import { atomicWrite, PATHS, ensureDir, readJSONFileStrict, readJSONFile } from 
 import { isMortalLoomEnabled, mlArrayIfEnabled, mlApplyGoalChanges, mlStorePath } from '../mortalLoomStore.js';
 import { nativeGoalId, overlayMortalLoomGoals } from '../mortalLoomGoals.js';
 import { stampGoalEntries } from './goalEntries.js';
+import { applyAppGoalChanges, forgetDeletedGoals } from './goalDeletion.js';
 import { forgetAppEntries, readAppEntries, rememberAppEntries, stampAppEntries } from './goalAppEntries.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
@@ -175,12 +176,12 @@ export async function saveJSON(filePath, data) {
   if (filePath === GOALS_FILE) dashboardEvents.emit('goals:changed');
 }
 
-function retainedLocalGoals(local, before, next) {
+function retainedLocalGoals(localGoals, before, next) {
   // Native deletes must not be resurrected just because a local planning
   // overlay survives, but avoid erasing unrelated locally-created/federated
   // work when refreshing the overlay for the matching cloud records.
   const shared = new Set([...before.goals, ...next.goals].map(goal => nativeGoalId(goal.id) ?? goal.id));
-  const kept = (local.goals ?? []).filter(goal => !shared.has(nativeGoalId(goal.id) ?? goal.id));
+  const kept = (localGoals ?? []).filter(goal => !shared.has(nativeGoalId(goal.id) ?? goal.id));
   return { ...next, goals: [...kept, ...next.goals] };
 }
 
@@ -218,10 +219,12 @@ async function stampDateInstance(before, next) {
  *   call so two in-flight mutations can't race a load/save pair.
  * Unchanged documents are not written. `localOnly` is for imports and
  * federation, neither of which owns a native iCloud edit.
- * With MortalLoom sync on, a write also records the entries deleted in the app since the last one.
+ * With MortalLoom sync on, a write also records the entries deleted in the app since the last one,
+ * and the whole goals deleted there or brought back.
  * @returns {Promise<object>} the saved goals document.
  */
 export function mutateGoals(fn, { localOnly = false } = {}) {
+  let appDeletedIds = [];
   return goalsQueue('goals', async () => {
     const local = await readJSONFile(GOALS_FILE, structuredClone(DEFAULT_GOALS), { strict: true });
     const enabled = await isMortalLoomEnabled();
@@ -234,6 +237,8 @@ export function mutateGoals(fn, { localOnly = false } = {}) {
     const storePath = appGoals && await mlStorePath();
     const remembered = appGoals && await readAppEntries(storePath);
     const before = structuredClone(goals);
+    // After the copy: the app's view already lacks a deleted goal, so only this makes the write save it.
+    const appChanges = appGoals && await applyAppGoalChanges(goals, { remembered, storePath, appGoals, local });
     const next = await fn(goals);
     if (!localOnly) {
       stampGoalEntries(before.goals, next.goals);
@@ -244,12 +249,15 @@ export function mutateGoals(fn, { localOnly = false } = {}) {
     if (JSON.stringify(next) !== JSON.stringify(before)) {
       const goalsChanged = JSON.stringify(before.goals) !== JSON.stringify(next.goals);
       if (synced && goalsChanged) pushed = await mlApplyGoalChanges(before.goals, next.goals);
-      await saveJSON(GOALS_FILE, synced ? retainedLocalGoals(local, before, next) : next);
+      await saveJSON(GOALS_FILE, synced ? retainedLocalGoals(appChanges?.localGoals ?? local.goals, before, next) : next);
+      appDeletedIds = appChanges?.deletedIds ?? [];
     }
     // Only after the goals write: a crash in between leaves the older memory, which repeats the check.
-    if (appGoals) await rememberAppEntries(storePath, remembered, { read: appGoals, pushed: pushed || appGoals, saved: next.goals });
+    if (appGoals) {
+      await rememberAppEntries(storePath, remembered, { read: appGoals, pushed: pushed || appGoals, saved: next.goals, keptIds: appChanges.keptIds });
+    }
     return next;
-  });
+  }).finally(() => forgetDeletedGoals(appDeletedIds));
 }
 
 /** Edit the fresh document in place while returning a caller-specific result. */
