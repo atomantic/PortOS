@@ -98,7 +98,7 @@ export default function FilmShotInlineRender({ workId, shot, revision, take, vid
       )}
       {take?.video && take.filename && !take.file && panel !== 'clip' && (
         <FilmClipPromptUsed key={`${workId}:${shot.sceneId}:${take.filename}`} workId={workId} shotId={shot.sceneId} filename={take.filename}
-          disabled={Boolean(reason) || clipRendering || submitting} onRetry={retryWithEdits} />
+          revisionKey={JSON.stringify([revision?.id, revision?.contentHash, revision?.finishing?.revision])} disabled={Boolean(reason) || clipRendering || submitting} onRetry={retryWithEdits} />
       )}
       {panel === 'clip' && (
         <FilmClipForm key={`${workId}:${shot.sceneId}:${retrySeed?.startStill ?? ''}`} retrySeed={retrySeed} workId={workId} shot={shot} revision={revision} target={target}
