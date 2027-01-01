@@ -34,6 +34,9 @@ const INTERVAL_OPTIONS = [
   { value: 'cron', label: 'Scheduled' }
 ];
 
+// Shown before AGENT_OPTIONS on tasks that can file issues. `name` keeps the longer accessible name.
+const FILE_ISSUES_OPTION = { field: 'fileIssues', label: 'Issues only', name: 'File issues only', description: FILE_ISSUES_DESCRIPTION };
+
 // Order the catalogue with this app's switched-on tasks first, then alphabetical.
 const orderTaskTypes = (taskTypes, overrides) => [...taskTypes].sort((a, b) => {
   const onA = overrides[a]?.enabled === true;
@@ -393,6 +396,7 @@ export default function AutomationTab({ app }) {
             const override = overrides[taskType] || {};
             const globalConfig = schedule.tasks[taskType] || {};
             const options = appTaskOptions(globalConfig, override.taskMetadata, app);
+            const cardOptions = globalConfig.fileIssuesCapable || options.fileIssues.managed ? [FILE_ISSUES_OPTION, ...AGENT_OPTIONS] : AGENT_OPTIONS;
             const managedNote = readOnlyManagedNote(globalConfig, options);
             const managedNoteId = `managed-note-${taskType}`;
             const isEnabled = override.enabled === true;
@@ -476,21 +480,7 @@ export default function AutomationTab({ app }) {
                         <option value="quick">Quick</option><option value="deep">Deep</option>
                       </select>
                     </label>}
-                    {(globalConfig.fileIssuesCapable || options.fileIssues.managed) && (
-                      <button
-                        onClick={() => handleMetaToggle(taskType, 'fileIssues')}
-                        disabled={options.fileIssues.managed}
-                        aria-pressed={options.fileIssues.on}
-                        aria-label={`File issues only: ${options.fileIssues.state}`}
-                        aria-describedby={options.fileIssues.managed && managedNote ? managedNoteId : undefined}
-                        className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-3 rounded transition-colors border ${agentOptionButtonClass(options.fileIssues.on, options.fileIssues.own)} ${options.fileIssues.managed ? 'opacity-50 cursor-not-allowed' : ''}`}
-                        title={`File issues only: ${options.fileIssues.state}`}
-                      >
-                        {options.fileIssues.on && <Check size={12} aria-hidden="true" />}
-                        Issues only
-                      </button>
-                    )}
-                    {AGENT_OPTIONS.map(({ field, label }) => {
+                    {cardOptions.map(({ field, label, name = label }) => {
                       const { on, own, managed, state } = options[field];
                       return (
                         <button
@@ -498,10 +488,10 @@ export default function AutomationTab({ app }) {
                           onClick={() => handleMetaToggle(taskType, field)}
                           disabled={managed}
                           aria-pressed={on}
-                          aria-label={`${label}: ${state}`}
+                          aria-label={`${name}: ${state}`}
                           aria-describedby={managed && managedNote ? managedNoteId : undefined}
                           className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-3 rounded transition-colors border ${agentOptionButtonClass(on, own)} ${managed ? 'opacity-50 cursor-not-allowed' : ''}`}
-                          title={`${label}: ${state}`}
+                          title={`${name}: ${state}`}
                         >
                           {on && <Check size={12} aria-hidden="true" />}
                           {label}
@@ -515,13 +505,7 @@ export default function AutomationTab({ app }) {
                 {isExpanded && (
                   <div className="border-t border-port-border pt-3 space-y-3">
                     <dl className="space-y-2 text-xs" aria-label={`What the agent options do for ${taskType}`}>
-                      {(globalConfig.fileIssuesCapable || options.fileIssues.managed) && (
-                        <div>
-                          <dt className="text-port-text">Issues only</dt>
-                          <dd className="text-port-text-muted">{FILE_ISSUES_DESCRIPTION}</dd>
-                        </div>
-                      )}
-                      {AGENT_OPTIONS.map(({ field, label, description }) => (
+                      {cardOptions.map(({ field, label, description }) => (
                         <div key={field}>
                           <dt className="text-port-text">{label}</dt>
                           <dd className="text-port-text-muted">{description}</dd>
@@ -602,11 +586,11 @@ function AppClaimExcludeLabels({ taskType, override, globalList, saving, onSave 
         disabled={saving}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
-        className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white"
+        className="w-full pointer-coarse:min-h-11 bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white"
       />
       <div className="flex items-center gap-3 text-[10px] text-gray-500">
         <span title="Always skipped: the claim marker that prevents double claims">in-progress (fixed)</span>
-        <label className="flex items-center gap-1">
+        <label className="flex items-center gap-1 pointer-coarse:min-h-11">
           <input
             type="checkbox"
             checked={custom && own.length === 0}
