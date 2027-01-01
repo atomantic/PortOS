@@ -39,7 +39,7 @@ describe.skipIf(!chrome)('native GLB studio lighting', () => {
               import '/src/index.css';
               const authored = new Scene();
               const scale = Number(new URL(location.href).searchParams.get('scale') || '1');
-              const geometry = new SphereGeometry(1, 48, 32);
+              const geometry = new SphereGeometry(1, 32, 24);
               const material = new MeshStandardMaterial({color:'#888888', metalness:0, roughness:.8});
               const skinned = new URL(location.href).searchParams.has('skin');
               if (skinned) {
@@ -66,7 +66,19 @@ describe.skipIf(!chrome)('native GLB studio lighting', () => {
               }
               const bytes = await new GLTFExporter().parseAsync(authored, {binary:true});
               const modelSrc = URL.createObjectURL(new Blob([bytes], {type:'model/gltf-binary'}));
-              const handle = scene => {window.fixtureScene = scene;};
+              const handle = scene => {
+                window.fixtureScene = scene;
+                if (!scene) return;
+                let root = scene;
+                while (root.parent) root = root.parent;
+                // The software-rendered CI browser still renders genuine
+                // shadows, but small shadow maps avoid a megapixel blur for
+                // every light on every frame. No light power, placement or
+                // material is changed by this fixture.
+                root.onBeforeRender = () => root.traverse(object => {
+                  if (object.isSpotLight) object.shadow.mapSize.set(256,256);
+                });
+              };
               window.addIsolatedOutMesh = () => {
                 const hidden = new Mesh(new SphereGeometry(3), material);
                 hidden.position.x = 100;
@@ -80,7 +92,7 @@ describe.skipIf(!chrome)('native GLB studio lighting', () => {
           configureServer(vite) {
             vite.middlewares.use('/studio-lighting-test', async (_req, res) => {
               res.setHeader('Content-Type', 'text/html');
-              res.end(await vite.transformIndexHtml('/studio-lighting-test', '<div id="root" style="width:1000px;margin:0 auto"></div><script type="module" src="/studio-lighting-fixture.jsx"></script>'));
+              res.end(await vite.transformIndexHtml('/studio-lighting-test', '<style>[data-testid="glb-preview-surface"] { width:320px!important; height:320px!important; min-height:320px!important; max-height:320px!important; }</style><div id="root" style="width:900px;margin:0 auto"></div><script type="module" src="/studio-lighting-fixture.jsx"></script>'));
             });
           },
         }], server: { host: '127.0.0.1', port: 0 },
@@ -95,13 +107,22 @@ describe.skipIf(!chrome)('native GLB studio lighting', () => {
   afterAll(() => fixture?.close());
 
   it.each(['', '?skin=1'])('renders visible directional presets on rigid and scaled skinned geometry (%s)', async query => {
-    const page = await fixture.browser.newPage({ viewport: { width: 1200, height: 1000 } });
+    const page = await fixture.browser.newPage({ viewport: { width: 1024, height: 800 } });
     try {
       await page.route('**/*', isolate(fixture.origin));
       await page.goto(`${fixture.origin}studio-lighting-test${query}`);
       await page.waitForFunction(() => Boolean(window.fixtureScene));
-      const sample = () => page.evaluate(async () => {
-        for (let i = 0; i < 20; i++) await new Promise(resolve => requestAnimationFrame(resolve));
+      const sample = (phase, frames = 6) => page.evaluate(async ({label, frames}) => {
+        // A bounded wait gives a specific phase diagnostic rather than a bare
+        // test timeout when Chromium cannot paint. The fixed surface size
+        // avoids camera refitting each time an inspector opens.
+        let timer;
+        try {
+          await Promise.race([
+            (async () => { for (let i=0;i<frames;i++) await new Promise(resolve => requestAnimationFrame(resolve)); })(),
+            new Promise((_, reject) => { timer=setTimeout(() => reject(new Error('No rendered frames for '+label)), 12000); }),
+          ]);
+        } finally { clearTimeout(timer); }
         const source = document.querySelector('[data-testid="glb-preview-surface"] canvas');
         const canvas = document.createElement('canvas'); canvas.width = 100; canvas.height = 100;
         const ctx = canvas.getContext('2d'); ctx.drawImage(source, 0, 0, 100, 100);
@@ -112,8 +133,8 @@ describe.skipIf(!chrome)('native GLB studio lighting', () => {
           return total/(w*h);
         };
         return { left:region(32,38,12,24), right:region(56,38,12,24), top:region(44,30,12,17), center:region(44,44,12,12) };
-      });
-      const preview = await sample();
+      }, {label:phase, frames});
+      const preview = await sample('neutral preview', 20);
       if (query) await page.evaluate(() => {
         window.fixtureScene.traverse(object => {
           if (object.isSkinnedMesh) window.existingBox = { mesh: object, original: object.boundingBox, values: object.boundingBox.clone() };
@@ -121,12 +142,12 @@ describe.skipIf(!chrome)('native GLB studio lighting', () => {
       });
       await page.getByRole('button',{name:'Studio lighting', exact:true}).click();
       await page.getByTestId('studio-lighting-panel').waitFor();
-      const studio = await sample();
+      const studio = await sample('Studio default');
       await page.getByRole('button',{name:/^Presets/i}).click();
       await page.getByRole('button',{name:'Rembrandt',exact:true}).click();
-      const rembrandt = await sample();
+      const rembrandt = await sample('Rembrandt');
       await page.getByRole('button',{name:'High key',exact:true}).click();
-      const high = await sample();
+      const high = await sample('High key');
       expect(studio.center).toBeGreaterThan(preview.center * 0.65);
       expect(rembrandt.left).toBeGreaterThan(rembrandt.right + 10);
       expect(high.center).toBeGreaterThan(rembrandt.center + 20);
@@ -139,7 +160,7 @@ describe.skipIf(!chrome)('native GLB studio lighting', () => {
         });
         expect(before).toBeGreaterThan(2);
         const hidden = await page.evaluate(() => window.addIsolatedOutMesh());
-        await sample();
+        await sample('isolated mesh', 16);
         expect(await page.evaluate(() => {
           let root = window.fixtureScene;
           while (root.parent) root = root.parent;
@@ -191,7 +212,7 @@ describe.skipIf(!chrome)('native GLB studio lighting', () => {
             }
           });
         });
-        expect((await sample()).center).toBeGreaterThan(preview.center * .8);
+        expect((await sample('restored neutral preview', 20)).center).toBeGreaterThan(preview.center * .8);
       }
     } finally { await page.close(); }
   }, 60_000);
