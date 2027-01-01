@@ -244,6 +244,71 @@ export async function getRecentInternalTaskSummaries(limit = Infinity) {
 }
 
 /**
+ * Zero-clone queue counts for `GET /api/cos/quick-summary`. Derived once per
+ * snapshot version from open tasks only, avoiding structuredClone over completed
+ * history. Returns a shallow copy of `pendingUserTaskIds` so callers cannot
+ * mutate the cache.
+ */
+export async function getQuickSummaryTaskCounts() {
+  const [userSnapshot, internalSnapshot] = await Promise.all([
+    readTaskSnapshot('user'),
+    readTaskSnapshot('internal'),
+  ]);
+  internalSnapshot.awaitingApprovalCount ??= getAwaitingApprovalTasks(snapshotPartitions(internalSnapshot).open).length;
+  // Intentionally includes all pending user tasks (matching `grouped.pending`),
+  // unlike `getPendingTaskIds()` which filters out `approvalRequired === true`.
+  userSnapshot.pendingUserTaskIds ??= snapshotPartitions(userSnapshot).open
+    .filter((task) => task.status === 'pending')
+    .map((task) => task.id);
+  return {
+    awaitingApprovalCount: internalSnapshot.awaitingApprovalCount,
+    pendingUserTaskIds: [...userSnapshot.pendingUserTaskIds],
+  };
+}
+
+/**
+ * Zero-clone slim open-queue projections for `GET /api/cos/actionable-insights`.
+ * Derived once per snapshot version without structuredClone; returns shallow
+ * copies of arrays and items so callers cannot mutate the cache.
+ */
+export async function getActionableInsightTasks() {
+  const [userSnapshot, internalSnapshot] = await Promise.all([
+    readTaskSnapshot('user'),
+    readTaskSnapshot('internal'),
+  ]);
+  if (!userSnapshot.actionableInsightTasks) {
+    const { open } = snapshotPartitions(userSnapshot);
+    const blockedUser = [];
+    const pendingUser = [];
+    for (const task of open) {
+      if (task.status === 'blocked') {
+        blockedUser.push({ id: task.id, description: task.description, blocker: task.metadata?.blocker || null });
+      } else if (task.status === 'pending') {
+        pendingUser.push({ id: task.id, status: task.status, description: task.description });
+      }
+    }
+    userSnapshot.actionableInsightTasks = { blockedUser, pendingUser };
+  }
+  if (!internalSnapshot.actionableInsightTasks) {
+    const { open } = snapshotPartitions(internalSnapshot);
+    const awaitingApproval = getAwaitingApprovalTasks(open).map(({ id, description }) => ({ id, description }));
+    const blockedCos = [];
+    for (const task of open) {
+      if (task.status === 'blocked') {
+        blockedCos.push({ id: task.id, description: task.description, blocker: task.metadata?.blocker || null });
+      }
+    }
+    internalSnapshot.actionableInsightTasks = { awaitingApproval, blockedCos };
+  }
+  return {
+    awaitingApproval: internalSnapshot.actionableInsightTasks.awaitingApproval.map((task) => ({ ...task })),
+    blockedUser: userSnapshot.actionableInsightTasks.blockedUser.map((task) => ({ ...task })),
+    blockedCos: internalSnapshot.actionableInsightTasks.blockedCos.map((task) => ({ ...task })),
+    pendingUser: userSnapshot.actionableInsightTasks.pendingUser.map((task) => ({ ...task })),
+  };
+}
+
+/**
  * One task and the queue it lives in: `{ task, source: 'user' | 'internal' }`,
  * or null. The record is returned as stored (its own `taskType` intact), which
  * is what a client merging it into a list it already holds needs.
