@@ -8,6 +8,7 @@ const STAGES = {
   manifest: 'Checking the PostgreSQL dump and manifest',
   assetSample: 'Verifying asset checksums',
   rsyncDryRun: 'Checking file transfer with rsync',
+  databaseImage: 'Downloading the PostgreSQL image',
   dbReplay: 'Replaying into isolated PostgreSQL',
   schemaSmoke: 'Checking restored schema and row counts',
   cleanup: 'Cleaning up rehearsal storage',

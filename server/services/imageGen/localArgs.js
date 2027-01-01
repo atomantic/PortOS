@@ -101,11 +101,8 @@ const flux2LoraRoute = (model, { loraPaths, referenceImagePaths, referenceImageS
   let { tokenizerRepo, basePipelineRepo, kvRepo, revision, tokenizerRevision, basePipelineRevision, kvRevision } = model;
   const refImagePaths = referenceImagePaths;
   const refImageStrengths = referenceImageStrengths;
-  // LoRA + quantized base is incompatible: PEFT can't inject an adapter into
-  // SDNQ/int8-quantized Linear layers, and the runner swallows the failure
-  // into a base render (lora_utils.apply_loras), so the LoRA silently does
-  // nothing. The adapter was trained against the bf16 base anyway — route the
-  // render onto it.
+  // A LoRA is trained against the bf16 base, so route a quantized render with
+  // one onto it.
   if (loraPaths?.length && quantization !== 'none') {
     const bf16 = flux2Bf16BaseRepo(model);
     if (!bf16) {

@@ -28,7 +28,7 @@ import {
   recoverDatabaseRestore,
   deleteBackupSnapshot,
 } from '../../services/apiSystem.js';
-import { formatBytes, formatLastSuccessfulRun } from '../../lib/formatters';
+import { formatBytes, formatDateTime, formatLastSuccessfulRun } from '../../lib/formatters';
 import { describeCron } from '../../lib/cronHelpers';
 import CronSchedulePicker from '../CronSchedulePicker';
 import { isSafeExcludePattern } from '../../lib/backupExcludes';
@@ -123,6 +123,10 @@ function readBackup({ settings }) {
 
 const writeBackup = (values) => values;
 
+// The failure reason and attempt time of the last run, from a status read or a run result. A
+// successful payload carries no error, so it clears a failure shown earlier.
+const attemptFrom = (run) => ({ error: run?.error ?? null, lastRun: run?.lastRun ?? null });
+
 export function BackupTab({ initialHistoryOpen = false }) {
   const destPathId = useId();
   const retentionId = useId();
@@ -147,6 +151,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
       setDefaultExcludes(asArray(status?.defaultExcludes));
       setPgBackup(status?.pgBackup ?? null);
       setBackupStatus(status?.status ?? 'never');
+      setLastAttempt(attemptFrom(status));
       setLastSuccessfulRun(status?.lastSuccessfulRun);
       setRestoreWarning(status?.restoreWarning ?? null);
       setRestoreRecovery(status?.restoreRecovery?.pending ? status.restoreRecovery : null);
@@ -165,6 +170,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
   const [defaultExcludes, setDefaultExcludes] = useState([]);
   const [pgBackup, setPgBackup] = useState(null);
   const [backupStatus, setBackupStatus] = useState('never');
+  const [lastAttempt, setLastAttempt] = useState(attemptFrom(null));
   const [restoreWarning, setRestoreWarning] = useState(null);
   const [lastSuccessfulRun, setLastSuccessfulRun] = useState(undefined); // undefined = not read
   const [fileRestore, setFileRestore] = useState(null);
@@ -276,6 +282,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
       if (read !== statusReadRef.current) return;
       setPgBackup(status?.pgBackup ?? null);
       setBackupStatus(status?.status ?? 'never');
+      setLastAttempt(attemptFrom(status));
       setLastSuccessfulRun(status?.lastSuccessfulRun);
       setRestoreWarning(status?.restoreWarning ?? null);
       setFileRestore(status?.fileRestore ?? null);
@@ -315,6 +322,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
     statusReadRef.current += 1; // the run's own result outranks any status read still in flight
     setPgBackup(result?.pgBackup ?? null);
     setBackupStatus(result?.status ?? 'ok');
+    setLastAttempt(attemptFrom(result));
     if (result?.status === 'ok') setLastSuccessfulRun(result.lastRun);
     setRestoreWarning(result?.restoreWarning ?? null);
     patchLoadFailures({ status: false });
@@ -362,7 +370,11 @@ export function BackupTab({ initialHistoryOpen = false }) {
     : 'Scheduled backups are off';
   const renderPgStatus = () => {
     if (loadFailures.status) return <span className="text-port-warning">Backup status unavailable — reload to retry</span>;
-    if (!pgBackup) return <span className="text-gray-500">No backup run yet</span>;
+    if (!pgBackup) {
+      if (backupStatus === 'never') return <span className="text-gray-500">No backup run yet</span>;
+      if (backupStatus === 'running') return <span className="text-gray-400">Backup running</span>;
+      return <span className="text-port-warning">The last run saved no database dump</span>;
+    }
     if (pgBackup.status === 'ok') {
       return <span className="text-port-success">✅ {formatBytes(pgBackup.sizeBytes || 0)} · {pluralize(pgBackup.tableCount, 'table')}</span>;
     }
@@ -538,6 +550,12 @@ export function BackupTab({ initialHistoryOpen = false }) {
               </button>
             </>
           )}
+        </Banner>
+      )}
+      {backupStatus === 'error' && (
+        <Banner tone="error" icon={AlertTriangle} title="Last backup failed" size="md">
+          <p>{lastAttempt.error || 'The backup did not finish. Check the server logs for details.'}</p>
+          {formatDateTime(lastAttempt.lastRun, null) && <p>Attempted {formatDateTime(lastAttempt.lastRun, null)}</p>}
         </Banner>
       )}
       {backupStatus === 'degraded' && (

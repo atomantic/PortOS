@@ -111,8 +111,10 @@ describe('dependency override parity across manifests (#2848)', () => {
       // GHSA-52cp-r559-cp3m, then GHSA-5p4m-2wfm-xmqj (quadratic CPU in !!omap
       // resolution, CVE-2026-59870) which covers 4.0.0–4.3.0 — the previous 4.3.0
       // floor is itself vulnerable. GHSA-2883-xcg3-v3hh then covers 4.3.1,
-      // so the 4.x line must be at least 4.3.2.
-      'js-yaml': '4.3.2',
+      // so the 4.x line must be at least 4.3.2. GHSA-2xrw-5p2q-h55j (crafted YAML
+      // exhausts memory, affects 4.0.0–4.3.2) then needs 4.3.3. PM2 pins 4.3.2
+      // exactly, so server/package.json overrides it to 4.3.3.
+      'js-yaml': '4.3.3',
       // GHSA-2v37-7h3g-55p8 (zero-size custom generators loop forever). Only reachable
       // via postcss, which asks for ^3.3.16 — the 3.x line is the one to floor.
       'nanoid': '3.3.17',

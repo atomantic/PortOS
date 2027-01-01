@@ -111,14 +111,14 @@ shown for reference. PortOS dumps exclude row data from `restore_receipts`,
 conversations, which PortOS rebuilds from the archives. Time Machine and other external backups have their own
 verification procedures.
 
-Database replay needs a local Docker engine in Linux container mode, with the
-PortOS-pinned PostgreSQL image loaded. If the image is missing, load it with
-`docker pull "$(node scripts/lib/dbImage.js)"` from the PortOS checkout (or pass
-the image reference printed by that Node command directly to `docker pull`).
-The rehearsal never pulls an image automatically. Keep enough temporary disk
-space for up to two SQL copies. The isolated server uses a 2 GiB scratch
-filesystem and a 3 GiB container memory limit. Dumps that exceed this scratch
-capacity need a separately provisioned offline verification environment.
+Database replay needs a local Docker engine in Linux container mode. The first
+rehearsal downloads the PortOS-pinned PostgreSQL image and shows
+"Downloading the PostgreSQL image" while it runs; later rehearsals reuse that
+image, so no terminal step is needed. The download stops if you cancel the
+rehearsal. Keep enough temporary disk space for up to two SQL copies. The
+isolated server uses a 2 GiB scratch filesystem and a 3 GiB container memory
+limit. Dumps that exceed this scratch capacity need a separately provisioned
+offline verification environment.
 
 PortOS replays the checked SQL in a single transaction into a disposable
 `portos_rehearsal_*_test` database. The container uses its own PostgreSQL

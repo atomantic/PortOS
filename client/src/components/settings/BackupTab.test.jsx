@@ -2,7 +2,9 @@ import { installTestHooks, renderTab } from './BackupTab.testFixtures.jsx';
 import { describe, it, expect } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
-import { getSettings, patchSettingsSlice, getBackupStatus, getBackupSnapshots } from '../../services/apiSystem.js';
+import { getSettings, patchSettingsSlice, getBackupStatus, getBackupSnapshots, triggerBackup } from '../../services/apiSystem.js';
+import socket from '../../services/socket';
+import { formatDateTime } from '../../lib/formatters';
 import toast from '../ui/Toast';
 import { BackupTab } from './BackupTab';
 
@@ -421,6 +423,56 @@ describe('BackupTab', () => {
       await renderTab();
       expect(screen.getByText(/Last backup degraded/i)).toBeTruthy();
       expect(screen.getByText(/Dump failed: version_mismatch/i)).toBeTruthy();
+    });
+  });
+
+  describe('failed and never-run states (#28206)', () => {
+    const FAILED_AT = '2026-12-31T02:00:00.000Z';
+    const FAILURE = 'Backup destination not found (ENOENT)';
+    const failedStatus = { status: 'error', error: FAILURE, lastRun: FAILED_AT, defaultExcludes: [], pgBackup: null };
+
+    it('shows the failure reason and attempt time instead of "No backup run yet"', async () => {
+      getBackupStatus.mockResolvedValue(failedStatus);
+      await renderTab({ openExclusions: false, openSnapshots: false });
+      expect(screen.getByText('Last backup failed')).toBeInTheDocument();
+      expect(screen.getByText(FAILURE)).toBeInTheDocument();
+      expect(screen.getByText(`Attempted ${formatDateTime(FAILED_AT)}`)).toBeInTheDocument();
+      expect(screen.queryByText(/No backup run yet/i)).not.toBeInTheDocument();
+      expect(screen.getByText('The last run saved no database dump')).toBeInTheDocument();
+    });
+
+    it('keeps "No backup run yet" and no error banner when the status is never', async () => {
+      getBackupStatus.mockResolvedValue({ status: 'never', defaultExcludes: [], pgBackup: null });
+      await renderTab({ openExclusions: false, openSnapshots: false });
+      expect(screen.getByText('No backup run yet')).toBeInTheDocument();
+      expect(screen.queryByText('Last backup failed')).not.toBeInTheDocument();
+    });
+
+    it('turns into the failure banner on backup:changed without a reload', async () => {
+      getBackupStatus.mockResolvedValue({ status: 'never', defaultExcludes: [], pgBackup: null });
+      await renderTab({ openExclusions: false, openSnapshots: false });
+      expect(screen.queryByText('Last backup failed')).not.toBeInTheDocument();
+
+      getBackupStatus.mockResolvedValue(failedStatus);
+      await act(async () => { socket.listeners('backup:changed').forEach(listener => listener()); });
+
+      expect(await screen.findByText('Last backup failed')).toBeInTheDocument();
+      expect(screen.getByText(FAILURE)).toBeInTheDocument();
+      expect(screen.queryByText(/No backup run yet/i)).not.toBeInTheDocument();
+    });
+
+    it('clears the failure banner after a successful run from Run Backup Now', async () => {
+      getBackupStatus.mockResolvedValue(failedStatus);
+      const okAt = '2027-01-01T02:00:00.000Z';
+      triggerBackup.mockResolvedValue({ status: 'ok', lastRun: okAt, lastSuccessfulRun: okAt, filesChanged: 0, error: null, pgBackup: { status: 'ok', sizeBytes: 1024, tableCount: 7 } });
+      await renderTab({ openExclusions: false, openSnapshots: false });
+      expect(screen.getByText('Last backup failed')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Run Backup Now/i }));
+
+      await waitFor(() => expect(screen.queryByText('Last backup failed')).not.toBeInTheDocument());
+      expect(screen.queryByText(FAILURE)).not.toBeInTheDocument();
+      expect(screen.getByText(/7 tables/i)).toBeInTheDocument();
     });
   });
 

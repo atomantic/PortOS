@@ -16,7 +16,7 @@ const cosTaskStore = { getCosApprovalView: vi.fn(), approveTask: vi.fn(), getTas
 const messageDrafts = { listDrafts: vi.fn(), approveDraft: vi.fn() };
 const proactiveAlerts = { generateNonProductAlerts: vi.fn(), resolveHealthAlert: vi.fn() };
 const productMetrics = { getProductEngagement: vi.fn() };
-const backup = { getState: vi.fn(), saveState: vi.fn() };
+const backup = { getState: vi.fn() };
 const settingsMock = { getSettings: vi.fn() };
 const storedItems = vi.fn();
 const reviewService = { reviewEvents: { emit: vi.fn() }, getItems: vi.fn(), dismissByReferenceId: vi.fn(), dismissItem: vi.fn(), resolveStoredItem: vi.fn(), completeItem: vi.fn(), reopenItem: vi.fn() };
@@ -1118,13 +1118,45 @@ describe('reviewQueue.buildQueue', () => {
     expect(reviewQueueTriageStore.removeReviewQueueTriage).not.toHaveBeenCalledWith(baseline);
   });
 
-  it('hides a backup failure once backups are disabled, and acknowledging clears it', async () => {
+  it('hides a backup failure once backups are disabled', async () => {
     proactiveAlerts.generateNonProductAlerts.mockResolvedValue([]);
     backup.getState.mockResolvedValue({ status: 'error', error: 'disk full', lastSnapshotId: 's1' });
     settingsMock.getSettings.mockResolvedValue({ backup: { enabled: false } });
     expect((await buildQueue()).items.find(i => i.source === 'backup')).toBeUndefined();
-    await resolveQueueItem('backup:last-run');
-    expect(backup.saveState).toHaveBeenCalledWith({ status: 'ok', error: null });
+  });
+
+  it.each(['error', 'degraded'])('Mark done hides a %s backup row without changing the backup state, and the next failed run brings it back', async (status) => {
+    proactiveAlerts.generateNonProductAlerts.mockResolvedValue([]);
+    const failed = { status, error: 'disk full', lastSnapshotId: 's1', lastRun: '2026-06-03T07:00:00.000Z' };
+    backup.getState.mockResolvedValue(failed);
+    const [row] = (await buildQueue()).items.filter(i => i.source === 'backup');
+    expect(row).toMatchObject({ id: 'backup:last-run', revision: failed.lastRun });
+    expect(row.action).toBeUndefined();
+    expect(row.triageOperations).toEqual(expect.arrayContaining([
+      { id: 'snooze', label: 'Snooze', available: true },
+      { id: 'mark-done', label: 'Mark done', available: true },
+    ]));
+    // The backup row has no resolver, so the generic Actions path is the only way to clear it.
+    await expect(resolveQueueItem('backup:last-run')).rejects.toThrow();
+
+    reviewQueueTriageStore.upsertReviewQueueTriage.mockImplementationOnce(async (entry) => {
+      reviewQueueTriageStore.listReviewQueueTriage.mockResolvedValue([entry]);
+    });
+    await expect(triageQueueItem(row.id, 'mark-done', {
+      observed: { occurrence: row.occurrence, revision: row.revision },
+    })).resolves.toMatchObject({ triaged: true, triage: { dismissed: true } });
+    expect(reviewQueueTriageStore.upsertReviewQueueTriage).toHaveBeenLastCalledWith(expect.objectContaining({
+      actionKey: 'backup.retry:last-run',
+      revision: failed.lastRun,
+      dismissed: true,
+    }));
+    // Marking done never rewrites the recorded backup result.
+    expect(await backup.getState()).toEqual(failed);
+    expect((await buildQueue()).items.find(i => i.source === 'backup')).toBeUndefined();
+
+    const nextFailure = { ...failed, lastRun: '2026-06-04T07:00:00.000Z' };
+    backup.getState.mockResolvedValue(nextFailure);
+    expect((await buildQueue()).items.find(i => i.source === 'backup')).toMatchObject({ revision: nextFailure.lastRun });
   });
 
   it('surfaces a degraded backup as a normal-severity warning, not a high-severity failure', async () => {
@@ -1383,10 +1415,11 @@ describe('reviewQueue.buildQueue', () => {
     expect(queue.items.find(i => i.source === 'cos').action).toBe('Approve');
     // Ask "promote" needs a per-turn target choice (drill-down), and health
     // (live-computed) / backup (settings-driven retry) have no clean local
-    // resolve — none of them carry an inline action.
+    // resolve — none of them carry an inline action. Backup rows are cleared
+    // through Mark done, which records a revision-keyed triage marker.
     expect(queue.items.find(i => i.source === 'ask').action).toBeUndefined();
     expect(queue.items.find(i => i.source === 'health').action).toBeUndefined();
-    expect(queue.items.find(i => i.source === 'backup').action).toBe('Done');
+    expect(queue.items.find(i => i.source === 'backup').action).toBeUndefined();
   });
 
   it('attaches source-appropriate meta chips when the raw field is present', async () => {
