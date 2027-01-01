@@ -149,6 +149,10 @@ describe('overlayOpacityAt', () => {
     expect(overlayOpacityAt(overlay, 5.5)).toBeCloseTo(0.25);
   });
 
+  it('is gone at its end time, with no fade to hide it', () => {
+    expect(overlayOpacityAt({ startSec: 1, durationSec: 1 }, 2)).toBe(0);
+  });
+
   it('defaults a missing opacity to fully opaque', () => {
     expect(overlayOpacityAt({ startSec: 0, durationSec: 2 }, 1)).toBe(1);
   });
