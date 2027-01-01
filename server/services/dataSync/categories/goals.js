@@ -5,13 +5,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { canonicalStringify } from '../../../lib/objects.js';
 import { parseTsMs } from '../../../lib/lwwTimestamp.js';
-import { askSourceId } from '../../../lib/askConversationIds.js';
 import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
 import { mergeTombstones } from '../../../lib/tombstones.js';
 import { GOAL_TOMBSTONES_KEY, reconcileGoalTombstones } from '../../identity/goalTombstones.js';
 import { mergeGoal } from '../../identity/goalEntries.js';
 import { adoptGoalIds } from '../../identity/goalIds.js';
 import { mergePeerGoals } from '../../identity/store.js';
+import { forgetDeletedGoals } from '../../identity/goalDeletion.js';
 import { mergeArraysByKey } from '../mergeByKey.js';
 
 export const GOALS_FILE = join(PATHS.digitalTwin, 'goals.json');
@@ -101,11 +101,6 @@ export async function applyGoalsRemote(remoteData) {
     return { applied: false, count: 0 };
   });
   if (result.applied) console.log(`🔄 Goals sync: merged ${result.count} goals`);
-  if (removedIds.length > 0) {
-    const { forgetGoalCopies } = await import('../../goalCopies.js');
-    await forgetGoalCopies(removedIds);
-    const { eraseSourceIds } = await import('../../askConversations.js');
-    await eraseSourceIds(removedIds.map((id) => askSourceId('goal', id)));
-  }
+  await forgetDeletedGoals(removedIds);
   return result;
 }

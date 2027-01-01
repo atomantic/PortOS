@@ -140,6 +140,19 @@ async function contractionComparedWithRecovery(path, candidate, revision, rows) 
   return receipt ? suspiciousMortalLoomContraction(receipt.history, current) : false;
 }
 
+/**
+ * Whether goals that `goals`, as read from the store at `path`, lacks may count as deleted in the app:
+ * the file still holds that list, and writes would not refuse it as reduced. Rejects if unverifiable.
+ */
+export function mlConfirmsGoalRemovals(path, goals) {
+  return queueStoreWrite(async () => {
+    const raw = await readWritableBytes(path);
+    const store = parseWritableStore(raw);
+    if (canonicalStringify(store.goals) !== canonicalStringify(goals)) return false;
+    return !(await contractionComparedWithRecovery(path, store, mortalLoomRevision(raw)));
+  });
+}
+
 function parseWritableStore(bytes) {
   return verifyMortalLoomStore(safeJSONParse(bytes.toString('utf8'), null));
 }

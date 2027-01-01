@@ -22,11 +22,15 @@ import {
   recordTombstone,
   supersedingTimestamp,
 } from '../../lib/tombstones.js';
+import { nativeGoalId } from '../mortalLoomGoals.js';
 
 /** Top-level `goals.json` field holding `{ id, deletedAt }` goal tombstones. */
 export const GOAL_TOMBSTONES_KEY = 'goalTombstones';
 
 const KEY_FIELD = 'id';
+
+/** One key for both spellings of a goal id: the companion app's, and PortOS's prefixed one. */
+const goalKey = (id) => nativeGoalId(id) ?? id;
 
 /**
  * The newer of a goal's `createdAt` and `updatedAt` — the instant a deletion has
@@ -48,6 +52,37 @@ export function tombstoneGoal(doc, goal, now = new Date().toISOString()) {
   if (typeof goal?.id !== 'string' || !goal.id) return;
   const deletedAt = supersedingTimestamp(goalLiveStamp(goal), now);
   doc[GOAL_TOMBSTONES_KEY] = recordTombstone(doc[GOAL_TOMBSTONES_KEY], goal.id, { keyField: KEY_FIELD, deletedAt });
+}
+
+/** The nearest ancestor of `goal` that `findRemoved` does not know; null at a root or in a corrupt parent cycle. */
+function survivingParentId(goal, findRemoved) {
+  const seen = new Set([goal.id]);
+  let parentId = goal.parentId || null;
+  for (let parent = findRemoved(parentId); parent; parent = findRemoved(parentId)) {
+    if (seen.has(parentId)) return null;
+    seen.add(parentId);
+    parentId = parent.parentId || null;
+  }
+  return seen.has(parentId) ? null : parentId;
+}
+
+/** `goals` without the `deleted` ones. Their children move up and are stamped `now`. Pure. */
+export function withoutGoals(goals, deleted, now) {
+  const removed = new Map(deleted.map((goal) => [goalKey(goal.id), goal]));
+  const findRemoved = (id) => removed.get(goalKey(id));
+  return goals.filter((goal) => !findRemoved(goal.id)).map((goal) => (findRemoved(goal.parentId)
+    ? { ...goal, parentId: survivingParentId(goal, findRemoved), updatedAt: now }
+    : goal));
+}
+
+/**
+ * Delete the `deleted` goals from `doc` and record their tombstones, for a deletion made here or in
+ * the companion app. Mutates `doc`; call it inside the goals write queue.
+ */
+export function deleteGoalRecords(doc, deleted, now) {
+  doc.goals = withoutGoals(doc.goals, deleted, now);
+  for (const goal of deleted) tombstoneGoal(doc, goal, now);
+  doc.updatedAt = now;
 }
 
 /**
@@ -76,19 +111,11 @@ export function reconcileGoalTombstones(goals, tombstones) {
     }
   }
 
+  const findRemoved = (id) => removed.get(id);
   const reparented = removed.size === 0 ? survivors : survivors.map((goal) => {
-    const parent = removed.get(goal?.parentId);
-    if (!parent) return goal;
-    // Nearest ancestor still alive; `seen` also stops a corrupt parent cycle.
-    const seen = new Set([goal.id, goal.parentId]);
-    let nextParentId = parent.parentId || null;
-    while (nextParentId && removed.has(nextParentId) && !seen.has(nextParentId)) {
-      seen.add(nextParentId);
-      nextParentId = removed.get(nextParentId).parentId || null;
-    }
-    if (nextParentId && seen.has(nextParentId)) nextParentId = null;
+    if (!removed.has(goal?.parentId)) return goal;
     const deletedAt = tombstoneIndex.timestamp(goal.parentId);
-    return { ...goal, parentId: nextParentId, updatedAt: supersedingTimestamp(goal.updatedAt, deletedAt) };
+    return { ...goal, parentId: survivingParentId(goal, findRemoved), updatedAt: supersedingTimestamp(goal.updatedAt, deletedAt) };
   });
 
   const stamps = reparented.map((goal) => ({ id: goal?.id, stamp: goalLiveStamp(goal) }));

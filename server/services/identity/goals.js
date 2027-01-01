@@ -1,5 +1,4 @@
 import { v4 as uuidv4 } from '../../lib/uuid.js';
-import { askSourceId } from '../../lib/askConversationIds.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getActivities } from '../meatspace/meatspaceCalendar.js';
 import { parseLLMJSON } from '../aiProvider.js';
@@ -21,7 +20,8 @@ import {
   mutateGoals
 } from './store.js';
 import { applyGoalTimeHorizons, deriveLongevity, readStoredLongevity } from './longevity.js';
-import { tombstoneGoal } from './goalTombstones.js';
+import { deleteGoalRecords } from './goalTombstones.js';
+import { forgetDeletedGoals } from './goalDeletion.js';
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { getHorizonYears } from './goalHorizons.js';
 import { goalTimeline } from '../../lib/goalTimeline.js';
@@ -421,33 +421,14 @@ export async function deleteGoal(goalId) {
   const deleted = await editGoals(async goals => {
     normalizeGoals(goals);
     await refreshGoalHorizons(goals);
-    const idx = goals.goals.findIndex(g => g.id === goalId);
-    if (idx === -1) return false;
-
-    const deletedGoal = goals.goals[idx];
-    // Orphan children: reparent to deleted goal's parent (or root)
-    const now = new Date().toISOString();
-    for (const goal of goals.goals) {
-      if (goal.parentId === goalId) {
-        goal.parentId = deletedGoal.parentId || null;
-        goal.updatedAt = now;
-      }
-    }
-
-    goals.goals.splice(idx, 1);
-    // Leave a tombstone so a peer that still holds the goal drops it on sync
-    // instead of sending it back (#9816). Same document, same write queue.
-    tombstoneGoal(goals, deletedGoal, now);
-    goals.updatedAt = now;
+    const deletedGoal = goals.goals.find(g => g.id === goalId);
+    if (!deletedGoal) return false;
+    // Children move up, and a tombstone stops a peer that still holds the goal sending it back (#9816).
+    deleteGoalRecords(goals, [deletedGoal], new Date().toISOString());
     return true;
   });
   // Outside the goals write queue: sweeping copies and Ask history must not stall goal edits.
-  if (deleted) {
-    const { forgetGoalCopies } = await import('../goalCopies.js');
-    await forgetGoalCopies([goalId]);
-    const { eraseSourceIds } = await import('../askConversations.js');
-    await eraseSourceIds([askSourceId('goal', goalId)]);
-  }
+  if (deleted) await forgetDeletedGoals([goalId]);
   return deleted;
 }
 

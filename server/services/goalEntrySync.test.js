@@ -47,6 +47,8 @@ const { removeScheduledEvents } = await import('./goalCalendarScheduler.js');
 const { PATHS } = await import('../lib/fileUtils.js');
 const { editGoals } = await import('./identity/store.js');
 const { restoreMortalLoomSnapshot } = await import('./mortalLoomStore.js');
+const { appendTurn, createConversation, getConversation } = await import('./askConversations.js');
+const { queueCheckinsWrite } = await import('./telegramCheckins.js');
 const { listMortalLoomSnapshots, mortalLoomRevision } = await import('./mortalLoomCommit.js');
 const { computeEffectiveExcludes, isRestorePreservedPath } = await import('./backup/excludes.js');
 
@@ -415,19 +417,12 @@ describe('entries deleted in the companion app (#28246)', () => {
     expect(only(await withApp(seen, 2, write))).not.toHaveProperty('removedEntries');
   });
 
-  it('records nothing for a goal without entry lists, or a goal that left the store', async () => {
+  it('records nothing for a goal without entry lists', async () => {
     await putStore(appGoal());
     const seen = await withApp(portosDoc(), 1, write);
     const { milestones: _milestones, checkIns: _checkIns, ...bare } = appGoal();
     await putStore(bare);
     expect(only(await withApp(seen, 2, write))).not.toHaveProperty('removedEntries');
-
-    await putStore(appGoal());
-    const again = await withApp(seen, 3, write);
-    await putStore();
-    const gone = await withApp(again, 4, write);
-    expect(only(gone)).not.toHaveProperty('removedEntries');
-    expect(idsOf(only(gone).milestones)).toEqual([FIVE_K]);
   });
 
   it.each([['corrupt', '{"goals": {'], ['about another store file', null]])(
@@ -520,6 +515,189 @@ describe('entries deleted in the companion app (#28246)', () => {
     expect(memoryPath.endsWith(file)).toBe(true);
     expect(computeEffectiveExcludes()).toContain(`/${file}`);
     expect(isRestorePreservedPath(file)).toBe(true);
+  });
+
+  // Uses only the helpers above, so that it stands on its own (#28252).
+  describe('whole goals deleted in the companion app (#28252)', () => {
+    const TOP = '11111111-0000-4000-8000-000000000001';
+    const MIDDLE = '22222222-0000-4000-8000-000000000002';
+    const CHILD = '33333333-0000-4000-8000-000000000003';
+    const PEER_CHILD = '44444444-0000-4000-8000-000000000004';
+    const PEER_ROOT = '55555555-0000-4000-8000-000000000005';
+
+    const row = (id, parentId = null) => ({ id, title: `Goal ${id}`, createdDate: '2026-01-01', status: 'active', parentId, milestones: [], checkIns: [] });
+    const held = (id, parentId = null, extra = {}) => marathon({ id, title: `Goal ${id}`, parentId, milestones: [], ...extra });
+    /** A write that changes nothing of its own. */
+    const nothing = () => editGoals(() => {});
+    const parents = (doc) => Object.fromEntries(doc.goals.map(({ id, parentId }) => [id, parentId]));
+    const tombstoned = (doc) => (doc.goalTombstones ?? []).map(({ id }) => id).sort();
+    /** One goal in the app and in PortOS, seen by one write, then deleted in the app. */
+    const deletedInApp = async (extra) => {
+      const start = documentWith(held(GOAL, null, extra));
+      await putStore(row(GOAL));
+      const seen = await withApp(start, 1, nothing);
+      await putStore();
+      return { start, seen };
+    };
+    const expectKept = (doc) => {
+      expect(idsOf(doc.goals)).toContain(GOAL);
+      expect(tombstoned(doc)).toEqual([]);
+    };
+
+    it.each([['the app id', (id) => id], ['a prefixed PortOS id', (id) => `goal-${id}`]])(
+      'removes the goal here and on the peer and moves its children up, kept under %s', async (_label, local) => {
+        const top = local(TOP);
+        const goal = local(GOAL);
+        const start = documentWith(
+          held(top), held(goal, top), held(local(CHILD), goal), held(local(PEER_CHILD), goal), held(local(PEER_ROOT)),
+        );
+        await putStore(row(TOP), row(GOAL, TOP), row(CHILD, GOAL));
+        const seen = await withApp(start, 1, nothing);
+        await putStore(row(TOP), row(CHILD, GOAL));
+        const next = await withApp(seen, 2, nothing);
+
+        const kept = { [top]: null, [local(CHILD)]: top, [local(PEER_CHILD)]: top, [local(PEER_ROOT)]: null };
+        expect(parents(next)).toEqual(kept);
+        expect(next.goalTombstones).toEqual([{ id: goal, deletedAt: at(2) }]);
+        expect((await readStore()).goals.find(({ id }) => id === CHILD).parentId).toBe(TOP);
+        const peer = await onPeer(() => take(start, next));
+        expect(parents(peer)).toEqual(kept);
+        expect(parents(await take(next, peer))).toEqual(kept);
+      });
+
+    it('moves children to the nearest surviving ancestor when a whole chain was deleted', async () => {
+      const start = documentWith(held(TOP), held(MIDDLE, TOP), held(GOAL, MIDDLE), held(CHILD, GOAL), held(PEER_CHILD, GOAL));
+      await putStore(row(TOP), row(MIDDLE, TOP), row(GOAL, MIDDLE), row(CHILD, GOAL));
+      const seen = await withApp(start, 1, nothing);
+      await putStore(row(TOP), row(CHILD, GOAL));
+      const next = await withApp(seen, 2, nothing);
+
+      expect(parents(next)).toEqual({ [TOP]: null, [CHILD]: TOP, [PEER_CHILD]: TOP });
+      expect(tombstoned(next)).toEqual([MIDDLE, GOAL].sort());
+      expect(parents(await onPeer(() => take(start, next)))).toEqual(parents(next));
+    });
+
+    it('records a goal that the app drops while a write that pushes is running', async () => {
+      await putStore(row(GOAL), row(TOP));
+      h.mortalloom = { enabled: true, path: storePath };
+      const during = await onMachine(documentWith(held(GOAL), held(TOP)), at(1), () => editGoals(async (doc) => {
+        await putStore(row(TOP));
+        doc.goals.find(({ id }) => id === TOP).title = 'Renamed';
+      }));
+      expect(tombstoned(await withApp(during, 2, nothing))).toEqual([GOAL]);
+    });
+
+    it('erases the copies of a goal that the app deleted', async () => {
+      const chat = await createConversation({ title: 'About goals' });
+      await appendTurn(chat.id, {
+        role: 'assistant', content: 'See your goal', sources: [{ id: `goal:${GOAL}`, kind: 'goal', title: 'Goal', snippet: 'Quoted' }],
+      });
+      const { seen } = await deletedInApp();
+      await withApp(seen, 2, nothing);
+      await vi.waitFor(async () => {
+        expect((await getConversation(chat.id)).turns[0].sources[0]).toMatchObject({ erased: true, snippet: '' });
+      });
+    });
+
+    // The Telegram check-in log saves its answer on the goal while it holds its own write queue.
+    it('lets a write finish for a caller that holds a queue the cleanup needs', async () => {
+      await putStore(row(GOAL), row(TOP));
+      const seen = await withApp(documentWith(held(GOAL), held(TOP)), 1, nothing);
+      await putStore(row(TOP));
+      const answer = (note) => queueCheckinsWrite(() => goals.addProgressEntry(TOP, { date: '2026-01-05', note }));
+      const next = await withApp(seen, 2, async () => {
+        await answer('First');
+        await answer('Second');
+      });
+      expect(next.goals.find(({ id }) => id === TOP).progressLog.map(({ note }) => note).sort()).toEqual(['First', 'Second']);
+      expect(tombstoned(next)).toEqual([GOAL]);
+    });
+
+    it('records no deleted goal on the first write after the update', async () => {
+      await putStore();
+      expectKept(await withApp(documentWith(held(GOAL)), 1, write));
+    });
+
+    it.each([['corrupt', '{"goals": {'], ['about another store file', null]])(
+      'records no deleted goal when the remembered file is %s', async (_label, content) => {
+        const { seen } = await deletedInApp();
+        const memory = JSON.parse(await readFile(memoryPath, 'utf8'));
+        await writeFile(memoryPath, content ?? JSON.stringify({ ...memory, storePath: join(tempRoot, 'old.json') }));
+        expectKept(await withApp(seen, 2, write));
+      });
+
+    it('records no deleted goal after a write with sync off, or from a local-only write', async () => {
+      const { seen } = await deletedInApp();
+      const local = await withApp(seen, 2, () => editGoals((doc) => { doc.birthDate = '1990-01-01'; }, { localOnly: true }));
+      expectKept(local);
+      h.mortalloom = { enabled: false, path: storePath };
+      const off = await onMachine(local, at(3), write);
+      expectKept(off);
+      expectKept(await withApp(off, 4, write));
+    });
+
+    it.each([
+      ['is missing', () => rm(storePath)],
+      ['has no goals list', () => writeFile(storePath, JSON.stringify(appStore({})))],
+    ])('records no deleted goal while the app store %s, and does later', async (_label, damage) => {
+      const { seen } = await deletedInApp();
+      await damage();
+      const during = await withApp(seen, 2, write);
+      expectKept(during);
+      await putStore();
+      expect(tombstoned(await withApp(during, 3, nothing))).toEqual([GOAL]);
+    });
+
+    it('treats a restored recovery copy as a rollback, not as a deleted goal', async () => {
+      await putStore(row(GOAL));
+      const added = await withApp(documentWith(held(GOAL)), 1, () => goals.createGoal({ title: 'Learn the cello' }));
+      const [copy] = await listMortalLoomSnapshots(storePath);
+      await restoreMortalLoomSnapshot({ id: copy.id, expectedRevision: mortalLoomRevision(await readFile(storePath)) });
+      expect((await readStore()).goals).toHaveLength(1);
+      const next = await withApp(added, 2, nothing);
+      expect(next.goals.map(({ title }) => title)).toContain('Learn the cello');
+      expect(tombstoned(next)).toEqual([]);
+    });
+
+    it('records no deleted goal from a store that lost too many, and does not forget them', async () => {
+      const start = documentWith(held(GOAL), held(MIDDLE), held(CHILD));
+      await putStore(row(GOAL), row(MIDDLE), row(CHILD));
+      // A push, so that PortOS has a verified baseline of three goals.
+      const seen = await withApp(start, 1, () => goals.updateGoal(GOAL, { title: 'Renamed' }));
+      await putStore();
+      const during = await withApp(seen, 2, () => editGoals((doc) => { doc.birthDate = '1990-01-01'; }));
+      expect(during.birthDate).toBe('1990-01-01');
+      expect(idsOf(during.goals)).toEqual([GOAL, MIDDLE, CHILD]);
+      expect(tombstoned(during)).toEqual([]);
+
+      await putStore(row(GOAL), row(MIDDLE));
+      expect(tombstoned(await withApp(during, 3, nothing))).toEqual([CHILD]);
+    });
+
+    // A peer clock ran ahead in the second case, so the deletion is stamped past this machine's clock.
+    it.each([['', T0], [' that is stamped in the future', at(30)]])(
+      'shows a goal the app holds again on both machines, after a deletion%s', async (_label, updatedAt) => {
+        const { start, seen } = await deletedInApp({ updatedAt });
+        const recorded = await withApp(seen, 2, nothing);
+        const without = await onPeer(() => take(start, recorded));
+        expect(without.goals).toEqual([]);
+
+        await putStore(row(GOAL));
+        const back = await withApp(recorded, 3, nothing);
+        const peer = await onPeer(() => take(without, back));
+        expect(idsOf(peer.goals)).toEqual([GOAL]);
+        expect(idsOf((await take(back, peer)).goals)).toEqual([GOAL]);
+      });
+
+    it('does not revive a goal that another machine deleted while the app still holds it', async () => {
+      const start = documentWith(held(GOAL));
+      await putStore(row(GOAL));
+      const seen = await withApp(start, 1, nothing);
+      const deleted = await onPeer(() => onMachine(start, at(2), () => goals.deleteGoal(GOAL)));
+      const merged = await take(seen, deleted);
+      const next = await withApp(merged, 3, nothing);
+      expect((await onPeer(() => take(deleted, next))).goals).toEqual([]);
+    });
   });
 });
 
