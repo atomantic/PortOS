@@ -85,6 +85,8 @@ const APP_EVENTS = ['apps:changed', 'processes:changed'];
 function RepositoryGroups({ upstream, fork }) {
   const [scope, setScope] = useState('both');
   const id = useId();
+  const showUpstream = scope !== 'origin';
+  const showFork = scope !== 'upstream';
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
@@ -96,14 +98,26 @@ function RepositoryGroups({ upstream, fork }) {
           <option value="origin">Fork only</option>
         </select>
       </div>
-      {scope !== 'origin' && <section aria-label="Upstream repository" className="space-y-3">
+      <section
+        aria-label="Upstream repository"
+        hidden={!showUpstream}
+        aria-hidden={!showUpstream || undefined}
+        inert={!showUpstream}
+        className={showUpstream ? 'space-y-3' : 'hidden'}
+      >
         <h2 className="text-lg font-semibold text-port-text">Upstream repository</h2>
         {upstream}
-      </section>}
-      {scope !== 'upstream' && <section aria-label="Fork repository" className="space-y-3">
+      </section>
+      <section
+        aria-label="Fork repository"
+        hidden={!showFork}
+        aria-hidden={!showFork || undefined}
+        inert={!showFork}
+        className={showFork ? 'space-y-3' : 'hidden'}
+      >
         <h2 className="text-lg font-semibold text-port-text">Your fork</h2>
         {fork}
-      </section>}
+      </section>
     </div>
   );
 }
