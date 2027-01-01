@@ -299,7 +299,7 @@ describe('GlbViewer humanoid pose mode', () => {
 
     const layoutGrid = container.firstChild.firstChild;
     expect(layoutGrid.className).toContain('@2xl:grid');
-    expect(layoutGrid.className).toContain('@2xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,1fr)]');
+    expect(layoutGrid.className).toContain('@2xl:grid-cols-[minmax(0,1fr)_clamp(18rem,40%,26rem)]');
     expect(screen.getByTestId('glb-preview-surface').className).not.toContain('h-[58%]');
   });
 

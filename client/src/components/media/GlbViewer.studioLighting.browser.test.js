@@ -216,4 +216,36 @@ describe.skipIf(!chrome)('native GLB studio lighting', () => {
       }
     } finally { await page.close(); }
   }, 60_000);
+
+  it('fits the canvas and every lighting control on one desktop screen', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1280, height: 800 } });
+    try {
+      await page.route('**/*', isolate(fixture.origin));
+      await page.goto(`${fixture.origin}studio-lighting-test`);
+      await page.waitForFunction(() => Boolean(window.fixtureScene));
+      // Use the viewer's own canvas size, at the narrowest width that docks the panel.
+      await page.evaluate(() => {
+        document.querySelector('style').remove();
+        document.getElementById('root').style.width = '680px';
+      });
+      await page.getByRole('button', { name: 'Studio lighting', exact: true }).click();
+      await page.getByTestId('studio-light-editor').waitFor();
+      const layout = await page.evaluate(() => {
+        const box = (id) => document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect();
+        const scroll = document.querySelector('[data-testid="glb-studio-scroll"]');
+        return {
+          canvas: box('glb-preview-surface').toJSON(),
+          panel: scroll.getBoundingClientRect().toJSON(),
+          viewer: document.getElementById('root').getBoundingClientRect().height,
+          hiddenWidth: scroll.scrollWidth - scroll.clientWidth,
+          editorRight: box('studio-light-editor').right,
+        };
+      });
+      expect(layout.panel.left).toBeGreaterThanOrEqual(layout.canvas.right);
+      expect(layout.hiddenWidth).toBe(0);
+      expect(layout.editorRight).toBeLessThanOrEqual(layout.panel.right);
+      expect(layout.viewer).toBeLessThanOrEqual(800);
+      expect(layout.canvas.height).toBeGreaterThan(400);
+    } finally { await page.close(); }
+  }, 30_000);
 });

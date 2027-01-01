@@ -119,22 +119,20 @@ function Media3DDetailContent({ id }) {
   const recordMatchesRoute = record && String(record.id) === id;
   if (loading || (record && !recordMatchesRoute)) {
     return (
-      <div className="mx-auto max-w-4xl">
-        <PageSkeleton
-          label="Loading 3D model"
-          headerRowClass="flex flex-wrap items-center justify-between gap-3"
-          titleWidthClass="w-56"
-          cards={2}
-          sidebar={false}
-        />
-      </div>
+      <PageSkeleton
+        label="Loading 3D model"
+        headerRowClass="flex flex-wrap items-center justify-between gap-3"
+        titleWidthClass="w-56"
+        cards={2}
+        sidebar={false}
+      />
     );
   }
 
   if (notFound || !record) {
     return (
       <div className="mx-auto max-w-4xl py-16 text-center">
-        <p className="text-sm text-gray-400">{error ? 'Could not load this 3D model. Return to this tab or reconnect to retry.' : 'This 3D model no longer exists.'}</p>
+        <p className="text-sm text-port-text-muted">{error ? 'Could not load this 3D model. Return to this tab or reconnect to retry.' : 'This 3D model no longer exists.'}</p>
         <Link to="/3d" className="mt-3 inline-flex items-center gap-1.5 text-sm text-port-accent hover:underline">
           <ArrowLeft className="h-4 w-4" /> Back to 3D
         </Link>
@@ -157,7 +155,7 @@ function Media3DDetailContent({ id }) {
     : record.assetPath;
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="@container/model3d">
       <PageHeader
         className="mb-4"
         leading={
@@ -201,37 +199,6 @@ function Media3DDetailContent({ id }) {
         }
       />
 
-      <details className="group mb-4 rounded-lg border border-port-border bg-port-card p-3">
-        <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between text-sm font-medium text-gray-300">
-          Re-render options
-          <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" />
-        </summary>
-        <div className="mt-3">
-          <ImageTo3dRenderOptions
-            stepsSupported={record.supportsRenderOptions?.steps !== false}
-            detailSupported={record.supportsRenderOptions?.detail !== false}
-            alphaModeSupported={record.supportsRenderOptions?.alphaMode !== false}
-            steps={steps}
-            onStepsChange={setSteps}
-            seed={seed}
-            onSeedChange={setSeed}
-            keyBackground={keyBackground}
-            onKeyBackgroundChange={setKeyBackground}
-            detail={detail}
-            onDetailChange={setDetail}
-            alphaMode={alphaMode}
-            onAlphaModeChange={setAlphaMode}
-            normalMapSupported={record.supportsRenderOptions?.normalMap !== false}
-            normalMap={normalMap}
-            onNormalMapChange={setNormalMap}
-            subjectScale={subjectScale}
-            onSubjectScaleChange={setSubjectScale}
-            sourcePreviewUrl={record.sourceImage?.path || null}
-            disabled={busy || isGenerating}
-          />
-        </div>
-      </details>
-
       {confirmingDelete && (
         <InlineConfirmRow
           className="mb-4"
@@ -247,18 +214,10 @@ function Media3DDetailContent({ id }) {
         </div>
       )}
 
-      <section className="grid gap-4 sm:grid-cols-[200px_1fr]">
-        <div>
-          <span className="mb-1 block text-xs text-gray-400">Source image</span>
-          <div className="aspect-square overflow-hidden rounded-lg border border-port-border bg-port-bg">
-            {record.sourceImage?.path && (
-              <MediaImage src={record.sourceImage.path} alt="Source image" className="size-full object-cover" />
-            )}
-          </div>
-        </div>
-
-        <div>
-          <span className="mb-1 block text-xs text-gray-400">Mesh</span>
+      {/* The model takes the width a wide page has; its source, settings and exports
+          sit in a rail beside it, and below it where both would be cramped. */}
+      <div className="grid grid-cols-1 items-start gap-4 @4xl/model3d:grid-cols-[minmax(0,1fr)_17rem] @7xl/model3d:grid-cols-[minmax(0,1fr)_22rem]">
+        <section aria-label="Mesh" className="min-w-0">
           {record.status === 'ready' && record.assetPath ? (
             <>
               {/* The viewer is the THIRD layer that can flatten alpha, after the
@@ -277,13 +236,13 @@ function Media3DDetailContent({ id }) {
                   several hundred MB expecting a textured model. */}
               <a
                 href={imageTo3dFullMeshUrl(record.id)}
-                className="mt-2 inline-block text-xs text-gray-400 underline decoration-dotted hover:text-gray-200"
+                className="mt-2 inline-block text-xs text-port-text-muted underline decoration-dotted hover:text-port-text"
               >
                 Download full-resolution mesh (.obj — geometry only, no textures)
               </a>
             </>
           ) : (
-            <div className="flex aspect-square items-center justify-center rounded-xl border border-dashed border-port-border bg-port-bg text-center text-sm text-gray-500">
+            <div className="flex aspect-square max-h-[max(20rem,calc(100dvh-10rem))] w-full items-center justify-center rounded-xl border border-dashed border-port-border bg-port-bg text-center text-sm text-port-text-muted">
               {isGenerating ? (
                 <span className="inline-flex flex-wrap items-center justify-center gap-2 text-port-accent">
                   <JobProgress label={waitingFor || 'Rendering…'} percent={percent} barLabel="Mesh render progress" />
@@ -295,12 +254,52 @@ function Media3DDetailContent({ id }) {
               )}
             </div>
           )}
-        </div>
-      </section>
+        </section>
 
-      <ArExportPanel record={record} scene={loadedScene} onRecordChange={updateRecordForRoute} />
+        <aside aria-label="Source and settings" className="min-w-0">
+          <span className="mb-1 block text-xs text-port-text-muted">Source image</span>
+          <div className="aspect-square max-w-sm overflow-hidden rounded-lg border border-port-border bg-port-bg @4xl/model3d:max-w-none">
+            {record.sourceImage?.path && (
+              <MediaImage src={record.sourceImage.path} alt="Source image" className="size-full object-cover" />
+            )}
+          </div>
 
-      <RigPanel record={record} onRecordChange={updateRecordForRoute} />
+          <details className="group mt-4 rounded-lg border border-port-border bg-port-card p-3">
+            <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between text-sm font-medium text-port-text">
+              Re-render options
+              <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <div className="mt-3">
+              <ImageTo3dRenderOptions
+                stepsSupported={record.supportsRenderOptions?.steps !== false}
+                detailSupported={record.supportsRenderOptions?.detail !== false}
+                alphaModeSupported={record.supportsRenderOptions?.alphaMode !== false}
+                steps={steps}
+                onStepsChange={setSteps}
+                seed={seed}
+                onSeedChange={setSeed}
+                keyBackground={keyBackground}
+                onKeyBackgroundChange={setKeyBackground}
+                detail={detail}
+                onDetailChange={setDetail}
+                alphaMode={alphaMode}
+                onAlphaModeChange={setAlphaMode}
+                normalMapSupported={record.supportsRenderOptions?.normalMap !== false}
+                normalMap={normalMap}
+                onNormalMapChange={setNormalMap}
+                subjectScale={subjectScale}
+                onSubjectScaleChange={setSubjectScale}
+                sourcePreviewUrl={record.sourceImage?.path || null}
+                disabled={busy || isGenerating}
+              />
+            </div>
+          </details>
+
+          <ArExportPanel record={record} scene={loadedScene} onRecordChange={updateRecordForRoute} />
+
+          <RigPanel record={record} onRecordChange={updateRecordForRoute} />
+        </aside>
+      </div>
     </div>
   );
 }

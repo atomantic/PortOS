@@ -32,8 +32,8 @@ import {
 //  - subjectScale: 1 = the source's own framing (the default); below 1 the server
 //    centers it on a square canvas at that fraction so extremities gain margin.
 
-const FIELD_LABEL_CLASS = 'mb-1 block text-xs text-gray-400';
-const FIELD_INPUT_CLASS = 'w-full rounded-md border border-port-border bg-port-bg px-2 py-1.5 text-xs text-gray-200 disabled:opacity-40';
+const FIELD_LABEL_CLASS = 'mb-1 block text-xs text-port-text-muted';
+const FIELD_INPUT_CLASS = 'w-full rounded-md border border-port-border bg-port-bg px-2 py-1.5 text-xs text-port-text disabled:opacity-40';
 
 export default function ImageTo3dRenderOptions({
   steps,
@@ -61,8 +61,8 @@ export default function ImageTo3dRenderOptions({
 }) {
   const framingPercent = Math.round(subjectScale * 100);
   return (
-    <div className="flex flex-col gap-2">
-      <div className="grid gap-3 sm:grid-cols-2">
+    <div className="@container flex flex-col gap-2">
+      <div className="grid grid-cols-1 gap-3 @md:grid-cols-2">
         <FormField
           label="Detail"
           labelClassName={FIELD_LABEL_CLASS}
@@ -102,7 +102,7 @@ export default function ImageTo3dRenderOptions({
           </select>
         </FormField>
       </div>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 @md:grid-cols-2 @xl:grid-cols-3">
         <FormField
           label="Quality"
           labelClassName={FIELD_LABEL_CLASS}
@@ -135,7 +135,7 @@ export default function ImageTo3dRenderOptions({
             onChange={(e) => onSeedChange(e.target.value)}
             placeholder="Random each render"
             disabled={disabled}
-            className={`${FIELD_INPUT_CLASS} placeholder:text-gray-600`}
+            className={`${FIELD_INPUT_CLASS} placeholder:text-port-text-muted`}
           />
         </FormField>
         <div className="flex items-end pb-1.5">
@@ -146,7 +146,7 @@ export default function ImageTo3dRenderOptions({
                 better keyed deterministically than matted. */}
             <label
               htmlFor="image-to-3d-key-background"
-              className="inline-flex cursor-pointer items-center gap-2 text-xs text-gray-300"
+              className="inline-flex cursor-pointer items-center gap-2 text-xs text-port-text"
               title="For a source on a flat chroma backdrop (green/blue screen), where a deterministic key beats automatic matting. Leave off otherwise: keying replaces the model's own background removal, and a flood fill can't remove a cast shadow — which then gets built as geometry."
             >
               <input
@@ -166,7 +166,7 @@ export default function ImageTo3dRenderOptions({
                 Python guard can catch. */}
             <label
               htmlFor="image-to-3d-normal-map"
-              className="inline-flex cursor-pointer items-center gap-2 text-xs text-gray-300"
+              className="inline-flex cursor-pointer items-center gap-2 text-xs text-port-text"
               title={normalMapSupported
                 ? 'Recover shading detail the decimation discards, by baking a normal map from the full-resolution mesh. Adds time, and on a very large mesh can crash the render outright — retry without it if a render dies during texture baking.'
                 : 'This model does not bake a normal map'}
@@ -202,7 +202,7 @@ export default function ImageTo3dRenderOptions({
               />
             </div>
           ) : (
-            <span className="flex h-full items-center justify-center px-1 text-center text-[10px] leading-tight text-gray-600">
+            <span className="flex h-full items-center justify-center px-1 text-center text-[10px] leading-tight text-port-text-muted">
               No source
             </span>
           )}
@@ -228,8 +228,8 @@ export default function ImageTo3dRenderOptions({
           />
         </FormField>
       </div>
-      <p className="text-xs leading-relaxed text-gray-500">
-        <span className="font-medium text-gray-400">Best source images:</span> one subject,
+      <p className="text-xs leading-relaxed text-port-text-muted">
+        <span className="font-medium text-port-text-muted">Best source images:</span> one subject,
         front or ¾ view, filling the frame, with no parts hidden behind others (tails, wings,
         props) — the model has to guess anything it can’t see. A transparent PNG is used as-is;
         anything else is background-removed by the model itself, which also drops cast shadows.
