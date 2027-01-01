@@ -158,6 +158,9 @@ describe('Cast MetaHuman modeling routes', () => {
     expect((await post(complete, report)).status).toBe(409);
     queuedTasks.set(task.id, task);
     expect((await post(buildUrl('other-cast') + `/${runId}/complete`, report)).status).toBe(409);
+    // The operator can replace a view while an agent runs. The result must still attest to the queued inputs, not the live selection.
+    const updatedRefs = refs.map(row => row.mediaKey === 'front.png' ? img('new-front.png', { view: { slot: 'front' } }) : row);
+    mocks.media.mockResolvedValue(updatedRefs);
     const delivered = await post(complete, report);
     expect(delivered.status, JSON.stringify(delivered.body)).toBe(200);
     expect(delivered.body.avatar.id).not.toBe(baseAvatarId);
