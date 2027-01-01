@@ -15,6 +15,7 @@ import { htmlToText as sharedHtmlToText } from '../lib/htmlToText.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { cleanMessageId, optOutMessageId } from '../lib/emailMessageId.js';
 import { gmailConversationThreadKey } from '../lib/gmailThreadKey.js';
+import { parseNewsletterHeaders } from '../lib/messages/newsletterHeaders.js';
 
 function makeExternalId(gmailId) {
   return 'api-gmail-' + crypto.createHash('md5').update(gmailId).digest('hex').slice(0, 12);
@@ -367,6 +368,7 @@ export async function syncGmail(account, cache, io, options = {}) {
         cc: parseRecipients(getHeader(headers, 'Cc')),
         subject: getHeader(headers, 'Subject'),
         rfcMessageId: cleanMessageId(getHeader(headers, 'Message-ID')),
+        newsletter: parseNewsletterHeaders(headers),
         // Without a provider receipt time the fallback display date cannot order a reply.
         ...(data.internalDate && inReplyTo && { inReplyTo }),
         bodyText: body.text,

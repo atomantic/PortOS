@@ -19,6 +19,46 @@ The optional [Local Classifier](../JEV_SETUP.md) decision service handles certai
 
 Message triage produces recommendations. Replies remain drafts until the existing send authorization flow acts. Keep draft review and provider setup separate from permission to deliver a message.
 
+## Newsletters
+
+**Comms → Newsletters** groups the bulk mail in a Gmail account's synced inbox by list and offers two things: ask the sender to stop, and clear the old mail. It works from mail headers with fixed rules. No message content reaches an AI provider, and the voice agent can neither read the list nor press its buttons. Outlook is synced through the browser, which gives no header access, so it shows a short note instead.
+
+Sync keeps the parsed `List-Unsubscribe`, `List-Unsubscribe-Post` and `List-Id` headers with each message. For mail cached before that, choose **Scan for newsletters**, which asks Gmail for headers only. Mail that was not scanned is counted separately from mail that has no unsubscribe header. Mail in Spam is left out, because answering it confirms a live address. Opening the page or scanning never contacts a sender and never moves mail.
+
+### How a request is sent
+
+The row shows the method and the destination. Your click on **Unsubscribe** is the consent for that one request. There is no button for all lists and no schedule, and agent sessions are refused.
+
+| The sender gives | What the click does |
+| --- | --- |
+| An https address that passes the one-click checks | PortOS sends one POST with the body `List-Unsubscribe=One-Click` ([RFC 8058](https://www.rfc-editor.org/rfc/rfc8058)), without cookies |
+| Any other web address | The page opens in your own browser. PortOS does not fetch it or record an outcome |
+| Only an email address | PortOS creates a draft to that one address and sends it through the normal Messages sender. Extra recipients in the address are ignored or refused |
+
+The one-click checks are:
+
+- Both headers are present exactly once and the address is https.
+- The topmost `Authentication-Results` header was written by `mx.google.com` and reports a DKIM pass. A copy further down can come from the sender and is ignored.
+- The signature Gmail verified covers both unsubscribe headers. Gmail names it by domain and the start of its `b=` value, which identifies the `DKIM-Signature` header and its list of covered headers.
+- The address resolves to a public host. PortOS connects to the address it checked and does not follow redirects.
+
+These checks prove that the signing domain wrote the headers, not that it is the sender you expect, so read the destination. PortOS relies on Gmail to add its own result above the sender's headers. It cannot verify that for mail which reached the mailbox another way, such as an import.
+
+### What the status means
+
+PortOS saves the request before it contacts anyone, so a double click or a second tab sends one request.
+
+- **Requested**: the server accepted the request or Gmail sent the email. Only the sender can end the subscription.
+- **Failed**: nothing was sent, or the server refused or redirected the request.
+- **Unknown**: the answer was lost, the server reported an error, or PortOS stopped in between. PortOS never repeats the request by itself. For an email, check Sent Mail and record the outcome in **Drafts**.
+- **Still sending**: mail from the list arrived more than 10 days after the request.
+
+Requests are stored in `data/messages/unsubscribes.json` on this machine, are included in backups and are deleted with the account.
+
+### Clear old mail
+
+**Archive all from this list** and **Move all to Trash** ask for confirmation with the exact count, then act on those messages only. Mail that arrives while the question is open stays. Messages that Gmail did not confirm as moved stay in the list and are reported. Trash can be restored in Gmail, and PortOS never deletes this mail permanently. The count covers the synced inbox, not older mail that PortOS has not cached.
+
 ## Disappearing messages
 
 PortOS keeps no copy of a message its sender set to disappear, in Messages or the Timeline:

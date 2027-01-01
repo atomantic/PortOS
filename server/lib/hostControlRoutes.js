@@ -612,6 +612,7 @@ export const PUBLIC_ACTION_ROUTES = Object.freeze([
   ['PUT /api/messages/drafts/:id', (body) => body?.status === 'approved'],
   ['POST /api/review/queue/resolve', (body) => typeof body?.id === 'string' && body.id.startsWith('drafts:')],
   ['POST /api/messages/drafts/:id/send'],
+  ['POST /api/messages/newsletters/unsubscribe'],
   ['POST /api/stacker-news/actions/:id/review', approves],
   ['POST /api/stacker-news/actions/:id/execute'],
   ['POST /api/x/drafts/:id/review', approves],

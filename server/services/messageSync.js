@@ -371,12 +371,31 @@ function withBridgePrivacy(type, work) {
   return Object.hasOwn(bridgePrivacy, type) ? bridgePrivacy[type](work) : work();
 }
 
-/** Remove only a confirmed action target, serialized with sync/refresh writes. */
-export async function removeMessageFromCache(accountId, messageId) {
+/** Remove only confirmed action targets, serialized with sync/refresh writes. */
+export async function removeMessagesFromCache(accountId, messageIds) {
   if (!UUID_RE.test(accountId)) throw new Error('Invalid accountId');
+  const removed = new Set(messageIds);
   return queueAccountWrite(accountId, async () => {
     const cache = await loadCacheStrict(accountId);
-    cache.messages = cache.messages.filter(message => message.id !== messageId);
+    cache.messages = cache.messages.filter(message => !removed.has(message.id));
+    await saveCache(accountId, cache);
+  });
+}
+
+export const removeMessageFromCache = (accountId, messageId) => removeMessagesFromCache(accountId, [messageId]);
+
+/** Every cached message of one account. An unreadable cache throws, so it never reads as an empty mailbox. */
+export async function getCachedMessages(accountId) {
+  return (await loadCacheStrict(accountId)).messages;
+}
+
+/** Merge `updates` (message id → fields) into the rows still cached, serialized with sync/refresh writes. */
+export async function updateCachedMessages(accountId, updates) {
+  return queueAccountWrite(accountId, async () => {
+    const cache = await loadCacheStrict(accountId);
+    const changed = cache.messages.filter(message => updates.has(message.id));
+    if (!changed.length) return;
+    for (const message of changed) Object.assign(message, updates.get(message.id));
     await saveCache(accountId, cache);
   });
 }
@@ -507,7 +526,7 @@ export async function syncAccount(accountId, io, options = {}) {
           // A row that becomes one unambiguous child keeps its already-recorded event.
           existing.activityIdentity ||= messageIngestionIdentity(existing);
           // Adopt canonical identity without replacing local ID or evaluation.
-          for (const key of ['externalId', 'browserMessageKind', 'providerMessageId', 'browserMemberDisambiguator', 'browserSummaryExternalId', 'from', 'date', 'subject', 'rfcMessageId']) {
+          for (const key of ['externalId', 'browserMessageKind', 'providerMessageId', 'browserMemberDisambiguator', 'browserSummaryExternalId', 'from', 'date', 'subject', 'rfcMessageId', 'newsletter']) {
             if (msg[key] !== undefined && (key !== 'providerMessageId' || msg[key])) existing[key] = msg[key];
           }
           if (isBridgeAccountType(account.type) && msg.to) existing.to = msg.to;

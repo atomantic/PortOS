@@ -705,6 +705,18 @@ describe('syncAccount', () => {
     expect(mockIo.emit).toHaveBeenCalledWith('messages:changed', {});
   });
 
+  it('gives an already cached message the newsletter headers of a later sync', async () => {
+    getAccount.mockResolvedValue({ id: VALID_UUID, name: 'Gmail', type: 'gmail', enabled: true });
+    const row = { id: 'msg-1', externalId: 'ext-1', apiId: 'api-1', date: '2026-01-01' };
+    readFile.mockResolvedValue(JSON.stringify({ syncCursor: null, messages: [row, { ...row, id: 'msg-2', externalId: 'ext-2', newsletter: { oneClick: true } }] }));
+    syncGmail.mockResolvedValue([{ ...row, id: 'x', newsletter: null }, { ...row, id: 'y', externalId: 'ext-2' }]);
+
+    await syncAccount(VALID_UUID, mockIo);
+
+    const saved = atomicWrite.mock.calls.at(-1)[1].messages;
+    expect(saved.map(({ id, newsletter }) => [id, newsletter])).toEqual([['msg-1', null], ['msg-2', { oneClick: true }]]);
+  });
+
   it('releases the account lock after a Gmail request timeout', async () => {
     getAccount.mockResolvedValue({ id: VALID_UUID, name: 'Gmail', type: 'gmail', enabled: true });
     readFile.mockResolvedValue(JSON.stringify({ syncCursor: null, messages: [] }));
