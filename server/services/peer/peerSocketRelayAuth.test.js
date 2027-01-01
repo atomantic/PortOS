@@ -705,7 +705,7 @@ describe('host-control socket events need operator authority (#8708)', () => {
 
   describe('live browser view', () => {
     const viewId = '33333333-3333-4333-8333-333333333333';
-    const sendFrame = () => liveTab.listeners.get('Page.screencastFrame')({ data: 'QUJD', sessionId: 1 });
+    const sendFrame = () => liveTab.listeners.get('Page.screencastFrame')({ data: 'QUJD', metadata: { deviceWidth: 1280, deviceHeight: 800, offsetTop: 0 }, sessionId: 1 });
     const openLive = async (headers) => {
       const client = connectClient(headers);
       await waitFor(client, 'connect');
@@ -736,6 +736,28 @@ describe('host-control socket events need operator authority (#8708)', () => {
       expect(await refused).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN', viewId });
       expect(liveTab.open).not.toHaveBeenCalled();
       await openLive({});
+    });
+
+    it('auth off: only a local caller can control the tab it watches', async () => {
+      const controlId = '44444444-4444-4444-8444-444444444444';
+      const text = { viewId, controlId, seq: 1, events: [{ type: 'text', text: 'hello' }] };
+      await startServer();
+      const remote = connectClient(REMOTE_VIA_DEV_PROXY);
+      await waitFor(remote, 'connect');
+      for (const [event, payload] of [
+        ['take-control', { viewId, takeover: true }], ['input', text], ['navigate', { viewId, controlId, action: 'reload' }],
+      ]) {
+        const refused = waitFor(remote, 'browser-live:error');
+        remote.emit(`browser-live:${event}`, payload);
+        expect(await refused).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN', viewId });
+      }
+      const local = await openLive({});
+      const granted = new Promise((resolve) => { local.on('browser-live:control', (control) => { if (control.holder === 'you') resolve(control); }); });
+      local.emit('browser-live:take-control', { viewId, takeover: false });
+      const done = waitFor(local, 'browser-live:input-done');
+      local.emit('browser-live:input', { ...text, controlId: (await granted).controlId });
+      expect(await done).toMatchObject({ seq: 1, answered: true });
+      expect(liveTab.send.mock.calls.filter(([method]) => method.startsWith('Input.'))).toEqual([['Input.insertText', { text: 'hello' }]]);
     });
 
     it('auth on: a Basic-authenticated relay is disconnected before it reaches the browser', async () => {

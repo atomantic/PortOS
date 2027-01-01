@@ -30,7 +30,7 @@ const optionalString = (value) => (typeof value === 'string' ? value : undefined
 // `iterm:*` event is included by prefix, as is every `generated-preview:*`
 // event except `close` (open launches a headless browser/ffmpeg; command can
 // record into the gallery) and every `browser-live:*` event except `close`
-// (frames show signed-in tabs). Command, log, process, codex-account,
+// (frames show signed-in tabs, and input acts in them). Command, log, process, codex-account,
 // readiness, voice-readiness, fleet-host, browser and Eidoverse travel subscriptions
 // stream host output or arm host CDP/PM2 probes and peer fan-out, and the
 // operator CoS, loop, notification, instance and error subscriptions stream

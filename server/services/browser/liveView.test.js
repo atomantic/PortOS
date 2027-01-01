@@ -1,52 +1,22 @@
-import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const cdp = vi.hoisted(() => ({ pages: vi.fn(), open: vi.fn() }));
 const access = vi.hoisted(() => ({ check: vi.fn() }));
 vi.mock('./cdpClient.js', () => ({ listCdpPages: cdp.pages, openCdpSession: cdp.open }));
 vi.mock('../authGate.js', () => ({ socketHasCurrentHostControl: access.check }));
+import { LIVE_TAB as TAB, makeLiveSession as makeSession, makeLiveSocket } from '../../test/browserLiveFakes.js';
 import { registerBrowserLiveHandlers } from './liveView.js';
 
-const TAB = { id: 'TAB1', type: 'page', url: 'https://example.com/', title: 'Example', webSocketDebuggerUrl: 'ws://127.0.0.1:1/TAB1' };
 const ids = Array.from({ length: 5 }, (_, index) => `00000000-0000-4000-8000-00000000000${index}`);
 const SECRET_FRAME = 'U0VDUkVULUZSQU1F';
 
-function makeSession() {
-  const listeners = new Map();
-  const closers = [];
-  const session = {
-    sent: [],
-    info: { url: TAB.url, title: TAB.title },
-    send: vi.fn(async (method, params) => {
-      if (method === 'Target.getTargetInfo') return { targetInfo: session.info };
-      session.sent.push(method === 'Page.screencastFrameAck' ? `ack:${params.sessionId}` : method);
-      return {};
-    }),
-    on: (method, fn) => listeners.set(method, fn),
-    onClose: (fn) => closers.push(fn),
-    close: vi.fn(),
-    event: (method, params) => listeners.get(method)(params),
-    drop: () => closers.forEach((fn) => fn()),
-    count: (name) => session.sent.filter((entry) => entry === name).length,
-  };
-  return session;
-}
-
-function makeSocket(id) {
-  const inbound = new EventEmitter();
-  const socket = {
-    id, out: [],
-    on: (event, fn) => inbound.on(event, fn),
-    emit: (event, payload) => socket.out.push([event, structuredClone(payload)]),
-    receive: (event, payload) => inbound.emit(event, payload),
-    of: (event) => socket.out.filter(([name]) => name === event).map(([, payload]) => payload),
-  };
+let sockets = [];
+const makeSocket = (id) => {
+  const socket = makeLiveSocket(id);
   registerBrowserLiveHandlers(socket);
   sockets.push(socket);
   return socket;
-}
-
-let sockets = [];
+};
 let session;
 const settle = () => new Promise((resolve) => { setImmediate(resolve); });
 const nextTabRead = async () => { vi.advanceTimersByTime(1000); await settle(); };
@@ -54,7 +24,8 @@ const open = async (socket, viewId = ids[0], targetId = TAB.id) => {
   socket.receive('browser-live:open', { viewId, targetId });
   await settle();
 };
-const frame = async (target, data, sessionId = 1) => { target.event('Page.screencastFrame', { data, sessionId }); await settle(); };
+const METADATA = { deviceWidth: 1000, deviceHeight: 600, offsetTop: 0 };
+const frame = async (target, data, sessionId = 1) => { target.event('Page.screencastFrame', { data, metadata: METADATA, sessionId }); await settle(); };
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
@@ -80,7 +51,7 @@ describe('opening', () => {
     expect(session.sent).toEqual(['Page.bringToFront', 'Page.startScreencast']);
     expect(socket.of('browser-live:state')).toEqual([{ viewId: ids[0], url: TAB.url, title: TAB.title, visible: true }]);
     await frame(session, 'A');
-    expect(socket.of('browser-live:frame')).toEqual([{ viewId: ids[0], seq: 1, mime: 'image/jpeg', data: 'A' }]);
+    expect(socket.of('browser-live:frame')).toEqual([{ viewId: ids[0], seq: 1, mime: 'image/jpeg', data: 'A', page: { width: 1000, height: 600, top: 0 } }]);
     expect(bystander.out).toEqual([]);
   });
 
@@ -277,7 +248,7 @@ describe('ending', () => {
   });
 
   it.each([
-    ['a frame', () => session.event('Page.screencastFrame', { data: SECRET_FRAME, sessionId: 1 })],
+    ['a frame', () => session.event('Page.screencastFrame', { data: SECRET_FRAME, metadata: METADATA, sessionId: 1 })],
     ['a new address', () => { session.info = { url: 'https://example.com/private', title: 'Private' }; return nextTabRead(); }],
     ['anything for an idle tab', () => nextTabRead()],
   ])('ends instead of sending %s once the socket has lost host control', async (_label, change) => {

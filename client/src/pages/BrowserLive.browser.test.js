@@ -75,7 +75,7 @@ describe.skipIf(!chrome)('Live tab page on a phone', () => {
     ...[...document.querySelectorAll('#root *')].map((element) => Math.ceil(element.getBoundingClientRect().right)),
   ));
 
-  it.each([320, 390])('fits %ipx while live, paused and closed', async (width) => {
+  it.each([320, 390])('fits %ipx while live, controlled, paused and closed', async (width) => {
     const page = await fixture.browser.newPage({ viewport: { width, height: 800 } });
     try {
       await page.goto(`${fixture.origin}browser-live-test?list`);
@@ -90,13 +90,20 @@ describe.skipIf(!chrome)('Live tab page on a phone', () => {
         const canvas = Object.assign(document.createElement('canvas'), { width: 1280, height: 800 });
         const tab = { url: `https://example.com/${'path'.repeat(80)}`, title: 'Example'.repeat(40) };
         window.receive('state', { ...tab, visible: true });
-        window.receive('frame', { seq: 1, mime: 'image/jpeg', data: canvas.toDataURL('image/jpeg').split(',')[1] });
+        window.receive('frame', { seq: 1, mime: 'image/jpeg', data: canvas.toDataURL('image/jpeg').split(',')[1], page: { width: 1280, height: 800, top: 0 } });
         window.cover = () => window.receive('state', { ...tab, visible: false });
       });
       await page.waitForFunction(() => document.querySelector('img')?.naturalWidth === 1280);
       const picture = await page.getByRole('img', { name: /^Live picture/ }).boundingBox();
       expect(picture.width / picture.height).toBeCloseTo(1.6, 1);
       expect(await widest(page)).toBeLessThanOrEqual(width);
+
+      await page.evaluate(() => window.receive('control', { holder: 'you', controlId: '00000000-0000-4000-8000-000000000001', ended: null }));
+      await page.getByRole('button', { name: 'Paste text' }).click();
+      await page.getByLabel('Text to send to the tab').waitFor();
+      expect(await widest(page)).toBeLessThanOrEqual(width);
+      expect((await page.getByRole('button', { name: 'Back' }).boundingBox()).width).toBeGreaterThanOrEqual(44);
+      await page.getByRole('button', { name: 'Cancel' }).click();
 
       await page.evaluate(() => window.cover());
       await page.getByRole('button', { name: 'Show this tab' }).waitFor();

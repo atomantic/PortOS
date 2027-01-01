@@ -40,6 +40,7 @@ const MEASURED_SECONDS = {
   'server/routes/musicVideoSongRevision.browser.test.js': ['parallel', 6.7],
   'server/services/browserVaultFill.browser.test.js': ['parallel', 4.2],
   'server/services/browser/liveView.browser.test.js': ['parallel', 2.5], // Local owned-Chrome estimate.
+  'server/services/browser/liveInput.browser.test.js': ['parallel', 9], // Local owned-Chrome estimate.
   'server/services/stitchBrowser/browser.browser.test.js': ['parallel', 79.3], // Local owned-Chromium estimate until the full hosted run.
   'server/services/codeAnimation/export.realBrowser.test.js': ['capture', 14.2],
   'server/services/codeAnimation/poster.realBrowser.test.js': ['capture', 10.2],

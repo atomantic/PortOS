@@ -13,7 +13,8 @@ PortOS Server (5555)
   │     ├── CDP pages → CDP debug endpoint (5556)
   │     └── PM2 commands → pm2 start/stop/restart portos-browser
   ├── browser-live:* socket events → browser/liveView.js
-  │     └── Screencast of one tab → CDP debug endpoint (5556)
+  │     ├── Screencast of one tab → CDP debug endpoint (5556)
+  │     └── Mouse, keys, text and navigation → browser/liveInput.js
   └── Browser Page UI → /browser
         └── Updates when the server reports a change
 
@@ -53,7 +54,7 @@ Browser management relies on PortOS's network-level access control (see [Securit
 
 ## Live tab view
 
-**View** on an open page shows a live picture of that tab at `/browser/live/:targetId`. The address works after a reload for as long as the tab stays open. A closed or unknown tab shows a message and a link back to the list. This view is for watching only: it sends no clicks or typing to the tab.
+**View** on an open page shows a live picture of that tab at `/browser/live/:targetId`. The address works after a reload for as long as the tab stays open. A closed or unknown tab shows a message and a link back to the list. The view only shows the tab until you [take control of it](#control-a-tab).
 
 Opening the view brings the tab to the front inside PortOS Browser, because Chrome sends no picture for a hidden tab. Automation that depends on the front tab may be affected. If another tab is brought to the front later, the view pauses and offers **Show this tab**. It works with headless mode on or off.
 
@@ -62,6 +63,22 @@ Opening the view brings the tab to the front inside PortOS Browser, because Chro
 - **Slow connections.** One picture is on its way at a time and only the newest one waits. Chrome continues after the page has taken a picture, so a slow connection lowers the rate instead of building a queue.
 - **Limits.** PortOS keeps three live views open. A fourth ends the oldest. Each connection has one view.
 - **Ending.** Pictures stop while the PortOS page is hidden. Leaving the page, losing the connection, closing the tab or stopping the browser ends the view and its CDP session.
+
+### Control a tab
+
+**Control this tab** lets you click, scroll and type in the tab from any device, for example to sign in to a site without going to the computer that runs PortOS. Input is off until you press it, and **Stop controlling** turns it off again.
+
+- **Mouse and keyboard.** They act in the tab while the picture has the focus ring. Escape and shortcuts such as Ctrl+A go to the tab, and PortOS shortcuts stay quiet. Shift+Tab returns to the PortOS controls.
+- **Touch.** Tap to click, swipe to scroll and pinch to enlarge the picture. There is no drag or right click by touch.
+- **Keyboard** opens the keyboard of a phone. It sends each word once the phone commits it, so accents, autocorrect and composed characters arrive complete.
+- **Paste text** sends text from a box. Ctrl+V or ⌘V opens that box. PortOS never reads your clipboard by itself. Copy and cut in the tab use the clipboard of the computer that runs PortOS.
+- **Back**, **Forward**, **Reload** and the address field act in the same tab. An address passes the checks of `POST /api/browser/navigate`: only http and https, no loopback, link-local or cloud-metadata host, and every connection is checked while the page loads. If a connection is refused, PortOS replaces the page with a blank one. Use the LAN address of this computer for a local app.
+
+One viewer controls a tab at a time. Another viewer sees that and can press **Take over control**; the first one is told. Stopping, a takeover, a lost connection, a hidden PortOS page, a navigation and a closed tab all let go of every held mouse button and key. A mouse button is let go outside the page, so a lost connection never completes a click. After a lost connection you press **Control this tab** again.
+
+Every event needs current host control and the current grant of this tab. PortOS checks both before each event reaches Chrome. The log says that control started and ended, never what was typed, where you clicked or which address you opened. One batch of at most 64 events is on its way at a time; on a slow connection, moves and scrolls are merged, and presses and releases are kept.
+
+The page does not react while it shows a message box (`alert`, `confirm`) of its own. That box can only be answered on the computer that runs PortOS Browser. The live view says so, and drops new presses until the page reacts again.
 
 ## Model-blind website-login fill
 
@@ -82,7 +99,7 @@ A script attached directly to the CDP port can still read the DOM; that is host-
 
 1. Choose **Launch**. The page shows the connection, the open pages and the process.
 2. Choose **View** on an open page to [watch that tab](#live-tab-view) from any device.
-3. To sign in to a site, open it in the browser window. If **Headless mode** is on, turn it off in **Config** and restart first. Sign-ins stay in the browser profile across restarts.
+3. To sign in to a site, choose **View**, then [**Control this tab**](#control-a-tab), or use the browser window on the computer that runs PortOS. Sign-ins stay in the browser profile across restarts.
 4. **Config** sets headless mode, the Chrome binary and, on macOS, the app bundle. Save, then restart the browser to apply a change.
 
 The settings are stored in `data/browser-config.json`. The CDP port, CDP host and health port are read-only on a normal install, because the browser process takes them from `PORTS` in `ecosystem.config.cjs`. They can be edited only on an isolated server without shared sidecars, which uses the saved values for its own CDP listener.

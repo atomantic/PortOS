@@ -23,8 +23,8 @@ export const browserLogsQuerySchema = logsQuerySchema.pick({ lines: true }).exte
 // allowed (a single-user tool legitimately drives its browser there);
 // `localhost`/`127.x` are blocked — navigate by LAN IP/hostname for a local app.
 // This is the FIRST of three layers — a host-literal guard. The hostname→blocked
-// (DNS-rebinding) and post-navigate-redirect gaps it can't see are closed in the
-// handler: a DNS-resolve pre-check (`assertPublicHttpUrl`) rejects a hostname
+// (DNS-rebinding) and post-navigate-redirect gaps it can't see are closed in
+// `navigateWithChecks`: a DNS-resolve pre-check (`assertPublicHttpUrl`) rejects a hostname
 // whose A record points at a blocked address, and the CDP pin
 // (`navigateToUrlPinned`) verifies Chrome's ACTUAL per-hop connect IP for the
 // initial nav, every redirect, and any settle-window navigation.
