@@ -105,6 +105,8 @@ beforeEach(() => {
     { id: 'example-tui', name: 'Example TUI', type: 'tui', enabled: true, models: ['tui-model'], defaultModel: 'tui-model' },
   ];
   window.matchMedia = vi.fn((query) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  // jsdom loads no media, and the player's clock waits for the clip's picture.
+  vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -222,21 +224,22 @@ describe('comparing', () => {
     const before = JSON.stringify(server.project);
     const { user, panel } = await openPanel();
     const region = within(await panel.findByRole('region', { name: /Compare the original/ }));
-    const video = region.getByTestId('compare-video');
+    // Each clip of a cut has its own element, and the next one waits hidden.
+    const video = () => region.getByTestId('compare-video');
     expect(region.getByRole('radio', { name: 'Original 0:12.00' })).not.toBeChecked();
     expect(region.getByRole('radio', { name: 'Proposed 0:10.00' })).toBeChecked();
-    expect(video).toHaveAttribute('src', '/data/videos/clip-3.mp4');
+    expect(video()).toHaveAttribute('src', '/data/videos/clip-3.mp4');
 
     // 5 s: 1 s into the trimmed first shot, or 1 s into the second one.
     fireEvent.change(slider(panel), { target: { value: '5' } });
-    expect(video).toHaveAttribute('src', '/data/videos/clip-1.mp4');
-    fireEvent.loadedMetadata(video);
-    expect(video.currentTime).toBe(2);
+    expect(video()).toHaveAttribute('src', '/data/videos/clip-1.mp4');
+    fireEvent.loadedMetadata(video());
+    expect(video().currentTime).toBe(2);
     await user.click(region.getByRole('radio', { name: /Original/ }));
     expect(slider(panel)).toHaveValue('5');
-    expect(video).toHaveAttribute('src', '/data/videos/clip-2.mp4');
-    fireEvent.loadedMetadata(video);
-    expect(video.currentTime).toBe(1);
+    expect(video()).toHaveAttribute('src', '/data/videos/clip-2.mp4');
+    fireEvent.loadedMetadata(video());
+    expect(video().currentTime).toBe(1);
     expect(region.getByText(/Original: clip 2 of 3/)).toBeInTheDocument();
 
     // 7 s: the silenced shot, after the audio track ended.
@@ -292,6 +295,7 @@ describe('comparing', () => {
       expect(within(compared(panel)).getByRole('radio', { name: new RegExp(side) })).toBeChecked();
       expect(within(compared(panel)).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
       expect(slider(panel)).toHaveValue(String(from));
+      act(() => frames.mock.lastCall[0](1000)); // onto the cut
       act(() => frames.mock.lastCall[0](1500));
       expect(slider(panel)).toHaveValue(String(from + 1.5));
       act(() => frames.mock.lastCall[0](2100));
@@ -308,6 +312,7 @@ describe('comparing', () => {
     const frames = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
     vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
     await user.click(region.getByRole('button', { name: 'Play' }));
+    act(() => frames.mock.lastCall[0](4000)); // onto the cut
     act(() => frames.mock.lastCall[0](5000));
     await user.click(region.getByRole('radio', { name: /Original/ }));
     expect(slider(panel)).toHaveValue('5');
@@ -328,7 +333,35 @@ describe('comparing', () => {
     act(() => frames.mock.lastCall[0](1000));
     video.currentTime = 3; // the element plays on by itself: 1 s after the new In
     await user.click(region.getByRole('radio', { name: /Original/ }));
-    expect(video.currentTime).toBe(1);
+    expect(region.getByTestId('compare-video').currentTime).toBe(1);
+  });
+
+  it('holds the clock until the next clip of the shown cut has its first frame', async () => {
+    stage();
+    const { user, panel } = await openPanel();
+    const region = within(await panel.findByRole('region', { name: /Compare the original/ }));
+    const outgoing = region.getByTestId('compare-video');
+    const incoming = outgoing.nextElementSibling;
+    let readyState = 0;
+    Object.defineProperty(incoming, 'readyState', { configurable: true, get: () => readyState });
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    const frames = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    await user.click(region.getByRole('button', { name: 'Play' }));
+    // The first clip of the proposed cut ends at 4 s.
+    act(() => frames.mock.lastCall[0](4100));
+    act(() => frames.mock.lastCall[0](4600));
+    expect(slider(panel)).toHaveValue('4');
+    expect(outgoing).not.toHaveClass('invisible');
+    expect(incoming).toHaveClass('invisible');
+
+    readyState = 4;
+    fireEvent.loadedData(incoming);
+    expect(region.getByTestId('compare-video')).toBe(incoming);
+    expect(incoming).toHaveAttribute('data-ready', 'true');
+    expect(outgoing).not.toBeInTheDocument();
+    act(() => frames.mock.lastCall[0](5100));
+    expect(slider(panel)).toHaveValue('4.5');
   });
 
   it('stops an audio track where the shown cut ends', async () => {
