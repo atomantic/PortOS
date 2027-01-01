@@ -11,7 +11,8 @@ same.
 Quantization branches:
   - `sdnq`: Disty0/FLUX.2-klein-{4B,9B}-SDNQ-4bit-dynamic*. Tokenizer is
     pulled from the gated `black-forest-labs/...` base repo because the
-    SDNQ packages ship without vocab files.
+    SDNQ packages ship without vocab files. sdnq_weights.py loads the 4-bit
+    transformer and text encoder.
   - `int8`: aydin99/FLUX.2-klein-4B-int8 — flux2_quantized.py loads its int8
     transformer and text encoder, which are stitched into a
     Flux2KleinPipeline that draws VAE/scheduler from the gated base repo.
@@ -101,12 +102,11 @@ def load_pipeline_bf16(repo: str, device: str, dtype, pipeline_cls, revision=Non
 
 
 def load_pipeline_sdnq(repo: str, tokenizer_repo: str, device: str, dtype, pipeline_cls, revision=None, tokenizer_revision=None):
-    # `sdnq` registers a custom config type at import-time. The pipeline
-    # `from_pretrained` call below pulls a config that references it, so the
-    # import has to happen first. Keep it inside the function so the runner
-    # also works for the int8 branch on systems without sdnq installed.
-    import sdnq  # noqa: F401  (registration side-effect)
-    from transformers import AutoTokenizer
+    from accelerate import init_empty_weights
+    from diffusers import Flux2Transformer2DModel
+    from huggingface_hub import snapshot_download
+    from sdnq_weights import decode_for, load_sdnq
+    from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
     # STAGE markers are parsed by server/services/imageGen/local.js#handleLine
     # and emitted as `stage` SSE events so the UI can show "Downloading model
@@ -120,13 +120,31 @@ def load_pipeline_sdnq(repo: str, tokenizer_repo: str, device: str, dtype, pipel
     print(f"STAGE:download-pipeline:{repo}", file=sys.stderr, flush=True)
     print(f"🔧 sdnq: pipeline ({pipeline_cls.__name__}) ← {repo}", file=sys.stderr)
     with heartbeat("loading-pipeline"):
+        model_path = snapshot_download(repo, revision=revision)
+
+    decoder = decode_for(device)
+    print("STAGE:load-transformer", file=sys.stderr, flush=True)
+    with heartbeat("loading-transformer"):
+        config = Flux2Transformer2DModel.load_config(f"{model_path}/transformer")
+        with init_empty_weights():
+            transformer = Flux2Transformer2DModel.from_config(config)
+        load_sdnq(transformer, f"{model_path}/transformer", dtype, decoder)
+
+    print("STAGE:load-text-encoder", file=sys.stderr, flush=True)
+    with heartbeat("loading-text-encoder"):
+        config = AutoConfig.from_pretrained(f"{model_path}/text_encoder")
+        with init_empty_weights():
+            text_encoder = AutoModelForCausalLM.from_config(config, dtype=dtype)
+        load_sdnq(text_encoder, f"{model_path}/text_encoder", dtype, decoder)
         pipe = pipeline_cls.from_pretrained(
-            repo,
-            revision=revision,
+            model_path,
+            transformer=transformer,
+            text_encoder=text_encoder,
             tokenizer=tokenizer,
             torch_dtype=dtype,
-            low_cpu_mem_usage=True,
         )
+    # No dtype in the move below: Module.to would also cast the text encoder's
+    # rotary frequencies to bfloat16, whose rounding error grows with position.
     print("STAGE:move-to-device", file=sys.stderr, flush=True)
     with heartbeat("move-to-device"):
         pipe.to(device)

@@ -42,6 +42,15 @@ class Flux2RevisionContract(unittest.TestCase):
         self.assertEqual(list(_calls("flux2_quantized.py")), [])
         self.assertNotIn("huggingface_hub", (HERE / "flux2_quantized.py").read_text())
 
+    def test_4bit_loader_reads_local_files_only(self):
+        # Its one download happens in flux2_macos.py, where the test above pins it.
+        self.assertEqual(list(_calls("sdnq_weights.py")), [])
+        self.assertNotIn("huggingface_hub", (HERE / "sdnq_weights.py").read_text())
+        tree = ast.parse((HERE / "flux2_macos.py").read_text())
+        loader = next(n for n in tree.body if getattr(n, "name", None) == "load_pipeline_sdnq")
+        names = [getattr(n.func, "id", None) for n in ast.walk(loader) if isinstance(n, ast.Call)]
+        self.assertEqual(names.count("snapshot_download"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

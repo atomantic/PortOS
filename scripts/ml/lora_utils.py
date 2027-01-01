@@ -96,8 +96,8 @@ def _adapter_term(name, layer, parts, config, scale):
     if not isinstance(layer, torch.nn.Linear):
         raise ValueError(f"{name} is a {type(layer).__name__}, not a linear layer")
     weight = layer.weight
-    # Same dtype rule as peft: follow a floating-point compute dtype (an int8
-    # layer's scales, or what an SDNQ weight reports), else keep the file's.
+    # Same dtype rule as peft: follow a floating-point compute dtype (for an int8
+    # layer, its scales), else keep the file's, as for a packed 4-bit weight.
     compute_dtype = getattr(layer, "weight_scale", weight).dtype
     dtype = compute_dtype if compute_dtype.is_floating_point else None
 
@@ -169,7 +169,7 @@ def _fuse_lokr_targets(transformer, modules, attached):
     unfused = {"to_q", "to_k", "to_v", "add_q_proj", "add_k_proj", "add_v_proj"}
     if any(name.rsplit(".", 1)[-1] in unfused for name in attached):
         raise ValueError("this LoKr targets fused QKV projections; list it before the other LoRAs")
-    # Fusion concatenates `weight` tensors, so int8 rows need their scales applied first.
+    # Fusion concatenates `weight` tensors, so quantized rows need unpacking first.
     for name, module in names.items():
         if name.rsplit(".", 1)[-1] in unfused and hasattr(module, "dequantize"):
             transformer.set_submodule(name, module.dequantize())
