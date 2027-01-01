@@ -6,7 +6,6 @@ import { getSettings, patchSettingsSlice, getBackupStatus, getBackupSnapshots, t
 import socket from '../../services/socket';
 import { formatDateTime } from '../../lib/formatters';
 import toast from '../ui/Toast';
-import socket from '../../services/socket';
 import { BackupTab } from './BackupTab';
 
 installTestHooks();
