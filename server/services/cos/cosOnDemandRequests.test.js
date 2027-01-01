@@ -334,6 +334,19 @@ describe('emitOnDemandEmpty', () => {
     }));
   });
 
+  it('explains a withheld upstream claim instead of reporting a transient forge fault', async () => {
+    await emitOnDemandEmpty({
+      taskScheduleMod: stubMod,
+      request: { id: 'req-claim', taskType: 'claim-issue' },
+      targetApp: { id: 'app-1', name: 'Fork' },
+      taskConfig: { perpetual: true },
+      skip: { gate: 'upstream-claim-preflight', reason: 'custom-claim-prompt', remedy: 'Use the built-in claim prompt.' },
+    });
+    expect(emit).toHaveBeenCalledWith('schedule:on-demand-empty', expect.objectContaining({
+      outcome: 'idle', reason: 'custom-claim-prompt', note: 'Use the built-in claim prompt.',
+    }));
+  });
+
   it("surfaces the pr-reviewer's security refusal and records a completed diagnostic", async () => {
     const persist = vi.spyOn(taskStore, 'addTask').mockResolvedValue({ id: 'diagnostic' });
     try {

@@ -61,6 +61,12 @@ describe('useOnDemandTaskToast — idle outcome', () => {
     expect(toastSpy.mock.calls[0][0]).not.toMatch(/nothing to do/);
   });
 
+  it('shows the server note for a withheld claim', () => {
+    renderHook(() => useOnDemandTaskToast());
+    fire({ taskType: 'claim-issue', appName: 'Fork', outcome: 'idle', reason: 'custom-claim-prompt', note: 'Use the built-in claim prompt.' });
+    expect(toastSpy.mock.calls[0][0]).toBe('claim-issue for Fork: Use the built-in claim prompt.');
+  });
+
   it('falls back to the generic idle toast for an idle result with no reason', () => {
     renderHook(() => useOnDemandTaskToast());
     fire({ taskType: 'feature-ideas', appName: 'App One', outcome: 'idle', reason: null });
