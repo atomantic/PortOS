@@ -461,6 +461,31 @@ describe('Cast MetaHuman build', () => {
     expect(await screen.findByRole('link', { name: 'Follow the task' })).toHaveAttribute('href', '/cos/tasks?task=task-modeling&source=user');
   });
 
+  it('refines the exact attached MetaHuman with the current refs and keeps the older model visible', async () => {
+    const model = { mediaKey: 'prior.glb', kind: 'model', caption: 'Prior model', library: {
+      builtFrom: { front: 'replaced.png' }, humanoidAvatar: { backend: 'metahuman', avatarId: 'avatar-prior', voiceLipSyncReady: true },
+    } };
+    listHumanoidAvatars.mockResolvedValue({ avatars: [{ id: 'avatar-prior', castMediaKey: 'prior.glb',
+      spec: { name: 'Prior model', castIngredientId: 'cast-example' },
+      build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17, builtAt: 'revision-one',
+        castReferenceBuild: { execution: { provider: 'codex', model: 'example-model', effort: 'max' } } } }] });
+    startCatalogMetaHumanBuild.mockResolvedValue({ taskId: 'task-refinement' });
+    await mountReady({ media: [...media, model], record: { id: 'cast-example', type: 'character' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Refine with agent' }));
+    const form = screen.getByRole('region', { name: 'MetaHuman refinement' });
+    await waitFor(() => expect(within(form).getByRole('button', { name: 'Queue refinement' })).toBeEnabled());
+    expect(within(form).queryByLabelText('Base MetaHuman')).toBeNull();
+    fireEvent.change(within(form).getByLabelText('Refinement feedback (optional)'), { target: { value: 'Improve the silhouette' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Queue refinement' }));
+    await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledWith('cast-example', {
+      baseAvatarId: 'avatar-prior', refinement: { mediaKey: 'prior.glb', revision: 'revision-one' },
+      direction: 'Improve the silhouette', provider: 'codex', model: 'example-model', effort: 'max',
+    }, { silent: true }));
+    expect(screen.getAllByTestId('glb')).toHaveLength(3);
+    expect(screen.getAllByText(/Out of date: a view image changed/)).toHaveLength(2);
+    expect(await within(form).findByRole('link', { name: 'Follow the task' })).toBeTruthy();
+  });
+
   it('does not offer a build on objects or read-only Cast entries', async () => {
     const view = await mountReady();
     expect(screen.queryByRole('button', { name: 'Create MetaHuman with agent' })).toBeNull();

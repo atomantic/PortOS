@@ -420,6 +420,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
           <div className="grid gap-2 sm:grid-cols-2">
             {models.map((m) => (
               <div key={m.mediaKey} className="rounded border border-port-border p-2 space-y-1">
+                {m.caption && <h4 className="text-xs font-medium break-words">{m.caption}</h4>}
                 {isModelStale(m, views) && <p className="text-xs text-port-warning">Out of date: a view image changed since this model was built.</p>}
                 <Suspense fallback={<div className="aspect-square bg-port-bg" />}>
                   <GlbViewer src={`/data/models/${encodeURIComponent(m.mediaKey)}`} downloadHref={`/data/models/${encodeURIComponent(m.mediaKey)}`} className="w-full aspect-square" />
@@ -429,6 +430,10 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                 )}
                 {!readOnly && record?.type === 'character' && (m.role === 'humanoid-avatar' || m.library?.humanoidAvatar) && !missingMedia?.has(m.mediaKey) && (
                   <CastVoiceCall mediaKey={m.mediaKey} avatar={m.library?.humanoidAvatar} />
+                )}
+                {!readOnly && !m.readOnly && record?.type === 'character' && m.library?.humanoidAvatar?.backend === 'metahuman'
+                  && m.library.humanoidAvatar.avatarId && !missingMedia?.has(m.mediaKey) && (
+                  <CastMetaHumanBuild key={m.mediaKey} record={record} media={list} missingMedia={missingMedia} refinement={m} />
                 )}
               </div>
             ))}

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
+import { humanoidModelRevision } from '../lib/voice/riggedAvatar.js';
 import { buildProceduralHumanoidGlb } from '../lib/humanoidAvatars/proceduralHumanoidGlb.js';
 import { parseGlb, serializeGlb } from '../lib/humanoidAvatars/glbContainer.js';
 import { AVATAR_PRESETS } from '../lib/humanoidAvatars/humanoidAvatarSpec.js';
@@ -252,6 +253,58 @@ describe('Cast MetaHuman modeling routes', () => {
 
     queuedTasks.set(taskId, { ...queuedTasks.get(taskId), status: 'completed' });
     expect((await post(check, {})).status).toBe(409);
+  });
+
+  it('refines the exact saved attachment into an independent candidate with current references and previous lineage, repeatably', async () => {
+    const saved = [];
+    mocks.attachMedia.mockImplementation(async ({ filename, dataBase64, library }) => {
+      await writeFile(join(PATHS.models, filename), Buffer.from(dataBase64, 'base64'));
+      saved.push({ kind: 'model', mediaKey: filename, library });
+      return { mediaKey: filename };
+    });
+    const start = async body => {
+      const queued = await post(buildUrl('cast-example'), body);
+      expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+      const directory = join(runsDir, queued.body.runId);
+      return { queued, directory, manifest: JSON.parse(await readFile(join(directory, 'manifest.json'), 'utf8')),
+        complete: buildUrl('cast-example') + `/${queued.body.runId}/complete` };
+    };
+    const first = await start({ baseAvatarId, provider: 'codex', model: 'example-model', effort: 'max' });
+    await writeFile(join(first.directory, 'candidate.glb'), candidate);
+    const result = await post(first.complete, { report: 'First modeling pass' });
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    const parent = result.body.avatar;
+    const parentBytes = await readFile(join(PATHS.models, parent.castMediaKey));
+    const refinement = { mediaKey: parent.castMediaKey, revision: humanoidModelRevision(parent) };
+    const latest = refs.map(row => row.mediaKey === 'front.png' ? img('next-front.png', { view: { slot: 'front' } }) : row);
+    await writeFile(join(PATHS.images, 'next-front.png'), png);
+    mocks.media.mockResolvedValue([...latest, ...saved]);
+    expect((await post(buildUrl('cast-example'), { baseAvatarId: parent.id, refinement: { ...refinement, revision: 'stale' } })).status).toBe(409);
+    expect((await post(buildUrl('other-cast'), { baseAvatarId: parent.id, refinement })).status).toBe(409);
+    await writeFile(join(PATHS.models, parent.castMediaKey), baseBytes);
+    expect((await post(buildUrl('cast-example'), { baseAvatarId: parent.id, refinement })).status).toBe(409);
+    await writeFile(join(PATHS.models, parent.castMediaKey), parentBytes);
+    const second = await start({ baseAvatarId: parent.id, refinement, direction: 'Improve facial detail', provider: 'codex', model: 'example-model', effort: 'max' });
+    expect(await readFile(join(second.directory, 'base.glb'))).toEqual(parentBytes);
+    expect(second.manifest).toMatchObject({ direction: 'Improve facial detail', builtFrom: { front: 'next-front.png' },
+      base: { avatarId: parent.id, sha256: sha(parentBytes) }, refinement: {
+        ...refinement, avatarId: parent.id, rootAvatarId: baseAvatarId, iteration: 1, runId: first.queued.body.runId,
+        report: 'First modeling pass', builtFrom: { front: 'front.png' },
+      } });
+    await writeFile(join(second.directory, 'candidate.glb'), parentBytes);
+    expect((await post(second.complete, { report: 'Unchanged' })).status).toBe(422);
+    await writeFile(join(second.directory, 'candidate.glb'), buildProceduralHumanoidGlb(AVATAR_PRESETS[2].spec).glb);
+    const refined = await post(second.complete, { report: 'Second modeling pass' });
+    expect(refined.status, JSON.stringify(refined.body)).toBe(200);
+    expect(refined.body.avatar.id).not.toBe(parent.id);
+    expect(refined.body.avatar.build.castReferenceBuild.refinement).toEqual(second.manifest.refinement);
+    expect(refined.body.avatar.spec.name).toContain('refinement 1');
+    expect(await readFile(join(PATHS.models, parent.castMediaKey))).toEqual(parentBytes);
+    expect(await readFile(await getHumanoidAvatarGlbPath(parent.id))).toEqual(parentBytes);
+    const child = refined.body.avatar;
+    mocks.media.mockResolvedValue([...latest, ...saved]);
+    const third = await start({ baseAvatarId: child.id, refinement: { mediaKey: child.castMediaKey, revision: humanoidModelRevision(child) } });
+    expect(third.manifest.refinement).toMatchObject({ avatarId: child.id, rootAvatarId: baseAvatarId, iteration: 2, runId: second.queued.body.runId });
   });
 
   it('does not queue from non-operator requests, invalid input, or an unusable front/base/provider', async () => {
