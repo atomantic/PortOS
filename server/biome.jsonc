@@ -67,12 +67,15 @@
     },
     {
       "path": "../lint-no-manual-deferred-promise.grit",
+      // Exclude test files, fixtures, and browser-serialized preview runtimes whose
+      // target browser baseline predates Promise.withResolvers.
       "includes": [
         "**/*.{js,mjs,cjs}",
         "!**/*.test.*",
         "!**/*.testFixtures.*",
         "!**/*.processFixture.*",
-        "!test/**"
+        "!test/**",
+        "!services/musicVideo/composition/previewPlaybackRuntime.js"
       ]
     }
   ]

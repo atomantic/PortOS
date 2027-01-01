@@ -118,8 +118,7 @@ export function installLayeredPreviewPlayback(bridge, composition = globalThis.p
     const owner = { epoch, token, video, scene: item.scene, layers: item.layers ?? null, handle: null, timer: null, resolveFirst: null,
       mediaTime: null, presentedFrames: null, lastFreshAt: now(), origin: null, bucket: -1, transitionLease };
     videoOwner = owner;
-    const { promise: first, resolve: resolveFirst } = Promise.withResolvers();
-    owner.resolveFirst = resolveFirst;
+    const first = new Promise(resolve => { owner.resolveFirst = resolve; });
     const valid = () => videoOwner === owner && owner.epoch === epoch && token === lease && !disposed
       && phase === 'playing' && !transition && active?.source === video && active.scene === owner.scene && liveVideo(active);
     const arm = () => {

@@ -156,7 +156,8 @@ export function useAutoRefetch(fetchFn, intervalMs, options = {}) {
   const refetch = useCallback(() => {
     if (!inFlightRef.current) return startFetch(null).promise;
     if (!trailingRef.current) {
-      const { promise, resolve } = Promise.withResolvers();
+      let resolve;
+      const promise = new Promise((r) => { resolve = r; });
       trailingRef.current = { promise, resolve };
     }
     return trailingRef.current.promise;

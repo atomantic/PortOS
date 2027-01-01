@@ -475,7 +475,8 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
             ...(result.evaluationError && { evaluationError: result.evaluationError }),
           })),
         };
-        const { promise: initialSettled, resolve: settleInitial } = Promise.withResolvers();
+        let settleInitial;
+        const initialSettled = new Promise((resolve) => { settleInitial = resolve; });
         ensureEntrySaved = startRetryableSave(
           () => submitTrainingEntry(entry, { silent: true }).finally(() => settleInitial()),
           (error) => {

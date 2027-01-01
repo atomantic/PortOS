@@ -18,7 +18,11 @@ import { SYNTH_FRAME_SOURCE, SYNTH_VERSION, buildSynthFrameDoc } from '../synthF
 
 export const loadSynthPlayer = () => import('../synthPlayer');
 
-const deferred = () => Promise.withResolvers();
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+};
 
 export default function useDawSynthCompiler() {
   const frameRef = useRef(null);

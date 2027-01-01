@@ -48,10 +48,6 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       resolve(CLIENT_ROOT, '../lint-no-playwright-page-set-input-files.grit'),
       join(fixture, 'lint-no-playwright-page-set-input-files.grit'),
     );
-    copyFileSync(
-      resolve(CLIENT_ROOT, '../lint-no-manual-deferred-promise.grit'),
-      join(fixture, 'lint-no-manual-deferred-promise.grit'),
-    );
     for (const name of BIOME_CONFIG_FILES) {
       copyFileSync(join(CLIENT_ROOT, name), join(root, name));
     }
@@ -401,40 +397,6 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
         ['plugin', 'error', 3],
         ['plugin', 'error', 4],
       ]);
-
-      const deferredFile = `deferredPromise.${extension}`;
-      writeFileSync(
-        join(fixtureDir, deferredFile),
-        [
-          'let finish; const p1 = new Promise((resolve) => { finish = resolve; });',
-          'let ok, fail; const p2 = new Promise((resolve, reject) => { ok = resolve; fail = reject; });',
-          'const { promise, resolve } = Promise.withResolvers();',
-          'const p3 = new Promise((resolve) => { target.addEventListener("load", resolve, { once: true }); });',
-        ].join('\n'),
-      );
-      const deferredResult = spawnSync(process.execPath, [
-        biome, 'lint', '--only=plugin', '--reporter=json', `src/components/${deferredFile}`,
-      ], { cwd: root, encoding: 'utf8' });
-      expect(deferredResult.error).toBeUndefined();
-      expect(deferredResult.status, deferredResult.stderr).toBe(1);
-      const { diagnostics: deferredDiagnostics } = JSON.parse(deferredResult.stdout);
-      expect(deferredDiagnostics.map(({ category, severity, location }) => [
-        category, severity, location?.start?.line,
-      ])).toEqual([
-        ['plugin', 'error', 1],
-        ['plugin', 'error', 2],
-      ]);
-
-      const deferredTestFile = `deferredPromise.test.${extension}`;
-      writeFileSync(
-        join(fixtureDir, deferredTestFile),
-        'let finish; const p1 = new Promise((resolve) => { finish = resolve; });\n',
-      );
-      const deferredTestResult = spawnSync(process.execPath, [
-        biome, 'lint', '--only=plugin', '--reporter=json', `src/components/${deferredTestFile}`,
-      ], { cwd: root, encoding: 'utf8' });
-      expect(deferredTestResult.error).toBeUndefined();
-      expect(deferredTestResult.status, deferredTestResult.stderr).toBe(0);
     }
   } finally {
     rmSync(fixture, { recursive: true, force: true });

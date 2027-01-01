@@ -231,16 +231,6 @@
     {
       "path": "../lint-no-playwright-page-set-input-files.grit",
       "includes": ["**/*.{js,jsx,mjs,cjs}"]
-    },
-    {
-      "path": "../lint-no-manual-deferred-promise.grit",
-      "includes": [
-        "src/**/*.js",
-        "src/**/*.jsx",
-        "!src/test/**",
-        "!src/**/*.test.js",
-        "!src/**/*.test.jsx"
-      ]
     }
   ]
 }

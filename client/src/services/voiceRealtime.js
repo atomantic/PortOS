@@ -236,7 +236,8 @@ export const startRealtimeCall = async (handlers = {}) => {
     const known = replies.get(id);
     // Untagged audio (an older sidecar) is one running reply that starts over after an interrupt.
     if (known && !(known.stopped && !id)) return known;
-    const { promise: halted, resolve: release } = Promise.withResolvers();
+    let release;
+    const halted = new Promise((resolve) => { release = resolve; });
     const rec = { id, clips: [], sources: new Set(), anims: new Set(), held: 0, stopped: false, halted, release };
     replies.delete(id);
     replies.set(id, rec);

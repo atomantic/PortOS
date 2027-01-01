@@ -191,7 +191,8 @@ const playWithAudioElement = async (bytes, generation, animation, buffer) => {
   playback.audioElement = el;
   playback.audioUrl = url;
 
-  const { promise: done, resolve: finish } = Promise.withResolvers();
+  let finish;
+  const done = new Promise((resolve) => { finish = resolve; });
   const onDone = () => finish();
   el.addEventListener?.('ended', onDone, { once: true });
   el.addEventListener?.('error', onDone, { once: true });

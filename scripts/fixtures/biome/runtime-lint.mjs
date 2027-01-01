@@ -197,11 +197,28 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
       'let onAbort; const aborted = new Promise((resolve) => { onAbort = resolve; signal.addEventListener("abort", onAbort); });',
       'const listener = new Promise((resolve) => { emitter.once("ready", resolve); });',
       'const immediate = new Promise((resolve) => { resolve(42); });',
+      'const propTarget = new Promise(resolve => { registration.onReady = resolve; });',
+      'const computedTarget = new Promise(resolve => { registration[findReadyKey()] = resolve; });',
+      'let orAssign; const pOr = new Promise(resolve => { orAssign ||= resolve; });',
+      'let nullishAssign; const pNullish = new Promise(resolve => { nullishAssign ??= resolve; });',
+      'let andAssign; const pAnd = new Promise(resolve => { andAssign &&= resolve; });',
+      'let addAssign; const pAdd = new Promise(resolve => { addAssign += resolve; });',
+      'const selfAssign = new Promise(resolve => { resolve = resolve; });',
+      'const paramAssign1 = new Promise((resolve, reject) => { resolve = reject; });',
+      'const paramAssign2 = new Promise((resolve, reject) => { reject = resolve; });',
+      'let dupTarget; const pDup = new Promise((resolve, reject) => { dupTarget = resolve; dupTarget = reject; });',
+      'let arrDestr; const pArrDestr = new Promise(resolve => { [arrDestr] = resolve; });',
+      'let objDestr; const pObjDestr = new Promise(resolve => { ({ objDestr } = resolve); });',
+      'const fixedTarget = null; const pConst = new Promise(resolve => { fixedTarget = resolve; });',
+      'const pUndeclared = new Promise(resolve => { undeclaredTarget = resolve; });',
     ];
     fixture('scripts/deferred.js', manualDeferredPromiseCases);
     fixture('scripts/deferred.test.js', ['let finish; const p = new Promise((resolve) => { finish = resolve; });']);
     fixture('server/services/deferred.js', manualDeferredPromiseCases);
     fixture('server/services/deferred.test.js', ['let finish; const p = new Promise((resolve) => { finish = resolve; });']);
+    fixture('server/services/musicVideo/composition/previewPlaybackRuntime.js', [
+      'let finish; const p = new Promise((resolve) => { finish = resolve; });',
+    ]);
     const diagnostics = (cwd, paths) => {
       const result = spawnSync(process.execPath, [BIOME_BIN, 'lint', '--only=plugin', '--reporter=json', ...paths],
         { cwd, encoding: 'utf8' });
