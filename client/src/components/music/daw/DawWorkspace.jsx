@@ -244,7 +244,7 @@ function LaneInspector({ ref, session, lane, synthTrack, live, studio, onEdit, o
   );
 }
 
-export default function DawWorkspace({ sessionId, initialPanel = null }) {
+export default function DawWorkspace({ sessionId, initialPanel = null, pendingTake = null, onPendingTakeDone }) {
   const navigate = useNavigate();
   const daw = useDawSession(sessionId);
   const { session, edit } = daw;
@@ -328,8 +328,9 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
   const canPlay = Boolean(session) && (Object.values(sources).some((source) => source?.status === 'ready') || Object.values(live).some((item) => item.validated));
 
   const openSession = useCallback((id, options = {}) => {
-    navigate(dawSessionPath(id), options.focusPanel ? { state: { focusPanel: options.focusPanel } } : undefined);
+    navigate(dawSessionPath(id), options.focusPanel ? { state: { focusPanel: options.focusPanel, pendingTake: options.pendingTake } } : undefined);
   }, [navigate]);
+  const [addingPendingTake, setAddingPendingTake] = useState(false);
 
   const openTrackPanel = useCallback((trackId, takeFocus = false) => {
     if (trackId) setTrackOverrideId(trackId);
@@ -439,6 +440,20 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     const next = await importDawTrack(sessionId, take, { silent: true });
     daw.replace(next);
     return next;
+  };
+
+  const addPendingTake = async () => {
+    setAddingPendingTake(true);
+    try {
+      const next = await importTake({ trackId: pendingTake.trackId, renderId: pendingTake.renderId });
+      const added = next?.lanes?.at(-1);
+      if (added) selectAndFocus({ laneId: added.id, clipId: null, synthTrack: null });
+      onPendingTakeDone?.();
+    } catch (err) {
+      toast.error(err?.message || 'Could not add the take');
+    } finally {
+      setAddingPendingTake(false);
+    }
   };
 
   // Saved first so adopting the trusted session drops no edit. Adopting it starts no playback or render.
@@ -986,6 +1001,18 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
             onClick={() => { daw.overwriteWithMine().catch(() => {}); }}
           >
             Overwrite with mine
+          </button>
+        </div>
+      )}
+
+      {pendingTake && !session.lanes.some((item) => item.clips.some((c) => c.sourceRenderId === pendingTake.renderId)) && (
+        <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-port-accent/40 bg-port-accent/10 px-3 py-1.5 text-xs text-port-text">
+          <span className="mr-auto">New take of {pendingTake.title || session.title} is not in this project.</span>
+          <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={addingPendingTake} onClick={addPendingTake}>
+            Add as a lane
+          </button>
+          <button type="button" className="port-studio-btn" disabled={addingPendingTake} onClick={onPendingTakeDone}>
+            Dismiss
           </button>
         </div>
       )}

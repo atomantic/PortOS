@@ -35,7 +35,12 @@ projects, create a new project, or import and export project bundles.
 - Legacy `/music/tracks`, `/music/tracks/:id`, `/music/daw/library/:id`, and
   `/music/daw/code/...` links open the same project directly in the DAW with
   the relevant panel focused.
-- In **Music › Generate**, a finished take opens straight in the DAW.
+- In **Music › Generate**, a finished take opens straight in the DAW. When the
+  song already has a project that does not hold that take, the project opens
+  unchanged with **New take of _song_ is not in this project**: **Add as a lane**
+  places it on a new audio lane, **Dismiss** hides the bar. The same applies to
+  **Open in DAW** on a take (an imported Suno result, a take in the project
+  browser) and to a link to one code take.
 
 ## Arranging
 
