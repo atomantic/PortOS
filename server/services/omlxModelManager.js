@@ -32,11 +32,19 @@ function requireModel(id) {
   return model;
 }
 
-/** 'ready' for a checkpoint PortOS finished, 'conflict' for anything else under its name, or null. */
-async function placedModel({ id, repo }) {
-  if (!await isDirectory(modelDir(id))) return null;
-  const marker = await readJSONFile(join(modelDir(id), MARKER), null, { logError: false });
-  return marker?.repo === repo ? 'ready' : 'conflict';
+const requiredFiles = ({ adapterDir }) => ['config.json', 'mtp.safetensors', `${adapterDir}/adapter_config.json`, `${adapterDir}/adapters.safetensors`];
+
+/**
+ * 'ready' for a checkpoint PortOS finished, 'incomplete' for one that has since lost files, 'conflict' for anything
+ * else under its name, or null. An incomplete one is PortOS's own, so downloading again replaces it.
+ */
+async function placedModel(model) {
+  const dir = modelDir(model.id);
+  if (!await isDirectory(dir)) return null;
+  const marker = await readJSONFile(join(dir, MARKER), null, { logError: false });
+  if (marker?.repo !== model.repo) return 'conflict';
+  const sizes = await Promise.all(requiredFiles(model).map((name) => fileSize(join(dir, name))));
+  return sizes.every((size) => size > 0) ? 'ready' : 'incomplete';
 }
 
 const conflictError = ({ id }) => new ServerError(
@@ -49,13 +57,14 @@ const conflictError = ({ id }) => new ServerError(
  * from. `conflict` means the operator has another folder under that name, which PortOS leaves alone.
  */
 export async function listOmlxModels() {
-  return Promise.all(OMLX_MODELS.map(async ({ id, label, repo, downloadBytes, contextWindow, license }) => {
-    const placed = await placedModel({ id, repo });
+  return Promise.all(OMLX_MODELS.map(async (model) => {
+    const { id, label, repo, downloadBytes, contextWindow, license } = model;
+    const placed = await placedModel(model);
     const installed = placed === 'ready';
     return {
       id, label, repo, downloadBytes, contextWindow, license, installed, conflict: placed === 'conflict', warning: localModelSafety(repo).warning,
       downloading: downloads.isInFlight(downloadDir(id)),
-      resumable: !placed && await isDirectory(downloadDir(id)),
+      resumable: !installed && placed !== 'conflict' && await isDirectory(downloadDir(id)),
     };
   }));
 }
@@ -88,8 +97,7 @@ async function planDownload(model, { token, signal } = {}) {
   }, (bounded) => fetchHuggingfaceModel(repo, { token, revision, signal: bounded, blobs: true }));
   const byName = new Map((metadata?.siblings ?? []).map((row) => [row?.rfilename, row]));
   const names = selectOmlxRepoFiles(model, metadata?.siblings);
-  const required = ['config.json', 'mtp.safetensors', `${model.adapterDir}/adapter_config.json`, `${model.adapterDir}/adapters.safetensors`];
-  const missing = required.find((name) => !names.includes(name));
+  const missing = requiredFiles(model).find((name) => !names.includes(name));
   if (missing || !names.some((name) => /^model.*\.safetensors$/.test(name))) {
     throw new ServerError(`Hugging Face repo ${repo} no longer lists ${missing ?? 'the model weights'} at the reviewed revision.`, {
       status: 502, code: 'OMLX_INCOMPLETE_REPO',
@@ -131,7 +139,7 @@ export async function downloadOmlxModel({ model: id, onProgress = () => {} }) {
   const staging = downloadDir(model.id);
   const placed = await placedModel(model);
   if (placed === 'conflict') throw conflictError(model);
-  if (placed) return { success: true, model: model.id, alreadyDownloaded: true };
+  if (placed === 'ready') return { success: true, model: model.id, alreadyDownloaded: true };
   return downloads.download(staging, {
     fields: { model: model.id }, onProgress,
     onFailure: (error, cancelled, emit) => reportFailure(model, error, cancelled, emit),
@@ -170,6 +178,7 @@ export async function downloadOmlxModel({ model: id, onProgress = () => {} }) {
     slot.throwIfAborted();
     await mkdir(dirname(modelDir(model.id)), { recursive: true, mode: 0o700 });
     await atomicWrite(join(staging, MARKER), { repo: model.repo, revision: model.revision });
+    if (placed === 'incomplete') await rm(modelDir(model.id), { recursive: true, force: true });
     await rename(staging, modelDir(model.id));
     console.log(`✅ oMLX model ready: ${model.id}`);
     emit('complete', { received: totalBytes, total: totalBytes, message: `${model.label} downloaded` });

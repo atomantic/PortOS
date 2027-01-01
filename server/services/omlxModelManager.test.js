@@ -115,7 +115,10 @@ describe('installed oMLX models', () => {
     await mkdir(path('models', name), { recursive: true });
     await writeFile(path('models', name, 'config.json'), '{}');
     const reviewed = OMLX_MODELS.find(({ id }) => id === name);
-    if (reviewed && managed) await writeFile(path('models', name, '.portos-model.json'), JSON.stringify({ repo: reviewed.repo }));
+    if (!reviewed || !managed) return;
+    await mkdir(path('models', name, 'ajax-adapter'));
+    for (const file of Object.keys(FILES)) await writeFile(path('models', name, file), FILES[file]);
+    await writeFile(path('models', name, '.portos-model.json'), JSON.stringify({ repo: reviewed.repo }));
   };
 
   it('writes the adapter setting only for reviewed models that are installed', async () => {
@@ -130,6 +133,16 @@ describe('installed oMLX models', () => {
       models: { 'operator-model': { ttl: 60 }, [model]: { mtp_enabled: true, lora_adapter: path('models', model, 'ajax-adapter') } },
     });
     expect(await installedOmlxModelIds()).toEqual([model, 'operator-model']);
+  });
+
+  it('downloads its own model again when the adapter has gone missing', async () => {
+    await install(model);
+    await rm(path('models', model, 'ajax-adapter'), { recursive: true });
+    expect((await listOmlxModels())[0]).toMatchObject({ installed: false, conflict: false });
+    await writeOmlxModelSettings();
+    expect(await exists(path('model_settings.json'))).toBe(false);
+    await expect(downloadOmlxModel({ model })).resolves.toMatchObject({ success: true });
+    expect((await listOmlxModels())[0].installed).toBe(true);
   });
 
   it('leaves a folder the operator put under a reviewed name alone and says so', async () => {

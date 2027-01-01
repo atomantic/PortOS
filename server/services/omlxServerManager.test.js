@@ -161,7 +161,8 @@ describe('oMLX settings at start', () => {
 
   it('tells oMLX about the adapter of a downloaded model before it launches', async () => {
     const model = join(mocks.state, 'models', 'ajax-9b-8bit');
-    await mkdir(model, { recursive: true });
+    await mkdir(join(model, 'ajax-adapter'), { recursive: true });
+    for (const file of ['config.json', 'mtp.safetensors', 'ajax-adapter/adapter_config.json', 'ajax-adapter/adapters.safetensors']) await writeFile(join(model, file), 'x');
     await writeFile(join(model, '.portos-model.json'), JSON.stringify({ repo: 'pewdsiepie/Ajax-9B-MLX-8bit' }));
     mocks.daemon.launch.mockImplementation(async () => {
       const { models } = JSON.parse(await readFile(join(mocks.state, 'model_settings.json'), 'utf8'));
