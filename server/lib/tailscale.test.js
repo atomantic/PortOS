@@ -182,6 +182,7 @@ describe('getTailscaleStatus', () => {
       reason: 'tailscale-not-installed',
       sandboxed: false,
       dnsName: null,
+      selfIps: [],
       magicDnsSuffix: null,
       peers: [],
     });
@@ -220,7 +221,7 @@ describe('getTailscaleStatus', () => {
   it('normalizes the local MagicDNS name, suffix, and peer suggestions', async () => {
     mockStatusJSON({
       BackendState: 'Running',
-      Self: { DNSName: 'host-alpha.example-tailnet.ts.net.' },
+      Self: { DNSName: 'host-alpha.example-tailnet.ts.net.', TailscaleIPs: ['100.64.0.49'] },
       CurrentTailnet: { MagicDNSSuffix: 'example-tailnet.ts.net.' },
       Peer: {
         peer1: {

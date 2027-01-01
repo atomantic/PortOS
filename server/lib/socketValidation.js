@@ -144,7 +144,8 @@ export const appUpdateSchema = z.object({
 // non-PortOS-generated ecosystem.config.cjs (default false preserves it).
 export const appStandardizeSchema = z.object({
   appId: z.string().min(1, 'appId is required'),
-  overwriteEcosystem: z.boolean().optional()
+  overwriteEcosystem: z.boolean().optional(),
+  onlyIfMissing: z.boolean().optional()
 });
 
 // app:deploy — app ID and optional flags for Xcode deploy

@@ -219,6 +219,10 @@ export async function updateApp(app, emit, options = {}) {
 }
 
 async function restartUpdatedProcess(app, name) {
+  if (app.privateLaunchPolicy) {
+    const options = await (await import('./appOnboarding.js')).privateLaunchOptions(app);
+    return pm2Service.restartFromEcosystem(name, app.repoPath, app.pm2Home, options);
+  }
   if (name === EIDOVERSE_PROCESS_NAME) {
     const { restartEidoverseProcess } = await import('./eidoverse/eidoverseLaunch.js');
     return restartEidoverseProcess(app);

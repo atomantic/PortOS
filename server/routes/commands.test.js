@@ -9,8 +9,8 @@ import { errorEvents, errorMiddleware } from '../lib/errorHandler.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
 import { ALLOWED_COMMANDS } from '../lib/commandSecurity.js';
 
-vi.mock('../services/apps.js', () => ({ getAppById: vi.fn() }));
-import { getAppById } from '../services/apps.js';
+vi.mock('../services/apps.js', () => ({ getAppById: vi.fn(), getAllApps: vi.fn().mockResolvedValue([]) }));
+import { getAppById, getAllApps } from '../services/apps.js';
 import * as pm2Service from '../services/pm2.js';
 
 const spawnMock = vi.hoisted(() => vi.fn());
@@ -127,6 +127,7 @@ describe('commands routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    getAllApps.mockResolvedValue([]);
     isAuthEnabled.mockResolvedValue(false);
   });
 
@@ -155,6 +156,16 @@ describe('commands routes', () => {
     const local = createApp(undefined, { remoteAddress: '127.0.0.1' }).app;
     expect((await request(local).post('/api/commands/processes/all/action').send({ action: 'stop' })).status).toBe(403);
     expect(pm2Service.stopApp).not.toHaveBeenCalled();
+  });
+
+
+  it('refuses process-panel restart when private launch requires app-level revalidation', async () => {
+    getAllApps.mockResolvedValue([{ id: 'example', privateLaunchPolicy: { processName: 'example-api' } }]);
+    pm2Service.listProcessesStrict.mockResolvedValue([{ name: 'example-api', status: 'online' }]);
+    const { app } = createApp(undefined, { remoteAddress: '127.0.0.1' });
+    expect((await request(app).post('/api/commands/processes/example-api/action').send({ action: 'restart' })).status).toBe(409);
+    expect(pm2Service.restartApp).not.toHaveBeenCalled();
+    expect((await request(app).post('/api/commands/processes/example-api/action').send({ action: 'stop' })).status).toBe(200);
   });
 
   describe('host-control authorization through the real auth gate', () => {

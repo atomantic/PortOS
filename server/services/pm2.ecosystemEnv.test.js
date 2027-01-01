@@ -64,3 +64,34 @@ describe('ecosystem launch credential boundary', () => {
     expect(process.env.PGPASSWORD).toBe('server-database');
   });
 });
+
+it('keeps the private bind in the process environment, disables automatic restarts, and never writes the IP to the checkout config', async () => {
+  root = await mkdtemp(join(tmpdir(), 'portos-private-env-'));
+  const original = "module.exports = { apps: [{ name: 'example-app', script: 'serve.js', watch: true, autorestart: true, env: { PORT: 5701 } }] };";
+  await writeFile(join(root, 'ecosystem.config.cjs'), original);
+  const { readFile } = await import('node:fs/promises');
+  vi.resetModules();
+  const service = await import('./pm2.js');
+  let evaluated;
+  mockSpawn.mockImplementation((_bin, argv, options) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    const file = join(root, argv[2]);
+    void readFile(file, 'utf8').then(async source => {
+      expect(source).not.toContain('100.64.1.2');
+      const { stdout } = await execFileAsync(process.execPath, ['-e', 'process.stdout.write(JSON.stringify(require(process.argv[1])))', file], {
+        cwd: options.cwd, env: options.env,
+      });
+      evaluated = JSON.parse(stdout);
+      child.emit('close', 0);
+    }).catch(error => child.emit('error', error));
+    return child;
+  });
+  await expect(service.startFromEcosystem(root, ['example-app'], join(root, 'pm2'), { privateHost: '0.0.0.0' })).rejects.toThrow('exact Tailscale IPv4');
+  expect(mockSpawn).not.toHaveBeenCalled();
+  await service.startFromEcosystem(root, ['example-app'], join(root, 'pm2'), { privateHost: '100.64.1.2' });
+  expect(evaluated.apps[0]).toMatchObject({ watch: false, autorestart: false, env: { PORT: 5701, HOST: '100.64.1.2' } });
+  expect(await readFile(join(root, 'ecosystem.config.cjs'), 'utf8')).toBe(original);
+  expect((await readdir(root)).filter(name => name.startsWith('_portos_pm2_'))).toEqual([]);
+});

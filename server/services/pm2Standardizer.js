@@ -1,5 +1,6 @@
-import { readFile, readdir, realpath, unlink } from 'node:fs/promises';
+import { readFile, readdir, realpath, unlink, lstat, link } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { join, basename, } from 'node:path';
 import { bufferedSpawnOrThrow } from '../lib/bufferedSpawn.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
@@ -650,7 +651,7 @@ export async function analyzeApp(repoPath, providerId = null) {
 export async function applyStandardization(
   repoPath,
   plan,
-  { skipBackup = false, overwriteEcosystem = false } = {}
+  { skipBackup = false, overwriteEcosystem = false, onlyIfMissing = false } = {}
 ) {
   const results = {
     success: true,
@@ -672,6 +673,22 @@ export async function applyStandardization(
         return { success: false, error: backup.reason, filesModified: [], errors: [backup.reason] };
       }
     }
+  }
+
+  if (onlyIfMissing) {
+    const present = (await Promise.all(ECOSYSTEM_CONFIG_FILENAMES.map(async name => {
+      try { await lstat(join(repoPath, name)); return name; }
+      catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+    }))).filter(Boolean);
+    if (present.length) return { ...results, filesPreserved: present };
+    const staging = join(repoPath, '_portos_ecosystem_' + randomUUID() + '.tmp');
+    try {
+      await atomicWrite(staging, plan.proposedChanges.ecosystemContent);
+      await link(staging, join(repoPath, 'ecosystem.config.cjs'));
+    } finally {
+      await unlink(staging).catch(() => {});
+    }
+    return { ...results, filesModified: ['ecosystem.config.cjs'] };
   }
 
   // Write ecosystem.config.cjs — but never silently clobber, shadow or delete a
@@ -803,6 +820,7 @@ export async function runStandardizeFlow(
     onStep,
     onAnalyzed,
     overwriteEcosystem = false,
+    onlyIfMissing = false,
     analyze = analyzeApp,
     backup = createGitBackup,
     apply = applyStandardization
@@ -810,6 +828,13 @@ export async function runStandardizeFlow(
 ) {
   const emit = (step, status, data = {}) => onStep?.({ step, status, data });
 
+  if (onlyIfMissing) {
+    const present = (await Promise.all(ECOSYSTEM_CONFIG_FILENAMES.map(async name => {
+      try { await lstat(join(repoPath, name)); return name; }
+      catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+    }))).filter(Boolean);
+    if (present.length) return { success: true, result: { filesModified: [], filesPreserved: present } };
+  }
   // Step 1: Analyze
   emit('analyze', 'running', { message: 'Analyzing project configuration...' });
 
@@ -847,7 +872,7 @@ export async function runStandardizeFlow(
   // Step 3: Apply changes (backup already handled above)
   emit('apply', 'running', { message: 'Writing ecosystem.config.cjs...' });
 
-  const result = await apply(repoPath, analysis, { skipBackup: true, overwriteEcosystem })
+  const result = await apply(repoPath, analysis, { skipBackup: true, overwriteEcosystem, ...(onlyIfMissing ? { onlyIfMissing } : {}) })
     .catch(err => ({ success: false, errors: [err.message] }));
 
   if (result.errors?.length > 0) {

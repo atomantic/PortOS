@@ -62,6 +62,19 @@ async function withConfiguredOperation(app, action, callback) {
   }
 }
 
+
+async function withPrivateLaunchOperation(app, action, callback) {
+  return withConfiguredOperation(app, action, async () => {
+    const current = await appsService.getAppById(app.id);
+    if (!current?.privateLaunchPolicy || current.privateLaunchPolicy.token !== app.privateLaunchPolicy.token
+      || current.repoPath !== app.repoPath || current.pm2Home !== app.pm2Home) {
+      throw new ServerError('Private launch settings changed. Refresh and retry.', { status: 409 });
+    }
+    const options = await (await import('../../services/appOnboarding.js')).privateLaunchOptions(current);
+    return callback(options);
+  });
+}
+
 async function handleConfiguredLifecycle(app, action, res) {
   const result = await withConfiguredOperation(app, action, () => operateAppLifecycle(app, action));
   await logAction(action, app.id, app.name, { lifecycle: 'commands' }, true);
@@ -131,6 +144,7 @@ router.post('/:id/native-launch', loadApp, asyncHandler(async (req, res) => {
 router.post('/:id/start', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
 
+  if (app.privateLaunchPolicy && usesAppLifecycle(app)) throw new ServerError('Disable private launch before switching the app lifecycle.', { status: 409 });
   if (usesAppLifecycle(app)) return handleConfiguredLifecycle(app, 'start', res);
 
   if (!usesAppPm2(app)) {
@@ -153,6 +167,7 @@ router.post('/:id/start', loadApp, asyncHandler(async (req, res) => {
   // The Eidoverse sequencer only ever starts through its loopback command.
   const hasEcosystem = !desktop && !processNames.includes(EIDOVERSE_PROCESS_NAME) && ecosystemChecks.some(Boolean);
 
+  if (app.privateLaunchPolicy && !hasEcosystem) throw new ServerError('Private launch requires the verified ecosystem config.', { status: 409 });
   let results = {};
 
   if (hasEcosystem) {
@@ -160,7 +175,10 @@ router.post('/:id/start', loadApp, asyncHandler(async (req, res) => {
     // existing entries so a changed launcher in the config takes effect.
     // PortOS cannot delete its own running processes, so it starts in place.
     const start = app.id === PORTOS_APP_ID ? pm2Service.startFromEcosystem : pm2Service.relaunchFromEcosystem;
-    const result = await start(app.repoPath, processNames, app.pm2Home)
+    const launch = app.privateLaunchPolicy
+      ? withPrivateLaunchOperation(app, 'start', options => start(app.repoPath, processNames, app.pm2Home, options))
+      : start(app.repoPath, processNames, app.pm2Home);
+    const result = await launch
       .catch(err => ({ success: false, error: err.message }));
     // Map result to each process name for consistent response format
     for (const name of processNames) {
@@ -231,6 +249,7 @@ router.post('/:id/stop', loadApp, asyncHandler(async (req, res) => {
 router.post('/:id/restart', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
 
+  if (app.privateLaunchPolicy && usesAppLifecycle(app)) throw new ServerError('Disable private launch before switching the app lifecycle.', { status: 409 });
   if (usesAppLifecycle(app)) return handleConfiguredLifecycle(app, 'restart', res);
 
   if (!usesAppPm2(app)) {
@@ -251,11 +270,13 @@ router.post('/:id/restart', loadApp, asyncHandler(async (req, res) => {
   const desktop = isDesktopType(app.type);
 
   for (const name of app.pm2ProcessNames || []) {
-    const restart = name === EIDOVERSE_PROCESS_NAME
-      ? restartEidoverseProcess(app)
-      : desktop
-        ? pm2Service.restartApp(name, app.pm2Home)
-        : pm2Service.restartFromEcosystem(name, app.repoPath, app.pm2Home);
+    const restart = app.privateLaunchPolicy
+      ? withPrivateLaunchOperation(app, 'restart', options => pm2Service.restartFromEcosystem(name, app.repoPath, app.pm2Home, options))
+      : name === EIDOVERSE_PROCESS_NAME
+        ? restartEidoverseProcess(app)
+        : desktop
+          ? pm2Service.restartApp(name, app.pm2Home)
+          : pm2Service.restartFromEcosystem(name, app.repoPath, app.pm2Home);
     const result = await restart
       .catch(err => ({ success: false, error: err.message }));
     results[name] = result;

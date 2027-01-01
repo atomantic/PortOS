@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { getLaunchUrls, getPrimaryLaunchUrl } from './appUrls';
 import { PORTOS_APP_ID } from './apiCore';
 
@@ -72,5 +72,20 @@ describe('getLaunchUrls — TLS and plain-HTTP on the same port', () => {
   it('opens the loopback-only Eidoverse sequencer through the PortOS origin', () => {
     const urls = getLaunchUrls({ id: 'example-world', type: 'bun', uiPort: 8940, pm2ProcessNames: ['eidoverse-worlds'] });
     expect(urls).toEqual({ https: null, http: `${window.location.origin}/eidoverse/solo`, dev: null });
+  });
+});
+
+
+describe('private launch URL', () => {
+  const app = { id: 'fixture', uiPort: 5701, privateLaunchEnabled: true };
+  it('never falls back to the PortOS hostname before private listener verification', () => {
+    expect(getPrimaryLaunchUrl(app)).toBeNull();
+    expect(getPrimaryLaunchUrl({ ...app, privateLaunchHost: '192.168.1.1' })).toBeNull();
+  });
+  it('uses the verified private address only from a separate browser hostname', () => {
+    expect(getPrimaryLaunchUrl({ ...app, privateLaunchHost: '100.64.1.2' })).toBe('http://100.64.1.2:5701/');
+    vi.stubGlobal('window', { location: { hostname: '100.64.1.2' } });
+    try { expect(getPrimaryLaunchUrl({ ...app, privateLaunchHost: '100.64.1.2' })).toBeNull(); }
+    finally { vi.unstubAllGlobals(); }
   });
 });

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate } from '../../../lib/router/index.js';
-import { FolderOpen, Gamepad2, Terminal, Code, RefreshCw, Wrench, Archive, ArchiveRestore, Download, Tag, Rocket, Camera, Image, Sparkles, Trash2, Smartphone, Clapperboard, X, Loader2 } from '../../icons';
+import { FolderOpen, Gamepad2, Terminal, Code, RefreshCw, Archive, ArchiveRestore, Download, Tag, Rocket, Camera, Image, Sparkles, Trash2, Smartphone, Clapperboard, X, Loader2 } from '../../icons';
 import toast from '../../ui/Toast';
 import AppRemovalConfirm from '../AppRemovalConfirm';
 import { isStandardizable, NON_PM2_TYPES, isLaunchVideoDisabled } from '../constants';
@@ -11,6 +11,7 @@ import UpdatePreflightActions from './UpdatePreflightActions';
 import { isEidoverseSaveCheckFailure } from '../../../lib/eidoverseUpgradeInvestigation.js';
 import SlashDoPanel from '../SlashDoPanel';
 import AppAutomationOptimizerCard from '../AppAutomationOptimizerCard';
+import AppOnboardingCard from '../AppOnboardingCard';
 import Banner from '../../ui/Banner';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
@@ -440,20 +441,6 @@ export default function OverviewTab({ app, onRefresh }) {
           <Image size={14} />
           {detectingIcon ? 'Scanning...' : 'Detect Icon'}
         </button>
-        {/* PortOS's own ecosystem.config.cjs is the canonical PORTS source —
-            it is never regenerated from an LLM analysis (the server refuses too).
-            `isStandardizable` also keeps the button off non-Node repos, whose
-            ecosystem config the Node-shaped prompt has no business writing. */}
-        {!app.lifecycle && isStandardizable(app.type) && app.id !== apiPORTOS_APP_ID && (
-          <button
-            onClick={() => handleStandardize()}
-            disabled={isOperating}
-            className="port-btn port-btn-tint px-3 py-1.5 rounded-lg text-xs flex items-center gap-1 disabled:opacity-50"
-          >
-            <Wrench size={14} className={standardizing ? 'animate-spin' : ''} />
-            {standardizing ? 'Standardizing...' : 'Standardize PM2'}
-          </button>
-        )}
         {app.id !== apiPORTOS_APP_ID && (
           <button
             onClick={app.archived ? handleUnarchive : handleArchive}
@@ -470,6 +457,10 @@ export default function OverviewTab({ app, onRefresh }) {
         )}
       </div>
 
+      {!app.archived && !app.lifecycle && isStandardizable(app.type) && app.id !== apiPORTOS_APP_ID && (
+        <AppOnboardingCard key={app.id} app={app} onRefresh={onRefresh} onStandardize={handleStandardize}
+          isOperating={isOperating || restarting} completed={completed && operationType === 'standardize'} />
+      )}
       {!app.archived && <AppAutomationOptimizerCard app={app} />}
 
       {app.id !== apiPORTOS_APP_ID && (

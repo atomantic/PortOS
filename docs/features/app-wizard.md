@@ -48,6 +48,16 @@ Use that lifecycle to install dependencies, run migrations, or build the app. Po
 
 The wizard detects an existing repo over the `detect:start` Socket.IO event (`server/sockets/apps.js`, streamed by `server/services/streamingDetect.js`); there is no REST detection or standardization route. Standardizing an app likewise runs over the `app:standardize` and `standardize:start` socket events.
 
+## PortOS standard onboarding (registered web apps)
+
+Open **PortOS standard onboarding** on the app's Overview tab. It inspects a supported local PM2 web process without running repository configuration. If a PM2 ecosystem is missing, the missing-only standardizer creates it without replacing any existing file. Advanced PM2 regeneration remains an explicit separate action.
+
+Private access is opt-in and currently supports a single, literal PM2 configuration for a simple HTTP Node server or Vite with a compatible environment-driven bind and explicit port. Review the app's network and filesystem behavior before enabling. This is a compatibility inspection, not a security audit; recognizable checkout-root file serving, custom proxy configurations, ambiguous listeners, or unsupported launchers require a portable repository change. The app's ordinary loopback default remains unchanged. PortOS verifies its own assigned Tailscale IPv4 address against a local interface and stores the approved plan locally. It never creates public forwarding, enables Funnel, relaxes host validation, or binds all interfaces.
+
+Use the verified MagicDNS hostname (or loopback) for PortOS and the separate private IP for the app. Different ports on the same hostname do not separate browser cookies. Do not sign into PortOS at the app IP. The app's private launch is plain HTTP inside the tailnet; browser features requiring a secure context may need separately configured HTTPS and a separate hostname. An IP or configuration change requires a new inspection and approval. This private runtime disables watch and automatic restart; use the app's normal Start or Restart controls so PortOS can revalidate. Running is not launch verification: **Verify private launch** attributes the exact socket to the PM2 process tree and checks a credential-free HTTP response without redirects. Unavailable listener evidence leaves the endpoint unverified. **Stop and disable private launch** stops the selected process before clearing the local setting. Direct manual PM2 commands are outside the managed onboarding flow.
+
+**Prepare portable pull request** queues a Chief of Staff task in an isolated checkout, targeting the configured repository or, for a verified upstream-managed fork, the explicitly selected fork or canonical upstream. It leaves the PR open for review and excludes local hostnames, IPs, assigned ports, absolute paths, credentials, and deployment settings. It does not commit the existing live checkout or change its runtime.
+
 ## Related Features
 
 - [PM2 Configuration](../PM2.md)
