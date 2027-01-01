@@ -105,6 +105,34 @@ describe('settleClosedBlockedClaims timed internal coordinator', () => {
     expect(verifyRetiredBlockedClaim).toHaveBeenCalledExactlyOnceWith(task, app, task.metadata.blockedIssues);
     expect(updateTask).toHaveBeenCalledWith(task.id, expect.objectContaining({ status: 'completed' }), 'internal', expect.anything());
   });
+  it('settles a generic approval-held claim only after independently verified delivery and retirement', async () => {
+    const task = userClaim({ blockedCategory: 'task-approval', deliveryDecisionAgentId: 'agent-original',
+      taskOutcome: { status: 'blocked', recovery: { mode: 'approval' } } });
+    verifyRetiredBlockedClaim.mockResolvedValueOnce(true);
+    expect(await runTimed(task)).toEqual(new Set([task.id]));
+    expect(verifyRetiredBlockedClaim).toHaveBeenCalledExactlyOnceWith(task, app, task.metadata.blockedIssues);
+    expect(updateTask).toHaveBeenCalledWith(task.id, { status: 'completed', metadata: { taskOutcome: 'moot',
+      taskOutcomeNote: expect.stringContaining('no permission was granted') } }, 'internal', expect.anything());
+  });
+  it('does not settle an open approval-held claim or one with retained work', async () => {
+    const meta = { blockedCategory: 'task-approval', deliveryDecisionAgentId: 'agent-original',
+      taskOutcome: { status: 'blocked', recovery: { mode: 'approval' } } };
+    issueStates[123] = 'OPEN';
+    expect(await runTimed(userClaim(meta))).toEqual(new Set());
+    expect(verifyRetiredBlockedClaim).not.toHaveBeenCalled();
+    issueStates[123] = 'CLOSED';
+    verifyRetiredBlockedClaim.mockResolvedValueOnce(false);
+    expect(await runTimed(userClaim(meta))).toEqual(new Set());
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+  it('does not settle a coded approval prerequisite or an explicit operator hold', async () => {
+    const base = { blockedCategory: 'task-approval', deliveryDecisionAgentId: 'agent-original' };
+    await runTimed(userClaim({ ...base, taskOutcome: { status: 'blocked', recovery: { mode: 'approval', code: 'example-credential' } } }));
+    await runTimed(userClaim({ ...base, blocker: 'Operator stopped the task',
+      taskOutcome: { status: 'blocked', recovery: { mode: 'approval' } } }));
+    expect(readIssue).not.toHaveBeenCalled();
+    expect(updateTask).not.toHaveBeenCalled();
+  });
   it('does not settle a timed claim whose checkout or delivery has not been verified', async () => {
     const task = userClaim({ blockedCategory: 'task-blocked-wait' });
     verifyRetiredBlockedClaim.mockResolvedValueOnce(false);

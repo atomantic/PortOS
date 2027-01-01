@@ -748,6 +748,17 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
     expect(expired.appsWithPendingImprovement.has('app-1')).toBe(false);
   });
 
+  it('keeps an approval hold deduplicated but does not pause other improvements', () => {
+    const sets = buildImprovementDedupSets([
+      systemTask({ status: 'blocked' }, { blockedCategory: 'task-approval', blockedAt,
+        taskOutcome: { status: 'blocked', recovery: { mode: 'approval' } } })
+    ], { now: beforeRelease });
+    expect(sets.existingTaskTypes.has('app:app-1:feature-ideas')).toBe(true);
+    expect(sets.blockedTaskTypes.get('app:app-1:feature-ideas')).toBe('sys-t1');
+    expect(sets.appsWithPendingImprovement.size).toBe(0);
+    expect(sets.appsWithBlockedImprovement.size).toBe(0);
+  });
+
   it('keeps a waiting task deduplicated without pausing other improvements for its app', () => {
     const sets = buildImprovementDedupSets([
       systemTask({ status: 'blocked' }, { blockedCategory: 'task-blocked-wait', blockedAt })

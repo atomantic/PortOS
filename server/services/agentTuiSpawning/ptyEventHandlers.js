@@ -413,7 +413,7 @@ export function createPtyEventHandlers({
         await finish({
           success: false,
           exitCode: 1,
-          error: `${tuiConfig.command} kept asking for tool permissions an unattended run cannot grant (${TOOL_PERMISSION_DECLINE_MAX} dialogs declined) — the model keeps reaching outside the run's allowed scope`,
+          error: `${tuiConfig.command} kept asking for tool permissions an unattended run cannot grant (${TOOL_PERMISSION_DECLINE_MAX} dialogs automatically declined)`,
           reason: 'permission-prompt-loop',
         });
         return;

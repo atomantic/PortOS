@@ -1065,7 +1065,10 @@ describe('unattended-run rule reaches every prompt path', () => {
   it('rides in the light-context prompt', () => {
     const prompt = buildLightContextPrompt(makeTask(), '/repo', null);
     expect(prompt).toMatch(RULE_HEADING);
-    expect(prompt).toMatch(/Never ask the user to choose or approve/);
+    expect(prompt).toMatch(/Resolve ordinary task choices yourself/);
+    expect(prompt).toContain('Never use an option to bypass the harness');
+    expect(prompt).toContain('automatically decline an unattended Claude Code permission dialog');
+    expect(prompt).toContain('do not repeat the refused operation');
   });
 
   it('rides in the SYSTEM half of a split prompt, not the user half', async () => {

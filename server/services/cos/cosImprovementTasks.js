@@ -99,8 +99,8 @@ export async function generateIdleReviewTask(state, { ignoreTaskId = null, isApp
  *
  * Active app tasks hold the one-improvement-at-a-time cap. Blocked improvement
  * tasks retain their own type slot to prevent duplicate runs. An ordinary
- * failure also holds the app slot for two hours. Recurring coordinators and
- * user-terminated tasks only hold their type slot. The scheduler retires
+ * failure also holds the app slot for two hours. Recurring coordinators,
+ * user-terminated tasks and approval holds only hold their type slot. The scheduler retires
  * superseded coordinator runs and claims whose issue has closed before dedup.
  *
  * `blockedTaskTypes` records the blocker of a type. `appsWithBlockedImprovement`
