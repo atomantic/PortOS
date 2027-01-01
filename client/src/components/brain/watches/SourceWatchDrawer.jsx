@@ -1,7 +1,9 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import Drawer from '../../Drawer.jsx';
 import InlineConfirmRow from '../../ui/InlineConfirmRow.jsx';
 import FormAlert from '../../ui/FormAlert.jsx';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm.jsx';
+import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard.js';
 import { formatDateTime } from '../../../lib/formatters.js';
 import { previewSourceWatch, removeSourceWatch, saveSourceWatch } from '../../../services/apiBrain.js';
 import { watchStatus } from './SourceWatchButton.jsx';
@@ -19,8 +21,55 @@ const makeDraft = (watch, type) => ({
 
 export default function SourceWatchDrawer({ source, type, resource, onClose }) {
   const watch = resource.watches[source.id];
+  const [draft, setDraft] = useState(null);
+  const [pending, setPending] = useState(null);
+  const [closing, setClosing] = useState(false);
+  const saved = makeDraft(watch, type);
+  const current = draft ?? saved;
+  // The number input yields a string, so a retyped interval must still compare equal to the saved number.
+  const dirty = JSON.stringify({ ...current, intervalMinutes: Number(current.intervalMinutes) }) !== JSON.stringify(saved);
+  const saving = Boolean(pending) && pending !== 'test';
+  // Removing the watch discards the draft on purpose, so nothing asks while it runs.
+  const guarded = dirty && pending !== 'remove';
+
+  // Close is page state rather than a navigation, so it raises the same one question as the router guard.
+  const guard = useUnsavedChangesGuard(guarded);
+  const question = useMemo(() => ({
+    blocked: guard.blocked || (closing && guarded),
+    reset: () => { setClosing(false); guard.reset(); },
+  }), [guard, closing, guarded]);
+  useEffect(() => {
+    if (!guarded) setClosing(false);
+  }, [guarded]);
+
+  const requestClose = () => {
+    if (!guarded) onClose();
+    else if (!saving) setClosing(true);
+  };
+  const discardAndLeave = () => {
+    setDraft(null);
+    guard.proceed();
+    if (closing) onClose();
+  };
+
   return (
-    <Drawer open onClose={onClose} title="Watch for changes" subtitle={source.title || source.url}>
+    <Drawer
+      open
+      onClose={requestClose}
+      title="Watch for changes"
+      subtitle={source.title || source.url}
+      closeOnEsc={!dirty && !saving}
+      closeOnBackdrop={!dirty && !saving}
+      beforeBody={(
+        <UnsavedChangesConfirm
+          guard={question}
+          when={!saving}
+          question="Discard your unsaved changes to this watch?"
+          label={`Discard unsaved watch changes for ${source.title || source.url}`}
+          onDiscard={discardAndLeave}
+        />
+      )}
+    >
       {resource.loading && <p role="status">Loading watch…</p>}
       {resource.error && (
         <div className="mb-3 space-y-2">
@@ -29,22 +78,18 @@ export default function SourceWatchDrawer({ source, type, resource, onClose }) {
         </div>
       )}
       {resource.loaded && (
-        <SourceWatchForm sourceId={source.id} type={type} watch={watch} onChange={resource.apply} onClose={onClose} />
+        <SourceWatchForm sourceId={source.id} type={type} watch={watch} onChange={resource.apply} onClose={onClose}
+          current={current} dirty={dirty} setDraft={setDraft} pending={pending} setPending={setPending} />
       )}
     </Drawer>
   );
 }
 
-function SourceWatchForm({ sourceId, type, watch, onChange, onClose }) {
+function SourceWatchForm({ sourceId, type, watch, onChange, onClose, current, dirty, setDraft, pending, setPending }) {
   const id = useId();
-  const [draft, setDraft] = useState(null);
-  const [pending, setPending] = useState(null);
   const [error, setError] = useState(null);
   const [preview, setPreview] = useState(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const saved = makeDraft(watch, type);
-  const current = draft ?? saved;
-  const dirty = JSON.stringify(current) !== JSON.stringify(saved);
   const validInterval = Number.isInteger(Number(current.intervalMinutes))
     && Number(current.intervalMinutes) >= 15 && Number(current.intervalMinutes) <= 10080;
   const update = patch => {
