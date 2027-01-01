@@ -422,7 +422,8 @@ describe('the versions of a shot\'s code', () => {
 
     act(() => { requestCodeLocation('mv-example', 'scenes/s1/shot.py', 2); });
     const editor = await screen.findByRole('textbox', { name: 'scenes/s1/shot.py' });
-    expect(editor.selectionStart).toBe(6);
+    // The jump runs in an effect after the textbox mounts, so `findByRole` can return before it.
+    await waitFor(() => expect(editor.selectionStart).toBe(6));
     expect(editor.selectionEnd).toBe(14);
   });
 
