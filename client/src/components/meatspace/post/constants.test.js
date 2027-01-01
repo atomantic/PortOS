@@ -45,6 +45,24 @@ describe('appliedNumeracyAnswerCorrect', () => {
     expect(appliedNumeracyAnswerCorrect('2/0', { expected: 0.5 })).toBe(false);
   });
 
+  it('honors absolute tolerance on repeating-decimal ratio questions', () => {
+    const oneThirdQuestion = { expected: 1 / 3, tolerance: { absolute: 0.005 } };
+    expect(appliedNumeracyAnswerCorrect('1/3', oneThirdQuestion)).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('2/6', oneThirdQuestion)).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('0.333', oneThirdQuestion)).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('0.33', oneThirdQuestion)).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('.333', oneThirdQuestion)).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('0.3', oneThirdQuestion)).toBe(false);
+    expect(appliedNumeracyAnswerCorrect('0.34', oneThirdQuestion)).toBe(false);
+
+    const fourNinthsQuestion = { expected: 4 / 9, tolerance: { absolute: 0.005 } };
+    expect(appliedNumeracyAnswerCorrect('4/9', fourNinthsQuestion)).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('0.444', fourNinthsQuestion)).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('0.44', fourNinthsQuestion)).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('3/7', fourNinthsQuestion)).toBe(false);
+    expect(appliedNumeracyAnswerCorrect('0.43', fourNinthsQuestion)).toBe(false);
+  });
+
   it('ignores a redundant noun on a question that has no unit of its own', () => {
     expect(appliedNumeracyAnswerCorrect('72 cards', { expected: 72 })).toBe(true);
     expect(appliedNumeracyAnswerCorrect('71 cards', { expected: 72 })).toBe(false);
