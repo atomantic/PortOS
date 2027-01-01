@@ -41,7 +41,7 @@ vi.mock('./mediaJobQueue/index.js', () => ({ getJob: () => null, importArchivedJ
 vi.mock('./sharing/annotationIdentity.js', () => ({ resolveBucketSourceName: async () => 'Test' }));
 vi.mock('../lib/peer/peerHttpClient.js', () => ({ peerFetch: vi.fn(() => { throw new Error('Unexpected network request'); }) }));
 
-const backup = await import('./backup.js');
+const backupState = await import('../lib/backup/state.js');
 const dataSync = await import('./dataSync.js');
 const peerUsage = await import('./peer/peerUsage.js');
 const quotas = await import('./provider/providerQuotaShare.js');
@@ -82,7 +82,7 @@ afterAll(cleanup);
 // bytes, and a repair must unblock the same queue/operation without a restart.
 const cases = [
   ['backup state', () => join(tempRoot, 'backup/state.json'), { lastRun: 'old' },
-    () => backup.saveState({ status: 'ok' }), saved => expect(saved).toMatchObject({ lastRun: 'old', status: 'ok' })],
+    () => backupState.saveState({ status: 'ok' }), saved => expect(saved).toMatchObject({ lastRun: 'old', status: 'ok' })],
   ['goals', () => join(PATHS.digitalTwin, 'goals.json'), { goals: [{ id: 'old' }] },
     () => dataSync.applyRemote('goals', { goals: [{ id: 'new', updatedAt: '2026-09-02' }] }),
     saved => expect(saved.goals.map(g => g.id)).toEqual(['old', 'new'])],

@@ -857,7 +857,8 @@ describe('runBackup lifecycle', () => {
   it('shows a dead backup as interrupted through the next backup and preserves newer recorded results', async () => {
     const fsp = await actualFs();
     const { maintenance } = await import('../lib/maintenanceAdmission.js');
-    const { getState, saveState } = await import('./backup.js');
+    const { getState } = await import('./backup.js');
+    const { saveState } = await import('../lib/backup/state.js');
     const { dashboardEvents } = await import('./dashboardEvents.js');
     const file = joinPath(maintenance.directory, 'state.json');
     const seedInterrupted = async startedAt => {
@@ -1454,7 +1455,8 @@ describe('runBackup lifecycle', () => {
   });
 
   it('projects a failed scheduled attempt when state persistence fails, then recovers', async () => {
-    const { saveState, getState, listSnapshots } = await import('./backup.js');
+    const { getState, listSnapshots } = await import('./backup.js');
+    const { saveState } = await import('../lib/backup/state.js');
     const { atomicWrite } = await import('../lib/fileUtils.js');
     await saveState({ lastSnapshotId: 'previous-snapshot', status: 'ok', error: null });
     const proc = fakeProc();
@@ -1489,7 +1491,8 @@ describe('runBackup lifecycle', () => {
   });
 
   it.each(['ENOENT', 'EACCES', 'EIO'])('persists a failed preflight (%s) over prior success and permits repair', async (code) => {
-    const { saveState, getState } = await import('./backup.js');
+    const { getState } = await import('./backup.js');
+    const { saveState } = await import('../lib/backup/state.js');
     const priorRun = '2026-01-01T00:00:00.000Z';
     const fsp = await actualFs();
     await fsp.mkdir(joinPath(dataRoot, 'backup'), { recursive: true });
