@@ -58,6 +58,14 @@ import {
 // read-time timezone re-keying invariant in `postSessionHistory.js`.
 const preparedHistoryCache = new WeakMap();
 
+function positiveFiniteMs(value) {
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function sessionDurationMs(session) {
+  return positiveFiniteMs(session?.durationMs) || positiveFiniteMs(session?.actualDurationMs);
+}
+
 function sessionTimestampMs(session) {
   const raw = session?.completedAt || session?.startedAt || session?.timestamp;
   if (!raw) return null;
@@ -725,28 +733,24 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
 
   const cutoffStr = window > 0 ? ymdShift(todayStr, -(window - 1)) : null;
   const windowSessions = [];
-  let sessionMs = 0;
   for (let i = 0; i < allSessions.length; i += 1) {
     const s = allSessions[i];
     const date = sessionDayKeys[i];
     if (!isCausalPostDate(date, todayStr)) continue;
     if (cutoffStr && date < cutoffStr) continue;
     windowSessions.push({ session: s, date });
-    sessionMs += s.durationMs || 0;
   }
   const windowTraining = [];
-  let trainingMs = 0;
   for (let i = 0; i < allTraining.length; i += 1) {
     const e = allTraining[i];
     const date = trainingDayKeys[i];
     if (!isCausalPostDate(date, todayStr)) continue;
     if (cutoffStr && date < cutoffStr) continue;
     windowTraining.push({ entry: e, date, task: trainingTasks[i] });
-    trainingMs += e.totalMs || 0;
   }
 
   // Per-day buckets for the headline trends, plus per-domain/per-drill series.
-  const dayMap = new Map();      // date -> { scores, accs, resp, minutes, sessions, trainingEntries }
+  const dayMap = new Map();      // date -> { scores, accs, resp, durationMs, sessions, trainingEntries }
   const domainMap = new Map();   // module -> Map(date -> metric bucket)
   const drillMap = new Map();    // type   -> Map(date -> metric bucket)
   // Protocol-scoped series (issue #4442): pushed through the SAME date-bucket
@@ -808,7 +812,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
 
   const ensureDay = (date) => {
     let d = dayMap.get(date);
-    if (!d) { d = { scores: [], accs: [], resp: [], minutes: 0, sessions: 0, trainingEntries: 0 }; dayMap.set(date, d); }
+    if (!d) { d = { scores: [], accs: [], resp: [], durationMs: 0, sessions: 0, trainingEntries: 0 }; dayMap.set(date, d); }
     return d;
   };
 
@@ -816,7 +820,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
     if (!date) continue;
     const day = ensureDay(date);
     day.sessions += 1;
-    day.minutes += (s.durationMs || 0) / 60000;
+    day.durationMs += sessionDurationMs(s);
     if (typeof s.score === 'number' && !Number.isNaN(s.score)) day.scores.push(s.score);
 
     const sessionAccs = [];
@@ -841,7 +845,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
     if (!date) continue;
     const day = ensureDay(date);
     day.trainingEntries += 1;
-    day.minutes += (e.totalMs || 0) / 60000;
+    day.durationMs += positiveFiniteMs(e?.totalMs);
     const accuracy = deriveTaskAccuracy(task);
     const responseMs = deriveTaskAvgResponseMs(task);
     const progressScore = trainingProgressScore(e, task, accuracy);
@@ -862,7 +866,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
         score: score == null ? null : Math.round(score),
         accuracy: acc == null ? null : acc,
         avgResponseMs: resp == null ? null : Math.round(resp),
-        minutes: Math.round(d.minutes),
+        minutes: d.durationMs > 0 ? Math.max(1, Math.round(d.durationMs / 60000)) : 0,
         sessions: d.sessions,
         trainingEntries: d.trainingEntries,
       };
@@ -1014,7 +1018,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
       },
     },
     totals: {
-      minutesTrained: Math.round((sessionMs + trainingMs) / 60000),
+      minutesTrained: byDay.reduce((sum, day) => sum + day.minutes, 0),
       sessions: windowSessions.length,
       practiceEntries: windowTraining.length,
     },
