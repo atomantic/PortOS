@@ -194,6 +194,7 @@ export const OPERATIONAL_RUN_SOURCES = Object.freeze([
   'ask', // Ask Yourself answers over personal sources; reached as a run only through an MoA preset
   'autobiography-evaluate',
   'autobiography-follow-ups',
+  'brain-research', // a web research question: the page shows the exact prompt first, so nothing is added
   'code-review',
   'cos-persistent-mind',
   'digital-twin',

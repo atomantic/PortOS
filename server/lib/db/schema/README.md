@@ -57,6 +57,7 @@ identical catalogs.
 | `stackerNews.js` | `stackerNewsDdl` | Stacker News accounts, territories, untrusted-content analyses, and review-gated actions |
 | `x.js` | `xDdl` | X account diagnostics, public post metrics, and review-gated drafts |
 | `githubNotifications.js` | `githubNotificationsDdl` | GitHub notifications inbox — per-account notification threads (metadata only) the fetch cursor, and per-account repo/reason mutes (machine-local, never federated) |
+| `research.js` | `researchDdl` | Web research questions, run state and cited reports (machine-local) |
 | `audit.js` | `auditDdl`, `auditedTables`, `buildAuditTriggers()` | `record_audit` table/function + per-table audit triggers |
 | `syncFeed.js` | `syncFeedDdl`, `syncFeedTables`, `buildSyncFeedTriggers()` | Commit-ordered federation change feed (`sync_feed`) + deferred capture triggers on memories and the catalog tables (#8315) |
 

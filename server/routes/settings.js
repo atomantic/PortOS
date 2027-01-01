@@ -272,6 +272,13 @@ async function reconcileDockerContainmentOnToggle(enabled) {
     .catch((err) => console.error(`❌ Docker containment reconcile (feature-toggle) failed: ${err.message}`));
 }
 
+// Turning web research off stops the runs in progress (#28167). Turning it on starts nothing.
+async function reconcileResearchOnToggle(enabled) {
+  const { reconcileResearch } = await import('../services/research/runs.js');
+  await reconcileResearch({ enabled })
+    .catch((err) => console.error(`❌ Web research reconcile (feature-toggle) failed: ${err.message}`));
+}
+
 // Features whose software PortOS installs and removes itself: turning one on starts its
 // install job, turning it off removes what PortOS installed. Only an explicit on/off acts.
 const SOFTWARE_FEATURE_RECONCILERS = {
@@ -303,6 +310,9 @@ router.put('/features/:featureId', asyncHandler(async (req, res) => {
   if (featureId === 'iterm') await reconcileItermOnToggle();
   if (featureId === 'docker-containment') {
     await reconcileDockerContainmentOnToggle(result.features.find((feature) => feature.id === 'docker-containment')?.enabled === true);
+  }
+  if (featureId === 'brain-research') {
+    await reconcileResearchOnToggle(result.features.find((feature) => feature.id === 'brain-research')?.enabled === true);
   }
   // Only an explicit on/off installs or removes software; enabled: null (inherit)
   // leaves the machine alone, matching saveSettingsPatch.
@@ -472,6 +482,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
   let previousItermFeature;
   let previousSoftwareFeatures = {};
   let previousDockerContainmentEnabled;
+  let previousResearchEnabled;
   let merged = await updateSettingsWith(async (current) => {
     // Read inside the queue, against the freshest persisted snapshot — a stale pre-image here could
     // read a no-op as a flip, or a real flip as a no-op.
@@ -489,6 +500,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
     previousSoftwareFeatures = Object.fromEntries(Object.keys(SOFTWARE_FEATURE_RECONCILERS)
       .map((id) => [id, current?.instanceFeatures?.[id]?.enabled]));
     previousDockerContainmentEnabled = current?.instanceFeatures?.['docker-containment']?.enabled === true;
+    previousResearchEnabled = current?.instanceFeatures?.['brain-research']?.enabled === true;
     const next = mergeSlices(current, settingsPatch);
     if (next.codeReview !== undefined) next.codeReview = withoutRetiredSliceKeys('codeReview', next.codeReview);
     // Recheck the merged slices against the shared contracts. Only the validation
@@ -514,6 +526,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
   if (nextDockerContainmentEnabled !== previousDockerContainmentEnabled) {
     await reconcileDockerContainmentOnToggle(nextDockerContainmentEnabled);
   }
+  if (previousResearchEnabled && merged?.instanceFeatures?.['brain-research']?.enabled !== true) await reconcileResearchOnToggle(false);
   // Software features install or remove only on an explicit on/off; a return to
   // "inherit" leaves the machine alone.
   for (const featureId of Object.keys(SOFTWARE_FEATURE_RECONCILERS)) {

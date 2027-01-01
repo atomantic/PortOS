@@ -81,6 +81,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   // Brain records, workbench drafts/prompts and imported archives (#23349).
   '/api/brain': 'operator',
   '/api/brain/import': 'operator',
+  '/api/brain/research': 'operator',
   '/api/browser': 'open',
   // Messages, calendar, contacts and Tribe hold the operator's private records (#23134).
   '/api/calendar': 'operator',

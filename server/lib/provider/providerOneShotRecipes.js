@@ -215,3 +215,51 @@ export function antigravityImageReadArgs(args) {
     ...(printFlag ? [printFlag] : []),
   ];
 }
+
+// Hosts a web-only run must not read: loopback, private, link-local and tailnet
+// addresses, plus names that only resolve inside a network. Claude Code already
+// refuses `localhost` and every host without a dot (IPv6 literals included).
+// A `*` between two dots matches one label, so address ranges that do not end
+// on an octet are listed octet by octet. A PUBLIC name that resolves to a
+// private address is not covered: Claude Code matches the hostname only.
+const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const WEB_ONLY_DENIED_HOSTS = Object.freeze([
+  'localhost', '*.localhost', '*.local', '*.internal', '*.lan', '*.home.arpa', '*.ts.net',
+  '0.*.*.*', '10.*.*.*', '127.*.*.*', '169.254.*.*', '192.168.*.*',
+  ...range(16, 31).map((octet) => `172.${octet}.*.*`),
+  ...range(64, 127).map((octet) => `100.${octet}.*.*`),
+]);
+
+/**
+ * Claude Code with web search and page reading and nothing else (#28167), for a
+ * run that reads untrusted pages. A FIXED recipe: saved provider args are
+ * dropped, because `--settings`, `--mcp-config`, `--plugin-dir`, `--agents` or
+ * `--add-dir` would put back what these switches remove.
+ *
+ * Evidence, from `claude --help` (2.1.358) and code.claude.com/docs
+ * (cli-reference, permissions, tools-reference, sub-agents):
+ *   - `--restricted` ignores user, project and local settings files and refuses
+ *     bypassPermissions. It needs 2.1.248; an older CLI exits on the unknown
+ *     flag, so the run fails instead of starting with tools.
+ *   - `--safe-mode` starts without instruction files, skills, plugins, hooks,
+ *     MCP servers, and custom commands and agents.
+ *   - `--tools` is the allowlist of built-in tools. MCP tools are outside it,
+ *     so `mcp__*` is also denied (a built-in server survives the empty,
+ *     strict MCP config).
+ *   - `dontAsk` refuses every call that `--allowedTools` does not name.
+ *   - `Agent(web-fetch)` is the documented off switch for the subagent that
+ *     otherwise replaces WebFetch on a claude.ai sign-in.
+ *   - `WebFetch(domain:…)` deny rules win over the WebFetch allow.
+ */
+export function claudeWebOnlyArgs() {
+  return [
+    '--restricted', '--safe-mode',
+    '--permission-mode', 'dontAsk',
+    '--tools', 'WebSearch,WebFetch',
+    '--allowedTools', 'WebSearch', 'WebFetch',
+    '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+    '--no-chrome', '--disable-slash-commands', '--no-session-persistence',
+    '--disallowedTools', 'Agent', 'Agent(web-fetch)', 'mcp__*',
+    ...WEB_ONLY_DENIED_HOSTS.map((host) => `WebFetch(domain:${host})`),
+  ];
+}

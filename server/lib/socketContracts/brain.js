@@ -1,5 +1,7 @@
 /** Brain record, watch, link, and memory model Socket.IO contracts. */
 
+import { RESEARCH_STATUSES } from '../brain/researchSpec.js';
+
 export const BRAIN_SOCKET_CONTRACTS = {
   'memory:models:changed': {
     direction: 'server-to-client',
@@ -23,6 +25,19 @@ export const BRAIN_SOCKET_CONTRACTS = {
     direction: 'server-to-client',
     summary: 'Invalidate one saved-source watch after a configuration or status change.',
     payloadSchema: { type: 'object', properties: { sourceType: { enum: ['link', 'feed'] }, sourceId: { type: 'string' } }, required: ['sourceType', 'sourceId'], additionalProperties: false },
+  },
+  'brain:research:changed': {
+    direction: 'server-to-client',
+    summary: 'A web research run started, got its run record, finished, or its report was deleted; refetch the list, or the open report when `id` names it.',
+    payloadSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        status: { type: 'string', enum: [...RESEARCH_STATUSES, 'deleted'] },
+      },
+      required: ['id', 'status'],
+      additionalProperties: false,
+    },
   },
   'brain:links:changed': {
     direction: 'server-to-client',

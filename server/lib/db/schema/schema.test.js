@@ -82,6 +82,7 @@ describe('db/schema barrel + composer (#2832)', () => {
       ...schema.githubNotificationsDdl,
       ...schema.mindToolRecipesDdl,
       ...schema.decksDdl,
+      ...schema.researchDdl,
       ...schema.auditDdl,
       ...buildAuditTriggers(),
       ...schema.syncFeedDdl,

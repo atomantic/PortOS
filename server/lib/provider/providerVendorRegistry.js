@@ -139,7 +139,7 @@ import {
 
 import {
   claudeToolFreeArgs,
-  claudeImageReadArgs,
+  claudeImageReadArgs, claudeWebOnlyArgs,
   grokToolFreeArgs,
   grokImageReadArgs,
   piToolFreeArgs,
@@ -1001,7 +1001,7 @@ const CLAUDE = {
   spawnArgs: claudeSpawnArgs,
   // Positive binary match: the row's always-true `matchCommand` must never
   // hand an unknown command claude's flags or a tool-free verdict.
-  toolFreeOneShot: { matchCommand: isClaudeCommand, toolFreeArgs: claudeToolFreeArgs, imageReadArgs: claudeImageReadArgs },
+  toolFreeOneShot: { matchCommand: isClaudeCommand, toolFreeArgs: claudeToolFreeArgs, imageReadArgs: claudeImageReadArgs, webOnlyArgs: claudeWebOnlyArgs },
   publicReview: {
     // Claude is the historical always-true fallback row, so its posture
     // matcher must positively identify the binary — an unknown command must
