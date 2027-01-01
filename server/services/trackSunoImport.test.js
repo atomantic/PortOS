@@ -30,6 +30,7 @@ vi.mock('./tracks/index.js', () => ({
 }));
 vi.mock('../lib/sseUtils.js', () => ({ broadcastSse: vi.fn(), attachSseClient: vi.fn(() => true), closeJobAfterDelay: vi.fn() }));
 vi.mock('./musicVideo/autonomous/autonomousSuno.js', () => ({ generateSunoSong: vi.fn(), readSunoSongPage: vi.fn() }));
+vi.mock('./browser/signInTab.js', () => ({ signInTabPath: async () => '/browser/live/TAB1' }));
 vi.mock('../lib/safeUrlFetch.js', () => ({ fetchPublicText: vi.fn(), fetchPublicBinary: vi.fn(), resolvePublicUrl: vi.fn() }));
 
 const { ServerError } = await import('../lib/errorHandler.js');
@@ -456,7 +457,8 @@ describe('startSunoImport through the PortOS Browser', () => {
   it('asks for a sign-in only when Suno showed its sign-in page', async () => {
     useBrowser({ redirectsTo: 'https://accounts.suno.com/sign-in' });
     await startSunoImport(`https://suno.com/song/${ID}`);
-    const { error } = await terminal();
+    const { error, livePath } = await terminal();
+    expect(livePath).toBe('/browser/live/TAB1');
     expect(error).toMatch(/signed out of Suno.*Sign in to Suno in the PortOS Browser/);
     expect(stoppedAt()).toMatch(/stopped at open-song \(PUBLISH_LOGIN_REQUIRED\)/);
   });

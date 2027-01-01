@@ -1,16 +1,23 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import { installVoiceHotkeySpy } from '../test/voiceHotkeySpy.js';
 import { BrowserPagesSection } from '../components/browser/BrowserContentSections';
 import socket from '../services/socket';
+import { navigateBrowser, getBrowserHelpRequests } from '../services/apiSystem.js';
+import { resolveReviewQueueItem } from '../services/apiReview.js';
 import BrowserLivePage from './BrowserLive';
 
 vi.mock('../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
   return { default: new EventEmitter() };
 });
+
+vi.mock('../services/apiSystem.js', async (importOriginal) => ({
+  ...await importOriginal(), navigateBrowser: vi.fn(), getBrowserHelpRequests: vi.fn(),
+}));
+vi.mock('../services/apiReview.js', async (importOriginal) => ({ ...await importOriginal(), resolveReviewQueueItem: vi.fn() }));
 
 const sent = (event) => socket.emit.mock.calls
   .filter(([name]) => name === `browser-live:${event}`).map(([, payload]) => payload);
@@ -42,6 +49,8 @@ beforeEach(() => {
   visibility = 'visible';
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
   socket.connected = true;
+  // Only the help request tests need an answer.
+  getBrowserHelpRequests.mockReturnValue(new Promise(() => {}));
   vi.spyOn(socket, 'emit');
 });
 afterEach(() => {
@@ -141,6 +150,63 @@ describe('ending', () => {
     expect(sent('open')).toHaveLength(2);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(sent('open')).toHaveLength(3);
+  });
+});
+
+describe('opening the site again', () => {
+  const site = 'https://login.example.com/start';
+  const query = new URLSearchParams({ site });
+
+  it('opens a closed tab\'s site in a new tab, and keeps the request it was for', async () => {
+    getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Enter the code', status: 'waiting' }]);
+    navigateBrowser.mockResolvedValue({ id: 'TAB2' });
+    renderPage(`/browser/live/TAB1?${query}`);
+    receive('closed', { reason: 'tab-closed' });
+    expect(await screen.findByText('Enter the code')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Open login.example.com again' }));
+    expect(navigateBrowser).toHaveBeenCalledExactlyOnceWith(site);
+    await waitFor(() => expect(sent('open').at(-1).targetId).toBe('TAB2'));
+    expect(await screen.findByText('Enter the code')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the browser stopped', `?${query}`, 'browser-closed'],
+    ['the link names no site', '', 'tab-closed'],
+    ['the link names something other than a site', '?site=javascript:alert(1)', 'tab-closed'],
+  ])('offers no reopen when %s', (_case, search, reason) => {
+    renderPage(`/browser/live/TAB1${search}`);
+    receive('closed', { reason });
+    expect(screen.queryByRole('button', { name: /^Open .* again$/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('a request for help', () => {
+  const reason = '<b>Sign in</b> at https://example.com/login';
+  const request = { targetId: 'TAB1', reason, requestedAt: '2027-01-01T00:00:00.000Z', status: 'waiting' };
+
+  it('shows the reason as plain text until the user is done', async () => {
+    getBrowserHelpRequests.mockResolvedValue([{ ...request, targetId: 'TAB9', reason: 'Another tab' }, request]);
+    resolveReviewQueueItem.mockResolvedValue({ resolved: true });
+    renderPage();
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /example\.com/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Another tab')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('browser-tab:TAB1', { operation: 'complete' });
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+  });
+
+  it('follows a changed reason, and keeps it when Done is not saved', async () => {
+    getBrowserHelpRequests.mockResolvedValue([request]);
+    resolveReviewQueueItem.mockRejectedValue(new Error('Store unavailable'));
+    renderPage();
+    await screen.findByText(reason);
+    getBrowserHelpRequests.mockResolvedValue([{ ...request, reason: 'Enter the code' }]);
+    act(() => { socket.emit('notifications:added', {}); });
+    expect(await screen.findByText('Enter the code')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByText('Enter the code')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
   });
 });
 

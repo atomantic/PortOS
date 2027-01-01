@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import { safeReadJsonStorage, safeRemoveStorage } from '../../../lib/safeStorage.js';
 import { ExternalLink, X as XIcon, LogIn, Link as LinkIcon, Check, ChevronDown, ChevronRight, ImageOff, ImagePlus, Undo2 } from '../../icons';
+import OpenTabLink from '../../browser/OpenTabLink';
 import PublishCard from './PublishCard.jsx';
 import GalleryImagePicker from '../../imageGen/GalleryImagePicker';
 import MediaImage from '../../MediaImage';
@@ -846,6 +847,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
         <div role="alert" className="text-[11px] text-port-error space-y-0.5">
           <div className="flex items-center gap-1">{error.code === 'PUBLISH_LOGIN_REQUIRED' && <LogIn size={11} />}{error.message}</div>
           {error.url && <div className="text-port-text-muted break-all">Sign-in page: {error.url}</div>}
+          <OpenTabLink path={error.livePath} />
           {/* A failed fill left an upload on the platform: a retry uploads another copy, so it is a deliberate click. */}
           {error.code === 'PUBLISH_PARTIAL_FILL' && (
             <button type="button" onClick={() => fill({ uploadAgain: true })} disabled={fillBlocked}

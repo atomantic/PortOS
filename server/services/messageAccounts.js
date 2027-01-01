@@ -134,12 +134,14 @@ export async function updateSendAsAliases(id, aliases = []) {
   });
 }
 
-export async function updateSyncStatus(id, status) {
+/** `livePath` is the live view of the tab where the user can sign in, for a sync that needs it. */
+export async function updateSyncStatus(id, status, livePath = null) {
   return queueAccountWrite(async () => {
     const accounts = await loadAccounts();
     if (!accounts[id]) return null;
     accounts[id].lastSyncAt = new Date().toISOString();
     accounts[id].lastSyncStatus = status;
+    accounts[id].lastSyncLivePath = livePath;
     await saveAccounts(accounts);
     return accounts[id];
   });

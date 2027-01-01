@@ -1,0 +1,26 @@
+{
+  "name": "browser.request_human",
+  "description": "Ask the user for help with one managed-browser tab that only they can get past, such as a sign-in page. Pass its targetId (from the browser pages list or a navigate result) and one short reason in plain words. The user gets one notification that opens the tab with your reason above it. A repeat for the same tab replaces that notification. Returns at once and does not wait: keep working on everything that does not need the tab, and read GET /api/browser/help-requests later to see whether the user is done. It does not read the tab, type in it or return its contents.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "targetId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9-]+$"
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "required": [
+      "targetId",
+      "reason"
+    ],
+    "additionalProperties": false
+  },
+  "sideEffect": "write"
+}

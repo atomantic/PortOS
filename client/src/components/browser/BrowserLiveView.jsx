@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { textInput } from '../../lib/browserLiveInput.js';
-import { Link } from '../../lib/router/index.js';
+import { Link, useNavigate } from '../../lib/router/index.js';
+import { navigateBrowser } from '../../services/apiSystem.js';
+import { liveTabPath } from '../../../../server/lib/browser/liveTabPath.js';
 import BrailleSpinner from '../BrailleSpinner';
 import Banner from '../ui/Banner';
 import Pill from '../ui/Pill';
@@ -15,7 +17,7 @@ const STATUS = {
   closed: { label: 'Closed', tone: 'error' },
 };
 
-const TAB_GONE = { text: 'This tab is not open in PortOS Browser. It was closed, or the browser restarted.' };
+const TAB_GONE = { text: 'This tab is not open in PortOS Browser. It was closed, or the browser restarted.', canReopen: true };
 const BROWSER_GONE = { text: 'PortOS Browser stopped or did not answer. Launch it from the Browser page, then try again.', canRetry: true };
 const NO_ACCESS = { text: 'Watching or controlling a tab needs an operator session, or a local connection when no password is set. Sign in, then try again.', canRetry: true };
 const FAILED = { text: 'PortOS could not show this tab.', canRetry: true };
@@ -84,18 +86,37 @@ function BrowserLivePicture({ view, controlling }) {
   );
 }
 
-export function BrowserLiveView({ view }) {
+/** Opens the closed tab's site in a new tab and shows that one. The address comes from the link that led here. */
+function ReopenSite({ site, requestId }) {
+  const navigate = useNavigate();
+  const [opening, setOpening] = useState(false);
+  if (!/^https?:/.test(site ?? '') || !URL.canParse(site)) return null;
+  const reopen = async () => {
+    setOpening(true);
+    const tab = await navigateBrowser(site).catch(() => null);
+    setOpening(false);
+    if (tab?.id) navigate(liveTabPath(tab.id, { site, request: requestId }), { replace: true });
+  };
+  return (
+    <button type="button" onClick={reopen} disabled={opening} className="port-btn port-btn-primary">
+      {opening ? 'Opening…' : `Open ${new URL(site).host} again`}
+    </button>
+  );
+}
+
+export function BrowserLiveView({ view, site, requestId }) {
   const { status, url, title, visible, end, retry, control } = view;
   const controlling = control.holder === 'you';
   const takeRef = useSwapFocus(controlling);
 
   if (status === 'closed') {
-    const { text, canRetry } = ENDINGS[end] ?? FAILED;
+    const { text, canRetry, canReopen } = ENDINGS[end] ?? FAILED;
     return (
       <div role="alert" className="mx-auto max-w-lg space-y-4 rounded-xl border border-port-border bg-port-card p-5 text-sm text-port-text">
         <p>{text}</p>
         <div className="flex flex-wrap items-center gap-3">
           {canRetry && <button type="button" onClick={retry} className="port-btn port-btn-primary">Try again</button>}
+          {canReopen && <ReopenSite site={site} requestId={requestId} />}
           <Link to="/browser" className="text-port-accent hover:underline">Back to open pages</Link>
         </div>
       </div>

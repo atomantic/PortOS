@@ -16,6 +16,7 @@ import CollapsibleText from '../ui/CollapsibleText';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea';
 import BrailleSpinner from '../BrailleSpinner';
+import OpenTabLink from '../browser/OpenTabLink';
 import XCreatorReference, { AGE_LABELS, RELEVANCE_LABELS } from './XCreatorReference';
 import { GENERATION_MODE_LABELS } from '../../../../server/lib/generationModes.js';
 import { capitalize, formatCount, formatDateTime } from '../../lib/formatters';
@@ -387,6 +388,7 @@ export default function XSavedPanel({ account }) {
   const isBusy = (key) => busyKeys.has(key);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [signInPath, setSignInPath] = useState(null);
   const [cardErrors, setCardErrors] = useState({});
   const [url, setUrl] = useState('');
   const [boards, setBoards] = useState([]);
@@ -468,7 +470,7 @@ export default function XSavedPanel({ account }) {
   const act = (key, promise, onSuccess, { postId, scope = 'card' } = {}) => {
     setBusyKeys((prev) => new Set(prev).add(key));
     if (postId) clearCardError(postId);
-    else setError('');
+    else { setError(''); setSignInPath(null); }
     setNotice('');
     return promise
       .then(onSuccess, (err) => {
@@ -480,6 +482,7 @@ export default function XSavedPanel({ account }) {
           void activeView.current.syncFirst();
         } else {
           setError(message);
+          setSignInPath(err?.context?.livePath ?? null);
           void activeView.current.refreshFirst();
         }
       })
@@ -655,7 +658,7 @@ export default function XSavedPanel({ account }) {
           <input id={urlId} className={fieldClass} placeholder="Paste an X post URL to run it through the checklist" value={url} maxLength={2000} onChange={(event) => setUrl(event.target.value)} />
           <button type="submit" className={secondaryButton} disabled={isBusy('add') || !url.trim()}><Plus size={15} className="mr-1 inline" />Add post</button>
         </form>
-        {error && <p role="alert" className="mt-3 text-sm text-port-error">{error}</p>}
+        {error && <p role="alert" className="mt-3 text-sm text-port-error">{error} <OpenTabLink path={signInPath} /></p>}
         {notice && <p role="status" className="mt-3 text-sm text-port-success">{notice}</p>}
       </section>
       <section className="rounded border border-port-border bg-port-card p-4">

@@ -38,6 +38,7 @@ import { findOrOpenPage, listCdpPages, isAuthPage, evaluateOnPage } from './brow
 import { withYoutubeTab } from './youtubeBrowserLock.js';
 import { shortSummary, recordEvents } from './humanActivity.js';
 import { youtubeVideoIdFromUrl } from '../lib/youtubeUrl.js';
+import { liveTabPath } from '../lib/browser/liveTabPath.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -236,6 +237,9 @@ export async function getYoutubeConfig() {
 // failure returns a status report the UI renders (mirrors message lastSyncStatus).
 // ---------------------------------------------------------------------------
 
+// Where the user can sign in to YouTube on this tab.
+const signInPath = (page) => liveTabPath(page.id, { site: HISTORY_URL });
+
 // Ensure the managed browser has the history page loaded and return the CDP page
 // object, or a { status } report when it can't. If a YouTube tab is open on a
 // different path, navigate it to the history feed in place (CDP re-attaches to
@@ -243,7 +247,7 @@ export async function getYoutubeConfig() {
 async function ensureHistoryPage() {
   let page = await findOrOpenPage(HISTORY_URL).catch(() => null);
   if (!page) return { page: null, status: 'no-browser' };
-  if (isAuthPage(page)) return { page: null, status: 'auth-required' };
+  if (isAuthPage(page)) return { page: null, status: 'auth-required', livePath: signInPath(page) };
 
   if (!/\/feed\/history/.test(page.url || '')) {
     await evaluateOnPage(page, `location.assign(${JSON.stringify(HISTORY_URL)}); true`);
@@ -253,7 +257,7 @@ async function ensureHistoryPage() {
   } else {
     await sleep(NAV_SETTLE_MS);
   }
-  if (isAuthPage(page)) return { page: null, status: 'auth-required' };
+  if (isAuthPage(page)) return { page: null, status: 'auth-required', livePath: signInPath(page) };
   return { page, status: 'ok' };
 }
 
@@ -270,7 +274,7 @@ export async function checkSetup() {
     return { ok: false, browserRunning: false, signedIn: false, error: 'Managed browser is not running', remediation: NO_BROWSER_REMEDIATION };
   }
   if (isAuthPage(page)) {
-    return { ok: false, browserRunning: true, signedIn: false, error: 'Signed out of YouTube', remediation: SIGNED_OUT_REMEDIATION };
+    return { ok: false, browserRunning: true, signedIn: false, error: 'Signed out of YouTube', remediation: SIGNED_OUT_REMEDIATION, livePath: signInPath(page) };
   }
   const S = YOUTUBE_SELECTORS;
   const probe = await evaluateOnPage(page, `
@@ -289,7 +293,7 @@ export async function checkSetup() {
   const signedIn = Boolean(probe.signedIn) && !probe.signedOut;
   return signedIn
     ? { ok: true, browserRunning: true, signedIn: true }
-    : { ok: false, browserRunning: true, signedIn: false, error: 'Signed out of YouTube', remediation: SIGNED_OUT_REMEDIATION };
+    : { ok: false, browserRunning: true, signedIn: false, error: 'Signed out of YouTube', remediation: SIGNED_OUT_REMEDIATION, livePath: signInPath(page) };
 }
 
 // ---------------------------------------------------------------------------
@@ -307,11 +311,11 @@ export const { getStatus, readSyncState, runSync } = createPeriodicSyncRunner({
 
 async function doRunSync({ saveResult }) {
   const started = Date.now();
-  const { page, status } = await ensureHistoryPage();
+  const { page, status, livePath } = await ensureHistoryPage();
   if (!page) {
     const result = status === 'no-browser'
       ? { ok: false, status, error: 'Managed browser is not running', remediation: NO_BROWSER_REMEDIATION }
-      : { ok: false, status: 'auth-required', needsAuth: true, error: 'Signed out of YouTube', remediation: SIGNED_OUT_REMEDIATION };
+      : { ok: false, status: 'auth-required', needsAuth: true, error: 'Signed out of YouTube', remediation: SIGNED_OUT_REMEDIATION, livePath };
     await saveResult(result);
     console.log(`📺 YouTube sync: ${result.error}`);
     return result;
@@ -325,7 +329,7 @@ async function doRunSync({ saveResult }) {
     return result;
   }
   if (extracted.signedOut) {
-    const result = { ok: false, status: 'auth-required', needsAuth: true, error: 'Signed out of YouTube', remediation: SIGNED_OUT_REMEDIATION };
+    const result = { ok: false, status: 'auth-required', needsAuth: true, error: 'Signed out of YouTube', remediation: SIGNED_OUT_REMEDIATION, livePath: signInPath(page) };
     await saveResult(result);
     console.log(`📺 YouTube sync: signed out of YouTube`);
     return result;

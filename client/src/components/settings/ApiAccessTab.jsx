@@ -329,7 +329,7 @@ export function ApiAccessTab() {
               disabled={saving}
               onChange={(value) => patchAgentContextAction('writePortos', value, 'Allow semantic PortOS updates')}
               label="Allow semantic PortOS updates"
-              hint="Typed Brain, journal, goals, health-log, and feed-state actions; no raw routes or shell."
+              hint="Typed Brain, journal, goals, health-log, and feed-state actions, and requests for your help with a browser tab; no raw routes or shell."
             />
             <Toggle
               id="agent-context-action-recipes"

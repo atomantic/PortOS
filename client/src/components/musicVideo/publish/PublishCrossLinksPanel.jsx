@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Link2, LogIn } from '../../icons';
+import OpenTabLink from '../../browser/OpenTabLink';
 import PublishCard from './PublishCard.jsx';
 import { crossLinkBackfill, crossLinkVideoLabel, crossLinksEnabled } from '../../../../../server/lib/musicVideo/musicVideoCrossLinks.js';
 
@@ -18,7 +19,7 @@ function BackfillRow({ row, publishing }) {
     setError(null);
     publishing.prepareCrossLinks(row.target)
       .then((res) => setFilled(res))
-      .catch((err) => setError({ message: err?.message || `Could not fill ${label} cross-links. Try again; if it keeps failing, check that PortOS Browser is running.`, login: err?.code === 'PUBLISH_LOGIN_REQUIRED' }))
+      .catch((err) => setError({ message: err?.message || `Could not fill ${label} cross-links. Try again; if it keeps failing, check that PortOS Browser is running.`, login: err?.code === 'PUBLISH_LOGIN_REQUIRED', livePath: err?.context?.livePath }))
       .finally(() => setBusy(null));
   };
   // Saved records the links this edit added (the ones listed when it was filled).
@@ -50,7 +51,7 @@ function BackfillRow({ row, publishing }) {
         )}
       </div>
       {!done && <pre className="whitespace-pre-wrap break-all text-[11px] bg-port-bg rounded p-1.5">{row.text}</pre>}
-      {error && <div role="alert" className="text-[11px] text-port-error flex items-center gap-1">{error.login && <LogIn size={11} />}{error.message}</div>}
+      {error && <div role="alert" className="text-[11px] text-port-error flex flex-wrap items-center gap-1">{error.login && <LogIn size={11} />}{error.message} <OpenTabLink path={error.livePath} /></div>}
       {filled && (
         <div className="space-y-1">
           {filled.screenshot && <img src={filled.screenshot} alt={`${label} with the links filled in`} className="w-full rounded border border-port-border" />}

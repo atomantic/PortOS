@@ -71,6 +71,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     // (#25126). The editors diff the same pin client-side with server/lib/film/takeRepair/takeRepairPin.js.
     'POST /api/music-video/:id/scenes/:sceneId/take-repair-pin/compare',
     'POST /api/writers-room/works/:id/film/shots/:shotId/take-repair-pin/compare',
+    // .agents/skills/portos-api: an agent asks the user to take over one browser tab.
+    'POST /api/browser/help-requests',
     // docs/API.md: minimized tool discovery resource for agents.
     'GET /api/api-docs/tools.min.json',
     // server/routes/apps/launchVideos.js includes the render URL in its launch-video agent prompt.

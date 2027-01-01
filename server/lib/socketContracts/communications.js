@@ -33,6 +33,7 @@ export const COMMUNICATIONS_SOCKET_CONTRACTS = {
       properties: {
         accountId: { type: 'string' }, newMessages: { type: 'integer', minimum: 0 },
         pruned: { type: 'integer', minimum: 0 }, status: { type: 'string' }, reason: { type: 'string' },
+        livePath: { type: 'string', description: 'Live view of the tab where the user can sign in.' },
       },
     },
   },

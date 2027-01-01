@@ -44,6 +44,7 @@ Defined in `ecosystem.config.cjs` (`PORTS`); see [ports](../PORTS.md).
 | GET | `/api/browser/update-preflight` | What a restart would interrupt |
 | POST | `/api/browser/restart` | Restart browser via PM2 |
 | POST | `/api/browser/navigate` | Open a URL in a new tab |
+| GET, POST | `/api/browser/help-requests` | Tabs an agent or PortOS asked you to handle, with the reason and `waiting` or `done`; or ask for help with one |
 | GET | `/api/browser/health` | Quick health check |
 | GET | `/api/browser/logs` | Recent PM2 logs |
 | GET, DELETE | `/api/browser/downloads/:name` | Save a downloaded file to your device, or delete it |
@@ -54,7 +55,7 @@ Browser management relies on PortOS's network-level access control (see [Securit
 
 ## Live tab view
 
-**View** on an open page shows a live picture of that tab at `/browser/live/:targetId`. The address works after a reload for as long as the tab stays open. A closed or unknown tab shows a message and a link back to the list. The view only shows the tab until you [take control of it](#control-a-tab).
+**View** on an open page shows a live picture of that tab at `/browser/live/:targetId`. The address works after a reload for as long as the tab stays open. A closed or unknown tab shows a message and a link back to the list. If you came from a sign-in error or a help request, it also offers to open the site again in a new tab. The view only shows the tab until you [take control of it](#control-a-tab).
 
 Opening the view brings the tab to the front inside PortOS Browser, because Chrome sends no picture for a hidden tab. Automation that depends on the front tab may be affected. If another tab is brought to the front later, the view pauses and offers **Show this tab**. It works with headless mode on or off.
 
@@ -79,6 +80,22 @@ One viewer controls a tab at a time. Another viewer sees that and can press **Ta
 Every event needs current host control and the current grant of this tab. PortOS checks both before each event reaches Chrome. The log says that control started and ended, never what was typed, where you clicked or which address you opened. One batch of at most 64 events is on its way at a time; on a slow connection, moves and scrolls are merged, and presses and releases are kept.
 
 The page does not react while it shows a message box (`alert`, `confirm`) of its own. That box can only be answered on the computer that runs PortOS Browser. The live view says so, and drops new presses until the page reacts again.
+
+## Sign-in links
+
+When a feature stops because PortOS Browser is signed out of a site, its error shows **Open the tab**. The link goes to the live view of the tab where you can sign in. This covers post drafts and cross-links, Outlook and Teams sync, actions and sends, selector tests, YouTube sync, the Spotify history import, Pinterest boards, Suno imports and uploads, and X checks that you start yourself. A scheduled X check opens no tab. PortOS uses the tab the feature already has, or opens the site in a new one. It leaves another open tab of the same site alone, because that tab can hold a filled draft. If the browser cannot open the site, the error shows without the link.
+
+Features pass the link as `livePath`: in the `context` of an error, or in the result of a sync. Use `signInTabPath(url)` in `server/services/browser/signInTab.js` when there is no tab yet, and `liveTabPath(targetId, { site })` when there is.
+
+Archive and delete in Outlook wait up to two minutes for a sign-in. PortOS raises a help request at once, so you know that it waits.
+
+## Ask the user for help with a tab
+
+The `browser.request_human` agent tool hands one open tab to you, for example at a sign-in page. It takes the tab's `targetId` and one short `reason` (up to 200 characters), raises one notification and returns at once. The notification opens the live view with the reason above it. Another request for the same tab replaces that notification.
+
+**Done** clears the notification. The agent reads the result from `GET /api/browser/help-requests`, where the request changes from `waiting` to `done`. This is a request for help, not an approval: the agent keeps working on everything that does not need the tab.
+
+The reason is agent text, so PortOS shows it as plain text and never as a link. The tool cannot read the tab, type in it or return its address, title or contents. PortOS stores only the site's origin with the request, because a full sign-in address can hold tokens. MCP agents need the **Semantic PortOS updates** grant (see [Agent Tools](./agent-context.md#semantic-action-grants)). Agents that PortOS starts can send the same request to `POST /api/browser/help-requests`.
 
 ## Model-blind website-login fill
 

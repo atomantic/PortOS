@@ -47,11 +47,17 @@ vi.mock('../services/browserStatus.js', () => ({
 vi.mock('../lib/safeUrlFetch.js', async (importOriginal) => ({ ...(await importOriginal()), assertPublicHttpUrl: vi.fn(async () => {}) }));
 
 const mounts = [['/api/browser', (await import('./browser.js')).default]];
+const help = vi.hoisted(() => ({
+  listTabHelpRequests: vi.fn(async () => []),
+  requestTabHelp: vi.fn(async ({ targetId }) => ({ targetId, status: 'waiting' })),
+}));
+vi.mock('../services/browser/helpRequests.js', () => help);
 // The gated reads: [method, path, body, effect, success status].
 const listings = [
   ['get', '/api/browser/downloads/secret.json', undefined, svc.resolveDownload, 404],
   ['get', '/api/browser/logs', undefined, svc.getRecentLogs, 200],
   ['get', '/api/browser/health', undefined, svc.getHealthStatus, 200],
+  ['get', '/api/browser/help-requests', undefined, help.listTabHelpRequests, 200],
 ];
 
 beforeEach(() => {
@@ -75,6 +81,7 @@ describe('managed browser profile authority (#12488)', () => {
   it('still navigates and lists for a local operator and a delegated agent session', async () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [
       ['post', '/api/browser/navigate', { url: 'https://example.com/' }, svc.navigateToUrlPinned, 200],
+      ['post', '/api/browser/help-requests', { targetId: 'TAB1', reason: 'Sign in' }, help.requestTabHelp, 200],
       ...listings,
     ] });
     expect(svc.navigateToUrlPinned).toHaveBeenLastCalledWith('https://example.com/', expect.anything());

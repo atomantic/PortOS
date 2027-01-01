@@ -6,6 +6,8 @@ import PlaylistLibrarySection from './PlaylistLibrarySection.jsx';
 import { usePlaylistLibrary } from './usePlaylistLibrary.js';
 import { Loader2, MonitorPlay, CheckCircle2, AlertCircle, ShieldQuestion, ExternalLink, Download, X } from '../../icons';
 import toast from '../../ui/Toast';
+import OpenTabLink from '../../browser/OpenTabLink';
+import { signInToast } from '../../../lib/signInToast.js';
 import ListLoadError from '../../ui/ListLoadError';
 import InlineStatus from '../../ui/InlineStatus.jsx';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
@@ -26,8 +28,8 @@ const videoMatchesQuery = (video, needle) => String(video.title || '').toLowerCa
   || String(video.channel || '').toLowerCase().includes(needle);
 
 function syncFailureReport(error, fallback) {
-  const { status, needsAuth, remediation } = error?.context || {};
-  return { ok: false, error: error?.message || fallback, status, needsAuth, remediation };
+  const { status, needsAuth, remediation, livePath } = error?.context || {};
+  return { ok: false, error: error?.message || fallback, status, needsAuth, remediation, livePath };
 }
 
 function syncFailureMessage(result, fallback) {
@@ -105,7 +107,7 @@ export function YoutubeTab() {
       if (result.ok) toast.success(`Synced ${result.playlistCount} playlist(s) and ${result.videoCount} video(s)`);
       else toast.error(`Playlist sync completed with ${result.failed || 0} warning(s)`);
     } else {
-      toast.error(syncFailureMessage(result, 'Playlist sync failed'));
+      signInToast('error', syncFailureMessage(result, 'Playlist sync failed'), result?.livePath);
     }
   };
 
@@ -162,7 +164,7 @@ export function YoutubeTab() {
             )}
           </div>
           {setup && !setup.ok && setup.remediation && (
-            <p className="text-xs text-gray-500">{setup.remediation}</p>
+            <p className="text-xs text-port-text-muted">{setup.remediation} <OpenTabLink path={setup.livePath} /></p>
           )}
         </div>
 
@@ -192,6 +194,7 @@ export function YoutubeTab() {
           ]}
         />
       )}
+      {lastResult?.needsAuth && <div className="text-sm"><OpenTabLink path={lastResult.livePath} /></div>}
 
       <PlaylistLibrarySection
         icon={MonitorPlay}

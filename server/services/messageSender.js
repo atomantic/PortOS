@@ -162,7 +162,7 @@ export async function sendDraft(draftId, io, { scheduledFor } = {}) {
       await finishDraftSend(draftId, draft.sendAttemptId, false).catch(err => console.warn(`⚠️ Failed to mark draft as failed: ${messageLogError(err)}`));
       const errorMsg = result?.error ?? 'Unknown error sending draft';
       console.error(`📧 Draft send failed: ${messageLogError(result)}`);
-      return { success: false, status: result?.status ?? 500, code: result?.code ?? 'SEND_FAILED', error: errorMsg };
+      return { success: false, status: result?.status ?? 500, code: result?.code ?? 'SEND_FAILED', error: errorMsg, livePath: result?.livePath };
     }
 
     return result;

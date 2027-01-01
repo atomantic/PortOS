@@ -6,6 +6,7 @@
  */
 
 import toast from '../components/ui/Toast';
+import { signInToast } from '../lib/signInToast.js';
 import { formatCount } from '../lib/formatters.js';
 import { trackRequest } from './actionFeedback.js';
 import { isDatabaseUnavailableCode, reportDatabaseUnavailable } from './databaseStatus.js';
@@ -245,7 +246,7 @@ export function presentRequestError(err, { silent = false, hostControlOptional =
   if (err.code === 'PLATFORM_UNAVAILABLE') {
     toast(err.message, { icon: '⚠️' });
   } else if (err.code !== 'AUTH_REQUIRED') {
-    toast.error(err.message);
+    signInToast('error', err.message, err.context?.livePath);
   }
 }
 

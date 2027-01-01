@@ -699,7 +699,7 @@ describe('syncAccount', () => {
     expect(result.newMessages).toBe(1);
     expect(result.total).toBe(1);
     expect(result.status).toBe('success');
-    expect(updateSyncStatus).toHaveBeenCalledWith(VALID_UUID, 'success');
+    expect(updateSyncStatus).toHaveBeenCalledWith(VALID_UUID, 'success', undefined);
     expect(mockIo.emit).toHaveBeenCalledWith('messages:sync:started', { accountId: VALID_UUID, mode: 'unread' });
     expect(mockIo.emit).toHaveBeenCalledWith('messages:sync:completed', expect.objectContaining({ accountId: VALID_UUID, newMessages: 1 }));
     expect(mockIo.emit).toHaveBeenCalledWith('messages:changed', {});
@@ -989,7 +989,7 @@ describe('syncAccount', () => {
 
     expect(result.status).toBe('partial');
     expect(result.newMessages).toBe(1);
-    expect(updateSyncStatus).toHaveBeenCalledWith(VALID_UUID, 'partial');
+    expect(updateSyncStatus).toHaveBeenCalledWith(VALID_UUID, 'partial', undefined);
     // Should NOT emit messages:changed for non-success status
     expect(mockIo.emit).not.toHaveBeenCalledWith('messages:changed', {});
     expect(mockIo.emit).toHaveBeenCalledWith('messages:sync:completed', expect.objectContaining({ status: 'partial' }));

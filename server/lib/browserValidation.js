@@ -33,6 +33,12 @@ export const navigateSchema = z.object({
     .refine(isSafeIngestUrl, 'only http(s) URLs to non-loopback/non-link-local hosts are allowed')
 });
 
+// Agent text shown to the user as plain text, in the notification and above the live view.
+export const requestTabHelpSchema = z.object({
+  targetId: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9-]+$/, 'must be a browser tab id'),
+  reason: z.string().trim().min(1).max(200),
+}).strict();
+
 export const restartSchema = z.object({ ticket: z.string().uuid().optional() }).strict();
 
 // Empty string or null from a "clear" UI action → unset (undefined), so the launcher

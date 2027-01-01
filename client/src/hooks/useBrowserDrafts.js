@@ -56,7 +56,7 @@ export default function useBrowserDrafts(projectId, source, { onPosted = null } 
     });
   };
   const fail = (slot, err) => {
-    setFor('errors', slot, { message: err?.message || failMessage, code: err?.code || null, url: err?.context?.url || null });
+    setFor('errors', slot, { message: err?.message || failMessage, code: err?.code || null, url: err?.context?.url || null, livePath: err?.context?.livePath || null });
   };
 
   // Rehydrate from the server after a reload, and follow its draft events (a

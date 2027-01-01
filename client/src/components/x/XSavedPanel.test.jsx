@@ -52,6 +52,15 @@ describe('XSavedPanel', () => {
     expect(await screen.findByRole('link', { name: 'Open video downloads' })).toHaveAttribute('href', '/devtools/video-download');
   });
 
+  it('links the tab to sign in on when a check finds X signed out', async () => {
+    const user = userEvent.setup();
+    api.checkXSaved.mockRejectedValue(Object.assign(new Error('Sign in to X in the PortOS browser'), { context: { livePath: '/browser/live/TAB1' } }));
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Check now' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign in to X in the PortOS browser');
+    expect(screen.getByRole('link', { name: 'Open the tab' })).toHaveAttribute('href', '/browser/live/TAB1');
+  });
+
   it('records manual creator examples without changing triage or requesting X actions', async () => {
     const user = userEvent.setup();
     api.updateXSavedPost.mockImplementation(async (_account, _post, { creatorReference }) => ({ ...videoPost, creatorReference }));

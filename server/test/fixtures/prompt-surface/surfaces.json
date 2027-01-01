@@ -173,12 +173,13 @@
     },
     "ui.semantic": {
       "promptTokens": 0,
-      "toolCount": 38,
-      "toolTokens": 6807,
+      "toolCount": 39,
+      "toolTokens": 7084,
       "tools": [
         "brain.capture",
         "brain.recent",
         "brain.search",
+        "browser.request_human",
         "browser.vault.fill",
         "browser.vault.list",
         "calendar.next",

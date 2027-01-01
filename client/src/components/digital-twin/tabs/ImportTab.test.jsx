@@ -190,12 +190,13 @@ describe('ImportTab failed analysis', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The reply could not be read');
     // Sign-in is missing now: the button that ran is unavailable, and still has the keyboard.
-    importDigitalTwinSpotifyBrowser.mockResolvedValue({ status: 'auth-required', message: 'Sign in first' });
+    importDigitalTwinSpotifyBrowser.mockResolvedValue({ status: 'auth-required', message: 'Sign in first', livePath: '/browser/live/TAB1' });
     await pressControl(user, screen.getByRole('button', { name: 'Run again' }));
     expect(importDigitalTwinSpotifyBrowser).toHaveBeenCalledTimes(2);
     const request = await screen.findByRole('button', { name: /Request and import history/ });
     await waitFor(() => expect(request).toHaveFocus());
     expect(request).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('link', { name: 'Open the tab' })).toHaveAttribute('href', '/browser/live/TAB1');
     await user.keyboard('{Enter}');
     expect(importDigitalTwinSpotifyBrowser).toHaveBeenCalledTimes(2);
     expect(analyzeDigitalTwinImport).not.toHaveBeenCalled();

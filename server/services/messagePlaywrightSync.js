@@ -8,6 +8,7 @@ import { createMutex } from '../lib/asyncMutex.js';
 import { messageLogError } from '../lib/messageLogError.js';
 import { isCdpTab } from '../lib/cdpOriginMatch.js';
 import { isProviderUrl } from '../lib/messageProviderHosts.js';
+import { liveTabPath } from '../lib/browser/liveTabPath.js';
 import { MESSAGE_COMPOSE_PATTERN_DEFAULTS, MESSAGE_SELECTOR_DEFAULTS } from '../lib/messageSelectorDefaults.js';
 import {
   COMPOSE_PROVIDER_LABEL, SUBMIT_EVALUATE_TIMEOUT_MS, SUBMIT_OBSERVE_MS, buildComposePhaseScript, checkAccountIdentity, classifySendOutcome,
@@ -23,6 +24,9 @@ const SELECTORS_FILE = join(PATHS.messages, 'selectors.json');
 
 const OUTLOOK_URL = 'https://outlook.office.com/mail/';
 const TEAMS_URL = 'https://teams.microsoft.com/';
+const providerUrl = type => (type === 'teams' ? TEAMS_URL : OUTLOOK_URL);
+/** Where the user can sign in to the provider on this tab. */
+const signInPath = (page, type) => liveTabPath(page.id, { site: providerUrl(type) });
 
 const outlookRowSelector = sels => sels.messageRow ?? MESSAGE_SELECTOR_DEFAULTS.outlook.list.messageRow;
 const teamsMessageSelector = sels => sels.messageItem || MESSAGE_SELECTOR_DEFAULTS.teams.list.messageItem;
@@ -186,8 +190,7 @@ export async function openProviderPage(type, url, { waitForList = true } = {}) {
  * Open the provider's web app in the CDP browser for login
  */
 export async function launchProvider(accountType) {
-  const url = accountType === 'teams' ? TEAMS_URL : OUTLOOK_URL;
-  const page = await openProviderPage(accountType, url, { waitForList: false }).catch(() => null);
+  const page = await openProviderPage(accountType, providerUrl(accountType), { waitForList: false }).catch(() => null);
   if (!page) return { success: false, error: 'Failed to open browser tab — is portos-browser running?' };
   console.log(`📧 Launched ${accountType} in CDP browser`);
   return { success: true, url: page.url, pageId: page.id, title: page.title };
@@ -204,11 +207,10 @@ export async function launchProvider(accountType) {
  */
 export async function syncPlaywright(account, cache, io, options = {}) {
   const mode = options.mode || 'unread';
-  const targetUrl = account.type === 'teams' ? TEAMS_URL : OUTLOOK_URL;
   console.log(`📧 Playwright sync (${mode}) for account ${account.id} (${account.type})`);
 
   // Find the provider page in CDP browser
-  const page = await openProviderPage(account.type, targetUrl).catch(() => null);
+  const page = await openProviderPage(account.type, providerUrl(account.type)).catch(() => null);
   if (!page) {
     emitToOperatorsOn(io, 'messages:sync:progress', { accountId: account.id, current: 0, total: 0 });
     console.log(`📧 No CDP browser available — launch browser first`);
@@ -218,8 +220,9 @@ export async function syncPlaywright(account, cache, io, options = {}) {
   // Check for auth/login page
   if (isAuthPage(page)) {
     console.log(`📧 Auth required for ${account.type} — login page detected`);
-    emitToOperatorsOn(io, 'messages:sync:auth-required', { accountId: account.id });
-    return { messages: [], status: 'auth-required' };
+    const livePath = signInPath(page, account.type);
+    emitToOperatorsOn(io, 'messages:sync:auth-required', { accountId: account.id, livePath });
+    return { messages: [], status: 'auth-required', livePath };
   }
 
   if (!isLoadedPage(page)) {
@@ -613,7 +616,7 @@ export async function refreshMessageDetail(account, message) {
   }
   if (isAuthPage(page)) {
     console.log(`📧 Refresh: auth page detected — login required`);
-    return { error: 'auth-required', message: 'Login required — sign into Outlook first' };
+    return { error: 'auth-required', message: 'Login required — sign into Outlook first', livePath: signInPath(page, 'outlook') };
   }
 
   console.log(`📧 Refresh: clicking into ${message.id}`);
@@ -634,14 +637,14 @@ const SEND_PATH_PREFIX = { outlook: '/mail' };
 // interleave their compose steps. Claimed drafts of different providers still run in parallel.
 const sendLocks = { outlook: createMutex(), teams: createMutex() };
 
-// A send never opens a tab: a freshly opened one cannot be signed in, and the
-// sign-in state the user already established is exactly what authorizes the send.
+// A send never types in a tab it had to open: the sign-in state the user already
+// established is exactly what authorizes the send. Without a tab it opens one only to link it.
 async function findExistingProviderPage(provider) {
   const pages = await getPages().catch(() => []);
   return pages.find(page => isCdpTab(page) && isProviderUrl(provider, page.url, { pathPrefix: SEND_PATH_PREFIX[provider] })) ?? null;
 }
 
-const notSent = (status, code, error) => ({ success: false, status, code, error });
+const notSent = (status, code, error, livePath) => ({ success: false, status, code, error, ...(livePath && { livePath }) });
 
 const deliveryUnknown = label => ({
   success: false,
@@ -665,9 +668,12 @@ async function deliverViaBrowser(account, draft, { replyTarget, requireIdentity 
   const { plan } = planned;
 
   const page = await findExistingProviderPage(provider);
-  if (!page) return notSent(409, 'PROVIDER_TAB_UNAVAILABLE', `No ${label} tab is open in the PortOS browser — open ${label}, sign in, and retry`);
+  if (!page) {
+    const opened = await openProviderPage(provider, providerUrl(provider), { waitForList: false }).catch(() => null);
+    return notSent(409, 'PROVIDER_TAB_UNAVAILABLE', `No ${label} tab is open in the PortOS browser — open ${label}, sign in, and retry`, opened?.id && signInPath(opened, provider));
+  }
   if (!page.webSocketDebuggerUrl) return notSent(502, 'PROVIDER_TAB_UNAVAILABLE', `Cannot connect to the ${label} tab`);
-  if (isAuthPage(page)) return notSent(409, 'PROVIDER_LOGIN_REQUIRED', `Login required — sign into ${label} and retry`);
+  if (isAuthPage(page)) return notSent(409, 'PROVIDER_LOGIN_REQUIRED', `Login required — sign into ${label} and retry`, signInPath(page, provider));
 
   const config = resolveComposeConfig(provider, (await getSelectors())[provider]);
   const token = draft.sendAttemptId || uuidv4();
@@ -749,14 +755,13 @@ export async function sendPlaywright(account, draft, options) {
  * selector.
  */
 export async function testSelectors(provider) {
-  const targetUrl = provider === 'teams' ? TEAMS_URL : OUTLOOK_URL;
-  const page = await openProviderPage(provider, targetUrl).catch(() => null);
+  const page = await openProviderPage(provider, providerUrl(provider)).catch(() => null);
   if (!page) {
     return { provider, results: {}, status: 'no-browser', error: 'Failed to open a browser tab — is portos-browser running?' };
   }
 
   if (isAuthPage(page)) {
-    return { provider, results: {}, status: 'auth-required', error: 'Login required — sign into the provider first' };
+    return { provider, results: {}, status: 'auth-required', error: 'Login required — sign into the provider first', livePath: signInPath(page, provider) };
   }
 
   if (!isLoadedPage(page)) {

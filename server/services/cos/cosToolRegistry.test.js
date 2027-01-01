@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   root: { persistentMind: { toolActivation: { leases: {}, lastAgedTurnId: null } } },
   listWebsiteLogins: vi.fn(),
   fillWebsiteLogin: vi.fn(),
+  requestTabHelp: vi.fn(),
   dispatch: vi.fn(),
   executeTasks: vi.fn(),
   cleanupMind: vi.fn(),
@@ -184,6 +185,9 @@ vi.mock('../privacy/privacyWebsiteLogins.js', () => ({
 }));
 vi.mock('../browserVaultFill.js', () => ({
   fillWebsiteLogin: (...args) => mocks.fillWebsiteLogin(...args),
+}));
+vi.mock('../browser/helpRequests.js', () => ({
+  requestTabHelp: (...args) => mocks.requestTabHelp(...args),
 }));
 vi.mock('../userActions.js', () => ({
   listUserActions: (...args) => mocks.listUserActions(...args),
@@ -745,6 +749,23 @@ describe('cosToolRegistry', () => {
       authority: { scope: 'agent', capabilities: { readPortos: true } },
     });
     expect(none.result).toMatchObject({ artists: [], note: expect.stringContaining('No artist named "Nobody"') });
+  });
+
+  it('asks for help with a tab under the PortOS updates grant, and returns no part of the tab (#28165)', async () => {
+    const call = (requestId, args = { targetId: 'TAB1', reason: 'Sign in to Example' }) => ({ requestId, name: 'browser.request_human', arguments: args });
+    const granted = { scope: 'agent', capabilities: { writePortos: true } };
+    expect(getCosToolCatalog({ scope: 'mind' }).tools.some((tool) => tool.name === 'browser.request_human')).toBe(false);
+    await expect(executeCosToolCall({ call: call('help-denied'), authority: { scope: 'agent', capabilities: { readPortos: true } } }))
+      .rejects.toMatchObject({ code: 'TOOL_CAPABILITY_DENIED' });
+    for (const [id, args] of [['help-long', { targetId: 'TAB1', reason: 'x'.repeat(201) }], ['help-extra', { targetId: 'TAB1', reason: 'Sign in', text: 'typed' }]]) {
+      await expect(executeCosToolCall({ call: call(id, args), authority: granted })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(mocks.requestTabHelp).not.toHaveBeenCalled();
+
+    mocks.requestTabHelp.mockResolvedValue({ targetId: 'TAB1', status: 'waiting' });
+    const asked = await executeCosToolCall({ call: call('help-ok'), authority: granted });
+    expect(mocks.requestTabHelp).toHaveBeenCalledExactlyOnceWith({ targetId: 'TAB1', reason: 'Sign in to Example' });
+    expect(asked.result).toEqual({ targetId: 'TAB1', status: 'waiting' });
   });
 
   describe('model-blind browser vault tools (#17397)', () => {

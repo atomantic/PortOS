@@ -35,6 +35,8 @@ vi.mock('../externalMediaCollection.js', () => ({ fileExternalMedia: vi.fn() }))
 const emitRecordUpdated = vi.hoisted(() => vi.fn());
 vi.mock('../sharing/recordEvents.js', () => ({ emitRecordUpdated }));
 
+vi.mock('../browser/signInTab.js', () => ({ signInTabPath: async () => '/browser/live/TAB1' }));
+
 import { MAX_ITEMS_PER_BOARD } from '../../lib/moodBoardValidation.js';
 import { importPrivatePinterestBoard } from './privatePinterest.js';
 
@@ -228,7 +230,7 @@ describe('importPrivatePinterestBoard', () => {
   });
 
   it.each([
-    [false, { status: 401, code: 'PINTEREST_LOGIN_REQUIRED' }],
+    [false, { status: 401, code: 'PINTEREST_LOGIN_REQUIRED', context: { livePath: '/browser/live/TAB1' } }],
     [true, { status: 403, code: 'PINTEREST_BOARD_UNAVAILABLE' }],
   ])('reports a board the browser cannot open without writing items (signed in: %s)', async (signedIn, error) => {
     mockPinterest({ Board: () => ({ status: 404 }) }, { signedIn });

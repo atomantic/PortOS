@@ -58,6 +58,14 @@ describe('syncYoutubePlaylists', () => {
     expect(mocks.writeSecureJson).toHaveBeenCalledWith('/tmp/youtube/playlists.json', expect.objectContaining({ schemaVersion: 1 }));
   });
 
+  it('links the tab to sign in on, whether the address or the page says signed out', async () => {
+    const livePath = `/browser/live/page-1?${new URLSearchParams({ site: 'https://www.youtube.com/feed/playlists' })}`;
+    mocks.evaluateOnPage.mockReset().mockResolvedValue({ signedOut: true, playlists: [] });
+    expect(await syncYoutubePlaylists()).toMatchObject({ ok: false, needsAuth: true, livePath });
+    mocks.isAuthPage.mockReturnValue(true);
+    expect(await syncYoutubePlaylists()).toMatchObject({ ok: false, needsAuth: true, livePath });
+  });
+
   it('waits for the shared YouTube tab lease before touching the browser (history sync holds it)', async () => {
     let release;
     const held = withYoutubeTab(() => new Promise((resolve) => { release = resolve; }));

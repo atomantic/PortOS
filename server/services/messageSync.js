@@ -501,7 +501,10 @@ export async function syncAccount(accountId, io, options = {}) {
       const fetched = Array.isArray(providerResult) ? providerResult : providerResult?.messages ?? [];
       const newMessages = isBlocked ? fetched.filter(row => !isBlocked(row)) : fetched;
       const providerStatus = Array.isArray(providerResult) ? 'success' : providerResult?.status ?? 'success';
-      const providerReason = typeof providerResult?.error === 'string' ? { reason: providerResult.error } : {};
+      const providerReason = {
+        ...(typeof providerResult?.error === 'string' && { reason: providerResult.error }),
+        ...(providerResult?.livePath && { livePath: providerResult.livePath }),
+      };
       // Sent mail (Gmail reply-detection ingest, #2796) is activity-only: recorded to
       // the timeline but never added to the inbox cache/eval/trim. Kept separate here.
       const sentMessages = Array.isArray(providerResult) ? [] : (providerResult?.sentMessages ?? []);
@@ -576,7 +579,7 @@ export async function syncAccount(accountId, io, options = {}) {
       }
 
       await saveCache(accountId, cache);
-      await updateSyncStatus(accountId, providerStatus === 'success' ? 'success' : providerStatus);
+      await updateSyncStatus(accountId, providerStatus, providerResult?.livePath);
 
       // The iMessage reader owns its Tribe and timeline ingestion and deduplication.
       // Auto-log Tribe touchpoints from the cached messages (#2033) — secondary

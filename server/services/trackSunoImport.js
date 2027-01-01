@@ -355,7 +355,7 @@ export async function startSunoImport(url, { trackId } = {}) {
           } else {
             tempPath = join(dir, 'song.m4a');
             const found = await audioFromPublicVideo(songId, dir, tempPath, signal, () => progress(70, "Taking the audio out of the song's public video"));
-            if (!found) throw new Error(notImportedMessage(failure));
+            if (!found) throw Object.assign(new Error(notImportedMessage(failure)), { livePath: failure.error.context?.livePath });
           }
         }
         signal.throwIfAborted();
@@ -391,7 +391,7 @@ export async function startSunoImport(url, { trackId } = {}) {
         return;
       }
       console.error(`❌ Suno import ${shortId(jobId)} failed: ${err?.message || err}`);
-      broadcastSse(job, { type: 'error', error: err?.message || String(err) });
+      broadcastSse(job, { type: 'error', error: err?.message || String(err), ...(err?.livePath && { livePath: err.livePath }) });
     } finally {
       if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
       job.status = 'done';

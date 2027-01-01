@@ -132,6 +132,22 @@ describe('Messages sync lifecycle', () => {
     await waitFor(() => expect(api.getMessageSelectors).toHaveBeenCalled());
   });
 
+  it('links the tab to sign in on, from this sync or the last scheduled one', async () => {
+    const saved = { ...account, lastSyncStatus: 'auth-required', lastSyncLivePath: '/browser/live/OLD' };
+    render(<MemoryRouter><SyncTab accounts={[saved]} onRefresh={vi.fn()} /></MemoryRouter>);
+    const link = () => screen.queryByRole('link', { name: 'Open the tab' });
+    expect(link()).toHaveAttribute('href', '/browser/live/OLD');
+    emit('started');
+    expect(link()).toBeNull();
+    emit('auth-required', { livePath: '/browser/live/NEW' });
+    expect(link()).toHaveAttribute('href', '/browser/live/NEW');
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('Login required'), { livePath: '/browser/live/NEW' });
+    emit('started');
+    emit('completed', { status: 'success', newMessages: 0 });
+    expect(link()).toBeNull();
+    await waitFor(() => expect(api.getMessageSelectors).toHaveBeenCalled());
+  });
+
   it('reports a socket-first success once and a later manual rejection once', async () => {
     let resolve;
     api.syncMessageAccount.mockImplementation(() => new Promise(done => { resolve = done; }));

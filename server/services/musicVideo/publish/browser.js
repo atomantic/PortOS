@@ -111,8 +111,19 @@ export function serializeBrowserOperation(fn, operation = null) {
   const start = () => { activeOperation = operation ? { ...operation } : {}; return fn(); };
   return queueBrowserOperation(async () => {
     try { return await start(); }
+    catch (err) { await linkSignInTab(err); throw err; }
     finally { pendingOperations -= 1; activeOperation = null; }
   });
+}
+
+const SIGN_IN_CODES = new Set(['PUBLISH_LOGIN_REQUIRED', 'SUNO_SIGN_IN_REQUIRED']);
+
+/** Give a sign-in error the live view path of the tab to sign in on. A failed fill closed its own tab. */
+async function linkSignInTab(err) {
+  if (!SIGN_IN_CODES.has(err?.code) || !err.context?.url) return;
+  const { signInTabPath } = await import('../../browser/signInTab.js');
+  const livePath = await signInTabPath(err.context.url);
+  if (livePath) err.context.livePath = livePath;
 }
 
 /** `null` when the PortOS Browser is free, else `{ label, status }` of the operation holding it (either may be null). */

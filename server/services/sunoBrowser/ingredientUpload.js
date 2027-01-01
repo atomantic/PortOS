@@ -13,7 +13,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { sleep as defaultSleep } from '../../lib/fileCore.js';
 import { PUBLISH_STEP_TIMEOUT_MS as T, connectPortosBrowser, serializeBrowserOperation as serialize, step } from '../musicVideo/publish/browser.js';
 import {
-  SUNO_LABEL as LABEL, SUNO_REFUSAL_SIGNALS, closeSunoBrowser, fillSunoCustomForm, openSunoCreate, pressSunoCreate, sunoRefusalSignals,
+  SUNO_CREATE_URL, SUNO_LABEL as LABEL, SUNO_REFUSAL_SIGNALS, closeSunoBrowser, fillSunoCustomForm, openSunoCreate, pressSunoCreate, sunoRefusalSignals,
 } from './createForm.js';
 
 const AUDIO_INPUT = 'input[type="file"][accept*="audio"]';
@@ -37,7 +37,7 @@ export function sunoRefusalError(signals) {
   const signal = SUNO_REFUSAL_SIGNALS.find((name) => signals?.[name]);
   if (!signal) return null;
   const [code, message] = REFUSALS[signal];
-  return new ServerError(message, { status: 409, code, context: { platform: LABEL, signal } });
+  return new ServerError(message, { status: 409, code, context: { platform: LABEL, signal, ...(signal === 'signIn' && { url: SUNO_CREATE_URL }) } });
 }
 
 async function stopOnRefusal(page) {

@@ -8,6 +8,7 @@ import { recordCorrection } from './messageTriageRules.js';
 import { UUID_RE, sleep } from '../lib/fileUtils.js';
 import { isCdpTab } from '../lib/cdpOriginMatch.js';
 import { isProviderUrl } from '../lib/messageProviderHosts.js';
+import { liveTabPath } from '../lib/browser/liveTabPath.js';
 
 const PROVIDER_URLS = {
   outlook: 'https://outlook.office.com/mail/',
@@ -24,7 +25,7 @@ async function ensureProviderPage(accountType) {
 
   // Launch or find the tab
   console.log(`📧 Ensuring ${accountType} browser tab is ready...`);
-  let page = await openProviderPage(accountType, url).catch(() => null);
+  const page = await openProviderPage(accountType, url).catch(() => null);
   if (!page) throw new ServerError(`Failed to open ${accountType} browser tab — is portos-browser running?`, { status: 503, code: 'BROWSER_TAB_UNAVAILABLE' });
 
   // If already on the mail page (not auth), we're good
@@ -36,7 +37,19 @@ async function ensureProviderPage(accountType) {
     });
   }
 
-  // Auth page detected — poll until the user logs in (up to 2 minutes)
+  // Nobody else says that this action waits for a sign-in. The request stays after a timeout: the tab still needs the user.
+  const { completeTabHelp, requestTabHelp } = await import('./browser/helpRequests.js');
+  const signInTabId = page.id;
+  await requestTabHelp({
+    targetId: signInTabId, site: url, reason: 'Sign in to your mail here. PortOS needs it to archive or delete messages.',
+  }).catch((err) => console.log(`📧 No notification for the ${accountType} sign-in: ${err.message}`));
+  const signedInPage = await waitForSignIn(accountType, liveTabPath(signInTabId, { site: url }));
+  await completeTabHelp(signInTabId).catch((err) => console.error(`❌ Could not clear the ${accountType} sign-in notification: ${err.message}`));
+  return signedInPage;
+}
+
+/** Poll until the user has signed in (up to 2 minutes), then return the provider's page. */
+async function waitForSignIn(accountType, livePath) {
   console.log(`📧 Auth page detected for ${accountType} — waiting for login...`);
   const maxWait = 120000;
   const pollInterval = 3000;
@@ -45,14 +58,16 @@ async function ensureProviderPage(accountType) {
   while (Date.now() - start < maxWait) {
     await sleep(pollInterval);
     const pages = await getPages().catch(() => []);
-    page = pages.find(p => isCdpTab(p) && isProviderUrl(accountType, p.url) && !isAuthPage(p));
+    const page = pages.find(p => isCdpTab(p) && isProviderUrl(accountType, p.url) && !isAuthPage(p));
     if (page) {
       console.log(`📧 ${accountType} auth complete, proceeding`);
       return page;
     }
   }
 
-  throw new ServerError(`Login timed out — please sign into ${accountType} and try again`, { status: 504, code: 'PROVIDER_LOGIN_TIMEOUT' });
+  throw new ServerError(`Login timed out — please sign into ${accountType} and try again`, {
+    status: 504, code: 'PROVIDER_LOGIN_TIMEOUT', context: { livePath },
+  });
 }
 
 /**
