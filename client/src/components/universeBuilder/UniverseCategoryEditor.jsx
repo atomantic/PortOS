@@ -244,7 +244,7 @@ export function CategoryEditor({
           <button
             type="button"
             onClick={() => setAdding((v) => !v)}
-            className="port-btn port-btn-tint text-xs px-2 py-1 rounded flex items-center gap-1 min-h-[44px] sm:min-h-0"
+            className="port-btn port-btn-tint text-xs px-2 py-1 rounded flex items-center gap-1 min-h-[44px] pointer-fine:sm:min-h-0"
           >
             <Plus size={12} /> Add
           </button>
