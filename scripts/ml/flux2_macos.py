@@ -165,13 +165,17 @@ def load_pipeline_int8(repo: str, base_repo: str, device: str, dtype, pipeline_c
     with heartbeat("loading-text-encoder"):
         config = AutoConfig.from_pretrained(f"{model_path}/text_encoder")
         with init_empty_weights():
-            text_encoder = AutoModelForCausalLM.from_config(config)
+            # Build in the target dtype: requantize copies the checkpoint into
+            # these parameters and keeps whatever dtype they already have.
+            text_encoder = AutoModelForCausalLM.from_config(config, dtype=dtype)
         with open(f"{model_path}/text_encoder/quanto_qmap.json", "r") as f:
             te_qmap = json.load(f)
         te_state = load_file(f"{model_path}/text_encoder/model.safetensors")
         requantize(text_encoder, state_dict=te_state, quantization_map=te_qmap)
         text_encoder.eval()
-        text_encoder.to(device, dtype=dtype)
+        # No dtype here: Module.to would also cast the rotary frequencies to
+        # bfloat16, whose rounding error grows with token position.
+        text_encoder.to(device)
 
         tokenizer = AutoTokenizer.from_pretrained(f"{model_path}/tokenizer")
 
