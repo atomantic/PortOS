@@ -2,6 +2,15 @@ import { describe, it, expect, vi } from 'vitest';
 import { collectRepairLogs, collectRepairFeedback } from './prRepairEvidence.js';
 
 const head = 'a'.repeat(40), base = 'b'.repeat(40), merge = 'c'.repeat(40);
+const deferred = () => {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+};
+const flush = async (turns = 6) => {
+  for (let i = 0; i < turns; i++) await Promise.resolve();
+};
 const parsed = { host: 'github.com', owner: 'acme', repo: 'widget' };
 const args = { parsed, repo: 'acme/widget', number: 7, head, base,
   checks: [{ name: 'unit', status: 'FAILURE', url: 'https://github.com/acme/widget/actions/runs/10/job/20' }] };
@@ -148,5 +157,86 @@ describe('exact bounded repair evidence', () => {
     const feedback = await collectRepairFeedback({ ...args, runGh, required: true });
     expect(maxInFlight).toBe(2);
     expect(feedback).toHaveLength(2);
+  });
+
+  it('caps actual runGh calls at 4 when a job returns a synthetic merge SHA while 3 other job-detail reads remain pending', async () => {
+    const checks = Array.from({ length: 4 }, (_, i) => ({
+      name: `check-${i}`, status: 'FAILURE', url: `https://github.com/acme/widget/actions/runs/10/job/${20 + i}`,
+    }));
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const gates = new Map();
+    const runGh = vi.fn(command => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      const key = command[0] === 'run' ? `log:${command[6]}` : command.at(-1);
+      const gate = deferred();
+      gates.set(key, gate);
+      return gate.promise.finally(() => { inFlight--; });
+    });
+
+    const promise = collectRepairLogs({ ...args, checks, runGh });
+    await vi.waitFor(() => expect(inFlight).toBe(4));
+    expect(maxInFlight).toBe(4);
+
+    // Resolve only job 20 with a synthetic merge SHA while jobs 21, 22, 23 stay pending.
+    gates.get('repos/acme/widget/actions/jobs/20').resolve(JSON.stringify({
+      id: 20, run_id: 10, status: 'completed', conclusion: 'failure', name: 'check-0', head_sha: merge,
+    }));
+    await flush();
+    expect(inFlight).toBe(4);
+    expect(maxInFlight).toBe(4);
+    const mergeReadsStarted = Number(gates.has('repos/acme/widget/pulls/7')) + Number(gates.has(`repos/acme/widget/git/commits/${merge}`));
+    expect(mergeReadsStarted).toBe(1);
+
+    // Resolve job 21 so a slot opens for the second verifiedCheckSha read; peak stays 4.
+    gates.get('repos/acme/widget/actions/jobs/21').resolve(JSON.stringify({
+      id: 21, run_id: 10, status: 'completed', conclusion: 'failure', name: 'check-1', head_sha: merge,
+    }));
+    await vi.waitFor(() => expect(gates.has('repos/acme/widget/pulls/7') && gates.has(`repos/acme/widget/git/commits/${merge}`)).toBe(true));
+    expect(maxInFlight).toBe(4);
+
+    gates.get('repos/acme/widget/pulls/7').resolve(JSON.stringify({
+      number: 7, state: 'open', head: { sha: head }, base: { sha: base }, merge_commit_sha: merge,
+    }));
+    gates.get(`repos/acme/widget/git/commits/${merge}`).resolve(JSON.stringify({
+      sha: merge, parents: [{ sha: base }, { sha: head }],
+    }));
+    gates.get('repos/acme/widget/actions/jobs/22').resolve(JSON.stringify({
+      id: 22, run_id: 10, status: 'completed', conclusion: 'failure', name: 'check-2', head_sha: merge,
+    }));
+    gates.get('repos/acme/widget/actions/jobs/23').resolve(JSON.stringify({
+      id: 23, run_id: 10, status: 'completed', conclusion: 'failure', name: 'check-3', head_sha: merge,
+    }));
+
+    await vi.waitFor(() => expect([20, 21, 22, 23].every(id => gates.has(`log:${id}`))).toBe(true));
+    expect(maxInFlight).toBe(4);
+
+    // Resolve logs in reverse order to prove input-order assembly is preserved.
+    for (const id of [23, 22, 21, 20]) gates.get(`log:${id}`).resolve(`merge log ${id}`);
+    const logs = await promise;
+    expect(maxInFlight).toBe(4);
+    expect(logs.map(entry => entry.jobId)).toEqual([20, 21, 22, 23]);
+    expect(logs.map(entry => entry.log)).toEqual([20, 21, 22, 23].map(id => `merge log ${id}`));
+  });
+
+  it('drains the sibling feedback read before rejecting when one collectRepairFeedback call fails', async () => {
+    const reviewsGate = deferred();
+    const threadsGate = deferred();
+    const runGh = vi.fn(command => (command[1] === 'graphql' ? threadsGate.promise : reviewsGate.promise));
+
+    let settled = false;
+    const promise = collectRepairFeedback({ ...args, runGh, required: true }).then(
+      () => { settled = true; },
+      error => { settled = true; throw error; },
+    );
+    await vi.waitFor(() => expect(runGh).toHaveBeenCalledTimes(2));
+
+    reviewsGate.reject(new Error('reviews transport failed'));
+    await flush(10);
+    expect(settled).toBe(false);
+
+    threadsGate.resolve(JSON.stringify({ data: {} }));
+    await expect(promise).rejects.toThrow('reviews transport failed');
   });
 });
