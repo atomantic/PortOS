@@ -36,6 +36,53 @@ describe('Applied Numeracy', () => {
     expect(parseAppliedNumeracyAnswer('3/0')).toBe(null);
   });
 
+  it('scores Level 3 ratio questions with 0.005 absolute tolerance across seeds while rejecting out-of-band answers', () => {
+    const distinctExpected = new Set();
+    for (let seed = 0; seed < 100; seed += 1) {
+      const drill = generateAppliedNumeracyDrill({ seed, family: 'ratio', count: 1, difficulty: 3 });
+      const question = drill.questions[0];
+      distinctExpected.add(question.expected);
+
+      expect(question.tolerance).toEqual({ absolute: 0.005 });
+      expect(question.promptLabel).not.toMatch(/\d/);
+
+      const [, blue, yellow] = question.prompt.match(/(\d+) blue tiles and (\d+) yellow/);
+      const exactFraction = `${blue}/${Number(blue) + Number(yellow)}`;
+      const twoDecimals = question.expected.toFixed(2);
+      const threeDecimals = question.expected.toFixed(3);
+      const outOfBand = (question.expected + 0.006).toFixed(3);
+
+      for (const valid of [question.answerDisplay, twoDecimals, threeDecimals, exactFraction]) {
+        const res = scoreAppliedNumeracyDrill([{ answered: valid, responseMs: 1000 }], 120000, drill.config);
+        expect(res.questions[0].correct, `seed=${seed} answer=${valid}`).toBe(true);
+      }
+
+      const rejected = scoreAppliedNumeracyDrill([{ answered: outOfBand, responseMs: 1000 }], 120000, drill.config);
+      expect(rejected.questions[0].correct, `seed=${seed} outOfBand=${outOfBand}`).toBe(false);
+    }
+
+    // Confirm 1-decimal guesses and neighboring candidate fractions are never accepted.
+    const sorted = [...distinctExpected].sort((a, b) => a - b);
+    for (let i = 1; i < sorted.length; i += 1) {
+      expect(sorted[i] - sorted[i - 1]).toBeGreaterThan(0.005);
+    }
+
+    const repeatingSeed = Array.from({ length: 100 }, (_, seed) => seed).find((seed) => {
+      const q = generateAppliedNumeracyDrill({ seed, family: 'ratio', count: 1, difficulty: 3 }).questions[0];
+      return Math.abs(q.expected - 1 / 3) < 1e-9;
+    });
+    expect(repeatingSeed).toBeDefined();
+    const repeatingDrill = generateAppliedNumeracyDrill({ seed: repeatingSeed, family: 'ratio', count: 1, difficulty: 3 });
+    expect(scoreAppliedNumeracyDrill([{ answered: '0.3', responseMs: 1000 }], 120000, repeatingDrill.config).questions[0].correct).toBe(false);
+    expect(scoreAppliedNumeracyDrill([{ answered: '0.34', responseMs: 1000 }], 120000, repeatingDrill.config).questions[0].correct).toBe(false);
+
+    // Levels 1 and 2 ratio questions keep exact scoring without tolerance.
+    for (const difficulty of [1, 2]) {
+      const lowerDrill = generateAppliedNumeracyDrill({ seed: 8, family: 'ratio', count: 1, difficulty });
+      expect(lowerDrill.questions[0].tolerance).toBeUndefined();
+    }
+  });
+
   it('accepts thousands-grouped numbers and leading-dot decimals while rejecting malformed patterns', () => {
     expect(parseAppliedNumeracyAnswer('4,000')).toEqual({ value: 4000, unit: null });
     expect(parseAppliedNumeracyAnswer('4,000 m')).toEqual({ value: 4000, unit: 'm' });
