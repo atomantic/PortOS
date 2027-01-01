@@ -291,6 +291,7 @@ export default function BibleSidebar({ series, universes, universesError, univer
               .catch((err) => { toast.error(err.message || 'Failed to save render pin'); return null; });
             if (updated) onSeriesUpdate?.(updated);
             else rollbackSeries(series.id, { imageMode, imageModelId }, prior);
+            return !!updated;
           }}
           autoLabel="Auto (install / surface default)"
         />

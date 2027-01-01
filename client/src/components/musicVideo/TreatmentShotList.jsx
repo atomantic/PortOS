@@ -1,7 +1,7 @@
 import PlateComparison from './PlateComparison.jsx';
 import ShotActionInspector from './shot/ShotActionInspector.jsx';
 import { MUSIC_VIDEO_MEDIUM_LABELS } from '../../../../server/lib/musicVideo/musicVideoMediumPlan.js';
-import useFieldDraft from '../../hooks/useFieldDraft.js';
+import useFieldDraft, { refuseFailed } from '../../hooks/useFieldDraft.js';
 import { formatTimecode } from '../../lib/formatters.js';
 
 const MODES = ['performance', 'cutaway', 'graphic'];
@@ -11,7 +11,7 @@ const TYPE_ROLES = [['none', 'No text'], ['subtitle', 'Subtitle'], ['hero', 'Her
 const cellCls = 'w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs';
 
 function DirectionText({ id, label, value, maxLength, onCommit }) {
-  const draft = useFieldDraft(value, onCommit);
+  const draft = useFieldDraft(value, (text) => refuseFailed(onCommit(text)));
   return (
     <div className="min-w-0">
       <label htmlFor={id} className="block text-[10px] text-port-text-muted">{label}</label>

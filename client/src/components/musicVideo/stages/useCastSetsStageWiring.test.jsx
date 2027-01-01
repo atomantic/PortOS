@@ -237,4 +237,16 @@ describe('queued look reference saves', () => {
     await act(async () => failures[1]());
     expect(conditionFramesField.getAll(look).map((box) => box.checked)).toEqual([false, false]);
   });
+
+  it.each([['Camera rules', 'cameraRules'], ['Typography', 'typography']])('keeps typed %s after a failed save, and sends it again on the next blur', async (label, key) => {
+    updateMusicVideoProject.mockReset();
+    updateMusicVideoProject.mockRejectedValue(new Error('Save failed'));
+    await openLook();
+    const field = await screen.findByLabelText(label);
+    fireEvent.change(field, { target: { value: 'locked-off wides' } });
+    await act(async () => fireEvent.blur(field));
+    expect(field).toHaveValue('locked-off wides');
+    await act(async () => fireEvent.blur(field));
+    expect(updateMusicVideoProject.mock.calls.map(([, patch]) => patch)).toEqual([{ visualSpec: { [key]: 'locked-off wides' } }, { visualSpec: { [key]: 'locked-off wides' } }]);
+  });
 });

@@ -228,21 +228,26 @@ export default function useMusicVideoModelSettings({ project, onProjectPatch } =
   // before the PATCH lands renders on the previous model while the board claims
   // the new one. It also serializes two quick pin changes, which would
   // otherwise race and could settle the record on the older of the two.
+  // Answers `false` for a pin that was not saved, so a typed model id stays in its field.
   const changeFramePin = ({ imageMode, imageModelId }) => {
-    if (!project || framePinSaving) return;
+    if (!project || framePinSaving) return false;
     const projectId = project.id;
     const previous = { imageMode: project.imageMode ?? null, imageModelId: project.imageModelId ?? null };
     onProjectPatch?.(projectId, { imageMode, imageModelId });
     setFramePinSaving(true);
-    updateMusicVideoProject(projectId, { imageMode, imageModelId }, ownWrite())
-      .then((updated) => onProjectPatch?.(projectId, {
-        imageMode: updated.imageMode ?? null,
-        imageModelId: updated.imageModelId ?? null,
-        updatedAt: updated.updatedAt,
-      }))
+    return updateMusicVideoProject(projectId, { imageMode, imageModelId }, ownWrite())
+      .then((updated) => {
+        onProjectPatch?.(projectId, {
+          imageMode: updated.imageMode ?? null,
+          imageModelId: updated.imageModelId ?? null,
+          updatedAt: updated.updatedAt,
+        });
+        return true;
+      })
       .catch((err) => {
         onProjectPatch?.(projectId, previous);
         toast.error(err?.message || 'Failed to save frame renderer');
+        return false;
       })
       .finally(() => setFramePinSaving(false));
   };

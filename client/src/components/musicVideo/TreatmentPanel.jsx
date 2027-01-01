@@ -2,7 +2,7 @@ import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import LlmRouteNote from './LlmRouteNote.jsx';
 import { Sparkles, Wand2, AlertTriangle, Plus, Trash2, RefreshCw } from '../icons';
-import useFieldDraft from '../../hooks/useFieldDraft.js';
+import useFieldDraft, { refuseFailed } from '../../hooks/useFieldDraft.js';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { pickedSelection } from '../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
@@ -23,7 +23,7 @@ const inputCls = 'w-full bg-port-bg border border-port-border rounded px-2 py-1.
 
 // One brief text field: buffered locally, committed on blur as a per-field patch.
 function BriefField({ id, label, value, onCommit, multiline = false, maxLength, placeholder }) {
-  const draft = useFieldDraft(value, onCommit);
+  const draft = useFieldDraft(value, (text) => refuseFailed(onCommit(text)));
   return (
     <div>
       <label htmlFor={id} className="block text-xs text-port-text-muted mb-1">{label}</label>
@@ -37,7 +37,7 @@ function BriefField({ id, label, value, onCommit, multiline = false, maxLength, 
 }
 
 function BeatObjective({ beat, idFor, onSave }) {
-  const draft = useFieldDraft(beat.objective, (objective) => onSave({ beats: [{ id: beat.id, objective }] }));
+  const draft = useFieldDraft(beat.objective, (objective) => refuseFailed(onSave({ beats: [{ id: beat.id, objective }] })));
   return (
     <>
       <label htmlFor={idFor(`beat-${beat.id}`)} className="sr-only">Objective for {beat.label}</label>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   DEFAULT_QUIET_START_MINUTES, QUIET_START_MINUTES_MAX, QUIET_START_MINUTES_MIN, QUIET_START_TASK_TYPES, quietStartMinutes
 } from '../../../../../../server/lib/cos/quietStart.js';
-import useFieldDraft from '../../../../hooks/useFieldDraft';
+import useFieldDraft, { refuseFailed } from '../../../../hooks/useFieldDraft';
 
 // The editor's own name for On Demand with a quiet time; the server stores the minutes.
 export const QUIET_START_CHOICE = 'when-agents-done';
@@ -27,7 +27,7 @@ export default function useTaskScheduleEdit({ taskType, config, runUpdate }) {
   const quietDraft = useFieldDraft(quietMinutes, (text) => {
     const minutes = Math.round(Number(text));
     if (!text || !Number.isFinite(minutes)) return;
-    runUpdate({ quietStartMinutes: Math.min(QUIET_START_MINUTES_MAX, Math.max(QUIET_START_MINUTES_MIN, minutes)) }).catch(() => {});
+    return refuseFailed(runUpdate({ quietStartMinutes: Math.min(QUIET_START_MINUTES_MAX, Math.max(QUIET_START_MINUTES_MIN, minutes)) }));
   });
 
   const handleTypeChange = async (newType) => {

@@ -743,6 +743,28 @@ describe('GlobalConfigControls — unsaved blur-buffered drafts', () => {
     fireEvent.change(screen.getByLabelText(new RegExp(label)), { target: { value: 'example' } });
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
   });
+
+  it.each([
+    ['feature-ideas', /Custom labels/, 'one, two', {}],
+    ['feature-ideas', /Summary \/ byline/, 'Example summary', {}],
+    ['claim-issue', /Leave issues with these labels/, 'hold', {}],
+    ['branch-reconcile', /Quiet time/, '30', { perpetual: true, autoStart: false, quietStartMinutes: 20 }],
+  ])('keeps the %s field %s after a failed save, unsaved, and sends it again on the next blur', async (taskType, label, text, config) => {
+    const onDirtyChange = vi.fn();
+    const onUpdate = vi.fn().mockResolvedValue(false);
+    await act(async () => render(<GlobalConfigControls taskType={taskType} config={{ type: 'on-demand', ...config }} providers={[]} setUpdating={() => {}} onUpdate={onUpdate} onTrigger={vi.fn()} onDirtyChange={onDirtyChange} />));
+    openOverrides(/^Schedule & execution options/);
+    openOverrides(/^Issue filters/);
+    openOverrides(/^Prompt & dependencies/);
+    const field = screen.getByLabelText(label);
+    fireEvent.change(field, { target: { value: text } });
+    await act(async () => fireEvent.blur(field));
+    expect(field).toHaveDisplayValue(text);
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    await act(async () => fireEvent.blur(field));
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+    expect(onUpdate.mock.calls[1]).toEqual(onUpdate.mock.calls[0]);
+  });
 });
 
 describe('GlobalConfigControls — a tap that leaves a text field and presses another control', () => {
@@ -784,13 +806,15 @@ describe('GlobalConfigControls — a tap that leaves a text field and presses an
     expect(screen.getByRole('button', { name: 'Run on App' })).toBeEnabled();
   });
 
-  it('goes back to the stored labels when their save fails, and still saves the second change without them', async () => {
+  it('keeps typed labels when their save fails, and still saves the second change without them', async () => {
     const { held, sent } = mountWithHeldSaves();
     await editLabelsThenNudge();
     await held[0](false);
     expect(sent()[1]).toEqual({ claimFlow: true, stallNudge: false });
     await held[1](true);
-    expect(screen.getByLabelText(LABELS)).toHaveValue('');
+    expect(screen.getByLabelText(LABELS)).toHaveValue('hold');
     expect(nudge()).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByText('Discard unsaved task changes?')).toBeInTheDocument();
   });
 });

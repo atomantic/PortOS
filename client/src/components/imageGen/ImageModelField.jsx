@@ -3,7 +3,7 @@ import ModelSelect from '../ModelSelect';
 import FalModelSelect from './FalModelSelect';
 import HiggsfieldModelSelect from './HiggsfieldModelSelect';
 import GoogleModelSelect from './GoogleModelSelect';
-import useFieldDraft from '../../hooks/useFieldDraft';
+import useFieldDraft, { refuseFailed } from '../../hooks/useFieldDraft';
 import useLocalImageModels from '../../hooks/useLocalImageModels';
 import {
   IMAGE_GEN_MODE, localModelSelectOptions, supportsCloudModelOverride,
@@ -21,7 +21,8 @@ export function imageModeHasModel(mode, { showLocal = true } = {}) {
 // The model control for one image backend, shared by the record pin row and
 // the shot editor's frame picker. A backend change must clear the model at
 // the caller: ids are namespaced per provider. `commit="blur"` waits for
-// focus to leave a typed id (a pin that saves on each change); `commit="change"`
+// focus to leave a typed id (a pin that saves on each change, and keeps the
+// typed id when `onChange` answers `false` or `null`); `commit="change"`
 // reports every edit (a local override the next render reads immediately).
 // Nothing is fetched until a local backend is actually selected.
 export default function ImageModelField({
@@ -76,7 +77,7 @@ export default function ImageModelField({
 }
 
 function CloudModelInput({ id, value, onChange, className, ariaLabel, disabled, commit }) {
-  const draft = useFieldDraft(value, (next) => onChange(typeof next === 'string' ? (next.trim() || null) : null));
+  const draft = useFieldDraft(value, (next) => refuseFailed(onChange(typeof next === 'string' ? (next.trim() || null) : null)));
   // aria-label stays on the tag: a spread name is invisible to the input-name scan, and a missing one announces as bare "edit text".
   const named = ariaLabel || 'Model';
   const shared = { type: 'text', disabled, placeholder: 'Model (optional)', className };

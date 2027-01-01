@@ -11,6 +11,7 @@ vi.mock('../components/ui/Toast', () => ({ default: { error: (...a) => toastErro
 
 import { useCanonPatch } from './useCanonPatch.js';
 import useMounted from './useMounted';
+import { REFUSED } from './useFieldDraft';
 
 const KIND = { key: 'characters', singular: 'character' };
 const BASE = {
@@ -159,8 +160,9 @@ describe('useCanonPatch write ownership', () => {
     await act(async () => {
       const a = result.current.patchEntry(KIND, 'c1', { name: 'Alicia' });
       const b = result.current.patchEntry(KIND, 'c2', { name: 'Robert' });
-      await a;
-      await b;
+      // A blur-commit field keeps its text on REFUSED.
+      expect(await a).toBe(REFUSED);
+      expect(await b).not.toBe(REFUSED);
     });
     expect(toastError).toHaveBeenCalledWith('Save failed: offline');
     expect(patchUniverseCanonEntry).toHaveBeenLastCalledWith('u1', 'character', 'c2', { name: 'Robert' }, { silent: true });

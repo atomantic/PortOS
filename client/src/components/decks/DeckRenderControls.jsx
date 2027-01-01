@@ -5,7 +5,7 @@ import RecordRenderPinRow from '../imageGen/RecordRenderPinRow';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import FormField from '../ui/FormField';
 import DeckLlmPinPicker from './DeckLlmPinPicker';
-import useFieldDraft from '../../hooks/useFieldDraft';
+import useFieldDraft, { refuseFailed } from '../../hooks/useFieldDraft';
 import {
   DECK_CARD_SIZE, DECK_CARD_SIZE_BY_KIND, DECK_CARD_SIZE_MAX, DECK_CARD_SIZE_MIN,
 } from '../../lib/decks';
@@ -178,11 +178,11 @@ function CardSize({ kind, size, onPatch }) {
   const kindDefault = DECK_CARD_SIZE_BY_KIND[kind] || DECK_CARD_SIZE;
   const commit = (axis) => (raw) => {
     // A cleared field is a mid-edit state, not a request for the 256px floor
-    // `clampImageEdge` would snap an empty string to. `useFieldDraft` drops the
-    // draft either way, so the input snaps back to the stored size.
+    // `clampImageEdge` would snap an empty string to. Answering nothing
+    // drops the draft, so the input snaps back to the stored size.
     if (String(raw).trim() === '') return;
     const clamped = clampImageEdge(raw, SIZE_BOUNDS);
-    if (clamped !== size[axis]) onPatch({ cardSize: { ...size, [axis]: clamped } });
+    if (clamped !== size[axis]) return refuseFailed(onPatch({ cardSize: { ...size, [axis]: clamped } }));
   };
   const width = useFieldDraft(size.width, commit('width'));
   const height = useFieldDraft(size.height, commit('height'));
@@ -204,7 +204,7 @@ function CardSize({ kind, size, onPatch }) {
       </FormField>
       <button
         type="button"
-        onClick={() => onPatch({ cardSize: { ...kindDefault } })}
+        onClick={() => { width.reset(); height.reset(); onPatch({ cardSize: { ...kindDefault } }); }}
         disabled={isKindDefault}
         className="min-h-[38px] rounded border border-port-border px-2 py-2 text-[11px] text-gray-400 hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed"
       >

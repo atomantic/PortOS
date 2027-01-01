@@ -268,7 +268,7 @@ describe('CatalogReferenceLibrary', () => {
 
   describe('a tap that leaves a details field and presses another control', () => {
     // The stored row changes only when a save is answered, one field at a time as on the server.
-    function mountWithHeldSaves() {
+    function mountWithHeldSaves(forms) {
       const held = [];
       const stored = { library: { variant: { age: 27 }, tags: ['vhs'], review: { status: 'unreviewed', feedback: 'Open the eyes' } } };
       api.updateCatalogIngredientMediaLibrary.mockImplementation((_id, { mediaKey, kind, ...patch }) => new Promise((resolve, reject) => {
@@ -280,7 +280,7 @@ describe('CatalogReferenceLibrary', () => {
       }));
       function Gallery() {
         const [rows, setRows] = useState([{ mediaKey: 'source.png', kind: 'reference', library: stored.library }]);
-        return <CatalogReferenceLibrary ingredientId="cast" media={rows} onMediaUpdated={(updated) => setRows([updated])} />;
+        return <CatalogReferenceLibrary ingredientId="cast" media={rows} forms={forms} onMediaUpdated={(updated) => setRows([updated])} />;
       }
       render(<Gallery />);
       fireEvent.click(screen.getByText('Edit reference details'));
@@ -302,7 +302,7 @@ describe('CatalogReferenceLibrary', () => {
       expect(era()).toHaveValue('adult');
     });
 
-    it('reports a failed title, goes back to the stored one and still saves the era', async () => {
+    it('reports a failed title, keeps its text for the next blur and still saves the era', async () => {
       const { held, sent } = mountWithHeldSaves();
       await userEvent.type(title(), 'Studio');
       await userEvent.selectOptions(era(), 'adult');
@@ -310,8 +310,36 @@ describe('CatalogReferenceLibrary', () => {
       expect(sent()[1]).toEqual({ variant: { age: 27, era: 'adult' } });
       await held[1](true);
       expect(screen.getByRole('alert')).toHaveTextContent('Not saved');
-      expect(title()).toHaveValue('');
       expect(era()).toHaveValue('adult');
+      expect(title()).toHaveValue('Studio');
+      fireEvent.blur(title());
+      expect(sent()[2]).toEqual({ variant: { age: 27, era: 'adult', label: 'Studio' } });
+      await held[2](true);
+      expect(title()).toHaveValue('Studio');
+    });
+
+    it.each([['Age', '31', { variant: { age: 31 } }], ['Tags', 'vhs, winter', { tags: ['vhs', 'winter'] }]])('keeps a typed %s after a failed save and sends it again on the next blur', async (label, text, patch) => {
+      const { held, sent } = mountWithHeldSaves();
+      const field = screen.getByLabelText(`${label} for source.png`);
+      fireEvent.change(field, { target: { value: text } });
+      fireEvent.blur(field);
+      await held[0](false);
+      expect(field).toHaveDisplayValue(text);
+      fireEvent.blur(field);
+      expect(sent()).toEqual([patch, patch]);
+      await held[1](true);
+    });
+
+    it('shows the age of a chosen look over an age that could not be saved', async () => {
+      const { held } = mountWithHeldSaves([{ id: 'teen', label: 'Teen', age: '17' }]);
+      const age = screen.getByLabelText('Age for source.png');
+      fireEvent.change(age, { target: { value: '31' } });
+      fireEvent.blur(age);
+      await held[0](false);
+      await userEvent.selectOptions(screen.getByLabelText('Age or look for source.png'), 'teen');
+      expect(age).toHaveValue(17);
+      await held[1](true);
+      expect(age).toHaveValue(17);
     });
 
     it('makes the reference a guide with the same tap, but Refine waits for the title', async () => {

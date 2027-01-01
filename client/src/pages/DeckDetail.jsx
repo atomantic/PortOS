@@ -40,7 +40,7 @@ import useDeckRenderTarget from '../hooks/useDeckRenderTarget';
 import useMounted from '../hooks/useMounted';
 import useUrlParams from '../hooks/useUrlParams';
 import useHydratedPreviewRoute from '../hooks/useHydratedPreviewRoute';
-import useFieldDraft from '../hooks/useFieldDraft';
+import useFieldDraft, { refuseFailed } from '../hooks/useFieldDraft';
 import useListResource from '../hooks/useListResource';
 import useCoalescedRead from '../hooks/useCoalescedRead';
 import { useSocketEvent } from '../hooks/useSocketEvent';
@@ -160,7 +160,7 @@ function DeckEditor({ id }) {
     return !!next;
   }, [id, mountedRef]);
 
-  const nameDraft = useFieldDraft(deck?.name, (v) => { if (v.trim()) patchDeck({ name: v.trim() }); });
+  const nameDraft = useFieldDraft(deck?.name, (v) => { if (v.trim()) return refuseFailed(patchDeck({ name: v.trim() })); });
 
   const completion = useMemo(() => (deck ? deckCompletion(deck.cards) : null), [deck]);
   const selectedCard = useMemo(

@@ -75,7 +75,7 @@ export default function BlenderModelReferenceSource({ model }) {
         <input id="bm-size" className={inputCls} value={size ?? source.size} maxLength={200} placeholder="22 × 22 × 52 cm" onChange={(event) => setSize(event.target.value)} onBlur={saveSize} />
       </div>
       <RecordRenderPinRow idPrefix="bm-reference" label="Draw with" imageMode={source.imageMode} imageModelId={source.imageModelId}
-        autoLabel="Default for character sheets" onChange={save} />
+        autoLabel="Default for character sheets" onChange={(pin) => save(pin).then(({ ok }) => ok)} />
       <IngredientPicker open={picker === 'casting'} type="object" onClose={() => setPicker(null)} onSelect={(object) => { setPicker(null); save({ ingredientId: object.id }); }} />
       <GalleryImagePicker open={picker === 'gallery'} allowUpload onClose={() => setPicker(null)} onSelect={(item) => addImage(item?.filename, '')} />
       <MoodBoardPinPicker open={!!boardId} moodBoardId={boardId} onClose={() => setBoardId('')} onSelect={(pin) => addImage(pin.filename, pin.caption.slice(0, 200))} />

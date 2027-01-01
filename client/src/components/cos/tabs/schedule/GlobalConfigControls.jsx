@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import useTaskPrompt from '../../../../hooks/useTaskPrompt';
-import useFieldDraft from '../../../../hooks/useFieldDraft';
+import useFieldDraft, { refuseFailed } from '../../../../hooks/useFieldDraft';
 import { useSaveQueue } from '../../../../hooks/useSaveQueue';
 import { AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_TASK_TYPES, LOG_TRIAGE_CAPS, LOG_TRIAGE_TASK_TYPES, RELEASE_OPTIONS, RELEASE_OPTIONS_TASK_TYPES, ISSUE_AUTHOR_FILTER_TASK_TYPES, SWARM_TASK_TYPES } from '../../constants';
 import { ACTIVE_AUDIT_DOMAIN_IDS, QUALITY_HEALTHY_THRESHOLD } from '../../../../../../server/lib/auditDomains.js';
@@ -51,8 +51,8 @@ export default function GlobalConfigControls({ taskType, config: savedConfig, on
   const loadedPrompt = promptDetail?.prompt || '';
   const [promptValue, setPromptValue] = useState('');
   const labelsDraft = useFieldDraft((config.labels || []).join(', '), (next) =>
-    runUpdate({ labels: next.split(',').map(label => label.trim()).filter(Boolean) }));
-  const descriptionDraft = useFieldDraft(config.description || '', (next) => runUpdate({ description: next.trim() || null }));
+    refuseFailed(runUpdate({ labels: next.split(',').map(label => label.trim()).filter(Boolean) })));
+  const descriptionDraft = useFieldDraft(config.description || '', (next) => refuseFailed(runUpdate({ description: next.trim() || null })));
   const qualityBatch = taskType === 'quality-audit-batch';
   const taskProviders = qualityBatch ? (providers || []).filter(enabledProcessProviderFilter) : providers;
   const pins = useTaskModelPins({ taskType, config, providers: taskProviders, activeProviderId, onUpdate: (_type, patch) => runUpdate(patch) });
@@ -165,7 +165,7 @@ export default function GlobalConfigControls({ taskType, config: savedConfig, on
 
       {ISSUE_AUTHOR_FILTER_TASK_TYPES.has(taskType) && (
         <IssueFilterSection taskType={taskType} config={config}
-          activeCount={countMetadata('issueAuthorFilter', 'issueExcludeLabels', 'issueMinAgeMinutes')} onMetadataChange={writeMetadataField} />
+          activeCount={countMetadata('issueAuthorFilter', 'issueExcludeLabels', 'issueMinAgeMinutes')} onMetadataChange={writeMetadataField} onDirtyChange={setOwnSettingsDirty} />
       )}
 
       {!config.programmatic && <SwarmAndAgentOptionsSection taskType={taskType} config={config}

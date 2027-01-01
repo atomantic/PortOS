@@ -13,7 +13,7 @@ import InlineConfirmRow from '../components/ui/InlineConfirmRow.jsx';
 import TabPills, { TabPanel } from '../components/ui/TabPills.jsx';
 import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import useDrawerTab from '../hooks/useDrawerTab.js';
-import useFieldDraft from '../hooks/useFieldDraft.js';
+import useFieldDraft, { REFUSED } from '../hooks/useFieldDraft.js';
 import useListResource from '../hooks/useListResource.js';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import {
@@ -231,8 +231,9 @@ export default function Game() {
     const updated = await updateGame(target, { name: next }, silent)
       .catch((error) => { message = error?.message || 'Rename failed'; return null; });
     setBusy('');
-    if (updated) replaceGame(updated);
-    else reportFailure(target, `Could not rename the Game: ${message}`);
+    if (updated) { replaceGame(updated); return; }
+    reportFailure(target, `Could not rename the Game: ${message}`);
+    return REFUSED;
   };
   const nameDraft = useFieldDraft(game?.name, renameGame);
   const resetNameDraft = nameDraft.reset;

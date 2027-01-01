@@ -69,6 +69,19 @@ describe('bible task settings', () => {
     expect(card.stored().maxEntries).toBe(kept);
   });
 
+  it('keeps typed entries per run after a failed save, and sends them again on the next blur', async () => {
+    const card = await renderCard('universe-bible-describe', shipped);
+    card.onUpdate.mockResolvedValueOnce(false);
+    const entries = screen.getByLabelText(/Entries per run/);
+    fireEvent.change(entries, { target: { value: '3' } });
+    await act(async () => fireEvent.blur(entries));
+    expect(entries).toHaveValue(3);
+    expect(card.onDirtyChange).toHaveBeenLastCalledWith(true);
+    await act(async () => fireEvent.blur(entries));
+    expect(card.stored().maxEntries).toBe(3);
+    expect(card.onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
   it('shows a deleted universe as unavailable and lets it be changed', async () => {
     const card = await renderCard('universe-bible-images', { universeId: 'gone', scope: 'all', maxEntries: 10, requireDescribed: false });
     expect(screen.getByLabelText('Universe')).toHaveDisplayValue('Saved universe (unavailable)');

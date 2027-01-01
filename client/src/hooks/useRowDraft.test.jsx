@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useRowDraft from './useRowDraft';
+import { REFUSED } from './useFieldDraft';
 
 describe('useRowDraft', () => {
   it('draftFor returns the persisted column value when no draft is set', () => {
@@ -92,5 +93,48 @@ describe('useRowDraft', () => {
     expect(result.current.draftFor('name')).toBe('amber');
     // hex's draft still pending.
     expect(result.current.draftFor('hex')).toBe('#dc2626');
+  });
+
+  describe('with an onChange that returns a promise', () => {
+    const row = { name: 'amber', hex: '#f59e0b' };
+    const typeName = (result, text) => {
+      act(() => result.current.setDraft('name', text));
+      act(() => result.current.commit('name'));
+    };
+
+    it('shows the typed text until the save answers, then the saved value', async () => {
+      let answer;
+      const onChange = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+      const { result, rerender } = renderHook((props) => useRowDraft(props.row, onChange), { initialProps: { row } });
+      typeName(result, 'crimson');
+      expect(result.current.draftFor('name')).toBe('crimson');
+      act(() => result.current.commit('name'));
+      expect(onChange).toHaveBeenCalledOnce();
+      rerender({ row: { ...row, name: 'Crimson' } });
+      await act(async () => answer());
+      expect(result.current.draftFor('name')).toBe('Crimson');
+    });
+
+    it.each([
+      ['resolves REFUSED', () => Promise.resolve(REFUSED)],
+      ['rejects', () => Promise.reject(new Error('offline'))],
+    ])('keeps the text when the save %s, and sends it again on the next commit', async (_name, fail) => {
+      const onChange = vi.fn(fail);
+      const { result } = renderHook(() => useRowDraft(row, onChange));
+      typeName(result, 'crimson');
+      await act(async () => {});
+      expect(result.current.draftFor('name')).toBe('crimson');
+      await act(async () => result.current.commit('name'));
+      expect(onChange.mock.calls).toEqual([[{ ...row, name: 'crimson' }], [{ ...row, name: 'crimson' }]]);
+    });
+
+    it('keeps text typed while the save was pending', async () => {
+      let answer;
+      const { result } = renderHook(() => useRowDraft(row, () => new Promise((resolve) => { answer = resolve; })));
+      typeName(result, 'crimson');
+      act(() => result.current.setDraft('name', 'scarlet'));
+      await act(async () => answer());
+      expect(result.current.draftFor('name')).toBe('scarlet');
+    });
   });
 });

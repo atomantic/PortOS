@@ -582,6 +582,19 @@ describe('BlenderModelDetail', () => {
       expect(api.previewBlenderModelReference.mock.calls.every(([, refId]) => refId === 'overall')).toBe(true);
     });
 
+    it('keeps a typed model that could not be saved', async () => {
+      const user = userEvent.setup();
+      api.previewBlenderModelReference.mockResolvedValue({ sentPrompt: 'SHEET', promptAdditions: [], referenceImages: [], refusal: null });
+      serve(withReferences([slot()], { referenceSource: { ingredientId: null, name: null, size: '1 m', images: [], imageMode: 'codex', imageModelId: null } }));
+      api.updateBlenderModelReferenceSource.mockRejectedValueOnce(new Error('offline'));
+      renderAt(`/3d/blender/${ID}/references`);
+      const model = await screen.findByRole('textbox', { name: 'Draw with model' });
+      await user.type(model, 'example-model');
+      await user.tab();
+      expect(api.updateBlenderModelReferenceSource).toHaveBeenCalledWith(ID, { imageMode: 'codex', imageModelId: 'example-model' }, { silent: true });
+      expect(model).toHaveValue('example-model');
+    });
+
     it('shows why a render would be refused and holds Render back', async () => {
       serve(withReferences([slot()]));
       api.previewBlenderModelReference.mockResolvedValue({ sentPrompt: 'SHEET', promptAdditions: [], referenceImages: [], refusal: 'Remove 1 image.' });

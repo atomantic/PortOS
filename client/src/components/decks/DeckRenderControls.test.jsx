@@ -97,6 +97,32 @@ describe('DeckRenderControls render options', () => {
     expect(onPatch).toHaveBeenCalledWith({ cardSize: { width: 1096, height: 1536 } });
   });
 
+  it('keeps a card size that could not be saved until the next blur or a reset', async () => {
+    const smaller = { ...deck, cardSize: { width: 512, height: 512 } };
+    const { onPatch } = await renderControls({ deck: smaller, renderTarget: renderTarget(ready, { size: smaller.cardSize }), onPatch: vi.fn().mockResolvedValue(false) });
+    await openOptions();
+    const width = screen.getByRole('spinbutton', { name: 'Card width' });
+    await userEvent.clear(width);
+    await userEvent.type(width, '768');
+    await userEvent.tab();
+    expect(width).toHaveValue(768);
+    await userEvent.click(width);
+    await userEvent.tab();
+    expect(onPatch.mock.calls).toEqual([[{ cardSize: { width: 768, height: 512 } }], [{ cardSize: { width: 768, height: 512 } }]]);
+    await userEvent.click(btn(/Reset to 1096×1536/));
+    expect(width).toHaveValue(512);
+  });
+
+  it('keeps a typed model that could not be saved', async () => {
+    const { onPatch } = await renderControls({ deck: { ...deck, imageMode: 'codex' }, onPatch: vi.fn().mockResolvedValue(false) });
+    await openOptions();
+    const model = screen.getByRole('textbox', { name: 'Image backend model' });
+    await userEvent.type(model, 'example-model');
+    await userEvent.tab();
+    expect(onPatch).toHaveBeenCalledWith({ imageMode: 'codex', imageModelId: 'example-model' });
+    expect(model).toHaveValue('example-model');
+  });
+
   it('disables the reset once the deck is already at its kind default', async () => {
     await renderControls();
     await openOptions();

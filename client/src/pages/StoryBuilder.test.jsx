@@ -1115,6 +1115,51 @@ describe('StoryBuilder — detail stepper', () => {
     expect(api.generateImage.mock.calls[0][0].prompt).toContain('tall, scarred');
   });
 
+  describe('an inline edit whose save is slow or fails', () => {
+    const universe = {
+      id: 'u1', name: 'Giant', logline: 'L', premise: 'P', styleNotes: 'S', influences: { embrace: [], avoid: [] },
+      characters: [{ id: 'ch1', name: 'Kessa', physicalDescription: 'tall', imageRefs: [] }],
+    };
+    beforeEach(() => { api.getUniverse.mockResolvedValue(universe); });
+
+    it.each([
+      ['Working title', 'idea', () => api.updateStorySession, 'Salt Run'],
+      ['Starter idea', 'idea', () => api.updateStorySession, 'a seed'],
+      ['Logline', 'universeAesthetic', () => api.updateUniverse, 'L'],
+      ['Influences — embrace', 'universeAesthetic', () => api.updateUniverse, ''],
+      ['Description for Kessa', 'characters', () => api.patchUniverseCanonEntry, 'tall'],
+    ])('%s keeps the typed text after a failed save and sends it again on the next blur', async (label, step, save, saved) => {
+      save().mockRejectedValue(new Error('disk is full'));
+      openStep(step);
+      await userEvent.type(await screen.findByLabelText(label), ' and more');
+      await userEvent.tab();
+      await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith('disk is full'));
+      expect(screen.getByLabelText(label)).toHaveValue(`${saved} and more`);
+      await userEvent.click(screen.getByLabelText(label));
+      await userEvent.tab();
+      await waitFor(() => expect(save()).toHaveBeenCalledTimes(2));
+      expect(save().mock.calls[1]).toEqual(save().mock.calls[0]);
+      expect(screen.getByLabelText(label)).toHaveValue(`${saved} and more`);
+    });
+
+    it('never shows the old text during a slow save, and keeps what is typed meanwhile', async () => {
+      const answers = [];
+      api.updateStorySession.mockImplementation((_id, patch) => new Promise((resolve) => { answers.push(() => resolve(patch)); }));
+      openStep('idea');
+      const title = await screen.findByLabelText('Working title');
+      await userEvent.type(title, ' II');
+      await userEvent.tab();
+      expect(title).toHaveValue('Salt Run II');
+      await userEvent.type(title, 'I');
+      await act(async () => answers[0]());
+      expect(title).toHaveValue('Salt Run III');
+      await userEvent.tab();
+      await act(async () => answers[1]());
+      expect(api.updateStorySession.mock.calls.map(([, patch]) => patch)).toEqual([{ title: 'Salt Run II' }, { title: 'Salt Run III' }]);
+      expect(title).toHaveValue('Salt Run III');
+    });
+  });
+
   it('persists the provider/model picker choice to session.llm', async () => {
     const { fireEvent } = await import('@testing-library/react');
     api.getStorySession.mockResolvedValue({

@@ -33,6 +33,7 @@
 //
 import { useState } from 'react';
 import { uuidv4 } from '../lib/uuid.js';
+import { REFUSED } from './useFieldDraft';
 
 // `uuidv4` keeps the `<prefix><uuid>` shape above intact even on the insecure
 // origins where `crypto.randomUUID` is undefined — see lib/uuid.js.
@@ -52,7 +53,8 @@ export default function usePendingListRows({
   // Preserve the persisted array reference when no pending rows are present
   // so downstream `useMemo`/`React.memo` consumers don't see a new identity
   // on every render.
-  const merged = pending.length ? [...persisted, ...pending] : persisted;
+  const held = pending.filter((row) => !persisted.some((saved) => saved.id === row.id));
+  const merged = held.length ? [...persisted, ...held] : persisted;
   const isPending = (idx) => idx >= persistedLen;
 
   const addRow = () => {
@@ -60,33 +62,38 @@ export default function usePendingListRows({
     setPending((prev) => [...prev, row]);
   };
 
+  const drop = (id) => setPending((prev) => prev.filter((row) => row.id !== id));
+
+  // Answers with what `onChange` returned, so the row's draft sees a failed save.
   const updateRow = (idx, nextRow) => {
-    if (idx < persistedLen) {
-      onChange(persisted.map((r, i) => (i === idx ? nextRow : r)));
-      return;
-    }
-    const pIdx = idx - persistedLen;
+    if (idx < persistedLen) return onChange(persisted.map((r, i) => (i === idx ? nextRow : r)));
+    const { id } = held[idx - persistedLen];
     const requiredFilled = String(nextRow[requiredColumn] || '').trim().length > 0;
-    if (requiredFilled) {
-      setPending((prev) => prev.filter((_, i) => i !== pIdx));
-      let promoted = nextRow;
-      if (stripIdOnPromote) {
-        const { id: _drop, ...rest } = nextRow;
-        promoted = rest;
-      }
-      onChange([...persisted, promoted]);
-      return;
+    if (!requiredFilled) {
+      setPending((prev) => prev.map((r) => (r.id === id ? nextRow : r)));
+      return undefined;
     }
-    setPending((prev) => prev.map((r, i) => (i === pIdx ? nextRow : r)));
+    let promoted = nextRow;
+    if (stripIdOnPromote) {
+      const { id: _drop, ...rest } = nextRow;
+      promoted = rest;
+    }
+    const answer = onChange([...persisted, promoted]);
+    // A row that keeps its id stays held until its first save is stored: an
+    // owner that rolls back a failed save would take the new row away with it.
+    if (stripIdOnPromote || typeof answer?.then !== 'function') {
+      drop(id);
+      return answer;
+    }
+    return answer.then((result) => {
+      if (result !== REFUSED) drop(id);
+      return result;
+    });
   };
 
   const removeRow = (idx) => {
-    if (idx < persistedLen) {
-      onChange(persisted.filter((_, i) => i !== idx));
-      return;
-    }
-    const pIdx = idx - persistedLen;
-    setPending((prev) => prev.filter((_, i) => i !== pIdx));
+    drop(merged[idx].id);
+    if (idx < persistedLen) onChange(persisted.filter((_, i) => i !== idx));
   };
 
   return { merged, isPending, addRow, updateRow, removeRow };
