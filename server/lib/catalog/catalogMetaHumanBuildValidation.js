@@ -8,6 +8,7 @@ import { isHumanoidAvatarId } from '../humanoidAvatars/humanoidAvatarSpec.js';
 
 export const catalogMetaHumanBuildSchema = createCosTaskSchema.pick({ provider: true, model: true, effort: true }).extend({
   baseAvatarId: z.string().refine(isHumanoidAvatarId, 'Choose an imported MetaHuman avatar'),
+  likenessTarget: z.enum(['standard', 'high', 'production']).optional(),
   direction: z.string().trim().max(2000).optional(),
   refinement: z.object({ mediaKey: z.string().max(512).refine(isTopLevelEntryName), revision: z.string().min(1).max(128) }).strict().optional(),
 }).strict();
@@ -40,4 +41,10 @@ export const catalogMetaHumanFitEvidenceSchema = z.discriminatedUnion('status', 
 export const catalogMetaHumanBuildCompleteSchema = z.object({
   report: z.string().trim().min(1).max(4000),
   fitEvidence: catalogMetaHumanFitEvidenceSchema.optional(),
+  likenessIteration: z.object({
+    stop: z.enum(['target-met', 'plateau', 'unverifiable', 'resource-limit']),
+    iterationCount: z.number().int().nonnegative().max(10_000_000),
+    visualChecksPassed: z.boolean(),
+    reason: limitations,
+  }).strict().optional(),
 }).strict();

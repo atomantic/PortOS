@@ -15,6 +15,14 @@ describe('Cast fitting evidence', () => {
     expect(screen.getByText('Source intrinsics are estimated.')).toBeInTheDocument();
   });
 
+  it('labels a plateau and target even when numerical evidence is absent', () => {
+    render(<CastFitEvidence likeness={{ target: { label: 'High precision', landmarkTolerance: 0.025, contourTolerance: 0.02, holdoutRegressionTolerance: 0.005 },
+      status: 'plateau', reason: 'Uncertain profile depth.', iteration: { iterationCount: 7, reason: 'Uncertain profile depth.' } }} />);
+    expect(screen.getByText('Likeness target · High precision')).toBeInTheDocument();
+    expect(screen.getByText('Stopped at a fitting plateau · 7 iterations')).toBeInTheDocument();
+    expect(screen.getByText('Uncertain profile depth.')).toBeInTheDocument();
+  });
+
   it('allows an unavailable reason and no numerical evidence on older results', () => {
     const { rerender, container } = render(<CastFitEvidence evidence={{ status: 'unavailable', reason: 'No reliable landmarks.' }} />);
     expect(screen.getByText('No reliable landmarks.')).toBeInTheDocument();
