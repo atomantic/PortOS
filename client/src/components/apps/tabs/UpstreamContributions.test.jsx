@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import UpstreamContributions from './UpstreamContributions';
@@ -165,4 +165,51 @@ it('shows an inline warning alert with Retry above the existing snapshot when re
   expect(await screen.findByText('Checks passed')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getByRole('link', { name: 'View follow-up task' })).toHaveAttribute('href', '/cos/tasks?task=task-1&source=user');
+});
+
+it('ignores stale follow-up receipts and errors when a refresh with a new head settles in the same React batch', async () => {
+  const sha1 = 'a'.repeat(40);
+  const sha2 = 'b'.repeat(40);
+  const sha3 = 'c'.repeat(40);
+  let resolveRefresh1;
+  let resolveFollowUp1;
+  let resolveRefresh2;
+  let rejectFollowUp2;
+
+  getAppUpstreamContributions
+    .mockResolvedValueOnce(payload([row(1, { title: 'Head A', headSha: sha1, followUpEligible: true })]))
+    .mockImplementationOnce(() => new Promise(resolve => { resolveRefresh1 = resolve; }))
+    .mockImplementationOnce(() => new Promise(resolve => { resolveRefresh2 = resolve; }));
+  followUpAppUpstreamContribution
+    .mockImplementationOnce(() => new Promise(resolve => { resolveFollowUp1 = resolve; }))
+    .mockImplementationOnce(() => new Promise((_, reject) => { rejectFollowUp2 = reject; }));
+
+  renderContributions();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Follow up on fork' }));
+  expect(screen.getByRole('button', { name: 'Queuing…' })).toBeDisabled();
+
+  await user.click(screen.getByRole('button', { name: 'Refresh' }));
+  await act(async () => {
+    resolveRefresh1(payload([row(1, { title: 'Head B', headSha: sha2, followUpEligible: true })]));
+    resolveFollowUp1({ task: { id: 'old-head-task' }, started: true });
+  });
+
+  expect(screen.getByRole('link', { name: '#1 Head B' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'View follow-up task' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Follow up on fork' })).toBeEnabled();
+
+  await user.click(screen.getByRole('button', { name: 'Follow up on fork' }));
+  expect(screen.getByRole('button', { name: 'Queuing…' })).toBeDisabled();
+
+  await user.click(screen.getByRole('button', { name: 'Refresh' }));
+  await act(async () => {
+    resolveRefresh2(payload([row(1, { title: 'Head C', headSha: sha3, followUpEligible: true })]));
+    rejectFollowUp2(new Error('Old head failed'));
+  });
+
+  expect(screen.getByRole('link', { name: '#1 Head C' })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'View follow-up task' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Follow up on fork' })).toBeEnabled();
 });

@@ -94,9 +94,8 @@ export default function UpstreamContributions({ appId }) {
   const [loading, setLoading] = useState(false);
   const [request, setRequest] = useState({ cursor: null });
   const generation = useRef(0);
-  const latestDataRef = useRef(null);
+  const followUpRequestIdRef = useRef(0);
   const previousAppIdRef = useRef(appId);
-  latestDataRef.current = data;
 
   useEffect(() => {
     if (previousAppIdRef.current !== appId) {
@@ -126,28 +125,28 @@ export default function UpstreamContributions({ appId }) {
   }, [appId, request]);
 
   const followUp = async (pr, topology) => {
-    const expectedTopology = topologyKey(topology);
     const key = contributionKey(topology, pr.number);
     const headSha = pr.headSha;
-    const isStillMatching = () => {
-      if (previousAppIdRef.current !== appId) return false;
-      const latest = latestDataRef.current;
-      if (!latest || topologyKey(latest) !== expectedTopology) return false;
-      const latestPr = latest.contributions?.find(row => row.number === pr.number);
-      return !latestPr || latestPr.headSha === headSha;
+    const requestId = ++followUpRequestIdRef.current;
+    const settleAction = (nextAction) => {
+      setActions(previous => {
+        const current = previous[key];
+        if (!current?.pending || current.requestId !== requestId || current.headSha !== headSha) {
+          return previous;
+        }
+        return { ...previous, [key]: nextAction };
+      });
     };
-    setActions(previous => ({ ...previous, [key]: { headSha, pending: true } }));
+    setActions(previous => ({ ...previous, [key]: { headSha, requestId, pending: true } }));
     try {
       const result = await followUpAppUpstreamContribution(appId, pr.number, {
         headSha: pr.headSha, headBranch: pr.headBranch, baseBranch: pr.baseBranch,
         originRepo: topology.originRepo, upstreamRepo: topology.upstreamRepo,
         originRepositoryId: topology.originRepositoryId, upstreamRepositoryId: topology.upstreamRepositoryId,
       });
-      if (!isStillMatching()) return;
-      setActions(previous => ({ ...previous, [key]: { headSha, taskId: result.task?.id, queueReason: result.queueReason } }));
+      settleAction({ headSha, taskId: result.task?.id, queueReason: result.queueReason });
     } catch (err) {
-      if (!isStillMatching()) return;
-      setActions(previous => ({ ...previous, [key]: { headSha, error: err?.message || 'Could not queue a fork follow-up.' } }));
+      settleAction({ headSha, error: err?.message || 'Could not queue a fork follow-up.' });
     }
   };
 
@@ -176,14 +175,18 @@ export default function UpstreamContributions({ appId }) {
         </div>
       )}
       {!error && data?.enabled === false && <p className="text-sm text-port-text-muted">Upstream contribution mode is disabled.</p>}
-      {data?.contributions.length > 0 && <ul className="space-y-2">{data.contributions.map(pr => (
-        <ContributionRow
-          key={`${data.originRepositoryId}:${data.upstreamRepositoryId}:${pr.number}`}
-          contribution={pr}
-          action={actions[contributionKey(data, pr.number)]}
-          onFollowUp={() => followUp(pr, data)}
-        />
-      ))}</ul>}
+      {data?.contributions.length > 0 && <ul className="space-y-2">{data.contributions.map(pr => {
+        const rowAction = actions[contributionKey(data, pr.number)];
+        const action = rowAction?.headSha === pr.headSha ? rowAction : undefined;
+        return (
+          <ContributionRow
+            key={`${data.originRepositoryId}:${data.upstreamRepositoryId}:${pr.number}`}
+            contribution={pr}
+            action={action}
+            onFollowUp={() => followUp(pr, data)}
+          />
+        );
+      })}</ul>}
       {showSkeleton && <StackedCardsSkeleton label="Loading upstream contributions" cards={2} />}
       {!error && data?.enabled && !data.contributions.length && (
         <p role="status" className="text-sm text-port-text-muted">{data.nextCursor
