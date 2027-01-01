@@ -107,7 +107,7 @@ export default function TasksTab({ appId }) {
 
       {/* The live region stays mounted so the status is announced when it fills. */}
       <p role="status" className="text-xs text-port-text-muted">
-        {addedLine && <>Task added. <Link to={addedLine.path} className="text-port-accent hover:underline">{addedLine.linkText}</Link></>}
+        {addedLine && <>Task added. <Link to={addedLine.path} className="text-port-accent hover:underline pointer-coarse:inline-block pointer-coarse:py-3.5 pointer-coarse:-my-3.5">{addedLine.linkText}</Link></>}
       </p>
 
       <div className="flex items-center justify-between">
