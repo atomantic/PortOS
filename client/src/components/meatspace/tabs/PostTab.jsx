@@ -19,7 +19,7 @@ import { LLM_DRILL_TYPES, COGNITIVE_DRILL_TYPES, LEARN_DRILL_TYPES, DRILL_TO_DOM
 import { ELEMENTS_MODE_IDS, MEMORY_PRACTICE_MODE_IDS, MORSE_MODE_IDS } from '../post/trainerModes';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
-import { readReturnPath } from '../../../lib/returnPath.js';
+import { appendReturnPath, readReturnPath } from '../../../lib/returnPath.js';
 import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 
 const PostSessionResults = lazyWithReload(() => import('../post/PostSessionResults'));
@@ -320,6 +320,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   async function continueDailyRoutine(options) {
     const beforeNavigate = typeof options?.beforeNavigate === 'function' ? options.beforeNavigate : null;
     const origin = location.pathname;
+    const returnTo = readReturnPath(location.search);
     // Fetch 2 so an optional benchmark-due entry at #0 cannot hide the next daily routine item.
     const result = await getPostRecommendations(2).catch(() => null);
     if (hereRef.current !== origin) {
@@ -344,16 +345,19 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             : "That's everything in today's routine — nice work",
         );
       }
-      navigate('/post/launcher');
+      navigate(appendReturnPath('/post/launcher', returnTo));
       return;
     }
     const target = deepLinkPath(recommendation.deepLink);
     if (target && target !== '/post/launcher') {
       if (target === origin) restartInPlace();
-      else navigate(recommendation.deepLink);
+      else navigate(appendReturnPath(recommendation.deepLink, returnTo));
       return;
     }
-    navigate(`/post/launcher?continue=${encodeURIComponent(recommendation.id)}`);
+    const params = new URLSearchParams();
+    params.set('continue', recommendation.id);
+    if (returnTo) params.set('returnTo', returnTo);
+    navigate(`/post/launcher?${params.toString()}`);
   }
 
   // Save success either continues the daily recommendation chain or opens a
@@ -793,7 +797,12 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
                 navigate(`${location.pathname}${rest ? `?${rest}` : ''}`, { replace: true });
               }}
               autoStartRecommendationId={readStartTrainingDrill(location.search) ? null : new URLSearchParams(location.search).get('continue')}
-              onAutoStartConsumed={() => navigate('/post/launcher', { replace: true })}
+              onAutoStartConsumed={() => {
+                const params = new URLSearchParams(location.search);
+                params.delete('continue');
+                const rest = params.toString();
+                navigate(`${location.pathname}${rest ? `?${rest}` : ''}`, { replace: true });
+              }}
               onNavigate={navigate}
             />
           </>

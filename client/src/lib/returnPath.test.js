@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendPostReturnPath, buildPostLauncherLink, readReturnPath, returnPageLabel } from './returnPath.js';
+import { appendPostReturnPath, appendReturnPath, buildPostLauncherLink, readReturnPath, returnPageLabel } from './returnPath.js';
 
 const read = (returnTo) => readReturnPath(`?${new URLSearchParams({ start: 'one', returnTo })}`);
 
@@ -56,6 +56,30 @@ describe('buildPostLauncherLink', () => {
       .toBe('/post/launcher?mode=test');
     expect(buildPostLauncherLink({ start: null, mode: 'invalid', drill: '   ' }))
       .toBe('/post/launcher');
+  });
+});
+
+describe('appendReturnPath', () => {
+  it('appends returnTo to any same-origin path while preserving existing params and hash', () => {
+    expect(appendReturnPath('/post/memory/raven/spaced', '/review?view=today'))
+      .toBe('/post/memory/raven/spaced?returnTo=%2Freview%3Fview%3Dtoday');
+    expect(appendReturnPath('/post/morse/copy?ref=tree#section', '/'))
+      .toBe('/post/morse/copy?ref=tree&returnTo=%2F#section');
+    expect(appendReturnPath('/post/launcher', '/cos/tasks?tab=active'))
+      .toBe('/post/launcher?returnTo=%2Fcos%2Ftasks%3Ftab%3Dactive');
+  });
+
+  it('returns the original target unchanged when returnTo is absent or invalid', () => {
+    expect(appendReturnPath('/post/morse/copy?ref=tree', null)).toBe('/post/morse/copy?ref=tree');
+    expect(appendReturnPath('/post/morse/copy?ref=tree', '')).toBe('/post/morse/copy?ref=tree');
+    expect(appendReturnPath('/post/morse/copy?ref=tree', 'https://example.com/evil')).toBe('/post/morse/copy?ref=tree');
+    expect(appendReturnPath('/post/morse/copy?ref=tree', '//example.com/evil')).toBe('/post/morse/copy?ref=tree');
+  });
+
+  it('returns the original target unchanged when target is off-origin or invalid', () => {
+    expect(appendReturnPath('https://example.com/post/morse/copy', '/review')).toBe('https://example.com/post/morse/copy');
+    expect(appendReturnPath('//example.com/post/morse/copy', '/review')).toBe('//example.com/post/morse/copy');
+    expect(appendReturnPath('post/morse/copy', '/review')).toBe('post/morse/copy');
   });
 });
 
