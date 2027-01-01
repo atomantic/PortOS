@@ -1065,6 +1065,76 @@ describe('update error recovery and banner controls', () => {
     expect(screen.getByRole('button', { name: 'Retry update' })).toBeDisabled();
   });
 
+  it('clears stale interruption, backup, and fork acknowledgments on generic Retry update while preserving syncFork', async () => {
+    const status = canonicalStatus();
+    status.sources[0] = source({
+      id: 'primary',
+      label: 'PortOS',
+      branch: 'main',
+      head: '1'.repeat(40),
+      origin: { fullName: 'example-owner/PortOS', isUpstream: false, isFork: true, canPush: true },
+      forkVsUpstream: { available: true, ahead: 0, behind: 2, state: 'behind', error: null },
+    });
+    getAppRepositorySources.mockResolvedValue(status);
+    const startUpdate = vi.fn();
+    const operation = {
+      steps: [], isOperating: false, operationType: 'update',
+      error: null, errorCode: null, errorContext: null, completed: false, restarting: false,
+      startUpdate, dismiss: vi.fn(),
+    };
+    useAppOperation.mockImplementation(() => operation);
+
+    const { rerender } = render(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync fork & update app' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sync fork and update' }));
+    expect(startUpdate).toHaveBeenLastCalledWith('portos-default', 'PortOS', { syncFork: true });
+
+    Object.assign(operation, { error: 'Fork sync required', errorCode: 'FORK_SYNC_REQUIRED' });
+    rerender(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update from fork as-is' }));
+    expect(startUpdate).toHaveBeenLastCalledWith('portos-default', 'PortOS', {
+      syncFork: true,
+      acknowledgeFork: true,
+    });
+
+    Object.assign(operation, { error: 'Images in flight', errorCode: 'PERSISTENT_MIND_IMAGES_IN_FLIGHT' });
+    rerender(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update anyway (back up first)' }));
+    expect(startUpdate).toHaveBeenLastCalledWith('portos-default', 'PortOS', {
+      syncFork: true,
+      acknowledgeFork: true,
+      acknowledgePersistentMindImageBackup: true,
+    });
+
+    Object.assign(operation, { error: 'Active work running', errorCode: 'UPDATE_INTERRUPTION_REQUIRED' });
+    rerender(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update now and interrupt active work' }));
+    expect(startUpdate).toHaveBeenLastCalledWith('portos-default', 'PortOS', {
+      syncFork: true,
+      acknowledgeFork: true,
+      acknowledgePersistentMindImageBackup: true,
+      acknowledgeInterruption: true,
+    });
+
+    Object.assign(operation, { error: 'git pull failed: network timeout', errorCode: null });
+    rerender(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+
+    const retryButton = screen.getByRole('button', { name: 'Retry update' });
+    expect(retryButton).toBeEnabled();
+    fireEvent.click(retryButton);
+    expect(startUpdate).toHaveBeenLastCalledWith('portos-default', 'PortOS', { syncFork: true });
+
+    // A later preflight refusal after the ordinary retry must not resurrect prior acknowledgments.
+    Object.assign(operation, { error: 'Fork sync required', errorCode: 'FORK_SYNC_REQUIRED' });
+    rerender(<RepositorySourcePanel appId="portos-default" appName="PortOS" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update from fork as-is' }));
+    expect(startUpdate).toHaveBeenLastCalledWith('portos-default', 'PortOS', {
+      syncFork: true,
+      acknowledgeFork: true,
+    });
+  });
+
   it('re-enables GitRecoveryAction when an update fails on a dirty checkout', async () => {
     const cleanStatus = canonicalStatus();
     const dirtyStatus = canonicalStatus();

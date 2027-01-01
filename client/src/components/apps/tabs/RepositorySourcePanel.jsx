@@ -271,7 +271,11 @@ function AppRepositorySources({ appId, appName, onUpdated, refreshKey = 0, hasLo
   const handleRetryUpdate = () => {
     setScopeFailure(null);
     setUpdateRequested(true);
-    startUpdate(appId, appName, updateAcknowledgments);
+    const options = typeof updateAcknowledgments.syncFork === 'boolean'
+      ? { syncFork: updateAcknowledgments.syncFork }
+      : {};
+    setUpdateAcknowledgments(options);
+    startUpdate(appId, appName, options);
   };
 
   return (
