@@ -13,13 +13,17 @@ import { searchMemoryPage } from '../services/brain/conversationText.js';
 import { listOwnWriting } from '../services/chatgptImport.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { partialWithoutDefaults } from '../lib/zodCompat.js';
 import {
   peopleInputSchema,
+  peopleUpdateInputSchema,
   projectInputSchema,
+  projectUpdateInputSchema,
   ideaInputSchema,
+  ideaUpdateInputSchema,
   adminInputSchema,
+  adminUpdateInputSchema,
   memoryInputSchema,
+  memoryUpdateInputSchema,
   entityQuerySchema,
   yourWritingQuerySchema,
   conversationStorySchema,
@@ -58,186 +62,116 @@ async function handleEntityList(req, res, { type, fetchLegacy, fallbackKey, alwa
   });
 }
 
-// =============================================================================
-// PEOPLE CRUD
-// =============================================================================
+// The route graph derives mounted paths and OpenAPI inputs from literal route
+// declarations. Share the behavior, but keep registration and body validation
+// visible at each call site rather than constructing paths/schemas dynamically.
+function entityCrudHandlers({
+  type,
+  notFoundLabel,
+  supportsStatusFilter,
+  list,
+  getById,
+  create,
+  update,
+  remove
+}) {
+  const notFound = () => new ServerError(`${notFoundLabel} not found`, { status: 404, code: 'NOT_FOUND' });
 
-router.get('/people', asyncHandler(async (req, res) => {
-  await handleEntityList(req, res, {
-    type: 'people',
-    fetchLegacy: () => brainStorage.getPeople(),
-    fallbackKey: 'people'
-  });
-}));
-
-router.get('/people/:id', asyncHandler(async (req, res) => {
-  const person = await brainStorage.getPersonById(req.params.id);
-  if (!person) {
-    throw new ServerError('Person not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(person);
-}));
-
-router.post('/people', asyncHandler(async (req, res) => {
-  const data = validateRequest(peopleInputSchema, req.body);
-  const person = await brainStorage.createPerson(data);
-  res.status(201).json(person);
-}));
-
-router.put('/people/:id', asyncHandler(async (req, res) => {
-  const data = validateRequest(peopleInputSchema.partial(), req.body);
-  const person = await brainStorage.updatePerson(req.params.id, data);
-  if (!person) {
-    throw new ServerError('Person not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(person);
-}));
-
-router.delete('/people/:id', asyncHandler(async (req, res) => {
-  const deleted = await brainStorage.deletePerson(req.params.id);
-  if (!deleted) {
-    throw new ServerError('Person not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.status(204).send();
-}));
-
-// =============================================================================
-// PROJECTS CRUD
-// =============================================================================
-
-router.get('/projects', asyncHandler(async (req, res) => {
-  await handleEntityList(req, res, {
-    type: 'projects',
-    fetchLegacy: (query) => {
-      const status = query.status;
-      return brainStorage.getProjects(status ? { status } : undefined);
+  return {
+    list: asyncHandler(async (req, res) => {
+      await handleEntityList(req, res, {
+        type,
+        fetchLegacy: supportsStatusFilter
+          ? (query) => list(query.status ? { status: query.status } : undefined)
+          : () => list(),
+        fallbackKey: type
+      });
+    }),
+    get: asyncHandler(async (req, res) => {
+      const record = await getById(req.params.id);
+      if (!record) throw notFound();
+      res.json(record);
+    }),
+    create: async (res, data) => {
+      const record = await create(data);
+      res.status(201).json(record);
     },
-    fallbackKey: 'projects'
-  });
-}));
-
-router.get('/projects/:id', asyncHandler(async (req, res) => {
-  const project = await brainStorage.getProjectById(req.params.id);
-  if (!project) {
-    throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(project);
-}));
-
-router.post('/projects', asyncHandler(async (req, res) => {
-  const data = validateRequest(projectInputSchema, req.body);
-  const project = await brainStorage.createProject(data);
-  res.status(201).json(project);
-}));
-
-router.put('/projects/:id', asyncHandler(async (req, res) => {
-  const data = validateRequest(partialWithoutDefaults(projectInputSchema), req.body);
-  const project = await brainStorage.updateProject(req.params.id, data);
-  if (!project) {
-    throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(project);
-}));
-
-router.delete('/projects/:id', asyncHandler(async (req, res) => {
-  const deleted = await brainStorage.deleteProject(req.params.id);
-  if (!deleted) {
-    throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.status(204).send();
-}));
-
-// =============================================================================
-// IDEAS CRUD
-// =============================================================================
-
-router.get('/ideas', asyncHandler(async (req, res) => {
-  await handleEntityList(req, res, {
-    type: 'ideas',
-    fetchLegacy: (query) => {
-      const status = query.status;
-      return brainStorage.getIdeas(status ? { status } : undefined);
+    update: async (req, res, data) => {
+      const record = await update(req.params.id, data);
+      if (!record) throw notFound();
+      res.json(record);
     },
-    fallbackKey: 'ideas'
-  });
-}));
+    remove: asyncHandler(async (req, res) => {
+      const deleted = await remove(req.params.id);
+      if (!deleted) throw notFound();
+      res.status(204).send();
+    })
+  };
+}
 
-router.get('/ideas/:id', asyncHandler(async (req, res) => {
-  const idea = await brainStorage.getIdeaById(req.params.id);
-  if (!idea) {
-    throw new ServerError('Idea not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(idea);
-}));
+const people = entityCrudHandlers({
+  type: 'people',
+  notFoundLabel: 'Person',
+  supportsStatusFilter: false,
+  list: () => brainStorage.getPeople(),
+  getById: (id) => brainStorage.getPersonById(id),
+  create: (data) => brainStorage.createPerson(data),
+  update: (id, data) => brainStorage.updatePerson(id, data),
+  remove: (id) => brainStorage.deletePerson(id)
+});
+router.get('/people', people.list);
+router.get('/people/:id', people.get);
+router.post('/people', asyncHandler(async (req, res) => people.create(res, validateRequest(peopleInputSchema, req.body))));
+router.put('/people/:id', asyncHandler(async (req, res) => people.update(req, res, validateRequest(peopleUpdateInputSchema, req.body))));
+router.delete('/people/:id', people.remove);
 
-router.post('/ideas', asyncHandler(async (req, res) => {
-  const data = validateRequest(ideaInputSchema, req.body);
-  const idea = await brainStorage.createIdea(data);
-  res.status(201).json(idea);
-}));
+const projects = entityCrudHandlers({
+  type: 'projects',
+  notFoundLabel: 'Project',
+  supportsStatusFilter: true,
+  list: (filter) => brainStorage.getProjects(filter),
+  getById: (id) => brainStorage.getProjectById(id),
+  create: (data) => brainStorage.createProject(data),
+  update: (id, data) => brainStorage.updateProject(id, data),
+  remove: (id) => brainStorage.deleteProject(id)
+});
+router.get('/projects', projects.list);
+router.get('/projects/:id', projects.get);
+router.post('/projects', asyncHandler(async (req, res) => projects.create(res, validateRequest(projectInputSchema, req.body))));
+router.put('/projects/:id', asyncHandler(async (req, res) => projects.update(req, res, validateRequest(projectUpdateInputSchema, req.body))));
+router.delete('/projects/:id', projects.remove);
 
-router.put('/ideas/:id', asyncHandler(async (req, res) => {
-  const data = validateRequest(partialWithoutDefaults(ideaInputSchema), req.body);
-  const idea = await brainStorage.updateIdea(req.params.id, data);
-  if (!idea) {
-    throw new ServerError('Idea not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(idea);
-}));
+const ideas = entityCrudHandlers({
+  type: 'ideas',
+  notFoundLabel: 'Idea',
+  supportsStatusFilter: true,
+  list: (filter) => brainStorage.getIdeas(filter),
+  getById: (id) => brainStorage.getIdeaById(id),
+  create: (data) => brainStorage.createIdea(data),
+  update: (id, data) => brainStorage.updateIdea(id, data),
+  remove: (id) => brainStorage.deleteIdea(id)
+});
+router.get('/ideas', ideas.list);
+router.get('/ideas/:id', ideas.get);
+router.post('/ideas', asyncHandler(async (req, res) => ideas.create(res, validateRequest(ideaInputSchema, req.body))));
+router.put('/ideas/:id', asyncHandler(async (req, res) => ideas.update(req, res, validateRequest(ideaUpdateInputSchema, req.body))));
+router.delete('/ideas/:id', ideas.remove);
 
-router.delete('/ideas/:id', asyncHandler(async (req, res) => {
-  const deleted = await brainStorage.deleteIdea(req.params.id);
-  if (!deleted) {
-    throw new ServerError('Idea not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.status(204).send();
-}));
-
-// =============================================================================
-// ADMIN CRUD
-// =============================================================================
-
-router.get('/admin', asyncHandler(async (req, res) => {
-  await handleEntityList(req, res, {
-    type: 'admin',
-    fetchLegacy: (query) => {
-      const status = query.status;
-      return brainStorage.getAdminItems(status ? { status } : undefined);
-    },
-    fallbackKey: 'admin'
-  });
-}));
-
-router.get('/admin/:id', asyncHandler(async (req, res) => {
-  const item = await brainStorage.getAdminById(req.params.id);
-  if (!item) {
-    throw new ServerError('Admin item not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(item);
-}));
-
-router.post('/admin', asyncHandler(async (req, res) => {
-  const data = validateRequest(adminInputSchema, req.body);
-  const item = await brainStorage.createAdminItem(data);
-  res.status(201).json(item);
-}));
-
-router.put('/admin/:id', asyncHandler(async (req, res) => {
-  const data = validateRequest(partialWithoutDefaults(adminInputSchema), req.body);
-  const item = await brainStorage.updateAdminItem(req.params.id, data);
-  if (!item) {
-    throw new ServerError('Admin item not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(item);
-}));
-
-router.delete('/admin/:id', asyncHandler(async (req, res) => {
-  const deleted = await brainStorage.deleteAdminItem(req.params.id);
-  if (!deleted) {
-    throw new ServerError('Admin item not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.status(204).send();
-}));
+const admin = entityCrudHandlers({
+  type: 'admin',
+  notFoundLabel: 'Admin item',
+  supportsStatusFilter: true,
+  list: (filter) => brainStorage.getAdminItems(filter),
+  getById: (id) => brainStorage.getAdminById(id),
+  create: (data) => brainStorage.createAdminItem(data),
+  update: (id, data) => brainStorage.updateAdminItem(id, data),
+  remove: (id) => brainStorage.deleteAdminItem(id)
+});
+router.get('/admin', admin.list);
+router.get('/admin/:id', admin.get);
+router.post('/admin', asyncHandler(async (req, res) => admin.create(res, validateRequest(adminInputSchema, req.body))));
+router.put('/admin/:id', asyncHandler(async (req, res) => admin.update(req, res, validateRequest(adminUpdateInputSchema, req.body))));
+router.delete('/admin/:id', admin.remove);
 
 // =============================================================================
 // MEMORIES CRUD
@@ -284,7 +218,7 @@ router.post('/memories', asyncHandler(async (req, res) => {
 }));
 
 router.put('/memories/:id', asyncHandler(async (req, res) => {
-  const data = validateRequest(memoryInputSchema.partial(), req.body);
+  const data = validateRequest(memoryUpdateInputSchema, req.body);
   const memory = await brainStorage.updateMemoryEntry(req.params.id, data);
   if (!memory) {
     throw new ServerError('Memory not found', { status: 404, code: 'NOT_FOUND' });

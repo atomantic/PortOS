@@ -542,6 +542,15 @@ describe('Brain Routes', () => {
       expect(response.body.total).toBe(2);
       expect(response.body.limit).toBe(50);
     });
+
+    it('does not forward status filter to getPeople', async () => {
+      brainStorage.getPeople.mockResolvedValue([]);
+
+      const response = await request(app).get('/api/brain/people?status=active');
+
+      expect(response.status).toBe(200);
+      expect(brainStorage.getPeople).toHaveBeenCalledWith();
+    });
   });
 
   describe('GET /api/brain/people/:id', () => {
@@ -560,6 +569,7 @@ describe('Brain Routes', () => {
       const response = await request(app).get('/api/brain/people/people-999');
 
       expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ error: 'Person not found', code: 'NOT_FOUND' });
     });
   });
 
@@ -597,7 +607,7 @@ describe('Brain Routes', () => {
         .send({ name: 'John Updated' });
 
       expect(response.status).toBe(200);
-      expect(brainStorage.updatePerson.mock.calls[0][0]).toBe('people-001');
+      expect(brainStorage.updatePerson).toHaveBeenCalledWith('people-001', { name: 'John Updated' });
     });
 
     it('accepts a filed person with a null last-touched value', async () => {
@@ -616,6 +626,7 @@ describe('Brain Routes', () => {
         .send({ name: 'Test' });
 
       expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ error: 'Person not found', code: 'NOT_FOUND' });
     });
   });
 
@@ -635,6 +646,7 @@ describe('Brain Routes', () => {
       const response = await request(app).delete('/api/brain/people/people-999');
 
       expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ error: 'Person not found', code: 'NOT_FOUND' });
     });
   });
 
@@ -652,6 +664,39 @@ describe('Brain Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body).toHaveLength(1);
+      expect(brainStorage.getProjects).toHaveBeenCalledWith(undefined);
+    });
+
+    it('should forward status filter to getProjects', async () => {
+      brainStorage.getProjects.mockResolvedValue([
+        { id: 'proj-001', name: 'Project A', status: 'active' }
+      ]);
+
+      const response = await request(app).get('/api/brain/projects?status=active');
+
+      expect(response.status).toBe(200);
+      expect(brainStorage.getProjects).toHaveBeenCalledWith({ status: 'active' });
+    });
+  });
+
+  describe('GET /api/brain/projects/:id', () => {
+    it('should return project by ID', async () => {
+      brainStorage.getProjectById.mockResolvedValue({ id: 'proj-001', name: 'Project A' });
+
+      const response = await request(app).get('/api/brain/projects/proj-001');
+
+      expect(response.status).toBe(200);
+      expect(response.body.id).toBe('proj-001');
+      expect(brainStorage.getProjectById).toHaveBeenCalledWith('proj-001');
+    });
+
+    it('should return 404 if not found', async () => {
+      brainStorage.getProjectById.mockResolvedValue(null);
+
+      const response = await request(app).get('/api/brain/projects/proj-999');
+
+      expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ error: 'Project not found', code: 'NOT_FOUND' });
     });
   });
 
@@ -680,6 +725,58 @@ describe('Brain Routes', () => {
     });
   });
 
+  describe('PUT /api/brain/projects/:id', () => {
+    it('should partially update a project without injecting default status', async () => {
+      brainStorage.updateProject.mockResolvedValue({ id: 'proj-001', name: 'Renamed Project', status: 'waiting' });
+
+      const response = await request(app)
+        .put('/api/brain/projects/proj-001')
+        .send({ name: 'Renamed Project' });
+
+      expect(response.status).toBe(200);
+      expect(brainStorage.updateProject).toHaveBeenCalledWith('proj-001', { name: 'Renamed Project' });
+    });
+
+    it('should return 400 for invalid status', async () => {
+      const response = await request(app)
+        .put('/api/brain/projects/proj-001')
+        .send({ status: 'invalid-status' });
+
+      expect(response.status).toBe(400);
+    });
+
+    it('should return 404 if not found', async () => {
+      brainStorage.updateProject.mockResolvedValue(null);
+
+      const response = await request(app)
+        .put('/api/brain/projects/proj-999')
+        .send({ name: 'Renamed Project' });
+
+      expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ error: 'Project not found', code: 'NOT_FOUND' });
+    });
+  });
+
+  describe('DELETE /api/brain/projects/:id', () => {
+    it('should delete a project', async () => {
+      brainStorage.deleteProject.mockResolvedValue(true);
+
+      const response = await request(app).delete('/api/brain/projects/proj-001');
+
+      expect(response.status).toBe(204);
+      expect(brainStorage.deleteProject).toHaveBeenCalledWith('proj-001');
+    });
+
+    it('should return 404 if not found', async () => {
+      brainStorage.deleteProject.mockResolvedValue(false);
+
+      const response = await request(app).delete('/api/brain/projects/proj-999');
+
+      expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ error: 'Project not found', code: 'NOT_FOUND' });
+    });
+  });
+
   // ===========================================================================
   // IDEAS CRUD
   // ===========================================================================
@@ -694,6 +791,39 @@ describe('Brain Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body).toHaveLength(1);
+      expect(brainStorage.getIdeas).toHaveBeenCalledWith(undefined);
+    });
+
+    it('should forward status filter to getIdeas', async () => {
+      brainStorage.getIdeas.mockResolvedValue([
+        { id: 'idea-001', title: 'Great Idea', status: 'archived' }
+      ]);
+
+      const response = await request(app).get('/api/brain/ideas?status=archived');
+
+      expect(response.status).toBe(200);
+      expect(brainStorage.getIdeas).toHaveBeenCalledWith({ status: 'archived' });
+    });
+  });
+
+  describe('GET /api/brain/ideas/:id', () => {
+    it('should return idea by ID', async () => {
+      brainStorage.getIdeaById.mockResolvedValue({ id: 'idea-001', title: 'Great Idea' });
+
+      const response = await request(app).get('/api/brain/ideas/idea-001');
+
+      expect(response.status).toBe(200);
+      expect(response.body.id).toBe('idea-001');
+      expect(brainStorage.getIdeaById).toHaveBeenCalledWith('idea-001');
+    });
+
+    it('should return 404 if not found', async () => {
+      brainStorage.getIdeaById.mockResolvedValue(null);
+
+      const response = await request(app).get('/api/brain/ideas/idea-999');
+
+      expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ error: 'Idea not found', code: 'NOT_FOUND' });
     });
   });
 
@@ -722,6 +852,58 @@ describe('Brain Routes', () => {
     });
   });
 
+  describe('PUT /api/brain/ideas/:id', () => {
+    it('should partially update an idea without injecting default status', async () => {
+      brainStorage.updateIdea.mockResolvedValue({ id: 'idea-001', title: 'Updated Idea', status: 'archived' });
+
+      const response = await request(app)
+        .put('/api/brain/ideas/idea-001')
+        .send({ title: 'Updated Idea' });
+
+      expect(response.status).toBe(200);
+      expect(brainStorage.updateIdea).toHaveBeenCalledWith('idea-001', { title: 'Updated Idea' });
+    });
+
+    it('should return 400 for invalid status', async () => {
+      const response = await request(app)
+        .put('/api/brain/ideas/idea-001')
+        .send({ status: 'invalid-status' });
+
+      expect(response.status).toBe(400);
+    });
+
+    it('should return 404 if not found', async () => {
+      brainStorage.updateIdea.mockResolvedValue(null);
+
+      const response = await request(app)
+        .put('/api/brain/ideas/idea-999')
+        .send({ title: 'Updated Idea' });
+
+      expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ error: 'Idea not found', code: 'NOT_FOUND' });
+    });
+  });
+
+  describe('DELETE /api/brain/ideas/:id', () => {
+    it('should delete an idea', async () => {
+      brainStorage.deleteIdea.mockResolvedValue(true);
+
+      const response = await request(app).delete('/api/brain/ideas/idea-001');
+
+      expect(response.status).toBe(204);
+      expect(brainStorage.deleteIdea).toHaveBeenCalledWith('idea-001');
+    });
+
+    it('should return 404 if not found', async () => {
+      brainStorage.deleteIdea.mockResolvedValue(false);
+
+      const response = await request(app).delete('/api/brain/ideas/idea-999');
+
+      expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ error: 'Idea not found', code: 'NOT_FOUND' });
+    });
+  });
+
   // ===========================================================================
   // ADMIN CRUD
   // ===========================================================================
@@ -736,6 +918,39 @@ describe('Brain Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body).toHaveLength(1);
+      expect(brainStorage.getAdminItems).toHaveBeenCalledWith(undefined);
+    });
+
+    it('should forward status filter to getAdminItems', async () => {
+      brainStorage.getAdminItems.mockResolvedValue([
+        { id: 'admin-001', title: 'Renew license', status: 'open' }
+      ]);
+
+      const response = await request(app).get('/api/brain/admin?status=open');
+
+      expect(response.status).toBe(200);
+      expect(brainStorage.getAdminItems).toHaveBeenCalledWith({ status: 'open' });
+    });
+  });
+
+  describe('GET /api/brain/admin/:id', () => {
+    it('should return admin item by ID', async () => {
+      brainStorage.getAdminById.mockResolvedValue({ id: 'admin-001', title: 'Renew license' });
+
+      const response = await request(app).get('/api/brain/admin/admin-001');
+
+      expect(response.status).toBe(200);
+      expect(response.body.id).toBe('admin-001');
+      expect(brainStorage.getAdminById).toHaveBeenCalledWith('admin-001');
+    });
+
+    it('should return 404 if not found', async () => {
+      brainStorage.getAdminById.mockResolvedValue(null);
+
+      const response = await request(app).get('/api/brain/admin/admin-999');
+
+      expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ error: 'Admin item not found', code: 'NOT_FOUND' });
     });
   });
 
@@ -772,6 +987,17 @@ describe('Brain Routes', () => {
   });
 
   describe('PUT /api/brain/admin/:id', () => {
+    it('should partially update an admin item without injecting default status', async () => {
+      brainStorage.updateAdminItem.mockResolvedValue({ id: 'admin-001', title: 'Updated task', status: 'done' });
+
+      const response = await request(app)
+        .put('/api/brain/admin/admin-001')
+        .send({ title: 'Updated task' });
+
+      expect(response.status).toBe(200);
+      expect(brainStorage.updateAdminItem).toHaveBeenCalledWith('admin-001', { title: 'Updated task' });
+    });
+
     it('accepts and stores filed null fields and clears due date', async () => {
       brainStorage.updateAdminItem.mockResolvedValue({ id: 'admin-001', title: 'Task', dueDate: null, nextAction: null });
       const response = await request(app).put('/api/brain/admin/admin-001')
@@ -784,6 +1010,37 @@ describe('Brain Routes', () => {
       const response = await request(app).put('/api/brain/admin/admin-001')
         .send({ dueDate: 'not-a-date' });
       expect(response.status).toBe(400);
+    });
+
+    it('should return 404 if not found', async () => {
+      brainStorage.updateAdminItem.mockResolvedValue(null);
+
+      const response = await request(app)
+        .put('/api/brain/admin/admin-999')
+        .send({ title: 'Updated task' });
+
+      expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ error: 'Admin item not found', code: 'NOT_FOUND' });
+    });
+  });
+
+  describe('DELETE /api/brain/admin/:id', () => {
+    it('should delete an admin item', async () => {
+      brainStorage.deleteAdminItem.mockResolvedValue(true);
+
+      const response = await request(app).delete('/api/brain/admin/admin-001');
+
+      expect(response.status).toBe(204);
+      expect(brainStorage.deleteAdminItem).toHaveBeenCalledWith('admin-001');
+    });
+
+    it('should return 404 if not found', async () => {
+      brainStorage.deleteAdminItem.mockResolvedValue(false);
+
+      const response = await request(app).delete('/api/brain/admin/admin-999');
+
+      expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ error: 'Admin item not found', code: 'NOT_FOUND' });
     });
   });
 
@@ -896,7 +1153,7 @@ describe('Brain Routes', () => {
         .send({ title: 'Morning jog updated' });
 
       expect(response.status).toBe(200);
-      expect(brainStorage.updateMemoryEntry.mock.calls[0][0]).toBe('mem-001');
+      expect(brainStorage.updateMemoryEntry).toHaveBeenCalledWith('mem-001', { title: 'Morning jog updated' });
     });
 
     it('accepts filed memory null mood', async () => {
@@ -915,6 +1172,7 @@ describe('Brain Routes', () => {
         .send({ title: 'Test' });
 
       expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ error: 'Memory not found', code: 'NOT_FOUND' });
     });
   });
 

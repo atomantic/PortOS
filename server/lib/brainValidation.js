@@ -202,6 +202,14 @@ export const memoryInputSchema = z.object({
   sourceUpdatedAt: z.string().datetime().nullable().optional()
 });
 
+// Keep update schemas named and importable so the generated API contract can
+// expose the same partial payloads the handlers validate without defaults.
+export const peopleUpdateInputSchema = partialWithoutDefaults(peopleInputSchema);
+export const projectUpdateInputSchema = partialWithoutDefaults(projectInputSchema);
+export const ideaUpdateInputSchema = partialWithoutDefaults(ideaInputSchema);
+export const adminUpdateInputSchema = partialWithoutDefaults(adminInputSchema);
+export const memoryUpdateInputSchema = partialWithoutDefaults(memoryInputSchema);
+
 // Settings update input schema
 // partialWithoutDefaults (not .partial()) so a PATCH that touches only one
 // setting doesn't inject the other fields' defaults (e.g. defaultProvider:
