@@ -142,6 +142,7 @@ async function runRunway(job, jobId, {
     for (const [index, ref] of references.entries()) referenceImages.push({ uri: await encodeInputImage(ref.path, index === 0 ? reviewedReferenceBytes : null), ...(family.referenceTags ? { tag: ref.tag } : {}) });
     if (entry.aborted) return finalizeCanceled(job, jobId);
     entry.taskId = await submitRunwayTask({ apiKey, endpoint: 'text_to_image', body: { ...request.body, ...(referenceImages.length ? { referenceImages } : {}) }, signal: entry.controller.signal });
+    runner.markSubmitted(job);
     meta.runwayTaskId = entry.taskId;
     // THROTTLED waits on this accepted task. A failed/moderated task is terminal, never resubmitted.
     const polled = await awaitRunwayTask({

@@ -7,10 +7,10 @@ import { isUtf8 } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
-import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
+import { applyShotPatch, cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { cleanCameraSetups } from '../../lib/film/camera/filmCameraSetups.js';
 import { isDefaultFrame, normalizeFrame } from '../../lib/film/filmFrame.js';
-import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
+import { filmLookFromInput, isFilmLookNeutral } from '../../lib/film/filmLook.js';
 import { filmDraftSummary } from '../../lib/film/filmDraftSummary.js';
 import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
 import { atomicWrite } from '../../lib/fileUtils.js';
@@ -373,6 +373,33 @@ export async function saveDraftSoundtrackNow(manifest, draft, { tracks, voices, 
   return draft.soundtrack;
 }
 
+function checkFinishingRevision(finishing, baseRevision) {
+  if ((finishing?.revision ?? null) === baseRevision) return;
+  throw new ServerError('This film finishing changed elsewhere. Reload the draft to get the latest look and effects.', {
+    status: 409, code: 'FINISHING_CONFLICT',
+  });
+}
+
+// `finishing` with the film-wide settings that were sent. A neutral look, the default frame and empty camera setups are
+// stored as absent (`filmLook` as null), so a draft that never chose one stays unchanged (#25113). Undefined keeps the saved one.
+function withFilmSettings(finishing, { filmLook, frame, cameras }) {
+  const next = { ...finishing };
+  if (filmLook !== undefined) {
+    const look = filmLook ? filmLookFromInput(filmLook) : null;
+    next.filmLook = look && !isFilmLookNeutral(look) ? look : null;
+  }
+  if (frame !== undefined) {
+    delete next.frame;
+    if (frame && !isDefaultFrame(frame)) next.frame = normalizeFrame(frame);
+  }
+  if (cameras !== undefined) {
+    delete next.cameras;
+    const cleaned = cleanCameraSetups(cameras);
+    if (cleaned) next.cameras = cleaned;
+  }
+  return next;
+}
+
 async function storeFinishing(workId, manifest, draft) {
   manifest.updatedAt = nowIso();
   await saveManifest(workId, manifest);
@@ -392,28 +419,61 @@ export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = n
     const manifest = await getWork(workId);
     const draft = manifest.drafts.find((d) => d.id === draftId);
     if (!draft) throw notFound('Draft version');
-    if ((draft.finishing?.revision ?? null) !== baseRevision) {
-      throw new ServerError('This film finishing changed elsewhere. Reload the draft to get the latest look and effects.', {
-        status: 409, code: 'FINISHING_CONFLICT',
-      });
-    }
-    const normalized = filmLook ? normalizeFilmLook(filmLook) : null;
-    const cleanedLook = normalized && !isFilmLookNeutral(normalized) ? normalized : null;
+    checkFinishingRevision(draft.finishing, baseRevision);
     const cleanedShots = {};
     for (const [shotId, entry] of Object.entries(shots || {})) {
       const cleaned = cleanShotFinishing(entry);
       if (cleaned) cleanedShots[shotId] = cleaned;
     }
-    const cleanedCameras = cleanCameraSetups(cameras);
-    // The default frame is stored as absent, so a draft that never chose one stays byte-identical.
-    draft.finishing = {
-      revision: randomUUID(), filmLook: cleanedLook,
-      ...(frame && !isDefaultFrame(frame) ? { frame: normalizeFrame(frame) } : {}),
-      shots: cleanedShots,
-      // Camera setups (#25113) are stored only once a draft has one, so drafts without them stay byte-identical.
-      ...(cleanedCameras ? { cameras: cleanedCameras } : {}),
-    };
+    draft.finishing = withFilmSettings({ revision: randomUUID(), filmLook: null, shots: cleanedShots }, { filmLook, frame, cameras });
     return storeFinishing(workId, manifest, draft);
+  });
+}
+
+function checkShotIds(script, shotIds) {
+  const ids = filmScript(script).scenes.map((scene) => scene.sceneId);
+  const unknown = shotIds.filter((id) => !ids.includes(id));
+  if (unknown.length === 0) return;
+  // A number is most likely the shot number the owner said, so name the id it stands for.
+  const message = unknown.map((id) => {
+    const named = /^\d+$/.test(id) ? ids[Number(id) - 1] : undefined;
+    return `There is no shot \`${id}\`.${named ? ` Shot number ${Number(id)} is \`${named}\`.` : ''}`;
+  }).join(' ');
+  throw new ServerError(message, { status: 422, code: 'FINISHING_SHOT_UNKNOWN', context: { unknownShotIds: unknown, shotIds: ids } });
+}
+
+/**
+ * Change only the sent parts of one draft version's Film finishing state. A missing key keeps the saved value, null clears
+ * it, and a shot set to null loses all its settings. Without `baseRevision` the change lands on the latest record.
+ * Resolves to `{ finishing, changedShotIds }`.
+ */
+export function patchDraftFinishing(workId, draftId, { baseRevision, shots = {}, ...filmSettings }) {
+  return queueWorkWrite(workId, async () => {
+    const manifest = await getWork(workId);
+    const draft = manifest.drafts.find((d) => d.id === draftId);
+    if (!draft) throw notFound('Draft version');
+    if (baseRevision !== undefined) checkFinishingRevision(draft.finishing, baseRevision);
+    const script = await readDraftFile(workId, draftId);
+    // While a peer's text is still arriving, the shot list here is not the version's.
+    if (!isDraftTextPending(draft, script)) checkShotIds(script, Object.keys(shots));
+    const saved = draft.finishing?.shots ?? {};
+    let nextShots = saved;
+    for (const [shotId, patch] of Object.entries(shots)) {
+      if (patch === null) {
+        const { [shotId]: _removed, ...others } = nextShots;
+        nextShots = others;
+        continue;
+      }
+      const { textEffect, ...fields } = patch;
+      if (textEffect && !textEffect.text && !nextShots[shotId]?.textEffect) {
+        throw badRequest(`Shot \`${shotId}\` has no text yet. Send textEffect.text with it.`);
+      }
+      // A `textEffect` object merges into the saved one; null clears it.
+      nextShots = applyShotPatch(nextShots, shotId, textEffect ? { ...fields, textFields: textEffect } : patch);
+    }
+    const changedShotIds = Object.keys(shots).filter((id) => !isDeepStrictEqual(saved[id], nextShots[id]));
+    draft.finishing = { ...withFilmSettings({ filmLook: null, ...draft.finishing }, filmSettings), revision: randomUUID(), shots: nextShots };
+    return { finishing: await storeFinishing(workId, manifest, draft), changedShotIds };
   });
 }
 

@@ -11,6 +11,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
 vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
 
 const { default: writersRoomRoutes } = await import('../writersRoom.js');
+const { writersRoomEvents } = await import('../../services/writersRoomEvents.js');
 
 const app = express();
 app.use(express.json());
@@ -82,6 +83,17 @@ describe('Film finishing (film look + start/mid/end shot effects)', () => {
     // Switching back to draft 1 restores its independent finishing state.
     await request(app).patch(`/api/writers-room/works/${work.id}/versions/${first}`);
     expect(active(await read()).finishing).toEqual(firstSave.body);
+  });
+
+  it('stores a preset sent by name as that preset, for the film and for a shot (#28330)', async () => {
+    const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Tape', kind: 'screenplay' })).body;
+    const saved = await request(app)
+      .put(`/api/writers-room/works/${work.id}/versions/${work.activeDraftVersionId}/finishing`)
+      .send({ baseRevision: null, filmLook: { preset: 'vhs' }, shots: { A1: { filmLook: { preset: 'vhs', grain: 0.1 } } } });
+
+    expect(saved.status).toBe(200);
+    expect(saved.body.filmLook).toEqual(filmLookPreset('vhs'));
+    expect(saved.body.shots.A1.filmLook).toEqual({ ...filmLookPreset('vhs'), grain: 0.1 });
   });
 
   it('saves camera setups and shot assignments per draft version beside the grade, frame and shot settings (#25113)', async () => {
@@ -156,6 +168,81 @@ describe('Film finishing (film look + start/mid/end shot effects)', () => {
     const over = await save(first, { baseRevision: off.body.revision, shots: { A1: { motionPrompt: 'x'.repeat(4001) } } });
     expect(over.status).toBe(400);
     expect(JSON.stringify(over.body)).toContain('Shot prompt is 4001 characters; the limit is 4000.');
+  });
+
+  describe('PATCH (#28332)', () => {
+    const script = 'EXT. PIER\n[[SHOT a 4s]]\nFog rolls in.\n\n[[SHOT kitchen-door 4s]]\nThe door opens.';
+    const design = { active: 'v1', versions: [{ id: 'v1', code: 'function render(ctx, env) { ctx.fillText(env.title, 0, 0); }' }] };
+    const setup = async () => {
+      const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Door', kind: 'screenplay' })).body;
+      await request(app).put(`/api/writers-room/works/${work.id}/draft`).send({ body: script });
+      const url = `/api/writers-room/works/${work.id}/versions/${work.activeDraftVersionId}/finishing`;
+      const put = await request(app).put(url).send({
+        baseRevision: null,
+        filmLook: filmLookPreset('vhs'),
+        frame: { aspect: '4:3', height: 720 },
+        cameras: { setups: [{ id: 'cam-a', name: 'Observer' }] },
+        shots: { a: { clipVolume: 0.5, mirror: true, textEffect: { text: 'Before', design } }, 'kitchen-door': { reverse: true } },
+      });
+      expect(put.status, JSON.stringify(put.body)).toBe(200);
+      const saved = put.body;
+      const read = async () => (await request(app).get(`/api/writers-room/works/${work.id}`)).body.drafts[0].finishing;
+      return { work, url, saved, read, patch: (body) => request(app).patch(url).send(body) };
+    };
+
+    it('changes only what was sent, clears with null and keeps a designed title', async () => {
+      const { work, saved, read, patch } = await setup();
+      const events = [];
+      const onChanged = (event) => events.push(event);
+      writersRoomEvents.on('work-changed', onChanged);
+      const slowed = await patch({ shots: { a: { speedFps: -12 } } });
+      writersRoomEvents.off('work-changed', onChanged);
+      expect(slowed.status, JSON.stringify(slowed.body)).toBe(200);
+      expect(slowed.body.changedShotIds).toEqual(['a']);
+      expect(slowed.body.finishing).toEqual({
+        ...saved, revision: slowed.body.finishing.revision, shots: { ...saved.shots, a: { ...saved.shots.a, speedFps: -12 } },
+      });
+      expect(await read()).toEqual(slowed.body.finishing);
+      expect(events).toContainEqual({ workId: work.id, draftId: work.activeDraftVersionId, part: 'finishing' });
+
+      const cleared = await patch({ filmLook: null, shots: { a: { mirror: null, textEffect: { text: 'After' } }, 'kitchen-door': null } });
+      expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
+      expect(cleared.body.changedShotIds).toEqual(['a', 'kitchen-door']);
+      expect(cleared.body.finishing.filmLook).toBeNull();
+      expect(cleared.body.finishing.frame).toEqual(saved.frame);
+      expect(cleared.body.finishing.cameras).toEqual(saved.cameras);
+      const { mirror: _mirror, ...kept } = slowed.body.finishing.shots.a;
+      expect(cleared.body.finishing.shots).toEqual({ a: { ...kept, textEffect: { ...kept.textEffect, text: 'After' } } });
+
+      // A missing film look keeps the saved one.
+      const looked = await patch({ filmLook: { preset: 'vhs' } });
+      expect(looked.body.finishing.filmLook).toEqual(filmLookPreset('vhs'));
+      expect((await patch({ frame: null })).body.finishing).toMatchObject({ filmLook: filmLookPreset('vhs') });
+      expect(await read()).not.toHaveProperty('frame');
+    });
+
+    it('lands two changes sent together and refuses a stale revision', async () => {
+      const { saved, read, patch } = await setup();
+      const both = await Promise.all([patch({ shots: { a: { speedFps: 24 } } }), patch({ shots: { 'kitchen-door': { mirror: true } } })]);
+      expect(both.map((res) => res.status)).toEqual([200, 200]);
+      expect((await read()).shots).toMatchObject({ a: { speedFps: 24 }, 'kitchen-door': { reverse: true, mirror: true } });
+
+      const stale = await patch({ baseRevision: saved.revision, filmLook: null });
+      expect(stale.status).toBe(409);
+      expect(stale.body.code).toBe('FINISHING_CONFLICT');
+    });
+
+    it('refuses a shot id that is not in the script, and text fields for a shot with no text, saving nothing', async () => {
+      const { read, patch } = await setup();
+      const before = await read();
+      const refused = await patch({ filmLook: null, shots: { a: { speedFps: 24 }, 2: { mirror: true } } });
+      expect(refused.status).toBe(422);
+      expect(refused.body.code).toBe('FINISHING_SHOT_UNKNOWN');
+      expect(refused.body.error).toBe('There is no shot `2`. Shot number 2 is `kitchen-door`.');
+      expect(refused.body.context).toMatchObject({ unknownShotIds: ['2'], shotIds: ['a', 'kitchen-door'] });
+      expect((await patch({ shots: { 'kitchen-door': { textEffect: { position: 'center' } } } })).status).toBe(400);
+      expect(await read()).toEqual(before);
+    });
   });
 
   it('rejects unknown film look keys, unsupported versions and invalid shot effects', async () => {

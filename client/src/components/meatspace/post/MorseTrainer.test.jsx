@@ -1106,3 +1106,274 @@ describe('MorseTrainer — unlock banner, verdict counter, and reset confirmatio
     expect(container.textContent).toContain(`Koch level: 2 / ${KOCH_ORDER.length}`);
   });
 });
+
+describe('MorseTrainer — material unlock gates and pre-round speed threshold', () => {
+  beforeEach(async () => {
+    const actualPractice = await vi.importActual('../../../lib/morsePractice.js');
+    window.AudioContext = MockAudioContext;
+    window.localStorage.clear();
+    submitTrainingEntry.mockClear();
+    submitMorseRound.mockClear();
+    updateMorseLevel.mockClear();
+    canAdvanceMorseLevel.mockImplementation(actualPractice.canAdvanceMorseLevel);
+    selectMorsePrompt.mockClear();
+    selectMorsePrompt.mockImplementation(actualPractice.selectMorsePrompt);
+    getMorseProgress.mockResolvedValue({
+      days: 30, kochLevel: 4, kochLevelSet: true, settings: null, totalRounds: 0,
+      series: { copy: [], 'head-copy': [], send: [] }, confusionMatrix: {}, confusionPairs: [], charAccuracy: [],
+    });
+  });
+
+  afterEach(() => {
+    delete window.AudioContext;
+    window.localStorage.clear();
+    getMorseProgress.mockResolvedValue({
+      days: 30, kochLevel: 2, kochLevelSet: false, settings: null, totalRounds: 0,
+      series: { copy: [], 'head-copy': [], send: [] }, confusionMatrix: {}, confusionPairs: [], charAccuracy: [],
+    });
+  });
+
+  it('disables locked material modes with unlock levels at Koch level 4 and enables words at level 8', async () => {
+    const first = await renderMorse({ mode: null, onSelectMode: vi.fn() });
+    const select = screen.getByLabelText('Material');
+    const options = Object.fromEntries([...select.querySelectorAll('option')].map((opt) => [opt.value, opt]));
+
+    expect(options.groups.disabled).toBe(false);
+    expect(options.groups.textContent).toBe('groups');
+    expect(options.words.disabled).toBe(true);
+    expect(options.words.textContent).toContain('8');
+    expect(options.qso.disabled).toBe(true);
+    expect(options.qso.textContent).toContain('13');
+    expect(options.callsigns.disabled).toBe(true);
+    expect(options.callsigns.textContent).toContain('24');
+
+    first.unmount();
+
+    getMorseProgress.mockResolvedValue({
+      days: 30, kochLevel: 8, kochLevelSet: true, settings: null, totalRounds: 0,
+      series: { copy: [], 'head-copy': [], send: [] }, confusionMatrix: {}, confusionPairs: [], charAccuracy: [],
+    });
+    await renderMorse({ mode: null, onSelectMode: vi.fn() });
+    const selectAt8 = screen.getByLabelText('Material');
+    const optionsAt8 = Object.fromEntries([...selectAt8.querySelectorAll('option')].map((opt) => [opt.value, opt]));
+    expect(optionsAt8.groups.disabled).toBe(false);
+    expect(optionsAt8.words.disabled).toBe(false);
+    expect(optionsAt8.words.textContent).toBe('words');
+    expect(optionsAt8.qso.disabled).toBe(true);
+    expect(optionsAt8.qso.textContent).toContain('13');
+    expect(optionsAt8.callsigns.disabled).toBe(true);
+    expect(optionsAt8.callsigns.textContent).toContain('24');
+  });
+
+  it('preserves a saved locked material mode and shows fallback notices in settings, copy, and send views', async () => {
+    window.localStorage.setItem('portos-post-morse-prefs', JSON.stringify({ materialMode: 'words', kochLevel: 4 }));
+
+    const copyRender = await renderMorse({ mode: 'copy', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+    expect(screen.getByLabelText('Material')).toHaveValue('words');
+    expect(JSON.parse(window.localStorage.getItem('portos-post-morse-prefs')).materialMode).toBe('words');
+    // Both settings panel and Copy start screen surface the fallback notice.
+    expect(screen.getAllByText(/words unlocks at Koch level 8 — using groups until then\./i)).toHaveLength(2);
+    copyRender.unmount();
+
+    await renderMorse({ mode: 'send', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+    expect(screen.getAllByText(/words unlocks at Koch level 8 — using groups until then\./i)).toHaveLength(2);
+    expect(JSON.parse(window.localStorage.getItem('portos-post-morse-prefs')).materialMode).toBe('words');
+  });
+
+  it('keeps the active Send prompt notice aligned with the active selection after resetting progress', async () => {
+    window.localStorage.setItem('portos-post-morse-prefs', JSON.stringify({ materialMode: 'words', kochLevel: 8 }));
+    getMorseProgress.mockResolvedValue({
+      days: 30, kochLevel: 8, kochLevelSet: true, settings: null, totalRounds: 0,
+      series: { copy: [], 'head-copy': [], send: [] }, confusionMatrix: {}, confusionPairs: [], charAccuracy: [],
+    });
+
+    await renderMorse({ mode: 'send', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+    const initialSelection = selectMorsePrompt.mock.results.at(-1)?.value;
+    expect(initialSelection.materialMode).toBe('words');
+    expect(initialSelection.fallbackUsed).toBe(false);
+    expect(screen.getByText(initialSelection.text)).toBeInTheDocument();
+    expect(screen.queryByText(/words unlocks at Koch level 8 — using groups until then\./i)).not.toBeInTheDocument();
+
+    // Confirm Reset progress while the word prompt is still active.
+    fireEvent.click(screen.getByRole('button', { name: /Reset progress/i }));
+    const confirmGroup = screen.getByRole('group', { name: /Reset synced Koch level and best accuracy\?/i });
+    fireEvent.click(within(confirmGroup).getByRole('button', { name: 'Reset progress' }));
+
+    // Settings shows live fallback availability for upcoming prompts, but the
+    // active Send drill must not falsely claim it is using groups while the
+    // original word remains the target.
+    expect(screen.getByText(initialSelection.text)).toBeInTheDocument();
+    expect(screen.getAllByText(/words unlocks at Koch level 8 — using groups until then\./i)).toHaveLength(1);
+    expect(JSON.parse(window.localStorage.getItem('portos-post-morse-prefs')).materialMode).toBe('words');
+
+    // Advancing to the next prompt picks a fallback group and surfaces the drill notice.
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Practice Another Prompt' }));
+    const nextSelection = selectMorsePrompt.mock.results.at(-1)?.value;
+    expect(nextSelection.materialMode).toBe('groups');
+    expect(nextSelection.fallbackUsed).toBe(true);
+    expect(screen.getAllByText(/words unlocks at Koch level 8 — using groups until then\./i)).toHaveLength(2);
+  });
+
+  it('keeps the active Copy prompt notice aligned with the active selection after resetting progress', async () => {
+    window.localStorage.setItem('portos-post-morse-prefs', JSON.stringify({ materialMode: 'words', kochLevel: 8 }));
+    getMorseProgress.mockResolvedValue({
+      days: 30, kochLevel: 8, kochLevelSet: true, settings: null, totalRounds: 0,
+      series: { copy: [], 'head-copy': [], send: [] }, confusionMatrix: {}, confusionPairs: [], charAccuracy: [],
+    });
+
+    await renderMorse({ mode: 'copy', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+    fireEvent.click(await screen.findByRole('button', { name: /Start Round/i }));
+    const input = await screen.findByLabelText('Decoded characters');
+    const firstSelection = selectMorsePrompt.mock.results.at(-1)?.value;
+    expect(firstSelection.materialMode).toBe('words');
+    expect(firstSelection.fallbackUsed).toBe(false);
+
+    // Reset progress while Q1 (a word) is still active.
+    fireEvent.click(screen.getByRole('button', { name: /Reset progress/i }));
+    const confirmGroup = screen.getByRole('group', { name: /Reset synced Koch level and best accuracy\?/i });
+    fireEvent.click(within(confirmGroup).getByRole('button', { name: 'Reset progress' }));
+
+    // Only the settings panel shows the live fallback notice while Q1 is active.
+    expect(screen.getAllByText(/words unlocks at Koch level 8 — using groups until then\./i)).toHaveLength(1);
+
+    // After submitting Q1 and advancing to Q2, Q2 falls back to groups and the active drill shows the notice.
+    fireEvent.change(input, { target: { value: firstSelection.text } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(screen.getByLabelText('Decoded characters')).not.toHaveAttribute('readonly'));
+    const secondSelection = selectMorsePrompt.mock.results.at(-1)?.value;
+    expect(secondSelection.materialMode).toBe('groups');
+    expect(secondSelection.fallbackUsed).toBe(true);
+    expect(screen.getAllByText(/words unlocks at Koch level 8 — using groups until then\./i)).toHaveLength(2);
+  });
+
+  it('states the 10 WPM advancement threshold in the Farnsworth hint and flags values below 10 WPM', async () => {
+    await renderMorse({ mode: null, onSelectMode: vi.fn() });
+    const hint = screen.getByText(/Koch advancement needs 10\+ WPM effective speed/i);
+    expect(hint.className).not.toContain('text-port-warning');
+
+    fireEvent.change(screen.getByLabelText('Farnsworth'), { target: { value: '8' } });
+    expect(hint.className).toContain('text-port-warning');
+  });
+
+  it.each(['copy', 'head-copy'])('states 90%% accuracy and 10+ WPM effective speed on the %s start screen', async (mode) => {
+    await renderMorse({ mode, onSelectMode: vi.fn(), onExitMode: vi.fn() });
+    expect(screen.getByText(/Hit 90% at 10\+ WPM effective speed to unlock the next letter/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Set speed to 10 WPM/i })).not.toBeInTheDocument();
+  });
+
+  it('shows a pre-round speed-gate notice below 10 WPM, lets the learner raise both effective and character WPM to 10, and still allows slow practice', async () => {
+    window.localStorage.setItem('portos-post-morse-prefs', JSON.stringify({ wpm: 7, effectiveWpm: 7, kochLevel: 4 }));
+    await renderMorse({ mode: 'copy', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+
+    expect(screen.getByText(/Current effective speed \(7 WPM\) is below 10 WPM/i)).toBeInTheDocument();
+    // Slow practice remains allowed.
+    expect(screen.getByRole('button', { name: /Start Round/i })).not.toBeDisabled();
+
+    // Quick-adjust raises both effectiveWpm and wpm to 10 and clears the notice.
+    fireEvent.click(screen.getByRole('button', { name: /Set speed to 10 WPM/i }));
+    expect(screen.getByLabelText('Farnsworth')).toHaveValue('10');
+    expect(screen.getByLabelText('WPM')).toHaveValue('10');
+    expect(screen.queryByText(/Current effective speed .* is below 10 WPM/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps WPM intact when raising only Farnsworth from below 10 WPM to 10 WPM', async () => {
+    window.localStorage.setItem('portos-post-morse-prefs', JSON.stringify({ wpm: 18, effectiveWpm: 6, kochLevel: 4 }));
+    await renderMorse({ mode: 'head-copy', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+
+    fireEvent.click(screen.getByRole('button', { name: /Set speed to 10 WPM/i }));
+    expect(screen.getByLabelText('Farnsworth')).toHaveValue('10');
+    expect(screen.getByLabelText('WPM')).toHaveValue('18');
+    expect(screen.queryByRole('button', { name: /Set speed to 10 WPM/i })).not.toBeInTheDocument();
+  });
+
+  it('prevents raising Farnsworth after the final slow prompt finishes from retroactively unlocking the next letter', async () => {
+    getMorseProgress.mockResolvedValue({
+      days: 30, kochLevel: 2, kochLevelSet: true, settings: null, totalRounds: 0,
+      series: { copy: [], 'head-copy': [], send: [] }, confusionMatrix: {}, confusionPairs: [], charAccuracy: [],
+    });
+    window.localStorage.setItem('portos-post-morse-prefs', JSON.stringify({ wpm: 18, effectiveWpm: 7, kochLevel: 2 }));
+
+    await renderMorse({ mode: 'copy', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+    fireEvent.click(await screen.findByRole('button', { name: /Start Round/i }));
+
+    for (let i = 0; i < 10; i++) {
+      const input = await screen.findByLabelText('Decoded characters');
+      await waitFor(() => expect(input).not.toHaveAttribute('readonly'));
+      await waitFor(() => expect(screen.queryByText(/playing\.\.\./i)).not.toBeInTheDocument());
+      const currentPrompt = selectMorsePrompt.mock.results.at(-1)?.value?.text;
+      if (i === 9) {
+        // Raise Farnsworth to 10 WPM only after the last prompt's audio finished.
+        fireEvent.change(screen.getByLabelText('Farnsworth'), { target: { value: '10' } });
+      }
+      fireEvent.change(input, { target: { value: currentPrompt } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      if (i < 9) {
+        fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+      }
+    }
+
+    expect(await screen.findByText('10 / 10 correct')).toBeInTheDocument();
+    expect(screen.queryByText(/Next letter unlocked/)).not.toBeInTheDocument();
+    expect(screen.getByText(/requires at least 10 WPM effective speed/i)).toBeInTheDocument();
+    expect(updateMorseLevel).not.toHaveBeenCalled();
+    await waitFor(() => expect(submitMorseRound).toHaveBeenCalledWith(expect.objectContaining({ farnsworthWpm: 7 })));
+
+    // A subsequent round played at 10 WPM from the start does unlock the next letter.
+    fireEvent.click(screen.getByRole('button', { name: 'Practice Again' }));
+    for (let i = 0; i < 10; i++) {
+      const input = await screen.findByLabelText('Decoded characters');
+      await waitFor(() => expect(input).not.toHaveAttribute('readonly'));
+      await waitFor(() => expect(screen.queryByText(/playing\.\.\./i)).not.toBeInTheDocument());
+      const currentPrompt = selectMorsePrompt.mock.results.at(-1)?.value?.text;
+      fireEvent.change(input, { target: { value: currentPrompt } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      if (i < 9) {
+        fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+      }
+    }
+
+    expect(await screen.findByText(/Next letter unlocked:/)).toBeInTheDocument();
+    await waitFor(() => expect(updateMorseLevel).toHaveBeenCalledWith(
+      expect.objectContaining({ kochLevel: 3 }),
+      expect.objectContaining({ silent: true }),
+    ));
+  });
+
+  it('blocks advancement if Farnsworth dips below 10 WPM mid-round even when raised back before completion', async () => {
+    getMorseProgress.mockResolvedValue({
+      days: 30, kochLevel: 2, kochLevelSet: true, settings: null, totalRounds: 0,
+      series: { copy: [], 'head-copy': [], send: [] }, confusionMatrix: {}, confusionPairs: [], charAccuracy: [],
+    });
+    window.localStorage.setItem('portos-post-morse-prefs', JSON.stringify({ wpm: 18, effectiveWpm: 12, kochLevel: 2 }));
+
+    await renderMorse({ mode: 'copy', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+    fireEvent.click(await screen.findByRole('button', { name: /Start Round/i }));
+
+    for (let i = 0; i < 10; i++) {
+      const input = await screen.findByLabelText('Decoded characters');
+      await waitFor(() => expect(input).not.toHaveAttribute('readonly'));
+      await waitFor(() => expect(screen.queryByText(/playing\.\.\./i)).not.toBeInTheDocument());
+      const currentPrompt = selectMorsePrompt.mock.results.at(-1)?.value?.text;
+      fireEvent.change(input, { target: { value: currentPrompt } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      if (i === 0) {
+        // Drop speed below 10 WPM before playing Q2.
+        fireEvent.change(screen.getByLabelText('Farnsworth'), { target: { value: '7' } });
+      } else if (i === 1) {
+        // Raise back to 12 WPM for the rest of the round.
+        fireEvent.change(screen.getByLabelText('Farnsworth'), { target: { value: '12' } });
+      }
+      if (i < 9) {
+        fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+      }
+    }
+
+    expect(await screen.findByText('10 / 10 correct')).toBeInTheDocument();
+    expect(screen.queryByText(/Next letter unlocked/)).not.toBeInTheDocument();
+    expect(screen.getByText(/requires at least 10 WPM effective speed/i)).toBeInTheDocument();
+    expect(updateMorseLevel).not.toHaveBeenCalled();
+  });
+});

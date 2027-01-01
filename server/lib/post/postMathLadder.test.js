@@ -109,4 +109,30 @@ describe('postMathLadder', () => {
     expect(mathLadderLevelForConfig('serial-subtraction', { steps: 21 })).toBeNull();
     expect(mathLadderLevelConfig('estimation', 6)).toEqual({ tolerancePct: 3 });
   });
+
+  it('enables recentRunRecovery by default, promoting after 3 consecutive passing runs and holding on a broken streak', () => {
+    expect(MATH_LADDER_MASTERY_DEFAULTS.recentRunRecovery).toBe(true);
+
+    const buildStat = (accuracies) => ({
+      samples: accuracies.length,
+      accuracy: accuracies.reduce((sum, a) => sum + a, 0) / accuracies.length,
+      runs: accuracies.map((accuracy, order) => ({ order, samples: 1, accuracy })),
+    });
+
+    for (const type of MATH_LADDER_TYPES) {
+      // Cumulative average is 0.7 (< 0.9), but the last 3 runs are consecutive 100% passes.
+      const recovered = resolveMathLadderLevel(type, {
+        0: buildStat([0.2, 0.3, 1.0, 1.0, 1.0]),
+      });
+      expect(recovered.level).toBe(1);
+      expect(recovered.levels[0].mastered).toBe(true);
+
+      // Broken recent streak [1.0, 1.0, 0.2, 1.0] (avg 0.8 < 0.9) stays unmastered.
+      const broken = resolveMathLadderLevel(type, {
+        0: buildStat([1.0, 1.0, 0.2, 1.0]),
+      });
+      expect(broken.level).toBe(0);
+      expect(broken.levels[0].mastered).toBe(false);
+    }
+  });
 });

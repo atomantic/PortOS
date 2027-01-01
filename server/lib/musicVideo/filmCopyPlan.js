@@ -1,5 +1,7 @@
 // Translate a Music Video into a Film screenplay, soundtrack and finishing, checking the planned cut before publication.
 
+import { stillMoveForCamera } from '../cameraMovements.js';
+import { frameRatio } from '../film/filmFrame.js';
 import { filmDefaultTake, filmScript } from '../film/filmScript.js';
 import { FILM_SHOT_ID_PATTERN } from '../film/filmPrevizVocabulary.js';
 import { FILM_SHOT_PROMPT_MAX } from '../film/shotEffectsValidation.js';
@@ -7,6 +9,7 @@ import { cleanShotFinishing } from '../film/shotFinishing.js';
 import { FILM_PICTURE_FILE, FILM_REFERENCE_ROLES, FILM_SHOT_REFERENCE_LIMIT } from '../film/shotFrames.js';
 import { isSafeMusicFilename } from '../musicFilename.js';
 import { round3 } from '../primitives/roundNumber.js';
+import { activeShotColorMatch } from '../shotColorMatch.js';
 import { normalizeTakeReasons } from '../productionRules/takeReasons.js';
 import { isValidVideoHistoryId } from '../video/videoHistoryReadValidation.js';
 import { MAX_HOLD_SEC, MAX_SEGMENTS, MAX_STILL_SEC } from '../video/videoTimelineConstraints.js';
@@ -17,12 +20,16 @@ import { musicVideoAspect } from './musicVideoAspect.js';
 import { MUSIC_VIDEO_CLIP_REFERENCE_REQUEST_LIMIT, musicVideoClipConditioningReferences, musicVideoConditioningReferences,
   resolvedFramePickIds } from './musicVideoConditioning.js';
 import { audioLayerSpanSec } from './musicVideoAudioLayerTrim.js';
+import { songClipSound } from './musicVideoClipSound.js';
 import { normalizePreMusic, preMusicEffect } from './musicVideoColdOpen.js';
 import { plannedTransitions, sceneCutEffect } from './musicVideoCutEffects.js';
 import { sceneActiveEndImageId } from './musicVideoEndFrame.js';
 import { endingParts } from './musicVideoEnding.js';
 import { shotCamera } from './musicVideoFilmLook.js';
 import { sceneFinalApproved } from './musicVideoFinalApproval.js';
+import { normalizeMusicVideoGrade } from './musicVideoGrade.js';
+import { scenePhotoSequence } from './musicVideoImageEffects.js';
+import { shotImageTreatment } from './musicVideoImageTreatments.js';
 import { clipOffsetSec, clipReversed, clipSpeedRate, isLayeredComposition, sceneVisualLayer } from './musicVideoLayers.js';
 import { authoredShotPrompt } from './musicVideoShotPrompt.js';
 import { selectedPerformanceInstruction } from './musicVideoShotTiming.js';
@@ -68,14 +75,27 @@ function shotTakes(scene, played, selectedKind, approved, context) {
       else report.stillCount++;
     }
     const role = take.use === 'motion-reference' ? 'Motion reference' : roles[kind];
-    const label = note([role, i === 0 && approved && 'MV final approved', take.note].filter(Boolean).join(' · '));
     const tags = normalizeTakeReasons(take.reasons).map(reason => ' #' + reason).join('');
     rows.push({ filename, start: !video && !rejected, endImage: kind === 'endImage',
-      text: `[[TAKE ${filename} | ${label}${tags}${rejected ? ' | rejected' : ''}]]` });
+      labels: [role, i === 0 && approved && 'MV final approved', take.note], suffix: `${tags}${rejected ? ' | rejected' : ''}`,
+      treatment: !video && !rejected ? shotImageTreatment(scene, filename) : null });
   }
   const endFrame = placeEndFrame(scene, rows, endTake, context);
-  report.takeCount += rows.length;
-  return { selection, endFrame, rows: rows.map(row => row.text) };
+  // A stamped copy goes ahead of its plain still, which stays as a second take. The copy is
+  // rendered when the Film is created, so a placeholder names it until then.
+  const stamped = new Map();
+  const lines = rows.flatMap(({ filename, labels, suffix, treatment }) => {
+    const line = (name, extra) => `[[TAKE ${name} | ${note([...labels, extra].filter(Boolean).join(' · '))}${suffix}]]`;
+    if (!treatment) return [line(filename)];
+    const id = `mv-stamp-${context.stills.length}.png`;
+    context.stills.push({ id, imageId: filename, treatment, aspect: musicVideoAspect(project) });
+    if (ratings[filename]) ratings[id] = ratings[filename];
+    stamped.set(filename, id);
+    return [line(id, 'Date stamp'), line(filename)];
+  });
+  report.takeCount += lines.length;
+  return { selection: stamped.get(selection) ?? selection, sourceSelection: selection,
+    endFrame: stamped.get(endFrame) ?? endFrame, rows: lines };
 }
 
 // Film starts a shot on its first usable still, so the end frame follows a start frame or stays out of the takes.
@@ -134,7 +154,16 @@ function shotSettings(shot, played, edit, video, endFrame, context) {
     warnings.add('Long prompts are shortened to the Film prompt limit.');
   }
   if (camera?.frame || camera?.osd || project.overscan) warnings.add('Camera masks, on-screen displays and overscan need to be set up again in Film.');
-  if (scene.imageEffect || (!video && scene.stillMove && scene.stillMove !== 'none')) warnings.add('Animated stills become still images.');
+  if (scene.imageEffect || (!video && (scene.stillMove || stillMoveForCamera(scene.camera) || 'hold') !== 'hold')) {
+    warnings.add('Animated stills become still images.');
+  }
+  // Black bars are what Film already does with a clip of another shape.
+  if (video && ['still', 'vhs'].includes(scene.frameFit)) {
+    warnings.add('Frame fit settings stay in Music Video. Set how each clip fills the frame in Film.');
+  }
+  // Only a composed render draws color matching and the grade.
+  const composed = project.composition?.mode === 'composed';
+  if (composed && activeShotColorMatch(project, scene)) warnings.add('Shot color matching stays in Music Video.');
   const settings = {
     ...shotDefaults, camera: null, filmLook: scene.filmLook ?? camera?.filmLook,
     cutEffect: sceneCutEffect(shotDefaults, planned.get(scene.sceneId)),
@@ -147,9 +176,16 @@ function shotSettings(shot, played, edit, video, endFrame, context) {
     const inSec = round3((edit?.inSec ?? 0) + clipOffsetSec(scene));
     if (inSec < 0) report.blockers.push(`Shot ${number} holds its first frame. Trim the clip before copying.`);
     settings.clipStartSec = inSec;
-    settings.clipVolume = scene.preMusic?.clipVolume;
+    // Music Video plays a reversed or re-timed clip silent.
+    const sound = clipReversed(scene) || clipSpeedRate(scene) !== 1 ? null : songClipSound(scene);
+    settings.clipVolume = scene.preMusic ? scene.preMusic.clipVolume : sound?.volume;
+    if (sound) warnings.add("A shot's own sound keeps its volume. Set the song's dip and the sound fades again in Film.");
     settings.reverse = clipReversed(scene);
     const entry = history.get(played.videoHistoryId);
+    // Music Video zooms a `fill` clip (the default) over the frame; Film pads it unless the shot crops. Only a clip of
+    // another shape is cropped, because the editor export re-renders every cropped shot. An unknown size is cropped.
+    const otherShape = !(Math.abs(entry?.width / entry?.height - frameRatio(musicVideoAspect(project))) < 0.002);
+    if (otherShape && !['black', 'still', 'vhs'].includes(scene.frameFit)) settings.framing = { fit: 'crop', x: 50, y: 50 };
     const duration = historySourceDuration(entry);
     if (duration == null) warnings.add('Some clip lengths are unknown. Check their ends in Film.');
     else {
@@ -166,6 +202,16 @@ function shotSettings(shot, played, edit, video, endFrame, context) {
     }
   }
   return cleanShotFinishing(settings);
+}
+
+// The video-wide grade, which Film has no setting for.
+function gradeWarning(project, shots, warnings) {
+  if (project.composition?.mode !== 'composed') return;
+  const grade = normalizeMusicVideoGrade(project.composition.grade);
+  const presets = new Map(grade?.sections.map(section => [section.sceneId, section.preset]));
+  if (grade && shots.some(({ sceneId }) => (presets.get(sceneId) ?? grade.preset) !== 'neutral')) {
+    warnings.add('The video grade stays in Music Video.');
+  }
 }
 
 function addEffects(cues, layers, anchor, durationSec, context) {
@@ -209,7 +255,7 @@ export function planMusicVideoFilmCopy(project, { history = [], tracks = [], has
   const blockers = [], warnings = new Set();
   const report = { title, shotCount: shots.length, clipCount: 0, stillCount: 0, takeCount: 0, approvedCount: 0,
     songStartSec, creditsSec, durationSec: round3(timeline.durationSec + creditsSec), blockers };
-  const context = { project, conditioning, castMedia, hasFile, report, warnings, ratings: {}, effects: [], unavailable: new Set(),
+  const context = { project, conditioning, castMedia, hasFile, report, warnings, ratings: {}, effects: [], stills: [], unavailable: new Set(),
     planned: plannedTransitions(project.productionReview?.draft?.storyboard),
     history: new Map(history.filter(entry => entry?.id).map(entry => [entry.id, entry])),
     tracks: new Map(tracks.filter(track => track && !track.deletedAt).map(track => [track.id, track])) };
@@ -227,6 +273,7 @@ export function planMusicVideoFilmCopy(project, { history = [], tracks = [], has
   if (project.lyricCues?.length && project.lyricOverlayEnabled !== false) warnings.add('Lyric overlays stay in Music Video.');
   if (project.titleCard?.enabled !== false && project.titleCard) warnings.add('The title overlay stays in Music Video.');
   if (project.soundBed) warnings.add('The sound bed mix stays in Music Video. Film plays the linked song.');
+  gradeWarning(project, shots, warnings);
   const anchor = { anchorShotId: songCue.anchorShotId, anchorAtSec: songStartSec };
   const cues = [{ ...anchor, role: 'score', id: 'song', label: 'Song', filename: song,
     offsetSec: 0, durationSec: songDurationSec, endSec: songDurationSec, gain: 1, muted: false }];
@@ -250,7 +297,10 @@ export function planMusicVideoFilmCopy(project, { history = [], tracks = [], has
     if (!video && seconds > MAX_STILL_SEC) blockers.push(`Split the still in shot ${number} into shorter shots.`);
     const approved = sceneFinalApproved(scene);
     if (approved) report.approvedCount++;
-    const { selection, endFrame, rows } = shotTakes(scene, played, video ? 'video' : 'image', approved, context);
+    const sequence = layer === 'still' ? scenePhotoSequence(scene) : null;
+    if (sequence) warnings.add('Photo sequences become their first photo. Build a frame loop in Film.');
+    const picture = sequence?.imageIds.length ? { ...played, referenceImageId: sequence.imageIds[0] } : played;
+    const { selection, sourceSelection, endFrame, rows } = shotTakes(scene, picture, video ? 'video' : 'image', approved, context);
     if (!selection || (!resolved && isContinuingScene(scene))) blockers.push(`Choose an available, usable ${video ? 'clip' : 'still'} for shot ${number}.`);
     selections.push(selection);
     const edit = resolved ?? selectedPerformanceInstruction(scene)?.edit;
@@ -268,7 +318,7 @@ export function planMusicVideoFilmCopy(project, { history = [], tracks = [], has
     const takes = (scene.takes ?? []).map(({ takeId, kind, assetId, status, reasons, use, note, source, tier }) =>
       ({ takeId, kind, assetId, status, reasons, use, note, source, tier,
         filename: kind === 'video' ? context.history.get(assetId)?.filename : assetId }));
-    sources.push({ sceneId, startSec, endSec, selection, takes, preMusic: scene.preMusic, sourceTake: scene.sourceTake,
+    sources.push({ sceneId, startSec, endSec, selection: sourceSelection, takes, preMusic: scene.preMusic, sourceTake: scene.sourceTake,
       videoHistoryId: scene.videoHistoryId, referenceImageId: scene.referenceImageId, endImageId: scene.endImageId,
       finalApproval: scene.finalApproval, approved, framePrompt: scene.framePrompt, endFramePrompt: scene.endFramePrompt });
   }
@@ -287,5 +337,5 @@ export function planMusicVideoFilmCopy(project, { history = [], tracks = [], has
   if (!blockers.length && !writersRoomSoundtrackSchema.safeParse({ baseRevision: null, tracks: cues }).success) blockers.push('Review unsupported soundtrack settings before copying.');
   const source = { version: 1, projectId: project.id, projectName: project.name, trackId: project.trackId,
     trackRenderId: project.trackRenderId, song, shots: sources, audioLayers: project.audioLayers, warnings: [...warnings] };
-  return { report: { ...report, warnings: source.warnings }, body, cues, effects: context.effects, finishing, credits, source, ratings: context.ratings };
+  return { report: { ...report, warnings: source.warnings }, body, cues, effects: context.effects, stills: context.stills, finishing, credits, source, ratings: context.ratings };
 }

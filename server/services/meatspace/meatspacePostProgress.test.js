@@ -81,6 +81,7 @@ import {
   getMathLadderLevelStats,
   getCognitiveLevelStats,
   benchmarkCompatibility,
+  isBenchmarkSession,
   POST_BENCHMARK_PROTOCOL,
   scoreDrill,
 } from './meatspacePost.js';
@@ -92,7 +93,7 @@ import {
   getPowersProgress,
   getSessionSkillContext,
 } from './postProgress.js';
-import { summarizeSkillEvidence, trainingEntryTask } from './postSkillEvidence.js';
+import { skillEvidenceSessions, summarizeSkillEvidence, trainingEntryTask } from './postSkillEvidence.js';
 import { scoreCognitiveDrill } from './meatspacePostCognitive.js';
 import { getPostStats } from './meatspacePostStats.js';
 import { getTrainingStats, getAllTrainingEntries, submitTrainingRun } from './meatspacePostTraining.js';
@@ -1239,6 +1240,178 @@ describe('benchmarkCompatibility', () => {
 
   it('returns "legacy" for an unrecognized protocolId', () => {
     expect(benchmarkCompatibility({ benchmark: { ...currentBenchmark(), protocolId: 'some-other-battery' } })).toBe('legacy');
+  });
+
+  it('isBenchmarkSession returns true for compatible, legacy, and lapsed benchmarks and false otherwise', () => {
+    expect(isBenchmarkSession(null)).toBe(false);
+    expect(isBenchmarkSession({ score: 80 })).toBe(false);
+    expect(isBenchmarkSession({ benchmark: currentBenchmark() })).toBe(true);
+    expect(isBenchmarkSession({ benchmark: { ...currentBenchmark(), scorerVersion: 'post-deterministic-v1' } })).toBe(true);
+    expect(isBenchmarkSession({ status: 'lapsed', benchmark: currentBenchmark() })).toBe(true);
+  });
+});
+
+describe('benchmark session isolation in skill evidence and progress', () => {
+  const currentBenchmark = (formId = 'a') => ({
+    protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+    protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+    scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+    formId,
+  });
+
+  const legacyBenchmark = (formId = 'b') => ({
+    ...currentBenchmark(formId),
+    scorerVersion: 'post-deterministic-v1',
+  });
+
+  const foundationBenchmarkSession = (date, benchmark, overrides = {}) => ({
+    id: `bench-${date}-${benchmark.formId}`,
+    date,
+    startedAt: `${date}T10:00:00.000Z`,
+    completedAt: `${date}T10:04:00.000Z`,
+    durationMs: 240000,
+    score: 35,
+    benchmark,
+    tasks: [
+      {
+        module: 'mental-math',
+        type: 'doubling-chain',
+        config: { startValue: 5, steps: 8 },
+        score: 30,
+        accuracy: 0.3,
+        completion: 1,
+        avgResponseMs: 3200,
+        totalCount: 8,
+        questions: Array.from({ length: 8 }, (_, i) => ({ answered: i, correct: i < 2, responseMs: 3200 })),
+      },
+      {
+        module: 'cognitive',
+        type: 'task-switching',
+        config: { seed: 'post-foundation-a', count: 12, ruleCount: 2, switchRatePct: 50, cueStimulusIntervalMs: 700, incongruentPct: 50, responseDeadlineMs: 2200 },
+        score: 40,
+        accuracy: 0.4,
+        completion: 1,
+        avgResponseMs: 1400,
+        totalCount: 12,
+        questions: Array.from({ length: 12 }, (_, i) => ({ answered: 'a', correct: i < 5, responseMs: 1400 })),
+      },
+    ],
+    ...overrides,
+  });
+
+  it('leaves getMathLadderLevelStats(doubling-chain) and getCognitiveLevelStats(task-switching) unchanged after compatible and legacy benchmarks', async () => {
+    const day1 = daysAgo(3);
+    const day2 = daysAgo(2);
+    const day3 = daysAgo(1);
+    const baselineSessions = [
+      {
+        id: 'train-l2-1',
+        date: day1,
+        startedAt: `${day1}T09:00:00.000Z`,
+        completedAt: `${day1}T09:05:00.000Z`,
+        durationMs: 60000,
+        score: 95,
+        tasks: [
+          {
+            module: 'mental-math',
+            type: 'doubling-chain',
+            config: { level: 2, steps: 8 },
+            score: 95,
+            accuracy: 1,
+            completion: 1,
+            totalCount: 8,
+          },
+          {
+            module: 'cognitive',
+            type: 'task-switching',
+            config: { level: 1 },
+            score: 92,
+            accuracy: 0.92,
+            completion: 1,
+            avgResponseMs: 900,
+            totalCount: 12,
+          },
+        ],
+      },
+      // Legacy non-benchmark training run without config.level still maps via fallback.
+      {
+        id: 'legacy-non-bench',
+        date: day2,
+        startedAt: `${day2}T09:00:00.000Z`,
+        completedAt: `${day2}T09:05:00.000Z`,
+        durationMs: 60000,
+        score: 90,
+        tasks: [
+          {
+            module: 'mental-math',
+            type: 'doubling-chain',
+            config: { steps: 8 },
+            score: 90,
+            accuracy: 0.9,
+            completion: 1,
+            totalCount: 8,
+          },
+        ],
+      },
+    ];
+
+    const baselineHistory = { sessions: baselineSessions, training: [] };
+    const beforeMath = await getMathLadderLevelStats('doubling-chain', 30, baselineHistory);
+    const beforeCog = await getCognitiveLevelStats('task-switching', 30, baselineHistory);
+
+    const withBenchmarksHistory = {
+      sessions: [
+        ...baselineSessions,
+        foundationBenchmarkSession(day3, currentBenchmark('a')),
+        foundationBenchmarkSession(day3, legacyBenchmark('b')),
+      ],
+      training: [],
+    };
+    const afterMath = await getMathLadderLevelStats('doubling-chain', 30, withBenchmarksHistory);
+    const afterCog = await getCognitiveLevelStats('task-switching', 30, withBenchmarksHistory);
+
+    expect(afterMath).toEqual(beforeMath);
+    expect(afterMath.stats[2].samples).toBe(2);
+    expect(afterCog).toEqual(beforeCog);
+    expect(afterCog.stats[1].samples).toBe(1);
+  });
+
+  it('excludes compatible and legacy benchmark sessions from skillEvidenceSessions and summarizeSkillEvidence', () => {
+    const d = todayStr();
+    const trainingSession = {
+      id: 'normal-1',
+      date: d,
+      score: 90,
+      tasks: [{ module: 'mental-math', type: 'doubling-chain', score: 90, accuracy: 0.95, completion: 1 }],
+    };
+    const sessions = [
+      trainingSession,
+      foundationBenchmarkSession(d, currentBenchmark('a')),
+      foundationBenchmarkSession(d, legacyBenchmark('b')),
+    ];
+
+    expect(skillEvidenceSessions(sessions, [])).toEqual([trainingSession]);
+    const summary = summarizeSkillEvidence(sessions, []);
+    expect(summary.evidenceByDrillCount).toEqual({ 'mental-math:doubling-chain': 1 });
+    expect(summary.evidenceByDrillAccuracy).toEqual({ 'mental-math:doubling-chain': 0.95 });
+    expect(summary.evidenceByDrillCompletion).toEqual({ 'mental-math:doubling-chain': 1 });
+  });
+
+  it('excludes benchmark sessions from series.byDomain and series.byDrill while preserving byDay activity, streak, and series.benchmark', async () => {
+    const d = todayStr();
+    state.sessions = [
+      foundationBenchmarkSession(d, currentBenchmark('a')),
+    ];
+
+    const p = await getPostProgress({ days: 30 });
+    expect(p.series.byDomain).toEqual({});
+    expect(p.series.byDrill).toEqual({});
+    expect(p.series.byDay).toHaveLength(1);
+    expect(p.series.byDay[0]).toMatchObject({ date: d, sessions: 1, minutes: 4 });
+    expect(p.totals.sessions).toBe(1);
+    expect(p.totals.minutesTrained).toBe(4);
+    expect(p.streak).toMatchObject({ completedToday: true, current: 1, longest: 1, lastActiveDate: d });
+    expect(p.series.benchmark.byDay).toEqual([{ date: d, score: 35, sessions: 1 }]);
   });
 });
 
@@ -2430,6 +2603,7 @@ describe('request-scoped history index and single-pass pre-sort', () => {
   it('runs skillEvidenceSessions, recordDayKey, and chronological timestamp parsing once per request in getMasteredSkills', async () => {
     const history = buildMultiLadderHistory();
     const totalRecords = history.sessions.length + history.training.length;
+    const evidenceRecords = history.sessions.filter(s => !s.benchmark).length + history.training.length;
     const dateParseSpy = vi.spyOn(Date, 'parse');
     spyHolders.skillEvidenceSessions.mockClear();
     spyHolders.recordDayKey.mockClear();
@@ -2439,7 +2613,7 @@ describe('request-scoped history index and single-pass pre-sort', () => {
 
       expect(spyHolders.skillEvidenceSessions).toHaveBeenCalledTimes(1);
       expect(spyHolders.recordDayKey).toHaveBeenCalledTimes(totalRecords);
-      expect(dateParseSpy).toHaveBeenCalledTimes(totalRecords);
+      expect(dateParseSpy).toHaveBeenCalledTimes(evidenceRecords);
     } finally {
       dateParseSpy.mockRestore();
     }
@@ -2448,6 +2622,7 @@ describe('request-scoped history index and single-pass pre-sort', () => {
   it('runs skillEvidenceSessions, recordDayKey, and chronological timestamp parsing once per request in getPostProgress', async () => {
     const history = buildMultiLadderHistory();
     const totalRecords = history.sessions.length + history.training.length;
+    const evidenceRecords = history.sessions.filter(s => !s.benchmark).length + history.training.length;
     const dateParseSpy = vi.spyOn(Date, 'parse');
     spyHolders.skillEvidenceSessions.mockClear();
     spyHolders.recordDayKey.mockClear();
@@ -2475,14 +2650,14 @@ describe('request-scoped history index and single-pass pre-sort', () => {
       });
       expect(spyHolders.skillEvidenceSessions).toHaveBeenCalledTimes(1);
       expect(spyHolders.recordDayKey).toHaveBeenCalledTimes(totalRecords);
-      expect(countHistoryParses()).toBe(totalRecords);
+      expect(countHistoryParses()).toBe(evidenceRecords);
 
       // Reusing the same ephemeral history object in getMasteredSkills reuses the
       // WeakMap-memoized index with zero additional sorts or day-key passes.
       await getMasteredSkills(history);
       expect(spyHolders.skillEvidenceSessions).toHaveBeenCalledTimes(1);
       expect(spyHolders.recordDayKey).toHaveBeenCalledTimes(totalRecords);
-      expect(countHistoryParses()).toBe(totalRecords);
+      expect(countHistoryParses()).toBe(evidenceRecords);
     } finally {
       dateParseSpy.mockRestore();
     }
@@ -2677,16 +2852,55 @@ describe('getPostProgress memory filtering and atDate due calculation', () => {
     ]);
   });
 
-  it('degrades memory mastery fields to null when postConfig is unreadable', async () => {
+  it('degrades memory and review mastery fields to null when postConfig is unreadable', async () => {
     state.memoryItems = [
       { id: 'elements-song', title: 'Elements Song', builtin: true, mastery: { overallPct: 50 }, schedule: { nextReview: '2026-08-01T00:00:00.000Z' } },
     ];
+    state.reviewSchedule = {
+      skills: {
+        'mul:L1': {
+          skillId: 'mul:L1',
+          kind: 'multiplication',
+          label: 'Level 1',
+          drillType: 'multiplication',
+          masteredAt: '2026-08-01T12:00:00.000Z',
+          lastPracticedAt: '2026-08-25T12:00:00.000Z',
+          lastReviewedAt: '2026-08-25T12:00:00.000Z',
+          reviewStage: 1,
+          nextReviewAt: '2026-09-24T12:00:00.000Z',
+          status: 'fresh',
+          reviewsPassed: 1,
+          reviewsTaken: 1,
+          verificationPasses: 1,
+          reviewHistory: [
+            { date: '2026-08-25T12:00:00.000Z', passed: true, stage: 0, intervalDays: 7 },
+          ],
+        },
+        'cog:flanker': {
+          skillId: 'cog:flanker',
+          kind: 'cognitive',
+          label: 'Flanker',
+          drillType: 'flanker',
+          masteredAt: '2026-08-01T12:00:00.000Z',
+          lastPracticedAt: '2026-08-25T12:00:00.000Z',
+          lastReviewedAt: null,
+          reviewStage: 0,
+          nextReviewAt: '2026-08-20T12:00:00.000Z',
+          status: 'due',
+          reviewsPassed: 0,
+          reviewsTaken: 0,
+          verificationPasses: 0,
+          reviewHistory: [],
+        },
+      },
+    };
     state.postConfigError = new Error('corrupt post-config.json');
 
     const fromReadError = await getPostProgress({ days: 30, now: new Date('2026-08-30T12:00:00.000Z') });
     expect(fromReadError.mastery.memoryItems).toBeNull();
     expect(fromReadError.mastery.delayedRecall).toBeNull();
     expect(fromReadError.mastery.delayedRecall90).toBeNull();
+    expect(fromReadError.mastery.reviews).toBeNull();
 
     const fromSentinel = await getPostProgress({
       days: 30,
@@ -2696,6 +2910,17 @@ describe('getPostProgress memory filtering and atDate due calculation', () => {
     expect(fromSentinel.mastery.memoryItems).toBeNull();
     expect(fromSentinel.mastery.delayedRecall).toBeNull();
     expect(fromSentinel.mastery.delayedRecall90).toBeNull();
+    expect(fromSentinel.mastery.reviews).toBeNull();
+
+    const fromNullConfig = await getPostProgress({
+      days: 30,
+      now: new Date('2026-08-30T12:00:00.000Z'),
+      postConfig: null,
+    });
+    expect(fromNullConfig.mastery.memoryItems).toBeNull();
+    expect(fromNullConfig.mastery.delayedRecall).toBeNull();
+    expect(fromNullConfig.mastery.delayedRecall90).toBeNull();
+    expect(fromNullConfig.mastery.reviews).toBeNull();
   });
 });
 
@@ -4031,5 +4256,111 @@ describe('untimed Train response time isolation via timedSamples', () => {
     expect(legacyProgress.totals).toEqual({ minutesTrained: 3, sessions: 1, practiceEntries: 1 });
     expect(legacyProgress.streak).toEqual({ current: 2, longest: 2, lastActiveDate: day, completedToday: true });
     expect(legacyProgress.series.byDay.map((row) => row.date)).toEqual(['2026-08-29', day]);
+  });
+
+  it('promotes math and cognitive ladders via recentRunRecovery while preserving minCompletion and speed gates', async () => {
+    const day = '2026-08-30';
+    const opts = { now: `${day}T12:00:00.000Z`, timezone: 'UTC' };
+    const makeTask = (module, type, accuracy, { responseMs = 900, completion = 1 } = {}) => {
+      const totalCount = 10;
+      const answeredCount = Math.round(totalCount * completion);
+      const correctCount = Math.round(answeredCount * accuracy);
+      return {
+        module,
+        type,
+        config: { level: 0 },
+        score: Math.round(accuracy * 100),
+        accuracy,
+        totalCount,
+        answeredCount,
+        questions: Array.from({ length: totalCount }, (_, idx) => ({
+          prompt: `q-${idx}`,
+          answered: idx < answeredCount ? 'ok' : null,
+          correct: idx < correctCount,
+          ...(idx < answeredCount ? { responseMs } : {}),
+        })),
+      };
+    };
+    const buildHistory = (runsByType) => ({
+      sessions: Object.entries(runsByType).flatMap(([key, entries]) => {
+        const [module, type] = key.split(':');
+        return entries.map((entry, idx) => ({
+          date: day,
+          startedAt: `${day}T09:${String(idx).padStart(2, '0')}:00.000Z`,
+          completedAt: `${day}T09:${String(idx).padStart(2, '0')}:30.000Z`,
+          durationMs: 30000,
+          score: Math.round(entry.accuracy * 100),
+          tasks: [makeTask(module, type, entry.accuracy, entry)],
+        }));
+      }),
+      training: [],
+    });
+
+    const recoveryRuns = [0.2, 0.3, 1.0, 1.0, 1.0].map(accuracy => ({ accuracy }));
+    const fastRecoveryRuns = [0.2, 0.3, 1.0, 1.0, 1.0].map(accuracy => ({ accuracy, responseMs: 900 }));
+    const slowRecoveryRuns = [0.2, 0.3, 1.0, 1.0, 1.0].map(accuracy => ({ accuracy, responseMs: 4000 }));
+    const incompleteStreakRuns = [
+      { accuracy: 0.2 },
+      { accuracy: 0.3 },
+      { accuracy: 1.0 },
+      { accuracy: 1.0 },
+      { accuracy: 1.0, completion: 0.5 },
+    ];
+    const brokenStreakRuns = [1.0, 1.0, 0.2, 1.0].map(accuracy => ({ accuracy }));
+
+    // Passing streak promotes math ladders, accuracy-only cognitive ladders, and fast speed-gated cognitive ladders.
+    const promotedHistory = buildHistory({
+      'mental-math:doubling-chain': recoveryRuns,
+      'mental-math:serial-subtraction': recoveryRuns,
+      'mental-math:estimation': recoveryRuns,
+      'cognitive:mental-rotation': recoveryRuns,
+      'cognitive:n-back': recoveryRuns,
+      'cognitive:stroop': fastRecoveryRuns,
+      'cognitive:schulte-table': fastRecoveryRuns,
+      'cognitive:task-switching': fastRecoveryRuns,
+      'cognitive:flanker': fastRecoveryRuns,
+    });
+    const mathPromoted = await getMathLaddersProgress(promotedHistory, opts);
+    expect(mathPromoted['doubling-chain'].level).toBe(1);
+    expect(mathPromoted['serial-subtraction'].level).toBe(1);
+    expect(mathPromoted.estimation.level).toBe(1);
+
+    const cogPromoted = await getCognitiveProgress(promotedHistory, opts);
+    expect(cogPromoted['mental-rotation'].level).toBe(1);
+    expect(cogPromoted['n-back'].level).toBe(1);
+    expect(cogPromoted.stroop.level).toBe(1);
+    expect(cogPromoted['schulte-table'].level).toBe(1);
+    expect(cogPromoted['task-switching'].level).toBe(1);
+    expect(cogPromoted.flanker.level).toBe(1);
+
+    // Slow speed-gated ladder clears accuracy via streak recovery but holds on speed alone.
+    const slowHistory = buildHistory({
+      'cognitive:stroop': slowRecoveryRuns,
+    });
+    const cogSlow = await getCognitiveProgress(slowHistory, opts);
+    expect(cogSlow.stroop.level).toBe(0);
+    expect(cogSlow.stroop.levels[0].mastered).toBe(false);
+    expect(cogSlow.stroop.levels[0].criteria.accuracy.met).toBe(true);
+    expect(cogSlow.stroop.levels[0].criteria.speed.met).toBe(false);
+    expect(cogSlow.stroop.decision).toEqual({ action: 'hold', reasons: ['speed'] });
+
+    // Incomplete runs below minCompletion never enter bucket.runs or complete a streak, and broken streaks hold.
+    const blockedHistory = buildHistory({
+      'mental-math:estimation': incompleteStreakRuns,
+      'mental-math:doubling-chain': brokenStreakRuns,
+      'cognitive:mental-rotation': incompleteStreakRuns,
+      'cognitive:n-back': brokenStreakRuns,
+    });
+    const mathBlocked = await getMathLaddersProgress(blockedHistory, opts);
+    expect(mathBlocked.estimation.level).toBe(0);
+    expect(mathBlocked.estimation.levels[0].incompleteSamples).toBe(1);
+    expect(mathBlocked['doubling-chain'].level).toBe(0);
+
+    const cogBlocked = await getCognitiveProgress(blockedHistory, opts);
+    expect(cogBlocked['mental-rotation'].level).toBe(0);
+    expect(cogBlocked['mental-rotation'].levels[0].incompleteSamples).toBe(1);
+    expect(cogBlocked['mental-rotation'].levels[0].criteria.accuracy.met).toBe(false);
+    expect(cogBlocked['n-back'].level).toBe(0);
+    expect(cogBlocked['n-back'].decision).toEqual({ action: 'hold', reasons: ['accuracy'] });
   });
 });

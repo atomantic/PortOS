@@ -14,6 +14,7 @@ import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import { generateCodeAnimationSoundtrack } from '../../services/apiCodeAnimation.js';
 import { listMusicEngines, previewMusicPrompt } from '../../services/apiMusic.js';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 
 const PROMPT_LIMIT = 8000;
 
@@ -216,7 +217,10 @@ export default function CodeAnimationSoundtrack({ job, jobId, soundtrack, audioU
       {live && (
         <div className="space-y-1">
           <ProgressBar percent={percent} label="Soundtrack rendering progress" track="border" />
-          <p className="text-xs text-gray-500"><JobStage icon={null} label={progress.statusMsg || (progress.status === 'running' ? 'Rendering…' : 'Waiting in the audio queue…')} /></p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs text-port-text-muted"><JobStage icon={null} label={progress.statusMsg || (progress.status === 'running' ? 'Rendering…' : 'Waiting in the audio queue…')} /></p>
+            <RenderPracticeOffer />
+          </div>
         </div>
       )}
       {mode === 'model' && progress.status === 'failed' && (

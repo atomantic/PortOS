@@ -53,6 +53,10 @@ vi.mock('../services/apiCodeAnimation.js', () => ({
   startCodeAnimationTask: vi.fn(),
   renderAsciiImageLoop: vi.fn(),
 }));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: vi.fn().mockResolvedValue({ features: [] }),
+}));
 vi.mock('../services/apiSystem.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {

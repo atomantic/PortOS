@@ -1,12 +1,18 @@
 import { useId, useRef, useState } from 'react';
 import { RefreshCw } from '../../../icons';
 import { streakGlyph } from '../../../../lib/streakGlyph.js';
-import { MORSE_MATERIAL_MODES } from '../../../../lib/morsePractice.js';
+import {
+  MIN_ADVANCE_EFFECTIVE_WPM,
+  MORSE_MATERIAL_MODES,
+  formatMorseMaterialLabel,
+  getMorseMaterialAvailability,
+  getMorseMaterialFallbackNotice,
+} from '../../../../lib/morsePractice.js';
 import InlineConfirmRow from '../../../ui/InlineConfirmRow';
 import ListLoadError from '../../../ui/ListLoadError';
 import { KOCH_ORDER } from './morseData';
 
-function SliderRow({ label, value, min, max, step = 1, onChange, suffix = '', hint }) {
+function SliderRow({ label, value, min, max, step = 1, onChange, suffix = '', hint, hintClassName = 'text-port-text-muted' }) {
   // The row already shows the label; pair it to the slider rather than
   // duplicating it into an aria-label. Wrapping instead would pull the live
   // value readout beside it into the accessible name.
@@ -27,7 +33,7 @@ function SliderRow({ label, value, min, max, step = 1, onChange, suffix = '', hi
         onChange={(e) => onChange(Number(e.target.value))}
         className="w-full accent-port-accent"
       />
-      {hint && <p className="text-[10px] text-gray-500 mt-1">{hint}</p>}
+      {hint && <p className={`text-[10px] ${hintClassName} mt-1`}>{hint}</p>}
     </div>
   );
 }
@@ -37,6 +43,9 @@ export default function MorseSettingsPanel({ prefs, updatePrefs, onResetProgress
   const materialId = useId();
   const [confirmingReset, setConfirmingReset] = useState(false);
   const resetButtonRef = useRef(null);
+  const materialAvailability = getMorseMaterialAvailability({ kochOrder: KOCH_ORDER, kochLevel: prefs.kochLevel });
+  const materialFallbackNotice = getMorseMaterialFallbackNotice({ materialMode: prefs.materialMode, availability: materialAvailability });
+  const belowAdvanceSpeed = prefs.effectiveWpm < MIN_ADVANCE_EFFECTIVE_WPM;
   return (
     <div className="bg-port-card border border-port-border rounded-lg p-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
       <SliderRow
@@ -54,7 +63,8 @@ export default function MorseSettingsPanel({ prefs, updatePrefs, onResetProgress
         max={prefs.wpm}
         onChange={(v) => updatePrefs({ effectiveWpm: v })}
         suffix="wpm"
-        hint="Effective speed (≤ WPM)"
+        hint={`Effective speed (≤ WPM). Koch advancement needs ${MIN_ADVANCE_EFFECTIVE_WPM}+ WPM effective speed.`}
+        hintClassName={belowAdvanceSpeed ? 'text-port-warning font-medium' : 'text-port-text-muted'}
       />
       <SliderRow
         label="Tone"
@@ -65,7 +75,7 @@ export default function MorseSettingsPanel({ prefs, updatePrefs, onResetProgress
         onChange={(v) => updatePrefs({ hz: v })}
         suffix="Hz"
       />
-      <div>
+      <div className="sm:col-span-2">
         <label htmlFor={materialId} className="block text-xs text-gray-400 uppercase tracking-wide mb-1">Material</label>
         <select
           id={materialId}
@@ -73,8 +83,24 @@ export default function MorseSettingsPanel({ prefs, updatePrefs, onResetProgress
           onChange={(e) => updatePrefs({ materialMode: e.target.value })}
           className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white"
         >
-          {MORSE_MATERIAL_MODES.map((materialMode) => <option key={materialMode} value={materialMode}>{materialMode === 'qso' ? 'QSO phrases' : materialMode}</option>)}
+          {MORSE_MATERIAL_MODES.map((materialMode) => {
+            const info = materialAvailability[materialMode];
+            const label = formatMorseMaterialLabel(materialMode);
+            const optionLabel = info && !info.unlocked && info.unlockLevel != null
+              ? `${label} (unlocks at Koch ${info.unlockLevel})`
+              : label;
+            return (
+              <option key={materialMode} value={materialMode} disabled={info ? !info.unlocked : false}>
+                {optionLabel}
+              </option>
+            );
+          })}
         </select>
+        {materialFallbackNotice && (
+          <p className="text-[11px] text-port-warning mt-1" role="status">
+            {materialFallbackNotice}
+          </p>
+        )}
       </div>
       <label htmlFor={adaptiveId} className="flex items-center gap-2 text-xs text-gray-300 pt-5 cursor-pointer">
         <input id={adaptiveId} type="checkbox" checked={prefs.adaptivePractice} onChange={(e) => updatePrefs({ adaptivePractice: e.target.checked })} className="accent-port-accent" />

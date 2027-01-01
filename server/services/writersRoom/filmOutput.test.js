@@ -1,6 +1,6 @@
 // Exercise real MP4 replacement in an isolated library.
 import { afterAll, expect, it, vi } from 'vitest';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
@@ -78,4 +78,50 @@ it('reuses one output and protects a master pinned during encoding', async ({ sk
   expect(existsSync(latest)).toBe(true);
   expect(await earlierExports(await listProjects())).toMatchObject([{ id: third.jobId, missingTimeline: true }]);
   expect(existsSync(source)).toBe(true);
+}, 100000);
+
+const newSource = async () => {
+  await mkdir(PATHS.images, { recursive: true });
+  const source = join(PATHS.images, 'card.png');
+  await writeFile(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'));
+  return source;
+};
+
+it.for([
+  ['a take note lands in the script', () => {
+    body += '\n[[TAKE alternate.png | Alternate]]';
+    work.drafts[0].contentHash = sha256Text(body);
+  }],
+  ['the finishing settings are saved', () => { work.drafts[0].finishing.revision = 'v2'; }],
+])('publishes an earlier edit and retires nothing when %s during the encode', async ([label, change], { skip }) => {
+  if (!await findFfmpeg() || !await findFfprobe()) skip();
+  await newSource();
+  const first = await renderFilm(label, setDraft(1));
+  const previous = await finish(first.jobId);
+  const second = await renderFilm(label, setDraft(2));
+  // The encoder's exit is a later event-loop turn, so this always precedes publication.
+  change();
+  const published = await finish(second.jobId);
+  expect(existsSync(published)).toBe(true);
+  expect(existsSync(previous)).toBe(true);
+}, 100000);
+
+it('discards the output when a source file is replaced during the encode', async ({ skip }) => {
+  if (!await findFfmpeg() || !await findFfprobe()) skip();
+  const source = await newSource();
+  const replace = () => utimes(source, new Date(), new Date(Date.now() + 60_000));
+  const failure = async jobId => {
+    await vi.waitFor(() => expect(getRenderJobStatus(jobId)?.status).toBe('error'), { timeout: 30000, interval: 100 });
+    expect((await loadHistory()).some(row => row.id === jobId)).toBe(false);
+    return getRenderJobStatus(jobId).error;
+  };
+  const unrendered = await renderFilm('replaced', setDraft(1));
+  await replace();
+  expect(await failure(unrendered.jobId)).toBe('Post-render failed: The new MP4 could not be verified.');
+  const rendered = await renderFilm('replaced', setDraft(1));
+  const previous = await finish(rendered.jobId);
+  const next = await renderFilm('replaced', setDraft(2));
+  await replace();
+  expect(await failure(next.jobId)).toBe('Post-render failed: The new MP4 could not be verified. The previous MP4 is still available.');
+  expect(existsSync(previous)).toBe(true);
 }, 100000);

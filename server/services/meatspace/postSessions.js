@@ -3,12 +3,12 @@
 import { randomUUID } from 'node:crypto';
 import { LEARN_DRILL_TYPES, LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from '../../lib/post/postDrillTypes.js';
 import { hasStrictPostRecordEvidence } from '../../lib/post/postEvidence.js';
-import { isMemorySequenceSelfPaced, scoreMemorySequenceDrill } from '../../lib/post/postMemoryText.js';
+import { isMemoryDrillSelfPaced, scoreMemoryDrill } from '../../lib/post/postMemoryText.js';
 import { scrubHomePath } from '../../lib/homePath.js';
 import { normalizePostLlmEvaluation } from '../../lib/post/postLlmContracts.js';
 import { COGNITIVE_DRILL_TYPES, scoreCognitiveDrill } from './meatspacePostCognitive.js';
 import { applySessionToLearnCards, scoreLearnTasks } from './meatspacePostLearn.js';
-import { applySessionToMemoryItems, normalizeMemoryQuestionResults } from './meatspacePostMemory.js';
+import { applySessionToMemoryItems } from './meatspacePostMemory.js';
 import { userLocalToday as localToday } from '../userTimezone.js';
 import { getStoredPostSession, saveStoredPostSession } from '../postRunStore.js';
 import { getPostBenchmarkForm, assertBenchmarkSession } from './postBenchmark.js';
@@ -73,30 +73,19 @@ export async function submitPostSession(sessionData) {
       };
     }
 
-    // Memory drills: rescore sequence recall deterministically on the server;
-    // normalize fill-blank/element-flash for supported types.
+    // Memory drills: rescore all supported memory drill types deterministically
+    // on the server, never trusting client-supplied score or correctness flags.
     if (POST_SUPPORTED_MEMORY_TYPES.includes(rest.type)) {
-      if (rest.type === 'memory-sequence') {
-        const sequenceTimeLimitSec = rest.config?.timeLimitSec
-          ?? config.memory?.drillTypes?.['memory-sequence']?.timeLimitSec
-          ?? 120;
-        const scored = scoreMemorySequenceDrill(rest.questions || [], sequenceTimeLimitSec * 1000, {
-          selfPaced: isMemorySequenceSelfPaced(rest),
-        });
-        return {
-          ...rest,
-          ...scored,
-          scorerProvenance: 'server-deterministic',
-        };
-      }
+      const memoryTimeLimitSec = rest.config?.timeLimitSec
+        ?? config.memory?.drillTypes?.[rest.type]?.timeLimitSec
+        ?? 120;
+      const scored = scoreMemoryDrill(rest.type, rest.questions || [], memoryTimeLimitSec * 1000, {
+        selfPaced: isMemoryDrillSelfPaced(rest.type, rest),
+      });
       return {
         ...rest,
-        // Multi-blank fill-in-the-blank results carry one indexed response per
-        // generated blank. Recompute the question-level flag before storing so
-        // history and later readers cannot turn one correct blank into a full
-        // prompt pass.
-        questions: normalizeMemoryQuestionResults(rest.questions || []),
-        score: t.score || 0,
+        ...scored,
+        scorerProvenance: 'server-deterministic',
       };
     }
     // Unsupported memory drills: preserve data, zero score.

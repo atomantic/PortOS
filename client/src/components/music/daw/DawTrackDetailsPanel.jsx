@@ -52,8 +52,7 @@ import {
 } from '../../../services/apiTracks.js';
 import { deleteTrackPrompt } from '../../../lib/trackUsage.js';
 import { currentCodeLanguage } from '../studio/savedCodeSong.js';
-
-const AUDIO_MAX_BYTES = 50 * 1024 * 1024;
+import { SOUNDTRACK_UPLOAD_MAX_BYTES } from '../../../../../server/lib/uploadLimits.js';
 
 const emptyForm = (title = '') => ({
   title, albumId: '', artistId: '', artist: '', lyrics: '', prompt: '',
@@ -268,7 +267,7 @@ export default function DawTrackDetailsPanel({
 
   const uploadAudio = async (file, fields = {}) => {
     if (!file || !requireSaved()) return;
-    if (file.size > AUDIO_MAX_BYTES) { toast.error(`Audio exceeds ${formatBytes(AUDIO_MAX_BYTES, 0)}`); return; }
+    if (file.size > SOUNDTRACK_UPLOAD_MAX_BYTES) { toast.error(`Audio exceeds ${formatBytes(SOUNDTRACK_UPLOAD_MAX_BYTES, 0)}`); return; }
     const targetId = persisted.id;
     setUploading(true);
     const fd = new FormData();

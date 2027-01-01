@@ -17,6 +17,7 @@ import toast from '../components/ui/Toast';
 import { timeAgo } from '../lib/formatters';
 import ModelReviewPanels from '../components/threejsModels/ModelReviewPanels';
 import useThreejsModelActions from '../components/threejsModels/useThreejsModelActions';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 
 const FEEDBACK_LIMIT = 2_000;
 
@@ -140,10 +141,11 @@ export default function ThreejsModelDetail() {
         <div ref={previewRef} className="relative min-h-[520px]">
           <ThreejsModelPreview spec={record.spec} family={coverageFamily} seekToken={seekToken} className="h-full min-h-[520px] w-full" />
           {generating && (
-            <div className="port-media-overlay absolute inset-x-0 top-0 flex items-center justify-center gap-2 border-b border-port-border px-3 py-2 text-xs">
+            <div className="port-media-overlay absolute inset-x-0 top-0 flex flex-wrap items-center justify-center gap-2 border-b border-port-border px-3 py-2 text-xs">
               <LoaderCircle className="h-4 w-4 animate-spin text-port-accent" />
               Inspecting the reference and building procedural geometry…
               {record.status === 'generating' && <StopRunButton onStop={() => cancelThreejsModel(id, { silent: true })} />}
+              <RenderPracticeOffer />
             </div>
           )}
         </div>

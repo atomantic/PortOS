@@ -3,6 +3,7 @@
 import { nBackBalancedAccuracy } from '../../lib/post/postScoring.js';
 import { filterPostEvidenceRecords, isLapsedPostRecord } from '../../lib/post/postStreak.js';
 import { expandMemoryQuestionResults } from './meatspacePostMemory/mastery.js';
+import { isBenchmarkSession } from '../../lib/post/postBenchmark.js';
 
 /**
  * Answered-only accuracy for a scored task, tolerant of legacy sessions that
@@ -138,7 +139,7 @@ export { isLapsedPostRecord };
 
 export function skillEvidenceSessions(sessions, training) {
   return [
-    ...filterPostEvidenceRecords(sessions),
+    ...filterPostEvidenceRecords(sessions).filter((session) => !isBenchmarkSession(session)),
     ...filterPostEvidenceRecords(training)
       .map((entry) => ({
         id: entry.runId || entry.id,
@@ -168,6 +169,7 @@ export function summarizeSkillEvidence(sessions, training) {
     if (completion != null) (completionLists[key] ||= []).push(completion);
   };
   for (const session of filterPostEvidenceRecords(sessions)) {
+    if (isBenchmarkSession(session)) continue;
     for (const task of session.tasks || []) add(task);
   }
   for (const entry of filterPostEvidenceRecords(training)) {

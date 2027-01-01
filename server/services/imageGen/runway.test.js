@@ -152,10 +152,17 @@ describe('Runway image workflow', () => {
     expect(await terminal(job.jobId)).toMatchObject({ type: 'failed', error: expect.stringContaining('after base64 encoding') });
     expect(calls).toEqual([]);
   });
+  it('does not report a refused submit as accepted by Runway', async () => {
+    fetch.mockImplementation(async () => ({ ok: false, status: 429, json: async () => ({ error: 'rate limit' }) }));
+    const job = await runway.generateImage({ prompt: 'A garden' });
+    const event = await terminal(job.jobId);
+    expect(event).toMatchObject({ type: 'failed', upstreamStatus: 429 });
+    expect(event).not.toHaveProperty('remoteSubmittedAt');
+  });
   it('fails a moderated task once with its verbatim reason and permits the next asset', async () => {
     nextTask = { status: 'FAILED', failureCode: 'SAFETY.INPUT', failure: 'Input rejected by Runway moderation.' };
     const job = await runway.generateImage({ prompt: 'A garden' });
-    expect(await terminal(job.jobId)).toMatchObject({ type: 'failed', error: nextTask.failure });
+    expect(await terminal(job.jobId)).toMatchObject({ type: 'failed', error: nextTask.failure, remoteSubmittedAt: expect.any(String) });
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
     nextTask = { status: 'SUCCEEDED', output: ['https://example.com/result'] };
@@ -167,7 +174,7 @@ describe('Runway image workflow', () => {
     const job = await runway.generateImage({ prompt: 'A garden' });
     await taskPolled.promise;
     expect(runway.cancel(job.jobId)).toBe(true);
-    expect(await terminal(job.jobId)).toMatchObject({ type: 'failed' });
+    expect(await terminal(job.jobId)).toMatchObject({ type: 'failed', remoteSubmittedAt: expect.any(String) });
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
     expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
   });

@@ -1,6 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../meatspace/post/RenderPracticeOffer.jsx';
 
 const progress = vi.hoisted(() => ({ current: { status: 'unknown', progress: 0 } }));
 vi.mock('../../services/apiMusic.js', () => ({
@@ -17,13 +19,23 @@ vi.mock('../../services/apiTracks.js', () => ({
   renderTrackCode: vi.fn(),
 }));
 vi.mock('../../hooks/useMediaJobProgress', () => ({ default: vi.fn(() => progress.current) }));
-const { getSettings, getActiveProvider } = vi.hoisted(() => ({
+const { getSettings, getActiveProvider, getInstanceFeatures, getPostStats, reportPostFunnelStep } = vi.hoisted(() => ({
   getSettings: vi.fn(),
   getActiveProvider: vi.fn(),
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
 }));
 vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getSettings,
+  getInstanceFeatures,
+}));
+vi.mock('../../services/apiMeatspace.js', () => ({
+  getPostStats,
+}));
+vi.mock('../../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep,
 }));
 vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -48,11 +60,20 @@ const JOB_ID = '00000000-0000-4000-8000-000000000003';
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  __resetInstanceFeatureCache();
+  __resetRenderPracticeOfferCache();
   progress.current = { status: 'unknown', progress: 0 };
   localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'job-provider', providerName: 'Job Provider', model: 'm2', effort: '' }));
   getActiveProvider.mockResolvedValue({ id: 'job-provider', name: 'Job Provider' });
+  getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: false }] });
+  getPostStats.mockResolvedValue({ completedToday: false });
+  reportPostFunnelStep.mockResolvedValue({ ok: true });
   listMusicEngines.mockResolvedValue({ engines: ENGINES });
   generateCodeAnimationSoundtrack.mockResolvedValue({ mediaJobId: 'media-audio' });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe('CodeAnimationSoundtrack', () => {
@@ -131,5 +152,32 @@ describe('CodeAnimationSoundtrack', () => {
     expect(writeMusicCode.mock.calls[0][0]).toMatchObject({
       description: 'Whirrs and blips', scene: expect.stringContaining('Panels light up'), durationSec: 20, providerId: 'job-provider', model: 'm2',
     });
+  });
+
+  it('shows RenderPracticeOffer while soundtrack rendering is live and hides it once settled', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    getPostStats.mockResolvedValue({ completedToday: false });
+
+    const soundtrack = { trackId: 'track-1', mediaJobId: 'media-audio', prompt: 'Warm synths' };
+    progress.current = { status: 'unknown', progress: 0 };
+    const { rerender } = render(<CodeAnimationSoundtrack jobId={JOB_ID} durationSeconds={120} soundtrack={soundtrack} />);
+    await screen.findByLabelText('Music model');
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+
+    progress.current = { status: 'running', progress: 0.35, statusMsg: 'Rendering…' };
+    rerender(<CodeAnimationSoundtrack jobId={JOB_ID} durationSeconds={120} soundtrack={soundtrack} />);
+    const offerLink = await screen.findByRole('link', { name: 'One-minute drill' });
+    expect(offerLink).toHaveAttribute('target', '_blank');
+    expect(offerLink).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    progress.current = { status: 'completed', progress: 1 };
+    rerender(<CodeAnimationSoundtrack jobId={JOB_ID} durationSeconds={120} soundtrack={soundtrack} audioUrl="/data/music/take.wav" audioTrackId="track-1" />);
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
   });
 });

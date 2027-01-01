@@ -17,6 +17,7 @@ import {
 } from '../../../services/apiMeatspace.js';
 import { usePostSession, hasRecordedEvidence } from './usePostSession';
 import { __resetRenderPracticeOfferCache, readCachedPostStatus } from '../../../lib/postCompletionCache.js';
+import { isMemoryDrillSelfPaced, scoreMemoryDrill } from '../../../../../server/lib/post/postMemoryText.js';
 
 beforeEach(() => {
   localStorage.clear();
@@ -3513,6 +3514,176 @@ describe('usePostSession — Train-mode math answered-only accuracy metrics', ()
       act(() => { slowTimed.result.current.submitAnswer('48'); });
 
       expect(slowTimed.result.current.drillResults[0].score).toBe(80);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('usePostSession — client-server memory score parity', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+  });
+
+  it('matches server scoreMemoryDrill for memory-fill-blank across multi-blank, partial blank, skipped, and legacy scalar prompts', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-30T12:00:00.000Z'));
+      generatePostDrill.mockResolvedValueOnce({
+        type: 'memory-fill-blank',
+        memoryItemId: 'song-1',
+        config: { count: 4 },
+        questions: [
+          {
+            prompt: 'The ____ ____ jumps',
+            expected: 'quick',
+            answers: [
+              { index: 1, word: 'quick', element: null },
+              { index: 2, word: 'fox', element: null },
+            ],
+            chunkId: 'verse-1',
+          },
+          {
+            prompt: 'Over ____ ____ dog',
+            expected: 'the',
+            answers: [
+              { index: 1, word: 'the', element: null },
+              { index: 2, word: 'lazy', element: null },
+            ],
+            chunkId: 'verse-1',
+          },
+          {
+            prompt: 'Under ____ moon',
+            expected: 'bright',
+            answers: [{ index: 1, word: 'bright', element: null }],
+            chunkId: 'verse-1',
+          },
+          {
+            prompt: 'Legacy ____ line',
+            expected: 'scalar',
+            chunkId: 'verse-1',
+          },
+        ],
+      });
+
+      const { result } = renderHook(() => usePostSession());
+      await act(async () => {
+        await result.current.startSession({
+          drills: [{ type: 'memory-fill-blank', config: { count: 4 }, timeLimitSec: 90 }],
+          training: false,
+        });
+      });
+
+      // Q1: multi-blank all correct
+      vi.advanceTimersByTime(4000);
+      act(() => {
+        result.current.submitAnswer([
+          { index: 1, value: 'QUICK' },
+          { index: 2, value: 'fox' },
+        ]);
+      });
+      // Q2: partial blank (1 of 2 correct)
+      vi.advanceTimersByTime(6000);
+      act(() => {
+        result.current.submitAnswer([
+          { index: 1, value: 'the' },
+          { index: 2, value: 'sleepy' },
+        ]);
+      });
+      // Q3: skipped
+      vi.advanceTimersByTime(2000);
+      act(() => {
+        result.current.skipQuestion();
+      });
+      // Q4: legacy scalar correct
+      vi.advanceTimersByTime(5000);
+      act(() => {
+        result.current.submitAnswer('Scalar');
+      });
+
+      const clientTask = result.current.drillResults[0];
+      const serverScored = scoreMemoryDrill(
+        clientTask.type,
+        clientTask.questions,
+        (clientTask.config?.timeLimitSec ?? 120) * 1000,
+        { selfPaced: isMemoryDrillSelfPaced(clientTask.type, clientTask) },
+      );
+
+      expect(clientTask.config?.timeLimitSec).toBe(90);
+      expect(clientTask.score).toBe(serverScored.score);
+      expect(clientTask.accuracy).toBe(serverScored.accuracy);
+      expect(clientTask.completion).toBe(serverScored.completion);
+      expect(clientTask.avgResponseMs).toBe(serverScored.avgResponseMs);
+      expect(clientTask.answeredCount).toBe(serverScored.answeredCount);
+      expect(clientTask.totalCount).toBe(serverScored.totalCount);
+      expect(clientTask.questions).toEqual(serverScored.questions);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('matches server scoreMemoryDrill for memory-element-flash across correct, incorrect, skipped, and case-insensitive answers', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-30T12:00:00.000Z'));
+      generatePostDrill.mockResolvedValueOnce({
+        type: 'memory-element-flash',
+        memoryItemId: 'elements-song',
+        config: { count: 4 },
+        selfPaced: true,
+        questions: [
+          { prompt: 'Hydrogen', promptLabel: 'Symbol?', expected: 'H', element: 'H', direction: 'name-to-symbol' },
+          { prompt: 'He (2)', promptLabel: 'Element name?', expected: 'Helium', element: 'He', direction: 'symbol-to-name' },
+          { prompt: 'Lithium', promptLabel: 'Symbol?', expected: 'Li', element: 'Li', direction: 'name-to-symbol' },
+          { prompt: 'Beryllium', promptLabel: 'Symbol?', expected: 'Be', element: 'Be', direction: 'name-to-symbol' },
+        ],
+      });
+
+      const { result } = renderHook(() => usePostSession());
+      await act(async () => {
+        await result.current.startSession({
+          drills: [{ type: 'memory-element-flash', config: { count: 4 }, timeLimitSec: 90 }],
+          training: false,
+        });
+      });
+
+      // Q1: case-insensitive match
+      vi.advanceTimersByTime(1500);
+      act(() => { result.current.submitAnswer('h'); });
+      act(() => { result.current.acknowledgeAnswer(); });
+
+      // Q2: exact match with surrounding whitespace
+      vi.advanceTimersByTime(2500);
+      act(() => { result.current.submitAnswer('  helium  '); });
+      act(() => { result.current.acknowledgeAnswer(); });
+
+      // Q3: incorrect
+      vi.advanceTimersByTime(3000);
+      act(() => { result.current.submitAnswer('Na'); });
+      act(() => { result.current.acknowledgeAnswer(); });
+
+      // Q4: skipped
+      vi.advanceTimersByTime(1000);
+      act(() => { result.current.skipQuestion(); });
+      act(() => { result.current.acknowledgeAnswer(); });
+
+      const clientTask = result.current.drillResults[0];
+      const serverScored = scoreMemoryDrill(
+        clientTask.type,
+        clientTask.questions,
+        (clientTask.config?.timeLimitSec ?? 120) * 1000,
+        { selfPaced: isMemoryDrillSelfPaced(clientTask.type, clientTask) },
+      );
+
+      expect(clientTask.score).toBe(50);
+      expect(clientTask.score).toBe(serverScored.score);
+      expect(clientTask.accuracy).toBe(serverScored.accuracy);
+      expect(clientTask.completion).toBe(serverScored.completion);
+      expect(clientTask.avgResponseMs).toBe(serverScored.avgResponseMs);
+      expect(clientTask.answeredCount).toBe(serverScored.answeredCount);
+      expect(clientTask.totalCount).toBe(serverScored.totalCount);
+      expect(clientTask.questions).toEqual(serverScored.questions);
     } finally {
       vi.useRealTimers();
     }

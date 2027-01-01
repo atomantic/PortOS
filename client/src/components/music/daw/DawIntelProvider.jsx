@@ -206,6 +206,8 @@ export default function DawIntelProvider({ target, session, edit, importTake, so
 
   const value = {
     target, state: remote, data, mapper, analysis, model, setModel,
+    // The project's song (a bounce moves it), which can differ from the clip the panel works on.
+    songTrackId: session?.trackId || trackId,
     reload: () => setAttempt((n) => n + 1),
     analyzing, analyze: runAnalyze,
     checkingMix, checkMix: runMixCheck,

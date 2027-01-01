@@ -15,7 +15,7 @@ import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/m
 const ROOT = () => lazyTempDataRoot('mv-shot-tests-route-test-');
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../services/settings.js', () => ({
-  getSettings: vi.fn(async () => ({ imageGen: { mode: 'codex', codex: { enabled: true, codexPath: '/bin/codex' } } })),
+  getSettings: vi.fn(async () => ({ imageGen: { mode: 'codex', codex: { enabled: true, codexPath: '/bin/codex' }, grok: { enabled: true, grokPath: '/bin/grok' } } })),
 }));
 
 const queue = vi.hoisted(() => ({ jobs: [] }));
@@ -120,5 +120,28 @@ describe('Music Video shot tests', () => {
     await projects.updateScene(project.id, shot.sceneId, { framePrompt: 'A rider crosses the harbor, seen from a low angle' });
     const after = await request(app).get(url());
     expect(after.body.stale).toEqual([{ testId: test.id, sceneId: shot.sceneId }]);
+  });
+
+  it('judges a still test and a clip test on the same shot each against its own route', async () => {
+    // A hosted backend submits from a machine that cannot run the default local video model.
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    vi.spyOn(process, 'arch', 'get').mockReturnValue('x64');
+    await projects.updateProject(project.id, { videoSettings: { backend: 'grok' } });
+    const still = (await request(app).post(url()).send(angleTest())).body;
+    writeFileSync(join(ROOT(), 'images', 'pose.png'), 'png-bytes');
+    await request(app).post(`/api/music-video/${project.id}/scenes/${shot.sceneId}/takes`).send({ kind: 'image', assetId: 'pose.png' });
+    const observations = still.spec.requirements.map((req) => ({ requirementId: req.id, result: 'met' }));
+    const record = (id) => request(app).post(url(`/${id}/record`)).send({ coverage: 'still', media: 'pose.png', observations });
+    expect((await record(still.id)).body.outcome).toBe('pass');
+
+    const clip = await request(app).post(url()).send(angleTest({ route: 'clip' }));
+    expect(clip.status, JSON.stringify(clip.body)).toBe(202);
+    expect((await request(app).get(url())).body.stale).toEqual([]);
+    expect((await record(clip.body.id)).status).toBe(200);
+    expect((await request(app).get(url())).body.stale).toEqual([]);
+
+    await projects.updateScene(project.id, shot.sceneId, { framePrompt: 'A rider crosses the harbor, seen from a low angle' });
+    const after = await request(app).get(url());
+    expect(after.body.stale.map((item) => item.testId)).toEqual([still.id, clip.body.id]);
   });
 });

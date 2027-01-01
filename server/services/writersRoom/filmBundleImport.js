@@ -15,7 +15,7 @@ import { sanitizeBibleList } from '../../lib/story/storyBible.js';
 import { planFilmBundleImport } from './filmBundleImportPlan.js';
 import { filmBundleAssetLocalName, publishFilmBundleAssets } from './filmBundleAssets.js';
 import { linkFilmBundleCatalog } from './filmBundleCatalogCommit.js';
-import { FILM_PICTURE_AREAS, filmBibleMedia, filmBundleMediaAreas, filmBundleRatings, remapFilmTakeReferences, renameFilmFinishingPictures } from './filmBundleReferences.js';
+import { FILM_PICTURE_AREAS, filmBibleMedia, filmBundleMediaAreas, filmBundleRatings, filmTakeReferences, remapFilmTakeReferences, renameFilmFinishingPictures } from './filmBundleReferences.js';
 import { createImportedFilmWork } from './local.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { publishFilmCollection } from './filmBundleCollection.js';
@@ -143,7 +143,10 @@ export async function importFilmBundlePlan(plan, archiveHash) {
       const initial = await linkFilmBundleCatalog(workId, items, { dryRun: true, client });
       const published = await publishFilmBundleAssets([...assets.values()], bytesByHash, { preserveIdentity });
       const linked = await linkFilmBundleCatalog(workId, items, { mediaBySource, client });
-      const videos = await publishFilmBundleVideoHistory(project.videoHistory, published, stableId, timestamp);
+      const takeVideos = project.drafts.flatMap(draft => filmTakeReferences(draft.body))
+        .filter(take => take.area === 'videos')
+        .flatMap(take => published.get(sourceKey('videos', take.filename))?.filename ?? []);
+      const videos = await publishFilmBundleVideoHistory(project.videoHistory, published, stableId, timestamp, takeVideos);
       const collection = await publishFilmCollection(project.collection, fileBackend ? randomUUID() : stableId('collection'), published, client, videos);
       const collectionId = collection?.id ?? null;
       if (client && collection?.items.some(item => item.kind === 'image')) {
@@ -180,7 +183,7 @@ export async function importFilmBundlePlan(plan, archiveHash) {
         return { id, label: source.label, contentFile: `drafts/${id}.md`, createdAt: fileBackend ? new Date().toISOString() : new Date(Date.parse(timestamp) + index).toISOString(),
           createdFromVersionId: source.createdFromVersionId ? draftIds.get(source.createdFromVersionId) : null,
           ...(source.referencedIngredientIds ? { referencedIngredientIds: source.referencedIngredientIds.map(item => identityMap.get(item)) } : {}),
-          ...(soundtrack ? { soundtrack } : {}), ...(source.finishing ? { finishing: renameFilmFinishingPictures(finishingWithDesignsOff(source.finishing), pictureOf) } : {}),
+          ...(soundtrack ? { soundtrack } : {}), ...(source.finishing ? { finishing: renameFilmFinishingPictures(finishingWithDesignsOff(source.finishing), pictureOf, takeOf) } : {}),
           ...(source.previz ? { previz: remapFilmPrevizIngredients(source.previz, identityMap) } : {}), body };
       });
       const media = [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(sourceKey(asset.area, asset.filename)).filename }));

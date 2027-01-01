@@ -4,8 +4,12 @@ import {
   SEQUENCE_MAX_ALIGNMENT_WORDS,
   formatSequenceFirstLetterHint,
   formatSequenceGraduatedHint,
+  isMemoryDrillSelfPaced,
   isMemorySequenceSelfPaced,
   isRecallMatch,
+  scoreMemoryDrill,
+  scoreMemoryElementFlashDrill,
+  scoreMemoryFillBlankDrill,
   scoreMemorySequenceDrill,
   scoreSequenceRecall,
   sequenceStarts,
@@ -218,6 +222,131 @@ describe('isMemorySequenceSelfPaced', () => {
     // Top-level explicit boolean takes precedence over nested config.
     expect(isMemorySequenceSelfPaced({ selfPaced: false, config: { selfPaced: true } })).toBe(false);
     expect(isMemorySequenceSelfPaced({ selfPaced: true, config: { selfPaced: false } })).toBe(true);
+  });
+});
+
+describe('isMemoryDrillSelfPaced', () => {
+  it('defaults element-flash to self-paced and fill-blank/sequence to timed when marker is missing', () => {
+    expect(isMemoryDrillSelfPaced('memory-element-flash', {})).toBe(true);
+    expect(isMemoryDrillSelfPaced('memory-element-flash', null)).toBe(true);
+    expect(isMemoryDrillSelfPaced('memory-element-flash', { selfPaced: false })).toBe(false);
+    expect(isMemoryDrillSelfPaced('memory-fill-blank', {})).toBe(false);
+    expect(isMemoryDrillSelfPaced('memory-fill-blank', { selfPaced: true })).toBe(true);
+    expect(isMemoryDrillSelfPaced('memory-fill-blank', { config: { selfPaced: true } })).toBe(true);
+    expect(isMemoryDrillSelfPaced('memory-sequence', {})).toBe(false);
+  });
+});
+
+describe('scoreMemoryFillBlankDrill', () => {
+  it('normalizes multi-blank answers, overrides tampered correct flags, and computes timed and self-paced scores', () => {
+    const questions = [
+      {
+        prompt: 'The ____ ____ jumps',
+        expected: 'quick',
+        answered: [
+          { index: 1, value: '  QUICK  ', expected: 'quick', correct: false, element: null },
+          { index: 2, value: 'hound', expected: 'fox', correct: true },
+        ],
+        correct: true,
+        responseMs: 10000,
+      },
+      {
+        prompt: 'Over the ____ dog',
+        expected: 'lazy',
+        answered: [
+          { index: 2, value: '   ', expected: 'lazy', correct: true },
+        ],
+        correct: true,
+        responseMs: 0,
+      },
+    ];
+
+    const timed = scoreMemoryFillBlankDrill(questions, 100000);
+    // 1 of 3 blanks correct => accuracy = 1/3; 1 of 2 questions answered => avgResponseMs = 10000
+    // speedBonus = 1 - 10000/100000 = 0.9 => (1/3) * (0.8 + 0.9 * 0.2) * 100 = 32.67 => 33
+    expect(timed).toMatchObject({
+      score: 33,
+      accuracy: 0.3333,
+      completion: 0.5,
+      avgResponseMs: 10000,
+      answeredCount: 1,
+      totalCount: 2,
+    });
+    expect(timed.questions[0].correct).toBe(false);
+    expect(timed.questions[0].answered).toEqual([
+      { index: 1, value: 'QUICK', expected: 'quick', correct: true, element: null },
+      { index: 2, value: 'hound', expected: 'fox', correct: false },
+    ]);
+    expect(timed.questions[1].correct).toBe(false);
+    expect(timed.questions[1].answered).toEqual([
+      { index: 2, value: null, expected: 'lazy', correct: false },
+    ]);
+
+    const selfPaced = scoreMemoryFillBlankDrill(questions, 100000, { selfPaced: true });
+    expect(selfPaced).toMatchObject({
+      score: 33,
+      accuracy: 0.3333,
+      completion: 0.5,
+      avgResponseMs: 10000,
+      answeredCount: 1,
+      totalCount: 2,
+    });
+  });
+
+  it('preserves legacy scalar fallback and scores 0 for skipped or empty runs', () => {
+    const scalar = scoreMemoryFillBlankDrill([
+      { prompt: 'a ____ line', expected: 'test', answered: 'Test!', correct: false, responseMs: 1000 },
+      { prompt: 'another ____', expected: 'word', answered: null, correct: true, responseMs: 0 },
+    ], 100000, { selfPaced: true });
+    expect(scalar).toMatchObject({
+      score: 50,
+      accuracy: 0.5,
+      completion: 0.5,
+      avgResponseMs: 1000,
+      answeredCount: 1,
+      totalCount: 2,
+    });
+    expect(scalar.questions[0].correct).toBe(true);
+    expect(scalar.questions[1].correct).toBe(false);
+
+    const empty = scoreMemoryFillBlankDrill([]);
+    expect(empty).toEqual({
+      questions: [],
+      score: 0,
+      accuracy: null,
+      completion: null,
+      avgResponseMs: null,
+      answeredCount: 0,
+      totalCount: 0,
+    });
+  });
+});
+
+describe('scoreMemoryElementFlashDrill', () => {
+  it('evaluates element answers with normalized matching and computes pure-accuracy self-paced scores', () => {
+    const scored = scoreMemoryElementFlashDrill([
+      { prompt: 'Hydrogen', expected: 'H', answered: 'h', correct: false, responseMs: 4000, element: 'H' },
+      { prompt: 'He (2)', expected: 'Helium', answered: '  HELIUM ', correct: false, responseMs: 60000, element: 'He' },
+      { prompt: 'Lithium', expected: 'Li', answered: 'Le', correct: true, responseMs: 2000, element: 'Li' },
+      { prompt: 'Beryllium', expected: 'Be', answered: null, correct: true, responseMs: 0, element: 'Be' },
+    ], 90000);
+
+    expect(scored).toMatchObject({
+      score: 50,
+      accuracy: 0.5,
+      completion: 0.75,
+      avgResponseMs: 22000,
+      answeredCount: 3,
+      totalCount: 4,
+    });
+    expect(scored.questions.map((q) => q.correct)).toEqual([true, true, false, false]);
+  });
+
+  it('dispatches all supported memory drill types via scoreMemoryDrill and returns null for unknown types', () => {
+    expect(scoreMemoryDrill('memory-fill-blank', [{ expected: 'quick', answered: 'quick', responseMs: 500 }], 60000, { selfPaced: true }).score).toBe(100);
+    expect(scoreMemoryDrill('memory-element-flash', [{ expected: 'H', answered: 'h', responseMs: 500 }], 60000).score).toBe(100);
+    expect(scoreMemoryDrill('memory-sequence', [{ expected: 'alpha beta', answered: 'alpha beta', responseMs: 500 }], 60000, { selfPaced: true }).score).toBe(100);
+    expect(scoreMemoryDrill('unknown-memory', [])).toBeNull();
   });
 });
 

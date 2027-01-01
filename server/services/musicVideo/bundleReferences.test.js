@@ -15,6 +15,23 @@ it('keeps same-named image and video references distinct across the board, marks
   expect(restored.concept.subjects[0].ingredientId).toBe('cat-new');
 });
 
+it('carries Making of references and notes that no other field names, and names what it cannot identify', () => {
+  const project = { ...sample(), makingOfStory: { items: [
+    { id: 'i1', kind: 'reference', assetId: 'removed-look.png', label: 'Old look' },
+    { id: 'i2', kind: 'note', assetId: 'lesson.png', label: 'Lesson' },
+  ] } };
+  const refs = collectMusicVideoReferences(project, null, []);
+  expect([...refs.images]).toEqual(expect.arrayContaining(['removed-look.png', 'lesson.png']));
+  const restored = remapMusicVideoReferences(project, { images: new Map([...refs.images].map(ref => [ref, `local-${ref}`])),
+    videos: new Map([['same.png', 'video-local']]), catalog: new Map([['cat-old', 'cat-new']]) });
+  expect(restored.makingOfStory.items).toMatchObject([
+    { id: 'i1', kind: 'reference', assetId: 'local-removed-look.png' },
+    { id: 'i2', kind: 'note', assetId: 'local-lesson.png' },
+  ]);
+  const odd = { ...sample(), makingOfStory: { items: [{ id: 'i3', assetId: 'mystery.bin', label: 'Mystery' }] } };
+  expect(() => collectMusicVideoReferences(odd, null, [])).toThrow('Making of item "Mystery" points to a file PortOS cannot identify. Remove it from Making of and export again.');
+});
+
 it('refuses unsupported modes, live jobs and ambiguous untyped asset references', () => {
   expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'document' } }, null, [])).not.toThrow();
   expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'eidoverse' } }, null, [])).toThrow(/Eidoverse scene/);
@@ -22,7 +39,7 @@ it('refuses unsupported modes, live jobs and ambiguous untyped asset references'
   expect(() => collectMusicVideoReferences({ ...sample(), composition: 'code' }, null, [])).toThrow(/Invalid/);
   expect(() => collectMusicVideoReferences({ ...sample(), createdAt: {} }, null, [])).toThrow(/Invalid/);
   expect(() => collectMusicVideoReferences({ ...sample(), renderResume: { attempt: 1 } }, null, [])).toThrow(/render is in progress/);
-  expect(() => collectMusicVideoReferences({ ...sample(), other: { assetId: 'same.png' } }, null, [])).toThrow(/untyped/);
+  expect(() => collectMusicVideoReferences({ ...sample(), other: { assetId: 'same.png' } }, null, [])).toThrow(/untyped .* at other\.assetId/);
 });
 
 it('takes a clip rendered from code as footage, and refuses a shot the composition would have to draw', () => {

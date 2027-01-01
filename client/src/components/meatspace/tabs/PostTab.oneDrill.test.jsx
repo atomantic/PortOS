@@ -169,7 +169,7 @@ describe('PostTab one-tap drill', () => {
     expect(screen.getByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/');
 
     fireEvent.click(screen.getByRole('button', { name: "Continue Today's Routine" }));
-    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    await waitFor(() => expect(loc()).toBe('/post/session/run?returnTo=%2F'));
     expect(api.generatePostDrill.mock.calls.at(-1)[0]).toBe('powers');
   });
 
@@ -180,7 +180,7 @@ describe('PostTab one-tap drill', () => {
     await answer('56');
 
     fireEvent.click(screen.getByRole('button', { name: "Continue Today's Routine" }));
-    await waitFor(() => expect(loc()).toBe('/post/launcher'));
+    await waitFor(() => expect(loc()).toBe('/post/launcher?returnTo=%2F'));
   });
 
   it('navigates directly to / when clicking Back to Dashboard after a dashboard one-drill run', async () => {
@@ -387,7 +387,7 @@ describe('PostTab one-tap drill', () => {
 
     // Pressing Continue Today's Routine skips benchmark:foundation and continues to the regular drill.
     fireEvent.click(screen.getByRole('button', { name: "Continue Today's Routine" }));
-    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    await waitFor(() => expect(loc()).toBe('/post/session/run?returnTo=%2F'));
     expect(api.getPostBenchmarkProtocol).not.toHaveBeenCalled();
     expect(api.generatePostDrill.mock.calls.at(-1)[0]).toBe('powers');
   });

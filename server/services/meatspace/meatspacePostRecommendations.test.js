@@ -3157,6 +3157,207 @@ describe('benchmark cadence recommendations', () => {
     expect(withDue.map(r => r.id)).toEqual(['learn-due', 'weak-skill:mental-math:multiplication']);
     expect(withDue[0]).toMatchObject({ kind: 'learn-due', detail: '2 cards due for recall' });
   });
+
+  it('keeps learn-due unpracticed when due cards remain after a partial batch today', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-31T12:00:00.000Z'));
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive', 'learn'],
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      topics: { memory: { enabled: false } },
+    };
+    state.learnDecks = [{
+      id: 'deck-partial',
+      title: 'Partial Batch Deck',
+      createdAt: '2026-12-20T00:00:00Z',
+      cards: Array.from({ length: 12 }, (_, idx) => ({
+        id: `due-${idx}`,
+        prompt: `Prompt ${idx}`,
+        answer: `Answer ${idx}`,
+        addedAt: '2026-12-20T00:00:00Z',
+        firstPracticedAt: '2026-12-20T00:00:00Z',
+        weekCheck: null,
+        // 10 cards already reviewed today, 2 still due.
+        review: {
+          reviewStage: 0,
+          status: 'scheduled',
+          nextReviewAt: idx < 10 ? '2027-01-03T00:00:00Z' : '2026-12-30T00:00:00Z',
+          verificationPasses: 0,
+          reviewHistory: [],
+        },
+      })),
+    }];
+    state.sessions = [{
+      id: 'partial-learn-session',
+      date: '2026-12-31',
+      score: 90,
+      durationMs: 45000,
+      tasks: [{ module: 'learn', type: 'learn-cards', score: 90, accuracy: 0.9, completion: 1 }],
+    }];
+    state.training = [{ date: '2026-12-31', drillType: 'learn-cards' }];
+
+    const { recommendations } = await getPostRecommendations({ limit: 10 });
+    expect(recommendations[0]).toMatchObject({
+      id: 'learn-due',
+      kind: 'learn-due',
+      detail: '2 cards due for recall',
+      practicedToday: false,
+    });
+
+    const composed = composePostRecommendations({
+      dueLearnCards: 2,
+      newLearnRemainingToday: 5,
+      weakestSkill: { key: 'mental-math:multiplication', type: 'multiplication', accuracy: 0.6 },
+      practicedToday: { drillTypes: ['learn-cards'] },
+    });
+    expect(composed[0]).toMatchObject({
+      id: 'learn-due',
+      kind: 'learn-due',
+      detail: '2 cards due for recall',
+      practicedToday: false,
+    });
+  });
+
+  it('transitions from learn-due to unpracticed daily:learn-new on the same day after clearing due cards', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-31T12:00:00.000Z'));
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive', 'learn'],
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+    };
+    const makeCard = (id, firstPracticedAt, nextReviewAt) => ({
+      id,
+      prompt: `Prompt ${id}`,
+      answer: `Answer ${id}`,
+      addedAt: '2026-12-20T00:00:00Z',
+      firstPracticedAt,
+      weekCheck: null,
+      review: { reviewStage: firstPracticedAt ? 0 : -1, status: 'fresh', nextReviewAt, verificationPasses: 0, reviewHistory: [] },
+    });
+    state.learnDecks = [{
+      id: 'deck-due-to-new',
+      title: 'Starter Deck',
+      createdAt: '2026-12-20T00:00:00Z',
+      cards: [
+        // 5 due cards just cleared today
+        ...Array.from({ length: 5 }, (_, idx) => makeCard(`due-${idx}`, '2026-12-25T00:00:00Z', '2027-01-03T00:00:00Z')),
+        // 10 unintroduced new cards still available today
+        ...Array.from({ length: 10 }, (_, idx) => makeCard(`new-${idx}`, null, '2026-12-31T00:00:00Z')),
+      ],
+    }];
+    state.training = [{ date: '2026-12-31', drillType: 'learn-cards' }];
+
+    const afterDueCleared = await getPostRecommendations({ limit: 30 });
+    expect(afterDueCleared.recommendations.filter(r => r.kind === 'learn-due')).toEqual([]);
+    const learnNewRec = afterDueCleared.recommendations.find(r => r.id === 'daily:learn-new');
+    expect(learnNewRec).toMatchObject({
+      id: 'daily:learn-new',
+      kind: 'daily-mix',
+      detail: 'Introduce up to 5 new cards today',
+      practicedToday: false,
+    });
+
+    // Introducing 2 of 5 new cards keeps daily:learn-new unpracticed with 3 remaining.
+    for (let i = 5; i < 7; i += 1) {
+      state.learnDecks[0].cards[i].firstPracticedAt = '2026-12-31T11:00:00.000Z';
+      state.learnDecks[0].cards[i].review.nextReviewAt = '2027-01-01T11:00:00.000Z';
+    }
+    const partialNew = await getPostRecommendations({ limit: 30 });
+    expect(partialNew.recommendations.find(r => r.id === 'daily:learn-new')).toMatchObject({
+      id: 'daily:learn-new',
+      detail: 'Introduce up to 3 new cards today',
+      practicedToday: false,
+    });
+
+    // Once all 5 daily new-card slots are used, daily:learn-new is omitted.
+    for (let i = 7; i < 10; i += 1) {
+      state.learnDecks[0].cards[i].firstPracticedAt = '2026-12-31T11:30:00.000Z';
+      state.learnDecks[0].cards[i].review.nextReviewAt = '2027-01-01T11:30:00.000Z';
+    }
+    const capped = await getPostRecommendations({ limit: 30 });
+    expect(capped.recommendations.filter(r => r.kind === 'learn-due')).toEqual([]);
+    expect(capped.recommendations.filter(r => r.id === 'daily:learn-new')).toEqual([]);
+
+    // Pure composer also keeps daily:learn-new unpracticed when learn-cards ran today.
+    const composed = composePostRecommendations({
+      dueLearnCards: 0,
+      newLearnRemainingToday: 5,
+      weakestSkill: { key: 'mental-math:multiplication', type: 'multiplication', accuracy: 0.6 },
+      practicedToday: { drillTypes: ['learn-cards', 'multiplication'] },
+    });
+    expect(composed.map(r => r.id)).toEqual(['daily:learn-new', 'weak-skill:mental-math:multiplication']);
+    expect(composed[0]).toMatchObject({ id: 'daily:learn-new', practicedToday: false });
+    expect(composed[1]).toMatchObject({ id: 'weak-skill:mental-math:multiplication', practicedToday: true });
+  });
+
+  it('excludes extraPractice Learn runs from practicedToday and recentPractice drillTypes', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-31T12:00:00.000Z'));
+    const extraScoredSession = {
+      id: 's-extra-learn',
+      date: '2026-12-31',
+      score: 95,
+      durationMs: 30000,
+      tasks: [
+        { module: 'learn', type: 'learn-cards', extraPractice: true, score: 100, accuracy: 1, completion: 1 },
+        { module: 'mental-math', type: 'multiplication', score: 90, accuracy: 0.9, completion: 1 },
+      ],
+    };
+    const extraTrainingEntry = {
+      date: '2026-12-31',
+      drillType: 'learn-cards',
+      extraPractice: true,
+    };
+
+    const practiced = practicedTodayFromActivity([extraScoredSession], [extraTrainingEntry], '2026-12-31', 'UTC');
+    expect(practiced.drillTypes.has('learn-cards')).toBe(false);
+    expect(practiced.drillTypes.has('multiplication')).toBe(true);
+
+    const recent = recentPracticeFromActivity([extraScoredSession], [extraTrainingEntry], '2026-12-31', 'UTC');
+    expect(recent.drillTypes.has('learn-cards')).toBe(false);
+    expect(recent.drillTypes.has('multiplication')).toBe(true);
+
+    // Non-extraPractice Learn runs still record learn-cards in activity drillTypes.
+    const normalPracticed = practicedTodayFromActivity(
+      [],
+      [{ date: '2026-12-31', drillType: 'learn-cards', extraPractice: false }],
+      '2026-12-31',
+      'UTC',
+    );
+    expect(normalPracticed.drillTypes.has('learn-cards')).toBe(true);
+
+    // End-to-end getPostRecommendations: extraPractice runs do not populate recentPractice
+    // or demote learn-due / daily:learn-new.
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive', 'learn'],
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      topics: { memory: { enabled: false } },
+    };
+    state.sessions = [extraScoredSession];
+    state.training = [extraTrainingEntry];
+    state.learnDecks = [{
+      id: 'deck-extra',
+      title: 'Extra Practice Deck',
+      createdAt: '2026-12-20T00:00:00Z',
+      cards: [{
+        id: 'due-1',
+        prompt: 'Prompt 1',
+        answer: 'Answer 1',
+        addedAt: '2026-12-20T00:00:00Z',
+        firstPracticedAt: '2026-12-20T00:00:00Z',
+        weekCheck: null,
+        review: { reviewStage: 0, status: 'scheduled', nextReviewAt: '2026-12-30T00:00:00Z', verificationPasses: 0, reviewHistory: [] },
+      }],
+    }];
+
+    const withDue = await getPostRecommendations({ limit: 10 });
+    expect(withDue.recentPractice.drillTypes).not.toContain('learn-cards');
+    expect(withDue.recentPractice.drillTypes).toContain('multiplication');
+    expect(withDue.recommendations[0]).toMatchObject({
+      id: 'learn-due',
+      practicedToday: false,
+    });
+  });
 });
 
 describe('weak-skill fallback and severity-aware progression priority', () => {

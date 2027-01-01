@@ -117,6 +117,7 @@ function ratioQuestion(random, difficulty) {
     return numberQuestion({
       prompt: `A pattern has ${left} blue tiles and ${right} yellow tiles in each repeat. What fraction of one repeat is blue?`,
       expected,
+      tolerance: { absolute: 0.005 },
       method: `There are ${left + right} tiles in one repeat, so blue is ${left}/${left + right}. An equivalent fraction or decimal is accepted.`,
     });
   }

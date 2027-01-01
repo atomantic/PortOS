@@ -7,6 +7,7 @@ export {
   getPostBenchmarkForm,
   getPostBenchmarkProtocol,
   benchmarkCompatibility,
+  isBenchmarkSession,
 } from './postBenchmark.js';
 export {
   MATH_MODULE,

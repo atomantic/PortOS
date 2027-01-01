@@ -260,7 +260,7 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   const reservedLearn = dueLearnCards > 0
     ? [{
       ...buildLearnDueRec(dueLearnCards),
-      practicedToday: practicedToday.drillTypes.has('learn-cards'),
+      practicedToday: false,
     }]
     : [];
 
@@ -331,7 +331,7 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   if (dueLearnCards === 0 && newLearnRemainingToday > 0) {
     dailyPool.push({
       ...buildLearnNewRec(newLearnRemainingToday),
-      practicedToday: practicedToday.drillTypes.has('learn-cards'),
+      practicedToday: false,
     });
   }
 

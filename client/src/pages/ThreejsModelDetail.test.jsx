@@ -10,6 +10,8 @@ const emitModel = async (event, payload) => act(async () => {
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from '../lib/router/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import ThreejsModelDetail from './ThreejsModelDetail';
 
 vi.mock('../services/apiThreejsModels.js', () => ({
@@ -23,12 +25,17 @@ vi.mock('../services/apiThreejsModels.js', () => ({
   threejsModelSourceUrl: (id) => `/api/threejs-models/${id}/source`,
 }));
 
-const { getSettings, getActiveProvider } = vi.hoisted(() => ({
+const { getSettings, getActiveProvider, getInstanceFeatures, getPostStats, reportPostFunnelStep } = vi.hoisted(() => ({
   getSettings: vi.fn(),
   getActiveProvider: vi.fn(),
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
 }));
-vi.mock('../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings, getInstanceFeatures }));
 vi.mock('../services/apiDefaultModel.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
+vi.mock('../services/apiMeatspace.js', () => ({ getPostStats }));
+vi.mock('../services/apiPostFunnel.js', () => ({ reportPostFunnelStep }));
 
 // The preview mounts a WebGL canvas, which cannot render in jsdom.
 vi.mock('../components/threejsModels/ThreejsModelPreview', () => ({
@@ -57,8 +64,13 @@ const FAMILY_OPTIONS = [
 
 const resetMocks = () => {
   vi.clearAllMocks();
-  localStorage.removeItem('portos.defaultModel.browserPick');
+  localStorage.clear();
+  __resetInstanceFeatureCache();
+  __resetRenderPracticeOfferCache();
   getActiveProvider.mockResolvedValue({ id: 'vision-api', name: 'Vision API' });
+  getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: false }] });
+  getPostStats.mockResolvedValue({ completedToday: false });
+  reportPostFunnelStep.mockResolvedValue({ ok: true });
   listThreejsModelFamilies.mockResolvedValue(FAMILY_OPTIONS);
 };
 
@@ -1081,5 +1093,38 @@ describe('ThreejsModelDetail default model routing', () => {
     const payload = generateThreejsModel.mock.calls[0][1];
     expect(payload).not.toHaveProperty('providerId');
     expect(payload).not.toHaveProperty('model');
+  });
+});
+
+describe('ThreejsModelDetail — RenderPracticeOffer', () => {
+  beforeEach(() => {
+    resetMocks();
+    getThreejsModel.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('shows RenderPracticeOffer in the overlay banner while generating and hides it once settled', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    getPostStats.mockResolvedValue({ completedToday: false });
+    getThreejsModel.mockResolvedValue({ ...baseRecord, status: 'generating' });
+
+    renderDetail();
+    const offerLink = await screen.findByRole('link', { name: 'One-minute drill' });
+    expect(offerLink).toHaveAttribute('target', '_blank');
+    expect(offerLink).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    expect(reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    getThreejsModel.mockResolvedValue({ ...baseRecord, status: 'ready' });
+    await emitModel('threejs-model:changed', { id: baseRecord.id });
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
   });
 });

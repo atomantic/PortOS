@@ -32,7 +32,7 @@ import { FOLLOW_PIECES_MAX, canFollowShots } from './film/soundtrack/followShots
 import { FILM_AUDIO_ORIGINS, FILM_TAKES_MAX, trackFilenames } from './film/soundtrack/takes.js';
 import { soundtrackGainLimit } from './film/soundtrack/cues.js';
 import { filmLookSchema } from './film/filmLookValidation.js';
-import { FILM_START_SIGNATURE_MAX, FILM_SHOT_PROMPT_MAX, shotFinishingSchema } from './film/shotEffectsValidation.js';
+import { FILM_START_SIGNATURE_MAX, FILM_SHOT_PROMPT_MAX, shotFinishingSchema, shotTextSchema } from './film/shotEffectsValidation.js';
 import { filmCamerasSchema } from './film/camera/filmCameraValidation.js';
 import { FILM_PICTURE_FILE } from './film/shotFrames.js';
 import { PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES } from './musicVideo/musicVideoImageEffects.js';
@@ -339,6 +339,17 @@ export const writersRoomFinishingSchema = z.object({
   // Named camera setups and the default its shots inherit (#25113); absent or null means none.
   cameras: filmCamerasSchema.nullable().optional(),
 }).strict();
+
+// A partial change to the same record: a missing key keeps the saved value and null clears it. A shot's `textEffect` is
+// merged into the saved one, so it may carry only the fields that change.
+export const writersRoomFinishingPatchSchema = writersRoomFinishingSchema.extend({
+  baseRevision: z.string().max(128).nullable().optional(),
+  shots: z.record(z.string().trim().min(1).max(128), shotFinishingSchema.extend({
+    textEffect: shotTextSchema.partial().nullable().optional(),
+  }).nullable())
+    .refine((shots) => Object.keys(shots).length <= 500, 'At most 500 shots')
+    .optional(),
+});
 
 // Film stills batch (#24606): the saved draft the confirm panel read, the shots to render
 // (absent: every timed shot without a picture) and the renderer and model the director chose

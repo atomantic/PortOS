@@ -80,9 +80,16 @@ vi.mock('../services/tracks/index.js', () => ({
 
 const lib = vi.hoisted(() => ({
   store: new Map(),
+  // Small while the router builds its uploaders, so a route still capped by it refuses
+  // a file the song cap allows; raised to the real value once the router is imported.
+  musicCap: 1024,
+}));
+// The song cap, scaled down so no test has to send hundreds of megabytes.
+vi.mock('../lib/uploadLimits.js', async (importOriginal) => ({
+  ...await importOriginal(), SOUNDTRACK_UPLOAD_MAX_BYTES: 1024 * 1024,
 }));
 vi.mock('../services/pipeline/musicLibrary.js', () => ({
-  MUSIC_UPLOAD_MAX_BYTES: 50 * 1024 * 1024,
+  get MUSIC_UPLOAD_MAX_BYTES() { return lib.musicCap; },
   isSupportedMusicUpload: () => true,
   assertSafeMusicFilename: (f) => { if (f.includes('..') || f.includes('/')) throw Object.assign(new Error('bad'), { status: 400, code: 'X' }); },
   listMusicLibrary: vi.fn(async () => [{ filename: 'music-1.mp3', label: 'theme', sizeBytes: 10, updatedAt: '2026-05-15T00:00:00.000Z' }]),
@@ -131,6 +138,8 @@ import * as promptRunner from '../services/promptRunner.js';
 import { probeVideoDuration } from '../lib/ffmpeg.js';
 import { summarizeTrack } from '../services/tracks/logic.js';
 import tracksRoutes from './tracks.js';
+
+lib.musicCap = 50 * 1024 * 1024;
 
 function makeApp() {
   const app = express();
@@ -656,12 +665,21 @@ describe('tracks routes', () => {
 
   describe('POST /:id/audio/upload (library upload + Suno export import, #8967)', () => {
     const boundary = '----portosupload';
-    const upload = (fields = {}) => request(app).post('/api/tracks/track-1/audio/upload')
+    const upload = (fields = {}, audio = 'ID3fake') => request(app).post('/api/tracks/track-1/audio/upload')
       .set('content-type', `multipart/form-data; boundary=${boundary}`)
       .send(Buffer.concat([
         ...Object.entries(fields).map(([k, v]) => Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`)),
-        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="track"; filename="song.mp3"\r\nContent-Type: audio/mpeg\r\n\r\nID3fake\r\n--${boundary}--\r\n`),
+        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="track"; filename="song.mp3"\r\nContent-Type: audio/mpeg\r\n\r\n${audio}\r\n--${boundary}--\r\n`),
       ]));
+
+    it('accepts a file past the library cap up to the song cap, and refuses a larger one in MB', async () => {
+      tracks.getTrack.mockResolvedValue({ id: 'track-1', renders: [] });
+      expect((await upload({}, 'a'.repeat(64 * 1024))).status).toBe(200);
+      const over = await upload({}, 'a'.repeat(1024 * 1024 + 1));
+      expect(over.status).toBe(413);
+      expect(over.body.error).toBe('File too large (max 1 MB)');
+      expect(musicLibrary.importUploadedTrack).toHaveBeenCalledTimes(1);
+    });
 
     it('lands a Suno export as the active take with its provenance, style prompt, lyrics and duration', async () => {
       tracks.getTrack.mockResolvedValue({ id: 'track-1', renders: [] });
