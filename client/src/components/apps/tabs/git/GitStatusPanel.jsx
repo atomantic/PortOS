@@ -11,7 +11,7 @@ function StatusIcon({ file }) {
   return <FileText size={14} className="text-port-warning" />;
 }
 
-const ROW_ACTION_CLASS = 'pointer-coarse:min-h-11 opacity-100 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-xs text-gray-400 hover:text-white';
+const ROW_ACTION_CLASS = 'pointer-coarse:min-h-11 pointer-coarse:min-w-11 opacity-100 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-xs text-gray-400 hover:text-white';
 const ROW_ACTION_BUSY_CLASS = `${ROW_ACTION_CLASS} aria-disabled:opacity-50`;
 
 // One changed file. Its request runs once: the guard is synchronous, and the

@@ -236,7 +236,6 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
               handleGuardedLink={handleGuardedLink}
             />
           )}
-
         </fieldset>
       </form>
     </Drawer>
