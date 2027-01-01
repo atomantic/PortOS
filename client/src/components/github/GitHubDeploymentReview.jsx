@@ -53,7 +53,7 @@ export default function GitHubDeploymentReview({ notification, onReviewed, onCan
 
   const panel = 'mt-2 space-y-2 rounded-lg border border-port-border bg-port-bg p-3 text-xs';
   if (loadError) return <ListLoadError what="the deployment from GitHub" error={loadError} onRetry={() => setAttempt((n) => n + 1)} className="mt-2" />;
-  if (!environments) return <p className={`${panel} text-gray-400`}>Loading the deployment…</p>;
+  if (!environments) return <p role="status" className={`${panel} text-gray-400`}>Loading the deployment…</p>;
   if (!environments.length) {
     return <p className={`${panel} text-gray-400`}>Nothing is waiting on this run any more. It was approved, rejected or expired; the next check marks it finished.</p>;
   }

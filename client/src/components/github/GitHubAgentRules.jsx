@@ -1,7 +1,9 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Bot, Pencil, Plus, X } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useRunWithPicker from '../../hooks/useRunWithPicker';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
+import { focusGroup } from '../../lib/a11yKeyboard.js';
 import { formatCount } from '../../lib/formatters';
 import { AGENT_RULE_KINDS, REASON_RULE_KIND_VALUES, RULE_ACTIONS, actionsForKind, agentNeverRuns, ruleActionOf } from './githubTriageLabels';
 import { describeAgentPin } from './GitHubAgentPinForm';
@@ -51,7 +53,7 @@ function ruleMatchCount({ openByKind, rules, editingId, kind, repo, action }) {
 // Whether a run of this account now would carry out the rule's action.
 const actsNow = (mode, action) => (action === 'agent' || action === 'merge' || isPullRequestAgentAction(action) ? mode === 'autopilot' : (action === 'done' || action === 'mute') && (mode === 'assist' || mode === 'autopilot'));
 
-function RuleForm({ rule, repos, rules, account, takenKeys, onCancel, onSubmit, saving }) {
+function RuleForm({ rule, repos, rules, account, takenKeys, onCancel, onSubmit, saving, ref }) {
   const formId = useId();
   const picker = useRunWithPicker({ preselectDefaults: false, seed: rule });
   const [kind, setKind] = useState(rule?.kind || AGENT_RULE_KINDS[0].value);
@@ -90,7 +92,7 @@ function RuleForm({ rule, repos, rules, account, takenKeys, onCancel, onSubmit, 
   };
 
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-lg border border-port-border bg-port-bg p-3" aria-label={rule?.id ? 'Edit automation rule' : 'New automation rule'}>
+    <form ref={ref} onSubmit={submit} className="space-y-3 rounded-lg border border-port-border bg-port-bg p-3" aria-label={rule?.id ? 'Edit automation rule' : 'New automation rule'}>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <label htmlFor={`${formId}-kind`} className="space-y-1 text-xs text-gray-400">
           <span className="block">When I get</span>
@@ -172,6 +174,18 @@ export default function GitHubAgentRules({ account, onSave, saving, prefill = nu
     setEditing(null);
     onPrefillDone?.();
   };
+  const adding = Boolean(editing && !editing.id);
+  const swapRef = useSwapFocus(adding);
+  // A link can land far above the form it filled in, and the accounts load after the navigation.
+  const prefillKey = prefill ? `${prefill.kind}#${prefill.repo}` : null;
+  useEffect(() => {
+    const form = swapRef.current;
+    if (!prefillKey || !form) return;
+    form.scrollIntoView({ block: 'center' });
+    const focused = document.activeElement;
+    // Never take focus from something the user has moved to meanwhile.
+    if (!focused || focused === document.body || focused.id === 'main-content') focusGroup(form);
+  }, [prefillKey, swapRef]);
   const rules = account.agentRules || [];
   // Built-in rules apply until the operator saves a rule for the same kind and repo.
   const defaults = (account.defaultAgentRules || []).filter((rule) => !rules.some((entry) => entry.kind === rule.kind && entry.repo.toLowerCase() === rule.repo.toLowerCase()));
@@ -194,7 +208,7 @@ export default function GitHubAgentRules({ account, onSave, saving, prefill = nu
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-xs font-semibold uppercase tracking-wide text-gray-400">Automation rules</h4>
         {!editing && (
-          <button type="button" onClick={() => setEditing({ id: null })} className="inline-flex items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
+          <button ref={swapRef} type="button" onClick={() => setEditing({ id: null })} className="inline-flex items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
             <Plus size={12} aria-hidden="true" /> Add rule
           </button>
         )}
@@ -251,8 +265,8 @@ export default function GitHubAgentRules({ account, onSave, saving, prefill = nu
           )))}
         </ul>
       )}
-      {editing && !editing.id && (
-        <RuleForm key={`${editing.kind || ''}#${editing.repo || ''}`} rule={editing.kind ? editing : null} repos={repos} rules={rules} account={account} takenKeys={takenKeys} onCancel={close} onSubmit={upsert} saving={saving} />
+      {adding && (
+        <RuleForm ref={swapRef} key={`${editing.kind || ''}#${editing.repo || ''}`} rule={editing.kind ? editing : null} repos={repos} rules={rules} account={account} takenKeys={takenKeys} onCancel={close} onSubmit={upsert} saving={saving} />
       )}
     </div>
   );
