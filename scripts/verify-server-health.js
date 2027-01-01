@@ -34,6 +34,7 @@ import { PORTS } from '../server/lib/ports.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { resolveHttpMirrorPortForRoot } from './lib/envFile.js';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const ROOT = join(import.meta.dirname, '..');
 
@@ -137,7 +138,7 @@ export async function waitForHealthy({
   intervalMs = DEFAULT_INTERVAL_MS,
   probe = probeHealth,
   now = Date.now,
-  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  sleep = (ms) => delay(ms),
 }) {
   const deadline = now() + timeoutMs;
   let attempts = 0;

@@ -40,11 +40,7 @@
         "lib/**/*.{js,mjs,cjs}",
         "autofixer/**/*.{js,mjs,cjs}",
         "!scripts/fixtures/**",
-        "!scripts/decision-wording-eval.js",
-        "!scripts/eidoverse-frame-acceptance.mjs",
-        "!scripts/open-ui-in-browser.js",
         "!scripts/portos-api.js",
-        "!scripts/verify-server-health.js",
         "!**/*.test.*"
       ]
     }

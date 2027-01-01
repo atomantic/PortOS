@@ -8,6 +8,7 @@ import {
   reviseProductionFromFeedback,
 } from '../production/productionReviewService.js';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   AUTONOMOUS_PROCESS_ID as PROCESS_ID,
   __autonomousProcessId,
@@ -114,7 +115,7 @@ const defaults = {
   resumeAutoReview: async (...args) => (await import('../production/autoReviewService.js')).resumeAutoReview(...args),
   linkIdea: async (args) => (await import('../../brain/developIdea.js')).developIdea(args),
   unlinkIdea: async (args) => (await import('../../brain/developIdea.js')).undevelopIdea(args),
-  wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
+  wait: (ms) => delay(ms),
 };
 export let deps = { ...defaults };
 export function __setAutonomousDepsForTests(overrides) { deps = { ...defaults, ...overrides }; }

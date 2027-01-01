@@ -43,6 +43,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { DATA_ROOT_ENV } from '../server/lib/dataRoot.js';
 import { DECISION_ENGINE_IDS, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA } from '../server/lib/decisionEngineSettings.js';
@@ -140,8 +141,6 @@ const freeLoopbackPort = () => new Promise((resolvePort, reject) => {
     probe.close(() => resolvePort(port));
   });
 });
-
-const delay = (ms) => new Promise((resolveDelay) => { setTimeout(resolveDelay, ms); });
 
 /**
  * Jev, served by a sidecar this script owns on a free loopback port.
