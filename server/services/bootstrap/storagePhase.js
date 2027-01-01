@@ -7,7 +7,7 @@ import { verifyCollectionVersions } from '../../lib/collectionStore.js';
 import { conflictJournalStore } from '../../lib/conflictJournal.js';
 import { setUserCatalogTypes } from '../../lib/catalog/catalogTypes.js';
 import { runMigrations } from '../../../scripts/run-migrations.js';
-import { runDatabasePhase, gateOnDatabase, runDbAndCatalogMigrations, warmMandatoryStores } from '../bootstrapSequence.js';
+import { runDatabasePhase, requireDatabaseConnection, gateOnDatabase, runDbAndCatalogMigrations, warmMandatoryStores } from '../bootstrapSequence.js';
 import { loadUsage } from '../usage/usage.js';
 import { markCosAgentMigrationsSettled } from '../cos/cosState.js';
 import { readUserTypes as readUserTypeSlice } from '../catalogUserTypes/store.js';
@@ -30,6 +30,14 @@ import { checkHealth, ensureSchema } from '../../lib/db.js';
 import { initializeMessageDrafts } from '../messageDrafts.js';
 
 export const preRouteStorageSteps = ({ serverDir, dataDir, smokeBoot, exit }) => ({
+  // Same probe and escape hatch as the health gate below. The boot smoke runs
+  // with NODE_ENV=test, so it takes the escape hatch.
+  awaitDatabase: () => requireDatabaseConnection({
+    checkHealth,
+    escapeHatch: isFileBackend(),
+    onUnbootable: () => exit(1)
+  }),
+
   // Apply pending data migrations BEFORE the AI toolkit reads stage-config.json
   // and providers.json. Without this, a plain pull-and-restart (no update.sh)
   // leaves new prompt stages and other shipped data changes unregistered —
