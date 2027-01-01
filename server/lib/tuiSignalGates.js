@@ -427,7 +427,7 @@ const TOOL_PERMISSION_REPAINT_COOLDOWN_MS = 15000;
 // policy (OOM_NUDGE_SETTLE_MS / OOM_NUDGE_ARM_WINDOW_MS): sent only once the session has gone
 // quiet, so a build that instead hands the model a rejection and lets it continue is left alone.
 export const TOOL_PERMISSION_DECLINE_MAX = 8;
-export const TOOL_PERMISSION_NUDGE_TEXT = 'That tool call reached outside this run\'s allowed scope, so it was declined. Nobody is watching this session and no permission can be granted. Everything you need is inside your worktree and your prompt; continue using paths under the worktree only, and write the completion sentinel when you are done.';
+export const TOOL_PERMISSION_NUDGE_TEXT = 'PortOS automatically declined that tool permission dialog because this run is unattended. This is not a decision by the operator to abandon the task, and the decline alone does not establish why the permission was requested. Do not retry the refused operation, use another tool or provider to carry it out, or widen permissions. Continue independent work already allowed by the task and tool policy. If an essential step still needs permission, preserve the work and report the exact operation, why it is necessary, its risk and a concrete decision for the operator, without including secrets. Write the completion sentinel with the actual remaining blocker; never report unfinished work as complete.';
 
 /**
  * "Decline every tool-permission dialog, then get the session moving again": the dialog detector

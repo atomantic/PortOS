@@ -27,6 +27,26 @@ describe('buildTaskBlock GitHub CI resume', () => {
   });
 });
 
+describe('buildTaskBlock approval retry', () => {
+  it('keeps the prior blocker and report after the manual retry cleared the failure counter', () => {
+    const { description } = buildTaskBlock({ description: 'Claim issues', metadata: {
+      approvalRetrySourceAgentId: 'agent-prior',
+      taskOutcome: { status: 'blocked', reason: 'A required step was refused.', recovery: { mode: 'approval' } },
+    } });
+    expect(description).toContain('A required step was refused.');
+    expect(description).toContain('GET /api/cos/agents/agent-prior');
+    expect(description).toContain('not itself permission');
+    expect(description).toContain('rather than restarting implementation or claiming unrelated work');
+  });
+  it('does not use a stale approval retry source for another outcome', () => {
+    const { description } = buildTaskBlock({ description: 'Claim issues', metadata: {
+      approvalRetrySourceAgentId: 'agent-prior',
+      taskOutcome: { status: 'completed', reason: 'Finished.' },
+    } });
+    expect(description).toBe('Claim issues');
+  });
+});
+
 describe('buildTaskBlock orphaned claim relaunch', () => {
   const orphanTask = (metadata) => ({
     description: 'Claim issues',

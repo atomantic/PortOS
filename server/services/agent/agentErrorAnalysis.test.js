@@ -1363,6 +1363,16 @@ describe('analyzeAgentFailure — PTY transcript windowing', () => {
 });
 
 describe('analyzeAgentFailure — runner completion reason (COMPLETION_REASON_ANALYSES)', () => {
+  it('retains a runner-observed permission loop rather than spending retries or switching providers', () => {
+    const task = { id: 'sys-permission-example', metadata: { failureCount: 1, totalSpawnCount: 2 } };
+    const result = analyzeAgentFailure('Permission dialog was automatically declined.', task, 'example-model', { completionReason: 'permission-prompt-loop' });
+    expect(result).toMatchObject({ category: 'permission-denied', permanent: true, requiresFallback: false, origin: 'runner' });
+    const decision = resolveFailedTaskDecision(task, result, { agentId: 'agent-example' });
+    expect(decision).toMatchObject({ status: 'blocked', investigationAnalysis: null, metadataUpdates: {
+      blockedCategory: 'task-approval', failureCount: 2, deliveryDecisionAgentId: 'agent-example',
+      taskOutcome: { status: 'blocked', recovery: { mode: 'approval' } },
+    } });
+  });
   // The transcript the real incident produced: a keyword the AGENT typed, with the
   // run actually ended by the idle reaper.
   const noisyTranscript = withLead('Bash(grep -rn "maxTokens\\|max_tokens\\|cost" server/services/)');
