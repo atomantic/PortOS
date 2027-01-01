@@ -18,7 +18,11 @@ export const saveFilmCreditsShot = (id, input, options = {}) => request(`/writer
 
 export const getFilmSpend = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/spend`, options);
 
-export const createFilmChapterCut = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film-chapter-cut`, {
+export const renderFilm = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film-render`, {
+  method: 'POST', body: JSON.stringify(input), ...options,
+});
+
+export const createFilmChapterCut = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film-timeline-copy`, {
   ...options, method: 'POST', body: JSON.stringify(input),
 });
 

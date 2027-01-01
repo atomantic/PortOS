@@ -62,6 +62,20 @@ router.put('/works/:id/film/credits-shot', asyncHandler(async (req, res) => {
   res.json(await saveFilmCreditsShot(req.params.id, input, signal));
 }));
 
+router.post('/works/:id/film-render', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmChapterCutSchema, req.body);
+  const { renderFilm } = await import('../../services/writersRoom/filmOutput.js');
+  res.json(await renderFilm(req.params.id, input));
+}));
+
+router.post('/works/:id/film-timeline-copy', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmChapterCutSchema, req.body);
+  const { createFilmChapterCut } = await import('../../services/writersRoom/filmChapterCut.js');
+  res.status(201).json(await createFilmChapterCut(req.params.id, input, { independent: true }));
+}));
+
 router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const input = validateRequest(filmChapterCutSchema, req.body);

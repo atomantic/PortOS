@@ -7,7 +7,9 @@ import { useSseProgress, isTerminalSseFrame } from '../hooks/useSseProgress';
  * The project's render: the server says which job runs and which render was the last when the project loads, so both
  * are there after the user left the editor. The job's event stream reports the rest.
  */
-export function useTimelineRenderJob({ projectId, project, hasSegments, flushForRender }) {
+export function useTimelineRenderJob({ projectId, project, hasSegments, flushForRender, onSettled }) {
+  const settled = useRef(onSettled);
+  useEffect(() => { settled.current = onSettled; }, [onSettled]);
   const [renderJob, setRenderJob] = useState(null);
   const [lastRender, setLastRender] = useState(null);
   const activeRenderJobId = project?.activeRenderJobId;
@@ -117,8 +119,9 @@ export function useTimelineRenderJob({ projectId, project, hasSegments, flushFor
     // `closed === false`; without this gate it would duplicate the toast and
     // tear down the new render's UI while ffmpeg keeps running.
     if (!renderStreamClosed || !isTerminalSseFrame(renderFrame)) return;
+    settled.current?.();
     if (renderFrame.type === 'complete') {
-      toast.success('Timeline rendered');
+      toast.success(settled.current ? 'MP4 ready' : 'Timeline rendered');
       // Effects the render played as a plain cut (a dissolve with no footage to spare).
       if (renderFrame.result.notes?.length) toast(renderFrame.result.notes.join('\n'), { duration: 10000 });
       const { id, filename, sourceUpdatedAt } = renderFrame.result;
@@ -138,6 +141,7 @@ export function useTimelineRenderJob({ projectId, project, hasSegments, flushFor
     // are handled (and clear the active job) in the frame effect above.
     if (!renderJobId || !renderStreamClosed) return;
     if (isTerminalSseFrame(renderFrame)) return;
+    settled.current?.();
     toast.error('Lost connection to render — check Media History');
     setRenderJob(null);
   }, [renderJobId, renderStreamClosed, renderFrame]);

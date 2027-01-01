@@ -233,12 +233,12 @@ const filmCutSource = (workId, input, filmTracks, finishingRevision) => ({
   audioPlacements: filmTracks.map(track => track.placementId),
 });
 
-export async function createFilmChapterCut(workId, input) {
-  const [{ lanes, shotIds, finishingRevision }, { createProject }] = await Promise.all([resolveFilmCut(workId, input), import('../videoTimeline/local.js')]);
+export async function createFilmChapterCut(workId, input, { managed = false, independent = false } = {}) {
+  const [{ lanes, shotIds, finishingRevision, unversionedName }, { createProject }] = await Promise.all([resolveFilmCut(workId, input), import('../videoTimeline/local.js')]);
   const tracks = lanes.audio.tracks.map(track => ({ ...track, placementId: randomUUID() }));
-  return createProject(lanes.name, {
+  return createProject(managed ? unversionedName : lanes.name, {
     ...lanes, segments: withShotPlacements(lanes.segments, shotIds), audio: { ...lanes.audio, tracks },
-    source: filmCutSource(workId, input, tracks, finishingRevision),
+    source: { ...filmCutSource(workId, input, tracks, finishingRevision), ...(managed && { managed }), ...(independent && { independent }) },
   });
 }
 
@@ -262,7 +262,7 @@ async function unrecordedFilmAudio(workId, source, tracks) {
  * times, and the ones now past the end are returned. A name Film gave the cut follows it to the new version; a name the
  * user typed stays.
  */
-export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedAt, ...snapshot }) {
+export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedAt, ...snapshot }, { manage = false } = {}) {
   const { getProject, updateProject } = await import('../videoTimeline/local.js');
   const existing = await getProject(projectId);
   const source = existing?.source;
@@ -284,8 +284,8 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
     segments: kept.segments, audio: kept.audio, supportsAttachments: true,
     ...(existing.overlays.some(overlay => overlay.attachment) ? { overlays: kept.overlays } : {}),
     finishing: lanes.finishing ?? null, canvas: lanes.canvas,
-    source: { ...filmCutSource(workId, input, kept.audio.tracks.slice(0, lanes.audio.tracks.length), finishingRevision), namedByFilm },
-    ...(namedByFilm ? { name: lanes.name } : {}),
+    source: { ...filmCutSource(workId, input, kept.audio.tracks.slice(0, lanes.audio.tracks.length), finishingRevision), namedByFilm, ...((source.managed || manage) && { managed: true }), ...(source.independent && { independent: true }) },
+    ...(namedByFilm ? { name: (source.managed || manage) ? unversionedName : lanes.name } : {}),
   };
   const project = await updateProject(projectId, patch, expectedUpdatedAt).catch(error => {
     throw error?.code === 'CONFLICT' ? invalid(STALE_WRITE, 409) : error;
@@ -299,13 +299,20 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
 
 /** The cuts prepared from one film, newest first, each with its latest rendered MP4 from Media History and whether the cut changed since. */
 export async function listFilmCuts(workId) {
-  const [{ getWork }, { readHistorySnapshot }, { listProjects }] = await Promise.all([
+  const [{ getWork }, { readHistorySnapshot }, { listProjects, activeTimelineJob }] = await Promise.all([
     import('./local.js'), import('../videoGen/history.js'), import('../videoTimeline/local.js'),
   ]);
   await getWork(workId);
   const [projects, history] = await Promise.all([listProjects(), readHistorySnapshot()]);
   const renders = latestTimelineRenders(history);
   const cuts = projects.filter(project => project.source?.kind === 'film' && project.source.workId === workId);
+  const managed = cuts.filter(project => project.source.managed && renders.has(project.id));
+  if (managed.length) {
+    const { resolveRenderVideoFile } = await import('../musicVideo/render/finalRenderFile.js');
+    await mapWithConcurrency(managed, 4, async project => {
+      if (!await resolveRenderVideoFile(renders.get(project.id).id)) renders.delete(project.id);
+    });
+  }
   // The latest export review of each cut's latest render, so the cut list shows what is still open.
   const rendered = cuts.flatMap(project => renders.get(project.id)?.id ?? []);
   const reviews = rendered.length
@@ -316,11 +323,17 @@ export async function listFilmCuts(workId) {
     : new Map();
   return cuts.map(project => ({
     projectId: project.id, name: project.name, chapterId: project.source.chapterId ?? null,
+    ...(project.source.managed && { managed: true }),
+    ...(project.source.independent && { independent: true }),
+    ...(activeTimelineJob(project.id) && { activeRenderJobId: activeTimelineJob(project.id) }),
     draftId: project.source.draftId, contentHash: project.source.contentHash,
     ...(project.source.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),
     ...(project.source.finishingRevision !== undefined ? { finishingRevision: project.source.finishingRevision } : {}),
     createdAt: project.createdAt, updatedAt: project.updatedAt,
     ...(validTimelineCanvas(project.canvas) ? { canvas: project.canvas } : {}),
+    ...(project.keptRenders?.length && { keptMasters: history.flatMap(entry => entry.timelineProjectId === project.id
+      && project.keptRenders.includes(entry.id) && entry.id !== renders.get(project.id)?.id ? [{ id: entry.id, at: entry.createdAt }] : []) }),
+    ...(project.keptRenders?.includes(renders.get(project.id)?.id) && { kept: true }),
     ...lastRenderOf(renders.get(project.id), project),
     ...(reviews.has(renders.get(project.id)?.id) ? { review: reviews.get(renders.get(project.id).id) } : {}),
   }));

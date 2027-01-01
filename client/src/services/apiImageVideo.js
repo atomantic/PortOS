@@ -590,7 +590,11 @@ export const updateTimelineProject = (id, patch, options = {}) => request(`/vide
   body: JSON.stringify(patch),
   ...options,
 });
-export const deleteTimelineProject = (id, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}`, {
+export const timelineStorage = (id, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/storage`, options);
+export const keepTimelineRender = (id, historyId, keep, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/renders/${encodeURIComponent(historyId)}/keep`, {
+  method: 'PUT', body: JSON.stringify({ keep }), ...options,
+});
+export const deleteTimelineProject = (id, { preview, ...options } = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}${preview ? `?preview=${encodeURIComponent(preview)}` : ''}`, {
   method: 'DELETE',
   ...options,
 });

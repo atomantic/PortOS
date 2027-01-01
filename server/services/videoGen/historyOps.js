@@ -63,7 +63,7 @@ export async function deleteHistoryItem(id, { forgetInMusicVideos = true, fromRe
     await mutateVideoHistory(async history => {
       item = history.find((entry) => entry.id === id);
       if (!item) throw new ServerError('Not found', { status: 404, code: 'NOT_FOUND' });
-      if (onlyIf && !onlyIf(item)) {
+      if (onlyIf && !onlyIf(item, history)) {
         skipped = true;
         return HISTORY_UNCHANGED;
       }

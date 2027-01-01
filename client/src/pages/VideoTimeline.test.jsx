@@ -8,6 +8,7 @@ vi.mock('../services/apiImageVideo.js', () => ({
   listVideoHistory: vi.fn(),
   getVideoHistoryByIds: vi.fn(),
   createTimelineProject: vi.fn(),
+  timelineStorage: vi.fn(async () => ({ preview: 'verified', rows: [{ id: 'old', filename: 'movie.mp4', bytes: 1024 }, { id: 'saved', filename: 'release.mp4', reason: 'Saved release', bytes: 2048 }] })),
   deleteTimelineProject: vi.fn(),
 }));
 vi.mock('../components/ui/Toast');
@@ -130,8 +131,10 @@ describe('VideoTimeline page', () => {
     expect(deleteTimelineProject).not.toHaveBeenCalled();
     expect(screen.getByText('Example project')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Delete project [^?]*$/ }));
+    expect(await screen.findByText(/Move 1 MP4 to Trash/)).toHaveTextContent('Keep 1');
+    expect(screen.getByText(/Saved release/)).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })); });
-    expect(deleteTimelineProject).toHaveBeenCalledExactlyOnceWith('proj-1', { silent: true });
+    expect(deleteTimelineProject).toHaveBeenCalledExactlyOnceWith('proj-1', { silent: true, preview: 'verified' });
   });
 
   it('renders projects and duration when loaded', async () => {
