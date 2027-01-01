@@ -3,6 +3,8 @@ import { filmDefaultTake, filmScript } from '../film/filmScript.js';
 import { resolveSoundtrackCues } from '../film/soundtrack/cues.js';
 import { finalApprovalPatch } from './musicVideoFinalApproval.js';
 import { planMusicVideoFilmCopy } from './filmCopyPlan.js';
+import { DEFAULT_NEW_PROJECT_TEMPLATE_EFFECTS } from './musicVideoTemplateEffects.js';
+import { SCENE_FIELD_RULES } from './sceneFieldRules.js';
 
 const history = [
   { id: 'alternate', filename: 'alternate.mp4', durationSec: 6 },
@@ -159,5 +161,79 @@ describe('Music Video to Film plan', () => {
     { audioAnalysis: { durationSec: 12 } },
   ])('refuses unsupported or incomplete edits %#', change => {
     expect(plan(change).report.blockers.length).toBeGreaterThan(0);
+  });
+});
+
+describe('shot and video settings in a Film copy', () => {
+  const stamp = imageId => ({ imageId, type: 'quartz', date: '1985-06-01' });
+  const still = { ...scene, visualLayer: 'still', videoHistoryId: undefined, endImageId: undefined, takes: [] };
+  const composed = change => plan({ composition: { mode: 'composed' }, ...change });
+  const ownSound = { volume: 1.4, musicLevel: 0.2 };
+
+  it('selects a stamped copy of a stamped still and keeps the plain still as a take', () => {
+    const { body, stills, source, finishing, report } = composed({ scenes: [{ ...still, endImageId: 'end.jpg',
+      imageTreatments: [stamp('start.png'), stamp('end.jpg')] }] });
+    const [shot] = filmScript(body).scenes;
+    expect(stills.map(({ imageId, aspect, treatment }) => [imageId, aspect, treatment.date]))
+      .toEqual([['start.png', '16:9', '1985-06-01'], ['end.jpg', '16:9', '1985-06-01']]);
+    expect(shot.takes.map(take => take.filename)).toEqual([stills[0].id, 'start.png', stills[1].id, 'end.jpg']);
+    expect(filmDefaultTake(shot).filename).toBe(stills[0].id);
+    expect(finishing.shots[still.sceneId].endFrame).toBe(stills[1].id);
+    expect(source.shots[0].selection).toBe('start.png');
+    expect(report).toMatchObject({ blockers: [], takeCount: 4 });
+  });
+
+  it("plays a song shot's own sound at its volume, but not a still's or a silent shot's", () => {
+    const loud = plan({ scenes: [{ ...scene, clipSound: ownSound }] });
+    expect(loud.finishing.shots[scene.sceneId].clipVolume).toBe(1.4);
+    expect(loud.report.warnings).toContain("A shot's own sound keeps its volume. Set the song's dip and the sound fades again in Film.");
+    for (const quiet of [plan({}), composed({ scenes: [{ ...still, clipSound: ownSound }] })]) {
+      expect(quiet.finishing.shots[scene.sceneId]?.clipVolume).toBeUndefined();
+      expect(quiet.report.warnings).toEqual([]);
+    }
+  });
+
+  it('uses the first photo of a sequence and says so', () => {
+    const photoSequence = { imageIds: ['one.png', 'two.png', 'three.png'], intervalFrames: 6 };
+    const { body, report } = composed({ scenes: [{ ...still, photoSequence }] });
+    expect(filmDefaultTake(filmScript(body).scenes[0]).filename).toBe('one.png');
+    expect(report.warnings).toEqual(['Photo sequences become their first photo. Build a frame loop in Film.']);
+    const off = composed({ scenes: [{ ...still, photoSequence: { ...photoSequence, enabled: false } }] });
+    expect(filmDefaultTake(filmScript(off.body).scenes[0]).filename).toBe('start.png');
+    expect(off.report.warnings).toEqual([]);
+  });
+
+  const correction = { enabled: true, strength: 1, correction: { black: 0.05 } };
+  const matched = { ...scene, takes: [{ kind: 'video', takeId: 'b', assetId: 'chosen', colorMatch: correction }] };
+
+  it.each([
+    ['frame fit', { scenes: [{ ...scene, frameFit: 'vhs' }] }, { scenes: [{ ...scene, frameFit: 'fill' }] }, 'Frame fit'],
+    ['shot template effects', { scenes: [{ ...scene, templateEffects: { grain: 0.4 } }] },
+      { scenes: [{ ...scene, templateEffects: { grain: 0 } }] }, 'Template effects'],
+    ['video template effects', { templateEffects: { handheld: 0.5 } }, { templateEffects: DEFAULT_NEW_PROJECT_TEMPLATE_EFFECTS }, 'Template effects'],
+    ['grade', { composition: { mode: 'composed', grade: { preset: 'monochrome' } } },
+      { composition: { mode: 'composed', grade: { preset: 'neutral' } } }, 'video grade'],
+    ['color match', { scenes: [matched] }, { scenes: [scene] }, 'color matching'],
+    ['camera move on a still', { composition: { mode: 'composed' }, scenes: [{ ...still, camera: { move: 'slow-dolly-in' } }] },
+      { composition: { mode: 'composed' }, scenes: [{ ...still, stillMove: 'hold' }] }, 'Animated stills'],
+  ])('warns about %s only when used', (_name, used, unused, text) => {
+    expect(plan(used).report.warnings.join(' ')).toContain(text);
+    expect(plan(unused).report.warnings.join(' ')).not.toContain(text);
+  });
+
+  it('accounts for every shot field, so a new one cannot be dropped in silence', () => {
+    const carried = ['sceneId', 'takes', 'label', 'sectionLabel', 'sectionIndex', 'prompt', 'framePrompt', 'startSec', 'endSec',
+      'sourceTake', 'frameReferenceIds', 'clipReferenceIds', 'omittedCatalogSubjectIds', 'visualLayer', 'offsetFrames', 'speedFps',
+      'reverse', 'mirror', 'holdLastFrame', 'filmLook', 'transitionIn', 'transitionOut', 'wipeIn', 'wipeOut', 'glitches', 'cutEffect',
+      'screenTravel', 'imageTreatments', 'preMusic', 'clipSound', 'finalApproval', 'referenceImageId', 'videoHistoryId', 'endImageId',
+      'endFramePrompt', 'endFrameOff'];
+    const warned = ['camera', 'stillMove', 'frameFit', 'templateEffects', 'imageEffect', 'imageEffectSec', 'photoSequence',
+      'shotSheet', 'textZone', 'lyricRole', 'lyricSize', 'lyricText'];
+    // Planning, generation and review records, plus card fields (a card shot blocks the copy).
+    const notRelevant = ['order', 'direction', 'beatAligned', 'beatNeedsReview', 'pacingCut', 'loop', 'lyricAnchor',
+      'voiceOverProposal', 'visualIntent', 'shotMode', 'coverage', 'performanceSpeaker', 'performanceStyle', 'panelId', 'panelRev',
+      'panelArt', 'researchReferences', 'setReference', 'characterVariant', 'clipLengthSec', 'clipModelId', 'cardText', 'cardColor',
+      'codeOverlay', 'codeClip', 'code', 'lastFailure', 'cameoId', 'cameoVariantId', 'cameoLabel', 'shotSheetFields'];
+    expect([...carried, ...warned, ...notRelevant].sort()).toEqual(Object.keys(SCENE_FIELD_RULES).sort());
   });
 });

@@ -93,9 +93,9 @@ function verify(plan, revision) {
 }
 
 async function publish(plan, staged, client) {
-  const { revision, workId, report, source, finishing, ratings } = plan;
+  const { revision, workId, report, source } = plan;
   const now = Date.now();
-  const { body, cues } = staged ?? plan;
+  const { body, cues, finishing, ratings } = staged ?? plan;
   if (staged) await (await import('./filmCopyMedia.js')).publishFilmCopyMedia(staged, report.creditsSec);
   const snapshotId = 'wr-draft-' + identity(revision, 'snapshot');
   const activeDraftVersionId = 'wr-draft-' + identity(revision, 'edit');
@@ -121,7 +121,7 @@ export function createFilmCopy(id, revision, { signal } = {}) {
     if (previous) return result(previous, false);
     signal?.throwIfAborted();
     // Render only after confirmation, outside the transaction. Staged files stay private until the second revision check.
-    const folder = plan.credits || plan.effects.length ? await mkdtemp(join(tmpdir(), 'portos-film-copy-')) : null;
+    const folder = plan.credits || plan.effects.length || plan.stills.length ? await mkdtemp(join(tmpdir(), 'portos-film-copy-')) : null;
     try {
       const staged = folder && await (await import('./filmCopyMedia.js')).stageFilmCopyMedia(plan, folder, signal);
       // The existing Music Video lock is also the cross-process admission. Its
