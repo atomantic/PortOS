@@ -137,13 +137,79 @@ export function isTopicEnabled(config, topicId) {
   return config?.topics?.[topicId]?.enabled !== false;
 }
 
+const MODULE_CONFIG_KEY_BY_MODULE = {
+  'mental-math': 'mentalMath',
+  cognitive: 'cognitive',
+  memory: 'memory',
+  learn: 'learn',
+  'llm-drills': 'llmDrills',
+};
+
+const LEGACY_SKILL_KIND_TO_TOPIC = {
+  'math-ladder': { topicId: 'math', moduleKey: 'mentalMath' },
+  'mental-math': { topicId: 'math', moduleKey: 'mentalMath' },
+  math: { topicId: 'math', moduleKey: 'mentalMath' },
+  cognitive: { topicId: 'cognitive', moduleKey: 'cognitive' },
+};
+
+/** Whether Mental Math participates under `config` (topic + module flags, absent = enabled). */
+export function isMentalMathEnabled(config) {
+  return isTopicEnabled(config, 'math') && config?.mentalMath?.enabled !== false;
+}
+
+/** Whether Cognitive participates under `config` (topic + module flags, absent = enabled). */
+export function isCognitiveEnabled(config) {
+  return isTopicEnabled(config, 'cognitive') && config?.cognitive?.enabled !== false;
+}
+
 /**
  * Whether the fixed-form POST benchmark battery is eligible under `config`.
  * The foundation battery exercises both Mental Math and Cognitive tasks, so
- * disabling either topic disables benchmarks (absent = enabled).
+ * disabling either topic or module disables benchmarks (absent = enabled).
  */
 export function isBenchmarkEnabled(config) {
-  return isTopicEnabled(config, 'math') && isTopicEnabled(config, 'cognitive');
+  return isMentalMathEnabled(config) && isCognitiveEnabled(config);
+}
+
+/**
+ * Whether a skill-review entry participates under `config`.
+ * Maps `entry.drillType` (or legacy `entry.kind` fallback) to its topic,
+ * module flag (`mentalMath` or `cognitive`), and per-drill `drillTypes` flag.
+ * Preserves absent = enabled and fails open for unmapped or unknown drill types.
+ */
+export function isSkillReviewEnabled(config, entry) {
+  if (!config || typeof config !== 'object' || !entry || typeof entry !== 'object') return true;
+  const rawDrillType = typeof entry.drillType === 'string' && entry.drillType ? entry.drillType : null;
+  let topicId = null;
+  let moduleKey = null;
+  let drillType = null;
+
+  if (rawDrillType) {
+    const topic = resolveTopicForDrillType(rawDrillType);
+    if (!topic) return true;
+    topicId = topic.id;
+    moduleKey = topic.module ? MODULE_CONFIG_KEY_BY_MODULE[topic.module] || null : null;
+    drillType = rawDrillType;
+  } else {
+    const rawKind = typeof entry.kind === 'string' && entry.kind ? entry.kind : null;
+    if (!rawKind) return true;
+    const topic = resolveTopicForDrillType(rawKind);
+    if (topic) {
+      topicId = topic.id;
+      moduleKey = topic.module ? MODULE_CONFIG_KEY_BY_MODULE[topic.module] || null : null;
+      drillType = rawKind;
+    } else {
+      const legacy = LEGACY_SKILL_KIND_TO_TOPIC[rawKind];
+      if (!legacy) return true;
+      topicId = legacy.topicId;
+      moduleKey = legacy.moduleKey;
+    }
+  }
+
+  if (!isTopicEnabled(config, topicId)) return false;
+  if (moduleKey && config?.[moduleKey]?.enabled === false) return false;
+  if (moduleKey && drillType && config?.[moduleKey]?.drillTypes?.[drillType]?.enabled === false) return false;
+  return true;
 }
 
 /**

@@ -302,10 +302,12 @@ describe('isPostBenchmarkDue', () => {
     })).toBe(true);
   });
 
-  it('fails closed when config is unavailable or required benchmark topics are disabled', () => {
+  it('fails closed when config is unavailable or required benchmark topics/modules are disabled', () => {
     expect(isPostBenchmarkDue({ sessions: [], config: null, today, timezone })).toBe(false);
     expect(isPostBenchmarkDue({ sessions: [], config: { topics: { math: { enabled: false } } }, today, timezone })).toBe(false);
     expect(isPostBenchmarkDue({ sessions: [], config: { topics: { cognitive: { enabled: false } } }, today, timezone })).toBe(false);
+    expect(isPostBenchmarkDue({ sessions: [], config: { mentalMath: { enabled: false } }, today, timezone })).toBe(false);
+    expect(isPostBenchmarkDue({ sessions: [], config: { cognitive: { enabled: false } }, today, timezone })).toBe(false);
   });
 });
 

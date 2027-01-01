@@ -35,6 +35,7 @@ import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
 import { unreadableStoreError } from '../../lib/jsonIo.js';
 import { isPlainObject } from '../../lib/objects.js';
+import { isSkillReviewEnabled } from '../../lib/post/postTopics.js';
 
 const MEATSPACE_DIR = PATHS.meatspace;
 const REVIEW_SCHEDULE_FILE = join(MEATSPACE_DIR, 'post-review-schedule.json');
@@ -595,16 +596,20 @@ function entryAsOf(entry, nowMs) {
  * Per-skill retention states + an overall 90-day retention % for the progress
  * dashboard mastery block (issue #2091 + #2096).
  */
-export async function getRetentionReport(now = new Date()) {
+export async function getRetentionReport(now = new Date(), { postConfig } = {}) {
   const nowMs = now.getTime();
   // Memory retention moved to each memory item's mastery record; ignore legacy
   // per-chunk entries so one fact never receives two competing schedules.
   // Exclude skills mastered after `now` so backdated snapshots stay causal.
-  const entries = (await getReviewSchedule()).filter((e) => {
+  const storedEntries = (await getReviewSchedule()).filter((e) => {
     if (e.kind === 'memory') return false;
     const masteredMs = Date.parse(e?.masteredAt ?? '');
     return Number.isNaN(masteredMs) || masteredMs <= nowMs;
   });
+  const hasReadablePostConfig = isPlainObject(postConfig) && postConfig.status !== 'unavailable';
+  const entries = hasReadablePostConfig
+    ? storedEntries.filter((e) => isSkillReviewEnabled(postConfig, e))
+    : storedEntries;
   let totalTaken = 0;
   let totalPassed = 0;
   let refreshTaken = 0;
@@ -692,6 +697,7 @@ export async function getRetentionReport(now = new Date()) {
     skills,
     dueCount,
     trackedCount: skills.length,
+    storedCount: storedEntries.length,
     reviewsTaken: totalTaken,
     reviewsPassed: totalPassed,
     retentionPct: totalTaken ? Math.round((totalPassed / totalTaken) * 100) : null,

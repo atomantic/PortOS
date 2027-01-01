@@ -7,6 +7,7 @@ import { formatCount } from '../lib/formatters';
 
 import { actionSelectionLink, isOptionalSoftwareUpdate } from '../lib/actionQueueMeta';
 import { buildPostLauncherLink } from '../lib/returnPath.js';
+import { Target } from './icons';
 import BrainQuestionCard from './brain/BrainQuestionCard';
 import PostMoreOptionsLink from './meatspace/post/PostMoreOptionsLink.jsx';
 import PostPromptShown from './meatspace/post/PostPromptShown.jsx';
@@ -137,13 +138,25 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
             <ul aria-label={group.label} className="space-y-1">
               {selectPreviewItems(group.items, summary ? 3 : 5).map((item) => (item.id === DAILY_POST_ID ? (
                 // Starts the drill itself instead of opening the action's details first.
-                <li key={item.id} data-action-id={item.id} className="flex items-center gap-1">
+                <li key={item.id} data-action-id={item.id} className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
                   <PostPromptShown surface={surface} />
-                  <Link to={buildPostLauncherLink({ from: surface, returnTo })} onClick={onSelect} className="block min-h-[44px] min-w-0 flex-1 p-2 rounded hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
+                  <Link to={buildPostLauncherLink({ from: surface, returnTo })} onClick={onSelect} className="block min-h-[44px] min-w-[min(100%,11rem)] flex-1 p-2 rounded hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
                     <span className="block text-sm text-port-text break-words">{item.title}</span>
                     <span className="block text-xs text-port-text-muted">{item.drillLabel}</span>
                   </Link>
-                  <PostMoreOptionsLink from={surface} returnTo={returnTo} onClick={onSelect} />
+                  <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-1 gap-y-0.5">
+                    {item.benchmarkDue === true && (
+                      <Link
+                        to={buildPostLauncherLink({ start: 'benchmark', from: surface, returnTo })}
+                        onClick={onSelect}
+                        className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded px-2 text-xs font-medium text-port-text-muted hover:text-port-text hover:underline focus:outline-hidden focus:ring-2 focus:ring-port-accent"
+                      >
+                        <Target size={13} aria-hidden="true" />
+                        Benchmark due
+                      </Link>
+                    )}
+                    <PostMoreOptionsLink from={surface} returnTo={returnTo} onClick={onSelect} />
+                  </div>
                 </li>
               ) : (
                 <li key={item.id} data-action-id={item.id}>

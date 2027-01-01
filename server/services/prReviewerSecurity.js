@@ -193,7 +193,8 @@ export async function assessPullRequestForAction({ pr, diff, repoFullName, readP
 
 // These closures stay local to an intake; target/pipeline records never carry
 // credential-bearing execution options, including when callers spread them.
-const forgeReader = ({ cwd, env }) => args => execGh(args, undefined, { cwd, env });
+const forgeReader = ({ cwd, env }, { interactive = false } = {}) => args =>
+  execGh(args, undefined, { cwd, env, ...(interactive ? { interactive: true } : {}) });
 const issueReader = (runGh, hostname, repoFullName) => async number => {
   const raw = await runGh(['api', '--hostname', hostname, `repos/${repoFullName}/issues/${number}`]).catch(() => null);
   return safeJSONParse(raw, null);
@@ -208,13 +209,13 @@ const issueReader = (runGh, hostname, repoFullName) => async number => {
  * the same source of truth instead of re-listing every PR or re-deriving the
  * rule and drifting from it.
  */
-export async function resolvePrReviewerTargetScope(app) {
+export async function resolvePrReviewerTargetScope(app, { interactive = false } = {}) {
   const forgeExec = await resolveForgeExecOptions(app?.repoPath, { forgeAccount: app?.forgeAccount });
-  return readPrReviewerTargetScope(app, forgeExec);
+  return readPrReviewerTargetScope(app, forgeExec, { interactive });
 }
 
-async function readPrReviewerTargetScope(app, forgeExec) {
-  const runGh = forgeReader(forgeExec);
+async function readPrReviewerTargetScope(app, forgeExec, { interactive = false } = {}) {
+  const runGh = forgeReader(forgeExec, { interactive });
   const origin = app?.contributionMode === 'upstream'
     ? await import('./managedAppRepositories.js').then(async ({ resolveAppContributionTarget }) => (await resolveAppContributionTarget(app))?.origin).catch(() => null)
     : await getOriginInfo(app?.repoPath).catch(() => null);
@@ -232,7 +233,11 @@ async function readPrReviewerTargetScope(app, forgeExec) {
   ]).catch(() => null);
   if (!defaultBranch?.trim()) return failure('security-scan-default-branch-unresolved');
 
-  const selfLogin = await getSelfLogin(githubApiHost(origin.host), { cwd: forgeExec.cwd, env: forgeExec.env });
+  const selfLogin = await getSelfLogin(githubApiHost(origin.host), {
+    cwd: forgeExec.cwd,
+    env: forgeExec.env,
+    ...(interactive ? { interactive: true } : {}),
+  });
   if (!selfLogin) return failure('security-scan-self-login-unavailable');
 
   return {

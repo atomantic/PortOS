@@ -424,11 +424,10 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     ? stalledRecs.find((rec) => rec.drillType === weakestSkill.type)
     : null;
 
-  const hasProgressionSignals = stalledRecs.length > 0 || Boolean(weakestSkillRec);
   const afterReservedSlots = Math.max(0, dailyMixLimit - selectedReserved.length);
   const minVarietySlots = (reserveVarietySlot && afterReservedSlots >= 1 && urgentScheduledCount < dailyMixLimit) ? 1 : 0;
   const signalCapacity = Math.max(0, afterReservedSlots - minVarietySlots);
-  const benchmarkSlots = (benchmarkRec && signalCapacity >= 1 && (!hasProgressionSignals || signalCapacity >= 2)) ? 1 : 0;
+  const benchmarkSlots = (benchmarkRec && signalCapacity >= 1) ? 1 : 0;
   const progressionSlots = Math.max(0, signalCapacity - benchmarkSlots);
 
   const weakestCandidate = weakestSkillRec || mergedWeakestStalled;
