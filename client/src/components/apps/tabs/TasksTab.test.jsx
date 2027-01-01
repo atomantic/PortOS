@@ -262,7 +262,7 @@ describe('TasksTab live updates', () => {
     renderTab();
     await screen.findByText(/No agent tasks found/);
 
-    act(() => addForm.props.onTaskAdded({ error: 'queued elsewhere' }, { position: 'top' }));
+    act(() => addForm.props.onTaskAdded({}, { position: 'top' }));
     expect(screen.getByRole('status')).toHaveTextContent('Task added');
     expect(screen.getByRole('link', { name: 'View tasks' })).toHaveAttribute('href', '/cos/tasks');
   });

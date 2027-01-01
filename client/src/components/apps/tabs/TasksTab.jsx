@@ -8,7 +8,7 @@ import { useSocketResource } from '../../../hooks/useSocketResource';
 import TaskAddForm from '../../cos/TaskAddForm';
 import { getProviders } from '../../../services/apiProviders.js';
 import { getApps, getAppAgents } from '../../../services/apiApps.js';
-import { agentPath, taskPath } from '../../cos/crossLinks.js';
+import { agentPath, queuedTaskPath } from '../../cos/crossLinks.js';
 import { isAgentHandoff } from '../../../lib/agentOutcome.js';
 import { formatDurationMs, formatTime } from '../../../lib/formatters';
 import { taskResultLine, taskTopicLabel } from '../../../lib/agentTaskLabel';
@@ -98,7 +98,7 @@ export default function TasksTab({ appId }) {
         apps={appsResource.items}
         onTaskAdded={(result) => setAdded({
           appId,
-          path: result?.id ? taskPath(result.id) : '/cos/tasks',
+          path: queuedTaskPath(result?.id),
           linkText: result?.id ? 'View task' : 'View tasks',
         })}
         compact
