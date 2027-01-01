@@ -447,6 +447,14 @@ export const catalogViewSchema = z.object({
   mode: z.string().trim().min(1).max(40).optional(),
 }).strict();
 
+// Explicitly replace a view with one of its completed contextual edits.
+export const catalogViewEditAcceptSchema = z.object({
+  slot: z.enum(REFERENCE_SLOTS),
+  mediaKey: z.string().trim().min(1).max(512),
+  sourceMediaKey: z.string().trim().min(1).max(512),
+  sourceKind: z.enum(['portrait', 'reference']),
+}).strict();
+
 export const catalogMediaRefineSchema = z.object({
   mediaKey: z.string().min(1).max(512),
   kind: z.enum(['portrait', 'reference']),

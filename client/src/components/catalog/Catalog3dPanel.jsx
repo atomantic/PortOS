@@ -3,6 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import { Box, Check, Cpu, Loader2, X } from '../icons';
 import CatalogMediaTile from './CatalogMediaTile';
+import CatalogViewEdits from './CatalogViewEdits';
 import MediaImage from '../MediaImage';
 import CastMetaHumanBuild from './CastMetaHumanBuild';
 import UseInVoiceCall from '../voice/UseInVoiceCall.jsx';
@@ -134,6 +135,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
   const preferred = mode || imageCfg?.mode;
   const chosenMode = settingsLoaded ? (enabledModes.has(preferred) ? preferred : backends[0]?.id || null) : null;
   const [picking, setPicking] = useState(null);
+  const [editing, setEditing] = useState(null);
   const [pending, setPending] = useState(null);
   const [busy, setBusy] = useState(null);
   const [armedDetach, setArmedDetach] = useState(null);
@@ -244,6 +246,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
           // A reference sheet is chosen, never made here: the Sheets tab makes sheets.
           const canMake = chosenMode && slot !== REFERENCE_SHEET_SLOT && (slot === 'front' ? candidates.length > 0 : Boolean(views.front));
           const makingView = pending?.slot === slot;
+          const editingView = editing?.slot === slot && editing?.mediaKey === image?.mediaKey && editing?.kind === image?.kind;
           return (
             <div key={slot} className="space-y-2 rounded border border-port-border p-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -253,7 +256,15 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                     {canMake && <button type="button" className="port-btn port-btn-secondary text-xs px-2" disabled={busy !== null}
                       title={slot === 'front' ? 'Make a clean front view from the cover image' : 'Make this view to match the front view'}
                       onClick={() => setPending(makingView && pending.mode === chosenMode ? null : { slot, mode: chosenMode })}>Make</button>}
-                    <button type="button" className="port-btn port-btn-secondary text-xs px-2" onClick={() => setPicking(picking === slot ? null : slot)}>
+                    {image && !image.readOnly && !missingMedia?.has?.(image.mediaKey) && (
+                      <button type="button" className="port-btn port-btn-secondary text-xs px-2" disabled={busy !== null}
+                        aria-label={`Edit ${SLOT_LABELS[slot].toLowerCase()}`} aria-expanded={editingView}
+                        onClick={() => {
+                          setPicking(null); setPending(null);
+                          setEditing(editingView ? null : { slot, mediaKey: image.mediaKey, kind: image.kind });
+                        }}>Edit</button>
+                    )}
+                    <button type="button" className="port-btn port-btn-secondary text-xs px-2" onClick={() => { setEditing(null); setPicking(picking === slot ? null : slot); }}>
                       {image ? 'Change' : 'Choose image'}
                     </button>
                     {image && <button type="button" className="port-btn port-btn-secondary text-xs px-2" disabled={busy !== null}
@@ -276,6 +287,9 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                   </div>
                 ) : <p className="text-xs text-port-text-muted">No images on this record yet. Add some on its References or Sheets tab.</p>
               )}
+              <CatalogViewEdits ingredientId={record.id} slot={slot} label={SLOT_LABELS[slot]} image={image}
+                media={list} missingMedia={missingMedia} readOnly={readOnly} open={editingView}
+                onClose={() => setEditing(prev => prev?.slot === slot && prev.mediaKey === image?.mediaKey && prev.kind === image?.kind ? null : prev)} onChanged={onChanged} />
               {image ? (
                 <>
                   <CatalogMediaTile m={image} contain missing={missingMedia?.has?.(image.mediaKey)} />

@@ -1,14 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
-vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), recheckCatalogSurfaceMap: vi.fn(), generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), startCatalogMetaHumanBuild: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn() }));
+vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), recheckCatalogSurfaceMap: vi.fn(), generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), startCatalogMetaHumanBuild: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn(), acceptCatalogViewEdit: vi.fn() }));
 vi.mock('../imageGen/GalleryImagePicker', () => ({ default: ({ onSelect, multiple, excluded }) => (
   <div data-testid="picker" data-multiple={String(multiple)} data-excluded={excluded.join(',')}>
     <button type="button" onClick={() => onSelect({ filename: 'a.png' })}>pick a</button>
     <button type="button" onClick={() => onSelect({ filename: 'b.png' })}>pick b</button>
   </div>
 ) }));
-vi.mock('../../hooks/useModelInputPreview', () => ({ useModelInputPreview: () => ({ preview: { sentPrompt: 'example' }, error: null }) }));
+vi.mock('../../hooks/useModelInputPreview', () => ({ useModelInputPreview: () => ({ preview: {
+  sentPrompt: 'example', reviewedPromptDigest: 'a'.repeat(64), reviewedReferenceDigest: 'b'.repeat(64), reviewedReferenceImage: '/example.png',
+}, error: null }) }));
+vi.mock('../../services/apiImageVideo.js', () => ({ generateImage: vi.fn(), previewImagePrompt: vi.fn() }));
+vi.mock('../../hooks/useImageEditChoices.js', () => ({ default: () => [] }));
+vi.mock('../../services/apiMediaJobs', () => ({ cancelMediaJob: vi.fn() }));
+vi.mock('../pipeline/MediaJobThumb', () => ({ default: ({ onFilename, onStatus }) => (
+  <div>
+    <button type="button" onClick={() => onFilename('edited.png')}>Complete view edit</button>
+    <button type="button" onClick={() => onStatus('failed', 'Example failure')}>Fail view edit</button>
+  </div>
+) }));
 vi.mock('../../hooks/useImageRenderSettings', () => {
   const Icon = () => null;
   return { default: () => ({
@@ -30,7 +41,9 @@ vi.mock('../../hooks/useRunWithPicker', () => ({ default: () => ({
 vi.mock('../ProviderModelSelector', () => ({ default: () => <div>Agent model and effort picker</div> }));
 import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars.js';
 import Catalog3dPanel from './Catalog3dPanel';
-import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, generateCatalogSurfaceMap, generateCatalogView, startCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, generateCatalogSurfaceMap, generateCatalogView, startCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary, acceptCatalogViewEdit } from '../../services/apiCatalog';
+import { generateImage } from '../../services/apiImageVideo.js';
+import { cancelMediaJob } from '../../services/apiMediaJobs';
 
 const ref = (mediaKey, library = {}, extra = {}) => ({ mediaKey, kind: 'reference', library, ...extra });
 const depth = (mediaKey, source, check) => ref(mediaKey, { derivedFrom: { mediaKey: source, kind: 'reference' },
@@ -53,6 +66,10 @@ const mountReady = async (props) => { const view = mount(props); await screen.fi
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionStorage.clear();
+  generateImage.mockResolvedValue({ jobId: "view-edit-job" });
+  acceptCatalogViewEdit.mockResolvedValue({});
+  cancelMediaJob.mockResolvedValue({});
   generateCatalogSurfaceMap.mockResolvedValue({ jobId: 'job' });
   recheckCatalogSurfaceMap.mockResolvedValue({ ok: true, registration: { status: 'mismatch' } });
   generateCatalogView.mockResolvedValue({ jobId: 'job' });
@@ -95,6 +112,118 @@ describe('Catalog3dPanel', () => {
     expect(screen.getAllByText('Format OK')).toHaveLength(2);
     expect(screen.getAllByText('The depth map is nearly flat.').length).toBeGreaterThan(0);
     expect(screen.getByText('Out of date')).toBeTruthy();
+  });
+
+  const edited = ref('edited.png', { derivedFrom: { mediaKey: 'front.png', kind: 'reference' } }, { role: 'view-edit:front' });
+
+  async function sendViewEdit() {
+    fireEvent.click(screen.getByRole('button', { name: 'Edit front view' }));
+    fireEvent.change(await screen.findByLabelText('What should change?'), { target: { value: 'Change the trim' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create edit' }));
+    await screen.findByRole('button', { name: 'Cancel edit' });
+  }
+
+  it('edits the exact current view through the original edit form, not a generic gallery render', async () => {
+    await mountReady();
+    await sendViewEdit();
+    expect(generateImage).toHaveBeenCalledWith(expect.objectContaining({
+      catalogIngredientId: 'prop', catalogMediaKind: 'reference',
+      catalogViewEdit: { slot: 'front', mediaKey: 'front.png', kind: 'reference' },
+      quickEdit: true, referenceImageFiles: ['front.png'], prompt: 'Change the trim',
+      reviewedPromptDigest: 'a'.repeat(64), reviewedReferenceDigest: 'b'.repeat(64),
+    }), { silent: true });
+    expect(updateCatalogIngredientMediaLibrary).not.toHaveBeenCalled();
+    expect(acceptCatalogViewEdit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Complete view edit' }));
+    expect(screen.getByText('Filing the edited reference…')).toBeInTheDocument();
+    expect(acceptCatalogViewEdit).not.toHaveBeenCalled();
+  });
+
+  it('offers an edited candidate for an explicit replacement of the same view', async () => {
+    const onChanged = vi.fn();
+    await mountReady({ media: [...media, edited], onChanged });
+    expect(screen.getByText('Edited candidates')).toBeInTheDocument();
+    expect(acceptCatalogViewEdit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Use as front view' }));
+    await waitFor(() => expect(acceptCatalogViewEdit).toHaveBeenCalledWith('prop', {
+      slot: 'front', mediaKey: 'edited.png', sourceMediaKey: 'front.png', sourceKind: 'reference',
+    }, { silent: true }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(updateCatalogIngredientMediaLibrary).not.toHaveBeenCalled();
+  });
+
+  it('offers an earlier accepted edit again after deliberately restoring its original view', async () => {
+    const shell = items => <MemoryRouter><Catalog3dPanel
+      record={{ id: 'prop', type: 'object', payload: {} }} media={items} missingMedia={new Set()}
+      onChanged={vi.fn()} onDetach={vi.fn()} /></MemoryRouter>;
+    const original = [...media, edited];
+    const view = render(shell(original));
+    await screen.findAllByTestId('glb');
+    fireEvent.click(screen.getByRole('button', { name: 'Use as front view' }));
+    await screen.findByRole('button', { name: 'Applied' });
+    view.rerender(shell([...media.map(m => m.mediaKey === 'front.png' ? ref('front.png') : m),
+      { ...edited, library: { ...edited.library, view: { slot: 'front' } } }]));
+    expect(screen.queryByText('Edited candidates')).not.toBeInTheDocument();
+    view.rerender(shell(original));
+    const useAgain = screen.getByRole('button', { name: 'Use as front view' });
+    expect(useAgain).toBeEnabled();
+    fireEvent.click(useAgain);
+    await waitFor(() => expect(acceptCatalogViewEdit).toHaveBeenCalledTimes(2));
+  });
+
+  it('retains a stale candidate but does not apply it to a changed or cleared slot', async () => {
+    await mountReady({ media: [...media.map(m => m.mediaKey === 'front.png' ? ref('front.png') : m),
+      ref('current.png', { view: { slot: 'front' } }), edited] });
+    expect(screen.getByText(/original view changed/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use as front view' })).not.toBeInTheDocument();
+    expect(acceptCatalogViewEdit).not.toHaveBeenCalled();
+  });
+
+  it('keeps a late edit of A as a candidate after manually choosing B during the render', async () => {
+    const onChanged = vi.fn();
+    const shell = (items) => <MemoryRouter><Catalog3dPanel
+      record={{ id: 'prop', type: 'object', payload: {} }} media={items} missingMedia={new Set()}
+      onChanged={onChanged} onDetach={vi.fn()} /></MemoryRouter>;
+    const view = render(shell(media));
+    await screen.findAllByTestId('glb');
+    await sendViewEdit();
+    fireEvent.click(screen.getByRole('button', { name: 'Change', exact: true }));
+    const picker = screen.getByRole('list', { name: 'Images for the front view' });
+    const spare = [...picker.querySelectorAll('button')].find(b => b.querySelector('img').src.endsWith('/spare.png'));
+    fireEvent.click(spare);
+    await waitFor(() => expect(updateCatalogIngredientMediaLibrary).toHaveBeenCalledWith('prop', { mediaKey: 'spare.png', kind: 'reference', view: { slot: 'front' } }));
+    const changed = media.map(m => m.mediaKey === 'front.png' ? ref('front.png') : m.mediaKey === 'spare.png' ? ref('spare.png', { view: { slot: 'front' } }) : m);
+    view.rerender(shell(changed));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete view edit' }));
+    view.rerender(shell([...changed, edited]));
+    expect(screen.getByText(/original view changed/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use as front view' })).not.toBeInTheDocument();
+    expect(acceptCatalogViewEdit).not.toHaveBeenCalled();
+    expect(updateCatalogIngredientMediaLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a stale acceptance response without selecting the candidate or clearing the original', async () => {
+    acceptCatalogViewEdit.mockRejectedValueOnce(new Error('The view or edit changed. Your current view was kept.'));
+    await mountReady({ media: [...media, edited] });
+    fireEvent.click(screen.getByRole('button', { name: 'Use as front view' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your current view was kept.');
+    expect(updateCatalogIngredientMediaLibrary).not.toHaveBeenCalled();
+  });
+
+  it('cancels only its contextual render, and failure leaves the previous view alone', async () => {
+    await mountReady();
+    await sendViewEdit();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel edit' }));
+    await waitFor(() => expect(cancelMediaJob).toHaveBeenCalledWith('view-edit-job', { silent: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fail view edit' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Example failure');
+    expect(acceptCatalogViewEdit).not.toHaveBeenCalled();
+  });
+
+  it('does not offer edit or replacement on read-only or missing references', async () => {
+    await mountReady({ media: [...media, edited], missingMedia: new Set(['front.png', 'edited.png']) });
+    expect(screen.queryByRole('button', { name: 'Edit front view' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Use as front view' })).toBeDisabled();
   });
 
   it('shows format separately from misregistration, keeps the full frame and can recheck without generating', async () => {

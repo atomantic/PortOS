@@ -15,6 +15,7 @@ import { continuityShotSchema } from '../continuityValidation.js';
 import { promptAdditionsSchema } from '../modelInput.js';
 import { imageUploadFields } from '../mediaUploadValidation.js';
 import { imageEdgeSchema, refineImagePixelCap, PIXEL_CAP_MESSAGE } from '../sharedSchemas.js';
+import { REFERENCE_SLOTS } from '../catalog/catalogSurfaceMaps.js';
 
 export { filmLookBakeSchema };
 
@@ -220,6 +221,13 @@ export const generateSchema = z.object({
   // portrait, later → reference, mirroring the client’s optimistic path).
   catalogIngredientId: z.string().min(1).max(200).optional(),
   catalogMediaKind: z.enum(['portrait', 'reference']).optional(),
+  // A contextual 3D reference edit. The server checks the named source against
+  // the current slot; the render becomes a candidate, never a replacement.
+  catalogViewEdit: z.object({
+    slot: z.enum(REFERENCE_SLOTS),
+    mediaKey: galleryImageFilenameSchema('view source'),
+    kind: z.enum(['portrait', 'reference']),
+  }).strict().optional(),
   // Federated media provider (#4348). When set, the render is submitted to
   // THIS registered peer instead of running on local hardware. Server-validated
   // against the per-peer allowlist — an agent cannot route work to an arbitrary

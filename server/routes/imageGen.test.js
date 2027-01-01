@@ -23,6 +23,9 @@ import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.
 import { repoToDirName } from '../lib/hfCache.js';
 import imageGenRoutes from './imageGen.js';
 
+const catalogViewEditAttachment = vi.hoisted(() => vi.fn());
+vi.mock('../services/catalog/catalogViewEdit.js', () => ({ catalogViewEditAttachment }));
+
 describe('Image Gen Routes', () => {
   describe('pinned Hugging Face snapshots', () => {
     const modelsPath = '/api/image-gen/models';
@@ -274,6 +277,36 @@ describe('Image Gen Routes', () => {
     expect(params.authoredPrompt).toBe(body.prompt);
     expect(params.sentPrompt).toBe(preview.body.sentPrompt);
     expect(params.promptAdditions).toEqual(preview.body.promptAdditions.slice(0, 2));
+    getSettings.mockResolvedValue({ imageGen: { mode: 'external', sdapiUrl: 'https://example.test' } });
+  });
+
+  it('queues a reviewed contextual view edit with durable unassigned candidate lineage', async () => {
+    await fileUtils.ensureDir(fileUtils.PATHS.images);
+    await writeFile(pathJoin(fileUtils.PATHS.images, 'view-source.png'), 'reviewed bytes');
+    getSettings.mockResolvedValue({ imageGen: { mode: 'codex', codex: { enabled: true } } });
+    const context = { slot: 'front', mediaKey: 'view-source.png', kind: 'reference' };
+    const tag = { ingredientId: 'record', kind: 'reference', role: 'view-edit:front',
+      library: { guide: false, derivedFrom: { mediaKey: 'view-source.png', kind: 'reference' } } };
+    catalogViewEditAttachment.mockResolvedValue(tag);
+    const body = { prompt: 'Change trim', quickEdit: true, referenceImageFiles: ['view-source.png'],
+      catalogIngredientId: 'record', catalogMediaKind: 'reference', catalogViewEdit: context };
+    const preview = await request(app).post('/api/image-gen/prompt-preview').send({ ...body, reviewReference: true });
+    expect(preview.status).toBe(200);
+    const reviewed = { ...body, reviewedReferenceDigest: preview.body.reviewedReferenceDigest, reviewedPromptDigest: preview.body.reviewedPromptDigest };
+    const sent = await request(app).post('/api/image-gen/generate').send(reviewed);
+    expect(sent.status).toBe(200);
+    expect(catalogViewEditAttachment).toHaveBeenCalledWith('record', context);
+    const params = mediaJobQueue.enqueueJob.mock.calls.at(-1)[0].params;
+    expect(params.catalogAttach).toEqual(tag);
+    expect(params.catalogViewEdit).toBeUndefined();
+    mediaJobQueue.enqueueJob.mockClear();
+    const mismatched = await request(app).post('/api/image-gen/generate').send({ ...reviewed, catalogViewEdit: { ...context, mediaKey: 'other.png' } });
+    expect(mismatched.status).toBe(400);
+    const { ServerError } = await import('../lib/errorHandler.js');
+    catalogViewEditAttachment.mockRejectedValueOnce(new ServerError('The view changed', { status: 409, code: 'CATALOG_VIEW_CHANGED' }));
+    const stale = await request(app).post('/api/image-gen/generate').send(reviewed);
+    expect(stale.status).toBe(409);
+    expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
     getSettings.mockResolvedValue({ imageGen: { mode: 'external', sdapiUrl: 'https://example.test' } });
   });
 

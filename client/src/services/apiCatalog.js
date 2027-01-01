@@ -359,6 +359,10 @@ export const getCatalogImageHolders = (mediaKey, options) =>
 export const generateCatalogView = (id, body, { preview = false, ...options } = {}) =>
   request(`/catalog/ingredients/${enc(id)}/media/views${preview ? '/compose' : ''}`, { method: 'POST', body: JSON.stringify(body), ...options });
 
+// Use one contextual edit only if its original view still owns the slot.
+export const acceptCatalogViewEdit = (id, body, options) =>
+  request(`/catalog/ingredients/${enc(id)}/media/views/accept-edit`, { method: 'POST', body: JSON.stringify(body), ...options });
+
 export const startCatalogMetaHumanBuild = (id, body, options) =>
   request(`/catalog/ingredients/${enc(id)}/media/metahuman-build`, { method: 'POST', body: JSON.stringify(body), ...options });
 

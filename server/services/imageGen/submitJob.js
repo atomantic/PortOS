@@ -74,6 +74,15 @@ export async function enqueueLoggedImage(job, { source = null, jobId } = {}) {
 // gets an empty list.
 export async function executeImageGenerate(data, files = {}, { source = null, jobId, mindResearch = false, mindMediaOrigin = null, creativeSketch = null } = {}) {
   if (data.catalogIngredientId) await assertCatalogIdentityWritable(data.catalogIngredientId);
+  let viewEditAttachment;
+  if (data.catalogViewEdit) {
+    if (!data.quickEdit || !data.catalogIngredientId || data.catalogMediaKind !== 'reference'
+      || data.referenceImageFiles?.[0] !== data.catalogViewEdit.mediaKey) {
+      throw new ServerError('A view edit must use its current view as the first image reference', { status: 400, code: 'CATALOG_VIEW_EDIT_INVALID' });
+    }
+    const { catalogViewEditAttachment } = await import('../catalog/catalogViewEdit.js');
+    viewEditAttachment = await catalogViewEditAttachment(data.catalogIngredientId, data.catalogViewEdit);
+  }
   const { data: params, mode, settings, uploadedTempPaths, stagedRefPaths = [] } = await prepareGenerateParams({
     data,
     files,
@@ -88,7 +97,7 @@ export async function executeImageGenerate(data, files = {}, { source = null, jo
   if (creativeSketch) params.creativeSketch = creativeSketch;
   let body;
   try {
-    body = await dispatchPreparedImage({ data, params, mode, settings, source, jobId });
+    body = await dispatchPreparedImage({ data, params, mode, settings, source, jobId, viewEditAttachment });
   } catch (error) {
     await Promise.allSettled([...stagedRefPaths, ...uploadedTempPaths].map(path => unlinkGuarded(path)));
     throw error;
@@ -96,7 +105,7 @@ export async function executeImageGenerate(data, files = {}, { source = null, jo
   return { body, uploadedTempPaths, params };
 }
 
-async function dispatchPreparedImage({ data, params, mode, settings, source, jobId }) {
+async function dispatchPreparedImage({ data, params, mode, settings, source, jobId, viewEditAttachment }) {
   await prepareFableLoomImageParams({ params, mode, settings });
 
   if (data.quickEdit && (!data.reviewedReferenceDigest || data.reviewedPromptDigest !== await quickEditCompositionDigest({ params, mode, settings }))) {
@@ -143,7 +152,9 @@ async function dispatchPreparedImage({ data, params, mode, settings, source, job
   // hook understands (#1359). Folded into `params` so it rides into both the
   // local and codex `enqueueJob` branches below via `...params`; the raw fields
   // are dropped so persisted job.params carries only the canonical tag.
-  if (params.catalogIngredientId) {
+  if (viewEditAttachment) {
+    params.catalogAttach = viewEditAttachment;
+  } else if (params.catalogIngredientId) {
     params.catalogAttach = {
       ingredientId: params.catalogIngredientId,
       ...(params.catalogMediaKind ? { kind: params.catalogMediaKind } : {}),
@@ -151,6 +162,7 @@ async function dispatchPreparedImage({ data, params, mode, settings, source, job
   }
   delete params.catalogIngredientId;
   delete params.catalogMediaKind;
+  delete params.catalogViewEdit;
 
   // Federated render (#4348): submit to the selected peer instead of running
   // locally. Checked BEFORE the cloud/local dispatch below — those branches
