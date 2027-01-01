@@ -10,7 +10,7 @@ import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
 import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { cleanCameraSetups } from '../../lib/film/camera/filmCameraSetups.js';
 import { isDefaultFrame, normalizeFrame } from '../../lib/film/filmFrame.js';
-import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
+import { filmLookFromInput, isFilmLookNeutral } from '../../lib/film/filmLook.js';
 import { filmDraftSummary } from '../../lib/film/filmDraftSummary.js';
 import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
 import { atomicWrite } from '../../lib/fileUtils.js';
@@ -397,7 +397,7 @@ export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = n
         status: 409, code: 'FINISHING_CONFLICT',
       });
     }
-    const normalized = filmLook ? normalizeFilmLook(filmLook) : null;
+    const normalized = filmLook ? filmLookFromInput(filmLook) : null;
     const cleanedLook = normalized && !isFilmLookNeutral(normalized) ? normalized : null;
     const cleanedShots = {};
     for (const [shotId, entry] of Object.entries(shots || {})) {

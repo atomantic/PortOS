@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import {
   FILM_LOOK_CONTROLS, FILM_LOOK_GATE_FORMATS, FILM_LOOK_PRESET_CATEGORIES, FILM_LOOK_PRESETS, FILM_LOOK_STOCK_TYPES,
   describeFilmLook, filmLookExactFrameAttributes, filmLookFilterMarkup, filmLookMotionFrameStyle, filmLookMotionLayers,
-  filmLookMotionStaticLayers, filmLookPreset, filmLookRuntimeSource,
+  filmLookMotionStaticLayers, filmLookFromInput, filmLookPreset, filmLookRuntimeSource,
   hasFilmLookDisplay, isFilmLookNeutral, normalizeFilmLook, sameFilmLook, scaleFilmLook,
 } from './filmLook.js';
 import { filmLookSchema } from './filmLookValidation.js';
@@ -22,6 +22,18 @@ describe('film look settings', () => {
     // Grain size alone shapes nothing; a tint alone shapes nothing.
     expect(isFilmLookNeutral({ grainSize: 0.9, castColor: '#00ff00' })).toBe(true);
     expect(isFilmLookNeutral({ grain: 0.1 })).toBe(false);
+  });
+
+  it('gives a preset named alone its values on write, and leaves a complete saved look as it is', () => {
+    for (const { id } of FILM_LOOK_PRESETS) expect(filmLookFromInput({ preset: id }), id).toEqual(filmLookPreset(id));
+    expect(filmLookFromInput({ preset: 'vhs', grain: 0.1 })).toEqual({ ...filmLookPreset('vhs'), grain: 0.1 });
+    // A version 1 look saved before newer controls existed keeps its label and gains none of them.
+    const saved = { version: 1, preset: 'vhs' };
+    for (const control of FILM_LOOK_CONTROLS) if (!control.since && !control.sparse) saved[control.id] = control.def;
+    expect(filmLookFromInput(saved)).toEqual(normalizeFilmLook(saved));
+    expect(filmLookFromInput(saved)).toMatchObject({ version: 1, preset: 'vhs', tracking: 0 });
+    expect(filmLookFromInput({ preset: 'custom', grain: 0.1 })).toEqual(normalizeFilmLook({ preset: 'custom', grain: 0.1 }));
+    expect(filmLookFromInput(null)).toBeNull();
   });
 
   it('every preset round trips through the schema, and Neon rain reads as the 80s reference', () => {

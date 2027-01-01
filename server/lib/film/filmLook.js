@@ -389,6 +389,21 @@ export function normalizeFilmLook(input) {
   return look;
 }
 
+/**
+ * The look an API write stores. A built-in preset named without a complete look
+ * starts from that preset's values, with the sent controls on top. Controls with
+ * `since` or `sparse` do not count toward "complete", so saved looks pass through
+ * without gaining newer effects. Reads of stored looks use `normalizeFilmLook`.
+ */
+export function filmLookFromInput(input) {
+  const preset = FILM_LOOK_PRESETS.find((entry) => entry.id === input?.preset);
+  if (!preset || preset.id === 'none'
+    || FILM_LOOK_CONTROLS.every((control) => control.since || control.sparse || input[control.id] !== undefined)) {
+    return normalizeFilmLook(input);
+  }
+  return normalizeFilmLook({ ...preset.values, ...input });
+}
+
 // Inlined by the preview runtime. This check also keeps the footage renderer
 // on the browser compositor when a look needs display primitives.
 export function hasFilmLookDisplay(look) {
