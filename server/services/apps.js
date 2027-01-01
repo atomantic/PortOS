@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { stat } from 'node:fs/promises';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { appsEvents } from './socket/appsEvents.js';
@@ -10,7 +11,7 @@ import {
 import { foldAppAuditOverrides } from '../lib/auditScheduleCompatibility.js';
 import { auditDomainFor } from '../lib/auditDomains.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
-import { APP_REGISTRY_PATH, privateLaunchIdentityDiffers } from '../lib/privateLaunchState.js';
+import { privateLaunchIdentityDiffers } from '../lib/privateLaunchState.js';
 import { canUseAppLifecycle, NON_PM2_TYPES, usesPm2 } from './appProcessTypes.js';
 import { SELF_IMPROVEMENT_TASK_TYPES } from './taskScheduleRegistry.js';
 import { cosEvents } from './cos/cosEvents.js';
@@ -27,7 +28,7 @@ import { getHttpsEnabledAtBoot } from '../lib/httpsState.js';
 import { certPaths } from '../../lib/certPaths.js';
 
 const DATA_DIR = PATHS.data;
-const APPS_FILE = APP_REGISTRY_PATH;
+const APPS_FILE = join(DATA_DIR, 'apps.json');
 
 async function isExistingDirectory(p) {
   if (typeof p !== 'string' || !p) return false;
