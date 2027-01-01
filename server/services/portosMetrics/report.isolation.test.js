@@ -751,12 +751,12 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(mock.getPostConfig).not.toHaveBeenCalled();
   });
 
-  it('does not forward unavailable postConfig to getRetentionReport and reports unavailable for skillRetention and benchmark', async () => {
+  it('skips getRetentionReport when postConfig is unavailable and reports unavailable for skillRetention and benchmark', async () => {
     mock.getPostConfig.mockRejectedValue(new Error('corrupt post-config.json'));
 
     const report = await getPortosMetricsReport({ now: NOW });
 
-    expect(mock.getRetentionReport).toHaveBeenCalledWith(NOW);
+    expect(mock.getRetentionReport).not.toHaveBeenCalled();
     expect(report.post.learning.benchmark).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.transfer).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.skillRetention).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
