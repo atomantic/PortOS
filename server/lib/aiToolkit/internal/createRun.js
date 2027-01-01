@@ -11,6 +11,8 @@ export const REDACTED_RUN_CONTENT = '[redacted: sensitive content not persisted]
 export const PRIVATE_RUN_FILE_MODE = 0o600;
 export const PRIVATE_RUN_DIR_MODE = 0o700;
 
+const refusal = (message, status, code) => Object.assign(new Error(message), { code, status });
+
 function deriveRequestCapabilities({ prompt, screenshots, requestCapabilities }) {
   if (requestCapabilities && typeof requestCapabilities === 'object') return requestCapabilities;
   return {
@@ -88,7 +90,10 @@ export function createRunFactory({
     if (!pinnedProvider && resolvedProviderId && providerStatusService && !providerStatusService.isAvailable(resolvedProviderId)) {
       if (!allowFallback || requestedProvider?.noProviderFallback === true || hasExecutionOptions) {
         const status = providerStatusService.getStatus(resolvedProviderId) || {};
-        throw new Error(`Provider ${resolvedProviderId} is unavailable (${status.reason || 'unknown'}) and fallback is disabled`);
+        throw refusal(
+          `Provider ${resolvedProviderId} is unavailable (${status.reason || 'unknown'}) and fallback is disabled`,
+          503, 'PROVIDER_UNAVAILABLE'
+        );
       }
       const allProviders = await providerService.getAllProviders();
       const providersMap = {};
@@ -120,9 +125,10 @@ export function createRunFactory({
         console.log(`⚡ Primary ${primaryName} unavailable (${benched.reason || 'unknown'}${recovery ? `, recovers in ${recovery}` : ''}) — using fallback ${fallback.provider.name} (source: ${fallback.source})`);
       } else {
         const timeUntilRecovery = providerStatusService.getTimeUntilRecovery(providerId);
-        throw new Error(
+        throw refusal(
           `Provider ${providerId} is unavailable (${providerStatusService.getStatus(providerId).reason}) ` +
-          `and no fallback is available. Recovery in: ${timeUntilRecovery || 'unknown'}`
+          `and no fallback is available. Recovery in: ${timeUntilRecovery || 'unknown'}`,
+          503, 'PROVIDER_UNAVAILABLE'
         );
       }
     }
@@ -131,17 +137,17 @@ export function createRunFactory({
     if (provider?.noProviderFallback === true) {
       const pinned = model || provider.defaultModel;
       if (!pinned || !Array.isArray(provider.models) || !provider.models.includes(pinned)) {
-        throw new Error('The pinned model is not listed; select and verify pricing before retrying.');
+        throw refusal('The pinned model is not listed; select and verify pricing before retrying.', 409, 'PROVIDER_PINNED_MODEL_UNAVAILABLE');
       }
     }
 
     if (hasExecutionOptions && provider?.type === 'api') throw executionOptionsError('This API transport does not support these execution options');
     if (!provider) {
-      throw new Error('Provider not found');
+      throw refusal('Provider not found', 409, 'PROVIDER_NOT_FOUND');
     }
 
     if (!pinnedProvider && !provider.enabled) {
-      throw new Error('Provider is disabled');
+      throw refusal('Provider is disabled', 409, 'PROVIDER_DISABLED');
     }
 
     // On fallback, the requested `model` was resolved against the PRIMARY

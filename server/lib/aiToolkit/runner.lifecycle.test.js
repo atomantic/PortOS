@@ -380,6 +380,36 @@ it('refuses proactive fallback when an exact provider is required', async () => 
     expect(providerService.getAllProviders).not.toHaveBeenCalled();
   });
 
+  const pinnedModelRecord = { noProviderFallback: true, models: ['listed'] };
+  it.each([
+    ['unavailable with fallback disabled', { available: false, allowFallback: false }, 503, 'PROVIDER_UNAVAILABLE',
+      'Provider primary is unavailable (rate-limit) and fallback is disabled'],
+    ['unavailable with no fallback', { available: false }, 503, 'PROVIDER_UNAVAILABLE',
+      'Provider primary is unavailable (rate-limit) and no fallback is available. Recovery in: 5m'],
+    ['pinned to an unlisted model', { record: pinnedModelRecord, model: 'other' }, 409, 'PROVIDER_PINNED_MODEL_UNAVAILABLE',
+      'The pinned model is not listed; select and verify pricing before retrying.'],
+    ['missing', { record: null }, 409, 'PROVIDER_NOT_FOUND', 'Provider not found'],
+    ['disabled', { record: { enabled: false } }, 409, 'PROVIDER_DISABLED', 'Provider is disabled'],
+  ])('types the refusal of a provider that is %s', async (_, { record = {}, available = true, allowFallback, model }, status, code, message) => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    const primary = record && { id: 'primary', name: 'Primary', type: 'api', enabled: true, ...record };
+    const providerService = {
+      getAllProviders: vi.fn().mockResolvedValue({ providers: [primary] }),
+      getProviderById: vi.fn().mockResolvedValue(primary),
+    };
+    const providerStatusService = {
+      isAvailable: () => available,
+      getFallbackProvider: () => null,
+      getStatus: () => ({ reason: 'rate-limit' }),
+      getTimeUntilRecovery: () => '5m',
+    };
+    const runner = createRunnerService({ dataDir, providerService, providerStatusService });
+
+    await expect(runner.createRun({ providerId: 'primary', prompt: 'hi', model, allowFallback }))
+      .rejects.toMatchObject({ status, code, message });
+  });
+
 it('records a pinned provider as given: no lookup, no availability refusal, no enabled check', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
     tempDirs.push(dataDir);

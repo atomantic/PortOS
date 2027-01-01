@@ -87,6 +87,8 @@ import { getAssignableInstances } from '../services/instances.js';
 import { getAppById, getAppWorkTracker } from '../services/apps.js';
 import { resolveManagedAppIssueTarget, resolveAppContributionTarget } from '../services/managedAppRepositories.js';
 import cosTaskRoutes from './cosTaskRoutes.js';
+import { enhanceTaskPrompt } from '../services/taskEnhancer.js';
+import { createRunnerService } from '../lib/aiToolkit/runner.js';
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
 import { listUserActions } from '../services/userActions.js';
 import { __resetInvestigationCircuit } from '../services/investigationTaskProducer.js';
@@ -124,6 +126,37 @@ beforeEach(() => {
     forge: 'github',
     fullName: 'example-org/example-app',
     repoSpec: 'github.com/example-org/example-app',
+  });
+});
+
+describe('POST /api/cos/tasks/enhance — paused provider', () => {
+  it.each([
+    ['fallback is disabled', { noProviderFallback: true }, 'fallback is disabled'],
+    ['no fallback exists', {}, 'no fallback is available. Recovery in: 5m'],
+  ])('answers 503 without a stderr stack when %s', async (_, record, tail) => {
+    const provider = { id: 'primary', name: 'Primary', type: 'api', enabled: true, ...record };
+    const runner = createRunnerService({
+      dataDir: tempRoot,
+      providerService: { getProviderById: async () => provider, getAllProviders: async () => ({ providers: [provider] }) },
+      providerStatusService: {
+        isAvailable: () => false,
+        getFallbackProvider: () => null,
+        getStatus: () => ({ reason: 'usage-limit' }),
+        getTimeUntilRecovery: () => '5m',
+      },
+    });
+    enhanceTaskPrompt.mockImplementationOnce((prompt) => runner.createRun({ providerId: 'primary', prompt }));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await request(buildApp()).post('/api/cos/tasks/enhance').send({ description: 'Fix it' });
+
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({
+      code: 'PROVIDER_UNAVAILABLE',
+      error: `Provider primary is unavailable (usage-limit) and ${tail}`,
+    });
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 });
 
