@@ -290,6 +290,19 @@ describe('Film split and its settings (#28318)', () => {
       expect(calls.filter((call) => call !== 'finishing')).toEqual(['script', 'script', 'blocking']);
     });
 
+    it('splits the blocking of a split undone and made again during an earlier save', async () => {
+      await openShot({ previz });
+      const finish = holdSave();
+      await split();
+      await split('pier-2', 3);
+      await undo();
+      await redo();
+      await finish();
+      await waitFor(() => expect(stored.body).toContain('pier-2-2'));
+      await settled();
+      expect(stored.previz.shots).toEqual(splitFilmPrevizShot({ shots: halves }, 'pier-2', 'pier-2-2', 0.5).shots);
+    });
+
     it('puts the blocking back when another choice is made while the undo of its split saves', async () => {
       await openShot({ previz });
       await split();

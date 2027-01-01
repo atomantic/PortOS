@@ -37,9 +37,10 @@ export default function useUnsavedSettings({ draft, autosaving, previz, applySet
     for (const { settings: { blocking }, redo } of landed) {
       const last = ready.current.at(-1);
       if (last?.blocking === blocking && last.redo !== redo) { ready.current.pop(); continue; }
-      // The director can have typed a new shot away again before the save.
+      // `text` can lack a new shot: the split was undone, or the shot typed away, before the save. The move is listed even
+      // with no split left, so that its undo cancels it here and not a later redo.
       const splits = redo ? blocking.splits.filter(({ toId }) => ids.has(toId)) : blocking.splits;
-      if (splits.length) ready.current.push({ blocking, splits, redo });
+      ready.current.push({ blocking, splits, redo });
     }
   };
   const carry = () => {
