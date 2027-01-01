@@ -269,6 +269,9 @@ const AgentCard = memo(function AgentCard({ agent, providers, onPause, onKill, o
         {agent.metadata?.providerNote && (
           <p className="mb-2 text-xs text-port-warning">{agent.metadata.providerNote}</p>
         )}
+        {agent.metadata?.blenderReadiness && agent.metadata.blenderReadiness.status !== 'ready' && (
+          <p className="mb-2 text-xs text-port-warning">{agent.metadata.blenderReadiness.summary}</p>
+        )}
         <AgentConfigurationBadges agent={agent} providers={providers} />
         <AgentLiveActivity inactive={inactive} output={output} />
         <AgentCardBtw agent={agent} inactive={inactive} remote={remote} />

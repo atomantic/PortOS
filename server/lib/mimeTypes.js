@@ -82,6 +82,9 @@ export const EXTENSION_MIME_MAP = {
   '.c':    'text/x-c',
   '.cpp':  'text/x-c++',
   '.h':    'text/x-c',
+  // 3D models
+  '.glb':  'model/gltf-binary',
+  '.fbx':  'application/vnd.autodesk.fbx',
   // Archives
   '.zip':  'application/zip',
   '.tar':  'application/x-tar',

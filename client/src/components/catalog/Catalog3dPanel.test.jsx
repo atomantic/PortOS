@@ -27,6 +27,8 @@ vi.mock('../../hooks/useRunWithPicker', () => ({ default: () => ({
   providers: [{ id: 'codex' }], selectorProps: {}, loading: false, error: null,
   pin: { provider: 'codex', model: 'example-model', effort: 'max' },
 }) }));
+// Covered in CastMetaHumanBuild.test.jsx.
+vi.mock('../blenderModels/AgentBlenderReadiness.jsx', () => ({ default: () => null }));
 vi.mock('../ProviderModelSelector', () => ({ default: () => <div>Agent model and effort picker</div> }));
 import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars.js';
 import Catalog3dPanel from './Catalog3dPanel';

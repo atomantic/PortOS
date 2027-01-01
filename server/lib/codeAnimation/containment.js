@@ -62,6 +62,9 @@ export const codeAnimationExecutionArmedSchema = z.object({
   engine: z.enum(['CYCLES', 'BLENDER_EEVEE_NEXT']),
 }).strict();
 
+/** Which agent a Blender readiness check is about; absent means the active provider. */
+export const blenderAgentRouteSchema = z.object({ provider: z.string().trim().min(1).max(200).optional() }).strict();
+
 /**
  * The enforced mechanism for `platform`, or a refusal reason. `seatbeltAvailable`
  * is whether `/usr/bin/sandbox-exec` is executable on this host.
