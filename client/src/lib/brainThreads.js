@@ -1,7 +1,6 @@
 /**
- * Re-export of server Brain thread helpers: statuses, `isTerminalThreadStatus`, `isThreadOverdue`,
- * `threadNextLine` and `compareThreads` for consistent client ordering; `dueAtPatch` turns an
- * edited due day into the stored timestamp.
+ * Server Brain thread helpers for the client (statuses, overdue and terminal checks, `compareThreads`),
+ * plus `dueAtPatch`, which turns an edited due day into the stored timestamp.
  *
  * Re-export of `server/lib/brainThreads.js` — Brain THREAD statuses, `isTerminalThreadStatus` /
  * `isThreadOverdue`, `threadNextLine` and the server's list comparator `compareThreads`, so the
