@@ -1,10 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 
 export const ENTRY_LABEL_MAX = 120;
 
 export function isEntryFormInvalid(label, prompt, promptLimit) {
   return !label.trim() || !prompt.trim() || isTextOverLimit(prompt, promptLimit);
+}
+
+export function getEntryRenderCount(entry) {
+  return Array.isArray(entry?.imageRefs) ? entry.imageRefs.filter(Boolean).length : 0;
+}
+
+export function entryRequiresRemoveConfirm(entry) {
+  return entry?.locked === true || getEntryRenderCount(entry) > 0;
 }
 
 /**
@@ -23,6 +31,7 @@ export default function useLockedEntryList({
   entries = [],
   onChange,
   promptLimit,
+  resetKey = undefined,
   getNewFields = null,
   onResetAdd = null,
   onStartEdit = null,
@@ -34,6 +43,17 @@ export default function useLockedEntryList({
   const [editIdx, setEditIdx] = useState(null);
   const [editLabel, setEditLabel] = useState('');
   const [editPrompt, setEditPrompt] = useState('');
+  const [confirmRemoveIdx, setConfirmRemoveIdx] = useState(null);
+
+  useEffect(() => {
+    setConfirmRemoveIdx(null);
+  }, [resetKey]);
+
+  useEffect(() => {
+    if (confirmRemoveIdx !== null && confirmRemoveIdx >= entries.length) {
+      setConfirmRemoveIdx(null);
+    }
+  }, [confirmRemoveIdx, entries.length]);
 
   const addEntry = () => {
     const label = newLabel.trim();
@@ -65,7 +85,27 @@ export default function useLockedEntryList({
     onResetAdd?.();
   };
 
-  const removeAt = (idx) => onChange(entries.filter((_, i) => i !== idx));
+  const removeAt = (idx) => {
+    if (idx < 0 || idx >= entries.length) return;
+    if (entryRequiresRemoveConfirm(entries[idx])) {
+      setConfirmRemoveIdx(idx);
+      return;
+    }
+    setConfirmRemoveIdx(null);
+    onChange(entries.filter((_, i) => i !== idx));
+  };
+
+  const confirmRemove = () => {
+    if (confirmRemoveIdx === null || confirmRemoveIdx < 0 || confirmRemoveIdx >= entries.length) {
+      setConfirmRemoveIdx(null);
+      return;
+    }
+    const targetIdx = confirmRemoveIdx;
+    setConfirmRemoveIdx(null);
+    onChange(entries.filter((_, i) => i !== targetIdx));
+  };
+
+  const cancelRemove = () => setConfirmRemoveIdx(null);
 
   // Entries default to locked at the sanitizer (locked-by-default contract),
   // so an unlock must persist as explicit `false` — not as an absent key —
@@ -81,6 +121,7 @@ export default function useLockedEntryList({
     onChange(entries.map((entry) => (entry?.locked === nextLocked ? entry : { ...entry, locked: nextLocked })));
 
   const startEdit = (idx, entry) => {
+    setConfirmRemoveIdx(null);
     setEditIdx(idx);
     setEditLabel(entry?.label || '');
     setEditPrompt(entry?.prompt || '');
@@ -123,11 +164,14 @@ export default function useLockedEntryList({
     setEditLabel,
     editPrompt,
     setEditPrompt,
+    confirmRemoveIdx,
     lockedCount,
     allLocked,
     addEntry,
     cancelAdd,
     removeAt,
+    confirmRemove,
+    cancelRemove,
     toggleLockAt,
     setAllLocked,
     startEdit,

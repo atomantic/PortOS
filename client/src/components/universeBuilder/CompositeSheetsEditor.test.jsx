@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CompositeSheetsEditor from './CompositeSheetsEditor.jsx';
 
@@ -27,11 +27,62 @@ describe('CompositeSheetsEditor', () => {
     expect(screen.getByText('World pitch poster')).toBeInTheDocument();
   });
 
-  it('removing a board calls onChange without it', async () => {
+  it('removing an unlocked board with no renders calls onChange immediately', async () => {
     const onChange = vi.fn();
-    render(<CompositeSheetsEditor sheets={[sheet({ label: 'A' }), sheet({ label: 'B' })]} onChange={onChange} />);
+    render(
+      <CompositeSheetsEditor
+        sheets={[sheet({ label: 'A', locked: false, imageRefs: [] }), sheet({ label: 'B', locked: false })]}
+        onChange={onChange}
+      />,
+    );
     await userEvent.click(screen.getAllByTitle('Remove')[0]);
     expect(onChange).toHaveBeenCalledWith([expect.objectContaining({ label: 'B' })]);
+  });
+
+  it('guards locked and rendered board removal with InlineConfirmRow in EntryCard footer', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const boards = [
+      sheet({ label: 'Locked Board', locked: true, imageRefs: ['board-1.png'] }),
+      sheet({ label: 'Rendered Board', locked: false, imageRefs: ['a.png', 'b.png'] }),
+    ];
+    render(<CompositeSheetsEditor sheets={boards} onChange={onChange} />);
+
+    const removeButtons = screen.getAllByTitle('Remove');
+    await user.click(removeButtons[0]);
+    expect(onChange).not.toHaveBeenCalled();
+
+    const lockedGroup = screen.getByRole('group', { name: 'Remove "Locked Board"?' });
+    expect(lockedGroup).toHaveTextContent('This board is locked and has 1 rendered image attached.');
+    expect(lockedGroup).toHaveFocus();
+
+    // Clicking Cancel closes prompt and restores focus to Remove button without deleting.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group', { name: 'Remove "Locked Board"?' })).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    await waitFor(() => expect(removeButtons[0]).toHaveFocus());
+
+    // Rendered unlocked board also requires confirmation; Escape dismisses and returns focus.
+    await user.click(removeButtons[1]);
+    const renderedGroup = screen.getByRole('group', { name: 'Remove "Rendered Board"?' });
+    expect(renderedGroup).toHaveTextContent('This board has 2 rendered images attached.');
+    expect(renderedGroup).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: 'Remove "Rendered Board"?' })).toBeNull();
+    await waitFor(() => expect(removeButtons[1]).toHaveFocus());
+
+    // Starting edit mode clears any open confirmation.
+    await user.click(removeButtons[0]);
+    expect(screen.getByRole('group', { name: 'Remove "Locked Board"?' })).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    expect(screen.queryByRole('group', { name: 'Remove "Locked Board"?' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    // Confirming removes the guarded board.
+    await user.click(screen.getAllByTitle('Remove')[0]);
+    const confirmGroup = screen.getByRole('group', { name: 'Remove "Locked Board"?' });
+    await user.click(within(confirmGroup).getByRole('button', { name: 'Remove' }));
+    expect(onChange).toHaveBeenCalledWith([expect.objectContaining({ label: 'Rendered Board' })]);
   });
 
   it('toggling a board lock flips its locked flag', async () => {

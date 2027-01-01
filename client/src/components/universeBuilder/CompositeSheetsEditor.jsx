@@ -1,11 +1,16 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Plus } from '../icons';
 import { COMPOSITE_PROMPT_MAX } from '../../services/apiUniverseBuilder.js';
 import { COMPOSITE_BOARD_KINDS, compositeKindLabel } from '../../lib/universeBuilderShared';
 import EntryCard from '../universe/EntryCard';
 import EntryThumbSlot from '../universe/EntryThumbSlot';
 import useLockedEntryList from './useLockedEntryList.js';
-import { BulkLockButton, EntryRowActions, LockedEntryForm } from './LockedEntryPrimitives.jsx';
+import {
+  BulkLockButton,
+  EntryRemoveConfirmRow,
+  EntryRowActions,
+  LockedEntryForm,
+} from './LockedEntryPrimitives.jsx';
 
 // Composite-boards editor for the Universe Builder Composites tab. Add / edit /
 // remove reference sheets + world-pitch posters, with per-board + bulk lock
@@ -33,9 +38,9 @@ export default function CompositeSheetsEditor({
   const {
     adding, setAdding, newLabel, setNewLabel, newPrompt, setNewPrompt,
     editIdx, editLabel, setEditLabel, editPrompt, setEditPrompt,
-    allLocked: allSheetsLocked,
-    addEntry: addSheet, cancelAdd, removeAt, toggleLockAt,
-    setAllLocked: setAllSheetsLocked, startEdit, saveEdit, cancelEdit,
+    confirmRemoveIdx, allLocked: allSheetsLocked,
+    addEntry: addSheet, cancelAdd, removeAt, confirmRemove, cancelRemove,
+    toggleLockAt, setAllLocked: setAllSheetsLocked, startEdit, saveEdit, cancelEdit,
   } = useLockedEntryList({
     entries: sheets,
     onChange,
@@ -151,6 +156,9 @@ export default function CompositeSheetsEditor({
                 onToggleLock={() => toggleLockAt(idx)}
                 onStartEdit={() => startEdit(idx, sheet)}
                 onRemove={() => removeAt(idx)}
+                confirmingRemove={confirmRemoveIdx === idx}
+                onConfirmRemove={confirmRemove}
+                onCancelRemove={cancelRemove}
               />
             )
           ))}
@@ -168,7 +176,9 @@ function SheetRow({
   sheet, canRender, onRender, onPreview,
   inFlightJobId, onJobSettled, onJobFailed,
   onToggleLock, onStartEdit, onRemove,
+  confirmingRemove = false, onConfirmRemove = null, onCancelRemove = null,
 }) {
+  const removeBtnRef = useRef(null);
   const renders = Array.isArray(sheet.imageRefs) ? sheet.imageRefs : [];
   // `onComplete` is EntryThumbSlot's own settle bridge — it fires with the
   // rendered filename, or with `null` on a terminal failure/cancel — so the row
@@ -220,10 +230,22 @@ function SheetRow({
       canRender={canRender}
       itemLabel="board"
       locked={!!sheet.locked}
+      imageRefs={renders}
+      confirmingRemove={confirmingRemove}
+      removeButtonRef={removeBtnRef}
       onToggleLock={onToggleLock}
       onStartEdit={onStartEdit}
       onRemove={onRemove}
     />
   );
-  return <EntryCard locked={!!sheet.locked} thumbnail={thumbnail} title={title} body={body} actions={actions} />;
+  const footer = confirmingRemove ? (
+    <EntryRemoveConfirmRow
+      entry={sheet}
+      itemLabel="board"
+      returnFocusRef={removeBtnRef}
+      onConfirm={onConfirmRemove}
+      onCancel={onCancelRemove}
+    />
+  ) : null;
+  return <EntryCard locked={!!sheet.locked} thumbnail={thumbnail} title={title} body={body} actions={actions} footer={footer} />;
 }

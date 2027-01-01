@@ -1,7 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { act, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import useLockedEntryList from './useLockedEntryList.js';
+import useLockedEntryList, {
+  entryRequiresRemoveConfirm,
+  getEntryRenderCount,
+} from './useLockedEntryList.js';
 import { BulkLockButton, EntryRowActions, LockedEntryForm } from './LockedEntryPrimitives.jsx';
 
 describe('useLockedEntryList', () => {
@@ -178,6 +181,73 @@ describe('useLockedEntryList', () => {
       { id: '2', label: 'B', prompt: 'q', locked: false },
     ]);
   });
+
+  it('guards removeAt for locked or rendered entries and removes unlocked unrendered entries immediately', () => {
+    const onChange = vi.fn();
+    const entries = [
+      { id: '1', label: 'Locked', prompt: 'p', locked: true },
+      { id: '2', label: 'Rendered', prompt: 'q', locked: false, imageRefs: ['img.png'] },
+      { id: '3', label: 'Draft', prompt: 'r', locked: false, imageRefs: [] },
+    ];
+    expect(entryRequiresRemoveConfirm(entries[0])).toBe(true);
+    expect(entryRequiresRemoveConfirm(entries[1])).toBe(true);
+    expect(entryRequiresRemoveConfirm(entries[2])).toBe(false);
+    expect(getEntryRenderCount(entries[1])).toBe(1);
+    expect(getEntryRenderCount(entries[2])).toBe(0);
+
+    const { result } = renderHook(() =>
+      useLockedEntryList({ entries, onChange, promptLimit: 200 }),
+    );
+
+    // Locked entry arms confirmation instead of calling onChange.
+    act(() => result.current.removeAt(0));
+    expect(result.current.confirmRemoveIdx).toBe(0);
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Arming another guarded entry replaces the open confirmation (only one open at a time).
+    act(() => result.current.removeAt(1));
+    expect(result.current.confirmRemoveIdx).toBe(1);
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Canceling clears confirmation without removing.
+    act(() => result.current.cancelRemove());
+    expect(result.current.confirmRemoveIdx).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Confirming removes the armed entry.
+    act(() => result.current.removeAt(0));
+    act(() => result.current.confirmRemove());
+    expect(result.current.confirmRemoveIdx).toBeNull();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith([entries[1], entries[2]]);
+
+    // Unlocked entry with no imageRefs removes immediately.
+    act(() => result.current.removeAt(2));
+    expect(result.current.confirmRemoveIdx).toBeNull();
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenLastCalledWith([entries[0], entries[1]]);
+  });
+
+  it('clears pending remove confirmation when starting edit mode or when resetKey changes', () => {
+    const onChange = vi.fn();
+    const entries = [{ id: '1', label: 'Locked', prompt: 'p', locked: true }];
+    const { result, rerender } = renderHook(
+      ({ resetKey }) => useLockedEntryList({ entries, onChange, promptLimit: 200, resetKey }),
+      { initialProps: { resetKey: 'cat-a' } },
+    );
+
+    act(() => result.current.removeAt(0));
+    expect(result.current.confirmRemoveIdx).toBe(0);
+
+    act(() => result.current.startEdit(0, entries[0]));
+    expect(result.current.confirmRemoveIdx).toBeNull();
+
+    act(() => result.current.removeAt(0));
+    expect(result.current.confirmRemoveIdx).toBe(0);
+
+    rerender({ resetKey: 'cat-b' });
+    expect(result.current.confirmRemoveIdx).toBeNull();
+  });
 });
 
 describe('LockedEntryPrimitives', () => {
@@ -244,5 +314,52 @@ describe('LockedEntryPrimitives', () => {
     expect(screen.getByRole('button', { name: 'Locked — AI expand will preserve this variation' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+  });
+
+  it('routes EntryRowActions remove through onRequestRemove when locked or rendered, and calls onRemove directly otherwise', async () => {
+    const user = userEvent.setup();
+    const onRemove = vi.fn();
+    const onRequestRemove = vi.fn();
+    const { rerender } = render(
+      <EntryRowActions
+        locked
+        onToggleLock={() => {}}
+        onStartEdit={() => {}}
+        onRemove={onRemove}
+        onRequestRemove={onRequestRemove}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(onRequestRemove).toHaveBeenCalledTimes(1);
+    expect(onRemove).not.toHaveBeenCalled();
+
+    rerender(
+      <EntryRowActions
+        locked={false}
+        imageRefs={['render-1.png']}
+        onToggleLock={() => {}}
+        onStartEdit={() => {}}
+        onRemove={onRemove}
+        onRequestRemove={onRequestRemove}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(onRequestRemove).toHaveBeenCalledTimes(2);
+    expect(onRemove).not.toHaveBeenCalled();
+
+    rerender(
+      <EntryRowActions
+        locked={false}
+        imageRefs={[]}
+        onToggleLock={() => {}}
+        onStartEdit={() => {}}
+        onRemove={onRemove}
+        onRequestRemove={onRequestRemove}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(onRemove).toHaveBeenCalledTimes(1);
+    expect(onRequestRemove).toHaveBeenCalledTimes(2);
   });
 });
