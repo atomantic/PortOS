@@ -625,6 +625,77 @@ describe('generatePowers', () => {
     }
   });
 
+  it('reserves 5 active-rung and 3 lower-rung questions in 8-question progressive drills at L1-L4', () => {
+    for (let level = 1; level <= 4; level += 1) {
+      for (let run = 0; run < 20; run += 1) {
+        const result = generatePowers([2, 3, 5], 10, 8, level);
+        const active = result.questions.filter(q => q.techniqueLevel === level);
+        const lower = result.questions.filter(q => q.techniqueLevel < level);
+        expect(result.questions).toHaveLength(8);
+        expect(active).toHaveLength(5);
+        expect(lower).toHaveLength(3);
+        expect(result.questions.map(q => q.techniqueLevel)).toEqual(
+          [...result.questions.map(q => q.techniqueLevel)].sort((a, b) => a - b)
+        );
+        // Lower-rung warm-up stratum samples without replacement within a cycle.
+        expect(new Set(lower.map(q => q.prompt)).size).toBe(3);
+      }
+    }
+  });
+
+  it('reserves 3 active-rung and 2 lower-rung questions in 5-question Quick progressive drills at L1-L4', () => {
+    for (let level = 1; level <= 4; level += 1) {
+      for (let run = 0; run < 20; run += 1) {
+        const result = generatePowers([2, 3, 5], 10, 5, level);
+        const active = result.questions.filter(q => q.techniqueLevel === level);
+        const lower = result.questions.filter(q => q.techniqueLevel < level);
+        expect(result.questions).toHaveLength(5);
+        expect(active).toHaveLength(3);
+        expect(lower).toHaveLength(2);
+        expect(result.questions.map(q => q.techniqueLevel)).toEqual(
+          [...result.questions.map(q => q.techniqueLevel)].sort((a, b) => a - b)
+        );
+        expect(new Set(lower.map(q => q.prompt)).size).toBe(2);
+      }
+    }
+  });
+
+  it('covers all three L3 pairs (5^5, 5^6, 5^7) in every L3 drill with at least 3 active-rung slots', () => {
+    const expectedL3Pairs = ['5^5', '5^6', '5^7'];
+    for (const count of [5, 8]) {
+      for (let run = 0; run < 30; run += 1) {
+        const result = generatePowers([2, 3, 5], 10, count, 3);
+        const activePrompts = result.questions
+          .filter(q => q.techniqueLevel === 3)
+          .map(q => q.prompt);
+        for (const pair of expectedL3Pairs) {
+          expect(activePrompts).toContain(pair);
+        }
+        // In a 5-question drill (3 active slots), each L3 pair appears once;
+        // in an 8-question drill (5 active slots), no pair appears more than twice.
+        const maxFreq = Math.max(
+          ...expectedL3Pairs.map(pair => activePrompts.filter(p => p === pair).length)
+        );
+        expect(maxFreq).toBe(count === 5 ? 1 : 2);
+      }
+    }
+  });
+
+  it('draws 100% target-rung questions at L0 and in explicit review mode', () => {
+    for (const count of [5, 8]) {
+      const l0 = generatePowers([2, 3, 5], 10, count, 0);
+      expect(l0.questions).toHaveLength(count);
+      expect(l0.questions.every(q => q.techniqueLevel === 0)).toBe(true);
+      expect(new Set(l0.questions.map(q => q.prompt)).size).toBe(count);
+
+      for (let level = 0; level <= 4; level += 1) {
+        const review = generatePowers([2, 3, 5], 10, count, level, true);
+        expect(review.questions).toHaveLength(count);
+        expect(review.questions.every(q => q.techniqueLevel === level)).toBe(true);
+      }
+    }
+  });
+
   it('generates requested number of questions', () => {
     const result = generatePowers([2, 3], 8, 6);
     expect(result.questions).toHaveLength(6);

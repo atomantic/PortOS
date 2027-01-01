@@ -90,27 +90,63 @@ export function generateMultiplication(count = 10, maxDigits = 2, factors = null
   return { type: 'multiplication', config, questions };
 }
 
+const POWERS_ACTIVE_RUNG_NUMERATOR = 3;
+const POWERS_ACTIVE_RUNG_DENOMINATOR = 5;
+
+function shuffleCopy(items) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+// Sample without replacement inside a stratum until every pair has appeared,
+// then cycle fresh permutations so small rungs (e.g. L3's 3 pairs) cover all
+// pairs before repeating.
+function samplePairsWithoutReplacement(pool, count) {
+  if (!pool.length || count <= 0) return [];
+  const sampled = [];
+  while (sampled.length < count) {
+    const cycle = shuffleCopy(pool);
+    sampled.push(...cycle.slice(0, count - sampled.length));
+  }
+  return sampled;
+}
+
 export function generatePowers(bases, maxExponent = 10, count = 8, level = null, review = false) {
   if (Number.isInteger(level)) {
     const cumulativePool = powersPoolForLevel(level);
-    const pool = review
-      ? cumulativePool.filter(pair => pair.level === level)
-      : cumulativePool;
-    const questions = Array.from({ length: count }, () => {
-      const pair = pool[Math.floor(Math.random() * pool.length)];
-      return {
+    const activeLevel = cumulativePool.at(-1).level;
+    const activePool = cumulativePool.filter(pair => pair.level === activeLevel);
+    const lowerPool = cumulativePool.filter(pair => pair.level < activeLevel);
+    const totalCount = Math.max(0, Math.trunc(count));
+    const useActiveOnly = Boolean(review) || lowerPool.length === 0;
+    // Reserve at least 60% (3/5), rounded up, for the active rung so every
+    // progressive drill advances active-rung mastery while keeping warm-up items.
+    const activeCount = useActiveOnly
+      ? totalCount
+      : Math.ceil((totalCount * POWERS_ACTIVE_RUNG_NUMERATOR) / POWERS_ACTIVE_RUNG_DENOMINATOR);
+    const lowerCount = totalCount - activeCount;
+    const selectedPairs = [
+      ...samplePairsWithoutReplacement(lowerPool, lowerCount),
+      ...samplePairsWithoutReplacement(activePool, activeCount),
+    ];
+    const questions = selectedPairs
+      .map(pair => ({
         prompt: `${pair.base}^${pair.exponent}`,
         expected: Math.pow(pair.base, pair.exponent),
         technique: pair.technique,
         techniqueLevel: pair.level,
-      };
-    }).sort((a, b) => a.techniqueLevel - b.techniqueLevel);
+      }))
+      .sort((a, b) => a.techniqueLevel - b.techniqueLevel);
     return {
       type: 'powers',
       config: {
         count,
         level,
-        technique: pool.at(-1).technique,
+        technique: activePool[0].technique,
       },
       questions,
     };
