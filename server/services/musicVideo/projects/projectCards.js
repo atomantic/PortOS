@@ -37,6 +37,12 @@ export async function listProjectCards() {
   return readCards(headers);
 }
 
+/** One project's list card, from the same cache as the list; null when it is missing or deleted. */
+export async function readProjectCard(id) {
+  const header = (await listProjectCardHeaders()).find(row => row.id === id);
+  return header ? (await readCards([header]))[0] ?? null : null;
+}
+
 const isHeaderCompleted = (header, stale) =>
   musicVideoCompletionOverride(header) ?? (header.status === 'complete' && !stale.has(header.id));
 

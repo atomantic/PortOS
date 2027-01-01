@@ -83,6 +83,10 @@ default. Three reads keep an older name and also accept `view`:
 - `GET /api/music-video` returns cards; `view=full` returns records, and
   `view=summary` or `summary=1|true` returns the cursor-paged cards.
 
+`GET /api/music-video/:id?view=card` returns one project's card, the same object
+the list returns. `GET /api/music-video/:id/media-pool` carries each take's whole
+prompt; `?prompts=short` cuts each to 300 characters at a word.
+
 `GET /api/creative-director?ids=` names its records, so it returns them in full
 unless `view=summary` is sent. `GET /api/creative-director` also accepts
 `sort=updated` and `statusFilter=in-progress` (with optional `limit`/`offset`)

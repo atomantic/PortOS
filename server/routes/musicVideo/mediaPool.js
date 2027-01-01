@@ -20,6 +20,7 @@ import {
   musicVideoPoolDeleteSchema,
   musicVideoPoolImportSchema,
   musicVideoPoolMarkSchema,
+  musicVideoPoolReadQuerySchema,
   musicVideoPoolSearchQuerySchema,
   musicVideoRenderPreviewSchema,
 } from '../../lib/musicVideo/routeValidation/project.js';
@@ -149,8 +150,9 @@ const { shotSegmentFile } = await import('../../services/musicVideo/render/shotR
 
 // Every still and clip generated for this video, each naming the shots using it now.
 router.get('/:id/media-pool', asyncHandler(async (req, res) => {
+  const { prompts } = validateRequest(musicVideoPoolReadQuerySchema, req.query);
   const project = await requireProject(req.params.id);
-  res.json(await getMusicVideoMediaPool(project));
+  res.json(await getMusicVideoMediaPool(project, { shortPrompts: prompts === 'short' }));
 }));
 router.get('/:id/media-pool/search', asyncHandler(async (req, res) => {
   const { q } = validateRequest(musicVideoPoolSearchQuerySchema, req.query);
