@@ -21,12 +21,11 @@ function undoSplits(previz, splits, changes) {
  * the text on screen and the saved text agree on the new shots, their blocking follows: split when they are there, put back
  * when they are gone. A split whose shots left the script before a save never reaches the blocking.
  */
-export default function useHeldBlocking({ draft, draftId, previz }) {
+export default function useHeldBlocking({ draft, previz }) {
   const { body, savedBody, saving, switchingDraft } = draft;
   const waiting = useRef([]);
   // What each split changed, once it did.
   const carried = useRef(new WeakMap());
-  useEffect(() => () => { waiting.current = []; }, [draftId]);
   useEffect(() => {
     if (!waiting.current.length || saving || switchingDraft) return;
     const shown = shotIds(body);
@@ -47,7 +46,7 @@ export default function useHeldBlocking({ draft, draftId, previz }) {
       }
       return false;
     });
-  }, [body, savedBody, saving, switchingDraft, draftId]);
+  }, [body, savedBody, saving, switchingDraft]);
   return useCallback((edit) => {
     if (!waiting.current.includes(edit)) waiting.current.push(edit);
   }, []);
