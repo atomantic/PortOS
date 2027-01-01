@@ -63,6 +63,50 @@ describe('planMusicVideoRender clip probes', () => {
     expect(peaks).toEqual({ geometry: 4, audio: 4 });
   });
 
+  // Kept answers outlive a test, so each of these cases names its own file.
+  const keptCase = async (filename, { status = 'ok', audio = true } = {}) => {
+    const { stat } = await import('node:fs/promises');
+    const file = { isFile: () => true, dev: 1, ino: 1, size: 100, mtimeMs: 1000 };
+    stat.mockImplementation(async () => ({ ...file }));
+    const geometry = { width: 768, height: 512, fps: 24, numFrames: 96 };
+    loadHistory.mockResolvedValue([{ id: 'clip', filename }]);
+    probeVideoGeometryResult.mockResolvedValue(status === 'ok' ? { status, geometry } : { status });
+    hasAudioStream.mockResolvedValue(audio);
+    const plan = () => planMusicVideoRender({
+      uploadedAudioFilename: 'master.wav',
+      scenes: [{ sceneId: 'shot', videoHistoryId: 'clip', clipSound: { volume: 1 } }],
+    });
+    return { file, plan, geometry };
+  };
+
+  it('keeps successful probe answers between plans of an unchanged clip', async () => {
+    const { plan } = await keptCase('kept.mp4');
+    const first = await plan();
+    expect(await plan()).toEqual(first);
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(1);
+    expect(hasAudioStream).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['size', 'mtimeMs'])('probes a clip again when its %s changes', async (key) => {
+    const { file, plan } = await keptCase(`changed-${key}.mp4`);
+    await plan();
+    file[key] += 1;
+    await plan();
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(2);
+    expect(hasAudioStream).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again after an unavailable geometry probe or a silent answer', async () => {
+    const { plan, geometry } = await keptCase('retried.mp4', { status: 'unavailable', audio: false });
+    await expect(plan()).rejects.toMatchObject({ code: 'CLIP_PROBE_UNAVAILABLE' });
+    probeVideoGeometryResult.mockResolvedValue({ status: 'ok', geometry });
+    expect((await plan()).clips[0]).not.toHaveProperty('clipSound');
+    hasAudioStream.mockResolvedValue(true);
+    expect((await plan()).clips[0]).toHaveProperty('clipSound');
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(2);
+    expect(hasAudioStream).toHaveBeenCalledTimes(2);
+  });
+
   it('leaves video history unread for a card-only composition', async () => {
     const plan = await planMusicVideoRender({
       uploadedAudioFilename: 'master.wav',
