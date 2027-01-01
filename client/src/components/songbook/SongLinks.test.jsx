@@ -67,7 +67,7 @@ describe('SongLinksEditor', () => {
     fireEvent.change(screen.getByLabelText('Link type'), { target: { value: 'track' } });
     // The round id would be meaningless under `track` — the pending pick clears.
     expect(screen.getByLabelText('Record to link').value).toBe('');
-    expect(within(screen.getByLabelText('Record to link')).getByRole('option', { name: 'Example Track' })).toBeTruthy();
+    expect(within(screen.getByLabelText('Record to link')).getByRole('option', { name: /^Example Track · / })).toBeTruthy();
   });
 
   // The stored label is a snapshot from link time. When the target IS present
@@ -146,7 +146,7 @@ describe('SongLinksEditor', () => {
     // The healthy kind is unaffected by the other kind's outage.
     fireEvent.change(screen.getByLabelText('Link type'), { target: { value: 'track' } });
     await waitFor(() => expect(screen.queryByText(/Could not load/)).toBeNull());
-    expect(within(screen.getByLabelText('Record to link')).getByRole('option', { name: 'Example Track' })).toBeTruthy();
+    expect(within(screen.getByLabelText('Record to link')).getByRole('option', { name: /^Example Track · / })).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Link type'), { target: { value: 'round' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));

@@ -50,7 +50,7 @@ import {
   attachTrackAudio, createTrack, deleteTrack, deleteTrackRender, getTrack, getTrackUsage,
   listMusicLibrary, mergeTrack, selectTrackRender, trackAudioUrl, updateTrack, updateTrackRender, uploadTrackAudio,
 } from '../../../services/apiTracks.js';
-import { deleteTrackPrompt } from '../../../lib/trackUsage.js';
+import { deleteTrackPrompt, trackUserLink } from '../../../lib/trackUsage.js';
 import { currentCodeLanguage } from '../studio/savedCodeSong.js';
 import { SOUNDTRACK_UPLOAD_MAX_BYTES } from '../../../../../server/lib/uploadLimits.js';
 
@@ -84,8 +84,10 @@ export default function DawTrackDetailsPanel({
   useRecordTitle(track && track.id === trackId ? track.title : undefined);
   const [albums, setAlbums] = useState([]);
   const [mvProjects, setMvProjects] = useState([]);
-  // `{ musicVideos, games }` the open track feeds; null until read (or if the read failed).
+  // `{ users }` of the open track; null until read, `{ unknown: true }` if the read failed.
   const [usage, setUsage] = useState(null);
+  // The wider read behind the delete confirm: 'checking', 'failed', or null once it is in `usage`.
+  const [deleteCheck, setDeleteCheck] = useState(null);
   const [loading, setLoading] = useState(Boolean(trackId));
   const [loadError, setLoadError] = useState(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -239,12 +241,17 @@ export default function DawTrackDetailsPanel({
     navigate(`/music/generate/concept?trackId=${encodeURIComponent(saved.id)}`);
   };
 
-  // Re-read the dependents when the owner asks to delete, so the confirm names what exists now.
+  // Read every dependent when the owner asks to delete, so the confirm names what exists now.
   const startDelete = (id) => {
     requestDelete(id);
-    getTrackUsage(id, { silent: true })
-      .then((rows) => { if (activeIdRef.current === id) setUsage(rows); })
-      .catch(() => {});
+    setDeleteCheck('checking');
+    getTrackUsage(id, { all: true, silent: true })
+      .then((rows) => {
+        if (activeIdRef.current !== id) return;
+        setUsage(rows);
+        setDeleteCheck(null);
+      })
+      .catch(() => { if (activeIdRef.current === id) setDeleteCheck('failed'); });
   };
 
   const handleDelete = async () => {
@@ -461,19 +468,16 @@ export default function DawTrackDetailsPanel({
         </div>
       )}
 
-      {persisted && (usage?.musicVideos?.length > 0 || usage?.games?.length > 0) && (
+      {persisted && usage?.users?.length > 0 && (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-port-text-muted">
           <span className="uppercase tracking-wider text-port-text-muted">Used in:</span>
-          {usage.musicVideos.map((video) => (
-            <Link key={video.id} to={`/music-video/${encodeURIComponent(video.id)}`} className="text-port-accent hover:underline">
-              Music Video “{video.name || 'Untitled'}”
-            </Link>
-          ))}
-          {usage.games.map((game) => (
-            <Link key={game.id} to={`/game/${encodeURIComponent(game.id)}`} className="text-port-accent hover:underline">
-              Game “{game.name || 'Untitled'}”
-            </Link>
-          ))}
+          {usage.users.map((user) => {
+            const { label, to } = trackUserLink(user);
+            const key = `${user.kind}:${user.id}`;
+            return to
+              ? <Link key={key} to={to} className="text-port-accent hover:underline">{label}</Link>
+              : <span key={key}>{label}</span>;
+          })}
         </p>
       )}
 
@@ -539,7 +543,8 @@ export default function DawTrackDetailsPanel({
         {persisted && (
           isConfirmingDelete(persisted.id) ? (
             <ConfirmButtonPair
-              prompt={deleteTrackPrompt(usage)}
+              prompt={deleteTrackPrompt(deleteCheck ? { [deleteCheck === 'failed' ? 'unknown' : 'checking']: true } : usage)}
+              confirmDisabled={deleteCheck === 'checking'}
               confirmText="Delete"
               ariaLabel="Confirm delete track"
               tone="error"

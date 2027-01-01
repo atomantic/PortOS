@@ -3,8 +3,8 @@
  * with every take on it.
  *
  * The order keeps both tracks usable if a step fails, and every step can run
- * again: takes and albums first, then DAW sessions and the links from ideas, the
- * Ideas feed and song sheets, and only then is the emptied track deleted. Deleting a track never deletes its audio files.
+ * again: takes and albums first, then DAW sessions, the links from ideas, the
+ * Ideas feed and song sheets, and release songs, and only then is the emptied track deleted. Deleting a track never deletes its audio files.
  */
 
 import { repointSessionTrack } from '../lib/daw/dawRepoint.js';
@@ -127,6 +127,8 @@ async function merge(fromId, intoId) {
   const { renderIds } = await moveTakes(fromId, intoId);
   await repointDawSessions(fromId, intoId, renderIds);
   await repointLinks(fromId, into);
+  const { repointReleaseSong } = await import('./mediaPublish/releases.js');
+  await repointReleaseSong(fromId, into);
   // Moving again picks up a take added since, in the same transaction as the delete.
   const moved = await withMusicMutation(async () => {
     const result = await moveTakes(fromId, intoId);

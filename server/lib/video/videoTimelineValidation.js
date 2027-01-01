@@ -18,7 +18,7 @@ import {
 } from './videoTimelineConstraints.js';
 import { PLACEMENT_ID_PATTERN } from './videoTimelineAttachments.js';
 import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
-import { filmLookSchema } from '../film/filmLookValidation.js';
+import { filmLookWriteSchema } from '../film/filmLookValidation.js';
 import { cropFields, shotCutEffectSchema, shotGlitchSchema, shotTextSchema, shotWipeSchema } from '../film/shotEffectsValidation.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../musicVideo/musicVideoTransitions.js';
 import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
@@ -107,7 +107,7 @@ const clipSegmentSchema = z.object({
   speedFps: z.number().int().min(CLIP_SPEED_FPS_RANGE.min).max(CLIP_SPEED_FPS_RANGE.max).optional(),
   reverse: z.boolean().optional(),
   ...fadeFields,
-  filmLook: filmLookSchema.optional(),
+  filmLook: filmLookWriteSchema.optional(),
   placementId: placementIdSchema.optional(),
   ...segmentEffectFields,
 }).refine(...outAfterIn);
@@ -117,7 +117,7 @@ const stillSegmentSchema = z.object({
   ...assetFields(IMAGE_ASSET_KINDS),
   durationSec: z.number().gt(0).max(MAX_STILL_SEC),
   ...fadeFields,
-  filmLook: filmLookSchema.optional(),
+  filmLook: filmLookWriteSchema.optional(),
   placementId: placementIdSchema.optional(),
   ...segmentEffectFields,
 });
@@ -181,12 +181,12 @@ export const timelineSourceSchema = z.object({
 // to the footage film-look pass (services/musicVideo/filmLookFinish.js), which
 // reads exactly this `{ filmLook, scenes }` shape.
 export const timelineFinishingSchema = z.object({
-  filmLook: filmLookSchema.nullable(),
+  filmLook: filmLookWriteSchema.nullable(),
   // Absent on a cut whose shot looks live on its segments (`segments[].filmLook`).
   scenes: z.array(z.object({
     startSec: z.number().min(0),
     endSec: z.number().gt(0),
-    filmLook: filmLookSchema,
+    filmLook: filmLookWriteSchema,
   }).strict().refine((scene) => scene.endSec > scene.startSec, { message: 'endSec must be > startSec', path: ['endSec'] }))
     .max(MAX_SEGMENTS).optional(),
 }).strict();

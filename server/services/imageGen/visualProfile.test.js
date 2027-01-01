@@ -2,8 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { naturalUniverseVisualProfile, visualProfileLook } from '../../lib/universe/universeVisualProfile.js';
 import { universeVisualProfileSchema } from '../../lib/universe/universeVisualProfileValidation.js';
 import { applyImageVisualProfile } from './visualProfile.js';
+import { filmLookPreset } from '../../lib/film/filmLook.js';
 
 describe('universe photography submission', () => {
+  it('saves a finishing look sent by preset name with the preset values (#28422)', () => {
+    const saved = universeVisualProfileSchema.parse({ version: 1, finishing: { mode: 'preview', look: { preset: 'vhs' } } });
+    expect(saved.finishing.look).toEqual(filmLookPreset('vhs'));
+  });
+
   it('records exact additions and a stable recipe revision without altering authored text or repeating composition', () => {
     const profile = naturalUniverseVisualProfile();
     const authored = 'A portrait.\nKeep my exact words.';

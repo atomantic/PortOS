@@ -147,6 +147,22 @@ describe('Music Video Film publication', () => {
     expect(shots.arrive?.framing).toBeUndefined();
   });
 
+  it('saves a centred crop on a still of another shape, reading its size from the file', async () => {
+    await mkdir(PATHS.images, { recursive: true });
+    for (const [scene, name, width, height] of [[1, 'copy-photo-wide.png', 320, 180], [2, 'copy-photo-tall.png', 180, 320]]) {
+      await sharp({ create: { width, height, channels: 3, background: '#223344' } }).png().toFile(join(PATHS.images, name));
+      Object.assign(project.scenes[scene], { visualLayer: 'still', referenceImageId: name, videoHistoryId: undefined });
+    }
+    project.composition = { mode: 'composed' };
+    await save(project);
+    const info = await previewFilmCopy(project.id);
+    const copy = await createFilmCopy(project.id, info.revision);
+    const { manifest } = await getWorkWithBody(copy.filmId);
+    const { shots } = manifest.drafts[1].finishing;
+    expect(shots.train?.framing).toBeUndefined();
+    expect(shots.arrive.framing).toEqual({ fit: 'crop', x: 50, y: 50 });
+  });
+
   it('files a date-stamped still as the selected take, keeping the plain still', async () => {
     await mkdir(PATHS.images, { recursive: true });
     const plain = await sharp({ create: { width: 320, height: 180, channels: 3, background: '#223344' } }).png().toBuffer();

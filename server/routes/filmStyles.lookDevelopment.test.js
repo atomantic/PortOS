@@ -7,6 +7,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import {
   COOL_EXTERIOR_PALETTE, COOL_EXTERIOR_VISION, MANUAL_PREVIEW_BODY, WARM_INTERIOR_PALETTE,
 } from '../lib/film/look/fixtures/lookDevelopmentFixture.js';
+import { filmLookPreset } from '../lib/film/filmLook.js';
 
 // Two placeholder gallery files stand for the operator's frames; measurement and the model are doubled.
 const GALLERY = { 'reference-exterior.png': COOL_EXTERIOR_PALETTE, 'take-interior.png': WARM_INTERIOR_PALETTE };
@@ -72,6 +73,12 @@ describe('POST /api/film-styles/look-development/preview', () => {
     });
     expect(response.body.filmLook).toEqual(direct.filmLook);
     expect(response.body.breakdown).toEqual(direct.breakdown);
+  });
+
+  it('starts from the preset of a current look sent by name (#28422)', async () => {
+    const response = await preview({ ...MANUAL_PREVIEW_BODY, current: { filmLook: { preset: 'vhs' } } });
+    expect(response.status).toBe(200);
+    expect(response.body.filmLook.base).toEqual(filmLookPreset('vhs'));
   });
 
   it('runs the chosen vision model with both frames, shows the sent prompt and keeps identity out', async () => {
