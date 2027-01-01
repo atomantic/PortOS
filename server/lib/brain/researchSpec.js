@@ -17,3 +17,10 @@ export const RESEARCH_MAX_ACTIVE = 2;
  * sources. `interrupted` is a run a restart ended; it is never started again on its own.
  */
 export const RESEARCH_STATUSES = Object.freeze(['running', 'complete', 'partial', 'failed', 'cancelled', 'interrupted']);
+
+/**
+ * What PortOS found when it looked for a source's quote on its page. `unchecked` means the page could
+ * not be read or there was nothing to look for, and says nothing against the source. A source
+ * without a `check` has not been looked at.
+ */
+export const SOURCE_CHECK_RESULTS = Object.freeze(['found', 'not_found', 'unchecked']);

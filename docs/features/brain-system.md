@@ -145,13 +145,27 @@ The run continues when you leave the page, and its result appears without a relo
 
 | State | Meaning |
 |---|---|
-| Complete | The answer has numbered citations and a source list, each source with a title, an address and a quote. |
+| Complete | The answer has numbered citations and a source list, each source with a title, an address and a quote. At least one citation points to a listed source. |
 | Partial | The answer did not have that form. PortOS keeps the raw text and the reason, and lists no sources. |
 | Failed | The agent gave no answer, or its run ended with an error or at the time limit. |
 | Cancelled | You cancelled it, stopped it on the Runs page, or turned the feature off. |
 | Interrupted | PortOS restarted during the run. It is not started again. |
 
-PortOS does not check the sources. A quote is what the agent says the page contains, so open the source before you rely on it. Reports show no images or HTML, and their links open only http and https addresses. Reports stay on this machine, in its database and in its backups, and do not sync to your other machines. Deleting a report keeps the run record under **Chief of Staff → Runs**.
+### Source checks
+
+When a report completes, PortOS opens each cited address and looks for that source's quote in the page text. **Check again** on the report repeats it. A report saved before this check existed says its sources have not been checked; **Check sources** runs it. Nothing is checked when PortOS starts or when you open a page, and no model is used.
+
+| Result | Meaning |
+|---|---|
+| Quote found | The words are on the page. PortOS keeps a short excerpt around them. |
+| Quote not found | The page loaded as text, and the words are not in it. |
+| Could not check | PortOS could not read the page (an address it does not open, an HTTP error, a timeout, more than 2 MiB, or not text, such as a PDF), or the source has no quote to look for. This is no fault of the source: many good sites refuse automated readers. |
+
+"Quote found" means only that the words are on the page. It does not mean that the claim is right or that the report is verified, so open the source before you rely on it. Only differences in spacing, quotation marks and case are ignored: a changed word or number does not match, and neither does a quote the agent shortened with an ellipsis. A page that builds its text with scripts, or hides it from automated readers, can show Quote not found.
+
+Only public addresses are opened, and a redirect is checked the same way; PortOS follows one redirect. One page at a time is read from each cited site. PortOS does not keep the pages. A citation number with no entry in the source list is marked in the text.
+
+Reports show no images or HTML, and their links open only http and https addresses. Reports stay on this machine, in its database and in its backups, and do not sync to your other machines. Deleting a report keeps the run record under **Chief of Staff → Runs**.
 
 ### What the agent can do
 
