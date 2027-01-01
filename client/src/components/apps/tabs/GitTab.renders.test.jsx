@@ -86,16 +86,18 @@ describe('GitTab commit composer isolation', () => {
 
   it('keeps an unsent message across the reload that staging a file triggers, and clears it after committing', async () => {
     render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Commit message' }), { target: { value: 'wip message' } });
+    const input = await screen.findByRole('textbox', { name: 'Commit message' });
+    fireEvent.change(input, { target: { value: 'wip message' } });
 
-    // Staging reloads git info, which swaps every panel for the spinner and
-    // remounts the composer. Hold the reload open so the spinner really commits.
+    // Staging reloads git info while the panels stay mounted. Hold the reload
+    // open so the message is typed and kept through an in-flight read.
     let finishReload;
     getGitInfo.mockImplementationOnce(() => new Promise((resolve) => { finishReload = resolve; }));
     fireEvent.click(screen.getByRole('button', { name: 'Stage' }));
-    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Commit message' })).toBeNull());
+    await waitFor(() => expect(getGitInfo).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('textbox', { name: 'Commit message' })).toBe(input);
     await act(async () => finishReload(GIT_INFO));
-    expect(await screen.findByRole('textbox', { name: 'Commit message' })).toHaveValue('wip message');
+    expect(screen.getByRole('textbox', { name: 'Commit message' })).toHaveValue('wip message');
 
     fireEvent.click(screen.getByRole('button', { name: 'Commit' }));
     await waitFor(() => expect(createCommit).toHaveBeenCalledWith('/repo', 'wip message'));

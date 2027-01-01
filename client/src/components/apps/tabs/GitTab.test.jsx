@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, act, within } from '@testing-library/react';
 
 const mockNavigate = vi.hoisted(() => vi.fn());
 vi.mock('../../../lib/router/index.js', () => ({
@@ -47,6 +47,7 @@ import {
   mergeBranch,
   syncBranch,
   unstageFiles,
+  stageFiles,
   cleanupMergedBranches,
   resetToDefaultBranch,
   rebaseAndPushDefaultBranch,
@@ -1052,3 +1053,123 @@ describe('GitTab concurrent Git mutations', () => {
   });
 });
 
+
+describe('GitTab reloads keep the panels and the last good data', () => {
+  const TWO_FILES = {
+    isRepo: true,
+    branch: 'dev',
+    baseBranch: 'main',
+    devBranch: 'dev',
+    diffStats: { files: 2 },
+    status: {
+      staged: 0,
+      files: [
+        { path: 'a.js', status: 'M', staged: false, modified: true },
+        { path: 'b.js', status: 'M', staged: false, modified: true },
+      ],
+    },
+  };
+  const stagedA = (info = TWO_FILES) => ({
+    ...info,
+    status: {
+      staged: 1,
+      files: [
+        { path: 'a.js', status: 'M', staged: true, modified: false },
+        { path: 'b.js', status: 'M', staged: false, modified: true },
+      ],
+    },
+  });
+  const rowOf = (name) => screen.getByText(name).closest('.group');
+
+  beforeEach(() => {
+    getGitInfo.mockResolvedValue(TWO_FILES);
+    getBranches.mockResolvedValue({ branches: [] });
+    stageFiles.mockResolvedValue({ success: true });
+  });
+
+  it('keeps the changed-file rows mounted, at the same node, while a stage reload runs', async () => {
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+    await screen.findByText('b.js');
+    const rowB = rowOf('b.js');
+
+    let finishReload;
+    getGitInfo.mockImplementationOnce(() => new Promise((resolve) => { finishReload = resolve; }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Stage' })[0]);
+    await waitFor(() => expect(getGitInfo).toHaveBeenCalledTimes(2));
+
+    expect(screen.queryByText('Loading git info')).toBeNull();
+    expect(rowOf('b.js')).toBe(rowB);
+    expect(screen.getAllByRole('button', { name: 'Stage' })[0]).toHaveAttribute('aria-disabled', 'true');
+
+    await act(async () => finishReload(stagedA()));
+    expect(screen.getByRole('button', { name: 'Unstage' })).toBeInTheDocument();
+    expect(screen.getByText('b.js')).toBeInTheDocument();
+  });
+
+  it('runs a row request once while it is pending', async () => {
+    let finishStage;
+    stageFiles.mockImplementationOnce(() => new Promise((resolve) => { finishStage = resolve; }));
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+    const stage = (await screen.findAllByRole('button', { name: 'Stage' }))[0];
+
+    getGitInfo.mockResolvedValueOnce(stagedA());
+    fireEvent.click(stage);
+    fireEvent.click(stage);
+    expect(stageFiles).toHaveBeenCalledTimes(1);
+
+    await act(async () => finishStage({ success: true }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unstage' })).toBeInTheDocument());
+    expect(stageFiles).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps keyboard focus on the row action when Stage turns into Unstage for the same file', async () => {
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+    const stage = (await screen.findAllByRole('button', { name: 'Stage' }))[0];
+    stage.focus();
+
+    getGitInfo.mockResolvedValueOnce(stagedA());
+    fireEvent.click(stage);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unstage' })).toHaveFocus());
+  });
+
+  it('keeps the last good list and shows a Retry row when a re-read fails, then recovers', async () => {
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+    await screen.findByText('b.js');
+
+    getGitInfo.mockRejectedValueOnce(new Error('git status timed out'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Stage' })[0]);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load git status — git status timed out');
+    expect(screen.getByText('b.js')).toBeInTheDocument();
+    expect(screen.queryByText('Loading git info')).toBeNull();
+
+    getGitInfo.mockResolvedValue(stagedA());
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Unstage' })).toBeInTheDocument();
+  });
+
+  it('shows an error row with a working Retry when the first read fails', async () => {
+    getGitInfo.mockRejectedValueOnce(new Error('boom'));
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load git status — boom');
+    expect(screen.queryByText('Loading git info')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('b.js')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('never shows the previous repository files while another repository loads', async () => {
+    const { rerender } = render(<GitTab appId="app-a" appName="App A" repoPath="/repo-a" />);
+    await screen.findByText('b.js');
+
+    getGitInfo.mockImplementationOnce(() => new Promise(() => {}));
+    rerender(<GitTab appId="app-b" appName="App B" repoPath="/repo-b" />);
+
+    expect(screen.getByText('Loading git info')).toBeInTheDocument();
+    expect(screen.queryByText('b.js')).toBeNull();
+    expect(screen.queryByText('a.js')).toBeNull();
+  });
+});
