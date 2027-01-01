@@ -6,7 +6,7 @@ import {
 } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import {
   MUSIC_VIDEO_EDGED_WIPES, MUSIC_VIDEO_WIPE_GROUP_LABELS, MUSIC_VIDEO_WIPE_GROUPS, MUSIC_VIDEO_WIPE_LABELS, MUSIC_VIDEO_WIPE_LENGTHS,
-  MUSIC_VIDEO_WIPE_SEC, MUSIC_VIDEO_WIPES,
+  MUSIC_VIDEO_WIPE_SEC, MUSIC_VIDEO_WIPES, SLIT_DEFAULT,
 } from '../../../../../server/lib/musicVideo/musicVideoWipes.js';
 
 const SIDES = Object.freeze([
@@ -79,6 +79,19 @@ export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes
                     onChange={(e) => onChange({ [wipeKey]: { ...wipe, lengthSec: Number(e.target.value) } })} className={FIELD}>
                     {lengths.map((sec) => <option key={sec} value={sec}>{lengthLabel(sec)}</option>)}
                   </select>
+                  {wipe.style === 'horizontal-slit' && (['height', 'opacity'].map(key => {
+                    const slit = wipe.slit ?? SLIT_DEFAULT;
+                    const values = [...new Set([...(key === 'height' ? [5, 10, 18, 25, 40, 60, 80] : [0, 25, 50, 75, 90, 100]), slit[key]])].sort((a, b) => a - b);
+                    return (
+                      <label key={key} className="inline-flex items-center gap-1">
+                        <span className="sr-only">{label} </span>Slit {key}
+                        <select className={FIELD} value={slit[key]} disabled={disabled}
+                          onChange={e => onChange({ [wipeKey]: { ...wipe, slit: { ...slit, [key]: Number(e.target.value) } } })}>
+                          {values.map(v => <option key={v} value={v}>{v}%</option>)}
+                        </select>
+                      </label>
+                    );
+                  }))}
                   {MUSIC_VIDEO_EDGED_WIPES.includes(wipe.style) && (
                     <span className="flex items-center gap-1">
                       <label htmlFor={fieldId(`wipe-${side}-edge`)} className="text-port-text-muted">Edge</label>

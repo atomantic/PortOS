@@ -56,6 +56,33 @@ describe('Signal tuning', () => {
     }
   });
 
+  it.skipIf(!ffmpeg)('keeps tape damage local, repeatable on seek and aligned with the document preview', () => {
+    const sandbox = {};
+    runInNewContext(musicVideoGlitchRuntime(), sandbox);
+    const clean = render(scenes([]), 0, 1);
+    for (const name of ['row', 'slices', 'blocks', 'dropouts']) {
+      const settings = { ...preset(name), width: 60, position: 50, travel: 0, mix: 0, cadence: 2 };
+      const shots = scenes([effect(settings, { lengthSec: 0.5 })]);
+      const pixels = render(shots, 0, 5);
+      expect(render(shots, 2, 3).equals(pixels.subarray(bytes * 2))).toBe(true);
+      expect(pixels.subarray(0, bytes).equals(pixels.subarray(bytes, bytes * 2))).toBe(true);
+      const [{ params }] = groupedEffectFrames(sceneShotGlitchFrames(shots, fps));
+      const data = new Uint8ClampedArray(clean);
+      sandbox.__portosMusicVideoGlitch({ width, height, getContext: () => ({ getImageData: () => ({ data }), putImageData() {} }) }, params, 0);
+      let changed = 0, mismatched = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4;
+          if (Math.abs(pixels[i] - clean[i]) > 4) changed++;
+          if (Math.abs(pixels[i] - data[i]) > 4) mismatched++;
+        }
+      }
+      expect(pixels.subarray(0, 20 * width * 4).equals(clean.subarray(0, 20 * width * 4))).toBe(true);
+      expect(changed, name).toBeGreaterThan(100);
+      expect(mismatched, name).toBeLessThan(0.01 * width * height);
+    }
+  });
+
   it('compiles one moving pass per layer even for a long shot', () => {
     const shots = [{ ...scenes([effect({}, { wholeShot: true }), effect(preset('green'), { wholeShot: true })])[0], endSec: 60 }];
     expect(finish(shots, 0, 60).match(/geq=/g)).toHaveLength(2);

@@ -65,6 +65,7 @@ import {
   createSchema,
   patchSchema,
   attachSchema,
+  trackBeatsQuerySchema,
   audioUploadSchema,
   youtubeImportSchema,
   sunoImportSchema,
@@ -223,6 +224,19 @@ router.get('/', asyncHandler(async (req, res) => {
   }) : list;
   if (!isPaginationRequested(page)) return res.json(matches);
   res.json(paginateArray(matches, page, { defaultLimit: 50, maxLimit: 500 }));
+}));
+
+// On-demand local DSP. Keep missing audio distinct from a decoded track with no measurable pulse.
+router.get('/library/beats', asyncHandler(async (req, res) => {
+  const { filename } = validateRequest(trackBeatsQuerySchema, req.query);
+  assertSafeMusicFilename(filename);
+  const { resolveMusicTrackPath } = await import('../services/pipeline/audioMux.js');
+  const path = await resolveMusicTrackPath(filename);
+  if (!path) throw new ServerError('Track not found in the music library', { status: 404, code: 'TRACK_AUDIO_NOT_IN_LIBRARY' });
+  const { getBeatGrid } = await import('../lib/beatGrid.js');
+  const grid = await getBeatGrid(path);
+  if (!grid) throw new ServerError('Could not decode this track', { status: 422, code: 'TRACK_BEATS_UNAVAILABLE' });
+  res.json(grid);
 }));
 
 // Shared music library — every uploaded/generated track sits here. The studio

@@ -15,6 +15,12 @@ const shots = (count, extra = () => ({})) => Array.from({ length: count }, (_, i
 }));
 
 describe('sceneWipeCuts', () => {
+  it('carries the horizontal aperture and translucency through to the cut', () => {
+    const slit = { height: 25, opacity: 50 };
+    const [cut] = sceneWipeCuts(shots(2, () => ({ wipeIn: { style: 'horizontal-slit', slit } })), FPS);
+    expect(cut).toMatchObject({ style: 'horizontal-slit', slit });
+  });
+
   it('runs each wipe from its cut frame, with no drift over a long run of shots', () => {
     const scenes = shots(40, () => ({ wipeOut: { style: 'iris' } }));
     const cuts = sceneWipeCuts(scenes, FPS, { endSec: 40 * 1.37 });
@@ -129,7 +135,20 @@ describe.skipIf(!ffmpeg)('the final render paints the definition', () => {
   // Wide enough that the mask grid (a quarter of the width) resolves the narrow blinds.
   const [W, H, N] = [320, 180, 6];
   const classify = (r, g, b) => (r > 128 && g < 100 ? 'out' : b > 128 && g < 100 ? 'in' : g > 128 ? 'edge' : r + g + b < 120 ? 'black' : '?');
-  it.each(['iris', 'paw', 'blinds-v', 'push-left', 'card-flip', 'sync-roll'])('%s', (style) => {
+  it('holds a translucent slit over the outgoing frame before opening fully', () => {
+    const wipe = { style: 'horizontal-slit', frames: N, slit: { height: 40, opacity: 50 } };
+    const filters = musicVideoWipeFilter(wipe, { width: W, height: H, fps: FPS, outgoing: '0:v', incoming: '1:v', out: 'o', key: 's' });
+    const raw = execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', `color=black:s=${W}x${H}:r=${FPS}:d=1`, '-f', 'lavfi', '-i', `color=white:s=${W}x${H}:r=${FPS}:d=1`,
+      '-filter_complex', filters.join(';'), '-map', '[o]', '-pix_fmt', 'gray', '-f', 'rawvideo', '-'], { maxBuffer: 2e6 });
+    const pixel = (frame, y) => raw[(frame * H + y) * W + W / 2];
+    expect(pixel(0, 10)).toBeLessThan(5);
+    expect(pixel(2, 60)).toBeGreaterThan(120);
+    expect(pixel(2, 60)).toBeLessThan(135);
+    expect(pixel(N, 10)).toBeGreaterThan(245);
+  });
+
+  it.each(['iris', 'paw', 'blinds-v', 'push-left', 'card-flip', 'sync-roll', 'horizontal-slit'])('%s', (style) => {
     const filters = musicVideoWipeFilter({ style, frames: N, color: '00ff00' }, { width: W, height: H, fps: FPS, outgoing: 'o0', incoming: 'i0', out: 'o', key: 't' });
     const graph = ['[0:v]format=yuv420p[o0]', '[1:v]format=yuv420p[i0]', ...filters, '[o]format=rgb24[r]'].join(';');
     const raw = execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error',

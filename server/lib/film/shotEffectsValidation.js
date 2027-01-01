@@ -45,6 +45,10 @@ export const shotGlitchSchema = z.object({
 // A shot's wipe on one of its cuts (musicVideoWipes.js).
 export const shotWipeSchema = z.object({
   style: z.enum(MUSIC_VIDEO_WIPES),
+  slit: z.object({
+    height: z.number().min(1).max(100),
+    opacity: z.number().min(0).max(100),
+  }).strict().optional(),
   lengthSec: z.number().min(MUSIC_VIDEO_WIPE_SEC.min).max(MUSIC_VIDEO_WIPE_SEC.max).nullable().optional(),
   color: hexColorSchema.nullable().optional(),
 });

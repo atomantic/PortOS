@@ -140,6 +140,9 @@ function makeApp() {
   return app;
 }
 
+const { beatGrid } = vi.hoisted(() => ({ beatGrid: vi.fn() }));
+vi.mock('../lib/beatGrid.js', () => ({ getBeatGrid: beatGrid }));
+
 describe('tracks routes', () => {
   it('rejects a repeated query key with 400 (list, #16428)', async () => {
     const res = await request(app).get('/api/tracks?limit=1&limit=2');
@@ -148,6 +151,23 @@ describe('tracks routes', () => {
 
   let app;
   beforeEach(() => { app = makeApp(); vi.clearAllMocks(); lib.store.clear(); });
+
+  it('measures only a library file and distinguishes missing, undecodable and beatless audio', async () => {
+    const url = '/api/tracks/library/beats';
+    for (const query of ['?filename=../demo.wav', '?filename=x.wav&extra=y', '?filename=a.wav&filename=b.wav']) {
+      expect((await request(app).get(url + query)).status).toBe(400);
+    }
+    const read = () => request(app).get(url + '?filename=demo.wav');
+    expect((await read()).status).toBe(404);
+    expect(beatGrid).not.toHaveBeenCalled();
+    lib.store.set('demo.wav', true);
+    beatGrid.mockResolvedValueOnce(null);
+    expect((await read()).status).toBe(422);
+    const grid = { bpm: null, beats: [], downbeats: [], hits: [0.25] };
+    beatGrid.mockResolvedValueOnce(grid);
+    expect((await read()).body).toEqual(grid);
+    expect(beatGrid).toHaveBeenCalledWith(join(musicDir, 'demo.wav'));
+  });
 
   // Client choosers call this with no paging params; an envelope would render them empty.
   it('GET / without pagination params returns the unbounded bare array', async () => {

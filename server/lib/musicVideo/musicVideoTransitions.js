@@ -659,6 +659,7 @@ export function sceneWipeCuts(scenes, fps, { endSec = null, planned = null, came
     .map((section) => ({ ...section, cutEffect: sceneCutEffect(byId.get(section.sceneId), planned?.get?.(section.sceneId)) }));
   return wipeCuts(sections, { fps }).map((cut) => ({
     style: cut.style,
+    ...(cut.slit ? { slit: cut.slit } : {}),
     ...(cut.color ? { color: cut.color } : {}),
     frames: cut.frames,
     cutFrame: cut.cutFrame,

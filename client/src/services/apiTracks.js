@@ -9,6 +9,8 @@ import { queryString, request } from './apiCore.js';
 // (data/music/). Not an API call — a plain href for <audio>/download links.
 export const trackAudioUrl = (filename) => `/data/music/${encodeURIComponent(filename)}`;
 
+export const measureTrackBeats = (filename, options = {}) => request(`/tracks/library/beats${queryString({ filename })}`, options);
+
 // ---- Music tracks ----
 // A track is a single song/recording — standalone or part of an album. It stores
 // a pointer (`audioFilename`) into the shared music library; the bytes are
