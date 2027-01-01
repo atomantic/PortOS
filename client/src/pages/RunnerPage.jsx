@@ -86,7 +86,7 @@ export function RunnerPage() {
   const runBlocked = promptPreview.status === 'loading' || Boolean(promptPreview.preview?.overLimit);
 
   const fetchApps = useCallback(async () => {
-    const list = await getApps({ silent: true });
+    const list = await getApps({ silent: true, view: 'picker' });
     return (Array.isArray(list) ? list : []).filter(a => a.id !== 'portos-autofixer');
   }, []);
   const appsResource = useListResource(fetchApps);

@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CategoryEditor } from './UniverseCategoryEditor';
 
@@ -457,6 +457,8 @@ describe('CategoryEditor inline edit validation', () => {
     await user.type(labelInput, 'Velvet Beret');
 
     await user.click(screen.getByRole('button', { name: 'Remove' }));
+    const confirmGroup = screen.getByRole('group', { name: 'Remove "Fedora"?' });
+    await user.click(within(confirmGroup).getByRole('button', { name: 'Remove' }));
     expect(screen.getByLabelText('Entry label')).toHaveValue('Velvet Beret');
     expect(screen.getByLabelText('Entry label').closest('li')).toBe(beretRow);
 
@@ -464,5 +466,132 @@ describe('CategoryEditor inline edit validation', () => {
     expect(screen.getByText('Velvet Beret')).toBeInTheDocument();
     expect(screen.queryByText('Fedora')).toBeNull();
     expect(screen.getByText('Velvet Beret').closest('li')).toBe(beretRow);
+  });
+});
+
+describe('CategoryEditor deletion confirmation guards', () => {
+  it('opens InlineConfirmRow with category name, variation count, and locked count before calling onRemove', async () => {
+    const user = userEvent.setup();
+    const onRemove = vi.fn();
+    renderEditor({
+      category: 'sky_ships',
+      canRemove: true,
+      onRemove,
+      variations: [
+        { id: 'v1', label: 'Dirigible', prompt: 'brass airship', locked: true },
+        { id: 'v2', label: 'Skiff', prompt: 'light glider', locked: false },
+      ],
+    });
+
+    const trashBtn = screen.getByRole('button', { name: 'Remove category' });
+    await user.click(trashBtn);
+    expect(onRemove).not.toHaveBeenCalled();
+
+    const confirmGroup = screen.getByRole('group', { name: /Remove category "sky ships"\?/i });
+    expect(confirmGroup).toHaveTextContent('2 variations (1 locked) will be removed.');
+    expect(confirmGroup).toHaveFocus();
+    const confirmBtn = within(confirmGroup).getByRole('button', { name: 'Remove category' });
+    expect(confirmBtn).not.toHaveFocus();
+
+    await user.click(confirmBtn);
+    expect(onRemove).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes category confirmation on Cancel or Escape and restores focus to the Remove category button', async () => {
+    const user = userEvent.setup();
+    const onRemove = vi.fn();
+    renderEditor({
+      category: 'custom_hats',
+      canRemove: true,
+      onRemove,
+      variations: [{ id: 'v1', label: 'Fedora', prompt: 'felt fedora', locked: false }],
+    });
+
+    const trashBtn = screen.getByRole('button', { name: 'Remove category' });
+    await user.click(trashBtn);
+    expect(screen.getByRole('group', { name: /Remove category "custom hats"\?/i })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group', { name: /Remove category "custom hats"\?/i })).toBeNull();
+    expect(onRemove).not.toHaveBeenCalled();
+    await waitFor(() => expect(trashBtn).toHaveFocus());
+
+    await user.click(trashBtn);
+    expect(screen.getByRole('group', { name: /Remove category "custom hats"\?/i })).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: /Remove category "custom hats"\?/i })).toBeNull();
+    expect(onRemove).not.toHaveBeenCalled();
+    await waitFor(() => expect(trashBtn).toHaveFocus());
+  });
+
+  it('guards locked and rendered variation removal in EntryCard footer while removing unlocked unrendered variations immediately', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const variations = [
+      { id: 'v1', label: 'Locked Fedora', prompt: 'a felt fedora', locked: true, imageRefs: ['a.png', 'b.png'] },
+      { id: 'v2', label: 'Rendered Beret', prompt: 'a wool beret', locked: false, imageRefs: ['c.png'] },
+      { id: 'v3', label: 'Draft Cap', prompt: 'a canvas cap', locked: false, imageRefs: [] },
+    ];
+    renderEditor({ variations, onChange });
+
+    const removeButtons = screen.getAllByRole('button', { name: 'Remove' });
+
+    // Locked variation with 2 renders opens InlineConfirmRow instead of calling onChange.
+    await user.click(removeButtons[0]);
+    expect(onChange).not.toHaveBeenCalled();
+    const lockedGroup = screen.getByRole('group', { name: 'Remove "Locked Fedora"?' });
+    expect(lockedGroup).toHaveTextContent('This variation is locked and has 2 rendered images attached.');
+    expect(lockedGroup).toHaveFocus();
+
+    // Clicking Remove on another guarded row replaces the first confirmation (only one open at a time).
+    await user.click(removeButtons[1]);
+    expect(screen.queryByRole('group', { name: 'Remove "Locked Fedora"?' })).toBeNull();
+    const renderedGroup = screen.getByRole('group', { name: 'Remove "Rendered Beret"?' });
+    expect(renderedGroup).toHaveTextContent('This variation has 1 rendered image attached.');
+    expect(renderedGroup).toHaveFocus();
+
+    // Escape closes and returns focus to that row's Remove button.
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: 'Remove "Rendered Beret"?' })).toBeNull();
+    await waitFor(() => expect(removeButtons[1]).toHaveFocus());
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Confirming removes the guarded variation.
+    await user.click(removeButtons[0]);
+    const confirmGroup = screen.getByRole('group', { name: 'Remove "Locked Fedora"?' });
+    await user.click(within(confirmGroup).getByRole('button', { name: 'Remove' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith([variations[1], variations[2]]);
+
+    // Unlocked variation with no imageRefs removes immediately.
+    await user.click(removeButtons[2]);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenLastCalledWith([variations[0], variations[1]]);
+  });
+
+  it('clears pending confirmation when entering edit mode or switching categories', async () => {
+    const user = userEvent.setup();
+    const props = {
+      category: 'hats',
+      canRemove: true,
+      onRemove: vi.fn(),
+      onChange: vi.fn(),
+      variations: [{ id: 'v1', label: 'Fedora', prompt: 'a felt fedora', locked: true }],
+    };
+    const { rerender } = render(<CategoryEditor {...props} />);
+
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(screen.getByRole('group', { name: 'Remove "Fedora"?' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.queryByRole('group', { name: 'Remove "Fedora"?' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Remove category' }));
+    expect(screen.getByRole('group', { name: /Remove category "hats"\?/i })).toBeInTheDocument();
+
+    rerender(<CategoryEditor {...props} category="boots" />);
+    expect(screen.queryByRole('group', { name: /Remove category/i })).toBeNull();
   });
 });

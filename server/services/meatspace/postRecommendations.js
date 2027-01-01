@@ -149,7 +149,7 @@ export function weakestSkillsFromStats(stats) {
   return ranked.sort((a, b) => a.accuracy - b.accuracy);
 }
 
-const BLOCKING_GATE_KEYS = new Set(['samples', 'accuracy', 'speed']);
+const BLOCKING_GATE_KEYS = new Set(['samples', 'accuracy', 'timed_samples', 'speed']);
 
 // Dedicated normalized closeness rank for ladders that already have enough
 // samples on the current rung (`remainingSamples === 0`) and are only blocked
@@ -193,14 +193,23 @@ function deriveBlockingGates(prog, cur, minSamples, remainingSamples, targetAccu
   }
 
   if (cur?.criteria?.speed != null) {
-    if (!cur.criteria.speed.met) gates.push('speed');
+    if (!cur.criteria.speed.met) {
+      const timedSamples = firstFinite(cur.criteria.speed.timedSamples, cur.timedSamples);
+      const actualMs = firstFinite(cur.criteria.speed.actualMs, cur.avgResponseMs);
+      const missingTimedSamples = (timedSamples != null && minSamples > 0 && timedSamples < minSamples)
+        || (actualMs != null && actualMs <= 0);
+      gates.push(missingTimedSamples ? 'timed_samples' : 'speed');
+    }
   } else if (targetMs != null) {
     const hasAvgMs = typeof cur?.avgResponseMs === 'number' && Number.isFinite(cur.avgResponseMs);
-    const missingTimedSamples = typeof cur?.timedSamples === 'number'
+    const missingTimedSamples = (typeof cur?.timedSamples === 'number'
       && Number.isFinite(cur.timedSamples)
       && minSamples > 0
-      && cur.timedSamples < minSamples;
-    if (missingTimedSamples || (hasAvgMs && (cur.avgResponseMs <= 0 || cur.avgResponseMs > targetMs))) {
+      && cur.timedSamples < minSamples)
+      || (hasAvgMs && cur.avgResponseMs <= 0);
+    if (missingTimedSamples) {
+      gates.push('timed_samples');
+    } else if (hasAvgMs && cur.avgResponseMs > targetMs) {
       gates.push('speed');
     }
   }
@@ -243,9 +252,10 @@ export function formatStalledProgressionDetail(stall) {
     return isRecovery ? `Re-probe ${nextLabel}` : `Advance to ${nextLabel}`;
   }
 
+  const sampleUnit = stall?.sampleUnit
+    ?? ((stall?.drillType === 'multiplication' || stall?.drillType === 'powers') ? 'questions' : 'runs');
+
   if (remainingSamples > 0) {
-    const sampleUnit = stall?.sampleUnit
-      ?? ((stall?.drillType === 'multiplication' || stall?.drillType === 'powers') ? 'questions' : 'runs');
     const unitLabel = sampleUnit === 'questions'
       ? (remainingSamples === 1 ? 'answered question' : 'answered questions')
       : isRecovery
@@ -262,8 +272,10 @@ export function formatStalledProgressionDetail(stall) {
 
   const gates = Array.isArray(stall?.blockingGates) ? stall.blockingGates : [];
   const needsAccuracy = gates.includes('accuracy');
-  const needsSpeed = gates.includes('speed');
+  const needsTimedSamples = gates.includes('timed_samples');
+  const needsSpeed = !needsTimedSamples && gates.includes('speed');
   const targetMs = firstPositiveFinite(stall?.targetMs);
+  const remainingTimedSamples = firstPositiveFinite(stall?.remainingTimedSamples);
   const accText = targetAccuracy != null
     ? `${Math.round(targetAccuracy * 100)}% accuracy`
     : 'accuracy target';
@@ -276,6 +288,19 @@ export function formatStalledProgressionDetail(stall) {
       return `Hit ${accText} to re-probe ${nextLabel}`;
     }
     return `Meet recovery target to re-probe ${nextLabel}`;
+  }
+
+  if (needsTimedSamples) {
+    const timedUnitLabel = sampleUnit === 'questions'
+      ? (remainingTimedSamples === 1 ? 'timed Test answered question' : 'timed Test answered questions')
+      : (remainingTimedSamples === 1 ? 'timed Test qualifying run' : 'timed Test qualifying runs');
+    const timedText = remainingTimedSamples != null
+      ? `${remainingTimedSamples} ${timedUnitLabel}`
+      : timedUnitLabel;
+    if (needsAccuracy) {
+      return `Complete ${timedText} and hit ${accText} to reach ${nextLabel}`;
+    }
+    return `Complete ${timedText} to unlock the speed check and reach ${nextLabel}`;
   }
 
   if (needsAccuracy && needsSpeed) {
@@ -387,6 +412,15 @@ export function stalledProgressions(mulProgress, powersProgress, cogProgress, mo
     const remainingSamples = Math.max(0, minSamples - (cur.samples || 0));
     const targetAccuracy = firstFinite(prog.thresholds?.targetAccuracy, cur.criteria?.accuracy?.target);
     const targetMs = firstPositiveFinite(cur.targetMs, cur.criteria?.speed?.targetMs, prog.thresholds?.targetMs);
+    const explicitTimedSamples = firstFinite(cur.timedSamples, cur.criteria?.speed?.timedSamples);
+    const effectiveTimedSamples = explicitTimedSamples != null
+      ? explicitTimedSamples
+      : (typeof cur.avgResponseMs === 'number' && Number.isFinite(cur.avgResponseMs) && cur.avgResponseMs > 0
+        ? (cur.samples || 0)
+        : 0);
+    const remainingTimedSamples = targetMs != null && minSamples > 0
+      ? Math.max(0, minSamples - effectiveTimedSamples)
+      : null;
     const blockingGates = deriveBlockingGates(prog, cur, minSamples, remainingSamples, targetAccuracy, targetMs);
     const remainingRatio = remainingSamples === 0
       ? STALLED_GATE_BLOCKED_RATIO
@@ -397,6 +431,7 @@ export function stalledProgressions(mulProgress, powersProgress, cogProgress, mo
       sampleUnit,
       remaining: remainingSamples,
       remainingSamples,
+      ...(remainingTimedSamples != null ? { remainingTimedSamples } : {}),
       remainingRatio,
       blockingGates,
       targetAccuracy,

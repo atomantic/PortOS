@@ -6,19 +6,28 @@ import {
   expressPathToOpenApiPath,
   pathParametersFor,
 } from './apiCatalog.js';
+import { OPENAPI_VERSION } from './openapiDowngrade.js';
 
 describe('apiCatalog', () => {
   it('projects every mounted route with searchable metadata', () => {
-    const catalog = buildApiCatalog({});
+    const catalog = buildApiCatalog({}, { version: '1.7.1' });
     expect(catalog.schemaVersion).toBe(2);
     expect(catalog.derivedFrom).toContain('server/routes/**/*.js');
     expect(catalog.stats.operations).toBe(catalog.operations.length);
     expect(catalog.stats.domains).toBe(catalog.domains.length);
     expect(catalog.stats.modeled + catalog.stats.generated).toBe(catalog.stats.operations);
+    expect(catalog.stats.specVersion).toBe('1.7.1');
+    expect(catalog.stats.openApiVersion).toBe(OPENAPI_VERSION);
     expect(catalog.operations.length).toBeGreaterThan(2000);
     expect(catalog.operations.find((operation) => operation.path === '/api/cos/mind/tools')).toMatchObject({
       method: 'GET', domain: 'cos', sideEffect: 'read', access: 'authenticated-ui',
     });
+  });
+
+  it('defaults stats.specVersion to null when version option is omitted', () => {
+    const catalog = buildApiCatalog({});
+    expect(catalog.stats.specVersion).toBeNull();
+    expect(catalog.stats.openApiVersion).toBe(OPENAPI_VERSION);
   });
 
   it('converts Express parameters and wildcards to OpenAPI path templates', () => {

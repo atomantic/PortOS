@@ -9,6 +9,7 @@
  */
 export default function MediaComparePane({
   ariaLabel, header, title, badges = [], ratio, stageClassName = '', stageStyle, message, notes, actions,
+  actionsClassName = '',
   hidden = false, matched = false, focused = false, children,
 }) {
   return (
@@ -31,7 +32,7 @@ export default function MediaComparePane({
         </div>
       )}
       {notes && <div className="mt-1 space-y-1 text-xs text-port-warning">{notes}</div>}
-      {actions && <div className="mt-2 flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div className={actionsClassName ? `mt-2 ${actionsClassName}` : 'mt-2 flex flex-wrap gap-2'}>{actions}</div>}
     </section>
   );
 }

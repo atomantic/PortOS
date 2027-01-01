@@ -6,6 +6,8 @@ import { getFeatureAgentOutput } from '../../services/apiAgents.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import useStickToBottom from '../../hooks/useStickToBottom';
 import { entryKey } from '../../lib/entryKey';
+import BrailleSpinner from '../BrailleSpinner';
+import ListLoadError from '../ui/ListLoadError';
 
 const MAX_LIVE_LINES = 500;
 const NO_LINES = [];
@@ -27,6 +29,8 @@ function mergeSnapshotWithLive(snapshot, live) {
 export default function OutputTab({ agent }) {
   const [lines, setLines] = useState(NO_LINES);
   const [agentId, setAgentId] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const outputRef = useRef(null);
   // Monotonic request counter: only the most recently issued fetch may write
   // state. An effect-local `cancelled` flag can't cover this, because the
@@ -45,8 +49,11 @@ export default function OutputTab({ agent }) {
   const loadOutput = useCallback((id, runId) => {
     const seq = ++requestSeqRef.current;
     liveSinceRequestRef.current = [];
+    setLoading(true);
+    setError(null);
     getFeatureAgentOutput(id, { silent: true }).then(data => {
       if (seq !== requestSeqRef.current) return;
+      setLoading(false);
       const live = liveSinceRequestRef.current ?? NO_LINES;
       liveSinceRequestRef.current = null;
       if (!data?.agentId || (runId && data.agentId !== runId)) return;
@@ -55,8 +62,11 @@ export default function OutputTab({ agent }) {
       if (!data.output) return;
       const snapshot = data.output.replace(/\n$/, '').split('\n');
       setLines(mergeSnapshotWithLive(snapshot, live).slice(-MAX_LIVE_LINES).map(text => ({ text })));
-    }).catch(() => {
-      if (seq === requestSeqRef.current) liveSinceRequestRef.current = null;
+    }).catch(err => {
+      if (seq !== requestSeqRef.current) return;
+      liveSinceRequestRef.current = null;
+      setLoading(false);
+      setError(err instanceof Error ? err : new Error(typeof err === 'string' && err ? err : (err?.message || 'Failed to load output')));
     });
   }, []);
 
@@ -66,6 +76,8 @@ export default function OutputTab({ agent }) {
   useEffect(() => {
     setLines(NO_LINES);
     setAgentId(null);
+    setError(null);
+    setLoading(true);
   }, [agent.id]);
 
   // A new run starts with an empty transcript. A queued task id can be
@@ -88,6 +100,7 @@ export default function OutputTab({ agent }) {
     const stopAgentOutput = subscribeSocketEvent('cos:agent:output', handler);
 
     return () => {
+      requestSeqRef.current += 1;
       stopAgentOutput();
     };
   }, [agent.id, agent.currentAgentId, loadOutput]);
@@ -96,6 +109,25 @@ export default function OutputTab({ agent }) {
   useStickToBottom(outputRef, { enabled: shown && agent.id, revision: lines });
 
   if (!shown) {
+    if (loading) {
+      return (
+        <div className="flex items-center justify-center h-32">
+          <BrailleSpinner text="Loading output" />
+        </div>
+      );
+    }
+
+    if (error) {
+      return (
+        <ListLoadError
+          what="output"
+          error={error}
+          retrying={loading}
+          onRetry={() => loadOutput(agent.id, agent.currentAgentId)}
+        />
+      );
+    }
+
     return (
       <div className="text-center py-16">
         <Terminal size={48} className="mx-auto text-port-text-subtle mb-4" />
@@ -116,13 +148,25 @@ export default function OutputTab({ agent }) {
           )}
         </div>
         <button
+          type="button"
           onClick={() => loadOutput(agent.id, agent.currentAgentId)}
+          disabled={loading}
+          aria-busy={loading}
           aria-label="Refresh output"
-          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-port-text-muted hover:text-port-text hover:bg-port-border/50 rounded transition-colors"
+          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-port-text-muted hover:text-port-text hover:bg-port-border/50 rounded transition-colors disabled:opacity-50"
         >
-          <RefreshCw size={14} />
+          <RefreshCw size={14} className={loading ? 'animate-spin' : undefined} aria-hidden="true" />
         </button>
       </div>
+      {error && (
+        <ListLoadError
+          what="output"
+          verb="refresh"
+          error={error}
+          retrying={loading}
+          onRetry={() => loadOutput(agent.id, agent.currentAgentId)}
+        />
+      )}
       <div ref={outputRef} data-scroll-restore="off" className="bg-port-bg border border-port-border rounded-lg p-4 font-mono text-xs text-port-text max-h-[600px] overflow-auto whitespace-pre-wrap">
         {lines.length === 0 && 'No output yet...'}
         {/* The newline keeps the height of a blank line. */}

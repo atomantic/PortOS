@@ -17,11 +17,10 @@
 
 import { compareNewerWins, parseTsMs } from '../../lib/lwwTimestamp.js';
 import {
-  isTombstoned,
+  createTombstoneIndex,
   pruneTombstones,
   recordTombstone,
   supersedingTimestamp,
-  tombstoneTimestamp,
 } from '../../lib/tombstones.js';
 
 /** Top-level `goals.json` field holding `{ id, deletedAt }` goal tombstones. */
@@ -66,10 +65,11 @@ export function tombstoneGoal(doc, goal, now = new Date().toISOString()) {
  */
 export function reconcileGoalTombstones(goals, tombstones) {
   const list = Array.isArray(goals) ? goals : [];
+  const tombstoneIndex = createTombstoneIndex(tombstones, KEY_FIELD);
   const removed = new Map();
   const survivors = [];
   for (const goal of list) {
-    if (typeof goal?.id === 'string' && goal.id && isTombstoned(tombstones, goal.id, goalLiveStamp(goal), KEY_FIELD)) {
+    if (typeof goal?.id === 'string' && goal.id && tombstoneIndex.isTombstoned(goal.id, goalLiveStamp(goal))) {
       removed.set(goal.id, goal);
     } else {
       survivors.push(goal);
@@ -87,7 +87,7 @@ export function reconcileGoalTombstones(goals, tombstones) {
       nextParentId = removed.get(nextParentId).parentId || null;
     }
     if (nextParentId && seen.has(nextParentId)) nextParentId = null;
-    const deletedAt = tombstoneTimestamp(tombstones, goal.parentId, KEY_FIELD);
+    const deletedAt = tombstoneIndex.timestamp(goal.parentId);
     return { ...goal, parentId: nextParentId, updatedAt: supersedingTimestamp(goal.updatedAt, deletedAt) };
   });
 

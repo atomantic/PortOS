@@ -104,21 +104,22 @@ function MoodBoardPicker({ boards, busy, onPick, onCancel }) {
   const nameId = useId();
   const submit = (event) => {
     event.preventDefault();
+    if (busy) return;
     if (boardId) onPick({ boardId });
     else if (boardName.trim()) onPick({ boardName: boardName.trim() });
   };
   return (
     <form className="mt-2 grid gap-2 rounded border border-port-border p-2 sm:grid-cols-[1fr_1fr_auto]" onSubmit={submit}>
       <label htmlFor={selectId} className="sr-only">Existing mood board</label>
-      <select id={selectId} className={fieldClass} value={boardId} onChange={(event) => setBoardId(event.target.value)}>
+      <select id={selectId} className={fieldClass} disabled={busy} value={boardId} onChange={(event) => setBoardId(event.target.value)}>
         <option value="">New mood board…</option>
         {boards.map((board) => <option key={board.id} value={board.id}>{board.name}</option>)}
       </select>
       <label htmlFor={nameId} className="sr-only">New mood board name</label>
-      <input id={nameId} className={fieldClass} placeholder="New board name" disabled={Boolean(boardId)} value={boardName} maxLength={120} onChange={(event) => setBoardName(event.target.value)} />
+      <input id={nameId} className={fieldClass} placeholder="New board name" disabled={busy || Boolean(boardId)} value={boardName} maxLength={120} onChange={(event) => setBoardName(event.target.value)} />
       <div className="flex gap-2">
-        <button type="submit" className={buttonClass} disabled={busy || (!boardId && !boardName.trim())}>Add</button>
-        <button type="button" className={secondaryButton} onClick={onCancel}>Cancel</button>
+        <button type="submit" className={buttonClass} disabled={busy || (!boardId && !boardName.trim())}>{busy ? 'Adding…' : 'Add'}</button>
+        <button type="button" className={secondaryButton} disabled={busy} onClick={onCancel}>Cancel</button>
       </div>
     </form>
   );
@@ -218,7 +219,7 @@ function RepoChip({ repo }) {
   );
 }
 
-function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onAction, onState, onRefresh, onReference }) {
+function SavedPostCard({ post, signalsVersion, busy, refreshing, cardError, boards, onAction, onState, onRefresh, onReference }) {
   const [pickingBoard, setPickingBoard] = useState(false);
   const [doneNote, setDoneNote] = useState('');
   const noteId = useId();
@@ -227,7 +228,7 @@ function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onActio
   const storedVersion = Number.isInteger(signals.v) ? signals.v : 0;
   const canRefresh = Boolean(signals.screeningHold) || signals.readable !== true || storedVersion < signalsVersion;
   const suggested = new Map((post.suggestions || []).map((entry) => [entry.action, entry.reason]));
-  const run = (action, extra = {}) => onAction(post, { action, ...extra });
+  const run = (action, extra = {}, onSaved) => onAction(post, { action, ...extra }, onSaved);
   const videoSource = xSavedVideoSource(signals);
   const blocked = {
     'download-video': !videoSource,
@@ -236,8 +237,7 @@ function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onActio
   const lastDownload = post.actions.findLastIndex((entry) => entry.action === 'download-video');
   const markDone = () => {
     const trimmed = doneNote.trim();
-    onState(post, 'done', trimmed || undefined);
-    setDoneNote('');
+    onState(post, 'done', trimmed || undefined, () => setDoneNote(''));
   };
   return (
     <article className="rounded border border-port-border p-3">
@@ -308,9 +308,10 @@ function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onActio
       {!videoSource && <p className="mt-2 text-xs text-port-text-muted">No video to download on this post or the post it replies to.</p>}
       {videoSource === 'parent' && <p className="mt-2 text-xs text-port-text-muted">Video actions use the video from the post this replies to.</p>}
       {suggested.size > 0 && <p className="mt-2 text-xs text-port-text-muted">Suggested: {[...suggested.values()].join(' ')}</p>}
-      {pickingBoard && <MoodBoardPicker boards={boards} busy={busy} onCancel={() => setPickingBoard(false)} onPick={(extra) => { setPickingBoard(false); run('add-to-mood-board', extra); }} />}
+      {pickingBoard && <MoodBoardPicker boards={boards} busy={busy} onCancel={() => setPickingBoard(false)} onPick={(extra) => run('add-to-mood-board', extra, () => setPickingBoard(false))} />}
+      {cardError?.scope === 'card' && <p role="alert" className="mt-2 text-sm text-port-error">{cardError.message}</p>}
       {post.note && <p className="mt-2 wrap-anywhere text-xs text-port-text-muted">{post.note}{post.decidedBy ? ` (${post.decidedBy})` : ''}</p>}
-      <XCreatorReference post={post} busy={busy} onSave={(reference, onSaved) => onReference(post, reference, onSaved)} />
+      <XCreatorReference post={post} busy={busy} error={cardError?.scope === 'reference' ? cardError.message : ''} onSave={(reference, onSaved) => onReference(post, reference, onSaved)} />
       {post.actions.length > 0 && <ul className="mt-2 space-y-1 border-t border-port-border pt-2">{post.actions.map((entry, index) => (
         <ActionResult
           key={`${entry.at}-${index}`}
@@ -386,6 +387,7 @@ export default function XSavedPanel({ account }) {
   const isBusy = (key) => busyKeys.has(key);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [cardErrors, setCardErrors] = useState({});
   const [url, setUrl] = useState('');
   const [boards, setBoards] = useState([]);
   const urlId = useId();
@@ -399,11 +401,11 @@ export default function XSavedPanel({ account }) {
     const { watch, posts, counts, signalsVersion, nextBefore } = await getXSaved(accountId, query, { silent: true, signal });
     return { items: posts.map((post) => ({ ...post, id: post.remoteId })), meta: { watch, counts, signalsVersion }, nextCursor: nextBefore };
   }, [accountId, viewQuery]);
-  const { items, meta, loaded, loading, error: listError, hasMore, loadMore, refreshFirst, setItems } = usePagedCollection(fetchPage, {
+  const { items, meta, loaded, loading, error: listError, hasMore, loadMore, refreshFirst, syncFirst, setItems } = usePagedCollection(fetchPage, {
     replaceOnRefresh: true,
   });
-  const activeView = useRef({ filter, viewQuery, refreshFirst });
-  activeView.current = { filter, viewQuery, refreshFirst };
+  const activeView = useRef({ filter, viewQuery, refreshFirst, syncFirst });
+  activeView.current = { filter, viewQuery, refreshFirst, syncFirst };
 
   useEffect(() => {
     if (meta) {
@@ -442,12 +444,45 @@ export default function XSavedPanel({ account }) {
     if (payload?.accountId == null || payload.accountId === accountId) void reconcileFirst();
   }, { reconcile: () => void reconcileFirst() });
 
-  const act = (key, promise, onSuccess) => {
+  useEffect(() => {
+    if (!loaded) return;
+    const visibleIds = new Set(items.map((post) => post.remoteId));
+    setCardErrors((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.every((id) => visibleIds.has(id))) return prev;
+      const next = {};
+      for (const id of keys) {
+        if (visibleIds.has(id)) next[id] = prev[id];
+      }
+      return next;
+    });
+  }, [items, loaded]);
+
+  const clearCardError = (postId) => setCardErrors((prev) => {
+    if (!Object.hasOwn(prev, postId)) return prev;
+    const next = { ...prev };
+    delete next[postId];
+    return next;
+  });
+
+  const act = (key, promise, onSuccess, { postId, scope = 'card' } = {}) => {
     setBusyKeys((prev) => new Set(prev).add(key));
-    setError('');
+    if (postId) clearCardError(postId);
+    else setError('');
     setNotice('');
-    promise
-      .then(onSuccess, (err) => { setError(err.message); void activeView.current.refreshFirst(); })
+    return promise
+      .then(onSuccess, (err) => {
+        const message = err?.message || 'Action failed.';
+        if (postId) {
+          setCardErrors((prev) => ({ ...prev, [postId]: { scope, message } }));
+          // Keep loaded older pages on transient per-card failure; syncFirst still
+          // prunes departed cards when the fresh first page is the whole collection.
+          void activeView.current.syncFirst();
+        } else {
+          setError(message);
+          void activeView.current.refreshFirst();
+        }
+      })
       .finally(() => setBusyKeys((prev) => {
         const next = new Set(prev);
         next.delete(key);
@@ -492,24 +527,39 @@ export default function XSavedPanel({ account }) {
       updateParams({ state: null, q: null, media: null, source: null, reference: null, ageBand: null, minRatio: null });
     });
   };
-  const runAction = (post, input) => act(`post-${post.remoteId}`, runXSavedAction(accountId, post.remoteId, input, { silent: true }), ({ post: next, result }) => {
-    void replacePost(next);
-    let outcome = 'done.';
-    if (result?.status === 'pending') {
-      if (input.action === 'download-video') outcome = 'started. It shows Done once the video is in the library.';
-      else if (input.action === 'study-video-style') outcome = 'study task queued. The entry updates when the task finishes.';
-      else outcome = 'Agent task queued.';
-    }
-    setNotice(`${X_SAVED_ACTION_LABELS[input.action]}: ${outcome}`);
-  });
-  const refreshPost = (post) => act(`refresh-${post.remoteId}`, refreshXSavedPost(accountId, post.remoteId, { silent: true }), (next) => {
-    void replacePost(next);
-    setNotice('Saved post preview refreshed.');
-  });
-  const setState = (post, state, note) => act(
+  const runAction = (post, input, onSaved) => act(
+    `post-${post.remoteId}`,
+    runXSavedAction(accountId, post.remoteId, input, { silent: true }),
+    ({ post: next, result }) => {
+      void replacePost(next);
+      onSaved?.();
+      let outcome = 'done.';
+      if (result?.status === 'pending') {
+        if (input.action === 'download-video') outcome = 'started. It shows Done once the video is in the library.';
+        else if (input.action === 'study-video-style') outcome = 'study task queued. The entry updates when the task finishes.';
+        else outcome = 'Agent task queued.';
+      }
+      setNotice(`${X_SAVED_ACTION_LABELS[input.action]}: ${outcome}`);
+    },
+    { postId: post.remoteId, scope: 'card' },
+  );
+  const refreshPost = (post) => act(
+    `refresh-${post.remoteId}`,
+    refreshXSavedPost(accountId, post.remoteId, { silent: true }),
+    (next) => {
+      void replacePost(next);
+      setNotice('Saved post preview refreshed.');
+    },
+    { postId: post.remoteId, scope: 'card' },
+  );
+  const setState = (post, state, note, onSaved) => act(
     `post-${post.remoteId}`,
     updateXSavedPost(accountId, post.remoteId, note !== undefined ? { state, note } : { state }, { silent: true }),
-    replacePost,
+    (next) => {
+      void replacePost(next);
+      onSaved?.();
+    },
+    { postId: post.remoteId, scope: 'card' },
   );
 
   const saveReference = (post, creatorReference, onSaved) => act(
@@ -520,6 +570,7 @@ export default function XSavedPanel({ account }) {
       onSaved();
       if (activeView.current.viewQuery.reference || activeView.current.viewQuery.ageBand || activeView.current.viewQuery.minRatio) void activeView.current.refreshFirst();
     },
+    { postId: post.remoteId, scope: 'reference' },
   );
 
   const loadingPosts = <div className="mt-4 text-sm text-port-text-muted"><BrailleSpinner text="Loading saved posts…" /></div>;
@@ -658,6 +709,7 @@ export default function XSavedPanel({ account }) {
                 boards={boards}
                 busy={isBusy(`post-${post.remoteId}`) || isBusy(`refresh-${post.remoteId}`)}
                 refreshing={isBusy(`refresh-${post.remoteId}`)}
+                cardError={cardErrors[post.remoteId]}
                 onAction={runAction}
                 onState={setState}
                 onRefresh={refreshPost}

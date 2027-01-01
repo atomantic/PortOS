@@ -4,7 +4,7 @@ import { peerLogLabel } from '../../instances/peerRecord.js';
 import { join } from 'node:path';
 import { readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { parseTsMs } from '../../../lib/lwwTimestamp.js';
-import { isTombstoned } from '../../../lib/tombstones.js';
+import { createTombstoneIndex } from '../../../lib/tombstones.js';
 import { getPeers } from '../../instances.js';
 import { mutateVideoHistory, HISTORY_UNCHANGED, videoRowLiveStamp } from '../../videoGen/history.js';
 import { listHostedEntries } from '../../peer/peerHostedMedia.js';
@@ -139,8 +139,9 @@ export async function mergeVideoRows(incomingRows, source) {
   const hostedIndex = await listHostedEntries();
   await mutateVideoHistory(async (local) => {
     tombstones = await listMediaTombstones('video');
+    const tombstoneIndex = createTombstoneIndex(tombstones, 'key');
     // A row survives a tombstone only when it was (re)created or restored after the delete.
-    const incoming = admitted.filter((r) => !(hasVideoRowId(r) && isTombstoned(tombstones, r.id, videoRowLiveStamp(r), 'key')));
+    const incoming = admitted.filter((r) => !(hasVideoRowId(r) && tombstoneIndex.isTombstoned(r.id, videoRowLiveStamp(r))));
     if (incoming.length === 0) return HISTORY_UNCHANGED;
     // Union by `id`, LWW on `createdAt` when both sides know the same row.
     // Video-history rows are append-mostly and immutable once written, so
@@ -261,12 +262,13 @@ export async function applyRemoteVideoTombstones(remoteTombstones, { forgetInMus
   if (!Array.isArray(remoteTombstones) || remoteTombstones.length === 0) return 0;
   await mergeMediaTombstones('video', remoteTombstones);
   const tombstones = await listMediaTombstones('video');
+  const tombstoneIndex = createTombstoneIndex(tombstones, 'key');
   const local = await readJSONFile(VIDEO_HISTORY_FILE, [], { strict: true });
   // Only the rows these authorized tombstones name: a row another tombstone
   // in the store covers has not been admitted for this sender.
   const keys = new Set(remoteTombstones.map((t) => t?.key).filter((key) => typeof key === 'string'));
   const doomed = (Array.isArray(local) ? local : [])
-    .filter((r) => hasVideoRowId(r) && keys.has(r.id) && isTombstoned(tombstones, r.id, videoRowLiveStamp(r), 'key'));
+    .filter((r) => hasVideoRowId(r) && keys.has(r.id) && tombstoneIndex.isTombstoned(r.id, videoRowLiveStamp(r)));
   if (doomed.length === 0) return 0;
   // Lazy import: historyOps pulls in trash/ffmpeg machinery the sync read path avoids.
   const { deleteHistoryItem } = await import('../../videoGen/historyOps.js');
@@ -279,7 +281,7 @@ export async function applyRemoteVideoTombstones(remoteTombstones, { forgetInMus
       const result = await deleteHistoryItem(row.id, {
         fromRemoteTombstone: true,
         forgetInMusicVideos,
-        onlyIf: (current) => isTombstoned(tombstones, current.id, videoRowLiveStamp(current), 'key'),
+        onlyIf: (current) => tombstoneIndex.isTombstoned(current.id, videoRowLiveStamp(current)),
       });
       if (result?.skipped) {
         console.log(`⏭️ VideoHistory tombstone: ${row.id} was re-created since the delete`);

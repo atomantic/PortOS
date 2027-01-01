@@ -220,7 +220,67 @@ describe('getPostProgress bucketing', () => {
     expect(p.totals.sessions).toBe(2);
     expect(p.totals.practiceEntries).toBe(1);
     const shortPracticeDay = p.series.byDay.find(d => d.date === '2026-08-15');
-    expect(shortPracticeDay).toMatchObject({ date: '2026-08-15', sessions: 0, minutes: 0, trainingEntries: 1 });
+    expect(shortPracticeDay).toMatchObject({ date: '2026-08-15', sessions: 0, minutes: 1, trainingEntries: 1 });
+  });
+
+  it('floors sub-30-second sessions at 1 minute and falls back to actualDurationMs when durationMs is zero', async () => {
+    const asOf = new Date('2026-08-30T12:00:00.000Z');
+    state.sessions = [
+      { date: '2026-08-26', durationMs: 12000, score: 85, tasks: [mathTask(85, [q(true)])] },
+      { date: '2026-08-27', durationMs: 0, actualDurationMs: 15000, score: 90, tasks: [mathTask(90, [q(true)])] },
+      { date: '2026-08-28', durationMs: 0, actualDurationMs: 125000, score: 80, tasks: [mathTask(80, [q(true)])] },
+      { date: '2026-08-29', durationMs: 90000, actualDurationMs: 300000, score: 95, tasks: [mathTask(95, [q(true)])] },
+    ];
+
+    const p = await getPostProgress({ days: 30, now: asOf });
+    expect(p.series.byDay.map(d => ({ date: d.date, minutes: d.minutes }))).toEqual([
+      { date: '2026-08-26', minutes: 1 },
+      { date: '2026-08-27', minutes: 1 },
+      { date: '2026-08-28', minutes: 2 },
+      { date: '2026-08-29', minutes: 2 },
+    ]);
+    expect(p.totals.minutesTrained).toBe(6);
+  });
+
+  it('keeps untimed zero-duration and invalid-duration records at 0 minutes without inventing time', async () => {
+    const asOf = new Date('2026-08-30T12:00:00.000Z');
+    state.sessions = [
+      { date: '2026-08-26', durationMs: 0, score: 80, tasks: [mathTask(80, [q(true)])] },
+      { date: '2026-08-27', durationMs: 0, actualDurationMs: 0, score: 82, tasks: [mathTask(82, [q(true)])] },
+      { date: '2026-08-28', durationMs: -5000, actualDurationMs: Number.NaN, score: 84, tasks: [mathTask(84, [q(true)])] },
+    ];
+    state.training = [
+      { date: '2026-08-29', module: 'memory', drillType: 'memory-spaced', questionCount: 1, correctCount: 1, totalMs: 0 },
+      { date: '2026-08-30', module: 'memory', drillType: 'memory-spaced', questionCount: 1, correctCount: 1, totalMs: -12000 },
+    ];
+
+    const p = await getPostProgress({ days: 30, now: asOf });
+    expect(p.series.byDay.map(d => ({ date: d.date, minutes: d.minutes }))).toEqual([
+      { date: '2026-08-26', minutes: 0 },
+      { date: '2026-08-27', minutes: 0 },
+      { date: '2026-08-28', minutes: 0 },
+      { date: '2026-08-29', minutes: 0 },
+      { date: '2026-08-30', minutes: 0 },
+    ]);
+    expect(p.totals.minutesTrained).toBe(0);
+  });
+
+  it('reconciles totals.minutesTrained with the sum of rounded daily minutes across rounding boundaries', async () => {
+    const asOf = new Date('2026-08-30T12:00:00.000Z');
+    // Four active days with 40s each (160s total -> Math.round(160/60) = 3 if summed raw,
+    // vs 1 + 1 + 1 + 1 = 4 when derived from rounded daily buckets) plus a 20s day.
+    state.sessions = [
+      { date: '2026-08-25', durationMs: 40000, score: 80, tasks: [mathTask(80, [q(true)])] },
+      { date: '2026-08-26', durationMs: 40000, score: 82, tasks: [mathTask(82, [q(true)])] },
+      { date: '2026-08-27', durationMs: 40000, score: 84, tasks: [mathTask(84, [q(true)])] },
+      { date: '2026-08-28', durationMs: 40000, score: 86, tasks: [mathTask(86, [q(true)])] },
+      { date: '2026-08-29', durationMs: 20000, score: 88, tasks: [mathTask(88, [q(true)])] },
+    ];
+
+    const p = await getPostProgress({ days: 30, now: asOf });
+    const dailySum = p.series.byDay.reduce((sum, day) => sum + day.minutes, 0);
+    expect(dailySum).toBe(5);
+    expect(p.totals.minutesTrained).toBe(dailySum);
   });
 
   it('builds per-domain and per-drill series keyed correctly', async () => {
@@ -3786,7 +3846,8 @@ describe('untimed Train response time isolation via timedSamples', () => {
         avgResponseMs: 0,
         mastered: false,
       });
-      expect(trainOnlyProgress[type].decision.reasons).toContain('speed');
+      expect(trainOnlyProgress[type].decision.reasons).toContain('timed_samples');
+      expect(trainOnlyProgress[type].decision.reasons).not.toContain('speed');
 
       // Mixed slow untimed Train runs + 3 fast timed scored runs unlock mastery cleanly.
       const mixedHistory = {
@@ -3816,5 +3877,77 @@ describe('untimed Train response time isolation via timedSamples', () => {
         mastered: true,
       });
     }
+  });
+
+  it('excludes timed-mode math answers with missing or zero responseMs from timedSamples and avgResponseMs', async () => {
+    const missingTimingMulQuestions = Array.from({ length: 12 }, () => ({
+      prompt: '6 x 7',
+      answered: 42,
+      correct: true,
+    }));
+    const missingTimingPowersQuestions = Array.from({ length: 12 }, () => ({
+      prompt: '2^3',
+      answered: 8,
+      correct: true,
+      responseMs: 0,
+    }));
+    const history = {
+      sessions: [{
+        date: day,
+        startedAt: `${day}T10:00:00.000Z`,
+        completedAt: `${day}T10:05:00.000Z`,
+        durationMs: 60000,
+        score: 100,
+        tasks: [
+          {
+            module: 'mental-math',
+            type: 'multiplication',
+            config: { level: 0 },
+            score: 100,
+            questions: missingTimingMulQuestions,
+          },
+          {
+            module: 'mental-math',
+            type: 'powers',
+            config: { level: 0 },
+            score: 100,
+            questions: missingTimingPowersQuestions,
+          },
+        ],
+      }],
+      training: [],
+    };
+
+    const { stats: mulStats } = await getMultiplicationLevelStats(30, history, opts);
+    expect(mulStats[0]).toMatchObject({
+      samples: 12,
+      timedSamples: 0,
+      accuracy: 1,
+      avgResponseMs: 0,
+    });
+    const mulProg = await getMultiplicationProgress(history, opts);
+    expect(mulProg.level).toBe(0);
+    expect(mulProg.levels[0]).toMatchObject({
+      samples: 12,
+      timedSamples: 0,
+      avgResponseMs: 0,
+      mastered: false,
+    });
+
+    const { stats: powersStats } = await getPowersLevelStats(30, history, opts);
+    expect(powersStats[0]).toMatchObject({
+      samples: 12,
+      timedSamples: 0,
+      accuracy: 1,
+      avgResponseMs: 0,
+    });
+    const powersProg = await getPowersProgress(history, opts);
+    expect(powersProg.level).toBe(0);
+    expect(powersProg.levels[0]).toMatchObject({
+      samples: 12,
+      timedSamples: 0,
+      avgResponseMs: 0,
+      mastered: false,
+    });
   });
 });

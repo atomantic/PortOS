@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { atomicWrite, readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { canonicalStringify, isEmptyScalar, isPlainObject } from '../../../lib/objects.js';
 import { parseTsMs } from '../../../lib/lwwTimestamp.js';
-import { isTombstoned, mergeTombstones, pruneTombstones } from '../../../lib/tombstones.js';
+import { createTombstoneIndex, mergeTombstones, pruneTombstones } from '../../../lib/tombstones.js';
 import { ROW_TOMBSTONES_KEY, mergeRowCopies, rowIdentityKeys, rowLiveStamp } from '../../../lib/meatspaceRowIdentity.js';
 import { DAILY_LOG_TOMBSTONES_KEY, dailyLogEventLiveStamp, legacyDailyLogEventKey, notifyDailyLogChange, queueDailyLogWrite, snapshotDailyLogResources } from '../../meatspace/meatspaceDailyLog.js';
 import { queueConfigWrite, queueHealthWrite } from '../../meatspace/meatspaceWriteQueues.js';
@@ -222,6 +222,7 @@ const DAILY_LOG_EVENT_LISTS = [
 // Returns the surviving tombstones (pruned of ones an edit superseded).
 const reconcileDailyLogEvents = (entries, tombstones) => {
   const deletedIds = new Set(tombstones.map(({ id }) => id));
+  const tombstoneIndex = createTombstoneIndex(tombstones, 'id');
   const liveStamps = [];
   for (const { category, listKey, totalKey, totalFor } of DAILY_LOG_EVENT_LISTS) {
     const winners = new Map();
@@ -240,7 +241,7 @@ const reconcileDailyLogEvents = (entries, tombstones) => {
         const id = logEventId(record);
         if (!id) return deletedIds.size === 0 || !deletedIds.has(legacyDailyLogEventKey(category, entry.date, record));
         if (winners.get(id) !== record) return false;
-        return !isTombstoned(tombstones, id, dailyLogEventLiveStamp(record), 'id');
+        return !tombstoneIndex.isTombstoned(id, dailyLogEventLiveStamp(record));
       });
       for (const record of kept) {
         const id = logEventId(record);
@@ -317,12 +318,13 @@ export function mergeRowUnionFile(localFile, remoteFile, { arrayKey, legacyIds =
     remote[ROW_TOMBSTONES_KEY],
     { keyField: 'id' },
   );
+  const tombstoneIndex = createTombstoneIndex(unionTombstones, 'id');
   const kept = [];
   const liveStamps = [];
   for (const { row, keys } of entries) {
     if (keys) {
       const stamp = rowLiveStamp(row);
-      if ([...keys].some((key) => isTombstoned(unionTombstones, key, stamp, 'id'))) continue;
+      if ([...keys].some((key) => tombstoneIndex.isTombstoned(key, stamp))) continue;
       for (const key of keys) liveStamps.push({ id: key, stamp });
     }
     kept.push(row);

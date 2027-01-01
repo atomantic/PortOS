@@ -10,6 +10,7 @@ import useChartColors from '../../../hooks/useChartColors.js';
 import { formatDurationMin } from '../../../lib/formatters';
 import { DRILL_LABELS, DRILL_TO_DOMAIN, domainLabel } from './constants';
 import { describeRecovery } from './postRecovery';
+import { describeTimingGate } from './postTimingGate';
 import { streakGlyph } from '../../../lib/streakGlyph.js';
 import ListLoadError from '../../ui/ListLoadError';
 import StatCard from '../../ui/StatCard';
@@ -540,6 +541,7 @@ function LadderGroupCard({ title, ladders }) {
           const targetAccuracy = info.thresholds?.targetAccuracy ?? 0;
           const minSamples = info.thresholds?.minSamples ?? 0;
           const sampleUnitLabel = info.sampleUnit === 'questions' ? 'answered questions' : 'exact-rung runs';
+          const timingGate = describeTimingGate(info);
           const label = info.label || info.description || '';
           const recovery = describeRecovery(info);
           const action = info.decision?.action || (info.currentMastered ? 'mastered' : 'hold');
@@ -574,10 +576,15 @@ function LadderGroupCard({ title, ladders }) {
                   <span>{Math.round((current.completion || 0) * 100)}% avg completion (≥{Math.round(info.thresholds.minCompletion * 100)}% qualifies)</span>
                 )}
                 {current.incompleteSamples > 0 && <span>{current.incompleteSamples} incomplete excluded</span>}
-                {current.targetMs != null && (
-                  <span>{current.avgResponseMs > 0 ? `${(current.avgResponseMs / 1000).toFixed(1)}s` : '—'} / ≤{(current.targetMs / 1000).toFixed(1)}s</span>
-                )}
+                {timingGate?.progressParts.map(part => (
+                  <span key={part}>{part}</span>
+                ))}
               </div>
+              {timingGate?.progressNote && (
+                <p className="mt-1.5 text-xs text-port-text-muted">
+                  {timingGate.progressNote}
+                </p>
+              )}
               {recovery && (
                 <p className={`mt-2 text-xs ${recovery.tone === 'accent' ? 'text-port-accent' : 'text-port-warning'}`}>
                   {recovery.explanation}

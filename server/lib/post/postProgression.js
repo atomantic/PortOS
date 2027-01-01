@@ -584,7 +584,13 @@ export function resolveCognitiveProgression(type, levelStats = {}, floorLevel = 
   } else {
     if (current.samples < COGNITIVE_MASTERY_DEFAULTS.minSamples) reasons.push('samples');
     if (current.accuracy < COGNITIVE_MASTERY_DEFAULTS.targetAccuracy) reasons.push('accuracy');
-    if (current.targetMs != null && !current.criteria.speed.met) reasons.push('speed');
+    if (current.targetMs != null && !current.criteria.speed.met) {
+      if (current.timedSamples < COGNITIVE_MASTERY_DEFAULTS.minSamples || current.avgResponseMs <= 0) {
+        reasons.push('timed_samples');
+      } else {
+        reasons.push('speed');
+      }
+    }
   }
   return {
     ...res,

@@ -483,6 +483,39 @@ describe('cognitive ladders', () => {
     expect(fast.decision.action).toBe('promote');
   });
 
+  it('emits timed_samples instead of speed when timedSamples < minSamples or avgResponseMs <= 0 across all speed-gated cognitive ladders', () => {
+    for (const type of ['schulte-table', 'stroop', 'task-switching', 'flanker']) {
+      // Untimed Train-only runs meet samples and accuracy, but timedSamples=0 and avgResponseMs=0.
+      const trainOnly = resolveCognitiveProgression(type, {
+        0: { samples: 3, timedSamples: 0, accuracy: 1, avgResponseMs: 0 },
+      }, 0);
+      expect(trainOnly.level).toBe(0);
+      expect(trainOnly.levels[0].criteria.speed.met).toBe(false);
+      expect(trainOnly.decision).toEqual({ action: 'hold', reasons: ['timed_samples'] });
+
+      // Partial timed runs under target speed still hold on timed_samples, not speed.
+      const partialTimed = resolveCognitiveProgression(type, {
+        0: { samples: 4, timedSamples: 1, accuracy: 1, avgResponseMs: 800 },
+      }, 0);
+      expect(partialTimed.level).toBe(0);
+      expect(partialTimed.decision).toEqual({ action: 'hold', reasons: ['timed_samples'] });
+
+      // Enough timed samples but avgResponseMs <= 0 still emits timed_samples.
+      const zeroMs = resolveCognitiveProgression(type, {
+        0: { samples: 3, timedSamples: 3, accuracy: 1, avgResponseMs: 0 },
+      }, 0);
+      expect(zeroMs.level).toBe(0);
+      expect(zeroMs.decision).toEqual({ action: 'hold', reasons: ['timed_samples'] });
+
+      // Enough timed samples but slower than target emits speed only.
+      const tooSlow = resolveCognitiveProgression(type, {
+        0: { samples: 3, timedSamples: 3, accuracy: 1, avgResponseMs: 9999 },
+      }, 0);
+      expect(tooSlow.level).toBe(0);
+      expect(tooSlow.decision).toEqual({ action: 'hold', reasons: ['speed'] });
+    }
+  });
+
   it('resolveCognitiveProgression steps down one rung with recover decision on sustained <=50% accuracy', () => {
     const r = resolveCognitiveProgression('n-back', {
       2: { samples: 3, accuracy: 0.45, avgResponseMs: 0 },

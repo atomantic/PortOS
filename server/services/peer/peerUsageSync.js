@@ -38,7 +38,7 @@ import { atomicWrite, readJSONFile, dataPath, PATHS } from '../../lib/fileUtils.
 import { isPlainObject, POLLUTING_KEYS } from '../../lib/objects.js';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { compareNewerWins, parseTsMs } from '../../lib/lwwTimestamp.js';
-import { mergeTombstones, normalizeTombstones, recordTombstone, isTombstoned } from '../../lib/tombstones.js';
+import { mergeTombstones, normalizeTombstones, recordTombstone, createTombstoneIndex } from '../../lib/tombstones.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { buildUsageDigest, getUsage, USAGE_FILE } from '../usage/usage.js';
 import { getChangeToken } from '../changeToken.js';
@@ -358,10 +358,11 @@ export async function applyUsageRemote(remoteData, _source, { fetchReceiptPart }
   const heldStore = fetchReceiptPart ? await readStore() : null;
   const verified = new Map();
   if (heldStore) {
+    const heldTombstoneIndex = createTombstoneIndex(heldStore.tombstones, 'instanceId');
     for (const [key, entry] of Object.entries(incoming)) {
       if (!entry?.imageReceiptProjection || key === selfId || POLLUTING_KEYS.has(key)
         || !canApplyEntry(entry, heldStore.instances[key])
-        || isTombstoned(heldStore.tombstones, key, entry.capturedAt, 'instanceId')) continue;
+        || heldTombstoneIndex.isTombstoned(key, entry.capturedAt)) continue;
       const projection = await receiveReceiptProjection(entry.imageReceiptProjection, heldStore.instances[key]?.imageReceipts,
         segment => fetchReceiptPart(key, entry.imageReceiptProjection, segment)).catch(() => null);
       if (projection) verified.set(key, projection);
@@ -375,6 +376,7 @@ export async function applyUsageRemote(remoteData, _source, { fetchReceiptPart }
     // still forwards it.
     const { merged, changed: tombstonesChanged } = mergeTombstones(store.tombstones, remoteData?.tombstones, { keyField: 'instanceId' });
     store.tombstones = merged;
+    const tombstoneIndex = createTombstoneIndex(store.tombstones, 'instanceId');
     let changed = 0;
     let retryFullSnapshot = false;
 
@@ -384,7 +386,7 @@ export async function applyUsageRemote(remoteData, _source, { fetchReceiptPart }
       // A digest CAPTURED after the deletion is a machine that came back, and
       // supersedes the tombstone. An older one is the retired machine echoing
       // back via a peer that hasn't seen the removal yet.
-      if (isTombstoned(store.tombstones, key, rawEntry?.capturedAt, 'instanceId')) continue;
+      if (tombstoneIndex.isTombstoned(key, rawEntry?.capturedAt)) continue;
       const previous = store.instances[key];
       if (!canApplyEntry(rawEntry, previous)) continue;
       const projection = verified.get(key);
@@ -406,7 +408,7 @@ export async function applyUsageRemote(remoteData, _source, { fetchReceiptPart }
 
     // Adopting a peer's tombstone also retires the local digest it covers.
     for (const key of Object.keys(store.instances)) {
-      if (!isTombstoned(store.tombstones, key, store.instances[key]?.capturedAt, 'instanceId')) continue;
+      if (!tombstoneIndex.isTombstoned(key, store.instances[key]?.capturedAt)) continue;
       delete store.instances[key];
       changed++;
     }

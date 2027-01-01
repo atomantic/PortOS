@@ -4,7 +4,11 @@ import { join } from 'node:path';
 
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from './mockPathsDataRoot.js';
 import { PATHS } from './paths.js';
-import { assertSafeFilename, isSafeFilename, isPathInsideDir, resolveScreenshot, resolveImageInputPath } from './pathSafety.js';
+import {
+  assertSafeFilename, isSafeFilename, isPathInsideDir,
+  makeAsyncPathResolver, resolveGalleryImage, resolveGalleryImageAsync,
+  resolveImageRef, resolveImageRefAsync, resolveScreenshot, resolveImageInputPath,
+} from './pathSafety.js';
 
 vi.mock('./paths.js', async (original) => makePathsProxy(await original(), {
   dataRoot: () => join(lazyTempDataRoot('path-safety-test-'), 'data'),
@@ -302,6 +306,52 @@ describe('fileUtils', () => {
       expect(resolveScreenshot(null)).toBeNull();
       expect(resolveScreenshot('')).toBeNull();
       expect(resolveScreenshot(undefined)).toBeNull();
+    });
+  });
+
+  describe('async path resolvers (makeAsyncPathResolver / resolveGalleryImageAsync / resolveImageRefAsync)', () => {
+    const sampleTemplate = join(__dirname_test, '..', '..', 'data.reference', 'templates', 'character-reference-sheet.png');
+    const galleryName = 'async-test-gallery.png';
+    const refsName = 'async-test-ref.png';
+    const subDirName = 'async-test-subdir';
+
+    beforeEach(() => {
+      for (const root of [PATHS.images, PATHS.imageRefs, join(PATHS.images, subDirName)]) {
+        if (!existsSync(root)) mkdirSync(root, { recursive: true });
+      }
+      if (existsSync(sampleTemplate)) {
+        if (!existsSync(join(PATHS.images, galleryName))) copyFileSync(sampleTemplate, join(PATHS.images, galleryName));
+        if (!existsSync(join(PATHS.imageRefs, refsName))) copyFileSync(sampleTemplate, join(PATHS.imageRefs, refsName));
+      }
+    });
+
+    it('matches sync resolveGalleryImage and resolveImageRef on valid, missing, directory, and traversal inputs', async () => {
+      const inputs = [
+        galleryName,
+        refsName,
+        'does-not-exist.png',
+        subDirName,
+        '.',
+        '..',
+        '../../etc/passwd',
+        '',
+        null,
+        undefined,
+      ];
+      for (const input of inputs) {
+        expect(await resolveGalleryImageAsync(input)).toBe(resolveGalleryImage(input));
+        expect(await resolveImageRefAsync(input)).toBe(resolveImageRef(input));
+      }
+      expect(await resolveGalleryImageAsync(galleryName)).toContain(join('data', 'images', galleryName));
+      expect(await resolveImageRefAsync(refsName)).toContain(join('data', 'image-refs', refsName));
+    });
+
+    it('enforces extension allowlists and mustExist: false consistently', async () => {
+      const resolvePngOnly = makeAsyncPathResolver(() => PATHS.images, { extensions: ['png'] });
+      expect(await resolvePngOnly(galleryName)).toContain(galleryName);
+      expect(await resolvePngOnly('notes.txt')).toBeNull();
+      expect(await resolvePngOnly('not-yet-created.png')).toBeNull();
+      expect(await resolvePngOnly('not-yet-created.png', { mustExist: false })).toContain('not-yet-created.png');
     });
   });
 });

@@ -9,7 +9,7 @@ import { atomicWrite, readJSONFile, dataPath } from '../../lib/fileUtils.js';
 import { isEvictedStats, readIfMaterialized, requestMaterialization } from '../../lib/icloudFile.js';
 import { canonicalStringify, isPlainObject } from '../../lib/objects.js';
 import { rowIdentityKeys, ROW_TOMBSTONES_KEY } from '../../lib/meatspaceRowIdentity.js';
-import { isTombstoned, normalizeTombstones } from '../../lib/tombstones.js';
+import { createTombstoneIndex, normalizeTombstones } from '../../lib/tombstones.js';
 import { queueHealthWrite } from '../meatspace/meatspaceWriteQueues.js';
 import { getSettings } from '../settings.js';
 import { inspectMortalLoomTarget, listMortalLoomSnapshots, MORTALLOOM_MAX_BYTES, mortalLoomRevision } from '../mortalLoomCommit.js';
@@ -265,13 +265,14 @@ export async function importToPortOS() {
       ? (mlKey === 'healthMetrics' ? [row.date] : rowIdentityKeys(row))
       : [row.id || canonicalStringify(row)];
     const seen = new Set(rows.flatMap(keysFor));
+    const tombstoneIndex = createTombstoneIndex(document[ROW_TOMBSTONES_KEY], 'id');
     let added = 0, skipped = 0;
     for (const item of mlArr) {
       // MortalLoom nests blood markers; the local reader consumes flat fields.
       const { markers, ...rest } = item;
       const row = mlKey === 'bloodTests' ? { ...(markers || {}), ...rest } : item;
       const keys = keysFor(row);
-      if (keys.some(key => seen.has(key) || isTombstoned(document[ROW_TOMBSTONES_KEY], key, undefined, 'id'))) {
+      if (keys.some(key => seen.has(key) || tombstoneIndex.isTombstoned(key, undefined))) {
         skipped++;
         continue;
       }

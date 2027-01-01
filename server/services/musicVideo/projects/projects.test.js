@@ -50,7 +50,11 @@ vi.mock('../catalogCheckin.js', async (importOriginal) => {
 const seededImages = new Set();
 vi.mock('../../../lib/pathSafety.js', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, resolveGalleryImage: (name, ...rest) => (seededImages.has(name) ? join(TEST_DATA_ROOT, name) : actual.resolveGalleryImage(name, ...rest)) };
+  return {
+    ...actual,
+    resolveGalleryImage: (name, ...rest) => (seededImages.has(name) ? join(TEST_DATA_ROOT, name) : actual.resolveGalleryImage(name, ...rest)),
+    resolveGalleryImageAsync: async (name, ...rest) => (seededImages.has(name) ? join(TEST_DATA_ROOT, name) : actual.resolveGalleryImageAsync(name, ...rest)),
+  };
 });
 
 const projects = await import('./projects.js');

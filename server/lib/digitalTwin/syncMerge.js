@@ -7,7 +7,7 @@
 
 import { documentFilenameSchema, confidenceOverall } from '../digitalTwinSchemas.js';
 import { canonicalStringify, isPlainObject } from '../objects.js';
-import { normalizeTombstones, mergeTombstones, isTombstoned, pruneTombstones, tombstonesEqual } from '../tombstones.js';
+import { normalizeTombstones, mergeTombstones, createTombstoneIndex, pruneTombstones, tombstonesEqual } from '../tombstones.js';
 import { compareNewerWins, parseTsMs } from '../lwwTimestamp.js';
 import { mergeTasteMemory } from './tasteMemory.js';
 import { answeredAfter, answerStamp } from './tasteSections.js';
@@ -544,7 +544,8 @@ export function documentContentStamp(doc) {
  * retry on every cycle. Returns the surviving entries and the pruned tombstones.
  */
 function settleTombstones(entries, tombstones, keyField) {
-  const survivors = entries.filter(([key, record]) => !isTombstoned(tombstones, key, recordLiveStamp(record), keyField));
+  const tombstoneIndex = createTombstoneIndex(tombstones, keyField);
+  const survivors = entries.filter(([key, record]) => !tombstoneIndex.isTombstoned(key, recordLiveStamp(record)));
   const stamps = survivors.map(([key, record]) => ({ [keyField]: key, createdAt: recordLiveStamp(record) }));
   const pruned = pruneTombstones(tombstones, stamps, { keyField, timestampField: 'createdAt' });
   return { survivors, pruned };
@@ -705,7 +706,8 @@ export function mergeMeta(local, remote) {
   }
 
   if (isPlainObject(remote.enrichment) || isPlainObject(local.enrichment)) {
-    const deleted = (filename) => isTombstoned(deletedDocuments, filename, null, 'filename') && !documents.some((doc) => doc.filename === filename);
+    const deletedDocIndex = createTombstoneIndex(deletedDocuments, 'filename');
+    const deleted = (filename) => deletedDocIndex.isTombstoned(filename, null) && !documents.some((doc) => doc.filename === filename);
     // A peer that still has the answers of a deleted document would bring them back.
     const enrichment = Object.keys(ENRICHMENT_CATEGORIES)
       .filter((category) => deleted(ENRICHMENT_CATEGORIES[category].targetDoc))

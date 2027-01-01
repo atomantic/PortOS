@@ -49,6 +49,22 @@ describe('appliedNumeracyAnswerCorrect', () => {
     expect(appliedNumeracyAnswerCorrect('72 cards', { expected: 72 })).toBe(true);
     expect(appliedNumeracyAnswerCorrect('71 cards', { expected: 72 })).toBe(false);
   });
+
+  it('accepts thousands-grouped numbers and leading-dot decimals while rejecting malformed patterns', () => {
+    expect(appliedNumeracyAnswerCorrect('1,500', unitQuestion)).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('1,500 m', unitQuestion)).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('1,500 meters', unitQuestion)).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('1,250.5', { expected: 1250.5 })).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('-1,250.5', { expected: -1250.5 })).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('.25', { expected: 0.25 })).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('-.5', { expected: -0.5 })).toBe(true);
+    expect(appliedNumeracyAnswerCorrect('.5 km', { expected: 500, unit: 'm', unitOptions: { m: 1, km: 1000 } })).toBe(true);
+
+    for (const invalid of ['1,5', ',500', '1,,500', '1,5000', '1234,567', '0,25', '0,250', '.', '-.', '1,500.']) {
+      expect(appliedNumeracyAnswerCorrect(invalid, unitQuestion), invalid).toBe(false);
+      expect(appliedNumeracyAnswerCorrect(invalid, { expected: 0.25 }), invalid).toBe(false);
+    }
+  });
 });
 
 describe('computeDomainAverages', () => {

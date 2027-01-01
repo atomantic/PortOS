@@ -201,6 +201,25 @@ const EMPTY_REASONS = {
   'no-open-pull-requests': 'No open pull requests or merge requests.',
 };
 
+const UNAVAILABLE_REASONS = {
+  'incomplete-page': 'too many open requests to load in one page',
+  'unreadable-response': 'unreadable forge response',
+  'fetch-failed': 'request failed',
+  'glab-output-not-json': 'unreadable GitLab CLI output',
+  'gh-not-installed': 'GitHub CLI is not installed',
+  'gh-not-authenticated': 'GitHub CLI is not authenticated',
+  'gh-unauthenticated': 'GitHub CLI is not authenticated',
+  'gh-unreachable': 'GitHub is unreachable',
+  'gh-error': 'GitHub CLI returned an error',
+};
+
+function unavailableMessage(data, forgeLabel) {
+  if (data.headline) return data.headline;
+  const reasonLabel = UNAVAILABLE_REASONS[data.reason];
+  const fallback = `Couldn't reach ${forgeLabel}`;
+  return reasonLabel ? `${fallback} (${reasonLabel})` : fallback;
+}
+
 function actionStatusFromRecord(record) {
   if (record?.status === 'feedback' || record?.status === 'withheld') return record.status;
   return record ? actionStatusForTask(record.status) : null;
@@ -692,7 +711,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
       {!error && unavailable && (
         <Banner tone="warning" size="md" icon={AlertTriangle}>
           {retry.message || <>
-            {data.headline || `Couldn't reach ${forgeLabel}`} ({data.reason})
+            {unavailableMessage(data, forgeLabel)}
             {data.remedy ? ` — ${data.remedy}.` : ''}
           </>}
         </Banner>

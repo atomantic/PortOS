@@ -5,7 +5,12 @@ import { COMPOSITE_BOARD_KINDS, compositeKindLabel } from '../../lib/universeBui
 import EntryCard from '../universe/EntryCard';
 import EntryThumbSlot from '../universe/EntryThumbSlot';
 import useLockedEntryList from './useLockedEntryList.js';
-import { BulkLockButton, EntryRowActions, LockedEntryForm } from './LockedEntryPrimitives.jsx';
+import {
+  BulkLockButton,
+  EntryRemoveConfirmRow,
+  EntryRowActions,
+  LockedEntryForm,
+} from './LockedEntryPrimitives.jsx';
 
 // Composite-boards editor for the Universe Builder Composites tab. Add / edit /
 // remove reference sheets + world-pitch posters, with per-board + bulk lock
@@ -13,6 +18,7 @@ import { BulkLockButton, EntryRowActions, LockedEntryForm } from './LockedEntryP
 // (#2374). Pure presentational — `onChange(nextSheets)` owns persistence.
 export default function CompositeSheetsEditor({
   sheets, onChange, canRender = false, onRender = null,
+  resetKey = undefined,
   // Clicking a board's thumbnail opens the page-level MediaPreview lightbox,
   // same as variation / canon rows. Receives the visible filename.
   onPreview = null,
@@ -33,13 +39,14 @@ export default function CompositeSheetsEditor({
   const {
     adding, setAdding, newLabel, setNewLabel, newPrompt, setNewPrompt,
     editKey, editLabel, setEditLabel, editPrompt, setEditPrompt,
-    allLocked: allSheetsLocked, getEntryKey,
-    addEntry: addSheet, cancelAdd, removeAt, toggleLockAt,
-    setAllLocked: setAllSheetsLocked, startEdit, saveEdit, cancelEdit,
+    confirmRemoveIdx, allLocked: allSheetsLocked, getEntryKey,
+    addEntry: addSheet, cancelAdd, removeAt, confirmRemove, cancelRemove,
+    toggleLockAt, setAllLocked: setAllSheetsLocked, startEdit, saveEdit, cancelEdit,
   } = useLockedEntryList({
     entries: sheets,
     onChange,
     promptLimit: COMPOSITE_PROMPT_MAX,
+    resetKey,
     getNewFields: () => ({ kind: newKind }),
     onResetAdd: () => setNewKind('reference_sheet'),
     onStartEdit: (sheet) => setEditKind(sheet?.kind || 'reference_sheet'),
@@ -129,6 +136,9 @@ export default function CompositeSheetsEditor({
                 onToggleLock={() => toggleLockAt(idx)}
                 onStartEdit={() => startEdit(idx, sheet)}
                 onRemove={() => removeAt(idx)}
+                confirmingRemove={confirmRemoveIdx === idx}
+                onConfirmRemove={confirmRemove}
+                onCancelRemove={cancelRemove}
               />
             );
           })}
@@ -151,8 +161,10 @@ function SheetRow({
   canRender, onRender, onPreview,
   inFlightJobId, onJobSettled, onJobFailed,
   onToggleLock, onStartEdit, onRemove,
+  confirmingRemove = false, onConfirmRemove = null, onCancelRemove = null,
 }) {
   const locked = !!sheet.locked;
+  const removeBtnRef = useRef(null);
   // Hooks MUST run unconditionally and in stable order across display ↔ edit
   // toggles. Keep latest parent callbacks in refs so fresh inline arrows never
   // churn callback identity, and fence terminal settlement once per
@@ -173,7 +185,6 @@ function SheetRow({
       failedJobIdRef.current = null;
     }
   }, [inFlightJobId]);
-
   const handleSettled = useCallback(
     (filename) => {
       if (!inFlightJobId || settledJobIdRef.current === inFlightJobId) return;
@@ -264,10 +275,22 @@ function SheetRow({
       canRender={canRender}
       itemLabel="board"
       locked={locked}
+      imageRefs={renders}
+      confirmingRemove={confirmingRemove}
+      removeButtonRef={removeBtnRef}
       onToggleLock={onToggleLock}
       onStartEdit={onStartEdit}
       onRemove={onRemove}
     />
   );
-  return <EntryCard locked={locked} thumbnail={thumbnail} title={title} body={body} actions={actions} />;
+  const footer = confirmingRemove ? (
+    <EntryRemoveConfirmRow
+      entry={sheet}
+      itemLabel="board"
+      returnFocusRef={removeBtnRef}
+      onConfirm={onConfirmRemove}
+      onCancel={onCancelRemove}
+    />
+  ) : null;
+  return <EntryCard locked={locked} thumbnail={thumbnail} title={title} body={body} actions={actions} footer={footer} />;
 }

@@ -225,6 +225,99 @@ describe('PostProgress', () => {
     expect(screen.getByText('Recovery complete — next qualifying run re-probes L1. Earned floor: L1 stays protected.')).toBeInTheDocument();
   });
 
+  it('shows timed Test progress in LadderGroupCard when speed-gated rungs lack timedSamples and hides it when met or accuracy-only', async () => {
+    getPostProgress.mockResolvedValue({
+      ...PROGRESS,
+      mastery: {
+        ...PROGRESS.mastery,
+        multiplication: {
+          ...PROGRESS.mastery.multiplication,
+          level: 0,
+          floorLevel: 0,
+          label: '1×1-digit',
+          levels: [
+            { level: 0, label: '1×1-digit', samples: 12, timedSamples: 0, accuracy: 1, avgResponseMs: 0, targetMs: 4400, mastered: false },
+          ],
+        },
+        powers: {
+          ...PROGRESS.mastery.powers,
+          level: 0,
+          floorLevel: 0,
+          label: 'Powers of 2 — recall table',
+          levels: [
+            { level: 0, label: 'Powers of 2 — recall table', samples: 16, timedSamples: 4, accuracy: 0.95, avgResponseMs: 2800, targetMs: 4000, mastered: false },
+          ],
+        },
+        cognitive: {
+          stroop: {
+            type: 'stroop',
+            level: 0,
+            label: '50% conflict · 10 trials',
+            levels: [
+              { level: 0, samples: 3, timedSamples: 3, accuracy: 0.95, completion: 1, incompleteSamples: 0, avgResponseMs: 1800, targetMs: 1500 },
+            ],
+            thresholds: { minSamples: 3, targetAccuracy: 0.85, minCompletion: 0.75 },
+            decision: { action: 'hold', reasons: ['speed'] },
+          },
+          'n-back': {
+            type: 'n-back',
+            level: 0,
+            label: '1-back @ 2500ms',
+            levels: [
+              { level: 0, samples: 3, timedSamples: 0, accuracy: 0.8, completion: 1, incompleteSamples: 0, avgResponseMs: 0, targetMs: null },
+            ],
+            thresholds: { minSamples: 3, targetAccuracy: 0.85, minCompletion: 0.75 },
+            decision: { action: 'hold', reasons: ['accuracy'] },
+          },
+        },
+      },
+    });
+    renderProgress();
+    await waitFor(() => expect(screen.getByText('0/12 timed Test (≤4.4s target)')).toBeInTheDocument());
+    expect(screen.getByText('2.8s / ≤4.0s')).toBeInTheDocument();
+    expect(screen.getByText('4/12 timed Test')).toBeInTheDocument();
+    expect(screen.getByText('1.8s / ≤1.5s')).toBeInTheDocument();
+    expect(screen.queryByText('3/3 timed Test')).not.toBeInTheDocument();
+    expect(screen.queryByText('0/3 timed Test')).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Timed Test mode is needed to unlock the speed check/)).toHaveLength(2);
+  });
+
+  it('suppresses timed-Test note during active recovery and explains missing valid response timing in LadderGroupCard', async () => {
+    const { resolveCognitiveProgression } = await import('../../../../../server/lib/post/postProgression.js');
+    const { resolveMultiplicationLevel } = await import('../../../../../server/lib/post/postMultiplicationLadder.js');
+    const recoveryStroop = resolveCognitiveProgression(
+      'stroop',
+      {
+        0: { samples: 3, timedSamples: 0, accuracy: 1, avgResponseMs: 0 },
+        1: { samples: 3, timedSamples: 3, accuracy: 0.2, avgResponseMs: 6000 },
+      },
+      1
+    );
+    const missingTimingMul = resolveMultiplicationLevel({
+      0: { samples: 12, timedSamples: 12, accuracy: 1, avgResponseMs: 0 },
+    });
+
+    getPostProgress.mockResolvedValue({
+      ...PROGRESS,
+      mastery: {
+        ...PROGRESS.mastery,
+        multiplication: missingTimingMul,
+        powers: null,
+        cognitive: {
+          stroop: recoveryStroop,
+        },
+      },
+    });
+    renderProgress();
+    await waitFor(() => expect(screen.getByText('Soft recovery')).toBeInTheDocument());
+    expect(screen.queryByText(/0\/3 timed Test/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Timed Test mode is needed to unlock the speed check/)).not.toBeInTheDocument();
+    expect(screen.getByText('No response timing recorded (≤4.4s target)')).toBeInTheDocument();
+    expect(screen.getByText(/missing valid response timing — run timed Test mode/)).toBeInTheDocument();
+    expect(screen.queryByText('— / ≤4.4s')).not.toBeInTheDocument();
+    expect(screen.queryByText(/0\/12 timed Test/)).not.toBeInTheDocument();
+  });
+
   it('offers a per-domain trend selector', async () => {
     renderProgress();
     await waitFor(() => expect(screen.getByText('Trend focus:')).toBeInTheDocument());
