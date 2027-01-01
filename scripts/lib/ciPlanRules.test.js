@@ -491,7 +491,6 @@ describe('derived Vitest harness closures', () => {
   it.each([
     'server/vitest.setup.js',
     'server/test/mediaRegistryEnvironment.js',
-    'server/test/memoReadObserver.js',
     'server/test/admissionSetup.js',
   ])('triggers server full and db for server/DB harness helper %s', (path) => {
     expect(vitestHarness.server.has(path), path).toBe(true);
@@ -511,6 +510,7 @@ describe('derived Vitest harness closures', () => {
     'scripts/vitestTempRootSetup.js',
     'scripts/lib/vitestTempRoot.js',
     'scripts/lib/vitestWatch.js',
+    'scripts/lib/testMemo/readObserver.js',
   ])('triggers server full, client full, and db for shared harness helper %s', (path) => {
     expect(vitestHarness.server.has(path), path).toBe(true);
     expect(vitestHarness.client.has(path), path).toBe(true);

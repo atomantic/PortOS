@@ -47,6 +47,9 @@ const config = defineConfig({
     fsModuleCachePath: join(import.meta.dirname, './.cache/vitest-db/modules'),
     // Environment teardown also owns collection-only/skipped suite fixtures.
     environment: join(import.meta.dirname, './test/mediaRegistryEnvironment.js'),
+    // Both values belong to the outer launcher. A fixture's nested Vitest
+    // inherits its served directory but workers below clear its selection.
+    provide: { memoReadDirectory: process.env.PORTOS_CI_TEST_SELECTION ? process.env.PORTOS_TEST_MEMO_SERVED_DIR : undefined },
     testTimeout: process.platform === 'win32' ? 30000 : 15000,
     // Vitest's 10 s default hook budget is below the schema rebuild, migrations
     // and pg_dump a DB fixture runs in beforeAll/beforeEach on a loaded host.
