@@ -267,3 +267,42 @@ describe('TasksTab live updates', () => {
     expect(screen.getByRole('link', { name: 'View tasks' })).toHaveAttribute('href', '/cos/tasks');
   });
 });
+
+describe('TasksTab figures scope', () => {
+  beforeEach(() => {
+    getProviders.mockResolvedValue({ providers: [] });
+    getApps.mockResolvedValue([]);
+  });
+
+  it('says how many runs the figures cover when more exist than are shown', async () => {
+    getAppAgents.mockResolvedValue({ agents: [AGENT], summary: { total: 50, available: 312, running: 0, succeeded: 1 } });
+    renderTab();
+
+    expect(await screen.findByText('These figures cover the latest 50 of 312 runs from the last 14 days')).toBeInTheDocument();
+    expect(screen.getByText('Shown')).toBeInTheDocument();
+    expect(screen.queryByText('Total')).toBeNull();
+  });
+
+  it('names the 14-day period when every run fits under the limit', async () => {
+    getAppAgents.mockResolvedValue({ agents: [AGENT], summary: { total: 1, available: 1, running: 0, succeeded: 1 } });
+    renderTab();
+
+    expect(await screen.findByText('Runs from the last 14 days')).toBeInTheDocument();
+  });
+
+  it('treats an available count of zero as a real value, not a missing one', async () => {
+    getAppAgents.mockResolvedValue({ agents: [], summary: { total: 0, available: 0, running: 0, succeeded: 0, failed: 0 } });
+    renderTab();
+
+    expect(await screen.findByText('Runs from the last 14 days')).toBeInTheDocument();
+  });
+
+  it('omits the scope line when the server does not send available', async () => {
+    getAppAgents.mockResolvedValue({ agents: [AGENT], summary: { total: 1, running: 0, succeeded: 1 } });
+    renderTab();
+
+    await screen.findByRole('table');
+    expect(screen.queryByText(/from the last 14 days/)).toBeNull();
+    expect(screen.getByText('Shown')).toBeInTheDocument();
+  });
+});
