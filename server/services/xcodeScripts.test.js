@@ -267,6 +267,75 @@ describe('xcodeScripts', () => {
       const script = generateDeployScript('MyApp', 'net.test.MyApp');
       expect(script).toContain('$BUILD_IOS; then');
     });
+
+    it('emits iOS unsigned archive, exportArchive auth flags, *.ipa check, and DAV altool upload', () => {
+      const script = generateDeployScript('MyApp', 'net.test.MyApp');
+      const iosStart = script.indexOf('# --- iOS Build & Upload ---');
+      const macStart = script.indexOf('# --- macOS Build & Upload ---');
+      const iosBlock = script.slice(iosStart, macStart);
+
+      expect(iosBlock).toContain('if $BUILD_IOS; then');
+      expect(iosBlock).toContain('ARCHIVE_IOS="$BUILD_DIR/${APP_NAME}_iOS.xcarchive"');
+      expect(iosBlock).toContain("-destination 'generic/platform=iOS'");
+      expect(iosBlock).toContain('CODE_SIGNING_ALLOWED=NO \\');
+      expect(iosBlock).toContain('CODE_SIGN_IDENTITY="" \\');
+      expect(iosBlock).toContain('CODE_SIGNING_REQUIRED=NO \\');
+      expect(iosBlock).toContain('xcodebuild -exportArchive \\');
+      expect(iosBlock).toContain('-allowProvisioningUpdates \\');
+      expect(iosBlock).toContain('-authenticationKeyPath "$KEY_PATH" \\');
+      expect(iosBlock).toContain('-authenticationKeyID "$APPSTORE_API_KEY_ID" \\');
+      expect(iosBlock).toContain('-authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \\');
+      expect(iosBlock).toContain('IPA_PATH=$(find "$EXPORT_IOS" -name "*.ipa" | head -1)');
+      expect(iosBlock).toContain('echo "❌ iOS IPA not found in $EXPORT_IOS"\n        ls -la "$EXPORT_IOS/"\n        exit 1');
+      expect(iosBlock).toContain('--type ios \\');
+      expect(iosBlock).toContain('--transport DAV 2>&1 | tee "$IOS_UPLOAD_LOG"');
+      expect(iosBlock).toContain('IOS_UPLOAD_STATUS=${PIPESTATUS[0]}');
+      expect(iosBlock).toContain('grep -qE "$FAIL_MARKERS" "$IOS_UPLOAD_LOG"');
+    });
+
+    it('emits macOS provisioning archive, *.pkg check, and altool upload without DAV transport', () => {
+      const script = generateDeployScript('MyApp', 'net.test.MyApp');
+      const macStart = script.indexOf('# --- macOS Build & Upload ---');
+      const watchStart = script.indexOf('# --- watchOS Build & Upload ---');
+      const macBlock = script.slice(macStart, watchStart);
+
+      expect(macBlock).toContain('if $BUILD_MACOS; then');
+      expect(macBlock).toContain('ARCHIVE_MACOS="$BUILD_DIR/${APP_NAME}_macOS.xcarchive"');
+      expect(macBlock).toContain("-destination 'generic/platform=macOS'");
+      expect(macBlock).not.toContain('CODE_SIGNING_ALLOWED=NO');
+      expect(macBlock).toContain('-archivePath "$ARCHIVE_MACOS" \\\n        -allowProvisioningUpdates \\');
+      expect(macBlock).toContain('PKG_PATH=$(find "$EXPORT_MACOS" -name "*.pkg" | head -1)');
+      expect(macBlock).toContain('echo "❌ macOS package not found in $EXPORT_MACOS"\n        ls -la "$EXPORT_MACOS/"\n        exit 1');
+      expect(macBlock).toContain('--type macos \\');
+      expect(macBlock).toContain('--apiIssuer "$APPSTORE_ISSUER_ID" 2>&1 | tee "$MACOS_UPLOAD_LOG"');
+      expect(macBlock).not.toContain('--transport DAV');
+      expect(macBlock).toContain('MACOS_UPLOAD_STATUS=${PIPESTATUS[0]}');
+      expect(macBlock).toContain('grep -qE "$FAIL_MARKERS" "$MACOS_UPLOAD_LOG"');
+    });
+
+    it('emits watchOS provisioning archive, optional *.ipa skip branch, and DAV altool upload', () => {
+      const script = generateDeployScript('MyApp', 'net.test.MyApp');
+      const watchStart = script.indexOf('# --- watchOS Build & Upload ---');
+      const submittedLine = script.indexOf('echo "✅ Build $NEW_BUILD submitted to TestFlight."');
+      const watchBlock = script.slice(watchStart, submittedLine);
+
+      expect(watchBlock).toContain('if $BUILD_WATCH; then');
+      expect(watchBlock).toContain('ARCHIVE_WATCH="$BUILD_DIR/${APP_NAME}_watchOS.xcarchive"');
+      expect(watchBlock).toContain("-destination 'generic/platform=watchOS'");
+      expect(watchBlock).not.toContain('CODE_SIGNING_ALLOWED=NO');
+      expect(watchBlock).toContain('WATCH_IPA=$(find "$EXPORT_WATCH" -name "*.ipa" | head -1)');
+      expect(watchBlock).toContain(
+        '    if [ -z "$WATCH_IPA" ]; then\n' +
+        '        echo "ℹ️  No standalone watchOS IPA (bundled with iOS app) — skipping upload"\n' +
+        '    else\n' +
+        '        inter_upload_delay'
+      );
+      expect(watchBlock).not.toContain('ls -la "$EXPORT_WATCH/"');
+      expect(watchBlock).toContain('--type ios \\');
+      expect(watchBlock).toContain('--transport DAV 2>&1 | tee "$WATCH_UPLOAD_LOG"');
+      expect(watchBlock).toContain('WATCH_UPLOAD_STATUS=${PIPESTATUS[0]}');
+      expect(watchBlock).toContain('grep -qE "$FAIL_MARKERS" "$WATCH_UPLOAD_LOG"');
+    });
   });
 
   describe('generateScreenshotScript', () => {
