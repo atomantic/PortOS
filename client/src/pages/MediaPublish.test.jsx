@@ -67,7 +67,7 @@ describe('Media Publish', () => {
     api.updateMusicVideoPublishCopy.mockImplementation(async (id, patch) => ({ project: { ...project, id, publishKit: patch } }));
   });
 
-  it('keeps the exact stale master visible and blocks new publishing until deliberate source adoption', async () => {
+  it('shows latest available render and blocks new publishing until deliberate source adoption', async () => {
     const evidence = { timelineId: 'cut', filename: 'new-film.mp4', renderedAt: '2026-01-02', timelineCutHash: 'a'.repeat(64), width: 1920, height: 1080 };
     const old = { ...project, filmVersion: { state: 'earlier', canPublish: false, canonicalId: project.id, latestReleaseId: 'mp-latest', latestFilename: 'new-film.mp4',
       currentRenders: [{ releaseId: 'mp-latest', renderHistoryId: 'latest', ...evidence }] } };
@@ -76,12 +76,11 @@ describe('Media Publish', () => {
     api.getMediaRelease.mockResolvedValue(old);
     api.updateFilmReleaseRender.mockImplementation(async () => { api.getMediaRelease.mockResolvedValue(current); return { id: project.id }; });
     open('/media/publish/mp-final');
-    expect(await screen.findByText('Current Film render required')).toBeVisible();
-    expect(screen.getByLabelText('Release master')).toHaveAttribute('src', '/data/videos/finished%20edit.mp4');
+    expect(await screen.findByText('Latest Film render is ready')).toBeVisible();
+    expect(screen.getByLabelText('Current Film candidate')).toHaveAttribute('src', '/data/videos/new-film.mp4');
     expect(screen.queryByLabelText('Include YouTube')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Use latest Film render' }));
     expect(api.updateFilmReleaseRender).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm current render' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use latest render' }));
     await screen.findByText('Current Film version');
     expect(api.updateFilmReleaseRender).toHaveBeenCalledExactlyOnceWith(project.id, { expectedRenderHistoryId: 'final', latestReleaseId: 'mp-latest', expected: evidence });
     expect(screen.getByLabelText('Release master')).toHaveAttribute('src', '/data/videos/new-film.mp4');
@@ -120,7 +119,7 @@ describe('Media Publish', () => {
   it('uses the same local timezone for the latest candidate and historical release receipts', async () => {
     const old = { ...project, source: { ...project.source, renderedAt: '2026-07-01T06:30:00Z' } };
     const historical = { ...old, name: 'Prior release', renderHistoryId: 'prior', source: { ...old.source, renderedAt: '2026-01-01T07:30:00Z' } };
-    const timed = { ...old, filmVersion: { state: 'earlier', canPublish: false, canonicalId: old.id, latestReleaseId: 'mp-current', latestFilename: 'current.mp4', latestRenderedAt: '2026-03-08T10:00:00Z', historical: [] },
+    const timed = { ...old, filmVersion: { state: 'earlier', canPublish: false, canonicalId: old.id, latestReleaseId: 'mp-current', latestFilename: 'current.mp4', latestRenderedAt: '2026-03-08T10:00:00Z', currentRenders: [{ releaseId: 'mp-current', filename: 'current.mp4', renderedAt: '2026-03-08T10:00:00Z', width: 960, height: 720 }], historical: [] },
       versionHistory: [historical] };
     const utc = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
     const local = value => utc.format(new Date(value));
@@ -128,7 +127,7 @@ describe('Media Publish', () => {
     api.getMediaRelease.mockResolvedValue(timed);
     try {
       open('/media/publish/mp-final');
-      await screen.findByText(`Latest export: current.mp4 · ${local('2026-03-08T03:00:00Z')}`);
+      await screen.findByText(text => text.startsWith('Latest export: current.mp4') && text.endsWith(local('2026-03-08T03:00:00Z')));
       fireEvent.click(screen.getByText('Earlier releases and receipts'));
       expect(await screen.findByText(`Prior release · ${local('2025-12-31T23:30:00Z')}`)).toBeVisible();
     } finally {
@@ -136,12 +135,87 @@ describe('Media Publish', () => {
     }
   });
 
+  it('redirects a direct latest render link to the stable canonical release', async () => {
+    const evidence = { releaseId: 'mp-current', renderHistoryId: 'current', timelineId: 'cut', filename: 'latest.mp4', renderedAt: '2026-01-02', timelineCutHash: 'a'.repeat(64), width: 960, height: 720 };
+    const alias = { ...project, id: 'mp-current', renderHistoryId: 'current', filmVersion: { state: 'current', canPublish: false, canonicalId: project.id, currentRenders: [evidence] } };
+    const canonical = { ...project, filmVersion: { state: 'earlier', canPublish: false, canonicalId: project.id, latestReleaseId: 'mp-current', currentRenders: [evidence] } };
+    api.getMediaRelease.mockImplementation(async id => id === 'mp-current' ? alias : canonical);
+    open('/media/publish/mp-current');
+    expect(await screen.findByText('Latest Film render is ready')).toBeVisible();
+    expect(api.getMediaRelease).toHaveBeenCalledWith('mp-final', expect.anything());
+    expect(screen.queryByText(/Earlier Film release/)).toBeNull();
+    expect(screen.getByLabelText('Current Film candidate')).toHaveAttribute('src', '/data/videos/latest.mp4');
+    expect(screen.queryByRole('link', { name: 'Open timeline' })).toBeNull();
+    expect(api.updateFilmReleaseRender).not.toHaveBeenCalled();
+  });
+
+  it('lists the latest render preview on the one canonical release without changing its source', async () => {
+    const listed = { ...project, started: true, thumbnail: 'old.png', filmVersion: { state: 'earlier', canonicalId: project.id, canPublish: false },
+      latestPreview: { thumbnail: 'latest.png', renderedAt: '2026-01-02', renderMedia: { width: 960, height: 720 } } };
+    api.listMediaReleases.mockResolvedValue({ items: [listed], limit: 25, total: 1 });
+    open('/media/publish');
+    expect(await screen.findByText('Latest Film render is ready. Open this release to use it.')).toBeVisible();
+    expect(screen.getByRole('link', { name: /Episode one/ })).toHaveAttribute('href', '/media/publish/mp-final');
+    expect(screen.getByAltText('')).toHaveAttribute('src', '/data/video-thumbnails/latest.png');
+    expect(screen.getByText('960 × 720')).toBeVisible();
+    expect(screen.queryByText('Render the current Film before publishing.')).toBeNull();
+    expect(listed.source.filename).toBe('finished edit.mp4');
+  });
+
+  it('requires a new explicit selection when the selected Film render disappears', async () => {
+    const wide = { releaseId: 'mp-wide', renderHistoryId: 'wide', timelineId: 'cut', filename: 'wide.mp4', renderedAt: '2026-01-02', timelineCutHash: 'a'.repeat(64), width: 1920, height: 1080 };
+    const tall = { ...wide, releaseId: 'mp-tall', renderHistoryId: 'tall', filename: 'tall.mp4', width: 1080, height: 1920 };
+    const filmVersion = { state: 'earlier', canPublish: false, canonicalId: project.id, latestReleaseId: 'mp-wide', currentRenders: [wide, tall] };
+    api.getMediaRelease.mockResolvedValue({ ...project, filmVersion });
+    api.updateFilmReleaseRender.mockResolvedValue({ id: project.id });
+    open('/media/publish/mp-final');
+    const select = await screen.findByLabelText('Current full-film render');
+    fireEvent.change(select, { target: { value: tall.releaseId } });
+    expect(screen.getByLabelText('Current Film candidate')).toHaveAttribute('src', '/data/videos/tall.mp4');
+    api.getMediaRelease.mockResolvedValue({ ...project, filmVersion: { ...filmVersion, currentRenders: [wide] } });
+    await act(async () => { for (const handler of socketHandlers.get('media:history:changed') || []) handler({}); });
+    expect(await screen.findByText(/Your selected render is no longer available/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Use latest render' })).toBeDisabled();
+    expect(screen.queryByLabelText('Current Film candidate')).toBeNull();
+    expect(api.updateFilmReleaseRender).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Current full-film render'), { target: { value: wide.releaseId } });
+    expect(screen.getByLabelText('Current Film candidate')).toHaveAttribute('src', '/data/videos/wide.mp4');
+    expect(screen.getByRole('button', { name: 'Use latest render' })).toBeEnabled();
+  });
+
+  it('does not present an earlier thumbnail as the latest Film render when the exact preview is unavailable', async () => {
+    const current = { releaseId: 'mp-current', filename: 'current.mp4', renderedAt: '2026-01-02', width: 960, height: 720 };
+    api.listMediaReleases.mockResolvedValue({ items: [{ ...project, started: true, thumbnail: 'earlier.png',
+      filmVersion: { state: 'earlier', canonicalId: project.id, latestReleaseId: current.releaseId, currentRenders: [current] } }], limit: 25, total: 1 });
+    open('/media/publish');
+    expect(await screen.findByText('Latest Film render is ready. Open this release to use it.')).toBeVisible();
+    expect(screen.getByText('No preview')).toBeVisible();
+    expect(screen.queryByAltText('')).toBeNull();
+    expect(screen.getByText('960 × 720')).toBeVisible();
+  });
+
+  it('keeps a legacy release read-only when opened through explicit history navigation', async () => {
+    api.getMediaRelease.mockResolvedValue({ ...project, id: 'mp-prior', filmVersion: { state: 'earlier', canPublish: false, canonicalId: project.id },
+      publishKit: { posts: { youtube: { url: 'https://example.org/earlier' } } } });
+    open('/media/publish/mp-prior?history=1');
+    expect(await screen.findByText(/Earlier Film release/)).toBeVisible();
+    expect(api.getMediaRelease).not.toHaveBeenCalledWith('mp-final', expect.anything());
+    expect(screen.queryByLabelText('Include YouTube')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use latest render' })).toBeNull();
+  });
+
+  it('leaves standalone Timeline source navigation intact', async () => {
+    api.getMediaRelease.mockResolvedValue({ ...project, source: { ...project.source, kind: 'timeline', workId: null } });
+    open('/media/publish/mp-final');
+    expect(await screen.findByRole('link', { name: 'Open timeline' })).toHaveAttribute('href', '/media/timeline/cut');
+  });
+
   it('opens the exact master from the index, shows the originating editors and scopes choices to this release', async () => {
     open('/media/publish');
     fireEvent.click(await screen.findByRole('link', { name: /Episode one/ }));
     expect(await screen.findByLabelText('Release master')).toHaveAttribute('src', '/data/videos/finished%20edit.mp4');
     expect(screen.getByRole('link', { name: 'Open film' })).toHaveAttribute('href', '/film/work');
-    expect(screen.getByRole('link', { name: 'Open timeline' })).toHaveAttribute('href', '/media/timeline/cut');
+    expect(screen.queryByRole('link', { name: 'Open timeline' })).toBeNull();
     expect(screen.getByText('Vertical length full')).toBeVisible();
     expect(screen.queryByRole('button', { name: /Export editable cut/ })).toBeNull();
     expect(await screen.findByRole('checkbox', { name: 'Include YouTube' })).toBeChecked();

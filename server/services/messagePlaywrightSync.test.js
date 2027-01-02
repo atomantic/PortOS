@@ -21,6 +21,13 @@ vi.mock('../lib/fileUtils.js', async () => {
   return { ...actual, tryReadFile, readJSONFileStrict, ensureDir: vi.fn(), atomicWrite };
 });
 
+const browserSummaryIdSpy = vi.fn();
+vi.mock('../lib/messageBrowserIdentity.js', async () => {
+  const actual = await vi.importActual('../lib/messageBrowserIdentity.js');
+  browserSummaryIdSpy.mockImplementation(actual.browserSummaryId);
+  return { ...actual, browserSummaryId: browserSummaryIdSpy };
+});
+
 const { getSelectors, updateSelectors, testSelectors, syncPlaywright, sendPlaywright, refreshMessageDetail } = await import('./messagePlaywrightSync.js');
 
 const OPEN_PAGE = { url: 'https://outlook.office.com/mail/', webSocketDebuggerUrl: 'ws://x' };
@@ -557,4 +564,140 @@ it('keeps the first-seen time of a row that shows no date, so a later sync does 
   const [first] = await sync([]);
   expect(Date.parse(first.date)).toBeGreaterThan(0);
   expect(await sync([{ ...first, date: '2026-01-01T12:00:00.000Z' }])).toEqual([expect.objectContaining({ externalId: first.externalId, date: '2026-01-01T12:00:00.000Z' })]);
+});
+
+describe('syncPlaywright full-body cache indexing', () => {
+  const outlookAccount = { id: 'example-account', type: 'outlook' };
+
+  beforeEach(() => {
+    findOrOpenPage.mockReset().mockResolvedValue(OPEN_PAGE);
+    listCdpPages.mockReset().mockResolvedValue([]);
+    isAuthPage.mockReset().mockReturnValue(false);
+    tryReadFile.mockReset().mockResolvedValue('{}');
+    evaluateOnPage.mockReset();
+    browserSummaryIdSpy.mockClear();
+  });
+
+  it('replays multi-message threads by providerRowId in cache order without fetching detail', async () => {
+    const row = {
+      providerRowId: 'conv-42',
+      from: 'Alice Example',
+      subject: 'Thread subject',
+      date: '2026-02-01T10:00:00Z',
+      isUnread: true,
+      isPinned: true,
+      isFlagged: true,
+      isReplied: false
+    };
+    const summaryExtId = browserSummaryIdSpy(row.date, row.from, row.subject);
+    browserSummaryIdSpy.mockClear();
+    evaluateOnPage.mockResolvedValueOnce([row]);
+
+    const cachedMessages = [
+      { id: 'unrelated', externalId: 'ext-other', providerRowId: 'conv-99', browserSummaryExternalId: summaryExtId, bodyFull: true, bodyText: 'Other thread' },
+      { id: 'part-1', externalId: 'ext-1', providerRowId: 'conv-42', browserSummaryExternalId: summaryExtId, bodyFull: true, bodyText: 'First message' },
+      { id: 'incomplete', externalId: 'ext-skip', providerRowId: 'conv-42', browserSummaryExternalId: summaryExtId, bodyFull: false, bodyText: 'Summary only' },
+      { id: 'part-2', externalId: 'ext-2', providerRowId: 'conv-42', browserSummaryExternalId: summaryExtId, bodyFull: true, bodyText: 'Second message' }
+    ];
+
+    const result = await syncPlaywright(outlookAccount, { messages: cachedMessages });
+    expect(result.status).toBe('success');
+    expect(result.messages.map(m => m.id)).toEqual(['part-1', 'part-2']);
+    expect(result.messages.every(m => m.isRead === false && m.isUnread === true && m.isPinned && m.isFlagged && !m.isReplied)).toBe(true);
+    // Only the Phase 1 list extraction script ran; no Phase 2 detail click/fetch
+    expect(evaluateOnPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('matches unique legacy cached rows with falsy providerRowId values (null, undefined, empty string)', async () => {
+    const rows = [
+      { providerRowId: null, from: 'Alice Example', subject: 'Null ID', date: '2026-02-01T10:00:00Z', isUnread: false, isPinned: false, isFlagged: false, isReplied: false },
+      { providerRowId: undefined, from: 'Bob Example', subject: 'Undefined ID', date: '2026-02-02T10:00:00Z', isUnread: true, isPinned: false, isFlagged: false, isReplied: false },
+      { providerRowId: '', from: 'Carol Example', subject: 'Empty ID', date: '2026-02-03T10:00:00Z', isUnread: false, isPinned: true, isFlagged: false, isReplied: true }
+    ];
+    const cachedMessages = rows.map((row, index) => ({
+      id: `legacy-${index}`,
+      externalId: browserSummaryIdSpy(row.date, row.from, row.subject),
+      providerRowId: index === 0 ? null : index === 1 ? undefined : '',
+      bodyFull: true,
+      bodyText: `Legacy body ${index}`
+    }));
+    browserSummaryIdSpy.mockClear();
+    evaluateOnPage.mockResolvedValueOnce(rows);
+
+    const result = await syncPlaywright(outlookAccount, { messages: cachedMessages });
+    expect(result.messages.map(m => m.id)).toEqual(['legacy-0', 'legacy-1', 'legacy-2']);
+    expect(result.messages.map(m => m.bodyText)).toEqual(['Legacy body 0', 'Legacy body 1', 'Legacy body 2']);
+    expect(evaluateOnPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses legacy cache replay when two extracted rows share the same summary hash', async () => {
+    const dupRow = { from: 'Alice Example', subject: 'Duplicate', date: '2026-02-01T10:00:00Z', preview: 'Preview', isUnread: false };
+    const extId = browserSummaryIdSpy(dupRow.date, dupRow.from, dupRow.subject);
+    browserSummaryIdSpy.mockClear();
+    evaluateOnPage.mockResolvedValueOnce([dupRow, { ...dupRow }]);
+    evaluateOnPage.mockResolvedValue({ found: false });
+
+    const cached = [{ id: 'legacy-dup', externalId: extId, bodyFull: true, bodyText: 'Cached body' }];
+    const result = await syncPlaywright(outlookAccount, { messages: cached });
+
+    expect(result.messages).toHaveLength(2);
+    expect(result.messages.every(m => m.bodyFull === false && m.bodyText === 'Preview')).toBe(true);
+    // Phase 1 extraction + 2 detail click attempts (refused cache hit for both rows)
+    expect(evaluateOnPage).toHaveBeenCalledTimes(3);
+  });
+
+  it('refuses legacy cache replay when two cached legacy messages share the same externalId', async () => {
+    const row = { from: 'Alice Example', subject: 'Ambiguous cache', date: '2026-02-01T10:00:00Z', preview: 'Preview', isUnread: false };
+    const extId = browserSummaryIdSpy(row.date, row.from, row.subject);
+    browserSummaryIdSpy.mockClear();
+    evaluateOnPage.mockResolvedValueOnce([row]);
+    evaluateOnPage.mockResolvedValue({ found: false });
+
+    const cached = [
+      { id: 'legacy-a', externalId: extId, bodyFull: true, bodyText: 'First cached body' },
+      { id: 'legacy-b', externalId: extId, bodyFull: true, bodyText: 'Second cached body' }
+    ];
+    const result = await syncPlaywright(outlookAccount, { messages: cached });
+
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]).toMatchObject({ bodyFull: false, bodyText: 'Preview' });
+    expect(evaluateOnPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('handles empty extracted rows and empty cache cleanly', async () => {
+    evaluateOnPage.mockResolvedValueOnce([]);
+    const emptyExtracted = await syncPlaywright(outlookAccount, { messages: [] });
+    expect(emptyExtracted).toEqual({ messages: [], inboxComplete: false, status: 'success' });
+    expect(browserSummaryIdSpy).not.toHaveBeenCalled();
+
+    evaluateOnPage.mockResolvedValueOnce([{ from: 'Alice Example', subject: 'Fresh', date: '2026-02-01T10:00:00Z', preview: 'Hi', isUnread: true }]);
+    evaluateOnPage.mockResolvedValue({ found: false });
+    const emptyCache = await syncPlaywright(outlookAccount, { messages: [] });
+    expect(emptyCache.messages).toHaveLength(1);
+    expect(emptyCache.messages[0]).toMatchObject({ subject: 'Fresh', bodyFull: false, bodyText: 'Hi' });
+  });
+
+  it('calls browserSummaryId linearly (once per extracted row) even when all rows are legacy cache hits', async () => {
+    const rowCount = 25;
+    const rows = Array.from({ length: rowCount }, (_, i) => ({
+      from: `Sender ${i}`,
+      subject: `Subject ${i}`,
+      date: `2026-02-${String((i % 28) + 1).padStart(2, '0')}T10:00:00Z`,
+      preview: `Preview ${i}`,
+      isUnread: false
+    }));
+    const cached = rows.map((row, i) => ({
+      id: `legacy-${i}`,
+      externalId: browserSummaryIdSpy(row.date, row.from, row.subject),
+      bodyFull: true,
+      bodyText: `Cached body ${i}`
+    }));
+    browserSummaryIdSpy.mockClear();
+    evaluateOnPage.mockResolvedValueOnce(rows);
+
+    const result = await syncPlaywright(outlookAccount, { messages: cached });
+    expect(result.messages).toHaveLength(rowCount);
+    expect(result.messages.every(m => m.bodyFull)).toBe(true);
+    expect(browserSummaryIdSpy).toHaveBeenCalledTimes(rowCount);
+  });
 });

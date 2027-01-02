@@ -172,4 +172,153 @@ describe('reviewed reference collection', () => {
     await writeFile(join(root, 'media-jobs.json'), JSON.stringify({ jobs: [] }));
     expect(await sweepReviewedReferences({ now: future })).toEqual({ deleted: 1 });
   });
+
+  it('retains snapshots owned by running jobs and duplicate job IDs with any active status', async () => {
+    const runningSnap = await stageReviewedReference(randomUUID(), source, digest);
+    const duplicateSnap = await stageReviewedReference(randomUUID(), source, digest);
+    await markSnapshotState(runningSnap, 'settled');
+    await markSnapshotState(duplicateSnap, 'settled');
+    await writeFile(join(root, 'media-jobs.json'), JSON.stringify({
+      jobs: [
+        { id: runningSnap.jobId, status: 'running', params: {} },
+        { id: duplicateSnap.jobId, status: 'completed', params: {} },
+        { id: duplicateSnap.jobId, status: 'queued', params: {} },
+      ],
+    }));
+    expect(await sweepReviewedReferences({ now: future })).toEqual({ deleted: 0 });
+
+    await writeFile(join(root, 'media-jobs.json'), JSON.stringify({
+      jobs: [
+        { id: runningSnap.jobId, status: 'completed', params: {} },
+        { id: duplicateSnap.jobId, status: 'failed', params: {} },
+      ],
+    }));
+    expect(await sweepReviewedReferences({ now: future })).toEqual({ deleted: 2 });
+  });
+
+  it('retains snapshots referenced by another job across all eight input fields and ignores malformed entries', async () => {
+    const fields = [
+      name => ({ initImagePath: `/data/image-refs/${name}` }),
+      name => ({ sourceImagePath: `/data/image-refs/${name}` }),
+      name => ({ sourceImageFile: name }),
+      name => ({ lastImagePath: `/data/image-refs/${name}` }),
+      name => ({ lastImageFile: name }),
+      name => ({ remoteMedia: { inputAssets: [null, { path: 123 }, { path: `/data/image-refs/${name}` }] } }),
+      name => ({ reviewedReferenceRequest: { referenceImagePaths: [null, 42, `/data/image-refs/${name}`] } }),
+      name => ({ referenceImagePaths: [{ bad: true }, `/data/image-refs/${name}`] }),
+    ];
+
+    const snapshots = [];
+    const jobs = [
+      {
+        id: randomUUID(),
+        status: 'completed',
+        params: {
+          initImagePath: 123,
+          sourceImagePath: null,
+          remoteMedia: { inputAssets: 'not-an-array' },
+          reviewedReferenceRequest: null,
+          referenceImagePaths: 'not-an-array',
+        },
+      },
+    ];
+
+    for (const buildParams of fields) {
+      const snap = await stageReviewedReference(randomUUID(), source, digest);
+      await markSnapshotState(snap, 'settled');
+      snapshots.push(snap);
+      jobs.push({ id: randomUUID(), status: 'completed', params: buildParams(snap.filename) });
+    }
+
+    await writeFile(join(root, 'media-jobs.json'), JSON.stringify({ jobs }));
+    expect(await sweepReviewedReferences({ now: future })).toEqual({ deleted: 0 });
+
+    await writeFile(join(root, 'media-jobs.json'), JSON.stringify({ jobs: [] }));
+    expect(await sweepReviewedReferences({ now: future })).toEqual({ deleted: snapshots.length });
+  });
+
+  it('collects a settled snapshot when only its owning job references it across multiple fields', async () => {
+    const snap = await stageReviewedReference(randomUUID(), source, digest);
+    await markSnapshotState(snap, 'settled');
+    const refPath = `/data/image-refs/${snap.filename}`;
+    await writeFile(join(root, 'media-jobs.json'), JSON.stringify({
+      jobs: [
+        {
+          id: snap.jobId,
+          status: 'completed',
+          params: {
+            initImagePath: refPath,
+            sourceImagePath: refPath,
+            sourceImageFile: snap.filename,
+            lastImagePath: refPath,
+            lastImageFile: snap.filename,
+            remoteMedia: { inputAssets: [{ path: refPath }] },
+            reviewedReferenceRequest: { referenceImagePaths: [refPath] },
+            referenceImagePaths: [refPath],
+          },
+        },
+      ],
+    }));
+    expect(await sweepReviewedReferences({ now: future })).toEqual({ deleted: 1 });
+  });
+
+  it('sweeps accurately at scale with many manifests and media jobs', async () => {
+    const manifestCount = 200;
+    const jobCount = 2000;
+    const records = [];
+    for (let i = 0; i < 4; i++) {
+      const snap = await stageReviewedReference(randomUUID(), source, digest);
+      await markSnapshotState(snap, 'settled');
+      records.push(snap);
+    }
+    const imageRefsDir = join(root, 'image-refs');
+    const templatePath = join(imageRefsDir, records[0].filename);
+    const templateStat = await lstat(templatePath, { bigint: true });
+    for (let i = 4; i < manifestCount; i++) {
+      const snapshotId = randomUUID();
+      const filename = `snapshot-${snapshotId}.png`;
+      await writeFile(join(imageRefsDir, filename), 'reviewed');
+      const record = {
+        jobId: randomUUID(),
+        snapshotId,
+        filename,
+        digest,
+        dev: String(templateStat.dev),
+        ino: String(templateStat.ino),
+        anchorVersion: 1,
+        state: 'settled',
+      };
+      await writeFile(join(imageRefsDir, `snapshot-${snapshotId}.json`), JSON.stringify(record));
+      records.push(record);
+    }
+
+    const jobs = [
+      { id: records[0].jobId, status: 'queued', params: {} },
+      { id: records[1].jobId, status: 'running', params: {} },
+      { id: randomUUID(), status: 'completed', params: { initImagePath: `/data/image-refs/${records[2].filename}` } },
+      { id: records[3].jobId, status: 'completed', params: { referenceImagePaths: [`/data/image-refs/${records[3].filename}`] } },
+    ];
+    while (jobs.length < jobCount) {
+      const idx = jobs.length;
+      jobs.push({
+        id: randomUUID(),
+        status: 'completed',
+        params: {
+          initImagePath: `/data/image-refs/unrelated-init-${idx}.png`,
+          sourceImagePath: `/data/image-refs/unrelated-src-${idx}.png`,
+          remoteMedia: { inputAssets: [{ path: `/data/image-refs/unrelated-asset-${idx}.png` }] },
+          referenceImagePaths: [`/data/image-refs/unrelated-ref-${idx}.png`],
+        },
+      });
+    }
+    await writeFile(join(root, 'media-jobs.json'), JSON.stringify({ jobs }));
+
+    // Non-expired sweep exercises the full manifest loop and job index lookups without disk-heavy deletions.
+    expect(await sweepReviewedReferences({ now: Date.now() })).toEqual({ deleted: 0 });
+    // Remove the 196 extra manifests so only the 4 targeted manifests remain (records[0..2] retained, records[3] self-only deleted).
+    for (let i = 4; i < records.length; i++) {
+      await unlink(join(imageRefsDir, `snapshot-${records[i].snapshotId}.json`));
+    }
+    expect(await sweepReviewedReferences({ now: future })).toEqual({ deleted: 1 });
+  });
 });

@@ -28,6 +28,9 @@ vi.mock('../lib/db.js', async original => {
     if (sql.includes("data ? 'publishKit'")) {
       return { rows: Array.from(state.records, ([key, data]) => ({ id: key, data: structuredClone(data) })).filter(row => row.data.publishKit) };
     }
+    if (sql.includes("data->>'filmCanonical' = 'true'")) return { rows: Array.from(state.records, ([key, data]) => ({ id: key, data }))
+      .filter(({ data }) => data.filmCanonical === true && data.source?.kind === 'film' && (data.renderHistoryId === id || data.versionHistory?.some(record => record.renderHistoryId === id)))
+      .map(({ id, data }) => ({ id, source: data.source })) };
     if (sql.startsWith('SELECT id, data')) return { rows: Array.from(state.records, ([key, data]) => ({ id: key, name: data.name, source: data.source, archivedAt: data.archivedAt, unprepared: data.unprepared, filmCanonical: data.filmCanonical, renderHistoryId: data.renderHistoryId, posts: data.publishKit?.posts, skippedTargets: data.publishKit?.skippedTargets, postOptions: data.publishKit?.postOptions, nativeRenders: data.nativeRenders })).filter(row => !sql.includes("WHERE data#>>'{source,workId}'") || row.source?.workId === id) };
     throw new Error('Unexpected database operation');
   };
@@ -597,6 +600,8 @@ describe('publishing a Film or Timeline render', () => {
     expect(current).toMatchObject({ id: 'mp-original', renderHistoryId: 'later', source: { filename: 'latest.mp4' },
       filmVersion: { state: 'current', canPublish: true }, trackId: 'score', versionHistory: [snapshot] });
     expect(current.publishKit.posts).toBeUndefined();
+    expect(current.publishKit.copy.x.hook).toBe('Original draft');
+    expect(current.publishKit.postOptions.youtube.releaseRenderId).toBe('later');
     expect(current.publishKit.exports).toBeUndefined();
     expect(state.records.size).toBe(1);
     expect((await request(app).get(releases)).body.items).toMatchObject([{ id: 'mp-original', filmVersion: { state: 'current' } }]);
@@ -611,6 +616,68 @@ describe('publishing a Film or Timeline render', () => {
 
     expect((await request(app).patch(copy).set('x-portos-release-render', 'later').send({ x: { hook: 'Revised' } })).status).toBe(200);
     expect(state.records.get('mp-original').versionHistory).toEqual([snapshot]);
+  });
+
+  it('resolves the latest Film export to its canonical release and keeps copy/settings on deliberate same-format adoption', async () => {
+    await request(app).patch(copy).set('x-portos-release-render', 'original').send({
+      youtube: { title: 'Saved title', description: 'Saved description' }, skippedTargets: ['tiktok'], notes: 'Review the ending',
+      links: { youtube: 'https://example.org/prior', song: 'https://example.org/song' },
+      postOptions: { youtube: { releaseRenderId: 'original', youtubeAiDisclosure: 'yes' }, x: { xScheduleAt: '2027-01-01T00:00:00Z', xFollowup: true, xFollowupText: 'Earlier follow-up', singlePost: true, cutId: 'old-cut' } },
+    });
+    const old = state.records.get('mp-original');
+    old.name = 'Saved release title';
+    old.publishKit.posts = { youtube: { url: 'https://example.org/prior', postedAt: '2026-01-01T00:00:00Z' } };
+    const snapshot = structuredClone(old);
+    state.revision = { ...state.revision, contentHash: 'new', id: 'new-draft', finishing: { frame: { aspect: '4:3', height: 720 } } };
+    state.timelines[0] = { ...cut, canvas: { width: 960, height: 720 }, source: { ...cut.source, draftId: 'new-draft', contentHash: 'new' } };
+    state.history.push({ ...master, id: 'latest-four-three', filename: 'latest.mp4', thumbnail: 'latest.png', width: 960, height: 720,
+      timelineCutHash: timelineCutHash(state.timelines[0]), createdAt: '2026-01-02T00:00:00Z' });
+    await writeFile(join(PATHS.videos, 'latest.mp4'), 'new Film export');
+    const alias = await request(app).get(`${releases}/mp-latest-four-three`);
+    expect(alias.body.filmVersion).toMatchObject({ canonicalId: 'mp-original', canPublish: false, state: 'current' });
+    const listed = await request(app).get(releases);
+    expect(listed.body.items).toHaveLength(1);
+    expect(listed.body.items[0]).toMatchObject({ id: 'mp-original', name: 'Saved release title', source: { filename: 'full.mp4' },
+      filmVersion: { state: 'earlier', canPublish: false }, latestPreview: { releaseId: 'mp-latest-four-three', thumbnail: 'latest.png', renderMedia: { width: 960, height: 720 } } });
+    // Candidate verification reads a fresher history item than the list snapshot.
+    // Never combine its identity/date with dimensions or a thumbnail from the stale snapshot.
+    for (const change of [{ createdAt: '2026-01-02T00:01:00Z' }, { width: 1280 }]) {
+      state.currentHistory = [master, { ...state.history[1], ...change }];
+      const stalePreview = (await request(app).get(releases)).body.items[0];
+      expect(stalePreview.filmVersion.currentRenders[0]).toMatchObject({ renderHistoryId: 'latest-four-three' });
+      expect(stalePreview.latestPreview).toBeUndefined();
+    }
+    state.currentHistory = null;
+    expect(state.records.get('mp-original')).toEqual(snapshot);
+    const { holdFilmReleaseRequest } = await import('../services/mediaPublish/filmCanonical.js');
+    const finishRequest = holdFilmReleaseRequest('mp-original');
+    try {
+      expect((await request(app).post(`${releases}/mp-original/update-film-render`).send({
+        expectedRenderHistoryId: 'original', latestReleaseId: 'mp-latest-four-three', expected: evidenceFor('latest-four-three'),
+      })).status).toBe(409);
+      expect(state.records.get('mp-original')).toEqual(snapshot);
+    } finally { finishRequest(); }
+    const adopted = await request(app).post(`${releases}/mp-original/update-film-render`).send({
+      expectedRenderHistoryId: 'original', latestReleaseId: 'mp-latest-four-three', expected: evidenceFor('latest-four-three'),
+    });
+    expect(adopted.status).toBe(200);
+    const refreshed = (await request(app).get(`${releases}/mp-original`)).body;
+    expect(refreshed).toMatchObject({ id: 'mp-original', name: 'Saved release title', source: { filename: 'latest.mp4' }, filmVersion: { canPublish: true }, versionHistory: [snapshot] });
+    expect(refreshed.publishKit).toMatchObject({ copy: { youtube: { title: 'Saved title', description: 'Saved description' } }, skippedTargets: ['tiktok'],
+      links: { song: 'https://example.org/song' }, notes: 'Review the ending', postOptions: { youtube: { releaseRenderId: 'latest-four-three', youtubeAiDisclosure: 'yes' }, x: { singlePost: true } } });
+    expect(refreshed.publishKit.links.youtube).toBeUndefined();
+    expect(refreshed.publishKit.postOptions.x.xScheduleAt).toBeUndefined();
+    expect(refreshed.publishKit.postOptions.x.xFollowup).toBeUndefined();
+    expect(refreshed.publishKit.postOptions.x.xFollowupText).toBeUndefined();
+    expect(refreshed.versionHistory[0].publishKit.postOptions.x).toMatchObject({ xFollowup: true, xFollowupText: 'Earlier follow-up' });
+    expect(refreshed.publishKit.postOptions.x.cutId).toBeUndefined();
+    expect(refreshed.publishKit.posts).toBeUndefined();
+    expect(state.records.size).toBe(1);
+    expect((await request(app).get(releases)).body.items).toHaveLength(1);
+    // Retired output aliases resolve to the stable owner, never to a writable old row.
+    state.records.get('mp-original').versionHistory.push({ renderHistoryId: 'retired-alias', source: snapshot.source });
+    expect((await request(app).get(`${releases}/mp-retired-alias`)).body).toEqual({ redirectReleaseId: 'mp-original' });
+    expect((await request(app).patch('/api/music-video/mp-retired-alias/publish-kit/copy').set('x-portos-release-render', 'retired-alias').send({ x: { hook: 'Wrong' } })).status).toBe(404);
   });
 
   it('adopts a legacy current release into the chosen stable owner without losing either saved record', async () => {
