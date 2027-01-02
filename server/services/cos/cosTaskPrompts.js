@@ -118,13 +118,15 @@ export const appendReviewerEffortBlock = (reviewers, reviewerEfforts, reviewerMo
 export const appendReviewerMaxRoundsBlock = (reviewers, reviewerMaxRounds, usernames) =>
   appendBlock(buildReviewerMaxRoundsNote(reviewers, reviewerMaxRounds, usernames));
 
-export function buildLocalReviewerInstructions(reviewers, reviewerModels = {}, reviewerEfforts = {}, { claimCommentGate = false, enforceIsolation = false, afterMerge = false } = {}) {
+// `diffBase` is the commit a contribution was cut from; its review has no fork default branch to compare
+// against and no publication rule of its own to cite.
+export function buildLocalReviewerInstructions(reviewers, reviewerModels = {}, reviewerEfforts = {}, { claimCommentGate = false, enforceIsolation = false, afterMerge = false, diffBase = '' } = {}) {
   const localReviewers = (reviewers || []).filter((reviewer) => isToolFreeReviewer(reviewer));
   const cliOutcomeInstructions = appendBlock(buildCliReviewerOutcomeInstructions(reviewers || []));
   if (!localReviewers.length) return cliOutcomeInstructions;
 
   // A merged branch no longer differs from the default branch, so that review reads the diff its procedure saved.
-  const diffCommand = afterMerge ? `cat ${MERGED_CHANGE_PATH}` : [
+  const diffCommand = diffBase ? `git diff ${shellQuote(diffBase)}...HEAD` : afterMerge ? `cat ${MERGED_CHANGE_PATH}` : [
     'DEFAULT_BRANCH="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed \'s@^origin/@@\')"',
     '[ -n "$DEFAULT_BRANCH" ] || { git remote set-head origin --auto >/dev/null 2>&1; DEFAULT_BRANCH="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed \'s@^origin/@@\')"; }',
     'DEFAULT_BRANCH="${DEFAULT_BRANCH:-main}"',
@@ -199,7 +201,7 @@ fi
     : 'CLI providers can inspect the checkout; API providers review the supplied diff.';
   const [order, noVerdict] = afterMerge
     ? ['Run each configured local reviewer once on the merged change with its command below. They can all run at the same time.', 'the reviewer gave no verdict']
-    : ['Run each configured local reviewer in its listed order using the command below.', 'treat the invocation as unavailable under the Phase 5 Required-review publication rule'];
+    : ['Run each configured local reviewer in its listed order using the command below.', diffBase ? 'the reviewer is unavailable' : 'treat the invocation as unavailable under the Phase 5 Required-review publication rule'];
   return `${claimCommentGateBlock}\n\n## Local Reviewer Procedure\n\n${afterMerge ? '' : 'Configured provider and local-model reviews run before standalone CLI reviewers. '}${accessPolicy} ${order} Only an \`ok: true\` response with a validated \`clean\` or \`findings\` verdict and a successfully extracted non-empty \`.findings\` string is a review result; otherwise ${noVerdict}.\n\n${commands}${cliOutcomeInstructions}`;
 }
 

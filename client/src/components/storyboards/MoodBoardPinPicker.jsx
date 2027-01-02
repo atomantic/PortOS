@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { Loader2, X } from '../icons';
 import Modal from '../ui/Modal';
+import MediaImage from '../MediaImage';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
 import { getMoodBoard } from '../../services/apiMoodBoard.js';
@@ -48,9 +49,9 @@ export default function MoodBoardPinPicker({ open, moodBoardId, onClose, onSelec
             {pins.map((pin) => (
               <li key={pin.id}>
                 <button type="button" onClick={() => { onSelect(pin); onClose(); }}
-                  className="block w-full aspect-square rounded overflow-hidden border border-port-border hover:border-port-accent"
+                  className="block w-full min-h-[44px] min-w-[44px] aspect-square rounded overflow-hidden border border-port-border hover:border-port-accent"
                   aria-label={pin.caption || 'Mood board pin'}>
-                  <img src={pin.src} alt="" loading="lazy" className="w-full h-full object-cover" />
+                  <MediaImage thumbnail src={pin.src} alt="" loading="lazy" className="w-full h-full object-cover" />
                 </button>
               </li>
             ))}

@@ -96,6 +96,29 @@ describe('panel cast image picker', () => {
   });
 });
 
+describe('panel art takes', () => {
+  it('shows take buttons as thumbnails and keeps the large picture at full size', () => {
+    const current = { ...panel, action: '', dialogue: '', seconds: null, takes: [{ id: 't1', image: 'one.png' }, { id: 't2', image: 'two.png' }], selectedTakeId: 't1' };
+    const beat = { id: 'beat-1', title: 'Rink', panels: [current] };
+    render(
+      <MemoryRouter initialEntries={['/storyboards/sb-example/panel/panel-1']}>
+        <PanelDrawer
+          open
+          board={{ id: 'sb-example', aspectRatio: '16:9', artStyle: 'production-sketch', beats: [beat] }}
+          found={{ panel: current, beat, beatIndex: 0, index: 0 }}
+          panelNumber={1}
+          sketchNonce={() => 0}
+          busy={false}
+          onClose={() => {}}
+          handlers={{ onPatch: vi.fn() }}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('button', { name: 'Take 2' }).querySelector('img').getAttribute('src')).toBe('/data/image-thumbnails/two.webp');
+    expect(screen.getByRole('img', { name: 'Selected panel art' }).getAttribute('src')).toBe('/data/images/one.png');
+  });
+});
+
 describe('panel shot tab unsaved edits', () => {
   const shotPanel = { ...panel, action: '', dialogue: '', seconds: null, index: 0 };
   const renderShot = (onPatch, extra = {}) => render(

@@ -448,6 +448,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/code-animation/execution/blender-candidates',
   // Edit suggestions carry the director's request and the full prompt that was sent (#27861).
   'GET /api/video-timeline/projects/:id/proposals',
+  'GET /api/video-timeline/releases/:id/portrait-design',
   // Spawns ffprobe and ffmpeg per window on cache misses.
   'GET /api/video-timeline/waveform',
   // Freshly probes the exact replacement MP4 before offering storage retirement.

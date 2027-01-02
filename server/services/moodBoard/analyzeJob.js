@@ -14,6 +14,7 @@
 
 import { isNonBlankStr as hasText } from '../../lib/textUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { moodBoardAnalysisFromResult } from '../../lib/moodBoardAnalysisResult.js';
 import { promptFromMedia } from '../mediaPromptFromMedia.js';
 import { composeBoardPrompt } from '../moodBoardCompositeStyle.js';
 import { boardItemLocalImage } from './logic.js';
@@ -45,26 +46,6 @@ function analysisSource(item) {
   }
   const local = boardItemLocalImage(item);
   return local ? { kind: 'image', filename: local.filename } : null;
-}
-
-function analysisFromResult(item, result) {
-  if (!result) return null;
-  const preferVideo = item?.type === 'video';
-  const primary = preferVideo ? result.videoPrompt : result.imagePrompt;
-  const fallback = preferVideo ? result.imagePrompt : result.videoPrompt;
-  const usedPrimary = hasText(primary);
-  const prompt = usedPrimary ? primary : fallback;
-  if (!hasText(prompt)) return null;
-  const negative = usedPrimary
-    ? (preferVideo ? result.videoNegativePrompt : result.imageNegativePrompt)
-    : (preferVideo ? result.imageNegativePrompt : result.videoNegativePrompt);
-  return {
-    prompt,
-    negativePrompt: negative || null,
-    rationale: result.rationale || null,
-    providerId: result.providerId || null,
-    model: result.model || null,
-  };
 }
 
 function pendingItems(board) {
@@ -111,7 +92,7 @@ async function run(job, { providerId, model, effort, render }) {
       console.warn(`⚠️ mood-board ${boardId} item ${item.id} analysis failed: ${err.message}`);
       return null;
     });
-    const analysis = analysisFromResult(item, data);
+    const analysis = moodBoardAnalysisFromResult(item, data);
     const saved = analysis
       ? await updateBoardItem(boardId, item.id, { analysis }).catch(() => null)
       : null;

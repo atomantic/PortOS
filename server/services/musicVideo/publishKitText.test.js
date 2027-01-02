@@ -143,7 +143,7 @@ describe('publish copy prompt + parser (#9281)', () => {
     const copy = parsePublishCopy(reply);
     expect(copy.youtube.title).toHaveLength(100);
     expect(copy.youtube.tags).toEqual(['a', 'b']);
-    expect(copy.x.hook).toHaveLength(280);
+    expect(copy.x.hook).toHaveLength(400);
     expect(copy.stackerNews.title).toHaveLength(80);
     expect(copy.reddit).toEqual({ title: '', body: '' });
     expect(parsePublishCopy('no json here')).toBeNull();

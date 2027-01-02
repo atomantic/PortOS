@@ -144,6 +144,9 @@ describe('YouTube thumbnail', () => {
     const { project } = await cover.saveCoverDesign(id, { layout: 'top-center' });
     expect(project.publishKit.youtubeThumbnail.filename).not.toBe(before);
     expect(project.publishKit.youtubeThumbnail.source).toEqual({ kind: 'thumbnail', filename: frame });
+    // A re-crop of the dropped frame is allowed too.
+    await thumbs.composeProjectYoutubeThumbnail(id, { focusY: 0.9 });
+    expect((await kitOf(id)).youtubeThumbnail).toMatchObject({ focusY: 0.9, source: { kind: 'thumbnail', filename: frame } });
     // Painting the title over that same kept frame still finds it.
     const enqueue = vi.fn(async () => ({ jobId: 'job-example' }));
     thumbs.__setYoutubeThumbnailDepsForTests({
