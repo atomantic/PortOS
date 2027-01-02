@@ -880,6 +880,19 @@ describe('A shot\'s own references, end frame and loop', () => {
     expect(onPatch).toHaveBeenLastCalledWith({ clipReferences: [] });
   });
 
+  it('lists a 3D rehearsal first as a start frame, but only starts from it when it is picked, and never ends on it (#28668)', async () => {
+    const rehearsal = { filename: 'layout.png', src: '/data/images/layout.png', name: '3D rehearsal 1', video: false, review: 'rejected', rehearsal: true };
+    await show({ shot: { ...ENTRY_SHOT, takes: [...ENTRY_SHOT.takes, rehearsal] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
+    await chooseRenderer('grok');
+    const names = (label) => [...screen.getByLabelText(label).options].map((option) => option.textContent);
+    expect(names('Start frame')).toEqual(['3D rehearsal 1', 'Opening', 'Closing']);
+    expect(names('End frame')).toEqual(['None', 'Opening', 'Closing']);
+    expect(screen.getByLabelText('Start frame')).toHaveValue('open.png');
+    fireEvent.change(screen.getByLabelText('Start frame'), { target: { value: 'layout.png' } });
+    await waitFor(() => expect(mocks.previewFilmClips.mock.calls.at(-1)[1]).toMatchObject({ startStill: 'layout.png', onlyApproved: false }));
+  });
+
   it('makes a loop from the usable stills and saved pictures in order and hands back the saved script', async () => {
     const work = { id: 'wr-1' };
     mocks.createFilmFrameLoop.mockResolvedValue({ filename: 'loop.mp4', seconds: 4, work });

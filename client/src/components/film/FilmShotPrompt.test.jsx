@@ -328,6 +328,26 @@ describe('Poster and take notes on a take (#25004)', () => {
     expect(onDelete).toHaveBeenCalledWith(takeB, { force: false });
   });
 
+  it('shows a 3D rehearsal as kept out of the cut, never as rejected, and asks for no reason (#28668)', () => {
+    const rehearsal = { name: '3D rehearsal 1', filename: 'walk.mp4', src: '/data/videos/walk.mp4', video: true, review: 'rejected', rehearsal: true };
+    const onReview = vi.fn();
+    const props = { take: rehearsal, shot: { ...shot, takes: [still, rehearsal] }, choices: [still, rehearsal], onReview };
+    const { unmount } = panel(props);
+    expect(screen.getByText(/· Rehearsal/)).toBeInTheDocument();
+    expect(screen.queryByText(/Rejected/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Why?' })).toBeNull();
+    const use = screen.getByRole('button', { name: 'Use in the cut', pressed: false });
+    fireEvent.click(use);
+    expect(onReview).toHaveBeenLastCalledWith(rehearsal, 'approved');
+    unmount();
+    // Out of the cut again it is 'rejected', because without a review it could become the shot's take.
+    const used = { ...rehearsal, review: 'approved' };
+    panel({ ...props, take: used, choices: [used, still] });
+    fireEvent.click(screen.getByRole('button', { name: 'Use in the cut', pressed: true }));
+    expect(onReview).toHaveBeenLastCalledWith(used, 'rejected');
+  });
+
   it('does not leak rejected take reasons across shots reusing the same asset', () => {
     const onReview = vi.fn();
     const sharedA = { name: 'Shared', filename: 'shared.png', src: '/data/images/shared.png', video: false, start: 1, end: 10 };

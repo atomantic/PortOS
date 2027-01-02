@@ -55,7 +55,7 @@ function TakeThumbMedia({ item, playing }) {
 
 function ShotTakeCard({ item, aspect, compact, onPreview, onUse, useDisabled, renderMeta }) {
   const [hoverPlaying, setHoverPlaying] = useState(false);
-  const rejected = item.review === 'rejected';
+  const rejected = item.review === 'rejected' && !item.rehearsal;
   const approved = item.review === 'approved';
   const canCommit = Boolean(onUse && !useDisabled);
 
@@ -117,7 +117,7 @@ function ShotTakeCard({ item, aspect, compact, onPreview, onUse, useDisabled, re
       }`}>
         {item.video ? 'Clip' : 'Frame'}
         {item.local ? ' · Local' : ''}
-        {approved ? ' · Approved' : rejected ? ' · Rejected' : ''}
+        {approved ? ' · Approved' : rejected ? ' · Rejected' : item.rehearsal ? ' · Rehearsal' : ''}
         {item.newlyRendered ? ' · New render' : ''}
         {item.tierLabel ? ` · ${item.tierLabel}` : ''}
       </span>

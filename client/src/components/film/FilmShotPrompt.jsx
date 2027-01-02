@@ -1,6 +1,6 @@
 // Per-shot prompt editor and the docked Shot Inspector (Takes & Prompt) panel, split out of FilmWorkspace.jsx.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { plural } from '../../lib/formatters.js';
 import { ExternalLink, Maximize2 } from '../icons';
 import FilmShotInlineRender from './render/FilmShotInlineRender.jsx';
@@ -56,6 +56,13 @@ const toggled = (list, id) => (list.includes(id) ? list.filter((item) => item !=
 export function ShotRenderTools({ workId, shot, take, videoRef, inlineRender, onKeep, onSave, onEdit = null, editBlocked = null, promptContext, onGenerate, generateBlocked, docked = false }) {
   const [opened, setOpened] = useState(false);
   const canRender = Boolean(workId && inlineRender);
+  const details = useRef(null);
+  const startWith = inlineRender?.startWith;
+  useEffect(() => {
+    if (!startWith) return;
+    setOpened(true);
+    if (details.current) details.current.open = true;
+  }, [startWith]);
   const advanced = onGenerate && promptContext && (
     <ShotPrompt shot={shot} idPrefix={docked ? 'film' : 'film-studio'} advanced={canRender}
       onGenerate={onGenerate} generateBlocked={generateBlocked} {...promptContext} />
@@ -72,7 +79,7 @@ export function ShotRenderTools({ workId, shot, take, videoRef, inlineRender, on
   );
   if (!docked) return tools;
   return (
-    <details className="min-w-0" onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
+    <details className="min-w-0" ref={details} onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
       <summary className="cursor-pointer py-1 text-xs font-medium text-port-text">Prepare a frame or clip</summary>
       {tools}
     </details>
