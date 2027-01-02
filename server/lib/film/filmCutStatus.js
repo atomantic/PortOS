@@ -2,6 +2,10 @@
 import { frameSize, hasFilmCrop } from './filmFrame.js';
 import { timelineCanvasDiffers, validTimelineCanvas } from '../video/videoTimelineConstraints.js';
 
+// A teaser (chosen shots) carries no chapter either, so "no chapter" alone does not mean the whole film.
+export const coversWholeFilm = source => source?.chapterId == null && !source?.shotIds;
+export const isWholeFilmSource = source => source?.kind === 'film' && coversWholeFilm(source);
+
 // Some cuts predate the finishing revision and even the canvas. A current MP4 can still reveal a mismatch.
 export function filmCutFrameDiffers(cut, frame) {
   const currentRender = cut.lastRender?.olderCut ? null : cut.lastRender?.canvas;

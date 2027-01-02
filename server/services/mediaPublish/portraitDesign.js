@@ -13,6 +13,7 @@ import { extractJson } from '../../lib/jsonExtract.js';
 import { portraitDesignInputSchema, portraitPlanSchema, portraitGeometry } from '../../lib/film/portraitDesign.js';
 import { canReviewImages } from '../../lib/image/imageReviewProviders.js';
 import { timelineCutHash } from '../../lib/video/timelineRenders.js';
+import { isWholeFilmSource } from '../../lib/film/filmCutStatus.js';
 import { admittedRenderMap } from '../renderActivity.js';
 import { emitToOperators } from '../socketIo.js';
 import { readHistorySnapshot, getHistoryItem, mutateVideoHistory } from '../videoGen/history.js';
@@ -63,7 +64,7 @@ async function sourceFile(source, stamp) {
 async function currentSource(id, expected) {
   const { readRelease } = await import('./releases.js');
   const project = await readRelease(id);
-  if (!project.filmVersion?.canPublish || project.filmVersion.canonicalId !== id || project.source.chapterId !== null
+  if (!project.filmVersion?.canPublish || project.filmVersion.canonicalId !== id || !isWholeFilmSource(project.source)
       || project.renderHistoryId !== expected || !project.source.timelineCutHash || !project.filmVersion.revisionKey) {
     throw portraitError('Open the current canonical full-film release before designing a portrait.', 409);
   }
@@ -196,7 +197,7 @@ async function finishDesign(record, provider, model, release) {
     const timeline = await getProject(record.source.timelineId);
     // Only the exact saved full Film canvas, not an independent native edit
     // or an uploaded/gallery candidate, can establish omitted square pixels.
-    const canonicalCanvas = timeline?.source?.kind === 'film' && timeline.source.chapterId == null
+    const canonicalCanvas = isWholeFilmSource(timeline?.source)
       && !timeline.source.independent && !timeline.source.nativeReleaseId && timeline.source.workId === record.source.workId
       && timelineCutHash(timeline) === record.source.timelineCutHash
       && timeline.canvas?.width === input.entry.width && timeline.canvas?.height === input.entry.height ? timeline.canvas : null;

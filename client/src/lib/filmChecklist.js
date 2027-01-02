@@ -3,7 +3,7 @@
 // Items feed the shared StageChecklist: `{ id, label, done, detail?, shots?: [{ sceneId, label, text }], action? }`.
 
 import { filmShotStatus, hasUsableFilmClip } from './filmScript.js';
-import { currentFilmCut } from '../../../server/lib/film/filmCutStatus.js';
+import { coversWholeFilm, currentFilmCut } from '../../../server/lib/film/filmCutStatus.js';
 export { filmCutFrameDiffers, filmCutChanges, filmCutIsStale } from '../../../server/lib/film/filmCutStatus.js';
 import { filmShotSourceWindow } from '../../../server/lib/film/retime/shotSourceWindow.js';
 
@@ -61,7 +61,7 @@ export function filmChecklist(plan, { voiceStatus, cuts = null, shortfalls, fail
     action: { label: 'Open Soundtrack', anchor: 'soundtrack' },
   });
   if (Array.isArray(cuts) && revision) {
-    const fullCuts = cuts.filter((cut) => !cut.chapterId);
+    const fullCuts = cuts.filter(coversWholeFilm);
     const current = !!currentFilmCut(fullCuts, revision);
     items.push({
       id: 'cut', label: 'A cut exists and is current', done: current, shots: [],

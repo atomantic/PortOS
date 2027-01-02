@@ -1,7 +1,7 @@
 // The active saved Film draft and its matching rendered timeline are the
 // source of truth for new delivery decisions. An old release never retargets.
 import { filmReleaseRevisionKey, nativeFilmRenderMatches } from '../../lib/film/filmNativeRenderProof.js';
-import { currentFilmCut, filmCutIsStale } from '../../lib/film/filmCutStatus.js';
+import { currentFilmCut, filmCutIsStale, isWholeFilmSource } from '../../lib/film/filmCutStatus.js';
 import { lastRenderOf, latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
 import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js';
 import { listProjects } from '../videoTimeline/local.js';
@@ -27,8 +27,8 @@ export async function filmReleaseVersion(source, renderHistoryId, ownerId, conte
   ]);
   const latest = context?.latest ?? latestTimelineRenders(history);
   const resolveFile = context?.resolveRenderVideoFile ?? resolveRenderVideoFile;
-  const cuts = timelines.filter(timeline => timeline.source?.kind === 'film' && timeline.source.workId === source.workId
-    && timeline.source.chapterId == null && timeline.source.contentHash);
+  const cuts = timelines.filter(timeline => isWholeFilmSource(timeline.source) && timeline.source.workId === source.workId
+    && timeline.source.contentHash);
   if (!cuts.length) return { state: 'unknown', activeDraftId: active.id };
   const group = cuts.map(timeline => ({ ...timeline.source, id: timeline.id, canvas: timeline.canvas, ...lastRenderOf(latest.get(timeline.id), timeline) }));
   const current = currentFilmCut(group, active);

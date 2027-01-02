@@ -4,7 +4,7 @@ import { Link } from '../../lib/router/index.js';
 import useMounted from '../../hooks/useMounted';
 import useUserTimezone from '../../hooks/useUserTimezone.js';
 import { createFilmChapterCut, renderFilm, exportFilmOtio, updateFilmCut } from '../../services/apiFilm.js';
-import { currentFilmCut } from '../../../../server/lib/film/filmCutStatus.js';
+import { coversWholeFilm, currentFilmCut } from '../../../../server/lib/film/filmCutStatus.js';
 import { useTimelineRenderJob } from '../../pages/useTimelineRenderJob.js';
 import { renderTimelineProject, keepTimelineRender } from '../../services/apiImageVideo.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
@@ -65,7 +65,7 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
   const [showHistory, setShowHistory] = useState(false);
   const [keeping, setKeeping] = useState(null);
   // The server lists newest first. A later chapter or a cut from another version must not displace this full film.
-  const full = cuts?.filter(item => !item.chapterId) ?? [];
+  const full = cuts?.filter(coversWholeFilm) ?? [];
   const current = revision?.contentHash && !cutsError
     ? currentFilmCut(full, { ...revision, finishing: { ...revision.finishing, frame } })
     : null;
@@ -279,7 +279,7 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
               {differentFrame ? 'Render previous size' : previous ? 'Render previous cut' : 'Render MP4'}
             </button>
           )}
-          <RenderDownloads name={item.name} lastRender={item.lastRender} stale={previous || (item !== current && !item.chapterId && !item.independent)} />
+          <RenderDownloads name={item.name} lastRender={item.lastRender} stale={previous || (item !== current && coversWholeFilm(item) && !item.independent)} />
           {item === current && item.lastRender && !older && (
             <button className="port-studio-btn" type="button" disabled={cutBlocked} onClick={() => prepareCut(null, { render: true })}
               title="Reuse a verified MP4 or rebuild from the saved Film if needed">Check or rebuild MP4</button>

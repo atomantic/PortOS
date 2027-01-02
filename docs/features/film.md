@@ -55,7 +55,8 @@ I used to count the carriages.
    teaser from chosen shots in any order, where each shot keeps its own way in
    and out (a dissolve or wipe out of it now leads into whichever shot follows,
    and the last shot has none to dissolve into) and the film's sound is left out
-   while each clip keeps its own level.
+   while each clip keeps its own level. In Publish a teaser is a release of its
+   own, as a plain timeline's is, and never replaces the film's release.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
