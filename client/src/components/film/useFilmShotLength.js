@@ -5,6 +5,7 @@ import { FILM_MAX_SHOT_SEC, FILM_MIN_SHOT_SEC, filmScript, moveFilmShotCut, setF
 import useMounted from '../../hooks/useMounted.js';
 import toast from '../ui/Toast';
 import { filmOpenScriptRecoveryAction, toastFilmRecoveryError } from './filmRecoveryToast.jsx';
+import { filmShotRefusal } from '../../../../server/lib/film/shotEditRefusal.js';
 
 /** The `shotLength` prop of the shot studio controls, or null when the script cannot be edited. */
 export default function useFilmShotLength({
@@ -51,11 +52,9 @@ export default function useFilmShotLength({
       const body = scope === 'next' ? moveFilmShotCut(snapshotBody, sceneId, 'end', startSec + seconds)
         : setFilmShotLength(snapshotBody, sceneId, seconds);
       if (body === null) {
-        const current = filmScript(snapshotBody).scenes.find((item) => item.sceneId === sceneId);
-        const provisional = Boolean(current?.estimated);
-        const message = provisional
-          ? `Name shot ${sceneId} before changing its length.`
-          : `Could not change shot ${sceneId}'s length. Open it in Script to check its timing.`;
+        const { scenes } = filmScript(snapshotBody);
+        const provisional = Boolean(scenes.find((item) => item.sceneId === sceneId)?.estimated);
+        const { message } = filmShotRefusal(scenes, { op: 'length', shotId: sceneId });
         const action = provisional && liveRef.current.canPromote
           ? {
             label: 'Name this shot',

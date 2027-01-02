@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
 import { applyShotPatch, cleanShotFinishing } from '../../lib/film/shotFinishing.js';
+import { unknownShotMessage } from '../../lib/film/shotEditRefusal.js';
 import { shotTextPatchProblem } from '../../lib/film/shotTextPatch.js';
 import { cleanCameraSetups } from '../../lib/film/camera/filmCameraSetups.js';
 import { isDefaultFrame, normalizeFrame } from '../../lib/film/filmFrame.js';
@@ -429,13 +430,6 @@ export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = n
     draft.finishing = withFilmSettings({ revision: randomUUID(), filmLook: null, shots: cleanedShots }, { filmLook, frame, cameras });
     return storeFinishing(workId, manifest, draft);
   });
-}
-
-/** What to tell a caller that named shot `id`, which is not one of the script's `ids`. */
-export function unknownShotMessage(ids, id) {
-  // A number is most likely the shot number the owner said, so name the id it stands for.
-  const named = /^\d+$/.test(id) ? ids[Number(id) - 1] : undefined;
-  return `There is no shot \`${id}\`.${named ? ` Shot number ${Number(id)} is \`${named}\`.` : ''}`;
 }
 
 function checkShotIds(script, shotIds) {

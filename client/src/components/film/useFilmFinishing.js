@@ -6,15 +6,12 @@ import { finishingState } from './draftSlotMerge.js';
 import { fieldChanges, restoreChanges } from './undo/settingChanges.js';
 import { restoreShots, shotChanges } from './undo/cutChanges.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
-import { mergeShotEffects, splitShotEffects } from '../../../../server/lib/film/shotText.js';
 import { applyShotPatch, pruneShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
-import { rolledEndPatch, rolledStartPatch } from '../../../../server/lib/film/retime/rolledCutPatch.js';
+import { mergeShotFinishing } from '../../../../server/lib/film/shotMergeCarry.js';
+import { splitShotFinishing } from '../../../../server/lib/film/shotSplitCarry.js';
+import { rollShotFinishing } from '../../../../server/lib/film/retime/rolledCutPatch.js';
 import { isDefaultFrame, normalizeFrame } from '../../../../server/lib/film/filmFrame.js';
-import { clipSpeedRate } from '../../../../server/lib/musicVideo/musicVideoLayers.js';
 import { saveWritersRoomFinishing } from '../../services/apiFilm';
-
-// The settings that say how a take plays, as against those of the shot it is in.
-const CLIP_FIELDS = ['clipStartSec', 'clipVolume', 'speedFps', 'reverse', 'holdLastFrame', 'mirror', 'framing', 'screenTravel'];
 
 const applyShotPatches = (shots, patches) => Object.entries(patches ?? {})
   .reduce((next, [sceneId, patch]) => applyShotPatch(next, sceneId, patch), shots);
@@ -176,84 +173,34 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
     commitStep(withShots((shots) => applyShotPatches(shots, patches)), { announce: true });
   }, [commit]);
 
-  // Splitting a shot at `firstSec` moves what belonged to its end onto `toId` and copies what belonged to the whole shot.
-  // A video take's source window is `[clipStartSec, clipStartSec + lengthSec × rate]`, read backwards when reversed,
-  // so each half takes its own part of it and the picture does not jump at the cut.
+  // What a split, a moved cut and a merge do to the shots is in server/lib/film (shotSplitCarry.js, retime/rolledCutPatch.js and
+  // shotMergeCarry.js), which the shot-edits API uses too. Each of these returns the changed fields, for the undo entry of the script edit.
   const splitShot = useCallback((fromId, toId, firstSec, { video = false, lengthSec } = {}) => (
-    editShots((current) => {
-      // A video shot with no saved finishing still needs the second half's clip start.
-      if (!current[fromId] && !video) return current;
-      const from = current[fromId] ?? {};
-      const [firstEffects, secondEffects] = splitShotEffects(from, firstSec);
-      const { filmLook, clipVolume, prompt, motionMode, motionPrompt, frameReferences, clipReferences, endFrame, endFramePrompt, startFrameLayout, clipStartSec, speedFps, reverse, holdLastFrame, screenTravel, mirror, framing, camera } = from;
-      // Forward, the second half starts after the source the first one played. Reversed, the first half plays the
-      // later part of the source, so its start moves and the second half keeps the original one.
-      const laterStart = (sec) => Math.round(((clipStartSec ?? 0) + sec * clipSpeedRate({ speedFps })) * 1000) / 1000;
-      const shots = applyShotPatch(current, fromId, {
-        ...firstEffects,
-        // The picture the shot ends on is now the second half's.
-        endFrame: null, endFramePrompt: null,
-        ...(video && reverse ? { clipStartSec: laterStart(lengthSec - firstSec) } : {}),
-      });
-      return applyShotPatch(shots, toId, {
-        filmLook, clipVolume, prompt, motionMode, motionPrompt, frameReferences, clipReferences, endFrame, endFramePrompt, startFrameLayout, speedFps, reverse, holdLastFrame, screenTravel, mirror, framing, camera, ...secondEffects,
-        ...(video ? { clipStartSec: reverse ? clipStartSec : laterStart(firstSec) } : {}),
-      });
-    })
+    editShots((current) => splitShotFinishing(current, { fromId, toId, firstSec, lengthSec, video }))
   ), [commit]);
 
-  // Each of `cuts` moves and both pictures stay where they are in film time. A cut is `{ shotId, delta, video, takeSec, previous }`:
-  // shot `shotId` starts `delta` seconds later and plays a clip of `takeSec` seconds if `video`, and `previous` is the same for
-  // the shot before it. Returns the changed fields, for the undo entry of the script edit, and what could not be kept.
+  // `cuts` are `rolledCuts`. `lost` is what could not be kept.
   const rollCuts = useCallback((cuts) => {
     let lost = [];
     let changes = {};
     editShots((current) => {
-      const sides = cuts.flatMap(({ previous, ...later }) => [
-        { shotId: later.shotId, ...rolledStartPatch(current[later.shotId], later.delta, later) },
-        { shotId: previous.shotId, ...rolledEndPatch(current[previous.shotId], later.delta, previous) },
-      ]);
-      lost = sides.flatMap((side) => side.lost.map((kind) => ({ shotId: side.shotId, kind })));
-      const shots = sides.reduce((next, side) => applyShotPatch(next, side.shotId, side.patch), current);
-      changes = shotChanges(current, shots, cuts);
-      return shots;
+      const rolled = rollShotFinishing(current, cuts);
+      lost = rolled.lost;
+      changes = shotChanges(current, rolled.shots, cuts);
+      return rolled.shots;
     });
     return { changes, lost };
   }, [commit]);
 
-  // The opposite of `splitShot`: `keptId` now runs `firstSec + secondSec`, with `removedId` on `side` of it. Everything
-  // not merged here stays the kept shot's, and the removed shot's own settings stay for Undo. `removedClip` says the
-  // merged shot plays the removed shot's take, so the settings of that clip come with it. Returns the `changes` for Undo,
-  // the `droppedGlitches`, whether the clip is `reversed`, and `heldSec`: how far it moves in the film for lack of
-  // footage (`video`).
-  const mergeShot = useCallback(({ keptId, removedId, side, firstSec, secondSec, video = false, removedClip = false }) => {
-    let droppedGlitches = 0;
-    let heldSec = 0;
-    let reversed = false;
+  // `merge` is `filmShotMerge`. Returns what `mergeShotFinishing` says of it beside the `changes`.
+  const mergeShot = useCallback((merge) => {
+    let outcome = {};
     const changes = editShots((current) => {
-      const kept = current[keptId] ?? {};
-      const removed = current[removedId] ?? {};
-      const [first, second] = side === 'next' ? [kept, removed] : [removed, kept];
-      const clip = removedClip ? removed : kept;
-      const clipIsSecond = removedClip === (side === 'next');
-      reversed = Boolean(clip.reverse);
-      // The clip must play at the same film time. Forward it moves when the shot gains time before it; reversed,
-      // when the shot gains time after it.
-      const addedSec = clip.reverse ? (clipIsSecond ? 0 : secondSec) : (clipIsSecond ? firstSec : 0);
-      const rate = clipSpeedRate(clip);
-      const wanted = Math.round(((clip.clipStartSec ?? 0) - addedSec * rate) * 1000) / 1000;
-      if (video && wanted < 0) heldSec = Math.round((-wanted / rate) * 1000) / 1000;
-      if (!current[keptId] && !current[removedId]) return current;
-      const { droppedGlitches: dropped = 0, ...effects } = mergeShotEffects(first, second, firstSec, { keepSecond: side === 'previous' });
-      droppedGlitches = dropped;
-      return applyShotPatch(current, keptId, {
-        ...effects,
-        endFrame: second.endFrame, endFramePrompt: second.endFramePrompt, keptStart: kept.keptStart ?? removed.keptStart,
-        ...(removedClip ? Object.fromEntries(CLIP_FIELDS.map((field) => [field, removed[field]])) : {}),
-        ...(addedSec ? { clipStartSec: Math.max(0, wanted) } : {}),
-      });
+      const { shots, ...said } = mergeShotFinishing(current, merge);
+      outcome = said;
+      return shots;
     });
-    return { changes, droppedGlitches, heldSec, reversed };
+    return { changes, ...outcome };
   }, [commit]);
 
   // Drops the settings of shots no longer in the script; only ever called from an explicit click, so undoing a deletion keeps them.

@@ -4,7 +4,8 @@ import { MUSIC_VIDEO_TRANSITION_STYLES } from '../../musicVideo/musicVideoTransi
 import { clipSpeedRate } from '../../musicVideo/musicVideoLayers.js';
 import { isWholeShotSignal } from '../../musicVideo/signalTuning.js';
 import { round3 } from '../../primitives/roundNumber.js';
-import { stableFilmShotIds } from '../filmScript.js';
+import { filmDefaultTake, stableFilmShotIds } from '../filmScript.js';
+import { applyShotPatch } from '../shotFinishing.js';
 import { SHOT_TEXT_LIMITS } from '../shotText.js';
 
 // The cut refuses a held clip that starts within 0.05 s of its take's end. One millisecond more keeps rounding off that edge.
@@ -90,6 +91,40 @@ export const movedCuts = (before, after) => after.flatMap(({ sceneId, startSec }
   return delta ? [{ shotId: sceneId, delta, previousId: after[index - 1].sceneId }] : [];
 });
 
+/**
+ * `movedCuts` with what each side plays, as `rollShotFinishing` takes them: `video` says that the shot plays a clip, and `takeSec`
+ * is that clip's length from `takeSeconds`, a Map by file name, when known. `previous` is the same for the shot before the cut.
+ */
+export function rolledCuts(before, after, takeSeconds) {
+  const side = (shotId) => {
+    const take = filmDefaultTake(after.find(({ sceneId }) => sceneId === shotId));
+    return { shotId, video: Boolean(take?.video), takeSec: takeSeconds?.get(take?.filename) };
+  };
+  return movedCuts(before, after).map(({ shotId, delta, previousId }) => ({ ...side(shotId), delta, previous: side(previousId) }));
+}
+
+/** The finishing map `shots` after `cuts` (`rolledCuts`) moved, as `{ shots, lost }`. `lost` is `{ shotId, kind }` for each thing that could not keep its place. */
+export function rollShotFinishing(shots, cuts) {
+  const sides = cuts.flatMap(({ previous, ...later }) => [
+    { shotId: later.shotId, ...rolledStartPatch(shots[later.shotId], later.delta, later) },
+    { shotId: previous.shotId, ...rolledEndPatch(shots[previous.shotId], later.delta, previous) },
+  ]);
+  return {
+    shots: sides.reduce((next, { shotId, patch }) => applyShotPatch(next, shotId, patch), shots),
+    lost: sides.flatMap(({ shotId, lost }) => lost.map((kind) => ({ shotId, kind }))),
+  };
+}
+
+const ROLL_LOSSES = {
+  clip: (id) => `Shot ${id}'s clip could not keep its place, so its picture moved with the cut.`,
+  text: (id) => `Shot ${id}'s text ended before the cut and is now hidden.`,
+  glitch: (id) => `Shot ${id} lost a glitch that fell before the cut.`,
+  cue: (id) => `A sound cue placed at shot ${id} could not keep its time, so it now starts with the shot.`,
+};
+
+/** What moved cuts could not keep in film time, in words. Moving the cut back does not restore it. */
+export const filmRollLosses = (lost) => [...new Set(lost.map(({ shotId, kind }) => ROLL_LOSSES[kind](shotId)))];
+
 /** `cuts` moved back where they were. */
 export const reversedCuts = (cuts) => cuts.map((cut) => ({ ...cut, delta: -cut.delta }));
 
@@ -120,4 +155,10 @@ export function rolledCue(cue, cuts, scenes) {
   if (!cut || !stableFilmShotIds(scenes).has(cue.anchorShotId)) return { cue, lost: false };
   const { place, lost } = cuePlaceFrom(scenes, cue.anchorShotId, cue.offsetSec - cut.delta);
   return { cue: { ...cue, ...place }, lost };
+}
+
+/** `rolledCue` for all `tracks`, as `{ tracks, lost }` with the same `lost` as `rollShotFinishing`. */
+export function rollShotTracks(tracks, cuts, scenes) {
+  const rolled = tracks.map((track) => rolledCue(track, cuts, scenes));
+  return { tracks: rolled.map(({ cue }) => cue), lost: rolled.flatMap(({ lost }, index) => (lost ? [{ shotId: tracks[index].anchorShotId, kind: 'cue' }] : [])) };
 }
