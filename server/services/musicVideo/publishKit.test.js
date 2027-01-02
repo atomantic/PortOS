@@ -1063,6 +1063,22 @@ describe('publishing kit copy (#9281)', () => {
     expect(() => validation.musicVideoPublishCopyPatchSchema.parse({ postOptions: { x: { again: true } } })).toThrow();
   });
 
+  it('persists an explicit Instagram reel Facebook opt-out without changing Facebook receipts', async () => {
+    const { id } = await projects.createProject({ name: 'Example video' });
+    const options = { instagramShareToFacebook: false };
+    expect(validation.musicVideoPublishPrepareSchema.parse(options)).toEqual(options);
+    expect(() => validation.musicVideoPublishPrepareSchema.parse({ instagramShareToFacebook: 'false' })).toThrow();
+    const patch = { postOptions: { instagram: options } };
+    expect(validation.musicVideoPublishCopyPatchSchema.parse(patch)).toEqual(patch);
+    expect(() => validation.musicVideoPublishCopyPatchSchema.parse({ postOptions: { instagram: { instagramShareToFacebook: 'false' } } })).toThrow();
+    const { project } = await kit.updatePublishKitCopy(id, patch);
+    expect(project.publishKit.postOptions.instagram).toEqual(options);
+    expect(project.publishKit.posts?.facebook).toBeUndefined();
+    const { project: updated } = await kit.updatePublishKitCopy(id, { postOptions: { instagram: { instagramShareToFacebook: true } } });
+    expect(updated.publishKit.postOptions.instagram.instagramShareToFacebook).toBe(true);
+    expect(updated.publishKit.posts?.facebook).toBeUndefined();
+  });
+
   it('saves a Suno share link as the song page it opens, and keeps it as typed when it cannot be followed', async () => {
     const { id } = await projects.createProject({ name: 'Example Song' });
     const songId = '0a1b2c3d-1111-4222-8333-444455556666';

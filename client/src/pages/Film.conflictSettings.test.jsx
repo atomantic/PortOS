@@ -7,7 +7,7 @@ import { allDraftsLink, draft, editFullText, editShot, fullScreenplay, keepEditi
 import { getWritersRoomWork, saveWritersRoomDraft, snapshotWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { buildFilmFollowShots, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
 import { filmScript, stableFilmShotIds } from '../lib/filmScript.js';
-import { splitFilmPrevizShot } from '../../../server/lib/film/filmPreviz.js';
+import { joinFilmPrevizShot, splitFilmPrevizShot } from '../../../server/lib/film/filmPreviz.js';
 import toast from '../components/ui/Toast';
 
 const timeline = vi.hoisted(() => ({ props: null }));
@@ -79,7 +79,8 @@ function serve({ shots = SHOTS, previz, tracks } = {}) {
   saveWritersRoomSoundtrack.mockImplementation(saveSlot('soundtrack'));
   saveWritersRoomPreviz.mockImplementation(saveSlot('previz', ({ previz, baseContentHash }, target) => {
     const ids = stableFilmShotIds(filmScript(target.body).scenes);
-    if (baseContentHash !== target.contentHash || Object.keys(previz.shots).some((id) => !ids.has(id))) throw refuse('Blocking of another script');
+    const unchanged = (id) => JSON.stringify(previz.shots[id]) === JSON.stringify(target.previz.shots[id]);
+    if (baseContentHash !== target.contentHash || Object.keys(previz.shots).some((id) => !ids.has(id) && !unchanged(id))) throw refuse('Blocking of another script');
     return previz;
   }));
   buildFilmFollowShots.mockResolvedValue({ tracks: [] });
@@ -242,18 +243,75 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
     await expectShots('one', { ...SHOTS, gone });
   });
 
-  it('keeps the whole 3D blocking on the older version and splits it on the new one', async () => {
-    const shot = { set: { kind: 'builtin', id: 'floor' }, blocking: [], camera: [
-      { at: 0, position: [0, 2, 9], target: [0, 1, 0], focalLengthMm: 50 }, { at: 1, position: [8, 2, 9], target: [0, 1, 0], focalLengthMm: 50 },
-    ] };
-    const previz = { revision: 'p0', cast: [], shots: { pier: shot } };
-    const mine = await openWaiting([split], { previz });
-    await changeElsewhere();
-    await keepBoth();
-    await expectBothKept(mine);
-    await waitFor(() => expect(version('two').previz.shots).toEqual(splitFilmPrevizShot(previz, 'pier', 'pier-2', 0.5).shots));
-    await settled();
-    expect(version('one').previz.shots).toEqual({ pier: shot });
+  describe('with 3D blocking', () => {
+    const blocked = (x) => ({ set: { kind: 'builtin', id: 'floor' }, blocking: [], camera: [
+      { at: 0, position: [x, 2, 9], target: [0, 1, 0], focalLengthMm: 50 }, { at: 1, position: [x + 8, 2, 9], target: [0, 1, 0], focalLengthMm: 50 },
+    ] });
+
+    it('keeps it whole on the older version and splits it on the new one', async () => {
+      const previz = { revision: 'p0', cast: [], shots: { pier: blocked(0) } };
+      const mine = await openWaiting([split], { previz });
+      await changeElsewhere();
+      await keepBoth();
+      await expectBothKept(mine);
+      await waitFor(() => expect(version('two').previz.shots).toEqual(splitFilmPrevizShot(previz, 'pier', 'pier-2', 0.5).shots));
+      await settled();
+      expect(version('one').previz.shots).toEqual(previz.shots);
+    });
+
+    it('keeps both shots on the older version and joins them on the new one', async () => {
+      const previz = { revision: 'p0', cast: [], shots: { pier: blocked(0), cabin: blocked(20) } };
+      const mine = await openWaiting([mergeNext], { previz });
+      await changeElsewhere();
+      await keepBoth();
+      await expectBothKept(mine);
+      const joined = joinFilmPrevizShot(previz, { keptId: 'pier', removedId: 'cabin', side: 'next', fraction: 0.4 });
+      await waitFor(() => expect(version('two').previz.shots).toEqual(joined.shots));
+      await settled();
+      expect(version('one').previz.shots).toEqual(previz.shots);
+    });
+  });
+
+  // `cabin` starts at film second 4, and the merge makes it part of `pier`, or `pier` part of it.
+  describe('with a cue on a shot of a waiting merge', () => {
+    const cue = { id: 'bell', role: 'effects', filename: 'bell.wav', label: 'Bell', offsetSec: 0.5, gain: 1, muted: false, anchorShotId: 'cabin', anchorAtSec: 4 };
+    const place = (id) => { const { anchorShotId, offsetSec, anchorAtSec } = version(id).soundtrack.tracks[0]; return [anchorShotId, offsetSec, anchorAtSec]; };
+    const openNudged = async () => {
+      await openWaiting([mergeNext], { tracks: [cue] });
+      expect(place('one')).toEqual(['pier', 4.5, 0]);
+      version('one').soundtrack = { revision: nextRevision(), tracks: [{ ...version('one').soundtrack.tracks[0], offsetSec: 5.5 }] };
+      await pushWorkChanged({ draftId: 'one', part: 'soundtrack' });
+      await settleFilm();
+      await changeElsewhere();
+    };
+
+    it.each([['Discard', discard], ['Reload', reload]])('%s leaves the cue at the film second it was nudged to', async (_name, choice) => {
+      await openNudged();
+      await choice();
+      await waitFor(() => expect(place('one')).toEqual(['cabin', 1.5, 4]));
+    });
+
+    it('Keep both leaves the cue at that film second in both versions', async () => {
+      await openNudged();
+      await keepBoth();
+      await waitFor(() => expect(place('one')).toEqual(['cabin', 1.5, 4]));
+      await settled();
+      expect(place('two')).toEqual(['pier', 5.5, 0]);
+    });
+
+    it('Keep both counts the cue of a version made before the merge from the merged shot, where that version has it', async () => {
+      const mergePrevious = (props) => props.shotActions.find((action) => action.id === 'merge-previous').onSelect();
+      const openCabin = (props) => props.onNavigateShot(filmScript(SCRIPT).scenes.find((scene) => scene.sceneId === 'cabin'));
+      const movedThere = () => { copyVersion(); version('two').soundtrack = { revision: nextRevision(), tracks: [{ ...cue, offsetSec: 2 }] }; };
+      await openWaiting([openCabin, mergePrevious], { tracks: [cue], before: movedThere });
+      expect(place('one')).toEqual(['cabin', 4.5, 0]);
+      await changeElsewhere();
+      await keepBoth();
+      await waitFor(() => expect(place('one')).toEqual(['cabin', 0.5, 4]));
+      await settled();
+      expect(place('two')).toEqual(['cabin', 2, 4]);
+      expect(place('three')).toEqual(['cabin', 6, 0]);
+    });
   });
 
   describe('with a track that follows shots', () => {
@@ -468,17 +526,87 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
       expect(shotsOf('one')).toEqual(mine);
     });
 
-    it('Reload takes along a setting of mine whose save had failed', async () => {
-      await openWaiting([split]);
-      nextFinishing('one', offline);
-      await edit((props) => props.onEditShot('cabin', { mirror: true }));
+    // Version two lacks the split, so the new version needs a save of its own, and version one is cleaned after that.
+    it('Keep both opens the new version with the settings just saved in it, so a change made at once adds to them', async () => {
+      const mine = await openWaiting([split, fadeSecondHalf], { before: copyVersion });
+      await changeElsewhere();
+      let clean;
+      const cleaning = new Promise((resolve) => { clean = resolve; });
+      nextFinishing('one', async (save) => { await cleaning; return save(); });
+      await keepBoth();
+      await waitFor(() => expect(requests).toContain('finishing three'));
+      await pushWorkChanged({ draftId: 'three', part: 'finishing' });
       await settleFilm();
-      expect(shotsOf('one').cabin).not.toHaveProperty('mirror');
-      await changeElsewhere(copyVersion);
-      await reload();
-      await expectShots('one', { ...SHOTS, cabin: { ...SHOTS.cabin, mirror: true } });
+      const shown = timeline.props.project.scenes.find((scene) => scene.sceneId === 'pier-2');
+      expect(shown).toMatchObject({ transitionIn: 'flash' });
+      await edit((props) => props.onEditShot('cabin', { mirror: true }));
+      await act(async () => { clean(); });
+      const mirrored = { ...mine, cabin: { ...mine.cabin, mirror: true } };
+      await expectShots('three', mirrored);
+      await expectShots('one', SHOTS);
+      await settled();
+      expect(shotsOf('three')).toEqual(mirrored);
+      expect(shotsOf('two')).toEqual(SHOTS);
+    });
+
+    it('Keep both starts from that version, and a setting of a shot in both scripts stays in mine', async () => {
+      const mirror = (props) => props.onEditShot('cabin', { mirror: true });
+      const mine = await openWaiting([split, mirror], { before: copyVersion });
+      await changeElsewhere();
+      await keepBoth();
+      const mirrored = { ...SHOTS, cabin: { ...SHOTS.cabin, mirror: true } };
+      await expectShots('one', mirrored);
       await settled();
       expect(shotsOf('two')).toEqual(SHOTS);
+      expect(shotsOf('three')).toEqual({ ...mine, cabin: SHOTS.cabin });
+    });
+
+    describe('while a setting of mine waits for Retry', () => {
+      const mirrored = { ...SHOTS, cabin: { ...SHOTS.cabin, mirror: true } };
+      const openFailed = async (edits) => {
+        const mine = await openWaiting(edits);
+        nextFinishing('one', offline);
+        await edit((props) => props.onEditShot('cabin', { mirror: true }));
+        await settleFilm();
+        expect(shotsOf('one')).toEqual(mine);
+        await changeElsewhere(copyVersion);
+        return mine;
+      };
+
+      describe.each([['Reload', reload], ['Discard', discard]])('%s', (_name, choice) => {
+        it.each([['at once', []], ['on the second try', [offline]]])('saves it with the cleaned settings %s', async (_when, ways) => {
+          await openFailed([split]);
+          nextFinishing('one', ...ways);
+          await choice();
+          await expectShots('one', mirrored);
+          await expectShots('two', SHOTS);
+        });
+
+        it('keeps its Retry when mine could not be cleaned', async () => {
+          const mine = await openFailed([split]);
+          nextFinishing('one', offline, offline);
+          await choice();
+          await expectShots('two', SHOTS);
+          await expectError(LEFT);
+          expect(shotsOf('one')).toEqual(mine);
+          await retry();
+          await expectShots('one', { ...mine, cabin: mirrored.cabin });
+        });
+      });
+
+      it('keeps its Retry after a later change in the version that Reload opened', async () => {
+        await openFailed([]);
+        await reload();
+        await settled();
+        await edit((props) => props.onEditShot('pier', { mirror: true }));
+        const changed = { ...SHOTS, pier: { ...SHOTS.pier, mirror: true } };
+        await expectShots('two', changed);
+        await settled();
+        expect(shotsOf('one')).toEqual(SHOTS);
+        await retry();
+        await expectShots('one', mirrored);
+        expect(shotsOf('two')).toEqual(changed);
+      });
     });
   });
 
@@ -615,7 +743,7 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
         await expectShots('three', mine);
       });
 
-      it('gives them to the next version when the new one refused them each time', async () => {
+      it('leaves mine on the older version when the new one refused them each time', async () => {
         const mine = await openThird();
         nextFinishing('three', changedFirst, changedFirst, changedFirst);
         await keepBoth();
@@ -624,9 +752,6 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
         await settled();
         expect(shotsOf('one')).toEqual(mine);
         expect(shotsOf('three')['pier-2']).not.toHaveProperty('transitionIn');
-        await secondConflict();
-        await expectShots('four', { ...mine, cabin: { ...mine.cabin, mirror: true } });
-        await settled();
       });
     });
 

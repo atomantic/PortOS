@@ -40,6 +40,7 @@ import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import { ShotNotes, ShotRenderTools, TakeTravel } from './FilmShotPrompt.jsx';
 import { canReturnToCut } from './filmTakes.js';
+import { FILM_EFFECT_OPTIONS } from './filmEffectOptions.js';
 import FilmTakeActionBar from './FilmTakeActionBar.jsx';
 import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
@@ -205,7 +206,7 @@ function continuityBlock({ stable }, dirty) {
   return dirty ? 'Save the script to bind continuity: bindings follow the saved script.' : '';
 }
 
-function ShotEffects({ shot, isLast, onChange, onPreviewGlitches, open, onToggle }) {
+function ShotEffects({ beatTrack, shot, isLast, onChange, onPreviewGlitches, open, onToggle }) {
   const { start, mid, end } = shotEffects(shot);
   const labels = [...start, ...mid, ...end].map(shotEffectLabel);
   const summary = labels.length ? labels.join(' · ') : 'Transitions & in-shot effects';
@@ -222,7 +223,7 @@ function ShotEffects({ shot, isLast, onChange, onPreviewGlitches, open, onToggle
       {open && (
         <div className="space-y-2 @max-3xl:max-h-[42dvh] @max-3xl:overflow-y-auto">
           <p className="text-xs text-port-text-muted">Effects save automatically for all takes. Preview in-shot effects in the cut window.</p>
-          <ShotEffectFields scene={shot} isLast={isLast} onChange={onChange} onPreviewGlitches={onPreviewGlitches}
+          <ShotEffectFields scene={shot} isLast={isLast} onChange={onChange} options={{ ...FILM_EFFECT_OPTIONS, beatTrack }} onPreviewGlitches={onPreviewGlitches}
             cutHint={shot.cutEffect?.enabled && shot.cutEffect.style === 'beat-toggle' ? 'Beat toggles play on Stage only.' : 'Preview on Stage'} />
         </div>
       )}
@@ -231,7 +232,7 @@ function ShotEffects({ shot, isLast, onChange, onPreviewGlitches, open, onToggle
 }
 
 export default function FilmShotEditor({
-  workId = null, shot, scenes, choices, shortfalls, takeModels, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditScript, onOpenText = null, onSave, dirty, autosaving = false, lastEdit = null, nextEdit = null, busy, frameAspect,
+  workId = null, beatTrack, shot, scenes, choices, shortfalls, takeModels, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditScript, onOpenText = null, onSave, dirty, autosaving = false, lastEdit = null, nextEdit = null, busy, frameAspect,
   continuity = null, shotLength = null, effectsOpen = false, onToggleEffects, projectFit,
   cutAudio = null, clipMuted = false,
   finishingSaving = false, finishingError = null, onRetryFinishing,
@@ -568,7 +569,7 @@ export default function FilmShotEditor({
 
             <div className="min-w-0 @max-3xl:contents @3xl:space-y-3 @3xl:overflow-y-auto @3xl:p-0.5">
               {onPatchFinishing && (
-                <ShotEffects shot={shot} isLast={scenes.at(-1)?.sceneId === shot.sceneId} open={effectsOpen} onToggle={onToggleEffects}
+                <ShotEffects beatTrack={beatTrack} shot={shot} isLast={scenes.at(-1)?.sceneId === shot.sceneId} open={effectsOpen} onToggle={onToggleEffects}
                   onPreviewGlitches={previewGlitches}
                   onChange={busy ? null : patch => onPatchFinishing(shot.sceneId, patch)} />
               )}
@@ -633,7 +634,7 @@ export default function FilmShotEditor({
                       </button>
                     )}
                     {workId && onStoryboardTake && <FilmStoryboardPicks key={`${workId}:${shot.sceneId}`} workId={workId} onPick={onStoryboardTake} />}
-                    {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} />}
+                    {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} onPickClip={(filename) => onStoryboardTake(filename, 'Gallery')} />}
                   </div>
                   {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
                   <p className="text-xs text-port-text-muted">Choose local files to preview. Keep a take to upload it to the gallery.</p>

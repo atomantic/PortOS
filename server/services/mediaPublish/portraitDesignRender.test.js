@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import sharp from 'sharp';
 import { portraitDesignInputSchema, portraitGeometry, portraitPlanSchema, portraitBandSvg } from '../../lib/film/portraitDesign.js';
@@ -64,4 +64,66 @@ describe.skipIf(!bin || !probe)('real FFmpeg portrait proof', () => {
     const rejected = join(fixture,'reject'); await mkdir(rejected);
     await expect(renderPortraitPresentation({sourcePath:source,source:facts,artwork:{top:'symlink.png',bottom:'bottom.png'},directory:rejected,output:join(rejected,'bad.mp4')})).rejects.toThrow(/regular file/);
   }, 60_000);
+  it('checks exact decoded frames and presentation timing, rejecting a delayed copied audio stream', async () => {
+    const { verifyAuthoredPortrait } = await import('./portraitImportProof.js');
+    const directory=join(fixture,'authored-clock'); await mkdir(directory);
+    const facts=await portraitMediaFacts(source);
+    const reference=join(directory,'reference.mp4');
+    await renderPortraitPresentation({sourcePath:source,source:facts,plan,directory,output:reference});
+    const verified=await verifyAuthoredPortrait({sourcePath:source,candidatePath:reference,referencePath:reference,frameCount:facts.frames});
+    expect(verified).toMatchObject({method:'exact-decoded-replay-v1',frames:24,maxPresentationDriftSec:0});
+    const delayed=join(directory,'delayed.mp4');
+    expect((await runFfmpegProcess({bin,args:['-v','error','-i',reference,'-itsoffset','0.030','-i',reference,'-map','0:v:0','-map','1:a:0','-c','copy','-n',delayed]})).ok).toBe(true);
+    await expect(verifyAuthoredPortrait({sourcePath:source,candidatePath:delayed,referencePath:reference,frameCount:facts.frames})).rejects.toThrow(/timing/);
+  },60_000);
+
+  it('accepts explicitly omitted SAR only with agreeing canonical and MP4 display geometry, never an explicit non-square aspect', async () => {
+    const omitted=join(fixture,'omitted-sar.mp4');
+    const anamorphic=join(fixture,'anamorphic.mp4');
+    for(const [path,sar] of [[omitted,'0'],[anamorphic,'2/1']]){
+      expect((await runFfmpegProcess({bin,args:['-v','error','-f','lavfi','-i','color=red:size=320x240:rate=24:duration=1','-vf',`setsar=${sar}`,'-c:v','libx264','-pix_fmt','yuv420p','-n',path]})).ok).toBe(true);
+    }
+    const canvas={width:320,height:240};
+    await expect(portraitMediaFacts(omitted)).rejects.toThrow(/square pixels/);
+    await expect(portraitMediaFacts(omitted,{canonicalCanvas:{width:640,height:480}})).rejects.toThrow(/square pixels/);
+    await expect(portraitMediaFacts(anamorphic,{canonicalCanvas:canvas})).rejects.toThrow(/square pixels/);
+    await expect(portraitMediaFacts(omitted,{canonicalCanvas:canvas})).resolves.toMatchObject({width:320,height:240,pixelAspectEvidence:'canonical-square-canvas-omitted-sar'});
+    const rotated=join(fixture,'rotated.mp4');
+    expect((await runFfmpegProcess({bin,args:['-v','error','-display_rotation','90','-i',omitted,'-c','copy','-n',rotated]})).ok).toBe(true);
+    await expect(portraitMediaFacts(rotated,{canonicalCanvas:canvas})).rejects.toThrow(/square pixels/);
+  },60_000);
+
+  it('rejects altered MP4 display dimensions or matrices even when the video raster and decoded samples remain unchanged', async () => {
+    const { verifyAuthoredPortrait } = await import('./portraitImportProof.js');
+    const { readMp4TrackSize } = await import('../../lib/video/mp4TrackSize.js');
+    const directory=join(fixture,'authored-display'); await mkdir(directory);
+    const facts=await portraitMediaFacts(source);
+    const reference=join(directory,'reference.mp4');
+    await renderPortraitPresentation({sourcePath:source,source:facts,plan,directory,output:reference});
+    expect(await readMp4TrackSize(reference,{strictIdentity:true})).toEqual({width:1080,height:1920});
+    const original=await readFile(reference);
+    // FFmpeg writes the video track first. Assert the exact header and fixed
+    // point dimensions before mutating only its presentation metadata.
+    const body=original.indexOf(Buffer.from('tkhd'))+4;
+    expect(body).toBeGreaterThan(4);
+    const base=body+(original[body]===1?12:0);
+    expect(original.readUInt32BE(base+76)).toBe(1080*65536);
+    expect(original.readUInt32BE(base+80)).toBe(1920*65536);
+    for(const [name,patch] of [
+      ['half-width', bytes=>bytes.writeUInt32BE(540*65536,base+76)],
+      ['fractional-width', bytes=>bytes.writeUInt32BE(1080*65536+1,base+76)],
+      ['scale', bytes=>bytes.writeInt32BE(32768,base+40)],
+      ['mirror', bytes=>bytes.writeInt32BE(-65536,base+40)],
+      ['translate', bytes=>bytes.writeInt32BE(65536,base+64)],
+    ]){
+      const candidate=join(directory,`${name}.mp4`);
+      const bytes=Buffer.from(original); patch(bytes); await writeFile(candidate,bytes);
+      if(name==='half-width'){
+        expect(await readMp4TrackSize(candidate)).toEqual({width:540,height:1920});
+        expect(await portraitMediaFacts(candidate)).toMatchObject({width:1080,height:1920,frames:24,audio:facts.audio});
+      }
+      await expect(verifyAuthoredPortrait({sourcePath:source,candidatePath:candidate,referencePath:reference,frameCount:facts.frames})).rejects.toThrow(/track display geometry or transform/);
+    }
+  },60_000);
+
 });

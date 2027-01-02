@@ -12,6 +12,8 @@ import { clipSpeedRate } from '../../../../server/lib/musicVideo/musicVideoLayer
 import { saveWritersRoomFinishing } from '../../services/apiFilm';
 
 const EMPTY_SHOTS = {};
+// The settings that say how a take plays, as against those of the shot it is in.
+const CLIP_FIELDS = ['clipStartSec', 'clipVolume', 'speedFps', 'reverse', 'holdLastFrame', 'mirror', 'framing', 'screenTravel'];
 
 const applyShotPatches = (shots, patches) => Object.entries(patches ?? {})
   .reduce((next, [sceneId, patch]) => applyShotPatch(next, sceneId, patch), shots);
@@ -208,20 +210,26 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
   }, [commit]);
 
   // The opposite of `splitShot`: `keptId` now runs `firstSec + secondSec`, with `removedId` on `side` of it. Everything
-  // not merged here stays the kept shot's, and the removed shot's own settings stay for Undo. Returns the `changes` for
-  // Undo, the `droppedGlitches`, and `heldSec`: how far the kept clip moves in the film for lack of footage (`video`).
-  const mergeShot = useCallback(({ keptId, removedId, side, firstSec, secondSec, video = false }) => {
+  // not merged here stays the kept shot's, and the removed shot's own settings stay for Undo. `removedClip` says the
+  // merged shot plays the removed shot's take, so the settings of that clip come with it. Returns the `changes` for Undo,
+  // the `droppedGlitches`, whether the clip is `reversed`, and `heldSec`: how far it moves in the film for lack of
+  // footage (`video`).
+  const mergeShot = useCallback(({ keptId, removedId, side, firstSec, secondSec, video = false, removedClip = false }) => {
     let droppedGlitches = 0;
     let heldSec = 0;
+    let reversed = false;
     const changes = editShots((current) => {
       const kept = current[keptId] ?? {};
       const removed = current[removedId] ?? {};
       const [first, second] = side === 'next' ? [kept, removed] : [removed, kept];
-      // The kept clip must play at the same film time. Forward it moves when the shot gains time before it; reversed,
+      const clip = removedClip ? removed : kept;
+      const clipIsSecond = removedClip === (side === 'next');
+      reversed = Boolean(clip.reverse);
+      // The clip must play at the same film time. Forward it moves when the shot gains time before it; reversed,
       // when the shot gains time after it.
-      const addedSec = kept.reverse ? (side === 'next' ? secondSec : 0) : (side === 'previous' ? firstSec : 0);
-      const rate = clipSpeedRate(kept);
-      const wanted = Math.round(((kept.clipStartSec ?? 0) - addedSec * rate) * 1000) / 1000;
+      const addedSec = clip.reverse ? (clipIsSecond ? 0 : secondSec) : (clipIsSecond ? firstSec : 0);
+      const rate = clipSpeedRate(clip);
+      const wanted = Math.round(((clip.clipStartSec ?? 0) - addedSec * rate) * 1000) / 1000;
       if (video && wanted < 0) heldSec = Math.round((-wanted / rate) * 1000) / 1000;
       if (!current[keptId] && !current[removedId]) return current;
       const { droppedGlitches: dropped = 0, ...effects } = mergeShotEffects(first, second, firstSec, { keepSecond: side === 'previous' });
@@ -229,10 +237,11 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
       return applyShotPatch(current, keptId, {
         ...effects,
         endFrame: second.endFrame, endFramePrompt: second.endFramePrompt, keptStart: kept.keptStart ?? removed.keptStart,
+        ...(removedClip ? Object.fromEntries(CLIP_FIELDS.map((field) => [field, removed[field]])) : {}),
         ...(addedSec ? { clipStartSec: Math.max(0, wanted) } : {}),
       });
     });
-    return { changes, droppedGlitches, heldSec };
+    return { changes, droppedGlitches, heldSec, reversed };
   }, [commit]);
 
   // Drops the settings of shots no longer in the script; only ever called from an explicit click, so undoing a deletion keeps them.

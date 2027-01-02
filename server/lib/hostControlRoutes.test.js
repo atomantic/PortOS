@@ -457,6 +457,15 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('GET', '/api/video-timeline/releases')).toBe(false);
   });
 
+  it('gates local track beat analysis on GET and HEAD while leaving library inventory readable', () => {
+    const path = '/api/tracks/library/beats';
+    expect(hostControlGetRouteFor('GET', path)).toBe(`GET ${path}`);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    expect(isHostControlRoute('OPTIONS', path)).toBe(false);
+    expect(isHostControlRoute('GET', '/api/tracks')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/tracks/library')).toBe(false);
+  });
+
   it('gates app forge issue/PR and repair-resolution GET routes on GET and HEAD while keeping /api/apps open', () => {
     for (const [path, route] of [
       ['/api/apps/example-app/fork-issues', 'GET /api/apps/:id/fork-issues'],

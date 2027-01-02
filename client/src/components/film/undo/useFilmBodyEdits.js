@@ -154,13 +154,14 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
     if (save) savesItself(next);
     replaceBodyRaw(next);
   };
-  // The unsaved script becomes a new version of `saved`. Returns what to await with the work the editor moves to. The new
-  // version has the text on screen, so what can be undone stays.
+  // The unsaved script becomes a new version of `saved`. Returns what to await with the work the editor moves to, for the work
+  // to open. The new version has the text on screen, so what can be undone stays.
   const separateSettings = async (saved) => {
     const move = await separate(saved);
     return async (next) => {
-      await move(next);
+      const opening = await move(next);
       base.keptAs = { draftId: next.activeDraftVersionId, savedBody: next.activeDraftBody || '' };
+      return opening;
     };
   };
   const undoEdit = () => { bodyUndo.undo(); };

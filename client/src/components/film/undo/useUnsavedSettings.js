@@ -9,10 +9,14 @@ import toast from '../../ui/Toast';
 import { getWritersRoomWork } from '../../../services/apiWritersRoom';
 import { filmScript, stableFilmShotIds } from '../../../lib/filmScript.js';
 import { pruneShotFinishing } from '../../../../../server/lib/film/shotFinishing.js';
+import { restoreSound, soundChanges } from '../useFilmSoundtrack.js';
 import { moveBlocking } from './blockingSplits.js';
-import { fieldChanges, hasEdit, joinChanges, restoreChanges } from './settingChanges.js';
+import { fieldChanges, hasEdit, restoreChanges } from './settingChanges.js';
 
 const SLOTS = ['finishing', 'soundtrack'];
+// A cue's anchor and offset move together, so sound has its own pair.
+const CHANGES = { finishing: fieldChanges, soundtrack: soundChanges };
+const RESTORE = { finishing: restoreChanges, soundtrack: restoreSound };
 const bySlot = (read) => Object.fromEntries(SLOTS.map((slot) => [slot, read(slot)]));
 const shotIds = (text) => filmScript(text).scenes.map(({ sceneId }) => sceneId);
 /** The shots whose settings an edit changed or made. */
@@ -33,11 +37,20 @@ function takeBack(entries, { edits, added }, slot, own = entries) {
   for (const { settings, redo } of edits) {
     const changes = settings[slot] ?? {};
     const direction = redo ? 'undo' : 'redo';
-    if (hasEdit(next, mine, changes, direction)) next = restoreChanges(next, changes, direction);
+    if (hasEdit(next, mine, changes, direction)) next = RESTORE[slot](next, changes, direction);
     else for (const id of Object.keys(changes)) dropped.delete(id);
-    mine = restoreChanges(mine, changes, direction);
+    mine = RESTORE[slot](mine, changes, direction);
   }
   return withoutShots(next, dropped);
+}
+
+// The server refuses changed blocking for a shot its saved script does not have: such a shot stays as it is stored, or goes.
+function asAccepted(next, stored, ids) {
+  const shots = Object.entries(next.shots).flatMap(([id, shot]) => {
+    if (ids.has(id)) return [[id, shot]];
+    return Object.hasOwn(stored.shots, id) ? [[id, stored.shots[id]]] : [];
+  });
+  return { ...next, shots: Object.fromEntries(shots) };
 }
 
 /**
@@ -63,8 +76,6 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
   // unsaved script has was made with that script, and goes with it.
   const savedShots = useRef(finishing.shots);
   if (body === savedBody) savedShots.current = finishing.shots;
-  // `{ draftId, changes }`: the settings that "Keep both" could not save in the version it made.
-  const owed = useRef(null);
 
   const savedCount = (text) => Math.max(
     sends.current.findLast((sent) => sent.text === text)?.count ?? 0,
@@ -80,53 +91,60 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
     return { edits: edits.reverse(), added: new Set(mine.filter((id) => !has.has(id) && !Object.hasOwn(savedShots.current, id))) };
   };
   const whenStored = (names) => Promise.all(names.map((name) => versionsIn(name).whenStored()));
-  // Edits a version that is not on screen with `edit(entries, slot)`, and resolves to the slots that could not be saved. A
-  // save that failed can have been stored, or have met another change, so this reads the version and tries once more.
+  // Edits a version that is not on screen with `edit(entries, slot)`. Resolves to `{ stored, left }`: the version as it is
+  // stored now, and the slots that could not be saved. A save that failed can have been stored, or have met another change,
+  // so this reads the version and tries once more.
   const editStored = async (version, edit) => {
-    if (!version.id) return []; // The work no longer has it.
-    const stored = await Promise.all(SLOTS.map(async (slot) => {
+    if (!version.id) return { stored: version, left: [] }; // The work no longer has it.
+    const results = await Promise.all(SLOTS.map(async (slot) => {
       const run = (target) => versionsIn(slot).editStored(target, (entries) => edit(entries, slot));
-      if (await run(version)) return true;
+      const first = await run(version);
+      if (first) return first;
       const again = versionOf(await getWritersRoomWork(workId, { silent: true }).catch(() => null) ?? {}, version.id);
-      return again.id ? run(again) : false;
+      return again.id ? run(again) : null;
     }));
-    return SLOTS.filter((_slot, index) => !stored[index]);
+    const stored = { ...version, ...bySlot((slot) => (results[SLOTS.indexOf(slot)] ?? version)[slot]) };
+    return { stored, left: SLOTS.filter((_slot, index) => !results[index]) };
   };
   const editOpening = (version, edit, names = SLOTS) => { for (const slot of names) versionsIn(slot).edit((entries) => edit(entries, slot), version); };
   // Takes `extra` back on a version that is left. One that cannot be saved has settings too many, and lacks none.
   const clean = async (version, extra, own = {}) => {
-    const failed = await editStored(version, (entries, slot) => takeBack(entries, extra, slot, own[slot]));
-    if (failed.length) toast.error(`${labelOf(version)} could not be saved. It may still have the shot settings that go with your own text.`);
+    const { left } = await editStored(version, (entries, slot) => takeBack(entries, extra, slot, own[slot]));
+    if (left.length) toast.error(`${labelOf(version)} could not be saved. It may still have the shot settings that go with your own text.`);
   };
 
-  // Takes the first `count` edits off the list: `text` is saved and has them.
-  const land = (count, text) => {
+  // Takes the first `count` edits off the list: they are saved.
+  const land = (count) => {
     const landed = unsaved.current.splice(0, count).filter(({ settings }) => settings.blocking);
     sends.current = [];
-    if (!landed.length) return;
-    const ids = stableFilmShotIds(filmScript(text).scenes);
     for (const { settings: { blocking }, redo } of landed) {
       const last = ready.current.at(-1);
-      if (last?.blocking === blocking && last.redo !== redo) { ready.current.pop(); continue; }
-      // `text` can lack a new shot: the split was undone, or the shot typed away, before the save. The move is listed even
-      // with no split left, so that its undo cancels it here and not a later redo.
-      const splits = redo ? blocking.splits.filter(({ toId }) => ids.has(toId)) : blocking.splits;
-      ready.current.push({ blocking, splits, redo });
+      if (last?.blocking === blocking && last.redo !== redo) ready.current.pop();
+      else ready.current.push({ blocking, redo });
     }
   };
   const carry = () => {
     const moves = ready.current;
     if (!moves.length) return;
     ready.current = [];
-    // A later save can have removed a new shot again (a merge), and the server refuses blocking for a shot it does not have.
     const ids = stableFilmShotIds(filmScript(savedScript.current).scenes);
-    previz.commit((current) => moves.reduce((state, { blocking, splits: all, redo }) => {
-      const splits = redo ? all.filter(({ toId }) => ids.has(toId)) : all;
-      if (!splits.length) return state;
-      const next = moveBlocking(state, splits, redo, carried.current.get(blocking) ?? null);
-      if (next.changes) carried.current.set(blocking, next.changes);
-      return next.previz;
-    }, current));
+    previz.commit((current) => {
+      const moved = moves.reduce((state, { blocking, redo }, index) => {
+        let move = blocking;
+        if (blocking.splits && redo) {
+          // The saved script can lack a new shot: the split was undone, or the shot typed away, before the save. A shot a
+          // later merge took is still split, so the merge joins both halves and its undo has the second one to bring back.
+          const splits = blocking.splits.filter(({ toId }) => ids.has(toId)
+            || moves.slice(index + 1).some((later) => later.redo && later.blocking.merge?.removedId === toId));
+          if (!splits.length) return state;
+          move = { splits };
+        }
+        const next = moveBlocking(state, move, redo, carried.current.get(blocking) ?? null);
+        if (next.changes) carried.current.set(blocking, next.changes);
+        return next.previz;
+      }, current);
+      return moved === current ? current : asAccepted(moved, current, ids);
+    });
   };
 
   useEffect(() => { savedScript.current = savedBody; }, [savedBody]);
@@ -140,7 +158,7 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
     }
     sending.current = false;
     const count = body === savedBody ? unsaved.current.length : savedCount(savedBody);
-    if (count || body === savedBody) land(count, savedBody);
+    if (count || body === savedBody) land(count);
     if (!autosaving) carry();
   }, [body, savedBody, saving, switchingDraft, autosaving]);
 
@@ -154,7 +172,6 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
      * the script could not be read, only the recorded edits are taken back.
      */
     revert: (saved = null) => {
-      owed.current = null;
       if (!saved) {
         const all = { edits: unsaved.current.splice(0).reverse(), added: [] };
         land(0);
@@ -168,7 +185,7 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
       const olderExtra = notIn(savedBodyRef.current);
       const own = older.id ? bySlot((slot) => versionsIn(slot).entriesOf(older)) : {};
       savedScript.current = text;
-      land(savedCount(text), text);
+      land(savedCount(text));
       unsaved.current = [];
       // Begun first, as it takes along a setting of that version whose save failed.
       clean(older, olderExtra);
@@ -177,9 +194,10 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
     /**
      * For keeping the unsaved script as a new version, while `saved`, the work just read, keeps its own. Throws when a setting
      * waits for Retry, as the new version would not have it. Returns `move(next)`, to call with the work the editor moves to
-     * before it does. That resolves once the new version has the settings of the unsaved script, or shows them as not saved.
-     * Only then are they taken back on the version on screen and on the active one of `saved`, so a failure on the way
-     * leaves settings too many on those and none too few.
+     * before it does. That resolves once the new version has the settings of the unsaved script, or shows them as not saved,
+     * to the work to open: `next` with the settings just stored. An edit made from older ones would overwrite them. Only
+     * then are they taken back on the version on screen and on the active one of `saved`, so a failure on the way leaves
+     * settings too many on those and none too few.
      */
     separate: async (saved) => {
       if ((await whenStored([...SLOTS, 'previz'])).includes('failed')) {
@@ -193,17 +211,14 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
         const extra = notIn(text);
         const openExtra = open.id === active.id ? extra : notIn(savedBodyRef.current);
         const own = bySlot((slot) => versionsIn(slot).entriesOf(open));
-        const waited = owed.current?.draftId === activeDraftVersionId ? owed.current.changes : {};
-        const changes = bySlot((slot) => joinChanges(fieldChanges(own[slot], takeBack(own[slot], openExtra, slot)), waited[slot]));
-        const give = (entries, slot) => restoreChanges(slot === 'finishing' ? withoutShots(entries, openExtra.added) : entries, changes[slot], 'undo');
+        const changes = bySlot((slot) => CHANGES[slot](own[slot], takeBack(own[slot], openExtra, slot)));
+        const give = (entries, slot) => RESTORE[slot](slot === 'finishing' ? withoutShots(entries, openExtra.added) : entries, changes[slot], 'undo');
 
-        const left = await editStored(target, give);
+        const { stored, left } = await editStored(target, give);
         // Now an edit of the version that opens, which shows it and has its Retry.
-        editOpening(target, give, left);
+        editOpening(stored, give, left);
         const finish = async () => {
           const outcomes = await whenStored(left);
-          const dropped = left.filter((_slot, index) => outcomes[index] === 'conflict');
-          owed.current = dropped.length ? { draftId: target.id, changes: Object.fromEntries(dropped.map((slot) => [slot, changes[slot]])) } : null;
           if (outcomes.some((outcome) => outcome !== 'saved')) {
             toast.error(`Your shot settings could not be saved in ${labelOf(target)}. ${labelOf(open)} still has them.`);
             return;
@@ -212,6 +227,7 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
           if (active.id !== open.id && active.id !== target.id) await clean(active, extra, own);
         };
         finish();
+        return { ...next, drafts: next.drafts.map((draft) => (draft.id === target.id ? stored : draft)) };
       };
     },
   };

@@ -18,8 +18,8 @@ import {
 } from './videoTimelineConstraints.js';
 import { PLACEMENT_ID_PATTERN } from './videoTimelineAttachments.js';
 import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
+import { cropFields, effectPlacementSchema, shotCutEffectSchema, shotGlitchSchema, shotTextSchema, shotWipeSchema } from '../film/shotEffectsValidation.js';
 import { filmLookWriteSchema } from '../film/filmLookValidation.js';
-import { cropFields, shotCutEffectSchema, shotGlitchSchema, shotTextSchema, shotWipeSchema } from '../film/shotEffectsValidation.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../musicVideo/musicVideoTransitions.js';
 import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
 import { WAVEFORM_ASSET_KINDS, WAVEFORM_MAX_WINDOW } from './waveformWindows.js';
@@ -100,6 +100,8 @@ const segmentEffectFields = {
   cutEffect: shotCutEffectSchema.optional(),
   transitionIn: z.enum(MUSIC_VIDEO_TRANSITIONS).optional(),
   transitionOut: z.enum(MUSIC_VIDEO_TRANSITIONS).optional(),
+  transitionInPlacement: effectPlacementSchema.optional(),
+  transitionOutPlacement: effectPlacementSchema.optional(),
   wipeIn: shotWipeSchema.optional(),
   wipeOut: shotWipeSchema.optional(),
   glitches: z.array(shotGlitchSchema).max(MUSIC_VIDEO_SHOT_GLITCH_LIMIT).optional(),
@@ -185,6 +187,8 @@ export const timelineSourceSchema = z.object({
   nativeContentHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   adoptedTimeline: z.boolean().optional(),
   namedByFilm: z.boolean().optional(),
+  // A duplicate of a Film cut, made to be edited by hand: Update cut refuses it.
+  copy: z.boolean().optional(),
   // The music files Film placed, so an update can take them out again; absent on cuts made before they were recorded.
   audioFiles: z.array(z.string().max(255)).optional(),
   // The placement ids of those tracks; absent on cuts made before placements had ids.

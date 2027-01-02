@@ -92,3 +92,16 @@ it('uses blur as a fallback and clears a drag that returns to its starting posit
   fireEvent.blur(field('Travel'));
   expect(onCommit).toHaveBeenCalledExactlyOnceWith({ tuning: normalizeSignalTuning({ amount: 10, travel: -40 }) });
 });
+
+it('saves the moving dropout preset and adjusts its streaks independently', () => {
+  const save = vi.fn();
+  const editor = tuning => <SignalTuningControls index={1} glitch={{ tuning }} onCommit={save} />;
+  const view = render(editor());
+  fireEvent.change(screen.getByRole('combobox', { name: /preset/i }), { target: { value: 'dropouts' } });
+  const { tuning } = save.mock.calls[0][0];
+  expect(tuning).toMatchObject({ dropouts: 38, travel: -76, axis: 'horizontal' });
+  view.rerender(editor(tuning));
+  change('Thickness', '3');
+  fireEvent.pointerUp(field('Thickness'));
+  expect(save).toHaveBeenLastCalledWith({ tuning: { ...tuning, thickness: 3 } });
+});

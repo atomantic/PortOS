@@ -48,8 +48,10 @@ I used to count the carriages.
 7. **Render.** Open **Render & export** in Film and choose **Render MP4**.
    Watch progress, cancel or play the finished movie here. Film reuses one
    working cut per film and one per chapter. **Check or rebuild MP4** verifies
-   the file against the saved Film. **Timeline options → Prepare full-film cut**
-   makes an independent editing copy. Choose **Render chapter** for a named chapter.
+   the file against the saved Film. An MP4 from before January 2027 can play a
+   dissolve as a hard cut, so a film with a dissolve then renders once more.
+   **Timeline options → Prepare full-film cut** makes an independent editing
+   copy. Choose **Render chapter** for a named chapter.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
@@ -74,6 +76,20 @@ and its text; the files stay in the gallery. Undo reverses both. A merge saves b
 itself, as a split does; **Save script** keeps a removal.
 
 A merged shot takes its settings from both sides, whichever shot you keep:
+
+- 3D blocking joins both shots' marks and camera keys at their film times, so
+  nothing stretches. The set, saved view, point of view and aim are the kept
+  shot's. When the kept shot has no camera keys, the other shot's camera keys
+  are left out so that the saved view stays. When the two shots use different
+  sets, the other shot's marks are left out and the kept shot's marks hold over
+  its part.
+- A track with **Follow shots** on plays both parts when the second starts where
+  the first ends in its sound, as with two neighbouring shots or the halves of a
+  split. Otherwise the sound of the shot whose take now plays keeps its time,
+  the rest is silent, and the message after the merge says so.
+- A soundtrack cue placed at either shot keeps its film time.
+- When the kept shot has no take of its own that you can use, it plays the other
+  shot's take with that clip's start, speed, reverse, volume and framing.
 
 - The earlier shot gives the way in (its transition and wipe in).
 - The later shot gives the way out (its fade, transition or wipe out and the
@@ -211,6 +227,10 @@ same cut editor. It does not create screenplay shots, rerender media, copy
 assets, change release links, or remove the older Timeline gallery. Existing
 Timeline bookmarks still open the cut.
 
+The adopted Film follows its timeline. Renaming the cut renames the Film, and
+deleting the timeline also removes the Film from the library. A Film left
+behind by an earlier delete offers **Remove** on its library card.
+
 The editable cut and its Film owner stay on this instance and are included in
 normal local backups. Film's portable project bundle does not yet support
 these independent timeline lanes; export the existing MP4 for now. Ordinary
@@ -264,6 +284,15 @@ pattern independently. Turn **4:3 tube aperture** all the way up for a rounded
 black surround. It crops the center of the picture. Keep faces within the
 middle 61% of a widescreen frame. The aperture stays put when the signal
 rolls. Set it to zero in a shot's own look to let the picture fill the frame.
+
+Open **Position & size** on an in-shot effect or a glitch at either cut.
+Drag the crosshair or use **Horizontal** and **Vertical** to move the effect.
+Negative values move left or up. **Top**, **Bottom**, **Left** and **Right**
+start with half the picture. Adjust **Width** and **Height** to narrow the
+affected area. The picture stays in place and the frame clips any overhang.
+**Center** keeps the size. **Reset placement** restores the whole frame and
+keeps your timing, strength and other settings. A **Horizontal slit** wipe
+has its own vertical offset and opens to the full picture.
 
 Choose **Signal tuning** under **In-shot effects** to adjust the moving
 picture on Stage or in the shot editor's cut window. Drag a dial up or
@@ -343,6 +372,13 @@ append a timed credits shot. Use the same layouts, credit blocks, social
 labels, and image backgrounds as Music Video credits. **Use finished artwork**
 holds a complete uploaded design for the selected length. Select the shot and
 choose **Edit credits** to revise its duration or design.
+
+To try another edit without losing a cut, choose **Duplicate** in the Video
+Timeline project list or editor. The copy opens with the same clips, overlays,
+sounds, effects and frame size, and uses the same media files. Exports and
+suggested edits stay with the original. A copy of a Film cut stays linked to its
+film, and **Update cut** is not offered for it. A copy of an adopted cut has no
+Film; **Move to Film** can give it its own.
 
 In Video Timeline, edits save automatically. **Save now** commits pending changes.
 **Render** creates the MP4. Choose **Download MP4** beside **Open last render**
@@ -432,7 +468,7 @@ shortened to fit. These are not offered or are refused, with the reason shown:
 
 - slipping a still, or a clip whose source length is unknown
 - rolling past a clip that holds its last frame (the clip after it can hold one)
-- an offset that would drop or shorten a dissolve, wipe or fade through black
+- a roll that leaves a clip too short for a dissolve, wipe or fade through black
 
 ### Keep an overlay or sound with a clip
 
@@ -514,8 +550,10 @@ volumes in the timeline. It gets no picture and no sound.
 The answer waits for your review and the timeline stays as it is. The panel
 lists every edit and what else it reaches: overlays, audio tracks and scene looks
 that now play over another picture or past the end, those that move with the clip
-they are attached to, and cut effects that join another clip. **Original** and **Proposed** switch the preview between the two
-cuts at the same time. The same two buttons beside an edit play each cut from a
+they are attached to, and cut effects that join another clip. A removed clip, or
+removed part of a split clip, is listed as **Removed** with its name and where it
+played in the original cut. Its file stays in the library. **Original** and
+**Proposed** switch the preview between the two cuts at the same time. The same two buttons beside an edit play each cut from a
 second before the edit to a second after it.
 
 **Apply edits** makes all of them one edit of the timeline, and one Undo takes
@@ -532,13 +570,19 @@ the take on screen in the cut, whether it is a clip or a still. To only start th
 next clip from a still, choose **Use as start frame** instead. **Use in cut**
 brings back a take you approved earlier.
 
+**From gallery** files a saved picture as a take of the open shot, and **Clip from
+gallery** a clip from Media History. Nothing is uploaded or copied: the take uses
+the same file.
+
 Choices about takes save by themselves, and **Undo** reverses the last one. If you
 have typed script changes that are not saved, your choices and splits wait with
 them for **Save script**. If you discard those changes instead, the effects a
 split moved go back to its shot. If the script changed elsewhere meanwhile and you
-choose **Keep both**, the older version keeps its shot settings as they were and
-your new version has yours. If a shot setting is still waiting for **Retry**,
-choose that first.
+choose **Keep both**, the older version keeps the shot settings that go with its
+script and your new version has those that go with yours. If a new version was
+already made elsewhere, yours starts from that one's settings. Other settings you
+changed meanwhile, on shots that both scripts have, then stay in your older version
+only. If a shot setting is still waiting for **Retry**, choose that first.
 
 Stills, clips and some voices cost money or quota. You choose the provider, and
 the page shows what will be sent before you start. You can also render on your
@@ -677,12 +721,12 @@ still or take. It only reads and calls no model.
 - In the Video Timeline, Undo and Redo go back and forth over 30 edits of the
   cut, saved ones too. **Update cut** in Film, or a save from another tab, clears
   both.
-- **Suggest edits** can move, trim and split clips, and change their volume and
-  fades. It cannot add, replace or remove a clip, or change overlays, audio
+- **Suggest edits** can move, trim, split and remove clips, and change their
+  volume and fades. It cannot add or replace a clip, or change overlays, audio
   tracks, looks and effects. One edit that breaks a rule, such as a trim past the
-  end of its source, rejects the whole answer. So does one that cuts out the
-  moment an overlay or sound is attached to: detach it first, or ask for edits
-  that keep that moment.
+  end of its source or the removal of every clip, rejects the whole answer. So
+  does one that cuts out or removes the moment an overlay or sound is attached
+  to: detach it first, or ask for edits that keep that moment.
 - Suggested edits need an API provider, or a command-line provider that can run
   without tools. PortOS sends no second request when an answer cannot be used.
 - The newest five suggestions of a timeline are kept, only on this machine.
@@ -705,8 +749,11 @@ still or take. It only reads and calls no model.
   skipped, so split it.
 - A clip shorter than its shot blocks the cut unless you hold its last frame.
   A hold covers 30 seconds at most.
-- In the MP4, a dissolve needs spare footage on both sides or it becomes a hard
-  cut. Wipes fit inside the incoming shot and need no spare footage.
+- A dissolve plays half its length on each side of the cut. In the MP4 a clip
+  keeps moving through it when its file has enough footage past the cut. A still,
+  a clip without that footage, and one that is retimed, reversed or holding its
+  last frame show their picture at the cut instead. The Stage always shows held
+  pictures. Wipes fit inside the incoming shot and need no spare footage.
 - The editable timeline export leaves out looks, fades and other effects.
 - A soundtrack upload is at most 256 MB, and a track keeps up to 24 alternative
   takes. A development file is at most 512 MiB.

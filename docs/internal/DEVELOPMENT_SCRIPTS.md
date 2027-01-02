@@ -50,7 +50,9 @@ It uses placeholder app/reviewer values and no database, so the numbers are the 
 
 Run `node scripts/lib-catalog.js <term>` to search module paths, exports, and
 header comments. Use `--dir <directory>` to narrow the module search and
-`--all` to show every match.
+`--all` to show every match. To find the file a screen part lives in, search for
+its name (`take bin`, `film shot effects panel`): the `feature files (by name):`
+group lists it.
 
 | Command | Output |
 | --- | --- |
@@ -58,8 +60,25 @@ header comments. Use `--dir <directory>` to narrow the module search and
 | `node scripts/lib-catalog.js --nav "Review Hub"` | Navigation command IDs, paths, sections, labels, and feature area ids. |
 | `node scripts/lib-catalog.js --scripts prompt hashes` | Top-level `scripts/` and `scripts/ops/` files with their header summary and any `npm run` name. |
 | `node scripts/lib-catalog.js --area "Usage"` | The feature area of a nav label or path (`/devtools/usage`); several matches are listed. |
-| `node scripts/lib-catalog.js --area post` | Feature area ID, label, and code ownership globs. |
-| `node scripts/lib-catalog.js --area client/src/pages/Post.jsx` | Each feature area matching a repository-relative file path and its code ownership globs. |
+| `node scripts/lib-catalog.js --area post` | Feature area ID, label, pages, routes, code ownership globs, used folders and docs. |
+| `node scripts/lib-catalog.js --area client/src/pages/Post.jsx` | The same for each area matching a repository-relative file path, then the file's nearest tests. |
+
+A label also matches a page's nav alias. When no area carries it, the `--nav`
+rows holding all its words are listed.
+
+Each area prints these headings in this order, with two-space indented entries
+and `(none)` for an empty list: `Nav:`, `Routes:`, `Code globs:`, `Also uses:`,
+`Docs:`.
+
+- `Also uses:` is `<folder> — <n> modules, <n> importers`: up to 12 folders
+  whose files the area's modules import without owning them, most importers
+  first. It is not shared ownership. The UI kit, icons, router, HTTP, schema and
+  the loose files of the flat `lib`, `hooks`, `services` and `components`
+  folders are left out.
+- `Docs:` is up to 4 feature docs, internal docs, skills or source READMEs that
+  name at least 5 of the area's files.
+- A file query ends with `Tests:`, up to 10 of the nearest unit tests, followed
+  by one `npm test` command per workspace, to run from the repository root.
 
 Omit terms to list all routes or navigation commands. Multiple terms must all
 match the same row, ignoring case. Discovery reads the checked-in registries
