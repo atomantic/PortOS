@@ -9,13 +9,13 @@ import { bt709TagFilter } from '../../../lib/ffmpeg.js';
 import { filmDefaultTake, filmScript } from '../../../lib/film/filmScript.js';
 import { sceneCutEffect } from '../../../lib/musicVideo/musicVideoCutEffects.js';
 import { sceneWipe } from '../../../lib/musicVideo/musicVideoWipes.js';
-import { DEFAULT_CANVAS } from '../../../lib/video/videoTimelineConstraints.js';
+import { timelineFps } from '../../../lib/video/videoTimelineEdits.js';
+import { timelineFinishing } from '../../../lib/video/videoTimelineScenes.js';
 import { timelineFrameBoundaries } from '../../../lib/video/videoTimelineSourceSpans.js';
 import { FILM_PREVIEW_MAX_FRAMES } from '../../../lib/film/filmChapterValidation.js';
 import { readHistorySnapshot } from '../../videoGen/history.js';
 import { buildFfmpegArgs } from '../../videoTimeline/local.js';
 import { timelineRenderNotes } from '../../videoTimeline/renderNotes.js';
-import { timelineFinishing } from '../../videoTimeline/segments.js';
 import { notFound } from '../_shared.js';
 import { assertFilmCutCurrent, filmChapterCutPlan, resolvePlannedCut } from '../filmChapterCut.js';
 import { draftTextPending, getWork, isDraftTextPending, readDraftFile } from '../workManifest.js';
@@ -46,10 +46,10 @@ function shotIndex(scenes, id) {
   return index;
 }
 
-/** The frame rate the whole film exports at: its first video take's. */
+/** The frame rate the whole film exports at. When #28368 stores a rate with the cut, this must return that one. */
 function filmFps(scenes, history) {
-  const rates = new Map(history.filter((entry) => entry?.filename && entry.fps > 0).map((entry) => [entry.filename, entry.fps]));
-  return scenes.map((shot) => rates.get(takeFile(shot))).find(Boolean) ?? DEFAULT_CANVAS.fps;
+  const clips = new Map(history.filter((entry) => entry?.id).map((entry) => [entry.filename, entry]));
+  return timelineFps(scenes.map((shot) => ({ clipId: takeFile(shot) })), (file) => clips.get(file));
 }
 
 /** Seconds the effect on the cut from `out` into `into` changes before the cut and after it. */

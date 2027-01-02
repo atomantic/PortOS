@@ -50,10 +50,10 @@ describe('Film Stage transport in one column (#27405)', () => {
 
   // Selecting a shot lands on its first frame, half of which is the picture the shot before it ended on.
   it.each([
-    ['clips from their start', 'one.mp4', {}, {}, '/data/video-poster-thumbnails/one.at-39.webp', '/data/video-thumbnails/two.jpg'],
-    ['a clip that is not an MP4', 'one.webm', {}, {}, '/data/video-thumbnails/one.jpg', '/data/video-thumbnails/two.jpg'],
+    ['clips from their start', 'one.mp4', {}, {}, '/data/video-poster-thumbnails/one.at-39.webp', '/data/video-poster-thumbnails/two.at-0.webp'],
+    ['a clip that is not an MP4', 'one.webm', {}, {}, '/data/video-thumbnails/one.jpg', '/data/video-poster-thumbnails/two.at-0.webp'],
     ['a trimmed clip at half speed', 'one.mp4', { clipStartSec: 1, speedFps: -12 }, { clipStartSec: 2 }, '/data/video-poster-thumbnails/one.at-29.webp', '/data/video-poster-thumbnails/two.at-20.webp'],
-    ['a clip that holds its last frame', 'short.mp4', { holdLastFrame: true }, {}, '/data/video-poster-thumbnails/short.at-29.webp', '/data/video-thumbnails/two.jpg'],
+    ['a clip that holds its last frame', 'short.mp4', { holdLastFrame: true }, {}, '/data/video-poster-thumbnails/short.at-29.webp', '/data/video-poster-thumbnails/two.at-0.webp'],
     ['reversed clips', 'one.mp4', { clipStartSec: 1.5, reverse: true }, { reverse: true }, '/data/video-poster-thumbnails/one.at-15.webp', '/data/video-poster-thumbnails/two.at-59.webp'],
   ])('blends the pictures on both sides of a dissolve when seeking to it: %s', (_name, file, a, b, endedOn, startsOn) => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);

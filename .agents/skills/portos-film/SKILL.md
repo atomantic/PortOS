@@ -87,7 +87,7 @@ Work top to bottom: check facts, try one risky shot, then batch. The checks are 
 13. **Say what changed.** `GET .../works/:id/versions/:draftId/changes?since=<draftId>` (`since` defaults to the version it was made from) returns `shots` (`shotId`, `changes` among `added`, `removed`, `moved`, `take`, `length`, `clipStart`, `finishing`, old and new number `from`/`to`, default takes `before`/`after`, and for `finishing` the names of the changed `settings`), `soundtrack` and `look`. Report edits by shot id from this, not from memory; numbers shift when a shot is added. `GET .../works/:id/versions/:draftId/shots` lists a version's shots by number and id with lengths, playing takes and settings ([editing.md](editing.md#2-find-the-shot)). `since:null` with `shots:null` means there is nothing to compare. `GET .../works/:id/versions` gives each version's counts.
 14. **Review the export.** A good take does not show the cut is good. Verify the actual rendered file by following [portos-review-cut](../portos-review-cut/SKILL.md) steps 1 to 7.
 
-To change a cut that exists (speed, trim, dissolve, look, text), follow [editing.md](editing.md): it starts with a new version, which is the way to undo.
+To change a cut that exists (speed, trim, dissolve, look, text), follow [editing.md](editing.md): it starts with a new version, which is the way to undo. When the owner asks for ideas instead, file them with `POST /api/project-reviews/film/:id/suggestions` ([editing.md](editing.md#7-suggest-instead-of-changing)); the owner accepts or dismisses each one.
 
 Above, paths starting `/works` or `...` are under `/api/writers-room`; continuity paths are written in full.
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('../models/DefaultModelWidget', () => ({ DefaultModelRunsOn: () => <span>Runs on Claude Code</span> }));
 vi.mock('../../hooks/useDefaultModel', () => ({
@@ -14,9 +14,16 @@ const api = vi.hoisted(() => ({
   cancelProjectReview: vi.fn(),
 }));
 vi.mock('../../services/apiProjectReviews.js', () => api);
+const listeners = vi.hoisted(() => new Map());
+vi.mock('../../services/socket', () => ({
+  default: { on: (event, handler) => listeners.set(event, handler), off: (event) => listeners.delete(event) },
+}));
 
 import { MemoryRouter } from '../../lib/router/index.js';
+import { filmLookPreset } from '../../lib/filmLook.js';
+import { SHOT_SETTING_FIELDS } from '../../../../server/lib/projectReview/shotSettingFields.js';
 import ProjectReviewDrawer from './ProjectReviewDrawer';
+import { shotSettingLines } from './shotSettingLines.js';
 
 const reported = {
   id: 'prv-1', mode: 'review', status: 'reported', createdAt: '2026-12-22T10:00:00.000Z', providerId: 'claude', model: 'opus', effort: 'high',
@@ -89,6 +96,73 @@ describe('ProjectReviewDrawer', () => {
     }));
     const run = await screen.findByRole('article', { name: /Agent pass|Agent edits/ });
     expect(within(run).getByText('Queued')).toBeTruthy();
+  });
+
+  describe('of a film\'s shot settings', () => {
+    const settings = (id, set, before, more = {}) => ({
+      id, area: 'pacing', severity: 'low', title: `Idea ${id}`, recommendation: 'R', status: 'open', edit: { type: 'shot-settings', shotId: 'pier', set, before }, ...more,
+    });
+    const filed = (findings, more = {}) => ({
+      ...reported, id: 'prv-20', origin: 'session', providerId: null, model: null, effort: null, taskId: null, prompt: '', summary: 'Two ideas.', findings, ...more,
+    });
+    const linesOf = (title) => within(screen.getByText(title).closest('li')).getAllByRole('listitem').map((line) => line.textContent);
+
+    it('lists each setting with its old and new value, and Accept sends that finding', async () => {
+      const review = filed([settings('f1', { speedFps: -12, mirror: true, clipVolume: 0.35 }, { speedFps: null, mirror: null, clipVolume: null })]);
+      api.getProjectReviews.mockResolvedValue({ reviews: [review] });
+      api.decideProjectReviewFinding.mockResolvedValue({ review: filed([{ ...review.findings[0], status: 'applied' }]) });
+      renderDrawer({ kind: 'film', targetId: 'wr-work-1' });
+      const card = await screen.findByRole('article', { name: /^Suggestions/ });
+      expect(card).toHaveTextContent('From an outside session');
+      expect(screen.getByText('Settings of shot pier')).toBeInTheDocument();
+      expect(linesOf('Idea f1')).toEqual(['Speed 1x to 0.5x', 'Mirror off to on', 'Clip sound off to 35%']);
+      fireEvent.click(screen.getByRole('button', { name: 'Accept edit' }));
+      await waitFor(() => expect(api.decideProjectReviewFinding).toHaveBeenCalledWith('film', 'wr-work-1', 'prv-20', 'f1', 'accept'));
+      expect(await screen.findByText('Applied')).toBeInTheDocument();
+    });
+
+    it('says looks, effects, framing and text in words, with what differs', async () => {
+      const vhs = filmLookPreset('vhs');
+      api.getProjectReviews.mockResolvedValue({ reviews: [filed([
+        settings('f1', { filmLook: { ...vhs, grain: 0.5 }, framing: { fit: 'crop', x: 20, y: 50 } }, { filmLook: null, framing: null }),
+        settings('f2', { filmLook: null, transitionIn: null, wipeOut: { style: 'iris', lengthSec: 0.5 } }, { filmLook: vhs, transitionIn: 'vhs-tear', wipeOut: null }),
+        settings('f3', {
+          glitches: [{ atSec: 1.5, style: 'camera-flash', strength: 0.5 }], cutEffect: { style: 'dissolve', enabled: true, overlapSec: 2, rate: 'beat' },
+          textEffect: { text: '<b>Now</b>', position: 'center', size: 120, design: { active: 'v1' } },
+        }, { glitches: null, cutEffect: null, textEffect: { text: 'Then', font: 'sans', position: 'lower-left' } }),
+      ])] });
+      renderDrawer({ kind: 'film', targetId: 'wr-work-1' });
+      await screen.findByText('Idea f1');
+      expect(linesOf('Idea f1')).toEqual(['Shot framing Project to Crop, horizontal 20%, vertical 50%', 'Look same as the film to VHS, Grain 0.5']);
+      expect(linesOf('Idea f2')).toEqual(['Look VHS to same as the film', 'Effect in Tracking tear to off', 'Wipe out off to Iris wipe, length 0.5 s']);
+      expect(linesOf('Idea f3')).toEqual([
+        'In-shot effects off to Camera flash, at 1.5 s, strength 50%',
+        'Into next shot off to Dissolve, overlap 2 s',
+        'Text “Then” to “<b>Now</b>”, position center, size 120%, designed title',
+      ]);
+    });
+
+    it('has words for every setting a review can suggest, and shows one of a newer PortOS by its name', () => {
+      const set = Object.fromEntries(SHOT_SETTING_FIELDS.map((field) => [field, null]));
+      const lines = shotSettingLines({ set, before: set });
+      expect(lines).toHaveLength(SHOT_SETTING_FIELDS.length);
+      expect(lines.map(({ label }) => label)).toEqual(['Speed', 'Clip start', 'Reverse', 'Hold last frame', 'Mirror', 'Clip sound', 'Shot framing', 'Look',
+        'Effect in', 'Effect in position', 'Wipe in', 'In-shot effects', 'Effect out', 'Effect out position', 'Wipe out', 'Into next shot', 'Text']);
+      expect(shotSettingLines({ set: { lensFlare: { amount: 0.5 } } })).toEqual([{ field: 'lensFlare', label: 'Lens flare', from: 'off', to: 'amount 0.5' }]);
+    });
+
+    it('shows a new review without a reload, and an edit of a newer PortOS without Accept', async () => {
+      api.getProjectReviews.mockResolvedValue({ reviews: [] });
+      renderDrawer({ kind: 'film', targetId: 'wr-work-1' });
+      await screen.findByText('No reviews yet.');
+      const newer = { ...settings('f2', {}, {}), edit: { type: 'shot-grade', shotId: 'pier', grade: { lift: 1 } } };
+      api.getProjectReviews.mockResolvedValue({ reviews: [filed([settings('f1', { reverse: true }, { reverse: null }), newer])] });
+      act(() => listeners.get('project-review:changed')({ kind: 'film', targetId: 'wr-work-1', reviewId: 'prv-20' }));
+      expect(await screen.findByText('Idea f2')).toBeInTheDocument();
+      expect(linesOf('Idea f1')).toEqual(['Reverse off to on']);
+      expect(screen.getAllByRole('button', { name: 'Accept edit' })).toHaveLength(1);
+      expect(screen.getAllByRole('button', { name: /Dismiss/ })).toHaveLength(2);
+    });
   });
 
   describe('of the code behind the shots', () => {

@@ -58,7 +58,6 @@ import {
   deriveLegacyClips,
   resolveAsset,
   fitFades,
-  timelineFinishing,
   segmentEffects,
 } from './segments.js';
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
@@ -75,6 +74,7 @@ import { trackedRenderMap } from '../renderActivity.js';
 import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { nativeFilmContentHash } from '../../lib/film/filmNativeRenderProof.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
+import { timelineFinishing } from '../../lib/video/videoTimelineScenes.js';
 import { timelineCanvasDiffers, timelineFitFilter, timelinePictureFields, validTimelineCanvas, DEFAULT_CANVAS, TIMELINE_NAME_MAX } from '../../lib/video/videoTimelineConstraints.js';
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
 import { renderedEntry } from '../../lib/video/videoTimelineAttachments.js';

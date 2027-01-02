@@ -21,7 +21,7 @@ import useSourceMonitor from '../components/media/useSourceMonitor.js';
 import { formatPercent, formatTimecode, plural, timeAgo } from '../lib/formatters';
 import { modKey } from '../lib/platform';
 import { commitOnEnterToGroup, focusGroup, passPointerFocusProps } from '../lib/a11yKeyboard';
-import { canvasAspectRatio, bedAssetId, historySourceDuration, renderOnlyEffects, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
+import { canvasAspectRatio, bedAssetId, historySourceDuration, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import TimelineProposalDrawer from './TimelineProposalDrawer';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
@@ -434,7 +434,7 @@ function TimelineProjectEditor({ projectId, workId }) {
             bedName={bedName}
             bedDurationFor={(track) => bedDurations[bedAssetId(track)]}
             imageFor={imageFor}
-            renderOnly={ready ? renderOnlyEffects(segments, project.finishing) : undefined}
+            finishing={project?.finishing}
             onMatchFrame={matchFrameInSource}
           />
 
