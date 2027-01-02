@@ -8,7 +8,7 @@
 
 import { existsSync } from 'node:fs';
 import { bufferedSpawn, spawnFailureDetail } from '../lib/bufferedSpawn.js';
-import { findHomebrewCommand, portosColimaStartArgs, readDockerInstallRecord, withToolPath } from '../lib/dockerInstallRecord.js';
+import { inHomebrewBin, portosColimaStartArgs, readDockerInstallRecord, withToolPath } from '../lib/dockerInstallRecord.js';
 import { sleep as defaultSleep } from '../lib/fileCore.js';
 import { whichFirst } from '../lib/processEnv.js';
 import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
@@ -27,8 +27,8 @@ async function startCommand({ platform, exists, which, isRoot, record }) {
   if (platform === 'darwin') {
     const app = MAC_APPS.find(([, path]) => exists(path));
     if (app) return ['open', ['-g', '-a', app[0]]];
-    const colima = await which('colima') || findHomebrewCommand('colima', { exists });
-    return colima ? [colima, record ? portosColimaStartArgs() : ['start'], withToolPath(colima, withoutServerSecretsEnv())] : null;
+    const colima = await which('colima') || inHomebrewBin('colima', exists);
+    return colima ? [colima, record?.vm ? portosColimaStartArgs() : ['start'], withToolPath(colima, withoutServerSecretsEnv())] : null;
   }
   if (platform === 'linux' && await which('systemctl')) {
     return isRoot ? ['systemctl', ['start', 'docker']] : ['sudo', ['-n', 'systemctl', 'start', 'docker']];

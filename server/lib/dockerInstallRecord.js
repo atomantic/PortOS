@@ -17,7 +17,7 @@ const GIB = 1024 ** 3;
 
 export const dockerInstallRecordFile = (home = homedir()) => join(home, '.portos', 'docker-install.json');
 
-/** `{ manager, packages }`, or null when PortOS did not install Docker here. */
+/** `{ manager, packages, vm }`, or null when PortOS did not install Docker here. */
 export function readDockerInstallRecord(home = homedir()) {
   let record;
   try {
@@ -26,12 +26,12 @@ export function readDockerInstallRecord(home = homedir()) {
     return null;
   }
   const packages = Array.isArray(record?.packages) ? record.packages.filter((name) => /^[a-z][a-z0-9.-]*$/.test(name)) : [];
-  return PACKAGE_MANAGERS.has(record?.manager) ? { manager: record.manager, packages } : null;
+  return PACKAGE_MANAGERS.has(record?.manager) ? { manager: record.manager, packages, vm: record.vm === true } : null;
 }
 
-/** A command on PATH or in Homebrew's folders, which a server started at login may not have on PATH. */
-export const findHomebrewCommand = (name, { env, exists = existsSync } = {}) => findCommandOnPath(name, { env })
-  || HOMEBREW_BINS.map((dir) => join(dir, name)).find((path) => exists(path)) || null;
+/** A command in Homebrew's folders, which a server started at login may not have on PATH. */
+export const inHomebrewBin = (name, exists = existsSync) => HOMEBREW_BINS.map((dir) => join(dir, name)).find((path) => exists(path)) ?? null;
+export const findHomebrewCommand = (name, { env } = {}) => findCommandOnPath(name, { env }) || inHomebrewBin(name);
 
 /** `env` with the tool's own folder on PATH: Colima starts `limactl` and `docker` from there. */
 export const withToolPath = (bin, env) => ({ ...env, PATH: [dirname(bin), env.PATH].filter(Boolean).join(delimiter) });

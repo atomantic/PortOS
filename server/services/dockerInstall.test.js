@@ -7,13 +7,18 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pinPlatform } from '../lib/testHelper.js';
 
-const mocks = vi.hoisted(() => ({ commands: new Set(), bufferedSpawn: vi.fn(), stream: vi.fn(), resolveEngine: vi.fn(), home: '/example/home' }));
+const mocks = vi.hoisted(() => ({ commands: new Set(), bufferedSpawn: vi.fn(), stream: vi.fn(), resolveEngine: vi.fn(), home: '/example/home', packages: new Set() }));
 vi.mock('node:os', async (importOriginal) => ({ ...await importOriginal(), homedir: () => mocks.home }));
 vi.mock('../lib/processEnv.js', async (importOriginal) => ({
   ...await importOriginal(),
   softwareInstallerEnv: () => ({ PATH: '/example/bin' }),
   findCommandOnPath: (name) => (mocks.commands.has(name) ? `/example/bin/${name}` : null),
 }));
+// Homebrew's real folders are outside the mocked PATH; a Mac running this suite has commands there.
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal();
+  return { ...fs, existsSync: (path) => !/^\/(opt\/homebrew|usr\/local)\/bin\//.test(path) && fs.existsSync(path) };
+});
 vi.mock('../lib/bufferedSpawn.js', () => ({ bufferedSpawn: mocks.bufferedSpawn }));
 vi.mock('../lib/streamingSpawn.js', () => ({ runStreamingCommand: mocks.stream }));
 vi.mock('./softwareHistory.js', () => ({ recordSoftwareMaintenance: vi.fn() }));
@@ -38,13 +43,18 @@ beforeEach(() => {
   mocks.home = mkdtempSync(join(tmpdir(), 'docker-install-'));
   mocks.commands.clear();
   mocks.commands.add('brew');
-  mocks.resolveEngine.mockResolvedValue(READY);
-  engine = { ps: '', volume: 'portos-contained-work-1\n', image: 'node\n', profiles: ['portos'] };
+  mocks.packages.clear();
+  mocks.resolveEngine.mockReset().mockResolvedValue(READY).mockResolvedValueOnce(MISSING);
+  engine = { ps: '', volume: 'portos-contained-work-1\n', image: 'node:<none>\n', profiles: [] };
   mocks.stream.mockImplementation(async (cmd, args) => {
-    if (args[0] === 'install' && cmd.endsWith('brew')) for (const name of args.slice(1)) mocks.commands.add(COMMANDS[name]);
+    if (args[0] === 'install' && cmd.endsWith('brew')) for (const name of args.slice(1)) { mocks.commands.add(COMMANDS[name]); mocks.packages.add(name); }
+    if (args.includes('apt-get') && args.includes('install')) mocks.packages.add('docker.io');
+    if (args[0] === 'start' && !engine.profiles.includes('portos')) engine.profiles.push('portos');
     return { success: true };
   });
   mocks.bufferedSpawn.mockImplementation(async (cmd, args) => {
+    if (args.includes('--versions')) return { success: mocks.packages.has(args.at(-1)), stdout: '' };
+    if (cmd === 'dpkg-query') return { success: true, stdout: mocks.packages.has(args.at(-1)) ? 'install ok installed' : 'unknown ok not-installed' };
     if (args[0] === 'list') return { success: true, stdout: engine.profiles.map((name) => JSON.stringify({ name })).join('\n') };
     const kind = args.find((arg) => ['ps', 'volume', 'image'].includes(arg));
     return kind && engine[kind] === null ? { success: false } : { success: true, stdout: engine[kind] ?? '' };
@@ -65,11 +75,11 @@ describe('installDocker', () => {
     expect(start.slice(0, 3)).toEqual(['colima', 'start', 'portos']);
     expect(start).toEqual(expect.arrayContaining([`${mocks.home}:w`]));
     // The docker command was here already, so a removal leaves it.
-    expect(readDockerInstallRecord()).toEqual({ manager: 'brew', packages: ['colima', 'lima'] });
+    expect(readDockerInstallRecord()).toEqual({ manager: 'brew', packages: ['colima', 'lima'], vm: true });
   });
 
   it('records what a failed install still added', async () => {
-    mocks.stream.mockImplementation(async () => { mocks.commands.add('colima'); return { success: false, error: 'no space' }; });
+    mocks.stream.mockImplementation(async () => { mocks.packages.add('colima'); return { success: false, error: 'no space' }; });
     expect(await installDocker()).toEqual({ success: false, error: 'Docker could not be installed: no space' });
     expect(readDockerInstallRecord().packages).toEqual(['colima']);
   });
@@ -82,10 +92,27 @@ describe('installDocker', () => {
     vi.spyOn(process, 'getuid').mockReturnValue(1000);
     expect(await getDockerInstallStatus()).toMatchObject({ canInstall: false, blockedReason: expect.stringContaining('sudo password') });
     mocks.commands.add('sudo');
-    mocks.resolveEngine.mockResolvedValue({ state: 'docker-stopped', ready: false, message: 'permission denied' });
+    mocks.resolveEngine.mockReset().mockResolvedValue({ state: 'docker-stopped', ready: false, message: 'permission denied' }).mockResolvedValueOnce(MISSING);
     expect(await installDocker()).toMatchObject({ success: false, error: expect.stringContaining('Restart this computer') });
     expect(streamed().map((call) => call.slice(0, 4).join(' '))).toEqual(['sudo -n apt-get update', 'sudo -n apt-get install', 'sudo -n systemctl enable', 'sudo -n usermod -aG']);
+    expect(readDockerInstallRecord().packages).toEqual(['docker.io']);
     process.getuid.mockRestore();
+  });
+
+  it('claims nothing that was here before', async () => {
+    // Every command present, and someone else's virtual machine under the same name.
+    for (const command of Object.values(COMMANDS)) mocks.commands.add(command);
+    engine.profiles = ['portos'];
+    expect(await installDocker()).toMatchObject({ success: false, error: expect.stringContaining('did not create') });
+    // An install pressed again once Docker runs, and a package whose command was merely unlinked.
+    expect(await installDocker()).toEqual({ success: true, note: 'is already installed' });
+    mocks.commands.delete('docker');
+    mocks.packages.add('docker');
+    mocks.resolveEngine.mockResolvedValueOnce(MISSING);
+    await installDocker();
+    expect(readDockerInstallRecord()).toBe(null);
+    await uninstallDocker();
+    expect(streamed()).toEqual([['brew', 'install', 'docker']]);
   });
 });
 
@@ -110,7 +137,7 @@ describe('uninstallDocker', () => {
   it.each([
     ['a container', { ps: 'abc123\n' }],
     ['another volume', { volume: 'portos-contained-work-1\nexample-data\n' }],
-    ['another image', { image: 'node\nexample/app\n' }],
+    ['another image', { image: 'node:<none>\nnode:24\n' }],
     ['another virtual machine', { profiles: ['default', 'portos'] }],
     ['an engine it cannot read', { ps: null }],
   ])('keeps Docker when it finds %s', async (_name, state) => {
@@ -140,6 +167,7 @@ describe('ensureDockerInstalled', () => {
     await started;
     expect(dockerInstallActivity()).toMatch(/installing Docker/);
     mocks.commands.add('colima');
+    for (const name of ['colima', 'docker', 'lima']) mocks.packages.add(name);
     finish({ success: true });
     expect(await Promise.all(waiting)).toEqual([{ success: true, version: '29.1.0' }, { success: true, version: '29.1.0' }]);
     expect(streamed().filter(([cmd]) => cmd === 'brew')).toHaveLength(1);

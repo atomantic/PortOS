@@ -22,7 +22,7 @@ describe('ensureDockerEngine', () => {
   });
 
   it('starts the virtual machine PortOS installed, and reports a docker command with no engine as missing', async () => {
-    const owned = deps({ which: async () => '/opt/homebrew/bin/colima', record: { manager: 'brew', packages: ['colima'] } });
+    const owned = deps({ which: async () => '/opt/homebrew/bin/colima', record: { manager: 'brew', packages: ['colima'], vm: true } });
     await ensureDockerEngine(owned);
     expect(owned.run.mock.calls[0][1].slice(0, 2)).toEqual(['start', 'portos']);
     expect(owned.run.mock.calls[0][2].env.PATH).toMatch(/^\/opt\/homebrew\/bin:/);
