@@ -23,6 +23,15 @@ describe('filmVersionChanges', () => {
     expect(listed({ ...base, finishing: { shots: { c: { mirror: true } } } })).toEqual([['c', ['finishing'], 3, 3]]);
   });
 
+  it('names the settings that differ, sorted, and none on a change of another kind (#28337)', () => {
+    const before = { ...base, finishing: { shots: { c: { mirror: true, speedFps: -6, transitionIn: 'camera-flash' } } } };
+    const after = { ...base, finishing: { shots: { c: { speedFps: -12, transitionIn: 'camera-flash', reverse: true } } } };
+    expect(filmVersionChanges(before, after).shots).toEqual([expect.objectContaining({
+      shotId: 'c', changes: ['finishing'], settings: ['mirror', 'reverse', 'speedFps'],
+    })]);
+    expect(filmVersionChanges(base, { script: script(shot('a', { seconds: 3 }), shot('b'), shot('c')) }).shots[0]).not.toHaveProperty('settings');
+  });
+
   it('ignores a TAKE note that leaves the default take alone and direction for a later render', () => {
     const takes = ['[[TAKE a.png | Kept | approved]]', '[[TAKE alternate.png]]'];
     expect(listed({ script: script(shot('a', { takes }), shot('b'), shot('c')), finishing: { shots: { a: { prompt: 'Wide.' } } } })).toEqual([]);

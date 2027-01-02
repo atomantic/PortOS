@@ -149,6 +149,45 @@ describe('timeline renders with long effect graphs', () => {
   });
 });
 
+describe('what a render does not draw (#28337)', () => {
+  const cutEffect = { style: 'beat-toggle', enabled: true, overlapSec: 1, rate: 'beat' };
+  const clip = { type: 'clip', clipId: 'c1', inSec: 0, outSec: 2 };
+  // `lenghtSec` stands for a key saved before unknown keys were refused: the effect still renders.
+  const glitches = [{ atSec: 0.25, style: 'color-split', lenghtSec: 1 }, { atSec: 500, style: 'vhs-rewind' }];
+
+  const render = async (project) => {
+    prime(project.id);
+    readJSONFile.mockResolvedValue([project]);
+    const { jobId } = await renderProject(project.id);
+    lastProc().emit('close', 0, null);
+    await vi.waitFor(() => expect(getRenderJobStatus(jobId).status).toBe('complete'));
+    const [entry] = await mutateVideoHistory.mock.lastCall[0]([]);
+    loadHistory.mockResolvedValue([entry]);
+    return entry;
+  };
+
+  it('keeps the notes on the history entry and in lastRender, naming Film shots by id', async () => {
+    const entry = await render({
+      id: 'timeline-film-notes', name: 'P', source: { kind: 'film', workId: 'w1' },
+      segments: [{ ...clip, placementId: 'shot-s1', cutEffect }, { ...clip, placementId: 'shot-s2', glitches }],
+    });
+    expect(entry.notes).toEqual([
+      'Shot s1: the beat toggle into shot s2 is preview-only, so it plays as a cut.',
+      'Shot s2: the vhs-rewind effect at 500 s starts after the shot ends (2 s), so it is not drawn.',
+    ]);
+    const [, args] = h.spawn.mock.lastCall;
+    expect(args[args.indexOf('-filter_complex') + 1]).toContain("enable='between(n,54,54)'");
+    expect((await projectRenderState('timeline-film-notes')).lastRender.notes).toEqual(entry.notes);
+  });
+
+  it('numbers the clips of a cut that Film did not make, and adds no notes when all is drawn', async () => {
+    const numbered = await render({ id: 'timeline-own-notes', name: 'P', segments: [{ ...clip, glitches: [glitches[1]] }] });
+    expect(numbered.notes).toEqual(['Clip 1: the vhs-rewind effect at 500 s starts after the clip ends (2 s), so it is not drawn.']);
+    const clean = await render({ id: 'timeline-no-notes', name: 'P', segments: [clip] });
+    expect(clean).not.toHaveProperty('notes');
+  });
+});
+
 describe('renderProject admission and cancellation', () => {
   it('names the running job from the first moment, and cancels it while it is still being set up', async () => {
     const pid = 'timeline-concurrent';

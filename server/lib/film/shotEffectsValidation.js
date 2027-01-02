@@ -40,14 +40,14 @@ export const shotGlitchSchema = z.object({
   everySec: z.number().min(MUSIC_VIDEO_GLITCH_REPEAT_SEC.min).max(MUSIC_VIDEO_GLITCH_REPEAT_SEC.max).nullable().optional(),
   color: hexColorSchema.nullable().optional(),
   edge: z.enum(MUSIC_VIDEO_GLITCH_EDGES).nullable().optional(),
-});
+}).strict();
 
 // A shot's wipe on one of its cuts (musicVideoWipes.js).
 export const shotWipeSchema = z.object({
   style: z.enum(MUSIC_VIDEO_WIPES),
   lengthSec: z.number().min(MUSIC_VIDEO_WIPE_SEC.min).max(MUSIC_VIDEO_WIPE_SEC.max).nullable().optional(),
   color: hexColorSchema.nullable().optional(),
-});
+}).strict();
 
 // An effect across the cut out of a shot (musicVideoCutEffects.js), kept with its settings while switched off.
 export const shotCutEffectSchema = z.object({
@@ -55,7 +55,7 @@ export const shotCutEffectSchema = z.object({
   enabled: z.boolean().optional(),
   overlapSec: z.number().min(BEAT_TOGGLE_OVERLAP.min).max(BEAT_TOGGLE_OVERLAP.max).optional(),
   rate: z.enum(BEAT_TOGGLE_RATES).optional(),
-});
+}).strict();
 
 // Per-shot finishing fields shared by Music Video scenes and Film draft shots.
 export const shotFinishingFields = {
@@ -103,7 +103,7 @@ const titleDesignSchema = z.object({
 
 // Text over a shot (shotText.js). `startSec` and `endSec` count from the shot's in point; without `endSec` it stays until the cut.
 const designOffset = z.number().min(-DESIGN_PLACEMENT_LIMITS.offset).max(DESIGN_PLACEMENT_LIMITS.offset);
-export const shotTextSchema = z.object({
+const shotTextObject = z.object({
   hidden: z.boolean().optional(),
   designPlacement: z.object({
     x: designOffset, y: designOffset,
@@ -124,6 +124,19 @@ export const shotTextSchema = z.object({
   exitSec: z.number().min(SHOT_TEXT_LIMITS.secMin).max(SHOT_TEXT_LIMITS.secMax).optional(),
   design: titleDesignSchema.nullable().optional(),
 }).strict();
+
+/** Why a text window can never show (`endSec` not after `startSec`, which defaults to the shot's in point), or null. */
+export function shotTextWindowProblem({ startSec, endSec } = {}) {
+  const start = startSec ?? 0;
+  return endSec != null && endSec <= start ? `Text must end after it starts: endSec ${endSec} is not after startSec ${start}.` : null;
+}
+
+export const shotTextSchema = shotTextObject.superRefine((text, ctx) => {
+  const problem = shotTextWindowProblem(text);
+  if (problem) ctx.addIssue({ code: 'custom', path: ['endSec'], message: problem });
+});
+// A change to saved text. Its window is checked once merged, because either end may be the saved one.
+export const shotTextPatchSchema = shotTextObject.partial();
 
 export const FILM_START_SIGNATURE_MAX = 1000;
 export const cropFields = { x: z.number().min(0).max(100), y: z.number().min(0).max(100) };
