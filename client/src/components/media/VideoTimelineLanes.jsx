@@ -14,6 +14,7 @@ import { useSortable } from '../../lib/dnd/index.js';
 import MediaImage from '../MediaImage';
 import { X, Film, Link2, Plus, Pause, Play } from '../icons';
 import SourceWaveform from './waveform/SourceWaveform.jsx';
+import { TrimHandles, useEdgeTrim } from './VideoTimelineTrimHandles.jsx';
 import { clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { releaseMediaLevel } from '../../lib/mediaLevel.js';
 import usePointerDrag from '../../hooks/usePointerDrag.js';
@@ -29,6 +30,8 @@ const LANE_ROW_PX = 32;
 // A finger needs 44px to select the block beside the 44px button.
 const TOUCH_CONTROLS_MIN_PX = 100;
 const touchControls = (width) => (width < TOUCH_CONTROLS_MIN_PX ? 'pointer-coarse:hidden' : '');
+// Two 28px handles, the 44px remove button and a little of the block to move it by.
+const TRIMMED_REMOVE_MIN_PX = 110;
 
 // Black wedge over the head or tail of a block, sized to the fade's share of
 // the segment — the cut reads at a glance without opening the inspector.
@@ -68,13 +71,18 @@ function HoldTail({ holdSec, duration }) {
 // Draggable+sortable video-lane block. Its border is drawn by a layer inside it: a border of its own would keep a
 // clip of a few pixels wider than its length.
 export const TimelineBlock = memo(function TimelineBlock({
-  clip, clipMeta, image, startSec, index, isSelected, isMissing, clipVolume = 1, pxPerSec, onSelect, onRemove, reorderControls,
+  clip: saved, clipMeta, image, startSec, index, isSelected, isMissing, clipVolume = 1, pxPerSec, trim, onSelect, onRemove, reorderControls,
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: clip._key });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: saved._key });
+  const edit = useEdgeTrim({ lane: 'segment', entry: saved, startSec, pxPerSec, trim, enabled: isSelected && !isMissing });
+  // While an edge is dragged, the block shows the clip as the drag would leave it.
+  const clip = edit.shown;
   const isStill = clip.type === 'still';
   const dur = segmentDuration(clip);
   const width = dur * pxPerSec;
   const roomy = width >= CONTROLS_MIN_PX;
+  // The buttons at the right edge make way for the end handle.
+  const rightEdge = edit.visible ? 'right-5 pointer-coarse:right-7' : 'right-0';
   // The full name: CSS cuts the caption where the block ends, and the tooltip keeps all of it.
   const label = segmentLabel(clip, clipMeta, image);
   const caption = isMissing ? '(missing)' : label;
@@ -86,7 +94,7 @@ export const TimelineBlock = memo(function TimelineBlock({
   const style = {
     transform: dndTransformToCss(transform),
     transition,
-    left: `${startSec * pxPerSec}px`,
+    left: `${(startSec + edit.shiftSec) * pxPerSec}px`,
     width: `${width}px`,
     opacity: isDragging ? 0.4 : 1,
   };
@@ -95,7 +103,7 @@ export const TimelineBlock = memo(function TimelineBlock({
       ref={setNodeRef}
       data-entry-key={clip._key}
       style={style}
-      className={`always-dark absolute inset-y-0 select-none group focus-within:z-10 ${corners} ${isDragging ? 'z-10' : ''} ${isMissing ? 'bg-port-error/20' : 'bg-port-card'}`}
+      className={`always-dark absolute inset-y-0 select-none group focus-within:z-10 ${corners} ${isDragging || edit.dragging ? 'z-10' : ''} ${isMissing ? 'bg-port-error/20' : 'bg-port-card'}`}
     >
       {/* Enter clicks the native button; the keyboard sensor owns Space. */}
       <button
@@ -141,7 +149,7 @@ export const TimelineBlock = memo(function TimelineBlock({
         <button
           type="button"
           onClick={() => onRemove(clip._key)}
-          className={`absolute top-0 right-0 inline-flex min-w-[44px] min-h-[44px] pointer-fine:min-w-6 pointer-fine:min-h-6 items-start justify-end p-1 rounded opacity-40 [@media(hover:hover)]:lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-white group/remove ${touchControls(width)}`}
+          className={`absolute top-0 ${rightEdge} inline-flex min-w-[44px] min-h-[44px] pointer-fine:min-w-6 pointer-fine:min-h-6 items-start justify-end p-1 rounded opacity-40 [@media(hover:hover)]:lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-white group/remove ${touchControls(width)}`}
           title="Remove from timeline"
           aria-label={`Remove ${isMissing ? 'missing clip' : segmentName(clip, clipMeta, image)} from timeline`}
         >
@@ -150,7 +158,8 @@ export const TimelineBlock = memo(function TimelineBlock({
           </span>
         </button>
       )}
-      {roomy && reorderControls(clip._key, index, `absolute bottom-0 right-0 z-10 ${touchControls(width)}`)}
+      {roomy && reorderControls(clip._key, index, `absolute bottom-0 ${rightEdge} z-10 ${touchControls(width)}`)}
+      <TrimHandles lane="segment" name={isMissing ? 'missing clip' : segmentName(clip, clipMeta, image)} edit={edit} />
     </div>
   );
 });
@@ -164,8 +173,10 @@ const MIN_TARGET_PX = 28;
 // a swipe over any other still scrolls the lanes. `snap` gives the start to use
 // for a dragged one.
 export const LaneBlock = memo(function LaneBlock({
-  entry, label, tone, isSelected, isMissing, pxPerSec, row = 0, snap, onSelect, onMove, onRemove,
+  entry: saved, lane, label, tone, isSelected, isMissing, pxPerSec, row = 0, snap, trim, onSelect, onMove, onRemove,
 }) {
+  const edit = useEdgeTrim({ lane, entry: saved, startSec: saved.startSec || 0, pxPerSec, trim, enabled: isSelected && !isMissing });
+  const entry = edit.shown;
   const { value: draggedSec, handlers } = usePointerDrag({
     // The lane: the block's own box moves with the drag.
     frameOf: (button) => button.parentElement.parentElement,
@@ -175,7 +186,8 @@ export const LaneBlock = memo(function LaneBlock({
   });
   const barWidth = (entry.durationSec || 0) * pxPerSec;
   const width = Math.max(MIN_TARGET_PX, barWidth);
-  const showRemove = width >= CONTROLS_MIN_PX;
+  // With handles at both ends, the button needs a wider block to leave something to hold.
+  const showRemove = width >= (edit.visible ? TRIMMED_REMOVE_MIN_PX : CONTROLS_MIN_PX);
   const waveStyle = useMemo(() => ({ width: `${barWidth}px` }), [barWidth]);
   const style = {
     left: `${(draggedSec ?? entry.startSec ?? 0) * pxPerSec}px`,
@@ -183,7 +195,7 @@ export const LaneBlock = memo(function LaneBlock({
     top: `${row * LANE_ROW_PX + 4}px`,
   };
   return (
-    <div data-entry-key={entry._key} style={style} className={`absolute h-6 group focus-within:z-10 ${isSelected || draggedSec !== null ? 'z-10' : ''}`}>
+    <div data-entry-key={entry._key} style={style} className={`absolute h-6 group focus-within:z-10 ${isSelected || draggedSec !== null || edit.dragging ? 'z-10' : ''}`}>
       {/* Under the button, whose tint and name are drawn over it. Overlays are pictures. */}
       {AUDIO_ASSET_KINDS.includes(entry.assetKind) && !isMissing && (
         <SourceWaveform
@@ -220,13 +232,15 @@ export const LaneBlock = memo(function LaneBlock({
         <button
           type="button"
           onClick={() => onRemove(entry._key)}
-          className="absolute top-1/2 right-0 -translate-y-1/2 inline-flex min-w-[44px] min-h-[44px] items-center justify-center p-1 text-white/70 hover:text-port-error"
+          className={`absolute top-1/2 ${edit.visible ? 'right-5 pointer-coarse:right-7' : 'right-0'} -translate-y-1/2 inline-flex min-w-[44px] min-h-[44px] items-center justify-center p-1 text-white/70 hover:text-port-error`}
           title="Remove"
           aria-label={`Remove ${shortName(label)} from timeline`}
         >
           <X className="w-3 h-3" aria-hidden="true" />
         </button>
       )}
+      {/* 24px tall, so a finger gets handles that reach past the block. */}
+      <TrimHandles lane={lane} name={isMissing ? 'missing entry' : shortName(label)} edit={edit} className="pointer-coarse:-inset-y-2.5" />
     </div>
   );
 });
@@ -238,7 +252,7 @@ export const LaneTitle = ({ children }) => (
 
 /** One free-floating lane (overlays or audio). Entries that would cover each other get a row each. */
 export const FloatingLane = memo(function FloatingLane({
-  title, entries, emptyHint, tone, labelOf, isMissing, selectedKey, pxPerSec, snap, onSelect, onMove, onRemove,
+  title, lane, entries, emptyHint, tone, labelOf, isMissing, selectedKey, pxPerSec, snap, trim, onSelect, onMove, onRemove,
 }) {
   const { rows, count } = useMemo(() => laneRows(entries, MIN_TARGET_PX / pxPerSec), [entries, pxPerSec]);
   return (
@@ -252,6 +266,8 @@ export const FloatingLane = memo(function FloatingLane({
           <LaneBlock
             key={entry._key}
             entry={entry}
+            lane={lane}
+            trim={trim}
             label={labelOf(entry)}
             tone={tone}
             isSelected={entry._key === selectedKey}
