@@ -762,6 +762,7 @@ export default function FilmWorkspace({
         ready && !staleShot ? (
           <FilmPrevizPanel
             scenes={plan.scenes}
+            listScenes={filmProject.scenes}
             stableIds={stableIds}
             scene={shot}
             previz={previz.previz}

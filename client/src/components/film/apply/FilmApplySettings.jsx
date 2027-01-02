@@ -4,21 +4,14 @@ import { useId, useMemo, useState } from 'react';
 import { plural } from '../../../lib/formatters.js';
 import Drawer from '../../Drawer.jsx';
 import { filmShotLabel } from '../filmShotLabel.js';
-import { FilmShotFilter, useFilmShotFilter } from '../FilmShotFilter.jsx';
+import { CHECK_ROW, FilmShotChecklist, toggled, useFilmShotChecklist } from './FilmShotChecklist.jsx';
 import { copyableSettings, planSettingCopy } from './shotSettingGroups.js';
-
-const ROW = 'flex min-h-7 items-center gap-2 text-xs pointer-coarse:min-h-11';
-const toggled = (set, id) => {
-  const next = new Set(set);
-  if (!next.delete(id)) next.add(id);
-  return next;
-};
 
 function SettingRow({ setting, ticked, notes, onToggle }) {
   const noteId = useId();
   return (
     <div>
-      <label className={`${ROW} ${setting.blocked ? 'text-port-text-muted' : ''}`}>
+      <label className={`${CHECK_ROW} ${setting.blocked ? 'text-port-text-muted' : ''}`}>
         <input type="checkbox" checked={ticked} disabled={Boolean(setting.blocked)} onChange={onToggle} aria-describedby={notes.length ? noteId : undefined} />
         <span className="min-w-0 break-words"><strong className="font-medium">{setting.label}</strong>{' '}
           <span className="text-port-text-muted">{setting.words}</span>
@@ -33,16 +26,12 @@ function SettingRow({ setting, ticked, notes, onToggle }) {
 export default function FilmApplySettings({ source, scenes, shots, filmLook, onApply, onClose }) {
   const settings = useMemo(() => copyableSettings(shots[source.sceneId], filmLook), [shots, source.sceneId, filmLook]);
   const [what, setWhat] = useState(() => new Set(settings.filter(({ set, blocked }) => set && !blocked).map(({ id }) => id)));
-  const [where, setWhere] = useState(() => new Set());
   const others = useMemo(() => scenes.filter(({ sceneId }) => sceneId !== source.sceneId), [scenes, source.sceneId]);
-  const filter = useFilmShotFilter(others);
-  const ticked = useMemo(() => others.filter(({ sceneId }) => where.has(sceneId)), [others, where]);
+  const checklist = useFilmShotChecklist(others);
+  const { ticked, hidden } = checklist;
   const { patches, count, leftOut, coveredWayIn } = useMemo(() => planSettingCopy({
     settings: settings.filter(({ id, blocked }) => what.has(id) && !blocked), targets: new Set(ticked.map(({ sceneId }) => sceneId)), shots, scenes,
   }), [settings, what, ticked, shots, scenes]);
-  const inScene = others.filter(({ section }) => section === source.section);
-  const shown = new Set(filter.matches.map(({ sceneId }) => sceneId));
-  const hidden = ticked.filter(({ sceneId }) => !shown.has(sceneId)).length;
 
   const notesOf = ({ id, blocked }) => [
     blocked && `Cannot be copied: ${blocked}.`,
@@ -72,23 +61,7 @@ export default function FilmApplySettings({ source, scenes, shots, filmLook, onA
             onToggle={() => setWhat((current) => toggled(current, setting.id))} />
         ))}
       </fieldset>
-      <fieldset className="mt-4 min-w-0">
-        <legend className="text-sm font-medium">Shots to change</legend>
-        <div className="my-1 flex flex-wrap items-center gap-1.5">
-          <button type="button" className="port-studio-btn" onClick={() => setWhere((current) => new Set([...current, ...shown]))}>All</button>
-          <button type="button" className="port-studio-btn" onClick={() => setWhere(new Set())}>None</button>
-          <button type="button" className="port-studio-btn" disabled={!inScene.length} title={source.heading}
-            onClick={() => setWhere(new Set(inScene.map(({ sceneId }) => sceneId)))}>This scene</button>
-          <FilmShotFilter filter={filter} />
-        </div>
-        {filter.matches.map((shot) => (
-          <label key={shot.sceneId} className={ROW}>
-            <input type="checkbox" checked={where.has(shot.sceneId)} onChange={() => setWhere((current) => toggled(current, shot.sceneId))} />
-            <span className="min-w-0 truncate"><strong>{filmShotLabel(shot)}</strong> · {shot.direction || shot.heading}</span>
-          </label>
-        ))}
-        {!filter.matches.length && <p className="text-xs text-port-text-muted">No shots match this filter.</p>}
-      </fieldset>
+      <FilmShotChecklist source={source} checklist={checklist} />
     </Drawer>
   );
 }

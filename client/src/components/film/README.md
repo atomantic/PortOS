@@ -17,6 +17,7 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `FilmScriptEditor.jsx`, `FilmChapters.jsx` | Screenplay and chapter editing and cut export. |
 | `FilmShotsPanel.jsx`, `FilmShotEditor.jsx`, `FilmShotPrompt.jsx`, `FilmStagePanel.jsx` | Shot list, takes, prompts and stage preview. |
 | `apply/FilmApplySettings.jsx`, `apply/shotSettingGroups.js`, `FilmShotFilter.jsx`, `shotSettingLines.js` | Copy one shot's settings to others, and the list of fields that can be copied: a new finishing field goes there. The shot filter it shares with the Shots panel, and shot settings in words, shared with director reviews. |
+| `apply/FilmCopyBlocking.jsx`, `apply/FilmShotChecklist.jsx` | Copy one shot's 3D blocking to others (the copy rules are `copyFilmPrevizShot` in `server/lib/film/filmPreviz.js`), and the list of shots with check boxes that both copy panels use. |
 | `versions/FilmVersionList.jsx`, `versions/FilmVersionChanges.jsx`, `versions/filmVersionText.js` | The version list, the Project menu's changes since the parent version, and the stretches Play changes runs. |
 | `compare/FilmCompareTransport.jsx` | Shared Film Compare clock, playback controls and timed clip panes. |
 | `refine/FilmClipRefinement.jsx`, `refine/FilmReferenceTake.jsx`, `refine/FilmReferenceFrames.jsx` | Edit clip: edit one take, or borrow its motion through Runway Creative and compare the result across the cut. |

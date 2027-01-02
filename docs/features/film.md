@@ -335,6 +335,32 @@ sound, way in, way out or text style. Then tick the shots, or choose **All** or
 - Clip start, timed effects, screen direction, words, prompts, references, end
   frame and camera setup are never copied.
 
+### Copy 3D blocking to other shots
+
+Blocking is copied in the **Blocking** panel, for the shot at the playhead. A
+conversation is blocked once and then only its cameras change.
+
+- **Continue from previous shot** takes the previous shot's set and people, each
+  where they are at the end of it, as one mark each. It works once the previous
+  shot is blocked.
+- **Copy to other shots…** copies to the shots you tick. **People and set** is
+  the set, who is in the shot, their marks, poses, eyelines and who is in frame.
+  **Camera** is the saved camera, camera keys, point of view and the person kept
+  in frame. It says how many shots have blocking that will be replaced.
+
+Each copy saves once and is one **Undo** step. A shot of another length plays the
+same movement over its own length. A shot without a fixed name is not offered.
+
+- With **People and set** alone, a shot keeps its camera. Its saved camera goes
+  back to **Default** if the set changes, and its point of view or person kept
+  in frame is cleared if that person is not in the copy. Camera keys stay where
+  they are, so check them after a change of set.
+- With **Camera** alone, shots without blocking are left out. A saved camera is
+  taken only on the same set, and a point of view or person kept in frame only
+  where that person is in the shot.
+- A version holds at most 20,000 marks and camera keys. A copy over that is
+  refused and changes nothing.
+
 ### Analog picture and signal loss
 
 Film and Music Video share the same controls. In **Film Look**, choose a CRT
