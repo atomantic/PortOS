@@ -1,3 +1,4 @@
+// Shared release export presentation, destination inclusion, and editable title defaults.
 import { PUBLISH_TITLE_LIMITS } from './publishCopyLimits.js';
 
 /**
