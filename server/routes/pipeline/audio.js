@@ -33,6 +33,7 @@ import { resolveSeriesLlmOverride } from '../../lib/seriesLlmOverride.js';
 import { compareSpeech } from '../../lib/speechMatch.js';
 import { listAllVoices, synthesizeToFile, parseVoiceId, extractDialogueLines, resolveVoiceForLine } from '../../services/pipeline/audio.js';
 import { narrateProse } from '../../services/pipeline/manuscriptNarration.js';
+import { markOutdatedVoiceLines } from '../../services/pipeline/voiceLineFreshness.js';
 import { synthesize as synthesizeVoice } from '../../services/voice/tts.js';
 import {
   clearVoiceProfileRender,
@@ -66,6 +67,12 @@ const { musicGenerateSchema, cuesGenerateSchema, cueRenderSchema, cueBatchRender
 
 const router = Router();
 const serializeAudioAdmission = createKeyCachedQueue();
+
+// Every response the audio page applies carries the computed `outdated` marks.
+async function presentStage(issue, stage) {
+  const shown = await markOutdatedVoiceLines(issue);
+  return { issue: shown, stage: shown === issue ? stage : shown.stages.audio };
+}
 
 // Merged voice list across every supported TTS engine (Kokoro + Piper today;
 // future ElevenLabs/etc. when added). Each voice is namespaced with
@@ -176,7 +183,7 @@ router.post('/issues/:id/stages/audio/extract-lines', asyncHandler(async (req, r
     lines,
     errorMessage: '',
   });
-  res.json({ issue: updatedIssue, stage, lineCount: lines.length, preservedCount, droppedCount, droppedWithWorkCount });
+  res.json({ ...await presentStage(updatedIssue, stage), lineCount: lines.length, preservedCount, droppedCount, droppedWithWorkCount });
 }));
 
 // Per-line edit endpoint. Replaces the prior whole-stage PATCH path so a
@@ -212,20 +219,19 @@ router.patch('/issues/:id/stages/audio/lines/:lineIdx', asyncHandler(async (req,
       if ('text' in body) next.text = body.text;
       if ('voiceIdOverride' in body) next.voiceIdOverride = body.voiceIdOverride;
       if ('offsetSec' in body) next.offsetSec = body.offsetSec;
-      if ('expectedSpeech' in body) {
-        next.expectedSpeech = body.expectedSpeech || null;
-        // Re-score the last heard text against the new target; no STT call.
-        if (next.verification && next.verification.status !== 'unverified') {
-          const { status, similarity } = compareSpeech(next.expectedSpeech || next.text, next.verification.heard);
-          next.verification = { ...next.verification, status, similarity };
-        }
+      if ('expectedSpeech' in body) next.expectedSpeech = body.expectedSpeech || null;
+      // Re-score the last heard text against the new target; no STT call. The
+      // line's own `expectedSpeech` stays the target when only the text changes.
+      if (('text' in body || 'expectedSpeech' in body) && next.verification && next.verification.status !== 'unverified') {
+        const { status, similarity } = compareSpeech(next.expectedSpeech || next.text, next.verification.heard);
+        next.verification = { ...next.verification, status, similarity };
       }
       const nextLines = [...lines];
       nextLines[lineIdx] = next;
       return { status: 'edited', lines: nextLines };
     },
   ).catch((err) => { throw mapServiceError(err); });
-  res.json({ issue: updatedIssue, stage, lineIdx });
+  res.json({ ...await presentStage(updatedIssue, stage), lineIdx });
 }));
 
 // Render one VO line. Voice resolution priority:
@@ -321,12 +327,15 @@ router.post('/issues/:id/stages/audio/lines/:lineIdx/render', asyncHandler(async
         audioJobId: null,
         audioFilename: synthResult.filename,
         verification: synthResult.verification,
+        // The voice the line asked for, which is what a later read compares. A
+        // voice profile may have synthesized it under another id.
+        renderedFrom: { text: line.text, voiceId: characterVoiceId || null },
       };
       return { status: 'edited', lines: nextLines, errorMessage: '' };
     },
   ));
   res.json({
-    issue: updatedIssue, stage, lineIdx,
+    ...await presentStage(updatedIssue, stage), lineIdx,
     filename: synthResult.filename,
     verification: synthResult.verification,
     engine: synthResult.engine,
@@ -470,7 +479,7 @@ router.post('/issues/:id/stages/audio/music/upload', musicUpload, asyncHandler(a
       },
       { requireUnlocked: true },
     )).catch((err) => { throw mapServiceError(err); });
-    res.json({ issue: updatedIssue, stage, music: stage.music, sizeBytes });
+    res.json({ ...await presentStage(updatedIssue, stage), music: stage.music, sizeBytes });
   } finally {
     // The importer owns temp cleanup once it starts.
     if (!importStarted) await unlink(path).catch(() => {});
@@ -502,7 +511,7 @@ router.post('/issues/:id/stages/audio/music/attach', asyncHandler(async (req, re
     },
     { requireUnlocked: true },
   ).catch((err) => { throw mapServiceError(err); });
-  res.json({ issue: updatedIssue, stage, music: stage.music });
+  res.json({ ...await presentStage(updatedIssue, stage), music: stage.music });
 }));
 
 router.delete('/issues/:id/stages/audio/music', asyncHandler(async (req, res) => {
@@ -517,7 +526,7 @@ router.delete('/issues/:id/stages/audio/music', asyncHandler(async (req, res) =>
     }),
     { requireUnlocked: true },
   ).catch((err) => { throw mapServiceError(err); });
-  res.json({ issue: updatedIssue, stage });
+  res.json(await presentStage(updatedIssue, stage));
 }));
 
 // Whole-episode audio cues (issue #863, step 3). The 'generated' audioMode lays
@@ -567,7 +576,7 @@ router.post('/issues/:id/stages/audio/cues/generate', asyncHandler(async (req, r
     }),
   ).catch((err) => { throw mapServiceError(err); });
   res.json({
-    issue: updatedIssue, stage,
+    ...await presentStage(updatedIssue, stage),
     cues: stage.cues,
     cueCount: stage.cues.length,
     runId: result.runId,
@@ -631,7 +640,7 @@ router.patch('/issues/:id/stages/audio/cues/:cueIdx/prompt', asyncHandler(async 
     cues[cueIdx] = { ...cue, prompt };
     return { cues };
   }).catch((err) => { throw mapServiceError(err); });
-  res.json(result);
+  res.json({ ...result, ...await presentStage(result.issue, result.stage) });
 }));
 
 router.post('/issues/:id/stages/audio/cues/:cueIdx/render', asyncHandler((req, res) => maintenance.run('pipeline-audio', req.params.id, async () => {

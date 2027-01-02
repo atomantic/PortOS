@@ -8,8 +8,8 @@
 export const STORY_CANON_SCHEMA_VERSIONS = Object.freeze({
   // Universe canon layout (characters, places, objects, styles, mood-board link); v23 = CRT presets, tube aperture and scanline pitch in the visual profile.
   universes: 23,
-  // Pipeline issues; v7 omits stage run history, which older receivers would erase on overwrite.
-  pipelineIssues: 7,
+  // Pipeline issues; v7 omits stage run history, which older receivers would erase on overwrite; v8 = voice line `renderedFrom`.
+  pipelineIssues: 8,
   // Pipeline series record (arc, styleGuide, characterArcs, exportSettings); v14 = author-owned `arc.seriesDesign`.
   pipelineSeries: 14,
   // Author personas (per-record push).

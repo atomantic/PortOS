@@ -13,7 +13,7 @@ import {
   maybeJournalBeforeOverwrite, setSyncBaseHash, contentHashForRecord,
   flushBaseHashes, deleteSyncBaseHash, withBaseHashFlushBatch,
 } from '../../lib/conflictJournal.js';
-import { store, queueInboundIssueWrites, queueIssueIdsWrite, saveIssuesNow, renumberInline, sanitizeIssue, STAGE_IDS } from './issuesShared.js';
+import { store, queueInboundIssueWrites, queueIssueIdsWrite, saveIssuesNow, renumberInline, sanitizeIssue, keepRenderedFrom, STAGE_IDS } from './issuesShared.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 
@@ -106,6 +106,7 @@ export async function mergeIssuesFromSync(remoteIssues, {
               incoming.generation = prior.generation;
             }
           }
+          if (senderIssueVersion < 8) sanitized = keepRenderedFrom(local, sanitized);
           sanitized = stampRestoredRecord('issue', sanitized, received);
           // Non-blocking conflict journal — archive the losing local issue on
           // a true 3-way divergence; always advances the base hash. Never

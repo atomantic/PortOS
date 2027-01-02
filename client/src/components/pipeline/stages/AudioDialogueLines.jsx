@@ -213,6 +213,8 @@ function AudioDialogueLine({ issueId, line, index, onStageUpdate }) {
     }
   };
 
+  let outdated = null;
+  if (line.outdated) outdated = line.renderedFrom?.text === line.text ? 'voice' : 'text';
   const textValue = drafts.text?.value ?? line.text ?? '';
   const offsetValue = drafts.offsetSec?.value ?? (Number.isFinite(line.offsetSec) ? line.offsetSec : '');
 
@@ -259,6 +261,7 @@ function AudioDialogueLine({ issueId, line, index, onStageUpdate }) {
             <div className="mt-2">
               <SpokenCheckChip
                 verification={line.verification}
+                outdated={outdated}
                 busy={rendering}
                 onRerender={handleRender}
                 onAccept={handleAcceptSpoken}
