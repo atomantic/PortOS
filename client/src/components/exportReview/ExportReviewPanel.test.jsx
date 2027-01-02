@@ -14,6 +14,8 @@ vi.mock('../../services/apiExportReview.js', () => ({
   getExportMotionFrames: vi.fn(),
 }));
 
+const copy = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/clipboard.js', () => ({ copyToClipboard: copy }));
 const api = await import('../../services/apiExportReview.js');
 const { default: ExportReviewPanel } = await import('./ExportReviewPanel.jsx');
 
@@ -26,7 +28,7 @@ const summaryOf = (items) => {
 };
 const reviewOf = (items, over = {}) => ({
   id: 'review-1', historyId: 'export-1', filename: 'export.mp4', mediaRevision: REVISION, durationSec: 7.5, hasAudio: true,
-  subject: { kind: 'film', label: 'Example film' }, editMap: { version: 1, segments: [] }, state: 'current', intentChanged: false,
+  subject: { kind: 'film', workId: 'work-1', label: 'Example film' }, editMap: { version: 1, segments: [] }, state: 'current', intentChanged: false,
   videoUrl: '/data/videos/export.mp4', items, summary: summaryOf(items),
   handoff: { items: items.filter((item) => item.verdict?.value !== 'observed').map((item) => ({ itemId: item.id, label: item.label, reason: 'not yet assessed', links: item.links ?? {} })), text: 'Open items' },
   createdAt: '2026-01-02T00:00:00.000Z', ...over,
@@ -52,6 +54,8 @@ it('shows each event at the intervals the API resolved, keeps measurements apart
 
   await screen.findByText(/revision aaaaaaaaaaaa/);
   expect(api.startExportReview).toHaveBeenCalledWith('export-1', { silent: true });
+  expect(document.querySelector('[data-item-id="action:s2"]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Show expected checklist/ }));
   const actionRow = document.querySelector('[data-item-id="action:s2"]');
   expect(actionRow).toHaveTextContent('Plays once · 2.00 s–3.00 s · cuts at 2.00 s and 3.00 s');
   expect(document.querySelector('[data-item-id="cue:s3:line-0"]')).toHaveTextContent('Measured 5.00 s–6.00 s: Audio peaks at -91.0 dB here (quiet).');
@@ -68,8 +72,9 @@ it('shows each event at the intervals the API resolved, keeps measurements apart
   }, { silent: true }));
   expect(await screen.findByText('Partial review')).toBeInTheDocument();
   // The handoff keeps the open items with their shot, take and edit links.
+  const disclosure = screen.getByText('Full review handoff (2 remaining checks)').closest('details');
+  disclosure.open = true;
   const handoff = screen.getByRole('region', { name: 'Correction handoff' });
-  expect(within(handoff).getByText('Open items (2)')).toBeInTheDocument();
   expect(within(handoff).getAllByRole('link', { name: 'take' })[0]).toHaveAttribute('href', links.take);
 });
 
@@ -116,8 +121,9 @@ it('scans motion on request, shows partial coverage and inspects the frames arou
   expect(row).toHaveTextContent('Motion · s1: A frame repeats during movement, with a jump');
   expect(row).toHaveTextContent('Found by the motion scan · 1.500 s–1.542 s');
   expect(within(row).getByRole('link', { name: 'Shot' })).toHaveAttribute('href', links.shot);
+  row.querySelector('details').open = true;
   expect(within(row).getByRole('option', { name: 'Needs a fix' })).toHaveValue('missing');
-  expect(row).toHaveTextContent('unverified');
+  expect(row).toHaveTextContent('Not checked');
   fireEvent.click(within(row).getByRole('button', { name: 'Show frames' }));
   expect(await within(row).findByRole('img', { name: 'Before, 1.458 s' })).toHaveAttribute('src', '/f1.jpg');
   expect(within(row).getByRole('img', { name: 'During, 1.500 s' })).toBeInTheDocument();
@@ -138,4 +144,54 @@ it('never shows an unavailable or refused motion scan as clean', async () => {
   expect(screen.queryByText(/nothing flagged/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Scan motion' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('The export was replaced');
+});
+
+it('prioritizes six flagged motion candidates, one confirmed correction and notes over a long unchecked script', async () => {
+  const expected = Array.from({ length: 96 }, (_, i) => ({ ...action, id: `script:${i}`, label: `Expected action ${i}` }));
+  const candidates = Array.from({ length: 6 }, (_, i) => ({ ...motion, id: `motion:${i}`, label: `Flagged movement ${i}` }));
+  const confirmed = { ...trimmed, id: 'confirmed', label: 'Confirmed missing moment',
+    verdict: { value: 'missing', startSec: 3, endSec: 4, evidenceKind: 'visual', observation: 'Expected prop is absent' } };
+  const note = { ...cue, id: 'note', added: true, label: 'Check sound at this cut' };
+  const review = reviewOf([...expected, ...candidates, confirmed, note]);
+  review.handoff.items.find(entry => entry.itemId === 'confirmed').reason = 'missing: Expected prop is absent';
+  api.startExportReview.mockResolvedValue(review);
+  renderPanel();
+
+  const priority = await screen.findByRole('region', { name: 'Review candidates and notes' });
+  expect(within(priority).getByRole('heading', { name: 'Review candidates and notes (8)' })).toBeInTheDocument();
+  expect(within(priority).getByRole('link', { name: 'Open source Film' })).toHaveAttribute('href', '/film/work-1');
+  expect(document.querySelectorAll('[data-item-id]')).toHaveLength(8);
+  expect(screen.getByText(/not yet checked; these are not confirmed defects/)).toBeInTheDocument();
+  const motionRow = document.querySelector('[data-item-id="motion:0"]');
+  expect(motionRow.querySelector('details').open).toBe(false);
+  expect(within(priority).getByText('Expected prop is absent')).toBeInTheDocument();
+
+  const player = screen.getByLabelText('Exported video');
+  const play = vi.spyOn(player, 'play').mockResolvedValue();
+  fireEvent.click(within(motionRow).getByRole('button', { name: /Seek to 1.500 s/ }));
+  expect(player.currentTime).toBe(1.5);
+  fireEvent.click(within(motionRow).getByRole('button', { name: 'Loop window' }));
+  expect(player.currentTime).toBe(1);
+  expect(play).toHaveBeenCalledOnce();
+  expect(screen.getByText(/Looping 1.00–2.04 s/)).toBeInTheDocument();
+  player.currentTime = 2.1;
+  fireEvent.timeUpdate(player);
+  expect(player.currentTime).toBe(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Stop looping' }));
+  player.currentTime = 2.2;
+  fireEvent.timeUpdate(player);
+  expect(player.currentTime).toBe(2.2);
+  // Confirmed missing items can seek to the reviewer’s actual time, even without an edit mapping.
+  fireEvent.click(within(document.querySelector('[data-item-id="confirmed"]')).getByRole('button', { name: /Seek to 3.00 s/ }));
+  expect(player.currentTime).toBe(3);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Copy confirmed corrections (1)' }));
+  expect(copy).toHaveBeenCalledWith(expect.stringContaining('Confirmed missing moment — missing: Expected prop is absent'), 'Confirmed corrections copied');
+  expect(copy.mock.calls.at(-1)[0]).not.toContain('Expected action 0');
+  const toggle = screen.getByRole('button', { name: 'Show expected checklist (96 other checks)' });
+  fireEvent.click(toggle);
+  expect(document.querySelectorAll('[data-item-id]')).toHaveLength(104);
+  expect(document.querySelector('[data-item-id="script:95"]')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Hide expected checklist' }));
+  expect(document.querySelector('[data-item-id="script:95"]').closest('ol')).toHaveAttribute('hidden');
 });
