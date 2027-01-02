@@ -316,12 +316,13 @@ describe('Autofixer log child lifecycle and authority', () => {
     });
     return spawned;
   };
-  const openLogs = (query = {}, { address = '127.0.0.1', headers = {} } = {}) => {
+  const openLogs = (query = {}, { address = '127.0.0.1', headers = {}, reqProps = {} } = {}) => {
     const req = Object.assign(new EventEmitter(), {
       path: '/logs',
       query,
       headers,
       socket: { remoteAddress: address },
+      ...reqProps,
     });
     const res = Object.assign(new EventEmitter(), response(), { write: vi.fn(), end: vi.fn() });
     res.status = (code) => { res.statusCode = code; return res; };
@@ -524,7 +525,9 @@ describe('Autofixer log child lifecycle and authority', () => {
     initial.stdout.emit('data', 'initial log\n');
     initial.emit('close', 0);
     await liveSpawned;
-    // A completed request body does not close an SSE response.
+    // A completed request body (complete && destroyed) does not close an SSE response.
+    req.complete = true;
+    req.destroyed = true;
     req.emit('close');
     live.stdout.emit('data', 'live log\n');
     expect(res.write.mock.calls.flat().join('')).toContain('initial log');
@@ -536,6 +539,32 @@ describe('Autofixer log child lifecycle and authority', () => {
     expect(live.kill.mock.calls).toEqual([['SIGTERM']]);
     expect(live.stdout.listenerCount('data')).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('streams an already-consumed request while returning early on an incompletely destroyed request', async () => {
+    await loadUi();
+    const initial = child();
+    const live = child();
+    const initialSpawned = nextSpawn(initial);
+    const liveSpawned = nextSpawn(live);
+    const consumed = openLogs({}, { reqProps: { complete: true, destroyed: true } });
+    await initialSpawned;
+    initial.stdout.emit('data', 'consumed log\n');
+    initial.emit('close', 0);
+    await liveSpawned;
+    live.stdout.emit('data', 'consumed live\n');
+    consumed.res.destroyed = true;
+    consumed.res.emit('close');
+    live.emit('close', null);
+    await consumed.done;
+    const output = consumed.res.write.mock.calls.flat().join('');
+    expect(output).toContain('consumed log');
+    expect(output).toContain('consumed live');
+
+    const aborted = openLogs({}, { reqProps: { complete: false, destroyed: true } });
+    await aborted.done;
+    expect(aborted.res.write).not.toHaveBeenCalled();
+    expect(harness.spawn).toHaveBeenCalledTimes(2);
   });
 });
 
