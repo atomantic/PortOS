@@ -30,6 +30,7 @@ import { withoutAddedHouseRules } from '../../../../server/lib/productionRules/h
 import { peerModelRequiresInput } from '../../lib/federatedMediaReadiness.js';
 import { resolveCleanersFromConfig } from '../../lib/imageCleaners';
 import useMounted from '../../hooks/useMounted';
+import { useGenerationDraft } from '../../hooks/useGenerationDraft';
 import useMediaOptionsDisclosure from '../../hooks/useMediaOptionsDisclosure';
 import { filmShotOf } from '../../lib/filmFiling';
 import { musicVideoShotOf } from '../../lib/musicVideoFiling';
@@ -167,8 +168,13 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
   const models = modelCatalog.items;
   const availableLoras = loraCatalog.items;
   const [settingsLoadFailed, setSettingsLoadFailed] = useState(false);
-  const [prompt, setPrompt] = useState(typeof initialPrompt === 'string' ? initialPrompt : '');
-  const [negativePrompt, setNegativePrompt] = useState('');
+  const draft = useGenerationDraft('image', {
+    searchParams,
+    locationState: { mediaPrompt: initialPrompt, mediaReferenceFiles: handoffReferenceFiles },
+  });
+  const { restored } = draft;
+  const [prompt, setPrompt] = useState(typeof initialPrompt === 'string' ? initialPrompt : (restored?.prompt ?? ''));
+  const [negativePrompt, setNegativePrompt] = useState(restored?.negativePrompt ?? '');
   const {
     open: optionsOpen,
     setOpen: setOptionsOpen,
@@ -239,8 +245,9 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
   const restoreActiveJob = useCallback((activeJob) => {
     setStylePreset(null);
     setSelectedUniverse(null);
-    if (activeJob.prompt) setPrompt(activeJob.prompt);
-    if (activeJob.negativePrompt != null) setNegativePrompt(activeJob.negativePrompt);
+    // Text typed since that job was sent wins over the job's copy.
+    if (activeJob.prompt && !restored?.prompt) setPrompt(activeJob.prompt);
+    if (activeJob.negativePrompt != null && !restored?.prompt) setNegativePrompt(activeJob.negativePrompt);
     if (activeJob.modelId) setModelId(activeJob.modelId);
     if (activeJob.width) setWidth(activeJob.width);
     if (activeJob.height) setHeight(activeJob.height);
@@ -300,6 +307,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
 
   const inputs = useImageGenInputs({
     mountedRef,
+    restored,
     onApplyDimensions: handleResolutionChange,
     onRequestI2iMode: requestI2iMode,
     onApplyGalleryRaw,
@@ -439,6 +447,27 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
       setSelectedLoras,
     },
   });
+
+  useEffect(() => {
+    draft.keep({
+      prompt,
+      negativePrompt,
+      mode: '',
+      sourceImage: initImage.source === 'gallery' ? initImage.name : '',
+      lastImage: '',
+      // A slot still loading its gallery picture keeps that name.
+      referenceImages: referenceImages.map((slot) => (slot.file ? slot.galleryName : slot.pendingGalleryName)).filter(Boolean),
+      uploads: (initImage.source === 'upload' ? 1 : 0) + referenceImages.filter((slot) => slot.file && !slot.galleryName).length,
+    });
+  });
+
+  const startEmpty = () => {
+    draft.clear();
+    setPrompt('');
+    setNegativePrompt('');
+    inputs.handleClearInitImage();
+    inputs.clearReferenceImages();
+  };
 
   const sharedSubmitGates = [
     [handoffs.loraTest.pending, 'Preparing this LoRA test…'],
@@ -625,5 +654,6 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
     },
     loraTest: handoffs.loraTest,
     remix: handoffs.remix,
+    draft: { notice: draft.notice, startEmpty },
   };
 }

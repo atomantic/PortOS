@@ -2,8 +2,8 @@
  * VideoGen URL handoffs: music-render audio, ImageGen/Continue source image, Send-to-Video prompt and size, Remix bundle and `?lora=`.
  *
  * Use when: Internal slice composed by `useVideoGenForm`. It applies each deep link to the
- * field-state groups once and strips the one-shot params, so a refresh or back-nav never
- * re-clobbers edits the user made since.
+ * field-state groups once and strips the one-shot params (a handed-over prompt included), so a
+ * refresh or back-nav never re-clobbers edits the user made since.
  */
 
 import { useMindRenderProposal } from '../media/useMindRenderProposal';
@@ -14,6 +14,9 @@ import { isVideoLoraFamily, loraFamilyOf, videoLoraFamily } from '../../lib/runn
 import { appendTriggerWords } from '../../lib/loraTriggers';
 import { framesCoveringShot } from '../../lib/videoGenParams';
 import { normalizeVideoTiling } from '../../lib/videoTilingOptions';
+import { canKeepGenerationDraft } from '../../hooks/useGenerationDraft.js';
+
+const REMIX_GATE_KEYS = ['modelId', 'numFrames', 'fps', 'seed', 'steps', 'guidanceScale', 'tiling', 'disableAudio'];
 
 /** The handoff values the field state seeds its initial values from. */
 export const readVideoGenIncoming = (searchParams) => ({
@@ -113,6 +116,18 @@ export function useVideoGenUrlPrefill({
   useEffect(() => {
     if (incomingNegativePrompt) setNegativePrompt(incomingNegativePrompt);
   }, [incomingNegativePrompt]);
+  // The draft holds an applied prompt from here on, so a reload keeps the user's edits rather than
+  // applying the handoff again. This also drops a router-state prompt. Remix strips its own bundle.
+  useEffect(() => {
+    if (incomingPrompt == null && incomingNegativePrompt == null) return;
+    if (REMIX_GATE_KEYS.some((key) => searchParams.get(key) != null) || !canKeepGenerationDraft()) return;
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('prompt');
+      next.delete('negativePrompt');
+      return next;
+    }, { replace: true });
+  }, [incomingPrompt, incomingNegativePrompt]);
   // When "Continue" pipes a video's last frame here, also sync the resolution
   // so the new render matches the source. Width/height get rounded to the
   // selected model's declared resolution grid server-side, so off-grid sources
@@ -149,8 +164,7 @@ export function useVideoGenUrlPrefill({
   // declaration order. The result is the same one-shot consumption, just via
   // two effects.
   useEffect(() => {
-    const remixGateKeys = ['modelId', 'numFrames', 'fps', 'seed', 'steps', 'guidanceScale', 'tiling', 'disableAudio'];
-    const present = remixGateKeys.filter((k) => searchParams.get(k) != null);
+    const present = REMIX_GATE_KEYS.filter((k) => searchParams.get(k) != null);
     if (present.length === 0) return;
     const get = (k) => searchParams.get(k);
     if (get('modelId')) {
@@ -177,7 +191,7 @@ export function useVideoGenUrlPrefill({
     // Anything else (absent, '0', 'false', garbage) means "default off".
     const audioParam = (get('disableAudio') || '').toLowerCase();
     setDisableAudio(audioParam === '1' || audioParam === 'true');
-    const stripKeys = [...remixGateKeys, 'prompt', 'negativePrompt', 'width', 'height', 'w', 'h'];
+    const stripKeys = [...REMIX_GATE_KEYS, 'prompt', 'negativePrompt', 'width', 'height', 'w', 'h'];
     setSearchParams((prev) => {
       const n = new URLSearchParams(prev);
       stripKeys.forEach((k) => n.delete(k));
