@@ -22,6 +22,7 @@ import { authGate } from '../services/authGate.js';
 import { OPENAPI_VERSION } from '../lib/openapiDowngrade.js';
 import { getRunningVersion } from '../lib/runningVersion.js';
 import { buildInternalOpenApiSpec } from '../lib/openapiSpec.js';
+import { buildApiCatalog, expressPathToOpenApiPath } from '../lib/apiCatalog.js';
 import { openapiSubsetQuerySchema } from '../lib/openapiSubsetValidation.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
@@ -170,9 +171,19 @@ describe('GET /api/api-docs/internal/openapi.json — one call at a time (#28338
     expect(operations.every(([method, operation]) => method === 'put' && operation.tags[0] === 'writers-room')).toBe(true);
   });
 
-  it('accepts every path the document publishes', async () => {
-    const paths = Object.keys((await get()).body.paths);
+  it('accepts every mounted route path, as Express and as OpenAPI spell it', () => {
+    const mounted = buildApiCatalog(store).operations.map((operation) => operation.path);
+    const paths = [...mounted, ...mounted.map(expressPathToOpenApiPath)];
     expect(paths.filter((path) => !openapiSubsetQuerySchema.safeParse({ path }).success)).toEqual([]);
+  });
+
+  it('refuses a path built to make a backtracking pattern hang, at once', async () => {
+    const path = `/${':aaaaaaaa'.repeat(30)}!`;
+    const started = performance.now();
+    expect(openapiSubsetQuerySchema.safeParse({ path }).success).toBe(false);
+    expect(performance.now() - started).toBeLessThan(100);
+    expect((await get({ path })).status).toBe(400);
+    expect((await get({ prefix: path })).status).toBe(400);
   });
 
   it('answers 404 with close paths, never an empty document', async () => {
