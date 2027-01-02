@@ -8,7 +8,7 @@ import { isLocalOnlyModel, LOCAL_ONLY_RUN } from '../../lib/provider/localOnlyMo
 import { resolveAspectDimensions } from '../../lib/creative/creativeDirectorPresets.js';
 import { STORYBOARD_RENDER_SIZES } from '../../lib/storyboard/storyboardRecipe.js';
 import { GENERATION_MODE_LABELS } from '../../lib/generationModes.js';
-import { insertSketches, listEarlierSketches, listSeedHistory, listSketches, readSketch, requeueSketch, setSketchJob, settleSketch } from './store.js';
+import { insertSketches, listEarlierSketches, listSeedHistory, listSketches, readSketch, requeueSketch, setSketchCodePrompts, setSketchJob, settleSketch } from './store.js';
 import { pickSeeds } from './seeds.js';
 import { readSeedCandidates } from './seedSources.js';
 import { buildSketchSetPrompt, parseSketchSet, sketchKinds } from './sketchPrompt.js';
@@ -98,17 +98,27 @@ export async function stopSketchSet(commissionId) {
 
 const nothingToRenderWith = () => new ServerError('The commission of this idea was deleted or makes something else now, so nothing says how to render it.', { status: 409, code: 'SKETCH_COMMISSION' });
 
+/** A tune has no queue job: this process writes it with the commission's writer, and nothing waits for it. */
+async function retryTune(id, { assignment }) {
+  const writer = await resolveSketchWriter(assignment);
+  const sketch = await requeueSketch(id);
+  makeTune(sketch, writer, { enforce: false }).catch(err => console.error(`❌ Creative sketch ${id.slice(0, 8)} could not be settled: ${err.message}`));
+  return readSketch(id);
+}
+
 /**
- * Render a failed image or clip of a commission again, from its saved prompt and on the renderer the commission
- * has now. No text model runs. Resolves the sketch: `queued`, or `failed` when that renderer still cannot run.
+ * Try a failed image, clip or tune of a commission again from its saved prompt. A picture or clip is rendered on the
+ * renderer the commission has now, with no text model: `queued`, or `failed` when that renderer still cannot run.
+ * A tune's code is written again: `running`.
  */
 export async function retrySketch(id) {
   const [{ getCommission, ERR_NOT_FOUND }, { getSettings }, { canCheckAgain, checkRemoteRequestAgain, listJobs }] = await Promise.all([
     import('../creativeCommissions/store.js'), import('../settings.js'), import('../mediaJobQueue/index.js'),
   ]);
-  const { source_id: commissionId } = await readSketch(id);
+  const { source_id: commissionId, kind } = await readSketch(id);
   const commission = await getCommission(commissionId).catch(err => { throw err.code === ERR_NOT_FOUND ? nothingToRenderWith() : err; });
   if (!commission.sketchSet) throw nothingToRenderWith();
+  if (kind === 'synth') return retryTune(id, commission);
   const settings = await getSettings();
   const sketch = await requeueSketch(id);
   // The Render Queue can already hold a render of this sketch. Wait for that one instead of paying for another.
@@ -126,15 +136,41 @@ export async function retrySketch(id) {
 
 const TUNE_RULES = 'Write an original instrumental of 32 bars at 100 to 120 BPM, about 64 to 77 seconds, with a clear beginning and ending. Use named imports from portos-synth, const declarations and one final export default song(...). Use DSL calls and method chains, literals, arrays, plain objects and simple numeric arithmetic. No callbacks (including each), functions, spread, computed keys or other JavaScript.';
 
-async function makeTune(sketch, { provider, model, effort }) {
+// Each call to the writer is one AI action of the day. The budget guards unattended spending: with `enforce` it
+// answers false, and charges nothing, once none is left. The owner's own click is recorded and never refused.
+async function chargeTuneCall({ enforce }) {
+  const { getDomainBudgetStatus, recordDomainUsage } = await import('../domainUsage.js');
+  if (enforce && !(await getDomainBudgetStatus('cos')).withinBudget) return false;
+  await recordDomainUsage('cos', { actions: 1 });
+  return true;
+}
+
+async function makeTune(sketch, { provider, model, effort }, { enforce = true } = {}) {
   try {
-    const [{ saveCodeTakeToTrack, writeMusicCode }, { renderLocalSongSynth }, tracks] = await Promise.all([
+    const [{ previewMusicCodePrompt, saveCodeTakeToTrack, writeMusicCode }, { renderLocalSongSynth }, tracks] = await Promise.all([
       import('../musicCode.js'), import('../../lib/songSynth/songSynthLocalRenderer.js'), import('../tracks/index.js'),
     ]);
-    const { code } = await writeMusicCode({ language: 'synth', providerId: provider.id, model, effort, unattended: true,
-      localOnly: isLocalOnlyModel(provider, model), description: sketch.request.prompt, guidance: TUNE_RULES });
-    const { wav, durationSeconds } = await renderLocalSongSynth(code);
-    if (durationSeconds < 60 || durationSeconds > 90) throw new ServerError(`The tune plays for ${Math.round(durationSeconds)} seconds. It must play for 60 to 90.`, { status: 502, code: 'SKETCH_TUNE_LENGTH' });
+    const codePrompts = [];
+    // Each call's exact input is saved on the sketch before it is sent.
+    const writeCode = async (revision) => {
+      const brief = { language: 'synth', description: sketch.request.prompt, guidance: TUNE_RULES, ...revision };
+      codePrompts.push(previewMusicCodePrompt(brief));
+      await setSketchCodePrompts(sketch.id, codePrompts);
+      const { code } = await writeMusicCode({ ...brief, providerId: provider.id, model, effort, unattended: true, localOnly: isLocalOnlyModel(provider, model) });
+      return code;
+    };
+    const render = async (code) => {
+      const { wav, durationSeconds } = await renderLocalSongSynth(code);
+      if (durationSeconds < 60 || durationSeconds > 90) throw new ServerError(`The tune plays for ${Math.round(durationSeconds)} seconds. It must play for 60 to 90.`, { status: 502, code: 'SKETCH_TUNE_LENGTH' });
+      return { code, wav };
+    };
+    if (!await chargeTuneCall({ enforce })) throw new ServerError('The daily AI action budget was used before this tune was written.', { status: 409, code: 'SKETCH_BUDGET' });
+    const first = await writeCode();
+    // One correction: the writer gets its code and what was wrong with it. With the budget used up, the first reason stands.
+    const { code, wav } = await render(first).catch(async (err) => {
+      if (!await chargeTuneCall({ enforce })) throw err;
+      return render(await writeCode({ current: first, compileError: err.message }));
+    });
     const track = await tracks.createTrack({ title: sketch.title });
     try {
       await saveCodeTakeToTrack({ trackId: track.id, wav, prompt: sketch.request.prompt, codeLanguage: 'synth', codeSource: code });
