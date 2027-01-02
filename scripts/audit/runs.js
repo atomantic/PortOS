@@ -3,7 +3,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolveInstallRoot } from '../../server/lib/dataRoot.js';
 import { SELF_IMPROVEMENT_TASK_TYPES, auditDomainFor, currentTaskTypeName } from '../../server/lib/scheduledTaskTypes.js';
-import { isAgentHandoff } from '../../server/lib/agent/agentOutcome.js';
+import { isAgentHandoff, isAwaitingGithubCi } from '../../server/lib/agent/agentOutcome.js';
 import { safeJSONParse, tryReadFileStrict } from '../../server/lib/jsonIo.js';
 import { PORTOS_APP_ID } from '../../server/lib/appIdentity.js';
 import { isTruthyMeta } from '../../server/lib/metadataFlags.js';
@@ -38,6 +38,7 @@ function appScope(record) {
 
 function outcome(record) {
   if (isAgentHandoff(record)) return 'handoff';
+  if (isAwaitingGithubCi(record)) return 'waiting for GitHub';
   const delivery = record.result?.taskOutcome?.status;
   if (DELIVERY_OUTCOMES.has(delivery)) return delivery;
   if (record.result?.success === true) return 'success';

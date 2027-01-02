@@ -56,7 +56,9 @@ vi.mock('../taskSchedule.js', () => ({
   recordTaskTypeFailure: vi.fn(async () => null),
   recordTaskTypeSuccess: vi.fn(async () => null),
 }));
+vi.mock('../githubCiWait.js', () => ({ prepareGithubCiWait: vi.fn() }));
 
+import { prepareGithubCiWait } from '../githubCiWait.js';
 import { verifyMergedReviewFollowUp } from '../reviewFollowUpCompletion.js';
 import { releaseRetryHold } from './agentWorktreeCleanup.js';
 import { existsSync } from 'node:fs';
@@ -399,5 +401,23 @@ describe('retireDeadAgent (#8440)', () => {
     });
 
     expect(completeAgent).toHaveBeenCalledWith('agent-dead', expect.objectContaining({ interruptedByRestart: true }));
+  });
+});
+
+describe('retireDeadAgent with a reported GitHub CI wait', () => {
+  it.each([['accepts', true], ['refuses', false]])('marks the run as waiting only when PortOS %s the wait', async (_label, accepted) => {
+    vi.clearAllMocks();
+    const taskOutcome = { status: 'blocked', reason: 'Checks are still pending.', recovery: { mode: 'github-ci',
+      targets: [{ prUrl: 'https://github.com/owner/repository/pull/123', branch: 'claim/issue-456', head: 'a'.repeat(40) }] } };
+    prepareGithubCiWait.mockResolvedValue(accepted
+      ? { status: 'blocked', metadata: { taskOutcome, githubCiWait: { sourceAgentId: AGENT.id } } } : null);
+    updateTask.mockResolvedValue({});
+    const workspacePath = await mkdtemp(join(tmpdir(), 'github-ci-wait-'));
+    try {
+      await writeFile(join(workspacePath, '.agent-done-agent-dead'), JSON.stringify({ taskOutcome }));
+      await retireDeadAgent({ agent: { ...AGENT, metadata: { workspacePath } }, task: TASK,
+        success: true, exitCode: 0, duration: 100 });
+      expect(completeAgent.mock.calls.at(-1)[1].awaitingGithubCi).toBe(accepted ? true : undefined);
+    } finally { await rm(workspacePath, { recursive: true, force: true }); }
   });
 });
