@@ -207,6 +207,11 @@ export const writersRoomDraftSaveSchema = z.object({
   referencedIngredientIds: z.array(z.string().trim().min(1).max(128)).max(500).optional(),
 }).strict();
 
+/**
+ * `slotsFor`: the version whose Film settings the caller needs, or `active` when it does not know that one's id yet.
+ * The route never read a query before, so other keys are still ignored.
+ */
+export const writersRoomWorkQuerySchema = z.object({ slotsFor: z.string().min(1).max(100).optional() });
 export const filmVersionChangesQuerySchema = z.object({ since: z.string().min(1).max(100).optional() }).strict();
 export const filmShotListQuerySchema = z.object({
   shot: z.string().trim().min(1).max(2000).optional(),

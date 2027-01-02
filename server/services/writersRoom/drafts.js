@@ -77,8 +77,9 @@ function checkActiveDraft(manifest, current, { baseDraft, replacePendingText = f
 /**
  * An editor save sends `baseDraft`; `replacePendingText` lets it replace a text that has not arrived yet.
  * A write to the active draft without `baseDraft` passes `replacePendingText: false` to be refused then too.
+ * `origin` is the tab that saves and applies the reply (`announceWorkChanged`), here and in the slot saves below.
  */
-export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expectedContentHash, baseDraft, replacePendingText, finishing } = {}) {
+export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expectedContentHash, baseDraft, replacePendingText, finishing, origin } = {}) {
   return withBackupAssetPublication(async () => {
     const manifest = await getWork(workId);
     if (baseDraft || replacePendingText === false) checkActiveDraft(manifest, await readActiveDraftText(manifest), { baseDraft, replacePendingText });
@@ -120,11 +121,11 @@ export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftI
     manifest.updatedAt = draftId
       ? new Date(Math.max(Date.now(), (parseTsMs(manifest.updatedAt) ?? -Infinity) + 1)).toISOString()
       : nowIso();
-    await saveManifest(workId, manifest).catch(async (error) => {
+    await saveManifest(workId, manifest, { ownEvent: true }).catch(async (error) => {
       if (finishing) await atomicWrite(wrDraftPath(workId, targetId), previousText);
       throw error;
     });
-    announceWorkChanged(workId, targetId, 'body');
+    announceWorkChanged(workId, targetId, 'body', origin);
     if (finishing) announceWorkChanged(workId, targetId, 'finishing');
     shotsSaved(workId, meta);
     console.log(`📝 wr: saved draft ${targetId.slice(0, 14)}… (${meta.wordCount} words)`);
@@ -309,7 +310,7 @@ export function snapshotDraft(workId, { label, baseDraft } = {}) {
         const { copyFilmDraftBindings } = await import('../continuityAudit/scopeLifecycle.js');
         await copyFilmDraftBindings(workId, fromId, newDraftId, [...stableFilmShotIds(filmScript(body).scenes)]);
       }
-      await saveManifest(workId, manifest);
+      await saveManifest(workId, manifest, { ownEvent: true });
       announceWorkChanged(workId, newDraftId, 'body');
       console.log(`📚 wr: snapshot ${newDraftId.slice(0, 14)}… for work ${workId}`);
       return manifest;
@@ -323,7 +324,7 @@ export async function setActiveDraft(workId, draftId) {
     if (!manifest.drafts.find((d) => d.id === draftId)) throw notFound('Draft version');
     manifest.activeDraftVersionId = draftId;
     manifest.updatedAt = nowIso();
-    await saveManifest(workId, manifest);
+    await saveManifest(workId, manifest, { ownEvent: true });
     announceWorkChanged(workId, draftId, 'body');
     return manifest;
   });
@@ -335,17 +336,17 @@ export async function setActiveDraft(workId, draftId) {
  * reverse) but two soundtrack editors cannot overwrite each other. A file that
  * is already bound may be kept while missing, so the other tracks stay editable.
  */
-export function saveDraftSoundtrack(workId, draftId, { tracks, voices, baseRevision }) {
+export function saveDraftSoundtrack(workId, draftId, { tracks, voices, baseRevision }, origin) {
   return queueWorkWrite(workId, async () => {
     const manifest = await getWork(workId);
     const draft = manifest.drafts.find((d) => d.id === draftId);
     if (!draft) throw notFound('Draft version');
-    return saveDraftSoundtrackNow(manifest, draft, { tracks, voices, baseRevision });
+    return saveDraftSoundtrackNow(manifest, draft, { tracks, voices, baseRevision }, origin);
   });
 }
 
 // Caller holds queueWorkWrite; a generated cue and its candidate transition share the same manifest write.
-export async function saveDraftSoundtrackNow(manifest, draft, { tracks, voices, baseRevision }) {
+export async function saveDraftSoundtrackNow(manifest, draft, { tracks, voices, baseRevision }, origin) {
   if ((draft.soundtrack?.revision ?? null) !== baseRevision) {
     throw new ServerError('This soundtrack changed elsewhere. Reload the draft to get the latest tracks.', {
       status: 409, code: 'SOUNDTRACK_CONFLICT',
@@ -368,8 +369,8 @@ export async function saveDraftSoundtrackNow(manifest, draft, { tracks, voices, 
   const kept = voices ?? draft.soundtrack?.voices;
   draft.soundtrack = { revision: randomUUID(), tracks: saved, ...(kept && Object.keys(kept).length ? { voices: kept } : {}) };
   manifest.updatedAt = nowIso();
-  await saveManifest(manifest.id, manifest);
-  announceWorkChanged(manifest.id, draft.id, 'soundtrack');
+  await saveManifest(manifest.id, manifest, { ownEvent: true });
+  announceWorkChanged(manifest.id, draft.id, 'soundtrack', origin);
   shotsSaved(manifest.id, draft);
   return draft.soundtrack;
 }
@@ -401,10 +402,10 @@ function withFilmSettings(finishing, { filmLook, frame, cameras }) {
   return next;
 }
 
-async function storeFinishing(workId, manifest, draft) {
+async function storeFinishing(workId, manifest, draft, origin) {
   manifest.updatedAt = nowIso();
-  await saveManifest(workId, manifest);
-  announceWorkChanged(workId, draft.id, 'finishing');
+  await saveManifest(workId, manifest, { ownEvent: true });
+  announceWorkChanged(workId, draft.id, 'finishing', origin);
   shotsSaved(workId, draft);
   return draft.finishing;
 }
@@ -415,7 +416,7 @@ async function storeFinishing(workId, manifest, draft) {
  * and the draft's camera setups). Carries its own
  * revision so finishing edits never conflict with prose or soundtrack saves.
  */
-export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = null, shots = {}, cameras = null, baseRevision }) {
+export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = null, shots = {}, cameras = null, baseRevision }, origin) {
   return queueWorkWrite(workId, async () => {
     const manifest = await getWork(workId);
     const draft = manifest.drafts.find((d) => d.id === draftId);
@@ -427,7 +428,7 @@ export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = n
       if (cleaned) cleanedShots[shotId] = cleaned;
     }
     draft.finishing = withFilmSettings({ revision: randomUUID(), filmLook: null, shots: cleanedShots }, { filmLook, frame, cameras });
-    return storeFinishing(workId, manifest, draft);
+    return storeFinishing(workId, manifest, draft, origin);
   });
 }
 
@@ -508,7 +509,7 @@ export function updateDraftShotFinishing(workId, draftId, shotId, change) {
  * but blocking edited against an older saved screenplay, or over another editor's blocking,
  * is refused whole.
  */
-export function saveDraftPreviz(workId, draftId, { previz, baseRevision, baseContentHash }) {
+export function saveDraftPreviz(workId, draftId, { previz, baseRevision, baseContentHash }, origin) {
   return queueWorkWrite(workId, async () => {
     const manifest = await getWork(workId);
     const draft = manifest.drafts.find((d) => d.id === draftId);
@@ -539,8 +540,8 @@ export function saveDraftPreviz(workId, draftId, { previz, baseRevision, baseCon
     }
     draft.previz = { revision: randomUUID(), cast: previz.cast, shots: previz.shots };
     manifest.updatedAt = nowIso();
-    await saveManifest(workId, manifest);
-    announceWorkChanged(workId, draftId, 'previz');
+    await saveManifest(workId, manifest, { ownEvent: true });
+    announceWorkChanged(workId, draftId, 'previz', origin);
     return draft.previz;
   });
 }

@@ -54,7 +54,7 @@ export function restoreSound(tracks, changes, direction) {
 }
 
 // `plan` is the script's parsed shots: it stamps each anchored cue with its shot's film second, kept if the shot later leaves the script.
-export default function useFilmSoundtrack({ work, plan, onChange, onConflict, onCueConflict }) {
+export default function useFilmSoundtrack({ work, plan, onChange, ownSave, onConflict, onCueConflict }) {
   const draftId = work.activeDraftVersionId;
   const draft = work.drafts?.find((item) => item.id === draftId);
   const stored = draft?.soundtrack;
@@ -79,16 +79,16 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
   }
   // A body carries `voices` only once they are edited, so a track edit leaves the saved voices alone.
   const { pending, inFlight, commit, saveStored, whenStored, retry, error } = useDraftSlotSave({
-    work, draftId, slot: 'soundtrack', baseRevision: stored?.revision, label: 'Soundtrack', onChange, onConflict,
+    work, draftId, slot: 'soundtrack', baseRevision: stored?.revision, label: 'Soundtrack', onChange, ownSave, onConflict,
     // A retriable failure keeps the take pending in the slot. Only release
     // the review player once the binding has actually been saved.
     onSettled: outcome => {
       waitingForTake.current?.(outcome);
       waitingForTake.current = null;
     },
-    save: ({ draftId: id, body, baseRevision }) => saveWritersRoomSoundtrack(work.id, id, {
+    save: ({ draftId: id, body, baseRevision, options }) => saveWritersRoomSoundtrack(work.id, id, {
       tracks: body.tracks, ...(body.voices ? { voices: body.voices } : {}), baseRevision,
-    }, { silent: true }),
+    }, options),
   });
   const base = { tracks: serverTracks };
   const audioLimit = useVideoAudioTrackLimit();

@@ -52,7 +52,7 @@ function FilmWork({ workId, shotId, script }) {
   const libraryPath = useLibraryPath();
   // Changes made elsewhere reach FilmDraft through useFilmWorkSync, which merges them without moving unsaved text; this read only opens the work.
   const { data, error, refetch, updateData } = useSocketResource(
-    ({ signal }) => getWritersRoomWork(workId, { signal, silent: true }),
+    ({ signal }) => getWritersRoomWork(workId, { signal, silent: true, slotsFor: 'active' }),
     { events: NO_EVENTS, resourceKey: workId, compare: (previous) => !!previous },
   );
   useRecordTitle(data?.title);
@@ -111,21 +111,21 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     { events: CUT_EVENTS, resourceKey: workId, matchesEvent: event => event?.workId === workId },
   );
   const base = `/film/${encodeURIComponent(workId)}`;
-  const draft = useWorkDraftPersistence({ work: data, guardScopePath: base, onDraftConflict: () => sync.markElsewhere(), beforeKeep: saved => separateSettings(saved), onChange: (updated, meta) => {
+  const draft = useWorkDraftPersistence({ work: data, guardScopePath: base, onDraftConflict: () => sync.markElsewhere(), beforeKeep: saved => separateSettings(saved), ownSave: (...save) => sync.ownSave(...save), onChange: (updated, meta) => {
     if (meta?.fields) onChange(previous => ({ ...previous, ...Object.fromEntries(meta.fields.map(field => [field, updated[field]])), updatedAt: updated.updatedAt }));
-    else onChange(updated);
+    else sync.adopt(updated);
   } });
   const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
   const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1),
     onDiscardText: saved => revertUnsavedSettings(saved) });
-  const { trackWrite, syncSlot, request } = sync;
+  const { ownSave, trackWrite, syncSlot, request } = sync;
   const plan = useMemo(() => filmScript(draft.body), [draft.body]);
-  const soundtrack = useFilmSoundtrack({ work: data, plan, onChange: trackWrite, onConflict: () => syncSlot('soundtrack'),
+  const soundtrack = useFilmSoundtrack({ work: data, plan, onChange: trackWrite, ownSave, onConflict: () => syncSlot('soundtrack'),
     onCueConflict: id => { request('audioCue', id); request('soundtrack', id); } });
-  const finishing = useFilmFinishing({ work: data, onChange: trackWrite, onConflict: () => { dropSettingEdits(); syncSlot('finishing'); },
+  const finishing = useFilmFinishing({ work: data, onChange: trackWrite, ownSave, onConflict: () => { dropSettingEdits(); syncSlot('finishing'); },
     onRecord: changes => recordSettings(changes), onPrune: ids => dropSettingEdits(ids) });
-  const previz = useFilmPreviz({ work: data, onChange: trackWrite, onConflict: () => { syncSlot('previz'); request('body'); } });
+  const previz = useFilmPreviz({ work: data, onChange: trackWrite, ownSave, onConflict: () => { syncSlot('previz'); request('body'); } });
   const { editBody, replaceBody, dropDeletedTake, recordSettings, dropSettingEdits, revertUnsavedSettings, separateSettings, settingsStored, autosaving, lastEdit, nextEdit, announcement } = useFilmBodyEdits({
     draft, workId, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset, finishing, soundtrack, previz, scenes: plan.scenes,
   });

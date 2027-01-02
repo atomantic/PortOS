@@ -151,7 +151,7 @@ export function rateFilmIngredient(workId, input) {
     const next = { ...work, updatedAt: nowIso() };
     if (Object.keys(ratings).length) next.filmIngredientRatings = ratings;
     else delete next.filmIngredientRatings;
-    await saveManifest(workId, next);
+    await saveManifest(workId, next, { ownEvent: true });
     announceWorkChanged(workId, null, 'ingredients');
     return input;
   });

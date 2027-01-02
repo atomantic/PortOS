@@ -57,7 +57,7 @@ function restoreSlot(state, { finishing = {}, film }, direction) {
  * `onRecord({ finishing, film })` runs once for each edit by hand that changed a setting, for the page's undo list. `onPrune(ids)`
  * runs when the settings of shots that left the script are dropped for good.
  */
-export default function useFilmFinishing({ work, onChange, onConflict, onRecord, onPrune }) {
+export default function useFilmFinishing({ work, onChange, ownSave, onConflict, onRecord, onPrune }) {
   const draftId = work.activeDraftVersionId;
   const stored = work.drafts?.find((draft) => draft.id === draftId)?.finishing;
   const server = finishingState(stored);
@@ -70,10 +70,10 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
   const [liveShots, setLiveShots] = useState(null);
   const liveShotsRef = useRef(null);
   const { pending, inFlight, commit: commitSlot, saveStored, whenStored, retry, error } = useDraftSlotSave({
-    work, draftId, slot: 'finishing', baseRevision: stored?.revision, label: 'Finishing', onChange, onConflict,
+    work, draftId, slot: 'finishing', baseRevision: stored?.revision, label: 'Finishing', onChange, ownSave, onConflict,
     onSettled: () => setLiveLook(undefined),
-    save: ({ draftId: id, body, baseRevision }) => saveWritersRoomFinishing(
-      work.id, id, { filmLook: body.filmLook, frame: isDefaultFrame(body.frame) ? undefined : body.frame, shots: body.shots, cameras: body.cameras ?? undefined, baseRevision }, { silent: true },
+    save: ({ draftId: id, body, baseRevision, options }) => saveWritersRoomFinishing(
+      work.id, id, { filmLook: body.filmLook, frame: isDefaultFrame(body.frame) ? undefined : body.frame, shots: body.shots, cameras: body.cameras ?? undefined, baseRevision }, options,
     ),
   });
 

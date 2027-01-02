@@ -2,6 +2,7 @@
 
 import { createElement, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
+import { getWritersRoomWork } from '../../services/apiWritersRoom';
 import toast from '../ui/Toast';
 import { mergeSlotEdit } from './draftSlotMerge.js';
 
@@ -14,8 +15,11 @@ function madeOn(slot, edit, stored) {
   return body ? { ...edit, body, baseRevision: stored.revision, stored } : edit;
 }
 
+const sendSilently = (_slot, _draftId, send) => send({ silent: true });
+
 /**
- * `save({ draftId, body, meta, baseRevision })` persists one body. Edits made while a save runs
+ * `save({ draftId, body, meta, baseRevision, options })` persists one body, with the request options that `ownSave` gives it
+ * (useFilmWorkSync.js). Edits made while a save runs
  * coalesce into the next one, sent with the revision the previous save returned. A 409 drops the
  * edit, toasts the server's explanation and calls `onConflict` so the caller can adopt the slot
  * revision that won; any other failure keeps the edit on screen (`pending`, `error`) until
@@ -37,7 +41,7 @@ function madeOn(slot, edit, stored) {
  * edit on screen fails, and resolves to `version` with the slot as it is stored now, or to null when it could not be
  * saved. It makes no pending edit, toast or Retry, and takes along an edit of that draft that waits for Retry.
  */
-export default function useDraftSlotSave({ work, draftId, slot, baseRevision, save, onChange, onConflict, onSettled, label }) {
+export default function useDraftSlotSave({ work, draftId, slot, baseRevision, save, ownSave = sendSilently, onChange, onConflict, onSettled, label }) {
   const [pending, setPending] = useState(null);
   // The edit that waits for Retry, with the `message` of its failure. `kept` is the same edit for the loop.
   const [failed, setFailed] = useState(null);
@@ -58,7 +62,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
   const toastId = useRef(null);
   const mounted = useMounted();
   const latest = useRef({});
-  latest.current = { work, draftId, save, onChange, onConflict, onSettled, slot, label };
+  latest.current = { work, draftId, save, ownSave, onChange, onConflict, onSettled, slot, label };
 
   useLayoutEffect(() => {
     if (running.current) return;
@@ -104,7 +108,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
       let result = null;
       let failure = null;
       try {
-        result = await latest.current.save(next);
+        result = await latest.current.ownSave(slot, next.draftId, (options) => latest.current.save({ ...next, options }));
       } catch (err) {
         failure = err;
       }
@@ -209,12 +213,23 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
     enqueue(edit);
   };
 
-  const retry = () => {
-    if (!kept.current) return;
-    const edit = newestEdit(kept.current.draftId, newestSlot(kept.current.draftId));
+  /** The stored slot of a version that is not on screen. The page has old ones or none (`slotsOmitted`), so this reads the work. */
+  const readSlot = async (id) => {
+    const fresh = await getWritersRoomWork(latest.current.work.id, { silent: true, slotsFor: id }).catch(() => null);
+    return slotIn(fresh ?? latest.current.work, id, slot);
+  };
+  const sendKept = (id, newest) => {
+    if (kept.current?.draftId !== id) return;
+    const edit = newestEdit(id, newest);
     clearError();
-    if (mounted.current && edit.draftId === latest.current.draftId) setPending({ draftId: edit.draftId, body: edit.body });
+    if (mounted.current && id === latest.current.draftId) setPending({ draftId: id, body: edit.body });
     enqueue(edit);
+  };
+  const retry = () => {
+    const id = kept.current?.draftId;
+    if (!id) return;
+    if (id === latest.current.draftId) sendKept(id, newestSlot(id));
+    else readSlot(id).then((stored) => sendKept(id, stored));
   };
   const retryRef = useRef(retry);
   retryRef.current = retry;

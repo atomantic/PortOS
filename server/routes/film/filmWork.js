@@ -10,6 +10,7 @@ import { asyncHandler } from '../../lib/errorHandler.js';
 import { abortSignalFromResponse } from '../../lib/requestAbort.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
+import { currentWriteOrigin, writeOriginScope } from '../../lib/writeOrigin.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
 import { writersRoomFilmStillsSchema, writersRoomFilmStillCheckSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, writersRoomFilmLoopSchema, writersRoomFilmNextFrameSchema, writersRoomFilmTradeFramesSchema, writersRoomFilmTreatmentPreviewSchema, writersRoomFilmTreatmentSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema, filmShotListQuerySchema, writersRoomFinishingPatchSchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
@@ -365,9 +366,9 @@ router.post('/works/:id/film/shots/:shotId/refine/reference/runs/:runId', asyncH
   res.json(await actOnFilmReferenceRun(req.params.id, shotId, runId, input));
 }));
 
-router.put('/works/:id/versions/:draftId/soundtrack', asyncHandler(async (req, res) => {
+router.put('/works/:id/versions/:draftId/soundtrack', writeOriginScope, asyncHandler(async (req, res) => {
   const data = validateRequest(writersRoomSoundtrackSchema, req.body ?? {});
-  res.json(await saveDraftSoundtrack(req.params.id, req.params.draftId, data));
+  res.json(await saveDraftSoundtrack(req.params.id, req.params.draftId, data, currentWriteOrigin()));
 }));
 
 // The built files a version's Follow shots tracks play in rehearsal, made now when its shots changed since the last build.
@@ -421,9 +422,9 @@ router.post('/works/:id/film/elevenlabs/read', asyncHandler(async (req, res) => 
   res.status(201).json(await speakWithElevenLabs(input));
 }));
 
-router.put('/works/:id/versions/:draftId/finishing', asyncHandler(async (req, res) => {
+router.put('/works/:id/versions/:draftId/finishing', writeOriginScope, asyncHandler(async (req, res) => {
   const data = validateRequest(writersRoomFinishingSchema, req.body ?? {});
-  res.json(await saveDraftFinishing(req.params.id, req.params.draftId, data));
+  res.json(await saveDraftFinishing(req.params.id, req.params.draftId, data, currentWriteOrigin()));
 }));
 
 // Change only the sent settings, so one shot's effect needs no copy of the whole record.
@@ -464,9 +465,9 @@ router.post('/works/:id/versions/:draftId/title-design/dismiss', asyncHandler(as
   res.json({ runs: dismissTitleDesignFailure(req.params.id, req.params.draftId, shotId) });
 }));
 
-router.put('/works/:id/versions/:draftId/previz', asyncHandler(async (req, res) => {
+router.put('/works/:id/versions/:draftId/previz', writeOriginScope, asyncHandler(async (req, res) => {
   const data = validateRequest(writersRoomPrevizSchema, req.body ?? {});
-  res.json(await saveDraftPreviz(req.params.id, req.params.draftId, data));
+  res.json(await saveDraftPreviz(req.params.id, req.params.draftId, data, currentWriteOrigin()));
 }));
 
 // Repair pins (#25126), shared with Music Video (services/takeRepairPins.js). Pins are kept on the
