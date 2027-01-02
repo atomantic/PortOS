@@ -32,11 +32,21 @@ function undoableChanges(before, after) {
   };
 }
 
-/** `state` with the recorded fields put back or made again; the same object when none of them has the recorded value. */
+const withoutCamera = ({ before: { camera: _before, ...before }, after: { camera: _after, ...after } }) => ({ before, after });
+
+/**
+ * `state` with the recorded fields put back or made again; the same object when none of them has the recorded value.
+ * A step that changed the camera setups and the shots' cameras is one change: when the setups were changed since, the
+ * shots' cameras stay too, or a shot would point to a setup that is not there.
+ */
 function restoreSlot(state, { finishing = {}, film }, direction) {
-  const shots = restoreChanges(state.shots, finishing, direction);
   const current = { film: { filmLook: state.filmLook, frame: state.frame, cameras: state.cameras } };
   const restored = film ? restoreChanges(current, { film }, direction) : current;
+  const wanted = film?.[direction === 'redo' ? 'after' : 'before'];
+  const setupsKept = wanted && 'cameras' in wanted && restored.film.cameras !== wanted.cameras;
+  const shots = restoreChanges(state.shots, setupsKept
+    ? Object.fromEntries(Object.entries(finishing).map(([id, change]) => [id, withoutCamera(change)]))
+    : finishing, direction);
   if (shots === state.shots && restored === current) return state;
   return { ...state, ...restored.film, shots, ...(restored.film.frame === state.frame ? {} : { frameEdited: true }) };
 }
