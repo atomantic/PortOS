@@ -1444,7 +1444,7 @@ describe('MediaLightbox on-demand annotation hydration', () => {
     }
   });
 
-  it('invalidates cached detail on same-key summary removal during reconnect without dropping authoritative empty GET results', async () => {
+  it('invalidates cached detail and fences older reconnect GET on same-key summary removal', async () => {
     const item = normalizeImage({ filename: 'reconnect-delete.png', prompt: 'reconnect delete race' });
     let resolveReconnectGet;
     upscaleApi.listMediaAnnotations
@@ -1488,12 +1488,70 @@ describe('MediaLightbox on-demand annotation hydration', () => {
     expect(screen.getByLabelText('Note')).toHaveValue('');
     expect(screen.queryByText('Peer before disconnect')).toBeNull();
 
-    // Deferred reconnect GET resolves with an authoritative empty result -> commits cleanly.
+    // Deferred reconnect GET resolves with an empty result -> fenced cleanly, note stays empty.
     await act(async () => {
       resolveReconnectGet({ annotations: {} });
     });
 
     expect(screen.getByLabelText('Note')).toHaveValue('');
     expect(screen.queryByText('Peer before disconnect')).toBeNull();
+  });
+
+  it('fences stale nonempty initial GET after same-key parent summary removal so deleted notes are not resurrected', async () => {
+    const item = normalizeImage({ filename: 'stale-nonempty-delete.png', prompt: 'stale nonempty delete race' });
+    let resolveInitialGet;
+    upscaleApi.listMediaAnnotations.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveInitialGet = resolve; }),
+    );
+
+    const summary = { starred: false, rating: null, hasNote: true, anyNote: true, updatedAt: '2026-01-01T00:00:00Z' };
+    const { rerender } = render(
+      <MemoryRouter>
+        <MediaLightbox item={item} onClose={() => {}} annotation={summary} onAnnotationChange={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    expect(upscaleApi.listMediaAnnotations).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull();
+
+    // Newer parent reconciliation observes removal and rerenders same key with annotation=null.
+    rerender(
+      <MemoryRouter>
+        <MediaLightbox item={item} onClose={() => {}} annotation={null} onAnnotationChange={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByLabelText('Note')).toHaveValue('');
+
+    // Older deferred initial GET resolves with stale nonempty detail -> must be ignored.
+    await act(async () => {
+      resolveInitialGet({
+        annotations: {
+          'image:stale-nonempty-delete.png': {
+            own: { authorName: 'Local', starred: false, note: 'Outdated now-deleted note', updatedAt: '2026-01-01T00:00:00Z' },
+            others: [{ instanceId: 'peer-1', authorName: 'Alex', note: 'Outdated peer note', updatedAt: '2026-01-01T00:00:00Z' }],
+          },
+        },
+      });
+    });
+
+    expect(screen.getByLabelText('Note')).toHaveValue('');
+    expect(screen.queryByText('Outdated peer note')).toBeNull();
+
+    // If parent summary later restores on the same key, a fresh keyed GET starts with a new generation.
+    upscaleApi.listMediaAnnotations.mockResolvedValueOnce({
+      annotations: {
+        'image:stale-nonempty-delete.png': {
+          own: { authorName: 'Local', starred: false, note: 'Fresh restored note', updatedAt: '2026-01-02T00:00:00Z' },
+          others: [],
+        },
+      },
+    });
+    rerender(
+      <MemoryRouter>
+        <MediaLightbox item={item} onClose={() => {}} annotation={summary} onAnnotationChange={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(upscaleApi.listMediaAnnotations).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.getByLabelText('Note')).toHaveValue('Fresh restored note'));
   });
 });

@@ -231,9 +231,11 @@ export default function MediaLightbox({
   useEffect(() => {
     if (!annotationKey) return;
     if (!canHydrate) {
-      // Same-key summary removal (e.g. parent reconciled a deletion) must drop
-      // stale cached detail without bumping the key generation, so an in-flight
-      // same-key detail reconciliation GET can still commit its authoritative result.
+      // Consistent invalidation rule when parent summary state removes or
+      // supersedes summary hydration: invalidate older in-flight reads via a
+      // new generation and clear cached detail so neither stale cached state
+      // nor a late older GET (empty or nonempty) can win.
+      nextKeyGeneration(annotationKey);
       if (hydrationRef.current.key === annotationKey) {
         const idle = { key: null, status: 'idle', entry: null, generation: 0 };
         hydrationRef.current = idle;
@@ -245,7 +247,7 @@ export default function MediaLightbox({
       return;
     }
     fetchFullAnnotation(annotationKey);
-  }, [annotationKey, canHydrate, fetchFullAnnotation]);
+  }, [annotationKey, canHydrate, fetchFullAnnotation, nextKeyGeneration]);
 
   const handleAnnotationReconcile = useCallback(() => {
     if (!annotationKey || !canHydrate) return;
