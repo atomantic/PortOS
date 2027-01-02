@@ -14,8 +14,6 @@ import useMounted from '../../hooks/useMounted.js';
 import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
 import { Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, Frame, Library, List, Music, SlidersHorizontal, Sparkles, Type, Users, Zap } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
-import { trimVideo, uploadGalleryImage, uploadGalleryVideo } from '../../services/apiImageVideo.js';
-import { createFilmHandoffFrame } from '../../services/apiFilm.js';
 import toast from '../ui/Toast';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet } from '../../../../server/lib/film/filmPreviz.js';
@@ -23,7 +21,6 @@ import ShotTimeline from '../musicVideo/shot/ShotTimeline';
 import { ON_START_SEC, RESTART_SEC } from '../musicVideo/shot/ShotStepper';
 import PlanCoveragePanel from '../musicVideo/planCoverage/PlanCoveragePanel.jsx';
 import { filmCoverageInput, filmShotRetimed } from '../../../../server/lib/video/coveragePlanInputs.js';
-import { filmCoverageApply } from '../../../../server/lib/video/coveragePlanApply.js';
 import { hashString } from '../../lib/hashString.js';
 import VideoEditorWorkspace from '../videoEditor/VideoEditorWorkspace.jsx';
 import { CaptionedAudio } from '../media/CaptionedMedia.jsx';
@@ -51,8 +48,6 @@ import useFilmShotLength from './useFilmShotLength.js';
 import useFilmPromptCast from './useFilmPromptCast.js';
 import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
-import useFilmTakeDelete from './useFilmTakeDelete.js';
-import { joinChanges } from './undo/settingChanges.js';
 import { useFilmTakeFacts } from './useFilmTakeShortfalls.js';
 import useClipTravelAdvice from '../../hooks/useClipTravelAdvice.js';
 import { FilmTakesPromptPanel, filmTakeTravelEntries } from './FilmShotPrompt.jsx';
@@ -63,13 +58,11 @@ import { isFilmInspectorSection } from './filmDockLayout.js';
 import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { approveFilmTake, filmDefaultTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, promoteFilmShot, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, planFilmShotMove, resolveSoundtrackCues, selectTrackTake, setFilmStartStill, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
-import { filmOpenScriptRecoveryAction, toastFilmRecoveryError } from './filmRecoveryToast.jsx';
-import { filmRollLosses, rolledCuts } from '../../../../server/lib/film/retime/rolledCutPatch.js';
-import { filmShotRefusal } from '../../../../server/lib/film/shotEditRefusal.js';
+import { filmDefaultTake, followShotsTrack, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, resolveSoundtrackCues, selectTrackTake, soundtrackTrackKey } from '../../lib/filmScript.js';
+import useFilmRecovery from './edits/useFilmRecovery.js';
+import useFilmShotEdits from './edits/useFilmShotEdits.js';
+import useFilmTakeActions from './edits/useFilmTakeActions.js';
 import { filmSettingShotIds } from '../../../../server/lib/film/shotEdits.js';
-import { filmMergeLosses, filmShotMerge, mergedSound } from '../../../../server/lib/film/shotMergeCarry.js';
-import { filmShotSplit } from '../../../../server/lib/film/shotSplitCarry.js';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 import { FILM_EFFECT_OPTIONS } from './filmEffectOptions.js';
@@ -182,8 +175,6 @@ export default function FilmWorkspace({
   const reportClipLength = useCallback((src, sec) => {
     setLoadedClip(Number.isFinite(sec) && sec > 0 ? { src, sec } : null);
   }, []);
-  const [keeping, setKeeping] = useState(false);
-  const [handingOff, setHandingOff] = useState(false);
   const mounted = useMounted();
   const bodyRef = useRef(body);
   bodyRef.current = body;
@@ -226,76 +217,9 @@ export default function FilmWorkspace({
     }
     editShot(targetId);
   };
-  const recoveryLiveRef = useRef(null);
-  recoveryLiveRef.current = {
-    workId,
-    activeDraftId,
-    finishing,
-    soundtrack,
-    previz,
-    canPromote,
-    reservedShotIds,
-    onReplaceBody,
-    carrySplits,
-    rollCuts,
-    open,
-    openShotInScript,
-  };
-  const recoveryToastIdsRef = useRef(new Set());
-  useEffect(() => () => {
-    for (const id of recoveryToastIdsRef.current) toast.dismiss?.(id);
-    recoveryToastIdsRef.current.clear();
-  }, [workId, activeDraftId]);
-  const showRecoveryError = (message, action, options) => {
-    const id = toastFilmRecoveryError(message, action, options);
-    if (id) recoveryToastIdsRef.current.add(id);
-  };
-  const promoteShot = (targetId, fence = null) => {
-    const live = recoveryLiveRef.current;
-    if (!mounted.current || !live?.canPromote || !targetId) return null;
-    if (fence) {
-      if (live.workId !== fence.expectedWorkId || live.activeDraftId !== fence.expectedDraftId) return null;
-      if (bodyRef.current !== fence.expectedBody) return null;
-    }
-    const result = promoteFilmShot(bodyRef.current, targetId, { reserved: live.reservedShotIds() });
-    if (!result) return null;
-    live.onReplaceBody(result.body, 'Name shot', { save: true });
-    live.open(result.sceneId);
-    return result.sceneId;
-  };
-  const recoveryActionFor = (targetId, fence = null) => {
-    const live = recoveryLiveRef.current;
-    const snapshotBody = bodyRef.current;
-    const snapshotWorkId = live.workId;
-    const snapshotDraftId = live.activeDraftId;
-    if (fence && (snapshotWorkId !== fence.expectedWorkId || snapshotDraftId !== fence.expectedDraftId)) {
-      return null;
-    }
-    const expectedBody = fence ? fence.expectedBody : snapshotBody;
-    const bodyUnchanged = snapshotBody === expectedBody;
-    const current = targetId ? filmScript(snapshotBody).scenes.find((item) => item.sceneId === targetId) : null;
-    if (bodyUnchanged && current?.estimated && live.canPromote) {
-      const expected = { expectedBody: snapshotBody, expectedWorkId: snapshotWorkId, expectedDraftId: snapshotDraftId };
-      return { label: 'Name this shot', onClick: () => promoteShot(targetId, expected) };
-    }
-    return filmOpenScriptRecoveryAction({
-      targetId,
-      snapshotBody,
-      expectedBody,
-      getBody: () => bodyRef.current,
-      isCurrentContext: () => {
-        const currentLive = recoveryLiveRef.current;
-        return mounted.current && currentLive.workId === snapshotWorkId && currentLive.activeDraftId === snapshotDraftId;
-      },
-      onOpenScript: (id) => recoveryLiveRef.current.openShotInScript(id),
-    });
-  };
-  // Says why the shot edit `edit` (server/lib/film/shotEditRefusal.js) could not be made in the script as it is now.
-  const showRefusal = (edit) => {
-    const { shotId: target, message } = filmShotRefusal(filmScript(bodyRef.current).scenes, edit);
-    showRecoveryError(message, recoveryActionFor(target));
-  };
-  recoveryLiveRef.current.showRefusal = showRefusal;
+  const { showRecoveryError, recoveryActionFor, promoteShot } = useFilmRecovery({
+    workId, activeDraftId, bodyRef, canPromote, reservedShotIds, onReplaceBody, open, openShotInScript,
+  });
 
   // Merge persisted film look + per-shot looks & start/mid/end shot effects onto the screenplay scenes.
   const filmProject = useMemo(() => ({
@@ -511,213 +435,13 @@ export default function FilmWorkspace({
     reviewShot(target);
   });
   const shotCompare = versionCompare && versionCompare.shotId === shot?.sceneId ? versionCompare : null;
-  const changeTakes = (list) => {
-    if (!shot) return;
-    playback.preview(shot.startSec);
-    setTakes((prev) => ({ ...prev, [shot.sceneId]: list }));
-  };
-  // A local file is tried on the Stage; a saved take goes into the cut, which is what approving it does.
-  const choose = (item) => {
-    if (item.file) changeTakes([item, ...choices.filter(other => other !== item)]);
-    else reviewTake(item, 'approved');
-    setStage3d(false);
-  };
-  const onTryFiles = (event) => {
-    const files = Array.from(event.target.files, (file) => ({ file, name: file.name, video: file.type.startsWith('video/') }));
-    if (files.length) changeTakes([...files, ...choices]);
-  };
-  // The start still of the shot's clips; the take in the cut stays.
-  const setStartFrame = (saved) => {
-    const next = setFilmStartStill(body, shot.sceneId, saved.filename);
-    if (next !== body) onChange(next, 'Use as start frame');
-  };
-  // Upload a local audition into the gallery, then list it in the shot's TAKE notes under its original name.
-  const keepTake = async (item) => {
-    if (!item.file || !shot || keeping || disabled) return;
-    const { sceneId } = shot;
-    const startFence = { expectedBody: bodyRef.current, expectedWorkId: workId, expectedDraftId: activeDraftId };
-    setKeeping(true);
-    const saved = await (item.video
-      ? uploadGalleryVideo(item.file, item.file.name, { silent: true })
-      : uploadGalleryImage(item.file, { silent: true })
-    ).catch((err) => { if (mounted.current) toast.error(`Could not keep ${item.name}: ${err.message}`); return null; });
-    if (!mounted.current) return;
-    setKeeping(false);
-    if (!saved) return;
-    // The gallery owns the bytes now; the script may have moved on while they uploaded.
-    const next = saved.filename ? insertFilmTake(bodyRef.current, sceneId, saved.filename, item.name) : bodyRef.current;
-    const listed = filmScript(next).scenes.find((scene) => scene.sceneId === sceneId)?.takes.some((t) => t.filename === saved.filename);
-    if (!listed) {
-      showRecoveryError(
-        `${item.name} is saved in the gallery, but shot ${sceneId} changed before it could be attached.`,
-        recoveryActionFor(sceneId, startFence),
-      );
-      return;
-    }
-    if (next !== bodyRef.current) onChange(next, 'Keep take');
-    setTakes((prev) => ({ ...prev, [sceneId]: (prev[sceneId] || []).map((entry) => (
-      entry === item ? { name: item.name, video: item.video, src: `/data/${item.video ? 'videos' : 'images'}/${saved.filename}` } : entry
-    )) }));
-    toast.success('Take added to the script.');
-    return saved.filename;
-  };
-  // Once `lead` is moved into the cut, the Stage follows the script again; only files tried from this computer stay listed.
-  const clearTriedTakes = (sceneId, lead) => setTakes((prev) => {
-    if (!prev[sceneId]?.length) return prev;
-    const files = prev[sceneId].filter((item) => item.file);
-    return { ...prev, [sceneId]: files.length ? [lead, ...files] : [] };
+  const {
+    keeping, handingOff, changeTakes, choose, onTryFiles, setStartFrame, keepTake, trimTake, addGalleryTake, startFromPrevious,
+    reviewTake, placeIngredient, noteTake, rejectTakes, addNote, doneNote, removeTake, deleteTake,
+  } = useFilmTakeActions({
+    workId, activeDraftId, body, bodyRef, shot, choices, disabled, dirty, autosaving, finishing, playback, setTakes, setStage3d,
+    onChange, onDropDeleted, posterFile, onSetPoster, showRecoveryError, recoveryActionFor,
   });
-  // A trimmed copy of a saved clip (the server writes a new gallery video) is listed as a take of the open shot and made its default.
-  const trimTake = async (item, range) => {
-    if (!shot || keeping || disabled || !item.filename) return;
-    // The trim moves the clip start at once, which Discard could not take back from a script that waits for Save.
-    if (dirty && !autosaving) {
-      toast.error('Save the script before trimming a clip.');
-      return;
-    }
-    const { sceneId } = shot;
-    const startFence = { expectedBody: bodyRef.current, expectedWorkId: workId, expectedDraftId: activeDraftId };
-    setKeeping(true);
-    const id = item.filename.replace(/\.[^.]+$/, '');
-    const saved = await trimVideo(id, range, { silent: true })
-      .catch((err) => { if (mounted.current) toast.error(`Could not trim ${item.name}: ${err.message}`); return null; });
-    if (!mounted.current) return;
-    setKeeping(false);
-    const filename = saved?.video?.filename;
-    if (!filename) return;
-    const live = recoveryLiveRef.current;
-    const settings = finishing.shots[sceneId];
-    const latest = live.finishing.shots[sceneId];
-    const unchanged = live.workId === workId && live.activeDraftId === activeDraftId && bodyRef.current === startFence.expectedBody
-      && settings?.clipStartSec === latest?.clipStartSec && settings?.speedFps === latest?.speedFps;
-    const added = unchanged ? insertFilmTake(bodyRef.current, sceneId, filename, 'Trimmed') : bodyRef.current;
-    const next = added !== bodyRef.current ? moveFilmTakeFirst(added, sceneId, filename) : null;
-    const trimmed = next && filmScript(next).scenes.find(scene => scene.sceneId === sceneId)?.takes[0];
-    if (trimmed?.filename !== filename) {
-      showRecoveryError(
-        `The trimmed clip is saved in the gallery, but shot ${sceneId} changed before it could be attached.`,
-        recoveryActionFor(sceneId, startFence),
-      );
-      return;
-    }
-    // The source in-point is already frame zero of the copy. A suggested end-only travel trim keeps its in-point.
-    const started = range.startSec > 0 && settings?.clipStartSec > 0 ? { finishing: live.finishing.patchShotWithScript(sceneId, { clipStartSec: 0 }) } : undefined;
-    onChange(next, 'Trim take', { settings: started });
-    clearTriedTakes(sceneId, trimmed);
-    toast.success('Trimmed clip is now in the cut.');
-    return trimmed;
-  };
-  // A storyboard picture, or a gallery picture or clip, becomes a take of the open shot.
-  const addGalleryTake = (filename, label = 'Storyboard') => {
-    if (!shot) return;
-    const next = insertFilmTake(bodyRef.current, shot.sceneId, filename, label);
-    if (next === bodyRef.current) {
-      const current = filmScript(bodyRef.current).scenes.find((item) => item.sceneId === shot.sceneId);
-      showRecoveryError(
-        current?.estimated
-          ? `Name shot ${shot.sceneId} before attaching takes to it.`
-          : `Shot ${shot.sceneId} already uses ${filename}, or could not be found in the script.`,
-        recoveryActionFor(shot.sceneId),
-      );
-      return;
-    }
-    onChange(next, 'Add take');
-    toast.success('Take added to the script.');
-  };
-  // The last picture the cut shows of the previous shot (a still, or a clip frame the server extracts) becomes a still take of the open shot.
-  const startFromPrevious = async () => {
-    if (!shot || handingOff || disabled) return;
-    const { sceneId } = shot;
-    const startFence = { expectedBody: bodyRef.current, expectedWorkId: workId, expectedDraftId: activeDraftId };
-    setHandingOff(true);
-    const frame = await createFilmHandoffFrame(workId, sceneId, { silent: true })
-      .catch((err) => { if (mounted.current) toast.error(`Could not start ${sceneId} from the previous shot: ${err.message}`); return null; });
-    if (!mounted.current) return;
-    setHandingOff(false);
-    if (!frame) return;
-    const added = insertFilmTake(bodyRef.current, sceneId, frame.filename, 'From previous shot');
-    const current = filmScript(added).scenes.find((scene) => scene.sceneId === sceneId);
-    if (!current?.takes.some((t) => t.filename === frame.filename)) {
-      showRecoveryError(
-        `The frame is saved in the gallery, but shot ${sceneId} changed before it could be attached.`,
-        recoveryActionFor(sceneId, startFence),
-      );
-      return;
-    }
-    // A shot with no clip yet shows this still, so make it the one its clip starts from; a shot with a clip keeps showing that clip.
-    const next = hasUsableFilmClip(current) ? added : moveFilmTakeFirst(added, sceneId, frame.filename);
-    if (next !== bodyRef.current) onChange(next, 'Start from previous shot');
-    if (!hasUsableFilmClip(current)) clearTriedTakes(sceneId, filmScript(next).scenes.find((scene) => scene.sceneId === sceneId).takes[0]);
-    toast.success('Frame added to the script.');
-  };
-  // Approving a take also puts it in the cut. The Stage then follows the script again, so undoing it shows the earlier take.
-  const putInCut = (scriptBody, target, saved) => {
-    const next = approveFilmTake(scriptBody, target, saved);
-    if (next === null || next === body) return;
-    clearTriedTakes(target.sceneId, saved);
-    onChange(next, 'Approved and in the cut');
-  };
-  const reviewTake = (saved, review, reasons) => {
-    if (review === 'approved') return putInCut(body, shot, saved);
-    const next = setFilmTakeReview(body, saved, review, reasons);
-    if (next === null || next === body) return;
-    onChange(next, review === 'rejected' ? (reasons ? 'Change why a take is rejected' : 'Reject take') : 'Clear take review');
-  };
-  // Inserting and selecting a new TAKE is one undoable draft edit. Approval needs the new note's span.
-  const placeIngredient = ({ filename, name }) => {
-    const text = insertFilmTake(body, shot.sceneId, filename, name);
-    const target = text === body ? shot : filmScript(text).scenes.find(scene => scene.sceneId === shot.sceneId);
-    const saved = target?.takes.find(item => item.filename === filename);
-    if (!saved || saved.review === 'rejected') {
-      toast.error('Could not use this ingredient. Check the shot’s takes in the inspector.');
-      return;
-    }
-    playback.preview(target.startSec);
-    setStage3d(false);
-    putInCut(text, target, saved);
-  };
-  const noteTake = (saved, note) => {
-    const next = setFilmTakeNote(body, saved, note ?? '');
-    if (next === null) {
-      toast.error('The take note changed. Select the take again to add your note.');
-      return;
-    }
-    if (next !== body) onChange(next, 'Take note');
-  };
-  const rejectTakes = (saved) => {
-    const next = rejectFilmTakes(body, saved);
-    if (next !== body) onChange(next, 'Reject unused takes');
-  };
-  // Notes are script lines, so adding or finishing one is a normal script edit.
-  const addNote = (text) => {
-    if (!shot) return;
-    const next = insertFilmNote(bodyRef.current, shot.sceneId, text);
-    if (next === bodyRef.current) {
-      toast.error(`Could not add a note to shot ${shot.sceneId}. Add it in Script.`);
-      return;
-    }
-    onChange(next, 'Add note');
-  };
-  const doneNote = (note) => {
-    const next = removeFilmNote(bodyRef.current, note);
-    if (next === null) {
-      toast.error('The note changed. Select the shot again to finish it.');
-      return;
-    }
-    onChange(next, 'Finish note');
-  };
-  const removeTake = (saved) => {
-    const next = removeFilmTake(body, saved);
-    if (next === null) {
-      toast.error('The take note changed. Select the take again to remove it.');
-      return;
-    }
-    onChange(next, 'Remove take');
-    setTakes(prev => ({
-      ...prev, [shot.sceneId]: (prev[shot.sceneId] ?? []).filter(item => item.src !== saved.src),
-    }));
-  };
-  const deleteTake = useFilmTakeDelete({ body, onDropDeleted, setTakes, posterFile, onSetPoster });
   const lines = useMemo(() => (ready ? cueSheet(plan) : ''), [ready, plan]);
   // Takes Plan coverage can sample or transcribe on request: each shot's clip takes, with where their source 0 sits on the timeline.
   const coverageMedia = useMemo(() => (ready ? plan.scenes.filter((shot) => !filmShotRetimed(finishing.shots?.[shot.sceneId])).flatMap((shot) => shot.takes.filter((t) => t.video && t.review !== 'rejected').map((t) => ({
@@ -733,72 +457,6 @@ export default function FilmWorkspace({
     blocked: !dialogue?.lines?.length ? 'Render voice lines to make subtitles.'
       : voiceStatus === 'stale' ? 'Voice lines are out of date. Render them again.' : '',
   }), [dialogue, voiceStatus]);
-  // Rewrites the shot's length in the script buffer through the same path as other script rewrites, so an open shot editor follows it.
-  const lengthenShot = (sceneId, addSec) => {
-    const next = lengthenFilmShot(bodyRef.current, sceneId, addSec);
-    if (next === null) {
-      const current = filmScript(bodyRef.current).scenes.find((item) => item.sceneId === sceneId);
-      showRecoveryError(
-        current?.estimated
-          ? `Shot ${sceneId} needs a name before you can change its length.`
-          : `Could not change shot ${sceneId}'s length. Check it in Script.`,
-        recoveryActionFor(sceneId),
-      );
-      return;
-    }
-    onReplaceBody(next, 'Lengthen shot', { save: true });
-    soundtrack.clearOverrun(sceneId);
-  };
-
-  // `from` and `to` are the script around an edit that only moves cuts. The pictures, text, glitches and cues of the shots
-  // beside them stay where they are in film time. Returns the `settings` of the script edit (undo/useFilmBodyEdits.js).
-  // `clipStarts` are the clip starts the edit sets next, by shot, so nothing is lost where those clips cannot keep their place.
-  function rollCuts(from, to, clipStarts = {}) {
-    if (!finishing.available) return undefined;
-    const { scenes } = filmScript(to);
-    const cuts = rolledCuts(filmScript(from).scenes, scenes, takeSeconds);
-    // The end of the film has no shot after it.
-    if (!cuts.length) return undefined;
-    const shots = finishing.rollCuts(cuts);
-    const sound = soundtrack.rollCuts?.(cuts, scenes);
-    const lost = filmRollLosses([...shots.lost, ...(sound?.lost ?? [])].filter(({ shotId, kind }) => kind !== 'clip' || !Object.hasOwn(clipStarts, shotId)));
-    if (lost.length) toast.warning(`${lost.join(' ')} Undo brings it back.`);
-    return { finishing: shots.changes, soundtrack: sound?.changes, cuts };
-  }
-  // A moved cut is a script edit that saves itself; a provisional shot or an out-of-range length cannot be edited this way.
-  const moveCut = (sceneId, edge, t) => {
-    const next = moveFilmShotCut(bodyRef.current, sceneId, edge, t);
-    if (next === null) {
-      showRefusal({ op: 'move-cut', shotId: sceneId, edge });
-      return;
-    }
-    onReplaceBody(next, 'Move cut', { save: true, settings: rollCuts(bodyRef.current, next) });
-  };
-  const splitShot = (sceneId, atSec) => {
-    const before = filmScript(bodyRef.current).scenes.find((item) => item.sceneId === sceneId);
-    const split = splitFilmShot(bodyRef.current, sceneId, atSec, { reserved: reservedShotIds() });
-    if (split === null) {
-      showRefusal({ op: 'split', shotId: sceneId });
-      return;
-    }
-    onReplaceBody(split.body, 'Split shot', { save: true, settings: carrySplits([filmShotSplit(before, split)]) });
-  };
-  // The picture is carried by the script; what belonged to the whole shot or its end moves with the split. Finishing and sound
-  // save now and blocking once the script is saved. Returns the `settings` of the script edit (undo/useFilmBodyEdits.js), which
-  // start from those of the cuts the same edit `rolled` before.
-  function carrySplits(splits, rolled = {}) {
-    const settings = { finishing: {}, soundtrack: {}, ...rolled };
-    for (const { fromId, toId, firstSec, lengthSec, video } of splits) {
-      const moved = settings.finishing[fromId]?.after;
-      const entry = moved ? { ...finishing.shots?.[fromId], ...moved } : finishing.shots?.[fromId];
-      if (finishing.available) settings.finishing = joinChanges(settings.finishing, finishing.splitShot(fromId, toId, firstSec, { video, lengthSec }));
-      const source = plan.scenes.find((item) => item.sceneId === fromId);
-      if (source) settings.soundtrack = joinChanges(settings.soundtrack, soundtrack.splitShot?.({ ...source, startSec: 0, endSec: lengthSec }, entry, { toId, firstSec }));
-    }
-    // A shot that an earlier split just made has no blocking yet, so its own split is held as well.
-    if (previz.available && Object.keys(previz.previz.shots).length) settings.blocking = { splits: splits.map(({ fromId, toId, firstSec, lengthSec }) => ({ fromId, toId, ratio: firstSec / lengthSec })) };
-    return settings;
-  }
   // Plan coverage (#25122) is bound to this exact script text: any edit since makes a plan stale.
   const coverageRevision = (text) => `film:${activeDraftId || 'draft'}:${text.length}:${hashString(text)}`;
   const coverageInput = (text, { window, marks, preferences, locks, transcript }) => filmCoverageInput(text === body ? plan : filmScript(text), window, {
@@ -806,85 +464,10 @@ export default function FilmWorkspace({
     dialogue: { current: voiceStatus === 'current', lines: dialogue?.lines, offsetSec: dialogue?.offsetSec },
     clipStarts, finishing, transcript, marks, preferences, locks,
   });
-  // A checked plan becomes one undoable script edit (Split, the cut handles, Use in cut) plus the clip starts and
-  // finishing a split carries; nothing renders. `run` refuses if the script changed after the edits were listed.
-  const prepareCoverageApply = (coveragePlan) => {
-    const text = bodyRef.current;
-    const applied = filmCoverageApply(text, coveragePlan, coverageInput(text, { window: coveragePlan.window }), { clipStarts, reserved: reservedShotIds() });
-    return {
-      edits: applied.edits,
-      skipped: applied.skipped,
-      run: () => {
-        if (bodyRef.current !== text || coverageRevision(text) !== coveragePlan.revision) throw new Error('The script changed. Plan coverage again before applying.');
-        // Settings can have changed while the director read the list, so they are edited as they are now.
-        const live = recoveryLiveRef.current;
-        const settings = live.carrySplits(applied.splits, live.rollCuts(text, applied.rolledBody, applied.clipStarts));
-        // The plan maps its takes at 1x forward, so a shot it gives a start or a new take drops its old retime.
-        if (live.finishing.available) {
-          for (const [sceneId, clipStartSec] of Object.entries(applied.clipStarts)) {
-            settings.finishing = joinChanges(settings.finishing, live.finishing.patchShotWithScript(sceneId, { clipStartSec, speedFps: null, reverse: false }));
-          }
-        }
-        live.onReplaceBody(applied.body, 'Apply coverage plan', { save: true, settings });
-      },
-    };
-  };
-  // Reordering moves a whole explicit shot block, across scenes with its own heading; the open shot keeps its ID, so it stays selected.
-  const reorderShot = (fromIndex, toIndex) => {
-    const moved = planFilmShotMove(bodyRef.current, fromIndex, toIndex);
-    const sceneId = filmScript(bodyRef.current).scenes[fromIndex]?.sceneId;
-    if (moved === null) {
-      showRefusal({ op: 'move', shotId: sceneId, from: fromIndex, to: toIndex });
-      return;
-    }
-    onReplaceBody(moved.body, 'Reorder shot');
-    if (moved.repeated) {
-      toast.success(`Shot ${sceneId} moved. ${moved.repeated === 'above' ? 'Its scene heading was repeated above it.' : 'The scene heading was repeated below it.'}`);
-    }
-  };
-  // A new explicit 5s shot follows the open one, then opens in Script for editing.
-  const addShot = useCallback((afterSceneId) => {
-    const added = insertFilmShotAfter(bodyRef.current, afterSceneId, { id: `shot-${plan.scenes.length + 1}`, reserved: recoveryLiveRef.current.reservedShotIds() });
-    if (added === null) {
-      toast.error(filmShotRefusal(filmScript(bodyRef.current).scenes, { op: 'insert', afterShotId: afterSceneId }).message);
-      return;
-    }
-    onReplaceBody(added.body, 'Add shot');
-    editShot(added.sceneId);
-  }, [plan.scenes.length, onReplaceBody, editShot]);
-  // Merging removes the other shot's SHOT note: its script text joins this shot and its takes become this shot's
-  // alternate takes, so the default take and every later shot's time hold. Its effects join too, and it saves as a split does.
-  const mergeShot = useCallback((sceneId, side) => {
-    const made = mergeFilmShot(bodyRef.current, sceneId, side);
-    if (made === null) {
-      recoveryLiveRef.current.showRefusal({ op: 'merge', shotId: sceneId, side });
-      return;
-    }
-    const { finishing: liveFinishing, soundtrack: liveSoundtrack, previz: livePreviz } = recoveryLiveRef.current;
-    const merge = filmShotMerge(filmScript(bodyRef.current).scenes, made, sceneId, side);
-    const result = liveFinishing.available ? liveFinishing.mergeShot(merge) : null;
-    const mergedEntry = { ...liveFinishing.shots?.[sceneId], ...result?.changes[sceneId]?.after };
-    const sound = liveSoundtrack.mergeShot?.(mergedSound(merge, liveFinishing.shots, mergedEntry));
-    const blocking = livePreviz.available && Object.keys(livePreviz.previz.shots).length
-      ? { merge: { keptId: sceneId, removedId: merge.removedId, side, fraction: merge.fraction } } : undefined;
-    const settings = result || sound || blocking ? { finishing: result?.changes, soundtrack: sound?.changes, blocking } : undefined;
-    onReplaceBody(made.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot', { save: true, settings });
-    toast.success([`Shot ${merge.removedId} merged into ${sceneId}.`, ...filmMergeLosses({ ...result, silenced: sound?.silenced }),
-      ...(sound?.silenced ? ['Undo brings it back.'] : [])].join(' '));
-  }, [onReplaceBody]);
-  // Removing deletes the shot's note, takes and text (the files stay in the gallery); later shots move up. Undoable.
-  const removeShot = useCallback((sceneId) => {
-    const at = plan.scenes.findIndex((item) => item.sceneId === sceneId);
-    const next = removeFilmShot(bodyRef.current, sceneId);
-    if (next === null) {
-      recoveryLiveRef.current.showRefusal({ op: 'remove', shotId: sceneId });
-      return;
-    }
-    onReplaceBody(next, 'Remove shot');
-    const remaining = filmScript(next).scenes;
-    const neighbour = remaining[Math.min(at, remaining.length - 1)];
-    if (neighbour) select(neighbour);
-  }, [plan.scenes, onReplaceBody, select]);
+  const { lengthenShot, rollCuts, moveCut, splitShot, prepareCoverageApply, reorderShot, addShot, mergeShot, removeShot } = useFilmShotEdits({
+    bodyRef, plan, finishing, soundtrack, previz, takeSeconds, clipStarts, reservedShotIds, onReplaceBody, select, editShot,
+    showRecoveryError, recoveryActionFor, coverageInput, coverageRevision,
+  });
   const openPanel = useCallback((id) => {
     if (isFilmInspectorSection(id)) {
       setInspectorSection(id);
