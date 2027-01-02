@@ -47,7 +47,7 @@ const isVerticalCut = (e) => e?.status === 'complete' && e.aspect === '9:16' && 
 function verticalCuts(project) {
   const kit = kitOf(project);
   const cuts = (project?.excerpts || []).filter(isVerticalCut)
-    .map((e) => ({ id: e.id ?? null, filename: e.filename, startSec: e.startSec, endSec: e.endSec, layout: 'native', stale: musicVideoDependencyChanges(project, e.dependencies).length > 0 }));
+    .map((e) => ({ id: e.id ?? null, filename: e.filename, startSec: e.startSec, endSec: e.endSec, leadSec: e.leadSec, layout: 'native', stale: musicVideoDependencyChanges(project, e.dependencies).length > 0 }));
   const crop = (kit.exports || []).find((e) => e.kind === 'vertical-9x16' && e.filename);
   if (crop && (kit.master?.renderHistoryId ?? null) === (project?.renderHistoryId ?? null)) {
     const layout = ['native', 'framed', 'crop'].includes(crop.layout) ? crop.layout : 'fit';
@@ -378,8 +378,9 @@ const BUILDERS = {
     const caption = text(kit.copy?.sunoHook?.caption) || text(kit.copy?.tiktok?.caption) || text(kit.copy?.shorts?.description).slice(0, 300);
     const duration = Number(project?.audioAnalysis?.durationSec);
     if (!Number.isFinite(duration) || duration <= 0) throw missing('Analyze the song audio first so the Suno Hook window can be checked against its duration');
-    // The kit cuts its vertical on the final's clock, where the song opens `leadSec` in; Review cuts are already song time.
-    const leadSec = cut.id === 'kit-vertical' ? Math.max(0, Number(options.leadSec) || 0) : 0;
+    // The kit vertical and an imported whole video are on the final's clock, where the song opens
+    // `leadSec` in (the import records its own); Review cuts are already song time.
+    const leadSec = Number.isFinite(cut.leadSec) ? cut.leadSec : cut.id === 'kit-vertical' ? Math.max(0, Number(options.leadSec) || 0) : 0;
     const songSec = round3((Number(cut.startSec) || 0) - leadSec);
     if (leadSec && songSec < 0) throw missing('This cut opens before the song. Choose Hook slice or Song only and rebuild the publishing kit.');
     const startSec = Math.max(0, songSec);
