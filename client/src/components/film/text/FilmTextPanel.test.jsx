@@ -130,6 +130,21 @@ it('keeps exact pixel offsets, scale and timing through a round trip between des
   expect(current.design).toEqual(designed.design);
 });
 
+it('saves a style field on Enter and leaves the field, so Space plays', async () => {
+  render(<Panel textEffect={{ ...designed, entrance: 'fade', exit: 'fade', design: { ...designed.design, off: true } }} />);
+  await act(async () => {});
+  for (const [name, value] of [['Arrival (s)', '1.5'], ['Exit (s)', '0.5'], ['Size (%)', '80']]) {
+    settle.mockClear();
+    const field = screen.getByRole('spinbutton', { name });
+    field.focus();
+    fireEvent.change(field, { target: { value } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('group', { name: 'Text style' })).toHaveFocus();
+  }
+  expect(current).toMatchObject({ entranceSec: 1.5, exitSec: 0.5, size: 80 });
+});
+
 it('never deletes a design because the title was cleared while retyping it', async () => {
   render(<Panel textEffect={designed} />);
   await act(async () => {});

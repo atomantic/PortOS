@@ -6,7 +6,7 @@
 
 import { shotFilmLook } from '../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { edgeSourceSec } from '../../../server/lib/video/videoTimelineCutFrames.js';
-import { planTimelineScenes, timelineFinishing } from '../../../server/lib/video/videoTimelineScenes.js';
+import { planTimelineScenes, timelineFinishing, windowLook, windowsWithin } from '../../../server/lib/video/videoTimelineScenes.js';
 import { historySourceDuration, minTrimSec, timelineFrameBoundaries } from '../../../server/lib/video/videoTimelineSourceSpans.js';
 import { clamp } from './formatters';
 import { videoFramePosterSrc } from './imageThumbnailSrc.js';
@@ -55,18 +55,22 @@ export function timelineEffectsPlan(segments, { finishing = null, metaFor, fps }
  */
 export function withEffectsDraft(plan, draft) {
   if (!plan || !draft) return plan;
-  const { sceneId, glitches: _glitches, textEffect, ...cut } = draft;
+  const { sceneId, glitches: _glitches, textEffect, filmLook, ...cut } = draft;
   const edit = (scene) => (scene.sceneId === sceneId ? { ...scene, ...cut } : scene);
   const next = Object.keys(cut).length ? { ...plan, scenes: plan.scenes.map(edit), cutScenes: plan.cutScenes.map(edit) } : plan;
-  if (!textEffect) return next;
-  const [startSec, endSec] = [0, 1].map((edge) => plan.bounds[Number(sceneId) + edge] / plan.fps);
+  if (!textEffect && !filmLook) return next;
+  const index = Number(sceneId);
+  const [startSec, endSec] = [index, index + 1].map((edge) => plan.bounds[edge] / plan.fps);
   const windows = plan.looks?.scenes ?? [];
-  const own = windows.find((entry) => entry.startSec === startSec && entry.endSec === endSec);
   return {
     ...next,
     looks: {
       filmLook: plan.looks?.filmLook ?? null,
-      scenes: [...windows.filter((entry) => entry !== own), { ...own, startSec, endSec, textEffect }].sort((a, b) => a.startSec - b.startSec),
+      scenes: [
+        ...windowsWithin(windows, 0, startSec),
+        { startSec, endSec, filmLook: filmLook ?? windowLook(windows, startSec, endSec), textEffect: textEffect ?? plan.segments[index].textEffect },
+        ...windowsWithin(windows, endSec, Infinity),
+      ],
     },
   };
 }

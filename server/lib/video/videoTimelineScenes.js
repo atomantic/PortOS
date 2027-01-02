@@ -43,6 +43,14 @@ export function planTimelineScenes(segments, { bounds, fps }) {
   return { scenes, dissolves, plainCuts };
 }
 
+/** The parts of the look `windows` (`{ startSec, endSec, filmLook }`) between two times. */
+export const windowsWithin = (windows, startSec, endSec) => windows.filter((window) => window.startSec < endSec && window.endSec > startSec)
+  .map((window) => ({ ...window, startSec: Math.max(startSec, window.startSec), endSec: Math.min(endSec, window.endSec) }));
+
+/** The look of the window over most of the clip between two times. A window of the clip before can reach a little into it. */
+export const windowLook = (windows, startSec, endSec) => windowsWithin(windows, startSec, endSec)
+  .find((window) => window.endSec - window.startSec > (endSec - startSec) / 2)?.filmLook;
+
 /**
  * The `{ filmLook, scenes }` shape the film-look pass reads, built from the
  * RESOLVED video lane so each segment's own look sits on that segment's current
@@ -58,15 +66,14 @@ export function timelineFinishing(project, resolvedSegments, cutSecs) {
   const finishing = project?.finishing ?? null;
   const stored = project?.segments || [];
   if (!stored.some((segment) => segment.filmLook || segment.textEffect)) return finishing;
+  const windows = finishing?.scenes ?? [];
   const scenes = [];
   for (const [at, resolved] of resolvedSegments.entries()) {
     // `index` points back at the stored segment this resolved entry came from.
     const { filmLook: ownLook, textEffect } = stored[resolved.index] ?? {};
     const [startSec, endSec] = [cutSecs[at], cutSecs[at + 1]];
-    const windows = (finishing?.scenes ?? []).filter((window) => window.startSec < endSec && window.endSec > startSec)
-      .map((window) => ({ ...window, startSec: Math.max(startSec, window.startSec), endSec: Math.min(endSec, window.endSec) }));
-    if (!ownLook && !textEffect) { scenes.push(...windows); continue; }
-    const filmLook = ownLook ?? windows.find((window) => window.startSec === startSec)?.filmLook;
+    if (!ownLook && !textEffect) { scenes.push(...windowsWithin(windows, startSec, endSec)); continue; }
+    const filmLook = ownLook ?? windowLook(windows, startSec, endSec);
     scenes.push({ startSec, endSec, ...(filmLook ? { filmLook } : {}), ...(textEffect ? { textEffect } : {}) });
   }
   return { filmLook: isFilmLookNeutral(finishing?.filmLook) ? null : finishing.filmLook, scenes };

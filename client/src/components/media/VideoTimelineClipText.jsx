@@ -14,9 +14,9 @@ const { textMax, windowMin } = SHOT_TEXT_LIMITS;
 
 /**
  * `effect` is the saved text or null. `onPreview(text)` shows a change as it is typed or picked, and `onPreview(null)` ends
- * that. `onSave(text)` gets the whole text when a field is left, null to remove it.
+ * that. `onSave(text)` gets the whole text when a field is left, null to remove it. `inFilm` is true when the cut has a film.
  */
-export default function VideoTimelineClipText({ effect, lengthSec, onPreview, onSave }) {
+export default function VideoTimelineClipText({ effect, lengthSec, inFilm, onPreview, onSave }) {
   // The fields changed since the last save.
   const [typed, setTyped] = useState(null);
   const base = effect ?? { ...SHOT_TEXT_DEFAULTS, position: 'center' };
@@ -69,7 +69,7 @@ export default function VideoTimelineClipText({ effect, lengthSec, onPreview, on
       {effect?.design && (
         <label className={SWITCH}>
           <input type="checkbox" checked={designed} onChange={(event) => commit({ design: { ...effect.design, off: !event.target.checked } })} className="shrink-0 accent-port-accent" />
-          <span>Draw with the title design <span className="text-port-text-muted">change the design in Film</span></span>
+          <span>Draw with the title design{inFilm && <span className="text-port-text-muted"> change the design in Film</span>}</span>
         </label>
       )}
       {effect && !designed && <SimpleTextStyle value={{ ...base, ...typed }} onChange={change} onCommit={commit} />}

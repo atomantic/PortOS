@@ -18,7 +18,7 @@ vi.mock('../services/apiWritersRoom.js', () => ({ getWritersRoomWork: async () =
 // Counted, because it plans every clip of the cut.
 vi.mock('../lib/timelineEffectsPlan.js', async (importOriginal) => {
   const original = await importOriginal();
-  return { ...original, timelineEffectsPlan: vi.fn(original.timelineEffectsPlan) };
+  return { ...original, timelineEffectsPlan: vi.fn(original.timelineEffectsPlan), withEffectsDraft: vi.fn(original.withEffectsDraft) };
 });
 
 const api = vi.hoisted(() => ({ project: null, save: vi.fn() }));
@@ -33,7 +33,7 @@ vi.mock('../services/apiImageVideo', () => ({
   renderTimelineProject: vi.fn(), cancelTimelineRender: vi.fn(),
 }));
 
-const { timelineEffectsPlan } = await import('../lib/timelineEffectsPlan.js');
+const { timelineEffectsPlan, withEffectsDraft } = await import('../lib/timelineEffectsPlan.js');
 const VideoTimelineEditor = (await import('./VideoTimelineEditor')).default;
 
 const clip = (placementId, clipId, extra) => ({ type: 'clip', placementId, clipId, inSec: 0, outSec: 4, fadeInSec: 0, fadeOutSec: 0, volume: 1, ...extra });
@@ -70,6 +70,12 @@ const type = (name, value) => {
   fireEvent.change(field, { target: { value } });
   fireEvent.blur(field);
 };
+// A color picker sends `input` while the color is dragged, and `change` when it closes. The field keeps the focus.
+const drag = (control, values) => { for (const value of values) fireEvent.input(control, { target: { value } }); };
+const pickColor = (field, values) => { field.focus(); drag(field, values); fireEvent.change(field); };
+const undoKey = () => fireEvent.keyDown(document.activeElement, { key: 'z', ctrlKey: true });
+// The change that the player lays over the saved cut.
+const shownDraft = () => withEffectsDraft.mock.lastCall[1];
 const playhead = () => Number(screen.getByRole('slider', { name: 'Playhead position' }).value);
 const marked = (name) => within(block(name)).queryByTestId('effects-mark') !== null;
 // Sends the edit now, not after the page's pause, and waits until the page knows the answer.
@@ -219,7 +225,6 @@ describe('a change that is still being made', () => {
     select(/^take-b \d/);
     timelineEffectsPlan.mockClear();
 
-    const drag = (control, values) => { for (const value of values) fireEvent.change(control, { target: { value } }); };
     const strength = panel().getByRole('slider', { name: /^Effect 1 strength/ });
     drag(strength, Array.from({ length: 19 }, (_, i) => String((19 - i) * 5 / 100)));
     expect([timelineEffectsPlan.mock.calls.length, playhead()]).toEqual([0, 6.021]);
@@ -230,8 +235,7 @@ describe('a change that is still being made', () => {
     expect(timelineEffectsPlan).toHaveBeenCalledTimes(1);
 
     const edge = panel().getByLabelText('Edge');
-    drag(edge, ['#110000', '#220000', '#330000']);
-    fireEvent.blur(edge);
+    pickColor(edge, ['#110000', '#220000', '#330000']);
     await save();
     expect(api.save.mock.lastCall[1].segments[1].wipeOut).toEqual({ style: 'iris', color: '#330000' });
     expect(timelineEffectsPlan).toHaveBeenCalledTimes(2);
@@ -260,6 +264,106 @@ describe('a change that is still being made', () => {
     expect((await savedClip()).textEffect.startSec).toBe(1.5);
     expect(api.save).toHaveBeenCalledTimes(2);
   });
+
+  it('saves a color when its picker closes, and Undo from the color field leaves nothing behind in the player', async () => {
+    api.project.segments[1].wipeOut = { style: 'iris' };
+    await open();
+    select(/^take-b \d/);
+    type('Text', 'One year later');
+    const color = panel().getByLabelText('Color');
+    pickColor(color, ['#111111', '#00ff00']);
+    expect((await savedClip()).textEffect).toMatchObject({ text: 'One year later', color: '#00ff00' });
+    undoKey();
+    expect((await savedClip()).textEffect.color).toBeUndefined();
+    undoKey();
+    expect((await savedClip()).textEffect).toBeUndefined();
+    expect(screen.queryByRole('img', { name: 'One year later' })).toBeNull();
+
+    const edge = panel().getByLabelText('Edge');
+    pickColor(edge, ['#111111', '#00ff00']);
+    expect((await savedClip()).wipeOut).toEqual({ style: 'iris', color: '#00ff00' });
+    undoKey();
+    expect((await savedClip()).wipeOut).toEqual({ style: 'iris' });
+    expect(shownDraft()).toBeNull();
+  });
+
+  it.each([
+    ['a text color', () => panel().getByLabelText('Color'), ['#00ff00', '#0000ff']],
+    ['a wipe edge', () => panel().getByLabelText('Edge'), ['#00ff00', '#0000ff']],
+    ['a strength', () => panel().getByRole('slider', { name: /^Effect 1 strength/ }), ['0.5', '0.25']],
+  ])('ends the preview of %s when Undo changes the clip or brings back the one before it', async (_name, field, values) => {
+    Object.assign(api.project.segments[1], { glitches: [{ atSec: 2, style: 'color-block' }], wipeOut: { style: 'iris' }, textEffect: { text: 'One year later' } });
+    await open();
+    press(/^Remove take-a/);
+    select(/^take-b \d/);
+    choose('Film look', 'super8');
+    field().focus();
+    for (const value of values) {
+      drag(field(), [value]);
+      expect(shownDraft()).toMatchObject({ sceneId: '0' });
+      undoKey();
+      expect(shownDraft()).toBeNull();
+    }
+    expect(screen.getByText('Clip 2 of 4')).toBeInTheDocument();
+  });
+
+  it('shows the place of a glitch over the cut and a tuned look while they are dragged', async () => {
+    await open();
+    select(/^take-b \d/);
+    choose('Effect out', 'vhs-tear');
+    timelineEffectsPlan.mockClear();
+    const width = panel().getByRole('slider', { name: 'Effect out placement Width' });
+    drag(width, ['80', '60']);
+    expect(shownDraft()).toEqual({ sceneId: '1', transitionOut: 'vhs-tear', transitionOutPlacement: { x: 0, y: 0, width: 60, height: 100 } });
+    drag(width, ['100']);
+    expect(shownDraft()).toEqual({ sceneId: '1', transitionOut: 'vhs-tear', transitionOutPlacement: undefined });
+    fireEvent.pointerUp(width);
+    expect(shownDraft()).toBeNull();
+
+    const shake = panel().getByRole('slider', { name: 'Frame shake' });
+    drag(shake, ['0.5', '0.4']);
+    expect(shownDraft()).toMatchObject({ sceneId: '1', filmLook: { weave: 0.4 } });
+    drag(shake, ['0']);
+    fireEvent.pointerUp(shake);
+    expect(shownDraft()).toBeNull();
+    press('Tune');
+    press(/^Frame & gate/);
+    const strength = panel().getByRole('slider', { name: /^Vignette/ });
+    drag(strength, ['0.2', '0.3']);
+    expect(shownDraft()).toMatchObject({ sceneId: '1', filmLook: { vignette: 0.3 } });
+    expect(timelineEffectsPlan).not.toHaveBeenCalled();
+    fireEvent.pointerUp(strength);
+    expect(shownDraft()).toBeNull();
+    expect(timelineEffectsPlan).toHaveBeenCalledTimes(1);
+    expect((await savedClip()).filmLook.vignette).toBe(0.3);
+
+    press(/^Color & stock/);
+    fireEvent.change(panel().getByRole('slider', { name: /^Color cast/ }), { target: { value: '0.5' } });
+    fireEvent.pointerUp(panel().getByRole('slider', { name: /^Color cast/ }));
+    timelineEffectsPlan.mockClear();
+    pickColor(panel().getByLabelText(/^Cast color/), ['#111111', '#00ff00']);
+    expect(timelineEffectsPlan).toHaveBeenCalledTimes(1);
+    expect((await savedClip()).filmLook.castColor).toBe('#00ff00');
+  });
+});
+
+it('names the look a clip follows, also after the Film Look is removed', async () => {
+  Object.assign(api.project, { finishing: { filmLook: { version: 2, preset: 'custom', vignette: 0.5 } } });
+  await open();
+  select(/^take-b \d/);
+  const follows = () => within(panel().getByRole('combobox', { name: 'Film look' })).getAllByRole('option')[0];
+  expect(follows()).toHaveTextContent("Film's look (Custom)");
+  press(/^Remove.*Film Look/i);
+  expect(follows()).toHaveTextContent("Timeline's look (Clean)");
+});
+
+it.each([['a film', { kind: 'film', workId: 'w1' }, 1], ['no film', undefined, 0]])('points to Film for the design of a title on a cut with %s', async (_name, source, hints) => {
+  Object.assign(api.project, { source });
+  api.project.segments[1].textEffect = { text: 'One year later', design: { active: null, versions: [] } };
+  await open();
+  select(/^take-b \d/);
+  expect(panel().getByRole('checkbox', { name: /^Draw with the title design/ })).toBeInTheDocument();
+  expect(panel().queryAllByText('change the design in Film')).toHaveLength(hints);
 });
 
 it('keeps the keys of the cut away from the fields', async () => {
@@ -275,6 +379,10 @@ it('keeps the keys of the cut away from the fields', async () => {
   await user.keyboard('sqw,.{ArrowUp}{Delete}{Backspace}');
   expect([playhead(), screen.getAllByTestId('effects-mark').length]).toEqual([at, 1]);
   expect(screen.getByText('Clip 2 of 4')).toBeInTheDocument();
+  // Space ticks a checkbox.
+  panel().getByRole('checkbox', { name: 'Show text' }).focus();
+  await user.keyboard(' ');
+  expect(panel().getByRole('checkbox', { name: 'Show text' })).not.toBeChecked();
   // After Enter the page has its keys back.
   await user.type(panel().getByLabelText('Text'), 'x{Enter}');
   await user.keyboard('s');

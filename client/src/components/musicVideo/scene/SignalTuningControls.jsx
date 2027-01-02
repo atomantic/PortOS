@@ -1,6 +1,7 @@
 /** Tune a travelling band of tape distortion and color on one shot effect. */
 import { useId, useRef, useState } from 'react';
 import { DAMAGE_DEFAULTS, SIGNAL_PRESETS, TUNING_AXES, TUNING_RANGES, normalizeSignalTuning } from '../../../../../server/lib/musicVideo/signalTuning.js';
+import { onColorPicked } from '../../../lib/colorPicked.js';
 import { formatCount } from '../../../lib/formatters.js';
 import { selectXsShrinkClass } from '../controlClasses.js';
 
@@ -126,16 +127,10 @@ export default function SignalTuningControls({ glitch, index, disabled, onCommit
       preview={preview} finish={() => finish(field)} cancel={() => finish(field, true)} />
   );
   const pickColor = color => apply({ color, mix: tuning.mix || 90 });
-  // React folds the picker's final change event into its input events. Listen for
-  // the native confirmation so closing the picker saves even if it retains focus.
-  const bindColor = input => {
-    const confirmTint = () => {
-      preview('color', input.value);
-      finish('color');
-    };
-    input.addEventListener('change', confirmTint);
-    return () => input.removeEventListener('change', confirmTint);
-  };
+  const bindColor = onColorPicked(color => {
+    preview('color', color);
+    finish('color');
+  });
   const vertical = tuning.axis === 'vertical';
   return (
     <fieldset className="min-w-0 rounded-lg border border-port-border bg-port-bg/50 p-2 text-xs text-port-text disabled:opacity-60"

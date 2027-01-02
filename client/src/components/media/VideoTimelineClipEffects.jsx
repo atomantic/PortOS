@@ -9,7 +9,6 @@ import { ChevronDown, Zap } from '../icons';
 import ShotFilmLook from '../musicVideo/shot/ShotFilmLook.jsx';
 import { ShotEffectFields } from '../musicVideo/shot/ShotTimelineEffects.jsx';
 import { glitchPreviewTime, SetGlitchDraft } from '../videoEditor/GlitchPreview.jsx';
-import { FilmCutNote } from './VideoTimelineClipTiming.jsx';
 import VideoTimelineClipText from './VideoTimelineClipText.jsx';
 
 // What the shared controls say about a timeline's render.
@@ -49,7 +48,8 @@ export default function VideoTimelineClipEffects({ segment, index, segments, sou
     showGlitch(glitches[at]);
   };
   const previewGlitches = useCallback((glitches, at) => (glitches ? live.current(glitches, at) : setDraft(null)), [setDraft]);
-  useEffect(() => () => setDraft(null), [setDraft]);
+  // A draft ends with the clip it was made on: Undo can change the clip, or its place, while a field keeps the focus.
+  useEffect(() => () => setDraft(null), [setDraft, segment, index]);
 
   const save = (patch, what = 'effect change') => {
     const saved = segmentEffectPatch(patch);
@@ -73,7 +73,6 @@ export default function VideoTimelineClipEffects({ segment, index, segments, sou
       </button>
       {open && (
         <>
-          <FilmCutNote source={source} />
           <ShotEffectFields
             scene={{ ...segment, sceneId: segment._key, startSec, endSec }} isLast={clip.isLast} onChange={save}
             options={{ ...OPTIONS, noWipe: [index === 0 && 'in', clip.isLast && 'out'].filter(Boolean) }}
@@ -82,9 +81,9 @@ export default function VideoTimelineClipEffects({ segment, index, segments, sou
           {blockedEffectNotes(segments, index).map((note) => <p key={note} role="status" className="text-xs text-port-warning">{note}</p>)}
           <ShotFilmLook
             project={{ filmLook: finishing?.filmLook }} scene={{ sceneId: segment._key, filmLook: segment.filmLook }} fieldId={(field) => `${id}-${field}`}
-            scopeLabel={finishing?.filmLook ? 'Film' : 'Timeline'} sampleSrc={sample} onChange={(patch) => save(patch, 'look change')}
+            scopeLabel={finishing?.filmLook ? 'Film' : 'Timeline'} sampleSrc={sample} onChange={(patch) => save(patch, 'look change')} onPreview={preview}
           />
-          <VideoTimelineClipText effect={segment.textEffect ?? null} lengthSec={endSec - startSec} onPreview={previewText}
+          <VideoTimelineClipText effect={segment.textEffect ?? null} lengthSec={endSec - startSec} inFilm={source?.kind === 'film'} onPreview={previewText}
             onSave={(textEffect) => save({ textEffect }, 'text change')} />
         </>
       )}

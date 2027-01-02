@@ -2,6 +2,7 @@ import { selectXsShrinkClass as FIELD } from '../controlClasses.js';
 import EffectPlacement from './EffectPlacement.jsx';
 import { useState } from 'react';
 import useFieldDraft from '../../../hooks/useFieldDraft.js';
+import { onColorPicked } from '../../../lib/colorPicked.js';
 import { SIGNAL_EFFECT_HINTS } from '../../../lib/musicVideoShotEffects.js';
 import {
   MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_GROUPS, MUSIC_VIDEO_TRANSITION_GROUP_LABELS, MUSIC_VIDEO_TRANSITION_LABELS,
@@ -27,9 +28,10 @@ const VARY_COUNTS = Object.freeze([4, 8, 16, 32]);
 // Hundredths of a second and the frames they cover at 24 fps.
 const lengthLabel = (sec) => `${sec.toFixed(2)} s · ${Math.max(1, Math.round(sec * 24))} f`;
 
-// The color saves as it changes. With `onPreview` it shows as it changes and saves when the field is left.
+// The color saves as it changes. With `onPreview` it shows as it changes and saves when its picker closes or the field is left.
 function EdgeColor({ id, color, disabled, onSave, onPreview }) {
   const draft = useFieldDraft(color, onSave);
+  const commit = onPreview ? () => { onPreview(null); draft.onBlur(); } : undefined;
   return (
     <>
       <label htmlFor={id} className="text-port-text-muted">Edge</label>
@@ -40,7 +42,7 @@ function EdgeColor({ id, color, disabled, onSave, onPreview }) {
           draft.onChange(e);
           onPreview(e.target.value);
         }}
-        onBlur={onPreview ? () => { onPreview(null); draft.onBlur(); } : undefined}
+        onBlur={commit} ref={commit && onColorPicked(commit)}
         className={`h-8 w-8 pointer-coarse:size-11 rounded border border-port-border bg-port-bg ${draft.value ? '' : 'opacity-40'}`} />
     </>
   );
@@ -54,7 +56,7 @@ function EdgeColor({ id, color, disabled, onSave, onPreview }) {
  * or changes a lock. `onVaryWipes(count)` gives this shot and the next ones a
  * non-repeating run of wipes out. `noWipe` lists the sides (`'in'`, `'out'`) with no
  * shot across them, where only glitches are offered. `onPreview(patch)` shows an edge
- * color while it is picked, and `onPreview(null)` ends that.
+ * color or a glitch's place while it is dragged, and `onPreview(null)` ends that.
  */
 export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes = null, isLast = false, disabled = false, defaults = null, noWipe = [], onPreview = null }) {
   const [varyCount, setVaryCount] = useState(VARY_COUNTS[1]);
@@ -109,7 +111,9 @@ export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes
               </select>
               {!wipe && value && (
                 <EffectPlacement placement={scene[placementKey]} label={label} disabled={disabled}
-                  onCommit={placement => onChange({ [glitchKey]: value, [placementKey]: placement ?? null })} />
+                  onCommit={placement => onChange({ [glitchKey]: value, [placementKey]: placement ?? null })}
+                  // Null ends the preview. The whole picture is undefined.
+                  onPreview={onPreview && (placement => onPreview(placement === null ? null : { [glitchKey]: value, [placementKey]: placement }))} />
               )}
               {wipe && !noCut && (
                 <>

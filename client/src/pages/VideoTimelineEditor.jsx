@@ -466,7 +466,7 @@ function TimelineProjectEditor({ projectId, workId }) {
               timingPanel={clipIndex >= 0 && <VideoTimelineClipTiming segment={segments[clipIndex]} source={project.source} patchLane={patchLane} />}
               effectsPanel={clipIndex >= 0 && (
                 <VideoTimelineClipEffects
-                  key={selection.key} segment={segments[clipIndex]} index={clipIndex} segments={playSegments} source={project.source} finishing={project.finishing}
+                  key={selection.key} segment={segments[clipIndex]} index={clipIndex} segments={playSegments} source={project.source} finishing={lanes.finishing}
                   metaFor={metaFor} playheadRef={playheadRef} playersRef={playersRef} patchLane={patchLane}
                 />
               )}

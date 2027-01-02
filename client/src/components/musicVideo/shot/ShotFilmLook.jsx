@@ -17,8 +17,9 @@ const presetLabel = (look) => (isFilmLookNeutral(look) ? 'Clean' : FILM_LOOK_PRE
 /**
  * Shot look controls shared by Music Video (composed footage & composition documents)
  * and Film projects (`scopeLabel="Film"` + `sampleSrc` from the shot's take still).
+ * `onPreview({ filmLook })` shows a look while it is tuned. It ends with `onChange`, or with `onPreview(null)` when nothing changed.
  */
-export default function ShotFilmLook({ project, scene, onChange, fieldId, scopeLabel = 'Video', sampleSrc = null }) {
+export default function ShotFilmLook({ project, scene, onChange, fieldId, scopeLabel = 'Video', sampleSrc = null, onPreview = null }) {
   const saved = useFilmLookPresets();
   const savedLooks = saved.presets;
   const [tuning, setTuning] = useState(null);
@@ -45,11 +46,12 @@ export default function ShotFilmLook({ project, scene, onChange, fieldId, scopeL
   const shownLook = ownLook || followLook;
   const shake = shownLook?.weave ?? 0;
   const shakeShown = shakeDraft ?? shake;
+  const shakenLook = (weave) => normalizeFilmLook({ ...(shownLook || filmLookPreset('none')), weave, preset: 'custom' });
   const commitShake = (value) => {
     if (shakeDraft == null) return;
     setShakeDraft(null);
-    if (value === shake) return;
-    const look = normalizeFilmLook({ ...(shownLook || filmLookPreset('none')), weave: value, preset: 'custom' });
+    if (value === shake) { onPreview?.(null); return; }
+    const look = shakenLook(value);
     setTuning((open) => (open ? look : null));
     onChange({ filmLook: look });
   };
@@ -96,7 +98,7 @@ export default function ShotFilmLook({ project, scene, onChange, fieldId, scopeL
         <label htmlFor={fieldId('frame-shake')} className="text-[11px] text-port-text-muted">Frame shake</label>
         <input id={fieldId('frame-shake')} type="range" min={0} max={1} step={0.01} value={shakeShown}
           title="The film look's gate weave: the picture jitters a few pixels. Off unless you turn it on."
-          onChange={(e) => setShakeDraft(Number(e.target.value))}
+          onChange={(e) => { const weave = Number(e.target.value); setShakeDraft(weave); onPreview?.({ filmLook: shakenLook(weave) }); }}
           onPointerUp={(e) => commitShake(Number(e.currentTarget.value))}
           onKeyUp={(e) => commitShake(Number(e.currentTarget.value))}
           onBlur={(e) => commitShake(Number(e.currentTarget.value))}
@@ -125,7 +127,7 @@ export default function ShotFilmLook({ project, scene, onChange, fieldId, scopeL
             saved={saved}
             previewSrc={resolvedSample}
             onPreview={(previewLook, label) => setHovered(previewLook ? { look: previewLook, label } : null)}
-            onChange={setTuning}
+            onChange={(look) => { setTuning(look); onPreview?.({ filmLook: look }); }}
             onCommit={(look) => { setTuning(look); onChange({ filmLook: look }); }}
           />
         </div>

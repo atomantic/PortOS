@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sceneWipeCuts } from '../../../server/lib/musicVideo/musicVideoTransitions.js';
 import fixture from '../../../server/lib/video/fixtures/timelineEffects.json' with { type: 'json' };
-import { effectsSecAt, finishingWindowAt, plainCutNote, timelineEffectsPlan, withEffectsDraft } from './timelineEffectsPlan.js';
+import { effectsSecAt, finishingLook, finishingWindowAt, plainCutNote, timelineEffectsPlan, withEffectsDraft } from './timelineEffectsPlan.js';
 import { historySourceDuration, resolvePlaybackLanes, timelineFps } from './videoTimelineModel.js';
 
 // The player half of the effects parity fixture. server/services/videoTimeline/local.effects.test.js plans the same cut for the
@@ -24,6 +24,8 @@ it('plans the effects of a cut on the frames the export puts them', () => {
 const clip = (clipId, extra = {}) => ({ type: 'clip', clipId, inSec: 2, outSec: 3.9, ...extra });
 const metaFor = (id) => ({ filename: `${id}.mp4`, numFrames: 144, fps: id === 'slow' ? 16 : 24 });
 const look = { version: 2, preset: 'custom', vignette: 0.5 };
+const otherLook = { ...look, vignette: 0.1 };
+const warmLook = { ...look, vignette: 0.9 };
 
 describe('timelineEffectsPlan', () => {
   it.each([
@@ -115,14 +117,26 @@ it.each([
   ['the words of a text', 1, { textEffect: { text: 'Two' } }],
   ['a first text on a clip with a look', 0, { textEffect: { text: 'One' } }],
   ['a first text on a plain clip', 2, { textEffect: { text: 'Three' } }],
-])('shows %s while it changes as the saved cut will', (_, index, change) => {
-  const segments = [clip('a', { filmLook: look }), clip('b', { wipeOut: { style: 'iris' }, textEffect: { text: 'One' } }), clip('c')];
-  const planOf = (lane) => {
-    const { segments: _segments, ...plan } = timelineEffectsPlan(lane, { metaFor, fps: 24 });
-    return plan;
-  };
-  const shown = withEffectsDraft(planOf(segments), { sceneId: String(index), ...change });
-  expect(shown).toEqual(planOf(segments.map((segment, i) => (i === index ? { ...segment, ...change } : segment))));
+  ['the place of a glitch over the cut', 2, { transitionOut: 'vhs-tear', transitionOutPlacement: { x: 25, y: 0, width: 50, height: 100 } }],
+  ['the look of a clip with a text', 1, { filmLook: otherLook }],
+  ['the first text of a cut with look windows', 1, { textEffect: { text: 'Two' } }, { plain: true }],
+  ['the first look of a cut with look windows', 0, { filmLook: otherLook }, { plain: true }],
+])('shows %s while it changes as the saved cut will', (_, index, change, { plain = false } = {}) => {
+  const segments = plain ? [clip('a'), clip('b'), clip('c')]
+    : [clip('a', { filmLook: look }), clip('b', { wipeOut: { style: 'iris' }, textEffect: { text: 'One' } }), clip('c', { transitionOut: 'vhs-tear' })];
+  // The first window ends a little after the first clip.
+  const finishing = plain ? { filmLook: null, scenes: [{ startSec: 0, endSec: 2, filmLook: look }, { startSec: 2, endSec: 5.7, filmLook: warmLook }] } : null;
+  const planOf = (lane) => timelineEffectsPlan(lane, { finishing, metaFor, fps: 24 });
+  // The look and the text of every frame. The same windows can be cut in other places.
+  const drawn = ({ segments: _segments, looks, ...plan }) => ({
+    ...plan,
+    frames: Array.from({ length: plan.bounds.at(-1) }, (_frame, frame) => {
+      const window = finishingWindowAt({ looks, fps: 24 }, frame / 24);
+      return [finishingLook({ looks }, window), window?.textEffect];
+    }),
+  });
+  const saved = planOf(segments.map((segment, i) => (i === index ? { ...segment, ...change } : segment)));
+  expect(drawn(withEffectsDraft(planOf(segments), { sceneId: String(index), ...change }))).toEqual(drawn(saved));
 });
 
 it('names the clips whose beat toggle stays a cut', () => {

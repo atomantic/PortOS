@@ -486,7 +486,7 @@ saved and never change the take in Media History.
 These keys work in Video Timeline while no field or menu has the focus. A
 focused ruler, playhead slider or trim handle keeps the arrows for itself; S, Q,
 W and Space still work there. A focused slider or checkbox under **Effects**
-keeps every key but Space.
+keeps its keys: only Space still plays from a slider, and it ticks a checkbox.
 
 | Key | In the cut |
 | --- | --- |

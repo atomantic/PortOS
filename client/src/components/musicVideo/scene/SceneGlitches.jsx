@@ -1,6 +1,7 @@
 import { selectXsClass as selectCls } from '../controlClasses.js';
 import { useEffect } from 'react';
 import useFieldDraft from '../../../hooks/useFieldDraft.js';
+import { onColorPicked } from '../../../lib/colorPicked.js';
 import { SIGNAL_EFFECT_HINTS } from '../../../lib/musicVideoShotEffects.js';
 import { glitchesWithEdit } from '../../../lib/musicVideoTimelineEffects.js';
 import EffectPlacement from './EffectPlacement.jsx';
@@ -134,7 +135,7 @@ function GlitchRow({ fieldId, index, glitch, selected, spanSec, onCommit, onPrev
         {tinted && (
           <>
             <label htmlFor={id('color')} className="sr-only">Effect {index + 1} leak color</label>
-            <input id={id('color')} type="color" value={color.value} disabled={disabled}
+            <input id={id('color')} type="color" value={color.value} disabled={disabled} ref={onColorPicked(release(color))}
               onChange={(e) => { color.onChange(e); onPreview?.({ color: e.target.value }); }} onBlur={release(color)}
               className="h-8 w-10 shrink-0 rounded border border-port-border bg-port-bg disabled:opacity-50" />
             <label htmlFor={id('edge')} className="sr-only">Effect {index + 1} leak edge</label>

@@ -377,6 +377,11 @@ describe('segment filmLook and timelineFinishing', () => {
     expect(finish(project({ textEffect }, {}, {})).scenes).toMatchObject([
       { startSec: 0, endSec: 2, filmLook: look('polaroid'), textEffect }, { startSec: 2, endSec: 3, filmLook: look('polaroid') }, windows[1],
     ]);
+    // A window can end a little after its clip. The next clip does not take its look with a text.
+    const late = (...scenes) => finish({ ...project({}, { textEffect }), finishing: { filmLook: null, scenes } }).scenes[1];
+    const first = { startSec: 0, endSec: 2.1, filmLook: look('polaroid') };
+    expect(late(first)).toEqual({ startSec: 2, endSec: 4, textEffect: expect.objectContaining(textEffect) });
+    expect(late(first, { startSec: 2.1, endSec: 4, filmLook: look('super8') }).filmLook).toEqual(look('super8'));
   });
 });
 
