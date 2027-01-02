@@ -13,6 +13,7 @@
 
 import { emitToOperatorsOn } from './socketIo.js';
 import { isTestRunner } from '../lib/runtimeEnv.js';
+import { isAgentHandoff, isAwaitingGithubCi } from '../lib/agent/agentOutcome.js';
 
 const ACTIVITY_SOURCES = new Set([
   'agents', 'media', 'imageTo3d', 'llm', 'mind', 'appOperations', 'backup', 'update', 'render',
@@ -99,6 +100,8 @@ export function mindActivityPhases(previous, next) {
 
 export function agentCompletionPhase(agent) {
   if (agent?.result?.success === true) return 'completion';
+  // A handoff or a run waiting for GitHub CI reached no verdict: no phase, so nothing announces a failure.
+  if (isAgentHandoff(agent) || isAwaitingGithubCi(agent)) return null;
   const error = typeof agent?.result?.error === 'string' ? agent.result.error : '';
   if (/terminat|kill|cancel/i.test(error)) return 'cancellation';
   return 'failure';

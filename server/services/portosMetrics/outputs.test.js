@@ -75,6 +75,7 @@ describe('source summarizers', () => {
         run('b', at(29), { result: { success: false } }),
         run('handoff', at(29), { result: { success: false, resumed: true } }),
         run('sys-c', at(29), { taskId: 'sys-c', result: { success: true } }),
+        run('waiting', at(29), { result: { success: false, awaitingGithubCi: true } }),
       ],
       now,
     });
