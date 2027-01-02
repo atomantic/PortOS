@@ -178,6 +178,35 @@ describe('mergeFollowPiece (#28487)', () => {
     expect(merge(before, `a 4 | b ${kept + other}`, ['b', 'c'], 'b', { entries }).parts).toEqual(heard);
   });
 
+  it('joins parts that still line up after the cut between them moved', () => {
+    const result = merge('a 4.5 | b 2.5 | c 5', whole.replace('a 4 | b 3', 'a 7'), ['a', 'b'], 'a', { entries: { b: { clipStartSec: 0.5 } }, mergedEntry: undefined });
+    expect(result.parts).toEqual([part(0, 0, 12)]);
+    expect(result.silenced).toBe(false);
+  });
+
+  it('does not join across a removed shot because the next clip starts earlier', () => {
+    const pieces = { pieces: followShotsPieces(original, { shots: { c: { clipStartSec: 3 } } }) };
+    const result = merge('a 4 | c 5', 'a 9', ['a', 'c'], 'a', { pieces });
+    expect(result.parts).toEqual([part(0, 0, 4)]);
+    expect(result.silenced).toBe(true);
+  });
+
+  it('leaves the trimmed end of the kept shot silent when the parts do not join', () => {
+    const result = merge('a 3 | b 3 | c 5', 'a 6 | c 5', ['a', 'b'], 'a');
+    expect(result.parts).toEqual([part(0, 0, 3), part(6, 7, 5)]);
+    expect(result.silenced).toBe(true);
+  });
+
+  it('measures the joined piece from the take that plays when the kept shot was switched to it', () => {
+    // `b` now plays `a`'s file, 6 s in; merged, that clip starts 2 s in.
+    const shot = (text, id, take) => plan(text, () => take).scenes.find((item) => item.sceneId === id);
+    const { followShots } = mergeFollowPiece(follow, {
+      first: { shot: shot(whole, 'a', 'a.mp4') }, second: { shot: shot(whole, 'b', 'a.mp4'), entry: { clipStartSec: 6 } },
+      merged: { shot: shot('b 7 | c 5', 'b', 'a.mp4'), entry: { clipStartSec: 2 } }, keptId: 'b', removedId: 'a', ownerId: 'b',
+    });
+    expect(followShots.pieces.at(-1)).toEqual({ shotId: 'b', inSec: 0, durationSec: 7, clipStartSec: 2, take: 'a.mp4' });
+  });
+
   it('changes nothing when neither shot has sound', () => {
     const bare = { pieces: [] };
     expect(merge(whole, 'a 7 | c 5', ['a', 'b'], 'a', { pieces: bare }).followShots).toBe(bare);

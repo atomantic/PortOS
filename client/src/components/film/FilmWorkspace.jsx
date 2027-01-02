@@ -912,7 +912,7 @@ export default function FilmWorkspace({
     // A forward clip lacks footage before its start, so it plays early; a reversed one then plays late.
     const held = result?.heldSec ? ` Its clip has no more footage, so it now plays ${result.heldSec} s ${result.reversed ? 'later' : 'earlier'}.` : '';
     const dropped = result?.droppedGlitches ? ` Glitches left out: ${result.droppedGlitches}, because a shot holds ${MUSIC_VIDEO_SHOT_GLITCH_LIMIT}.` : '';
-    const silenced = sound?.silenced ? ' The other shot\'s followed sound could not be joined and is silent in this shot. Undo brings it back.' : '';
+    const silenced = sound?.silenced ? ' One shot\'s followed sound could not be joined and is silent in the merged shot. Undo brings it back.' : '';
     toast.success(`Shot ${merged.removedId} merged into ${sceneId}.${held}${dropped}${silenced}`);
   }, [onReplaceBody]);
   // Removing deletes the shot's note, takes and text (the files stay in the gallery); later shots move up. Undoable.

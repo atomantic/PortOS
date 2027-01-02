@@ -412,20 +412,25 @@ describe('joinFilmPrevizShot saves what the server accepts (#28487)', () => {
   // A seeded generator, so a failing run repeats.
   let seed = 28487;
   const random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
-  const camera = (x) => [0, 1].map((at) => ({ at, position: [x + at, 2, 9], target: [0, 1, 0], focalLengthMm: 50 }));
-  const shot = (x) => ({ set: { kind: 'builtin', id: 'floor' }, camera: camera(x),
-    blocking: [{ instanceId: 'i-ana', keys: [0, 1].map((at) => ({ at, position: [x + at, 0, 0], facingDegrees: 0, pose: 'stand' })) }] });
-  // Merges the shots of these lengths into the first, one at a time, checking every result as the save route does.
-  const mergeAll = (lengths) => {
-    let previz = { cast: [{ id: 'i-ana', name: 'Ana' }], shots: Object.fromEntries(lengths.map((_sec, i) => [`s${i}`, shot(i * 3)])) };
-    let total = lengths[0];
-    for (let i = 1; i < lengths.length; i += 1) {
-      previz = joinFilmPrevizShot(previz, { keptId: 's0', removedId: `s${i}`, side: 'next', fraction: total / (total + lengths[i]) });
+  const times = (count) => Array.from({ length: count }, (_key, i) => (i === count - 1 ? 1 : Math.round((i / (count - 1)) * 1000) / 1000));
+  const camera = (x, ats) => ats.map((at) => ({ at, position: [x + at, 2, 9], target: [0, 1, 0], focalLengthMm: 50 }));
+  const shot = (x, ats = [0, 1]) => ({ set: { kind: 'builtin', id: 'floor' }, camera: camera(x, ats),
+    blocking: [{ instanceId: 'i-ana', keys: ats.map((at) => ({ at, position: [x + at, 0, 0], facingDegrees: 0, pose: 'stand' })) }] });
+  // Merges the shots of these lengths into the first (or, `backwards`, the last), one at a time, checking every result as
+  // the save route does.
+  const mergeAll = (lengths, { backwards = false, keys = () => [0, 1] } = {}) => {
+    let previz = { cast: [{ id: 'i-ana', name: 'Ana' }], shots: Object.fromEntries(lengths.map((_sec, i) => [`s${i}`, shot(i * 3, keys())])) };
+    const order = lengths.map((_sec, i) => i);
+    const [kept, ...rest] = backwards ? order.reverse() : order;
+    let total = lengths[kept];
+    for (const i of rest) {
+      const fraction = (backwards ? lengths[i] : total) / (total + lengths[i]);
+      previz = joinFilmPrevizShot(previz, { keptId: `s${kept}`, removedId: `s${i}`, side: backwards ? 'previous' : 'next', fraction });
       total += lengths[i];
       const saved = writersRoomPrevizSchema.safeParse({ baseRevision: null, baseContentHash: 'a'.repeat(64), previz });
       expect(saved.error?.issues, lengths.join('/')).toBeUndefined();
     }
-    return previz.shots.s0;
+    return previz.shots[`s${kept}`];
   };
 
   it('keeps the cut of an earlier merge when a long third shot shrinks it', () => {
@@ -437,7 +442,8 @@ describe('joinFilmPrevizShot saves what the server accepts (#28487)', () => {
 
   it('stays valid over random runs of up to six shots', () => {
     for (let run = 0; run < 400; run += 1) {
-      mergeAll(Array.from({ length: 3 + Math.floor(random() * 4) }, () => Math.round((1 + random() * (run % 2 ? 7 : 40)) * 10) / 10));
+      const lengths = Array.from({ length: 3 + Math.floor(random() * 4) }, () => Math.round((1 + random() * (run % 2 ? 7 : 40)) * 10) / 10);
+      mergeAll(lengths, { backwards: run % 4 < 2, keys: () => times(2 + Math.floor(random() * 6)) });
     }
   });
 

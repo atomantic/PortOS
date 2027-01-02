@@ -2,21 +2,27 @@
 // `{ merge: { keptId, removedId, side, fraction } }`.
 
 import { joinFilmPrevizShot, splitFilmPrevizShot } from '../../../../../server/lib/film/filmPreviz.js';
+import { canonicalStringify } from '../../../../../server/lib/objects.js';
 import { fieldChanges, restoreChanges } from './settingChanges.js';
 
-// `changes` of a merge is `{ shots, removed }`: what joining changed, and the blocking the removed shot had then.
+// `changes` of a merge is `{ shots, removed, edited }`: what joining changed, the blocking the removed shot had then, and
+// whether the Undo found the joined blocking changed by hand.
 function moveMerge(previz, merge, redo, changes) {
-  // Redo joins again from what is there, so a mark added after the Undo is joined too.
-  if (redo) {
+  // Redo joins again from what is there, so a mark added after the Undo is joined too. Blocking edited before the Undo was
+  // kept by it and is still joined, so joining again would add the other shot twice.
+  if (redo && !changes?.edited) {
     const next = joinFilmPrevizShot(previz, merge);
     return { previz: next, changes: { shots: fieldChanges(previz.shots, next.shots), removed: previz.shots[merge.removedId] } };
   }
   if (!changes) return { previz, changes };
-  let shots = restoreChanges(previz.shots, changes.shots, 'undo');
+  let shots = restoreChanges(previz.shots, changes.shots, redo ? 'redo' : 'undo');
+  if (redo) return { previz: shots === previz.shots ? previz : { ...previz, shots }, changes };
+  const edited = Object.entries(changes.shots[merge.keptId]?.after ?? {})
+    .some(([field, value]) => canonicalStringify(previz.shots[merge.keptId]?.[field]) !== canonicalStringify(value));
   // The removed shot gets the blocking it had at the merge back. What is stored for it can be older, or nothing, when the
   // merge reached the disk in one save with the edit that made that blocking.
   if (changes.removed && shots[merge.removedId] !== changes.removed) shots = { ...shots, [merge.removedId]: changes.removed };
-  return { previz: shots === previz.shots ? previz : { ...previz, shots }, changes };
+  return { previz: shots === previz.shots ? previz : { ...previz, shots }, changes: { ...changes, edited } };
 }
 
 /**
