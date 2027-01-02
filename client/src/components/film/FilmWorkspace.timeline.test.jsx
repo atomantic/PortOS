@@ -111,9 +111,9 @@ describe('Film timeline editing (#24805)', () => {
     expect(actions['Merge with previous'].tone).toBe('danger');
     expect(actions['Merge with next'].tone).toBe('danger');
     expect(actions['Merge with next'].title).toMatch(/^Shot a: Remove the next shot/);
-    actions['Merge with next'].onSelect();
+    act(() => actions['Merge with next'].onSelect());
     expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT a 10s]]\nOne.\n\nTwo.', 'Merge with next shot', { save: true, settings: undefined });
-    actions['Remove shot'].onSelect();
+    act(() => actions['Remove shot'].onSelect());
     expect(onReplaceBody).toHaveBeenLastCalledWith('[[SHOT b 6s]]\nTwo.', 'Remove shot');
   });
 
@@ -218,7 +218,7 @@ describe('Film timeline editing (#24805)', () => {
       ['b', 'cut', 'Cut to Observer at shot b: show where the rider lands'],
       ['c', 'cut', 'Cut to Low handheld POV at shot c'],
     ]);
-    row.cues[2].onSelect();
+    act(() => row.cues[2].onSelect());
     expect(onView).toHaveBeenLastCalledWith('c', false);
     // A draft without setups gets no Camera row and no new prompt text.
     mount(three);
@@ -278,7 +278,7 @@ describe('Film timeline editing (#24805)', () => {
     const { onDockLayoutChange } = mount(body, { onView });
     onDockLayoutChange.mockClear();
     const secondShot = filmScript(body).scenes[1];
-    timeline.props.onNavigateShot(secondShot);
+    act(() => timeline.props.onNavigateShot(secondShot));
     expect(onView).toHaveBeenLastCalledWith('b', false);
     expect(onDockLayoutChange).not.toHaveBeenCalled();
   });

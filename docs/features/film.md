@@ -50,7 +50,7 @@ I used to count the carriages.
    working cut per film and one per chapter. **Check or rebuild MP4** verifies
    the file against the saved Film. An MP4 from before January 2027 can play a
    dissolve as a hard cut, so a film with a dissolve then renders once more.
-   **Timeline options → Prepare full-film cut** makes an independent editing
+   **Advanced · Separate timeline and export → Prepare separate full-film cut** makes an independent editing
    copy. Choose **Render chapter** for a named chapter. An agent can also cut a
    teaser from chosen shots in any order, where each shot keeps its own way in
    and out (a dissolve or wipe out of it now leads into whichever shot follows,
@@ -332,7 +332,7 @@ A wipe holds the outgoing shot's last frame while the incoming shot plays.
 them. Beat toggles play only in the preview.
 
 Cuts prepared when wipes were preview-only omit them even if the cut still
-looks current. In **Render & export → Timeline options**, choose **Prepare full-film cut** or a
+looks current. In **Render & export → Advanced · Separate timeline and export**, choose **Prepare separate full-film cut** or a
 chapter's **Prepare cut**, then **Render MP4** beside the new cut. This leaves
 your existing Video Timeline edits in the original cut. Rendering the original
 cut again uses the same saved timeline.
@@ -380,7 +380,9 @@ same movement over its own length. A shot without a fixed name is not offered.
 
 ### Analog picture and signal loss
 
-Film and Music Video share the same controls. In **Film Look**, choose a CRT
+Film and Music Video share the same controls. In Film, **Film Look** shows
+**Whole film** (picture style, project frame and the film's look) or **This
+shot** (that shot's own look). In **Film Look**, choose a CRT
 preset for the continuous picture. Try **Daylight tape** for bright exteriors,
 **Tungsten relay** for green and amber interiors, **Cherry neon** for red light
 against blue shadows, **Ice monitor** for a cyan monochrome image or
