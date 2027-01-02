@@ -11,11 +11,12 @@ async function plan(params, job) {
   const apps = (await getActiveApps()).filter(app => app.repoPath && (settings.appId === 'all' || app.id === settings.appId));
   const active = new Set((await listMaintenanceRuns()).filter(run => run.status === 'running').map(run => run.appId));
   const eligible = apps.filter(app => !active.has(app.id));
-  // A saved tracker read can still show a finding that was closed since, and that category needs no new audit.
+  // Only this selection uses the score. A saved tracker read can still show a finding that was closed since,
+  // and that category needs no new audit, so it waits for a fresh one.
   const enriched = await enrichAppsWithQuality(eligible, { resolveApplicability: inapplicableAuditReasons,
-    readLaneIssues: (app, options) => readLaneIssues(app, { ...options, fresh: true }) });
-  // Only this selection reads the score, and a failed read cannot tell a fixed category from an open one.
-  const untold = app => settings.selection === 'below-composite' && Boolean(app.quality?.tracker?.failedAt);
+    ...(settings.selection === 'below-composite' && { readLaneIssues: (app, options) => readLaneIssues(app, { ...options, fresh: true }) }) });
+  // A failed read cannot tell a fixed category from an open one.
+  const untold = app => Boolean(app.quality?.tracker?.failedAt);
   const batches = enriched.flatMap(app => {
     if (app.quality?.unavailable || untold(app)) return [];
     const taskTypes = selectQualityCategories(app.quality, settings.selection).map(category => category.id);

@@ -68,12 +68,15 @@ describe('scheduled quality batch', () => {
     it('leaves a repository out of the low-score selection when the tracker cannot be read, and says so', async () => {
       mocks.readLaneIssues.mockResolvedValue({ ok: false, reason: 'issues', failedAt: '2026-09-09T12:00:00.000Z' });
       expect(await belowComposite()).toEqual({ dispatched: false, reason: 'Could not check the tracker for one or more repositories, so their open findings are not known' });
-      // A selection that does not look at the score still runs, and so does a repository without a tracker.
-      expect(await belowComposite({ selection: 'all' })).toMatchObject({ dispatched: true });
-      mocks.startMaintenanceRun.mockClear();
+      // A repository without a tracker still runs.
       mocks.readLaneIssues.mockResolvedValue({ ok: false, reason: 'forge-unavailable', failedAt: null });
       expect(await belowComposite()).toMatchObject({ dispatched: true });
       expect(mocks.startMaintenanceRun).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskTypes: ['security'] }));
+    });
+
+    it.each(['all', 'missing', 'security'])('starts the "%s" selection without waiting for the tracker, which it does not use', async selection => {
+      expect(await belowComposite({ selection })).toMatchObject({ dispatched: true });
+      expect(mocks.readLaneIssues).not.toHaveBeenCalled();
     });
   });
 
