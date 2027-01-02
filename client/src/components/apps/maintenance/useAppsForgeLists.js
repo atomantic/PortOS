@@ -91,11 +91,12 @@ export default function useAppsForgeLists(apps, { activeKind = 'issues' } = {}) 
   }, [runBatch]);
 
   const refresh = useCallback(() => {
+    if (!activeKind) return undefined;
     resetGeneration();
     return loadKind(activeKind, { refresh: true });
   }, [resetGeneration, activeKind, loadKind]);
 
-  const retryApp = useCallback((appId) => run([{ kind: activeKind, appId }]), [run, activeKind]);
+  const retryApp = useCallback((appId) => (activeKind ? run([{ kind: activeKind, appId }]) : undefined), [run, activeKind]);
 
   const refreshPullRequests = useCallback(appId => run([{ kind: 'pullRequests', appId }]), [run]);
 
@@ -120,7 +121,7 @@ export default function useAppsForgeLists(apps, { activeKind = 'issues' } = {}) 
   useEffect(() => { resetGeneration(); }, [appKey, resetGeneration]);
 
   useEffect(() => {
-    if (appKey) loadKind(activeKind);
+    if (appKey && activeKind) loadKind(activeKind);
   }, [appKey, activeKind, loadKind]);
 
   return { lists, refresh, retryApp, refreshPullRequests, onPullRequestMerged };

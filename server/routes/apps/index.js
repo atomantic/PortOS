@@ -12,6 +12,7 @@
  *   icons      — icon serving + detection
  *   taskTypes  — per-app task-type overrides, work-tracker
  *   forgeBatch — cross-app GET /pull-requests and /issues for App Maintenance (mounted first)
+ *   gitCheckouts — cross-app GET /git-checkouts and /:id/git-checkout for App Maintenance Git tab (mounted before crud)
  *   issues     — open GitHub/GitLab issues for the Issues tab
  *   pullRequests — open GitHub/GitLab PRs/MRs and review-loop actions
  *   upstreamScreen — safety check of an upstream repository, and the operator's decisions on it
@@ -40,6 +41,7 @@ import xcodeRoutes from './xcode.js';
 import iconRoutes from './icons.js';
 import taskTypeRoutes from './taskTypes.js';
 import forgeBatchRoutes from './forgeBatch.js';
+import gitCheckoutsRoutes from './gitCheckouts.js';
 import issueRoutes from './issues.js';
 import pullRequestRoutes from './pullRequests.js';
 import upstreamContributionRoutes from './upstreamContributions.js';
@@ -56,8 +58,9 @@ import scopeAdherenceRoutes from './scopeAdherence.js';
 
 const router = Router();
 
-// Before crud: its `GET /:id` would claim `/pull-requests` and `/issues` as app ids.
+// Before crud: its `GET /:id` would claim `/pull-requests`, `/issues` and `/git-checkouts` as app ids.
 router.use(forgeBatchRoutes);
+router.use(gitCheckoutsRoutes);
 router.use(crudRoutes);
 router.use(lifecycleRoutes);
 router.use(setupRoutes);

@@ -73,6 +73,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.apps.create', path: '/apps/create', label: 'Create App', section: 'Main', parentPath: '/apps' },
   { id: 'nav.apps.issues', path: '/apps/issues', label: 'App Issues', section: 'Main', parentPath: '/apps' },
   { id: 'nav.apps.pull-requests', path: '/apps/pull-requests', label: 'App Pull Requests', section: 'Main', parentPath: '/apps' },
+  { id: 'nav.apps.git', path: '/apps/git', label: 'App Git', section: 'Main', parentPath: '/apps' },
   { id: 'nav.apps.stitch', path: '/apps/stitch', label: 'Stitch', section: 'Main', parentPath: '/apps' },
   // Submodules are per-app (a tab on the app detail page), so this entry is
   // explicitly PortOS's own — the only repo whose app id is a fixed constant.

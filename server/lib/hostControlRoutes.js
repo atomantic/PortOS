@@ -360,6 +360,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/apps/:id/work-items',
   'GET /api/apps/:id/lane-health',
   'GET /api/apps/:id/repository-sources',
+  'GET /api/apps/:id/git-checkout',
   'GET /api/apps/:id/removal-preview',
   'GET /api/apps/:id/quality-schedule',
   'GET /api/devtools/video-download/yt-dlp',

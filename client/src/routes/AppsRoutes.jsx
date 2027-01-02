@@ -19,6 +19,7 @@ export default function AppsRoutes() {
         <Route index element={<Apps />} />
         <Route path="issues" element={<AppsMaintenance />} />
         <Route path="pull-requests" element={<AppsMaintenance />} />
+        <Route path="git" element={<AppsMaintenance />} />
         <Route path="stitch" element={<AppsStitch />} />
         <Route path=":appId" element={<AppDetail />} />
         <Route path=":appId/:tab" element={<AppDetail />} />

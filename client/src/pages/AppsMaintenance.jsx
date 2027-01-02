@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from '../lib/router/index.js';
 import {
-  AlertTriangle, CircleDot, GitPullRequest, RefreshCw, Search, Wrench,
+  AlertTriangle, CircleDot, GitBranch, GitPullRequest, RefreshCw, Search, Wrench,
 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
@@ -13,7 +13,9 @@ import ProgressBar from '../components/ui/ProgressBar';
 import { IssueRows } from '../components/apps/tabs/IssuesTab';
 import { IssueFilterEmptyState, IssueLabelFilters, useIssueLabelFilters } from '../components/apps/tabs/IssueFilterToolbar';
 import PullRequestsTab from '../components/apps/tabs/PullRequestsTab';
+import AppsGitCheckouts from '../components/apps/maintenance/AppsGitCheckouts';
 import useAppsForgeLists, { FORGE_LIST_KINDS } from '../components/apps/maintenance/useAppsForgeLists';
+import useAppsGitCheckouts from '../components/apps/maintenance/useAppsGitCheckouts';
 import IssueRunSettingsBar, { useIssueRunSettings } from '../components/apps/tabs/IssueRunSettingsBar';
 import { useSidebarAppsState } from '../hooks/useSidebarApps';
 import { useForgeRetry } from '../components/apps/maintenance/useForgeRetry.js';
@@ -23,6 +25,7 @@ import { formatCount } from '../lib/formatters';
 const TABS = [
   { id: 'issues', kind: 'issues', label: 'Issues', icon: CircleDot, to: '/apps/issues', appTab: 'issues', noun: 'issues' },
   { id: 'pull-requests', kind: 'pullRequests', label: 'Pull Requests', icon: GitPullRequest, to: '/apps/pull-requests', appTab: 'pull-requests', noun: 'pull requests' },
+  { id: 'git', kind: 'git', label: 'Git', icon: GitBranch, to: '/apps/git', appTab: 'git', noun: 'git checkouts' },
 ];
 const tabForPath = (pathname) => TABS.find(tab => pathname === tab.to || pathname.startsWith(`${tab.to}/`)) ?? TABS[0];
 
@@ -100,8 +103,12 @@ export default function AppsMaintenance() {
   const { pathname } = useLocation();
   const activeTab = tabForPath(pathname);
   const isIssuesTab = activeTab.kind === 'issues';
+  const isGitTab = activeTab.kind === 'git';
   const { apps, loaded: appsLoaded, error: appsError, refetch: refetchApps } = useSidebarAppsState();
-  const { lists, refresh, retryApp, refreshPullRequests, onPullRequestMerged } = useAppsForgeLists(apps, { activeKind: activeTab.kind });
+  const { lists, refresh, retryApp, refreshPullRequests, onPullRequestMerged } = useAppsForgeLists(apps, {
+    activeKind: isGitTab ? null : activeTab.kind,
+  });
+  const gitCheckouts = useAppsGitCheckouts(apps, { enabled: isGitTab });
   const [query, setQuery] = useState('');
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -124,19 +131,32 @@ export default function AppsMaintenance() {
   const loadedIssues = useMemo(() => grouped.issues.groups.flatMap(group => group.items), [grouped.issues]);
   const labelFilters = useIssueLabelFilters('all-apps', loadedIssues);
   const { matchesLabel, hidingByLabel, labelAtDefaults, resetLabels } = labelFilters;
-  const view = grouped[activeTab.kind];
-  const visibleGroups = useMemo(() => view.groups.map(group => ({
+  const view = isGitTab ? null : grouped[activeTab.kind];
+  const visibleGroups = useMemo(() => (view ? view.groups.map(group => ({
     ...group,
     items: group.items.filter(item => matchesQuery(item, normalizedQuery)
       && (!isIssuesTab || matchesLabel(item))),
-  })).filter(group => group.items.length), [view.groups, normalizedQuery, isIssuesTab, matchesLabel]);
+  })).filter(group => group.items.length) : []), [view, normalizedQuery, isIssuesTab, matchesLabel]);
   const visibleCount = visibleGroups.reduce((count, group) => count + group.items.length, 0);
-  const filteredIssueEmpty = isIssuesTab && view.total > 0 && visibleCount === 0
+  const filteredIssueEmpty = isIssuesTab && view && view.total > 0 && visibleCount === 0
     && (normalizedQuery || hidingByLabel);
-  const loadedCount = apps.length - view.pending;
-  const loading = !appsLoaded || view.pending > 0;
-  const tabs = TABS.map(tab => ({ ...tab, count: Object.keys(lists[tab.kind]).length ? grouped[tab.kind].total : undefined }));
-  const anyLoading = Object.values(lists[activeTab.kind]).some(entry => entry.status === 'loading');
+  const loadedCount = view ? apps.length - view.pending : 0;
+  const loading = view ? (!appsLoaded || view.pending > 0) : false;
+  const gitLoadedRepoCount = useMemo(() => {
+    const entries = Object.values(gitCheckouts.entries);
+    if (!entries.length) return undefined;
+    return entries.filter((entry) => entry.data?.isRepo).length;
+  }, [gitCheckouts.entries]);
+  const tabs = TABS.map(tab => ({
+    ...tab,
+    count: tab.kind === 'git'
+      ? gitLoadedRepoCount
+      : (Object.keys(lists[tab.kind]).length ? grouped[tab.kind].total : undefined),
+  }));
+  const anyLoading = isGitTab
+    ? gitCheckouts.anyLoading
+    : Object.values(lists[activeTab.kind]).some(entry => entry.status === 'loading');
+  const handleRefresh = isGitTab ? gitCheckouts.refresh : refresh;
 
   return (
     <PageLayout
@@ -144,11 +164,11 @@ export default function AppsMaintenance() {
         <PageHeader
           icon={Wrench}
           title="App Maintenance"
-          subtitle="Open issues and pull requests across every managed app."
+          subtitle="Open issues, pull requests, and git checkouts across every managed app."
           actions={(
             <button
               type="button"
-              onClick={refresh}
+              onClick={handleRefresh}
               disabled={anyLoading || apps.length === 0}
               className="flex items-center gap-1.5 px-3 py-1.5 min-h-9 rounded-lg border border-port-border text-sm text-port-text-muted hover:text-port-text hover:bg-port-border/60 disabled:opacity-50"
             >
@@ -159,6 +179,19 @@ export default function AppsMaintenance() {
       )}
       navigation={<RouteTabsHeader tabs={tabs} activeTab={activeTab.id} ariaLabel="App maintenance sections" />}
     >
+      {isGitTab ? (
+        <div className="mx-auto max-w-7xl space-y-3">
+          <AppsGitCheckouts
+            apps={apps}
+            appsLoaded={appsLoaded}
+            appsError={appsError}
+            onRetryApps={refetchApps}
+            entries={gitCheckouts.entries}
+            onRefreshAll={gitCheckouts.refresh}
+            onRefreshApp={gitCheckouts.refreshApp}
+          />
+        </div>
+      ) : (
       <div className="mx-auto max-w-5xl space-y-3">
         <div className="flex flex-wrap items-center gap-3">
           <label htmlFor="apps-maintenance-search" className="sr-only">Search {activeTab.noun}</label>
@@ -250,6 +283,7 @@ export default function AppsMaintenance() {
           </p>
         )}
       </div>
+      )}
     </PageLayout>
   );
 }

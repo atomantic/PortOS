@@ -163,11 +163,11 @@ export function useAppOperation({ onComplete, appId: scopeAppId } = {}) {
         // Scoped consumer in scope, or unscoped consumer with a resolvable app ID.
         clearTimeout(clearTimersRef.current[appId]);
         clearTimersRef.current[appId] = setTimeout(() => drop(appId), CLEAR_DELAY_MS);
-        onCompleteRef.current?.();
+        onCompleteRef.current?.(appId);
       } else if (!scopeAppId) {
         // Unscoped consumer always fires the callback, even for legacy frames with no app ID.
         // Still schedule the timer only if we have an app ID to clean up.
-        onCompleteRef.current?.();
+        onCompleteRef.current?.(appId);
         if (appId) {
           clearTimeout(clearTimersRef.current[appId]);
           clearTimersRef.current[appId] = setTimeout(() => drop(appId), CLEAR_DELAY_MS);
@@ -205,7 +205,7 @@ export function useAppOperation({ onComplete, appId: scopeAppId } = {}) {
       if (appId && inScope(appId)) {
         clearTimeout(clearTimersRef.current[appId]);
         clearTimersRef.current[appId] = setTimeout(() => drop(appId), CLEAR_DELAY_MS);
-        onCompleteRef.current?.();
+        onCompleteRef.current?.(appId);
       }
     };
 

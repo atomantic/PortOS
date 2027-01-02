@@ -134,6 +134,10 @@ export const getAppsIssues = (ids, { refresh, ...options } = {}) =>
   request(`/apps/issues?${forgeBatchQuery(ids, refresh)}`, { silent: true, ...options });
 export const getAppsPullRequests = (ids, { refresh, ...options } = {}) =>
   request(`/apps/pull-requests?${forgeBatchQuery(ids, refresh)}`, { silent: true, ...options });
+export const getAppsGitCheckouts = (ids, { refresh, ...options } = {}) =>
+  request(`/apps/git-checkouts?${forgeBatchQuery(ids, refresh)}`, { silent: true, ...options });
+export const getAppGitCheckout = (id, { refresh, ...options } = {}) =>
+  request(`/apps/${enc(id)}/git-checkout${refresh ? '?refresh=1' : ''}`, { silent: true, ...options });
 // ADVISORY ONLY: score one issue or PR against the app checkout's own PRD.md /
 // GOALS.md with the local entailment scorer, and get back a verdict plus the
 // clause it was scored against. Nothing branches on the answer — it is rendered

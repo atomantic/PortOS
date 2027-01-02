@@ -1316,7 +1316,7 @@ describe('buildAgentPrompt — slashdo-backed tasks', () => {
   // the end-to-end intake/composed-prompt regression, not just a helper test.
   it.each(['tui', 'cli', 'api'].flatMap(providerType => [
     [providerType, 'GitRecoveryAction.jsx', 'app-checkout-recovery'],
-    [providerType, 'git/GitActionsBar.jsx', 'app-checkout-pr'],
+    [providerType, 'git/gitCheckoutActions.js', 'app-checkout-pr'],
   ]))('preserves %s checkout delivery from %s', async (providerType, sourceFile, workflow) => {
     const { readFile } = await import('node:fs/promises');
     const { parse } = await import('@babel/parser');

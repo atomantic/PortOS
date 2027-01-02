@@ -9,7 +9,15 @@ import Modal from '../../ui/Modal';
 import { SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../../server/lib/navManifest.js';
 
-export default function GitRecoveryAction({ appId, appName, disabled }) {
+export default function GitRecoveryAction({
+  appId,
+  appName,
+  disabled,
+  buttonClassName = 'port-btn port-btn-primary min-h-[40px]',
+  buttonLabel = 'Resolve with agent',
+  modalTitleId,
+}) {
+  const titleId = modalTitleId || (appId ? `git-recovery-title-${appId}` : 'git-recovery-title');
   const [open, setOpen] = useState(false);
   const [providers, setProviders] = useState([]);
   const [activeProviderId, setActiveProviderId] = useState('');
@@ -55,11 +63,11 @@ Finally fetch again and verify the actual app checkout is on the default branch,
   }, { errorMessage: 'Could not queue Git recovery' });
   return <>
     {queued ? <Link to={queuedTaskPath(queued.taskId)} className="text-sm text-port-accent underline">Recovery queued · View task</Link> :
-      <button disabled={disabled} onClick={() => setOpen(true)} className="port-btn port-btn-primary min-h-[40px]">Resolve with agent</button>}
-    <Modal open={open} onClose={() => !queueing && setOpen(false)} ariaLabelledBy="git-recovery-title" panelClassName="bg-port-card border border-port-border rounded-xl" backdropClassName="bg-black/50">
+      <button disabled={disabled} onClick={() => setOpen(true)} className={buttonClassName}>{buttonLabel}</button>}
+    <Modal open={open} onClose={() => !queueing && setOpen(false)} ariaLabelledBy={titleId} panelClassName="bg-port-card border border-port-border rounded-xl" backdropClassName="bg-black/50">
       <div className="p-4 space-y-4">
-        <h3 id="git-recovery-title" className="font-medium">Resolve pending Git work</h3>
-        <p className="text-sm text-gray-400">An agent will investigate local changes, preserve recoverable copies, finish and publish legitimate work, and reconcile the checkout with the latest origin default branch. Follow its progress before running Update app.</p>
+        <h3 id={titleId} className="font-medium text-port-text">Resolve pending Git work</h3>
+        <p className="text-sm text-port-text-muted">An agent will investigate local changes, preserve recoverable copies, finish and publish legitimate work, and reconcile the checkout with the latest origin default branch. Follow its progress before running Update app.</p>
         <AgentJobProviderFields data={selection} providers={providers} activeProviderId={activeProviderId} onChange={patch => setSelection(prev => ({ ...prev, ...patch }))} />
         {error && <p role="alert">{error}</p>}
         {!error && !providers.length && (
