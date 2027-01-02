@@ -44,6 +44,7 @@ import { promptAddition } from '../../lib/modelInput.js';
 import { THUMBNAIL_MADE_FIELDS } from '../../lib/musicVideo/publishKitFields.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { musicVideoEvents } from './events.js';
+import { getSettings, updateSettingsWith } from '../settings.js';
 import { getProject, mutateProjectRecord, requireProject } from '../mediaPublish/owners.js';
 import { projectPublishKit, releaseKitFiles } from './publishKit.js';
 import { artworkImageDefaults, createArtworkImageRequest, readArtwork } from './artworkImageRequest.js';
@@ -95,10 +96,26 @@ function thumbnailSourcePath(project, from, thumb) {
 
 const unitOr = (value, fallback) => (Number.isFinite(value) ? value : (Number.isFinite(fallback) ? fallback : 0.5));
 
+/** Whether the director last set a title on a thumbnail, for a release with no choice of its own. */
+async function rememberedLettering() {
+  const settings = await getSettings().catch(() => ({}));
+  return settings?.musicVideoPublishing?.thumbnailLettering !== false;
+}
+
+/** Save the choice; an unchanged one writes nothing, so no settings change is announced. */
+async function rememberLettering(lettering) {
+  const saved = (await getSettings().catch(() => ({})))?.musicVideoPublishing?.thumbnailLettering;
+  if (saved === lettering) return;
+  await updateSettingsWith((current) => ({
+    ...current, musicVideoPublishing: { ...current?.musicVideoPublishing, thumbnailLettering: lettering },
+  })).catch((err) => console.warn(`⚠️ Music Video thumbnail lettering choice not saved: ${err.message}`));
+}
+
 /**
  * Compose the thumbnail from `source` and make it the one the YouTube post
  * uploads. Unset fields keep the last thumbnail's (the title defaults to the
- * cover's title, else the song's name). `lettering: false` uses the image bare.
+ * cover's title, else the song's name; `lettering` on a first thumbnail to the
+ * last choice made on any release). `lettering: false` uses the image bare.
  */
 export async function composeProjectYoutubeThumbnail(projectId, { source = null, title, focusX, focusY, lettering } = {}) {
   const project = await requireProject(projectId);
@@ -112,7 +129,7 @@ export async function composeProjectYoutubeThumbnail(projectId, { source = null,
     title: typeof title === 'string' ? title.trim() : defaultArtworkTitle(thumb.title ?? art.title ?? project.name ?? '').text,
     focusX: unitOr(focusX, thumb.focusX),
     focusY: unitOr(focusY, thumb.focusY),
-    lettering: typeof lettering === 'boolean' ? lettering : thumb.lettering !== false,
+    lettering: lettering ?? thumb.lettering ?? (thumb.filename ? true : await rememberedLettering()),
   };
   if (next.lettering && !next.title) throw thumbError(422, 'VALIDATION_ERROR', 'Give the thumbnail a title');
   await ensureDir(PATHS.videoThumbnails);
@@ -134,6 +151,9 @@ export async function composeProjectYoutubeThumbnail(projectId, { source = null,
     }
     return result;
   });
+  // A painted image already carries its title, so using it bare says nothing about the director's habit.
+  const bareOnPainted = !next.lettering && (thumb.generated || []).includes(next.source.filename);
+  if (typeof lettering === 'boolean' && !bareOnPainted) await rememberLettering(lettering);
   console.log(`🖼️ Music Video YouTube thumbnail ${String(projectId).slice(3, 11)} ← ${next.source.filename}`);
   musicVideoEvents.emit('cover-art', { projectId, project: out.project });
   return { project: out.project };
