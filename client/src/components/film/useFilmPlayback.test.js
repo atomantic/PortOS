@@ -146,7 +146,7 @@ describe('useFilmPlayback', () => {
     expect(result.current.position.buffering).toBe(true);
     act(() => result.current.preview(1.2));
     expect(seeks).toHaveLength(2);
-    expect(seeks.at(-1)).toBeCloseTo(1.2);
+    expect(Math.floor(seeks.at(-1) * 24)).toBe(28);
   });
 
   it('waits for a mounted still but plays missing picture and short footage normally', () => {
@@ -193,6 +193,68 @@ describe('useFilmPlayback', () => {
     result.current.video.current = media;
     act(() => { result.current.preview(5); });
     rerender({ starts: { cabin: 1.5 } });
-    expect(media.currentTime).toBeCloseTo(2.5);
+    expect(Math.floor(media.currentTime * 24)).toBe(60);
+  });
+
+  // The frames are those of a real cut: server/routes/writersRoom.filmHandoff.test.js.
+  it.each([
+    ['at normal speed', { clipStartSec: 0.458 }, [11, 12, 13, 14, 23, 34]],
+    ['at half speed', { clipStartSec: 0.458, speedFps: -12 }, [11, 11, 12, 12, 17, 22]],
+    ['at 1.5x', { clipStartSec: 0.458, speedFps: 12 }, [12, 13, 15, 16, 30, 46]],
+    ['at 2x', { clipStartSec: 1.041, speedFps: 24 }, [26, 28, 30, 32, 50, 72]],
+  ])('parks a clip that starts just before a frame on the frames of the finished film %s', (_name, finish, frames) => {
+    const { result } = renderHook(() => useFilmPlayback(plan, 'cabin', undefined, false, undefined, null, { cabin: finish }));
+    const narration = stream();
+    result.current.voice.current = narration;
+    result.current.video.current = stream();
+    const shown = [0, 1, 2, 3, 12, 23].map((frame) => {
+      act(() => { result.current.preview(4 + (frame + 0.3) / 24); });
+      // The sound stays on the clock itself.
+      expect(narration.currentTime).toBeCloseTo(4 + (frame + 0.3) / 24, 9);
+      return Math.floor(result.current.video.current.currentTime * 24);
+    });
+    expect(shown).toEqual(frames);
+  });
+
+  // A take that plays on by itself and counts the seeks it gets.
+  const roll = (duration) => {
+    let from = 0;
+    let since = null;
+    const media = { duration, seeking: false, playbackRate: 1, seeks: [], starts: 0 };
+    const now = () => Math.min(duration, from + (since === null ? 0 : ((performance.now() - since) / 1000) * media.playbackRate));
+    return Object.defineProperties(media, {
+      currentTime: { get: now, set: (t) => { media.seeks.push(t); from = t; if (since !== null) since = performance.now(); } },
+      ended: { get: () => now() >= duration },
+      readyState: { get: () => (now() >= duration ? 2 : 4) },
+      paused: { get: () => since === null || now() >= duration },
+      pause: { value: () => { from = now(); since = null; } },
+      play: { value: () => { media.starts += 1; since = performance.now(); if (from >= duration) from = 0; return Promise.resolve(); } },
+    });
+  };
+
+  it('seeks a playing clip once, to the frame its shot opens on, even when that is only two frames in', () => {
+    const { result } = renderHook(() => useFilmPlayback(plan, 'cabin', undefined, false, undefined, null, { cabin: { clipStartSec: 0.083, speedFps: 24 } }));
+    const media = roll(20);
+    result.current.video.current = media;
+    act(() => { result.current.preview(4, true); });
+    advance(5500);
+    expect(media.seeks.map((t) => Math.floor(t * 24))).toEqual([3]);
+    expect(media.currentTime).toBeCloseTo(0.083 + 5.5 * 2, 0);
+  });
+
+  it('plays on from a parked picture without a seek, and does not restart a take that runs out just before the clock', () => {
+    const { result } = renderHook(() => useFilmPlayback(plan, 'pier', undefined, false, undefined, null, { pier: { speedFps: 48 } }));
+    // At 3x the picture is two frames ahead of the clock, so this take ends just before the clock's second second and
+    // the clock reaches that end just after it.
+    const media = roll(6.05);
+    result.current.video.current = media;
+    act(() => { result.current.preview(0); });
+    act(() => { result.current.preview(0, true); });
+    advance(2900);
+    expect(media.seeks).toHaveLength(1);
+    expect(media.ended).toBe(true);
+    expect(media.starts).toBe(1);
+    expect(result.current.position.buffering).toBeUndefined();
+    expect(result.current.read().t).toBeGreaterThan(2.8);
   });
 });

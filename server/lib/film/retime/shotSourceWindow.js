@@ -2,6 +2,7 @@
 
 import { cleanShotFinishing } from '../shotFinishing.js';
 import { clipSpeedRate } from '../../musicVideo/musicVideoLayers.js';
+import { shownSourceFrame } from '../../video/videoTimelineCutFrames.js';
 import { round3 } from '../../primitives/roundNumber.js';
 
 // Down to the millisecond: a seek at a time rounded up past a frame's timestamp skips that frame.
@@ -41,4 +42,26 @@ export function filmShotSourceWindow(shot, finishingEntry, { durationSec, fps } 
     firstFrameSec: at(reverse ? lastFrame - lead : startFrame + lead),
     lastFrameSec: at(reverse ? startFrame : lastFrame),
   };
+}
+
+// Where inside the film frame a seek lands. The cut resamples a take of another rate to the nearest film frame, so a
+// picture at rest is looked up just short of half a frame on: the last moment at which the take still shows what the cut
+// shows. A clip that goes on to play starts near the top of the frame, or it would run past its out point at the next cut.
+const AT_REST = 0.49;
+const PLAYING = 0.05;
+
+/**
+ * The take second to seek a video element to for the picture that the cut shows `withinSec` into `shot`, in a film of
+ * `fps` frames a second. The take may have another rate. Past the last frame it has for the shot, that frame.
+ * `playing` is for a clip that plays on from there.
+ */
+export function filmSourceFrameSec(shot, finishingEntry, withinSec, { durationSec, fps, playing = false } = {}) {
+  const frameRate = fps > 0 ? fps : 24;
+  const { startSec, endSec, reversed } = filmShotSourceWindow(shot, finishingEntry, { durationSec, fps });
+  const segment = { inSec: startSec, outSec: endSec, speedFps: finishingEntry?.speedFps, reverse: reversed };
+  // The cut rounds a shot's start onto the film's frames; a clock shows the frame it is in.
+  const filmFrame = Math.floor((shot.startSec + withinSec) * frameRate + 1e-6) - Math.round(shot.startSec * frameRate + 1e-6);
+  const lastFrame = durationSec > 0 ? Math.max(1, Math.round(durationSec * frameRate)) - 1 : Infinity;
+  const frame = Math.min(lastFrame, shownSourceFrame(segment, Math.max(0, filmFrame), frameRate));
+  return (frame + (playing ? PLAYING : AT_REST)) / frameRate;
 }

@@ -4,7 +4,8 @@ import { CaptionedVideo } from '../../media/CaptionedMedia.jsx';
 import { applyPictureStyle, pictureCropStyle, shotProgress } from '../../../lib/videoFrame.js';
 import { releaseMediaLevel, setMediaLevel } from '../../../lib/mediaLevel.js';
 import { clipSpeedRate } from '../../../lib/musicVideoLayers.js';
-import { isMovingCrop } from '../../../../../server/lib/film/filmFrame.js';
+import { FILM_FPS, isMovingCrop } from '../../../../../server/lib/film/filmFrame.js';
+import { filmSourceFrameSec } from '../../../../../server/lib/film/retime/shotSourceWindow.js';
 import { useSongFrames } from '../../musicVideo/animaticTiming.js';
 import { reverseCueSec } from '../useFilmPlayback.js';
 
@@ -29,13 +30,9 @@ export default function FilmStagePicture({
   }, [current]);
   const start = useCallback((el) => {
     onClipLength?.(current.src, el.duration);
-    if (speedFps !== 0 || reversed) {
-      sync(el, offset, undefined, null, {
-        clipStartSec, speedFps, reverse: reversed, shotStartSec: shot.startSec, shotEndSec: shot.endSec,
-      });
-    } else {
-      sync(el, offset);
-    }
+    sync(el, offset, undefined, null, {
+      clipStartSec, speedFps, reverse: reversed, shotStartSec: shot.startSec, shotEndSec: shot.endSec,
+    });
   }, [current, offset, onClipLength, sync, clipStartSec, speedFps, reversed, shot.startSec, shot.endSec]);
 
   // A preloaded clip can cross the cut without firing another metadata or data event.
@@ -103,8 +100,10 @@ export default function FilmStagePicture({
           else if (picture !== shown && nextShot) {
             const cue = nextShot.reverse
               ? reverseCueSec(nextStartSec ?? 0, nextShot.endSec - nextShot.startSec, clipSpeedRate(nextShot), e.currentTarget.duration)
-              : nextStartSec;
-            if (cue > 0) e.currentTarget.currentTime = cue;
+              : filmSourceFrameSec(nextShot, { clipStartSec: nextStartSec, speedFps: nextShot.speedFps }, 0,
+                { durationSec: e.currentTarget.duration, fps: FILM_FPS, playing: true });
+            // A clip rests on its first frame without a seek.
+            if (cue > 1 / FILM_FPS) e.currentTarget.currentTime = cue;
           }
         }}
         onLoadedData={decoded} onCanPlay={decoded} onSeeked={decoded} onError={active ? failed : undefined} />
