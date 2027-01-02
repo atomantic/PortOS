@@ -1,4 +1,4 @@
-import { render as renderWithoutRouter, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { render as renderWithoutRouter, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import DraftsTab from './DraftsTab.jsx';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
@@ -785,30 +785,58 @@ describe('DraftsTab send later', () => {
     await screen.findByText('Example subject');
   };
 
-  it('schedules an approved draft, then shows, changes and cancels its time', async () => {
+  it('stages presets with a local preview before saving, then shows, changes and cancels its time', async () => {
     await renderDraft();
     scheduleMessageDraft.mockImplementation(async (_id, sendAt) => ({ ...approved, sendAt }));
     cancelMessageDraftSchedule.mockResolvedValue(approved);
 
     fireEvent.click(screen.getByRole('button', { name: 'Send later' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Tomorrow at 8:00' }));
-    expect(await screen.findByText(/^tomorrow at 8:00/)).toBeInTheDocument();
+    const picker = screen.getByRole('form', { name: 'Send later' });
+    const saveButton = within(picker).getByRole('button', { name: 'Save time' });
+    expect(saveButton).toHaveClass('port-btn-primary');
+    expect(within(picker).getByRole('button', { name: 'In 1 hour' })).toHaveClass('port-btn-secondary');
+    expect(within(picker).getByRole('button', { name: 'Tomorrow at 8:00 AM' })).toHaveClass('port-btn-secondary');
+    expect(within(picker).getByRole('button', { name: 'Close' })).toHaveClass('port-btn-secondary');
+
+    // Presets populate the input and show a live preview without committing yet.
+    fireEvent.click(within(picker).getByRole('button', { name: 'In 1 hour' }));
+    expect(scheduleMessageDraft).not.toHaveBeenCalled();
+    expect(within(picker).getByText(/Will send/)).toBeInTheDocument();
+
+    fireEvent.click(within(picker).getByRole('button', { name: 'Tomorrow at 8:00 AM' }));
+    expect(scheduleMessageDraft).not.toHaveBeenCalled();
+    const input = within(picker).getByLabelText(/Date and time/);
+    expect(input.value).toMatch(/T08:00$/);
+    expect(within(picker).getByText(/^tomorrow at 8:00 AM/)).toBeInTheDocument();
+
+    fireEvent.click(saveButton);
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Send later' })).not.toBeInTheDocument());
+    expect(screen.getByText(/^tomorrow at 8:00 AM/)).toBeInTheDocument();
     const [id, sendAt] = scheduleMessageDraft.mock.calls[0];
     expect(id).toBe('d1');
     expect([new Date(sendAt).getHours(), new Date(sendAt).getMinutes()]).toEqual([8, 0]);
-    expect(screen.queryByRole('form', { name: 'Send later' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
-    const input = screen.getByLabelText(/Date and time/);
-    expect(input.value).toMatch(/T08:00$/);
-    fireEvent.change(input, { target: { value: '2020-01-01T09:00' } });
+    // Scheduled bar separates schedule management (Change/Cancel) from Send now.
+    const changeButton = screen.getByRole('button', { name: 'Change' });
+    const cancelButton = screen.getByRole('button', { name: 'Cancel scheduled send' });
+    const sendNowButton = screen.getByRole('button', { name: 'Send now' });
+    expect(changeButton).toHaveClass('port-btn-tint');
+    expect(cancelButton).toHaveClass('port-btn-secondary');
+    expect(changeButton.parentElement).toBe(cancelButton.parentElement);
+    expect(sendNowButton.parentElement).not.toBe(changeButton.parentElement);
+
+    fireEvent.click(changeButton);
+    const changeInput = screen.getByLabelText(/Date and time/);
+    expect(changeInput.value).toMatch(/T08:00$/);
+    fireEvent.change(changeInput, { target: { value: '2020-01-01T09:00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save time' }));
     expect(screen.getByRole('alert')).toHaveTextContent('in the future');
     expect(scheduleMessageDraft).toHaveBeenCalledTimes(1);
-    fireEvent.change(input, { target: { value: '2099-01-02T09:30' } });
+    fireEvent.change(changeInput, { target: { value: '2099-01-02T09:30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save time' }));
-    expect(await screen.findByText(/2099.* at 9:30/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Send later' })).not.toBeInTheDocument());
+    expect(screen.getByText(/2099.* at 9:30/)).toBeInTheDocument();
     expect(scheduleMessageDraft).toHaveBeenLastCalledWith('d1', new Date(2099, 0, 2, 9, 30).toISOString());
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel scheduled send' }));
@@ -816,12 +844,51 @@ describe('DraftsTab send later', () => {
     expect(cancelMessageDraftSchedule).toHaveBeenCalledWith('d1');
   });
 
-  it('sends a scheduled draft now', async () => {
+  it('requires inline confirmation before sending a scheduled draft now', async () => {
     await renderDraft({ sendAt: inMinutes(120) });
     sendMessageDraft.mockResolvedValueOnce({ success: true });
+
     fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
+    expect(sendMessageDraft).not.toHaveBeenCalled();
+
+    const confirmRow = screen.getByRole('group', { name: 'Confirm sending scheduled draft now' });
+    expect(confirmRow).toHaveTextContent(/cannot be recalled/i);
+    fireEvent.click(within(confirmRow).getByRole('button', { name: 'Keep scheduled' }));
+    expect(screen.queryByRole('group', { name: 'Confirm sending scheduled draft now' })).not.toBeInTheDocument();
+    expect(sendMessageDraft).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
+    const reopenedRow = screen.getByRole('group', { name: 'Confirm sending scheduled draft now' });
+    fireEvent.click(within(reopenedRow).getByRole('button', { name: 'Send now' }));
     expect(await screen.findByRole('button', { name: 'Sent (1)' })).toBeInTheDocument();
     expect(sendMessageDraft).toHaveBeenCalledExactlyOnceWith('d1');
+  });
+
+  it('clears an open Send now confirmation when editing, canceling schedule, or requesting delete', async () => {
+    await renderDraft({ sendAt: inMinutes(120) });
+    cancelMessageDraftSchedule.mockResolvedValueOnce(approved);
+
+    // Cleared when editing starts (and stays closed when edit is cancelled).
+    fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
+    expect(screen.getByRole('group', { name: 'Confirm sending scheduled draft now' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.queryByRole('group', { name: 'Confirm sending scheduled draft now' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group', { name: 'Confirm sending scheduled draft now' })).not.toBeInTheDocument();
+
+    // Cleared when delete confirmation is requested.
+    fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
+    expect(screen.getByRole('group', { name: 'Confirm sending scheduled draft now' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.queryByRole('group', { name: 'Confirm sending scheduled draft now' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTitle('Cancel'));
+
+    // Cleared when scheduled send is cancelled.
+    fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
+    expect(screen.getByRole('group', { name: 'Confirm sending scheduled draft now' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel scheduled send' }));
+    await screen.findByRole('button', { name: 'Send' });
+    expect(screen.queryByRole('group', { name: 'Confirm sending scheduled draft now' })).not.toBeInTheDocument();
   });
 
   it('shows the current state when a cancel comes too late', async () => {
@@ -833,29 +900,58 @@ describe('DraftsTab send later', () => {
     expect(screen.queryByText(/^Sends/)).not.toBeInTheDocument();
   });
 
-  it('warns while a scheduled draft is edited', async () => {
+  it('warns while a scheduled draft is edited that saving cancels the time and withdraws approval', async () => {
     await renderDraft({ sendAt: inMinutes(120) });
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    expect(screen.getByText(/Saving a change cancels this time/)).toBeInTheDocument();
+    expect(screen.getByText(/Saving changes cancels this send time and withdraws approval/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send now' })).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['its account cannot send', {}, [{ ...accounts[0], canSend: false }]],
-    ['it is not approved', { status: 'draft' }, accounts],
-    ['its destination needs approval', { needsDestinationApproval: true }, accounts],
-  ])('does not offer a time when %s', async (_what, draft, ui) => {
-    await renderDraft(draft, ui);
+  it('does not offer Send later when its account cannot send', async () => {
+    await renderDraft({}, [{ ...accounts[0], canSend: false }]);
     expect(screen.queryByRole('button', { name: 'Send later' })).not.toBeInTheDocument();
   });
 
-  it('keeps every control that commits to a send out of the voice index', async () => {
+  it.each([
+    ['it is not approved', { status: 'draft' }],
+    ['its destination needs approval', { needsDestinationApproval: true }],
+  ])('shows a disabled Send later control with an approval cue when %s', async (_what, draft) => {
+    await renderDraft(draft, accounts);
+    const sendLater = screen.getByRole('button', { name: 'Send later' });
+    expect(sendLater).toBeDisabled();
+    expect(sendLater).toHaveAccessibleDescription(/Approve this draft first/);
+    expect(screen.getByText(/Approve this draft first to unlock Send and Send later/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveTextContent('Edit');
+    expect(screen.getByRole('button', { name: 'Approve' })).toHaveTextContent('Approve');
+    fireEvent.click(sendLater);
+    expect(screen.queryByRole('form', { name: 'Send later' })).not.toBeInTheDocument();
+  });
+
+  it('shows concise visible labels on approved draft workflow actions', async () => {
+    await renderDraft();
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveTextContent('Edit');
+    expect(screen.getByRole('button', { name: 'Withdraw approval' })).toHaveTextContent('Withdraw');
+    expect(screen.getByRole('button', { name: 'Send' })).toHaveTextContent('Send');
+    expect(screen.getByRole('button', { name: 'Send later' })).toHaveTextContent('Send later');
+  });
+
+  it('keeps every control that commits to a send or schedule out of the voice index', async () => {
     makeVisible();
     await renderDraft({ sendAt: inMinutes(120) });
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     expect(screen.getByRole('button', { name: 'In 1 hour' })).toBeEnabled();
-    const labels = buildIndex().elements.map(element => element.label);
-    expect(labels).toContain('Refresh drafts');
-    for (const name of ['In 1 hour', 'Tomorrow at 8:00', 'Save time', 'Send now']) expect(labels).not.toContain(name);
+    const pickerLabels = buildIndex().elements.map(element => element.label);
+    expect(pickerLabels).toContain('Refresh drafts');
+    for (const name of ['In 1 hour', 'Tomorrow at 8:00 AM', 'Save time', 'Send now']) {
+      expect(pickerLabels).not.toContain(name);
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
+    const confirmRow = screen.getByRole('group', { name: 'Confirm sending scheduled draft now' });
+    expect(within(confirmRow).getByRole('button', { name: 'Send now' })).toBeEnabled();
+    const confirmLabels = buildIndex().elements.map(element => element.label);
+    expect(confirmLabels).toContain('Refresh drafts');
+    expect(confirmLabels).not.toContain('Send now');
+    expect(confirmLabels).not.toContain('Keep scheduled');
   });
 });
