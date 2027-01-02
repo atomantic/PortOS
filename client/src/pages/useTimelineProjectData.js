@@ -471,14 +471,14 @@ export function useTimelineProjectData(projectId) {
   }, [metaFor, bedName, imageFor]);
 
   // One patcher for every lane — `patch(entry)` returns the fields to merge, `what` names the edit.
-  const patchLane = useCallback((lane, key, patch, what) => {
+  const patchLane = useCallback((lane, key, patch, what, options) => {
     const entry = laneEntries(lanesRef.current, lane).find((e) => e._key === key);
     if (!entry) return;
     updateLanes((prev) => withLaneEntries(
       prev,
       lane,
       laneEntries(prev, lane).map((e) => (e === entry ? { ...e, ...patch(e) } : e)),
-    ), `${what} of ${entryName(lane, entry)}`);
+    ), `${what} of ${entryName(lane, entry)}`, options);
   }, [updateLanes, entryName]);
 
   const moveSegment = useCallback((from, to, options) => {
