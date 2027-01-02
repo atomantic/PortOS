@@ -143,7 +143,7 @@ export default function useMusicVideoPublishKit({ project, replaceProject, reloa
   });
 
   const dcpJob = useSseJobSlot({
-    startRequest: input => buildMusicVideoDcp(projectId, input, { silent: true }),
+    startRequest: input => buildMusicVideoDcp(projectId, input, { silent: true, ...binding }),
     eventsUrl: musicVideoDcpEventsUrl,
     cancelRequest: cancelMusicVideoDcp,
     onComplete: (_frame, id) => reload(id),

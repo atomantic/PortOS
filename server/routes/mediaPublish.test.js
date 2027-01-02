@@ -59,11 +59,13 @@ const { join } = await import('node:path');
 const { PATHS } = await import('../lib/paths.js');
 const { default: timeline } = await import('./videoTimeline.js');
 const { default: publishing } = await import('./musicVideoPublish.js');
+const { default: delivery } = await import('./musicVideoDelivery.js');
+const { default: festival } = await import('./musicVideoFestivalPacket.js');
 const { buildPublishPayload } = await import('../services/musicVideo/publish/payloads.js');
 const app = express();
 app.use(express.json());
 app.use('/api/video-timeline', timeline);
-app.use('/api/music-video', publishing);
+app.use('/api/music-video', publishing, delivery, festival);
 app.use(errorMiddleware);
 const releases = '/api/video-timeline/releases';
 const copy = '/api/music-video/mp-original/publish-kit/copy';
@@ -557,8 +559,27 @@ describe('publishing a Film or Timeline render', () => {
     expect((await request(app).put('/api/music-video/mp-original/publish/posts/youtube').send({ url: 'https://example.com/unbound' })).status).toBe(409);
     expect((await request(app).patch(copy).set('x-portos-release-render', 'original').send({ x: { hook: 'Stale tab' } })).status).toBe(409);
     expect((await request(app).patch(copy).send({ x: { hook: 'Unbound tab' } })).status).toBe(409);
+    expect((await request(app).put('/api/music-video/mp-original/festival-packet').set('x-portos-release-render', 'original').send({ version: 1, fields: {}, include: [] })).status).toBe(409);
+    expect((await request(app).post('/api/music-video/mp-original/dcp/build').set('x-portos-release-render', 'original').send({ grade: 'rec709', renderHistoryId: 'original', sourceSha256: 'a'.repeat(64) })).status).toBe(409);
+    expect((await request(app).post(`${releases}/mp-original/carry`).set('x-portos-release-render', 'original').send({})).status).toBe(409);
+    expect((await request(app).patch(`${releases}/mp-original/song`).set('x-portos-release-render', 'original').send({ trackId: 'kept' })).status).toBe(409);
+
     expect((await request(app).patch(copy).set('x-portos-release-render', 'later').send({ x: { hook: 'Revised' } })).status).toBe(200);
     expect(state.records.get('mp-original').versionHistory).toEqual([snapshot]);
+  });
+
+  it('adopts a legacy current release into the chosen stable owner without losing either saved record', async () => {
+    await request(app).patch(copy).set('x-portos-release-render', 'original').send({ x: { hook: 'Original draft' } });
+    const old = structuredClone(state.records.get('mp-original'));
+    state.history.push({ ...master, id: 'later', filename: 'latest.mp4', createdAt: '2026-01-02T00:00:00Z' });
+    await writeFile(join(PATHS.videos, 'latest.mp4'), 'current cut');
+    const next = (await request(app).get(`${releases}/mp-later`)).body;
+    const retained = { name: 'Latest', source: next.source, renderHistoryId: 'later', publishKit: { posts: { youtube: { postedAt: '2026-01-02', url: 'https://example.org/latest' } }, copy: { x: { hook: 'Latest copy' } } } };
+    state.records.set('mp-later', retained);
+    expect((await request(app).post(`${releases}/mp-original/update-film-render`).send({ expectedRenderHistoryId: 'original', latestReleaseId: 'mp-later' })).status).toBe(200);
+    expect(state.records.get('mp-original')).toMatchObject({ renderHistoryId: 'later', inheritedReceiptFrom: 'mp-later', publishKit: retained.publishKit, versionHistory: [old] });
+    expect(state.records.get('mp-later')).toEqual(retained);
+    expect((await request(app).get(`${releases}/mp-later`)).body.filmVersion).toMatchObject({ canPublish: false, canonicalId: 'mp-original' });
   });
 
   it('offers nothing to a source with no earlier release that has text', async () => {
@@ -590,15 +611,15 @@ describe('publishing a Film or Timeline render', () => {
 
   it('can attach or remove a separate library song without replacing the video', async () => {
     const path = `${releases}/mp-original/song`;
-    expect((await request(app).patch(path).send({ trackId: 'missing' })).status).toBe(422);
-    const selected = await request(app).patch(path).send({ trackId: 'score' });
+    expect((await request(app).patch(path).set('x-portos-release-render', 'original').send({ trackId: 'missing' })).status).toBe(422);
+    const selected = await request(app).patch(path).set('x-portos-release-render', 'original').send({ trackId: 'score' });
     expect(selected.body).toMatchObject({ trackId: 'score', songTitle: 'Soundtrack', name: 'Full cut', renderHistoryId: 'original' });
-    expect((await request(app).patch(path).send({ trackId: null })).body.trackId).toBeNull();
+    expect((await request(app).patch(path).set('x-portos-release-render', 'original').send({ trackId: null })).body.trackId).toBeNull();
   });
 
   it('moves a release to the kept track of a merge, with its title', async () => {
     state.pg = true;
-    await request(app).patch(`${releases}/mp-original/song`).send({ trackId: 'score' });
+    await request(app).patch(`${releases}/mp-original/song`).set('x-portos-release-render', 'original').send({ trackId: 'score' });
     const { listReleasesWithSong, repointReleaseSong } = await import('../services/mediaPublish/releases.js');
     expect(await listReleasesWithSong('score')).toEqual([{ id: 'mp-original', name: 'Full cut' }]);
 

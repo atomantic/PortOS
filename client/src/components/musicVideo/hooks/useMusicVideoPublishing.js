@@ -96,26 +96,26 @@ export default function useMusicVideoPublishing({ project, replaceProject } = {}
   // flushes as it unmounts on a project switch still saves to its own project.
   const savePostOptions = (id, target, answers) => saveDestinations(id, { [target]: answers });
 
-  const uploadVertical = file => uploadMusicVideoVertical(projectId, file).then(res => {
+  const uploadVertical = file => uploadMusicVideoVertical(projectId, file, ...(project?.filmVersion ? [binding] : [])).then(res => {
     if (res?.project?.id !== selection.current.projectId) return null;
     replaceProjectRef.current?.(res.project);
     return res.cutId;
   }).catch(() => null);
 
-  const saveDestinations = (forProjectId, postOptions) => updateMusicVideoPublishCopy(forProjectId, { postOptions }, ...project?.filmVersion ? [binding] : [])
+  const saveDestinations = (forProjectId, postOptions) => updateMusicVideoPublishCopy(forProjectId, { postOptions }, ...(project?.filmVersion ? [binding] : []))
     .then((res) => { if (res?.project?.id && res.project.id === selection.current.projectId) replaceProject?.(res.project); return true; })
     .catch(() => false);
 
-  const recordPost = (target, body) => recordMusicVideoPublishPost(projectId, target, body, ...project?.filmVersion ? [binding] : [])
+  const recordPost = (target, body) => recordMusicVideoPublishPost(projectId, target, body, ...(project?.filmVersion ? [binding] : []))
     .then((res) => { if (res?.project) replaceProject?.(res.project); loadPlatforms(); return res?.post || null; })
     .catch(() => null);
 
-  const removePost = (target) => removeMusicVideoPublishPost(projectId, target, ...project?.filmVersion ? [binding] : [])
+  const removePost = (target) => removeMusicVideoPublishPost(projectId, target, ...(project?.filmVersion ? [binding] : []))
     .then((res) => { if (res?.project) replaceProject?.(res.project); loadPlatforms(); return true; })
     .catch(() => false);
 
   // Cross-links: whether new drafts list the release's other posts.
-  const setCrossLinks = (enabled) => setMusicVideoPublishCrossLinks(projectId, enabled, ...project?.filmVersion ? [binding] : [])
+  const setCrossLinks = (enabled) => setMusicVideoPublishCrossLinks(projectId, enabled, ...(project?.filmVersion ? [binding] : []))
     .then((res) => { if (res?.project) replaceProject?.(res.project); return true; })
     .catch(() => false);
   // Fill a posted platform's edit (or a reply under it) with the links it lacks; errors stay with the caller.
@@ -134,7 +134,7 @@ export default function useMusicVideoPublishing({ project, replaceProject } = {}
     const run = skipWrites.tail.then(() => {
       const current = skipWrites.targets;
       const next = skip ? [...new Set([...current, target])] : current.filter((t) => t !== target);
-      return updateMusicVideoPublishCopy(projectId, { skippedTargets: next }, ...project?.filmVersion ? [binding] : []).then((res) => {
+      return updateMusicVideoPublishCopy(projectId, { skippedTargets: next }, ...(project?.filmVersion ? [binding] : [])).then((res) => {
         skipWrites.targets = Array.isArray(res?.project?.publishKit?.skippedTargets) ? res.project.publishKit.skippedTargets : next;
         if (res?.project?.id === projectId && selection.current === scope) replaceProjectRef.current?.(res.project);
         return true;

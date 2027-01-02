@@ -56,10 +56,14 @@ router.get('/:id/publish-kit/video', asyncHandler(async (req, res) => {
 const verticalUpload = uploadSingle('video', { limits: { fileSize: 2 * 1024 ** 3, parts: 1 } });
 router.post('/:id/publish-kit/vertical', verticalUpload, asyncHandler(async (req, res) => {
   if (!req.file) throw new ServerError('Choose a vertical MP4', { status: 400, code: 'VALIDATION_ERROR' });
-  const result = await import('../services/musicVideo/publish/importVertical.js')
-    .then(({ importVertical }) => importVertical(req.params.id, req.file.path))
-    .finally(() => unlink(req.file.path).catch(() => {}));
-  res.status(201).json(result);
+  try {
+    const { reserveFilmReleaseRequest } = await import('../services/mediaPublish/filmCanonical.js');
+    const release = await reserveFilmReleaseRequest(req.params.id, req.get('x-portos-release-render'));
+    try {
+      const { importVertical } = await import('../services/musicVideo/publish/importVertical.js');
+      res.status(201).json(await importVertical(req.params.id, req.file.path));
+    } finally { release(); }
+  } finally { await unlink(req.file.path).catch(() => {}); }
 }));
 
 router.get('/:id/publish-kit/crop-preview', asyncHandler(async (req, res) => {

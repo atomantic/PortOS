@@ -62,7 +62,13 @@ async function renderFor(id, saved) {
 function present(id, { timeline, entry }, saved) {
   // Without a timeline, only a saved row can open the render.
   if (saved ? !savedFor(saved.source, entry) : !timeline) throw unavailable();
-  const source = timeline ? { ...sourceOf(timeline, entry), ...saved?.source } : orphanedSource(saved.source);
+  // Old rows are immutable provenance. Backfill only when the saved entry is
+  // demonstrably the cut that the current timeline describes.
+  const source = timeline
+    ? saved?.source && (!entry.timelineCutHash || entry.timelineCutHash !== timelineCutHash(timeline))
+      ? saved.source
+      : { ...sourceOf(timeline, entry), ...saved?.source }
+    : orphanedSource(saved.source);
   const renderMedia = renderMediaOf(entry);
   // Read from the render's own dimensions, so later timeline edits never reframe an existing master.
   const aspectRatio = filmSourceAspect(entry.width, entry.height) === '4:3' ? '4:3'

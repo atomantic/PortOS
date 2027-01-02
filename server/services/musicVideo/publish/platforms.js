@@ -156,20 +156,24 @@ export async function publishHistory(projects = null) {
   const { rows } = await query(`SELECT id, data->>'name' AS name, data#>'{publishKit,posts}' AS posts,
     data->'versionHistory' AS versions, data->>'inheritedReceiptFrom' AS inherited
     FROM media_releases WHERE data#>'{publishKit,posts}' IS NOT NULL OR data ? 'versionHistory'`);
-  const seen = new Set();
-  const historical = rows.flatMap(row => [
-    { ...row, posts: row.posts }, ...(row.versions || []).map(version => ({
+  return summarizePublishHistory([...videos, ...uniqueReleaseReceipts(rows)]);
+}
+
+// Pure normalization of release-version snapshots and inherited legacy receipts.
+export function uniqueReleaseReceipts(rows) {
+  const receipts = new Map();
+  for (const row of rows) {
+    const versions = [row, ...(row.versions || []).map(version => ({
       name: version.name, posts: version.publishKit?.posts, inherited: version.inheritedReceiptFrom, id: row.id,
-    })),
-  ]).map(({ name, posts, inherited, id }) => ({
-    name, publishKit: { posts: Object.fromEntries(Object.entries(posts || {}).filter(([target, post]) => {
-      // Identical copied legacy receipts count once, while genuinely separate
-      // posts (including different URLs or timestamps) retain their history.
+    }))];
+    for (const { name, posts, inherited, id } of versions) for (const [target, post] of Object.entries(posts || {})) {
+      // Copies of one legacy receipt count once. Prefer the latest rating,
+      // then the explicitly inherited copy over its immutable original.
       const key = JSON.stringify([inherited || id, target, post.url ?? null, post.postedAt ?? null]);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })) },
-  }));
-  return summarizePublishHistory([...videos, ...historical]);
+      const previous = receipts.get(key);
+      const rank = [post.ratedAt || '', inherited ? '1' : '0', id, name || ''].join('|');
+      if (!previous || rank > previous.rank) receipts.set(key, { rank, name, publishKit: { posts: { [target]: post } } });
+    }
+  }
+  return [...receipts.values()];
 }

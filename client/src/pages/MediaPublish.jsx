@@ -221,6 +221,21 @@ function ReleaseName({ project, replaceProject }) {
   );
 }
 
+function HistoricalReleaseKit({ record }) {
+  return <div className="py-2 space-y-1">
+    <p className="font-medium">{record.name} · {formatDateTime(record.source.renderedAt)}</p>
+    <p className="text-xs break-all">{record.source.filename}</p>
+    {Object.entries(record.publishKit?.posts || {}).filter(([, receipt]) => receipt.url || receipt.postedAt).map(([target, receipt]) => <p key={target} className="text-xs">{target}: {isHttpUrl(receipt.url) ? <a className="text-port-accent" href={receipt.url} target="_blank" rel="noreferrer">Posted link</a> : 'Done'} {receipt.reception || ''} {receipt.notes || ''}</p>)}
+    <details><summary className="cursor-pointer text-xs">Saved draft copy and files</summary>
+      {Object.entries(record.publishKit?.copy ?? {}).map(([target, copy]) => <div key={target} className="space-y-1 text-xs">
+        <p className="font-medium">{target}</p>
+        {Object.entries(copy || {}).map(([key, value]) => <p key={key} className="whitespace-pre-wrap break-words"><span className="text-port-text-muted">{key}: </span>{Array.isArray(value) ? value.join(', ') : String(value ?? '')}</p>)}
+      </div>)}
+      {record.publishKit?.exports?.map(file => <p key={file.filename} className="text-xs break-all">{file.label || file.kind}: {file.filename}</p>)}
+    </details>
+  </div>;
+}
+
 function FilmReleaseStatus({ project, reload, publishing }) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -266,23 +281,16 @@ function FilmReleaseStatus({ project, reload, publishing }) {
           </div> : <button type="button" className="port-btn port-btn-primary" disabled={busy} onClick={() => setConfirm(true)}>Use latest Film render</button>}
         </div>
       )}
+      {!version.canPublish && project.publishKit && <details>
+        <summary className="cursor-pointer">This render’s saved draft and receipts</summary>
+        <HistoricalReleaseKit record={project} />
+      </details>}
       {(version.historical?.length > 0 || project.versionHistory?.length > 0) && <details>
         <summary className="cursor-pointer">Earlier releases and receipts</summary>
         {version.historical?.map(record => <div key={record.id} className="py-2">
           <Link className="text-port-accent" to={`/media/publish/${encodeURIComponent(record.id)}`}>{record.name} · {formatDateTime(record.source.renderedAt)}</Link>
         </div>)}
-        {project.versionHistory?.map(record => <div key={record.renderHistoryId} className="py-2 space-y-1">
-          <p className="font-medium">{record.name} · {formatDateTime(record.source.renderedAt)}</p>
-          <p className="text-xs break-all">{record.source.filename}</p>
-          {Object.entries(record.publishKit?.posts || {}).filter(([, receipt]) => receipt.url || receipt.postedAt).map(([target, receipt]) => <p key={target} className="text-xs">{target}: {isHttpUrl(receipt.url) ? <a className="text-port-accent" href={receipt.url} target="_blank" rel="noreferrer">Posted link</a> : 'Done'}</p>)}
-          <details><summary className="cursor-pointer text-xs">Saved draft copy and files</summary>
-            {Object.entries(record.publishKit?.copy ?? {}).map(([target, copy]) => <div key={target} className="space-y-1 text-xs">
-              <p className="font-medium">{target}</p>
-              {Object.entries(copy || {}).map(([key, value]) => <p key={key} className="whitespace-pre-wrap break-words"><span className="text-port-text-muted">{key}: </span>{Array.isArray(value) ? value.join(', ') : String(value ?? '')}</p>)}
-            </div>)}
-            {record.publishKit?.exports?.map(file => <p key={file.filename} className="text-xs break-all">{file.label || file.kind}: {file.filename}</p>)}
-          </details>
-        </div>)}
+        {project.versionHistory?.map(record => <HistoricalReleaseKit key={record.renderHistoryId} record={record} />)}
       </details>}
     </section>
   );
@@ -296,7 +304,7 @@ function ReleaseEditor({ project, replaceProject, reload }) {
   const carry = async () => {
     setCarrying(true);
     try {
-      replaceProject(await carryEarlierMediaRelease(project.id));
+      replaceProject(await carryEarlierMediaRelease(project.id, ...project.filmVersion ? [{ headers: { 'x-portos-release-render': project.renderHistoryId } }] : []));
       setCarries(count => count + 1);
     } catch { /* request reports the refusal */ }
     finally { setCarrying(false); }

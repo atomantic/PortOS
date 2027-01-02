@@ -14,10 +14,10 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
   const project = { id: 'mp-synthetic', name: 'Example Film', renderHistoryId: 'original',
     source: { kind: 'film', workId: 'film', timelineId: 'wide', filename: 'old.mp4' },
     audioAnalysis: { durationSec: 100 }, renderMedia: { width: 1920, height: 1080, durationSec: 100 },
-    publishKit: { skippedTargets: [] }, treatment: { brief: { aspectRatio: '16:9' } },
+    publishKit: { skippedTargets: [], posts: { youtube: { url: 'https://example.org/old', postedAt: '2026-01-01' } }, copy: { x: { hook: 'Earlier draft' } } }, treatment: { brief: { aspectRatio: '16:9' } },
     filmVersion: { state: 'earlier', canPublish: false, canonicalId: 'mp-synthetic', latestReleaseId: 'mp-current', latestFilename: 'new.mp4' },
   };
-  const updated = { ...project, renderHistoryId: 'current', source: { ...project.source, filename: 'new.mp4' },
+  const updated = { ...project, publishKit: { skippedTargets: [] }, renderHistoryId: 'current', source: { ...project.source, filename: 'new.mp4' },
     filmVersion: { state: 'current', canPublish: true, canonicalId: project.id },
     versionHistory: [{ ...project, publishKit: { posts: { youtube: { url: 'https://example.org/earlier', postedAt: '2026-01-01T00:00:00Z' } } } }],
   };
@@ -78,6 +78,10 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
       await page.getByText('Current Film render required').waitFor();
       expect(await page.getByLabel('Release master').getAttribute('src')).toBe('/data/videos/old.mp4');
       expect(await page.getByLabel('Include YouTube').count()).toBe(0);
+      await page.getByText('This render’s saved draft and receipts').click();
+      expect(await page.getByRole('link', { name: 'Posted link' }).getAttribute('href')).toBe('https://example.org/old');
+      await page.getByText('Saved draft copy and files').click();
+      expect(await page.getByText('Earlier draft', { exact: false }).count()).toBe(1);
       await page.getByRole('button', { name: 'Use latest Film render' }).click();
       expect(updates).toBe(0);
       await page.getByRole('button', { name: 'Confirm current render' }).click();
