@@ -133,22 +133,26 @@ const shiftShotText = (effect, bySec) => effect && {
   ...effect, startSec: shiftSec(effect.startSec ?? 0, bySec), ...(effect.endSec == null ? {} : { endSec: shiftSec(effect.endSec, bySec) }),
 };
 
+// How a shot comes in and how it goes out. A split, a merge and a copy to other shots each move one of these as a whole.
+export const WAY_IN_FIELDS = Object.freeze(['transitionIn', 'transitionInPlacement', 'wipeIn']);
+export const WAY_OUT_FIELDS = Object.freeze(['transitionOut', 'transitionOutPlacement', 'wipeOut', 'cutEffect']);
+const fieldsOf = (effects, fields) => Object.fromEntries(fields.map((field) => [field, effects[field]]));
+
 /**
  * The effects of the two halves of a shot split `firstSec` in, as `[first, second]`, for Film and the Video Timeline.
  * The way in stays with the first half and the way out goes to the second; glitches and text follow their own time.
  * A field a half does not get is `undefined`, so spreading a half over the shot clears it.
  */
 export function splitShotEffects(effects, firstSec) {
-  const { transitionIn, transitionOut, wipeIn, wipeOut, cutEffect, textEffect } = effects;
   const glitches = Array.isArray(effects.glitches) ? effects.glitches : [];
   // Each piece restarts its whole-shot treatment. Its saved timed start is dormant.
   const earlier = glitches.filter((glitch) => isWholeShotSignal(glitch) || glitch.atSec < firstSec);
   const later = glitches.filter((glitch) => isWholeShotSignal(glitch) || glitch.atSec >= firstSec)
     .map((glitch) => isWholeShotSignal(glitch) ? glitch : { ...glitch, atSec: shiftSec(glitch.atSec, -firstSec) });
-  const [firstText, secondText] = splitShotText(textEffect, firstSec);
+  const [firstText, secondText] = splitShotText(effects.textEffect, firstSec);
   return [
-    { transitionIn, transitionOut: undefined, transitionInPlacement: effects.transitionInPlacement, transitionOutPlacement: undefined, wipeIn, wipeOut: undefined, cutEffect: undefined, glitches: earlier.length ? earlier : undefined, textEffect: firstText },
-    { transitionIn: undefined, transitionOut, transitionInPlacement: undefined, transitionOutPlacement: effects.transitionOutPlacement, wipeIn: undefined, wipeOut, cutEffect, glitches: later.length ? later : undefined, textEffect: secondText },
+    { ...fieldsOf(effects, WAY_IN_FIELDS), ...fieldsOf({}, WAY_OUT_FIELDS), glitches: earlier.length ? earlier : undefined, textEffect: firstText },
+    { ...fieldsOf({}, WAY_IN_FIELDS), ...fieldsOf(effects, WAY_OUT_FIELDS), glitches: later.length ? later : undefined, textEffect: secondText },
   ];
 }
 
@@ -175,13 +179,9 @@ export function mergeShotEffects(first, second, firstSec, { keepSecond = false }
   const firstText = (first.textEffect?.startSec ?? 0) >= firstSec ? undefined : first.textEffect;
   const laterText = shiftShotText(second.textEffect, firstSec);
   const textEffect = keepSecond ? laterText ?? firstText : firstText ?? laterText;
-  const { transitionIn, wipeIn } = first;
-  const { transitionOut, wipeOut, cutEffect } = second;
   return {
-    transitionIn, transitionOut,
-    transitionInPlacement: transitionIn ? first.transitionInPlacement : undefined,
-    transitionOutPlacement: transitionOut ? second.transitionOutPlacement : undefined,
-    wipeIn, wipeOut, cutEffect, glitches: glitches.length ? glitches : undefined, textEffect,
+    ...fieldsOf(first, WAY_IN_FIELDS), ...fieldsOf(second, WAY_OUT_FIELDS),
+    glitches: glitches.length ? glitches : undefined, textEffect,
     droppedGlitches: over > 0 ? over : undefined,
   };
 }
