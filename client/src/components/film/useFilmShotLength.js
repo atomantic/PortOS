@@ -81,7 +81,7 @@ export default function useFilmShotLength({
       // A playhead past the new end would open the next shot.
       preview(startSec);
       // Keeping the film length moves the start of the next shot, whose picture stays where it is in film time.
-      const settings = scope === 'next' ? onRollCut?.(snapshotBody, body, next.sceneId) : undefined;
+      const settings = scope === 'next' ? onRollCut?.(snapshotBody, body) : undefined;
       onReplaceBody(body, 'Change shot length', { save: true, settings });
     },
   };
