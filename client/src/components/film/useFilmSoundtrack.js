@@ -7,7 +7,7 @@ import useMounted from '../../hooks/useMounted';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import useVideoAudioTrackLimit from '../../hooks/useVideoAudioTrackLimit.js';
 import { audioTrackLimitMessage } from '../../../../server/lib/video/videoTimelineConstraints.js';
-import { keepTrackTake, removeTrackTake, selectTrackTake, soundtrackTrackKey, splitFollowPiece, takeLimitReason } from '../../lib/filmScript.js';
+import { keepTrackTake, mergeFollowPiece, removeTrackTake, selectTrackTake, soundtrackTrackKey, splitFollowPiece, takeLimitReason } from '../../lib/filmScript.js';
 import { renderFilmVoiceLines, saveWritersRoomSoundtrack } from '../../services/apiFilm';
 import { uploadMusicLibraryFile } from '../../services/apiTracks';
 import toast from '../ui/Toast';
@@ -285,12 +285,37 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
       }
       return changes;
     },
+    // `keptId` now covers `first` and `second` (`{ shot, entry }` as they were) and `removedId` left the script. A track that
+    // follows shots joins their parts, and a cue of either shot keeps its film second, now counted from the kept shot.
+    // Returns the changed fields, as `splitShot` does.
+    mergeShot: (merge) => {
+      const { first, second, merged, keptId, removedId } = merge;
+      const ofEither = (track) => track.anchorShotId === keptId || track.anchorShotId === removedId;
+      let changes = {};
+      if (tracks.some((track) => track.followShots || ofEither(track))) {
+        commit((body) => {
+          const next = body.tracks.map((track) => {
+            if (track.followShots) {
+              const followShots = mergeFollowPiece(track.followShots, merge);
+              return followShots === track.followShots ? track : { ...track, followShots };
+            }
+            if (!ofEither(track)) return track;
+            const laterSec = track.anchorShotId === second.shot.sceneId ? first.shot.endSec - first.shot.startSec : 0;
+            return { ...track, anchorShotId: keptId, offsetSec: Math.round((track.offsetSec + laterSec) * 1000) / 1000, anchorAtSec: merged.shot.startSec };
+          });
+          changes = fieldChanges(byTrackKey(body.tracks), byTrackKey(next));
+          return { ...body, tracks: next };
+        }, { base });
+      }
+      return changes;
+    },
+    // No anchor is stamped here: `plan` is still the script before the Undo or Redo, and the recorded second is the right one.
     restoreFields: (changes, direction) => {
       if (!Object.keys(changes).length) return;
-      update((list) => {
-        const restored = restoreChanges(byTrackKey(list), changes, direction);
-        return list.map((track) => restored[soundtrackTrackKey(track)]);
-      });
+      commit((body) => {
+        const restored = restoreChanges(byTrackKey(body.tracks), changes, direction);
+        return { ...body, tracks: body.tracks.map((track) => restored[soundtrackTrackKey(track)]) };
+      }, { base });
     },
     remove: (key) => update((tracks) => tracks.filter((track) => soundtrackTrackKey(track) !== key)),
     canAddCue: !limitReason && !tracks.some((track) => track.role === 'master'),

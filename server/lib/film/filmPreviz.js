@@ -364,3 +364,65 @@ export function splitFilmPrevizShot(previz, fromId, toId, fraction) {
   };
   return { ...previz, shots: { ...previz.shots, [fromId]: cut('first'), [toId]: cut('second') } };
 }
+
+// Two samples that draw the same: numbers within the rounding a split leaves behind.
+const sameSample = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 0.002
+  : a && b && typeof a === 'object' ? Object.keys({ ...a, ...b }).every((key) => sameSample(a[key], b[key])) : a === b);
+
+// The two halves of a keyed track joined at fraction `cut` of the new shot, each key at its film time. The value changes
+// at the cut as it did between the two shots, and a key there that changes nothing (a split's held key) is left out.
+function joinKeys(first, second, cut, sample, limit) {
+  const a = first?.map((key) => ({ ...key, at: round(key.at * cut) }));
+  const b = second?.map((key) => ({ ...key, at: round(cut + key.at * (1 - cut)) }));
+  if (!a || !b) return (a ?? b).slice(0, limit);
+  const end = { ...sample(first, 1), at: round(cut - KEY_EPSILON) };
+  const start = { ...sample(second, 0), at: round(cut) };
+  const earlier = a.filter((key) => key.at < cut - KEY_EPSILON);
+  const later = b.filter((key) => key.at > cut + KEY_EPSILON);
+  let keys;
+  if (sameSample(sample(first, 1), sample(second, 0))) {
+    keys = [...earlier, start, ...later];
+    const without = [...earlier, ...later];
+    if (without.length && sameSample(sample(without, cut), sample(keys, cut))) keys = without;
+  } else {
+    keys = [...a.filter((key) => key.at < end.at), ...(end.at >= 0 ? [end] : []), start, ...later];
+  }
+  return keys.length > limit ? [...keys.slice(0, limit - 1), keys.at(-1)] : keys;
+}
+
+const blockedSet = (shot) => JSON.stringify(shot.set ?? { kind: 'builtin', id: FILM_PREVIZ_DEFAULT_SET });
+
+/**
+ * The opposite of `splitFilmPrevizShot`: `keptId`'s blocking over both shots, with `removedId` on `side` of it and
+ * `fraction` the earlier shot's share of the joined length. Marks and camera keys keep their film time. The kept shot's
+ * set, view, point of view and aim stay; a removed shot blocked on another set gives no marks, as its positions mean
+ * nothing there. `removedId`'s own entry stays. Returns `previz` unchanged when neither shot has blocking.
+ */
+export function joinFilmPrevizShot(previz, { keptId, removedId, side, fraction }) {
+  const kept = previz?.shots?.[keptId];
+  const removed = previz?.shots?.[removedId];
+  if ((!kept && !removed) || !(fraction > 0 && fraction < 1)) return previz;
+  const other = !kept || (removed && blockedSet(removed) === blockedSet(kept)) ? removed : undefined;
+  const [first, second] = side === 'next' ? [kept, other] : [other, kept];
+  const base = kept ?? removed;
+  const joined = { ...base };
+  // With one half only, its marks move to its own part of the new shot and hold over the other.
+  const span = (a, b, sample, limit) => (a?.length || b?.length
+    ? joinKeys(a?.length ? a : undefined, b?.length ? b : undefined, fraction, sample, limit) : undefined);
+  const ids = [...new Set([...(base.blocking ?? []), ...(other?.blocking ?? [])].map((track) => track.instanceId))].slice(0, FILM_PREVIZ_LIMITS.blocking);
+  const trackOf = (shot, id) => shot?.blocking?.find((track) => track.instanceId === id);
+  if (base.blocking || other?.blocking) {
+    joined.blocking = ids.map((id) => ({
+      ...(trackOf(base, id) ?? trackOf(other, id)),
+      keys: span(trackOf(first, id)?.keys, trackOf(second, id)?.keys, (keys, f) => sampleFilmBlocking({ keys }, f), FILM_PREVIZ_LIMITS.keys),
+    }));
+  }
+  const camera = span(first?.camera, second?.camera, (keys, f) => sampleFilmCamera({ camera: keys }, f), FILM_PREVIZ_LIMITS.cameraKeys);
+  if (camera) joined.camera = camera;
+  if (kept && other && Array.isArray(kept.visibleIds)) {
+    const added = (other.blocking ?? []).map((track) => track.instanceId)
+      .filter((id) => !trackOf(kept, id) && (other.visibleIds?.includes(id) ?? true));
+    joined.visibleIds = [...new Set([...kept.visibleIds, ...added])].slice(0, FILM_PREVIZ_LIMITS.blocking);
+  }
+  return { ...previz, shots: { ...previz.shots, [keptId]: joined } };
+}

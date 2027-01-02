@@ -90,6 +90,42 @@ export function followShotsTrack({ followShots: _follow, endSec: _end, fullEndSe
 }
 
 /**
+ * The opposite of `splitFollowPiece`: one piece under `keptId` for two shots joined into `merged`. `first` and `second`
+ * are `{ shot, entry }` as they were, `merged` the same after the merge, and `ownerId` the shot whose clip `merged` plays.
+ * Parts that run on in the source join up; otherwise the owner's sound keeps its film time and runs through the other shot.
+ * Returns the same object when neither shot has a piece.
+ */
+export function mergeFollowPiece(followShots, { first, second, merged, keptId, removedId, ownerId }) {
+  // `from` is the source second that would play at the merged shot's start.
+  const read = ({ shot, entry }, offsetSec) => {
+    const piece = followShots.pieces?.find((item) => item.shotId === shot.sceneId);
+    return piece && {
+      piece, from: piece.inSec + pieceShift(shot, filmShotSourceWindow(shot, entry), piece) - offsetSec, end: piece.inSec + piece.durationSec,
+    };
+  };
+  const a = read(first, 0);
+  const b = read(second, lengthOf(first.shot));
+  const lead = (ownerId === second.shot.sceneId ? b : a) ?? a ?? b;
+  if (!lead) return followShots;
+  const totalSec = lengthOf(merged.shot);
+  let end = lead.end;
+  if (a && b) {
+    if (Math.abs(a.from - b.from) < CONTIGUOUS_SEC) end = Math.max(a.end, b.end);
+    else if (lead === a) end = a.from + totalSec;
+  }
+  const durationSec = round3(end - lead.from);
+  if (durationSec < MIN_PART_SEC) return followShots;
+  const take = filmDefaultTake(merged.shot)?.filename;
+  // A piece measured from another take than the one the shot plays keeps saying so.
+  const anchor = lead.piece.take === take
+    ? { clipStartSec: Math.max(0, round3(clipAnchor(filmShotSourceWindow(merged.shot, merged.entry), totalSec, durationSec))), ...(take ? { take } : {}) }
+    : { clipStartSec: Math.max(0, round3(lead.piece.clipStartSec - (lead === b ? lengthOf(first.shot) : 0))), ...(lead.piece.take ? { take: lead.piece.take } : {}) };
+  return { ...followShots, pieces: [...followShots.pieces.filter((item) => item.shotId !== keptId && item.shotId !== removedId), {
+    shotId: keptId, inSec: round3(lead.from), durationSec, ...anchor,
+  }] };
+}
+
+/**
  * Give the second half of a shot split at `firstSec` the rest of its piece, so the sound runs on across the new cut.
  * `shot` and `entry` are the shot and its finishing before the split. Returns the same object when the shot has no sound there.
  */

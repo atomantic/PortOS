@@ -231,6 +231,8 @@ export default function FilmWorkspace({
     workId,
     activeDraftId,
     finishing,
+    soundtrack,
+    previz,
     canPromote,
     reservedShotIds,
     onReplaceBody,
@@ -886,14 +888,29 @@ export default function FilmWorkspace({
     }
     const scenes = filmScript(bodyRef.current).scenes;
     const index = scenes.findIndex((item) => item.sceneId === sceneId);
-    const [firstSec, secondSec] = scenes.slice(side === 'next' ? index : index - 1).map((item) => item.endSec - item.startSec);
-    const { finishing: liveFinishing } = recoveryLiveRef.current;
+    const [firstShot, secondShot] = scenes.slice(side === 'next' ? index : index - 1);
+    const [firstSec, secondSec] = [firstShot, secondShot].map((item) => item.endSec - item.startSec);
+    const { finishing: liveFinishing, soundtrack: liveSoundtrack, previz: livePreviz } = recoveryLiveRef.current;
+    const { removedId } = merged;
+    const mergedShot = filmScript(merged.body).scenes.find((item) => item.sceneId === sceneId);
+    // With no usable take of its own the kept shot plays the other one's.
+    const removedClip = !filmDefaultTake(scenes[index]) && Boolean(filmDefaultTake(firstShot.sceneId === removedId ? firstShot : secondShot));
     const result = liveFinishing.available ? liveFinishing.mergeShot({
-      keptId: sceneId, removedId: merged.removedId, side, firstSec, secondSec, video: Boolean(filmDefaultTake(scenes[index])?.video),
+      keptId: sceneId, removedId, side, firstSec, secondSec, removedClip, video: Boolean(filmDefaultTake(mergedShot)?.video),
     }) : null;
-    onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot', { save: true, settings: result ? { finishing: result.changes } : undefined });
+    const before = (shot) => ({ shot, entry: liveFinishing.shots?.[shot.sceneId] });
+    const entries = result?.changes[sceneId];
+    const mergedEntry = { ...liveFinishing.shots?.[sceneId], ...entries?.after };
+    const sound = liveSoundtrack.mergeShot?.({
+      first: before(firstShot), second: before(secondShot), merged: { shot: mergedShot, entry: mergedEntry },
+      keptId: sceneId, removedId, ownerId: removedClip ? removedId : sceneId,
+    });
+    const blocking = livePreviz.available && Object.keys(livePreviz.previz.shots).length
+      ? { merge: { keptId: sceneId, removedId, side, fraction: firstSec / (firstSec + secondSec) } } : undefined;
+    const settings = result || sound || blocking ? { finishing: result?.changes, soundtrack: sound, blocking } : undefined;
+    onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot', { save: true, settings });
     // A forward clip lacks footage before its start, so it plays early; a reversed one then plays late.
-    const held = result?.heldSec ? ` Its clip has no more footage, so it now plays ${result.heldSec} s ${liveFinishing.shots?.[sceneId]?.reverse ? 'later' : 'earlier'}.` : '';
+    const held = result?.heldSec ? ` Its clip has no more footage, so it now plays ${result.heldSec} s ${result.reversed ? 'later' : 'earlier'}.` : '';
     const dropped = result?.droppedGlitches ? ` Glitches left out: ${result.droppedGlitches}, because a shot holds ${MUSIC_VIDEO_SHOT_GLITCH_LIMIT}.` : '';
     toast.success(`Shot ${merged.removedId} merged into ${sceneId}.${held}${dropped}`);
   }, [onReplaceBody]);
