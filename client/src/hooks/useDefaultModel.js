@@ -14,7 +14,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { getActiveProvider, setActiveProvider, updateProvider } from '../services/apiDefaultModel.js';
-import { getProviders, peekCachedProviders } from '../services/apiProviderListCache.js';
+import { getProviders, invalidateProviders, peekCachedProviders } from '../services/apiProviderListCache.js';
 import { readShellBootstrap } from '../services/shellBootstrap.js';
 import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../lib/safeStorage.js';
 import { isCompositeProviderId } from '../lib/providers/providerRef.js';
@@ -29,6 +29,7 @@ const EMPTY = { status: 'loading', source: 'system', ...EMPTY_SYSTEM, system: EM
 let state = EMPTY;
 let generation = 0;
 let hydratingGeneration = -1;
+let verifiedBrowserCapability = null;
 let unsubscribeEvents = null;
 const listeners = new Set();
 
@@ -40,19 +41,25 @@ const publish = (next) => {
 const text = (value) => (typeof value === 'string' ? value : '');
 const booleanOrNull = (value) => (typeof value === 'boolean' ? value : null);
 
-/** Resolve tool-free capability for a provider id from explicit metadata, MoA/composite grammar, system active provider, or cached provider list. */
-const resolveToolFreeOneShot = (providerId, explicit, system = null) => {
+/**
+ * Resolve authoritative tool-free capability for a provider id from MoA/composite
+ * grammar, the live system active provider, the fresh in-memory provider list
+ * cache, or this session's verified browser capability. Persisted browser-pick
+ * booleans in localStorage are treated as hints only and never returned directly.
+ */
+const resolveToolFreeOneShot = (providerId, system = null) => {
   if (isMoaProviderId(providerId) || isCompositeProviderId(providerId)) return true;
-  if (typeof explicit === 'boolean') return explicit;
-  if (providerId && system?.providerId === providerId && typeof system.toolFreeOneShot === 'boolean') {
+  if (!providerId) return null;
+  if (system?.providerId === providerId && typeof system.toolFreeOneShot === 'boolean') {
     return system.toolFreeOneShot;
   }
-  if (providerId) {
-    const cached = peekCachedProviders()?.find((provider) => provider.id === providerId);
-    if (cached) {
-      if (isMoaProvider(cached)) return true;
-      if (typeof cached.toolFreeOneShot === 'boolean') return cached.toolFreeOneShot;
-    }
+  const cached = peekCachedProviders()?.find((provider) => provider.id === providerId);
+  if (cached) {
+    if (isMoaProvider(cached)) return true;
+    if (typeof cached.toolFreeOneShot === 'boolean') return cached.toolFreeOneShot;
+  }
+  if (verifiedBrowserCapability?.providerId === providerId && typeof verifiedBrowserCapability.toolFreeOneShot === 'boolean') {
+    return verifiedBrowserCapability.toolFreeOneShot;
   }
   return null;
 };
@@ -84,7 +91,7 @@ const readBrowserPick = () => {
 /** The snapshot for a system default and an optional browser pick. */
 const resolveDefaultModel = (system, pick) => {
   const active = pick
-    ? { ...pick, toolFreeOneShot: resolveToolFreeOneShot(pick.providerId, pick.toolFreeOneShot, system) }
+    ? { ...pick, toolFreeOneShot: resolveToolFreeOneShot(pick.providerId, system) }
     : system;
   return {
     source: pick ? 'browser' : 'system',
@@ -93,7 +100,7 @@ const resolveDefaultModel = (system, pick) => {
   };
 };
 
-function read(useBootstrap = false) {
+function read(useBootstrap = false, { clearStaleSystemCapability = false } = {}) {
   const started = ++generation;
   const fetchActive = () => getActiveProvider({ silent: true });
   const loader = useBootstrap ? readShellBootstrap('activeProvider', fetchActive) : fetchActive();
@@ -105,21 +112,35 @@ function read(useBootstrap = false) {
     // Keep the last known choice; a failed read is not "no default".
     console.warn(`⚠️ Default model read failed: ${error?.message || error}`);
     const pick = readBrowserPick();
+    const fallbackSystem = clearStaleSystemCapability
+      ? { ...state.system, toolFreeOneShot: null }
+      : state.system;
     publish(pick
-      ? { status: 'ready', ...resolveDefaultModel(state.system, pick) }
-      : { ...state, status: state.status === 'ready' ? 'stale' : 'error' });
+      ? { status: 'ready', ...resolveDefaultModel(fallbackSystem, pick) }
+      : { ...state, system: fallbackSystem, toolFreeOneShot: fallbackSystem.toolFreeOneShot, status: state.status === 'ready' ? 'stale' : 'error' });
   });
 }
 
+const refreshAfterProviderChange = () => {
+  invalidateProviders();
+  verifiedBrowserCapability = null;
+  hydratingGeneration = -1;
+  read(false, { clearStaleSystemCapability: true });
+};
+
 const onStorage = (event) => {
-  if (event.key === BROWSER_PICK_KEY || event.key === null) read();
+  if (event.key === BROWSER_PICK_KEY || event.key === null) {
+    verifiedBrowserCapability = null;
+    hydratingGeneration = -1;
+    read();
+  }
 };
 
 function subscribe(listener) {
   listeners.add(listener);
   if (listeners.size === 1) {
-    const stopEvent = subscribeSocketEvent('providers:changed', () => read());
-    const stopReconcile = subscribeSocketReconcile(() => read());
+    const stopEvent = subscribeSocketEvent('providers:changed', refreshAfterProviderChange);
+    const stopReconcile = subscribeSocketReconcile(refreshAfterProviderChange);
     globalThis.addEventListener?.('storage', onStorage);
     unsubscribeEvents = () => { stopEvent(); stopReconcile(); globalThis.removeEventListener?.('storage', onStorage); };
     read(true);
@@ -131,15 +152,17 @@ function subscribe(listener) {
       unsubscribeEvents = null;
       generation += 1;
       hydratingGeneration = -1;
+      verifiedBrowserCapability = null;
       state = EMPTY;
     }
   };
 }
 
 /**
- * Hydrate `toolFreeOneShot` for a legacy browser pick stored without that
- * field by resolving the selected provider from the provider list cache/API.
- * Leaves the field `null` (unknown) if resolution fails or the provider is absent.
+ * Authoritatively resolve `toolFreeOneShot` for the active browser pick from
+ * the provider list cache/API when not already verified against live server
+ * metadata. Leaves the field `null` (unknown) if resolution fails or the
+ * provider is absent.
  */
 export function hydrateBrowserPickToolFree() {
   if (state.source !== 'browser' || state.toolFreeOneShot !== null || !state.providerId) return Promise.resolve();
@@ -155,6 +178,7 @@ export function hydrateBrowserPickToolFree() {
     if (resolved === null) return;
     const currentPick = readBrowserPick();
     if (!currentPick || currentPick.providerId !== targetProviderId) return;
+    verifiedBrowserCapability = { providerId: targetProviderId, toolFreeOneShot: resolved };
     const updatedPick = { ...currentPick, toolFreeOneShot: resolved };
     safeWriteJsonStorage(BROWSER_PICK_KEY, updatedPick);
     publish({ ...state, ...resolveDefaultModel(state.system, updatedPick) });
@@ -171,11 +195,9 @@ export function hydrateBrowserPickToolFree() {
  */
 export async function saveDefaultModel(pick, { system = false, stored = null } = {}) {
   const providerId = text(pick.providerId);
-  const toolFreeOneShot = resolveToolFreeOneShot(
-    providerId,
-    booleanOrNull(pick.toolFreeOneShot ?? stored?.toolFreeOneShot),
-    state.system,
-  );
+  const explicitToolFree = booleanOrNull(pick.toolFreeOneShot ?? stored?.toolFreeOneShot);
+  const liveToolFree = resolveToolFreeOneShot(providerId, state.system);
+  const toolFreeOneShot = liveToolFree ?? explicitToolFree;
   const next = {
     providerId,
     providerName: text(pick.providerName) || providerId,
@@ -184,8 +206,10 @@ export async function saveDefaultModel(pick, { system = false, stored = null } =
     toolFreeOneShot,
   };
   if (!system) {
+    verifiedBrowserCapability = toolFreeOneShot !== null ? { providerId, toolFreeOneShot } : null;
     safeWriteJsonStorage(BROWSER_PICK_KEY, next);
     generation += 1;
+    hydratingGeneration = -1;
     publish({ status: 'ready', ...resolveDefaultModel(state.system, next) });
     return;
   }
@@ -197,7 +221,9 @@ export async function saveDefaultModel(pick, { system = false, stored = null } =
   if (Object.keys(updates).length > 0) await updateProvider(stored?.executionSourceProviderId || next.providerId, updates, { silent: true });
   if (next.providerId !== state.system.providerId) await setActiveProvider(next.providerId);
   safeRemoveStorage(BROWSER_PICK_KEY);
+  verifiedBrowserCapability = null;
   generation += 1;
+  hydratingGeneration = -1;
   const systemDefault = { ...next, model: next.model || text(stored?.defaultModel), effort: next.effort || text(stored?.effort) };
   publish({ status: 'ready', ...resolveDefaultModel(systemDefault, null) });
 }
@@ -205,7 +231,9 @@ export async function saveDefaultModel(pick, { system = false, stored = null } =
 /** Drop this browser's pick so it follows the system default again. */
 export function clearBrowserPick() {
   safeRemoveStorage(BROWSER_PICK_KEY);
+  verifiedBrowserCapability = null;
   generation += 1;
+  hydratingGeneration = -1;
   publish({ ...state, ...resolveDefaultModel(state.system, null) });
 }
 

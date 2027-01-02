@@ -9,9 +9,25 @@ import useDefaultModel, {
 import { getActiveProvider, setActiveProvider, updateProvider } from '../services/apiDefaultModel.js';
 import { getProviders, invalidateProviders, peekCachedProviders } from '../services/apiProviderListCache.js';
 
-vi.mock('../services/socket', () => ({
-  default: { on: vi.fn(), off: vi.fn() },
-}));
+import socket from '../services/socket';
+
+vi.mock('../services/socket', () => {
+  const handlers = new Map();
+  return {
+    default: {
+      on: vi.fn((event, fn) => {
+        if (!handlers.has(event)) handlers.set(event, new Set());
+        handlers.get(event).add(fn);
+      }),
+      off: vi.fn((event, fn) => {
+        handlers.get(event)?.delete(fn);
+      }),
+      emitLocal: (event, ...args) => {
+        for (const fn of [...(handlers.get(event) || [])]) fn(...args);
+      },
+    },
+  };
+});
 vi.mock('../services/apiDefaultModel.js', () => ({
   getActiveProvider: vi.fn(),
   setActiveProvider: vi.fn(async (id) => ({ id })),
@@ -196,6 +212,170 @@ describe('useDefaultModel toolFreeOneShot', () => {
       providerId: 'codex-cli',
       toolFreeOneShot: false,
     });
+    unmount();
+  });
+
+  it('overrides stale persisted false->true and true->false browser picks from the live active provider', async () => {
+    localStorage.setItem(BROWSER_PICK_KEY, JSON.stringify({
+      providerId: 'editable-provider',
+      providerName: 'Editable Provider',
+      model: 'm1',
+      effort: '',
+      toolFreeOneShot: false,
+    }));
+    vi.mocked(getActiveProvider).mockResolvedValue({
+      id: 'editable-provider',
+      name: 'Editable Provider',
+      defaultModel: 'm1',
+      toolFreeOneShot: true,
+    });
+
+    const first = renderHook(() => useDefaultModel());
+    await waitFor(() => expect(first.result.current.status).toBe('ready'));
+    expect(first.result.current.source).toBe('browser');
+    expect(first.result.current.toolFreeOneShot).toBe(true);
+    first.unmount();
+
+    localStorage.setItem(BROWSER_PICK_KEY, JSON.stringify({
+      providerId: 'editable-provider',
+      providerName: 'Editable Provider',
+      model: 'm1',
+      effort: '',
+      toolFreeOneShot: true,
+    }));
+    vi.mocked(getActiveProvider).mockResolvedValue({
+      id: 'editable-provider',
+      name: 'Editable Provider',
+      defaultModel: 'm1',
+      toolFreeOneShot: false,
+    });
+
+    const second = renderHook(() => useDefaultModel());
+    await waitFor(() => expect(second.result.current.status).toBe('ready'));
+    expect(second.result.current.source).toBe('browser');
+    expect(second.result.current.toolFreeOneShot).toBe(false);
+    second.unmount();
+  });
+
+  it('treats persisted browser-pick booleans as hints only, stays unknown until verified, and resolves both false->true and true->false', async () => {
+    localStorage.setItem(BROWSER_PICK_KEY, JSON.stringify({
+      providerId: 'secondary-provider',
+      providerName: 'Secondary',
+      model: 'm1',
+      effort: '',
+      toolFreeOneShot: false,
+    }));
+    vi.mocked(getActiveProvider).mockResolvedValue({
+      id: 'primary-provider',
+      name: 'Primary',
+      toolFreeOneShot: true,
+    });
+    vi.mocked(getProviders).mockResolvedValue({
+      providers: [
+        { id: 'primary-provider', name: 'Primary', toolFreeOneShot: true },
+        { id: 'secondary-provider', name: 'Secondary', toolFreeOneShot: true },
+      ],
+    });
+
+    const first = renderHook(() => useDefaultModel());
+    await waitFor(() => expect(first.result.current.status).toBe('ready'));
+    expect(first.result.current.toolFreeOneShot).toBeNull();
+
+    await act(async () => {
+      await hydrateBrowserPickToolFree();
+    });
+    expect(first.result.current.toolFreeOneShot).toBe(true);
+    first.unmount();
+
+    localStorage.setItem(BROWSER_PICK_KEY, JSON.stringify({
+      providerId: 'secondary-provider',
+      providerName: 'Secondary',
+      model: 'm1',
+      effort: '',
+      toolFreeOneShot: true,
+    }));
+    vi.mocked(getProviders).mockResolvedValue({
+      providers: [
+        { id: 'primary-provider', name: 'Primary', toolFreeOneShot: true },
+        { id: 'secondary-provider', name: 'Secondary', toolFreeOneShot: false },
+      ],
+    });
+
+    const second = renderHook(() => useDefaultModel());
+    await waitFor(() => expect(second.result.current.status).toBe('ready'));
+    expect(second.result.current.toolFreeOneShot).toBeNull();
+
+    await act(async () => {
+      await hydrateBrowserPickToolFree();
+    });
+    expect(second.result.current.toolFreeOneShot).toBe(false);
+    second.unmount();
+  });
+
+  it('invalidates cached/verified capability on providers:changed and re-resolves both false->true and true->false', async () => {
+    localStorage.setItem(BROWSER_PICK_KEY, JSON.stringify({
+      providerId: 'secondary-provider',
+      providerName: 'Secondary',
+      model: 'm1',
+      effort: '',
+      toolFreeOneShot: false,
+    }));
+    vi.mocked(getActiveProvider).mockResolvedValue({
+      id: 'primary-provider',
+      name: 'Primary',
+      toolFreeOneShot: true,
+    });
+    vi.mocked(getProviders).mockResolvedValueOnce({
+      providers: [
+        { id: 'primary-provider', name: 'Primary', toolFreeOneShot: true },
+        { id: 'secondary-provider', name: 'Secondary', toolFreeOneShot: false },
+      ],
+    });
+
+    const { result, unmount } = renderHook(() => useDefaultModel());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.toolFreeOneShot).toBeNull();
+
+    await act(async () => {
+      await hydrateBrowserPickToolFree();
+    });
+    expect(result.current.toolFreeOneShot).toBe(false);
+
+    vi.mocked(invalidateProviders).mockClear();
+    vi.mocked(getProviders).mockResolvedValueOnce({
+      providers: [
+        { id: 'primary-provider', name: 'Primary', toolFreeOneShot: true },
+        { id: 'secondary-provider', name: 'Secondary', toolFreeOneShot: true },
+      ],
+    });
+
+    await act(async () => {
+      socket.emitLocal('providers:changed');
+    });
+    expect(invalidateProviders).toHaveBeenCalled();
+    await waitFor(() => expect(result.current.toolFreeOneShot).toBeNull());
+
+    await act(async () => {
+      await hydrateBrowserPickToolFree();
+    });
+    expect(result.current.toolFreeOneShot).toBe(true);
+
+    vi.mocked(getProviders).mockResolvedValueOnce({
+      providers: [
+        { id: 'primary-provider', name: 'Primary', toolFreeOneShot: true },
+        { id: 'secondary-provider', name: 'Secondary', toolFreeOneShot: false },
+      ],
+    });
+
+    await act(async () => {
+      socket.emitLocal('providers:changed');
+    });
+    await waitFor(() => expect(result.current.toolFreeOneShot).toBeNull());
+
+    await act(async () => {
+      await hydrateBrowserPickToolFree();
+    });
+    expect(result.current.toolFreeOneShot).toBe(false);
     unmount();
   });
 });

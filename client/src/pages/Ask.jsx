@@ -500,7 +500,7 @@ export default function Ask() {
     if (attachedReportId && defaultModel.status === 'ready' && defaultModel.source === 'browser' && defaultModel.toolFreeOneShot === null) {
       hydrateBrowserPickToolFree();
     }
-  }, [attachedReportId, defaultModel.providerId, defaultModel.source, defaultModel.status, defaultModel.toolFreeOneShot]);
+  }, [attachedReportId, defaultModel]);
 
   // Fired by PromoteBar after a successful promotion: the server already pins
   // the conversation, so reflect that locally without a refetch.

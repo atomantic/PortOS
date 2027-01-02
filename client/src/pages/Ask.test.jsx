@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider, useParams } from '../lib/router/index.js';
 import { getAskConversation, listAskConversations, streamAskTurn } from '../services/apiAsk.js';
 import { getGoals } from '../services/apiGoals.js';
 import { getResearchReport } from '../services/apiResearch.js';
+import socket from '../services/socket';
 import Ask from './Ask.jsx';
 
 const { getSettings, getActiveProvider, getProviders } = vi.hoisted(() => ({
@@ -369,6 +370,100 @@ describe('Ask', () => {
       await user.click(screen.getByRole('button', { name: 'Start new conversation' }));
       expect(await screen.findByText('Talk to your digital twin.')).toBeInTheDocument();
       expect(attached()).not.toBeInTheDocument();
+    });
+
+    it('overrides stale persisted browser-pick capability from the live active provider across false->true and true->false edits', async () => {
+      localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({
+        providerId: 'editable-provider',
+        providerName: 'Editable Provider',
+        model: 'gpt-5',
+        effort: '',
+        toolFreeOneShot: false,
+      }));
+      getActiveProvider.mockResolvedValue({
+        id: 'editable-provider',
+        name: 'Editable Provider',
+        defaultModel: 'gpt-5',
+        toolFreeOneShot: true,
+      });
+      showAsk(`/ask?report=${reportId}`);
+
+      expect(await screen.findByRole('link', { name: 'Do otters hold hands?' })).toBeInTheDocument();
+      expect(await screen.findByText(/Each question sends this whole report to the model/)).toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+
+      getActiveProvider.mockResolvedValue({
+        id: 'editable-provider',
+        name: 'Editable Provider',
+        defaultModel: 'gpt-5',
+        toolFreeOneShot: false,
+      });
+      await act(async () => {
+        for (const fn of socket.listeners('providers:changed')) fn();
+      });
+
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+    });
+
+    it('shows unknown state until non-active browser pick is verified and re-verifies on providers:changed for both false->true and true->false', async () => {
+      localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({
+        providerId: 'secondary-provider',
+        providerName: 'Secondary Provider',
+        model: 'm1',
+        effort: '',
+        toolFreeOneShot: false,
+      }));
+      getActiveProvider.mockResolvedValue({
+        id: 'primary-provider',
+        name: 'Primary Provider',
+        defaultModel: 'p-model',
+        toolFreeOneShot: true,
+      });
+      let resolveFirst;
+      getProviders.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
+      showAsk(`/ask?report=${reportId}`);
+
+      expect(await screen.findByRole('link', { name: 'Do otters hold hands?' })).toBeInTheDocument();
+      await waitFor(() => expect(getProviders).toHaveBeenCalledTimes(1));
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+
+      await act(async () => {
+        resolveFirst({
+          activeProvider: 'primary-provider',
+          providers: [
+            { id: 'primary-provider', name: 'Primary Provider', enabled: true, toolFreeOneShot: true },
+            { id: 'secondary-provider', name: 'Secondary Provider', enabled: true, toolFreeOneShot: true },
+          ],
+        });
+      });
+
+      expect(await screen.findByText(/Each question sends this whole report to the model/)).toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+
+      let resolveSecond;
+      getProviders.mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+      await act(async () => {
+        for (const fn of socket.listeners('providers:changed')) fn();
+      });
+
+      await waitFor(() => expect(getProviders).toHaveBeenCalledTimes(2));
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+
+      await act(async () => {
+        resolveSecond({
+          activeProvider: 'primary-provider',
+          providers: [
+            { id: 'primary-provider', name: 'Primary Provider', enabled: true, toolFreeOneShot: true },
+            { id: 'secondary-provider', name: 'Secondary Provider', enabled: true, toolFreeOneShot: false },
+          ],
+        });
+      });
+
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
     });
   });
 
