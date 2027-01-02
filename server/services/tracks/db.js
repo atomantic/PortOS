@@ -62,19 +62,27 @@ export const {
 });
 
 /**
- * Picker projection read in SQL: pulls six JSONB keys instead of the whole
- * record, so the take history and lyrics never leave the database. `engine`
- * rides along only because the duration cap depends on it.
+ * Picker projection: only small display fields and an unambiguous active take's
+ * provenance, never lyrics, prompts, or the take history. Reuse the capped
+ * render selection used in the DAW projection to agree on retained takes.
  */
 export async function listTrackSummaries() {
   const { rows } = await query(
-    `SELECT id, title,
-            data->>'artist' AS artist,
-            data->>'engine' AS engine,
-            data->'durationSec' AS "durationSec",
-            data->>'audioFilename' AS "audioFilename",
-            COALESCE(data->>'createdAt', to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "createdAt"
-       FROM tracks WHERE deleted = FALSE ORDER BY created_at ASC`,
+    `SELECT t.id, t.title, d.artist, d.engine, d."durationSec", d."audioFilename",
+            COALESCE(d."createdAt", to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "createdAt",
+            COALESCE(NULLIF(d."updatedAt", ''), to_char(t.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "updatedAt",
+            take."activeTake"
+       FROM tracks t
+       CROSS JOIN LATERAL jsonb_to_record(t.data) AS d(artist text, engine text, "durationSec" jsonb,
+         "audioFilename" text, "createdAt" text, "updatedAt" text, renders jsonb)
+       LEFT JOIN LATERAL (
+         WITH capped AS MATERIALIZED (${CAPPED_RENDERS_SQL})
+         SELECT CASE WHEN COUNT(*) = 1 THEN jsonb_agg(jsonb_build_object(
+           'audioFilename', audio_filename, 'createdAt', elem->'createdAt', 'title', elem->'title',
+           'source', elem->'source', 'sunoSongId', elem->'sunoSongId')) -> 0 END AS "activeTake"
+           FROM capped WHERE audio_filename = LEFT(regexp_replace(COALESCE(d."audioFilename", ''), '^\\s+|\\s+$', '', 'g'), ${AUDIO_FILENAME_MAX})
+       ) take ON TRUE
+      WHERE t.deleted = FALSE ORDER BY t.created_at ASC`,
   );
   return rows.map(summarizeTrack).filter(Boolean);
 }

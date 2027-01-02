@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { TIMELINE_NAME_MAX } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { releaseFrameMedia } from '../../../server/lib/musicVideo/musicVideoPublishExports.js';
 import { Link, useParams } from '../lib/router/index.js';
 import { formatDateTime, formatDurationSec } from '../lib/formatters.js';
 import { useSocketResource } from '../hooks/useSocketResource.js';
-import { carryEarlierMediaRelease, getMediaRelease, listMediaReleases, setMediaReleaseArchived } from '../services/apiImageVideo.js';
+import { carryEarlierMediaRelease, getMediaRelease, listMediaReleases, setMediaReleaseArchived, setMediaReleaseName } from '../services/apiImageVideo.js';
 import ListLoadError from '../components/ui/ListLoadError.jsx';
 import { ArrowRight, Check, Film } from '../components/icons';
 import { isHttpUrl } from '../lib/urlNormalize.js';
@@ -168,6 +169,56 @@ function ReleaseIndex() {
   );
 }
 
+function ReleaseName({ project, replaceProject }) {
+  const [draft, setDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const input = useRef(null);
+  const renameButton = useRef(null);
+  const editing = draft !== null;
+  const name = draft?.trim();
+  const close = () => { setDraft(null); };
+  useEffect(() => {
+    if (editing) input.current?.focus();
+  }, [editing]);
+  const save = async event => {
+    event.preventDefault();
+    if (!name || name.length > TIMELINE_NAME_MAX || saving) return;
+    if (name === project.name) { close(); return; }
+    setSaving(true);
+    try {
+      const { timelineId, filename } = project.source;
+      const saved = await setMediaReleaseName(project.id, name, { source: { timelineId, filename } });
+      replaceProject(current => current && { ...current, name: saved.name }, { reconcilePending: true });
+      close();
+    } catch { /* request reports the failure; leave the draft available to retry */ }
+    finally { setSaving(false); }
+  };
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (!editing && returnFocus.current) {
+      returnFocus.current = false;
+      renameButton.current?.focus();
+    }
+  }, [editing]);
+  return editing ? (
+    <form className="min-w-0 space-y-2" onSubmit={save}>
+      <label htmlFor="release-name" className="block text-xs font-medium">Publish title</label>
+      <input ref={input} id="release-name" value={draft} maxLength={TIMELINE_NAME_MAX} disabled={saving}
+        className="w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-2 text-base" onChange={event => setDraft(event.target.value)} />
+      <p className="text-xs text-port-text-muted">Names this release and future draft copy. The original film, render and existing posts stay unchanged.</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" className="port-btn port-btn-primary" disabled={!name || saving}>{saving ? 'Saving…' : 'Save title'}</button>
+        <button type="button" className="port-btn port-btn-secondary" disabled={saving} onClick={close}>Cancel</button>
+      </div>
+    </form>
+  ) : (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <h2 className="min-w-0 break-words text-lg font-semibold">{project.name}</h2>
+      <button ref={renameButton} type="button" className="port-btn port-btn-secondary" onClick={() => { returnFocus.current = true; setDraft(project.name || ''); }}>Rename release</button>
+    </div>
+  );
+}
+
 function ReleaseEditor({ project, replaceProject }) {
   const { source, earlierRelease } = project;
   const [carrying, setCarrying] = useState(false);
@@ -190,7 +241,7 @@ function ReleaseEditor({ project, replaceProject }) {
         <video controls playsInline preload="metadata" aria-label="Release master" className="aspect-video w-full max-w-56 rounded bg-port-bg"
           src={`/data/videos/${encodeURIComponent(source.filename)}`} />
         <div className="min-w-0 flex-1 basis-56 space-y-2 text-sm">
-          <h2 className="break-words text-lg font-semibold">{project.name}</h2>
+          <ReleaseName project={project} replaceProject={replaceProject} />
           <p className="text-port-text-muted">{sourceLabel(source)} · {formatDurationSec(frameMedia.durationSec ?? project.audioAnalysis.durationSec)} · {renderFrameLabel(frameMedia)} · Rendered {formatDateTime(source.renderedAt)}</p>
           <p className="break-all text-xs text-port-text-muted">{source.filename}</p>
           <div className="flex flex-wrap gap-4 text-port-accent">

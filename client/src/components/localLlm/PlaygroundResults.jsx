@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Brain, Clock, Copy, Gauge, MessageSquare, TriangleAlert } from '../icons';
+import { Brain, Check, Clock, Copy, Gauge, MessageSquare, TriangleAlert, Undo2 } from '../icons';
 import { Link } from '../../lib/router/index.js';
 import BrailleSpinner from '../BrailleSpinner';
 import { copyToClipboard } from '../../lib/clipboard';
@@ -44,22 +44,31 @@ function Metric({ icon: Icon, label, value }) {
   );
 }
 
-function ResultPanel({ result, backendLabel, answerLabel }) {
+function ResultPanel({ result, backendLabel, answerLabel, picked = false }) {
   const ok = !result?.error;
   // A failed run that still streamed tokens before it stopped (e.g. a timeout) —
   // show the partial output alongside the error rather than hiding it.
   const hasPartial = Boolean(result?.error && result?.text);
+  const borderClass = picked ? 'border-port-accent' : ok ? 'border-port-border' : 'border-port-error/40';
   return (
-    <section className={`border rounded-lg bg-port-bg p-3 space-y-3 ${ok ? 'border-port-border' : 'border-port-error/40'}`}>
+    <section aria-label={answerLabel || undefined} className={`border rounded-lg bg-port-bg p-3 space-y-3 ${borderClass}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           {answerLabel && <div className="text-xs font-medium text-port-accent">{answerLabel}</div>}
-          <div className="text-sm text-white truncate">{result.modelId}</div>
-          <div className="text-xs text-gray-500">{backendLabel}</div>
+          <div className="text-sm text-port-text truncate">{result.modelId}</div>
+          <div className="text-xs text-port-text-muted">{backendLabel}</div>
         </div>
-        <span className={`text-xs px-2 py-1 rounded ${ok ? 'bg-port-success/15 text-port-success' : hasPartial ? 'bg-port-warning/15 text-port-warning' : 'bg-port-error/15 text-port-error'}`}>
-          {ok ? 'Done' : hasPartial ? 'Partial' : 'Failed'}
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {picked && (
+            <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded bg-port-accent/15 text-port-accent">
+              <Check size={12} aria-hidden="true" />
+              Picked
+            </span>
+          )}
+          <span className={`text-xs px-2 py-1 rounded ${ok ? 'bg-port-success/15 text-port-success' : hasPartial ? 'bg-port-warning/15 text-port-warning' : 'bg-port-error/15 text-port-error'}`}>
+            {ok ? 'Done' : hasPartial ? 'Partial' : 'Failed'}
+          </span>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -185,20 +194,43 @@ function BlindAnswer({ label, result }) {
 const answerName = (index) => `Answer ${String.fromCharCode(65 + index)}`;
 
 // A blind run in its shuffled order: masked with one vote on offer, then revealed in place.
-function BlindComparison({ run, backendLabel, voting, onVote, onReveal }) {
-  const { revealed, notice } = run.blind;
+function BlindComparison({ run, backendLabel, voting, undoingVote, onVote, onReveal, onUndoVote }) {
+  const { revealed, notice, voteId, outcome, winner, undone } = run.blind;
   const voteable = votableModels(run.results);
   const canVote = voteable.length >= 2;
+  const isPicked = (result) => Boolean(
+    revealed
+    && !undone
+    && outcome === 'winner'
+    && winner
+    && winner.backend === result.backend
+    && winner.modelId === result.modelId,
+  );
   return (
     <div className="space-y-3">
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {run.results.map((result, index) => (revealed ? (
-          <ResultPanel key={answerName(index)} answerLabel={answerName(index)} result={result} backendLabel={backendLabel(result.backend)} />
+          <ResultPanel key={answerName(index)} answerLabel={answerName(index)} result={result} backendLabel={backendLabel(result.backend)} picked={isPicked(result)} />
         ) : (
           <BlindAnswer key={answerName(index)} label={answerName(index)} result={result} />
         )))}
       </section>
-      {revealed ? <p className="text-sm text-port-text-muted">{notice}</p> : (
+      {revealed ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-port-card border border-port-border rounded-lg px-3 py-2">
+          <p className="text-sm text-port-text-muted">{notice}</p>
+          {voteId && !undone && onUndoVote && (
+            <button
+              type="button"
+              disabled={undoingVote}
+              onClick={onUndoVote}
+              className="port-btn port-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg pointer-coarse:min-h-11"
+            >
+              <Undo2 size={13} aria-hidden="true" />
+              Undo vote
+            </button>
+          )}
+        </div>
+      ) : (
         <div role="group" aria-label="Vote on this comparison" className="flex flex-wrap items-center gap-2 bg-port-card border border-port-border rounded-lg p-3">
           {canVote ? (
             <>
@@ -294,8 +326,10 @@ export default function PlaygroundResults({
   onRetryCompare,
   backendLabel,
   voting,
+  undoingVote,
   onVote,
   onReveal,
+  onUndoVote,
 }) {
   if (activeMode === 'chat') {
     return (
@@ -316,7 +350,7 @@ export default function PlaygroundResults({
 
   if (compareResult?.blind) {
     // Keyed per run so a thinking block opened on the last run does not stay open.
-    return <BlindComparison key={compareResult.blind.key} run={compareResult} backendLabel={backendLabel} voting={voting} onVote={onVote} onReveal={onReveal} />;
+    return <BlindComparison key={compareResult.blind.key} run={compareResult} backendLabel={backendLabel} voting={voting} undoingVote={undoingVote} onVote={onVote} onReveal={onReveal} onUndoVote={onUndoVote} />;
   }
 
   if (compareResult) {

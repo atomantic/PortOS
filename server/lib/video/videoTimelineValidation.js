@@ -33,7 +33,9 @@ export const waveformQuerySchema = z.object({
   message: 'invalid history id', path: ['ref'],
 });
 
-export const releaseArchiveSchema = z.object({ archived: z.boolean(), source: z.object({ timelineId: z.string().min(1).max(255), filename: z.string().min(1).max(255) }).strict().optional() }).strict();
+const releaseSourceSchema = z.object({ timelineId: z.string().min(1).max(255), filename: z.string().min(1).max(255) }).strict();
+export const releaseArchiveSchema = z.object({ archived: z.boolean(), source: releaseSourceSchema.optional() }).strict();
+export const releaseNameSchema = z.object({ name: z.string().trim().min(1).max(TIMELINE_NAME_MAX), source: releaseSourceSchema }).strict();
 export const releaseListQuerySchema = paginationQuerySchema.extend({ archived: z.enum(['true', 'false']).optional(), view: z.enum(['active', 'unprepared', 'completed', 'archived']).optional(), search: z.string().trim().max(120).optional() });
 export const releaseSongSchema = z.object({ trackId: z.string().trim().min(1).max(160).nullable() }).strict();
 
