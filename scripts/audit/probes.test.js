@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { FEATURE_AREAS, areasForFile } from '../../server/lib/featureAreas.js';
 import { indexStderrSources } from './logSources.js';
+import { reasonCause } from './runReasons.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const fakeName = 'Sample Person';
@@ -67,21 +68,92 @@ describe('local audit CLI probes', () => {
     write(`data/cos/agents/${yesterday.slice(0, 10)}/malformed/metadata.json`, privateText);
 
     const bytes = Buffer.byteLength(body);
+    const noTimes = { app: 'managed app', medianDurationMs: null, p90DurationMs: null };
     expect(JSON.parse(cli('runs', '--json', '--days', '7'))).toEqual({
-      days: 7, status: 'ok', count: 4, unreadableRecords: 1,
+      days: 7, status: 'ok', count: 4, unreadableRecords: 1, repeatedTasks: 0,
       taskTypes: [
-        { taskType: 'issue-reconcile', count: 3, outcomes: { blocked: 1, handoff: 1, success: 1 },
+        { taskType: 'issue-reconcile', ...noTimes, count: 3, outcomes: { blocked: 1, handoff: 1, success: 1 },
           prompts: 2, medianPromptBytes: (bytes + 4) / 2, p90PromptBytes: bytes,
           largestPromptBytes: bytes, largestPromptRepeatedLineShare: (bytes - 3) / bytes },
-        { taskType: 'unknown', count: 1, outcomes: { failure: 1 },
+        { taskType: 'unknown', ...noTimes, count: 1, outcomes: { failure: 1 },
           prompts: 1, medianPromptBytes: 0, p90PromptBytes: 0,
           largestPromptBytes: 0, largestPromptRepeatedLineShare: 0 },
       ],
+      didNotFinish: [
+        { outcome: 'blocked', errorCategory: 'none', claimCheck: 'none', cause: 'other', count: 1 },
+        { outcome: 'failure', errorCategory: 'none', claimCheck: 'none', cause: 'none', count: 1 },
+      ],
     });
     const markdown = cli('runs');
-    expect(markdown).toContain('| issue-reconcile | 3 | blocked: 1, handoff: 1, success: 1 |');
+    expect(markdown).toContain('| issue-reconcile | managed app | 3 | blocked: 1, handoff: 1, success: 1 |');
     expect(markdown).toContain('1 unreadable records.');
     expect(markdown.toLowerCase()).not.toContain('sample-person');
+  });
+
+  it('says why hand-started claims did not finish and how long they took, using only fixed labels', () => {
+    const marker = 'zzmarker';
+    const planted = `${marker}-app /srv/${marker}/repo #4321 ${marker}`;
+    const end = Date.now() - 60 * 60_000;
+    function run(id, { taskId = id, minutes, app = planted, type = 'user', result }) {
+      const completedAt = new Date(end).toISOString();
+      const path = `data/cos/agents/${completedAt.slice(0, 10)}/${id}`;
+      write(`${path}/metadata.json`, JSON.stringify({
+        taskId, startedAt: new Date(end - minutes * 60_000).toISOString(), completedAt,
+        metadata: { taskType: type, configClaimFlow: true, taskApp: app, taskAppName: planted, taskDescription: planted },
+        result,
+      }));
+      write(`${path}/prompt.txt`, `${planted}\n`);
+      write(`${path}/system-prompt.md`, planted);
+    }
+    const refused = reason => ({
+      success: false, error: planted, errorAnalysis: { category: planted, message: planted },
+      taskOutcome: { status: 'blocked', reason }, claimDisposition: { status: 'unverified', reason: 'repository-mismatch' },
+    });
+    run('first', { taskId: 'task-a', minutes: 10, result: refused(`The full test suite for ${planted} did not finish`) });
+    run('second', { taskId: 'task-a', minutes: 30, result: refused(`Permission denied writing ${planted}`) });
+    run('third', { minutes: 20, result: {
+      success: false, taskOutcome: { status: planted, reason: planted },
+      errorAnalysis: { category: 'rate-limit' }, claimDisposition: { status: 'verified', disposition: planted },
+    } });
+    run('own', { minutes: 5, app: 'portos-default', type: 'internal', result: { success: true } });
+
+    const json = cli('runs', '--json');
+    const markdown = cli('runs');
+    for (const output of [json, markdown]) {
+      expect(output).not.toContain(marker);
+      expect(output).not.toContain('4321');
+      expect(output).not.toContain('/srv/');
+    }
+    const report = JSON.parse(json);
+    const promptBytes = Buffer.byteLength(`${planted}\n${planted}`);
+    expect(report.repeatedTasks).toBe(1);
+    expect(report.taskTypes).toMatchObject([
+      { taskType: 'claim (started by hand)', app: 'managed app', count: 3, medianDurationMs: 20 * 60_000,
+        p90DurationMs: 30 * 60_000, prompts: 3, medianPromptBytes: promptBytes, largestPromptBytes: promptBytes },
+      { taskType: 'internal', app: 'PortOS', count: 1 },
+    ]);
+    const blocked = { outcome: 'blocked', errorCategory: 'other', claimCheck: 'unverified: repository-mismatch', count: 1 };
+    expect(report.didNotFinish).toHaveLength(3);
+    expect(report.didNotFinish).toEqual(expect.arrayContaining([
+      { ...blocked, cause: 'local suite did not finish' },
+      { ...blocked, cause: 'permission refused' },
+      { outcome: 'failure', errorCategory: 'rate-limit', claimCheck: 'verified: other', cause: 'other', count: 1 },
+    ]));
+    expect(markdown).toContain('## Why runs did not finish');
+    expect(markdown).toContain('1 tasks ran more than once.');
+  });
+
+  it.each([
+    ['The required full server test run timed out after an hour', 'local suite did not finish'],
+    ['GitHub never acquired a hosted runner for the CI run', 'no hosted runner'],
+    ['The job was still queued for a hosted runner', 'no hosted runner'],
+    ['This needs the owner to choose a plan', 'needs the owner'],
+    ['Blocked by #12 until it merges', 'waiting for another issue'],
+    ['Delivery checks did not pass.', 'delivery checks did not pass'],
+    ['The full suite passed and the branch was pushed', 'other'],
+    [undefined, 'none'],
+  ])('names the known cause of "%s"', (reason, cause) => {
+    expect(reasonCause(reason)).toBe(cause);
   });
 
   it('breaks media job failures down by kind, renderer and scrubbed reason without private text', () => {

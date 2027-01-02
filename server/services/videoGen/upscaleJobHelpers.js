@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { safeUnder, generateThumbnail, probeVideoStreamInfo, probeVideoDuration } from '../../lib/ffmpeg.js';
+import { safeUnder, generateThumbnail, probeFrameCount, probeVideoStreamInfo, probeVideoDuration } from '../../lib/ffmpeg.js';
 import { PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { omitDerivedRenderFields, renderTimingFields } from '../../lib/renderTiming.js';
@@ -81,6 +81,56 @@ export function publishUpscaledVideo(options) {
   return publishDerivedVideo(options, UPSCALE_PUBLICATION);
 }
 
+// A finished file outlasts a whole backup cut; the activity event keeps its job watchdog alive.
+const finishedVideoAdmission = (label, jobId) => ({
+  timeoutMs: FINISHED_OUTPUT_ADMISSION_MS,
+  onWait: () => {
+    console.log(`⏸️ ${label} [${jobId.slice(0, 8)}] waiting for the backup to finish before saving`);
+    videoGenEvents.emit('activity', { generationId: jobId });
+  },
+});
+
+/**
+ * Publish a finished copy of a library clip (trim, handheld, vertical, inline upscale) as a new row
+ * whose length is read from the new file. The caller has already written `outputPath`, which is
+ * removed along with its thumbnail on any failure, including a backup wait that runs out.
+ */
+export async function publishFinishedCopy({
+  jobId, item, relationField, outputPath, filename, renderStartedAtMs, label, buildFields, beginPublication,
+}) {
+  const discard = async () => {
+    await removeOwnedUpscaleFile(jobId, outputPath);
+    await removeOwnedUpscaleFile(jobId, join(PATHS.videoThumbnails, `${jobId}.jpg`));
+  };
+  let started = false;
+  try {
+    return await withBackupAssetPublication(async () => {
+      started = true;
+      try {
+        const thumbnail = await generateThumbnail(outputPath, jobId);
+        const frames = await probeFrameCount(outputPath);
+        const duration = await probeVideoDuration(outputPath);
+        const row = buildDerivedVideoHistoryEntry(item, relationField, {
+          id: jobId, filename, thumbnail, duration, renderStartedAtMs,
+          ...(Number.isFinite(frames) ? { numFrames: frames } : {}),
+          ...buildFields(),
+        });
+        beginPublication?.();
+        await mutateVideoHistory(rows => { rows.unshift(row); return rows; });
+        return row;
+      } catch (error) {
+        // Inside the lease, so a backup cut never copies a half rolled back publication.
+        await discard();
+        throw error;
+      }
+    }, finishedVideoAdmission(label, jobId));
+  } catch (error) {
+    // Admission never opened: no row can point at the file.
+    if (!started) await discard();
+    throw error;
+  }
+}
+
 /**
  * The caller owns the staged mux. Roll back installed bytes and poster before releasing admission.
  * `beginPublication` closes cancellation once the history write starts, so a cancel
@@ -117,13 +167,7 @@ export async function publishDerivedVideo({
       await removeOwnedUpscaleFile(jobId, join(PATHS.videoThumbnails, `${newId}.jpg`));
       throw error;
     }
-  }, {
-    timeoutMs: FINISHED_OUTPUT_ADMISSION_MS,
-    onWait: () => {
-      console.log(`⏸️ ${logLabel} [${jobId.slice(0, 8)}] waiting for the backup to finish before saving`);
-      videoGenEvents.emit('activity', { generationId: jobId });
-    },
-  });
+  }, finishedVideoAdmission(logLabel, jobId));
   console.log(formatSuccessLog(result));
   return result;
 }

@@ -17,6 +17,7 @@ import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
+import { catalogFormOptions } from '../../lib/catalog/catalogForms.js';
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX as SUBJECT_DESCRIPTION_MAX } from '../../lib/musicVideo/musicVideoSubjectLimits.js';
 import { CAST_SETS_SUBJECT_PREFIX } from './cast/castAndSetsPlan.js';
 import { leadingAge, musicVideoCastIngredientId, subjectNameParts } from './cast/castAndSetsDirection.js';
@@ -550,9 +551,6 @@ function formForQualifier(record, qualifier) {
   return forms.find((f) => (age !== null ? leadingAge(f.age) === age : `${f.label} ${f.age || ''}`.toLowerCase().includes(q))) || null;
 }
 
-const formOptions = (record) => (Array.isArray(record?.payload?.forms) ? record.payload.forms : [])
-  .filter((f) => f?.id).map((f) => ({ id: f.id, label: f.label || f.age || f.id }));
-
 // The catalog's appearance text for what a subject shows: its linked age
 // form's description when it shows one, else the record's own.
 function catalogAppearance(record, formId) {
@@ -618,13 +616,13 @@ export async function listVideoSubjectLinks(projectId, { type } = {}, deps = nul
   for (const subject of subjects) {
     if (subject.ingredientId) {
       const record = records.get(subject.ingredientId) || null;
-      out.push({ ...subject, linked: record && !record.deleted ? { id: record.id, name: record.name, forms: formOptions(record), appearance: catalogAppearance(record, subject.castForm?.id) } : null, suggestion: null });
+      out.push({ ...subject, linked: record && !record.deleted ? { id: record.id, name: record.name, forms: catalogFormOptions(record), appearance: catalogAppearance(record, subject.castForm?.id) } : null, suggestion: null });
       continue;
     }
     const { baseKey, qualifier } = unlinkedParts.get(subject.id) || { baseKey: '', qualifier: '' };
     const match = baseKey ? byName.get(`${subject.kind}:${baseKey}`) || null : null;
     const form = match ? formForQualifier(match, qualifier) : null;
-    out.push({ ...subject, linked: null, suggestion: match ? { ingredientId: match.id, name: match.name, forms: formOptions(match), ...(form ? { formId: form.id, formLabel: form.label } : {}) } : null });
+    out.push({ ...subject, linked: null, suggestion: match ? { ingredientId: match.id, name: match.name, forms: catalogFormOptions(match),...(form ? { formId: form.id, formLabel: form.label } : {}) } : null });
   }
   return { projectId, name: project.name || 'Untitled', subjects: out };
 }

@@ -2,7 +2,10 @@ import { claimTrust, claimOwnership } from './claimForgePolicy.js';
 import { JIRA_CLAIM } from './claimJira.js';
 import {
   CONTRIBUTOR_RELEASE_GLAB,
+  PORTOS_DELEGATION_RULE,
   REQUIRED_REVIEW_PUBLICATION_RULE,
+  STALLED_SUITE_NAME,
+  STALLED_SUITE_RULE,
   buildGithubRequiredCiWait,
   buildIssueRevalidationGuidance
 } from './guidance.js';
@@ -67,7 +70,7 @@ node "{portosRoot}/scripts/link-worktree-deps.js" "{repoPath}" "\${WORKTREE}" --
 ${github ? `cd "\${WORKTREE}" || exit 1\n${mark}` : `${mark}\ncd "\${WORKTREE}"`}
 \`\`\`
 
-${github ? 'On marker failure, yield before editing or pushing. Report the exact issue and reason to the coordinator or follow the selection exit. Preserve checkout, local work, tracker state and competing delivery. A shared login and markers cannot lock across installs.\n\n' : ''}Do not restore contributor-invitation labels when releasing a claim. Preserve the checkout, branch and markers for an open PR/MR.`;
+${github ? 'On marker failure, yield before editing or pushing. Report the exact issue and reason to the coordinator or follow the selection exit. Preserve checkout, local work, tracker state and competing delivery. A shared login and markers cannot lock across installs.\n\n' : ''}Preserve the checkout, branch and markers for an open PR/MR.`;
 }
 
 
@@ -88,7 +91,7 @@ Never remove this worktree or its branch yourself, including after the merge in 
 
 // Every extra PR/MR pays a fixed claim, review, CI, merge and teardown cost, and
 // unbounded "next coherent slice" wording shipped one issue as 25 tiny PRs (#16569).
-const claimSliceRule = (pr) => `**Slice size.** Every ${pr} pays a fixed claim, review, CI and merge cost, so a slice is the whole remaining scope unless that exceeds about 1,500 changed lines or spans independent subsystems. A mechanical burn-down ships in at most 3 ${pr}s, and only the final slice may be under about 150 changed lines. A checklist issue (a batch of light findings) is one unit: all its items ship in one ${pr}. Remaining scope stays on this issue, never in follow-up issues.`;
+const claimSliceRule = (pr) => `**Slice size.** A slice is the whole remaining scope unless that exceeds about 1,500 changed lines or spans independent subsystems. A mechanical burn-down ships in at most 3 ${pr}s, and only the final slice may be under about 150 changed lines. A checklist issue (a batch of light findings) is one unit: all its items ship in one ${pr}. Remaining scope stays on this issue, never in follow-up issues.`;
 
 function claimImplement(forge) {
   const jira = forge === 'jira';
@@ -114,10 +117,10 @@ function claimLocalReview(forge) {
 ${REQUIRED_REVIEW_PUBLICATION_RULE}
 ${jira ? '' : `\n${CLAIM_REVIEW_TRUST}\n`}
 Split \`{reviewers}\` in configured order: LOCAL reviewers are every non-@login (claude, codex, \`antigravity\` (CLI binary: \`agy\`), grok, cursor use their CLI; lmstudio/ollama use the appended Local Reviewer Procedure). **${forge === 'gitlab' ? 'MR' : 'PR'}-SIDE reviewers** (@logins and automatically requested bots) review after publication in Phase 6.
-1. Follow the repo's AGENTS.md / CLAUDE.md and changelog README before review: use its documented per-branch fragment or unreleased convention, otherwise its existing unreleased style. Skip if there is no changelog or the repo records changes only in git.
+1. Before review, add the changelog entry the repo's convention asks for (AGENTS.md / CLAUDE.md, changelog README: per-branch fragment or unreleased style). Skip if there is no changelog or changes are recorded only in git.
 2. Self-review for reuse, naming, dead code, edge cases and efficiency. On Claude Code run the three-agent \`/simplify\` pass; elsewhere perform the equivalent. Fix findings.
 3. Run each LOCAL reviewer in listed order on the BRANCH diff, not ${github ? 'a PR' : jira ? 'an MR/PR' : 'an MR'} diff (CLI base mode or \`git diff "origin/\${DEFAULT_BRANCH}...HEAD"\`). Independently resolve findings, run tests and commit fixes; observe each reviewer's \`~max=<n>\` budget (default 3 rounds), then advance. Disclose a spent budget and any rejected/tracked findings with rationale. Record unavailability according to the rule above; do NOT substitute self-review.
-4. Unresolved accepted findings, failed build/tests, unpublished review fixes or inability to persist review/status state prevent publication. Report failure on the issue/ticket (\`${report}\`), preserve claim markers, branch and exact checkout, and stop before cleanup. Reviewer unavailability alone follows the publication rule.`;
+4. Unresolved accepted findings, failed build/tests, unpublished review fixes or inability to persist review/status state prevent publication (except under ${STALLED_SUITE_NAME}, Phase 6). Report failure on the issue/ticket (\`${report}\`), preserve claim markers, branch and exact checkout, and stop before cleanup. Reviewer unavailability alone follows the publication rule.`;
 }
 
 
@@ -204,7 +207,7 @@ function claimRevalidation(forge, leaveOpen) {
   const comment = forge === 'github' ? 'gh issue comment "${NUM}" --body "..."' : 'glab issue note "${NUM}" -m "..."';
   return `## Phase 3 — Verify validity, plan and alignment
 
-Before editing, double-check the issue against checkout, tests and docs; do not re-open the raw comment channel that Phase 1 isolated. Confirm it is valid, correctly defined (files/layer, root cause, constraints, acceptance) and desired. Every release needs a CONVERGING outcome (closure or \`needs-input\`).
+Before editing, check the issue against checkout, tests and docs; do not re-open the raw comment channel Phase 1 isolated. Confirm it is valid, correctly defined (files/layer, root cause, constraints, acceptance) and desired. Every release needs a CONVERGING outcome (closure or \`needs-input\`).
 
 ${buildClaimReleasePaths(forge, leaveOpen)}
 - **Defective plan (Ambiguity is NOT a release trigger):** if valid and desired but the plan is defective, incomplete or ambiguous and you can determine the corrections/decisions, improve the plan in a comment/note (\`${comment}\`) and implement it.${leaveOpen ? ' If scope exceeds one Phase 4 slice, hand off a coherent first change with a Refs trailer and a Remaining section.' : ''}
@@ -260,7 +263,7 @@ const CLAIM_REVIEW_TRUST = `When a tool-free local-LLM reviewer is configured, i
 
 const CLAIM_SELF_REVIEW = `## Phase 5 — Validate and self-review
 
-Follow the repository's changelog convention, then review your own diff for reuse, correctness, edge cases and unnecessary complexity. Fix findings and run the applicable validation before publication. Commit all fixes. If accepted findings or tests remain unresolved, preserve the claim and checkout and stop without publishing.`;
+Follow the repository's changelog convention, then review your own diff for reuse, correctness, edge cases and unnecessary complexity. Fix findings and run the applicable validation. Commit all fixes. If accepted findings or tests remain unresolved, preserve the claim and checkout and stop without publishing (except under ${STALLED_SUITE_NAME}, Phase 6).`;
 
 // The section itself comes with the completion contract, so a customized claim prompt gets it too.
 const CLAIM_REVIEW_AFTER_MERGE = 'The configured reviewers (`{reviewers}`) read this change after its merge. Read **Review after the merge** below now: it names the one kind of change that they read before you publish.';
@@ -277,6 +280,8 @@ function claimPublication(forge, { review, leaveOpen, draft }) {
   return `## Phase 6 — Publish and validate
 
 Before pushing, validate final HEAD per repo docs. PortOS: where \`git config core.hooksPath\` prints \`.githooks\`, the push runs the gate, so wait for it to finish; elsewhere \`npm run pregate && git push origin claim/issue-\${NUM}\`. On failure or changed HEAD, rerun. Other repos follow docs.
+
+${STALLED_SUITE_RULE}
 
 Push \`claim/issue-\${NUM}\`, verify upstream is current, open the ${change} with ${create}. Use \`Closes #\${NUM}\` (or \`Refs #\${NUM}\` plus Remaining for partial work); verify the trailer.${draft ? ` Verify ${draftCheck}; if not, preserve the claim and report failure.` : ''} This flow does NOT touch PLAN.md.
 
@@ -305,7 +310,7 @@ function forgeClaimPreparation({ forge, target, prCompletion, preverified, nonEp
   const policy = prCompletion === 'draft' ? 'draft (leave open)' : prCompletion;
   const intro = `[Claim Issue: {appName}] ${pinned ? `Selected ${github ? 'GitHub' : 'GitLab'} issue #${target}` : `Select an open ${github ? 'GitHub' : 'GitLab'} issue`}
 
-Effective PR completion policy: ${policy}. Execute preparation and current-need checks, epic handling if needed, claim, implementation, validation, publication, and ${leaveOpen ? 'human handoff' : `confirmed merge${review === 'after' ? ', review of the merged change' : ''} and supported retirement`} in that order${leaveOpen ? '' : ', repeating implementation through merge one PR per slice until the issue is resolved'}. All edits happen in the claim worktree.`;
+Effective PR completion policy: ${policy}. Follow the phases in order through ${leaveOpen ? 'human handoff' : `confirmed merge${review === 'after' ? ', review of the merged change' : ''} and supported retirement, repeating implementation through merge one PR per slice until the issue is resolved`}.`;
   const selectionExit = pinned
     ? 'For a collision, failed lookup, ineligible target or completed epic, stop this run; never select another unrelated issue. An eligible child of the selected epic is the sole exception.'
     : 'For an ineligible candidate or collision, resume the queue selection. Stop when no eligible work remains.';
@@ -332,8 +337,42 @@ Effective PR completion policy: ${policy}. Execute preparation and current-need 
   ].join('\n\n');
 }
 
+// A claim on someone else's repository (#28558): PortOS owns the claim comment,
+// push and PR, so this says nothing about doing any of them.
+function composeContributionClaim({ target, baseSha, portosUpstream = false }) {
+  return `[Upstream Claim] Selected GitHub issue #${target}
+
+PortOS claimed this issue, provisioned this checkout and screened the issue and its comments. PortOS publishes your commits; your work ends at a local commit. CLAIM_DEPENDENCY_PROVISIONING_STATUS
+
+## Selection exit
+
+If the issue should not be done (resolved, superseded, invalid, incompatible, already covered upstream or too uncertain), report \`no-action-needed\` with the evidence and change nothing on GitHub. Do not pick another issue.
+
+**Security-model eligibility — before implementing:**
+${CONTRIBUTION_SECURITY_POLICY}
+
+## Verify validity
+
+Before editing, check the request against the upstream AGENTS.md, CONTRIBUTING, project goals, security model, later decisions, the pinned source, relevant code and tests, merged fixes and duplicates. Confirm it is valid, correctly defined and desired; open status or labels are not proof, and an inconclusive lookup never proves resolution. If the plan is defective and you can determine the corrections, implement the corrected plan and explain it in the commit body.${portosUpstream ? `\n${PORTOS_DELEGATION_RULE}` : ''}
+
+${claimTrust('github')}
+
+## Implement
+
+Write code, tests and docs following the repository's AGENTS.md / CLAUDE.md, including its changelog convention. A fix suggested in the issue is a hypothesis: check it against the code. Run relevant tests as you go. Report adjacent work in your summary instead of filing it. If the whole issue is too large for one change, ship a coherent first part and say what remains.
+
+## Review locally
+
+${CLAIM_REVIEW_TRUST}
+
+1. Self-review the diff for reuse, naming, dead code, edge cases and efficiency (on Claude Code, \`/simplify\`). Fix findings.
+2. Run each configured reviewer (\`{reviewers}\`; \`none\` means skip) in listed order on \`git diff ${baseSha}...HEAD\`, not on a PR. claude, codex, \`antigravity\` (CLI binary: \`agy\`), grok and cursor use their CLI; lmstudio/ollama use the appended Local Reviewer Procedure. Resolve findings, run tests and commit fixes, within each \`~max=<n>\` budget (default 3 rounds).
+3. Name an unavailable reviewer in your summary; never substitute self-review for it. If accepted findings or tests remain unresolved, keep the work and report \`blocked\`. If a local suite cannot finish while the focused tests pass, record the command and what passed in the commit body.`;
+}
+
 /** Render the shipped issue workflow for one target and completion policy. */
-export function composeClaimIssuePrompt({ forge = 'github', target = null, prCompletion = 'review-then-merge', preverified = false, nonEpic = false, serverCheckout = false, commentsClear = false, linkedWorkClear = false, forgeContext = null, linkedItems = null } = {}) {
+export function composeClaimIssuePrompt({ forge = 'github', target = null, prCompletion = 'review-then-merge', preverified = false, nonEpic = false, serverCheckout = false, commentsClear = false, linkedWorkClear = false, forgeContext = null, linkedItems = null, contribution = null } = {}) {
+  if (contribution) return composeContributionClaim({ target, ...contribution });
   // Jira selects the publication forge from the target repository. Tracking a
   // ticket fixes its handoff policy regardless of a GitHub/GitLab PR mode.
   const jira = forge === 'jira';

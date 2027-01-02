@@ -13,8 +13,8 @@
  */
 
 import { createMediaJobImageHook } from './mediaJobImageHook.js';
-import { appendTakesAcrossScenes, recordSceneFailure } from './musicVideo/projects/projects.js';
-import { musicVideoEvents } from './musicVideo/events.js';
+import { appendTakesAcrossScenes } from './musicVideo/projects/projects.js';
+import { emitSequenceTakes, recordSequenceFailure, sequenceClipResult } from './musicVideo/sequenceClipOutcome.js';
 import { getHistoryItem } from './videoGen/history.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { probeVideoDuration, safeUnder } from '../lib/ffmpeg.js';
@@ -24,16 +24,6 @@ import { round3 } from '../lib/primitives/roundNumber.js';
 
 const validWindows = (windows) => Array.isArray(windows) && windows.length >= 2 && windows.every((w) => typeof w?.sceneId === 'string'
   && Number.isFinite(w.startSec) && Number.isFinite(w.endSec) && w.endSec > w.startSec);
-
-async function recordSequenceTakeFailure({ projectId, windows }, error) {
-  for (const { sceneId } of windows) {
-    const scene = await recordSceneFailure(projectId, sceneId, { lane: 'video', error }).catch((err) => {
-      console.log(`⚠️ music-video sequence take failure not recorded on ${projectId.slice(0, 8)}/${sceneId}: ${err.message}`);
-      return null;
-    });
-    if (scene) musicVideoEvents.emit('scene-failure', { projectId, sceneId, lastFailure: scene.lastFailure ?? null });
-  }
-}
 
 /** File the clip on each covered shot with its proposed in-point. Null when it was refused. */
 async function fileSequenceTake({ projectId, windows, videoHistoryId, job }, deps = {}) {
@@ -46,7 +36,7 @@ async function fileSequenceTake({ projectId, windows, videoHistoryId, job }, dep
   const cutsSec = Number.isFinite(clipSec) ? await detectCuts(clipPath).catch(() => null) : null;
   const proposal = proposeSequenceTakeOffsets({ windows, cutsSec, clipSec });
   if (!proposal.ok) {
-    await recordSequenceTakeFailure({ projectId, windows }, `The sequence take was not filed: ${proposal.reason}.`);
+    await recordSequenceFailure(projectId, windows, `The sequence take was not filed: ${proposal.reason}.`);
     return null;
   }
   const sceneIds = windows.map((w) => w.sceneId);
@@ -84,27 +74,15 @@ const hook = createMediaJobImageHook({
   initLog: '🎞️ Music Video sequence-take hook initialized',
   kind: 'video',
   tagKey: 'musicVideo',
-  extractResult: (job) => {
-    const videoHistoryId = (typeof job.result?.generationId === 'string' && job.result.generationId)
-      || (typeof job.id === 'string' ? job.id : null);
-    return videoHistoryId ? { videoHistoryId } : null;
-  },
+  extractResult: sequenceClipResult,
   identify: (tag) => (tag?.projectId && !tag.sceneId && validWindows(tag.sequenceTake?.windows)
     ? { projectId: tag.projectId, windows: tag.sequenceTake.windows }
     : null),
   serializeKey: ({ projectId }) => projectId,
   describe: ({ projectId, windows }) => `${projectId}/[${windows.map((w) => w.sceneId).join(',')}]`,
   attach: (ctx) => fileSequenceTake(ctx),
-  onAttached: ({ projectId }, { project, appended }) => {
-    for (const { sceneId, take } of appended.filter(Boolean)) {
-      const scene = project.scenes.find((s) => s.sceneId === sceneId);
-      musicVideoEvents.emit('scene-video', {
-        projectId, sceneId, videoHistoryId: scene?.videoHistoryId ?? null, takes: scene?.takes ?? [],
-        lastFailure: scene?.lastFailure ?? null, takeId: take?.takeId ?? null,
-      });
-    }
-  },
-  onTerminal: (ctx, status, job) => (status === 'failed' ? recordSequenceTakeFailure(ctx, job?.error) : undefined),
+  onAttached: ({ projectId }, filed) => emitSequenceTakes(projectId, filed),
+  onTerminal: ({ projectId, windows }, status, job) => (status === 'failed' ? recordSequenceFailure(projectId, windows, job?.error) : undefined),
 });
 
 export function initMusicVideoSequenceTakeHook() {

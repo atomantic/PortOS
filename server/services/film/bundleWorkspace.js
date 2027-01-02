@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { assertBundleSpace } from '../../lib/projectBundles/bundleSpace.js';
+import { walkPlainTree } from '../../lib/projectBundles/plainTree.js';
 import { copyCheckedFile } from '../../lib/projectBundles/verifiedStagedFile.js';
 import { assertInsideWithoutSymlinks } from './workspace.js';
 
@@ -23,17 +24,7 @@ export async function validateWorkspaceIndexes(workspace, sources, { bad, fallba
     const bytes = await readFile(sources.get(file.sha256));
     let value;
     try { if (!isUtf8(bytes)) throw new Error('utf8'); value = JSON.parse(bytes.toString('utf8')); } catch { throw bad('Invalid Film workspace index'); }
-    const pending = [{ value, depth: 0 }];
-    while (pending.length) {
-      const node = pending.pop();
-      if (++nodes > 250000 || node.depth > 64) throw bad('Film workspace indexes exceed their nesting limits');
-      if (!node.value || typeof node.value !== 'object') continue;
-      for (const key of Object.keys(node.value)) {
-        if (['__proto__', 'constructor', 'prototype'].includes(key)) throw bad('Unsafe Film workspace index key');
-        pending.push({ value: node.value[key], depth: node.depth + 1 });
-        if (nodes + pending.length > 250000) throw bad('Film workspace indexes exceed their nesting limits');
-      }
-    }
+    nodes = walkPlainTree(value, { maxNodes: 250000, visited: nodes, tooLarge: () => bad('Film workspace indexes exceed their nesting limits'), unsafeKey: () => bad('Unsafe Film workspace index key') });
     if (file.path === 'manifest.json') {
       const { validateBlenderManifest } = await import('../film/manifest.js');
       const fps = Number.isFinite(value?.fps) && value.fps > 0 ? value.fps : fallbackFps;

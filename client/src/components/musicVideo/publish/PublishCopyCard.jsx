@@ -1,5 +1,5 @@
 import { hasPublishReceipt, destinationPublishTitle } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
-import { PUBLISH_TITLE_LIMITS, PUBLISH_X_HOOK_MAX, PUBLISH_COPY_NOTES_MAX } from '../../../../../server/lib/musicVideo/publishCopyLimits.js';
+import { PUBLISH_TITLE_LIMITS, PUBLISH_X_POST_MAX, PUBLISH_COPY_NOTES_MAX } from '../../../../../server/lib/musicVideo/publishCopyLimits.js';
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import usePendingFieldEdits from '../../../hooks/usePendingFieldEdits.js';
 import { useRef, useState } from 'react';
@@ -9,6 +9,7 @@ import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import { copyToClipboard } from '../../../lib/clipboard.js';
 import PublishCard from './PublishCard.jsx';
+import XLongPostNotice from './XLongPostNotice.jsx';
 import PromptPreview from './PromptPreview.jsx';
 import { previewMusicVideoPublishCopy } from '../../../services/apiMusicVideo.js';
 import { formatCount, formatUsd } from '../../../lib/formatters.js';
@@ -24,7 +25,7 @@ export const PUBLISH_FIELDS = [
     { key: 'tags', label: 'Tags (comma-separated)', tags: true },
   ] },
   { platform: 'shorts', label: 'YouTube Shorts', fields: [{ key: 'title', label: 'Title', max: PUBLISH_TITLE_LIMITS.shorts }, { key: 'description', label: 'Description', max: 5000, multiline: true }] },
-  { platform: 'x', label: 'X', fields: [{ key: 'hook', label: 'Hook post (no links)', max: PUBLISH_X_HOOK_MAX, multiline: true }, { key: 'story', label: 'Story reply', multiline: true }] },
+  { platform: 'x', label: 'X', fields: [{ key: 'hook', label: 'Hook post (no links)', max: PUBLISH_X_POST_MAX, multiline: true, xPost: true }, { key: 'story', label: 'Story reply', max: PUBLISH_X_POST_MAX, multiline: true, xPost: true }] },
   { platform: 'linkedin', label: 'LinkedIn', fields: [{ key: 'post', label: 'Post text (PortOS adds the YouTube link by default)', max: 3000, multiline: true }] },
   { platform: 'facebook', label: 'Facebook', fields: [{ key: 'post', label: 'Post text (PortOS adds the YouTube link by default)', max: 63206, multiline: true }] },
   { platform: 'sunoHook', label: 'Suno Hook', fields: [{ key: 'caption', label: 'Caption', max: 300, multiline: true }] },
@@ -69,6 +70,7 @@ function CopyField({ id, field, platformLabel, initial, onSave }) {
       <Input id={id} value={value} rows={field.multiline ? 4 : undefined}
         onChange={(e) => draft.update('copy', e.target.value)} onBlur={commit} onKeyDown={field.multiline ? undefined : commitOnEnter}
         className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0" />
+      {field.xPost && <XLongPostNotice text={value} />}
     </div>
   );
 }
@@ -89,16 +91,6 @@ export function DestinationCopy({ project, platform, save, singlePost }) {
 }
 
 // A one-time fill leaves each destination independently editable.
-function xNotesExcerpt(text, max) {
-  // Use only the director’s own words, never an invented continuation or reply.
-  let excerpt = text.trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
-  if (excerpt.length < text.trim().length && !/\s/.test(text.trim()[excerpt.length] || '')) {
-    const wordBoundary = excerpt.search(/\s+\S*$/);
-    if (wordBoundary > max / 2) excerpt = excerpt.slice(0, wordBoundary);
-  }
-  return excerpt.trimEnd();
-}
-
 function planNotesAsPosts(notes, copy, destinations, title = '') {
   const patch = {};
   const skipped = [];
@@ -106,17 +98,12 @@ function planNotesAsPosts(notes, copy, destinations, title = '') {
   let kept = 0;
   for (const { platform, label, fields } of destinations) {
     for (const field of fields) {
-      let text = field.key === 'title' ? title : field.multiline && field.key !== 'story' ? notes : '';
+      const text = field.key === 'title' ? title : field.multiline && field.key !== 'story' ? notes : '';
       if (!text.trim()) continue;
       if (fieldValue(copy, platform, field).trim()) { kept += 1; continue; }
       if (field.max && text.length > field.max) {
-        if (platform === 'x' && field.key === 'hook') {
-          text = xNotesExcerpt(text, field.max);
-          skipped.push(`X main post shortened to ${text.length} characters (limit ${field.max}). Full notes kept; review the excerpt before posting.`);
-        } else {
-          skipped.push(`${label} skipped: ${text.length} characters, limit ${field.max}.`);
-          continue;
-        }
+        skipped.push(`${label} skipped: ${text.length} characters, limit ${field.max}.`);
+        continue;
       }
       patch[platform] = { ...patch[platform], [field.key]: text };
       filled += 1;
@@ -226,12 +213,16 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets, c
     // The release's own name already supplies the live title. Do not freeze
     // that automatic default as explicit copy by filling the shared fields.
     const customHeading = project?.source?.timelineId && heading?.trim() === project.name?.trim() ? '' : heading;
-    const plan = planNotesAsPosts(text, kit.copy, copyFields.filter(({ platform }) => !hasPublishReceipt(kit.posts?.[platform])), customHeading);
+    const unfinished = copyFields.filter(({ platform }) => !hasPublishReceipt(kit.posts?.[platform]));
+    const plan = planNotesAsPosts(text, kit.copy, unfinished, customHeading);
     setNotesMessage('');
     if (!plan.filled || await save(plan.patch)) {
       const followupNote = plan.patch.x?.hook && kit.postOptions?.x?.xFollowup
         ? ' X main post filled. Turn off Follow-up to see it; the follow-up caption is unchanged.' : '';
-      setNotesMessage(plan.message + followupNote);
+      const savedHook = kit.copy?.x?.hook;
+      const existingHookNote = unfinished.some(({ platform }) => platform === 'x') && text.trim() && savedHook?.trim() && savedHook !== text
+        ? ' Existing X main post kept. Clear it and fill again, or edit it directly, to use the full notes.' : '';
+      setNotesMessage(plan.message + followupNote + existingHookNote);
     }
   };
   const onDraft = () => (editedSinceDraft ? showReplaceConfirmation() : draft());

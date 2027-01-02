@@ -69,32 +69,39 @@ export async function listNames() {
 /**
  * Index projection. Only legacy canon layouts need the full sanitizer to fold
  * category variations into canon; ordinary records return counts, not arrays.
+ *
+ * `jsonb_to_record` opens each compressed record once; a `data->` path per field
+ * opens all of it again every time. Only the legacy branch reads `data` again.
  */
 export async function listSummaries(includePremise = false) {
   const { rows } = await query(
-    `SELECT id, name,
-            data->>'logline' AS logline,
-            ${includePremise ? "data->>'premise' AS premise," : ''}
-            left(btrim(data->>'starterPrompt'), $1) AS "starterPrompt",
-            data->'origin' AS origin,
-            (data->>'factual')::boolean AS factual,
-            data->>'createdAt' AS "createdAt",
-            data->>'updatedAt' AS "updatedAt",
-            data->'styleImageRefs'->>-1 AS "styleImageRef",
-            (CASE WHEN jsonb_typeof(data->'characters') = 'array' THEN jsonb_array_length(data->'characters') ELSE 0 END
-             + CASE WHEN jsonb_typeof(data->'places') = 'array' THEN jsonb_array_length(data->'places') ELSE 0 END
-             + CASE WHEN jsonb_typeof(data->'objects') = 'array' THEN jsonb_array_length(data->'objects') ELSE 0 END) AS "canonCount",
-            CASE WHEN (CASE WHEN jsonb_typeof(data->'schemaVersion') = 'number'
-                            THEN (data->>'schemaVersion')::numeric < 4 ELSE TRUE END)
+    `SELECT u.id, u.name,
+            r.logline,
+            ${includePremise ? 'r.premise,' : ''}
+            left(btrim(r."starterPrompt"), $1) AS "starterPrompt",
+            r.origin,
+            r.factual::boolean AS factual,
+            r."createdAt",
+            r."updatedAt",
+            r."styleImageRefs"->>-1 AS "styleImageRef",
+            (CASE WHEN jsonb_typeof(r.characters) = 'array' THEN jsonb_array_length(r.characters) ELSE 0 END
+             + CASE WHEN jsonb_typeof(r.places) = 'array' THEN jsonb_array_length(r.places) ELSE 0 END
+             + CASE WHEN jsonb_typeof(r.objects) = 'array' THEN jsonb_array_length(r.objects) ELSE 0 END) AS "canonCount",
+            CASE WHEN (CASE WHEN jsonb_typeof(r."schemaVersion") = 'number'
+                            THEN r."schemaVersion"::numeric < 4 ELSE TRUE END)
                       OR EXISTS (
                         SELECT 1 FROM jsonb_object_keys(
-                          CASE WHEN jsonb_typeof(data->'categories') = 'object' THEN data->'categories' ELSE '{}'::jsonb END
+                          CASE WHEN jsonb_typeof(r.categories) = 'object' THEN r.categories ELSE '{}'::jsonb END
                         ) AS category(key)
                         WHERE key ~* '^[^a-z0-9]*characters?([^a-z0-9]|$)'
                       )
-                 THEN jsonb_set(data, '{starterPrompt}', to_jsonb(left(btrim(COALESCE(data->>'starterPrompt', '')), $1)))
+                 THEN jsonb_set(u.data, '{starterPrompt}', to_jsonb(left(btrim(COALESCE(r."starterPrompt", '')), $1)))
                  ELSE NULL END AS "legacyRecord"
-       FROM universes WHERE deleted = FALSE`,
+       FROM universes u
+      CROSS JOIN LATERAL jsonb_to_record(u.data) AS r(
+        logline text, premise text, "starterPrompt" text, origin jsonb, factual text, "createdAt" text, "updatedAt" text,
+        "styleImageRefs" jsonb, characters jsonb, places jsonb, objects jsonb, "schemaVersion" jsonb, categories jsonb)
+      WHERE u.deleted = FALSE`,
     [LOGLINE_MAX],
   );
   return rows;

@@ -2,7 +2,7 @@
 import { CONTRIBUTION_SECURITY_POLICY } from '../../../lib/contributionSecurityPolicy.js';
 import { EPIC_DECOMPOSED_LABEL } from '../../../lib/dispatchLabels.js';
 import { FORGE_REVIEWER_WAIT_NOTE, REVIEW_UNAVAILABLE_REPORTING_NOTE } from '../../../lib/reviewerConfig.js';
-import { COHESIVE_SCOPE_GUIDANCE, ISSUE_REVALIDATION_GUIDANCE } from './guidance.js';
+import { COHESIVE_SCOPE_GUIDANCE, ISSUE_REVALIDATION_GUIDANCE, STALLED_SUITE_RULE } from './guidance.js';
 
 export const JIRA_CLAIM = {
   preparation: `[Claim Issue: {appName}] Claim and ship the next ready JIRA ticket
@@ -70,6 +70,8 @@ Re-read GET JIRA/tickets/<KEY>. Leave a CONVERGING status on every exit. For a h
 7. POST JIRA/tickets/<KEY>/comments with {"comment":"Implementation complete. MR/PR: \${PR_URL}\\n\\nReady for code review."}. Report any unreachable transition in the comment and final report. For partial delivery comment with \`Done ✓ / Remaining ▢\` and file each cleanly separable remainder at JIRA/tickets with a summary, description referencing KEY and independently justified dispatch/contributor labels as for epic children.
 
 ## Phase 6 — PR-side review and clean up
+
+${STALLED_SUITE_RULE}
 
 Request configured @logins without the @ using \`gh pr edit <pr-number> --add-reviewer <login>\` or \`glab mr update <MR_IID> --reviewer <login>\`. Wait for auto-requested bots too. Address accepted findings, test and push within each reviewer's ~max budget (default 3 rounds). ${FORGE_REVIEWER_WAIT_NOTE} If a requested review remains unsatisfied, summarize the failure on the MR/PR and stop; keep local unavailability reporting private as directed above.
 
