@@ -16,7 +16,7 @@ import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLines
 import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
 import { filmCreditsShotSchema } from '../../lib/film/filmCreditsValidation.js';
-import { filmChapterCutSchema, filmCopyQuerySchema, filmCutUpdateSchema } from '../../lib/film/filmChapterValidation.js';
+import { filmChapterCutSchema, filmCopyQuerySchema, filmCutUpdateSchema, filmPreviewSchema } from '../../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../../lib/film/filmPrevizValidation.js';
 import { takeRepairCheckSchema, takeRepairCompareSchema, takeRepairPinWriteSchema } from '../../lib/film/takeRepair/takeRepairPinValidation.js';
 import { compareTakeRepairPin, readTakeRepairPins, recordTakeRepairCheck, writeTakeRepairPin } from '../../services/musicVideo/shots/takeRepairPins.js';
@@ -73,6 +73,15 @@ router.post('/works/:id/film-render', asyncHandler(async (req, res) => {
   const input = validateRequest(filmChapterCutSchema, req.body);
   const { renderFilm } = await import('../../services/writersRoom/filmOutput.js');
   res.json(await renderFilm(req.params.id, input));
+}));
+
+// A few shots with their effects, as a temporary clip and contact sheet an agent can open.
+router.post('/works/:id/film/preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmPreviewSchema, req.body);
+  const signal = abortSignalFromResponse(res);
+  const { previewFilmShots } = await import('../../services/writersRoom/film/preview.js');
+  res.json(await previewFilmShots(req.params.id, input, { signal }));
 }));
 
 router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {
