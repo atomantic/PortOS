@@ -74,6 +74,33 @@ describe('EditorShotInspectorPanel', () => {
     expect(onEditShot).toHaveBeenCalledWith('s1', { offsetFrames: -11 });
   });
 
+  it('warns about a short clip only when the render will not loop it', () => {
+    const renderShort = (patch) => {
+      // `pacingCut` marks a cut the director set, which the render holds the shot to.
+      const short = { ...SCENE, startSec: 0, endSec: 5, offsetFrames: 0, pacingCut: true, ...patch };
+      const view = render(<EditorShotInspectorPanel project={{ ...PROJECT, scenes: [short] }} scene={short} onEditShot={vi.fn()} />);
+      const video = view.container.querySelector('video');
+      Object.defineProperty(video, 'duration', { configurable: true, value: 2 });
+      fireEvent.loadedMetadata(video);
+      expect(screen.getByText('of 2 s')).toBeInTheDocument();
+      return view;
+    };
+
+    const looping = renderShort({});
+    expect(screen.queryByText(/the clip runs out/)).not.toBeInTheDocument();
+    looping.unmount();
+
+    const once = renderShort({ loop: false });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'the clip runs out 3 s before the shot ends (clip 2 s, shot 5 s). The render will not repeat it: tick Hold last frame',
+    );
+    expect(screen.queryByText(/Prepare cut/)).not.toBeInTheDocument();
+    once.unmount();
+
+    renderShort({ loop: false, holdLastFrame: true });
+    expect(screen.getByRole('status')).toHaveTextContent('its last frame holds for 3 s');
+  });
+
   it('shows an empty prompt when no shot is under the playhead', () => {
     render(<EditorShotInspectorPanel project={PROJECT} scene={null} shotName={() => ''} onOpenShot={vi.fn()} />);
     expect(screen.getByText(/Seek to a shot on the timeline/)).toBeInTheDocument();

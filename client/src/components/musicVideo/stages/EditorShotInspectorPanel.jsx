@@ -4,7 +4,7 @@ import { filmTimeline } from '../../../../../server/lib/musicVideo/filmTimeline.
 import { useState } from 'react';
 import { Maximize2 } from '../../icons';
 import { formatDurationSec } from '../../../lib/formatters.js';
-import { CLIP_OFFSET_FRAMES_RANGE, CLIP_TIMING_FPS, clipMirrored, clipReversed } from '../../../lib/musicVideoLayers.js';
+import { CLIP_OFFSET_FRAMES_RANGE, CLIP_TIMING_FPS, clipMirrored, clipOffsetFramesAt, clipReversed } from '../../../lib/musicVideoLayers.js';
 import { musicVideoAspect } from '../../../../../server/lib/musicVideo/musicVideoAspect.js';
 import { sceneTakeList, takeClipUrl, takeImageUrl, takeProvenance, takeThumbUrl, TAKE_SLOT } from '../../../lib/musicVideoTakes.js';
 import useSceneClipPlayback from '../scene/useSceneClipPlayback.js';
@@ -173,8 +173,11 @@ export default function EditorShotInspectorPanel({
           mirror={clipMirrored(scene)}
           holdLastFrame={scene.holdLastFrame === true}
           disabled={locked}
+          shortNote={clipPlayback.underCovered
+            ? 'The render will not repeat it: tick Hold last frame, start the clip earlier or shorten the shot.'
+            : null}
           onChangeStartSec={(nextSec) => {
-            const nextFrames = Math.min(CLIP_OFFSET_FRAMES_RANGE.max, Math.max(CLIP_OFFSET_FRAMES_RANGE.min, Math.round(nextSec * CLIP_TIMING_FPS)));
+            const nextFrames = clipOffsetFramesAt(nextSec);
             if (nextFrames !== offsetFrames) onEditShot(scene.sceneId, { offsetFrames: nextFrames || null });
           }}
           onChangeSpeedFps={(speedFps) => onEditShot(scene.sceneId, { speedFps: speedFps || null })}
