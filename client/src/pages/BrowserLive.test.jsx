@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import { installVoiceHotkeySpy } from '../test/voiceHotkeySpy.js';
 import { BrowserPagesSection } from '../components/browser/BrowserContentSections';
+import OpenTabLink from '../components/browser/OpenTabLink';
 import socket from '../services/socket';
 import { navigateBrowser, getBrowserHelpRequests } from '../services/apiSystem.js';
 import { resolveReviewQueueItem } from '../services/apiReview.js';
@@ -32,11 +33,12 @@ const setVisibility = (state) => {
   act(() => { document.dispatchEvent(new Event('visibilitychange')); });
 };
 
-const renderPage = (path = '/browser/live/TAB1') => render(
-  <MemoryRouter initialEntries={[path]}>
+const renderPage = (entry = '/browser/live/TAB1') => render(
+  <MemoryRouter initialEntries={[entry]}>
     <Routes>
       <Route path="/browser/live/:targetId" element={<BrowserLivePage />} />
       <Route path="/browser" element={<BrowserPagesSection status={{ pages: [{ id: 'TAB1', title: 'Example', url: 'https://example.com/', type: 'page' }] }} isConnected showPages setShowPages={() => {}} />} />
+      <Route path="/x" element={<div><span>Origin X page</span><OpenTabLink path="/browser/live/TAB1?site=https%3A%2F%2Fx.com%2Flogin&control=1" /></div>} />
     </Routes>
   </MemoryRouter>,
 );
@@ -406,5 +408,104 @@ describe('controlling', () => {
     input(() => fireEvent.keyDown(field, { key: 'a', code: 'KeyA' }));
     receive('input-done', { viewId, controlId: CONTROL_ID, seq: 1, answered: false });
     expect(screen.getByText(/does not react/)).toBeInTheDocument();
+  });
+
+  it('auto-requests non-forcing control once on live readiness when control=1 is set and tab is free', async () => {
+    renderPage('/browser/live/TAB1?control=1');
+    viewId = sent('open')[0].viewId;
+    expect(sent('take-control')).toEqual([]);
+    goLive();
+    expect(sent('take-control')).toEqual([{ viewId, takeover: false }]);
+    grant();
+
+    // Releasing control does not trigger another auto-acquire.
+    await userEvent.click(screen.getByRole('button', { name: 'Stop controlling' }));
+    lose('none', 'released');
+    expect(sent('take-control')).toHaveLength(1);
+  });
+
+  it('does not auto-acquire control when another viewer holds the tab or after a reconnect', () => {
+    renderPage('/browser/live/TAB1?control=1');
+    receive('control', { holder: 'other', controlId: null, ended: null });
+    goLive();
+    expect(sent('take-control')).toEqual([]);
+    cleanup();
+
+    socket.emit.mockClear();
+    renderPage('/browser/live/TAB1?control=1');
+    connection(false);
+    connection(true);
+    goLive();
+    expect(sent('take-control')).toEqual([]);
+  });
+
+  it('caps the watch-only preview height and activates control or focuses Take over control on click without sending input', async () => {
+    renderPage();
+    goLive();
+    viewId = sent('open')[0].viewId;
+    const img = screen.getByRole('img', { name: 'Live picture of Example' });
+    expect(img).toHaveClass('max-h-[75dvh]', 'object-contain');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Start controlling this tab' }));
+    expect(sent('take-control')).toEqual([{ viewId, takeover: false }]);
+    expect(sent('input')).toEqual([]);
+
+    lose('other', null);
+    socket.emit.mockClear();
+    await userEvent.click(screen.getByRole('button', { name: 'Focus take over control' }));
+    expect(screen.getByRole('button', { name: 'Take over control' })).toHaveFocus();
+    expect(sent('take-control')).toEqual([]);
+    expect(sent('input')).toEqual([]);
+  });
+
+  it('styles Done below Control this tab while watch-only, promotes it while controlling, and releases control on Done', async () => {
+    getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Finish sign-in', status: 'waiting' }]);
+    resolveReviewQueueItem.mockResolvedValue({ resolved: true });
+    renderPage();
+    goLive();
+    viewId = sent('open')[0].viewId;
+
+    const doneWatchOnly = await screen.findByRole('button', { name: 'Done' });
+    expect(doneWatchOnly).toHaveClass('port-btn-secondary');
+    expect(screen.getByRole('button', { name: 'Control this tab' })).toHaveClass('port-btn-primary');
+
+    grant();
+    const doneControlling = screen.getByRole('button', { name: 'Done' });
+    expect(doneControlling).toHaveClass('port-btn-primary');
+
+    await userEvent.click(doneControlling);
+    expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('browser-tab:TAB1', { operation: 'complete' });
+    expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]);
+  });
+});
+
+describe('return navigation', () => {
+  it('returns to the originating page from OpenTabLink and preserves return state and auto-control across ReopenSite', async () => {
+    navigateBrowser.mockResolvedValue({ id: 'TAB2' });
+    renderPage('/x');
+    await userEvent.click(screen.getByRole('link', { name: 'Open the tab' }));
+    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/x');
+
+    // Tab closes and user reopens the site: return link and auto-control survive.
+    receive('closed', { reason: 'tab-closed' });
+    await userEvent.click(screen.getByRole('button', { name: 'Open x.com again' }));
+    await waitFor(() => expect(sent('open').at(-1).targetId).toBe('TAB2'));
+    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/x');
+
+    goLive();
+    expect(sent('take-control')).toEqual([{ viewId: sent('open').at(-1).viewId, takeover: false }]);
+
+    await userEvent.click(screen.getByRole('link', { name: 'Back' }));
+    expect(screen.getByText('Origin X page')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['https://evil.example/phish'],
+    ['//evil.example/phish'],
+    ['/\\evil.example/phish'],
+    ['/browser/live/OTHER'],
+  ])('ignores unsafe returnTo state %s and falls back to /browser', (returnTo) => {
+    renderPage({ pathname: '/browser/live/TAB1', state: { returnTo } });
+    expect(screen.getByRole('link', { name: 'Browser' })).toHaveAttribute('href', '/browser');
   });
 });

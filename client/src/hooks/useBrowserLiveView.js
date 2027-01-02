@@ -18,7 +18,7 @@ import socket from '../services/socket';
 import { isSocketViewVisible, subscribeSocketEvent } from './useSocketEvent';
 import { subscribeVisibility } from './useVisibilityEvent';
 
-const CONNECTING = { url: '', title: '', visible: true, frameUrl: '', page: null, paused: false, end: null };
+const CONNECTING = { url: '', title: '', visible: true, frameUrl: '', frameViewId: null, page: null, paused: false, end: null };
 const NO_CONTROL = { holder: 'none', ended: null, navigation: null, answered: true };
 
 const statusOf = ({ end, paused, visible, frameUrl }) => {
@@ -27,13 +27,18 @@ const statusOf = ({ end, paused, visible, frameUrl }) => {
   return frameUrl ? 'live' : 'connecting';
 };
 
-export default function useBrowserLiveView(targetId) {
+export default function useBrowserLiveView(targetId, { autoControl = false } = {}) {
   const [view, setView] = useState(CONNECTING);
   const [control, setControl] = useState(NO_CONTROL);
   const [attempt, setAttempt] = useState(0);
   // The current view, and the current grant of control with its queue.
   const viewIdRef = useRef(null);
   const grantRef = useRef(null);
+  const autoControlConsumedRef = useRef(false);
+
+  useEffect(() => {
+    autoControlConsumedRef.current = false;
+  }, [targetId]);
 
   useEffect(() => {
     let viewId = null;
@@ -57,7 +62,7 @@ export default function useBrowserLiveView(targetId) {
     const unsubscribers = [
       subscribeSocketEvent('browser-live:state', own(({ url, title, visible }) => update({ url, title, visible }))),
       subscribeSocketEvent('browser-live:frame', own(({ seq, mime, data, page }) => {
-        update({ frameUrl: `data:${mime};base64,${data}`, page });
+        update({ frameUrl: `data:${mime};base64,${data}`, frameViewId: viewId, page });
         socket.emit('browser-live:ack', { viewId, seq });
       })),
       subscribeSocketEvent('browser-live:control', own(({ holder, controlId, ended: reason }) => {
@@ -81,6 +86,7 @@ export default function useBrowserLiveView(targetId) {
       subscribeSocketEvent('browser-live:error', own(({ code }) => finish(code))),
       subscribeSocketEvent('connect', open),
       subscribeSocketEvent('disconnect', () => {
+        autoControlConsumedRef.current = true;
         const controlled = Boolean(grantRef.current);
         setViewId(null);
         if (ended) return;
@@ -117,5 +123,12 @@ export default function useBrowserLiveView(targetId) {
     setControl((current) => ({ ...current, navigation: 'busy' }));
     socket.emit('browser-live:navigate', { viewId: viewIdRef.current, controlId: grantRef.current.controlId, action, url });
   }, []);
-  return { ...view, status: statusOf(view), retry, control: { ...control, take, release, send, navigate } };
+  const { frameViewId, ...viewState } = view;
+  const status = statusOf(viewState);
+  useEffect(() => {
+    if (status !== 'live' || frameViewId !== viewIdRef.current || autoControlConsumedRef.current) return;
+    autoControlConsumedRef.current = true;
+    if (autoControl && control.holder === 'none') take(false);
+  }, [status, frameViewId, autoControl, control.holder, take]);
+  return { ...viewState, status, retry, control: { ...control, take, release, send, navigate } };
 }

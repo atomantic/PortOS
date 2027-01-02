@@ -166,7 +166,7 @@ async function inspectSpotifyPage(page) {
       status: 'auth-required',
       pageId: page.id,
       url: page.url,
-      livePath: liveTabPath(page.id, { site: SPOTIFY_PRIVACY_URL }),
+      livePath: liveTabPath(page.id, { site: SPOTIFY_PRIVACY_URL, control: true }),
       message: 'Sign in to Spotify in the PortOS managed browser, then check the connection again.',
     };
   }
@@ -186,7 +186,7 @@ async function inspectSpotifyPage(page) {
       status: 'auth-required',
       pageId: page.id,
       url: page.url,
-      livePath: liveTabPath(page.id, { site: SPOTIFY_PRIVACY_URL }),
+      livePath: liveTabPath(page.id, { site: SPOTIFY_PRIVACY_URL, control: true }),
       message: 'Sign in to Spotify in the PortOS managed browser, then check the connection again.',
     };
   }

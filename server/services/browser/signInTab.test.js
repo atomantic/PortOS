@@ -9,7 +9,7 @@ const open = vi.fn(async (url) => {
   tabs.push(tab);
   return tab;
 });
-const pathOf = (id, site) => `/browser/live/${id}?${new URLSearchParams({ site })}`;
+const pathOf = (id, site) => `/browser/live/${id}?${new URLSearchParams({ site, control: '1' })}`;
 
 beforeEach(() => {
   tabs = [];
