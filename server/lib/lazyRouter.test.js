@@ -215,10 +215,10 @@ describe('lazy route mounts', () => {
   it('warms untouched detector-backed routers (iterm/rigging) via shouldWarmInstanceFeature and skips them when disabled', async () => {
     const iterm = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
     const rigging = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
-    const containment = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
+    const research = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
     createLazyRouter(iterm, { featureId: 'iterm' });
     createLazyRouter(rigging, { featureId: 'rigging' });
-    createLazyRouter(containment, { featureId: 'docker-containment' });
+    createLazyRouter(research, { featureId: 'brain-research' });
 
     await warmLazyRouters({
       isFeatureEnabled: (featureId) => shouldWarmInstanceFeature(featureId, {
@@ -228,6 +228,6 @@ describe('lazy route mounts', () => {
 
     expect(iterm).toHaveBeenCalledOnce();
     expect(rigging).not.toHaveBeenCalled();
-    expect(containment).not.toHaveBeenCalled();
+    expect(research).not.toHaveBeenCalled();
   });
 });

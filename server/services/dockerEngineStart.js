@@ -43,7 +43,7 @@ export function ensureDockerEngine(deps = {}) {
 }
 
 async function ensureOnce({
-  resolveEngine = resolveDockerEngine, spawn = bufferedSpawn, sleep = defaultSleep, now = Date.now,
+  resolveEngine = resolveDockerEngine, run = bufferedSpawn, sleep = defaultSleep, now = Date.now,
   platform = process.platform, exists = existsSync, which = whichFirst, isRoot = process.getuid?.() === 0,
 }) {
   const engine = await resolveEngine();
@@ -51,7 +51,7 @@ async function ensureOnce({
   const command = await startCommand({ platform, exists, which, isRoot });
   if (!command) return engine;
   console.log('🐳 Starting Docker for a contained run');
-  const started = await spawn(command[0], command[1], { timeoutMs: START_TIMEOUT_MS, shell: false })
+  const started = await run(command[0], command[1], { timeoutMs: START_TIMEOUT_MS, shell: false })
     .catch((err) => ({ success: false, stderr: err.message }));
   if (!started.success) {
     return { ...engine, message: `PortOS could not start Docker: ${clipDiagnostic(spawnFailureDetail(started, 'the start command failed'))}` };
