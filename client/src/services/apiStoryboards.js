@@ -66,6 +66,9 @@ export const getStoryboardPanelMake = (id, panelId, options) =>
 // patch: `{ text }` (an LLM node's output), `{ excludedRefs }` or `{ extraRefs }`.
 export const updateStoryboardPanelNode = (id, panelId, nodeId, patch, options) =>
   request(`/storyboards/${enc(id)}/panels/${enc(panelId)}/make/${enc(nodeId)}`, { ...json('PATCH', patch), ...options });
+// What an image node's next run would send → { sentPrompt, promptAdditions, sentRefs, skippedRefs }; nothing is queued.
+export const previewStoryboardPanelNode = (id, panelId, nodeId, options) =>
+  request(`/storyboards/${enc(id)}/panels/${enc(panelId)}/make/${enc(nodeId)}/preview`, options);
 export const runStoryboardPanelNode = (id, panelId, nodeId, options) =>
   request(`/storyboards/${enc(id)}/panels/${enc(panelId)}/make/${enc(nodeId)}/run`, { method: 'POST', ...options });
 // body: `{ takeId, note }` → the board once the corrected frames are queued.

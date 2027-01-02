@@ -5,8 +5,10 @@ import { request } from '../../lib/testHelper.js';
 import { defaultStoryboardSystemPrompt, effectiveRecipe } from '../../lib/storyboard/storyboardRecipe.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
+// Every reference resolves as a gallery file, for the maker and the real prompt builders alike.
+const resolveInput = vi.hoisted(() => (image) => (image.startsWith('/') || /^[A-Za-z]:[\\/]/.test(image) ? image : `/gallery/${image}`));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
-  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-storyboard-make-') }));
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-storyboard-make-'), overrides: { resolveImageInputPath: resolveInput } }));
 afterAll(cleanupTempDataRoots);
 
 const { default: routes } = await import('../../routes/storyboards.js');
@@ -37,13 +39,12 @@ beforeEach(() => {
   __setDepsForTests({
     resolveProvider,
     runPrompt,
-    getSettings: async () => ({}),
-    imageParams: async (_settings, route, common) => ({ ...common, mode: route.mode }),
+    getSettings: async () => ({ imageGen: { mode: 'codex', codex: { enabled: true }, agy: { enabled: true }, google: { enabled: true } } }),
     enqueue,
     jobStatus: async () => null,
     linkedMedia: async (ids) => new Map(ids.map((id) => [id, [{ kind: 'portrait', mediaKey: `${id}.png` }]])),
     ingredient: async (id) => ({ id, name: `Name of ${id}` }),
-    resolveImage: (image) => `/gallery/${image}`,
+    resolveImage: resolveInput,
     emit: (payload) => { emitted.push(payload); },
     emitBatch: (payload) => { batchEvents.push(payload); onBatchEvent?.(payload); },
   });
@@ -93,7 +94,9 @@ describe('storyboard panel maker', () => {
     expect(prompt).not.toContain('Example lyric');
     expect(prompt).not.toContain('slow push in');
     expect(prompt).not.toMatch(/pushes in/);
-    expect(state.sentPrompt).toBe(prompt);
+    // The run keeps the backend's own text around the prompt too, and lists it.
+    expect(state.sentPrompt).toContain(`$imagegen ${prompt}`);
+    expect(state.promptAdditions.map((a) => a.id)).toEqual(['style', 'agent-instructions']);
 
     // A correction goes to the image model as written too, beside the frame it starts from.
     await attachPanelFrame({ ...enqueue.mock.calls[0][0].params.storyboardPanelRender, jobId: 'job-1', filename: 'drawn.png' });
@@ -103,7 +106,92 @@ describe('storyboard panel maker', () => {
     expect(runPrompt).not.toHaveBeenCalled();
     const sent = enqueue.mock.calls[1][0].params;
     expect(sent.prompt).toContain('Redraw the first reference frame with this change: Lower angle');
-    expect(nodeState(corrected.body, 'node-image').promptAdditions.map((a) => a.id)).toEqual(['correction', 'style']);
+    // The job lists both blocks, so Media History keeps them apart from the director's words.
+    expect(sent.promptAdditions.map((a) => a.id)).toEqual(['correction', 'style']);
+    expect(nodeState(corrected.body, 'node-image').promptAdditions.map((a) => a.id)).toEqual(['correction', 'style', 'agent-instructions']);
+  });
+
+  const pinImageModel = async (id, imageMode, imageModelId = null) => {
+    const recipe = effectiveRecipe((await api('get', `/${id}`)).body);
+    Object.assign(recipe.nodes.find((node) => node.id === 'node-image').settings, { imageMode, imageModelId });
+    expect((await api('put', `/${id}/recipe`, { recipe })).status).toBe(200);
+  };
+
+  // Uniquely catches a correction spending a render (or a writer call) on a model that never sees the frame.
+  it('refuses to redraw a frame on an image model that takes no picture, before the prompt writer runs', async () => {
+    const { id, panelId } = await boardWithPanel({ action: 'Doors' });
+    const { takeId } = (await api('post', `/${id}/panels/${panelId}/takes`, { source: 'upload', image: 'frame-a.png' })).body;
+    await pinImageModel(id, 'google', 'imagen-4.0-generate-001');
+
+    const res = await api('post', `/${id}/panels/${panelId}/correct`, { takeId, note: 'Move her left' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('This image model takes no input picture, so it cannot redraw a frame. Choose another model on the Prompts tab.');
+    expect(runPrompt).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(nodeState((await api('get', `/${id}`)).body, 'node-image')).toBeUndefined();
+  });
+
+  it('refuses to redraw a frame whose picture is gone', async () => {
+    const { id, panelId } = await boardWithPanel({ action: 'Doors' });
+    const { takeId } = (await api('post', `/${id}/panels/${panelId}/takes`, { source: 'upload', image: 'frame-a.png' })).body;
+    __setDepsForTests({ resolveImage: () => null });
+    const res = await api('post', `/${id}/panels/${panelId}/correct`, { takeId, note: 'Move her left' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('no longer in the gallery');
+    expect(runPrompt).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  // Uniquely catches the director's own picture being the first one a limited model loses, or a loss nobody is told of.
+  it('sends the pictures added for the panel first, then the board\'s, and saves the ones the model\'s limit leaves out', async () => {
+    const { id, panelId } = await boardWithPanel({ action: 'Doors', environmentIds: ['set-example-1'], castIds: ['cat-example-1', 'cat-example-2'] }, { writer: false });
+    await pinImageModel(id, 'agy');
+    const { recipe } = (await api('get', `/${id}`)).body;
+    recipe.nodes.find((node) => node.id === 'node-refs').images = [{ image: 'board.png', label: 'Palette' }];
+    await api('put', `/${id}/recipe`, { recipe });
+    await api('patch', `/${id}/panels/${panelId}/make/node-refs`, { extraRefs: [{ image: 'added.png', label: 'Her coat' }] });
+
+    const skipped = [
+      { image: 'cat-example-1.png', label: 'Name of cat-example-1', reason: 'limit' },
+      { image: 'cat-example-2.png', label: 'Name of cat-example-2', reason: 'limit' },
+    ];
+    const preview = await api('get', `/${id}/panels/${panelId}/make/node-image/preview`);
+    expect(preview.status).toBe(200);
+    expect(preview.body.sentRefs.map((ref) => ref.image)).toEqual(['added.png', 'board.png', 'set-example-1.png']);
+    expect(preview.body.skippedRefs).toEqual(skipped);
+
+    expect((await api('post', `/${id}/panels/${panelId}/draw`)).status).toBe(200);
+    expect(enqueue.mock.calls[0][0].params.referenceImagePaths).toEqual(['/gallery/added.png', '/gallery/board.png', '/gallery/set-example-1.png']);
+    const state = nodeState((await api('get', `/${id}`)).body, 'node-image');
+    expect(state.sentRefs).toEqual(preview.body.sentRefs);
+    expect(state.skippedRefs).toEqual(skipped);
+  });
+
+  // Uniquely catches the Prompts tab showing a second copy of the prompt rules instead of the renderer's own text.
+  it.each([
+    ['codex', null, async (job) => (await import('../imageGen/codex.js')).codexSentPrompt(job)],
+    ['google', 'gemini-3-pro-image', async (job) => {
+      const { googleImageSentPrompt } = await import('../imageGen/google.js');
+      const { googleImageFamily } = await import('../../lib/googleImageModels.js');
+      return googleImageSentPrompt({ ...job, family: googleImageFamily(job.model) });
+    }],
+  ])('previews the exact text the %s backend builds for the next draw, without queuing it', async (mode, model, build) => {
+    const { id, panelId } = await boardWithPanel({ action: 'Doors', castIds: ['cat-example-1'] }, { writer: false });
+    await pinImageModel(id, mode, model);
+    const before = (await api('get', `/${id}`)).body;
+    const preview = await api('get', `/${id}/panels/${panelId}/make/node-image/preview`);
+    expect(preview.status).toBe(200);
+    expect(enqueue).not.toHaveBeenCalled();
+    expect((await api('get', `/${id}`)).body).toEqual(before);
+
+    const drawn = await api('post', `/${id}/panels/${panelId}/draw`);
+    const { params } = enqueue.mock.calls[0][0];
+    const { resolveInputImages } = await import('../imageGen/inputImages.js');
+    const { record } = await build({ ...params, inputImages: resolveInputImages({ ...params, modelId: params.model }) });
+    expect(preview.body.sentPrompt).toBe(record.sentPrompt);
+    expect(preview.body.sentPrompt).not.toBe(params.prompt);
+    expect(preview.body.promptAdditions).toEqual(record.promptAdditions);
+    expect(nodeState(drawn.body, 'node-image')).toMatchObject({ sentPrompt: record.sentPrompt, promptAdditions: record.promptAdditions });
   });
 
   it('writes a prompt from the panel words and the visible system prompt, recording exactly what was sent', async () => {
@@ -146,7 +234,7 @@ describe('storyboard panel maker', () => {
     const { params } = enqueue.mock.calls[0][0];
     expect(params).toMatchObject({ prompt: 'A wide frame', width: 768, height: 1344, storyboardPanelRender: { storyboardId: id, panelId, nodeId: 'node-image' } });
     const queued = nodeState(run.body, 'node-image');
-    expect(queued).toMatchObject({ status: 'queued', jobIds: ['job-1', 'job-2', 'job-3', 'job-4'], sentPrompt: 'A wide frame' });
+    expect(queued).toMatchObject({ status: 'queued', jobIds: ['job-1', 'job-2', 'job-3', 'job-4'], sentPrompt: expect.stringContaining('A wide frame') });
     expect(queued.sentRefs).toEqual([{ image: 'cat-example-1.png', label: 'Name of cat-example-1' }]);
 
     const tag = params.storyboardPanelRender;
@@ -262,6 +350,8 @@ describe('storyboard panel maker', () => {
     expect(run.status).toBe(200);
     const sent = castIds.slice(0, 5).map((castId) => `${castId}.png`);
     expect(nodeState(run.body, 'node-image').sentRefs.map((ref) => ref.image)).toEqual(sent);
+    expect(nodeState(run.body, 'node-image').skippedRefs.map((ref) => [ref.image, ref.reason]))
+      .toEqual([['set-example-1.png', 'missing'], ['cat-example-6.png', 'limit']]);
     expect(enqueue.mock.calls[0][0].params.referenceImagePaths).toEqual(sent.map((image) => `/gallery/${image}`));
   });
 
@@ -340,7 +430,8 @@ describe('storyboard panel maker', () => {
     expect(writer.text).toBe('A wide pencil frame of gym doors');
 
     const image = nodeState(res.body, 'node-image');
-    expect(image.sentPrompt).toBe('A wide pencil frame of gym doors');
+    expect(image.sentPrompt).toContain('A wide pencil frame of gym doors');
+    expect(image.sentPrompt).not.toContain('Redraw the first reference frame');
     expect(image.sentRefs[0]).toEqual({ image: expect.stringMatching(/^ref-[0-9a-f-]+\.png$/), label: 'Marked-up frame' });
     expect(enqueue.mock.calls[0][0].params.referenceImagePaths[0]).toMatch(/[\\/]image-refs[\\/]ref-[0-9a-f-]+\.png$/);
     // The selection is not moved by a correction.
