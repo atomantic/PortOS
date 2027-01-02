@@ -37,6 +37,14 @@ describe('moodBoardAnalysisFromResult', () => {
     ).prompt).toBe('a slow push');
   });
 
+  it('treats a blank prompt as missing', () => {
+    expect(moodBoardAnalysisFromResult(
+      { type: 'video' },
+      { videoPrompt: '   ', videoNegativePrompt: 'cuts', imagePrompt: 'ink wash', imageNegativePrompt: 'gloss' },
+    )).toMatchObject({ prompt: 'ink wash', negativePrompt: 'gloss' });
+    expect(moodBoardAnalysisFromResult({ type: 'image' }, { imagePrompt: '  ', videoPrompt: ' ' })).toBeNull();
+  });
+
   it('returns null when the run produced no prompt', () => {
     expect(moodBoardAnalysisFromResult({ type: 'image' }, {})).toBeNull();
     expect(moodBoardAnalysisFromResult({ type: 'image' }, null)).toBeNull();

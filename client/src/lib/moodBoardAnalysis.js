@@ -19,31 +19,7 @@ import { IMAGE_GEN_MODE } from './imageGenModes';
 // service is whichever backend the caller resolved; only the frame is fixed.
 export const BOARD_POSTER_SIZE = Object.freeze({ width: 1536, height: 1024 });
 
-/**
- * The analysis object stored on a media item after one prompt-from-media run.
- * Prefers the prompt that matches the item's own type (video items keep the
- * video prompt) and falls back to the other target when the model only filled
- * one. Returns null when neither prompt is usable.
- */
-export function moodBoardAnalysisFromResult(item, result) {
-  if (!result) return null;
-  const preferVideo = item?.type === 'video';
-  const primary = preferVideo ? result.videoPrompt : result.imagePrompt;
-  const fallback = preferVideo ? result.imagePrompt : result.videoPrompt;
-  const usedPrimary = primary != null && primary !== '';
-  const prompt = usedPrimary ? primary : fallback;
-  if (!prompt) return null;
-  const negative = usedPrimary
-    ? (preferVideo ? result.videoNegativePrompt : result.imageNegativePrompt)
-    : (preferVideo ? result.imageNegativePrompt : result.videoNegativePrompt);
-  return {
-    prompt,
-    negativePrompt: negative || null,
-    rationale: result.rationale || null,
-    providerId: result.providerId || null,
-    model: result.model || null,
-  };
-}
+export { moodBoardAnalysisFromResult } from '../../../server/lib/moodBoardAnalysisResult.js';
 
 /**
  * Resolves the primary prompt text for a mood board item.
