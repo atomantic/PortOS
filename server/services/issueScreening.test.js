@@ -46,10 +46,10 @@ describe('issue check', () => {
 
 describe("an issue in the app's own tracker", () => {
   const rows = {
-    'repos/acme/widget/issues/7': { number: 7, title: 'Live title', body: 'Live body', user: { login: 'other' }, state: 'open', labels: [{ name: 'bug' }] },
-    'repos/acme/widget/issues/7/comments?per_page=100': [[{ user: { login: 'third' }, body: 'Me too' }]],
+    'repos/acme/widget/issues/7': { number: 7, title: 'Live title', body: 'Live body', user: { login: 'other' }, state: 'open', labels: [{ name: 'bug' }], url: 'api/issues/7' },
+    'repos/acme/widget/issues/7/comments?per_page=100': [[{ user: { login: 'third' }, body: 'Me too', issue_url: 'api/issues/7' }]],
     'projects/:id/issues/7': { iid: 7, title: 'Live title', description: 'Live body', author: { username: 'other' }, state: 'opened', labels: ['bug'] },
-    'projects/:id/issues/7/notes?per_page=100': [{ author: { username: 'third' }, body: 'Me too' }, { system: true, body: 'changed the description' }],
+    'projects/:id/issues/7/notes?per_page=100': [{ author: { username: 'third' }, body: 'Me too', noteable_iid: 7 }, { system: true, body: 'changed the description', noteable_iid: 7 }],
   };
   const run = vi.fn(async args => JSON.stringify(rows[args.at(-1)]));
   const check = over => assertOthersIssueClear({ app, tracker: 'github', host: 'github.com', fullName: 'acme/widget', issueNumber: '7', account: 'me', author: 'other', run, ...over });
@@ -74,6 +74,27 @@ describe("an issue in the app's own tracker", () => {
   it('refuses when the discussion cannot be read', async () => {
     await expect(check({ run: async () => 'not json' })).rejects.toMatchObject({ code: 'UPSTREAM_SCREEN_UNAVAILABLE' });
     expect(screen).not.toHaveBeenCalled();
+  });
+
+  // An answer that is not this issue's discussion must never be screened as if it were an empty one.
+  it.each([
+    ['github', { issue: {} }], ['github', { issue: { number: 8 } }], ['github', { issue: { title: null } }], ['github', { issue: { body: undefined } }],
+    ['github', { issue: { state: 'unknown' } }], ['github', { issue: { pull_request: {} } }], ['github', { comments: [] }], ['github', { comments: [{}] }],
+    ['github', { comments: [[{ body: 'Hi', issue_url: 'api/issues/8' }]] }], ['gitlab', { issue: {} }], ['gitlab', { issue: { iid: 8 } }],
+    ['gitlab', { comments: {} }], ['gitlab', { comments: [{ body: 'Hi', noteable_iid: 8 }] }],
+  ])('refuses a malformed or misdirected %s answer (%o)', async (tracker, { issue, comments }) => {
+    const answer = async args => {
+      const path = args.at(-1);
+      if (path.includes('?')) return JSON.stringify(comments ?? rows[path]);
+      return JSON.stringify(issue ? Object.keys(issue).length ? { ...rows[path], ...issue } : {} : rows[path]);
+    };
+    await expect(check({ tracker, run: answer })).rejects.toMatchObject({ code: 'UPSTREAM_SCREEN_UNAVAILABLE' });
+    expect(screen).not.toHaveBeenCalled();
+  });
+
+  it('accepts an issue without a description or comments', async () => {
+    const bare = async args => (args.at(-1).includes('?') ? '[[]]' : JSON.stringify({ ...rows['repos/acme/widget/issues/7'], body: null, user: null }));
+    expect(await check({ run: bare })).toMatchObject({ title: 'Live title', body: '', comments: [] });
   });
 
   it('continues on the text rules when the guard was never set up, but not when an installed guard is broken', async () => {

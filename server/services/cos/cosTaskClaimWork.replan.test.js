@@ -148,12 +148,19 @@ describe('buildIssueReplanTask', () => {
     });
   });
 
-  it.each([[['bug'], false], [['epic'], true]])("works from the checked copy of someone else's own-repository issue, except for an epic (%o)", async (labels, live) => {
+  it.each([[['bug'], false], [['epic'], true]])("works only from the checked copy of someone else's issue in the app's own tracker (%o)", async (labels, epic) => {
     onGithub();
     checkIssueForRead.mockResolvedValueOnce({ title: 'Checked title', body: 'Checked body', state: 'open', labels, comments: [] });
     const { prompt } = await buildIssueReplanTask(APP, { target: '42' });
-    expect(prompt.includes('Checked body')).toBe(!live);
-    expect(prompt.includes('gh issue view 42')).toBe(live);
+    expect(prompt).toContain('Checked body');
+    expect(prompt).not.toMatch(/gh issue (?:view|list)/);
+    expect(prompt.includes('review the decomposition that the copy describes')).toBe(epic);
+  });
+
+  it("keeps the text of other people's child issues out of a replan of the user's own epic", async () => {
+    onGithub();
+    const { prompt } = await buildIssueReplanTask(APP, { target: '42' });
+    expect(prompt).toContain('read the full text and comments of the ones your signed-in account filed, and judge the others by title');
   });
 
   it('refuses a tracker with no issue to comment on', async () => {

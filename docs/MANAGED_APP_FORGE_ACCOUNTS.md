@@ -202,7 +202,10 @@ every comment go through the abuse guard and the security model assessment. This
 includes issues from collaborators and bots.
 
 - **You claim or replan an issue:** a flagged issue opens a review with an **Allow
-  and claim** button. Your decision covers that exact text.
+  and claim** button. Your decision covers that exact text. A replan works from the
+  checked copy. For an epic, it reviews the breakdown in that copy and does not read
+  the child issues. When you replan your own epic, the
+  agent is told to read only the children you filed in full.
 - **A schedule claims an issue:** PortOS moves past a flagged issue to the next one.
 - **An agent picks its own GitHub issue,** as in a swarm: PortOS checks it before the
   agent can mark it claimed, and a flagged issue is passed over. By then the agent

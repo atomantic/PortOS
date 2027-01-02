@@ -44,7 +44,7 @@ if (args[0] === 'api' && args.includes('user') && !args.includes('graphql')) {
   console.log('[[]]');
 } else if (args.at(-1).endsWith('/issues/42')) {
   const hidden = scenario === 'flagged-issue' ? '\u202E\u2066\u200B\u200B' : '';
-  console.log(JSON.stringify({ number: 42, title: 'Crash on save', body: 'Steps to reproduce.' + hidden, user: { login: 'outsider' } }));
+  console.log(JSON.stringify({ number: 42, title: 'Crash on save', body: 'Steps to reproduce.' + hidden, user: { login: 'outsider' }, state: 'open', labels: [], url: 'api/issues/42' }));
 } else if (args[0] === 'issue' && args[1] === 'edit') {
   appendFileSync(mutations, args.slice(5).join(' ') + '\\n');
   // Releases a test-owned config.lock shortly after the tracker write, so the first key write is guaranteed to meet it.

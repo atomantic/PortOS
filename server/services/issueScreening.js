@@ -71,28 +71,37 @@ export async function assertIssueClear({ app, issue, comments, guardOptional = f
     { scope: result.settled ? 'issue' : 'guard', findings: [finding] });
 }
 
+const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const isText = value => value === null || typeof value === 'string';
+const isIssue = (issue, number, body) => isObject(issue) && number === Number(issue.number ?? issue.iid)
+  && typeof issue.title === 'string' && issue.title.trim() !== '' && isText(body) && Array.isArray(issue.labels);
+
+/** Parse one CLI response, or throw: a malformed answer, or one about another issue, is not an empty discussion. */
 const parse = (raw, valid) => {
   const value = safeJSONParse(raw, null, { logError: false });
   if (!valid(value)) throw new Error('The issue could not be read.');
   return value;
 };
-const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 async function readDiscussion({ tracker, host, fullName, issueNumber, run }) {
+  const number = Number(issueNumber);
   if (tracker === 'gitlab') {
     const path = `projects/:id/issues/${issueNumber}`;
-    const issue = parse(await run(['api', path]), isObject);
-    const notes = flattenSlurpedPages(parse(await run(['api', '--paginate', `${path}/notes?per_page=100`]), Array.isArray));
+    const issue = parse(await run(['api', path]), row => isIssue(row, number, row?.description) && ['opened', 'closed'].includes(row.state));
+    const notes = parse(await run(['api', '--paginate', `${path}/notes?per_page=100`]), rows => Array.isArray(rows)
+      && flattenSlurpedPages(rows).every(note => isObject(note) && typeof note.body === 'string' && note.noteable_iid === number));
     const login = author => ({ login: author?.username });
     return {
-      issue: { number: Number(issueNumber), title: issue.title, body: issue.description, user: login(issue.author), state: issue.state === 'opened' ? 'open' : issue.state, labels: issue.labels },
-      comments: notes.filter(note => note?.system !== true).map(note => ({ user: login(note?.author), body: note?.body })),
+      issue: { number, title: issue.title, body: issue.description, user: login(issue.author), state: issue.state === 'opened' ? 'open' : issue.state, labels: issue.labels },
+      comments: flattenSlurpedPages(notes).filter(note => note.system !== true).map(note => ({ user: login(note.author), body: note.body })),
     };
   }
   const path = `repos/${fullName}/issues/${issueNumber}`;
-  const issue = parse(await run(['api', '--hostname', host, path]), isObject);
-  const comments = flattenSlurpedPages(parse(await run(['api', '--hostname', host, '--paginate', '--slurp', `${path}/comments?per_page=100`]), Array.isArray));
-  return { issue, comments };
+  const issue = parse(await run(['api', '--hostname', host, path]), row => isIssue(row, number, row?.body)
+    && typeof row.url === 'string' && !row.pull_request && ['open', 'closed'].includes(row.state));
+  const pages = parse(await run(['api', '--hostname', host, '--paginate', '--slurp', `${path}/comments?per_page=100`]), rows => Array.isArray(rows)
+    && rows.length > 0 && rows.every(Array.isArray) && rows.flat().every(row => isObject(row) && isText(row.body) && row.issue_url === issue.url));
+  return { issue, comments: pages.flat() };
 }
 
 /**

@@ -444,14 +444,13 @@ export async function buildIssueReplanTask(app, { target, issueContext, override
   const cli = forgeCliForTracker(tracker) || 'gh';
   // A replan works from the checked copy whenever someone else wrote the issue; null means the user did.
   const upstream = forgeTarget?.contributionMode === 'upstream';
-  let checkedIssue = upstream
+  const checkedIssue = upstream
     ? await (await import('../upstreamScreening.js')).checkUpstreamIssueForRead({ app, target: forgeTarget, issueNumber: targetRef })
     : await (await import('../appIssues.js')).checkIssueForRead({ app, tracker, target: forgeTarget, issueNumber: targetRef });
-  if (checkedIssue && (titleMarksEpic(checkedIssue.title) || checkedIssue.labels.some(label => String(label).toLowerCase() === EPIC_LABEL))) {
+  const checkedEpic = Boolean(checkedIssue) && (titleMarksEpic(checkedIssue.title) || checkedIssue.labels.some(label => String(label).toLowerCase() === EPIC_LABEL));
+  if (upstream && checkedEpic) {
     // Its child issues are more text by other people, which nothing has checked.
-    if (upstream) throw new ServerError('Replan one of the upstream epic\'s issues instead; PortOS checks one issue at a time.', { status: 400, code: 'UPSTREAM_EPIC_UNSUPPORTED' });
-    // In the user's own tracker an epic replan still has to read the children it reviews.
-    checkedIssue = null;
+    throw new ServerError('Replan one of the upstream epic\'s issues instead; PortOS checks one issue at a time.', { status: 400, code: 'UPSTREAM_EPIC_UNSUPPORTED' });
   }
 
   const prompt = buildIssueReplanPrompt({
@@ -465,6 +464,7 @@ export async function buildIssueReplanTask(app, { target, issueContext, override
     repoFlag: (tracker === 'github' && forgeTarget?.repoSpec) ? forgeTarget.repoSpec : '',
     readOnlyUpstream: forgeTarget?.contributionMode === 'upstream',
     checkedIssue,
+    checkedEpic,
   })
     // Reuses the claim flow's prefetched-issue block verbatim: the Issues tab has
     // already fetched this title/body, and the block's untrusted-data framing is
