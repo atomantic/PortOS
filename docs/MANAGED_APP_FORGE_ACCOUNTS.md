@@ -177,7 +177,10 @@ ordinary workflow preferences.
 
 The current claim flow supports individually verified, non-epic issues, including
 scheduled selection of one issue at a time. Swarm and epic decomposition are held
-rather than applying upstream-maintainer mutations. A retained contribution's
+rather than applying upstream-maintainer mutations. An upstream claim does not
+use a saved custom claim prompt: PortOS refuses the claim while one is set. The
+agent gets a short built-in contribution prompt that covers only local work
+(check the issue, implement, review, commit). A retained contribution's
 claim branch is never reused for a different repository's issue with the same
 number; such a collision is held for review instead of overwriting work.
 Quality checks started manually or by schedule also audit an isolated checkout
