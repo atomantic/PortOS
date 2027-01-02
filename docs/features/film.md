@@ -415,7 +415,7 @@ choose **Edit credits** to revise its duration or design.
 
 To try another edit without losing a cut, choose **Duplicate** in the Video
 Timeline project list or editor. The copy opens with the same clips, overlays,
-sounds, effects and frame size, and uses the same media files. Exports and
+sounds, effects, size and frame rate, and uses the same media files. Exports and
 suggested edits stay with the original. A copy of a Film cut stays linked to its
 film, and **Update cut** is not offered for it. A copy of an adopted cut has no
 Film; **Move to Film** can give it its own.
@@ -431,6 +431,30 @@ take. Finishing settings include effects, timing and cropping, even at the
 same frame size. To keep work from an earlier timeline, choose **Update cut**
 there before rendering. The earlier MP4 keeps its own review. **Publish**
 opens the matching MP4 in Media Publish.
+
+### Set the size and frame rate of a cut
+
+The button beside the length of the cut shows what it exports at, for example
+**1920×1080 · 24 fps**. Open it to choose the aspect, height and frame rate. The
+player, the frame steps, trims and snapping follow the choice, and Undo takes it
+back.
+
+- A timeline takes both from its first clip when you add that clip. Later
+  edits, such as a new clip at the front, do not change them.
+- Film makes every cut at 24 fps, whatever rate its takes have. While Film
+  still manages a cut, the panel only shows the values: set the size in
+  **Project frame**, or choose **Duplicate** to give a copy its own.
+- Clips keep their lengths in seconds. At a new frame rate each cut moves to the
+  nearest frame. A clip shorter than one frame still shows for one frame, which
+  comes off the clip after it.
+- After a change, the last MP4 is labeled **Download older MP4** until you
+  render again.
+
+Film cuts whose first take was not 24 fps used to export at the rate of that
+take. Their last MP4 is now labeled as older, and **Render MP4** makes one at
+24 fps.
+
+### Start a new release
 
 A new render starts its own release. While that release has no text or artwork,
 **Use text and artwork from the last release** copies the posts, links, notes,
@@ -812,7 +836,8 @@ still or take. It only reads and calls no model.
   setting alone when something else changed it since, and steps over changes of
   shots that are no longer in the script.
 - In the Video Timeline, Undo and Redo go back and forth over 30 edits of the
-  cut, saved ones too, including removal of the **Film Look**. **Update cut** in
+  cut, saved ones too, including removal of the **Film Look** and a change of its
+  size or frame rate. **Update cut** in
   Film, or a save from another tab, clears both.
 - **Suggest edits** can move, trim, split and remove clips, and change their
   volume and fades. It cannot add or replace a clip, or change overlays, audio

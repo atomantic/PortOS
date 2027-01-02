@@ -62,8 +62,8 @@ const lanesOf = (project) => withPlacementIds({
 }, uuidv4);
 
 // The size and rate stored with the cut, null for one that its clips still give. The server stores them with the first save
-// that has a clip. The lanes carry a `frame` of their own only once the user changed it here, so that Undo covers it.
-const frameOf = ({ canvas, fps }, chosen) => ({ canvas: chosen?.canvas ?? canvas ?? null, fps: chosen?.fps ?? fps ?? null });
+// that has a clip.
+const frameOf = ({ canvas = null, fps = null }) => ({ canvas, fps });
 
 const hasEntry = (lanes, selection) => !!selection && laneEntries(lanes, selection.lane).some((e) => e._key === selection.key);
 
@@ -148,7 +148,9 @@ export function useTimelineProjectData(projectId) {
   const outdatedRef = useRef(false);
   // The saved Film Look, as the very object the lanes hold while it is unchanged.
   const savedFinishingRef = useRef(null);
-  // The `frame` of the lanes that the last save sent, if any.
+  // The cut's own size and rate (also in `project`), and the saved ones. They differ once the user chose others here. Those
+  // are in `lanes.frame`, so that Undo covers them: lanes without one have the cut's own.
+  const cutFrameRef = useRef(null);
   const savedFrameRef = useRef(null);
 
   // Each instance owns one project; cleanup also invalidates reads during
@@ -196,6 +198,8 @@ export function useTimelineProjectData(projectId) {
       updatedAtRef.current = proj.updatedAt;
       outdatedRef.current = false;
       savedFinishingRef.current = nextLanes.finishing;
+      cutFrameRef.current = frameOf(proj);
+      savedFrameRef.current = cutFrameRef.current;
       showLanes(nextLanes);
       clearUndo();
       // Re-derive selection from its lane + prior position so a refresh — e.g. a
@@ -355,7 +359,7 @@ export function useTimelineProjectData(projectId) {
     setSaveError(null);
     setConflict(null);
     // Compared inside the queue, after the write before this one has recorded what it saved.
-    const { finishing: look, frame } = next;
+    const { finishing: look, frame = cutFrameRef.current } = next;
     const updated = await writeProject({
       ...timelinePatch(next), ...(look !== savedFinishingRef.current && { finishing: look }), ...(frame !== savedFrameRef.current && frame),
     }).catch((err) => {
@@ -376,9 +380,11 @@ export function useTimelineProjectData(projectId) {
     setSavePending(false);
     if (!updated) return false;
     savedFinishingRef.current = look;
-    if (frame) savedFrameRef.current = frame;
+    if (!next.frame) cutFrameRef.current = frameOf(updated);
+    savedFrameRef.current = next.frame ?? cutFrameRef.current;
+    const cutFrame = cutFrameRef.current;
     // `source`: the first edit of a cut that Film managed makes it independent.
-    setProject((p) => ({ ...p, ...frameOf(updated), source: updated.source ?? p.source, updatedAt: updated.updatedAt, cutEditedAt: updated.updatedAt }));
+    setProject((p) => ({ ...p, ...cutFrame, source: updated.source ?? p.source, updatedAt: updated.updatedAt, cutEditedAt: updated.updatedAt }));
     return true;
   }).then((saved) => {
     if (saved && pendingLanesRef.current === next) {
@@ -426,8 +432,8 @@ export function useTimelineProjectData(projectId) {
       return;
     }
     updatedAtRef.current = current;
-    // The other writer can have changed the frame that this page saved before.
-    savedFrameRef.current = null;
+    // The other writer can have replaced the frame that was chosen and saved here. Send it again.
+    if (savedFrameRef.current !== cutFrameRef.current) savedFrameRef.current = null;
     saveTimeline(pendingLanesRef.current);
   };
   // Resolve a conflict in favour of the saved project: drop local edits and
@@ -571,7 +577,7 @@ export function useTimelineProjectData(projectId) {
   const keepClip = useCallback((clip) => {
     setClipMetadata(previous => previous.has(clip.id) ? previous : new Map(previous).set(clip.id, clip));
   }, []);
-  const { canvas: storedCanvas, fps: storedFps } = frameOf(project ?? {}, lanes.frame);
+  const { canvas: storedCanvas, fps: storedFps } = frameOf(lanes.frame ?? project ?? {});
   const sourceEdit = useTimelineSourceEdit({ lanesRef, outdatedRef, metaFor, storedFps, entryName, updateLanes, setSelection, keepClip });
 
   const addClip = useCallback((clip) => {
@@ -664,7 +670,7 @@ export function useTimelineProjectData(projectId) {
         });
         setSavePending(false);
         if (updated) {
-          setProject((p) => ({ ...p, name: updated.name, updatedAt: updated.updatedAt }));
+          setProject((p) => ({ ...p, name: updated.name, source: updated.source ?? p.source, updatedAt: updated.updatedAt }));
           setNameDraft((draft) => (draft.trim() === trimmed ? updated.name : draft));
         }
       });
@@ -673,11 +679,7 @@ export function useTimelineProjectData(projectId) {
   // The Film cut's look (Writers Room → Prepare cut), removed from this timeline only. An edit like any other.
   const removeFinishing = () => commitLanes((prev) => ({ ...prev, finishing: null }), 'removal of the Film Look');
 
-  const changeFrame = (frame) => {
-    // What Undo goes back to.
-    showLanes({ ...lanesRef.current, frame: frameOf(project, lanesRef.current.frame) });
-    commitLanes((prev) => ({ ...prev, frame }), 'frame change');
-  };
+  const changeFrame = (frame) => commitLanes((prev) => ({ ...prev, frame }), 'frame change');
 
   const flushForRender = () => {
     clearTimeout(saveTimerRef.current);
@@ -704,9 +706,9 @@ export function useTimelineProjectData(projectId) {
     // An edit made meanwhile keeps the old revision, so its save reports the conflict instead of overwriting these.
     if (lanesRef.current !== before) return true;
     updatedAtRef.current = saved.updatedAt;
-    setProject((p) => ({ ...p, ...frameOf(saved), updatedAt: saved.updatedAt, cutEditedAt: saved.updatedAt }));
+    setProject((p) => ({ ...p, updatedAt: saved.updatedAt, cutEditedAt: saved.updatedAt }));
     // All lanes: the save also moved the overlays and sounds attached to an edited clip.
-    const savedLanes = lanesOf(saved);
+    const savedLanes = { ...lanesOf(saved), frame: before.frame };
     savedFinishingRef.current = savedLanes.finishing;
     showLanes(savedLanes);
     setSelection(null);

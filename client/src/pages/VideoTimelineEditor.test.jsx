@@ -1061,6 +1061,22 @@ describe('the size and frame rate of a cut (#28368)', () => {
     expect(await saves(5)).not.toHaveProperty('canvas');
   });
 
+  it('goes back to the stored ones when Undo passes the change and an edit before it in one save', async () => {
+    api.project = project({ segments: [clipSegment, { ...stillSegment, assetFile: 'logo.png' }], ...WIDE });
+    await renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove A dramatic sunrise from timeline' }));
+    expect(await saves(1)).not.toHaveProperty('canvas');
+    fireEvent.click(button());
+    choose('Frame rate', '60');
+    expect(await saves(2)).toMatchObject({ ...WIDE, fps: 60 });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo frame change' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Undo/ }));
+    expect(button()).toHaveTextContent('1920×1080 · 24 fps');
+    const last = await saves(3);
+    expect(last).toMatchObject(WIDE);
+    expect(last.segments).toHaveLength(2);
+  });
+
   it('lets the first clip give them again after Undo in a cut that stored none', async () => {
     api.project = project();
     await renderEditor();
@@ -1100,6 +1116,13 @@ describe('the size and frame rate of a cut (#28368)', () => {
     fireEvent.keyDown(panel, { key: 'Escape' });
     expect(screen.queryByRole('group', { name: 'Frame' })).not.toBeInTheDocument();
     expect(button()).toHaveFocus();
+
+    // The server makes an edited cut independent.
+    api.updateTimelineProject.mockResolvedValueOnce({ ...api.project, source: { ...source, managed: false }, updatedAt: 'u2' });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove A dramatic sunrise from timeline' }));
+    await saves(1);
+    fireEvent.click(button());
+    expect(field('Frame rate')).toHaveDisplayValue('24 fps');
   });
 });
 
