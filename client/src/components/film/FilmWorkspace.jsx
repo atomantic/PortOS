@@ -599,7 +599,7 @@ export default function FilmWorkspace({
     return trimmed;
   };
   // A storyboard picture, or a gallery picture or clip, becomes a take of the open shot.
-  const addGalleryTake =(filename, label = 'Storyboard') => {
+  const addGalleryTake = (filename, label = 'Storyboard') => {
     if (!shot) return;
     const next = insertFilmTake(bodyRef.current, shot.sceneId, filename, label);
     if (next === bodyRef.current) {
