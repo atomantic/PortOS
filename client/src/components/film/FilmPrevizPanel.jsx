@@ -195,6 +195,13 @@ const vectorFields = (prefix, vector, onCommit, limit = FILM_PREVIZ_LIMITS.coord
     onCommit={(value) => onCommit(vector.map((v, j) => (j === i ? value : fixed(v))))} />
 ));
 
+// At its limit a track takes no key at a new time (keyFilmBlocking, keyFilmCamera), so an edit here would be lost.
+const keysFull = (keys, at, limit) => keys.length >= limit && !keys.some((key) => Math.abs(key.at - at) < KEY_EPSILON);
+
+function FullNotice({ subject, limit }) {
+  return <p role="status" className="text-[11px] text-port-warning">This shot has the most {subject} ({limit}). Remove one first.</p>;
+}
+
 function KeyStrip({ keys, at, label: subject, onSeek, onRemove }) {
   if (!keys.length) return null;
   return (
@@ -270,6 +277,7 @@ function PersonEditor({ instance, name, track, at, shot, patchShot, onSeek }) {
       </div>
       <KeyStrip keys={track.keys} at={at} label={name} onSeek={onSeek}
         onRemove={track.keys.length > 1 ? (when) => patchShot((current) => removeFilmBlockingKey(current, instance.id, when)) : null} />
+      {keysFull(track.keys, at, FILM_PREVIZ_LIMITS.keys) && <FullNotice subject="marks a person can have" limit={FILM_PREVIZ_LIMITS.keys} />}
       <div className="flex flex-wrap items-center gap-1.5">{vectorFields(`${id}-pos`, sample.position, (position) => key({ position }))}</div>
       <div className="flex flex-wrap items-center gap-1.5">
         <NumberField id={`${id}-facing`} text="Body facing°" value={fixed(sample.facingDegrees, 1)} min={-720} max={720} step={5} onCommit={(facingDegrees) => key({ facingDegrees })} />
@@ -316,6 +324,7 @@ function CameraEditor({ shot, at, frameCamera, patchShot, onSeek }) {
       {keyed && <KeyStrip keys={shot.camera} at={at} label="Camera" onSeek={onSeek} onRemove={(when) => patchShot((current) => removeFilmCameraKey(current, when))} />}
       {shot.holderId ? <p className={label}>A point-of-view rides its holder’s eyes.</p> : (
         <>
+          {keysFull(shot.camera || [], at, FILM_PREVIZ_LIMITS.cameraKeys) && <FullNotice subject="camera keys it can have" limit={FILM_PREVIZ_LIMITS.cameraKeys} />}
           <div className="flex flex-wrap items-center gap-1.5"><span className={label}>Position</span>{vectorFields('film-camera-pos', camera.position, (position) => key({ position }))}</div>
           <div className="flex flex-wrap items-center gap-1.5"><span className={label}>Aim</span>{vectorFields('film-camera-aim', camera.target, (target) => key({ target }))}</div>
           {warning && <p role="alert" className="text-[11px] text-port-warning">{warning}</p>}

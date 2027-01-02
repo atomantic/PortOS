@@ -52,6 +52,25 @@ describe('FilmPrevizPanel camera guard (#24898)', () => {
   });
 });
 
+describe('FilmPrevizPanel key limits (#28678)', () => {
+  const keys = (count, extra) => Array.from({ length: count }, (_, i) => ({ at: i / (count - 1), ...extra }));
+  const full = () => ({
+    cast: [{ id: 'ann', name: 'Ann' }],
+    shots: { 'old-shot': retainedShot, door: { ...doorShot,
+      blocking: [{ instanceId: 'ann', keys: keys(120, { position: [0, 0, 0], facingDegrees: 0, pose: 'stand' }) }],
+      camera: keys(60, { position: [0, 1, 5], target: [0, 1, 0], focalLengthMm: 35 }) } },
+  });
+
+  it('says why a new mark or camera key is not taken between two others, and not on a key', () => {
+    renderPanel(full(), { at: 0.501 });
+    expect(screen.getByText('This shot has the most marks a person can have (120). Remove one first.')).toBeInTheDocument();
+    expect(screen.getByText('This shot has the most camera keys it can have (60). Remove one first.')).toBeInTheDocument();
+    cleanup();
+    renderPanel(full(), { at: 1 });
+    expect(screen.queryByText(/Remove one first/)).toBeNull();
+  });
+});
+
 describe('FilmPrevizPanel keyframe strip (#24900)', () => {
   const key = (at) => ({ at, position: [at, 0, 0], facingDegrees: 0, pose: 'stand' });
   const cam = (at) => ({ at, position: [0, 1, 5], target: [0, 1, 0], focalLengthMm: 35 });
