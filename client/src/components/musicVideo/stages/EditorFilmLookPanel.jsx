@@ -1,6 +1,7 @@
-import { useId, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Aperture, Film } from '../../icons';
 import FilmLookStudio from '../../media/FilmLookStudio.jsx';
+import OverscanField from '../OverscanField.jsx';
 import ShotFilmLook from '../shot/ShotFilmLook.jsx';
 import TemplateEffectsControls from '../TemplateEffectsControls.jsx';
 import { usePreviewFilmLook } from '../PreviewFilmLook.jsx';
@@ -28,13 +29,10 @@ export default function EditorFilmLookPanel({
 }) {
   const saved = useFilmLookPresets();
   const [lookOn, toggleLook] = usePreviewFilmLook();
-  const overscanId = useId();
-  const [overscanDraft, setOverscanDraft] = useState(null);
 
   const scenes = project.scenes || [];
   const documentMode = project.composition?.mode === 'document';
   const anyLookOn = hasMusicVideoFilmLook(project);
-  const overscan = Number.isFinite(project.overscan) && project.overscan > 0 ? project.overscan : 0;
 
   const samples = useMemo(
     () => scenes
@@ -55,14 +53,6 @@ export default function EditorFilmLookPanel({
   const playheadLabel = playheadScene
     ? (shotName ? shotName(playheadScene) : `Shot ${scenes.indexOf(playheadScene) + 1}`)
     : null;
-
-  const commitOverscan = (raw) => {
-    setOverscanDraft(null);
-    const n = Number(raw);
-    const next = Number.isFinite(n) && n > 0 ? Math.min(8, Math.round(n * 100) / 100) : null;
-    onEditLocal({ overscan: next });
-    onSave({ overscan: next });
-  };
 
   return (
     <section aria-label="Film look" className="space-y-3">
@@ -136,21 +126,11 @@ export default function EditorFilmLookPanel({
         <details className="rounded border border-port-border bg-port-bg/40 p-2 text-xs">
           <summary className="cursor-pointer font-medium text-port-text">Overscan &amp; finishing</summary>
           <div className="mt-2 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <label htmlFor={overscanId} className="text-port-text-muted">Overscan</label>
-              <input
-                id={overscanId}
-                type="number"
-                min={0}
-                max={8}
-                step={0.5}
-                value={overscanDraft ?? String(overscan)}
-                onChange={(event) => setOverscanDraft(event.target.value)}
-                onBlur={(event) => commitOverscan(event.target.value)}
-                className="w-20 min-h-[44px] rounded border border-port-border bg-port-bg px-2 py-1 pointer-fine:sm:min-h-0"
-              />
-              <span className="text-port-text-muted">% edge crop</span>
-            </div>
+            <OverscanField
+              value={project.overscan}
+              hint="% edge crop"
+              onCommit={(overscan) => { onEditLocal({ overscan }); onSave({ overscan }); }}
+            />
             {documentMode && (
               <TemplateEffectsControls
                 project={project}
