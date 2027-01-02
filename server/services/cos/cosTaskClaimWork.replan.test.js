@@ -22,6 +22,9 @@ vi.mock('../../lib/workTracker.js', async (importActual) => ({
 const checkUpstreamIssueForRead = vi.fn();
 vi.mock('../upstreamScreening.js', () => ({ checkUpstreamIssueForRead: (...args) => checkUpstreamIssueForRead(...args) }));
 
+const checkIssueForRead = vi.fn(async () => null);
+vi.mock('../appIssues.js', async actual => ({ ...await actual(), checkIssueForRead: (...args) => checkIssueForRead(...args) }));
+
 import { buildIssueReplanTask } from './cosTaskClaimWork.js';
 
 const APP = { id: 'my-app', name: 'MyApp', repoPath: '/repo' };
@@ -143,6 +146,14 @@ describe('buildIssueReplanTask', () => {
       checkUpstreamIssueForRead.mockResolvedValueOnce({ ...checked, ...over });
       await expect(buildIssueReplanTask(APP, { target: '42' })).rejects.toMatchObject({ code: 'UPSTREAM_EPIC_UNSUPPORTED' });
     });
+  });
+
+  it.each([[['bug'], false], [['epic'], true]])("works from the checked copy of someone else's own-repository issue, except for an epic (%o)", async (labels, live) => {
+    onGithub();
+    checkIssueForRead.mockResolvedValueOnce({ title: 'Checked title', body: 'Checked body', state: 'open', labels, comments: [] });
+    const { prompt } = await buildIssueReplanTask(APP, { target: '42' });
+    expect(prompt.includes('Checked body')).toBe(!live);
+    expect(prompt.includes('gh issue view 42')).toBe(live);
   });
 
   it('refuses a tracker with no issue to comment on', async () => {

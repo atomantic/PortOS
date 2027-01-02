@@ -39,8 +39,10 @@ it('saves a decision only for well-formed finding keys', async () => {
   expect(allowUpstreamFindings).toHaveBeenCalledWith('widget', [key]);
 });
 
-it('refuses an app that works in its own repository', async () => {
+it('refuses a repository check of an app that works in its own repository', async () => {
   getAppById.mockResolvedValue({ id: 'widget', repoPath: '/repo/widget' });
   expect((await request(app).post(`${url}/check`)).status).toBe(409);
   expect(checkUpstreamRepo).not.toHaveBeenCalled();
+  // Its issues can still be held, so a decision on one is accepted.
+  expect((await request(app).post(`${url}/allow`).send({ keys: [key] })).status).toBe(200);
 });

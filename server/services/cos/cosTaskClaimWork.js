@@ -442,14 +442,16 @@ export async function buildIssueReplanTask(app, { target, issueContext, override
     );
   }
   const cli = forgeCliForTracker(tracker) || 'gh';
-  let checkedIssue = null;
-  if (forgeTarget?.contributionMode === 'upstream') {
-    const { checkUpstreamIssueForRead } = await import('../upstreamScreening.js');
-    checkedIssue = await checkUpstreamIssueForRead({ app, target: forgeTarget, issueNumber: targetRef });
+  // A replan works from the checked copy whenever someone else wrote the issue; null means the user did.
+  const upstream = forgeTarget?.contributionMode === 'upstream';
+  let checkedIssue = upstream
+    ? await (await import('../upstreamScreening.js')).checkUpstreamIssueForRead({ app, target: forgeTarget, issueNumber: targetRef })
+    : await (await import('../appIssues.js')).checkIssueForRead({ app, tracker, target: forgeTarget, issueNumber: targetRef });
+  if (checkedIssue && (titleMarksEpic(checkedIssue.title) || checkedIssue.labels.some(label => String(label).toLowerCase() === EPIC_LABEL))) {
     // Its child issues are more text by other people, which nothing has checked.
-    if (titleMarksEpic(checkedIssue.title) || checkedIssue.labels.some(label => String(label).toLowerCase() === EPIC_LABEL)) {
-      throw new ServerError('Replan one of the upstream epic\'s issues instead; PortOS checks one issue at a time.', { status: 400, code: 'UPSTREAM_EPIC_UNSUPPORTED' });
-    }
+    if (upstream) throw new ServerError('Replan one of the upstream epic\'s issues instead; PortOS checks one issue at a time.', { status: 400, code: 'UPSTREAM_EPIC_UNSUPPORTED' });
+    // In the user's own tracker an epic replan still has to read the children it reviews.
+    checkedIssue = null;
   }
 
   const prompt = buildIssueReplanPrompt({

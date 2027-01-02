@@ -142,6 +142,9 @@ and agents run there without asking for permission. PortOS checks them first:
 - **Issue:** the title, body and every comment go through the abuse guard and the
   security model assessment.
 
+The issue check also covers apps PortOS manages directly, for any issue that the
+app's connected account did not file. See [below](#issues-other-people-file).
+
 The repository is checked at each claim and at each agent launch, and the issue at
 each claim, replan and launch. A finding stops the run until you allow it. Claiming
 an issue yourself shows what was found with an **Allow and claim** button. The
@@ -190,6 +193,24 @@ describe the audited upstream checkout; no fork quality snapshot is published.
 Ordinary auto-merge, PR review, release, quality snapshot publishing and branch/repository
 reconcile maintenance are intentionally held while contribution mode is selected.
 Explicit runtime updates and safe fork synchronization remain separate.
+
+## Issues other people file
+
+In every app with a GitHub or GitLab tracker, PortOS checks an issue before an
+agent works on it unless the app's connected account filed it. The title, body and
+every comment go through the abuse guard and the security model assessment. This
+includes issues from collaborators and bots.
+
+- **You claim or replan an issue:** a flagged issue opens a review with an **Allow
+  and claim** button. Your decision covers that exact text.
+- **A schedule claims an issue:** PortOS moves past a flagged issue to the next one.
+- **An agent picks its own GitHub issue,** as in a swarm: PortOS checks it before the
+  agent can mark it claimed, and a flagged issue is passed over. By then the agent
+  has read the issue, so claims that PortOS selects give the stronger check.
+
+A GitLab issue that an agent picks itself is not checked. On a machine where the
+Abuse Guard was never installed, only the built-in text rules run, and the log says
+so. Install it in **Models → Abuse Guard** for the full check.
 
 ## Related
 
