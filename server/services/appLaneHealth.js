@@ -251,11 +251,15 @@ function asPage({ ok, ...result }) {
   return { available: ok, ...result };
 }
 
-export async function collectLaneHealth(app, options = {}) {
-  const { now = Date.now(), taskType, deps = {}, refresh, background } = options;
+/**
+ * The app's tracker snapshot as `{ ok, snapshot, refreshing }` or `{ ok: false, reason }`. `background`
+ * answers with a usable saved one while an old one is renewed; `after` (epoch ms) makes one saved
+ * earlier old; `saved` answers from disk alone, so it cannot serve an upstream app.
+ */
+async function readLaneSnapshot(app, options) {
+  const { now = Date.now(), deps = {}, refresh, background, after = -Infinity, saved = false } = options;
   if (!app?.repoPath) return { ok: false, reason: 'forge-unavailable' };
-  const lane = taskType && auditDomainFor(taskType);
-  if (taskType && !auditLanes().some(item => item.id === lane)) return { ok: false, reason: 'not-an-audit-lane' };
+  if (saved && app.contributionMode === 'upstream') return { ok: false, reason: 'not-read-yet' };
   const resolveForge = () => Object.hasOwn(options, 'forge') ? options.forge : resolveForgeContext(app, {
     resolveTracker: resolveAppWorkTracker, resolveTokenEnv: resolveForgeTokenEnv, environment: process.env, ...deps,
   }).catch(() => null);
@@ -265,10 +269,12 @@ export async function collectLaneHealth(app, options = {}) {
   if (app.contributionMode === 'upstream' && (!upstreamForge?.repoSpec || upstreamForge.contributionTarget?.upstreamRepo !== upstreamForge.repoSpec)) return { ok: false, reason: 'forge-unavailable' };
   const file = laneHealthFile(app, upstreamForge?.contributionTarget);
   const hit = await loadLaneHealth(file);
-  const age = now - Date.parse(hit?.fetchedAt);
+  const fetchedMs = Date.parse(hit?.fetchedAt);
+  const age = now - fetchedMs;
   const usable = age >= 0 && age < LANE_HEALTH_WINDOW_DAYS * DAY_MS;
+  if (saved) return usable ? { ok: true, snapshot: hit } : { ok: false, reason: 'not-read-yet' };
   let pending = inflight.get(file);
-  if (usable && age < CACHE_TTL_MS && !refresh && !pending) return report(hit, now, lane);
+  if (usable && age < CACHE_TTL_MS && fetchedMs >= after && !refresh && !pending) return { ok: true, snapshot: hit };
   if (!pending) {
     const run = async () => {
       const forge = upstreamForge || await resolveForge();
@@ -288,9 +294,24 @@ export async function collectLaneHealth(app, options = {}) {
       }).finally(() => { if (inflight.get(file) === pending) inflight.delete(file); });
     inflight.set(file, pending);
   }
-  if (usable && background) return report(hit, now, lane, true);
-  const result = await pending;
-  return result.ok ? report(result.snapshot, now, lane) : result;
+  return usable && background ? { ok: true, snapshot: hit, refreshing: true } : pending;
+}
+
+export async function collectLaneHealth(app, options = {}) {
+  const { now = Date.now(), taskType } = options;
+  const lane = taskType && auditDomainFor(taskType);
+  if (taskType && !auditLanes().some(item => item.id === lane)) return { ok: false, reason: 'not-an-audit-lane' };
+  const read = await readLaneSnapshot(app, { ...options, now });
+  return read.ok ? report(read.snapshot, now, lane, read.refreshing) : read;
+}
+
+/**
+ * The lane issues a quality score follows: the saved read at once, renewed behind it when old or read
+ * before `after`. A list of apps passes `saved` and so never starts one forge read per app.
+ */
+export async function readLaneIssues(app, { after, saved, now, ...deps } = {}) {
+  const read = await readLaneSnapshot(app, { after, saved, now, deps, background: true });
+  return read.ok ? { ok: true, ...read.snapshot } : { ok: false, reason: read.reason };
 }
 
 export async function getAppLaneHealth(app, { refresh = false, ...deps } = {}) {

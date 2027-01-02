@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   auditLanes,
   computeLaneHealth,
+  createScanFollower,
   describeLaneFlag,
   extractAuditKeys,
   extractFileReferences,
@@ -156,6 +157,45 @@ describe('laneHealth', () => {
 
     const gitlab = computeLaneHealth({ issues: [issue(1, { state: 'closed', stateReason: undefined }), issue(2, { state: 'opened', closedAt: null, stateReason: undefined })], now: NOW });
     expect(laneHealthFor(gitlab, 'better-complexity')).toMatchObject({ filed: 2, completed: 1, open: 1, notPlanned: 0 });
+  });
+
+  describe('createScanFollower', () => {
+    const scannedAt = NOW - 5 * 86_400_000;
+    const security = (number, overrides = {}) => issue(number, { labels: ['plan', 'security'], createdAt: daysAgo(4), closedAt: daysAgo(2), ...overrides });
+    const open = { state: 'open', closedAt: null, stateReason: null };
+    const follow = (issues, { scannedMs = scannedAt, lane = 'security', ...snapshot } = {}) =>
+      createScanFollower({ issues, fetchedAt: new Date(NOW).toISOString(), truncated: false, ...snapshot })(lane, scannedMs);
+
+    it('follows only what this scan filed in its own lane', () => {
+      const earlier = security(1, { ...open, createdAt: daysAgo(9) });
+      expect(follow([earlier, security(2), security(3, { ...open, labels: ['plan', 'privacy'] })])).toEqual({ status: 'fixed', fixedAt: daysAgo(2) });
+      expect(follow([earlier, security(2), security(3, open)])).toEqual({ status: 'open', open: 1 });
+    });
+
+    it('follows the findings that were already open when the scan filed nothing new', () => {
+      const earlier = { createdAt: daysAgo(20) };
+      expect(follow([security(1, { ...earlier, ...open })])).toEqual({ status: 'open', open: 1 });
+      expect(follow([security(1, earlier)])).toEqual({ status: 'fixed', fixedAt: daysAgo(2) });
+      // Closed before the scan started: the scan saw the code after that close, so the close answers nothing.
+      expect(follow([security(1, { ...earlier, closedAt: daysAgo(10) })])).toEqual({ status: 'untracked' });
+      expect(follow([])).toEqual({ status: 'untracked' });
+    });
+
+    it('cannot tell from a read older than the scan, or from one that does not reach back to it', () => {
+      expect(follow([security(1)], { fetchedAt: daysAgo(6) })).toEqual({ status: 'unknown' });
+      expect(follow([security(1)], { truncated: true })).toEqual({ status: 'unknown' });
+      expect(follow([security(1), security(2, { labels: ['plan', 'ux'], createdAt: daysAgo(8) })], { truncated: true })).toEqual({ status: 'fixed', fixedAt: daysAgo(2) });
+    });
+
+    it('leaves the polish checklist out, and never reads two of them as a re-filed finding', () => {
+      const polish = { body: 'Small things. <!-- portos-audit:security:polish -->' };
+      expect(follow([security(1), security(2, { ...open, ...polish })])).toEqual({ status: 'fixed', fixedAt: daysAgo(2) });
+      const report = computeLaneHealth({ now: NOW, issues: [
+        security(1, { ...polish, title: 'Wording', createdAt: daysAgo(20), closedAt: daysAgo(15) }),
+        security(2, { ...polish, title: 'Spacing' }),
+      ] });
+      expect(laneHealthFor(report, 'security')).toMatchObject({ filed: 2, refiled: 0 });
+    });
   });
 
   it('describes each flag the same way for the prompt block and the UI', () => {

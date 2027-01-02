@@ -4,9 +4,8 @@ import {
   AUDIT_DOMAIN_ALIASES,
   PRIORITY_EXEMPT_AUDIT_DOMAINS,
   QUALITY_HEALTHY_THRESHOLD,
-  QUALITY_TARGET_MAX,
   isPriorityExemptAuditType,
-  maxScoreForWorstSeverity,
+  scoreForWorstSeverity,
 } from './auditDomains.js';
 
 describe('isPriorityExemptAuditType', () => {
@@ -32,18 +31,13 @@ describe('isPriorityExemptAuditType', () => {
   });
 });
 
-describe('maxScoreForWorstSeverity', () => {
-  it('caps scores by severity tier and tops out at QUALITY_TARGET_MAX without chasing 100', () => {
-    expect(QUALITY_HEALTHY_THRESHOLD).toBe(85);
-    expect(QUALITY_TARGET_MAX).toBe(95);
-    expect(maxScoreForWorstSeverity(0)).toBe(95);
-    expect(maxScoreForWorstSeverity(1)).toBe(89);
-    expect(maxScoreForWorstSeverity(3)).toBe(89);
-    expect(maxScoreForWorstSeverity(4)).toBe(82);
-    expect(maxScoreForWorstSeverity(6)).toBe(82);
-    expect(maxScoreForWorstSeverity(7)).toBe(68);
-    expect(maxScoreForWorstSeverity(8)).toBe(68);
-    expect(maxScoreForWorstSeverity(9)).toBe(45);
-    expect(maxScoreForWorstSeverity(10)).toBe(45);
+describe('scoreForWorstSeverity', () => {
+  it('gives 100 when only polish is open and puts every counted finding under the healthy threshold', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(scoreForWorstSeverity)).toEqual([100, 100, 100, 100, 84, 80, 74, 66, 58, 40, 40]);
+    expect(scoreForWorstSeverity(4)).toBeLessThan(QUALITY_HEALTHY_THRESHOLD);
+  });
+
+  it('has no score for an unknown severity, so an absent one never reads as clean', () => {
+    for (const unknown of [undefined, null, NaN, '3']) expect(scoreForWorstSeverity(unknown)).toBeNull();
   });
 });

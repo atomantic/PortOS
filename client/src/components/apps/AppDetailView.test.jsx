@@ -806,6 +806,22 @@ describe('AppDetailView touch targets and QualityTab refresh wiring', () => {
     expect(screen.getByRole('link', { name: 'Studio' }).closest('li')).toHaveTextContent('offline or unreachable');
   });
 
+  it('raises the score when a renewed tracker read arrives, and does not read again after a failed one', async () => {
+    let score = 74;
+    getApp.mockImplementation((_id, { includeQuality } = {}) => Promise.resolve(includeQuality ? { ...APP, quality: { score, categories: [] } } : APP));
+    const qualityReads = () => getApp.mock.calls.filter(([, options]) => options?.includeQuality).length;
+    renderDetail('/apps/app-1/quality');
+    expect(await screen.findByRole('heading', { name: 'Quality: 74/100' })).toBeInTheDocument();
+
+    await act(async () => emitSocket('app:lane-health', { appId: APP.id, data: { available: false, reason: 'issues' } }));
+    await act(async () => emitSocket('app:lane-health', { appId: 'app-2', data: { available: true, lanes: [] } }));
+    expect(qualityReads()).toBe(1);
+
+    score = 100;
+    await act(async () => emitSocket('app:lane-health', { appId: APP.id, data: { available: true, lanes: [] } }));
+    expect(await screen.findByRole('heading', { name: 'Quality: 100/100' })).toBeInTheDocument();
+  });
+
   it('keeps the page usable when the quality read fails, and retries that read alone (#26047)', async () => {
     let answer = () => Promise.reject(new Error('Server unreachable'));
     getApp.mockImplementation((_id, { includeQuality } = {}) => (includeQuality ? answer() : Promise.resolve(APP)));
