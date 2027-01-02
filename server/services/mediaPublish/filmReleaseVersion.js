@@ -53,6 +53,11 @@ export async function filmReleaseVersion(source, renderHistoryId, ownerId, conte
   const bound = candidates.find(entry => entry.id === renderHistoryId && entry.timelineProjectId === source.timelineId && entry.filename === source.filename
     && (!source.timelineCutHash || source.timelineCutHash === entry.timelineCutHash));
   if (!candidates.length) return { ...base, state: 'unrendered', currentRenders };
+  if (bound && ownerId) {
+    const { designedPortraitCandidates } = await import('./portraitDesign.js');
+    currentRenders.push(...await designedPortraitCandidates({ ownerId, source, anchorId: renderHistoryId, revisionKey: base.revisionKey, history }));
+  }
+
   // A verified alternate does not displace an already-current anchor.
   const preferred = bound ?? candidates[0];
   return { ...base, state: bound ? 'current' : 'earlier', currentRenders,
