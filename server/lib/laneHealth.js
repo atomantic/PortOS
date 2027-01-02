@@ -293,19 +293,23 @@ export function computeLaneHealth({
 }
 
 /**
- * Follows what a scan left open through the issues of its lane. Returns `(laneId, scannedMs) => state`:
+ * Follows what a scan left open through the issues of its lane. Returns `(laneId, scannedMs, filedBefore) => state`:
  * `open` (with the count), `fixed` (with the last close), `untracked` when no issue belongs to the scan,
  * or `unknown` when this tracker read cannot tell. Only `fixed` may raise a score.
  *
- * A scan follows the lane issues it met or filed: created within a day of its start, and not closed
- * before it. A scan does not file again what is already filed, so the older issues belong to it too.
+ * The newest scan follows the lane issues it met or filed: created within a day of its start, and not closed
+ * before it. It does not file again what is already filed, so the older issues belong to it too. An earlier
+ * scan follows only what it filed itself, from its start until `filedBefore` (epoch ms): an older issue, or
+ * one from the next scan, would bring back the score of a finding that is fixed.
  */
 export function createScanFollower({ issues, fetchedAt, truncated }) {
   const byLane = groupByLane(issues.filter((issue) => !issueKeys(issue).some(isPolishKey)));
   const readAt = parseTime(fetchedAt) ?? -Infinity;
-  return (laneId, scannedMs) => {
+  return (laneId, scannedMs, filedBefore = null) => {
     if (readAt < scannedMs) return { status: 'unknown' };
-    const followed = (byLane.get(laneId) || []).filter((issue) => parseTime(issue.createdAt) < scannedMs + DAY_MS
+    const from = filedBefore === null ? -Infinity : scannedMs;
+    const until = Math.min(scannedMs + DAY_MS, filedBefore ?? Infinity);
+    const followed = (byLane.get(laneId) || []).filter((issue) => parseTime(issue.createdAt) >= from && parseTime(issue.createdAt) < until
       && (!isClosed(issue) || parseTime(issue.closedAt) >= scannedMs));
     const open = followed.filter((issue) => !isClosed(issue)).length;
     if (open) return { status: 'open', open };
