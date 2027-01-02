@@ -150,6 +150,40 @@ beforeEach(async () => {
 afterAll(cleanupTempDataRoots);
 
 describe('publishing a Film or Timeline render', () => {
+  it('defaults a fresh release to the main Substack post without an additional Note, then preserves explicit opt-in', async () => {
+    state.platforms = { substack: { enabled: true }, substackNotes: { enabled: true } };
+    const detail = await request(app).get(`${releases}/mp-original`);
+    expect(detail.body).toMatchObject({ unprepared: true, publishKit: { skippedTargets: ['suno', 'sunoHook', 'distrokid', 'substackNotes'] } });
+    expect(state.records.size).toBe(0);
+    const listing = await request(app).get(releases);
+    expect(listing.body.items[0].progress).toMatchObject({ included: ['substack'], posted: [], status: 'not-started' });
+    const saved = await request(app).patch(copy).set('x-portos-release-render', 'original').send({ substack: { title: 'Main post' } });
+    expect(saved.status).toBe(200);
+    expect(saved.body.project.unprepared).toBeUndefined();
+    expect(saved.body.project.publishKit.skippedTargets).toContain('substackNotes');
+    expect(saved.body.project.publishKit.posts).toBeUndefined();
+    const optedIn = await request(app).patch(copy).set('x-portos-release-render', 'original').send({ skippedTargets: [] });
+    expect(optedIn.status).toBe(200);
+    expect(optedIn.body.project.publishKit.skippedTargets).toBeUndefined();
+    expect((await request(app).get(`${releases}/mp-original`)).body.publishKit.skippedTargets).toBeUndefined();
+    expect((await request(app).get(releases)).body.items[0].progress).toMatchObject({ included: ['substack', 'substackNotes'], posted: [] });
+  });
+
+  it('includes Notes for a new Notes-only release and does not alter an existing release or separate receipt', async () => {
+    state.platforms = { substack: { enabled: false }, substackNotes: { enabled: true } };
+    const fresh = (await request(app).get(`${releases}/mp-original`)).body;
+    expect(fresh.publishKit.skippedTargets).not.toContain('substackNotes');
+    expect((await request(app).get(releases)).body.items[0].progress.included).toEqual(['substackNotes']);
+    const existing = { name: fresh.name, source: fresh.source, renderHistoryId: 'original', filmCanonical: true,
+      publishKit: { copy: { substackNotes: { caption: 'Separate note' } }, posts: { substackNotes: { url: 'https://example.test/note', postedAt: '2026-01-02T00:00:00Z' } } } };
+    state.records.set('mp-original', existing);
+    state.platforms.substack.enabled = true;
+    const again = (await request(app).get(`${releases}/mp-original`)).body;
+    expect(again.unprepared).toBeUndefined();
+    expect(again.publishKit).toEqual(existing.publishKit);
+    expect(state.records.get('mp-original')).toEqual(existing);
+  });
+
   it('previews without creating a project, then persists only release choices through the shared API', async () => {
     const detail = await request(app).get(`${releases}/mp-original`);
     expect(detail.status).toBe(200);
@@ -608,6 +642,21 @@ describe('publishing a Film or Timeline render', () => {
     expect((await request(app).get(`${releases}/mp-original`)).body.filmVersion).toMatchObject({ canPublish: false, canonicalId: 'mp-later' });
     expect(state.records.get('mp-original')).toEqual(first);
     expect((await request(app).patch('/api/music-video/mp-later/publish-kit/copy').set('x-portos-release-render', 'later').send({ x: { hook: 'Chosen' } })).status).toBe(200);
+  });
+
+  it('preserves an include-all selection after adopting a newer master even with both Substack destinations enabled', async () => {
+    state.platforms = { substack: { enabled: true }, substackNotes: { enabled: true } };
+    const initial = await request(app).patch(copy).set('x-portos-release-render', 'original').send({ skippedTargets: [] });
+    expect(initial.status).toBe(200);
+    expect(initial.body.project.publishKit.skippedTargets).toBeUndefined();
+    state.revision = { ...state.revision, contentHash: 'new', id: 'new-draft' };
+    state.timelines[0] = { ...cut, source: { ...cut.source, draftId: 'new-draft', contentHash: 'new' } };
+    state.history.push({ ...master, id: 'later', filename: 'latest.mp4', createdAt: '2026-01-02T00:00:00Z' });
+    await writeFile(join(PATHS.videos, 'latest.mp4'), 'current cut');
+    const update = await request(app).post(`${releases}/mp-original/update-film-render`).send({ expectedRenderHistoryId: 'original', latestReleaseId: 'mp-later', expected: evidenceFor('later') });
+    expect(update.status).toBe(200);
+    expect((await request(app).get(`${releases}/mp-original`)).body.publishKit.skippedTargets).toEqual([]);
+    expect((await request(app).get(releases)).body.items[0].progress.included).toEqual(['substack', 'substackNotes']);
   });
 
   it('updates a single canonical Film release only on explicit adoption, preserving all old prepared data and receipts', async () => {
