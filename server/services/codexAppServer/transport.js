@@ -196,7 +196,7 @@ export const sendNotification = (target, method, params = {}) =>
  * answers; both are caught here because this runs outside the Express request
  * lifecycle, where an unhandled rejection from a process event kills the node.
  */
-const openConnection = async (handshakeTimeoutMs) => {
+const openConnection = async (handshakeTimeoutMs, onSpawn = null) => {
   const env = cliProbeEnv({ command: CODEX_APP_SERVER_COMMAND });
   const binary = resolveCodexBinary(env);
   if (!binary) {
@@ -249,6 +249,7 @@ const openConnection = async (handshakeTimeoutMs) => {
   });
 
   targets.add(target);
+  onSpawn?.(target);
   try {
     const initialized = await sendRequest(target, CODEX_RPC.initialize, { clientInfo: CLIENT_INFO, capabilities: { experimentalApi: true, requestAttestation: false } }, handshakeTimeoutMs);
     target.runtimeVersion = parseCodexRuntimeVersion(initialized?.userAgent);
@@ -272,11 +273,12 @@ const assertNotStopped = () => {
 
 /**
  * A handshaken child that is never published as the shared connection. The
- * caller owns it and must `stopTarget` it.
+ * caller owns it and must `stopTarget` it. `onSpawn` hands it over before the
+ * handshake, so the caller can stop a child that has not answered yet.
  */
-export const connectPrivate = async (handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS) => {
+export const connectPrivate = async (handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS, onSpawn = null) => {
   assertNotStopped();
-  return openConnection(handshakeTimeoutMs);
+  return openConnection(handshakeTimeoutMs, onSpawn);
 };
 
 /** The live connection, opening one if needed. One connect in flight at a time. */
@@ -285,8 +287,10 @@ export const connect = async (handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS) => {
   if (connection && !connection.closed) return connection;
   // A caller that allows more time must not inherit a shorter handshake's limit.
   if (connecting && connectingTimeoutMs < handshakeTimeoutMs) {
+    const since = Date.now();
     await connecting.catch(() => {});
-    return connect(handshakeTimeoutMs);
+    // The wait comes out of this caller's limit, which may be a deadline.
+    return connect(Math.max(1, handshakeTimeoutMs - (Date.now() - since)));
   }
   if (!connecting) {
     connectingTimeoutMs = handshakeTimeoutMs;
