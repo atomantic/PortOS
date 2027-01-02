@@ -6,7 +6,7 @@
  * lands in the existing video-history.json with a `timelineProjectId` flag.
  */
 
-import { timelineAdoptionSchema, timelineDeleteQuerySchema, keepRenderSchema, createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema, releaseArchiveSchema, releaseListQuerySchema, waveformQuerySchema } from '../lib/video/videoTimelineValidation.js';
+import { timelineAdoptionSchema, timelineDeleteQuerySchema, keepRenderSchema, createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema, releaseArchiveSchema, releaseNameSchema, releaseListQuerySchema, waveformQuerySchema } from '../lib/video/videoTimelineValidation.js';
 import { musicFitApplySchema, musicFitPlanSchema } from '../lib/musicFitValidation.js';
 import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
@@ -62,6 +62,13 @@ router.patch('/releases/:id/archive', asyncHandler(async (req, res) => {
   const { archived, source } = validateRequest(releaseArchiveSchema, req.body);
   const { setReleaseArchived } = await import('../services/mediaPublish/releases.js');
   res.json(await setReleaseArchived(req.params.id, archived, source));
+}));
+
+router.patch('/releases/:id/name', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { name, source } = validateRequest(releaseNameSchema, req.body);
+  const { setReleaseName } = await import('../services/mediaPublish/releases.js');
+  res.json(await setReleaseName(req.params.id, name, source));
 }));
 
 router.patch('/releases/:id/song', asyncHandler(async (req, res) => {

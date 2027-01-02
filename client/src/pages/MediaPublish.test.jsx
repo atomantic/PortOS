@@ -16,7 +16,7 @@ vi.mock('../services/socket', () => ({ default: {
 } }));
 
 const api = vi.hoisted(() => ({
-  carryEarlierMediaRelease: vi.fn(), getMediaRelease: vi.fn(), listMediaReleases: vi.fn(), setMediaReleaseTrack: vi.fn(), setMediaReleaseArchived: vi.fn(),
+  carryEarlierMediaRelease: vi.fn(), getMediaRelease: vi.fn(), listMediaReleases: vi.fn(), setMediaReleaseTrack: vi.fn(), setMediaReleaseArchived: vi.fn(), setMediaReleaseName: vi.fn(),
   previewMusicVideoPublishPost: vi.fn(async () => ({ ready: true, parts: [] })),
   getMusicVideoPublishDrafts: vi.fn(async () => ({ drafts: [] })),
   getMusicVideoPublishPlatforms: vi.fn(async () => ({
@@ -31,7 +31,7 @@ vi.mock('../services/apiMusicVideoPublishing.js', async original => ({
   getPostReminders: vi.fn(async () => ({ actions: [] })),
 }));
 vi.mock('../services/apiTracks.js', async original => ({
-  ...await original(), listTrackSummaries: async () => [{ id: 'song', title: 'Example track', audioFilename: 'song.wav' }],
+  ...await original(), listTrackSummaries: async () => [{ id: 'song', title: 'Example track', audioFilename: 'song.wav' }, { id: 'second', title: 'Alternate track', audioFilename: 'alternate mix.mp3' }, { id: 'silent', title: 'No audio' }],
 }));
 vi.mock('../services/apiDefaultModel.js', async original => ({ ...await original(), getActiveProvider: async () => null }));
 vi.mock('../components/musicVideo/FlyerPanel.jsx', () => ({ default: () => null }));
@@ -82,6 +82,65 @@ describe('Media Publish', () => {
     fireEvent.click(screen.getByLabelText('Include Suno'));
     expect(await screen.findByRole('option', { name: /Example track/ })).toBeInTheDocument();
     expect(api.getMusicVideoPublishDrafts).toHaveBeenCalled();
+  });
+
+  it('renames the release title in place and keeps the source and edited destination copy unchanged', async () => {
+    let current = { ...project, publishKit: { ...project.publishKit, copy: { youtube: { title: 'Existing YouTube title' } } } };
+    api.getMediaRelease.mockImplementation(async () => current);
+    api.listMediaReleases.mockImplementation(async () => ({ items: [{ ...current, started: true }], limit: 25, total: 1 }));
+    api.setMediaReleaseName.mockImplementation(async (id, name) => { current = { ...current, name }; return { id, name }; });
+    open('/media/publish/mp-final');
+    await screen.findByRole('heading', { name: 'Episode one' });
+    fireEvent.change(await screen.findByLabelText('Jump to destination'), { target: { value: 'youtube' } });
+    expect(screen.getByDisplayValue('Existing YouTube title')).toBeVisible();
+    fireEvent.click(screen.getByLabelText('Use a shared title and copy'));
+    expect(screen.getByLabelText('Shared title')).toHaveValue('Episode one');
+    fireEvent.click(screen.getByRole('button', { name: 'Rename release' }));
+    fireEvent.change(screen.getByLabelText('Publish title'), { target: { value: '   ' } });
+    expect(screen.getByRole('button', { name: 'Save title' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Publish title'), { target: { value: 'Canceled name' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.setMediaReleaseName).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Rename release' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Rename release' }));
+    fireEvent.change(screen.getByLabelText('Publish title'), { target: { value: '  Actual film title  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save title' }));
+    expect(await screen.findByRole('heading', { name: 'Actual film title' })).toBeVisible();
+    expect(api.setMediaReleaseName).toHaveBeenCalledExactlyOnceWith(project.id, 'Actual film title', { source: { timelineId: 'cut', filename: project.source.filename } });
+    expect(screen.getByLabelText('Release master')).toHaveAttribute('src', '/data/videos/finished%20edit.mp4');
+    expect(screen.getByLabelText('Shared title')).toHaveValue('Actual film title');
+    expect(screen.getByDisplayValue('Existing YouTube title')).toBeVisible();
+    expect(api.updateMusicVideoPublishCopy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('link', { name: 'All releases' }));
+    fireEvent.click(await screen.findByRole('link', { name: /Actual film title/ }));
+    expect(await screen.findByRole('heading', { name: 'Actual film title' })).toBeVisible();
+  });
+
+  it('previews the saved selected soundtrack audio rather than the video mix, and switches or clears it', async () => {
+    const initial = { ...project, trackId: 'song', publishKit: { skippedTargets: [] } };
+    api.getMediaRelease.mockResolvedValue(initial);
+    api.setMediaReleaseTrack.mockImplementation(async (_id, trackId) => ({ ...initial, trackId }));
+    open('/media/publish/mp-final');
+    const preview = await screen.findByLabelText('Preview soundtrack: Example track');
+    expect(preview).toHaveAttribute('src', '/data/music/song.wav');
+    expect(preview).toHaveAttribute('controls');
+    expect(preview).not.toHaveAttribute('autoplay');
+    fireEvent.change(screen.getByLabelText('Soundtrack for music services'), { target: { value: 'second' } });
+    const alternate = await screen.findByLabelText('Preview soundtrack: Alternate track');
+    expect(alternate).toHaveAttribute('src', '/data/music/alternate%20mix.mp3');
+    expect(screen.queryByLabelText('Preview soundtrack: Example track')).toBeNull();
+    fireEvent.error(alternate);
+    expect(screen.getByText(/audio could not be played/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Soundtrack for music services'), { target: { value: '' } });
+    await waitFor(() => expect(screen.queryByLabelText(/Preview soundtrack/)).toBeNull());
+    expect(screen.getByLabelText('Release master')).toHaveAttribute('src', '/data/videos/finished%20edit.mp4');
+  });
+
+  it('does not preview any unrelated audio when the selected track is no longer in the library', async () => {
+    api.getMediaRelease.mockResolvedValue({ ...project, trackId: 'deleted', publishKit: { skippedTargets: [] } });
+    open('/media/publish/mp-final');
+    expect(await screen.findByText('The selected track has no available audio to preview.')).toBeVisible();
+    expect(screen.queryByLabelText(/Preview soundtrack/)).toBeNull();
   });
 
   it('shows current progress and retained posted links, and archives/restores without deleting', async () => {

@@ -164,10 +164,9 @@ async function currentFilmTimelines(timelines, latest) {
 }
 
 /** Current renders are ready to start. Keep saved releases reachable after another render, under their own names. */
-// Archive is a reversible list preference, not media retirement. It also works when the
-// saved release's original render is missing. A new marker stores only the
-// immutable render binding and archive preference, never a publishing kit.
-export async function setReleaseArchived(id, archived, expected) {
+// Metadata edits retain the exact render binding and never prepare a publishing kit.
+// A title-only or archived marker keeps even an earlier render reachable.
+async function editReleaseMetadata(id, expected, { allowCreate, change }) {
   if (!/^mp-[a-zA-Z0-9_-]{1,128}$/.test(id)) throw unavailable();
   return withReleaseWrite(id, async () => {
     const result = await withTransaction(async client => {
@@ -176,22 +175,42 @@ export async function setReleaseArchived(id, archived, expected) {
       let current = rows[0]?.data;
       if (current && expected && (current.source.timelineId !== expected.timelineId || current.source.filename !== expected.filename)) throw unavailable();
       if (!current) {
-        if (!archived || !expected) throw unavailable();
+        if (!allowCreate || !expected) throw unavailable();
         const entry = await getHistoryItem(id.slice(3));
         if (!entry?.timelineProjectId || releaseId(entry) !== id || !savedFor(expected, entry)) throw unavailable();
         const timeline = await getProject(entry.timelineProjectId);
         if (!timeline) throw unavailable();
         current = { name: timeline.name, source: sourceOf(timeline, entry), renderHistoryId: entry.id, unprepared: true };
       }
-      const data = { ...current, archivedAt: archived ? current.archivedAt || new Date().toISOString() : null };
+      const data = change(current);
+      if (data === current) return { data, changed: false };
       await client.query(`INSERT INTO media_releases (id, data) VALUES ($1, $2::jsonb)
         ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`, [id, toPgJson(data)]);
-      return { id, archivedAt: data.archivedAt };
+      return { data, changed: true };
     });
-    const { emitToOperators } = await import('../socketIo.js');
-    emitToOperators('media-publish:changed', { id });
-    return result;
+    if (result.changed) {
+      const { emitToOperators } = await import('../socketIo.js');
+      emitToOperators('media-publish:changed', { id });
+    }
+    return result.data;
   });
+}
+
+// Archive is a reversible list preference, including saved releases with missing masters.
+export async function setReleaseArchived(id, archived, expected) {
+  const data = await editReleaseMetadata(id, expected, {
+    allowCreate: archived,
+    change: current => ({ ...current, archivedAt: archived ? current.archivedAt || new Date().toISOString() : null }),
+  });
+  return { id, archivedAt: data.archivedAt };
+}
+
+export async function setReleaseName(id, name, expected) {
+  const data = await editReleaseMetadata(id, expected, {
+    allowCreate: true,
+    change: current => current.name === name ? current : { ...current, name },
+  });
+  return { id, name: data.name };
 }
 
 function releaseProgress(row, platforms) {

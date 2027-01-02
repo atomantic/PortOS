@@ -9,7 +9,7 @@ import { DestinationCopy } from './PublishCopyCard.jsx';
 import { commitOnEnter } from '../../../lib/a11yKeyboard.js';
 import ListLoadError from '../../ui/ListLoadError.jsx';
 import OverflowMenu from '../../ui/OverflowMenu.jsx';
-import { listTrackSummaries } from '../../../services/apiTracks.js';
+import { listTrackSummaries, trackAudioUrl } from '../../../services/apiTracks.js';
 import { setMediaReleaseTrack } from '../../../services/apiImageVideo.js';
 import { trackOptionLabels } from '../../../lib/trackOptionLabels.js';
 import useListResource from '../../../hooks/useListResource.js';
@@ -19,10 +19,22 @@ const loadTracks = async () => {
   return Array.isArray(response) ? response : response.tracks;
 };
 
+function SoundtrackPreview({ track }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="min-w-0 space-y-1">
+      <audio controls preload="none" aria-label={`Preview soundtrack: ${track.title}`} src={trackAudioUrl(track.audioFilename)}
+        className="block w-full min-w-0 max-w-xl" onError={() => setFailed(true)} />
+      {failed && <p role="status" className="text-port-warning">The selected track’s audio could not be played.</p>}
+    </div>
+  );
+}
+
 function Soundtrack({ project, replaceProject }) {
   const library = useListResource(loadTracks);
   const [saving, setSaving] = useState(false);
   const labels = trackOptionLabels(library.items);
+  const selected = library.items.find(track => track.id === project.trackId);
   const select = (trackId) => {
     setSaving(true);
     setMediaReleaseTrack(project.id, trackId || null).then(replaceProject).catch(() => {}).finally(() => setSaving(false));
@@ -37,6 +49,9 @@ function Soundtrack({ project, replaceProject }) {
         {project.trackId && !labels.has(project.trackId) && <option value={project.trackId}>Linked track unavailable</option>}
         {library.items.map(t => <option key={t.id} disabled={!t.audioFilename || !t.title} value={t.id}>{labels.get(t.id)}</option>)}
       </select>
+      {library.state === 'ready' && project.trackId && (selected?.audioFilename && selected?.title
+        ? <SoundtrackPreview key={`${selected.id}:${selected.audioFilename}`} track={selected} />
+        : <p role="status" className="text-port-warning">The selected track has no available audio to preview.</p>)}
       <p className="text-port-text-muted">DistroKid uses the track’s own title and audio. The video keeps its original mix.</p>
     </div>
   );
