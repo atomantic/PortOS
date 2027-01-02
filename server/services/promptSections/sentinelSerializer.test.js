@@ -16,7 +16,7 @@ describe('completion sentinel serializer', () => {
     mkdirSync(dir);
     try {
       const summary = 'Fixed `foo("bar")` in C:\\path\nsecond "line"';
-      const report = { version: 2, category: 'security', slice: 'server', sliceScore: 80, worstSeverity: 2,
+      const report = { version: 2, category: 'security', slice: 'server', sliceScore: 80, worstSeverity: 5,
         coverage: 'partial', confidence: 'medium', summary: 'Prose with "quotes" and `code`.', scannedFiles: 10, totalFiles: 100 };
       writeFileSync(join(dir, 'summary.md'), `${summary}\n`);
       writeFileSync(join(dir, 'reason.txt'), 'reason "x"\n');
