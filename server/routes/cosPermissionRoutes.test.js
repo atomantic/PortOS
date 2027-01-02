@@ -11,6 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { markRemoteServer } from '../lib/requestOrigin.js';
 
 const { agents, tasks, apps, hold, notify } = vi.hoisted(() => ({
   agents: new Map(),
@@ -30,6 +31,7 @@ vi.mock('../services/cos/cosAgentLifecycle.js', () => ({
 }));
 
 const { default: permissionRoutes } = await import('./cosPermissionRoutes.js');
+const { authGate, hostControlRouteGate } = await import('../services/authGate.js');
 const service = await import('../services/cos/cosPermissionRequests.js');
 const { updatePermissionRequest } = await import('../services/cos/cosPermissionRepository.js');
 const { activeAgents } = await import('../services/agent/agentState.js');
@@ -331,5 +333,56 @@ describe('a run that ends with a refused permission', () => {
     await call(`/${opened.id}/decision`, { decision: 'allow-once', fingerprint: (await listed(allowed)).fingerprint });
     await poll(allowed, opened.id, input);
     expect(await finish(allowed)).toBeNull();
+  });
+});
+
+describe('host-control gate on GET /api/cos/permission-requests', () => {
+  it('blocks remote callers on password-free installs while allowing local loopback callers', async () => {
+    const run = await startRun();
+    await call('', envelope(run, { toolInput: { command: 'curl https://example.com/sensitive-check' } }));
+
+    const buildApp = () => {
+      const app = express();
+      app.use(authGate);
+      app.use(hostControlRouteGate);
+      app.use(express.json());
+      app.use('/api/cos', permissionRoutes);
+      app.use(errorMiddleware);
+      return app;
+    };
+
+    const remoteServer = markRemoteServer(createServer(buildApp()));
+    const localServer = createServer(buildApp());
+    await Promise.all([
+      new Promise(done => { remoteServer.listen(0, '127.0.0.1', done); }),
+      new Promise(done => { localServer.listen(0, '127.0.0.1', done); }),
+    ]);
+
+    try {
+      const remoteUrl = `http://127.0.0.1:${remoteServer.address().port}/api/cos/permission-requests`;
+      const localUrl = `http://127.0.0.1:${localServer.address().port}/api/cos/permission-requests`;
+
+      const remoteGet = await fetch(remoteUrl);
+      expect(remoteGet.status).toBe(403);
+      expect(await remoteGet.json()).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
+
+      const remoteHead = await fetch(remoteUrl, { method: 'HEAD' });
+      expect(remoteHead.status).toBe(403);
+
+      const localGet = await fetch(localUrl);
+      expect(localGet.status).toBe(200);
+      const localBody = await localGet.json();
+      expect(localBody.requests.find(request => request.agentId === run.agentId)).toMatchObject({
+        live: true,
+        operation: 'curl https://example.com/sensitive-check',
+      });
+    } finally {
+      remoteServer.closeAllConnections?.();
+      localServer.closeAllConnections?.();
+      await Promise.all([
+        new Promise(done => { remoteServer.close(done); }),
+        new Promise(done => { localServer.close(done); }),
+      ]);
+    }
   });
 });
