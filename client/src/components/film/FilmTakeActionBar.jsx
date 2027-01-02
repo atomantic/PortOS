@@ -12,12 +12,9 @@ import { useTakeExtendModel } from '../shotStudio/TakeExtend.jsx';
 import FilmTakeExtend from './FilmTakeExtend.jsx';
 import FilmTakeReasons from './FilmTakeReasons.jsx';
 import { filmTakeAssetId } from './filmTakes.js';
+import { repairTake } from './filmTakeItems.js';
 
 const REVIEWS = [['approved', 'Approve'], ['rejected', 'Reject']];
-
-// A saved take as a repair pin's media. Film takes record no request, so every request field stays unknown.
-const repairTake = (take, version) => (take && !take.file && take.filename
-  ? { kind: take.video ? 'clip' : 'still', id: take.filename, label: take.name, request: {}, version } : null);
 
 // Scope open menus, inline panels, and callbacks to work + shot + take identity (including script span)
 // so reused assets across shots or duplicate TAKE lines never leak stale state or save onto another take.
