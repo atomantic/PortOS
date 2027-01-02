@@ -15,8 +15,8 @@ export function filmShotActions({ scenes, shot, onMerge = null, onRemove = null,
     : scenes.length < 2 ? 'The film keeps at least one shot.' : null;
   return [
     onText && { id: 'text', label: textEffect ? 'Edit text' : 'Add text', icon: Type, title: `Shot ${shot.sceneId}: Put a title or caption over the picture.`, onSelect: onText },
-    onMerge && merge('previous', 'Merge with previous', 'Remove the previous shot and start this one where it started. Its takes become alternate takes here. Undo restores both shots.'),
-    onMerge && merge('next', 'Merge with next', 'Remove the next shot and run this one to its end. Its takes become alternate takes here. Undo restores both shots.'),
+    onMerge && merge('previous', 'Merge with previous', 'Remove the previous shot and start this one where it started. Its takes become alternate takes here. The way in comes from the earlier shot and the way out from the later one. Undo restores both shots.'),
+    onMerge && merge('next', 'Merge with next', 'Remove the next shot and run this one to its end. Its takes become alternate takes here. The way in comes from the earlier shot and the way out from the later one. Undo restores both shots.'),
     onRemove && {
       id: 'remove', label: 'Remove shot', icon: Trash2, tone: 'danger', disabled: Boolean(removeBlock),
       title: `Shot ${shot.sceneId}: ${removeBlock || 'Delete this shot, its takes and its script text. Later shots move up. Undo brings it back.'}`, onSelect: () => onRemove(shot.sceneId),
