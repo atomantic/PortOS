@@ -52,7 +52,7 @@ describe('useFilmShotLength', () => {
     act(() => result.current.onScope('next'));
     result.current.onChange(8);
     const kept = body.replace('b 6s', 'b 8s').replace('c 5s', 'c 3s');
-    expect(onRollCut).toHaveBeenCalledWith(body, kept, 'c');
+    expect(onRollCut).toHaveBeenCalledWith(body, kept);
     expect(onReplaceBody).toHaveBeenLastCalledWith(kept, 'Change shot length', { save: true, settings });
   });
 
