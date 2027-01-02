@@ -10,8 +10,10 @@ import toast from '../ui/Toast';
  * edit, toasts the server's explanation and calls `onConflict` so the caller can adopt the slot
  * revision that won; any other failure keeps the edit on screen (`pending`, `error`) until
  * `retry()` or a newer edit. `inFlight` is true only while a request runs, so a failed edit never
- * blocks callers that merely wait for writes to settle. `commit(transform, { base, meta })` applies `transform` to the latest
- * desired body (or `base`); a null/identical result is ignored.
+ * blocks callers that merely wait for writes to settle. `commit(transform, { base, meta, version })` applies `transform` to the latest
+ * desired body (or `base`); a null/identical result is ignored. It saves to `draftId`, or to `version`: another draft of the
+ * work, with `base` from it. Only one body is queued, so wait for `whenStored()` between commits to different versions.
+ * `whenStored()` resolves once no save runs, to whether everything is stored.
  */
 export default function useDraftSlotSave({ work, draftId, slot, baseRevision, save, onChange, onConflict, onSettled, label }) {
   const [pending, setPending] = useState(null);
@@ -22,6 +24,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
   const queued = useRef(null);
   const kept = useRef(null);
   const running = useRef(false);
+  const run = useRef(null);
   // Revisions saved ahead of the rendered slot. They and `desired` outlive a save run until a render
   // shows its result, so an edit made in between does not build on the previous body and revision.
   const savedRevisions = useRef(new Map());
@@ -99,27 +102,30 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
       setInFlight(false);
       setSettled((count) => count + 1);
     }
-    if (outcome === 'failed') return;
+    if (outcome === 'failed') return false;
     if (mounted.current) setPending(null);
     latest.current.onSettled?.(outcome);
     if (outcome === 'conflict') latest.current.onConflict?.();
+    return outcome === 'saved';
   };
 
   const enqueue = (item) => {
     queued.current = item;
-    if (!running.current) flush();
+    if (!running.current) run.current = flush();
   };
+  const whenStored = () => (running.current ? run.current : Promise.resolve(!kept.current));
 
-  const commit = (transform, { base, meta } = {}) => {
-    if (!draftId) return;
+  const commit = (transform, { base, meta, version } = {}) => {
+    const target = version?.id ?? draftId;
+    if (!target) return;
     // A kept body belongs to the version it was edited on; another version starts from its own `base`.
-    const from = desired.current?.draftId === draftId ? desired.current.body : base;
+    const from = desired.current?.draftId === target ? desired.current.body : base;
     const body = transform(from);
     if (body == null || body === from) return;
     clearError();
-    desired.current = { draftId, body };
+    desired.current = { draftId: target, body };
     setPending(desired.current);
-    enqueue({ draftId, body, meta, baseRevision: baseRevision ?? null });
+    enqueue({ draftId: target, body, meta, baseRevision: (version ? version[slot]?.revision : baseRevision) ?? null });
   };
 
   const retry = () => {
@@ -132,5 +138,5 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
   const retryRef = useRef(retry);
   retryRef.current = retry;
 
-  return { pending: pending && pending.draftId === draftId ? pending.body : null, inFlight, commit, retry, error };
+  return { pending: pending && pending.draftId === draftId ? pending.body : null, inFlight, commit, whenStored, retry, error };
 }

@@ -5,7 +5,7 @@ import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { getWritersRoomWork, saveWritersRoomDraft, setWritersRoomActiveDraft, snapshotWritersRoomDraft, updateWritersRoomWork } from '../../services/apiWritersRoom';
 import toast from '../ui/Toast';
 
-export default function useWorkDraftPersistence({ work, onChange, exercisePending, beginDraftMutation, endDraftMutation, guardScopePath, onDraftConflict }) {
+export default function useWorkDraftPersistence({ work, onChange, exercisePending, beginDraftMutation, endDraftMutation, guardScopePath, onDraftConflict, beforeKeep }) {
   const [body, setBody] = useState(work.activeDraftBody || '');
   const [title, setTitle] = useState(work.title);
   // Optimistic mirror of work.status so the dropdown changes show immediately
@@ -284,6 +284,10 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
    * Save the editor's text although `saved` (the work just read) holds another one. The saved text stays as its
    * version and the editor's becomes a new version. A text that has not arrived yet cannot be copied, so it is
    * replaced. True once the editor is based on the newest saved text.
+   *
+   * `beforeKeep(saved)` is for a page that saves settings with the text. It runs when the editor's text goes to another
+   * version, before anything is written, and can refuse by throwing. It returns a function that is called with the work the
+   * editor moves to, or null when it stays.
    */
   const keepMine = async (saved) => {
     if (savingRef.current || draftTransitionRef.current || polishBusy || exercisePending) return false;
@@ -299,7 +303,9 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
       return { silent: true, baseDraft: { id, contentHash } };
     };
     let base = replacing ? saved : null;
+    let afterKeep;
     const kept = await (async () => {
+      if (!replacing || saved.activeDraftVersionId !== work.activeDraftVersionId) afterKeep = await beforeKeep?.(saved);
       base ??= { ...await snapshotWritersRoomDraft(work.id, undefined, options(saved)), activeDraftBody: saved.activeDraftBody };
       return saveWritersRoomDraft(work.id, mine, { ...options(base), ...(replacing ? { replacePendingText: true } : {}) }).catch(async (err) => {
         const stored = mountedRef.current ? await readStoredSave(err, base.activeDraftVersionId, mine) : null;
@@ -316,6 +322,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     setSwitchingDraft(false);
     // A new version whose save failed still becomes the base, so a second try saves into it.
     const next = kept ?? (replacing ? null : base);
+    afterKeep?.(next);
     if (!next || ownerKeyRef.current !== startOwner) return false;
     rebase(next, bodyRef.current);
     if (kept) toast.success(replacing ? 'Saved' : 'Saved as a new version');

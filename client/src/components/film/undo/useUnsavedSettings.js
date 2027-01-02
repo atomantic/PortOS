@@ -5,17 +5,21 @@
 // older script, so it waits until the script is saved and no other save of it is due.
 
 import { useCallback, useEffect, useRef } from 'react';
+import toast from '../../ui/Toast';
 import { filmScript, stableFilmShotIds } from '../../../lib/filmScript.js';
+import { pruneShotFinishing } from '../../../../../server/lib/film/shotFinishing.js';
 import { moveBlocking } from './blockingSplits.js';
+import { restoreChanges } from './settingChanges.js';
+
+const shotIds = (text) => filmScript(text).scenes.map(({ sceneId }) => sceneId);
+const activeVersion = (work) => work.drafts.find(({ id }) => id === work.activeDraftVersionId);
 
 /**
  * `track(settings, redo, text)` notes that an edit was made or made again (`redo`), or undone, and left the script as
- * `text`. `revert(savedText)` is for dropping the unsaved script: it takes back, through `applySettings(settings, redo)`,
- * every change the saved script does not have. `savedText` is that script when it was just read, for a save that reached
- * the server although its answer did not reach this page.
+ * `text`. `finishing` and `soundtrack` are the page's slots: `editShots` and `editTracks` change their entries in one save.
  */
-export default function useUnsavedSettings({ draft, autosaving, previz, applySettings }) {
-  const { body, savedBody, saving, switchingDraft } = draft;
+export default function useUnsavedSettings({ draft, activeDraftVersionId, autosaving, finishing, soundtrack, previz }) {
+  const { body, savedBody, saving, switchingDraft, bodyRef } = draft;
   // Edits whose text is not saved yet, oldest first, and the texts sent since then, each with the edits it covers.
   const unsaved = useRef([]);
   const sends = useRef([]);
@@ -25,11 +29,43 @@ export default function useUnsavedSettings({ draft, autosaving, previz, applySet
   const carried = useRef(new WeakMap());
   // The newest script known to be saved. After a reload it can be ahead of `savedBody`.
   const savedScript = useRef(savedBody);
+  // Steps that wait for a save continue after a render, so they read the slots here.
+  const slots = useRef({});
+  slots.current = { finishing, soundtrack };
+  // The shots that had settings when the editor last showed the saved script. A setting of any other shot that only the
+  // unsaved script has was made with that script, and goes with it.
+  const savedShots = useRef(finishing.shots);
+  if (body === savedBody) savedShots.current = finishing.shots;
 
   const savedCount = (text) => Math.max(
     sends.current.findLast((sent) => sent.text === text)?.count ?? 0,
     unsaved.current.findLastIndex((edit) => edit.text === text) + 1,
   );
+  const addedShots = (savedText) => {
+    const saved = new Set(shotIds(savedText));
+    return new Set(shotIds(bodyRef.current).filter((id) => !saved.has(id) && !Object.hasOwn(savedShots.current, id)));
+  };
+  // Takes back `edits`, newest first, and every setting of the shots `added`, on the open version or on `version`. Returns
+  // the fields it changed by slot.
+  const takeBack = (edits, added, version) => {
+    const undone = (slot, entries) => edits.reduceRight((next, { settings, redo }) => restoreChanges(next, settings[slot] ?? {}, redo ? 'undo' : 'redo'), entries);
+    return {
+      finishing: slots.current.finishing.editShots((shots) => {
+        const next = undone('finishing', shots);
+        return pruneShotFinishing(next, Object.keys(next).filter((id) => !added.has(id)));
+      }, version),
+      soundtrack: slots.current.soundtrack.editTracks((tracks) => undone('soundtrack', tracks), version),
+    };
+  };
+  const putBack = (taken, version) => ({
+    finishing: slots.current.finishing.editShots((shots) => restoreChanges(shots, taken.finishing, 'undo'), version),
+    soundtrack: slots.current.soundtrack.editTracks((tracks) => restoreChanges(tracks, taken.soundtrack, 'undo'), version),
+  });
+  // Whether the slots that `changes` touched are stored, once their saves end.
+  const stored = async (changes) => {
+    const touched = Object.keys(changes).filter((slot) => Object.keys(changes[slot]).length);
+    return (await Promise.all(touched.map((slot) => slots.current[slot].whenStored()))).every(Boolean);
+  };
   // Takes the first `count` edits off the list: `text` is saved and has them.
   const land = (count, text) => {
     const landed = unsaved.current.splice(0, count).filter(({ settings }) => settings.blocking);
@@ -63,7 +99,8 @@ export default function useUnsavedSettings({ draft, autosaving, previz, applySet
   useEffect(() => { savedScript.current = savedBody; }, [savedBody]);
 
   useEffect(() => {
-    if (saving) {
+    // "Keep both" sends the text too, while `switchingDraft`.
+    if (saving || switchingDraft) {
       if (!sending.current) sends.current.push({ text: body, count: unsaved.current.length });
       sending.current = true;
       return;
@@ -71,16 +108,50 @@ export default function useUnsavedSettings({ draft, autosaving, previz, applySet
     sending.current = false;
     const count = body === savedBody ? unsaved.current.length : savedCount(savedBody);
     if (count || body === savedBody) land(count, savedBody);
-    if (!autosaving && !switchingDraft) carry();
+    if (!autosaving) carry();
   }, [body, savedBody, saving, switchingDraft, autosaving]);
 
   return {
     track: useCallback((settings, redo, text) => { unsaved.current.push({ settings, redo, text }); }, []),
-    revert:(savedText = null) => {
+    /**
+     * For dropping the unsaved script: takes back every change the saved one does not have. `savedText` is the saved script,
+     * also one that reached the server although its answer did not reach this page. Without it only the recorded edits are
+     * taken back, as another page can have added the same shot. `active` is the saved version when it is not the open one:
+     * made elsewhere from this one, it has a copy of the changes.
+     */
+    revert: (savedText = null, active) => {
+      const added = savedText === null ? new Set() : addedShots(savedText);
       if (savedText !== null) savedScript.current = savedText;
       land(savedText === null ? 0 : savedCount(savedText), savedText);
-      const dropped = unsaved.current.splice(0).reverse();
-      for (const { settings, redo } of dropped) applySettings(settings, !redo);
+      const edits = unsaved.current.splice(0);
+      const own = takeBack(edits, added);
+      if (active) stored(own).then((ok) => { if (ok) takeBack(edits, added, active); });
+    },
+    /**
+     * For keeping the unsaved script as a new version of `saved`, the work with the script that stays. Before that version is
+     * copied this takes the same changes back on it, and on the open version, and waits until they are stored. Returns
+     * `restore(next)`, which makes them again for the unsaved script: `next` is the work with the copy, or null when none
+     * was made. Throws when a version could not be saved; the open one is then as it was.
+     */
+    separate: async (saved) => {
+      const savedText = saved.activeDraftBody || '';
+      const edits = unsaved.current.slice(savedCount(savedText));
+      const added = addedShots(savedText);
+      const open = saved.drafts.find(({ id }) => id === activeDraftVersionId);
+      const active = activeVersion(saved);
+      const nameOf = (version) => version?.label || 'this version';
+      const refusal = (version) => new Error(`The shot settings of ${nameOf(version)} could not be saved, so no version was made.`);
+      if (active !== open && !await stored(takeBack(edits, added, active))) throw refusal(active);
+      const taken = takeBack(edits, added);
+      if (!await stored(taken)) {
+        putBack(taken);
+        throw refusal(open);
+      }
+      return async (next) => {
+        const version = next ? activeVersion(next) : undefined;
+        if (await stored(putBack(taken, version))) return;
+        toast.error(`The shot settings that go with your text could not be saved in ${nameOf(version ?? open)}.`);
+      };
     },
   };
 }

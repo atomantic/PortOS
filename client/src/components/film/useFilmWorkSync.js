@@ -36,10 +36,14 @@ const mergeSlots = (current, fresh, slots, draftId) => ({
   }),
 });
 
-// `onDiscardText(savedText)` runs before unsaved text is dropped for the saved one, to take back what only the unsaved text had.
+// `onDiscardText(savedText, active)` runs before unsaved text is dropped for the saved one, to take back what only the unsaved
+// text had. `active` is the version of the saved text when that is not the open one.
 export default function useFilmWorkSync({ work, onChange, draft, renaming, onTextApplied, onDiscardText }) {
   const mounted = useMounted();
-  const [elsewhere, setElsewhere] = useState(false);
+  const [elsewhere, showElsewhere] = useState(false);
+  // Whether the saved text is known to be another one than the editor started from, also once "Keep editing" hid the notice.
+  const behind = useRef(false);
+  const setElsewhere = (changed) => { behind.current = changed; showElsewhere(changed); };
   const queue = useRef(new Map());
   const inFlight = useRef(false);
   // Counts this page's own slot saves landing, which outrank any read that began before them.
@@ -152,13 +156,13 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
       return null;
     });
     if (!mounted.current || !fresh) return;
-    const { draft: editor, onChange: change, onTextApplied: textApplied, onDiscardText: discardText } = latest.current;
-    discardText?.(fresh.activeDraftBody || '');
+    const { work: open, draft: editor, onChange: change, onTextApplied: textApplied, onDiscardText: discardText } = latest.current;
+    discardText?.(fresh.activeDraftBody || '', fresh.activeDraftVersionId === open.activeDraftVersionId ? undefined : fresh.drafts?.find((item) => item.id === fresh.activeDraftVersionId));
     editor.setBody(editor.savedBodyRef.current);
     change(fresh);
     setElsewhere(false);
     textApplied?.();
   };
 
-  return { elsewhere, busyRef, flush, request, trackWrite, syncSlot, reload, keepEditing: () => setElsewhere(false), markElsewhere: () => setElsewhere(true) };
+  return { elsewhere, behind, busyRef, flush, request, trackWrite, syncSlot, reload, keepEditing: () => showElsewhere(false), markElsewhere: () => setElsewhere(true) };
 }

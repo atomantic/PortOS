@@ -35,7 +35,7 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
     if (settings.finishing) finishing.restoreFields(settings.finishing, direction);
     if (settings.soundtrack) soundtrack.restoreFields(settings.soundtrack, direction);
   };
-  const { track, revert: revertUnsavedSettings } = useUnsavedSettings({ draft, autosaving, previz, applySettings });
+  const { track, revert: revertUnsavedSettings, separate } = useUnsavedSettings({ draft, activeDraftVersionId, autosaving, finishing, soundtrack, previz });
 
   // A body rewritten outside the script editor must remount it, or the editor keeps its stale excerpt.
   const replaceBodyRaw = (next) => { setBody(next); setScriptEditReset(value => value + 1); };
@@ -47,9 +47,10 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
   base.draftId = activeDraftVersionId;
   base.savedBody = savedBody;
   // Typing after an edit would be lost by restoring the text from before it, so an edit is undone only from the text it
-  // left, and redone only from the text the undo left. A redo of an edit that waited for Save waits for it again.
+  // left, and redone only from the text the undo left. A redo of an edit that waited for Save waits for it again. While
+  // another version opens, its settings are between two states, so nothing applies.
   const bodyUndo = useUndoStack({ baseline: base.moves,
-    applies: ({ after }) => bodyRef.current === after,
+    applies: ({ after }) => !switchingDraft && bodyRef.current === after,
     capture: ({ before, after, saves, settings }) => ({ before: after, after: before, waits: !saves, settings }),
     restore: ({ before, waits, settings }, _label, redo = false) => {
       if (settings) {
@@ -84,10 +85,19 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
     if (save) savesItself(next);
     replaceBodyRaw(next);
   };
+  // The unsaved script becomes a new version of `saved`. Returns what to call with the work the editor moves to, or null when
+  // it stays. The new version has the text on screen, so what can be undone stays.
+  const separateSettings = async (saved) => {
+    const restore = await separate(saved);
+    return (next) => {
+      if (next) Object.assign(baseline.current, { draftId: next.activeDraftVersionId, savedBody: next.activeDraftBody || '' });
+      restore(next);
+    };
+  };
   const undoEdit = () => { bodyUndo.undo(); };
   const redoEdit = () => { bodyUndo.redo(); };
   useBoardUndoShortcut({ locked: switchingDraft || (saving && !autosaving), boardUndo: bodyUndo, undoing: false, onUndo: undoEdit, onRedo: redoEdit });
   const lastEdit = bodyUndo.top ? { label: bodyUndo.top.label, undo: undoEdit } : null;
   const nextEdit = bodyUndo.redoTop ? { label: bodyUndo.redoTop.label, redo: redoEdit } : null;
-  return { editBody, replaceBody, dropDeletedTake, revertUnsavedSettings, autosaving, lastEdit, nextEdit, announcement: bodyUndo.announcement };
+  return { editBody, replaceBody, dropDeletedTake, revertUnsavedSettings, separateSettings, autosaving, lastEdit, nextEdit, announcement: bodyUndo.announcement };
 }

@@ -16,13 +16,19 @@ const EMPTY_SHOTS = {};
 const applyShotPatches = (shots, patches) => Object.entries(patches ?? {})
   .reduce((next, [sceneId, patch]) => applyShotPatch(next, sceneId, patch), shots);
 
+/** A version's stored slot as the edits below take it. */
+const storedState = (stored) => ({
+  filmLook: stored?.filmLook ?? null,
+  frame: normalizeFrame(stored?.frame),
+  shots: stored?.shots && typeof stored.shots === 'object' ? stored.shots : EMPTY_SHOTS,
+  cameras: stored?.cameras ?? null,
+});
+
 export default function useFilmFinishing({ work, onChange, onConflict }) {
   const draftId = work.activeDraftVersionId;
   const stored = work.drafts?.find((draft) => draft.id === draftId)?.finishing;
-  const serverLook = stored?.filmLook ?? null;
-  const serverFrame = normalizeFrame(stored?.frame);
-  const serverShots = stored?.shots && typeof stored.shots === 'object' ? stored.shots : EMPTY_SHOTS;
-  const serverCameras = stored?.cameras ?? null;
+  const server = storedState(stored);
+  const { filmLook: serverLook, frame: serverFrame, shots: serverShots, cameras: serverCameras } = server;
 
   // `liveLook` updates on every slider drag; `pending` holds the latest committed payload in flight.
   const [liveLook, setLiveLook] = useState(undefined);
@@ -30,7 +36,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
   // `liveShotsRef` mirrors it for handlers that run between renders.
   const [liveShots, setLiveShots] = useState(null);
   const liveShotsRef = useRef(null);
-  const { pending, inFlight, commit: commitSlot, retry, error } = useDraftSlotSave({
+  const { pending, inFlight, commit: commitSlot, whenStored, retry, error } = useDraftSlotSave({
     work, draftId, slot: 'finishing', baseRevision: stored?.revision, label: 'Finishing', onChange, onConflict,
     onSettled: () => setLiveLook(undefined),
     save: ({ draftId: id, body, baseRevision }) => saveWritersRoomFinishing(
@@ -38,9 +44,9 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     ),
   });
 
-  const commit = (transform) => {
+  const commit = (transform, version) => {
     setLiveLook(undefined);
-    commitSlot(transform, { base: { filmLook: serverLook, frame: serverFrame, shots: serverShots, cameras: serverCameras } });
+    commitSlot(transform, { base: version ? storedState(version.finishing) : server, version });
   };
 
   const setFilmLookLocal = useCallback((nextLook) => {
@@ -61,14 +67,15 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
   }, [commit]);
 
   // Edits the shots in one save and returns the fields that changed, for the undo entry of a script edit (undo/settingChanges.js).
-  const editShots = (edit) => {
+  // `version` is another draft of the work to edit instead of the open one (useDraftSlotSave.js).
+  const editShots = (edit, version) => {
     let changes = {};
     commit((state) => {
       const shots = edit(state.shots);
       if (shots === state.shots) return state;
       changes = fieldChanges(state.shots, shots);
       return { ...state, shots };
-    });
+    }, version);
     return changes;
   };
 
@@ -220,5 +227,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     pruneShots,
     previewShot,
     settleShot,
+    editShots,
+    whenStored,
   };
 }
