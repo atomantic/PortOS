@@ -17,7 +17,7 @@ import { approveDraft, createDraft, updateDraft } from './messageDrafts.js';
 import { sendDraft } from './messageSender.js';
 import { getCachedMessages, removeMessagesFromCache, updateCachedMessages } from './messageSync.js';
 import {
-  claimUnsubscribe, dismissClearedUnsubscribeRecords, dismissUnsubscribeRecord, isStillSending, listUnsubscribeRecords,
+  claimUnsubscribe, dismissUnsubscribeRecords, isStillSending, listUnsubscribeRecords,
   mayRequest, releaseUnsubscribe, updateUnsubscribe,
 } from './messageUnsubscribeRecords.js';
 import { emitToOperatorsOn } from './socketIo.js';
@@ -271,18 +271,17 @@ export async function listNewsletterMessages({ accountId, listKey }) {
   return { messages: messages.map(presentNewsletterMessage) };
 }
 
-/** Dismiss one cleared unsubscribe record or all cleared records (for one account or all accounts). */
-export async function dismissNewsletterRecord({ accountId, listKey, all }) {
-  if (!all) return dismissUnsubscribeRecord(accountId, listKey);
-  const accounts = accountId
-    ? [{ id: accountId, type: (await getAccount(accountId))?.type }]
-    : (await listAccounts()).filter(account => account.type === 'gmail');
+/** Dismiss one or more exact cleared unsubscribe records after verifying account and active-list state. */
+export async function dismissNewsletterRecord(input) {
+  const isBatch = Array.isArray(input.records);
+  const targets = isBatch ? input.records : [input];
+  const accountIds = [...new Set(targets.map(target => target.accountId))];
   const activeKeys = new Set();
-  for (const account of accounts) {
-    if (account.type !== 'gmail') continue;
-    for (const key of groupByList(await getCachedMessages(account.id)).keys()) {
-      activeKeys.add(`${account.id}:${key}`);
+  for (const id of accountIds) {
+    await requireGmailAccount(id);
+    for (const key of groupByList(await getCachedMessages(id)).keys()) {
+      activeKeys.add(`${id}:${key}`);
     }
   }
-  return dismissClearedUnsubscribeRecords(accountId, { activeKeys });
+  return dismissUnsubscribeRecords(targets, { activeKeys, strict: !isBatch });
 }

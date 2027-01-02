@@ -177,9 +177,15 @@ describe('Messages Routes', () => {
       newsletters.scanNewsletters.mockResolvedValue({ scanned: 1, failed: 0 });
       newsletters.requestUnsubscribe.mockResolvedValue({ status: 'unknown' });
       newsletters.clearNewsletterMail.mockResolvedValue({ movedIds: ['a'], failed: 1, skipped: 0 });
-      newsletters.dismissNewsletterRecord.mockResolvedValue({ dismissed: 1, skipped: 0 });
+      newsletters.dismissNewsletterRecord.mockResolvedValue({
+        dismissed: 1,
+        skipped: 0,
+        dismissedRecords: [{ ...list, requestId: VALID_UUID }],
+      });
       const ask = { ...list, messageId: 'a', previousRequestId: null };
       const clear = { ...list, action: 'trash', messageIds: ['a', 'b'] };
+      const dismissOne = { ...list, requestId: VALID_UUID };
+      const dismissBatch = { records: [dismissOne] };
 
       expect((await request(app).get('/api/messages/newsletters')).body).toEqual({ accounts: [], lists: [] });
       expect((await request(app).get(`/api/messages/newsletters/messages?accountId=${VALID_UUID}&listKey=${encodeURIComponent(list.listKey)}`)).body)
@@ -193,12 +199,16 @@ describe('Messages Routes', () => {
       expect(newsletters.clearNewsletterMail).toHaveBeenCalledWith(clear);
       expect(io.emit).toHaveBeenCalledWith('messages:changed', {});
       io.emit.mockClear();
-      expect((await request(app).post('/api/messages/newsletters/dismiss').send(list)).body).toEqual({ dismissed: 1, skipped: 0 });
-      expect(newsletters.dismissNewsletterRecord).toHaveBeenCalledWith(list);
+      expect((await request(app).post('/api/messages/newsletters/dismiss').send(dismissOne)).body).toEqual({
+        dismissed: 1, skipped: 0, dismissedRecords: [dismissOne],
+      });
+      expect(newsletters.dismissNewsletterRecord).toHaveBeenCalledWith(dismissOne);
       expect(io.emit).toHaveBeenCalledWith('messages:changed', {});
       io.emit.mockClear();
-      expect((await request(app).post('/api/messages/newsletters/dismiss').send({ all: true })).body).toEqual({ dismissed: 1, skipped: 0 });
-      expect(newsletters.dismissNewsletterRecord).toHaveBeenCalledWith({ all: true });
+      expect((await request(app).post('/api/messages/newsletters/dismiss').send(dismissBatch)).body).toEqual({
+        dismissed: 1, skipped: 0, dismissedRecords: [dismissOne],
+      });
+      expect(newsletters.dismissNewsletterRecord).toHaveBeenCalledWith(dismissBatch);
       expect(io.emit).toHaveBeenCalledWith('messages:changed', {});
     });
 
@@ -215,8 +225,10 @@ describe('Messages Routes', () => {
       ['clear', { ...list, action: 'delete', messageIds: ['a'] }],
       ['clear', { ...list, action: 'trash', messageIds: [] }],
       ['dismiss', {}],
-      ['dismiss', { accountId: VALID_UUID }],
-      ['dismiss', { all: false }],
+      ['dismiss', list],
+      ['dismiss', { ...list, requestId: 'not-a-uuid' }],
+      ['dismiss', { all: true }],
+      ['dismiss', { records: [] }],
     ])('refuses an invalid %s body %j', async (action, body) => {
       expect((await request(app).post(`/api/messages/newsletters/${action}`).send(body)).status).toBe(400);
       for (const call of Object.values(newsletters)) expect(call).not.toHaveBeenCalled();

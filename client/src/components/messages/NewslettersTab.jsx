@@ -113,7 +113,8 @@ function NewsletterRow({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState(null);
   const [previewReload, setPreviewReload] = useState(0);
-  const [excludedIds, setExcludedIds] = useState(() => new Set());
+  // null = default bulk-all mode; Set<string> = explicit allowlist of reviewed IDs so newly synced mail is never silently selected.
+  const [selectedSet, setSelectedSet] = useState(null);
 
   const messageIdsKey = list.messageIds.join('\0');
   useEffect(() => {
@@ -136,13 +137,22 @@ function NewsletterRow({
     return () => { cancelled = true; };
   }, [expanded, list.accountId, list.key, count, messageIdsKey, previewReload]);
 
-  const selectedIds = list.messageIds.filter(id => !excludedIds.has(id));
+  const previewedIds = previewMessages ? new Set(previewMessages.map(msg => msg.id)) : null;
+  const selectedIds = selectedSet !== null
+    ? list.messageIds.filter(id => selectedSet.has(id))
+    : (expanded && previewedIds ? list.messageIds.filter(id => previewedIds.has(id)) : list.messageIds);
   const allSelected = selectedIds.length === count;
   const noneSelected = selectedIds.length === 0;
 
   const toggleMessage = (id) => {
-    setExcludedIds(prev => {
-      const next = new Set(prev);
+    setSelectedSet(prev => {
+      const present = new Set(list.messageIds);
+      const base = prev ?? new Set(
+        previewMessages
+          ? previewMessages.map(msg => msg.id).filter(msgId => present.has(msgId))
+          : list.messageIds
+      );
+      const next = new Set(base);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
@@ -150,7 +160,15 @@ function NewsletterRow({
   };
 
   const toggleSelectAll = () => {
-    setExcludedIds(allSelected ? new Set(list.messageIds) : new Set());
+    if (allSelected) {
+      setSelectedSet(new Set());
+      return;
+    }
+    const present = new Set(list.messageIds);
+    const reviewable = previewMessages
+      ? previewMessages.map(msg => msg.id).filter(id => present.has(id))
+      : list.messageIds;
+    setSelectedSet(new Set(reviewable));
   };
 
   const openClearConfirm = (action) => {
@@ -222,7 +240,15 @@ function NewsletterRow({
                 {previewMessages && (
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-port-text-muted">
-                      <span>{selectedIds.length} of {count} selected</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        {selectedIds.length} of {count} selected
+                        {previewLoading && (
+                          <span role="status" className="inline-flex items-center">
+                            <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                            <span className="sr-only">Refreshing messages…</span>
+                          </span>
+                        )}
+                      </span>
                       <button
                         type="button"
                         disabled={Boolean(confirm)}
@@ -234,7 +260,7 @@ function NewsletterRow({
                     </div>
                     <ul className="divide-y divide-port-border rounded border border-port-border bg-port-bg/50">
                       {previewMessages.map(msg => {
-                        const checked = !excludedIds.has(msg.id);
+                        const checked = selectedSet !== null ? selectedSet.has(msg.id) : true;
                         return (
                           <li key={msg.id} className="flex flex-wrap items-start justify-between gap-2 p-2.5 text-xs">
                             <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
@@ -319,7 +345,7 @@ function NewsletterRow({
           <button
             type="button"
             onClick={() => onDismiss(list)}
-            disabled={dismissing || protectedRequest}
+            disabled={dismissing || protectedRequest || !list.request?.id}
             title={protectedRequest
               ? (list.request?.status === 'sending'
                 ? 'Wait for this unsubscribe request to finish sending before dismissing.'
@@ -403,37 +429,48 @@ export default function NewslettersTab() {
     else toast.success(summary);
   }), rowId);
 
+  const removeVerifiedDismissed = (dismissedRecords) => {
+    const dismissed = new Set((dismissedRecords ?? []).map(r => `${r.accountId}:${r.listKey}:${r.requestId}`));
+    if (dismissed.size === 0) return 0;
+    updateData(prev => prev && {
+      ...prev,
+      lists: prev.lists.filter(row => !(row.messageIds.length === 0 && dismissed.has(`${row.accountId}:${row.key}:${row.request?.id}`))),
+    }, { reconcilePending: true });
+    return dismissed.size;
+  };
+
   const handleDismiss = useSingleFlight((list) => runBusy(`dismiss:${rowId(list)}`, async () => {
-    const result = await dismissNewsletterRecord({ accountId: list.accountId, listKey: list.key }, { silent: true }).catch(err => {
+    if (!list.request?.id) return;
+    const result = await dismissNewsletterRecord({
+      accountId: list.accountId, listKey: list.key, requestId: list.request.id,
+    }, { silent: true }).catch(err => {
       toast.error(failureMessage(`Could not dismiss ${list.name}`, err));
       return null;
     });
     if (!result) return;
-    updateData(prev => prev && {
-      ...prev,
-      lists: prev.lists.filter(row => rowId(row) !== rowId(list)),
-    }, { reconcilePending: true });
+    const removed = removeVerifiedDismissed(result.dismissedRecords);
+    if (removed === 0) {
+      await refetch();
+      return;
+    }
     toast.success(`Dismissed ${list.name}`);
   }), rowId);
 
-  const handleDismissAll = useSingleFlight(() => runBusy('dismiss:all', async () => {
-    const payload = accountFilter ? { all: true, accountId: accountFilter } : { all: true };
-    const result = await dismissNewsletterRecord(payload, { silent: true }).catch(err => {
+  const handleDismissAll = useSingleFlight((targets) => runBusy('dismiss:all', async () => {
+    const records = targets
+      .filter(list => list.request?.id)
+      .map(list => ({ accountId: list.accountId, listKey: list.key, requestId: list.request.id }));
+    if (records.length === 0) return;
+    const result = await dismissNewsletterRecord({ records }, { silent: true }).catch(err => {
       toast.error(failureMessage('Could not dismiss cleared records', err));
       return null;
     });
     if (!result) return;
-    updateData(prev => prev && {
-      ...prev,
-      lists: prev.lists.filter(row => {
-        if (row.messageIds.length > 0) return true;
-        if (accountFilter && row.accountId !== accountFilter) return true;
-        return isProtectedRequest(row.request);
-      }),
-    }, { reconcilePending: true });
+    const removed = removeVerifiedDismissed(result.dismissedRecords);
+    if (result.skipped || removed === 0) await refetch();
     if (result.skipped) {
-      toast.success(`Dismissed ${plural(result.dismissed, 'cleared record')}. ${plural(result.skipped, 'record')} stayed because it is still pending.`);
-    } else {
+      toast.success(`Dismissed ${plural(result.dismissed, 'cleared record')}. ${plural(result.skipped, 'record')} stayed because it changed or is still pending.`);
+    } else if (result.dismissed > 0) {
       toast.success(`Dismissed ${plural(result.dismissed, 'cleared record')}`);
     }
   }), () => 'all');
@@ -459,7 +496,7 @@ export default function NewslettersTab() {
 
   const activeLists = filteredLists.filter(list => list.messageIds.length > 0);
   const clearedLists = filteredLists.filter(list => list.messageIds.length === 0);
-  const dismissibleClearedCount = clearedLists.filter(list => !isProtectedRequest(list.request)).length;
+  const dismissibleClearedLists = clearedLists.filter(list => Boolean(list.request?.id) && !isProtectedRequest(list.request));
 
   return (
     <div className="max-w-4xl space-y-4">
@@ -580,12 +617,12 @@ export default function NewslettersTab() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleDismissAll()}
-                  disabled={busy['dismiss:all'] === true || dismissibleClearedCount === 0}
+                  onClick={() => handleDismissAll(dismissibleClearedLists)}
+                  disabled={busy['dismiss:all'] === true || dismissibleClearedLists.length === 0}
                   className="port-btn port-btn-secondary min-h-[40px] gap-2 px-3 text-sm disabled:opacity-50"
                 >
                   {busy['dismiss:all'] ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <X size={14} aria-hidden="true" />}
-                  Dismiss all
+                  {hasFilter ? 'Dismiss matching' : 'Dismiss all'}
                 </button>
               </div>
               {clearedOpen && (

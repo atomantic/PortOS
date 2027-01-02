@@ -24,7 +24,7 @@ import {
   clearNewsletterMail, dismissNewsletterRecord, listNewsletterMessages, listNewsletters, requestUnsubscribe, scanNewsletters,
 } from './messageNewsletters.js';
 import {
-  deleteUnsubscribeRecords, dismissClearedUnsubscribeRecords, dismissUnsubscribeRecord,
+  deleteUnsubscribeRecords, dismissUnsubscribeRecord, dismissUnsubscribeRecords,
 } from './messageUnsubscribeRecords.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -318,34 +318,76 @@ describe('previewing newsletter messages', () => {
 });
 
 describe('dismissing unsubscribe records', () => {
-  it('removes a single cleared record from unsubscribes.json', async () => {
+  it('removes a single cleared record when account, cleared state, and receipt id match', async () => {
     await seed(message('a'));
-    await ask();
+    const rec = await ask();
     await clearNewsletterMail({ accountId, listKey: KEY, messageIds: ['a'], action: 'archive' });
-    expect(await dismissUnsubscribeRecord(accountId, KEY)).toEqual({ dismissed: 1, skipped: 0 });
+    expect(await dismissNewsletterRecord({ accountId, listKey: KEY, requestId: rec.id })).toEqual({
+      dismissed: 1,
+      skipped: 0,
+      dismissedRecords: [{ accountId, listKey: KEY, requestId: rec.id }],
+    });
     expect(JSON.parse(await readFile(RECORDS, 'utf8'))).toEqual([]);
     expect((await listNewsletters()).lists).toEqual([]);
   });
 
-  it('dismisses all cleared records while keeping active lists and protected records intact', async () => {
+  it('refuses single dismissal while the list still has cached mail, keeping the duplicate-request guard intact', async () => {
+    await seed(message('a'));
+    const rec = await ask();
+    await expect(dismissNewsletterRecord({ accountId, listKey: KEY, requestId: rec.id }))
+      .rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
+    expect(JSON.parse(await readFile(RECORDS, 'utf8'))).toMatchObject([{ id: rec.id, listKey: KEY, status: 'requested' }]);
+    await expect(ask()).rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_ALREADY_REQUESTED' });
+    expect(net.http).toHaveBeenCalledOnce();
+  });
+
+  it('refuses dismissal when the receipt id is stale or the account is invalid', async () => {
+    await seed(message('a'));
+    const rec = await ask();
+    await clearNewsletterMail({ accountId, listKey: KEY, messageIds: ['a'], action: 'archive' });
+    await expect(dismissNewsletterRecord({ accountId, listKey: KEY, requestId: '00000000-0000-4000-8000-000000000000' }))
+      .rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
+    const outlook = await createAccount({ name: 'Example Outlook', type: 'outlook' });
+    await expect(dismissNewsletterRecord({ accountId: outlook.id, listKey: KEY, requestId: rec.id }))
+      .rejects.toMatchObject({ code: 'NEWSLETTERS_NOT_SUPPORTED' });
+    await expect(dismissNewsletterRecord({ accountId: '00000000-0000-4000-8000-000000000001', listKey: KEY, requestId: rec.id }))
+      .rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(JSON.parse(await readFile(RECORDS, 'utf8'))).toMatchObject([{ id: rec.id }]);
+  });
+
+  it('dismisses only the exact requested cleared records while keeping unrequested, active, and protected records intact', async () => {
     const secondKey = 'list:keep.example.com';
+    const hiddenClearedKey = 'list:hidden.example.com';
     await seed(
       message('a'),
       message('active', { newsletter: { ...NEWS, listId: 'keep.example.com' } }),
+      message('hidden', { newsletter: { ...NEWS, listId: 'hidden.example.com' } }),
       message('mail', { newsletter: MAIL }),
     );
-    await ask();
-    await requestUnsubscribe({ accountId, listKey: secondKey, messageId: 'active' });
+    const recA = await ask();
+    const recActive = await requestUnsubscribe({ accountId, listKey: secondKey, messageId: 'active' });
+    await requestUnsubscribe({ accountId, listKey: hiddenClearedKey, messageId: 'hidden' });
     // Unsettled unknown email draft on MAIL_KEY
     net.sendMessage.mockRejectedValueOnce(new Error('network lost'));
-    await requestUnsubscribe({ accountId, listKey: MAIL_KEY, messageId: 'mail' });
+    const recMail = await requestUnsubscribe({ accountId, listKey: MAIL_KEY, messageId: 'mail' });
     await clearNewsletterMail({ accountId, listKey: KEY, messageIds: ['a'], action: 'trash' });
+    await clearNewsletterMail({ accountId, listKey: hiddenClearedKey, messageIds: ['hidden'], action: 'trash' });
     await clearNewsletterMail({ accountId, listKey: MAIL_KEY, messageIds: ['mail'], action: 'trash' });
 
-    const result = await dismissNewsletterRecord({ all: true, accountId });
-    expect(result).toEqual({ dismissed: 1, skipped: 1 });
+    const result = await dismissNewsletterRecord({
+      records: [
+        { accountId, listKey: KEY, requestId: recA.id },
+        { accountId, listKey: secondKey, requestId: recActive.id },
+        { accountId, listKey: MAIL_KEY, requestId: recMail.id },
+      ],
+    });
+    expect(result).toEqual({
+      dismissed: 1,
+      skipped: 2,
+      dismissedRecords: [{ accountId, listKey: KEY, requestId: recA.id }],
+    });
     const stored = JSON.parse(await readFile(RECORDS, 'utf8'));
-    expect(stored.map(r => r.listKey).sort()).toEqual([MAIL_KEY, secondKey]);
+    expect(stored.map(r => r.listKey).sort()).toEqual([MAIL_KEY, hiddenClearedKey, secondKey]);
   });
 
   it('refuses dismissing a record while it is actively sending', async () => {
@@ -354,12 +396,16 @@ describe('dismissing unsubscribe records', () => {
     net.http.mockImplementationOnce(() => new Promise(resolve => { releaseHttp = () => resolve(answer(200)); }));
     const inFlight = ask();
     // Wait until the sending record is written and claimed.
+    let sendingId;
     await vi.waitFor(async () => {
       const stored = JSON.parse(await readFile(RECORDS, 'utf8'));
       expect(stored[0]?.status).toBe('sending');
+      sendingId = stored[0].id;
     });
-    await expect(dismissUnsubscribeRecord(accountId, KEY)).rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
-    await expect(dismissClearedUnsubscribeRecords(accountId)).rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
+    await expect(dismissUnsubscribeRecord(accountId, KEY, { requestId: sendingId }))
+      .rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
+    await expect(dismissUnsubscribeRecords([{ accountId, listKey: KEY, requestId: sendingId }]))
+      .rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
     releaseHttp();
     await inFlight;
   });
@@ -367,12 +413,19 @@ describe('dismissing unsubscribe records', () => {
   it('refuses dismissing an unsettled unknown email draft until reconciled', async () => {
     await seed(message('a', { newsletter: MAIL }));
     net.sendMessage.mockRejectedValueOnce(new Error('network lost'));
-    await requestUnsubscribe({ accountId, listKey: MAIL_KEY, messageId: 'a' });
-    await expect(dismissUnsubscribeRecord(accountId, MAIL_KEY)).rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
-    await expect(dismissClearedUnsubscribeRecords(accountId)).rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
+    const rec = await requestUnsubscribe({ accountId, listKey: MAIL_KEY, messageId: 'a' });
+    await clearNewsletterMail({ accountId, listKey: MAIL_KEY, messageIds: ['a'], action: 'archive' });
+    await expect(dismissNewsletterRecord({ accountId, listKey: MAIL_KEY, requestId: rec.id }))
+      .rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
+    await expect(dismissNewsletterRecord({ records: [{ accountId, listKey: MAIL_KEY, requestId: rec.id }] }))
+      .rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
 
     const [draft] = await listDrafts();
     await reconcileDraftSend(draft.id, { attemptId: draft.sendAttemptId, outcome: 'sent' });
-    expect(await dismissUnsubscribeRecord(accountId, MAIL_KEY)).toEqual({ dismissed: 1, skipped: 0 });
+    expect(await dismissNewsletterRecord({ accountId, listKey: MAIL_KEY, requestId: rec.id })).toEqual({
+      dismissed: 1,
+      skipped: 0,
+      dismissedRecords: [{ accountId, listKey: MAIL_KEY, requestId: rec.id }],
+    });
   });
 });

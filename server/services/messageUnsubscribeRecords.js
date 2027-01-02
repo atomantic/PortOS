@@ -136,46 +136,57 @@ function dismissConflictError(settled) {
   return new ServerError(message, { status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
 }
 
-export function dismissUnsubscribeRecord(accountId, listKey) {
-  return queueWrite(async () => {
-    const records = await loadRecords();
-    const index = records.findIndex(record => record.accountId === accountId && record.listKey === listKey);
-    if (index === -1) return { dismissed: 0, skipped: 0 };
-    const [settled] = await settleAll([records[index]]);
-    if (isProtectedRecord(settled)) throw dismissConflictError(settled);
-    await saveRecords(records.filter((_, i) => i !== index));
-    return { dismissed: 1, skipped: 0 };
-  });
-}
-
-export function dismissClearedUnsubscribeRecords(accountId, { activeKeys } = {}) {
+export function dismissUnsubscribeRecords(targets, { activeKeys, strict = false } = {}) {
   return queueWrite(async () => {
     const records = await loadRecords();
     const settled = await settleAll(records);
-    const remaining = [];
-    let dismissed = 0;
+    const byKey = new Map(records.map((record, index) => [`${record.accountId}:${record.listKey}`, { index, record, settled: settled[index] }]));
+    const seenTargets = new Set();
+    const removedIndices = new Set();
+    const dismissedRecords = [];
     let skipped = 0;
-    let firstProtected = null;
-    for (let i = 0; i < records.length; i++) {
-      const record = records[i];
-      const matchesAccount = !accountId || record.accountId === accountId;
-      const isActive = activeKeys?.has(`${record.accountId}:${record.listKey}`) === true;
-      if (!matchesAccount || isActive) {
-        remaining.push(record);
+    let firstConflict = null;
+    const failOrSkip = (error) => {
+      if (strict) throw error;
+      skipped++;
+      if (!firstConflict) firstConflict = error;
+    };
+
+    for (const { accountId, listKey, requestId } of targets) {
+      const key = `${accountId}:${listKey}`;
+      if (seenTargets.has(key)) continue;
+      seenTargets.add(key);
+
+      if (activeKeys?.has(key)) {
+        failOrSkip(new ServerError('Clear the remaining messages in this list before dismissing its unsubscribe record.', {
+          status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT',
+        }));
         continue;
       }
-      if (isProtectedRecord(settled[i])) {
-        remaining.push(record);
-        skipped++;
-        if (!firstProtected) firstProtected = settled[i];
+      const entry = byKey.get(key);
+      if (!entry) continue;
+      if (!requestId || entry.record.id !== requestId) {
+        failOrSkip(new ServerError('This unsubscribe record changed. Refresh before dismissing.', {
+          status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT',
+        }));
         continue;
       }
-      dismissed++;
+      if (isProtectedRecord(entry.settled)) {
+        failOrSkip(dismissConflictError(entry.settled));
+        continue;
+      }
+      removedIndices.add(entry.index);
+      dismissedRecords.push({ accountId, listKey, requestId: entry.record.id });
     }
-    if (dismissed === 0 && skipped > 0) throw dismissConflictError(firstProtected);
-    if (dismissed > 0) await saveRecords(remaining);
-    return { dismissed, skipped };
+
+    if (dismissedRecords.length === 0 && skipped > 0) throw firstConflict;
+    if (dismissedRecords.length > 0) await saveRecords(records.filter((_, i) => !removedIndices.has(i)));
+    return { dismissed: dismissedRecords.length, skipped, dismissedRecords };
   });
+}
+
+export function dismissUnsubscribeRecord(accountId, listKey, { requestId, activeKeys } = {}) {
+  return dismissUnsubscribeRecords([{ accountId, listKey, requestId }], { activeKeys, strict: true });
 }
 
 export function deleteUnsubscribeRecords(accountId) {

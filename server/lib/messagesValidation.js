@@ -37,11 +37,13 @@ export const newsletterClearSchema = newsletterListSchema.extend({
   action: z.enum(['archive', 'trash']),
   messageIds: z.array(z.string().min(1).max(200)).min(1).max(10_000),
 });
+export const newsletterDismissRecordSchema = newsletterListSchema.extend({
+  requestId: z.string().guid(),
+});
 export const newsletterDismissSchema = z.union([
-  newsletterListSchema,
+  newsletterDismissRecordSchema,
   z.object({
-    all: z.literal(true),
-    accountId: z.string().guid().optional(),
+    records: z.array(newsletterDismissRecordSchema).min(1).max(1000),
   }),
 ]);
 export const messageTokenProviderBodySchema = z.object({ provider: z.enum(MESSAGE_TOKEN_PROVIDERS).optional() });

@@ -205,23 +205,151 @@ describe('NewslettersTab', () => {
     expect(dismissButtons[1]).toBeDisabled();
 
     // Dismiss individual cleared record
-    dismissNewsletterRecord.mockResolvedValueOnce({ dismissed: 1, skipped: 0 });
+    dismissNewsletterRecord.mockResolvedValueOnce({
+      dismissed: 1,
+      skipped: 0,
+      dismissedRecords: [{ accountId: 'acc', listKey: 'list:old.example.com', requestId: 'r1' }],
+    });
     await act(async () => { fireEvent.click(dismissButtons[0]); });
-    expect(dismissNewsletterRecord).toHaveBeenCalledWith({ accountId: 'acc', listKey: 'list:old.example.com' }, { silent: true });
+    expect(dismissNewsletterRecord).toHaveBeenCalledWith(
+      { accountId: 'acc', listKey: 'list:old.example.com', requestId: 'r1' },
+      { silent: true },
+    );
     expect(screen.queryByText('Old Digest')).toBeNull();
     expect(toast.success).toHaveBeenCalledWith('Dismissed Old Digest');
   });
 
-  it('dismisses all cleared records from the Cleared history header', async () => {
+  it('dismisses only the exact visible cleared records when filtered and keeps hidden records intact', async () => {
+    const cleared1 = row({
+      accountId: 'acc', key: 'list:old.example.com', name: 'Old Digest', messageIds: [], sampleSubject: '',
+      request: { id: 'r1', status: 'requested', requestedAt: '2026-01-01T00:00:00.000Z', destination: 'old.example.com' },
+    });
+    const cleared2 = row({
+      accountId: 'acc', key: 'list:other.example.com', name: 'Other Weekly', messageIds: [], sampleSubject: '',
+      request: { id: 'r2', status: 'requested', requestedAt: '2026-01-01T00:00:00.000Z', destination: 'other.example.com' },
+    });
+    await show([row(), cleared1, cleared2]);
+
+    // Filter Cleared history to only Old Digest
+    fireEvent.change(screen.getByLabelText('Filter newsletters'), { target: { value: 'Old Digest' } });
+    expect(screen.getByRole('button', { name: 'Cleared history (1)' })).toBeInTheDocument();
+
+    dismissNewsletterRecord.mockResolvedValueOnce({
+      dismissed: 1,
+      skipped: 0,
+      dismissedRecords: [{ accountId: 'acc', listKey: 'list:old.example.com', requestId: 'r1' }],
+    });
+    await click('Dismiss matching');
+    expect(dismissNewsletterRecord).toHaveBeenCalledWith({
+      records: [{ accountId: 'acc', listKey: 'list:old.example.com', requestId: 'r1' }],
+    }, { silent: true });
+    expect(toast.success).toHaveBeenCalledWith('Dismissed 1 cleared record');
+
+    // Clearing the filter shows Other Weekly was NOT dismissed
+    fireEvent.change(screen.getByLabelText('Filter newsletters'), { target: { value: '' } });
+    expect(screen.getByRole('button', { name: 'Cleared history (1)' })).toBeInTheDocument();
+    await click('Cleared history (1)');
+    expect(screen.getByText('Other Weekly')).toBeInTheDocument();
+    expect(screen.queryByText('Old Digest')).toBeNull();
+  });
+
+  it('dismisses all cleared records from the Cleared history header when unfiltered', async () => {
     const cleared1 = row({
       accountId: 'acc', key: 'list:old.example.com', name: 'Old Digest', messageIds: [], sampleSubject: '',
       request: { id: 'r1', status: 'requested', requestedAt: '2026-01-01T00:00:00.000Z', destination: 'old.example.com' },
     });
     await show([row(), cleared1]);
-    dismissNewsletterRecord.mockResolvedValueOnce({ dismissed: 1, skipped: 0 });
+    dismissNewsletterRecord.mockResolvedValueOnce({
+      dismissed: 1,
+      skipped: 0,
+      dismissedRecords: [{ accountId: 'acc', listKey: 'list:old.example.com', requestId: 'r1' }],
+    });
     await click('Dismiss all');
-    expect(dismissNewsletterRecord).toHaveBeenCalledWith({ all: true }, { silent: true });
+    expect(dismissNewsletterRecord).toHaveBeenCalledWith({
+      records: [{ accountId: 'acc', listKey: 'list:old.example.com', requestId: 'r1' }],
+    }, { silent: true });
     expect(screen.queryByRole('button', { name: /Cleared history/ })).toBeNull();
     expect(toast.success).toHaveBeenCalledWith('Dismissed 1 cleared record');
+  });
+
+  it('does not silently select newly synced unpreviewed mail during or after a preview reload in selective mode', async () => {
+    let resolveReload;
+    getNewsletterMessages
+      .mockResolvedValueOnce({
+        messages: [
+          { id: 'a', subject: 'Order receipt #42', date: '2026-01-01T12:00:00.000Z', from: { name: 'Shop', email: 'shop@example.com' }, preview: 'Thank you for your order' },
+          { id: 'b', subject: 'Spring sale 30% off', date: '2026-01-02T12:00:00.000Z', from: { name: 'Shop', email: 'shop@example.com' }, preview: 'Limited time offer' },
+        ],
+      })
+      .mockImplementationOnce(() => new Promise(resolve => { resolveReload = resolve; }));
+
+    const shopRow = row({ key: 'from:shop@example.com', groupedBy: 'sender', name: 'Shop', messageIds: ['b', 'a'] });
+    await show([shopRow]);
+    await click('Preview 2 messages');
+    expect(await screen.findByText('Order receipt #42')).toBeInTheDocument();
+
+    // Exclude the receipt
+    await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: /Order receipt #42/ })); });
+    expect(screen.getByRole('button', { name: 'Archive 1 selected' })).toBeInTheDocument();
+
+    // Simulate a socket refresh adding a newly synced unseen message while preview reload is still pending
+    getNewsletters.mockResolvedValue({
+      accounts: [gmail],
+      lists: [{ ...shopRow, messageIds: ['c', 'b', 'a'] }],
+    });
+    await act(async () => { socket.handlers.get('messages:changed')({}); });
+
+    // Unseen message 'c' must NOT be selected during the pending preview reload
+    expect(screen.getByRole('button', { name: 'Archive 1 selected' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Archive 2 selected' })).toBeNull();
+
+    // Opening confirmation names only the 1 inspected sale and confirms 1 message
+    await click('Archive 1 selected');
+    expect(screen.getByText('Archive 1 message from Shop?')).toBeInTheDocument();
+    expect(screen.getByText(/Includes: “Spring sale 30% off”/)).toBeInTheDocument();
+    await click('Cancel');
+
+    // Once preview reload completes, the new message appears UNCHECKED
+    await act(async () => {
+      resolveReload({
+        messages: [
+          { id: 'c', subject: 'Warranty notice', date: '2026-01-03T12:00:00.000Z', from: { name: 'Shop', email: 'shop@example.com' }, preview: 'Important warranty' },
+          { id: 'b', subject: 'Spring sale 30% off', date: '2026-01-02T12:00:00.000Z', from: { name: 'Shop', email: 'shop@example.com' }, preview: 'Limited time offer' },
+          { id: 'a', subject: 'Order receipt #42', date: '2026-01-01T12:00:00.000Z', from: { name: 'Shop', email: 'shop@example.com' }, preview: 'Thank you for your order' },
+        ],
+      });
+    });
+    expect(await screen.findByText('Warranty notice')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Warranty notice/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Spring sale 30% off/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Order receipt #42/ })).not.toBeChecked();
+    expect(screen.getByText('1 of 3 selected')).toBeInTheDocument();
+  });
+
+  it('reconciles dismissals strictly from verified server results and refetches when records are skipped', async () => {
+    const cleared1 = row({
+      accountId: 'acc', key: 'list:old.example.com', name: 'Old Digest', messageIds: [], sampleSubject: '',
+      request: { id: 'r1', status: 'requested', requestedAt: '2026-01-01T00:00:00.000Z', destination: 'old.example.com' },
+    });
+    const cleared2 = row({
+      accountId: 'acc', key: 'list:other.example.com', name: 'Other Weekly', messageIds: [], sampleSubject: '',
+      request: { id: 'r2', status: 'requested', requestedAt: '2026-01-01T00:00:00.000Z', destination: 'other.example.com' },
+    });
+    await show([cleared1, cleared2]);
+    await click('Cleared history (2)');
+
+    // Server verifies only r1 was dismissed; r2 was skipped (e.g. new mail arrived or record changed)
+    dismissNewsletterRecord.mockResolvedValueOnce({
+      dismissed: 1,
+      skipped: 1,
+      dismissedRecords: [{ accountId: 'acc', listKey: 'list:old.example.com', requestId: 'r1' }],
+    });
+    getNewsletters.mockResolvedValueOnce({ accounts: [gmail], lists: [cleared2] });
+
+    await click('Dismiss all');
+    expect(screen.queryByText('Old Digest')).toBeNull();
+    expect(screen.getByText('Other Weekly')).toBeInTheDocument();
+    expect(getNewsletters).toHaveBeenCalledTimes(2);
+    expect(toast.success).toHaveBeenCalledWith('Dismissed 1 cleared record. 1 record stayed because it changed or is still pending.');
   });
 });
