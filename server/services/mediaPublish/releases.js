@@ -194,7 +194,9 @@ export async function adoptCurrentFilmRender(id, expectedRenderHistoryId, latest
       ...(retained && { inheritedReceiptFrom: latestReleaseId }),
       publishKit: { skippedTargets: retained?.publishKit?.skippedTargets ?? old.publishKit?.skippedTargets ?? defaults().publishKit.skippedTargets,
         ...(retained?.publishKit?.posts && { posts: retained.publishKit.posts }),
-        ...(retained?.publishKit?.copy && { copy: retained.publishKit.copy }) },
+        ...(retained?.publishKit?.copy && { copy: retained.publishKit.copy }),
+        postOptions: retained?.publishKit?.postOptions ?? Object.fromEntries(Object.entries(old.publishKit?.postOptions || {})
+          .filter(([, options]) => options.releaseRenderId).map(([target, options]) => [target, { releaseRenderId: options.releaseRenderId }])) },
       updatedAt: new Date().toISOString() };
     await client.query(`INSERT INTO media_releases (id, data) VALUES ($1, $2::jsonb)
       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`, [id, toPgJson(data)]);

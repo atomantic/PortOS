@@ -272,7 +272,8 @@ async function preparePublishDraftNow(projectId, target, options = {}, deps = {}
     if (uploadedFills.has(fillKey(projectId, target)) && options.uploadAgain !== true) throw uploadedRefusal(target);
   };
   assertUploadAllowed();
-  const resolved = await withSongPage(target, project, withPlatformDefaults(target, options, platforms), deps);
+  const effective = project.filmVersion ? { releaseRenderId: project.publishKit?.postOptions?.[target]?.releaseRenderId, ...options } : options;
+  const resolved = await withSongPage(target, project, withPlatformDefaults(target, effective, platforms), deps);
   let payload = await checkedPublishPayload(target, project, resolved, { resolveMedia: true });
   payload = await withAudio(target, payload, project, deps);
   payload = await withCovers(target, payload, deps);
@@ -327,7 +328,8 @@ export async function previewPublishPost(projectId, target, options = {}, deps =
     return { ready: false, problem: `${adapter.label} is skipped for this release — click Undo under "Skipped for this release" to post there` };
   }
   const platforms = deps.platforms || await getPublishPlatforms();
-  return withSongPage(target, project, withPlatformDefaults(target, options, platforms), deps)
+  const effective = project.filmVersion ? { releaseRenderId: project.publishKit?.postOptions?.[target]?.releaseRenderId, ...options } : options;
+  return withSongPage(target, project, withPlatformDefaults(target, effective, platforms), deps)
     .then((resolved) => checkedPublishPayload(target, project, resolved))
     .then((payload) => ({ ready: true, parts: publishPreviewParts(target, project, payload) }), (err) => {
       if (err?.status === 422 || err?.status === 409) return { ready: false, problem: err.message };

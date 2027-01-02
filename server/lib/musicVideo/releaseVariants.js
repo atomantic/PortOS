@@ -32,7 +32,9 @@ export function nativeRenderCurrent(project, render) {
   if (!project.filmVersion) return true;
   return !!project.filmVersion.canPublish && (project.filmVersion.currentRenders || []).some(item =>
     item.renderHistoryId === render.renderHistoryId && item.filename === render.source?.filename && item.timelineId === render.source?.timelineId
-    && item.width === render.width && item.height === render.height);
+    && item.width === render.width && item.height === render.height
+    && (!render.source?.timelineCutHash || item.timelineCutHash === render.source.timelineCutHash)
+    && (!render.source?.renderedAt || !item.renderedAt || item.renderedAt === render.source.renderedAt));
 }
 
 export function nativeTargetAcceptsRender(target, render) {

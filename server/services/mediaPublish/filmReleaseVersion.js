@@ -40,7 +40,7 @@ export async function filmReleaseVersion(source, renderHistoryId, ownerId) {
       activeDraft: active, expectedWorkId: source.workId })) candidates.push(entry);
   }
   const currentRenders = candidates.map(entry => ({ renderHistoryId: entry.id, releaseId: `mp-${entry.id}`, timelineId: entry.timelineProjectId,
-    filename: entry.filename, renderedAt: entry.createdAt, width: entry.width, height: entry.height }));
+    filename: entry.filename, renderedAt: entry.createdAt, timelineCutHash: entry.timelineCutHash, width: entry.width, height: entry.height }));
   const bound = candidates.find(entry => entry.id === renderHistoryId && entry.timelineProjectId === source.timelineId && entry.filename === source.filename
     && (!source.timelineCutHash || source.timelineCutHash === entry.timelineCutHash));
   if (!candidates.length) return { ...base, state: 'unrendered', currentRenders };

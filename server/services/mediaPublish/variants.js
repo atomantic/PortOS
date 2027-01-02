@@ -11,7 +11,9 @@ const invalid = message => new ServerError(message, { status: 422, code: 'RELEAS
 export function nativeBinding(timeline, entry) {
   return {
     name: timeline.name, renderHistoryId: entry.id, kind: 'native',
-    source: { ...timeline.source, kind: 'film', timelineId: timeline.id, filename: entry.filename, renderedAt: entry.createdAt, timelineCutHash: entry.timelineCutHash },
+    source: { kind: 'film', timelineId: timeline.id, workId: timeline.source.workId, chapterId: null,
+      draftId: timeline.source.draftId, contentHash: timeline.source.contentHash, soundtrackRevision: timeline.source.soundtrackRevision,
+      finishingRevision: timeline.source.finishingRevision, filename: entry.filename, renderedAt: entry.createdAt, timelineCutHash: entry.timelineCutHash },
     width: entry.width, height: entry.height,
     durationSec: entry.durationSec || (entry.fps > 0 && entry.numFrames > 0 ? entry.numFrames / entry.fps : null),
   };

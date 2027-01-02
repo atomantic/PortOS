@@ -200,6 +200,7 @@ function NativeDestinationPicker({ project, target, options, setOption, idFor })
       <label htmlFor={idFor('releaseRenderId')} className="block text-xs text-port-text-muted">Video format and render</label>
       <select id={idFor('releaseRenderId')} className={inputCls} value={options.releaseRenderId || ''} onChange={event => setOption('releaseRenderId', event.target.value)}>
         <option value="">{project.filmVersion ? "Current anchor (if compatible)" : "Existing release kit (original behavior)"}</option>
+        {options.releaseRenderId && !renders.some(render => render.renderHistoryId === options.releaseRenderId) && <option disabled value={options.releaseRenderId}>Earlier selection · choose current render</option>}
         {renders.map(render => <option key={render.renderHistoryId} value={render.renderHistoryId} disabled={!!project.filmVersion && (!nativeRenderCurrent(project, render) || !nativeTargetAcceptsRender(target, render))}>{nativeRenderLabel(render)}</option>)}
       </select>
       <p className="text-xs text-port-text-muted">{NATIVE_VERTICAL_TARGETS.includes(target) ? 'A native vertical edit is recommended.' : 'A native horizontal master is recommended for a full video.'} Choosing a native video uses that file without reframing.</p>
@@ -409,18 +410,18 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
     );
   }
   if (target === 'x') {
-    const portrait = options.xAspect === '9:16';
+    const portrait = !project.filmVersion && options.xAspect === '9:16';
     const scheduled = new Date(options.xScheduleAt);
     const localTime = toDateTimeInput(options.xScheduleAt);
     return (
       <div className="space-y-2">
-        <div className="min-w-0 space-y-1">
+        {!project.filmVersion && <div className="min-w-0 space-y-1">
           <label className="block" htmlFor={idFor('xAspect')}>X video format</label>
           <select className={inputCls} id={idFor('xAspect')} value={options.xAspect || '16:9'} onChange={e => setOption('xAspect', e.target.value)}>
             <option value="16:9">16:9 · Landscape</option>
             <option value="9:16">9:16 · Vertical</option>
           </select>
-        </div>
+        </div>}
         {portrait && (
           <>
             {cutPicker()}
@@ -760,6 +761,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
   let status = posted ? 'posted' : draft ? 'draft' : 'none';
   const Chevron = open ? ChevronDown : ChevronRight;
   const clean = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== '' && v != null));
+  if (project.filmVersion && nativeTargetUsesVideo(target, clean)) clean.releaseRenderId = options.releaseRenderId || '';
   if (target === 'x') {
     if (clean.xFollowup) clean.singlePost = true;
     else delete clean.xFollowupText;
@@ -767,7 +769,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
     if (clean.xAspect !== '9:16') delete clean.cutId;
   }
   const xCut = target === 'x' && clean.xAspect === '9:16' ? postedCut(verticalCutChoices(project), clean.cutId) : null;
-  const xIncomplete = target === 'x' && ((!clean.releaseRenderId && clean.xAspect === '9:16' && (!xCut || xCut.stale)) || (clean.xFollowup && !clean.xFollowupText?.trim()));
+  const xIncomplete = target === 'x' && ((!project.filmVersion && !clean.releaseRenderId && clean.xAspect === '9:16' && (!xCut || xCut.stale)) || (clean.xFollowup && !clean.xFollowupText?.trim()));
   const fill = (extra) => publishing.prepare(target, { ...clean, ...extra });
   // A release-copy save still in flight would leave the browser draft filled from the stale server copy.
   const missingNative = !!project.filmVersion && nativeTargetUsesVideo(target, clean) && !nativeRenderForTarget(project, target, clean);
@@ -797,7 +799,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
               <span className={`ml-1 shrink-0 inline-flex items-center gap-0.5 rounded border px-1 text-[10px] ${status === 'posted' ? '' : 'font-normal'} ${STATUS[status][1]}`}>{status === 'posted' && <Check size={10} aria-hidden="true" />}{STATUS[status][0]}</span>
             </button>
           </h4>
-          {open && <div className="text-[11px] text-port-text-muted">{target === 'x' ? `${clean.xAspect || '16:9'} video · ${clean.singlePost ? 'Single post' : 'Thread'}` : note}</div>}
+          {open && <div className="text-[11px] text-port-text-muted">{target === 'x' ? `${project.filmVersion && selectedNative ? `${selectedNative.width}×${selectedNative.height}` : clean.xAspect || '16:9'} video · ${clean.singlePost ? 'Single post' : 'Thread'}` : note}</div>}
           {posted?.url && (
             <a href={posted.url} target="_blank" rel="noreferrer" className="text-[11px] text-port-accent flex items-center gap-1 break-all">
               <ExternalLink size={11} /> {previousReceipt ? 'Earlier format posted' : 'Posted'} {posted.postedAt ? formatDateTime(posted.postedAt) : ''}: {posted.url}
