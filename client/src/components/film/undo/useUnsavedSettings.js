@@ -2,16 +2,18 @@
 //
 // Finishing and sound save at once while the script can wait, so discarding the script has to take them back. 3D blocking
 // goes the other way: the server refuses blocking for a shot its saved script does not have, or that was sent against an
-// older script, so it waits until the script is saved and no other save of it is due.
+// older script, so it waits until the script is saved and no other save of it is due. A length that was typed has no edit
+// here, so the blocking follows it by comparing the scripts that this page saved.
 
 import { useCallback, useEffect, useRef } from 'react';
 import toast from '../../ui/Toast';
 import { getWritersRoomWork } from '../../../services/apiWritersRoom';
 import { filmScript, stableFilmShotIds } from '../../../lib/filmScript.js';
 import { pruneShotFinishing } from '../../../../../server/lib/film/shotFinishing.js';
+import { blockingRetimes } from '../../../../../server/lib/film/retime/rolledCutPatch.js';
 import { restoreSound, soundChanges } from '../useFilmSoundtrack.js';
 import { isByHand, isCastComplete } from './blockingChanges.js';
-import { moveBlocking } from './blockingSplits.js';
+import { marksCutMessage, moveBlocking, shotsLosingMarks } from './blockingSplits.js';
 import { cutStep, restoreShots } from './cutChanges.js';
 import { fieldChanges, hasEdit } from './settingChanges.js';
 
@@ -84,6 +86,8 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
   const saves = useRef({ refused: false });
   // The newest script known to be saved. After a reload it can be ahead of `savedBody`.
   const savedScript = useRef(savedBody);
+  // The saved script that the edits on the list started from.
+  const followed = useRef(savedBody);
   // Steps that wait for a save continue after a render, so they read the slots here.
   const slots = useRef({});
   slots.current = { finishing, soundtrack, previz };
@@ -131,11 +135,25 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
     if (left.length) toast.error(`${labelOf(version)} could not be saved. It may still have the shot settings that go with your own text.`);
   };
 
-  // Takes the first `count` edits off the list: they are saved.
-  const land = (count) => {
+  /** Whether `text` is a newly saved script that this page sent. Another's save has its blocking already. */
+  const isOwnSave = (text) => text !== followed.current && sends.current.some((sent) => sent.text === text);
+  // Takes the first `count` edits off the list: they are saved, as the script `saved`. Where the script changed before,
+  // between or after them, that part was typed, and the blocking keeps its film time over it too.
+  const land = (count, saved) => {
+    const own = isOwnSave(saved);
     const landed = unsaved.current.splice(0, count);
     sends.current = [];
-    addMoves(ready.current, landed);
+    let from = followed.current;
+    const follow = (to) => {
+      const retimes = own && to !== from ? blockingRetimes(filmScript(from).scenes, filmScript(to).scenes) : [];
+      if (retimes.length) ready.current.push({ blocking: { retimes }, redo: true, typed: true });
+    };
+    for (const edit of landed) {
+      follow(edit.from);
+      addMoves(ready.current, [edit]);
+      from = edit.text;
+    }
+    follow(saved);
   };
   // Drops the edits that are not saved, for a discarded script, and returns them. An Undo or Redo of blocking made by hand
   // is no part of the script. It only waited behind them (restoreBlocking), so it is still made.
@@ -150,9 +168,13 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
     ready.current = [];
     const { scenes } = filmScript(savedScript.current);
     const ids = stableFilmShotIds(scenes);
+    let cutOff = [];
     previz.commit((current) => {
-      const moved = moves.reduce((state, { blocking, redo }, index) => {
+      cutOff = [];
+      const moved = moves.reduce((state, { blocking, redo, typed }, index) => {
         let move = blocking;
+        // Typing has no Undo, so the director is told what it took.
+        if (typed) cutOff.push(...shotsLosingMarks(state, blocking.retimes));
         if (blocking.splits && redo) {
           // The saved script can lack a new shot: the split was undone, or the shot typed away, before the save. A shot a
           // later merge took is still split, so the merge joins both halves and its undo has the second one to bring back.
@@ -169,6 +191,7 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
       const accepted = asAccepted(moved, current, ids);
       return isCastComplete(accepted) ? accepted : current;
     });
+    if (cutOff.length) toast(marksCutMessage(cutOff), { icon: 'ℹ️' });
   };
   // Blocking moves of script edits that are not saved yet, without those that were undone since.
   const waitingMoves = () => addMoves([], unsaved.current);
@@ -184,7 +207,8 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
     }
     sending.current = false;
     const count = body === savedBody ? unsaved.current.length : savedCount(savedBody);
-    if (count || body === savedBody) land(count);
+    if (count || body === savedBody || isOwnSave(savedBody)) land(count, savedBody);
+    followed.current = savedBody;
     if (!autosaving) carry();
   }, [body, savedBody, saving, switchingDraft, autosaving]);
 
@@ -231,7 +255,8 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
       const olderExtra = notIn(savedBodyRef.current);
       const own = older.id ? bySlot((slot) => versionsIn(slot).entriesOf(older)) : {};
       savedScript.current = text;
-      land(savedCount(text));
+      land(savedCount(text), text);
+      followed.current = text;
       forget();
       clean(older, olderExtra);
       editOpening(opening, (entries, slot) => takeBack(entries, extra, slot, own[slot]));
@@ -248,6 +273,8 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
       if ((await whenStored([...SLOTS, 'previz'])).includes('failed')) {
         throw new Error('a setting of this film is not saved yet. Choose Retry on it, then keep both again.');
       }
+      // The new version starts with the blocking of the saved script, not of the one the editor started from.
+      followed.current = saved.activeDraftBody || '';
       return async (next) => {
         const text = saved.activeDraftBody || '';
         const target = versionOf(next, next.activeDraftVersionId);

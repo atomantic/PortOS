@@ -6,6 +6,18 @@ import { joinFilmPrevizShot, retimeFilmPreviz, splitFilmPrevizShot } from '../..
 import { isByHand, restoreBlocking } from './blockingChanges.js';
 import { fieldChanges, restoreChanges, same, swapChanges } from './settingChanges.js';
 
+/** The shots of `previz` that `retimes` moves a mark or camera key out of, so that it ends at an edge. */
+export const shotsLosingMarks = (previz, retimes) => retimes.filter(({ shotId, startDelta, oldLengthSec, newLengthSec }) => {
+  const shot = previz.shots[shotId];
+  // Key times are saved rounded, hence the margin. One key alone holds for the whole shot.
+  return [...(shot?.blocking ?? []).map(({ keys }) => keys), shot?.camera ?? []].some((keys) => keys.length > 1 && keys.some(({ at }) => {
+    const sec = at * oldLengthSec - startDelta;
+    return sec < -0.01 || sec > newLengthSec + 0.01;
+  }));
+}).map(({ shotId }) => shotId);
+
+export const marksCutMessage = (ids) => `Shot ${[...new Set(ids)].join(', ')} had 3D marks outside its new length. They are now at its edge.`;
+
 // `changes` of a merge is `{ shots, removed, edited }`: what joining changed, the blocking the removed shot had then, and
 // whether the Undo found the joined blocking changed by hand.
 function moveMerge(previz, merge, redo, changes) {

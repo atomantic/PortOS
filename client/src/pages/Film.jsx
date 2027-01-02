@@ -24,6 +24,9 @@ import useFilmWorkSettings from '../components/film/shell/useFilmWorkSettings.js
 import FilmLibraryPage from '../components/film/shell/FilmLibraryPage.jsx';
 import '../components/film/film.css';
 import useFilmBodyEdits from '../components/film/undo/useFilmBodyEdits.js';
+import { marksCutMessage, shotsLosingMarks } from '../components/film/undo/blockingSplits.js';
+import { blockingRetimes } from '../../../server/lib/film/retime/rolledCutPatch.js';
+import toast from '../components/ui/Toast';
 import useDockLayout from '../hooks/useDockLayout.js';
 import useMounted from '../hooks/useMounted';
 import { useSocketResource } from '../hooks/useSocketResource';
@@ -146,23 +149,28 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   useEffect(() => { if (!writing) flush(); }, [writing, flush]);
   const revision = data.drafts?.find((item) => item.id === data.activeDraftVersionId);
   // A server write to the saved script (credits card, start still): apply its response unless newer text is on screen.
-  // `finishing` adopts the response's shot settings too, for a save that changed them with the text.
-  const applySavedDraft = (work, baseDraft, { finishing = false } = {}) => {
+  // `finishing` adopts the response's shot settings too, for a save that changed them with the text, and `blocking` its 3D
+  // blocking, unless an edit of it is waiting. The ref tells that of the time the response arrives.
+  const blockingPending = useRef(false);
+  blockingPending.current = previz.busy;
+  const applySavedDraft = (work, baseDraft, { finishing = false, blocking = false } = {}) => {
     if (draft.bodyRef.current !== draft.savedBodyRef.current) {
       request('body');
       if (finishing) request('finishing', baseDraft.id);
+      if (blocking) request('previz', baseDraft.id);
       return;
     }
     trackWrite(previous => {
       if (previous.activeDraftVersionId !== baseDraft.id) return previous;
       const saved = work.drafts.find(item => item.id === baseDraft.id);
+      const takesBlocking = blocking && !blockingPending.current;
       if (!previous.drafts.some(item => item.id === saved.id && item.contentHash === baseDraft.contentHash)) return previous;
       return {
         ...previous,
         activeDraftBody: work.activeDraftBody,
         updatedAt: work.updatedAt,
         drafts: previous.drafts.map(item => item.id === saved.id ? {
-          ...saved, soundtrack: item.soundtrack, finishing: finishing ? saved.finishing : item.finishing, previz: item.previz, audioCue: item.audioCue,
+          ...saved, soundtrack: item.soundtrack, finishing: finishing ? saved.finishing : item.finishing, previz: takesBlocking ? saved.previz : item.previz, audioCue: item.audioCue,
         } : item),
       };
     });
@@ -173,7 +181,9 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     setCreditSaving(true);
     try {
       const result = await saveFilmCreditsShot(workId, { ...input, baseDraft }, { silent: true });
-      applySavedDraft(result.work, baseDraft);
+      applySavedDraft(result.work, baseDraft, { blocking: true });
+      const cutOff = shotsLosingMarks(previz.previz, blockingRetimes(plan.scenes, filmScript(result.work.activeDraftBody).scenes));
+      if (cutOff.length) toast(marksCutMessage(cutOff), { icon: 'ℹ️' });
       return result.shotId;
     } catch (error) {
       request('body');
