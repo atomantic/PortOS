@@ -319,6 +319,53 @@ describe('peerSync', () => {
       expect(persisted.lastConfirmedPushedAt).toBeNull();
     });
 
+    it('does not let a legacy row with null generation match a UUID replacement row at batch flush', async () => {
+      vi.mocked(getUniverse).mockResolvedValue({ id: 'u-legacy-gen', name: 'Legacy Gen' });
+      vi.mocked(peerFetch).mockResolvedValue({ ok: true, json: async () => ({ missingAssets: [] }) });
+
+      const subId = 'peer-universe-u-legacy-gen-peer-a';
+      await mkdir(join(PATHS.data, 'sharing'), { recursive: true });
+      // Legacy row persisted without `generation` or `createdAt` (accepted by the strict reader).
+      await writeFile(
+        join(PATHS.data, 'sharing', 'peer_subscriptions.json'),
+        JSON.stringify({
+          subscriptions: [{
+            id: subId,
+            peerId: 'peer-a',
+            recordKind: 'universe',
+            recordId: 'u-legacy-gen',
+            lastPushedAt: null,
+            lastPushedHash: null,
+            lastConfirmedPushedAt: null,
+          }],
+        }),
+      );
+
+      const legacySub = await findPeerSubscription('peer-a', 'universe', 'u-legacy-gen');
+      expect(legacySub.generation).toBeUndefined();
+      expect(legacySub.createdAt).toBeUndefined();
+
+      let replacementSub = null;
+      await withPushDeliveryFlushBatch(async () => {
+        const res = await pushRecordToPeer(legacySub);
+        expect(res.pushed).toBe(true);
+        await unsubscribePeer(legacySub.id);
+        replacementSub = await subscribePeer(
+          { peerId: 'peer-a', recordKind: 'universe', recordId: 'u-legacy-gen' },
+          { adoptedFromReverse: true },
+        );
+        expect(replacementSub.id).toBe(subId);
+        expect(typeof replacementSub.generation).toBe('string');
+        expect(replacementSub.generation.length).toBeGreaterThan(0);
+      });
+
+      const persisted = await findPeerSubscription('peer-a', 'universe', 'u-legacy-gen');
+      expect(persisted.generation).toBe(replacementSub.generation);
+      expect(persisted.lastPushedAt).toBeNull();
+      expect(persisted.lastPushedHash).toBeNull();
+      expect(persisted.lastConfirmedPushedAt).toBeNull();
+    });
+
     it('preserves a later schema 409 refusal when an earlier push succeeded in the same flush batch', async () => {
       vi.mocked(getUniverse).mockResolvedValue({ id: 'u-order-1', name: 'Rev 1' });
       const sub = await subscribePeer(

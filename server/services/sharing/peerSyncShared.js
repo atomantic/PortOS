@@ -104,7 +104,6 @@ export function subscriptionGeneration(sub) {
 
 export function matchesSubscriptionGeneration(liveSub, expectedGeneration) {
   if (!liveSub) return false;
-  if (expectedGeneration === null) return true;
   return subscriptionGeneration(liveSub) === expectedGeneration;
 }
 
