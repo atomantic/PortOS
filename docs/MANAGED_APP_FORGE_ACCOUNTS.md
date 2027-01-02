@@ -183,6 +183,10 @@ agent gets a short built-in contribution prompt that covers only local work
 (check the issue, implement, review, commit). A retained contribution's
 claim branch is never reused for a different repository's issue with the same
 number; such a collision is held for review instead of overwriting work.
+When the agent finds that an issue should not be done (already fixed, invalid or
+incompatible) and commits nothing, the run ends as **no action needed**. PortOS
+releases its claim comment, changes nothing else upstream, and leaves that issue
+out of scheduled claims while it keeps the finished agent (24 hours by default).
 Quality checks started manually or by schedule also audit an isolated checkout
 of the verified upstream default commit, not fork-only deployment changes. In
 **File issues** mode, agents search and file against the upstream tracker and
