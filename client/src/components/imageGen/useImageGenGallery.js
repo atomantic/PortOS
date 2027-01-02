@@ -11,6 +11,7 @@ import { normalizeImage } from '../media/normalize';
 import usePreviewRoute from '../../hooks/usePreviewRoute';
 import { useMediaDelete } from '../../hooks/useMediaDelete';
 import { useMediaAnnotations } from '../../hooks/useMediaAnnotations';
+import { IMAGE_ANNOTATION_KINDS } from '../../../../server/lib/mediaItemKey.js';
 import { useRecentImageGallery } from './useRecentImageGallery';
 import toast from '../ui/Toast';
 import { useMediaHideToggle } from '../../hooks/useMediaHideToggle';
@@ -22,7 +23,7 @@ import {
 export function useImageGenGallery({ previewParam }) {
   const [showHidden, setShowHidden] = useState(false);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const { annotations, updateAnnotation: saveAnnotation, getCardProps } = useMediaAnnotations();
+  const { annotations, updateAnnotation: saveAnnotation, getCardProps } = useMediaAnnotations({ kinds: IMAGE_ANNOTATION_KINDS });
   const [annotationSaves, setAnnotationSaves] = useState(0);
   const annotationsRef = useRef(annotations);
   annotationsRef.current = annotations;

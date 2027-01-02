@@ -167,6 +167,8 @@ export const installManagedBlender = ({ acknowledgeBusy = false, expectedVersion
   body: JSON.stringify({ ...(acknowledgeBusy ? { acknowledgeBusy } : {}), expectedVersion }),
   ...options,
 });
+// Docker through the platform package manager (progress on `software:docker`).
+export const installDocker = (options) => request('/update/software/docker', { method: 'POST', ...options });
 // The GitHub CLI through the platform package manager (progress on `software:gh`).
 export const installGhCli = (options) => request('/update/software/gh', { method: 'POST', ...options });
 // FFmpeg through the platform package manager (progress on `software:ffmpeg`).

@@ -1,4 +1,5 @@
-import { hasPublishReceipt } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
+import { hasPublishReceipt, destinationPublishTitle } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
+import { PUBLISH_TITLE_LIMITS, PUBLISH_X_HOOK_MAX, PUBLISH_COPY_NOTES_MAX } from '../../../../../server/lib/musicVideo/publishCopyLimits.js';
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import usePendingFieldEdits from '../../../hooks/usePendingFieldEdits.js';
 import { useRef, useState } from 'react';
@@ -13,26 +14,26 @@ import { previewMusicVideoPublishCopy } from '../../../services/apiMusicVideo.js
 import { formatCount, formatUsd } from '../../../lib/formatters.js';
 import { commitOnEnter } from '../../../lib/a11yKeyboard.js';
 
-const COPY_NOTE_LIMIT = 8000;
+const COPY_NOTE_LIMIT = PUBLISH_COPY_NOTES_MAX;
 
 // What each platform's copy is made of; `max` shows a live count against the platform's own ceiling.
 export const PUBLISH_FIELDS = [
   { platform: 'youtube', label: 'YouTube', fields: [
-    { key: 'title', label: 'Title', max: 100 },
+    { key: 'title', label: 'Title', max: PUBLISH_TITLE_LIMITS.youtube },
     { key: 'description', label: 'Description', max: 5000, multiline: true },
     { key: 'tags', label: 'Tags (comma-separated)', tags: true },
   ] },
-  { platform: 'shorts', label: 'YouTube Shorts', fields: [{ key: 'title', label: 'Title', max: 100 }, { key: 'description', label: 'Description', max: 5000, multiline: true }] },
-  { platform: 'x', label: 'X', fields: [{ key: 'hook', label: 'Hook post (no links)', max: 280, multiline: true }, { key: 'story', label: 'Story reply', multiline: true }] },
+  { platform: 'shorts', label: 'YouTube Shorts', fields: [{ key: 'title', label: 'Title', max: PUBLISH_TITLE_LIMITS.shorts }, { key: 'description', label: 'Description', max: 5000, multiline: true }] },
+  { platform: 'x', label: 'X', fields: [{ key: 'hook', label: 'Hook post (no links)', max: PUBLISH_X_HOOK_MAX, multiline: true }, { key: 'story', label: 'Story reply', multiline: true }] },
   { platform: 'linkedin', label: 'LinkedIn', fields: [{ key: 'post', label: 'Post text (PortOS adds the YouTube link by default)', max: 3000, multiline: true }] },
   { platform: 'facebook', label: 'Facebook', fields: [{ key: 'post', label: 'Post text (PortOS adds the YouTube link by default)', max: 63206, multiline: true }] },
   { platform: 'sunoHook', label: 'Suno Hook', fields: [{ key: 'caption', label: 'Caption', max: 300, multiline: true }] },
   { platform: 'tiktok', label: 'TikTok', fields: [{ key: 'caption', label: 'Caption', max: 2200, multiline: true }] },
   { platform: 'instagram', label: 'Instagram Reels', fields: [{ key: 'caption', label: 'Caption', max: 2200, multiline: true }] },
-  { platform: 'reddit', label: 'Reddit', fields: [{ key: 'title', label: 'Title', max: 300 }, { key: 'body', label: 'Body (markdown)', multiline: true }] },
-  { platform: 'stackerNews', label: 'Stacker News', fields: [{ key: 'title', label: 'Title', max: 80 }, { key: 'body', label: 'Body (markdown)', multiline: true }] },
+  { platform: 'reddit', label: 'Reddit', fields: [{ key: 'title', label: 'Title', max: PUBLISH_TITLE_LIMITS.reddit }, { key: 'body', label: 'Body (markdown)', multiline: true }] },
+  { platform: 'stackerNews', label: 'Stacker News', fields: [{ key: 'title', label: 'Title', max: PUBLISH_TITLE_LIMITS.stackerNews }, { key: 'body', label: 'Body (markdown)', multiline: true }] },
   { platform: 'substackNotes', label: 'Substack Notes', fields: [{ key: 'caption', label: 'Note', max: 10000, multiline: true }] },
-  { platform: 'substack', label: 'Substack', fields: [{ key: 'title', label: 'Title', max: 100 }, { key: 'subtitle', label: 'Subtitle', max: 250 }, { key: 'body', label: 'Body (under the video)', multiline: true }] },
+  { platform: 'substack', label: 'Substack', fields: [{ key: 'title', label: 'Title', max: PUBLISH_TITLE_LIMITS.substack }, { key: 'subtitle', label: 'Subtitle', max: 250 }, { key: 'body', label: 'Body (under the video)', multiline: true }] },
 ];
 
 // What the writer may use beyond the notes and links; mirrors the server's
@@ -80,7 +81,7 @@ export function DestinationCopy({ project, platform, save, singlePost }) {
       <legend className="sr-only">{entry.label}</legend>
       {entry.fields.filter(field => !singlePost || field.key !== 'story').map(field => (
         <CopyField key={field.key} id={`mv-publish-${project.id}-${platform}-${field.key}`} field={field} platformLabel={entry.label}
-          initial={fieldValue(project.publishKit?.copy, platform, field)}
+          initial={field.key === 'title' ? destinationPublishTitle(project, platform) : fieldValue(project.publishKit?.copy, platform, field)}
           onSave={value => save({ [platform]: { [field.key]: value } })} />
       ))}
     </fieldset>
@@ -88,6 +89,16 @@ export function DestinationCopy({ project, platform, save, singlePost }) {
 }
 
 // A one-time fill leaves each destination independently editable.
+function xNotesExcerpt(text, max) {
+  // Use only the director’s own words, never an invented continuation or reply.
+  let excerpt = text.trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+  if (excerpt.length < text.trim().length && !/\s/.test(text.trim()[excerpt.length] || '')) {
+    const wordBoundary = excerpt.search(/\s+\S*$/);
+    if (wordBoundary > max / 2) excerpt = excerpt.slice(0, wordBoundary);
+  }
+  return excerpt.trimEnd();
+}
+
 function planNotesAsPosts(notes, copy, destinations, title = '') {
   const patch = {};
   const skipped = [];
@@ -95,12 +106,17 @@ function planNotesAsPosts(notes, copy, destinations, title = '') {
   let kept = 0;
   for (const { platform, label, fields } of destinations) {
     for (const field of fields) {
-      const text = field.key === 'title' ? title : field.multiline && field.key !== 'story' ? notes : '';
+      let text = field.key === 'title' ? title : field.multiline && field.key !== 'story' ? notes : '';
       if (!text.trim()) continue;
       if (fieldValue(copy, platform, field).trim()) { kept += 1; continue; }
       if (field.max && text.length > field.max) {
-        skipped.push(`${label} skipped: ${text.length} characters, limit ${field.max}.`);
-        continue;
+        if (platform === 'x' && field.key === 'hook') {
+          text = xNotesExcerpt(text, field.max);
+          skipped.push(`X main post shortened to ${text.length} characters (limit ${field.max}). Full notes kept; review the excerpt before posting.`);
+        } else {
+          skipped.push(`${label} skipped: ${text.length} characters, limit ${field.max}.`);
+          continue;
+        }
       }
       patch[platform] = { ...patch[platform], [field.key]: text };
       filled += 1;
@@ -207,9 +223,16 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets, c
   const [sharedBody, setBody] = useState(null);
   const body = sharedBody ?? notes;
   const applyText = async (text, heading) => {
-    const plan = planNotesAsPosts(text, kit.copy, copyFields.filter(({ platform }) => !hasPublishReceipt(kit.posts?.[platform])), heading);
+    // The release's own name already supplies the live title. Do not freeze
+    // that automatic default as explicit copy by filling the shared fields.
+    const customHeading = project?.source?.timelineId && heading?.trim() === project.name?.trim() ? '' : heading;
+    const plan = planNotesAsPosts(text, kit.copy, copyFields.filter(({ platform }) => !hasPublishReceipt(kit.posts?.[platform])), customHeading);
     setNotesMessage('');
-    if (!plan.filled || await save(plan.patch)) setNotesMessage(plan.message);
+    if (!plan.filled || await save(plan.patch)) {
+      const followupNote = plan.patch.x?.hook && kit.postOptions?.x?.xFollowup
+        ? ' X main post filled. Turn off Follow-up to see it; the follow-up caption is unchanged.' : '';
+      setNotesMessage(plan.message + followupNote);
+    }
   };
   const onDraft = () => (editedSinceDraft ? showReplaceConfirmation() : draft());
 
@@ -218,6 +241,7 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets, c
       <PublishCard projectId={project?.id} cardId="copy" label="Release copy" icon={Sparkles}
         summary={hasCopy ? 'Drafted' : 'Not drafted yet'} defaultOpen={!hasCopy}>
         <p className="text-port-text-muted">Draft from your notes and links, or write directly in each destination. The writer only runs when you press Draft.</p>
+        {project?.source?.timelineId && <p className="text-xs text-port-text-muted">Blank destination titles use the Publish title until you edit them. Clearing an unfinished title restores the default.</p>}
         <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr))]">
           <div className="min-w-0 space-y-2">
             <div className="space-y-0.5">

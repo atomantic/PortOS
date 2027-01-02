@@ -12,6 +12,12 @@ vi.mock('../../services/apiMusicVideo.js', async (importOriginal) => ({
   ...api,
 }));
 vi.mock('../ui/Toast');
+// The thumbnail card reads the remembered lettering choice; unanswered unless a test needs it.
+const settingsApi = vi.hoisted(() => ({ getSettings: () => new Promise(() => {}) }));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: () => settingsApi.getSettings(),
+}));
 vi.mock('../imageGen/GalleryImagePicker', () => ({ default: () => null }));
 
 import useMusicVideoCoverLettering from '../../hooks/useMusicVideoCoverLettering.js';

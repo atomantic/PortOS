@@ -163,7 +163,7 @@ function TimelineProjectEditor({ projectId, workId }) {
   }, [suggestOpen]);
 
   const ready = !loading && !error && !!project;
-  useBoardUndoShortcut({ locked: !ready || settingsOpen || suggestOpen, boardUndo: undoList, undoing: false, onUndo: undoList.undo, onRedo: undoList.redo });
+  useBoardUndoShortcut({ locked: !ready || settingsOpen || suggestOpen, boardUndo: undoList, undoing: false, onUndo: undoList.undo, onRedo: undoList.redo, fromChoices: true });
   useEffect(() => {
     const inspector = inspectorRef.current;
     // Only a tap on a clip in the lanes (no `inPlace`) brings the inspector into view.

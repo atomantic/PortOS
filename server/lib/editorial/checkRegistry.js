@@ -663,7 +663,7 @@ export const readCustomCheckDefs = (settings) => {
 };
 
 // Synthesized custom checks for the current settings (invalid defs skipped).
-export const buildCustomChecks = (settings) =>
+const buildCustomChecks = (settings) =>
   readCustomCheckDefs(settings).map(buildCustomCheck).filter(Boolean);
 
 // All checks (built-in + custom) for the current settings.

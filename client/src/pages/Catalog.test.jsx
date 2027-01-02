@@ -23,8 +23,12 @@ vi.mock('../services/apiCatalog', () => ({
   getCatalogFacets: vi.fn(),
   rerunCatalogMigration: vi.fn(),
   queueSelectedCatalogIdeaReviews: vi.fn(),
+  tagCatalogIngredients: vi.fn(),
   getCatalogExportUrl: ({ refKind, refId, format }) => `/api/catalog/export?refKind=${refKind}&refId=${refId}&format=${format}`,
 }));
+
+const { socketEvents } = vi.hoisted(() => ({ socketEvents: new Map() }));
+vi.mock('../services/socket', () => ({ default: { on: (name, handler) => socketEvents.set(name, handler), off: (name) => socketEvents.delete(name) } }));
 
 // Bulk "Add to universe/series" sources its menu from the FULL live lists (so
 // empty universes/series are valid destinations), not the facet arrays.
@@ -67,6 +71,7 @@ import {
   getCatalogFacets,
   rerunCatalogMigration,
   queueSelectedCatalogIdeaReviews,
+  tagCatalogIngredients,
 } from '../services/apiCatalog';
 import { listCatalogTypes } from '../services/apiCatalogTypes';
 import { __resetCatalogTypes } from '../hooks/useCatalogTypes.jsx';
@@ -966,5 +971,44 @@ describe('Catalog page', () => {
     expect(screen.getByRole('tab', { name: 'Casting' })).toHaveAttribute('aria-selected', 'false');
     expect(screen.getByRole('tab', { name: 'Environments' })).toHaveAttribute('aria-selected', 'false');
     expect(screen.getByRole('tab', { name: 'Objects' })).toHaveAttribute('aria-selected', 'false');
+  });
+});
+
+describe('Catalog sorting and bulk tags', () => {
+  it('orders the list from the sort menu and keeps the choice in the address', async () => {
+    renderCatalog('/catalog?loaded=120');
+    await screen.findByText('Echo Saint');
+    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'name' } });
+    await waitFor(() => expect(listCatalogIngredients).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'name', offset: 0 })));
+    expect(screen.getByTestId('catalog-location')).toHaveTextContent('/catalog?sort=name');
+  });
+
+  it('tags the selection in one call and applies the response without re-reading', async () => {
+    tagCatalogIngredients.mockResolvedValue({
+      updated: [{ id: 'i-2', tags: ['noir'] }], unchanged: 1, skipped: { readOnly: 1, full: 0, missing: 0 },
+    });
+    renderCatalog();
+    await screen.findByText('Echo Saint');
+    fireEvent.click(screen.getByLabelText('Select Echo Saint'));
+    fireEvent.click(screen.getByLabelText('Select Old Harbor'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    fireEvent.change(screen.getByLabelText('Tag to add'), { target: { value: ' noir ' } });
+    const reads = listCatalogIngredients.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Added "noir" to 1 item · 1 item needed no change · skipped 1 item that is read-only'));
+    expect(tagCatalogIngredients).toHaveBeenCalledWith({ ids: ['i-1', 'i-2'], tag: 'noir', action: 'add' }, { silent: true });
+    expect(listCatalogIngredients.mock.calls.length).toBe(reads);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove tag' }));
+    expect(within(screen.getByRole('group', { name: 'Remove tag' })).getByRole('button', { name: 'noir' })).toBeInTheDocument();
+  });
+
+  it('shows a change made elsewhere without a reload', async () => {
+    renderCatalog();
+    await screen.findByText('Echo Saint');
+    listCatalogIngredients.mockResolvedValue({ items: [{ ...sample[0], name: 'Renamed Saint' }] });
+    await act(async () => socketEvents.get('catalog:primitive-changed')({ ingredientId: 'i-1' }));
+    expect(await screen.findByText('Renamed Saint')).toBeInTheDocument();
   });
 });

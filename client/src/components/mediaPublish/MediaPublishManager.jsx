@@ -33,7 +33,7 @@ export default function MediaPublishManager({ board }) {
         {publishing && (save => (
           <PublishPostingPanel project={project} publishing={publishing} excerpts={excerpts} copySaving={!!publishKit.saving}>
             {renderPost => (
-              <PublishPlatformsPanel publishing={publishing} project={project} replaceProject={board.replaceProject} save={save} renderPost={renderPost} />
+              <PublishPlatformsPanel publishing={publishing} publishKit={publishKit} project={project} replaceProject={board.replaceProject} save={save} renderPost={renderPost} />
             )}
           </PublishPostingPanel>
         ))}

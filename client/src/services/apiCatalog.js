@@ -115,9 +115,15 @@ export const ingestCatalogBrain = (body = {}, options) =>
 
 // --- Ingredients --------------------------------------------------------
 
-export const listCatalogIngredients = ({ type, tag, q, refKind, refId, unlinked, orphaned, scrapId, limit, offset, ...options } = {}) => {
+// One tag added to or removed from many ingredients (`action`: 'add' | 'remove').
+export const tagCatalogIngredients = (body, options) =>
+  request('/catalog/ingredients/tags', { method: 'POST', body: JSON.stringify(body), ...options });
+
+export const listCatalogIngredients = ({ sort, type, types, tag, q, refKind, refId, unlinked, orphaned, scrapId, limit, offset, ...options } = {}) => {
   const params = new URLSearchParams();
+  if (sort) params.set('sort', sort);
   if (type) params.set('type', type);
+  if (types?.length) params.set('types', types.join(','));
   if (tag) params.set('tag', tag);
   if (q) params.set('q', q);
   // Album/facet filters (#1762). refKind/refId are a pair; unlinked/orphaned are
@@ -242,8 +248,8 @@ export const linkCatalogIngredient = (id, body, options) =>
 export const unlinkCatalogIngredient = (id, body, options) =>
   request(`/catalog/ingredients/${enc(id)}/link`, { method: 'DELETE', body: JSON.stringify(body), ...options });
 
-export const listCatalogIngredientsForRef = (refKind, refId, options) =>
-  request(`/catalog/refs/${enc(refKind)}/${enc(refId)}/ingredients`, options);
+export const listCatalogIngredientsForRef = (refKind, refId, { view, ...options } = {}) =>
+  request(`/catalog/refs/${enc(refKind)}/${enc(refId)}/ingredients${view ? `?view=${enc(view)}` : ''}`, options);
 
 // What a character's family adds to an image render (labeled additions + relatives' images).
 export const getCatalogFamilyContext = (id, options) =>

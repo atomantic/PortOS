@@ -1,10 +1,23 @@
+import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
-const gate = vi.hoisted(() => ({ enabled: false, settings: {}, resolveEngine: null, spawn: null }));
-vi.mock('../services/instanceFeatures.js', () => ({ isInstanceFeatureEnabled: vi.fn(async () => gate.enabled) }));
+const gate = vi.hoisted(() => ({ enabled: false, settings: {}, resolveEngine: null, spawn: null, apps: {}, forge: null, install: null, installing: null }));
+vi.mock('../services/instanceFeatures.js', () => ({
+  isInstanceFeatureEnabled: vi.fn(async () => gate.enabled),
+  updateInstanceFeature: vi.fn(async (_id, enabled) => { gate.enabled = enabled !== false; }),
+}));
+vi.mock('../services/apps.js', () => ({ getAppById: vi.fn(async (id) => gate.apps[id] ?? null) }));
+vi.mock('../services/forgeAuth.js', () => ({ resolveForgeForRepo: vi.fn(async () => gate.forge) }));
+vi.mock('../services/appListEnrichment.js', () => ({}));
+// Starting an engine has its own suite; here it only reports what the resolver says.
+vi.mock('../services/dockerEngineStart.js', () => ({ ensureDockerEngine: vi.fn(async () => gate.resolveEngine()) }));
+// Installing Docker has its own suite. Never real here: a root Linux runner could.
+vi.mock('../services/dockerInstall.js', () => ({
+  dockerInstallActivity: vi.fn(() => gate.installing), reconcileDockerInstall: vi.fn(async () => null), ensureDockerInstalled: vi.fn(async () => gate.install()),
+}));
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => gate.settings) }));
 vi.mock('../services/dockerEngine.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -42,6 +55,8 @@ beforeEach(() => {
   gate.settings = {};
   gate.resolveEngine = vi.fn(() => { throw new Error('Docker must not be consulted'); });
   gate.spawn = vi.fn(() => { throw new Error('nothing may be spawned'); });
+  gate.install = vi.fn(() => ({ success: false, error: 'Docker is not installed.' }));
+  gate.installing = null;
 });
 
 describe('Docker containment routes', () => {
@@ -106,5 +121,65 @@ describe('Docker containment routes', () => {
     gate.enabled = true;
     const res = await request(app).post('/api/docker-containment/run').send({ worktree: 'relative/path', phase: 'build', command: '' });
     expect(res.status).toBe(400);
+  });
+
+  it('pulls the image a repository needs before running, and says so when the pull fails', async () => {
+    gate.enabled = true;
+    const calls = [];
+    const cli = {
+      bin: 'docker',
+      capture: async (args) => { calls.push(args.slice(0, 2).join(' ')); return { success: false, stdout: '', stderr: '' }; },
+    };
+    gate.resolveEngine = vi.fn(() => ({ state: 'ready', ready: true, message: 'Ready.', engine: {}, cli }));
+    gate.spawn = vi.fn((_bin, args) => {
+      calls.push(args[0]);
+      const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
+      queueMicrotask(() => { child.stderr.emit('data', 'registry unreachable'); child.emit('close', 1); });
+      return child;
+    });
+    const res = await request(app).post('/api/docker-containment/run').send({ worktree, phase: 'validate', command: 'npm test' });
+    expect(calls).toEqual(['image inspect', 'pull']);
+    expect(res.status).toBe(409);
+    expect(res.body.context).toEqual({ status: 'refused', state: 'image-missing', reason: 'registry unreachable', contained: false });
+  });
+
+  describe('for one app', () => {
+    const url = '/api/docker-containment/apps/example';
+    beforeEach(() => {
+      gate.forge = { owner: 'Example-Owner', account: null };
+      gate.apps = { example: { id: 'example', repoPath: '/srv/example', contributionMode: 'origin' } };
+    });
+
+    it('names the owner of a repository no signed-in account owns, and stays quiet about your own', async () => {
+      expect((await request(app).get(url)).body).toMatchObject({ sandboxed: false, docker: { state: 'disabled' }, otherOwner: 'Example-Owner' });
+      gate.forge = { owner: 'Example-Owner', account: 'example-owner' };
+      expect((await request(app).get(url)).body.otherOwner).toBe(null);
+    });
+
+    it('turns containment back on for an app that needs it, and refuses for one that does not', async () => {
+      gate.settings = { instanceFeatures: { 'docker-containment': { enabled: false } } };
+      expect((await request(app).post(`${url}/prepare`)).status).toBe(409);
+      expect(gate.enabled).toBe(false);
+
+      gate.apps.example.sandbox = 'docker';
+      gate.resolveEngine = vi.fn(() => ({ state: 'docker-missing', ready: false, message: 'Docker is not installed.' }));
+      const prepared = await request(app).post(`${url}/prepare`);
+      expect(gate.enabled).toBe(true);
+      expect(prepared.body).toMatchObject({ sandboxed: true, docker: { state: 'docker-missing', ready: false } });
+    });
+
+    it('installs a missing Docker before the image, and says so while it runs', async () => {
+      gate.enabled = true;
+      gate.apps.example.sandbox = 'docker';
+      let installed = false;
+      const cli = { capture: async () => ({ success: true, stdout: 'sha256:example' }) };
+      gate.resolveEngine = vi.fn(() => (installed ? { state: 'ready', ready: true, message: 'Ready.', cli } : { state: 'docker-missing', ready: false, message: 'Docker is not installed.' }));
+      gate.install = vi.fn(() => { installed = true; return { success: true }; });
+      gate.installing = 'PortOS is installing Docker.';
+      expect((await request(app).get(url)).body.docker).toMatchObject({ ready: false, busy: true, message: 'PortOS is installing Docker.' });
+      gate.installing = null;
+      expect((await request(app).post(`${url}/prepare`)).body.docker).toMatchObject({ ready: true, busy: false });
+      expect(gate.install).toHaveBeenCalledOnce();
+    });
   });
 });

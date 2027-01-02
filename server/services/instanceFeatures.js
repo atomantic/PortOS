@@ -1,4 +1,5 @@
 import { ServerError } from '../lib/errorHandler.js';
+import { isAppSandboxed } from '../lib/apps/sandboxRules.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { parseGitHubUrl } from '../lib/repoUrl.js';
 import {
@@ -67,6 +68,11 @@ const DETECTORS = {
     const { checkLocalSetup } = await import('./voice/facetimeBridge.js');
     const report = await checkLocalSetup();
     return report.helper?.ok === 'ok' && report.identity?.ok === 'ok';
+  },
+  // On while any managed app runs its installs and tests in Docker. Reads the app registry only, never Docker.
+  'docker-containment': async () => {
+    const { getAllApps } = await import('./apps.js');
+    return (await getAllApps({ includeArchived: false })).some(isAppSandboxed);
   },
   // Cheap and fail-closed: platform, app bundle and the EnableAPIServer pref —
   // no AppleScript, no socket connect, never launches iTerm2.

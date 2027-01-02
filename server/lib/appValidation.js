@@ -6,6 +6,7 @@
 
 import { z } from './schema/index.js';
 import { validateAppLifecycleCommand, validateEditorCommand } from './commandSecurity.js';
+import { APP_SANDBOX_MODES } from './apps/sandboxRules.js';
 import { APP_FEATURE_IDS } from './instanceFeatureRegistry.js';
 import { emptyToUndefined, presetProviderIdSchema, partialWithoutDefaults } from './zodCompat.js';
 import { findCronExpressionError } from './cronValidation.js';
@@ -233,6 +234,8 @@ export const appSchema = z.object({
   disabledTaskTypes: z.array(z.string()).optional(), // Legacy: migrated to taskTypeOverrides
   taskTypeOverrides: z.record(appTaskTypeOverrideSchema).optional(), // Per-task overrides: { [taskType]: { enabled, interval, intervalMs, providerId, model, taskMetadata } }
   contributionMode: z.enum(CONTRIBUTION_MODES).optional(),
+  // Where agents run this app's installs and tests. Null or unset follows the contribution mode (lib/apps/sandboxRules.js).
+  sandbox: z.enum(APP_SANDBOX_MODES).nullable().optional(),
   // Existing repository labels PortOS should always attach when filing new
   // issues for this app (e.g. `conductor:skip` on a repo with an issue bridge).
   issueFilingLabels: z.array(

@@ -2,15 +2,18 @@ import { useRef, useState } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import useFilmBodyEdits from './useFilmBodyEdits.js';
+import { showBoardUndoToast } from '../../ui/BoardUndoToast.jsx';
+import toast from '../../ui/Toast';
 
 vi.mock('../../ui/BoardUndoToast.jsx', () => ({ showBoardUndoToast: vi.fn() }));
+vi.mock('../../ui/Toast', () => ({ default: vi.fn() }));
 
 const script = '[[SHOT a 4s]]\nOne.\n[[TAKE one.mp4 | One | approved]]\n\n[[SHOT b 6s]]\nTwo.\n[[TAKE two.mp4 | Two]]';
 const merged = '[[SHOT a 10s]]\nOne.\nTwo.\n[[TAKE one.mp4 | One | approved]]\n[[TAKE two.mp4 | Two]]';
 const longer = merged.replace('10s', '12s');
 
 // The draft as the page holds it: a save stores what is on screen.
-function mount() {
+function mount(extra = {}) {
   const saves = vi.fn();
   const hook = renderHook(() => {
     const [body, setBody] = useState(script);
@@ -21,7 +24,7 @@ function mount() {
     savedBodyRef.current = savedBody;
     const [saveQuietly] = useState(() => () => { saves(bodyRef.current); setSavedBody(bodyRef.current); });
     const edits = useFilmBodyEdits({
-      draft: { body, savedBody, setBody, bodyRef, savedBodyRef, saveQuietly }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(),
+      draft: { body, savedBody, setBody, bodyRef, savedBodyRef, saveQuietly }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(), ...extra,
     });
     return { ...edits, body };
   });
@@ -76,6 +79,51 @@ describe('useFilmBodyEdits discarding text whose settings are saved (#28318)', (
     restoreFields.mockClear();
     run((p) => p.revertUnsavedSettings());
     expect(restoreFields.mock.calls).toEqual([[settings('split').finishing, 'redo']]);
+  });
+});
+
+describe('useFilmBodyEdits with changes of settings alone (#28323)', () => {
+  const change = (fields) => ({ finishing: { a: { before: {}, after: fields } } });
+  const mountSettings = () => mount({ finishing: { canRestore: () => true, restoreFields: vi.fn() }, scenes: [{ sceneId: 'a' }] });
+  const pressInMessage = async () => {
+    let undone;
+    await act(async () => { undone = await vi.mocked(showBoardUndoToast).mock.lastCall[1](); });
+    return undone;
+  };
+
+  it('says in the message of a script edit that newer changes come first, and undoes it once they are undone', async () => {
+    const { page, run } = mountSettings();
+    run((p) => p.replaceBody(merged, 'Merge with next shot', { save: true }));
+    run((p) => p.recordSettings(change({ speedFps: 12 })));
+    expect(await pressInMessage()).toBe(false);
+    expect(vi.mocked(toast).mock.lastCall[0]).toBe('Undo your newer changes first.');
+    expect(page().body).toBe(merged);
+    run((p) => p.lastEdit.undo());
+    expect(await pressInMessage()).toBe(true);
+    expect(page().body).toBe(script);
+    expect(await pressInMessage()).toBe(false);
+    expect(vi.mocked(toast).mock.lastCall[0]).toBe('That edit can no longer be undone.');
+  });
+
+  it('does not promise that in the message when the script was typed in since', async () => {
+    const { run } = mountSettings();
+    run((p) => p.replaceBody(merged, 'Merge with next shot'));
+    run((p) => p.editBody(`${merged}!`));
+    run((p) => p.recordSettings(change({ speedFps: 12 })));
+    expect(await pressInMessage()).toBe(false);
+    expect(vi.mocked(toast).mock.lastCall[0]).toBe('That edit can no longer be undone.');
+  });
+
+  it('keeps them when a take’s file is deleted, except one that would bring the file back', () => {
+    const { page, run } = mountSettings();
+    run((p) => p.recordSettings(change({ speedFps: 12 })));
+    run((p) => p.editBody(merged, 'Merge with next shot'));
+    run((p) => p.recordSettings({ finishing: { a: { before: { endFrame: 'two.png' }, after: { endFrame: undefined } } } }));
+    run((p) => p.dropDeletedTake(longer, 'two.png'));
+    expect(page().lastEdit.label).toBe('Change speed of shot a');
+    run((p) => p.lastEdit.undo());
+    expect(page().lastEdit).toBeNull();
+    expect(page().body).toBe(longer);
   });
 });
 

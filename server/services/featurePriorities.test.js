@@ -17,7 +17,7 @@ const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-aud
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
 vi.mock('./instanceFeatures.js', async () => ({
   ...(await vi.importActual('./instanceFeatures.js')),
-  detectFeatureConfiguration: async () => ({}),
+  detectFeatureConfiguration: async () => ({ 'docker-containment': false }),
 }));
 const usageStore = vi.hoisted(() => ({ failure: null }));
 vi.mock('../lib/pgFileFacade.js', async () => {
@@ -68,7 +68,7 @@ describe('resolveAuditPriorityScope', () => {
     expect(scope.exempt).toBe(false);
     expect(scope.p0).toEqual([]);
     expect(scope.p2).toEqual([]);
-    // Docker containment ships disabled, so with no visit it is dormant before any evidence exists.
+    // Docker containment is off until an app needs it, so with no visit it is dormant before any evidence exists.
     expect(scope.p3).toContain('docker-containment');
     expect(scope.p3).not.toContain('brain');
   });

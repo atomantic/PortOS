@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 import { isPathInsideDir } from '../pathSafety.js';
 import { scrubSecretTokens } from '../secretText.js';
+import { DECLINE_FILE_EDIT_EXCEPTION } from './agentDeclineException.js';
 
 // How long a live request waits for the operator. The provider process, its lane and its checkout stay
 // occupied for this long, so it is bounded; afterwards the request is declined and the TASK carries the hold.
@@ -128,14 +129,18 @@ export function isLivePermissionRequest(record, now = Date.now()) {
   return record?.status === 'pending' && now < Date.parse(record.expiresAt) && now - Date.parse(record.lastSeenAt) < PERMISSION_STALE_MS;
 }
 
-const KEEP_GOING = 'Do not retry it, use another tool or provider to carry it out, or widen permissions. Continue independent work the task already allows. If an essential step needs it, preserve your work and report the blocker in the completion sentinel. Never report unfinished work as complete.';
+const STAY_DECLINED = 'Do not retry it, use another tool or provider to carry it out, or widen permissions.';
+const KEEP_WORKING = 'Continue independent work the task already allows. If an essential step needs it, preserve your work and report the blocker in the completion sentinel. Never report unfinished work as complete.';
+const KEEP_GOING = `${STAY_DECLINED} ${KEEP_WORKING}`;
+const KEEP_GOING_NOT_DENIED = `${STAY_DECLINED} ${DECLINE_FILE_EDIT_EXCEPTION} ${KEEP_WORKING}`;
+// `denied` is the operator's own answer, and `repeated` can follow it: neither offers the exception.
 const DECLINED = {
   denied: `The operator denied this exact operation. ${KEEP_GOING}`,
-  expired: `No operator answered in time, so PortOS declined this operation automatically. That is not an operator decision. ${KEEP_GOING}`,
-  lapsed: `This permission request is no longer valid, so PortOS declined it. ${KEEP_GOING}`,
-  applied: `This one-time permission was already used. ${KEEP_GOING}`,
+  expired: `No operator answered in time, so PortOS declined this operation automatically. That is not an operator decision. ${KEEP_GOING_NOT_DENIED}`,
+  lapsed: `This permission request is no longer valid, so PortOS declined it. ${KEEP_GOING_NOT_DENIED}`,
+  applied: `This one-time permission was already used. ${KEEP_GOING_NOT_DENIED}`,
   repeated: `This operation was already declined in this run. ${KEEP_GOING}`,
-  limit: `This run has reached its limit of declined permission requests, so PortOS declined this one without asking. ${KEEP_GOING}`,
+  limit: `This run has reached its limit of declined permission requests, so PortOS declined this one without asking. ${KEEP_GOING_NOT_DENIED}`,
   'planning-choice': 'Nobody is present to answer. This is a planning choice, not a permission grant. Choose the best option within the authority your task already gives you, state the assumption in your summary and continue. If it confirms a workflow step your task already authorizes, proceed with that step. If every option needs authority you do not have, report the blocker instead.',
 };
 

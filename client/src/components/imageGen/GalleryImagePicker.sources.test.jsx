@@ -15,6 +15,7 @@ vi.mock('../../services/apiUniverseBuilder', () => ({
 }));
 const listCatalogIngredients = vi.fn();
 const getCatalogIngredientDetails = vi.fn();
+vi.mock('../../services/apiCatalogTypes', () => ({ listCatalogTypes: vi.fn(async () => ({ types: [] })) }));
 vi.mock('../../services/apiCatalog', () => ({
   listCatalogIngredients: (...a) => listCatalogIngredients(...a),
   getCatalogIngredientDetails: (...a) => getCatalogIngredientDetails(...a),

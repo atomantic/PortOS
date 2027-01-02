@@ -10,6 +10,9 @@ import { endingSeconds } from './musicVideoEnding.js';
 
 export const VERTICAL_SONG_LIMIT_SEC = 180;
 
+/** Characters of the header line the picture shows. */
+export const VERTICAL_SUBTITLE_MAX = 68;
+
 /**
  * How long the song-only vertical runs. `songSec` is the song length the final
  * recorded (its history entry's `songDurationSec`), which already leaves the
@@ -131,7 +134,7 @@ export function defaultVerticalFrameOptions(project) {
   const title = String(project?.titleCard?.title || project?.title || project?.name || '').trim().slice(0, 120);
   const artist = String(project?.titleCard?.artist || project?.artistName || '').trim();
   // A Film or Timeline release is not a music video and has no artist line to add: its header starts empty.
-  const subtitle = project?.source?.timelineId ? '' : (artist ? `${artist} · Official Music Video` : 'Official Music Video').slice(0, 160);
+  const subtitle = project?.source?.timelineId ? '' : (artist ? `${artist} · Official Music Video` : 'Official Music Video').slice(0, VERTICAL_SUBTITLE_MAX);
   const hasLyrics = projectTimedLyricLines(project).length > 0;
   // Avoid duplicating lyrics if the 16:9 master already renders overlay lyrics; enable by default when the master is lyric-free.
   const showLyrics = hasLyrics && !masterBurnsOverlayLyrics(project);
@@ -207,7 +210,7 @@ export function verticalFrameStaticSvg({ theme: themeId = 'cinema-matte', title 
   const t = resolveVerticalFrameTheme(themeId);
   const { x, y, width, height, radius } = t.videoRect;
   const titleLines = wrapTextLines(title, t.id === 'analog-16mm' ? 24 : 26, 2);
-  const cleanSubtitle = String(subtitle || '').trim().slice(0, 68);
+  const cleanSubtitle = String(subtitle || '').trim().slice(0, VERTICAL_SUBTITLE_MAX);
   const headerCenterY = 348;
   const titleSize = titleLines.length > 1 ? 46 : 54;
   const titleBlockY = titleLines.length > 1 ? headerCenterY - 24 : headerCenterY + 6;

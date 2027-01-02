@@ -18,6 +18,9 @@ vi.mock('../../services/apiApps.js', async importOriginal => ({
   buildApp: vi.fn(),
   stopApp: vi.fn(),
 }));
+vi.mock('../../services/apiDockerContainment.js', () => ({
+  getAppSandboxStatus: vi.fn(async () => ({ sandboxed: false, docker: { ready: false, message: '' }, otherOwner: null })),
+}));
 vi.mock('../../services/apiCommands.js', async importOriginal => ({
   ...await importOriginal(),
   getProcessesList: vi.fn(),

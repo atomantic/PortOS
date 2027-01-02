@@ -32,7 +32,8 @@ router.post('/:id/upstream-screen/check', loadApp, asyncHandler(async (req, res)
 }));
 
 router.post('/:id/upstream-screen/allow', loadApp, asyncHandler(async (req, res) => {
-  const app = upstreamApp(req);
+  // Any app: an issue someone else filed is checked whatever the contribution mode.
+  const app = req.loadedApp;
   const { keys } = validateRequest(upstreamScreenAllowBodySchema, req.body);
   await allowUpstreamFindings(app.id, keys);
   res.json({ result: await latestUpstreamRepoScreen(app) });

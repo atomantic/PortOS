@@ -3,8 +3,18 @@ import { render, screen, fireEvent, waitFor, act, within } from '@testing-librar
 import { MemoryRouter } from '../lib/router/index.js';
 
 const navigateMock = vi.hoisted(() => vi.fn());
-const { socketEvents } = vi.hoisted(() => ({ socketEvents: new Map() }));
-vi.mock('../services/socket', () => ({ default: { on: (name, handler) => socketEvents.set(name, handler), off: name => socketEvents.delete(name) } }));
+// Every subscriber of an event hears it, as on the real socket.
+const { socketEvents, socket } = vi.hoisted(() => {
+  const listeners = new Map();
+  return {
+    socketEvents: { get: (name) => (payload) => [...(listeners.get(name) || [])].forEach((handler) => handler(payload)) },
+    socket: {
+      on: (name, handler) => listeners.set(name, (listeners.get(name) || new Set()).add(handler)),
+      off: (name, handler) => listeners.get(name)?.delete(handler),
+    },
+  };
+});
+vi.mock('../services/socket', () => ({ default: socket }));
 vi.mock('../lib/router/index.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, useNavigate: () => navigateMock };
@@ -121,7 +131,7 @@ describe('CreativeLibrary', () => {
     renderLibrary('casting', '/casting');
     fireEvent.click(await screen.findByRole('button', { name: 'Lock Example' }));
     await act(async () => socketEvents.get('catalog:primitive-changed')({ ingredientId: item.id }));
-    expect(screen.getByRole('img', { name: 'Example' })).toHaveAttribute('src', '/data/image-thumbnails/chosen.webp');
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Example' })).toHaveAttribute('src', '/data/image-thumbnails/chosen.webp'));
     await act(async () => lock.resolve({ ...item, payload: { locked: true } }));
     expect(screen.getByRole('img', { name: 'Example' })).toHaveAttribute('src', '/data/image-thumbnails/chosen.webp');
     expect(screen.getByRole('button', { name: 'Unlock Example' })).toBeInTheDocument();
@@ -300,4 +310,66 @@ describe('CreativeLibrary', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Objects' }));
     expect(navigateMock).toHaveBeenCalledWith('/catalog/objects');
   });
+});
+
+describe('CreativeLibrary sorting and tags', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listCatalogTypes.mockResolvedValue([]);
+    listCatalogStories.mockResolvedValue({ stories: [] });
+    getCatalogFacets.mockResolvedValue({ types: [], tags: [{ tag: 'noir', count: 1 }] });
+    listCatalogIngredients.mockResolvedValue({ items: [{ id: 'cat-chr-1', type: 'character', name: 'Ada', payload: {} }] });
+  });
+
+  it('combines the tag and sort menus with the universe and story filters', async () => {
+    renderLibrary('casting', '/casting?scope=u-1');
+    await screen.findByRole('link', { name: 'Open Ada' });
+    await screen.findByRole('option', { name: 'noir' });
+    fireEvent.change(screen.getByLabelText('Tag'), { target: { value: 'noir' } });
+    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'updated' } });
+    await waitFor(() => expect(listCatalogIngredients).toHaveBeenLastCalledWith(expect.objectContaining({
+      tag: 'noir', sort: 'updated', refKind: 'universe', refId: 'u-1', offset: 0,
+    })));
+  });
+
+  it('keeps the tag with a story filter from the address, and re-reads after a change elsewhere', async () => {
+    renderLibrary('objects', '/objects?story=storyboard:sb-1&tag=noir&sort=name');
+    await screen.findByRole('link', { name: /Ada/ });
+    expect(listCatalogIngredients).toHaveBeenLastCalledWith(expect.objectContaining({ tag: 'noir', sort: 'name', refKind: 'storyboard', refId: 'sb-1' }));
+    listCatalogIngredients.mockResolvedValue({ items: [] });
+    await act(async () => socketEvents.get('catalog:primitive-changed')({ ingredientId: 'cat-chr-1' }));
+    expect(await screen.findByText('No objects match this filter.')).toBeInTheDocument();
+  });
+
+  it('answers a burst of change events with one list read and one card read', async () => {
+    renderLibrary('casting', '/casting');
+    await screen.findByRole('link', { name: 'Open Ada' });
+    listCatalogIngredients.mockClear();
+    getCatalogIngredientCards.mockReset().mockResolvedValue([]);
+    await act(async () => {
+      for (let i = 0; i < 50; i += 1) socketEvents.get('catalog:primitive-changed')({ ingredientId: 'cat-chr-1' });
+    });
+    await waitFor(() => expect(getCatalogIngredientCards).toHaveBeenCalled());
+    await waitFor(() => expect(listCatalogIngredients).toHaveBeenCalled());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(listCatalogIngredients).toHaveBeenCalledTimes(1);
+    expect(getCatalogIngredientCards).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps every loaded row when a change arrives, reading past one request', async () => {
+    const all = Array.from({ length: 250 }, (_, index) => ({ id: `obj-${index}`, type: 'object', name: `Thing ${index}`, payload: {} }));
+    listCatalogIngredients.mockImplementation(async ({ offset, limit }) => ({ items: all.slice(offset, offset + limit) }));
+    renderLibrary('objects', '/objects');
+    await screen.findByText('Thing 0');
+    for (const last of [95, 143, 191, 239, 249]) {
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await screen.findByText(`Thing ${last}`);
+    }
+    listCatalogIngredients.mockClear();
+    await act(async () => socketEvents.get('catalog:primitive-changed')({ ingredientId: 'obj-249' }));
+    await waitFor(() => expect(listCatalogIngredients).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(listCatalogIngredients.mock.calls.map(([query]) => [query.offset, query.limit])).toEqual([[0, 200], [200, 50]]);
+    expect(screen.getAllByText(/^Thing \d+$/)).toHaveLength(250);
+  }, 30000);
 });

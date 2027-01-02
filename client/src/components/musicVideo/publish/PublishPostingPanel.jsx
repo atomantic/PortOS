@@ -1047,16 +1047,18 @@ function PostingPanel({ project, publishing, excerpts = null, copySaving = false
     <TargetRow verticalRows={verticalRows} key={`${project.id}-${entry.target}`} project={project} kit={kit} entry={entry} publishing={publishing}
       excerpts={excerpts} sourceSongUrl={sourceSongUrl} copySaving={copySaving}>{copy}</TargetRow>
   );
-  if (!kit.builtAt) return children ? children(null) : null;
-  const shared = publishing.saveDestinations && (
+  const shared = kit.builtAt && publishing.saveDestinations && (
     <SharedVertical project={project} publishing={publishing} entries={entries} rows={verticalRows} busy={busy || copySaving} setBusy={setBusy} />
   );
   if (children) return (
     <fieldset disabled={busy} className="min-w-0 space-y-3">
       {shared}
-      {children(renderPost)}
+      {/* Keep the destination board mounted across the first kit build so
+          local artwork edits and its existing controls are not remounted. */}
+      {children(kit.builtAt ? renderPost : null)}
     </fieldset>
   );
+  if (!kit.builtAt) return null;
   const done = targets.filter(({ target }) => hasPublishReceipt(kit.posts?.[target])).length;
   return (
     <PublishCard projectId={project.id} cardId="posting" label="Publish manually" icon={ExternalLink}

@@ -13,7 +13,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { sleep as defaultSleep } from '../../lib/fileCore.js';
 import { PUBLISH_STEP_TIMEOUT_MS as T, connectPortosBrowser, serializeBrowserOperation as serialize, step } from '../musicVideo/publish/browser.js';
 import {
-  SUNO_CREATE_URL, SUNO_LABEL as LABEL, SUNO_REFUSAL_SIGNALS, closeSunoBrowser, fillSunoCustomForm, openSunoCreate, pressSunoCreate, sunoRefusalSignals,
+  SUNO_LABEL as LABEL, closeSunoBrowser, fillSunoCustomForm, openSunoCreate, pressSunoCreate, sunoRefusalError, sunoRefusalSignals,
 } from './createForm.js';
 
 const AUDIO_INPUT = 'input[type="file"][accept*="audio"]';
@@ -24,21 +24,6 @@ const UPLOAD_POLL_MS = 1000;
 // Buttons that only accept the uploaded clip. Nothing about publishing, sharing or visibility matches.
 const CONFIRM_CLIP = /^(continue|done|save|confirm|use (this )?audio)$/i;
 const ATTACHED_AUDIO = /^(remove|replace|clear) (audio|upload)/i;
-
-const REFUSALS = {
-  captcha: ['SUNO_CAPTCHA', 'Suno is showing a CAPTCHA or challenge. Solve it yourself in the PortOS Browser, then send again.'],
-  signIn: ['SUNO_SIGN_IN_REQUIRED', 'Sign in to Suno in the PortOS Browser, then send again.'],
-  credits: ['SUNO_CREDITS', 'Suno reports there are not enough credits for this song.'],
-  contentPolicy: ['SUNO_CONTENT_POLICY', 'Suno refused this audio or prompt under its content policy.'],
-};
-
-/** The typed refusal for the first visible refusal signal, or null when none is showing. */
-export function sunoRefusalError(signals) {
-  const signal = SUNO_REFUSAL_SIGNALS.find((name) => signals?.[name]);
-  if (!signal) return null;
-  const [code, message] = REFUSALS[signal];
-  return new ServerError(message, { status: 409, code, context: { platform: LABEL, signal, ...(signal === 'signIn' && { url: SUNO_CREATE_URL }) } });
-}
 
 async function stopOnRefusal(page) {
   const refusal = sunoRefusalError(await sunoRefusalSignals(page));
@@ -99,9 +84,7 @@ export async function submitSunoIngredientDraft({ audioPath, style, lyrics, titl
       await waitForAttachedAudio(page, audioPath, timing);
       await fillSunoCustomForm(page, { style, lyrics, title, instrumental: !lyrics });
       await stopOnRefusal(page);
-      return await pressSunoCreate(page, title, timing).catch((error) => {
-        throw sunoRefusalError(error?.context?.refusalSignals) ?? error;
-      });
+      return await pressSunoCreate(page, title, timing);
     } finally {
       await closeSunoBrowser(page, browser);
     }

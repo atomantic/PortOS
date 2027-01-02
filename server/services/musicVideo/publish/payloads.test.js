@@ -82,6 +82,14 @@ describe('buildPublishPayload (#9282)', () => {
     expect(() => buildPublishPayload('linkedin', { ...project(), audioAnalysis: { durationSec: 16 * 60 } }, { socialFormat: 'native' })).toThrow(/up to 15 minutes/);
   });
 
+  it('judges the LinkedIn limit by the video, not the song: a cold open and credits can put a final over', () => {
+    const release = {
+      ...project({ master: { filename: 'master.mp4', renderHistoryId: 'r1', durationSec: 15 * 60 + 20 } }),
+      renderHistoryId: 'r1', audioAnalysis: { durationSec: 14 * 60 + 50 },
+    };
+    expect(() => buildPublishPayload('linkedin', release, { socialFormat: 'native' })).toThrow(/up to 15 minutes; this one is 16/);
+  });
+
   it('uploads the 1080p encode to Facebook with the full video, song and other posts in the first comment', () => {
     const posted = project({ copy: { facebook: { post: 'I made a music video.' } }, posts: { x: { url: 'https://x.com/example/status/42' }, facebook: { url: 'https://www.facebook.com/reel/1' } } });
     const p = buildPublishPayload('facebook', posted, { socialFormat: 'native' });
@@ -107,6 +115,24 @@ describe('buildPublishPayload (#9282)', () => {
     expect(() => buildPublishPayload('youtube', { publishKit: {} })).toThrow(expect.objectContaining({ status: 422, code: 'PUBLISH_ASSET_MISSING' }));
     expect(() => buildPublishPayload('youtube', project({ copy: {} }))).toThrow(/title/);
     expect(() => buildPublishPayload('youtube', project({ copy: { youtube: { title: 'x'.repeat(101) } } }))).toThrow(/limit is 100/);
+  });
+
+  it('uses a Media Publish release name for blank titles across title-capable destinations, without altering saved copy', () => {
+    const video = { ...project({ copy: {} }), name: 'Example Film', source: { kind: 'timeline', timelineId: 'cut' } };
+    for (const [target, options] of [
+      ['youtube', {}], ['shorts', {}], ['reddit', { subreddit: 'aivideo' }], ['stackerNews', {}], ['substack', { publication: 'example.substack.com', substackFormat: 'article' }],
+    ]) {
+      expect(buildPublishPayload(target, video, options).title).toBe(video.name);
+      expect(publishPreviewParts(target, video, buildPublishPayload(target, video, options))).toContainEqual({ label: 'Title', text: video.name });
+    }
+    expect(video.publishKit.copy).toEqual({});
+    video.name = 'Renamed Film';
+    video.publishKit.copy = { youtube: { title: 'Custom title' }, reddit: { title: ' ' } };
+    expect(buildPublishPayload('youtube', video).title).toBe('Custom title');
+    expect(buildPublishPayload('reddit', video).title).toBe('Renamed Film');
+    video.publishKit.posts = { shorts: { postedAt: '2026-01-01' } };
+    expect(() => buildPublishPayload('shorts', video)).toThrow(/title/);
+    expect(() => buildPublishPayload('stackerNews', { ...video, name: 'x'.repeat(81) })).toThrow(/limit is 80/);
   });
 
   it('sends the newest 9:16 cut to Shorts, TikTok and Reels, linking the full video from Shorts', () => {

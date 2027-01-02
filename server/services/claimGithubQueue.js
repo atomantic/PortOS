@@ -57,7 +57,8 @@ export async function readGithubClaimQueue({ target, run, source, metadata }) {
   };
   const mode = metadata?.issueAuthorFilter;
   const repository = await read(repo);
-  if (repository?.full_name?.toLowerCase() !== target.fullName.toLowerCase()) return null;
+  // A renamed repository answers with its new name; only GitHub can redirect this read.
+  if (!repository?.full_name) return null;
   const authorPolicy = await readAuthors(mode, read, readPages, repo, repository.owner, target);
   if (!authorPolicy) return null;
 

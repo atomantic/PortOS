@@ -713,8 +713,14 @@ export const removeMediaCollectionItem = (id, key, { silent = false } = {}) => r
 // PATCH partial-merges; the entry is removed entirely when both fields end
 // up empty — `entry` in the response is `null` to signal that.
 // `kinds` narrows the read to those annotation kinds (all kinds when omitted).
-export const listMediaAnnotations = ({ kinds, ...options } = {}) => {
-  const query = new URLSearchParams((kinds || []).map((kind) => ['kind', kind])).toString();
+// `keys` narrows to specific `<kind>:<ref>` keys (max 100).
+// `summary: true` returns compact card fields `{ starred, rating, hasNote, updatedAt }`.
+export const listMediaAnnotations = ({ kinds, keys, summary, ...options } = {}) => {
+  const params = new URLSearchParams();
+  for (const kind of kinds || []) params.append('kind', kind);
+  for (const key of keys || []) params.append('keys', key);
+  if (summary) params.set('summary', 'true');
+  const query = params.toString();
   return request(`/media/annotations${query ? `?${query}` : ''}`, options);
 };
 export const setMediaAnnotation = (key, patch, options = {}) => request(`/media/annotations/${encodeURIComponent(key)}`, {

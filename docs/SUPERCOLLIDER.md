@@ -28,7 +28,7 @@ prints the bounded build-log tail. Use `--verbose` to capture full progress.
 
 | Readiness | Action |
 | --- | --- |
-| `docker-missing`, `docker-stopped`, `docker-unsupported` | Install or start a supported engine, then check again |
+| `docker-missing`, `docker-stopped`, `docker-unsupported` | Install Docker from **Settings → Software** or start a supported engine, then check again |
 | `image-missing`, `image-stale`, `unverified` | Run setup |
 | `smoke-failed` | Check `smoke.error` and try a rebuild |
 | `ready` | The local image and policy match a passing decoded WAV probe |

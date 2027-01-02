@@ -53,6 +53,7 @@ export function buildInitialAppForm(app) {
     editorCommand: app.editorCommand || 'code .',
     workTracker: app.workTracker || 'auto',
     contributionMode: app.contributionMode ?? 'origin',
+    sandbox: app.sandbox ?? '',
     issueFilingLabels: Array.isArray(app.issueFilingLabels) ? app.issueFilingLabels.join(', ') : '',
     // The registry is a hand-editable JSON file, so a non-string here is
     // reachable; `.trim()` on the save path would throw and take the drawer with

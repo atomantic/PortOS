@@ -7,8 +7,9 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `FilmLibrary.jsx`, `FilmWorkspace.jsx`, `FilmShotInspector.jsx`, `filmDockLayout.js` | The film list, the editor workspace and the unified Shot Inspector panel. |
 | `shell/FilmLibraryPage.jsx`, `shell/FilmImportNotices.jsx` | New-screenplay and import shell; import notices. |
 | `shell/FilmDraftActions.jsx`, `shell/FilmProjectMenu.jsx` | Header (Save while unsaved, script/rehearse, Project, layout menu); the Project popover (rename, status, links; Version, Share with bundle export, and Open; delete once archived). |
-| `shell/useFilmWorkSettings.js`, `undo/useFilmBodyEdits.js` | Poster and picture-style saves; labelled script edits with undo. |
-| `undo/settingChanges.js`, `undo/blockingSplits.js` | The setting fields a script edit changed, which its undo entry puts back; a split's 3D blocking, made or taken back. |
+| `shell/useFilmWorkSettings.js`, `undo/useFilmBodyEdits.js` | Poster and picture-style saves; labelled script edits, and the page's one undo list for them and for shot settings. |
+| `undo/settingChanges.js`, `undo/blockingSplits.js` | The setting fields an edit changed, which its undo entry puts back; a split's 3D blocking, made or taken back. |
+| `undo/settingLabels.js`, `undo/FilmUndoButtons.jsx` | What a settings change is called on Undo; the Undo and Redo buttons of the shot editor and the Film look panel. |
 | `undo/useUnsavedSettings.js` | Settings of script edits that are not saved yet: taken back with a discarded script, and blocking held until the script is saved. |
 | `FilmScriptEditor.jsx`, `FilmChapters.jsx` | Screenplay and chapter editing and cut export. |
 | `FilmShotsPanel.jsx`, `FilmShotEditor.jsx`, `FilmShotPrompt.jsx`, `FilmStagePanel.jsx` | Shot list, takes, prompts and stage preview. |

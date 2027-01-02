@@ -74,7 +74,7 @@ const USED_BY = Object.freeze({
   'yt-dlp': 'Video download',
   blender: 'Code animation',
   supercollider: 'Music',
-  docker: 'Contained renders',
+  docker: 'Contained runs and SuperCollider',
 });
 
 const usedByFor = (id) => USED_BY[id] || (id?.startsWith('harness:') ? 'Agent runs' : id?.startsWith('conda:') ? '3D and rigging' : null);
@@ -111,6 +111,7 @@ const nodeBusyLabel = (job) => (job ? `${job.kind === 'pm2-update' ? 'pm2' : 'No
 const ytDlpBusyLabel = (job) => (job ? (job.kind === 'ytdlp-install' ? 'Installing yt-dlp' : 'Updating yt-dlp') : null);
 const ffmpegBusyLabel = (job) => (job ? 'Installing FFmpeg' : null);
 const ghCliBusyLabel = (job) => (job ? 'Installing the GitHub CLI' : null);
+const dockerBusyLabel = (job) => (job ? `${job.kind === 'docker-uninstall' ? 'Removing' : 'Installing'} Docker` : null);
 const ollamaBusyLabel = (job) => (job ? 'Updating Ollama' : null);
 const blenderBusyLabel = (job) => (job ? `Installing Blender ${job.version}` : null);
 const managedRuntimeBusyLabel = (busy) => (busy ? 'Runtime operation in progress' : null);
@@ -471,7 +472,17 @@ const SUPERCOLLIDER_STATES = Object.freeze({
   'docker-stopped': 'attention', 'docker-unsupported': 'unsupported', unverified: 'attention', 'smoke-failed': 'attention',
 });
 
-function superColliderRows(status, { job = null, lastJob = null } = {}) {
+function dockerRow(docker, { canInstall = false, blockedReason = null } = {}) {
+  return entry({
+    id: 'docker', name: 'Docker', group: 'Environments', required: true, installed: Boolean(docker.installed),
+    version: docker.serverVersion || docker.clientVersion || null,
+    state: !docker.installed ? 'missing' : docker.running ? 'current' : 'attention',
+    summary: !docker.installed ? blockedReason || 'PortOS installs Docker when an app first needs it.' : docker.running ? null : 'Installed, but the engine is not running.',
+    action: !docker.installed && canInstall ? { kind: 'docker-install', label: 'Install Docker', restarts: false } : null,
+  });
+}
+
+function superColliderRows(status, { job = null, lastJob = null, dockerInstall, dockerJobs = {} } = {}) {
   const docker = status.docker || {};
   // A stale image is a PortOS runtime revision behind, usually with the same
   // SuperCollider inside, so its row compares runtime versions.
@@ -489,12 +500,7 @@ function superColliderRows(status, { job = null, lastJob = null } = {}) {
       busy: superColliderBusyLabel(job),
       action: stale && !job ? { kind: 'supercollider-rebuild', label: 'Rebuild SuperCollider', restarts: false } : null,
     }),
-    entry({
-      id: 'docker', name: 'Docker', group: 'Environments', installed: Boolean(docker.installed),
-      version: docker.serverVersion || docker.clientVersion || null,
-      state: !docker.installed ? 'missing' : docker.running ? 'current' : 'attention',
-      summary: !docker.installed ? 'Used by contained renders. PortOS never installs Docker.' : docker.running ? null : 'Installed, but the engine is not running.',
-    }),
+    applyJobOverlay(dockerBusyLabel)(dockerRow(docker, dockerInstall), dockerJobs),
   ];
 }
 
@@ -594,8 +600,11 @@ const COLLECTORS = [
     read: async ({ fresh }) => [await readBlender({ fresh })] },
   { id: 'supercollider', name: 'SuperCollider / Docker', group: 'Media tools', home: HOMES.supercollider,
     read: async ({ fresh }) => {
-      const [{ getSuperColliderStatus }, { superColliderJobs }] = await Promise.all([import('./superColliderRuntime.js'), import('./superColliderRebuild.js')]);
-      return superColliderRows(await getSuperColliderStatus({ fresh }), superColliderJobs.status());
+      const [{ getSuperColliderStatus }, { superColliderJobs }, { dockerInstallJobs, getDockerInstallStatus }] = await Promise.all([
+        import('./superColliderRuntime.js'), import('./superColliderRebuild.js'), import('./dockerInstall.js'),
+      ]);
+      const [status, dockerInstall] = await Promise.all([getSuperColliderStatus({ fresh }), getDockerInstallStatus()]);
+      return superColliderRows(status, { ...superColliderJobs.status(), dockerInstall, dockerJobs: dockerInstallJobs.status() });
     } },
   { id: 'conda', name: 'conda environments', group: 'Environments', home: null,
     read: async () => condaRows() },
@@ -685,6 +694,11 @@ const applyOperationOverlay = (row, { operation }) => ({
 });
 
 const JOB_OVERLAY_SOURCES = [
+  {
+    ids: ['docker'],
+    read: async () => (await import('./dockerInstall.js')).dockerInstallJobs.status(),
+    apply: applyJobOverlay(dockerBusyLabel),
+  },
   {
     ids: ['gh'],
     read: async () => {
