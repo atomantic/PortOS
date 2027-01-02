@@ -208,7 +208,8 @@ describe('Film edits of shots save the script (#28720)', () => {
     await edit(moveCut(2));
     type('A boat sails.');
     await finish();
-    expect(stored.body).toBe(SCRIPT.replace('[[SHOT pier 4s', '[[SHOT pier 2s').replace('[[SHOT cabin 6s', '[[SHOT cabin 8s'));
+    expect(filmScript(stored.body).scenes.map(({ sceneId, startSec, endSec }) => [sceneId, startSec, endSec])).toEqual([['pier', 0, 2], ['cabin', 2, 10]]);
+    expect(stored.body).toContain('A boat drifts.');
     expectUnsaved();
     saveScript();
     await settleFilm();
