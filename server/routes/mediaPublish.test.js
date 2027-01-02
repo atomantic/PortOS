@@ -27,7 +27,8 @@ vi.mock('../lib/db.js', async original => {
   return { ...await original(), query, withTransaction: fn => fn({ query }) };
 });
 vi.mock('../services/settings.js', async original => ({
-  ...await original(), getSettingsWithStatus: async () => ({
+  ...await original(), getSettings: async () => ({ musicVideoPublishing: { platforms: state.platforms } }),
+  getSettingsWithStatus: async () => ({
     corrupt: state.corruptSettings, settings: { musicVideoPublishing: { platforms: state.platforms } },
   }),
 }));
@@ -99,6 +100,59 @@ describe('publishing a Film or Timeline render', () => {
     expect(reopened.body.publishKit).toMatchObject({ copy: { youtube: patch.youtube, facebook: patch.facebook }, skippedTargets: patch.skippedTargets });
     expect((await request(app).patch(copy).send({ skippedTargets: [] })).body.project.publishKit.skippedTargets).toBeUndefined();
     expect((await request(app).get(`${releases}/mp-original`)).body.publishKit.skippedTargets).toBeUndefined();
+  });
+
+  it('renames only the exact release, preserving saved copy, receipts and source identity', async () => {
+    const source = { timelineId: 'cut', filename: 'full.mp4' };
+    const endpoint = `${releases}/mp-original/name`;
+    await request(app).patch(copy).send({ youtube: { title: 'Saved destination title' }, x: { hook: 'Draft post' } });
+    state.records.get('mp-original').publishKit.posts = { youtube: { url: 'https://example.org/posted' } };
+    const before = structuredClone(state.records.get('mp-original'));
+    state.emit.mockClear();
+    for (const name of ['', '   ', 'x'.repeat(201)]) {
+      expect((await request(app).patch(endpoint).send({ name, source })).status).toBe(400);
+    }
+    expect((await request(app).patch(endpoint).send({ name: 'Wrong source', source: { ...source, filename: 'other.mp4' } })).status).toBe(404);
+    expect((await request(app).patch(endpoint).send({ name: 'Wrong edit', source, publishKit: {} })).status).toBe(400);
+    expect(state.records.get('mp-original')).toEqual(before);
+    expect(state.emit).not.toHaveBeenCalled();
+    const renamed = await request(app).patch(endpoint).send({ name: '  The film title  ', source });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body).toEqual({ id: 'mp-original', name: 'The film title' });
+    expect(state.records.get('mp-original')).toEqual({ ...before, name: 'The film title' });
+    expect(state.timelines[0].name).toBe('Full cut');
+    expect(state.history[0]).toEqual(master);
+    expect(await readFile(join(PATHS.videos, 'full.mp4'), 'utf8')).toBe('full cut');
+    expect(state.emit).toHaveBeenCalledExactlyOnceWith('media-publish:changed', { id: 'mp-original' });
+    await request(app).patch(endpoint).send({ name: 'The film title', source });
+    expect(state.emit).toHaveBeenCalledTimes(1);
+    const detail = await request(app).get(`${releases}/mp-original`);
+    expect(detail.body).toMatchObject({ name: 'The film title', source, publishKit: before.publishKit });
+    expect((await request(app).get(`${releases}?search=The%20film%20title`)).body.items).toMatchObject([{ name: 'The film title', started: true }]);
+    state.platforms = { youtube: { enabled: true } };
+    const preview = await request(app).post('/api/music-video/mp-original/publish-kit/copy/preview').send({ include: { title: true } });
+    expect(preview.status).toBe(200);
+    expect(preview.body.prompt).toContain('Video title: The film title');
+    expect(preview.body.prompt).not.toContain('Video title: Full cut');
+    await request(app).patch(copy).send({ x: { hook: 'Another draft' } });
+    expect(state.records.get('mp-original').name).toBe('The film title');
+  });
+
+  it('renames an unprepared render without preparing a kit or hiding it', async () => {
+    const source = { timelineId: 'cut', filename: 'full.mp4' };
+    const endpoint = `${releases}/mp-original/name`;
+    expect((await request(app).patch(endpoint).send({ name: 'Full cut', source })).status).toBe(200);
+    expect(state.records.size).toBe(0);
+    expect((await request(app).patch(endpoint).send({ name: 'Film name', source })).status).toBe(200);
+    expect(state.records.get('mp-original')).toMatchObject({ name: 'Film name', source, unprepared: true });
+    expect(state.records.get('mp-original')).not.toHaveProperty('publishKit');
+    expect((await request(app).get(`${releases}?view=unprepared`)).body.items).toMatchObject([{ name: 'Film name', started: false }]);
+    expect((await request(app).get(`${releases}?view=active`)).body.items).toEqual([]);
+    await request(app).patch(`${releases}/mp-original/archive`).send({ archived: true, source });
+    expect((await request(app).get(`${releases}?view=archived`)).body.items).toMatchObject([{ name: 'Film name', started: false }]);
+    await request(app).patch(`${releases}/mp-original/archive`).send({ archived: false, source });
+    await request(app).patch(copy).send({ x: { hook: 'Draft' } });
+    expect((await request(app).get(`${releases}?view=active`)).body.items).toMatchObject([{ name: 'Film name', started: true }]);
   });
 
   it.each([
