@@ -34,7 +34,7 @@ const ALPHA = answer('alpha', { text: 'First reply' });
 const BRAVO = answer('bravo', { text: 'Second reply' });
 const BROKEN = answer('charlie', { text: 'partial words', error: 'secret-charlie exploded' });
 const FORBIDDEN = /secret|runid|mtplx|tok\/s|4\.57|123 ms|TTFT|\/cos\/runs|exploded|partial words/i;
-const NONE = { models: [], totalVotes: 0, latestId: null };
+const NONE = { models: [], totalVotes: 0, latestId: null, minComparisonsToRank: 5, latestVote: null };
 
 const targets = (ids) => encodeURIComponent(JSON.stringify(ids.map((modelId) => ({ backend: 'mtplx', modelId }))));
 const renderPage = (ids = ['secret-alpha', 'secret-bravo', 'secret-charlie']) => render(
@@ -111,12 +111,68 @@ describe('blind comparison', () => {
     expect(screen.queryByRole('group', { name: 'Vote on this comparison' })).toBeNull();
   });
 
+  it('highlights only the picked winner card and supports inline undo with confirmation toast', async () => {
+    api.recordPreferenceVote.mockResolvedValue({
+      ...NONE,
+      totalVotes: 1,
+      latestId: 'vote-inline-1',
+      latestVote: {
+        id: 'vote-inline-1',
+        outcome: 'winner',
+        winner: { backend: 'mtplx', modelId: 'secret-bravo' },
+        models: [
+          { backend: 'mtplx', modelId: 'secret-bravo' },
+          { backend: 'mtplx', modelId: 'secret-alpha' },
+        ],
+        at: '2027-01-01T00:00:00.000Z',
+      },
+    });
+    api.deletePreferenceVote.mockResolvedValue(NONE);
+
+    await runBlind([ALPHA, BRAVO, BROKEN]);
+    fireEvent.click(screen.getByRole('button', { name: 'Pick Answer A' }));
+    await screen.findByText('Vote saved: Answer A was best.');
+
+    const cardA = screen.getByRole('region', { name: 'Answer A' });
+    const cardB = screen.getByRole('region', { name: 'Answer B' });
+    const cardC = screen.getByRole('region', { name: 'Answer C' });
+    expect(cardA.className).toContain('border-port-accent');
+    expect(within(cardA).getByText('Picked')).toBeTruthy();
+    expect(cardB.className).not.toContain('border-port-accent');
+    expect(within(cardB).queryByText('Picked')).toBeNull();
+    expect(cardC.className).not.toContain('border-port-accent');
+    expect(within(cardC).queryByText('Picked')).toBeNull();
+
+    const undoButton = screen.getByRole('button', { name: 'Undo vote' });
+    fireEvent.click(undoButton);
+    await screen.findByText('Vote undone.');
+    expect(api.deletePreferenceVote).toHaveBeenCalledWith('vote-inline-1', { silent: true });
+    expect(toast.success).toHaveBeenCalledWith('Vote undone');
+    expect(cardA.className).not.toContain('border-port-accent');
+    expect(within(cardA).queryByText('Picked')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo vote' })).toBeNull();
+  });
+
+  it('shows inline undo without winner highlight on tie or none outcomes', async () => {
+    api.recordPreferenceVote.mockResolvedValue({ ...NONE, totalVotes: 1, latestId: 'vote-tie-1' });
+    await runBlind([ALPHA, BRAVO]);
+    fireEvent.click(screen.getByRole('button', { name: 'Tie' }));
+    await screen.findByText('Vote saved: tie.');
+
+    expect(screen.queryByText('Picked')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Answer A' }).className).not.toContain('border-port-accent');
+    expect(screen.getByRole('region', { name: 'Answer B' }).className).not.toContain('border-port-accent');
+    expect(screen.getByRole('button', { name: 'Undo vote' })).toBeTruthy();
+  });
+
   it('records nothing on reveal, and offers no vote with one successful answer', async () => {
     await runBlind([ALPHA, BROKEN]);
     expect(screen.getByText('No vote: fewer than two answers succeeded.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Pick|Tie|None are good/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Reveal without voting' }));
     expect(screen.getByText('secret-charlie exploded')).toBeTruthy();
+    expect(screen.queryByText('Picked')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo vote' })).toBeNull();
     expect(api.recordPreferenceVote).not.toHaveBeenCalled();
   });
 
@@ -130,10 +186,21 @@ describe('blind comparison', () => {
     expect(await screen.findByRole('switch', { name: 'Hide model names' })).toBeChecked();
   });
 
-  it('lists your votes, marks small samples and undoes the latest', async () => {
+  it('lists your votes, shows ranking threshold, labels undo target and updates summary count', async () => {
     api.getPreferenceVotes.mockResolvedValue({
       totalVotes: 9,
       latestId: 'vote-9',
+      minComparisonsToRank: 5,
+      latestVote: {
+        id: 'vote-9',
+        outcome: 'winner',
+        winner: { backend: 'ollama', modelId: 'example-alpha' },
+        models: [
+          { backend: 'ollama', modelId: 'example-alpha' },
+          { backend: 'ollama', modelId: 'example-beta' },
+        ],
+        at: '2027-01-01T00:00:00.000Z',
+      },
       models: [
         { backend: 'ollama', modelId: 'example-alpha', wins: 7, comparisons: 9, ranked: true },
         { backend: 'ollama', modelId: 'example-beta', wins: 1, comparisons: 2, ranked: false },
@@ -141,11 +208,79 @@ describe('blind comparison', () => {
     });
     api.deletePreferenceVote.mockResolvedValue(NONE);
     renderPage();
-    fireEvent.click(screen.getByRole('button', { name: /Your votes/ }));
+    // Lazy read preserved: no fetch until opened.
+    expect(api.getPreferenceVotes).not.toHaveBeenCalled();
+
+    const votesToggle = screen.getByRole('button', { name: /Your votes/ });
+    fireEvent.click(votesToggle);
     expect(await screen.findByText(/won 7 of 9 \(78%\)/)).toBeTruthy();
-    expect(screen.getByText(/too few to rank/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Undo latest vote' }));
+    expect(screen.getByText(/2 of 5 to rank/)).toBeTruthy();
+
+    // Collapse to verify vote count appears in collapsed summary once loaded.
+    fireEvent.click(votesToggle);
+    expect(votesToggle.textContent).toContain('9 votes');
+
+    // Reopen and undo latest vote.
+    fireEvent.click(votesToggle);
+    const undoLatest = await screen.findByRole('button', { name: /Undo latest vote: example-alpha over example-beta/ });
+    fireEvent.click(undoLatest);
     expect(await screen.findByText(/No votes yet/)).toBeTruthy();
     expect(api.deletePreferenceVote).toHaveBeenCalledWith('vote-9', { silent: true });
+    expect(toast.success).toHaveBeenCalledWith('Vote undone');
+  });
+
+  it('preserves Your votes open state across blind runs without leaking before reveal and syncs panel undo', async () => {
+    const afterVoteSummary = {
+      totalVotes: 1,
+      latestId: 'vote-sync-1',
+      minComparisonsToRank: 5,
+      latestVote: {
+        id: 'vote-sync-1',
+        outcome: 'winner',
+        winner: { backend: 'mtplx', modelId: 'secret-bravo' },
+        models: [
+          { backend: 'mtplx', modelId: 'secret-bravo' },
+          { backend: 'mtplx', modelId: 'secret-alpha' },
+        ],
+        at: '2027-01-01T00:00:00.000Z',
+      },
+      models: [
+        { backend: 'mtplx', modelId: 'secret-bravo', wins: 1, comparisons: 1, ranked: false },
+        { backend: 'mtplx', modelId: 'secret-alpha', wins: 0, comparisons: 1, ranked: false },
+      ],
+    };
+    api.getPreferenceVotes.mockResolvedValueOnce(NONE).mockResolvedValue(afterVoteSummary);
+    api.recordPreferenceVote.mockResolvedValue(afterVoteSummary);
+    api.deletePreferenceVote.mockResolvedValue(NONE);
+    api.compareLocalLlmModels.mockResolvedValue({ mode: 'round-robin', prompt: 'p', results: [ALPHA, BRAVO] });
+
+    renderPage(['secret-alpha', 'secret-bravo']);
+    // Expand Your votes before running a blind comparison.
+    fireEvent.click(screen.getByRole('button', { name: /Your votes/ }));
+    expect(await screen.findByText(/No votes yet/)).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole('switch', { name: 'Hide model names' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run comparison' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Run comparison' }));
+
+    // While awaiting vote: Your votes is unmounted and zero identifying strings leak.
+    await screen.findByRole('group', { name: 'Vote on this comparison' });
+    expect(screen.queryByRole('button', { name: /Your votes/ })).toBeNull();
+    expect(resultsMarkup()).not.toMatch(FORBIDDEN);
+
+    // After voting: Your votes remounts still expanded and displays the saved vote.
+    fireEvent.click(screen.getByRole('button', { name: 'Pick Answer A' }));
+    await screen.findByText('Vote saved: Answer A was best.');
+    expect(screen.getByRole('button', { name: /Your votes/ })).toHaveAttribute('aria-expanded', 'true');
+    const panelUndo = await screen.findByRole('button', { name: /Undo latest vote: secret-bravo over secret-alpha/ });
+
+    // Undoing from Your votes clears the winner highlight and updates the comparison banner in sync.
+    const cardA = screen.getByRole('region', { name: 'Answer A' });
+    expect(within(cardA).getByText('Picked')).toBeTruthy();
+    fireEvent.click(panelUndo);
+    await screen.findByText('Vote undone.');
+    expect(within(cardA).queryByText('Picked')).toBeNull();
+    expect(cardA.className).not.toContain('border-port-accent');
+    expect(screen.queryByRole('button', { name: 'Undo vote' })).toBeNull();
   });
 });

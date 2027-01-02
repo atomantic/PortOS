@@ -22,6 +22,7 @@ import { votableModels } from '../lib/votableModels';
 import { filterHardwareCompatibleModels } from '../lib/systemCapabilities';
 import {
   compareLocalLlmModels,
+  deletePreferenceVote,
   getLoadedLlmModels,
   getLocalLlmCatalog,
   getLocalLlmStatus,
@@ -133,8 +134,11 @@ export default function LocalLlmPlayground({ random = Math.random }) {
   const [compareResult, setCompareResult] = useState(null);
   const [hideNames, setHideNames] = useState(() => safeReadStorage(HIDE_NAMES_KEY) === 'true');
   const [voting, setVoting] = useState(false);
-  // Set before any re-render, so a double click cannot send a second vote.
+  const [undoingVote, setUndoingVote] = useState(false);
+  const [votesOpen, setVotesOpen] = useState(false);
+  // Set before any re-render, so a double click cannot send a second vote or undo.
   const votingRef = useRef(false);
+  const undoingVoteRef = useRef(false);
   const blindRunRef = useRef(0);
   // The start and end of a run for a screen reader. Streamed text is never announced.
   const [runStatus, setRunStatus] = useState('');
@@ -426,8 +430,19 @@ export default function LocalLlmPlayground({ random = Math.random }) {
       });
   };
 
-  const reveal = (key, notice) => setCompareResult((previous) => (previous?.blind?.key === key
-    ? { ...previous, blind: { key, revealed: true, notice } }
+  const reveal = (key, notice, meta = {}) => setCompareResult((previous) => (previous?.blind?.key === key
+    ? {
+        ...previous,
+        blind: {
+          key,
+          revealed: true,
+          notice,
+          voteId: meta.voteId ?? null,
+          outcome: meta.outcome ?? null,
+          winner: meta.winner ?? null,
+          undone: Boolean(meta.undone),
+        },
+      }
     : previous));
 
   const castVote = (outcome, winner, answer) => {
@@ -438,7 +453,15 @@ export default function LocalLlmPlayground({ random = Math.random }) {
     const picked = winner && { backend: winner.backend, modelId: winner.modelId };
     const saved = outcome === 'winner' ? `${answer} was best` : outcome === 'tie' ? 'tie' : 'none are good';
     recordPreferenceVote({ outcome, models: votableModels(compareResult.results), winner: picked ?? null }, { silent: true })
-      .then(() => { if (mountedRef.current) reveal(key, `Vote saved: ${saved}.`); })
+      .then((summary) => {
+        if (!mountedRef.current) return;
+        reveal(key, `Vote saved: ${saved}.`, {
+          voteId: summary?.latestId ?? null,
+          outcome,
+          winner: picked ?? null,
+          undone: false,
+        });
+      })
       // The server's message is not shown: nothing may name a model before the vote.
       .catch((err) => {
         if (!mountedRef.current) return;
@@ -449,6 +472,47 @@ export default function LocalLlmPlayground({ random = Math.random }) {
         votingRef.current = false;
         if (mountedRef.current) setVoting(false);
       });
+  };
+
+  const undoCompareVote = () => {
+    const blind = compareResult?.blind;
+    if (!blind?.voteId || blind.undone || undoingVoteRef.current) return;
+    const { key, voteId } = blind;
+    undoingVoteRef.current = true;
+    setUndoingVote(true);
+    deletePreferenceVote(voteId, { silent: true })
+      .then(() => {
+        if (!mountedRef.current) return;
+        setCompareResult((previous) => (previous?.blind?.key === key && previous.blind.voteId === voteId
+          ? { ...previous, blind: { ...previous.blind, winner: null, undone: true, notice: 'Vote undone.' } }
+          : previous));
+        toast.success('Vote undone');
+      })
+      .catch((err) => {
+        if (!mountedRef.current) return;
+        toast.error(err?.message || "Couldn't undo that vote");
+      })
+      .finally(() => {
+        undoingVoteRef.current = false;
+        if (mountedRef.current) setUndoingVote(false);
+      });
+  };
+
+  const handleVoteDeleted = (deletedId) => {
+    setCompareResult((previous) => {
+      const blind = previous?.blind;
+      if (!blind?.voteId || blind.undone) return previous;
+      if (deletedId !== null && blind.voteId !== deletedId) return previous;
+      return {
+        ...previous,
+        blind: {
+          ...blind,
+          winner: null,
+          undone: true,
+          notice: deletedId === null ? 'Vote cleared.' : 'Vote undone.',
+        },
+      };
+    });
   };
 
   // Your votes lists model names and win rates, so it waits until no blind run is open.
@@ -653,10 +717,18 @@ export default function LocalLlmPlayground({ random = Math.random }) {
                 compareResult={compareResult}
                 backendLabel={backendLabel}
                 voting={voting}
+                undoingVote={undoingVote}
                 onVote={castVote}
                 onReveal={() => reveal(compareResult.blind.key, 'Revealed without a vote.')}
+                onUndoVote={undoCompareVote}
               />
-              {activeMode === 'compare' && !awaitingVote && <PreferenceVotes />}
+              {activeMode === 'compare' && !awaitingVote && (
+                <PreferenceVotes
+                  open={votesOpen}
+                  onOpenChange={setVotesOpen}
+                  onVoteDeleted={handleVoteDeleted}
+                />
+              )}
             </TabPanel>
           </section>
         </div>

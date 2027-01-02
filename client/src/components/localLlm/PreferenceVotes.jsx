@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   clearPreferenceVotes,
   deletePreferenceVote,
@@ -14,29 +14,69 @@ import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.
 
 const EVENTS = ['localLlm:preference-votes:changed'];
 const fetchVotes = ({ signal }) => getPreferenceVotes({ silent: true, signal });
+const DEFAULT_SUMMARY = 'your own blind comparisons, not benchmarks';
+
+function formatLatestVote(latestVote) {
+  if (!latestVote) return '';
+  const models = Array.isArray(latestVote.models) ? latestVote.models : [];
+  const modelNames = models.map((model) => model.modelId).filter(Boolean).join(' vs ');
+  if (latestVote.outcome === 'winner' && latestVote.winner?.modelId) {
+    const others = models
+      .filter((model) => !(model.backend === latestVote.winner.backend && model.modelId === latestVote.winner.modelId))
+      .map((model) => model.modelId)
+      .filter(Boolean);
+    return others.length > 0
+      ? `${latestVote.winner.modelId} over ${others.join(', ')}`
+      : `${latestVote.winner.modelId} won`;
+  }
+  const outcomeLabel = latestVote.outcome === 'tie' ? 'tie' : latestVote.outcome === 'none' ? 'none are good' : latestVote.outcome;
+  if (!outcomeLabel) return modelNames;
+  return modelNames ? `${outcomeLabel} (${modelNames})` : outcomeLabel;
+}
 
 // The user's own blind Playground votes. Closed until asked for, so nothing is read before then.
-export default function PreferenceVotes() {
+export default function PreferenceVotes({ open, onOpenChange, onVoteDeleted } = {}) {
+  const [knownTotalVotes, setKnownTotalVotes] = useState(null);
+  const summary = knownTotalVotes == null
+    ? DEFAULT_SUMMARY
+    : `${plural(knownTotalVotes, 'vote')} · ${DEFAULT_SUMMARY}`;
+
   return (
     <section className="min-w-0 bg-port-card border border-port-border rounded-lg px-4">
-      <CollapsibleSection id="preference-votes" label="Your votes" summary="your own blind comparisons, not benchmarks" size="bar" bodyClassName="pb-4 space-y-2">
-        <VoteTally />
+      <CollapsibleSection
+        id="preference-votes"
+        label="Your votes"
+        summary={summary}
+        size="bar"
+        open={open}
+        onOpenChange={onOpenChange}
+        bodyClassName="pb-4 space-y-2"
+      >
+        <VoteTally onTotalChange={setKnownTotalVotes} onVoteDeleted={onVoteDeleted} />
       </CollapsibleSection>
     </section>
   );
 }
 
 // The tally, with undo and clear.
-function VoteTally() {
+function VoteTally({ onTotalChange, onVoteDeleted }) {
   const { data, error, loading, refetch, updateData } = useSocketResource(fetchVotes, { events: EVENTS });
   const [saving, setSaving] = useState(false);
   const [confirmingClear, setConfirmingClear] = useState(false);
   const mountedRef = useMounted();
 
-  const change = (send, failure) => {
+  useEffect(() => {
+    if (typeof data?.totalVotes === 'number') onTotalChange?.(data.totalVotes);
+  }, [data?.totalVotes, onTotalChange]);
+
+  const change = (send, { failure, success, onSuccess }) => {
     setSaving(true);
     send()
-      .then((next) => updateData(next))
+      .then((next) => {
+        updateData(next);
+        if (success) toast.success(success);
+        onSuccess?.(next);
+      })
       .catch((err) => toast.error(err?.message || failure))
       .finally(() => {
         if (!mountedRef.current) return;
@@ -44,6 +84,8 @@ function VoteTally() {
         setConfirmingClear(false);
       });
   };
+
+  const latestSummary = formatLatestVote(data?.latestVote);
 
   return (
     <>
@@ -70,7 +112,13 @@ function VoteTally() {
                   won {formatCount(row.wins)} of {formatCount(row.comparisons)}
                   {row.ranked
                     ? ` (${formatPercent((row.wins / row.comparisons) * 100, { decimals: 0 })})`
-                    : <span className="text-port-warning"> · too few to rank</span>}
+                    : (
+                      <span className="text-port-warning">
+                        {Number.isFinite(data.minComparisonsToRank)
+                          ? ` · ${formatCount(row.comparisons)} of ${formatCount(data.minComparisonsToRank)} to rank`
+                          : ' · too few to rank'}
+                      </span>
+                    )}
                 </span>
               </li>
             ))}
@@ -81,14 +129,30 @@ function VoteTally() {
               confirmText="Clear all votes"
               confirmDisabled={saving}
               cancelDisabled={saving}
-              onConfirm={() => change(() => clearPreferenceVotes({ silent: true }), "Couldn't clear your votes")}
+              onConfirm={() => change(() => clearPreferenceVotes({ silent: true }), {
+                failure: "Couldn't clear your votes",
+                success: 'Cleared all votes',
+                onSuccess: () => onVoteDeleted?.(null),
+              })}
               onCancel={() => setConfirmingClear(false)}
               dismissOnEscape
             />
           ) : (
             <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={saving} onClick={() => change(() => deletePreferenceVote(data.latestId, { silent: true }), "Couldn't undo that vote")} className="port-btn port-btn-secondary px-3 py-1.5 text-xs rounded-lg pointer-coarse:min-h-11">
-                Undo latest vote
+              <button
+                type="button"
+                disabled={saving || !data.latestId}
+                onClick={() => {
+                  const targetId = data.latestId;
+                  change(() => deletePreferenceVote(targetId, { silent: true }), {
+                    failure: "Couldn't undo that vote",
+                    success: 'Vote undone',
+                    onSuccess: () => onVoteDeleted?.(targetId),
+                  });
+                }}
+                className="port-btn port-btn-secondary px-3 py-1.5 text-xs rounded-lg text-left whitespace-normal break-words pointer-coarse:min-h-11"
+              >
+                {latestSummary ? `Undo latest vote: ${latestSummary}` : 'Undo latest vote'}
               </button>
               <button type="button" disabled={saving} onClick={() => setConfirmingClear(true)} className="port-btn port-btn-secondary px-3 py-1.5 text-xs rounded-lg pointer-coarse:min-h-11">
                 Clear all votes
