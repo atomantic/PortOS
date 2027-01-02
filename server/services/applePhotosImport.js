@@ -51,7 +51,7 @@ const sandboxExhaustedError = () => new ServerError(
 );
 
 async function clearDir(dir) {
-  const entries = await readdir(dir);
+  const entries = await readdir(dir).catch(() => []);
   await Promise.all(entries.map((entry) => rm(join(dir, entry), { recursive: true, force: true })));
 }
 
@@ -199,7 +199,7 @@ async function importAlbum(albumId, { run, controller: { signal } }) {
       run.failed++;
       console.error(`❌ Apple Photos item import failed: ${describeError(err)}`);
     } finally {
-      await clearDir(dir);
+      await clearDir(dir).catch(() => {});
     }
     if (waiting.length >= FILE_EVERY) await fileWaiting();
     changed();
@@ -217,7 +217,7 @@ async function importAlbum(albumId, { run, controller: { signal } }) {
       try {
         files = await exportPhotosItems(batch.map((item) => item.itemId), dir, { mode: 'rendered', signal });
       } catch (err) {
-        await clearDir(dir);
+        await clearDir(dir).catch(() => {});
         if (signal.aborted) break;
         if (err.code === 'PHOTOS_ACCESS_DENIED') throw err;
         console.log(`⚠️ Apple Photos batch export failed, retrying individually: ${describeError(err)}`);
@@ -259,7 +259,7 @@ async function importAlbum(albumId, { run, controller: { signal } }) {
           changed();
         }
       } finally {
-        await clearDir(dir);
+        await clearDir(dir).catch(() => {});
       }
       if (missing.length && !signal.aborted) {
         const hasUnmatched = [...filesByStem.keys()].some((stem) => !usedStems.has(stem));
@@ -271,7 +271,7 @@ async function importAlbum(albumId, { run, controller: { signal } }) {
       }
     }
   } finally {
-    await clearDir(dir);
+    await clearDir(dir).catch(() => {});
     await fileWaiting();
   }
 }
