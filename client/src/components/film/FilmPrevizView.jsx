@@ -40,20 +40,23 @@ export default function FilmPrevizView({ model, setNotes, duration, position, re
   const castModels = usePrevizCastModels(model.project.concept);
   const labelPortal = useRef(null);
   const t = usePlayheadTime(position, read);
-  const frame = useMemo(() => filmPrevizFrameAt(model, t, duration), [model, t, duration]);
+  const frame = useMemo(() => filmPrevizFrameAt(model, t, duration, frameAspect), [model, t, duration, frameAspect]);
   const set = frame ? setNotes[frame.cut.sceneId] : null;
-  const ratio = aspectRatio(frame?.camera.aspect || frameAspect);
   const pov = frame?.actors.find((actor) => actor.holder);
   const empty = !frame ? 'This shot has no blocking yet.' : !frame.greybox ? 'Loading the set…' : null;
+  const filmShape = frame?.camera.aspect ?? frameAspect;
+  // Orbit looks around the set in a wide view of its own; only the drawn camera takes the film's shape there.
+  const ratio = aspectRatio(orbit && !empty ? '16:9' : filmShape);
 
   return (
-    <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black">
+    <div className="grid min-h-0 flex-1 place-items-center overflow-hidden bg-black [container-type:size]">
       <div
         ref={labelPortal}
         data-testid="film-previz-view"
         data-shot={frame?.cut.sceneId || ''}
-        className="relative max-h-full w-full overflow-hidden"
-        style={{ aspectRatio: ratio, maxWidth: `calc(100% * ${ratio})` }}
+        className="relative overflow-hidden"
+        // The largest box of this shape that the Stage holds, limited by its width or by its height.
+        style={{ aspectRatio: ratio, width: `min(100cqw, ${100 * ratio}cqh)` }}
       >
         {empty ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-port-text-muted">
@@ -63,7 +66,7 @@ export default function FilmPrevizView({ model, setNotes, duration, position, re
         ) : (
           <SectionErrorBoundary label="3D view" variant="card" resetKey={frame.cut.sceneId} className="relative z-10">
             <Suspense fallback={<p role="status" className="flex h-full items-center justify-center text-xs text-port-text-muted">Loading 3D view…</p>}>
-              <PrevizCanvas frame={frame} castModels={castModels} labelPortal={labelPortal} orbit={orbit} />
+              <PrevizCanvas frame={frame} castModels={castModels} labelPortal={labelPortal} orbit={orbit} drawnAspect={filmShape} />
             </Suspense>
           </SectionErrorBoundary>
         )}

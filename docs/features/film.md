@@ -59,6 +59,11 @@ I used to count the carriages.
    own, as a plain timeline's is, and never replaces the film's release.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
+The 3D view has the film's shape, so a 9:16 or 2.39:1 film shows what is in the
+frame, also when a set's saved camera was made in another shape. The lens stays
+as it is: a narrower film shows less at the sides, as a crop does. **Orbit** is a
+wide view of the set, and its drawn camera has the film's shape.
+
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
 humanoid avatar at each instance's blocking marks. Use **Attach to Cast** in the
 Humanoid Avatar editor to make the model available to the Stage. Cast without a

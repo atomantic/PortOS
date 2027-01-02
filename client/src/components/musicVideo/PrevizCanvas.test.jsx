@@ -59,6 +59,23 @@ it('draws the visible actors from the shot camera, darker by night than by day',
   await act(async () => { view.unmount(); });
 });
 
+it('gives the drawn camera the picture shape it is handed and leaves it square without one', async () => {
+  const labelPortal = { current: document.createElement('div') };
+  let view;
+  await act(async () => { view = render(<PrevizCanvas frame={FRAME} labelPortal={labelPortal} orbit drawnAspect="9:16" />); });
+  const handle = canvas.canvases.at(-1);
+  handle.frame(1);
+  const cone = () => {
+    let found;
+    handle.state().scene.traverse((node) => { if (node.geometry?.type === 'ConeGeometry') found = node; });
+    return found;
+  };
+  expect(cone().scale.x / cone().scale.y).toBeCloseTo(9 / 16);
+  await act(async () => { view.rerender(<PrevizCanvas frame={FRAME} labelPortal={labelPortal} orbit />); });
+  expect(cone().scale.toArray()).toEqual([1, 1, 1]);
+  await act(async () => { view.unmount(); });
+});
+
 it('keeps static world InstancedMesh buffers uploaded once across time-only and clock ticks, invalidating on world edits', async () => {
   const labelPortal = { current: document.createElement('div') };
   const world = {

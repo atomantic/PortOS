@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { draft, open, openFilm, openPanel, previzFrame, slotsSaved, stepShot } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
-import { saveWritersRoomPreviz } from '../services/apiFilm.js';
+import { saveWritersRoomFinishing, saveWritersRoomPreviz } from '../services/apiFilm.js';
 import { listCatalogIngredientsMedia } from '../services/apiCatalog.js';
 
 describe('Film 3D blocking', () => {
@@ -88,6 +88,29 @@ describe('Film 3D blocking', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Take' }));
     expect(previzFrame()).not.toBeInTheDocument();
     expect(screen.getByText('A door opens.')).toBeInTheDocument();
+  });
+
+  it('draws a vertical film as a vertical picture and follows a change of its shape while the 3D view is open', async () => {
+    saveWritersRoomFinishing.mockImplementation(async (_work, _draft, body) => ({ ...body, revision: 'f2' }));
+    await openFilm({ ...work, drafts: [{
+      id: 'one', contentHash: hash,
+      previz: { revision: 'p9', cast: [], shots: { pier: { blocking: [] } } },
+      finishing: { revision: 'f1', frame: { aspect: '9:16', height: 1920 }, shots: {} },
+    }] });
+    const box = () => screen.getByTestId('film-previz-view');
+    fireEvent.click(screen.getByRole('button', { name: '3D' }));
+    await waitFor(() => expect(previzFrame()).toHaveAttribute('data-aspect', '9:16'));
+    expect(parseFloat(box().style.aspectRatio)).toBe(9 / 16);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Project frame 9:16 · 1080×1920' }));
+    fireEvent.change(screen.getByLabelText('Aspect ratio'), { target: { value: '2.39:1' } });
+    await waitFor(() => expect(previzFrame()).toHaveAttribute('data-aspect', '2.39:1'));
+    expect(parseFloat(box().style.aspectRatio)).toBe(2.39);
+
+    // Orbit keeps its own wide view; only the drawn camera has the film's shape.
+    fireEvent.click(screen.getByRole('button', { name: 'Orbit' }));
+    expect(parseFloat(box().style.aspectRatio)).toBe(16 / 9);
+    expect(previzFrame()).toHaveAttribute('data-drawn-aspect', '2.39:1');
   });
 
   it('does not play provisional blocking and relinks it only to the selected explicit shot', async () => {

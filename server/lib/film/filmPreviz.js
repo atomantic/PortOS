@@ -19,6 +19,7 @@
 import { GREYBOX_STARTERS } from '../greybox/greyboxStarters.js';
 import { previzFrameAt, sampleCameraKeys, samplePrevizTrack } from '../musicVideo/musicVideoPreviz.js';
 import { escapeRegExp } from '../textUtils.js';
+import { normalizeFrame } from './filmFrame.js';
 import { isProvisionalFilmShotId, stableFilmShotIds } from './filmScript.js';
 import { FILM_PREVIZ_DEFAULT_SET, FILM_PREVIZ_LIMITS, FILM_PREVIZ_SETS } from './filmPrevizVocabulary.js';
 
@@ -150,11 +151,14 @@ export function filmPrevizProject(previz, scenes, catalog = {}) {
 /**
  * The previz frame at Film time `t` (lib/musicVideo/musicVideoPreviz.js `previzFrameAt`), with the
  * shot's set status. The playhead parked at the end of the film shows the last cut's final frame.
+ * `aspect` is the film's output shape (16:9 when it has none). A film has one shape, so it wins over the shape stored with a
+ * saved set camera. The lens angle is vertical, so a narrower shape shows less at the sides, as a crop does.
  */
-export function filmPrevizFrameAt(model, t, duration) {
+export function filmPrevizFrameAt(model, t, duration, aspect) {
   const end = Number.isFinite(duration) && duration > 0 ? duration : Infinity;
   const at = Math.max(0, Math.min(t, end - 1e-4));
-  return previzFrameAt(model.project, model.places, at);
+  const frame = previzFrameAt(model.project, model.places, at);
+  return frame && { ...frame, camera: { ...frame.camera, aspect: normalizeFrame({ aspect }).aspect } };
 }
 
 const nameMatcher = (name) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, 'iu');
