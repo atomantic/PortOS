@@ -154,13 +154,17 @@ export default function Game() {
     }
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
-
-  // A compile, bind or publish started on another game can finish after the
-  // route moved on; its refresh must not take the generation from this game's
-  // read. Declared before the effect below so the id is current when it runs.
+  // A compile, bind, delete or publish started on another game can finish after
+  // the route moved on; its completion or refresh must not take the generation
+  // from this game's read. Declared before the load and integrity effects so
+  // the id is current when it runs.
   const routeGameId = useRef(id);
   useEffect(() => { routeGameId.current = id; }, [id]);
+
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
+  useEffect(() => { load(); }, [load]);
 
   const refreshIntegrity = useCallback(async () => {
     if (id !== routeGameId.current) return;
@@ -285,7 +289,7 @@ export default function Game() {
     let message = '';
     const updated = await updateGame(target, { name: next }, silent)
       .catch((error) => { message = error?.message || 'Rename failed'; return null; });
-    setBusy('');
+    setBusy((current) => (current === 'rename' ? '' : current));
     if (updated) { replaceGame(updated); return; }
     reportFailure(target, `Could not rename the Game: ${message}`);
     return REFUSED;
@@ -302,16 +306,17 @@ export default function Game() {
     let message = '';
     const result = await deleteGame(target, silent)
       .catch((error) => { message = error?.message || 'Delete failed'; return null; });
-    setBusy('');
-    setConfirmDeleteId(null);
-    deletingId.current = null;
-    listGeneration.current += 1;
+    setBusy((current) => (current === 'delete' ? '' : current));
+    setConfirmDeleteId((current) => (current === target ? null : current));
+    if (deletingId.current === target) deletingId.current = null;
     if (!result) {
-      toast.error(`Could not delete the Game: ${message}`);
+      reportFailure(target, `Could not delete the Game: ${message}`);
       return;
     }
     setActiveGame((current) => (current?.id === target ? null : current));
     setGames((current) => current.filter((entry) => entry.id !== target));
+    if (routeGameId.current !== target) return;
+    listGeneration.current += 1;
     toast.success('Game deleted');
     navigate('/game');
   };
@@ -338,6 +343,7 @@ export default function Game() {
     if (routeGameId.current === updated.id) {
       listGeneration.current += 1;
       setActiveGame(updated);
+      if (loadingRef.current) loadRef.current?.();
     }
     setGames((current) =>
       current.some((entry) => entry.id === updated.id)
