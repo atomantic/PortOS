@@ -21,6 +21,7 @@ import AgentFeedbackForm from './AgentFeedbackForm.jsx';
 import AgentCardBtw from './AgentCardBtw.jsx';
 import { useAgentCardState } from './useAgentCardState.js';
 import { useAgentLiveOutput } from '../cosLiveStore';
+import { taskPath } from '../crossLinks.js';
 
 // Pre-compiled regexes for normalizeDescriptionToMarkdown
 // Avoid lookbehind to support older Safari/iOS runtimes
@@ -195,7 +196,7 @@ function GoalFidelityFollowUp({ followUp }) {
   );
 }
 
-const AgentCard = memo(function AgentCard({ agent, providers, onPause, onKill, onDelete, onResume, onRelaunch, completed, paused = false, liveOutput, durations, onFeedbackChange, remote, peerName, initiallyExpanded = false }) {
+const AgentCard = memo(function AgentCard({ agent, providers, pendingPermission = null, onPause, onKill, onDelete, onResume, onRelaunch, completed, paused = false, liveOutput, durations, onFeedbackChange, remote, peerName, initiallyExpanded = false }) {
   // Every surface of this card that renders the agent's own prose resolves a
   // bare `#7640` against the run's tracker through the one resolver.
   const linkifyIssues = useMemo(() => agentIssueLinkifier(agent), [agent]);
@@ -211,7 +212,7 @@ const AgentCard = memo(function AgentCard({ agent, providers, onPause, onKill, o
 
   return (
     <div role="group" aria-label={`Agent ${agent.id}`} className={`min-w-0 bg-port-card border rounded-lg overflow-hidden ${completed && expanded ? 'col-span-full' : ''} ${
-      agent.deliveryPending ? 'border-port-warning/40' : inactive
+      agent.deliveryPending || (!inactive && pendingPermission) ? 'border-port-warning/40' : inactive
         ? 'border-port-border'
         : 'border-port-accent/50'
     }`}>
@@ -223,8 +224,30 @@ const AgentCard = memo(function AgentCard({ agent, providers, onPause, onKill, o
           remote={remote}
           peerName={peerName}
           paused={paused}
+          pendingPermission={pendingPermission}
           controls={{ completed, remote, hasOutput: output.length > 0, expanded, setExpanded, onRelaunch, onPause, onKill, onResume, onDelete }}
         />
+
+        {!inactive && pendingPermission && (
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-port-warning/40 bg-port-warning/10 px-2.5 py-2 text-xs text-port-text">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="font-medium text-port-warning">
+                Waiting for permission: {pendingPermission.toolName}
+              </p>
+              {pendingPermission.operation && (
+                <p className="truncate font-mono text-port-text-muted" title={pendingPermission.operation}>
+                  {pendingPermission.operation}
+                </p>
+              )}
+            </div>
+            <Link
+              to={pendingPermission.taskId ? taskPath(pendingPermission.taskId) : '/cos/dashboard'}
+              className="inline-flex min-h-9 shrink-0 items-center text-xs font-medium text-port-accent underline pointer-coarse:min-h-11"
+            >
+              Review request
+            </Link>
+          </div>
+        )}
 
         <AgentRuntimeStatus
           inactive={inactive}

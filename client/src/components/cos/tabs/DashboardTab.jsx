@@ -25,6 +25,7 @@ import '../dashboard/cosDashboard.css';
 export default function DashboardTab({ cos }) {
   const {
     status, statusReadFailed, agentState, insights, insightsFailed, tasks, tasksError, agents, agentsLoaded, agentsError,
+    livePermissionRequests, permissionNow, pendingPermissionByAgent, refreshPermissionRequests,
     providers, providersLoaded, apps, learningDurations: durations,
     fetchData, fetchQueue, handleTaskUnblocked, handleTaskDeleted, queueIdentity,
   } = cos;
@@ -56,7 +57,16 @@ export default function DashboardTab({ cos }) {
       </section>
       <div className="cos-dashboard__grid">
         <div className="cos-dashboard__col" data-col="needs">
-          <DecisionsPanel insights={insights} insightsFailed={insightsFailed} onRetryInsights={fetchQueue} onTaskUnblocked={handleTaskUnblocked} onRefresh={fetchData} />
+          <DecisionsPanel
+            insights={insights}
+            insightsFailed={insightsFailed}
+            onRetryInsights={fetchQueue}
+            onTaskUnblocked={handleTaskUnblocked}
+            onRefresh={fetchData}
+            permissionRequests={livePermissionRequests}
+            permissionNow={permissionNow}
+            onPermissionSettled={refreshPermissionRequests}
+          />
         </div>
         <div className="cos-dashboard__col" data-col="work">
           <AgentsPanel
@@ -64,6 +74,7 @@ export default function DashboardTab({ cos }) {
             agentsLoaded={agentsLoaded}
             agentsError={agentsError}
             onRetryAgents={fetchQueue}
+            pendingPermissionByAgent={pendingPermissionByAgent}
             providers={providers}
             providersLoaded={providersLoaded}
             apps={apps}
