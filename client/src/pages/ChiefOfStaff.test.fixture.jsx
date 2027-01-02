@@ -46,6 +46,8 @@ const api = vi.hoisted(() => ({
   getRiggedAvatars: vi.fn(),
   // AgentsTab, reached by the mobile-select navigation test below.
   getCosCompletedAgents: vi.fn(),
+  // RunsTab, reached by the render-offer test on non-agent tabs.
+  getRuns: vi.fn(),
   // RunEventsTab, reached by the direct tab-navigation test.
   getRunEventStats: vi.fn(),
   getRunEventProjections: vi.fn(),
@@ -107,6 +109,11 @@ vi.mock('../services/apiAgents.js', () => ({
   getRunEventStats: api.getRunEventStats,
   getRunEventProjections: api.getRunEventProjections,
   getRunReconciliation: api.getRunReconciliation,
+}));
+
+vi.mock('../services/apiRuns.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getRuns: api.getRuns,
 }));
 
 vi.mock('../services/apiPermissionRequests.js', () => ({ getPermissionRequests: async () => ({ requests: [] }) }));
@@ -307,6 +314,7 @@ function installChiefOfStaffHooks() {
     api.getCodeReviewDefaults.mockResolvedValue({});
     api.getRiggedAvatars.mockResolvedValue({ records: [] });
     api.getCosCompletedAgents.mockResolvedValue({ items: [], total: 0, nextCursor: null });
+    api.getRuns.mockResolvedValue({ runs: [], total: 0 });
     api.getRunEventStats.mockResolvedValue(null);
     api.getRunEventProjections.mockResolvedValue([]);
     api.getRunReconciliation.mockResolvedValue(null);
