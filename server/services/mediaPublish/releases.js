@@ -103,6 +103,18 @@ export async function readRelease(id) {
   }
 }
 
+// Read-only route recovery for a retired render URL. Exact archived render
+// identity resolves only a previously recorded canonical Film; mutations never
+// call this helper or acquire a different release ID implicitly.
+export async function retiredFilmReleaseOwner(id) {
+  if (!/^mp-[a-zA-Z0-9_-]{1,128}$/.test(id)) return null;
+  const renderId = id.slice(3);
+  const { rows } = await query(`SELECT id, data->'source' AS source FROM media_releases
+    WHERE data->>'filmCanonical' = 'true' AND data#>>'{source,kind}' = 'film'
+      AND (data->>'renderHistoryId' = $1 OR data->'versionHistory' @> $2::jsonb)`, [renderId, toPgJson([{ renderHistoryId: renderId }])]);
+  return rows.length === 1 && rows[0].id !== id && isFilmRelease(rows[0].source) ? rows[0].id : null;
+}
+
 export const editRelease = (id, change, options) => withReleaseWrite(id, () => saveRelease(id, change, options));
 
 async function saveRelease(id, change, { historicalReceipt = false } = {}) {
@@ -189,15 +201,29 @@ export async function adoptCurrentFilmRender(id, expectedRenderHistoryId, latest
     if (retained && (hasOpenReleaseDrafts(latestReleaseId) || hasActiveFilmReleaseRequest(latestReleaseId) || getActivePublishKitBuild(latestReleaseId) || activeDcp(latestReleaseId))) throw filmReleaseError('Resolve pending work on the historical latest release before adopting it.');
     const { versionHistory = [], ...previous } = old;
     const oldEntry = await getHistoryItem(old.renderHistoryId);
-    const priorOptions = old.publishKit?.postOptions || {};
-    const previousSelections = Object.fromEntries(NATIVE_VIDEO_TARGETS.flatMap(target => {
+    const oldKit = old.publishKit || {};
+    const priorOptions = oldKit.postOptions || {};
+    // These settings name an earlier frame, cut, post or scheduled action.
+    // They remain in the saved history, never in the next live destination.
+    const priorRenderFields = new Set(['cutId', 'storyImage', 'again', 'uploadAgain', 'xScheduleAt', 'previewStartSec', 'url']);
+    const previousSelections = Object.fromEntries([...new Set([...Object.keys(priorOptions), ...NATIVE_VIDEO_TARGETS])].flatMap(target => {
       const options = priorOptions[target] || {};
-      // An explicit destination assignment survives as a stale exact selection.
-      // When the anchor was the old implicit compatible choice, pin that choice
-      // too. A new render never retargets a previously assigned destination.
-      const selected = options.releaseRenderId || (oldEntry && nativeTargetUsesVideo(target, options) && nativeTargetAcceptsRender(target, renderMediaOf(oldEntry)) ? old.renderHistoryId : null);
-      return selected ? [[target, { releaseRenderId: selected }]] : [];
+      const kept = Object.fromEntries(Object.entries(options).filter(([key]) => !priorRenderFields.has(key)));
+      const implicit = oldEntry && nativeTargetUsesVideo(target, options) && nativeTargetAcceptsRender(target, renderMediaOf(oldEntry)) ? old.renderHistoryId : null;
+      const selected = options.releaseRenderId || implicit;
+      if (selected) {
+        // This explicit adoption replaces the selected anchor only in the same
+        // format; other assigned native renditions keep their exact identity.
+        const compatibleReplacement = selected === old.renderHistoryId && oldEntry
+          && nativeOrientation(oldEntry) === nativeOrientation(render.entry)
+          && nativeTargetUsesVideo(target, options) && nativeTargetAcceptsRender(target, renderMediaOf(render.entry));
+        kept.releaseRenderId = compatibleReplacement ? render.entry.id : selected;
+      }
+      return Object.keys(kept).length ? [[target, kept]] : [];
     }));
+    const carriedKit = Object.fromEntries(['copy', 'draftedTags', 'draftOptions', 'notes', 'crossLinks', 'copyDraftedAt', 'copyEditedAt']
+      .filter(key => oldKit[key] !== undefined).map(key => [key, oldKit[key]]));
+    if (oldKit.links?.song) carriedKit.links = { song: oldKit.links.song };
 
     const nativeRenders = (old.nativeRenders || []).filter(binding => version.currentRenders?.some(candidate => candidate.renderHistoryId === binding.renderHistoryId
       && candidate.filename === binding.source.filename && candidate.timelineId === binding.source.timelineId && candidate.timelineCutHash === binding.source.timelineCutHash)
@@ -209,7 +235,7 @@ export async function adoptCurrentFilmRender(id, expectedRenderHistoryId, latest
         && candidate.timelineCutHash === receipt.preparedRender.source?.timelineCutHash)));
     const unchangedCopy = Object.fromEntries(Object.entries(old.publishKit?.copy || {}).filter(([target]) => unchangedPosts[target]));
     // Append the whole prior record, including exact rendered file, prepared text/artwork and posted links.
-    // New kit is empty. No prior post or timing-specific file is carried into this release version.
+    // Keep reviewer-editable copy and destination preferences. Only exact unchanged receipts survive as delivered; never carry prior render files.
     const data = { name: old.name, source, renderHistoryId: render.entry.id,
       trackId: old.trackId, songTitle: old.songTitle, archivedAt: old.archivedAt, filmCanonical: true,
       versionHistory: [...versionHistory, previous],
@@ -217,9 +243,9 @@ export async function adoptCurrentFilmRender(id, expectedRenderHistoryId, latest
       // An existing legacy row stays intact. Its receipts belong to the same
       // exact current render and must prevent accidental duplicate posts.
       ...(retained && { inheritedReceiptFrom: latestReleaseId }),
-      publishKit: { skippedTargets: retained?.publishKit?.skippedTargets ?? old.publishKit?.skippedTargets ?? defaults().publishKit.skippedTargets,
+      publishKit: { ...carriedKit, skippedTargets: retained?.publishKit?.skippedTargets ?? oldKit.skippedTargets ?? defaults().publishKit.skippedTargets,
         ...(Object.keys(unchangedPosts).length || retained?.publishKit?.posts ? { posts: { ...unchangedPosts, ...retained?.publishKit?.posts } } : {}),
-        ...(Object.keys(unchangedCopy).length || retained?.publishKit?.copy ? { copy: { ...unchangedCopy, ...retained?.publishKit?.copy } } : {}),
+        ...(Object.keys(unchangedCopy).length || retained?.publishKit?.copy ? { copy: { ...oldKit.copy, ...unchangedCopy, ...retained?.publishKit?.copy } } : {}),
         postOptions: { ...previousSelections, ...(retained?.publishKit?.postOptions || {}) } },
       updatedAt: new Date().toISOString() };
     await client.query(`INSERT INTO media_releases (id, data) VALUES ($1, $2::jsonb)
@@ -438,7 +464,7 @@ function releaseProgress(row, platforms, project) {
 // stale snapshot's file. Project and filename are part of the release binding.
 async function availablePreview(entry) {
   const current = (await resolveRenderVideoFile(entry.id))?.entry;
-  if (!current || current.id !== entry.id || current.timelineProjectId !== entry.timelineProjectId || current.filename !== entry.filename) {
+  if (!current || current.id !== entry.id || current.timelineProjectId !== entry.timelineProjectId || current.filename !== entry.filename || current.timelineCutHash !== entry.timelineCutHash || current.createdAt !== entry.createdAt) {
     return { unavailable: true, thumbnail: null, renderMedia: null };
   }
   return { unavailable: false, thumbnail: previewThumbnail(current), renderMedia: renderMediaOf(current) };
@@ -510,7 +536,12 @@ export async function listReleases({ archived = false, view, search = '' } = {})
     const row = records.find(record => record.id === chosen.id);
     const filmVersion = { ...version, state, canonicalId: owner.id, conflict: owner.conflict, canPublish: state === 'current' && !owner.conflict };
     const progress = releaseProgress(row, platforms, { ...chosen, renderHistoryId: row?.renderHistoryId ?? chosen.id.slice(3), nativeRenders: row?.nativeRenders, filmVersion });
-    standalone.push({ ...chosen, progress, filmVersion,
+    const latestCandidate = state === 'earlier' && !owner.conflict
+      ? version.currentRenders?.find(render => render.releaseId === version.latestReleaseId) : null;
+    const latestEntry = latestCandidate && history.find(entry => entry.id === latestCandidate.renderHistoryId && entry.timelineProjectId === latestCandidate.timelineId
+      && entry.filename === latestCandidate.filename && entry.timelineCutHash === latestCandidate.timelineCutHash);
+    const latestPreview = latestEntry ? { ...latestCandidate, ...await availablePreview(latestEntry) } : null;
+    standalone.push({ ...chosen, progress, filmVersion, ...(latestPreview && !latestPreview.unavailable && { latestPreview }),
       historical: group.filter(release => release.id !== chosen.id && records.some(row => row.id === release.id)).map(({ id, name, source, progress }) => ({ id, name, source, progress })) });
   }
   const filtered = standalone.filter(release => {
