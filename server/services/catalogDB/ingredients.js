@@ -38,6 +38,7 @@ import {
   liveHomingTargetSql,
   STORYBOARD_PANEL_MEMBERS_SQL,
 } from './shared.js';
+import { listStoredIdUsages } from './storedIdUsages.js';
 import { normalizeTagLists, normalizeTags } from './tags.js';
 import { assertCatalogIdentityWritable, assertCatalogIdentitiesWritable, getCatalogIdentityAccessForIds } from './identityAccess.js';
 import { survivingIngredientPredicate } from './identitySql.js';
@@ -756,11 +757,12 @@ const lightColumns = (alias, payloadSql) => INGREDIENT_LIGHT_COLS.split(', ').ma
 //    unrenderable key, looks, archives and plates are excluded. Reference sheets are a fallback
 //    when no portrait or ordinary reference exists.
 //  - ref_usage: per-kind count of the distinct records the row is linked to
-//    ({ universe: 1, series: 2 }) for the "used in" line; a homing kind counts
-//    only live targets.
+//    ({ universe: 1, series: 2 }) for the "used in" line; a homing kind and a
+//    storyboard count only live targets. Records that hold the bare id
+//    (listStoredIdUsages) are counted with them.
 async function decorateIngredientPage(ids) {
   if (ids.length === 0) return new Map();
-  const result = await query(
+  const [result, stored] = await Promise.all([query(
     `WITH page AS (SELECT DISTINCT unnest($1::text[]) AS id),
      page_members AS (
        SELECT p.id AS cid, member_id FROM page p
@@ -771,6 +773,11 @@ async function decorateIngredientPage(ids) {
          FROM page_members pm
          JOIN catalog_identity_read_refs r ON r.ingredient_id = pm.member_id
         WHERE r.deleted = false AND r.ingredient_id = ANY(ARRAY(SELECT DISTINCT member_id FROM page_members))
+          AND (r.ref_kind <> 'storyboard' OR EXISTS (SELECT 1 FROM storyboards s WHERE s.id = r.ref_id AND s.deleted = false))
+     ),
+     -- Ids, not only a count: a board that links a row and shows it in a panel counts once.
+     boards AS (
+       SELECT cid, array_agg(DISTINCT ref_id) AS board_ids FROM page_refs WHERE ref_kind = 'storyboard' GROUP BY cid
      ),
      usage AS (
        SELECT cid, jsonb_object_agg(ref_kind, n) AS ref_usage FROM (
@@ -797,14 +804,28 @@ async function decorateIngredientPage(ids) {
             OR (m.role LIKE 'design:%' AND COALESCE(m.library->>'guide', '') <> 'true')))
         ORDER BY pm.cid, (m.kind = 'portrait') DESC, COALESCE(m.role LIKE 'sheet:%', false), m.created_at DESC
      )
-     SELECT page.id, thumbs.media_key AS thumbnail_key, usage.ref_usage,
+     SELECT page.id, thumbs.media_key AS thumbnail_key, usage.ref_usage, boards.board_ids,
        CASE WHEN owners.n = 1 AND u.id IS NOT NULL THEN jsonb_build_object('id', u.id, 'name', u.name) ELSE NULL END AS owning_universe,
        CASE WHEN owners.n > 1 THEN 'conflict' WHEN owners.n = 1 AND u.id IS NOT NULL THEN 'owned' ELSE 'needs-review' END AS ownership_status
        FROM page LEFT JOIN thumbs ON thumbs.cid = page.id LEFT JOIN usage ON usage.cid = page.id
-       LEFT JOIN owners ON owners.id = page.id LEFT JOIN universes u ON u.id = owners.universe_id AND u.deleted = false`,
+       LEFT JOIN owners ON owners.id = page.id LEFT JOIN universes u ON u.id = owners.universe_id AND u.deleted = false
+       LEFT JOIN boards ON boards.cid = page.id`,
     [ids],
-  );
-  return new Map(result.rows.map((row) => [row.id, row]));
+  ), listStoredIdUsages(ids)]);
+  return new Map(result.rows.map((row) => [row.id, { ...row, ref_usage: withStoredUsage(row, stored.get(row.id)) }]));
+}
+
+// Adds the bare-id holders to the link counts, per kind.
+function withStoredUsage({ ref_usage: linked, board_ids: boardIds }, held = []) {
+  if (!held.length) return linked;
+  const idsByKind = new Map([['storyboard', new Set(boardIds || [])]]);
+  for (const { refKind, refId } of held) {
+    if (!idsByKind.has(refKind)) idsByKind.set(refKind, new Set());
+    idsByKind.get(refKind).add(refId);
+  }
+  const usage = { ...linked };
+  for (const [kind, refIds] of idsByKind) if (refIds.size) usage[kind] = refIds.size;
+  return usage;
 }
 
 // Text search: full-text over `search_tsv` for prose, plus a literal substring

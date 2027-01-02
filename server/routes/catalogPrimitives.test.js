@@ -41,6 +41,8 @@ vi.mock('../lib/db.js', () => {
       state.media.push({ ingredientId: params[0], mediaKey: params[1], kind: params[2], role: 'fork-reference', caption: params[3], library: JSON.parse(params[5]) });
       return { rows: [] };
     }
+    // No storyboard, commission or world holds a bare id here.
+    if (/FROM (storyboards|creative_commissions|world_projects)\b|JOIN storyboards\b/.test(sql)) return { rows: [] };
     throw new Error(`Unexpected test query: ${sql.slice(0, 80)}`);
   };
   return { query, withTransaction: async (work) => {

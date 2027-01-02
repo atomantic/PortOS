@@ -35,6 +35,8 @@ export const THREAD_REF_KINDS = Object.freeze({
   work: { label: 'Works', external: false, navPath: '/writers-room', basePath: '/writers-room/works', segment: true, contextRoutes: { key: 'workKind', paths: { screenplay: '/film' } } },
   fableloom: { label: 'FableLoom', external: false, navPath: '/fableloom', segment: true },
   storyboard: { label: 'Storyboards', external: false, navPath: '/storyboards', segment: true },
+  'creative-commission': { label: 'Commissions', external: false, navPath: '/creative-commission', segment: true },
+  'world-project': { label: 'World Builder', external: false, navPath: '/world-builder', segment: true },
   'mood-board': { label: 'Mood boards', external: false, navPath: '/mood-boards', segment: true },
   track: { label: 'Tracks', external: false, navPath: '/music', basePath: '/music/tracks', segment: true },
   'creative.sketch': { label: 'Sketch', external: false, navPath: '/creative-commission', param: 'sketch' },
