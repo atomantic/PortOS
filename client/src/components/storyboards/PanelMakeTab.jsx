@@ -76,7 +76,7 @@ function ImageStrip({ images, onRemove, label }) {
     <ul className="grid grid-cols-3 sm:grid-cols-4 gap-1.5" aria-label={label}>
       {images.map((ref) => (
         <li key={ref.image} className="relative">
-          <MediaImage thumbnail src={takeSrc(ref)} alt={ref.label || ''} loading="lazy"className="w-full aspect-square object-cover rounded border border-port-border" />
+          <MediaImage thumbnail src={takeSrc(ref)} alt={ref.label || ''} loading="lazy" className="w-full aspect-square object-cover rounded border border-port-border" />
           {ref.label && <span className="block truncate text-[10px] text-gray-400">{ref.label}</span>}
           {onRemove && (
             <button type="button" onClick={() => onRemove(ref)} aria-label={`Remove ${ref.label || 'reference'}`}

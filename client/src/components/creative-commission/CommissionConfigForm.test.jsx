@@ -655,6 +655,13 @@ describe('visual production setup', () => {
     for (const owner of [keeperLink, screen.getByTitle('Keeper')]) {
       expect(owner.querySelector('img')).toHaveAttribute('src', '/data/image-thumbnails/keeper.webp');
     }
+    // The thumbnail and then the original fail: the tile shows its type icon, not a "Syncing" label.
+    const tile = screen.getByTitle('Keeper');
+    fireEvent.error(tile.querySelector('img'));
+    fireEvent.error(tile.querySelector('img'));
+    expect(tile.querySelector('img')).toBeNull();
+    expect(tile.querySelector('svg')).not.toBeNull();
+    expect(tile).not.toHaveTextContent('Syncing');
     click('Add cast member');
     click('Invent cast member');
     change('Save cast member 2', 'new');

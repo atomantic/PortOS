@@ -65,6 +65,14 @@ const types = {
   object: { label: 'Object', icon: Box, color: 'bg-port-warning/15 text-port-warning-text' },
 };
 
+// The "Syncing" placeholder does not fit tiles this small, so a picture that fails shows `fallback` instead.
+function CardThumb({ thumbnailKey, fallback = null, className }) {
+  const [failedKey, setFailedKey] = useState(null);
+  if (!thumbnailKey || failedKey === thumbnailKey) return fallback;
+  return <MediaImage thumbnail alt="" loading="lazy" src={`/data/images/${encodeURIComponent(thumbnailKey)}`}
+    onError={() => setFailedKey(thumbnailKey)} className={className} />;
+}
+
 function SubjectTile({ subject, card, missing, editing, onClick }) {
   const { type, source, count, sheet, sampleBoardId } = subject;
   const { icon: Icon, color } = types[type];
@@ -75,9 +83,8 @@ function SubjectTile({ subject, card, missing, editing, onClick }) {
   return (
     <button type="button" title={title} aria-expanded={editing} onClick={onClick}
       className={`flex min-w-0 flex-[1_0_8.5rem] items-center gap-2 rounded-lg border p-1.5 text-left text-xs hover:border-port-accent/60 ${editing ? 'border-port-accent bg-port-accent/10' : 'border-port-border bg-port-bg/50'}`}>
-      {card?.thumbnailKey && !missing
-        ? <MediaImage thumbnail alt="" loading="lazy" src={`/data/images/${encodeURIComponent(card.thumbnailKey)}`} className="size-9 shrink-0 rounded-md object-cover" />
-        : <span className={`flex size-9 shrink-0 items-center justify-center rounded-md ${color}`}><Icon size={18} aria-hidden="true" /></span>}
+      <CardThumb thumbnailKey={missing ? null : card?.thumbnailKey} className="size-9 shrink-0 rounded-md object-cover"
+        fallback={<span className={`flex size-9 shrink-0 items-center justify-center rounded-md ${color}`}><Icon size={18} aria-hidden="true" /></span>} />
       <span className="min-w-0 flex-1">
         <span className={`line-clamp-2 wrap-anywhere font-medium ${missing ? 'text-port-warning' : 'text-port-text'}`}>
           {!existing && count > 1 && <strong>{count} × </strong>}{title}
@@ -111,7 +118,7 @@ function SubjectRow({ boards, index, subject, card, missing, change, remove, clo
           missing || (card && card.type !== type)
             ? <span className="min-w-0 flex-1 text-sm text-port-warning">Missing {singular}. Remove it and choose another.</span>
             : <Link className="min-w-0 flex-1 truncate text-sm text-port-accent hover:underline" to={ingredientPath({ type, id: card?.canonicalId || ingredientId })}>
-              {card?.thumbnailKey && <MediaImage thumbnail alt="" loading="lazy" src={`/data/images/${encodeURIComponent(card.thumbnailKey)}`} className="mr-2 inline-block size-10 rounded object-cover" />}
+              <CardThumb thumbnailKey={card?.thumbnailKey} className="mr-2 inline-block size-10 rounded object-cover" />
               {card?.name || 'Loading…'}
             </Link>
         ) : (
