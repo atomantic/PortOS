@@ -17,7 +17,8 @@ const fixture = ({ on, mode }) => `<!doctype html><meta charset="utf-8"><button 
 <button id="shareTo" aria-expanded="${mode !== 'collapsed'}">Share to</button><div id="facebook" ${['missing', 'collapsed'].includes(mode) ? 'hidden' : ''}>
 <span role="img" aria-label="Share to Facebook" style="display:inline-block;width:12px;height:12px"></span>
 <span>Example Page</span> <span>Facebook · Public</span>
-<button role="switch" aria-checked="${on}" id="fb" aria-label="Share reel to Facebook" ${mode === 'unrelated-switch' ? 'hidden' : ''}></button>
+<span id="contradictoryName" hidden>Notifications</span>
+<button role="switch" aria-checked="${on}" id="fb" ${mode === 'unnamed' ? '' : mode === 'contradictory-name' ? 'aria-label="Notifications"' : mode === 'contradictory-reference' ? 'aria-labelledby="contradictoryName" aria-label="Share reel to Facebook"' : 'aria-label="Share reel to Facebook"'} ${mode === 'unrelated-switch' ? 'hidden' : ''}></button>
 ${mode === 'ambiguous' ? '<button role="switch" aria-checked="true" aria-label="Unknown switch"></button>' : ''}</div>
 <button id="advanced">Advanced settings</button><div id="ai" hidden><span>Add AI label</span><button role="switch" aria-checked="false" id="aiSwitch"></button></div>
 <button id="share">Share</button></div></div>
@@ -43,6 +44,10 @@ describe.skipIf(!canRun)('Instagram reel sharing in isolated Chromium', () => {
   it.each([
     { on: true, want: undefined, mode: 'normal', expected: 'On for this reel', fb: 0, reel: 0 },
     { on: false, want: undefined, mode: 'normal', expected: 'On for this reel', fb: 1, reel: 0 },
+    { on: false, want: true, mode: 'unnamed', expected: 'On for this reel', fb: 1, reel: 0 },
+    { on: false, want: true, mode: 'contradictory-name', expected: 'Could not verify', fb: 0, reel: 0 },
+    { on: true, want: true, mode: 'contradictory-name', expected: 'Could not verify', fb: 0, reel: 0 },
+    { on: false, want: true, mode: 'contradictory-reference', expected: 'Could not verify', fb: 0, reel: 0 },
     { on: true, want: false, mode: 'normal', expected: 'Off for this reel', fb: 1, reel: 1 },
     { on: false, want: false, mode: 'normal', expected: 'Off for this reel', fb: 0, reel: 0 },
     { on: true, want: false, mode: 'unrelated-switch', expected: 'Could not verify', fb: 0, reel: 0 },

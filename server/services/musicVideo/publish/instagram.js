@@ -41,6 +41,17 @@ function facebookReelControl({ action = 'read', expected } = {}) {
     const match = normalized(row.innerText).match(/^(.{1,100}?) Facebook\s*[·•]\s*(Public|Friends|Only me)$/);
     if (!match || /\b(?:Share to|Advanced settings|Add AI label)\b/i.test(match[1])) return null;
     const control = switches[0];
+    // The observed composer switch can be unnamed, but an explicit name for
+    // another control overrides adjacency. Follow accessible-name sources and
+    // refuse an unresolved labelled-by reference rather than guessing.
+    const labelledBy = normalized(control.getAttribute('aria-labelledby'));
+    const labelNodes = labelledBy ? labelledBy.split(' ').map(id => document.getElementById(id)) : [];
+    if (labelNodes.some(node => !node)) return null;
+    const controlName = normalized(labelNodes.map(node => node.textContent).join(' '))
+      || normalized(control.getAttribute('aria-label'))
+      || normalized([...control.labels || []].map(node => node.textContent).join(' '))
+      || normalized(control.innerText) || normalized(control.getAttribute('title'));
+    if (controlName && !/^(?:(?:also )?share(?: (?:this |the )?reel)? (?:to|on) )?Facebook(?: sharing)?$/i.test(controlName)) return null;
     const checked = control.getAttribute('aria-checked');
     const on = checked === 'true' ? true : checked === 'false' ? false : control.matches('input[type=checkbox]') ? control.checked : null;
     if (on === null || control.disabled || control.getAttribute('aria-disabled') === 'true') return null;
