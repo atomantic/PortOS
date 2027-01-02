@@ -270,10 +270,6 @@ export function writeExtractedShellBlocks(blocks, tempDir) {
   });
 }
 
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /**
  * Rewrite temporary file paths and line numbers in `shellcheck` output back to
  * the original composite action path and 1-based starting physical line number
@@ -282,7 +278,7 @@ function escapeRegExp(text) {
 export function remapShellcheckOutput(output, entries) {
   let remapped = String(output ?? '');
   for (const entry of entries) {
-    const escaped = escapeRegExp(entry.tempPath);
+    const escaped = RegExp.escape(entry.tempPath);
     const mapLine = (lineStr) => {
       const tempLine = Number(lineStr);
       const contentIndex = Math.max(0, tempLine - 1 - entry.lineOffset);

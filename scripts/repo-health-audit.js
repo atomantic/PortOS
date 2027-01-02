@@ -228,7 +228,7 @@ function declaredReferences(root, sources, production, declarations) {
       const path = `${directory}${relativePath}`;
       if (!known.has(path)) continue;
       const loader = reason.split(':')[0];
-      const filename = posix.basename(path).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const filename = RegExp.escape(posix.basename(path));
       const mention = new RegExp(`(?:^|[^\\w.-])${filename}(?![\\w.-])`);
       if (mention.test(readOptional(root, loader) ?? '')) production.add(path);
       else staleDeclarations.push(`${path} (${reason})`);

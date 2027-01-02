@@ -53,7 +53,6 @@ const isSlow = path => SLOW_SUITES.has(path) && !SERIAL_SUITES.has(path);
 
 const MODULE_FILE = /\.[cm]?[jt]sx?$/;
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
-const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Overlap file reads without queuing an open for every file in the checkout.
 const FOCUSED_READ_LIMIT = 32;
@@ -211,7 +210,7 @@ async function referrersOf(targets, files, readText, prefilter) {
  * @returns {Map<string, string[]>} changed file -> ranked, de-duplicated readers
  */
 async function textReaders(changed, files, readText, prefilter) {
-  const quoted = name => new RegExp(`['"\`](?:\\.{0,2}/)?${escapeRegExp(name)}['"\`]`);
+  const quoted = name => new RegExp(`['"\`](?:\\.{0,2}/)?${RegExp.escape(name)}['"\`]`);
   const spells = new Map();
   for (const path of changed) {
     const byPath = quoted(path);
