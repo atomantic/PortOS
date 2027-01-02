@@ -6,9 +6,9 @@ import { filmScript } from '../../lib/filmScript.js';
 import { createDockPane } from '../../lib/dockLayout.js';
 import { fieldChanges, restoreChanges } from './undo/settingChanges.js';
 
-const api = vi.hoisted(() => ({ deleteImage: vi.fn(), deleteVideoHistoryItem: vi.fn(), trimVideo: vi.fn(), lookup: vi.fn() }));
+const api = vi.hoisted(() => ({ deleteImage: vi.fn(), deleteVideoHistoryItem: vi.fn(), trimVideo: vi.fn(), uploadVideo: vi.fn(), lookup: vi.fn() }));
 vi.mock('../../services/apiImageVideo.js', async (original) => ({ ...await original(), deleteImage: api.deleteImage,
-  deleteVideoHistoryItem: api.deleteVideoHistoryItem, trimVideo: api.trimVideo, getVideoGenModelContext: async () => ({ usableBackends: [], models: [] }) }));
+  deleteVideoHistoryItem: api.deleteVideoHistoryItem, trimVideo: api.trimVideo, uploadGalleryVideo: api.uploadVideo,getVideoGenModelContext: async () => ({ usableBackends: [], models: [] }) }));
 vi.mock('../../services/apiTakeRepairPins.js', () => ({ takeRepairPinApi: () => ({ read: async () => ({ pins: {} }) }) }));
 vi.mock('../../services/apiMedia.js', async (original) => ({ ...await original(), lookupMediaUsages: api.lookup }));
 vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: null, refetch: () => {} }) }));
@@ -29,6 +29,8 @@ vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: () => null }));
 
 const { default: FilmWorkspace } = await import('./FilmWorkspace.jsx');
 const { default: useFilmBodyEdits } = await import('./undo/useFilmBodyEdits.js');
+const { default: toast } = await import('../ui/Toast');
+const { hasUnsavedDefaultTake, shotChoices } = await import('./filmTakes.js');
 
 const script = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n[[TAKE old.mp4 | Old]]\n[[TAKE good.mp4 | Good]]\n\n[[SHOT b 6s]]\nTwo.\n[[TAKE old.mp4]]';
 const without = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n[[TAKE good.mp4 | Good]]\n\n[[SHOT b 6s]]\nTwo.\n';
@@ -42,26 +44,29 @@ function mount({ dirty = false } = {}) {
     page.body = body;
     const bodyRef = useRef(body);
     bodyRef.current = body;
-    const savedBody = dirty ? '' : script;
+    const [savedBody, setSavedBody] = useState(dirty ? '' : script);
     const savedBodyRef = useRef(savedBody);
-    const [saveQuietly] = useState(() => () => page.onSave(page.body));
+    savedBodyRef.current = savedBody;
+    const [saveQuietly] = useState(() => () => { page.onSave(page.body); setSavedBody(page.body); });
     const [settings, setSettings] = useState({});
+    const [takes, setTakes] = useState({});
+    page.takes = takes;
     const finishing = {
       available: true, shots: { a: settings },
       patchShot: (_, patch) => { setSettings(prev => ({ ...prev, ...patch })); return fieldChanges({ a: settings }, { a: { ...settings, ...patch } }); },
       restoreFields: (changes, direction) => setSettings(prev => restoreChanges({ a: prev }, changes, direction).a),
     };
     Object.assign(page, { settings, finishing });
-    const { editBody, dropDeletedTake, lastEdit, nextEdit } = useFilmBodyEdits({
+    const { editBody, dropDeletedTake, autosaving, lastEdit, nextEdit } = useFilmBodyEdits({
       finishing,
       draft: { body, savedBody, setBody, bodyRef, savedBodyRef, saveQuietly }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(),
     });
     page.lastEdit = lastEdit;
-    return <FilmWorkspace workId="w1" title="T" body={body} plan={filmScript(body)} shotId="a" reading={false} dirty={body !== savedBody}
+    return <FilmWorkspace workId="w1" title="T" body={body} plan={filmScript(body)} shotId="a" reading={false} dirty={body !== savedBody} autosaving={autosaving}
       finishing={finishing} lastEdit={lastEdit} nextEdit={nextEdit}
       onReplaceBody={vi.fn()} onChange={editBody} onDropDeleted={dropDeletedTake} onSave={vi.fn()} onView={vi.fn()}
       dockLayout={createDockPane('main', ['inspector'])} onDockLayoutChange={vi.fn()}
-      soundtrack={{ tracks: [], voices: {}, clearOverrun: vi.fn() }} takes={{}} setTakes={vi.fn()} />;
+      soundtrack={{ tracks: [], voices: {}, clearOverrun: vi.fn() }} takes={takes} setTakes={setTakes} />;
   }
   render(<MemoryRouter><Page /></MemoryRouter>);
   return page;
@@ -117,6 +122,44 @@ it('trims the dragged window of an alternate, then undoes and redoes the take an
   fireEvent.click(editor.getByRole('button', { name: 'Undo' }));
   expect(page.body).toBe(script);
   expect(page.settings.clipStartSec).toBe(0.25);
+});
+
+// Uniquely catches a kept take staying ahead of its trimmed copy on the Stage, which disables Render MP4.
+it('shows the trimmed clip on the Stage after keeping a take and trimming it, so the cut can render', async () => {
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:tried', revokeObjectURL: () => {} }));
+  api.uploadVideo.mockResolvedValue({ filename: 'kept.mp4' });
+  api.trimVideo.mockResolvedValue({ video: { filename: 'short.mp4' } });
+  const page = mount();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Shot editor' })); });
+  const dialog = screen.getByRole('dialog', { name: 'Shot editor' });
+  const editor = within(dialog);
+  fireEvent.change(dialog.querySelector('input[type="file"]'), { target: { files: [new File(['x'], 'mine.mp4', { type: 'video/mp4' })] } });
+  await act(async () => { fireEvent.click(editor.getByRole('button', { name: 'Keep this take' })); });
+  expect(shotChoices(filmScript(page.body).scenes[0], page.takes)[0].src).toBe('/data/videos/kept.mp4');
+  const video = editor.getByLabelText('mine.mp4');
+  Object.defineProperties(video, { duration: { value: 8 }, readyState: { value: 4 } });
+  fireEvent.loadedMetadata(video);
+  await act(async () => { fireEvent.click(editor.getByRole('button', { name: 'Trim to new take' })); });
+  const { scenes } = filmScript(page.body);
+  expect(shotChoices(scenes[0], page.takes)[0].filename).toBe('short.mp4');
+  expect(hasUnsavedDefaultTake(scenes, page.takes)).toBe(false);
+  vi.unstubAllGlobals();
+});
+
+// Uniquely catches a trim moving the clip start while its take waits for Save script, where Discard leaves it.
+it('asks to save typed script changes before trimming a clip', async () => {
+  const page = mount({ dirty: true });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Shot editor' })); });
+  const editor = within(screen.getByRole('dialog', { name: 'Shot editor' }));
+  const video = editor.getByLabelText('Old');
+  Object.defineProperties(video, { duration: { value: 8 }, readyState: { value: 4 } });
+  fireEvent.loadedMetadata(video);
+  await act(async () => { fireEvent.click(editor.getByRole('button', { name: 'Trim to new take' })); });
+  expect(toast.error).toHaveBeenCalledWith('Save the script before trimming a clip.');
+  expect(api.trimVideo).not.toHaveBeenCalled();
+  expect(page.onSave).not.toHaveBeenCalled();
+  expect(page.body).toBe(script);
+  expect(page.settings).toEqual({});
 });
 
 // Uniquely catches a deleted clip staying listed in the saved script, or the shot's own listing blocking its delete.

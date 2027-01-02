@@ -544,9 +544,20 @@ export default function FilmWorkspace({
     toast.success('Take added to the script.');
     return saved.filename;
   };
+  // Once `lead` is moved into the cut, the Stage follows the script again; only files tried from this computer stay listed.
+  const clearTriedTakes = (sceneId, lead) => setTakes((prev) => {
+    if (!prev[sceneId]?.length) return prev;
+    const files = prev[sceneId].filter((item) => item.file);
+    return { ...prev, [sceneId]: files.length ? [lead, ...files] : [] };
+  });
   // A trimmed copy of a saved clip (the server writes a new gallery video) is listed as a take of the open shot and made its default.
   const trimTake = async (item, range) => {
     if (!shot || keeping || disabled || !item.filename) return;
+    // The trim moves the clip start at once, which Discard could not take back from a script that waits for Save.
+    if (dirty && !autosaving) {
+      toast.error('Save the script before trimming a clip.');
+      return;
+    }
     const { sceneId } = shot;
     const startFence = { expectedBody: bodyRef.current, expectedWorkId: workId, expectedDraftId: activeDraftId };
     setKeeping(true);
@@ -575,6 +586,7 @@ export default function FilmWorkspace({
     // The source in-point is already frame zero of the copy. A suggested end-only travel trim keeps its in-point.
     const started = range.startSec > 0 && settings?.clipStartSec > 0 ? { finishing: live.finishing.patchShot(sceneId, { clipStartSec: 0 }) } : undefined;
     onChange(next, 'Trim take', { settings: started });
+    clearTriedTakes(sceneId, trimmed);
     toast.success('Trimmed clip is now in the cut.');
     return trimmed;
   };
@@ -618,19 +630,14 @@ export default function FilmWorkspace({
     // A shot with no clip yet shows this still, so make it the one its clip starts from; a shot with a clip keeps showing that clip.
     const next = hasUsableFilmClip(current) ? added : moveFilmTakeFirst(added, sceneId, frame.filename);
     if (next !== bodyRef.current) onChange(next, 'Start from previous shot');
+    if (!hasUsableFilmClip(current)) clearTriedTakes(sceneId, filmScript(next).scenes.find((scene) => scene.sceneId === sceneId).takes[0]);
     toast.success('Frame added to the script.');
   };
-  // Approving a take also puts it in the cut. The Stage then follows the script again, so undoing it shows the earlier
-  // take; only files tried from this computer stay listed.
+  // Approving a take also puts it in the cut. The Stage then follows the script again, so undoing it shows the earlier take.
   const putInCut = (scriptBody, target, saved) => {
     const next = approveFilmTake(scriptBody, target, saved);
     if (next === null || next === body) return;
-    if (takes[target.sceneId]?.length) {
-      setTakes((prev) => {
-        const files = prev[target.sceneId].filter((item) => item.file);
-        return { ...prev, [target.sceneId]: files.length ? [saved, ...files] : [] };
-      });
-    }
+    clearTriedTakes(target.sceneId, saved);
     onChange(next, 'Approved and in the cut');
   };
   const reviewTake = (saved, review, reasons) => {
