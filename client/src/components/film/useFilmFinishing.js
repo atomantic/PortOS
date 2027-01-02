@@ -18,6 +18,14 @@ const CLIP_FIELDS = ['clipStartSec', 'clipVolume', 'speedFps', 'reverse', 'holdL
 const applyShotPatches = (shots, patches) => Object.entries(patches ?? {})
   .reduce((next, [sceneId, patch]) => applyShotPatch(next, sceneId, patch), shots);
 
+/** A version's stored slot as the edits below take it. */
+const storedState = (stored) => ({
+  filmLook: stored?.filmLook ?? null,
+  frame: normalizeFrame(stored?.frame),
+  shots: stored?.shots && typeof stored.shots === 'object' ? stored.shots : EMPTY_SHOTS,
+  cameras: stored?.cameras ?? null,
+});
+
 // Text fields, and the references picked with them: a prompt has its own undo while it is typed, so saving one is no undo step.
 const TYPED_FIELDS = new Set(['prompt', 'motionPrompt', 'endFramePrompt', 'frameReferences', 'clipReferences']);
 const withoutTyped = (values) => Object.fromEntries(Object.entries(values).filter(([field]) => !TYPED_FIELDS.has(field)));
@@ -60,10 +68,8 @@ function restoreSlot(state, { finishing = {}, film }, direction) {
 export default function useFilmFinishing({ work, onChange, onConflict, onRecord, onPrune }) {
   const draftId = work.activeDraftVersionId;
   const stored = work.drafts?.find((draft) => draft.id === draftId)?.finishing;
-  const serverLook = stored?.filmLook ?? null;
-  const serverFrame = normalizeFrame(stored?.frame);
-  const serverShots = stored?.shots && typeof stored.shots === 'object' ? stored.shots : EMPTY_SHOTS;
-  const serverCameras = stored?.cameras ?? null;
+  const server = storedState(stored);
+  const { filmLook: serverLook, frame: serverFrame, shots: serverShots, cameras: serverCameras } = server;
 
   // `liveLook` updates on every slider drag; `pending` holds the latest committed payload in flight.
   const [liveLook, setLiveLook] = useState(undefined);
@@ -71,7 +77,7 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
   // `liveShotsRef` mirrors it for handlers that run between renders.
   const [liveShots, setLiveShots] = useState(null);
   const liveShotsRef = useRef(null);
-  const { pending, inFlight, commit: commitSlot, retry, error } = useDraftSlotSave({
+  const { pending, inFlight, commit: commitSlot, saveStored, whenStored, retry, error } = useDraftSlotSave({
     work, draftId, slot: 'finishing', baseRevision: stored?.revision, label: 'Finishing', onChange, onConflict,
     onSettled: () => setLiveLook(undefined),
     save: ({ draftId: id, body, baseRevision }) => saveWritersRoomFinishing(
@@ -79,9 +85,9 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
     ),
   });
 
-  const commit = (transform) => {
+  const commit = (transform, version) => {
     setLiveLook(undefined);
-    commitSlot(transform, { base: { filmLook: serverLook, frame: serverFrame, shots: serverShots, cameras: serverCameras } });
+    commitSlot(transform, { base: version ? storedState(version.finishing) : server, version });
   };
 
   // An edit by hand: one commit, and one undo step when it changed something.
@@ -112,16 +118,26 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
     commitStep((state) => (isDefaultFrame(state.frame) && isDefaultFrame(frame) ? state : { ...state, frame, frameEdited: true }));
   }, [commit]);
 
+  const withShots = (edit, onChanges) => (state) => {
+    const shots = edit(state.shots);
+    const changes = fieldChanges(state.shots, shots);
+    if (!Object.keys(changes).length) return state;
+    onChanges?.(changes);
+    return { ...state, shots };
+  };
   // Edits the shots in one save and returns the fields that changed, for the undo entry of a script edit (undo/settingChanges.js).
-  const editShots = (edit) => {
+  const editShots = (edit, version) => {
     let changes = {};
-    commit((state) => {
-      const shots = edit(state.shots);
-      if (shots === state.shots) return state;
-      changes = fieldChanges(state.shots, shots);
-      return { ...state, shots };
-    });
+    commit(withShots(edit, (made) => { changes = made; }), version);
     return changes;
+  };
+  // For settings that move between the drafts of the work with their script (undo/useUnsavedSettings.js): the saved entries of
+  // one, an edit of the one on screen or about to be, and an edit of another one (useDraftSlotSave.js).
+  const versions = {
+    entriesOf: (version) => storedState(version.finishing).shots,
+    edit: editShots,
+    editStored: (version, edit) => saveStored(version, withShots(edit), storedState(version.finishing)),
+    whenStored,
   };
 
   const patchShot = useCallback((sceneId, patch) => {
@@ -259,7 +275,7 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
   const frame = normalizeFrame(pending ? pending.frame : serverFrame);
   // Whether an undo entry can still change something. A slider drag in progress does not count, as it is not committed yet.
   const canRestore = (changes, direction) => {
-    const state = pending ?? { filmLook: serverLook, frame: serverFrame, shots: serverShots, cameras: serverCameras };
+    const state = pending ?? server;
     return restoreSlot(state, changes, direction) !== state;
   };
   return {
@@ -290,5 +306,6 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
     pruneShots,
     previewShot,
     settleShot,
+    versions,
   };
 }

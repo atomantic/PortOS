@@ -577,7 +577,12 @@ the same file.
 Choices about takes save by themselves, and **Undo** reverses the last one. If you
 have typed script changes that are not saved, your choices and splits wait with
 them for **Save script**. If you discard those changes instead, the effects a
-split moved go back to its shot.
+split moved go back to its shot. If the script changed elsewhere meanwhile and you
+choose **Keep both**, the older version keeps the shot settings that go with its
+script and your new version has those that go with yours. If a new version was
+already made elsewhere, yours starts from that one's settings. Other settings you
+changed meanwhile, on shots that both scripts have, then stay in your older version
+only. If a shot setting is still waiting for **Retry**, choose that first.
 
 Stills, clips and some voices cost money or quota. You choose the provider, and
 the page shows what will be sent before you start. You can also render on your

@@ -17,9 +17,21 @@ const NO_VOICES = {};
 const newCueId = () => `cue-${Math.random().toString(36).slice(2, 10)}`;
 const byTrackKey = (tracks) => Object.fromEntries(tracks.map((track) => [soundtrackTrackKey(track), track]));
 
+/** `fieldChanges` of tracks. A moved cue records its shot even when that stays, so restoreSound() can tell one anchored elsewhere since. */
+export function soundChanges(before, after) {
+  const changes = fieldChanges(before, after);
+  for (const [key, change] of Object.entries(changes)) {
+    const anchorShotId = after[key]?.anchorShotId;
+    if (!anchorShotId || 'anchorShotId' in change.after) continue;
+    change.before.anchorShotId = anchorShotId;
+    change.after.anchorShotId = anchorShotId;
+  }
+  return changes;
+}
+
 // `restoreChanges`, except that a cue's anchor and offset move together: an offset changed by hand since gets the same
 // shift taken back, so the cue stays at the film second it was last given. A cue anchored elsewhere since is left alone.
-function restoreSound(tracks, changes, direction) {
+export function restoreSound(tracks, changes, direction) {
   const [left, wanted] = direction === 'redo' ? ['before', 'after'] : ['after', 'before'];
   const moves = Object.entries(changes).filter(([, change]) => 'anchorShotId' in change.after);
   const fields = Object.fromEntries(Object.entries(changes).map(([key, change]) => {
@@ -66,7 +78,7 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
     setVoiceReport(null);
   }
   // A body carries `voices` only once they are edited, so a track edit leaves the saved voices alone.
-  const { pending, inFlight, commit, retry, error } = useDraftSlotSave({
+  const { pending, inFlight, commit, saveStored, whenStored, retry, error } = useDraftSlotSave({
     work, draftId, slot: 'soundtrack', baseRevision: stored?.revision, label: 'Soundtrack', onChange, onConflict,
     // A retriable failure keeps the take pending in the slot. Only release
     // the review player once the binding has actually been saved.
@@ -99,6 +111,21 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
     return shot && track.anchorAtSec !== shot.startSec ? { ...track, anchorAtSec: shot.startSec } : track;
   });
   const update = (change) => commit((body) => ({ ...body, tracks: stampAnchors(change(body.tracks)) }), { base });
+  // Settings that move between the drafts of the work with their script (undo/useUnsavedSettings.js), by track key: the saved
+  // entries of one, an edit of the one on screen or about to be, and an edit of another one (useDraftSlotSave.js). None
+  // stamps an anchor: `plan` is the script on screen now, and the recorded second is the right one.
+  const tracksOf = (version) => version.soundtrack?.tracks ?? EMPTY;
+  const withTracks = (edit) => (body) => {
+    const tracks = byTrackKey(body.tracks);
+    const next = edit(tracks);
+    return Object.keys(fieldChanges(tracks, next)).length ? { ...body, tracks: body.tracks.map((track) => next[soundtrackTrackKey(track)]) } : body;
+  };
+  const versions = {
+    entriesOf: (version) => byTrackKey(tracksOf(version)),
+    edit: (edit, version) => commit(withTracks(edit), { base: version ? { tracks: tracksOf(version) } : base, version }),
+    editStored: (version, edit) => saveStored(version, withTracks(edit), { tracks: tracksOf(version) }),
+    whenStored,
+  };
 
   // With `cue` ({ anchorShotId }) a take is added as one more cue; otherwise it plays on the role's film-wide track.
   const placeTake = (role, take, cue) => update((tracks) => {
@@ -329,28 +356,14 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
             const laterSec = track.anchorShotId === second.shot.sceneId ? first.shot.endSec - first.shot.startSec : 0;
             return { ...track, anchorShotId: keptId, offsetSec: Math.round((track.offsetSec + laterSec) * 1000) / 1000, anchorAtSec: merged.shot.startSec };
           });
-          changes = fieldChanges(byTrackKey(body.tracks), byTrackKey(next));
-          // A moved cue records its shot even when that stays, so Undo can tell a cue anchored elsewhere since.
-          for (const track of next) {
-            const change = changes[soundtrackTrackKey(track)];
-            if (change && track.anchorShotId && !('anchorShotId' in change.after)) {
-              change.before.anchorShotId = track.anchorShotId;
-              change.after.anchorShotId = track.anchorShotId;
-            }
-          }
+          changes = soundChanges(byTrackKey(body.tracks), byTrackKey(next));
           return { ...body, tracks: next };
         }, { base });
       }
       return { changes, silenced };
     },
-    // No anchor is stamped here: `plan` is still the script before the Undo or Redo, and the recorded second is the right one.
-    restoreFields: (changes, direction) => {
-      if (!Object.keys(changes).length) return;
-      commit((body) => {
-        const restored = restoreSound(byTrackKey(body.tracks), changes, direction);
-        return { ...body, tracks: body.tracks.map((track) => restored[soundtrackTrackKey(track)]) };
-      }, { base });
-    },
+    restoreFields: (changes, direction) => versions.edit((entries) => restoreSound(entries, changes, direction)),
+    versions,
     remove: (key) => update((tracks) => tracks.filter((track) => soundtrackTrackKey(track) !== key)),
     canAddCue: !limitReason && !tracks.some((track) => track.role === 'master'),
   };

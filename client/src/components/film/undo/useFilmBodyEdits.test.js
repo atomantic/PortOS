@@ -1,12 +1,24 @@
 import { useRef, useState } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { restoreChanges } from './settingChanges.js';
 import useFilmBodyEdits from './useFilmBodyEdits.js';
 import { showBoardUndoToast } from '../../ui/BoardUndoToast.jsx';
 import toast from '../../ui/Toast';
 
 vi.mock('../../ui/BoardUndoToast.jsx', () => ({ showBoardUndoToast: vi.fn() }));
 vi.mock('../../ui/Toast', () => ({ default: vi.fn() }));
+
+/** The settings slots as the page holds them, each keeping what an edit leaves. */
+const fakeSlots = (shots = {}) => {
+  const edit = (change) => { finishing.shots = change(finishing.shots); };
+  const finishing = {
+    shots,
+    versions: { edit },
+    restoreFields: (changes, direction) => edit((entries) => restoreChanges(entries, changes, direction)),
+  };
+  return { finishing, soundtrack: { versions: { edit: () => {} } } };
+};
 
 const script = '[[SHOT a 4s]]\nOne.\n[[TAKE one.mp4 | One | approved]]\n\n[[SHOT b 6s]]\nTwo.\n[[TAKE two.mp4 | Two]]';
 const merged = '[[SHOT a 10s]]\nOne.\nTwo.\n[[TAKE one.mp4 | One | approved]]\n[[TAKE two.mp4 | Two]]';
@@ -15,28 +27,31 @@ const longer = merged.replace('10s', '12s');
 // The draft as the page holds it: a save stores what is on screen.
 function mount(extra = {}) {
   const saves = vi.fn();
+  const slots = fakeSlots();
   const hook = renderHook(() => {
     const [body, setBody] = useState(script);
     const [savedBody, setSavedBody] = useState(script);
+    const [switchingDraft, setSwitching] = useState(false);
     const bodyRef = useRef(body);
     bodyRef.current = body;
     const savedBodyRef = useRef(savedBody);
     savedBodyRef.current = savedBody;
     const [saveQuietly] = useState(() => () => { saves(bodyRef.current); setSavedBody(bodyRef.current); });
     const edits = useFilmBodyEdits({
-      draft: { body, savedBody, setBody, bodyRef, savedBodyRef, saveQuietly }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(), ...extra,
+      draft: { body, savedBody, switchingDraft, setBody, bodyRef, savedBodyRef, saveQuietly }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(), ...slots, ...extra,
     });
-    return { ...edits, body };
+    return { ...edits, body, setSwitching };
   });
   const run = (fn) => act(() => { fn(hook.result.current); });
   return { saves, page: () => hook.result.current, run };
 }
 
 describe('useFilmBodyEdits discarding text whose settings are saved (#28318)', () => {
-  const settings = (name) => ({ finishing: { [name]: { before: {}, after: {} } } });
-  // A draft whose saves start with `start()` and end with `land(ok)`, as the page's do.
-  function mountSaving() {
-    const restoreFields = vi.fn();
+  // An edit that moved the clip start of shot `a`. Edits taken back in another order than newest first stop half-way.
+  const settings = (from, to) => ({ finishing: { a: { before: { clipStartSec: from }, after: { clipStartSec: to } } } });
+  // A draft whose saves start with `start()` and end with `land(ok)`, as the page's do. Its edits left shot `a` at `clipStartSec`.
+  function mountSaving(clipStartSec) {
+    const slots = fakeSlots({ a: { clipStartSec } });
     const hook = renderHook(() => {
       const [body, setBody] = useState(script);
       const [savedBody, setSavedBody] = useState(script);
@@ -49,36 +64,36 @@ describe('useFilmBodyEdits discarding text whose settings are saved (#28318)', (
       const [start] = useState(() => () => { sent.current = bodyRef.current; setSaving(true); });
       const edits = useFilmBodyEdits({
         draft: { body, savedBody, saving, setBody, bodyRef, savedBodyRef, saveQuietly: start }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(),
-        finishing: { restoreFields },
+        ...slots,
       });
       return { ...edits, body, start, land: (ok) => { setSaving(false); if (ok) setSavedBody(sent.current); } };
     });
     const run = (fn) => act(() => { fn(hook.result.current); });
-    return { restoreFields, run };
+    return { clipStart: () => slots.finishing.shots.a.clipStartSec, run };
   }
 
   it('takes back only the edits made after the text a save is carrying, newest first', () => {
-    const { restoreFields, run } = mountSaving();
-    run((p) => p.replaceBody(merged, 'Saved split', { settings: settings('saved') }));
+    const { clipStart, run } = mountSaving(4);
+    run((p) => p.replaceBody(merged, 'Saved split', { settings: settings(1, 2) }));
     run((p) => p.start());
-    run((p) => p.replaceBody(longer, 'Second split', { settings: settings('second') }));
-    run((p) => p.replaceBody(`${longer}!`, 'Third split', { settings: settings('third') }));
+    run((p) => p.replaceBody(longer, 'Second split', { settings: settings(2, 3) }));
+    run((p) => p.replaceBody(`${longer}!`, 'Third split', { settings: settings(3, 4) }));
     run((p) => p.land(true));
     run((p) => p.revertUnsavedSettings());
-    expect(restoreFields.mock.calls).toEqual([[settings('third').finishing, 'undo'], [settings('second').finishing, 'undo']]);
+    expect(clipStart()).toBe(2);
     run((p) => p.revertUnsavedSettings());
-    expect(restoreFields).toHaveBeenCalledTimes(2);
+    expect(clipStart()).toBe(2);
   });
 
   it('makes a saved edit again when the save of its undo failed and the director discards that', () => {
-    const { restoreFields, run } = mountSaving();
-    run((p) => p.replaceBody(merged, 'Split shot', { save: true, settings: settings('split') }));
+    const { clipStart, run } = mountSaving(2);
+    run((p) => p.replaceBody(merged, 'Split shot', { save: true, settings: settings(1, 2) }));
     run((p) => p.land(true));
     run((p) => p.lastEdit.undo());
     run((p) => p.land(false));
-    restoreFields.mockClear();
+    expect(clipStart()).toBe(1);
     run((p) => p.revertUnsavedSettings());
-    expect(restoreFields.mock.calls).toEqual([[settings('split').finishing, 'redo']]);
+    expect(clipStart()).toBe(2);
   });
 });
 
@@ -103,6 +118,18 @@ describe('useFilmBodyEdits with changes of settings alone (#28323)', () => {
     expect(page().body).toBe(script);
     expect(await pressInMessage()).toBe(false);
     expect(vi.mocked(toast).mock.lastCall[0]).toBe('That edit can no longer be undone.');
+  });
+
+  it('says in the message to wait while a version is being made, and undoes the edit after that (#28448)', async () => {
+    const { page, run } = mountSettings();
+    run((p) => p.replaceBody(merged, 'Merge with next shot'));
+    run((p) => p.setSwitching(true));
+    expect(await pressInMessage()).toBe(false);
+    expect(vi.mocked(toast).mock.lastCall[0]).toBe('A version is still being made or opened. Choose Undo again in a moment.');
+    expect(page().body).toBe(merged);
+    run((p) => p.setSwitching(false));
+    expect(await pressInMessage()).toBe(true);
+    expect(page().body).toBe(script);
   });
 
   it('does not promise that in the message when the script was typed in since', async () => {
