@@ -167,6 +167,17 @@ describe('storyboard panel maker', () => {
     expect(state.skippedRefs).toEqual(skipped);
   });
 
+  // Uniquely catches every draw being refused on a local model that renders at most 1024 px a side.
+  it('fits the board\'s frame to the size limit of a local model that has one', async () => {
+    __setDepsForTests({ getSettings: async () => ({ imageGen: { mode: 'local', local: { pythonPath: '/usr/bin/python3' } } }) });
+    const { id, panelId } = await boardWithPanel({ action: 'Doors' }, { writer: false });
+    await pinImageModel(id, 'local', 'flux3-klein-q4');
+    const res = await api('post', `/${id}/panels/${panelId}/draw`);
+    expect(res.status).toBe(200);
+    const { modelId, width, height } = enqueue.mock.calls[0][0].params;
+    expect({ modelId, width, height }).toEqual({ modelId: 'flux3-klein-q4', width: 592, height: 1024 });
+  });
+
   // Uniquely catches the Prompts tab showing a second copy of the prompt rules instead of the renderer's own text.
   it.each([
     ['codex', null, async (job) => (await import('../imageGen/codex.js')).codexSentPrompt(job)],

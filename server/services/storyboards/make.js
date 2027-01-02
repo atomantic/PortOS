@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { copyFileGuarded, ensureDir, PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';
 import { referenceCapacity } from '../../lib/image/referenceCapacity.js';
+import { fitLocalImageSize } from '../../lib/localImageInputRules.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import {
@@ -278,10 +279,11 @@ async function prepareImageRun(board, panelId, node, { frameRef = null, note = '
   const [{ imageJob }, { previewPreparedImagePrompt }] = await Promise.all([
     import('../imageGen/queueableParams.js'), import('../imageGen/promptPreview.js'),
   ]);
+  const frame = STORYBOARD_RENDER_SIZES[board.aspectRatio];
   const { mode, params } = await imageJob(target, {
     prompt,
     promptAdditions,
-    ...STORYBOARD_RENDER_SIZES[board.aspectRatio],
+    ...(target.localModel ? fitLocalImageSize(target.localModel, frame) : frame),
     ...(sent.length ? { referenceImagePaths: sent.map((ref) => ref.path), referenceImageStrengths: sent.map(() => 1) } : {}),
   });
   const record = await previewPreparedImagePrompt({ params, mode, settings: target.settings });
