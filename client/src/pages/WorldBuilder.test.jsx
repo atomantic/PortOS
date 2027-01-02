@@ -720,6 +720,25 @@ describe('World Project workspace', () => {
     expect(api.saveWorldDirection).toHaveBeenLastCalledWith(ID, null, 'rev-2', { silent: true });
   });
 
+  it('says how long the film is, warns of saved shots it leaves out, and how much longer saving makes it', async () => {
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
+    const shots = [0, 10, 12].map((start, i) => ({ id: `shot-${i + 1}`, label: `Shot ${i + 1}`, start, framing: 'wide' }));
+    const read = (revision, durationSec) => ({ filmId: 'film-9', dataValid: true, revision, durationSec, soundtrack: false, direction: { shots },
+      findings: [], renders: [], beats: [], anchors: [], shots: [], assets: [], room: null });
+    api.getWorldScene.mockResolvedValue(read('rev-1', 9));
+    api.saveWorldDirection.mockResolvedValueOnce({ saved: true, findings: [], scene: read('rev-2', 14) });
+    renderAt(`/world-builder/${ID}/direct`);
+
+    expect(await screen.findByText('The film is 9 s long.')).toBeInTheDocument();
+    expect(screen.getByText('Shots 2 and 3 start after the end (9 s). Save to make the film longer.')).toBeInTheDocument();
+    expect(screen.getByText('The film gets 5 s longer.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(api.saveWorldDirection).toHaveBeenCalledWith(ID, { shots }, 'rev-1', { silent: true });
+    expect(await screen.findByText('The film is 14 s long.')).toBeInTheDocument();
+    expect(screen.queryByText(/start after the end|longer/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
   describe('while the scene moves on under the Camera and light tab', () => {
     const film = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
     const read = (revision, direction = null) => ({ filmId: 'film-9', dataValid: true, revision, direction, findings: [], renders: [], beats: [], anchors: [],

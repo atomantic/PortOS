@@ -24,6 +24,7 @@ import {
 import { beatsSchema, hurriedBeats, planBeats } from '../../lib/worldBuilder/sceneBeats.js';
 import { sceneShots } from '../../lib/worldBuilder/sceneCut.js';
 import { checkDirection, directionSchema } from '../../lib/worldBuilder/sceneDirection.js';
+import { shotsSeconds } from '../../lib/worldBuilder/sceneLength.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
@@ -316,6 +317,24 @@ const notHeld = (code, noun, { issues: [{ path: [at, ...field], message }] }, be
 });
 
 /**
+ * Fit the scene film's timeline to what a save writes. A soundtrack fixes the length: `soundtrackSec`,
+ * else null, which the caller must not write past. `grow()`, called after the write, makes an unfixed
+ * timeline `neededSec` long, never shorter.
+ */
+async function fitSceneTimeline(project, neededSec) {
+  const { timeline, audio } = await sceneFilmTiming(project);
+  const soundtrackSec = audio?.filename ? timeline.durationSec : null;
+  return {
+    soundtrackSec,
+    grow: async () => {
+      if (!timeline || soundtrackSec !== null || neededSec <= timeline.durationSec) return;
+      const { patchFilmProject } = await film();
+      await patchFilmProject(project.scene.filmId, { timeline: { ...timeline, durationSec: neededSec } });
+    },
+  };
+}
+
+/**
  * Save the scene's beats (#25622; the Animator writes them, the person edits them) when they parse and play: every actor and
  * prop placed and rigged with the actions its beats need, anchors present,
  * no beat starting before the same actor's last one ends. The film's timeline
@@ -348,19 +367,14 @@ export const saveWorldBeats = (projectId, beats, { signal, expectedRevision, anc
   const plan = planBeats(next);
   const findings = [...checkAnchors(next).filter((finding) => given.has(finding.target)), ...hurriedBeats(parsed.data), ...plan.findings];
   if (findings.some((f) => f.severity === 'error')) return refused(findings, plan.end);
-  const { requireFilmProject, patchFilmProject } = await film();
-  const { timeline, audio } = (await requireFilmProject(project.scene.filmId)).film ?? {};
-  // A soundtrack sets the timeline's length, so the beats have to fit it.
-  if (audio?.filename && plan.end > timeline.durationSec) {
+  const { soundtrackSec, grow } = await fitSceneTimeline(project, Math.ceil(plan.end + 1));
+  if (soundtrackSec !== null && plan.end > soundtrackSec) {
     return refused([{ severity: 'error', code: 'BEATS_PAST_SOUNDTRACK', target: 'beats',
-      message: `The beats end at ${Number(plan.end.toFixed(2))} s, after the scene's soundtrack ends (${Number(timeline.durationSec.toFixed(2))} s).` }], plan.end);
+      message: `The beats end at ${Number(plan.end.toFixed(2))} s, after the scene's soundtrack ends (${Number(soundtrackSec.toFixed(2))} s).` }], plan.end);
   }
   signal?.throwIfAborted();
   const revision = await writeWorldData(owner, next);
-  const needed = Math.ceil(plan.end + 1);
-  if (timeline && !audio?.filename && needed > timeline.durationSec) {
-    await patchFilmProject(project.scene.filmId, { timeline: { ...timeline, durationSec: needed } });
-  }
+  await grow();
   return { saved: true, changed: false, findings, end: plan.end, revision };
 });
 
@@ -410,7 +424,8 @@ async function requirePlayingStarter(owner) {
 /**
  * Set how the scene is shot and lit (#25623): world.json's `direction`, or none (null), which gives the
  * scene back the film's own shots and its first lights. Nothing else in the file changes, so no
- * model is rebuilt. Returns `{ saved, changed, findings, revision }`: nothing is written when the
+ * model is rebuilt. The film's timeline grows to show the last shot, never shrinks; with a soundtrack
+ * a shot that starts after its end is refused. Returns `{ saved, changed, findings, revision }`: nothing is written when the
  * direction is not in its shape or a finding about it is an error, when `signal` (a stopped run) aborted,
  * or when world.json is no longer at `expectedRevision` (`changed`: an edit made meanwhile is never replaced unseen).
  */
@@ -438,9 +453,19 @@ export const applyWorldDirection = (projectId, direction, { expectedRevision, si
   const { direction: _previous, ...rest } = data;
   const next = parsed ? { ...rest, direction: parsed } : rest;
   const findings = checkDirection(next);
+  const shots = parsed?.shots ?? [];
+  const { soundtrackSec, grow } = await fitSceneTimeline(project, shotsSeconds(shots));
+  // The film leaves out a shot that starts at or after its end.
+  shots.forEach((shot, i) => {
+    if (soundtrackSec === null || shot.start < soundtrackSec) return;
+    findings.push({ severity: 'error', code: 'DIRECTION_PAST_SOUNDTRACK', target: `shot ${shot.label || i + 1}`,
+      message: `Shot ${i + 1} starts at ${Number(shot.start.toFixed(2))} s, after the soundtrack ends (${Number(soundtrackSec.toFixed(2))} s).` });
+  });
   if (findings.some((f) => f.severity === 'error')) return { saved: false, changed: false, findings, revision: null };
   signal?.throwIfAborted();
-  return { saved: true, changed: false, findings, revision: await writeWorldData(owner, next) };
+  const written = await writeWorldData(owner, next);
+  await grow();
+  return { saved: true, changed: false, findings, revision: written };
 });
 
 /** The answer to a person's own edit of the scene: `{ saved, findings, scene }`, or a refusal when they made it on an older one. */
@@ -507,9 +532,14 @@ async function sceneOf(project, owner) {
   const copies = new Map((await listFilmModels(owner)).models.map((m) => [m.slug, m]));
   if (!data) return { filmId: project.scene.filmId, assets: [], anchors: [], room: null, findings: [], renders: [], dataValid: false };
   const placed = new Map(data.placements.map((p) => [p.slug, p]));
+  const { timeline, audio } = await sceneFilmTiming(project);
+  const durationSec = timeline?.durationSec ?? 0;
   return {
     filmId: project.scene.filmId,
     dataValid: true,
+    // How long the film is, and whether a soundtrack fixes that length.
+    durationSec,
+    soundtrack: Boolean(audio?.filename),
     room: data.room,
     assets: data.assets.map((asset) => {
       const concept = project.concepts.find((c) => c.catalogId === asset.catalogId);
@@ -530,17 +560,22 @@ async function sceneOf(project, owner) {
     // The world.json this answer read, for an edit to be saved onto.
     revision,
     findings: checkSceneLayout(data),
-    shots: sceneShots(data, await sceneSeconds(project)).map(({ label, framing, subject, start, end }) => ({ label, framing, subject, start, end })),
+    shots: sceneShots(data, durationSec).map(({ label, framing, subject, start, end }) => ({ label, framing, subject, start, end })),
     renders: await sceneStills(owner),
     // Starter files someone edited, so the film may not build all of world.json.
     starter: { edited: await editedWorldStarterFiles(owner) },
   };
 }
 
+/** The scene film's `{ timeline, audio }`. */
+async function sceneFilmTiming(project) {
+  const { requireFilmProject } = await film();
+  return (await requireFilmProject(project.scene.filmId)).film ?? {};
+}
+
 /** How long the scene's film is. */
 export async function sceneSeconds(project) {
-  const { requireFilmProject } = await film();
-  return (await requireFilmProject(project.scene.filmId)).film?.timeline?.durationSec ?? 0;
+  return (await sceneFilmTiming(project)).timeline?.durationSec ?? 0;
 }
 
 /** The scene's film owner, its checked world.json and that file's revision, for the assembler. */
