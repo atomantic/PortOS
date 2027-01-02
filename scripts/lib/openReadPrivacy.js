@@ -80,6 +80,12 @@ const SHAPED_APP = {
     .map((field) => [field, appText(field)])),
   ...Object.fromEntries(['companionRepoPaths', 'startCommands', 'prReviewerAuthors', 'trustedIssueAuthors', 'issueFilingLabels'].map((field) => [field, [appText(field)]])),
   privateLaunchPolicy: { token: appText('privateLaunchPolicy') },
+  processes: [{
+    name: 'example',
+    cwd: appText('processes.cwd'),
+    command: appText('processes.command'),
+    env: { EXAMPLE: appText('processes.env') },
+  }],
   lifecycle: { start: appText('lifecycle.start'), stop: appText('lifecycle.stop'), restart: appText('lifecycle.restart') },
   nativeLaunch: { label: 'Example', command: appText('nativeLaunch'), processName: 'example' },
   jira: { enabled: true, instanceId: appText('jira.instanceId'), projectKey: appText('jira.projectKey'), assignee: appText('jira.assignee') },

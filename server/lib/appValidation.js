@@ -42,6 +42,25 @@ const appFeaturePrioritiesSchema = z.array(appFeaturePrioritySchema).max(FEATURE
     if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
   });
 
+const processCwdSchema = z.string().trim().min(1).max(200)
+  .refine((value) => !/[\u0000\r\n]/.test(value), { message: 'cwd must not contain control characters or line breaks' })
+  .refine((value) => !value.startsWith('/') && !value.startsWith('\\') && !/^[A-Za-z]:/.test(value), {
+    message: 'cwd must be a relative path inside the repository',
+  })
+  .refine((value) => !value.split(/[\\/]+/).includes('..'), {
+    message: 'cwd must not traverse outside the repository',
+  });
+
+const processCommandSchema = z.string().trim().min(1).max(500)
+  .refine((value) => !/[\u0000\r\n]/.test(value), {
+    message: 'command must not contain control characters or line breaks',
+  });
+
+const processEnvKeySchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Invalid environment variable name').max(100);
+const processEnvValueSchema = z.union([z.string().max(1000), z.number().finite()]);
+const processEnvSchema = z.record(processEnvKeySchema, processEnvValueSchema)
+  .refine((env) => Object.keys(env).length <= 32, { message: 'At most 32 environment variables per process' });
+
 export const processSchema = z.object({
   name: z.string().min(1),
   port: z.number().int().min(1).max(65535).nullable().optional(),
@@ -49,7 +68,13 @@ export const processSchema = z.object({
   // *_PORT env vars (coinbaseIpc, geminiIpc, etc.) survive validation alongside
   // the well-known labels (api, ui, devUi, cdp, health).
   ports: z.record(z.number().int().min(1).max(65535)).optional(),
-  description: z.string().optional()
+  description: z.string().optional(),
+  // Optional PortOS-local process launch overrides for repositories that do not
+  // carry an in-repo ecosystem.config (e.g. collaborator/upstream repos). Kept
+  // operator-only on open reads (server/lib/apps/readAccess.js).
+  cwd: processCwdSchema.optional(),
+  command: processCommandSchema.optional(),
+  env: processEnvSchema.optional(),
 });
 
 // JIRA integration config for apps

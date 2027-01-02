@@ -441,6 +441,84 @@ describe('Apps Lifecycle Routes', () => {
       expect(response.body.results['the-game']).toEqual({ success: true, alreadyRunning: true });
       expect(pm2Service.startWithCommand).not.toHaveBeenCalled();
     });
+
+    it('launches multi-process PortOS-local process specs with per-process cwd, command, port, env, and recreate', async () => {
+      const mockApp = {
+        id: 'app-local-1',
+        name: 'Example Workspace',
+        type: 'vite+node',
+        repoPath: '/example/workspace',
+        pm2ProcessNames: ['example-client', 'example-api'],
+        processes: [
+          { name: 'example-client', cwd: 'apps/client', command: 'npm run dev', port: 5173, ports: { devUi: 5173 } },
+          {
+            name: 'example-api',
+            cwd: 'apps/api',
+            command: 'npm start',
+            port: 8787,
+            ports: { api: 8787 },
+            env: { APP_ROOT: '/example/workspace', ALLOWED_ORIGINS: 'http://localhost:5173' }
+          }
+        ]
+      };
+      appsService.getAppById.mockResolvedValue(mockApp);
+      pm2Service.startWithCommand.mockResolvedValue({ success: true });
+      history.logAction.mockResolvedValue();
+
+      const response = await request(app).post('/api/apps/app-local-1/start');
+
+      expect(response.status).toBe(200);
+      expect(pm2Service.startWithCommand).toHaveBeenCalledWith(
+        'example-client',
+        join('/example/workspace', 'apps/client'),
+        'npm run dev',
+        { pm2Home: undefined, port: 5173, recreate: true }
+      );
+      expect(pm2Service.startWithCommand).toHaveBeenCalledWith(
+        'example-api',
+        join('/example/workspace', 'apps/api'),
+        'npm start',
+        {
+          pm2Home: undefined,
+          port: 8787,
+          env: { APP_ROOT: '/example/workspace', ALLOWED_ORIGINS: 'http://localhost:5173' },
+          recreate: true
+        }
+      );
+    });
+
+    it('rejects a process spec whose cwd escapes the app repository', async () => {
+      appsService.getAppById.mockResolvedValue({
+        id: 'app-escape',
+        name: 'Escape App',
+        type: 'vite+node',
+        repoPath: '/example/workspace',
+        pm2ProcessNames: ['escape-proc'],
+        processes: [{ name: 'escape-proc', cwd: '../other', command: 'npm start' }]
+      });
+
+      const response = await request(app).post('/api/apps/app-escape/start');
+
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe('INVALID_PROCESS_CWD');
+      expect(pm2Service.startWithCommand).not.toHaveBeenCalled();
+    });
+
+    it('refuses to start a non-runnable tooling app via PM2', async () => {
+      appsService.getAppById.mockResolvedValue({
+        id: 'app-tooling',
+        name: 'Tooling Repo',
+        type: 'tooling',
+        repoPath: REAL_DIR,
+        pm2ProcessNames: []
+      });
+
+      const response = await request(app).post('/api/apps/app-tooling/start');
+
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe('NOT_PM2_APP');
+      expect(pm2Service.startWithCommand).not.toHaveBeenCalled();
+    });
   });
 
   describe('POST /api/apps/:id/stop', () => {
@@ -530,6 +608,41 @@ describe('Apps Lifecycle Routes', () => {
       expect(response.status).toBe(200);
       expect(pm2Service.restartApp).toHaveBeenCalledWith('game', undefined);
       expect(pm2Service.restartFromEcosystem).not.toHaveBeenCalled();
+    });
+
+    it('recreates PortOS-local process specs on restart when no repo ecosystem config exists', async () => {
+      const repo = await mkdtemp(join(tmpdir(), 'lifecycle-local-restart-'));
+      try {
+        appsService.getAppById.mockResolvedValue({
+          id: 'app-local-1',
+          name: 'Example Workspace',
+          type: 'vite+node',
+          repoPath: repo,
+          pm2ProcessNames: ['example-api'],
+          processes: [{
+            name: 'example-api',
+            cwd: 'apps/api',
+            command: 'npm start',
+            port: 8787,
+            env: { APP_ROOT: repo }
+          }]
+        });
+        pm2Service.startWithCommand.mockResolvedValue({ success: true });
+        history.logAction.mockResolvedValue();
+
+        const response = await request(app).post('/api/apps/app-local-1/restart');
+
+        expect(response.status).toBe(200);
+        expect(pm2Service.startWithCommand).toHaveBeenCalledWith(
+          'example-api',
+          join(repo, 'apps/api'),
+          'npm start',
+          { pm2Home: undefined, port: 8787, env: { APP_ROOT: repo }, recreate: true }
+        );
+        expect(pm2Service.restartFromEcosystem).not.toHaveBeenCalled();
+      } finally {
+        await rm(repo, { recursive: true, force: true });
+      }
     });
 
     it('should return 404 if app not found', async () => {
