@@ -6,6 +6,7 @@ import { Brush, Download, FlaskConical, Images, MonitorPlay, RotateCcw, X } from
 import GalleryImagePicker from '../../imageGen/GalleryImagePicker';
 import SentPromptPanel from '../../media/SentPromptPanel';
 import { previewMusicVideoThumbnailPaint } from '../../../services/apiMusicVideo.js';
+import { getSettings } from '../../../services/apiAppShell.js';
 import useMusicVideoCoverLettering from '../../../hooks/useMusicVideoCoverLettering.js';
 import { YOUTUBE_THUMBNAIL_SIZE, canvasCoverWidths, coverOverlaySvg, normalizeCoverDesign } from '../../../lib/musicVideoCoverOverlay.js';
 import { usePreviewFonts } from '../CoverLetteringPanel.jsx';
@@ -72,11 +73,25 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
   const [focusX, setFocusX] = useState(Number.isFinite(thumb.focusX) ? thumb.focusX : 0.5);
   const [focusY, setFocusY] = useState(Number.isFinite(thumb.focusY) ? thumb.focusY : 0.5);
   const [lettering, setLettering] = useState(thumb.lettering !== false);
+  // A release with no choice of its own starts from the last one made on any release. Until that
+  // is read (or the box is clicked) the request leaves `lettering` out and the server applies it.
+  const [letteringKnown, setLetteringKnown] = useState(typeof thumb.lettering === 'boolean' || Boolean(thumb.filename));
+  useEffect(() => {
+    if (letteringKnown) return undefined;
+    let active = true;
+    getSettings({ silent: true }).then((settings) => {
+      if (!active) return;
+      setLettering(settings?.musicVideoPublishing?.thumbnailLettering !== false);
+      setLetteringKnown(true);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [letteringKnown]);
   const [picked, setPicked] = useState(null);
   // Follow each thumbnail the server makes (a painted one lands bare, with its own crop).
   useEffect(() => {
     if (!thumb.filename) return;
     setLettering(thumb.lettering !== false);
+    setLetteringKnown(true);
     setFocusX(Number.isFinite(thumb.focusX) ? thumb.focusX : 0.5);
     setFocusY(Number.isFinite(thumb.focusY) ? thumb.focusY : 0.5);
     setPicked(null);
@@ -98,7 +113,7 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
   const source = picked || (thumb.source ? { ...thumb.source, src: srcFor(thumb.source.kind, thumb.source.filename) } : null);
   const chosen = source ? `${source.kind}:${source.filename}` : null;
   const needsTitle = lettering && (!title.trim() || title.trim().length > ARTWORK_TITLE_MAX);
-  const look = () => ({ ...(lettering ? { title: title.trim() } : {}), focusX, focusY, lettering });
+  const look = () => ({ ...(lettering ? { title: title.trim() } : {}), focusX, focusY, ...(letteringKnown ? { lettering } : {}) });
   const dirty = Boolean(thumb.filename) && (title.trim() !== initialTitle.text.trim() || focusX !== (thumb.focusX ?? 0.5) || focusY !== (thumb.focusY ?? 0.5) || lettering !== (thumb.lettering !== false));
   const make = (s) => {
     setPicked(s);
@@ -165,7 +180,7 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
         </div>
         <div className="flex-1 space-y-2 min-w-0">
           <label htmlFor={idFor('lettering')} className="flex items-center gap-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
-            <input id={idFor('lettering')} type="checkbox" checked={lettering} onChange={(e) => setLettering(e.target.checked)} />
+            <input id={idFor('lettering')} type="checkbox" checked={lettering} onChange={(e) => { setLettering(e.target.checked); setLetteringKnown(true); }} />
             Set the title on the image
           </label>
           {lettering && (
