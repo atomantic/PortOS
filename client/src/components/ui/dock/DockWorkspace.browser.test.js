@@ -554,7 +554,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
     try {
       await wireRoutes(page);
       const work = { ...SYNTHETIC_WORK, title, activeDraftBody: SYNTHETIC_WORK.activeDraftBody.replace('[[SHOT 01 6s | Wide on the empty pier in morning fog.]]', '$&\n[[TAKE pier.png | Frame]]') };
-      await page.route('**/api/writers-room/works/film-demo', (route) => route.fulfill({ json: work }));
+      await page.route(({ pathname }) => pathname === '/api/writers-room/works/film-demo', (route) => route.fulfill({ json: work }));
       // The checkout path itself can contain /data/, so match the served media root only.
       await page.route(`${fixture.origin}data/**`, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#468"/></svg>' }));
       const header = () => page.evaluate(() => {
