@@ -225,7 +225,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
   const switchToDraft = async (draftId, runningKind) => {
     if (draftId === work.activeDraftVersionId || draftTransitionRef.current || savingRef.current || polishBusy || runningKind || exercisePending) return;
     if (dirty) {
-      toast('Save or snapshot before switching versions', { icon: '⚠️' });
+      toast('Save before switching versions', { icon: '⚠️' });
       return;
     }
     const startOwner = ownerKeyRef.current;

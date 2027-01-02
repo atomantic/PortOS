@@ -52,7 +52,7 @@ export default function WorkEditorVersions({ work, dirty, pending = false, disab
       {pending && <div role="status">Switching draft…</div>}
       {dirty && (
         <div className="mb-2 px-2 py-1.5 text-[11px] border border-port-warning/40 bg-port-warning/5 text-port-warning rounded">
-          Save or snapshot before switching versions — unsaved edits will be lost.
+          Save before switching versions.
         </div>
       )}
       <div className="mb-2 flex items-center gap-1" role="group" aria-label="Filter by rating">
