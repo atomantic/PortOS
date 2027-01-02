@@ -6,7 +6,7 @@ import { Brush, Download, FlaskConical, Images, MonitorPlay, RotateCcw, X } from
 import GalleryImagePicker from '../../imageGen/GalleryImagePicker';
 import SentPromptPanel from '../../media/SentPromptPanel';
 import { previewMusicVideoThumbnailPaint } from '../../../services/apiMusicVideo.js';
-import { getSettings } from '../../../services/apiAppShell.js';
+import { getSettings } from '../../../services/apiSystem.js';
 import useMusicVideoCoverLettering from '../../../hooks/useMusicVideoCoverLettering.js';
 import { YOUTUBE_THUMBNAIL_SIZE, canvasCoverWidths, coverOverlaySvg, normalizeCoverDesign } from '../../../lib/musicVideoCoverOverlay.js';
 import { usePreviewFonts } from '../CoverLetteringPanel.jsx';
