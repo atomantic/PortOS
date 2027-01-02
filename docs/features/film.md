@@ -386,23 +386,27 @@ panel, save the shot at the playhead as either one:
   as layout start frame** then opens the clip form with that still and turns on
   **Start frame for layout only**. Choose Grok and add clip references for faces,
   clothes and surfaces. Without a reference, or on another renderer, the clip
-  opens on the plain figures themselves. The form says so.
+  opens on the plain figures themselves. The form says so. The switch stays on
+  for later clips of this shot until you turn it off. A layout cannot be used
+  with **End frame from next shot** or **Trade start and end**.
 - **Save as a rehearsal clip** makes a silent clip of the whole shot at 24 frames a
   second, up to 12 seconds, and keeps its first frame as a still. **Borrow its
   motion** then opens the form that takes the movement from the clip and the
   people from your stills.
 
-Both are drawn on this machine from the saved version, in the film's shape and
-size, with plain figures and no names. No model is called. One runs at a time,
-and **Cancel** leaves nothing behind. The set is the built-in floor, room or plaza, or a
-Place's greybox. A set made in Blender does not show, as in the 3D view.
+Both are drawn on this machine from the saved version, with plain figures and no
+names. They have the shape and size of the film's new footage: a 9:16 film with
+**New footage** set to **Always 16:9** gets a 16:9 picture. No model is called.
+One runs at a time, and **Cancel** leaves nothing behind. The set is the built-in
+floor, room or plaza, or a Place's greybox. A set made in Blender does not show,
+as in the 3D view.
 
 The results are takes of the shot, named **3D rehearsal** and marked
 **Rehearsal**. They stay out of the cut, are not counted as rejected, and a
 cleanup of unused takes leaves them alone. They come first under **Start frame**
 and **Motion from**. To show one in the cut anyway, choose **Use in the cut** on the
-take. A copy of PortOS from before this feature keeps them out of the cut too, but
-shows them as rejected.
+take. Without that approval it is never in the cut. A copy of PortOS from before
+this feature keeps them out of the cut too, but shows them as rejected.
 
 ### Analog picture and signal loss
 
