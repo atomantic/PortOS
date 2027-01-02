@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { FEATURE_AREAS, areasForFile } from '../../server/lib/featureAreas.js';
 import { indexStderrSources } from './logSources.js';
+import { reasonCause } from './runReasons.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const fakeName = 'Sample Person';
@@ -140,6 +141,19 @@ describe('local audit CLI probes', () => {
     ]));
     expect(markdown).toContain('## Why runs did not finish');
     expect(markdown).toContain('1 tasks ran more than once.');
+  });
+
+  it.each([
+    ['The required full server test run timed out after an hour', 'local suite did not finish'],
+    ['GitHub never acquired a hosted runner for the CI run', 'no hosted runner'],
+    ['The job was still queued for a hosted runner', 'no hosted runner'],
+    ['This needs the owner to choose a plan', 'needs the owner'],
+    ['Blocked by #12 until it merges', 'waiting for another issue'],
+    ['Delivery checks did not pass.', 'delivery checks did not pass'],
+    ['The full suite passed and the branch was pushed', 'other'],
+    [undefined, 'none'],
+  ])('names the known cause of "%s"', (reason, cause) => {
+    expect(reasonCause(reason)).toBe(cause);
   });
 
   it('breaks media job failures down by kind, renderer and scrubbed reason without private text', () => {
