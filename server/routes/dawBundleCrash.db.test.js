@@ -1,3 +1,4 @@
+// test-memo: never — crash-recovery phases depend on external disposable fixtures and SIGKILL orchestration.
 /** Separate test-runner invocations exercise a real process death during publication. */
 import { createHash } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';

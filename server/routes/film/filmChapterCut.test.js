@@ -57,6 +57,21 @@ it('creates complete independent timeline projects for chapter and whole film us
   expect(copy.body.source.independent).toBe(true);
   expect(copy.body.id).not.toBe(film.body.id);
   expect((await request(app).get(base)).body.activeDraftBody).toBe(body);
+  const { createFilmChapterCut } = await import('../../services/writersRoom/filmChapterCut.js');
+  const { nativeFilmContentHash, nativeFilmRenderMatches } = await import('../../lib/film/filmNativeRenderProof.js');
+  const alternate = await createFilmChapterCut(work.id, { ...input, target: 'film', finishingRevision: null }, {
+    independent: true, nativeReleaseId: 'mp-example', canvas: { width: 1080, height: 1920 },
+  });
+  expect(alternate.source).toMatchObject({ chapterId: null, nativeReleaseId: 'mp-example', nativeContentHash: nativeFilmContentHash(film.body), independent: true });
+  expect(alternate.canvas).toEqual({ width: 1080, height: 1920 });
+  expect(alternate.segments.map(segment => segment.assetFile)).toEqual(['a.png', 'b.png']);
+  expect(nativeFilmRenderMatches({ timeline: alternate, activeDraft: revision, expectedWorkId: work.id, expectedContentHash: alternate.source.nativeContentHash,
+    entry: { id: 'fictional-render', timelineProjectId: alternate.id, timelineCutHash: timelineCutHash(alternate), width: 1080, height: 1920, durationSec: 5, fps: 24 } })).toBe(true);
+  // The public timeline patch cannot forge a new Film proof; changed shot order invalidates it.
+  const reordered = await request(app).patch(`/api/video-timeline/projects/${alternate.id}`).send({ segments: [...alternate.segments].reverse() });
+  expect(reordered.status).toBe(200);
+  expect(reordered.body.source.nativeContentHash).toBe(alternate.source.nativeContentHash);
+  expect(nativeFilmContentHash(reordered.body)).not.toBe(alternate.source.nativeContentHash);
 });
 
 it('keeps hidden credits on the draft and prepares only visible designs with their placement', async () => {

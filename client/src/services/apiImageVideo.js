@@ -577,6 +577,12 @@ export const acknowledgeFilmPartialFill = (id, body, options = {}) => request(`/
 export const updateFilmReleaseRender = (id, body, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/update-film-render`, { ...options, method: 'POST', body: JSON.stringify(body) });
 export const getMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}`, options);
 export const carryEarlierMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/carry`, { ...options, method: 'POST' });
+export const listReleaseNativeRenders = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/native-renders`, options);
+export const createReleaseNativeEdit = (id, orientation, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/native-edit`, { ...options, method: 'POST', body: JSON.stringify({ orientation }) });
+export const attachReleaseNativeRender = (id, render, options = {}) => {
+  const { timelineId, filename, renderedAt, timelineCutHash } = render.source;
+  return request(`/video-timeline/releases/${encodeURIComponent(id)}/native-renders`, { ...options, method: 'POST', body: JSON.stringify({ renderHistoryId: render.renderHistoryId, expected: { timelineId, filename, renderedAt, timelineCutHash, width: render.width, height: render.height } }) });
+};
 export const setMediaReleaseTrack = (id, trackId, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/song`, {
   ...options, method: 'PATCH', body: JSON.stringify({ trackId }),
 });

@@ -71,6 +71,7 @@ import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
+import { nativeFilmContentHash } from '../../lib/film/filmNativeRenderProof.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
 import { timelineCanvasDiffers, timelineFitFilter, timelinePictureFields, validTimelineCanvas, DEFAULT_CANVAS } from '../../lib/video/videoTimelineConstraints.js';
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
@@ -193,11 +194,11 @@ const announceFilmCuts = (project) => {
   if (project?.source?.workId) writersRoomEvents.emit('film-cuts', { workId: project.source.workId });
 };
 
-async function createProjectNow(name, { segments: input, audio, finishing: finishingInput, canvas, source: sourceInput } = {}) {
+async function createProjectNow(name, { segments: input, overlays: overlayInput, audio, finishing: finishingInput, canvas, source: sourceInput } = {}) {
   const trimmed = (name || '').trim();
   if (!trimmed) throw new ServerError('Project name required', { status: 400, code: 'VALIDATION_ERROR' });
   const { segments, ...freeLanes } = await settlePlacements(null, {
-    segments: input == null ? [] : validateSegments(input), overlays: [], audio: validateAudio(audio),
+    segments: input == null ? [] : validateSegments(input), overlays: overlayInput == null ? [] : validateOverlays(overlayInput), audio: validateAudio(audio),
   });
   const finishing = validateFinishing(finishingInput);
   const source = sourceInput == null ? null : timelineSourceSchema.parse(sourceInput);
@@ -216,6 +217,7 @@ async function createProjectNow(name, { segments: input, audio, finishing: finis
     ...(validTimelineCanvas(canvas) ? { canvas: { width: canvas.width, height: canvas.height } } : {}),
     ...(source ? { source: { ...source, namedByFilm: true } } : {}),
   };
+  if (project.source?.nativeReleaseId) project.source.nativeContentHash = nativeFilmContentHash(project);
   await checkAudioTrackGrowth(0, project.audio.tracks.length);
   projects.unshift(project);
   await saveProjects(projects);

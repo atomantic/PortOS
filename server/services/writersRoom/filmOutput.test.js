@@ -188,6 +188,38 @@ it('retires an earlier managed timeline only after the exact active release adop
   } finally { releaseProof.current = null; }
 }, 100000);
 
+it('retires an explicitly replaced native binding but keeps another independent native edit and the wide master', async ({ skip }) => {
+  if (!await findFfmpeg() || !await findFfprobe()) skip();
+  await newSource();
+  const input = setDraft(1);
+  const wide = await renderFilm('native-slots', input);
+  const widePath = await finish(wide.jobId);
+  const { createFilmChapterCut } = await import('./filmChapterCut.js');
+  const releaseId = `mp-${wide.jobId}`;
+  const makeNative = async () => {
+    const owner = await createFilmChapterCut('native-slots', input, { independent: true, nativeReleaseId: releaseId, canvas: { width: 720, height: 1280 } });
+    const { jobId } = await renderProject(owner.id);
+    return { owner, jobId, path: await finish(jobId), entry: (await loadHistory()).find(row => row.id === jobId) };
+  };
+  const previous = await makeNative();
+  const unrelated = await makeNative();
+  const current = await makeNative();
+  const binding = { renderHistoryId: current.jobId, width: current.entry.width, height: current.entry.height, source: {
+    kind: 'film', workId: 'native-slots', chapterId: null, timelineId: current.owner.id, filename: current.entry.filename,
+  } };
+  releaseProof.current = { id: releaseId, renderHistoryId: wide.jobId, source: { kind: 'film', workId: 'native-slots', chapterId: null },
+    nativeRenders: [binding], filmVersion: { canonicalId: releaseId, canPublish: true, currentRenders: [{ renderHistoryId: current.jobId,
+      timelineId: current.owner.id, filename: current.entry.filename, width: current.entry.width, height: current.entry.height }] } };
+  try {
+    await retireFilmReleaseRenderStorage(releaseId, current.jobId, previous.jobId);
+    expect(existsSync(previous.path)).toBe(false);
+    expect(existsSync(unrelated.path)).toBe(true);
+    expect(existsSync(current.path)).toBe(true);
+    expect(existsSync(widePath)).toBe(true);
+    expect((await listProjects()).map(project => project.id)).toEqual(expect.arrayContaining([previous.owner.id, unrelated.owner.id, current.owner.id]));
+  } finally { releaseProof.current = null; }
+}, 100000);
+
 it.for([
   ['a take note lands in the script', () => {
     body += '\n[[TAKE alternate.png | Alternate]]';

@@ -15,7 +15,7 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
     source: { kind: 'film', workId: 'film', timelineId: 'wide', filename: 'old.mp4', renderedAt: '2026-07-01T06:30:00Z' },
     audioAnalysis: { durationSec: 100 }, renderMedia: { width: 1920, height: 1080, durationSec: 100 },
     publishKit: { skippedTargets: [], posts: { youtube: { url: 'https://example.org/old', postedAt: '2026-01-01' } }, copy: { x: { hook: 'Earlier draft' } }, coverArt: { filename: 'cover.png' } }, treatment: { brief: { aspectRatio: '16:9' } },
-    filmVersion: { state: 'earlier', canPublish: false, canonicalId: 'mp-synthetic', latestReleaseId: 'mp-current', latestFilename: 'new.mp4', latestRenderedAt: '2026-01-01T07:30:00Z' },
+    filmVersion: { state: 'earlier', canPublish: false, canonicalId: 'mp-synthetic', latestReleaseId: 'mp-current', latestFilename: 'new.mp4', latestRenderedAt: '2026-01-01T07:30:00Z', currentRenders: [{ releaseId: 'mp-current', renderHistoryId: 'current', timelineId: 'wide', filename: 'new.mp4', renderedAt: '2026-01-01T07:30:00Z', timelineCutHash: 'a'.repeat(64), width: 1920, height: 1080 }] },
   };
   const updated = { ...project, publishKit: { skippedTargets: [] }, renderHistoryId: 'current', source: { ...project.source, filename: 'new.mp4', renderedAt: '2026-01-01T07:30:00Z' },
     filmVersion: { state: 'current', canPublish: true, canonicalId: project.id },

@@ -67,6 +67,7 @@ function CampaignDraftEditor({ project }) {
   return (
     <div className="space-y-3">
       <p className="text-port-text-muted">Prepare independent posts rather than putting the film, craft, evidence and conversation in one upload. Save each as a local X draft; nothing is posted or scheduled here. Continue editing and reviewing saved drafts in X.</p>
+      {project.filmVersion && <p className="text-xs text-port-text-muted">The campaign’s Release draft uses the current release anchor. For the destination-specific native format, use the X posting row instead.</p>}
       <div role="group" aria-label="Campaign draft type" className="flex flex-wrap gap-2">
         {CAMPAIGN_ROLES.map(item => (
           <button type="button" key={item.id} aria-pressed={item.id === roleId} className={`port-btn ${item.id === roleId ? 'port-btn-tint' : 'port-btn-secondary'}`}
