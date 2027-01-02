@@ -50,6 +50,10 @@ function makeCos(overrides = {}) {
     agents: [],
     agentsLoaded: true,
     agentsError: null,
+    livePermissionRequests: [],
+    permissionRequestsLoaded: true,
+    permissionRequestsError: null,
+    refreshPermissionRequests: vi.fn(),
     liveOutputs: {},
     providers: [],
     providersLoaded: true,
@@ -244,6 +248,37 @@ describe('Chief of Staff dashboard', () => {
     expect(decisions.getByText('Nothing is waiting on you.')).toBeInTheDocument();
     fireEvent.click(decisions.getByRole('button', { name: 'Refresh' }));
     expect(cos.fetchData).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps checking instead of showing empty Decisions while permission requests are still loading', async () => {
+    const cos = makeCos({
+      insights: [],
+      livePermissionRequests: [],
+      permissionRequestsLoaded: false,
+      permissionRequestsError: null,
+    });
+    await renderDashboard(cos);
+    const decisions = within(panel('Decisions'));
+    expect(decisions.getByText('Checking what needs you…')).toBeInTheDocument();
+    expect(decisions.queryByText('Nothing is waiting on you.')).not.toBeInTheDocument();
+    expect(decisions.queryByText('0 open')).not.toBeInTheDocument();
+  });
+
+  it('shows a permission load error with a dedicated retry instead of an empty Decisions state when permissions fail', async () => {
+    const cos = makeCos({
+      insights: [],
+      livePermissionRequests: [],
+      permissionRequestsLoaded: false,
+      permissionRequestsError: new Error('Permission feed offline'),
+    });
+    await renderDashboard(cos);
+    const decisions = within(panel('Decisions'));
+    expect(decisions.queryByText('Nothing is waiting on you.')).not.toBeInTheDocument();
+    expect(decisions.queryByText('0 open')).not.toBeInTheDocument();
+    expect(decisions.getByRole('alert')).toHaveTextContent('Could not load permission requests — Permission feed offline');
+    fireEvent.click(decisions.getByRole('button', { name: 'Retry' }));
+    expect(cos.refreshPermissionRequests).toHaveBeenCalledTimes(1);
+    expect(cos.fetchQueue).not.toHaveBeenCalled();
   });
 
   it('queues what is pending, leaves a task mid-spawn to the running agents, and caps each queue', async () => {

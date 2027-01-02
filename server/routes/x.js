@@ -190,9 +190,18 @@ router.get('/accounts/:id/drafts', asyncHandler(async (req, res) => {
 }));
 
 router.post('/drafts', asyncHandler(async (req, res) => {
-  const draft = await x.createDraft(validateRequest(xDraftCreateSchema, req.body));
-  emitChanged(req, draft.accountId);
-  res.status(201).json(draft);
+  const input = validateRequest(xDraftCreateSchema, req.body);
+  const releaseId = req.get('x-portos-release-id');
+  const expectedRender = req.get('x-portos-release-render');
+  const release = releaseId ? await (await import('../services/mediaPublish/filmCanonical.js')).reserveFilmReleaseRequest(releaseId, expectedRender) : () => {};
+  try {
+    if (releaseId && input.attachments?.some(asset => asset.kind === 'video' && asset.ref !== expectedRender)) {
+      throw new ServerError('The campaign draft video does not match the selected Film render.', { status: 409 });
+    }
+    const draft = await x.createDraft(input);
+    emitChanged(req, draft.accountId);
+    res.status(201).json(draft);
+  } finally { release(); }
 }));
 
 router.patch('/drafts/:id', asyncHandler(async (req, res) => {

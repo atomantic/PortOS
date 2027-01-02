@@ -558,3 +558,31 @@ it.each([
   expect(result.task.description).toContain(present);
   expect(result.task.description).not.toContain(absent);
 });
+
+describe('collaborator contribution mode and app defaultPrCompletion ceiling', () => {
+  it.each(['do-release', 'pr-reviewer', 'do-replan', 'repo-sync', 'issue-reconcile'])(
+    'skips %s on collaborator apps',
+    async (taskType) => {
+      const collabApp = { ...APP, contributionMode: 'collaborator' };
+      const prepared = await prepareManagedAppImprovementTask(taskType, collabApp, COS_STATE);
+      expect(prepared).toMatchObject({ task: null, skip: { gate: 'contribution-mode', reason: 'contribution-mode' } });
+    }
+  );
+
+  it('keeps app leave-open default over a global claim-issue merge-on-green policy', async () => {
+    state.interval = { type: 'cron', perpetual: false, taskMetadata: { issueAuthorFilter: 'self-or-assigned', prCompletion: 'merge-on-green' } };
+    const collabApp = { ...APP, contributionMode: 'collaborator' };
+    const result = await prepareManagedAppImprovementTask('claim-issue', collabApp, COS_STATE);
+    expect(result.skip).toBeNull();
+    expect(result.task.metadata.prCompletion).toBe('leave-open');
+  });
+
+  it('honors an explicit per-app claim-issue prCompletion override over a leave-open app default', async () => {
+    state.interval = { type: 'cron', perpetual: false, taskMetadata: { issueAuthorFilter: 'self', prCompletion: 'merge-on-green' } };
+    state.appOverrides = { 'claim-issue': { taskMetadata: { prCompletion: 'review-then-merge' } } };
+    const leaveOpenApp = { ...APP, defaultPrCompletion: 'leave-open' };
+    const result = await prepareManagedAppImprovementTask('claim-issue', leaveOpenApp, COS_STATE);
+    expect(result.skip).toBeNull();
+    expect(result.task.metadata.prCompletion).toBe('review-then-merge');
+  });
+});

@@ -50,8 +50,9 @@
  * its literal values, also through another module's literal export, or
  * proves it stays under the prefix, else the read may land anywhere), when
  * the `// test-memo: never` marker is present, when the test is a tree
- * guard (`*.guard.test.js`), in the planner's always-run set or in
- * `TEST_MEMO_NEVER`, or —
+ * guard (`*.guard.test.js`), in the planner's always-run set, in
+ * `TEST_MEMO_NEVER`, when a live/external opt-in variable in
+ * `TEST_MEMO_NEVER_ENV` is set, or —
  * for the floor key only — when a module edge is non-literal or unresolvable.
  * A recorded set that reaches outside the repository is not memoizable
  * either. Every unknown construct lands in one of those buckets rather than
@@ -69,5 +70,5 @@
  * memo runs before `npm ci`.
  */
 
-export { NEVER_MARKER, TEST_MEMO_NEVER, WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES } from './testMemo/constants.js';
+export { NEVER_MARKER, TEST_MEMO_NEVER, TEST_MEMO_NEVER_ENV, WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES } from './testMemo/constants.js';
 export { createDiskFs, createTestMemoAnalyzer } from './testMemo/analyzer.js';

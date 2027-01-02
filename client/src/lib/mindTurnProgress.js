@@ -185,6 +185,30 @@ export function describeMindTurnProgress({ state, runtime, events, snapshotAgeMs
   };
 }
 
+/**
+ * Advance a base `describeMindTurnProgress` snapshot by a local elapsed delta
+ * in O(1) time without rescanning trajectory events.
+ *
+ * @param {object|null|undefined} progress — base progress from `describeMindTurnProgress`
+ * @param {number} snapshotAgeMs — local milliseconds elapsed since the runtime sample arrived
+ */
+export function applyTurnProgressAge(progress, snapshotAgeMs = 0) {
+  if (!progress?.busy || !Number.isFinite(progress.elapsedMs)) return progress;
+  const age = Number.isFinite(snapshotAgeMs) && snapshotAgeMs > 0 ? snapshotAgeMs : 0;
+  if (age === 0) return progress;
+  const nextElapsedMs = progress.elapsedMs + age;
+  const prevLabel = formatDurationMs(progress.elapsedMs);
+  const nextLabel = formatDurationMs(nextElapsedMs);
+  let detail = progress.detail;
+  if (typeof detail === 'string') {
+    if (detail === prevLabel) detail = nextLabel;
+    else if (detail.startsWith(`${prevLabel} · `)) detail = `${nextLabel}${detail.slice(prevLabel.length)}`;
+  } else {
+    detail = nextLabel;
+  }
+  return { ...progress, elapsedMs: nextElapsedMs, detail };
+}
+
 const TERMINAL_TURN_KINDS = new Set(['mind.turn.completed', 'mind.failed', 'mind.paused']);
 
 const nonNegativeFinite = (value) => (

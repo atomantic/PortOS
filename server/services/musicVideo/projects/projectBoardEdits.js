@@ -422,9 +422,12 @@ export async function markMediaPoolAssets(id, keys, mark, options = {}) {
 // ---- scene takes (#8965) ----
 // Append candidate takes to one scene: `{ scene, appended, edit }`. A take fills its
 // slot only while the slot is empty, unless `replaceSelection` names a still re-render (takes.js).
-export async function appendSceneTakes(id, sceneId, inputs) {
+export async function appendSceneTakes(id, sceneId, inputs, { selectIf = null } = {}) {
   const source = inputs.some(input => input.source === 'generated') ? 'generation-completion' : null;
-  const { outcome, edit } = await editWrite(id, current => appendTakes(current, sceneId, inputs), { source });
+  const { outcome, edit } = await editWrite(id, async current => {
+    const allowed = !selectIf || await selectIf(current, current.scenes?.find(item => item.sceneId === sceneId));
+    return appendTakes(current, sceneId, allowed ? inputs : inputs.map(input => ({ ...input, autoSelect: false })));
+  }, { source });
   await fileAppendedTakes(outcome.project, outcome.appended.map(take => ({ sceneId, take })));
   const { edit: result } = await withEditResult({}, edit);
   // The edit result's copy of the shot is presented as GET presents it; an import of a take the shot already has changes nothing.

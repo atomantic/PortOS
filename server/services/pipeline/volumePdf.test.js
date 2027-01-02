@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pdfSnapshot, summarizePdf, textRuns } from '../../test/pdfStructure.js';
 import { standardFont } from '../../lib/pdfStandardFonts.js';
 import { PDF_IMAGE_FIXTURES } from '../../test/pdfImageFixtures.js';
@@ -12,6 +13,18 @@ const FAKE_IMAGES_DIR = join(TEST_HOME, 'images');
 vi.mock('../../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../../lib/fileUtils.js');
   return { ...actual, PATHS: { ...actual.PATHS, images: FAKE_IMAGES_DIR } };
+});
+
+const readImageSpy = vi.hoisted(() => ({ hook: null }));
+vi.mock('../../lib/pdfImageEmbed.js', async () => {
+  const actual = await vi.importActual('../../lib/pdfImageEmbed.js');
+  return {
+    ...actual,
+    readImageFromMedia: (filename, opts) => {
+      const invoke = () => actual.readImageFromMedia(filename, opts);
+      return readImageSpy.hook ? readImageSpy.hook(filename, invoke) : invoke();
+    },
+  };
 });
 
 const store = vi.hoisted(() => ({ series: null, season: null, issues: [] }));
@@ -121,6 +134,32 @@ describe('buildVolumePdf', () => {
     const all = colophon.flatMap(textRuns);
     const first = all.findIndex((r) => r.text.startsWith('  #10 '));
     expect(all[first + 1].text).toMatch(/^ {2}\S/);
+  });
+
+  it('reads page images sequentially with peak concurrency of 1', async () => {
+    let inFlight = 0;
+    let peakInFlight = 0;
+    let readCount = 0;
+    readImageSpy.hook = async (_filename, invoke) => {
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      readCount += 1;
+      try {
+        await delay(5);
+        return await invoke();
+      } finally {
+        inFlight -= 1;
+      }
+    };
+    try {
+      const { pageCount } = await buildVolumePdf('ser-1', 'vol-1');
+      expect(pageCount).toBe(9);
+      expect(readCount).toBe(8);
+      expect(peakInFlight).toBe(1);
+      expect(inFlight).toBe(0);
+    } finally {
+      readImageSpy.hook = null;
+    }
   });
 
   // Recorded from @cantoo/pdf-lib before the owned writer replaced it (#20675).

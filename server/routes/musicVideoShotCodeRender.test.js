@@ -1,11 +1,12 @@
 /**
  * Versions of a shot's code and drawing a shot from it, through the real router, the code store, the
  * file-backed project store and a real command. The command writes the state of the code it was run with
- * into its movie, so a test can read off which files drew a clip.
+ * into its valid movie's metadata, so a test can read off which files drew a clip.
  */
 
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
@@ -25,13 +26,20 @@ vi.mock('../services/settings.js', () => ({
 }));
 const execution = vi.hoisted(() => ({ executionMode: 'trusted-local' }));
 vi.mock('../services/codeAnimation/execution.js', () => ({ getCodeAnimationExecution: async () => execution }));
-// The movies here are only a container's first bytes and some text, which ffprobe cannot read frames from.
-vi.mock('../lib/ffmpeg/probe.js', async (importOriginal) => ({
-  ...(await importOriginal()), verifyVideoPlayable: async (path) => ({ ok: existsSync(path) && readFileSync(path).length > 0, reason: 'video file is empty (0 bytes)' }),
-}));
 const trashed = vi.hoisted(() => vi.fn(async (files) => { for (const file of files) if (file) rmSync(file, { force: true }); }));
 vi.mock('../lib/trashFiles.js', async (importOriginal) => ({ ...(await importOriginal()), trashFiles: trashed }));
 
+const { findFfmpeg, findFfprobe } = await import('../lib/ffmpeg.js');
+const [ffmpeg, ffprobe] = await Promise.all([findFfmpeg(), findFfprobe()]);
+const MEDIA_READY = Boolean(ffmpeg && ffprobe);
+// CI provisions the media tools; a missing installation must not turn these
+// route regressions into silently skipped required checks.
+if (process.env.CI && !MEDIA_READY) throw new Error('Shot-code route fixtures require FFmpeg and FFprobe in CI');
+const WRITE_MOVIE = `import { execFileSync } from 'node:child_process';
+export function movie(path, text, duration = 2) {
+  execFileSync(${JSON.stringify(ffmpeg)}, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=32x32:r=24', '-t', String(duration), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-metadata', 'comment=' + text, '-y', path]);
+}
+`;
 const { authGate, hostControlRouteGate } = await import('../services/authGate.js');
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects/projects.js');
@@ -52,16 +60,18 @@ const app = appFor('127.0.0.1');
 
 const DRAW = `import { readFileSync, writeFileSync } from 'node:fs';
 import { ink } from './engine/ink.mjs';
+import { movie as writeMovie } from './write-movie.mjs';
 const [movie, start, end] = process.argv.slice(2);
 const shape = readFileSync('scenes/s1/shape.txt', 'utf8');
 if (shape === 'broken') { console.log('1/4'); console.error('The shape is broken'); process.exit(3); }
 if (shape === 'forgetful') process.exit(0);
 if (shape === 'empty') { writeFileSync(movie, ''); process.exit(0); }
+if (shape === 'corrupt') { writeFileSync(movie, '0000ftypisom invalid'); process.exit(0); }
 if (shape === 'endless') { console.log('1/4'); setInterval(() => {}, 1000); }
 else {
   writeFileSync('scenes/s1/shape.txt', 'changed by the command');
   for (const picture of [1, 2, 3, 4]) console.log(\`\${picture}/4\`);
-  writeFileSync(movie, \`0000ftypisom \${shape} \${ink} \${start} \${end}\`);
+  writeMovie(movie, \`\${shape} \${ink} \${start} \${end}\`, shape === 'short' ? 0.25 : Number(end) - Number(start));
 }
 `;
 const RUN = 'node draw.mjs {out} {start} {end}';
@@ -80,7 +90,7 @@ const add = async (scene) => {
 const saved = async (id = shot.sceneId) => (await projects.getProject(project.id)).scenes.find((scene) => scene.sceneId === id);
 const list = async () => (await request(app).get(`${base}/shot-code`)).body;
 const call = (path, body, id = shot.sceneId) => request(app).post(`${base}/scenes/${id}/code/${path}`).send(body ?? {});
-const clipText = (id) => readFileSync(join(ROOT(), 'videos', `${id}.mp4`), 'utf8').slice('0000ftypisom '.length);
+const clipText = id => JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-show_entries', 'format_tags=comment', '-of', 'json', join(ROOT(), 'videos', id + '.mp4')], { encoding: 'utf8' })).format.tags.comment;
 const ended = (id) => vi.waitFor(() => {
   const last = jobs.findLast((job) => job.id === id && ['done', 'error', 'canceled'].includes(job.status));
   expect(last).toBeTruthy();
@@ -100,6 +110,7 @@ beforeEach(async () => {
   base = `/api/music-video/${project.id}`;
   folder = join(ROOT(), 'music-video', project.id, 'code');
   put('draw.mjs', DRAW);
+  put('write-movie.mjs', WRITE_MOVIE);
   put('engine/ink.mjs', "export const ink = 'blue';\n");
   put('scenes/s1/shape.txt', 'circle');
   shot = await add({ label: 'Shot 1', startSec: 0, endSec: 2, code: { files: ['scenes/s1/'], run: RUN } });
@@ -136,7 +147,7 @@ describe('versions of the code of a shot', () => {
     expect((await patch({ version: null })).status).toBe(400);
   });
 
-  it('gives a version its own copy of another file, which stands in for the project\'s', async () => {
+  it.skipIf(!MEDIA_READY)('gives a version its own copy of another file, which stands in for the project\'s', async () => {
     const { version } = (await call('versions')).body.scene.code;
     const { status, body } = await call(`versions/${version.id}/files`, { path: 'engine/' });
     expect([status, body.copied]).toEqual([201, [`shot-versions/${version.id}/engine/ink.mjs`]]);
@@ -153,7 +164,7 @@ describe('versions of the code of a shot', () => {
     expect((await call('versions/other/files', { path: 'engine/' })).status).toBe(404);
   });
 
-  it('puts a version in use with the clip it drew, or keeps the clip when it has drawn none', async () => {
+  it.skipIf(!MEDIA_READY)('puts a version in use with the clip it drew, or keeps the clip when it has drawn none', async () => {
     const first = (await draw()).videoHistoryId;
     const { version } = (await call('versions')).body.scene.code;
     expect((await saved()).videoHistoryId).toBe(first);
@@ -168,7 +179,7 @@ describe('versions of the code of a shot', () => {
     expect((await call('versions/gone/use')).status).toBe(404);
   });
 
-  it('knows the clip of a shot whose clips were filed before versions', async () => {
+  it.skipIf(!MEDIA_READY)('knows the clip of a shot whose clips were filed before versions', async () => {
     const old = (await draw()).videoHistoryId;
     await projects.mutateProjectRecord(project.id, (current) => ({ project: { ...current, scenes: current.scenes.map((scene) => ({ ...scene, takes: scene.takes.map(({ code: _code, ...take }) => take) })) } }));
     await call('versions');
@@ -179,7 +190,7 @@ describe('versions of the code of a shot', () => {
     expect((await list()).changed).toEqual({});
   });
 
-  it('deletes a version with its files and its clip, but neither the first one nor the one in use', async () => {
+  it.skipIf(!MEDIA_READY)('deletes a version with its files and its clip, but neither the first one nor the one in use', async () => {
     const { version } = (await call('versions')).body.scene.code;
     const { videoHistoryId } = await draw();
     const drop = (id) => request(app).delete(`${base}/scenes/${shot.sceneId}/code/versions/${id}`);
@@ -191,11 +202,11 @@ describe('versions of the code of a shot', () => {
     expect(body.scene.code).toEqual({ files: ['scenes/s1/'], run: RUN, note: null });
     expect(body.scene.takes.map((take) => take.assetId)).not.toContain(videoHistoryId);
     expect(existsSync(join(ROOT(), 'videos', `${videoHistoryId}.mp4`))).toBe(false);
-    expect((await list()).files.map((file) => file.path)).toEqual(['draw.mjs', 'engine/ink.mjs', 'scenes/s1/shape.txt']);
+    expect((await list()).files.map((file) => file.path)).toEqual(['draw.mjs', 'engine/ink.mjs', 'scenes/s1/shape.txt', 'write-movie.mjs']);
     expect((await drop(version.id)).status).toBe(404);
   });
 
-  it('keeps the files of a deleted version that the other half of a cut shot still uses', async () => {
+  it.skipIf(!MEDIA_READY)('keeps the files of a deleted version that the other half of a cut shot still uses', async () => {
     const { version } = (await call('versions')).body.scene.code;
     const { body } = await request(app).post(`${base}/scenes/${shot.sceneId}/split`).send({ atSec: 1 });
     const other = body.scenes[1].sceneId;
@@ -217,7 +228,7 @@ describe('versions of the code of a shot', () => {
 });
 
 describe('drawing a shot from its code', () => {
-  it('puts the movie on the shot in place of the one before, and leaves the project\'s files alone', async () => {
+  it.skipIf(!MEDIA_READY)('puts the movie on the shot in place of the one before, and leaves the project\'s files alone', async () => {
     const first = await draw();
     expect(first).toMatchObject({ kind: 'shot-code', sceneId: shot.sceneId, version: 'v1', progress: 1 });
     expect(clipText(first.videoHistoryId)).toBe('circle blue 0 2');
@@ -228,15 +239,34 @@ describe('drawing a shot from its code', () => {
     const second = await draw();
     expect(clipText(second.videoHistoryId)).toBe('star blue 0 2');
     const { takes, videoHistoryId } = await saved();
-    expect([videoHistoryId, takes.map((take) => take.assetId)]).toEqual([second.videoHistoryId, [second.videoHistoryId]]);
-    expect(existsSync(join(ROOT(), 'videos', `${first.videoHistoryId}.mp4`))).toBe(false);
+    // A file backend cannot prove complete reference usage. Select the new movie,
+    // but hold older bytes. The PostgreSQL cuts suite verifies guarded retirement.
+    expect([videoHistoryId, takes.map((take) => take.assetId)]).toEqual([second.videoHistoryId, [first.videoHistoryId, second.videoHistoryId]]);
+    expect(existsSync(join(ROOT(), 'videos', `${first.videoHistoryId}.mp4`))).toBe(true);
     // Nothing of either copy is left, only the logs.
     expect(readdirSync(join(ROOT(), 'music-video-shot-code'))).toEqual(['logs']);
   });
 
-  it('runs a version in the same place every time, on files as old as the project\'s, so a compiler finds its work again', async () => {
+  it.skipIf(!MEDIA_READY)('holds the current movie for an unreadable output or a valid short candidate', async () => {
+    const first = await draw();
+    expect(first.status).toBe('done');
+    put('scenes/s1/shape.txt', 'corrupt');
+    expect((await draw()).status).toBe('error');
+    expect(await saved()).toMatchObject({ videoHistoryId: first.videoHistoryId });
+    put('scenes/s1/shape.txt', 'short');
+    const short = await draw();
+    expect(short.status).toBe('done');
+    expect(await saved()).toMatchObject({
+      videoHistoryId: first.videoHistoryId,
+      takes: [expect.objectContaining({ assetId: first.videoHistoryId }),
+        expect.objectContaining({ assetId: short.videoHistoryId })],
+    });
+    expect(existsSync(join(ROOT(), 'videos', first.videoHistoryId + '.mp4'))).toBe(true);
+  });
+
+  it.skipIf(!MEDIA_READY)('runs a version in the same place every time, on files as old as the project\'s, so a compiler finds its work again', async () => {
     const run = 'node where.mjs {out}';
-    put('where.mjs', "import { statSync, writeFileSync } from 'node:fs';\nwriteFileSync(process.argv[2], `0000ftypisom ${JSON.stringify([process.cwd(), statSync('engine/ink.mjs').mtimeMs])}`);\n");
+    put('where.mjs', "import { statSync } from 'node:fs';\nimport { movie } from './write-movie.mjs';\nmovie(process.argv[2], JSON.stringify([process.cwd(), statSync('engine/ink.mjs').mtimeMs]));\n");
     utimesSync(join(folder, 'engine/ink.mjs'), 1700000000, 1700000000);
     await request(app).patch(`${base}/scenes/${shot.sceneId}`).send({ code: { run } });
     const seen = async () => JSON.parse(clipText((await draw(shot.sceneId, run)).videoHistoryId));
@@ -248,7 +278,7 @@ describe('drawing a shot from its code', () => {
     expect((await seen())[0]).not.toBe(place);
   });
 
-  it('tells open pages how far it is, and hands them the shot\'s new clip', async () => {
+  it.skipIf(!MEDIA_READY)('tells open pages how far it is, and hands them the shot\'s new clip', async () => {
     const clips = [];
     const onClip = (payload) => clips.push(payload);
     musicVideoEvents.on('scene-video', onClip);
@@ -258,7 +288,7 @@ describe('drawing a shot from its code', () => {
     expect(clips).toEqual([expect.objectContaining({ projectId: project.id, sceneId: shot.sceneId, videoHistoryId, codeClip: true })]);
   });
 
-  it('keeps a clip that a version drew after another one was put in use, without playing it', async () => {
+  it.skipIf(!MEDIA_READY)('keeps a clip that a version drew after another one was put in use, without playing it', async () => {
     await draw();
     await call('versions');
     const { body } = await call('render', { run: RUN });
@@ -269,7 +299,7 @@ describe('drawing a shot from its code', () => {
     expect(takes.find((take) => take.assetId === videoHistoryId).code.version).toBe(version);
   });
 
-  it('says whether the shot\'s own files or the shared ones changed after its clip was drawn', async () => {
+  it.skipIf(!MEDIA_READY)('says whether the shot\'s own files or the shared ones changed after its clip was drawn', async () => {
     expect((await list()).changed).toEqual({});
     await draw();
     expect((await list()).changed).toEqual({});
@@ -296,7 +326,7 @@ describe('drawing a shot from its code', () => {
     expect(one).toMatchObject({ changed: { v1: 'own', [version.id]: 'own' }, jobs: [{ status: 'done' }, { status: 'done' }, { status: 'done' }, { status: 'done' }] });
   });
 
-  it('gives the reason when the command fails, keeps the clip, and shows what it printed', async () => {
+  it.skipIf(!MEDIA_READY)('gives the reason when the command fails, keeps the clip, and shows what it printed', async () => {
     const { videoHistoryId } = await draw();
     put('scenes/s1/shape.txt', 'broken');
     const failed = await draw();
@@ -333,7 +363,7 @@ describe('drawing a shot from its code', () => {
     expect((await saved()).takes || []).toEqual([]);
   });
 
-  it('looks again when its turn comes, at the shot\'s times, at the command and at what is allowed here', async () => {
+  it.skipIf(!MEDIA_READY)('looks again when its turn comes, at the shot\'s times, at the command and at what is allowed here', async () => {
     const next = await add({ label: 'Shot 2', startSec: 2, endSec: 3, code: { files: ['scenes/s1/'], run: RUN } });
     // Shot 2 waits behind a command that does not end on its own, while `change` happens.
     const waitThrough = async (change) => {
@@ -359,7 +389,8 @@ describe('drawing a shot from its code', () => {
     expect((await saved(next.sceneId)).videoHistoryId).toBe(videoHistoryId);
   });
 
-  it('takes a clip back out of the library when its shot was deleted meanwhile', async () => {
+  it.skipIf(!MEDIA_READY)('takes a clip back out of the library when its shot was deleted meanwhile', async () => {
+    mkdirSync(join(ROOT(), 'videos'), { recursive: true });
     const before = readdirSync(join(ROOT(), 'videos')).length;
     const { body } = await call('render', { run: RUN });
     await request(app).delete(`${base}/scenes/${shot.sceneId}`);

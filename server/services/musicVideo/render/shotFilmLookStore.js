@@ -7,9 +7,8 @@ import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
 import { hash } from './shotSegmentPlan.js';
 
 // ── Film looks kept side by side ────────────────────────────────────────────
-// Every video-wide look rendered over the current takes stays cached until it
-// is deleted, so switching back to one only stitches. `looks.json` remembers
-// each look's settings (its files are found again from the plan).
+// A look's settings outlive its regenerable shot files. `looks.json` keeps
+// earlier choices available even after a replacement retires their bytes.
 const LOOKS_FILE = 'looks.json';
 export const filmLookId = (look) => hash({ look });
 const lookWrites = createKeyCachedQueue();

@@ -5,15 +5,18 @@ import { Box, Check, Cpu, Loader2, X } from '../icons';
 import CatalogMediaTile from './CatalogMediaTile';
 import CatalogViewEdits from './CatalogViewEdits';
 import MediaImage from '../MediaImage';
-import CastMetaHumanBuild from './CastMetaHumanBuild';
+import CastMetaHumanBuild, { useMetaHumanBuildQueue } from './CastMetaHumanBuild';
 import UseInVoiceCall from '../voice/UseInVoiceCall.jsx';
 import FilePickerButton from '../ui/FilePickerButton';
+import InlineStatus from '../ui/InlineStatus';
 import BackendChipStrip from '../media/BackendChipStrip';
 import ModelInputPreview from '../media/ModelInputPreview';
 import toast from '../ui/Toast';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
+import { useLocalDepthStatus } from '../../hooks/useLocalDepthStatus';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
-import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, setCatalogSurfaceMapOverride, generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import { useSocketResource } from '../../hooks/useSocketResource';
+import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, setCatalogSurfaceMapOverride, generateCatalogSurfaceMap, generateCatalogView, getActiveCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
 import { RENDER_TARGET } from '../../lib/imageGenModes';
 import { UNRESOLVED_RENDER_CFG } from '../../lib/pipelineImageDefaults';
 import { snapshotRigPortrait } from '../../../../server/lib/voice/riggedAvatar.js';
@@ -27,6 +30,7 @@ import {
 const GlbViewer = lazyWithReload(() => import('../media/GlbViewer'));
 const GalleryImagePicker = lazyWithReload(() => import('../imageGen/GalleryImagePicker'));
 const SLOT_LABELS = { front: 'Front view', side: 'Side view', back: 'Back view', sheet: 'Reference sheet' };
+const METAHUMAN_BUILD_EVENTS = ['catalog:metahuman-build-changed', 'cos:tasks:changed', 'cos:agent:spawned', 'cos:agent:completed'];
 const isViewCandidate = (m) => !m.deleted && (m.kind === 'portrait' || m.kind === 'reference') && !isMapRole(m.role);
 
 function CastVoiceCall({ mediaKey, avatar }) {
@@ -89,7 +93,7 @@ const REGISTRATION_TEXT = {
 };
 
 // A failed candidate says why in full and offers to make another of the same view and type.
-function MapTile({ m, sourceImage, onRecheck, onOverride, missing, onDetach, armedDetach, onArmDetach, onRemake, remakeLabel, disabled = false }) {
+function MapTile({ m, sourceImage, onRecheck, onOverride, missing, onDetach, armedDetach, onArmDetach, onRemake, remakeLabel, remakeDisabled = false, disabled = false }) {
   const map = m.library?.map || {};
   const check = map.check;
   const source = map.source?.model || map.source?.mode || '';
@@ -125,7 +129,7 @@ function MapTile({ m, sourceImage, onRecheck, onOverride, missing, onDetach, arm
           {onRecheck && <button type="button" onClick={onRecheck} disabled={disabled || missing} className="port-btn port-btn-secondary w-full justify-center whitespace-normal text-center text-[11px] px-2">Recheck alignment</button>}
           {canOverride && <button type="button" onClick={onOverride} disabled={disabled} className="port-btn port-btn-secondary w-full justify-center whitespace-normal text-center text-[11px] px-2">
             {overridden ? 'Undo my choice' : mismatch ? 'Use for modeling anyway' : 'Prefer for modeling'}</button>}
-          {(failed || mismatch) && onRemake && <button type="button" onClick={onRemake} disabled={disabled} className="port-btn port-btn-secondary w-full justify-center whitespace-normal text-center text-[11px] px-2">{remakeLabel}</button>}
+          {(failed || mismatch) && onRemake && <button type="button" onClick={onRemake} disabled={disabled || remakeDisabled} className="port-btn port-btn-secondary w-full justify-center whitespace-normal text-center text-[11px] px-2">{remakeLabel}</button>}
         </div>
       )} />
   );
@@ -178,6 +182,10 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
   const [pending, setPending] = useState(null);
   const [busy, setBusy] = useState(null);
   const [armedDetach, setArmedDetach] = useState(null);
+  const localDepth = useLocalDepthStatus(record?.id, {
+    enabled: Boolean(record?.id),
+    onCompleted: () => onChanged?.(),
+  });
   // The view image and map type existing images are being filed for: `{ source, type }`.
   const [choosingMaps, setChoosingMaps] = useState(null);
   const list = Array.isArray(media) ? media : [];
@@ -194,6 +202,30 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
   const candidates = list.filter(isViewCandidate);
   const size = sizeText(record);
   const isPlace = record?.type === 'place';
+  const canBuildMetaHuman = !readOnly && record?.type === 'character' && Boolean(record?.id);
+  const fetchActiveBuild = useCallback(
+    ({ signal }) => getActiveCatalogMetaHumanBuild(record.id, { signal, silent: true, hostControlOptional: true }),
+    [record?.id],
+  );
+  const {
+    data: activeMetaHumanBuild,
+    updateData: setActiveMetaHumanBuild,
+    refetch: refetchActiveMetaHumanBuild,
+  } = useSocketResource(fetchActiveBuild, {
+    events: METAHUMAN_BUILD_EVENTS,
+    resourceKey: record?.id || null,
+    enabled: canBuildMetaHuman,
+    matchesEvent: (payload, event) => event !== 'catalog:metahuman-build-changed' || payload?.ingredientId === record?.id,
+  });
+  const {
+    queuing: queuingMetaHumanBuild,
+    queueBuild: queueMetaHumanBuild,
+    clearedDraft: clearedMetaHumanDraft,
+  } = useMetaHumanBuildQueue({
+    recordId: canBuildMetaHuman ? record.id : null,
+    onActiveBuild: setActiveMetaHumanBuild,
+    onRefreshActiveBuild: refetchActiveMetaHumanBuild,
+  });
 
   const setView = useCallback(async (m, view) => {
     setBusy(`view:${m.mediaKey}`);
@@ -210,6 +242,8 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
   const preview = useModelInputPreview(fetchPreview, pendingBody, { enabled: Boolean(pendingBody) && pending?.mode !== LOCAL_SURFACE_MAP_MODE });
 
   const send = async (body) => {
+    const isLocalRequest = !body.slot && body.mode === LOCAL_SURFACE_MAP_MODE;
+    const attempt = isLocalRequest ? localDepth.beginRequest(body.mediaKey) : null;
     setBusy(body.slot ? `make-view:${body.slot}` : `map:${body.mediaKey}:${body.type}`);
     const result = await (body.slot ? generateCatalogView : generateCatalogSurfaceMap)(record.id, body).catch(() => null);
     setBusy(null);
@@ -222,6 +256,9 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
         : `${SURFACE_MAP_LABELS[body.type]} made on this machine.${result.check?.ok === false ? ` It failed the check: ${result.check.reasons.join(' ')}` : ''}`);
       return;
     }
+    if (isLocalRequest && result.started && result.local) {
+      localDepth.markRunning(body.mediaKey, { ...result, attempt });
+    }
     toast.success(body.slot ? `${SLOT_LABELS[body.slot]} queued. It fills the slot when rendered, if the slot is still empty.`
       : body.mode === LOCAL_SURFACE_MAP_MODE ? 'Making the depth map on this machine. It appears here when done.'
         : `${SURFACE_MAP_LABELS[body.type]} queued. It appears here when rendered.`);
@@ -232,7 +269,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
   const remakeFor = (image, type, m) => {
     const made = m.library?.map?.source?.mode;
     if (made === LOCAL_SURFACE_MAP_MODE && type === 'depth') {
-      return { label: 'Make another with Depth Anything', run: () => send({ mediaKey: image.mediaKey, kind: image.kind, type, mode: LOCAL_SURFACE_MAP_MODE }) };
+      return { label: 'Make another with Depth Anything', local: true, run: () => send({ mediaKey: image.mediaKey, kind: image.kind, type, mode: LOCAL_SURFACE_MAP_MODE }) };
     }
     const mode = enabledModes.has(made) ? made : chosenMode;
     if (!mode) return null;
@@ -355,6 +392,10 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                     const maps = mapCandidates(list, image.mediaKey, type);
                     const isPending = pending?.source?.mediaKey === image.mediaKey && pending?.type === type;
                     const working = busy === `map:${image.mediaKey}:${type}`;
+                    const depthRun = type === 'depth' ? localDepth.getRun(image.mediaKey) : null;
+                    const depthRunning = depthRun?.status === 'running';
+                    const depthFailed = depthRun?.status === 'failed';
+                    const depthCheckFailed = depthRun?.status === 'completed' && depthRun.check?.ok === false;
                     const derive = type === 'mask' ? { mode: LOCAL_MASK_MODE, label: 'From outline' }
                       : type === 'normals' ? { mode: LOCAL_NORMALS_MODE, label: 'From depth',
                         depthKey: mapCandidates(list, image.mediaKey, 'depth').find((m) => isGeometryMapCandidate(m) && !missingMedia?.has?.(m.mediaKey))?.mediaKey } : null;
@@ -368,9 +409,9 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                               {chosenMode && <button type="button" className="port-btn port-btn-secondary text-[11px] px-2" disabled={busy !== null}
                                 onClick={() => setPending(isPending && pending.mode === chosenMode ? null : { source: image, type, mode: chosenMode })}>Make</button>}
                               {type === 'depth' && <button type="button" title="Estimate depth on this machine with Depth Anything V2 Small"
-                                className="port-btn port-btn-secondary text-[11px] px-2" disabled={busy !== null}
+                                className="port-btn port-btn-secondary text-[11px] px-2" disabled={busy !== null || depthRunning}
                                 onClick={() => send({ mediaKey: image.mediaKey, kind: image.kind, type, mode: LOCAL_SURFACE_MAP_MODE })}>
-                                {working && !isPending ? <Loader2 size={11} className="animate-spin" aria-hidden="true" /> : <Cpu size={11} aria-hidden="true" />}Local</button>}
+                                {(working && !isPending) || depthRunning ? <Loader2 size={11} className="animate-spin" aria-hidden="true" /> : <Cpu size={11} aria-hidden="true" />}Local</button>}
                               {derive && <button type="button" title={`Make on this machine, free. ${LOCAL_DERIVED_MAPS[derive.mode].advisory}`}
                                 className="port-btn port-btn-secondary text-[11px] px-2" disabled={busy !== null || needsDepth}
                                 onClick={() => send({ mediaKey: image.mediaKey, kind: image.kind, type, mode: derive.mode, ...(derive.depthKey && { depthKey: derive.depthKey }) })}>
@@ -381,6 +422,35 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                             </div>
                           )}
                         </div>
+                        {depthRunning && (
+                          <InlineStatus as="p" iconSize={11} className="text-[11px] text-port-text-muted gap-1">
+                            Estimating depth on this machine…
+                          </InlineStatus>
+                        )}
+                        {depthFailed && (
+                          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded border border-port-error/40 bg-port-error/10 px-2 py-1 text-[11px] text-port-error">
+                            <span className="break-words">Local depth failed: {depthRun.error || 'Unknown error.'}</span>
+                            {!readOnly && (
+                              <button type="button" className="port-btn port-btn-secondary text-[11px] px-2" disabled={busy !== null}
+                                onClick={() => send({ mediaKey: image.mediaKey, kind: image.kind, type: 'depth', mode: LOCAL_SURFACE_MAP_MODE })}>
+                                Retry
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {depthCheckFailed && (
+                          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded border border-port-warning/40 bg-port-warning/10 px-2 py-1 text-[11px] text-port-warning">
+                            <span className="break-words">
+                              Local depth map failed the format check{depthRun.check?.reasons?.length ? `: ${depthRun.check.reasons.join(' ')}` : '.'}
+                            </span>
+                            {!readOnly && (
+                              <button type="button" className="port-btn port-btn-secondary text-[11px] px-2" disabled={busy !== null}
+                                onClick={() => send({ mediaKey: image.mediaKey, kind: image.kind, type: 'depth', mode: LOCAL_SURFACE_MAP_MODE })}>
+                                Retry
+                              </button>
+                            )}
+                          </div>
+                        )}
                         {!readOnly && needsDepth && <p className="text-[11px] text-port-text-muted">From depth needs a usable depth map of this view.</p>}
                         {isPending && pending.mode !== LOCAL_SURFACE_MAP_MODE && sendBar(working)}
                         {maps.length > 0 && (
@@ -390,7 +460,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                               return <MapTile key={m.mediaKey} m={m} sourceImage={image} onRecheck={readOnly || m.readOnly ? undefined : () => recheckMap(m)}
                                 onOverride={readOnly || m.readOnly ? undefined : () => overrideMap(m)} missing={missingMedia?.has?.(m.mediaKey)}
                                 onDetach={readOnly ? undefined : onDetach} armedDetach={armedDetach} onArmDetach={setArmedDetach}
-                                onRemake={remake?.run} remakeLabel={remake?.label} disabled={busy !== null} />;
+                                onRemake={remake?.run} remakeLabel={remake?.label} remakeDisabled={Boolean(remake?.local && depthRunning)} disabled={busy !== null} />;
                             })}
                           </div>
                         )}
@@ -415,7 +485,11 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
               </FilePickerButton>
           )}
         </div>
-        {!readOnly && record?.type === 'character' && <CastMetaHumanBuild key={record.id} record={record} media={list} missingMedia={missingMedia} />}
+        {canBuildMetaHuman && (
+          <CastMetaHumanBuild key={record.id} record={record} media={list} missingMedia={missingMedia}
+            activeBuild={activeMetaHumanBuild} onActiveBuild={setActiveMetaHumanBuild}
+            queuing={queuingMetaHumanBuild} onQueueBuild={queueMetaHumanBuild} clearedDraft={clearedMetaHumanDraft} />
+        )}
         {models.length === 0 ? <p className="text-xs text-port-text-muted">No 3D model yet. World Builder saves the one it builds here; you can also upload a GLB.</p> : (
           <div className="grid gap-2 sm:grid-cols-2">
             {models.map((m) => (
@@ -431,9 +505,11 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                 {!readOnly && record?.type === 'character' && (m.role === 'humanoid-avatar' || m.library?.humanoidAvatar) && !missingMedia?.has(m.mediaKey) && (
                   <CastVoiceCall mediaKey={m.mediaKey} avatar={m.library?.humanoidAvatar} />
                 )}
-                {!readOnly && !m.readOnly && record?.type === 'character' && m.library?.humanoidAvatar?.backend === 'metahuman'
+                {canBuildMetaHuman && !m.readOnly && m.library?.humanoidAvatar?.backend === 'metahuman'
                   && m.library.humanoidAvatar.avatarId && !missingMedia?.has(m.mediaKey) && (
-                  <CastMetaHumanBuild key={m.mediaKey} record={record} media={list} missingMedia={missingMedia} refinement={m} />
+                  <CastMetaHumanBuild key={m.mediaKey} record={record} media={list} missingMedia={missingMedia}
+                    refinement={m} activeBuild={activeMetaHumanBuild} onActiveBuild={setActiveMetaHumanBuild}
+                    queuing={queuingMetaHumanBuild} onQueueBuild={queueMetaHumanBuild} clearedDraft={clearedMetaHumanDraft} />
                 )}
               </div>
             ))}

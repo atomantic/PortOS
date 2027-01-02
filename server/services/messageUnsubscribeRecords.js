@@ -126,6 +126,69 @@ export function updateUnsubscribe(id, changes) {
 /** Only the sender of a request releases it, after its network call has ended. */
 export const releaseUnsubscribe = id => activeRequests.delete(id);
 
+const isProtectedRecord = (settled) =>
+  settled.status === 'sending' || (settled.status === 'unknown' && Boolean(settled.draftId));
+
+function dismissConflictError(settled) {
+  const message = settled.status === 'sending'
+    ? 'This unsubscribe request is still sending and cannot be dismissed yet.'
+    : 'This unsubscribe email has an unconfirmed send. Record its outcome in Drafts before dismissing.';
+  return new ServerError(message, { status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
+}
+
+export function dismissUnsubscribeRecords(targets, { activeKeys, strict = false } = {}) {
+  return queueWrite(async () => {
+    const records = await loadRecords();
+    const settled = await settleAll(records);
+    const byKey = new Map(records.map((record, index) => [`${record.accountId}:${record.listKey}`, { index, record, settled: settled[index] }]));
+    const seenTargets = new Set();
+    const removedIndices = new Set();
+    const dismissedRecords = [];
+    let skipped = 0;
+    let firstConflict = null;
+    const failOrSkip = (error) => {
+      if (strict) throw error;
+      skipped++;
+      if (!firstConflict) firstConflict = error;
+    };
+
+    for (const { accountId, listKey, requestId } of targets) {
+      const key = `${accountId}:${listKey}`;
+      if (seenTargets.has(key)) continue;
+      seenTargets.add(key);
+
+      if (activeKeys?.has(key)) {
+        failOrSkip(new ServerError('Clear the remaining messages in this list before dismissing its unsubscribe record.', {
+          status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT',
+        }));
+        continue;
+      }
+      const entry = byKey.get(key);
+      if (!entry) continue;
+      if (!requestId || entry.record.id !== requestId) {
+        failOrSkip(new ServerError('This unsubscribe record changed. Refresh before dismissing.', {
+          status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT',
+        }));
+        continue;
+      }
+      if (isProtectedRecord(entry.settled)) {
+        failOrSkip(dismissConflictError(entry.settled));
+        continue;
+      }
+      removedIndices.add(entry.index);
+      dismissedRecords.push({ accountId, listKey, requestId: entry.record.id });
+    }
+
+    if (dismissedRecords.length === 0 && skipped > 0) throw firstConflict;
+    if (dismissedRecords.length > 0) await saveRecords(records.filter((_, i) => !removedIndices.has(i)));
+    return { dismissed: dismissedRecords.length, skipped, dismissedRecords };
+  });
+}
+
+export function dismissUnsubscribeRecord(accountId, listKey, { requestId, activeKeys } = {}) {
+  return dismissUnsubscribeRecords([{ accountId, listKey, requestId }], { activeKeys, strict: true });
+}
+
 export function deleteUnsubscribeRecords(accountId) {
   return queueWrite(async () => {
     const records = await loadRecords();

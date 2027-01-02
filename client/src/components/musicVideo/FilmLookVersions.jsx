@@ -4,14 +4,14 @@ import { Check, Trash2 } from '../icons';
 import ListLoadError from '../ui/ListLoadError.jsx';
 import { deleteMusicVideoFilmLook, getMusicVideoFilmLooks } from '../../services/apiMusicVideo.js';
 import { FILM_LOOK_PRESETS, describeFilmLook } from '../../lib/filmLook.js';
+import { useSocketEvent } from '../../hooks/useSocketEvent.js';
 import { formatBytes } from '../../lib/formatters.js';
 
 const presetLabel = (look) => FILM_LOOK_PRESETS.find((p) => p.id === look?.preset)?.label || 'Custom';
 
 /**
- * The film looks rendered over the current takes, kept side by side: Use puts
- * one back on the video (the final render then only stitches its cached
- * shots), Delete frees its files. Shots with their own look are not counted.
+ * Saved film look settings: Use puts one back on the video, drawing any
+ * retired shots again. Delete forgets the look and frees its files. Shots with their own look are not counted.
  */
 export default function FilmLookVersions({ project, onUse }) {
   const projectId = project?.id;
@@ -32,8 +32,12 @@ export default function FilmLookVersions({ project, onUse }) {
         .then((next) => { if (mine === ticket.current) { setState(next); setLoadError(null); } })
         .catch((err) => { if (mine === ticket.current) setLoadError(err instanceof Error ? err : new Error('Request failed')); });
     }, 400);
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); if (ticket.current === mine) ticket.current += 1; };
   }, [projectId, composed, lookKey, project?.renderHistoryId, attempt]);
+
+  const refresh = (event) => { if (event?.projectId === projectId) setAttempt(n => n + 1); };
+  useSocketEvent('music-video:render-cleanup', refresh, { enabled: composed });
+  useSocketEvent('music-video:shot-render', event => { if (event.state !== 'rendering') refresh(event); }, { enabled: composed });
 
   const remove = (id) => {
     setBusyId(id);
@@ -49,8 +53,8 @@ export default function FilmLookVersions({ project, onUse }) {
   if (loadError) return <ListLoadError what="the rendered film looks" error={loadError} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!state?.available || !looks.length) return null;
   return (
-    <section aria-label="Film looks rendered" className="min-w-0 space-y-2 rounded border border-port-border p-2">
-      <h4 className="text-xs font-medium">Film looks rendered</h4>
+    <section aria-label="Film look versions" className="min-w-0 space-y-2 rounded border border-port-border p-2">
+      <h4 className="text-xs font-medium">Film look versions</h4>
       {error && <p role="alert" className="break-words text-[11px] text-port-error">{error}</p>}
       <ul className="space-y-1.5">
         {looks.map((entry) => (
@@ -59,7 +63,7 @@ export default function FilmLookVersions({ project, onUse }) {
               <span className="font-medium">{presetLabel(entry.look)}</span>
               {entry.current && <span className="ml-1.5 rounded bg-port-success/10 px-1.5 text-[11px] text-port-success">In use</span>}
               <span className="block truncate text-[11px] text-port-text-muted" title={describeFilmLook(entry.look)}>
-                {entry.rendered} of {state.total} shots · {formatBytes(entry.bytes)}
+                {entry.rendered} of {state.total} shots · {formatBytes(entry.bytes)}{!entry.rendered && ' · Render again'}
               </span>
             </span>
             {!entry.current && (

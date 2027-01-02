@@ -1225,11 +1225,15 @@ describe('ChiefOfStaff dashboard decisions', () => {
     api.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
     api.getPostStats.mockResolvedValue({ completedToday: false });
     api.getCosAgents.mockResolvedValue([]);
+    // Load the lazy Runs tab up front so it always mounts, and reads its runs,
+    // inside this test rather than only when the chunk happens to win.
+    await act(async () => { await import('../components/cos/tabs/RunsTab'); });
 
     try {
       api.getCosStatus.mockResolvedValue({ running: true, activeAgents: 0, config, stats: {} });
       const idleRuns = await renderSettledAt('runs');
       expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+      await waitFor(() => expect(api.getRuns).toHaveBeenCalled());
       idleRuns.unmount();
 
       api.getCosStatus.mockResolvedValue({ running: true, activeAgents: 2, config, stats: {} });
