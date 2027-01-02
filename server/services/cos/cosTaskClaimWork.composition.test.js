@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ tracker: 'github', prompts: {} }));
+const state = vi.hoisted(() => ({ tracker: 'github', prompts: {}, forgeRepo: null }));
+vi.mock('../managedAppWorkTracker.js', async (importActual) => ({
+  ...(await importActual()),
+  resolveAppForgeTarget: vi.fn(async () => ({ tracker: state.tracker, target: state.forgeRepo && { fullName: state.forgeRepo } })),
+}));
 vi.mock('../taskSchedule.js', async (importActual) => ({
   ...(await importActual()),
   getTaskInterval: vi.fn(async (key) => ({ prompt: null, taskMetadata: {}, ...state.prompts[key] })),
@@ -37,6 +41,7 @@ import { buildImprovementTaskDescription } from './cosTaskPreStepBlocks.js';
 import { preflightClaimReviewers } from '../claimReviewerPreflight.js';
 import { deferClaimSections } from '../promptSections/claimOnDemand.js';
 import { PATHS } from '../../lib/paths.js';
+import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
 import { REVIEW_VERDICT_RUN_ID_TOKEN } from '../promptSections/reviewerOutcome.js';
 
 const app = { id: 'fixture', name: 'Fixture', repoPath: '/fixture' };
@@ -52,7 +57,31 @@ const renderAgent = (claim, resume = false) => buildLightContextPrompt({
 }, '/fixture', resume ? { worktreePath: '/fixture/worktree', branchName: 'claim/issue-42' } : null,
 { isTui: true, providerId: 'codex-tui', providerCommand: 'codex', agentId: 'agent-fixture' });
 
-beforeEach(() => { state.tracker = 'github'; state.prompts = {}; });
+beforeEach(() => { state.tracker = 'github'; state.prompts = {}; state.forgeRepo = null; });
+
+describe('PortOS-only claim rules', () => {
+  const scheduled = async (claimApp) => buildImprovementTaskDescription({
+    promptTemplate: (await getTaskPrompt('claim-issue', { app: claimApp, claimFlow: true, withSource: true, claimIssueOptions: {} })).prompt,
+    app: claimApp, promptTaskType: 'claim-issue', metadata: { issueAuthorFilter: 'collaborators' }, blocks: {},
+  });
+  const manual = async (claimApp) => (await buildClaimWorkTask(claimApp, { issueAuthorFilter: 'collaborators' })).prompt;
+  const self = { ...app, id: PORTOS_APP_ID };
+
+  it.each([
+    ['a managed app', app, 'acme/widget', false, false],
+    ['a PortOS fork', self, 'someone/PortOS', true, false],
+    ['the upstream repository', app, 'atomantic/PortOS', true, true],
+    ['an unreadable target', app, null, true, true],
+  ])('for %s renders them only where they can apply', async (_label, claimApp, forgeRepo, delegation, ciException) => {
+    state.forgeRepo = forgeRepo;
+    for (const prompt of [await scheduled(claimApp), await manual(claimApp)]) {
+      expect(prompt.includes('For PortOS, blocking authenticated delegated agents')).toBe(delegation);
+      expect(prompt.includes('**PortOS CI issue exception:**')).toBe(ciException);
+      expect(prompt).toContain('**Security-model eligibility');
+      expect(prompt).toContain('repository collaborators only (security boundary)');
+    }
+  });
+});
 
 describe('assembled forge claim prompts', () => {
   it.each(['github', 'gitlab'])('pins the %s target before safety checks and preserves complete supplied content', async (tracker) => {

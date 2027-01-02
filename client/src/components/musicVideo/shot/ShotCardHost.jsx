@@ -139,7 +139,7 @@ export default function ShotCardHost({ board, sceneId, storyboard = null, onStor
         onMoveTake: takes.moveTake,
         onDeleteTake: takes.deleteTake,
         onCheckTake: takes.checkTake,
-        onPoolMarked: takes.applyPoolMarks,
+        poolTakes: takes,
         onImportTake: (target, kind) => board.setPickerTarget({ type: 'take', sceneId: target.sceneId, kind }),
         onImportClipTake: (target) => board.setPickerTarget({ type: 'clip', sceneId: target.sceneId }),
         onPlacePoolItem: takes.placePoolItem,

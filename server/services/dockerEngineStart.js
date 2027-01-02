@@ -2,14 +2,16 @@
  * Starts an installed Docker engine that is not running, and waits until it answers.
  *
  * Called only when something needs a contained run. macOS opens the installed app in the background (Docker Desktop,
- * then OrbStack) or starts Colima. Linux starts the system service as root or with passwordless sudo; PortOS never
- * asks for a password.
+ * OrbStack, then Rancher Desktop) or starts Colima: PortOS's own profile when PortOS installed it. Linux starts the
+ * system service as root or with passwordless sudo; PortOS never asks for a password.
  */
 
 import { existsSync } from 'node:fs';
 import { bufferedSpawn, spawnFailureDetail } from '../lib/bufferedSpawn.js';
+import { inHomebrewBin, portosColimaStartArgs, readDockerInstallRecord, withToolPath } from '../lib/dockerInstallRecord.js';
 import { sleep as defaultSleep } from '../lib/fileCore.js';
 import { whichFirst } from '../lib/processEnv.js';
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { createSingleFlight } from '../lib/singleFlight.js';
 import { clipDiagnostic, resolveDockerEngine } from './dockerEngine.js';
 
@@ -18,15 +20,15 @@ const READY_POLL_MS = 2_000;
 const START_TIMEOUT_MS = 3 * 60_000;
 const startFlight = createSingleFlight();
 
-const MAC_APPS = [['Docker', '/Applications/Docker.app'], ['OrbStack', '/Applications/OrbStack.app']];
+const MAC_APPS = ['Docker', 'OrbStack', 'Rancher Desktop'].map((name) => [name, `/Applications/${name}.app`]);
 
 /** The command that starts this machine's engine, or null when PortOS has none to run. */
-async function startCommand({ platform, exists, which, isRoot }) {
+async function startCommand({ platform, exists, which, isRoot, record }) {
   if (platform === 'darwin') {
     const app = MAC_APPS.find(([, path]) => exists(path));
     if (app) return ['open', ['-g', '-a', app[0]]];
-    const colima = await which('colima') || ['/opt/homebrew/bin/colima', '/usr/local/bin/colima'].find((path) => exists(path));
-    return colima ? [colima, ['start']] : null;
+    const colima = await which('colima') || inHomebrewBin('colima', exists);
+    return colima ? [colima, record?.vm ? portosColimaStartArgs() : ['start'], withToolPath(colima, withoutServerSecretsEnv())] : null;
   }
   if (platform === 'linux' && await which('systemctl')) {
     return isRoot ? ['systemctl', ['start', 'docker']] : ['sudo', ['-n', 'systemctl', 'start', 'docker']];
@@ -44,14 +46,15 @@ export function ensureDockerEngine(deps = {}) {
 
 async function ensureOnce({
   resolveEngine = resolveDockerEngine, run = bufferedSpawn, sleep = defaultSleep, now = Date.now,
-  platform = process.platform, exists = existsSync, which = whichFirst, isRoot = process.getuid?.() === 0,
+  platform = process.platform, exists = existsSync, which = whichFirst, isRoot = process.getuid?.() === 0, record = readDockerInstallRecord(),
 }) {
   const engine = await resolveEngine();
   if (engine.state !== 'docker-stopped') return engine;
-  const command = await startCommand({ platform, exists, which, isRoot });
-  if (!command) return engine;
+  const command = await startCommand({ platform, exists, which, isRoot, record });
+  // On macOS the docker command can be here without any engine behind it.
+  if (!command) return platform === 'darwin' ? { ...engine, state: 'docker-missing', message: 'The docker command is installed, but there is no Docker engine on this Mac.' } : engine;
   console.log('🐳 Starting Docker for a contained run');
-  const started = await run(command[0], command[1], { timeoutMs: START_TIMEOUT_MS, shell: false })
+  const started = await run(command[0], command[1], { timeoutMs: START_TIMEOUT_MS, shell: false, ...(command[2] ? { env: command[2] } : {}) })
     .catch((err) => ({ success: false, stderr: err.message }));
   if (!started.success) {
     return { ...engine, message: `PortOS could not start Docker: ${clipDiagnostic(spawnFailureDetail(started, 'the start command failed'))}` };

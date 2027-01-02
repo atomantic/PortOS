@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   getCatalogIngredientCards: vi.fn(), listCatalogIngredients: vi.fn(),
 }));
 vi.mock('../ui/Toast');
+vi.mock('../../services/apiCatalogTypes.js', () => ({ listCatalogTypes: vi.fn(async () => ({ types: [] })) }));
 vi.mock('../../services/apiCatalog.js', () => ({
   getCatalogIngredientCards: api.getCatalogIngredientCards,
   listCatalogIngredients: api.listCatalogIngredients,
