@@ -23,13 +23,17 @@ const encodeTakeNote = text => text.replace(/[%|[\]#{}]/g, char => `%${char.char
 const decodeTakeNote = text => text.replace(/%(23|25|5B|5D|7B|7C|7D)/gi, (_match, hex) => String.fromCharCode(parseInt(hex, 16)));
 // A frame or clip saved from a shot's 3D blocking, for a generator to follow. It is written as rejected, because that is
 // what keeps a take out of the cut on every version of PortOS. The tag in its label says that nobody turned it down.
-const rehearsalTag = /(?:^|\s+)#rehearsal(?=\s|$)/i;
+// Only an approved one is in the cut: without a review it is written and read as rejected.
+const rehearsalTag = /(?:^|\s+)#rehearsal(?=\s|$)/gi;
 
 // The one writer of a saved take's line. A review is the third field, so a reviewed take with nothing else to say repeats its filename as the label.
+// The tag comes from `rehearsal` alone, never from a label that somebody typed.
 function takeLine({ filename, label = '', note = '', rehearsal = false, reasons = [], review = null }) {
-  const text = [label || (review && !note && !rehearsal ? filename : ''), note ? `{next:${encodeTakeNote(note)}}` : '',
+  const name = label.replace(rehearsalTag, '').trim();
+  const verdict = review ?? (rehearsal ? 'rejected' : null);
+  const text = [name || (verdict && !note && !rehearsal ? filename : ''), note ? `{next:${encodeTakeNote(note)}}` : '',
     rehearsal ? '#rehearsal' : '', ...reasons.map(id => `#${id}`)].filter(Boolean).join(' ');
-  return `[[TAKE ${filename}${text ? ` | ${text}` : ''}${review ? ` | ${review}` : ''}]]`;
+  return `[[TAKE ${filename}${text ? ` | ${text}` : ''}${verdict ? ` | ${verdict}` : ''}]]`;
 }
 // A director's note: any `[[...]]` span that is not a reserved SHOT, SOUND, TAKE or CHAPTER marker.
 // It stays in the script text but never reaches an action line, prompt, voice line or runtime estimate.
@@ -195,8 +199,9 @@ export function filmScript(body) {
       const video = /^(mp4|mov|m4v|webm)$/i.test(media[2]);
       // `[[TAKE file | label | review]]`: only the optional last field is a review word.
       const [tagged = '', review, ...extra] = (media[3] ?? '').split('|').map(part => part.trim());
-      const named = tagged.replace(takeNotePart, '').replace(reasonTags, '');
+      const named = tagged.replace(takeNotePart, '').replace(reasonTags, '').trim();
       const label = named.replace(rehearsalTag, '').trim();
+      const rehearsal = label !== named;
       const takeNote = decodeTakeNote(tagged.match(takeNotePart)?.[1] ?? '').trim();
       const verdict = extra.length ? undefined : review?.toLowerCase();
       if (review !== undefined && !FILM_TAKE_REVIEWS.includes(verdict)) {
@@ -205,8 +210,8 @@ export function filmScript(body) {
       const start = lineStart + raw.indexOf(line);
       takes.push({
         name: label || media[1], video, src: `/data/${video ? 'videos' : 'images'}/${media[1]}`,
-        filename: media[1], label, ...(takeNote ? { note: takeNote } : {}), ...(rehearsalTag.test(named) ? { rehearsal: true } : {}),
-        review: FILM_TAKE_REVIEWS.includes(verdict) ? verdict : null,
+        filename: media[1], label, ...(takeNote ? { note: takeNote } : {}), ...(rehearsal ? { rehearsal } : {}),
+        review: FILM_TAKE_REVIEWS.includes(verdict) ? verdict : rehearsal ? 'rejected' : null,
         reasons: normalizeTakeReasons((tagged.match(reasonTags) ?? []).map(tag => tag.trim().slice(1).toLowerCase())), start, end: start + line.length,
       });
     } else if (/^\[\[(?:SHOT|SOUND|TAKE|CHAPTER)\b/i.test(line)) {
@@ -341,13 +346,13 @@ export function moveFilmTakeFirst(body, shotId, filename) {
 /**
  * Make `filename` the shot's start still (its first non-rejected still) while the take the cut plays stays its default:
  * list it if it is not listed, clear a rejection of it and move its note directly after the default take.
- * Returns `body` unchanged when the shot is not exactly one explicit shot.
+ * Returns `body` unchanged when the shot is not exactly one explicit shot, or the still is a 3D rehearsal out of the cut.
  */
 export function setFilmStartStill(body, shotId, filename, label = '') {
   let next = insertFilmTake(body, shotId, filename, label);
   let shot = uniqueShot(next, shotId);
   const listed = shot?.takes.find(item => item.filename === filename);
-  if (!listed) return body;
+  if (!listed || (listed.rehearsal && listed.review === 'rejected')) return body;
   if (listed.review === 'rejected') {
     next = setFilmTakeReview(next, listed, null) ?? next;
     shot = uniqueShot(next, shotId);
@@ -396,7 +401,7 @@ export function insertFilmTake(body, shotId, filename, label = '', { rehearsal =
   const [shot] = shots;
   // A label can't carry the note's own delimiters or a review word slot.
   const cleanLabel = String(label ?? '').replace(/[|[\]\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
-  const note = takeLine({ filename, label: cleanLabel, ...(rehearsal ? { rehearsal, review: 'rejected' } : {}) });
+  const note = takeLine({ filename, label: cleanLabel, rehearsal });
   if (!take.test(note) || shot.takes.some(item => item.filename === filename)) return body;
   const last = shot.takes.at(-1);
   const at = last ? last.end : shot.markerStart + shot.markerText.length;
@@ -428,8 +433,8 @@ function rewriteTake(body, saved, fields) {
 }
 
 /**
- * Rewrite one saved take's review word, or clear it when `review` is null. `reasons` say why it is rejected;
- * any other review drops them. The take's note stays.
+ * Rewrite one saved take's review word, or clear it when `review` is null, which takes a 3D rehearsal out of the cut.
+ * `reasons` say why it is rejected; any other review drops them. The take's note stays.
  * Returns null when the parsed span no longer matches `body`.
  */
 export function setFilmTakeReview(body, saved, review, reasons = saved.reasons ?? []) {
@@ -586,6 +591,7 @@ const lineIndent = (body, at) => body.slice(body.lastIndexOf('\n', at - 1) + 1, 
  * `<id>-2` (next free suffix) that runs to the old end, so total runtime and later shots keep their times.
  * The new half gets a copy of the shot's default take note (label included, review mark and rejected takes
  * left behind) unless `carryTake` is false, so both halves show the same picture and the cut still prepares.
+ * A 3D rehearsal keeps its approval, because only that puts it in the cut.
  * `reserved` ids (see `insertFilmShotAfter`) are skipped like taken ones.
  * Returns `{ body, newId, firstSec, take }` (`take` is the carried take or null), or null when the shot is
  * provisional or not exactly one shot, or either half would leave 0.1..3600 s.
@@ -609,7 +615,9 @@ export function splitFilmShot(body, sceneId, atSec, { carryTake = true, reserved
   const marked = body.slice(0, shot.markerStart) + withShotLength(shot, first) + body.slice(shot.markerStart + shot.markerText.length);
   const shift = marked.length - body.length;
   const carried = carryTake ? filmDefaultTake(shot) : null;
-  const takeNote = carried ? `${eol}${indent}${takeLine({ filename: carried.filename, label: carried.label, note: carried.note, rehearsal: carried.rehearsal })}` : '';
+  const takeNote = carried ? `${eol}${indent}${takeLine({
+    filename: carried.filename, label: carried.label, note: carried.note, ...(carried.rehearsal ? { rehearsal: true, review: carried.review } : {}),
+  })}` : '';
   return {
     body: `${marked.slice(0, at + shift)}${eol}${eol}${indent}[[SHOT ${newId} ${second}s]]${takeNote}${marked.slice(at + shift)}`,
     newId, firstSec: first, take: carried,
