@@ -215,6 +215,13 @@ export function hydrateBrowserPickToolFree() {
   });
 }
 
+const extractRecordToolFree = (record) => {
+  if (!record || typeof record !== 'object') return null;
+  const target = record.provider && typeof record.provider === 'object' ? record.provider : record;
+  if (isMoaProvider(target)) return true;
+  return booleanOrNull(target.toolFreeOneShot);
+};
+
 /**
  * Save a pick. By default it applies to this browser only. With `system`, the
  * provider becomes the active one and a model or effort that differs from the
@@ -251,24 +258,28 @@ export async function saveDefaultModel(pick, { system = false, stored = null } =
   if (next.effort && next.effort !== text(stored?.effort)) updates.effort = next.effort;
   // Defaults first: a refused default must not leave the provider active on
   // its old defaults while the dialog reports the save failed.
+  const updatedTargetId = stored?.executionSourceProviderId || next.providerId;
   let updatedRecord = null;
   let activatedRecord = null;
-  if (Object.keys(updates).length > 0) updatedRecord = await updateProvider(stored?.executionSourceProviderId || next.providerId, updates, { silent: true });
+  if (Object.keys(updates).length > 0) updatedRecord = await updateProvider(updatedTargetId, updates, { silent: true });
   if (next.providerId !== state.system.providerId) activatedRecord = await setActiveProvider(next.providerId);
   safeRemoveStorage(BROWSER_PICK_KEY);
   verifiedBrowserCapability = null;
-  const responseToolFree = booleanOrNull(
-    activatedRecord?.toolFreeOneShot
-      ?? activatedRecord?.provider?.toolFreeOneShot
-      ?? updatedRecord?.toolFreeOneShot
-      ?? updatedRecord?.provider?.toolFreeOneShot,
-  );
-  const systemToolFree = responseToolFree
-    ?? (readGeneration === saveReadGeneration ? liveToolFree : resolveToolFreeOneShot(providerId, state.system));
-  readGeneration += 1;
+  const deterministicToolFree = isMoaProviderId(providerId) || isCompositeProviderId(providerId) ? true : null;
+  const responseToolFree = extractRecordToolFree(activatedRecord)
+    ?? (updatedTargetId === next.providerId ? extractRecordToolFree(updatedRecord) : null);
+  const authoritativeToolFree = deterministicToolFree ?? responseToolFree;
+  const invalidatedDuringSave = readGeneration !== saveReadGeneration;
+  const keepPendingRead = pendingRead && (invalidatedDuringSave || authoritativeToolFree === null);
+  const systemToolFree = keepPendingRead
+    ? deterministicToolFree
+    : (authoritativeToolFree ?? (invalidatedDuringSave ? resolveToolFreeOneShot(providerId, state.system) : liveToolFree));
+  if (!keepPendingRead) {
+    readGeneration += 1;
+    pendingRead = false;
+  }
   hydrateGeneration += 1;
   attemptedHydrateKey = null;
-  pendingRead = false;
   pendingHydrate = false;
   const systemDefault = {
     ...next,
@@ -276,7 +287,7 @@ export async function saveDefaultModel(pick, { system = false, stored = null } =
     model: next.model || text(stored?.defaultModel),
     effort: next.effort || text(stored?.effort),
   };
-  publish({ status: 'ready', refreshing: false, ...resolveDefaultModel(systemDefault, null) });
+  publish({ status: 'ready', refreshing: pendingRead, ...resolveDefaultModel(systemDefault, null) });
 }
 
 /** Drop this browser's pick so it follows the system default again. */
