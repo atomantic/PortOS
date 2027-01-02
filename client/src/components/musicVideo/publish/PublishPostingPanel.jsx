@@ -919,11 +919,11 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
           <div className="flex items-center gap-1">{error.code === 'PUBLISH_LOGIN_REQUIRED' && <LogIn size={11} />}{error.message}</div>
           {error.url && <div className="text-port-text-muted break-all">Sign-in page: {error.url}</div>}
           <OpenTabLink path={error.livePath} />
-          {/* A failed fill left an upload on the platform: a retry uploads another copy, so it is a deliberate click. */}
+          {/* A failed fill may leave a draft or upload on the platform. Retrying requires a deliberate separate click. */}
           {error.code === 'PUBLISH_PARTIAL_FILL' && (
             <button type="button" onClick={() => fill({ uploadAgain: true })} disabled={fillBlocked}
               className="mt-1 border border-port-border disabled:opacity-50 rounded px-2 py-1.5 text-xs text-port-text min-h-[44px] pointer-fine:sm:min-h-0">
-              Upload again anyway
+              {error.uploaded === false ? 'Create another draft anyway' : 'Upload again anyway'}
             </button>
           )}
         </div>
