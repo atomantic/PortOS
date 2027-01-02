@@ -160,18 +160,15 @@ export function extractDialogueLines(issue, canon, { preserveFrom = [] } = {}) {
     }
   }
 
-  // Build a (speakerKey + text) → prior line index so re-extraction can carry
-  // forward rendered audio for lines that haven't changed. The match is
-  // intentionally strict — any edit to text or character invalidates the
-  // existing render.
-  const preservedByKey = new Map();
-  if (Array.isArray(preserveFrom)) {
-    for (const prev of preserveFrom) {
-      if (!prev || typeof prev !== 'object') continue;
-      if (!prev.audioFilename && !prev.audioJobId) continue;
-      const key = `${(prev.characterName || '').toLowerCase()}|${prev.text || ''}`;
-      if (!preservedByKey.has(key)) preservedByKey.set(key, prev);
-    }
+  // Carry the user's work on unchanged lines (speaker + text) into the fresh
+  // extraction. The match is strict: any edit to text or speaker drops it.
+  // Repeated lines queue up, so the second "No." takes the second earlier one.
+  const earlierByKey = new Map();
+  const earlier = (Array.isArray(preserveFrom) ? preserveFrom : []).filter((prev) => prev && typeof prev === 'object');
+  for (const prev of earlier) {
+    const key = `${(prev.characterName || '').toLowerCase()}|${prev.text || ''}`;
+    if (!earlierByKey.has(key)) earlierByKey.set(key, []);
+    earlierByKey.get(key).push(prev);
   }
 
   const lines = [];
@@ -188,8 +185,8 @@ export function extractDialogueLines(issue, canon, { preserveFrom = [] } = {}) {
       const bareSpeaker = stripSpeakerParens(rawSpeaker);
       const match = bareSpeaker ? charactersByKey.get(bareSpeaker.toLowerCase()) : null;
       const preserveKey = `${rawSpeaker.toLowerCase()}|${text}`;
-      const carryover = preservedByKey.get(preserveKey);
-      if (carryover) preservedCount += 1;
+      const carryover = earlierByKey.get(preserveKey)?.shift();
+      if (carryover?.audioFilename || carryover?.audioJobId) preservedCount += 1;
       lines.push({
         id: `line-${String(lineNumber).padStart(3, '0')}`,
         characterId: match?.id || null,
@@ -200,11 +197,14 @@ export function extractDialogueLines(issue, canon, { preserveFrom = [] } = {}) {
         audioFilename: carryover?.audioFilename || null,
         verification: carryover?.verification || null,
         expectedSpeech: carryover?.expectedSpeech || null,
+        offsetSec: carryover?.offsetSec ?? null,
       });
       lineNumber += 1;
     }
   }
-  return { lines, preservedCount };
+  const dropped = [...earlierByKey.values()].flat();
+  const droppedWithWorkCount = dropped.filter((prev) => prev.audioFilename || prev.audioJobId || prev.offsetSec != null).length;
+  return { lines, preservedCount, droppedCount: dropped.length, droppedWithWorkCount };
 }
 
 // wavDurationMs moved to lib/wavAudioFile.js (shared with the Music Designer code engine).
