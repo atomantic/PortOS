@@ -264,6 +264,10 @@ describe('isCooldownExemptTask', () => {
   it('exempts a burn whose provenance arrives as one block', () => {
     expect(isCooldownExemptTask({ metadata: { app: 'app-1', quotaBurn: { family: 'agy', stepId: 'step-1' } } })).toBe(true);
   });
+  it('exempts a claim that resumes after a GitHub wait, so a busy app cannot keep its PR waiting', () => {
+    expect(isCooldownExemptTask({ metadata: { app: 'app-1', claimFlow: true, githubCiWait: { sourceAgentId: 'agent-1' } } })).toBe(true);
+    expect(isCooldownExemptTask({ metadata: { app: 'app-1', claimFlow: true } })).toBe(false);
+  });
   // Deliberately metadata-only — a task queued before the stamp existed is
   // back-filled by scripts/migrations/225-quota-burn-task-provenance.js, not
   // recognised here by sniffing its description. That keeps a user-visible
@@ -1516,6 +1520,29 @@ describe('admitAutoApprovedSystemTasks dry-run/execute parity', () => {
       const unavailable = ctxFor('execute', [ios, web, cleanup]);
       unavailable.taskSchedule.tasks['claim-issue'] = { enabled: true };
       expect((await admitAutoApprovedSystemTasks(unavailable, execAdapter(4))).map(t => t.id)).toEqual([cleanup.id]);
+    } finally {
+      loadNativeClaimLane.mockResolvedValue({ limit: Infinity, nativeAppIds: new Set() });
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('gives a free native slot first to the claim that resumes after a GitHub wait, in both modes', async () => {
+    vi.spyOn(appActivity, 'isAppOnCooldown').mockResolvedValue(true);
+    const tick = '2026-12-27T23:00:00.000Z';
+    const nativeAppIds = new Set(['ios-app', 'mac-app']);
+    const clocked = (app, metadata) => task(scheduledClaimBatchTaskId(app, Date.parse(tick)), {
+      app, analysisType: 'claim-issue', claimFlow: true, swarmCount: 6, scheduledClaimBatchAt: tick, ...metadata,
+    });
+    const newer = clocked('ios-app');
+    const web = clocked('web-app');
+    const resumed = { ...clocked('mac-app', { githubCiWait: { sourceAgentId: 'agent-1' } }), priority: 'LOW' };
+    try {
+      loadNativeClaimLane.mockResolvedValue({ limit: 1, nativeAppIds, knownAppIds: new Set([...nativeAppIds, 'web-app']) });
+      for (const mode of ['dry-run', 'execute']) {
+        const ctx = ctxFor(mode, [newer, web, resumed]);
+        ctx.taskSchedule.tasks['claim-issue'] = { enabled: true };
+        expect((await admitAutoApprovedSystemTasks(ctx, execAdapter(4))).map(t => t.id)).toEqual([resumed.id, web.id]);
+      }
     } finally {
       loadNativeClaimLane.mockResolvedValue({ limit: Infinity, nativeAppIds: new Set() });
       vi.restoreAllMocks();

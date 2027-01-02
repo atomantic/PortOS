@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isNativeClaimCoordinator, loadNativeClaimLane, nativeClaimLimit, nativeClaimClassificationHoldReason } from './cosNativeClaimAdmission.js';
+import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
+import { canYieldNativeLane, isNativeClaimCoordinator, loadNativeClaimLane, nativeClaimLimit, nativeClaimClassificationHoldReason } from './cosNativeClaimAdmission.js';
 
 describe('native claim lane', () => {
   it('uses canonical native types on a Mac, not project names, and defaults to one coordinator', async () => {
@@ -11,6 +12,7 @@ describe('native claim lane', () => {
     expect(lane).toEqual({ limit: 1, nativeAppIds: new Set(['ios', 'mac', 'multi']), knownAppIds: new Set(['ios', 'mac', 'multi', 'web']) });
     expect(nativeClaimClassificationHoldReason({ metadata: { app: 'web' } }, lane)).toBeNull();
     expect(nativeClaimClassificationHoldReason({ metadata: { app: 'missing' } }, lane)).toMatch(/not in the registry/);
+    expect(nativeClaimClassificationHoldReason({ metadata: {} }, lane)).toBeNull();
     expect(isNativeClaimCoordinator({ metadata: { app: 'ios', analysisType: 'claim-issue' } }, lane.nativeAppIds)).toBe(true);
     expect(isNativeClaimCoordinator({ metadata: { taskApp: 'mac', taskAnalysisType: 'do-release' } }, lane.nativeAppIds)).toBe(true);
     expect(isNativeClaimCoordinator({ metadata: { app: 'web', analysisType: 'claim-issue' } }, lane.nativeAppIds)).toBe(false);
@@ -34,4 +36,14 @@ describe('native claim lane', () => {
     expect(await loadNativeClaimLane({}, { platform: 'darwin', getApps })).toEqual({ limit: 1, nativeAppIds: new Set(), unavailable: true });
   });
 
+  it.each([
+    ['a native claim', { app: 'ios', claimFlow: true }, 'darwin', true],
+    ['its last allowed run', { app: 'ios', claimFlow: true, totalSpawnCount: MAX_TOTAL_SPAWNS - 1 }, 'darwin', false],
+    ['a web claim', { app: 'web', claimFlow: true }, 'darwin', false],
+    ['a native release', { app: 'ios', analysisType: 'do-release' }, 'darwin', false],
+    ['a machine without the lane', { app: 'ios', claimFlow: true }, 'linux', false],
+  ])('decides if a run can end to wait for GitHub: %s', async (_case, metadata, platform, expected) => {
+    const getApps = async () => [{ id: 'ios', type: 'ios-native' }, { id: 'web', type: 'node' }];
+    expect(await canYieldNativeLane({ metadata }, {}, { platform, getApps })).toBe(expected);
+  });
 });
