@@ -4,7 +4,7 @@ Use this for "make shot 12 slower" or "add a dissolve". Conventions are in [SKIL
 
 ## 1. Start with a way back
 
-Read `GET /api/writers-room/works/:id` and note `activeDraftVersionId`. That is the version to go back to. Then `POST .../works/:id/versions`:
+Read `GET /api/writers-room/works/:id` and note `activeDraftVersionId`. That is the version to go back to. `GET .../works/:id/versions/:draftId/shots?shot=12` on it shows which shot the owner means (step 2). Then `POST .../works/:id/versions`:
 
 ```json
 { "label": "Slower shot 12" }
@@ -16,7 +16,15 @@ To undo everything, `PATCH .../works/:id/versions/:draftId` with the earlier ver
 
 ## 2. Find the shot
 
-A shot's number is its position in the script. The API takes its id, the `<id>` in `[[SHOT <id> <N>s]]`. Numbers shift when shots are added or removed. When the request is unclear, repeat the shot's first line back to the owner before you change it.
+The owner says a number, the one the Film page shows. The saves take an id, the `<id>` in `[[SHOT <id> <N>s]]`. Do not count shots in the script yourself:
+
+```sh
+node scripts/portos-api.js get '/api/writers-room/works/<id>/versions/<draftId>/shots?shot=12,kitchen-door'
+```
+
+It answers `{draftId, contentHash, finishingRevision, soundtrackRevision, runtimeSec, shots}`, and those are the revisions the save and render calls ask for. Each shot has `number`, `id`, `scene`, `chapterId`, `startSec`, `seconds`, the playing `take` (`{filename, video}` or null), `takes` (a count), `settings` (only what is set, in the shape step 3 sends) and `has` (long texts left out of `settings`: `prompt`, `motionPrompt`, `endFramePrompt`, `textEffect.design`; a `PATCH` that omits them keeps them). Leave out `shot` for every shot; `chapter=<id>` narrows to one chapter. A number or id that is not there answers 404 with the shot count, and `DRAFT_TEXT_PENDING` means the script has not arrived yet.
+
+Numbers shift when shots are added or removed, so read again after such a change. When the request is unclear, repeat the shot's first line back to the owner before you change it.
 
 ## 3. What to send
 

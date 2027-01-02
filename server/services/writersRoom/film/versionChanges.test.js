@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express from '../../../lib/http/index.js';
@@ -109,6 +109,62 @@ describe('film version changes', () => {
     const edited = await request(app).get(versionsPath);
     expect(edited.body.versions[1]).toMatchObject({ id: second, changed: 3, runtimeSec: 6 });
     expect(filmScript.mock.calls).toEqual([[editedBody]]);
+  });
+
+  it('lists the shots under the numbers the Film page shows, with playing takes and short settings', async () => {
+    const body = [
+      'INT. ROOM - DAY', '',
+      '[[SHOT door 2s]]', '[[TAKE no.png | Still | rejected]]', '[[TAKE yes.mp4 | Clip]]', 'The door.', '',
+      '[[CHAPTER night | Night]]', '',
+      'EXT. YARD - NIGHT', '',
+      '[[SHOT yard 3.5s]]', 'The yard.', '',
+      'INT. HALL - NIGHT', '', 'An unnamed shot.',
+    ].join('\n');
+    const workId = await filmWith(body);
+    const draftId = (await local.getWork(workId)).activeDraftVersionId;
+    const path = `/api/writers-room/works/${workId}/versions/${draftId}`;
+    const saved = await request(app).put(`${path}/finishing`).send({
+      baseRevision: null, shots: { door: { mirror: true, prompt: 'A long prompt', motionPrompt: 'Slow push' } },
+    });
+    expect(saved.status).toBe(200);
+
+    const list = await request(app).get(`${path}/shots`);
+    expect(list.status).toBe(200);
+    expect(list.body).toMatchObject({
+      draftId, contentHash: (await local.getWork(workId)).drafts[0].contentHash,
+      finishingRevision: saved.body.revision, soundtrackRevision: null, runtimeSec: 13.5,
+    });
+    expect(list.body.shots).toEqual([
+      { number: 1, id: 'door', scene: 'INT. ROOM - DAY', chapterId: null, startSec: 0, seconds: 2,
+        take: { filename: 'yes.mp4', video: true }, takes: 2, settings: { mirror: true }, has: ['prompt', 'motionPrompt'] },
+      { number: 2, id: 'yard', scene: 'EXT. YARD - NIGHT', chapterId: 'night', startSec: 2, seconds: 3.5,
+        take: null, takes: 0, settings: {}, has: [] },
+      { number: 3, id: 'auto-3', scene: 'INT. HALL - NIGHT', chapterId: 'night', startSec: 5.5, seconds: 8,
+        take: null, takes: 0, settings: {}, has: [] },
+    ]);
+
+    const numbers = async (query) => (await request(app).get(`${path}/shots?${query}`)).body.shots.map((item) => item.number);
+    expect(await numbers('shot=2')).toEqual([2]);
+    expect(await numbers('shot=auto-3,door')).toEqual([1, 3]);
+    expect(await numbers('chapter=night')).toEqual([2, 3]);
+    expect(await numbers('chapter=night&shot=1,2')).toEqual([2]);
+
+    const past = await request(app).get(`${path}/shots?shot=12`);
+    expect(past.status).toBe(404);
+    expect(past.body.error).toContain('This version has 3 shots');
+    expect((await request(app).get(`${path}/shots?chapter=nope`)).status).toBe(404);
+  });
+
+  it('answers pending text rather than a shot list from a file that is not the version', async () => {
+    const workId = await filmWith(script(['a']));
+    const draftId = (await local.getWork(workId)).activeDraftVersionId;
+    const path = `/api/writers-room/works/${workId}/versions/${draftId}/shots`;
+
+    writeFileSync(wrDraftPath(workId, draftId), script(['old']));
+    expect((await request(app).get(path)).body.code).toBe('DRAFT_TEXT_PENDING');
+    rmSync(wrDraftPath(workId, draftId));
+    const missing = await request(app).get(path);
+    expect([missing.status, missing.body.code]).toEqual([409, 'DRAFT_TEXT_PENDING']);
   });
 
   it('summarizes 40 versions of a 128-shot film in under 300 ms', async () => {
