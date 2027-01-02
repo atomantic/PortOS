@@ -100,7 +100,7 @@ const USAGE_SOURCES = Object.freeze([
   { source: 'music-video', label: 'Music video', ...projectTable('music_video_projects', { titleSql: "NULLIF(data->>'name', '')" }),
     href: (id) => `/music-video/${enc(id)}`, locate: musicVideoRole, candidates: musicVideoCandidates },
   { source: 'media-release', label: 'Media release', ...table('media_releases', { titleSql: "NULLIF(data->>'name', '')", liveSql: 'TRUE' }),
-    href: (id) => `/media/publish/${enc(id)}`, locate: (path) => ({ role: path[0] === 'publishKit' ? 'Publishing kit' : 'Master render' }) },
+    href: (id) => `/media/publish/${enc(id)}`, locate: (path) => ({ role: path[0] === 'publishKit' ? 'Publishing kit' : path[0] === 'nativeRenders' ? 'Native release render' : 'Master render' }) },
   { source: 'storyboard', label: 'Storyboard', ...table('storyboards'), href: urlFor('storyboard', '/storyboards'), locate: storyboardPanel, candidates: storyboardCandidates },
   { source: 'universe', label: 'Universe', ...table('universes'), href: urlFor('universe', '/universes') },
   { source: 'mood-board', label: 'Mood board', ...table('mood_boards'), href: (id) => `/mood-boards/${enc(id)}` },

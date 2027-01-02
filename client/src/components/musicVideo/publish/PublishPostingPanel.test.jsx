@@ -24,6 +24,27 @@ const project = (kit = {}) => ({ id: 'mv-1', publishKit: { builtAt: '2026-01-01T
 const row = (label) => screen.getAllByRole('listitem').find((li) => li.querySelector('h4 button > span')?.firstChild?.textContent === label);
 
 describe('PublishPostingPanel (#9282)', () => {
+  it('chooses and previews exact native render per release destination independently', () => {
+    const publishing = hook({ enabledTargets: ['youtube', 'shorts'], savePostOptions: vi.fn(async () => true) });
+    const current = { ...project(), id: 'mp-master', renderHistoryId: 'master',
+      source: { timelineId: 'h', filename: 'master.mp4' },
+      renderMedia: { width: 1920, height: 1080, durationSec: 100 },
+      nativeRenders: [{ renderHistoryId: 'portrait', kind: 'native', source: { timelineId: 'v', filename: 'portrait.mp4' }, width: 1080, height: 1920, durationSec: 80 }] };
+    const { unmount } = render(<PublishPostingPanel project={current} publishing={publishing} />);
+    expandAll();
+    const short = within(row('YouTube Shorts'));
+    const youtube = within(row('YouTube'));
+    fireEvent.change(short.getByLabelText('Video format and render'), { target: { value: 'portrait' } });
+    expect(short.getByLabelText('Selected native video')).toHaveAttribute('src', '/data/videos/portrait.mp4');
+    expect(youtube.getByLabelText('Video format and render')).toHaveValue('');
+    fireEvent.change(youtube.getByLabelText('Video format and render'), { target: { value: 'master' } });
+    expect(youtube.getByLabelText('Selected native video')).toHaveAttribute('src', '/data/videos/master.mp4');
+    fireEvent.click(short.getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenLastCalledWith('shorts', { releaseRenderId: 'portrait' });
+    unmount();
+    expect(publishing.savePostOptions).toHaveBeenCalledWith('mp-master', 'shorts', { releaseRenderId: 'portrait' });
+  });
+
   it('stays hidden until the publishing kit is built', () => {
     const { container } = render(<PublishPostingPanel project={{ id: 'mv-1', publishKit: {} }} publishing={hook()} />);
     expandAll();

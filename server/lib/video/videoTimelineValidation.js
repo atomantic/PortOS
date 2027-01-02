@@ -39,6 +39,8 @@ export const releasePartialFillSchema = z.object({ target: z.string().regex(/^[a
 export const releaseCurrentFilmSchema = z.object({ expectedRenderHistoryId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/), latestReleaseId: z.string().regex(/^mp-[a-zA-Z0-9_-]{1,128}$/) }).strict();
 export const releaseNameSchema = z.object({ name: z.string().trim().min(1).max(TIMELINE_NAME_MAX), source: releaseSourceSchema }).strict();
 export const releaseListQuerySchema = paginationQuerySchema.extend({ archived: z.enum(['true', 'false']).optional(), view: z.enum(['active', 'unprepared', 'completed', 'archived']).optional(), search: z.string().trim().max(120).optional() });
+export const releaseNativeEditSchema = z.object({ orientation: z.enum(['vertical', 'horizontal']) }).strict();
+export const releaseNativeRenderSchema = z.object({ renderHistoryId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/) }).strict();
 export const releaseSongSchema = z.object({ trackId: z.string().trim().min(1).max(160).nullable() }).strict();
 
 // Lane schemas mirror server/services/videoTimeline/segments.js. Zod is the

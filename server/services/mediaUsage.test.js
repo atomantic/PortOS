@@ -7,7 +7,7 @@ import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js'
 const db = vi.hoisted(() => ({ query: vi.fn(), stamp: 'a' }));
 const fsStamps = vi.hoisted(() => new Map());
 const videoHistory = vi.hoisted(() => ({
-  entries: [{ id: 'video-render', filename: 'timeline-final.mp4' }, { id: 'vid-1', filename: 'clip-1.mp4' }, { id: 'vid-2', filename: 'clip-2.mp4' }, { id: 'vid-3', filename: 'clip-3.mp4' }],
+  entries: [{ id: 'video-render', filename: 'timeline-final.mp4' }, { id: 'native-render', filename: 'timeline-portrait.mp4' }, { id: 'vid-1', filename: 'clip-1.mp4' }, { id: 'vid-2', filename: 'clip-2.mp4' }, { id: 'vid-3', filename: 'clip-3.mp4' }],
   loadHistory: vi.fn(),
 }));
 const film = vi.hoisted(() => ({
@@ -69,7 +69,7 @@ const tables = {
       assetMarks: { 'image:marked.png': 'bad' },
     },
   }],
-  media_releases: [{ id: 'mp-video-render', title: 'Full episode', data: { renderHistoryId: 'video-render', source: { filename: 'timeline-final.mp4' } } }],
+  media_releases: [{ id: 'mp-video-render', title: 'Full episode', data: { renderHistoryId: 'video-render', source: { filename: 'timeline-final.mp4' }, nativeRenders: [{ renderHistoryId: 'native-render', source: { filename: 'timeline-portrait.mp4' } }] } }],
   storyboards: [{
     id: 'sb-1', title: 'Board', data: { beats: [
       { panels: [{ id: 'p-1', selectedTakeId: 't-2', takes: [{ id: 't-1', image: 'draft-take.png' }, { id: 't-2', image: 'chosen-take.png' }] }] },
@@ -151,6 +151,10 @@ describe('media usage index', () => {
       { source: 'media-release', label: 'Media release', id: 'mp-video-render', title: 'Full episode', href: '/media/publish/mp-video-render', role: 'Master render' },
     ]);
     await expect(assertMediaDeletable('video:video-render')).rejects.toMatchObject({ code: 'MEDIA_IN_USE' });
+    expect(index['video:native-render']).toEqual([
+      { source: 'media-release', label: 'Media release', id: 'mp-video-render', title: 'Full episode', href: '/media/publish/mp-video-render', role: 'Native release render' },
+    ]);
+    await expect(assertMediaDeletable('video:native-render')).rejects.toMatchObject({ code: 'MEDIA_IN_USE' });
   });
 
   it('rebuilds only when a source changes', async () => {

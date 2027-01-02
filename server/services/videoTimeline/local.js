@@ -192,11 +192,11 @@ const announceFilmCuts = (project) => {
   if (project?.source?.workId) writersRoomEvents.emit('film-cuts', { workId: project.source.workId });
 };
 
-async function createProjectNow(name, { segments: input, audio, finishing: finishingInput, canvas, source: sourceInput } = {}) {
+async function createProjectNow(name, { segments: input, overlays: overlayInput, audio, finishing: finishingInput, canvas, source: sourceInput } = {}) {
   const trimmed = (name || '').trim();
   if (!trimmed) throw new ServerError('Project name required', { status: 400, code: 'VALIDATION_ERROR' });
   const { segments, ...freeLanes } = await settlePlacements(null, {
-    segments: input == null ? [] : validateSegments(input), overlays: [], audio: validateAudio(audio),
+    segments: input == null ? [] : validateSegments(input), overlays: overlayInput == null ? [] : validateOverlays(overlayInput), audio: validateAudio(audio),
   });
   const finishing = validateFinishing(finishingInput);
   const source = sourceInput == null ? null : timelineSourceSchema.parse(sourceInput);

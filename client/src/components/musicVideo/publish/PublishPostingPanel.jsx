@@ -1,6 +1,7 @@
 import { isYoutubeVideoUrl } from '../../../lib/youtubeUrl.js';
 import { activeTrackSunoUrl } from '../../../../../server/lib/sunoSong.js';
 import { hasPublishReceipt, shortsMasterChoice, shortsMasterLabel } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
+import { nativeRenderLabel, nativeTargetUsesVideo, releaseNativeRenders, NATIVE_VERTICAL_TARGETS } from '../../../../../server/lib/musicVideo/releaseVariants.js';
 import { releaseLinkUrl } from '../../../../../server/lib/musicVideo/musicVideoCrossLinks.js';
 import useTrackRecord from '../../../hooks/useTrackRecord.js';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
@@ -191,6 +192,26 @@ function StoryImagePicker({ idFor, thumbnails, frame, galleryFile, onFrame, onGa
   );
 }
 
+function NativeDestinationPicker({ project, target, options, setOption, idFor }) {
+  const renders = releaseNativeRenders(project);
+  const selected = renders.find(render => render.renderHistoryId === options.releaseRenderId);
+  return (
+    <div className="space-y-1 rounded border border-port-border p-2">
+      <label htmlFor={idFor('releaseRenderId')} className="block text-xs text-port-text-muted">Video format and render</label>
+      <select id={idFor('releaseRenderId')} className={inputCls} value={options.releaseRenderId || ''} onChange={event => setOption('releaseRenderId', event.target.value)}>
+        <option value="">Existing release kit (original behavior)</option>
+        {renders.map(render => <option key={render.renderHistoryId} value={render.renderHistoryId}>{nativeRenderLabel(render)}</option>)}
+      </select>
+      <p className="text-xs text-port-text-muted">{NATIVE_VERTICAL_TARGETS.includes(target) ? 'A native vertical edit is recommended.' : 'A native horizontal master is recommended for a full video.'} Choosing a native video uses that file without reframing.</p>
+      {selected && <>
+        <video controls playsInline preload="metadata" aria-label="Selected native video" className="max-h-56 w-full object-contain rounded bg-port-bg" src={`/data/videos/${encodeURIComponent(selected.source.filename)}`} />
+        <p className="text-xs break-all">{fmtSec(selected.durationSec)} · {selected.source.filename}</p>
+        {target === 'youtube' && selected.renderHistoryId !== project.renderHistoryId && <p className="text-xs text-port-warning">The original master’s generated captions and chapters are not uploaded with an alternate edit.</p>}
+      </>}
+    </div>
+  );
+}
+
 function TargetOptions({ target, kit, project, options, setOption, commitOption, flairs, idFor, account, excerpts, defaultSongUrl }) {
   const field = (key, label, input) => (
     <div key={key} className="space-y-0.5 min-w-0">
@@ -207,8 +228,9 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
   const cuts = verticalCutChoices(project);
   const master = target === 'shorts' ? shortsMasterChoice(project) : null;
   const cut = master && !options.cutId ? null : postedCut(cuts, options.cutId);
-  const fitted = cut?.layout === 'fit' ? <FittedCutNotice key="fitted" project={project} cut={cut} excerpts={excerpts} /> : null;
+  const fitted = !options.releaseRenderId && cut?.layout === 'fit' ? <FittedCutNotice key="fitted" project={project} cut={cut} excerpts={excerpts} /> : null;
   const cutPicker = () => {
+    if (options.releaseRenderId && project?.source?.timelineId) return null;
     if (!master && target !== 'x' && target !== 'substackNotes' && cuts.length < 2 && !options.cutId) return null;
     const label = master ? 'Video to post' : 'Vertical cut to post';
     return field('cutId', label, (
@@ -547,7 +569,7 @@ function legacyDistrokid() {
 const kitStamp = (project) => {
   const { postOptions, ...kit } = project?.publishKit || {};
   const cuts = (project?.excerpts || []).map((e) => [e?.id, e?.status, e?.filename, e?.dependencyState?.status]);
-  return JSON.stringify([project?.name, project?.renderHistoryId, project?.songTitle, project?.trackId, kit, cuts]);
+  return JSON.stringify([project?.name, project?.renderHistoryId, project?.songTitle, project?.trackId, kit, cuts, project?.nativeRenders]);
 };
 
 /** What Fill draft would post for this row, re-read (briefly debounced) when its options or the kit change. */
@@ -745,7 +767,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
     if (clean.xAspect !== '9:16') delete clean.cutId;
   }
   const xCut = target === 'x' && clean.xAspect === '9:16' ? postedCut(verticalCutChoices(project), clean.cutId) : null;
-  const xIncomplete = target === 'x' && ((clean.xAspect === '9:16' && (!xCut || xCut.stale)) || (clean.xFollowup && !clean.xFollowupText?.trim()));
+  const xIncomplete = target === 'x' && ((!clean.releaseRenderId && clean.xAspect === '9:16' && (!xCut || xCut.stale)) || (clean.xFollowup && !clean.xFollowupText?.trim()));
   const fill = (extra) => publishing.prepare(target, { ...clean, ...extra });
   // A release-copy save still in flight would leave the browser draft filled from the stale server copy.
   const fillBlocked = !!busy || xIncomplete || !!copySaving || (!!clean.xScheduleAt && !(Date.parse(clean.xScheduleAt) > Date.now()));
@@ -815,10 +837,14 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
       {!(target === 'x' && options.xFollowup) && children?.(options)}
       {posted && (
         <>
+          {posted.preparedRender && <p className="text-xs text-port-text-muted">Prepared video: {nativeRenderLabel(posted.preparedRender)} · {posted.preparedRender.source.filename}</p>}
           <PostFeedback key={`feedback-${posted.url || 'post'}`} idFor={idFor} label={label} post={posted} onSave={(body) => publishing.recordPost(target, body)} />
           <ManualLink key={`link-${posted.url || 'empty'}`} posted={posted} target={target} idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={(body) => publishing.recordPost(target, body)} />
           <UndoDone label={label} onUndo={() => publishing.removePost?.(target)} />
         </>
+      )}
+      {project?.source?.timelineId && nativeTargetUsesVideo(target, options) && (
+        <NativeDestinationPicker project={project} target={target} options={options} setOption={setOption} idFor={idFor} />
       )}
       <TargetOptions target={target} kit={kit} project={project} options={options} setOption={setOption} commitOption={commitOption} flairs={flairs} idFor={idFor} account={account} excerpts={excerpts} defaultSongUrl={defaultSongUrl} />
       {target === 'distrokid' && (
