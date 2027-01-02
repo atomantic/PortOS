@@ -324,6 +324,21 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
     });
   });
 
+  it('stores the second that a cue counts from with a moved cut when Retry meets a change of another cue', async () => {
+    const cue = (id, anchorShotId, offsetSec, anchorAtSec) => ({ id, role: 'effects', filename: `${id}.wav`, label: id, offsetSec, gain: 1, muted: false, anchorShotId, anchorAtSec });
+    serve({ tracks: [cue('bell', 'cabin', 0.5, 4), cue('gull', 'pier', 1, 0)] });
+    saveWritersRoomSoundtrack.mockImplementationOnce(offline);
+    await openFilm(undefined, '/film/example/script/pier');
+    await edit((props) => props.onMoveCut('pier', 'end', 3));
+    await settleFilm();
+    version('one').soundtrack = { revision: nextRevision(), tracks: [cue('bell', 'cabin', 0.5, 4), cue('gull', 'pier', 2, 0)] };
+    await pushWorkChanged({ draftId: 'one', part: 'soundtrack' });
+    await settleFilm();
+    await retry();
+    await settled();
+    expect(version('one').soundtrack.tracks).toEqual([cue('bell', 'cabin', 1.5, 3), cue('gull', 'pier', 2, 0)]);
+  });
+
   // `cabin` starts at film second 4, and at 3 once the cut before it moved.
   describe('with a cue on the later shot of a waiting cut move (#28563)', () => {
     const cue = { id: 'bell', role: 'effects', filename: 'bell.wav', label: 'Bell', offsetSec: 0.5, gain: 1, muted: false, anchorShotId: 'cabin', anchorAtSec: 4 };
