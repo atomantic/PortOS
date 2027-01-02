@@ -544,6 +544,25 @@ describe.skipIf(!hasFfmpeg)('shot segments', () => {
     expect(existsSync(before.segments[1].path)).toBe(false);
   }, 60000);
 
+  it.each(['garbage', 'short', 'wrong-size', 'wrong-fps'])('holds previous valid cache for %s replacement', async kind => {
+    const id = 'mv-invalid-replacement-' + kind;
+    fixture.project = project({ id, filmLook: { preset: 'vhs', grain: 0.15 } });
+    const before = await planShotSegments(fixture.project);
+    await renderSegment(before, before.segments[0]);
+    fixture.project = project({ id, filmLook: { preset: 'super8', grain: 0.2 } });
+    const after = await planShotSegments(fixture.project);
+    const replacement = after.segments[0].path;
+    if (kind === 'garbage') writeFileSync(replacement, 'not a movie');
+    else run(['-f', 'lavfi', '-i', 'testsrc2=s=' + (kind === 'wrong-size' ? '160x90' : after.width + 'x' + after.height) + ':r=' + (kind === 'wrong-fps' ? 12 : after.fps),
+      '-frames:v', String(kind === 'short' ? 2 : after.segments[0].frames), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', replacement]);
+    await cleanupAfterShot(id, 'a');
+    expect(existsSync(before.segments[0].path)).toBe(true);
+    rmSync(replacement);
+    await renderSegment(after, after.segments[0]);
+    await cleanupAfterShot(id, 'a');
+    expect(existsSync(before.segments[0].path)).toBe(false);
+  }, 60000);
+
   it('holds a shared earlier segment while another owner lacks a complete replacement', async () => {
     const id = 'mv-retire-shared-derivative';
     fixture.project = project({ id, filmLook: { preset: 'vhs', grain: 0.15 } });

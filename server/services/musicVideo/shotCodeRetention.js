@@ -31,8 +31,6 @@ async function canRetire(projectId, sceneId, take, replacement, stampCurrent) {
   const href = `/music-video/${encodeURIComponent(projectId)}/scene/${encodeURIComponent(sceneId)}`;
   if ((usage.candidates?.[key] || []).some(ref => ref.source !== 'music-video' || ref.id !== projectId
     || ref.href !== href || ref.state !== 'replaced' || ref.by !== `video:${replacement.assetId}`)) return false;
-  try { await assertMediaKeysDeletable([key]); }
-  catch (error) { if (error.code === 'MEDIA_IN_USE') return false; throw error; }
   const [{ readHistorySnapshot }, { listCollections, musicVideoCollectionId }, { listJobs }] = await Promise.all([
     import('../videoGen/history.js'), import('../mediaCollections.js'), import('../mediaJobQueue/state.js'),
   ]);
@@ -40,13 +38,24 @@ async function canRetire(projectId, sceneId, take, replacement, stampCurrent) {
   const entry = history.find(row => row.id === take.assetId);
   if (!localId || localId === UNKNOWN_INSTANCE_ID || !entry || entry.originInstanceId !== localId
     || entry.suppliedByInstanceId || entry.pendingDelete || entry.source !== 'upload'
+    || (entry.thumbnail && entry.thumbnail !== entry.id + '.jpg')
     || entry.filename !== `${entry.id}.mp4` || !/^upload-[a-f0-9]{8}$/.test(entry.id)
     || history.some(other => other !== entry && (other.id === entry.id || other.filename?.toLowerCase() === entry.filename.toLowerCase()
+      || (entry.thumbnail && other.thumbnail?.toLowerCase() === entry.thumbnail.toLowerCase())
       || other.upscaledFrom === entry.id || other.stitchedFrom?.includes?.(entry.id)))) return false;
+  const keys = [key, 'video:' + entry.filename, 'image:' + entry.id + '.jpg',
+    ...Array.from({ length: 9 }, (_, index) => 'image:' + entry.id + '-f' + (index + 1) + '.jpg')];
+  if (keys.slice(1).some(alias => usage.candidates?.[alias]?.length)) return false;
+  try { await assertMediaKeysDeletable(keys); }
+  catch (error) { if (error.code === 'MEDIA_IN_USE') return false; throw error; }
   if (collections.some(collection => collection.id !== musicVideoCollectionId(projectId)
     && (collection.coverKey === key || collection.items?.some(item => item.kind === 'video' && item.ref === entry.id)))) return false;
   const active = JSON.stringify([...listJobs({ status: 'running' }), ...listJobs({ status: 'queued' })]);
-  return !active.includes(entry.id) && !active.includes(entry.filename);
+  if (active.includes(entry.id) || active.includes(entry.filename)) return false;
+  const fresh = await requireProject(projectId);
+  const shot = fresh.scenes?.find(item => item.sceneId === sceneId);
+  return supersededCodeTakes(shot, replacement).some(item => item.takeId === take.takeId && item.assetId === take.assetId)
+    && await stampCurrent(fresh, shot);
 }
 
 /** The caller holds the shot-code file writer while checking the actual stamp;

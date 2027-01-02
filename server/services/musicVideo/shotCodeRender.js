@@ -144,10 +144,12 @@ async function drawShot(entry, { projectId, sceneId, run }) {
     const { scene: { label, startSec, endSec }, version: { number, files } } = await requireDrawable(projectId, sceneId, run, version);
     const code = { files, run };
     const stamp = await holdShotCode(projectId, async () => {
-      const stampOf = await readShotCodeStamps(await requireProject(projectId));
+      const stampOf = await readShotCodeStamps(await requireProject(projectId), { fresh: true });
       await clearFolder(scratch);
       await ensureDir(folder);
       await stageShotCode(projectId, code, folder);
+      const staged = await readShotCodeStamps(await requireProject(projectId), { fresh: true });
+      if (staged.manifest !== stampOf.manifest) throw new Error('Shot code changed while staging. Render again.');
       return stampOf({ code, startSec, endSec });
     });
     signal.throwIfAborted();
@@ -161,7 +163,7 @@ async function drawShot(entry, { projectId, sceneId, run }) {
     signal.throwIfAborted();
     entry.filing = true;
     update(entry, { progress: 1, line: 'Putting the movie on the shot' });
-    const video = await fileShotCodeClip(projectId, sceneId, { movie, title: `${label || 'Shot'} (code, version ${number})`, code: { version, ...stamp }, verifyCurrent: true });
+    const video = await fileShotCodeClip(projectId, sceneId, { movie, title: `${label || 'Shot'} (code, version ${number})`, code: { version, ...stamp } });
     return { videoHistoryId: video.id, ...(video.durationSec ? { durationSec: video.durationSec } : {}) };
   } catch (error) {
     log.write(signal.aborted ? 'Canceled' : `Failed: ${error.message}`);

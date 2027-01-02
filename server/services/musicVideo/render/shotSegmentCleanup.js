@@ -1,13 +1,14 @@
 /** Inventory and prune obsolete Music Video render cache entries. */
 
 import { isDeepStrictEqual } from 'node:util';
-import { lstat, readdir, rm, stat } from 'node:fs/promises';
+import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWrite, readJSONFile } from '../../../lib/fileUtils.js';
 import { isProjectRenderActive, projectRenders } from './renderActivityState.js';
 import { shotSegmentDir, pendingShotCleanup } from './shotSegmentPaths.js';
 import { withRenderCleanupReservation } from './renderCleanupActivity.js';
 import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
+import { verifiedRenderFile, renderProofCurrent, segmentReplacementMatches } from './renderReplacementProof.js';
 import { musicVideoEvents } from '../events.js';
 import { getProject, withProjectMediaMutation } from '../projects/projects.js';
 import {
@@ -26,15 +27,17 @@ const ownerKey = segment => segment.sceneId || null;
 const baseFromName = name => name.replace(/^outro-/, '').slice(0, 32);
 const generatedSegmentName = /^(outro-)?[0-9a-f]{32}(?:-match-[0-9a-f]{32}|-[0-9a-f]{32})?\.mp4$/;
 
-async function completeOwners(segments) {
-  const ready = new Map();
+async function completeOwners(plan, segments) {
+  const ready = new Map(), proofs = [];
   for (const segment of segments) {
     const owner = ownerKey(segment);
     if (ready.get(owner) === false) continue;
-    const info = await lstat(segment.path).catch(error => { if (error.code !== 'ENOENT') throw error; });
-    ready.set(owner, !!info?.isFile() && info.size > 0);
+    const proof = await verifiedRenderFile(segment.path);
+    const matched = segmentReplacementMatches(proof?.geometry, plan, segment);
+    if (matched) proofs.push(proof);
+    ready.set(owner, matched);
   }
-  return ready;
+  return { ready, proofs };
 }
 
 /** Keep current base/match/look stages; retire stale derivatives only when a
@@ -43,7 +46,8 @@ async function completeOwners(segments) {
 async function staleSegmentFiles(plan, { startedAtMs = Infinity, unusedLooks = false, previews = false, sceneId = null, requireReplacement = false } = {}) {
   const segments = [...plan.segments, ...(plan.outro ? [plan.outro] : [])];
   const keep = new Set(segments.flatMap(s => [s.path, s.basePath, s.matchPath].filter(Boolean)));
-  const ready = requireReplacement ? await completeOwners(segments) : null;
+  const verified = requireReplacement ? await completeOwners(plan, segments) : null;
+  const ready = verified?.ready;
   const complete = ready && [...ready.values()].every(Boolean);
   const owners = sceneId || (requireReplacement && !complete) ? await readJSONFile(segmentOwnersFile(plan.dir), {}, { strict: true }) : null;
   const incompleteBases = new Set(ready ? segments.filter(segment => !ready.get(ownerKey(segment))).map(segment => segment.baseKey) : []);
@@ -70,7 +74,8 @@ async function staleSegmentFiles(plan, { startedAtMs = Infinity, unusedLooks = f
     if (!info || !info.isFile() || info.mtimeMs >= startedAtMs) continue;
     stale.push({ name, bytes: info.size });
   }
-  return stale;
+  // Every actual replacement must still be the same bytes at the deletion fence.
+  return verified && !(await Promise.all(verified.proofs.map(renderProofCurrent))).every(Boolean) ? [] : stale;
 }
 
 export async function pruneSegments(plan, { reserved = false, current = false, ...options } = {}) {
