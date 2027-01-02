@@ -22,6 +22,7 @@ export default function ProjectSetupDrawer({ open, app, onClose, onQueued }) {
 
   const notesId = useId();
   const startCheckboxId = useId();
+  const errorId = useId();
 
   const [notes, setNotes] = useState('');
   const [startAfterSetup, setStartAfterSetup] = useState(runnable);
@@ -59,7 +60,11 @@ export default function ProjectSetupDrawer({ open, app, onClose, onQueued }) {
       size="md"
       closeOnBackdrop={false}
     >
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form
+        onSubmit={handleSubmit}
+        aria-describedby={submitError ? errorId : undefined}
+        className="space-y-5"
+      >
         <p className="text-sm text-port-text-muted">
           Queues an agent task to inspect setup docs, install dependencies, provision local backing services, and record PortOS launch configuration without modifying tracked repository files.
         </p>
@@ -105,7 +110,7 @@ export default function ProjectSetupDrawer({ open, app, onClose, onQueued }) {
         )}
 
         {submitError && (
-          <p role="alert" className="text-xs text-port-error">
+          <p id={errorId} role="alert" className="text-xs text-port-error">
             {submitError}
           </p>
         )}
