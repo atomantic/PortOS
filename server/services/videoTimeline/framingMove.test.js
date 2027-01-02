@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findFfmpeg } from '../../lib/ffmpeg.js';
 import { framingAt, splitFraming } from '../../lib/film/filmFrame.js';
+import { framingMoveFilters } from '../../lib/video/framingMoveFilter.js';
 import { timelineFitFilter } from '../../lib/video/videoTimelineConstraints.js';
 import { buildFfmpegArgs } from './local.js';
 
@@ -22,9 +23,10 @@ const gray = (...args) => {
   const raw = run(...args, '-f', 'rawvideo', '-pix_fmt', 'gray', '-');
   return Array.from({ length: raw.length / size }, (_, i) => raw.subarray(i * size, (i + 1) * size));
 };
+const build = (segments) => buildFfmpegArgs({ segments, overlays: [], audioTracks: [], canonW: W, canonH: H, fps: FPS }, 'unused.mp4', { pictureOnly: true });
 /** Every frame of the cut, from the graph the export encodes. */
 const render = (segments) => {
-  const { args, notes } = buildFfmpegArgs({ segments, overlays: [], audioTracks: [], canonW: W, canonH: H, fps: FPS }, 'unused.mp4', { pictureOnly: true });
+  const { args, notes } = build(segments);
   expect(notes).toEqual([]);
   return gray(...args.slice(0, args.indexOf('-map')), '-map', '[outv]');
 };
@@ -44,6 +46,7 @@ describe.skipIf(!ffmpeg)('a zoomed and moving crop in the export', () => {
   beforeAll(() => {
     run('-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=1:d=1', '-vf', 'gblur=1.5', '-frames:v', '1', file('take.png'));
     run('-f', 'lavfi', '-i', 'testsrc2=s=640x180:r=1:d=1', '-vf', 'gblur=1.5', '-frames:v', '1', file('wide.png'));
+    run('-i', file('take.png'), '-vf', 'scale=211:97', file('odd.png'));
     // The edge is at 30% of the width.
     run('-f', 'lavfi', '-i', 'color=white:s=640x360,drawbox=w=192:h=360:c=black:t=fill', '-frames:v', '1', file('edge.png'));
     run('-f', 'lavfi', '-i', 'color=black:s=640x360', '-frames:v', '1', file('black.png'));
@@ -84,6 +87,8 @@ describe.skipIf(!ffmpeg)('a zoomed and moving crop in the export', () => {
   it.each([
     ['a still', still('take.png', 2), [still('take.png', 0.75), still('take.png', 1.25)]],
     ['a clip', clip('take.mp4', 0.5, 2.5), [clip('take.mp4', 0.5, 1.25), clip('take.mp4', 1.25, 2.5)]],
+    // Each place of the crop falls between two pixels of this one.
+    ['a still of an odd size', still('odd.png', 2), [still('odd.png', 0.75), still('odd.png', 1.25)]],
   ])('gives the frames of the whole of %s when it is split in the middle of its move', (_name, whole, parts) => {
     const crop = { x: 10, y: 50, zoom: 1.2, to: { x: 80, y: 20, zoom: 2 } };
     const crops = splitFraming(crop, 0.75 / 2);
@@ -125,5 +130,36 @@ describe.skipIf(!ffmpeg)('a zoomed and moving crop in the export', () => {
     const arriving = render([{ ...black, cutEffect }, { ...seen, crop }]);
     for (const n of [24, 26, 28]) expect(edgeOf(leaving[n]), `frame ${n}`).toBeCloseTo(W * 0.1, 0);
     for (const n of [19, 21, 23]) expect(edgeOf(arriving[n]), `frame ${n}`).toBeCloseTo(W * 0.3, 0);
+  });
+
+  // All moving shots of a film are open in one ffmpeg process, and `perspective` holds 8 bytes for each pixel it gets.
+  it.each([
+    ['the source\'s own size between once and twice the canvas', '256x144', { x: 50, y: 50, to: { x: 50, y: 50, zoom: 1.3 } }, [256, 144]],
+    ['twice the canvas of a large source', '640x360', { x: 50, y: 50, to: { x: 50, y: 50, zoom: 3 } }, [320, 180]],
+    ['the canvas of a small source', '80x45', { x: 50, y: 50, to: { x: 50, y: 50, zoom: 2 } }, [160, 90]],
+    ['only what a zoom shows of a wide source', '1280x144', { x: 20, y: 50, to: { x: 20, y: 50, zoom: 2 } }, [256, 144]],
+    ['only what a pan crosses', '1280x144', { x: 25, y: 50, to: { x: 75, y: 50, zoom: 1 } }, [768, 144]],
+    ['only the widest of two enlarged windows', '640x360', { x: 0, y: 0, zoom: 2, to: { x: 0, y: 0, zoom: 2.5 } }, [320, 180]],
+    ['only what its closest view needs of a reversed clip', '640x360', { x: 50, y: 50, to: { x: 50, y: 50, zoom: 1.4 } }, [224, 126], true],
+    ['the source\'s own size, which can be odd', '211x119', { x: 0, y: 0, to: { x: 0, y: 0, zoom: 2 } }, [211, 119]],
+  ])('moves over %s', (_name, source, crop, [width, height], reverse = false) => {
+    const { picture } = framingMoveFilters(crop, W, H, { frames: 24, reverse });
+    expect(run('-f', 'lavfi', '-i', `color=gray:s=${source}`, '-vf', picture, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-')).toHaveLength(width * height);
+  });
+
+  it('runs `perspective` once for each moving shot, never on the footage a dissolve adds', () => {
+    const moving = clip('take.mp4', 1, 2, { crop: { x: 50, y: 50, to: { x: 50, y: 50, zoom: 2 } } });
+    const dissolving = { ...moving, cutEffect: { style: 'dissolve', enabled: true, overlapSec: 0.5 } };
+    const { args } = build([dissolving, dissolving, moving]);
+    const graph = args[args.indexOf('-filter_complex') + 1];
+    expect(graph.match(/perspective=/g)).toHaveLength(3);
+    const footage = graph.match(/\[(lead|past)\dsrc\]trim=[^[]*/g);
+    expect(footage).toHaveLength(4);
+    expect(footage.join()).not.toContain('perspective');
+  });
+
+  it('makes the picture small before `reverse`, which holds every frame of the clip', () => {
+    const { args } = build([clip('take.mp4', 1, 3, { reverse: true, crop: { x: 50, y: 50, to: { x: 50, y: 50, zoom: 2 } } })]);
+    expect(args[args.indexOf('-filter_complex') + 1]).toMatch(/,crop=.*,scale=.*,copy,reverse,.*perspective=/);
   });
 });

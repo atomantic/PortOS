@@ -232,7 +232,7 @@ export const shotFinishingSchema = z.object({
     z.object({ fit: z.literal('fit') }).strict(),
     z.object({ fit: z.literal('crop'), ...cropFields }).strict(),
   ]).nullable().optional()
-    .describe('How the picture fills the frame: {"fit":"fit"}, or a crop placed by x and y in percent, e.g. {"fit":"crop","x":20,"y":50}. Add zoom (1 to 3) to enlarge it, and to to move the frame during the shot, e.g. {"fit":"crop","x":50,"y":50,"zoom":1,"to":{"x":30,"y":40,"zoom":1.3}}; null clears it.'),
+    .describe('How the picture fills the frame: {"fit":"fit"}, or a crop placed by x and y in percent, e.g. {"fit":"crop","x":20,"y":50}. A crop always needs fit, x and y. Add zoom (1 to 3) to enlarge it, and to to move the frame during the shot, e.g. {"fit":"crop","x":50,"y":50,"zoom":1,"to":{"x":30,"y":40,"zoom":1.3}}; null clears it.'),
   camera: shotCameraSchema.nullable().optional()
     .describe('Camera setup, reason and overrides for the shot (filmCameraSetups.js); null resets it to inherited.'),
   keptStart: z.string().max(FILM_START_SIGNATURE_MAX).nullable().optional()

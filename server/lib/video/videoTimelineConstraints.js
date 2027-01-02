@@ -19,7 +19,7 @@ export const timelinePictureFields = ({ mirror, crop } = {}) => {
 
 // The FFmpeg filter that puts a source picture on a `w`×`h` canvas. Crop at source resolution, before resizing, and include
 // the source's pixel aspect ratio (sar) so an anamorphic wide take frames like the browser. Anchors refer to the flipped picture.
-// A crop that moves rests at its start here. `framingMoveFilter` renders the move.
+// A crop that moves rests at its start here. `framingMoveFilters` renders the move.
 export function timelineFitFilter({ mirror, crop } = {}, w, h) {
   const flip = mirror ? 'hflip,' : '';
   const window = normalizeCrop(crop);
