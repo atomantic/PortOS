@@ -13,7 +13,7 @@ import { moveBlocking } from './blockingSplits.js';
 import { fieldChanges, hasEdit, joinChanges, restoreChanges } from './settingChanges.js';
 
 const SLOTS = ['finishing', 'soundtrack'];
-const bySlot = (valueOf) => Object.fromEntries(SLOTS.map((slot) => [slot, valueOf(slot)]));
+const bySlot = (read) => Object.fromEntries(SLOTS.map((slot) => [slot, read(slot)]));
 const shotIds = (text) => filmScript(text).scenes.map(({ sceneId }) => sceneId);
 /** The shots whose settings an edit changed or made. */
 const shotsOf = ({ settings }) => [...Object.keys(settings.finishing ?? {}), ...(settings.blocking?.splits ?? []).map(({ toId }) => toId)];

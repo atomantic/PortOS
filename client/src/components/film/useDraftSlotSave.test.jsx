@@ -86,6 +86,23 @@ describe('useDraftSlotSave', () => {
     expect(result.current.pending).toBeNull();
   });
 
+  it('takes a failed edit along when its version is saved from another one, and keeps its Retry until then', async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error('boom')).mockRejectedValueOnce(new Error('boom')).mockResolvedValue({ revision: 2 });
+    const { result, rerender } = renderHook(({ draftId }) => useDraftSlotSave({
+      work, draftId, slot: 'finishing', baseRevision: 1, save, onChange: vi.fn(), label: 'Finishing',
+    }), { initialProps: { draftId: 'one' } });
+    await act(async () => result.current.commit((body) => ({ ...body, a: 1 }), { base: {} }));
+    rerender({ draftId: 'two' });
+    const clean = () => act(async () => { await result.current.saveStored({ id: 'one' }, (body) => ({ ...body, b: 2 }), {}); });
+    await clean();
+    expect(result.current.error).toBe('boom');
+    await clean();
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ draftId: 'one', body: { a: 1, b: 2 } }));
+    expect(result.current.error).toBeNull();
+    rerender({ draftId: 'one' });
+    expect(result.current.pending).toBeNull();
+  });
+
   it('answers that another version is not stored when its save fails, with no edit left pending', async () => {
     const save = vi.fn().mockRejectedValueOnce(Object.assign(new Error('stale'), { status: 409 }));
     const onConflict = vi.fn();

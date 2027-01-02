@@ -127,12 +127,19 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
   };
   const whenStored = () => (running.current ? run.current : Promise.resolve(kept.current ? 'failed' : 'saved'));
   const saveStored = (version, transform, base) => {
-    // An edit of this version that could not be saved goes along.
+    // An edit of this version that could not be saved goes along. It keeps its Retry until it is stored.
     const from = desired.current?.draftId === version.id ? desired.current.body : base;
     const body = transform(from);
     if (body == null || body === from) return Promise.resolve(true);
-    if (kept.current?.draftId === version.id) clearError();
-    return new Promise((answer) => {
+    const failed = kept.current?.draftId === version.id ? kept.current : null;
+    return new Promise((resolve) => {
+      const answer = (stored) => {
+        if (stored && failed && kept.current === failed) {
+          clearError();
+          if (mounted.current) setPending(null);
+        }
+        resolve(stored);
+      };
       others.current.push({ draftId: version.id, body, baseRevision: version[slot]?.revision ?? null, answer });
       start();
     });
