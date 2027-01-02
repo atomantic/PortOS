@@ -203,7 +203,7 @@ async function resolveGitlabNamespace(repoPath) {
  * minutes. Null when the agent records are unreadable: an under-counted set
  * would dispatch a picker the ownership bind then refuses.
  */
-async function liveClaimIssueNumbers(repoPath, ignoreTaskId) {
+async function liveClaimIssueNumbers(repoPath, ignoreTaskId, issueTarget = null) {
   const [{ readAgentsStateForSafetyCheck }, { liveClaimBranches }] = await Promise.all([
     import('./cos/cosState.js'), import('../lib/claimContinuation.js'),
   ]);
@@ -212,7 +212,14 @@ async function liveClaimIssueNumbers(repoPath, ignoreTaskId) {
   if (!agents || typeof agents !== 'object' || Array.isArray(agents)) return null;
   // The refill that a completion triggers must not count that task's own run.
   const live = Object.values(agents).filter((agent) => !ignoreTaskId || agent?.taskId !== ignoreTaskId);
-  return liveClaimBranches(live, repoPath).map(issueNumberFromRef).filter((n) => n != null);
+  // An upstream claim that stands down writes nothing on the tracker, so the issue stays open and unmarked. The
+  // finished run's record holds it, for as long as completed agents are retained (completedAgentRetentionMs).
+  const stoodDown = !issueTarget ? [] : Object.values(agents)
+    .filter((agent) => agent?.status === 'completed' && agent.result?.success === true
+      && agent.result.taskOutcome?.status === 'no-action-needed'
+      && agent.metadata?.upstreamClaimReceipt?.repositoryId === issueTarget.repositoryId)
+    .map((agent) => agent.metadata.upstreamClaimReceipt.issueNumber);
+  return [...liveClaimBranches(live, repoPath).map(issueNumberFromRef).filter((n) => n != null), ...stoodDown];
 }
 
 /**
@@ -235,7 +242,7 @@ async function inFlightIssueNumbers(repoPath, forge = 'github', env, ignoreTaskI
   const [branchRes, prRes, liveClaims] = await Promise.all([
     runCli('git', ['branch', '-a', '--no-color', '--format=%(refname:short)'], repoPath, env),
     prListCall,
-    liveClaimIssueNumbers(repoPath, ignoreTaskId)
+    liveClaimIssueNumbers(repoPath, ignoreTaskId, issueTarget)
   ]);
   if (prRes.code !== 0) {
     return { error: `${forge === 'gitlab' ? 'glab' : 'gh'}-unavailable`, detail: redactCliDetail(prRes.stderr) };

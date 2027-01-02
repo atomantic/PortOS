@@ -78,9 +78,10 @@ vi.mock('./agentRunEventLog.js', () => ({ appendRunEvent: vi.fn(async () => ({ a
 vi.mock('./agentSummaryExtraction.js', () => ({ extractFinalSummary: vi.fn(() => null) }));
 
 const contributionDelivery = vi.hoisted(() => ({
-  publishContribution: vi.fn(), settleAuditFindings: vi.fn(),
+  publishContribution: vi.fn(), settleAuditFindings: vi.fn(), settleClaim: vi.fn(async () => true),
 }));
 vi.mock('./upstreamContributionDelivery.js', () => ({ publishContribution: contributionDelivery.publishContribution }));
+vi.mock('./agentUpstreamClaim.js', () => ({ settleAgentUpstreamClaim: contributionDelivery.settleClaim }));
 vi.mock('../auditFindings.js', () => ({ settleAuditFindings: contributionDelivery.settleAuditFindings }));
 vi.mock('../../lib/primaryCheckoutGuard.js', () => ({
   detectPrimaryCheckoutDrift: vi.fn(async () => ({ drifted: false })),
@@ -176,5 +177,36 @@ describe('finalize upstream audit with no local changes', () => {
       await finalize({ task, finalSummary: sentinel('no-action-needed') });
       expect(completion()).toMatchObject({ success: false, taskOutcome: { status: 'incomplete' } });
     } finally { getAgentRecord.mockResolvedValue(null); }
+  });
+});
+
+describe('finalize upstream issue claim that stands down (#28601)', () => {
+  const contributionExecution = { assignedBranch: 'cos/claim', baseSha: 'a'.repeat(40), sourceWorkspace: '/runtime' };
+  const upstreamClaim = { ...claimTask, metadata: { ...claimTask.metadata, contributionExecution, claimServerCheckout: true, claimTarget: '7' } };
+  const run = async finalSummary => {
+    getAgentRecord.mockResolvedValue({ metadata: { contributionExecution, upstreamClaimReceipt: { issueNumber: 7 },
+      primaryCheckoutBaseline: { branch: 'runtime', head: 'b'.repeat(40) } } });
+    contributionDelivery.publishContribution.mockResolvedValue({ empty: true, branch: 'cos/claim' });
+    try { await finalize({ task: upstreamClaim, finalSummary }); }
+    finally { getAgentRecord.mockResolvedValue(null); }
+  };
+
+  it('completes a verified stand-down without a respawn and releases the claim comment', async () => {
+    await run(sentinel('no-action-needed'));
+    expect(completion()).toMatchObject({ success: true, taskOutcome: { status: 'no-action-needed' } });
+    expect(updateTaskMock.mock.calls.map(([id, update]) => [id, update.status])).toEqual([[upstreamClaim.id, 'completed']]);
+    expect(resolveFailedTaskUpdateMock).not.toHaveBeenCalled();
+    expect(resolveUndeliveredTaskUpdateMock).not.toHaveBeenCalled();
+    expect(contributionDelivery.settleClaim).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a reported completion', sentinel('completed')],
+    ['a stand-down with no evidence', JSON.stringify({ summary: 'x', taskOutcome: { status: 'no-action-needed', reason: ' ' } })],
+    ['a malformed outcome envelope', '{"summary": "x", "taskOutcome": {'],
+    ['no outcome at all', 'plain prose'],
+  ])('still fails %s on an empty branch', async (_name, finalSummary) => {
+    await run(finalSummary);
+    expect(completion()).toMatchObject({ success: false });
   });
 });
