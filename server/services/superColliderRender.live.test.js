@@ -1,3 +1,4 @@
+// test-memo: never — the live SuperCollider Docker image and container runtime are outside the key.
 /**
  * LIVE containment evidence for SuperCollider renders (#9413): real Docker, the
  * real managed image, real sclang/scsynth. Opt-in, because it needs a machine

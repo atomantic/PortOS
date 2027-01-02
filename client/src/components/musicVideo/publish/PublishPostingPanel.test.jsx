@@ -24,6 +24,46 @@ const project = (kit = {}) => ({ id: 'mv-1', publishKit: { builtAt: '2026-01-01T
 const row = (label) => screen.getAllByRole('listitem').find((li) => li.querySelector('h4 button > span')?.firstChild?.textContent === label);
 
 describe('PublishPostingPanel (#9282)', () => {
+  it('chooses and previews exact native render per release destination independently', () => {
+    const publishing = hook({ enabledTargets: ['youtube', 'shorts'], savePostOptions: vi.fn(async () => true) });
+    const current = { ...project(), filmVersion: { canPublish: true, currentRenders: [{ renderHistoryId: 'master', filename: 'master.mp4', timelineId: 'h', width: 1920, height: 1080 }, { renderHistoryId: 'portrait', filename: 'portrait.mp4', timelineId: 'v', width: 1080, height: 1920 }] }, id: 'mp-master', renderHistoryId: 'master',
+      source: { timelineId: 'h', filename: 'master.mp4' },
+      renderMedia: { width: 1920, height: 1080, durationSec: 100 },
+      nativeRenders: [{ renderHistoryId: 'portrait', kind: 'native', source: { timelineId: 'v', filename: 'portrait.mp4' }, width: 1080, height: 1920, durationSec: 80 }] };
+    const { unmount } = render(<PublishPostingPanel project={current} publishing={publishing} />);
+    expandAll();
+    const short = within(row('YouTube Shorts'));
+    const youtube = within(row('YouTube'));
+    fireEvent.change(short.getByLabelText('Video format and render'), { target: { value: 'portrait' } });
+    expect(short.getByLabelText('Selected native video')).toHaveAttribute('src', '/data/videos/portrait.mp4');
+    expect(youtube.getByLabelText('Video format and render')).toHaveValue('');
+    fireEvent.change(youtube.getByLabelText('Video format and render'), { target: { value: 'master' } });
+    expect(youtube.getByLabelText('Selected native video')).toHaveAttribute('src', '/data/videos/master.mp4');
+    fireEvent.click(short.getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenLastCalledWith('shorts', { releaseRenderId: 'portrait' });
+    unmount();
+    expect(publishing.savePostOptions).toHaveBeenCalledWith('mp-master', 'shorts', { releaseRenderId: 'portrait' });
+  });
+
+  it('requires a new-format receipt action and does not remove the old linkless mark', async () => {
+    const master = { renderHistoryId: 'master', kind: 'master', source: { timelineId: 'h', filename: 'master.mp4' }, width: 1920, height: 1080, durationSec: 100 };
+    const portrait = { renderHistoryId: 'portrait', kind: 'native', source: { timelineId: 'v', filename: 'portrait.mp4' }, width: 1080, height: 1920, durationSec: 100 };
+    const publishing = hook({ enabledTargets: ['x'], recordPost: vi.fn(async () => ({ postedAt: '2026-02-01' })), removePost: vi.fn() });
+    const current = { ...project({ posts: { x: { postedAt: '2026-01-01', preparedRender: master } } }), id: 'mp-master', renderHistoryId: 'master',
+      source: master.source, renderMedia: master, nativeRenders: [portrait], filmVersion: { canPublish: true,
+        currentRenders: [master, portrait].map(render => ({ ...render, filename: render.source.filename, timelineId: render.source.timelineId })) } };
+    render(<PublishPostingPanel project={current} publishing={publishing} />);
+    expandAll();
+    const x = within(row('X thread'));
+    fireEvent.change(x.getByLabelText('Video format and render'), { target: { value: 'portrait' } });
+    expect(x.getByText(/receipt is for another render/)).toBeInTheDocument();
+    expect(x.queryByRole('button', { name: 'Mark X thread done' })).toBeNull();
+    fireEvent.click(x.getByRole('button', { name: 'Record new format…' }));
+    await act(async () => fireEvent.click(x.getByRole('button', { name: 'Mark X thread done' })));
+    expect(publishing.recordPost).toHaveBeenCalledWith('x', { posted: true, releaseRenderId: 'portrait' });
+    expect(publishing.removePost).not.toHaveBeenCalled();
+  });
+
   it('stays hidden until the publishing kit is built', () => {
     const { container } = render(<PublishPostingPanel project={{ id: 'mv-1', publishKit: {} }} publishing={hook()} />);
     expandAll();

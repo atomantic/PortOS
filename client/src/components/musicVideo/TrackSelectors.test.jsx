@@ -36,7 +36,7 @@ const common = { title: 'Example Song', artist: 'Example Artist', durationSec: 7
 const tracks = [
   { ...common, id: 'example-a-123456', audioFilename: 'example-a.wav', lyrics: 'One line', renders: [{ audioFilename: 'example-a.wav', source: 'suno' }] },
   { ...common, id: 'example-b-123456', audioFilename: 'example-b.wav', lyrics: 'First line\nSecond line', renders: [{ audioFilename: 'example-b.wav', source: 'youtube' }] },
-  { ...common, id: 'example-long', durationSec: 90, createdAt: '2025-01-02T12:00:00Z', audioFilename: 'example-long.wav' },
+  { ...common, id: 'example-long', durationSec: 90, createdAt: '2025-01-02T12:00:00Z', updatedAt: '2027-01-02T12:00:00Z', audioFilename: 'example-long.wav' },
   { id: 'example-missing', title: '  ', durationSec: null, createdAt: 'invalid' },
 ];
 const project = { id: 'example-project', trackId: tracks[0].id, audioAnalysis: { durationSec: 75 } };
@@ -64,7 +64,7 @@ describe('Music Video track choices', () => {
     const second = within(select).getByRole('option', { name: /Example Song · Example Artist · 1:15 · Created .*2026 \[b-123456\]/ });
     expect(first.value).toBe(tracks[0].id);
     expect(second.value).toBe(tracks[1].id);
-    expect(within(select).getByRole('option', { name: /1:30 · Created .*2025$/ })).toHaveValue('example-long');
+    expect(within(select).getByRole('option', { name: /1:30 · Updated .*2027$/ })).toHaveValue('example-long');
     expect(within(select).getByRole('option', { name: 'Untitled track · Duration unknown · Created unknown · No audio' })).toHaveValue('example-missing');
     select.focus();
     fireEvent.change(select, { target: { value: second.value } });

@@ -2,6 +2,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import useMounted from '../../hooks/useMounted';
+import useUserTimezone from '../../hooks/useUserTimezone.js';
 import { createFilmChapterCut, renderFilm, exportFilmOtio, updateFilmCut } from '../../services/apiFilm.js';
 import { currentFilmCut } from '../../../../server/lib/film/filmCutStatus.js';
 import { useTimelineRenderJob } from '../../pages/useTimelineRenderJob.js';
@@ -19,6 +20,7 @@ import { frameSize } from '../../../../server/lib/film/filmFrame.js';
 import { formatDateTime, formatDurationSec, formatPercent, plural } from '../../lib/formatters.js';
 import ExportReviewButton from '../exportReview/ExportReviewButton.jsx';
 import FfmpegSettingsLink from '../ui/FfmpegSettingsLink.jsx';
+import FilmRenderCleanup from './FilmRenderCleanup.jsx';
 
 // The server lists a cut's saved identity; the create response is the whole project, so reduce it to the same row.
 const cutRow = project => ({
@@ -44,6 +46,7 @@ function cutUpdateNotes(overlaysPastEnd, detached) {
 }
 
 export default function FilmChapters({ visible = true, workId, workTitle, body, plan, disabled, cutDisabled, auditioning, revision, frame = revision?.finishing?.frame, onEditFrame, cuts, updateCuts, cutsError, retryCuts, onChange, onJump, onHoldShots = null, summaryRef }) {
+  const timeZone = useUserTimezone();
   const formId = useId();
   const mounted = useMounted();
   const targetSize = formatFilmSize(frameSize(frame));
@@ -60,6 +63,7 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
   const busy = startingRender || !!renderJobId || cut.pending;
 
   const [showHistory, setShowHistory] = useState(false);
+  const [keeping, setKeeping] = useState(null);
   // The server lists newest first. A later chapter or a cut from another version must not displace this full film.
   const full = cuts?.filter(item => !item.chapterId) ?? [];
   const current = revision?.contentHash && !cutsError
@@ -67,6 +71,11 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
     : null;
   const previousFull = full.find(item => item.managed) ?? full.find(item => !item.independent);
   const history = cutsError ? [] : cuts?.filter(item => item !== current) ?? [];
+  // Previously pinned exports are not changed automatically by this UI cleanup.
+  const retainedRenders = cutsError ? [] : (cuts ?? []).flatMap(item => [
+    ...(item.kept && item.lastRender?.historyId ? [{ id: item.lastRender.historyId, at: item.lastRender.at }] : []),
+    ...(item.keptMasters ?? []),
+  ].map(entry => ({ ...entry, projectId: item.projectId, name: item.name })));
   const cutBlocked = !!cutsError || !cuts || !revision?.contentHash || cutDisabled || busy || !!plan.issues.length;
   const cutInput = chapter => ({
     target: chapter ? 'chapter' : 'film',
@@ -123,12 +132,22 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
       if (mounted.current) setCut({ error: error.message || 'Could not update this cut.' });
     }
   }
-  async function toggleKeep(item) {
-    const id = item.lastRender.historyId;
-    const result = await keepTimelineRender(item.projectId, id, !item.kept).catch(() => null);
-    if (result && mounted.current) updateCuts(rows => rows?.map(row => row.projectId === item.projectId
-      ? { ...row, ...(row.lastRender?.historyId === id && { kept: result.kept }), keptMasters: row.keptMasters?.filter(master => master.id !== id) }
-      : row));
+  async function stopKeepingRender(projectId, id) {
+    if (keeping) return;
+    setKeeping(id);
+    try {
+      const result = await keepTimelineRender(projectId, id, false);
+      if (result && mounted.current) {
+        updateCuts(rows => rows?.map(row => row.projectId === projectId
+          ? { ...row, ...(row.lastRender?.historyId === id && { kept: result.kept }), keptMasters: row.keptMasters?.filter(master => master.id !== id) }
+          : row));
+        toast.success('Render can now follow normal cleanup');
+      }
+    } catch {
+      // API reports the failure; leave the saved retention state unchanged.
+    } finally {
+      if (mounted.current) setKeeping(null);
+    }
   }
 
   async function renderCut(item) {
@@ -240,7 +259,7 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
     return (
       <li key={item.projectId} className="min-w-0 space-y-1 text-xs">
         <span className="block min-w-0 break-words">
-          <strong>{item === current ? revision.label || item.name : item.name}</strong> <span className="block text-port-text-muted">{item === current && !previous && 'Current cut · '}{formatDateTime(item.lastRender?.at ?? item.updatedAt ?? item.createdAt)}</span>
+          <strong>{item === current ? revision.label || item.name : item.name}</strong> <span className="block text-port-text-muted">{item === current && !previous && 'Current cut · '}{formatDateTime(item.lastRender?.at ?? item.updatedAt ?? item.createdAt, undefined, { timeZone })}</span>
           {stale && <span className="block text-port-text-muted">Earlier edit · {changes.join(', ')}</span>}
           {item !== current && <span className="block text-port-text-muted">Cut · {formatFilmSize(item.canvas)}</span>}
           {item.lastRender && (
@@ -251,7 +270,7 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
         </span>
         <span className="flex flex-wrap items-center gap-1">
           {stale && !item.managed && <button type="button" className="port-studio-btn" disabled={cutBlocked} aria-label={`Update ${item.name}`} onClick={() => updateCut(item)}>Update cut</button>}
-          <Link className="port-studio-btn" aria-label={`Open ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open timeline</Link>
+          {item !== current && <Link className="port-studio-btn" aria-label={`Open separate timeline for ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open separate timeline</Link>}
           {item.lastRender && <Link className="port-studio-btn" aria-label={`Open ${older ? 'older render' : 'render'} of ${item.name}`} title={older ? 'The edit changed since this was rendered.' : undefined} to={item.lastRender.historyId ? `/media/history?preview=${encodeURIComponent(`video:${item.lastRender.historyId}`)}` : `/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>{older ? 'Open older render' : 'Open render'}</Link>}
           {!(item.managed && previous) && (!item.lastRender || item.lastRender.olderCut) && (
             <button type="button" className={item === current && !previous ? 'port-btn port-btn-primary text-xs' : 'port-studio-btn'} disabled={!!busy || (item === current && (cutDisabled || auditioning))}
@@ -259,17 +278,11 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
               {differentFrame ? 'Render previous size' : previous ? 'Render previous cut' : 'Render MP4'}
             </button>
           )}
-          {item.lastRender?.historyId && <button type="button" className="port-studio-btn" disabled={!!busy} aria-pressed={!!item.kept}
-            onClick={() => toggleKeep(item)}>{item.kept ? 'Master kept' : 'Keep master'}</button>}
           <RenderDownloads name={item.name} lastRender={item.lastRender} stale={previous || (item !== current && !item.chapterId && !item.independent)} />
           {item === current && item.lastRender && !older && (
             <button className="port-studio-btn" type="button" disabled={cutBlocked} onClick={() => prepareCut(null, { render: true })}
               title="Reuse a verified MP4 or rebuild from the saved Film if needed">Check or rebuild MP4</button>
           )}
-          {item.keptMasters?.map(master => <span key={master.id} className="basis-full flex flex-wrap gap-1 items-center">
-            <Link className="text-port-accent" to={`/media/history?preview=video%3A${encodeURIComponent(master.id)}`}>Kept · {formatDateTime(master.at)}</Link>
-            <button className="port-studio-btn" type="button" disabled={!!busy} onClick={() => toggleKeep({ ...item, kept: true, lastRender: { historyId: master.id } })}>Stop keeping</button>
-          </span>)}
           {item.lastRender?.historyId && <ExportReviewButton className="port-studio-btn" historyId={item.lastRender.historyId} title={item.name} badge={item.review ?? null} />}
         </span>
       </li>
@@ -342,14 +355,32 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
         </div>
       )}
       <details className="space-y-2 text-xs">
-        <summary className="cursor-pointer font-semibold">Timeline options</summary>
+        <summary className="cursor-pointer font-semibold">Advanced · Separate timeline and export</summary>
         <div className="flex flex-wrap gap-1">
-          <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => prepareCut(null)}>Prepare full-film cut</button>
+          {current && <Link className="port-studio-btn" aria-label={`Open separate timeline for ${current.name}`} to={`/media/timeline/${encodeURIComponent(current.projectId)}`}>Open separate timeline</Link>}
+          <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => prepareCut(null)}>Prepare separate full-film cut</button>
           <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => exportTimeline(null)}>Export timeline (.otio)</button>
         </div>
-        <p className="text-port-text-muted">Prepare a separate timeline to edit before rendering. Update cut refreshes an existing timeline from this film.</p>
+        <p className="text-port-text-muted">Use the Film editor for your main cut. The separate timeline editor is a legacy, independent editing surface; edits there do not update the Film. Existing other cuts and their edits remain available. Update cut refreshes an existing timeline from this film.</p>
         <p className="text-port-text-muted">The MP4 uses saved takes, soundtrack, Film Look, shot looks, fades, transitions, wipes and glitches. Beat toggles stay preview-only. Export timeline (.otio) downloads a ZIP with an OpenTimelineIO file and its media for another editor. Looks, fades and effects are not included.</p>
       </details>
+      {visible && current?.managed && current.lastRender?.historyId && !current.lastRender.olderCut && !cutDisabled && !busy && (
+        <FilmRenderCleanup key={current.projectId} projectId={current.projectId} title="Advanced · Review earlier Film renders" />
+      )}
+      {retainedRenders.length > 0 && (
+        <details className="space-y-2 text-xs">
+          <summary className="cursor-pointer font-semibold">Advanced · Existing kept renders ({retainedRenders.length})</summary>
+          <p className="text-port-text-muted">These MP4s were previously pinned against automatic cleanup. Saved Film versions can be rendered again. Removing a pin allows normal cleanup; it does not delete the file now or change the Film.</p>
+          <ul className="space-y-2">
+            {retainedRenders.map(entry => <li key={`${entry.projectId}:${entry.id}`} className="flex flex-wrap items-center gap-2">
+              <Link className="text-port-accent break-words" to={`/media/history?preview=video%3A${encodeURIComponent(entry.id)}`}>{entry.name}{entry.at ? ` · ${formatDateTime(entry.at, undefined, { timeZone })}` : ''}</Link>
+              <button type="button" className="port-studio-btn" disabled={!!busy || Boolean(keeping)} onClick={() => stopKeepingRender(entry.projectId, entry.id)}>
+                {keeping === entry.id ? 'Saving…' : 'Remove keep pin'}
+              </button>
+            </li>)}
+          </ul>
+        </details>
+      )}
       <details className="space-y-2">
         <summary ref={summaryRef} className="cursor-pointer text-xs font-semibold">Chapters</summary>
         <div className="space-y-1">

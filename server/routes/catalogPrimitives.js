@@ -1,6 +1,7 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { catalogMetaHumanBuildSchema, catalogMetaHumanBuildRunSchema, catalogMetaHumanBuildCompleteSchema } from '../lib/catalog/catalogMetaHumanBuildValidation.js';
 import { catalogMetaHumanCheckSchema } from '../lib/blenderCheckValidation.js';
 import { abortSignalFromResponse } from '../lib/requestAbort.js';
@@ -31,6 +32,11 @@ router.post('/media/maps', asyncHandler(async (req, res) => {
   const body = validateRequest(catalogSurfaceMapSchema, req.body);
   res.json(await (await surfaceMaps()).generateCatalogSurfaceMap(req.params.id, body));
 }));
+router.get('/media/maps/local-depth', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  if (!await getIngredient(req.params.id)) throw new ServerError('Ingredient not found', { status: 404 });
+  res.json((await surfaceMaps()).listLocalDepthRuns(req.params.id));
+}));
 router.post('/media/maps/existing', asyncHandler(async (req, res) => {
   const body = validateRequest(catalogExistingSurfaceMapSchema, req.body);
   const result = await (await surfaceMaps()).attachExistingSurfaceMap(req.params.id, body);
@@ -55,6 +61,11 @@ router.post('/media/views', asyncHandler(async (req, res) => {
 }));
 
 // Model-building is a host-bound CoS job; only operators may queue or deliver it.
+router.get('/media/metahuman-build/active', asyncHandler(async (req, res) => {
+  (await import('../services/authGate.js')).assertHostControl(req);
+  const { getActiveCatalogMetaHumanBuild } = await import('../services/catalog/catalogMetaHumanBuild.js');
+  res.json(await getActiveCatalogMetaHumanBuild(req.params.id));
+}));
 router.post('/media/metahuman-build', asyncHandler(async (req, res) => {
   (await import('../services/authGate.js')).assertHostControl(req);
   const body = validateRequest(catalogMetaHumanBuildSchema, req.body);

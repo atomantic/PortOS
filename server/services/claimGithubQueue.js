@@ -9,23 +9,34 @@ const nonempty = value => typeof value === 'string' && value.length > 0;
 const login = value => nonempty(value) ? value.toLowerCase() : null;
 
 async function readAuthors(mode, read, readPages, repo, owner, target) {
-  if (mode === 'any') return () => true;
+  if (mode === 'any') return { matches: () => true, allowSelfAssignee: null };
   if (mode === 'owner') {
-    if (owner?.type === 'Organization') return () => false;
+    if (owner?.type === 'Organization') return { matches: () => false, allowSelfAssignee: null };
     const author = owner?.type === 'User' && login(owner.login);
-    return author ? issue => login(issue.user?.login) === author : null;
+    return author ? { matches: issue => login(issue.user?.login) === author, allowSelfAssignee: null } : null;
   }
   const self = login((await read('user'))?.login);
   if (!self) return null;
-  if (mode !== 'collaborators') return issue => login(issue.user?.login) === self;
+  if (mode === 'self-or-assigned') {
+    return {
+      matches: issue => login(issue.user?.login) === self
+        || (Array.isArray(issue.assignees) && issue.assignees.length > 0
+          && issue.assignees.every(assignee => login(assignee?.login) === self)),
+      allowSelfAssignee: self,
+    };
+  }
+  if (mode !== 'collaborators') return { matches: issue => login(issue.user?.login) === self, allowSelfAssignee: null };
   const pages = await readPages(`${repo}/collaborators?per_page=100`);
   if (!pages?.every(Array.isArray)) return null;
   const members = pages.flat().map(row => login(row?.login));
   if (members.includes(null)) return null;
   const authors = new Set([self, ...members]);
   const includePortosActions = isPortosActionsClaimRepo(target.apiHost, target.fullName);
-  return issue => authors.has(login(issue.user?.login))
-    || (includePortosActions && issue.user?.type === 'Bot' && login(issue.user.login) === GITHUB_ACTIONS_ISSUE_LOGIN);
+  return {
+    matches: issue => authors.has(login(issue.user?.login))
+      || (includePortosActions && issue.user?.type === 'Bot' && login(issue.user.login) === GITHUB_ACTIONS_ISSUE_LOGIN),
+    allowSelfAssignee: null,
+  };
 }
 
 function validIssue(issue, mode) {
@@ -47,8 +58,8 @@ export async function readGithubClaimQueue({ target, run, source, metadata }) {
   const mode = metadata?.issueAuthorFilter;
   const repository = await read(repo);
   if (repository?.full_name?.toLowerCase() !== target.fullName.toLowerCase()) return null;
-  const authorMatches = await readAuthors(mode, read, readPages, repo, repository.owner, target);
-  if (!authorMatches) return null;
+  const authorPolicy = await readAuthors(mode, read, readPages, repo, repository.owner, target);
+  if (!authorPolicy) return null;
 
   // The picker uses an oldest-first search window. The final proof needs every
   // page, so use the repository issues API, which also returns PRs as rows.
@@ -95,8 +106,9 @@ export async function readGithubClaimQueue({ target, run, source, metadata }) {
     .map(claimIssueNumber).filter(number => number !== null)]);
   const excludeLabels = metadata?.issueExcludeLabels;
   const createdBefore = issueCreatedBeforeMs(metadata?.issueMinAgeMinutes);
-  const candidates = rows.filter(row => row.pull_request == null && authorMatches(row));
+  const candidates = rows.filter(row => row.pull_request == null && authorPolicy.matches(row));
+  const actionOpts = authorPolicy.allowSelfAssignee ? { allowSelfAssignee: authorPolicy.allowSelfAssignee } : null;
   return { candidateCount: candidates.length, inFlight,
     hasEligibleIssue: () => candidates.some(({ number, title, labels, assignees, user, created_at }) =>
-      isActionableIssue({ number, title, labels, assignees, authorLogin: user?.login, createdAt: created_at }, inFlight, excludeLabels, createdBefore)) };
+      isActionableIssue({ number, title, labels, assignees, authorLogin: user?.login, createdAt: created_at }, inFlight, excludeLabels, createdBefore, actionOpts)) };
 }

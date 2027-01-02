@@ -1512,3 +1512,19 @@ describe('verified upstream claim detection', () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 });
+
+describe('isActionableIssue — self-or-assigned allowSelfAssignee option', () => {
+  it('accepts an issue assigned exclusively to self when unstarted, and rejects in-progress, in-flight, or other assignees', () => {
+    const selfAssigned = { number: 10, title: 'Fix bug', assignees: [{ login: 'Adam' }], labels: [], authorLogin: 'owner' };
+    const otherAssigned = { number: 11, title: 'Other', assignees: [{ login: 'someone-else' }], labels: [], authorLogin: 'owner' };
+    const sharedAssigned = { number: 12, title: 'Shared', assignees: [{ login: 'adam' }, { login: 'owner' }], labels: [], authorLogin: 'owner' };
+    const started = { number: 13, title: 'Started', assignees: [{ login: 'adam' }], labels: [{ name: 'in-progress' }], authorLogin: 'owner' };
+
+    expect(isActionableIssue(selfAssigned)).toBe(false);
+    expect(isActionableIssue(selfAssigned, new Set(), null, null, { allowSelfAssignee: 'adam' })).toBe(true);
+    expect(isActionableIssue(selfAssigned, new Set([10]), null, null, { allowSelfAssignee: 'adam' })).toBe(false);
+    expect(isActionableIssue(otherAssigned, new Set(), null, null, { allowSelfAssignee: 'adam' })).toBe(false);
+    expect(isActionableIssue(sharedAssigned, new Set(), null, null, { allowSelfAssignee: 'adam' })).toBe(false);
+    expect(isActionableIssue(started, new Set(), null, null, { allowSelfAssignee: 'adam' })).toBe(false);
+  });
+});

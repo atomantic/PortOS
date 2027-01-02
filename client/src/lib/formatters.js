@@ -545,14 +545,25 @@ export function formatCountdown(seconds) {
 /**
  * Format a timestamp as a localized date+time string (e.g., "Apr 1, 2026, 1:30 PM")
  * @param {string|Date|null} value - ISO timestamp or Date object
+ * @param {string} [fallback] - for missing or invalid input
+ * @param {object} [options]
+ * @param {string} [options.timeZone] - IANA timezone for instants; defaults to browser-local
  * @returns {string} Formatted date and time, or 'Unknown time' for invalid input
  */
 const _dateTimeFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export function formatDateTime(value, fallback = 'Unknown time') {
+export function formatDateTime(value, fallback = 'Unknown time', { timeZone } = {}) {
   if (value == null || value === '') return fallback;
   const date = toDisplayDate(value);
   if (Number.isNaN(date.getTime())) return fallback;
+  // A calendar date is not an instant. Keep its existing local-day semantics.
+  if (timeZone && !(typeof value === 'string' && DATE_ONLY_RE.test(value))) {
+    try {
+      return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(date);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
+  }
   return _dateTimeFormatter.format(date);
 }
 

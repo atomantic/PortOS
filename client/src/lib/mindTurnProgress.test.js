@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   activeMindShellSessionId,
+  applyTurnProgressAge,
   describeMindTurnProgress,
   formatMindTurnRuntime,
   mindTurnActivityRuntimeMs,
@@ -159,6 +160,55 @@ describe('describeMindTurnProgress', () => {
     expect(progress.phase).toBe('blocked');
     expect(progress.retryAt).toBeNull();
     expect(progress.reason).toMatch(/12288/);
+  });
+});
+
+describe('applyTurnProgressAge', () => {
+  const sampleEvents = [
+    { eventId: 'a', kind: 'mind.wake', turnId: 'turn-1', sequence: 1 },
+    { eventId: 'b', kind: 'mind.model.request', turnId: 'turn-1', sequence: 2 },
+  ];
+
+  it('matches describeMindTurnProgress exactly across thinking, stalled, and minimal detail shapes', () => {
+    const cases = [
+      { state: thinkingState(), runtime: runtimeFor(), snapshotAgeMs: 5_000 },
+      { state: thinkingState(), runtime: runtimeFor({ elapsedMs: 0, heartbeatAgeMs: 0 }), snapshotAgeMs: 12_000 },
+      {
+        state: thinkingState(),
+        runtime: runtimeFor({ heartbeatAgeMs: null, residency: { status: 'provider-managed' } }),
+        snapshotAgeMs: 7_000,
+      },
+      {
+        state: thinkingState(),
+        runtime: runtimeFor({ heartbeatAgeMs: 190_000, heartbeatStale: true }),
+        snapshotAgeMs: 15_000,
+      },
+      { state: thinkingState(), runtime: runtimeFor(), snapshotAgeMs: 250 },
+    ];
+
+    for (const { state, runtime, snapshotAgeMs } of cases) {
+      const base = describeMindTurnProgress({ state, runtime, events: sampleEvents });
+      const expected = describeMindTurnProgress({ state, runtime, events: sampleEvents, snapshotAgeMs });
+      expect(applyTurnProgressAge(base, snapshotAgeMs)).toEqual(expected);
+    }
+  });
+
+  it('clamps zero or negative snapshotAgeMs and leaves non-busy or unreported progress unchanged', () => {
+    const busy = describeMindTurnProgress({ state: thinkingState(), runtime: runtimeFor() });
+    expect(applyTurnProgressAge(busy, 0)).toBe(busy);
+    expect(applyTurnProgressAge(busy, -5_000)).toBe(busy);
+    expect(applyTurnProgressAge(busy, Number.NaN)).toBe(busy);
+
+    const unreported = describeMindTurnProgress({
+      state: thinkingState(),
+      runtime: runtimeFor({ elapsedMs: null, heartbeatAgeMs: null }),
+    });
+    expect(applyTurnProgressAge(unreported, 5_000)).toBe(unreported);
+
+    const idle = describeMindTurnProgress({ state: { status: 'waiting', started: true } });
+    expect(applyTurnProgressAge(idle, 5_000)).toBe(idle);
+
+    expect(applyTurnProgressAge(null, 5_000)).toBeNull();
   });
 });
 

@@ -32,7 +32,8 @@ const hasWrittenWork = (kit = {}) => TEXT_FIELDS.some(key => filled(kit[key])) |
 // A film matches by work and chapter, whatever its shape; any release matches its own timeline.
 async function earlierWithWork(release) {
   const { rows } = await query("SELECT id, data FROM media_releases WHERE data ? 'publishKit'");
-  const others = rows.filter(row => row.id !== release.id && row.data.source && (hasWrittenWork(row.data.publishKit) || row.data.trackId));
+  const versions = (release.versionHistory || []).map(data => ({ id: release.id, data }));
+  const others = [...rows.filter(row => row.id !== release.id), ...versions].filter(row => row.data.source && (hasWrittenWork(row.data.publishKit) || row.data.trackId));
   if (!others.length) return null;
   const { source } = release;
   const timelines = source.kind === 'film' ? await listProjects() : [];

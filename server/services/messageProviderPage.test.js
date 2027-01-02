@@ -115,7 +115,7 @@ describe('browser message sync, signed out', () => {
     const { syncAccount } = await import('./messageSync.js');
     const account = await finish(createAccount({ name: 'Example', email: 'user@example.com', type: 'teams' }));
     const io = recordingOperatorIo();
-    const livePath = `/browser/live/tab-1?${new URLSearchParams({ site: 'https://teams.microsoft.com/' })}`;
+    const livePath = `/browser/live/tab-1?${new URLSearchParams({ site: 'https://teams.microsoft.com/', control: '1' })}`;
 
     expect(await finish(syncAccount(account.id, io))).toMatchObject({ status: 'auth-required', livePath });
     expect(io.emit).toHaveBeenCalledWith('messages:sync:auth-required', { accountId: account.id, livePath });
@@ -133,7 +133,7 @@ describe('browser message sync, signed out', () => {
     for (let attempt = 0; attempt < 2; attempt++) {
       expect(await finish(sync.sendPlaywright({ ...teams, email: 'user@example.com' }, draft))).toMatchObject({
         success: false, code: 'PROVIDER_TAB_UNAVAILABLE',
-        livePath: `/browser/live/tab-1?${new URLSearchParams({ site: 'https://teams.microsoft.com/' })}`,
+        livePath: `/browser/live/tab-1?${new URLSearchParams({ site: 'https://teams.microsoft.com/', control: '1' })}`,
       });
     }
     expect(chrome.tabs).toHaveLength(1);

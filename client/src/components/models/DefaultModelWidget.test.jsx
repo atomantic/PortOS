@@ -11,9 +11,10 @@ vi.mock('../../services/socket', () => ({ default: {
 const api = vi.hoisted(() => ({ active: null }));
 const COMBINATION = 'claude.cli@example';
 const PROVIDERS = [
-  { id: 'provider-a', name: 'Provider A', defaultModel: 'model-a', effort: 'medium' },
-  { id: 'provider-b', name: 'Provider B', defaultModel: 'model-b' },
-  { id: 'selection-fast', name: 'Provider B Fast', defaultModel: 'model-b', executionSourceProviderId: 'provider-b' },
+  { id: 'provider-a', name: 'Provider A', defaultModel: 'model-a', effort: 'medium', toolFreeOneShot: false },
+  { id: 'provider-b', name: 'Provider B', defaultModel: 'model-b', toolFreeOneShot: true },
+  { id: 'moa:council', name: 'MoA: Council', type: 'moa', defaultModel: 'model-moa' },
+  { id: 'selection-fast', name: 'Provider B Fast', defaultModel: 'model-b', executionSourceProviderId: 'provider-b', toolFreeOneShot: true },
 ];
 vi.mock('../../services/apiDefaultModel.js', () => ({
   getActiveProvider: vi.fn(async () => api.active),
@@ -177,6 +178,30 @@ describe('DefaultModelWidget', () => {
     api.active = { ...PROVIDERS[1], effort: 'high' };
     await act(async () => { handlers.get('providers:changed')(); });
     await waitFor(() => expect(screen.getByRole('button', { name: /Default model: Provider B · model-b · high/ })).toBeInTheDocument());
+    view.unmount();
+  });
+
+  it('resolves authoritative toolFreeOneShot for MoA, composite, and active selections without certifying uncached picker records', async () => {
+    const view = render(<DefaultModelWidget />);
+    fireEvent.click(await screen.findByRole('button', { name: /system default/ }));
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'provider-b' } });
+    await save();
+    expect(JSON.parse(localStorage.getItem(BROWSER_PICK_KEY))).toMatchObject({ providerId: 'provider-b', toolFreeOneShot: null });
+
+    fireEvent.click(screen.getByRole('button', { name: /this browser/ }));
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'moa:council' } });
+    await save();
+    expect(JSON.parse(localStorage.getItem(BROWSER_PICK_KEY))).toMatchObject({ providerId: 'moa:council', toolFreeOneShot: true });
+
+    fireEvent.click(screen.getByRole('button', { name: /this browser/ }));
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: COMBINATION } });
+    await save();
+    expect(JSON.parse(localStorage.getItem(BROWSER_PICK_KEY))).toMatchObject({ providerId: COMBINATION, toolFreeOneShot: true });
+
+    fireEvent.click(screen.getByRole('button', { name: /this browser/ }));
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'provider-a' } });
+    await save();
+    expect(JSON.parse(localStorage.getItem(BROWSER_PICK_KEY))).toMatchObject({ providerId: 'provider-a', toolFreeOneShot: false });
     view.unmount();
   });
 });

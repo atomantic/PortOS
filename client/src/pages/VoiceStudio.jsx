@@ -5,8 +5,9 @@ import { AudioLines } from '../components/icons';
 import VoiceSampleStudio from '../components/voice/studio/VoiceSampleStudio';
 import { usePagedCollection } from '../hooks/usePagedCollection';
 import { useSocketResource } from '../hooks/useSocketResource';
+import { useVoiceStudioStatus } from '../hooks/useVoiceStudioStatus';
 import { listUniverseNames, getUniverse } from '../services/apiUniverseBuilder';
-import { listStudioVoices, getStudioVoice, getVoiceStudioStatus } from '../services/apiVoice';
+import { listStudioVoices, getStudioVoice } from '../services/apiVoice';
 import { getVoiceDesign } from '../services/apiCatalog';
 import {
   VoiceLibraryPanel,
@@ -36,10 +37,11 @@ export default function VoiceStudio() {
   const recipe = !profileId && params.get('recipe');
   const fetchPage = useCallback(({ cursor, signal }) => listStudioVoices({ cursor, limit: 30 }, { signal, silent: true }), []);
   const library = usePagedCollection(fetchPage);
-  const engine = useSocketResource(async ({ reconcile, events }) => {
-    if (events.length || (reconcile && library.loaded)) await library.reload();
-    return getVoiceStudioStatus({ silent: true });
-  }, { events: EVENTS });
+  const engine = useVoiceStudioStatus({
+    onFetch: async ({ reconcile, events }) => {
+      if (events.length || (reconcile && library.loaded)) await library.reload();
+    },
+  });
   const detailId = profileId === 'new' ? params.get('from') : profileId || base || recipe;
   const detail = useSocketResource(async ({ signal }) => (await getStudioVoice(detailId, { signal, silent: true })).profile,
     { events: EVENTS, resourceKey: detailId, enabled: Boolean(detailId) });

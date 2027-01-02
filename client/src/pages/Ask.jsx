@@ -22,7 +22,7 @@ import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useMounted from '../hooks/useMounted';
 import useStickToBottom from '../hooks/useStickToBottom';
-import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
+import useDefaultModel, { defaultModelSelection, hydrateBrowserPickToolFree } from '../hooks/useDefaultModel';
 import { pickedSelection } from '../lib/providers/providerModels';
 import { DefaultModelRunsOn, describeDefaultModel } from '../components/models/DefaultModelWidget';
 import { modKey } from '../lib/platform';
@@ -467,6 +467,8 @@ export default function Ask() {
   const [mode, setMode] = useState('ask');
   const [scope, setScope] = useState({});
   const [stopping, setStopping] = useState(false);
+  const [modelDialogOpen, setModelDialogOpen] = useState(false);
+  const [reportLoad, setReportLoad] = useState({ reportId: null, status: 'loading' });
   const stopRef = useRef(null);
   const questionRef = useRef(null);
   const abortRef = useRef(null);
@@ -479,6 +481,35 @@ export default function Ask() {
   const defaultModel = useDefaultModel();
   const { providerId, model, effort } = defaultModelSelection(defaultModel);
   const showProviderRefusal = unavailableSelection?.providerId === providerId && unavailableSelection.model === model;
+  const handleReportStatusChange = useCallback((status, id) => {
+    setReportLoad((prev) => (prev.reportId === id && prev.status === status ? prev : { reportId: id, status }));
+  }, []);
+
+  // Effects run after render, so a route switch can otherwise render the old
+  // conversation once under the new URL before the fetch effect clears it.
+  const visibleConv = activeConv?.id === 'pending'
+    ? (!conversationId || conversationId === activeConv.id ? activeConv : null)
+    : activeConv?.id === conversationId ? activeConv : null;
+  const attachedReportId = visibleConv?.reportId ?? newReportId;
+  const reportStatus = !attachedReportId
+    ? 'none'
+    : (reportLoad.reportId === attachedReportId ? reportLoad.status : 'loading');
+  const capabilityChecking = Boolean(attachedReportId)
+    && defaultModel.toolFreeOneShot === null
+    && (defaultModel.status === 'loading' || Boolean(defaultModel.refreshing));
+  const reportBlocked = Boolean(attachedReportId) && (reportStatus !== 'ready' || capabilityChecking);
+
+  useEffect(() => {
+    if (
+      attachedReportId
+      && defaultModel.status === 'ready'
+      && !defaultModel.refreshing
+      && defaultModel.source === 'browser'
+      && defaultModel.toolFreeOneShot === null
+    ) {
+      hydrateBrowserPickToolFree();
+    }
+  }, [attachedReportId, defaultModel]);
 
   // Fired by PromoteBar after a successful promotion: the server already pins
   // the conversation, so reflect that locally without a refetch.
@@ -624,7 +655,7 @@ export default function Ask() {
     e?.preventDefault?.();
     const trimmed = question.trim();
     const routeConv = activeConv?.id === conversationId ? activeConv : null;
-    if (!trimmed || abortRef.current || !scopeValid || convLoadError || (conversationId && (!routeConv || loadingConv))) return;
+    if (!trimmed || abortRef.current || !scopeValid || convLoadError || reportBlocked || (conversationId && (!routeConv || loadingConv))) return;
     setQuestion('');
     setUnavailableSelection(null);
     followTranscript();
@@ -843,15 +874,9 @@ export default function Ask() {
       });
     }
     refreshList();
-  }, [activeConv, convLoadError, conversationId, effort, followTranscript, loadingConv, mode, model, navigate, newReportId, providerId, question, refreshList, scope, scopeValid]);
+  }, [activeConv, convLoadError, conversationId, effort, followTranscript, loadingConv, mode, model, navigate, newReportId, providerId, question, refreshList, reportBlocked, scope, scopeValid]);
 
-  // Effects run after render, so a route switch can otherwise render the old
-  // conversation once under the new URL before the fetch effect clears it.
-  const visibleConv = activeConv?.id === 'pending'
-    ? (!conversationId || conversationId === activeConv.id ? activeConv : null)
-    : activeConv?.id === conversationId ? activeConv : null;
   const turns = visibleConv?.turns || [];
-  const attachedReportId = visibleConv?.reportId ?? newReportId;
   const showEmptyState = !conversationId && !streaming;
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const showMobileSidebarToggle = conversations.length > 0 || listState === 'error';
@@ -1021,14 +1046,25 @@ export default function Ask() {
 
         <form onSubmit={handleSend} className="shrink-0 border-t border-port-border bg-port-card p-3 md:p-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <DefaultModelRunsOn />
+            <DefaultModelRunsOn open={modelDialogOpen} onOpenChange={setModelDialogOpen} />
           </div>
           {showProviderRefusal && (
             <p role="alert" className="mb-2 break-words text-sm text-port-error">
               {describeDefaultModel(defaultModel)} is unavailable. Choose another model or use the system default.
             </p>
           )}
-          {attachedReportId && <AskReport reportId={attachedReportId} onRemove={visibleConv ? undefined : () => navigate('/ask', { replace: true })} />}
+          {attachedReportId && (
+            <AskReport
+              reportId={attachedReportId}
+              toolFreeOneShot={defaultModel.toolFreeOneShot}
+              checkingCapability={capabilityChecking}
+              onStatusChange={handleReportStatusChange}
+              onChangeModel={() => setModelDialogOpen(true)}
+              onRemove={visibleConv ? undefined : () => navigate('/ask', { replace: true })}
+              onStartNew={visibleConv ? startNew : undefined}
+              disableStartNew={streaming}
+            />
+          )}
           <AskScope scope={scope} setScope={setScope} disabled={streaming} />
           <div className="flex items-end gap-2">
             <textarea
@@ -1050,7 +1086,7 @@ export default function Ask() {
               </button>
             ) : (
               <button type="submit"
-                disabled={!scopeValid || !question.trim() || !!convLoadError || (!!conversationId && (!visibleConv || loadingConv))}
+                disabled={!scopeValid || !question.trim() || !!convLoadError || reportBlocked || (!!conversationId && (!visibleConv || loadingConv))}
                 className="port-btn port-btn-primary min-h-[44px] min-w-[44px] flex gap-1.5">
                 <Send size={14} /> Send
               </button>

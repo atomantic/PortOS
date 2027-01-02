@@ -22,6 +22,7 @@ import { votableModels } from '../lib/votableModels';
 import { filterHardwareCompatibleModels } from '../lib/systemCapabilities';
 import {
   compareLocalLlmModels,
+  deletePreferenceVote,
   getLoadedLlmModels,
   getLocalLlmCatalog,
   getLocalLlmStatus,
@@ -131,10 +132,16 @@ export default function LocalLlmPlayground({ random = Math.random }) {
   const [chatResults, setChatResults] = useState([]);
   const [streamingChat, setStreamingChat] = useState(null);
   const [compareResult, setCompareResult] = useState(null);
+  const [compareRun, setCompareRun] = useState(null);
+  const [compareError, setCompareError] = useState('');
   const [hideNames, setHideNames] = useState(() => safeReadStorage(HIDE_NAMES_KEY) === 'true');
   const [voting, setVoting] = useState(false);
-  // Set before any re-render, so a double click cannot send a second vote.
+  const [undoingVote, setUndoingVote] = useState(false);
+  const [votesOpen, setVotesOpen] = useState(false);
+  const [knownTotalVotes, setKnownTotalVotes] = useState(null);
+  // Set before any re-render, so a double click cannot send a second vote or undo.
   const votingRef = useRef(false);
+  const undoingVoteRef = useRef(false);
   const blindRunRef = useRef(0);
   // The start and end of a run for a screen reader. Streamed text is never announced.
   const [runStatus, setRunStatus] = useState('');
@@ -390,20 +397,28 @@ export default function LocalLlmPlayground({ random = Math.random }) {
       });
   };
 
+  useEffect(() => {
+    if (activeMode !== 'compare') setCompareError('');
+  }, [activeMode]);
+
   const runCompare = () => {
     if (runControllerRef.current || !canCompare) return;
     const controller = new AbortController();
     runControllerRef.current = controller;
-    setRunningTargets(selectedTargets);
-    setCompareResult(null);
-    setRunStatus('Running comparison');
-    // Fixed at submit: flipping the switch mid-run must not unmask this run.
+    // Fixed at submit: flipping the switch or editing targets mid-run must not unmask or mutate this run.
+    const targets = selectedTargets.map(({ backend, modelId }) => ({ backend, modelId }));
+    const mode = runMode;
     const blind = hideNames;
+    setRunningTargets(targets);
+    setCompareResult(null);
+    setCompareError('');
+    setCompareRun({ targets, mode, blind });
+    setRunStatus('Running comparison');
     let endStatus = '';
     compareLocalLlmModels({
-      mode: runMode,
+      mode,
       prompt: prompt.trim(),
-      targets: selectedTargets,
+      targets,
       options: options(),
     }, { silent: true, signal: controller.signal })
       .then((result) => {
@@ -416,19 +431,40 @@ export default function LocalLlmPlayground({ random = Math.random }) {
         if (failed) toast.error('Some model runs failed');
         endStatus = `Comparison finished: ${plural(result.results.length, 'result')}${failed ? `, ${failed} failed` : ''}`;
       })
-      .catch((err) => { if (mountedRef.current && !controller.signal.aborted) toast.error(err?.message || 'Comparison failed'); })
+      .catch((err) => {
+        if (!mountedRef.current || controller.signal.aborted) return;
+        const message = err?.message || 'Comparison failed';
+        setCompareError(message);
+        toast.error(message);
+      })
       .finally(() => {
         if (runControllerRef.current === controller) runControllerRef.current = null;
         if (mountedRef.current) {
           setRunningTargets(null);
+          setCompareRun(null);
           setRunStatus(controller.signal.aborted ? 'Comparison canceled' : endStatus);
         }
       });
   };
 
-  const reveal = (key, notice) => setCompareResult((previous) => (previous?.blind?.key === key
-    ? { ...previous, blind: { key, revealed: true, notice } }
+  const reveal = (key, notice, meta = {}) => setCompareResult((previous) => (previous?.blind?.key === key
+    ? {
+        ...previous,
+        blind: {
+          key,
+          revealed: true,
+          notice,
+          voteId: meta.voteId ?? null,
+          outcome: meta.outcome ?? null,
+          winner: meta.winner ?? null,
+          undone: Boolean(meta.undone),
+        },
+      }
     : previous));
+
+  const syncTotalVotes = (summary) => setKnownTotalVotes(
+    typeof summary?.totalVotes === 'number' ? summary.totalVotes : null,
+  );
 
   const castVote = (outcome, winner, answer) => {
     if (votingRef.current) return;
@@ -438,12 +474,23 @@ export default function LocalLlmPlayground({ random = Math.random }) {
     const picked = winner && { backend: winner.backend, modelId: winner.modelId };
     const saved = outcome === 'winner' ? `${answer} was best` : outcome === 'tie' ? 'tie' : 'none are good';
     recordPreferenceVote({ outcome, models: votableModels(compareResult.results), winner: picked ?? null }, { silent: true })
-      .then(() => { if (mountedRef.current) reveal(key, `Vote saved: ${saved}.`); })
+      .then((summary) => {
+        if (!mountedRef.current) return;
+        syncTotalVotes(summary);
+        reveal(key, `Vote saved: ${saved}.`, {
+          voteId: summary?.latestId ?? null,
+          outcome,
+          winner: picked ?? null,
+          undone: false,
+        });
+      })
       // The server's message is not shown: nothing may name a model before the vote.
       .catch((err) => {
         if (!mountedRef.current) return;
-        if (err?.code === 'ALREADY_VOTED') reveal(key, 'This comparison already has a vote.');
-        else toast.error("Couldn't save your vote. Try again, or reveal without voting.");
+        if (err?.code === 'ALREADY_VOTED') {
+          setKnownTotalVotes(null);
+          reveal(key, 'This comparison already has a vote.');
+        } else toast.error("Couldn't save your vote. Try again, or reveal without voting.");
       })
       .finally(() => {
         votingRef.current = false;
@@ -451,8 +498,57 @@ export default function LocalLlmPlayground({ random = Math.random }) {
       });
   };
 
+  const undoCompareVote = () => {
+    const blind = compareResult?.blind;
+    if (!blind?.voteId || blind.undone || undoingVoteRef.current) return;
+    const { key, voteId } = blind;
+    undoingVoteRef.current = true;
+    setUndoingVote(true);
+    deletePreferenceVote(voteId, { silent: true })
+      .then((summary) => {
+        if (!mountedRef.current) return;
+        syncTotalVotes(summary);
+        setCompareResult((previous) => (previous?.blind?.key === key && previous.blind.voteId === voteId
+          ? { ...previous, blind: { ...previous.blind, winner: null, undone: true, notice: 'Vote undone.' } }
+          : previous));
+        toast.success('Vote undone');
+      })
+      .catch((err) => {
+        if (!mountedRef.current) return;
+        toast.error(err?.message || "Couldn't undo that vote");
+      })
+      .finally(() => {
+        undoingVoteRef.current = false;
+        if (mountedRef.current) setUndoingVote(false);
+      });
+  };
+
+  const handleVoteDeleted = (deletedId) => {
+    setCompareResult((previous) => {
+      const blind = previous?.blind;
+      if (!blind?.voteId || blind.undone) return previous;
+      if (deletedId !== null && blind.voteId !== deletedId) return previous;
+      return {
+        ...previous,
+        blind: {
+          ...blind,
+          winner: null,
+          undone: true,
+          notice: deletedId === null ? 'Vote cleared.' : 'Vote undone.',
+        },
+      };
+    });
+  };
+
   // Your votes lists model names and win rates, so it waits until no blind run is open.
-  const awaitingVote = Boolean(compareResult?.blind && !compareResult.blind.revealed) || (hideNames && busy);
+  const awaitingVote = Boolean(compareResult?.blind && !compareResult.blind.revealed) || Boolean(compareRun?.blind) || (hideNames && busy);
+
+  // Invalidate any cached vote total if votes change externally while PreferenceVotes is unmounted.
+  useSocketEvent(
+    'localLlm:preference-votes:changed',
+    () => setKnownTotalVotes(null),
+    { enabled: (activeMode !== 'compare' || awaitingVote) && knownTotalVotes !== null },
+  );
 
   return (
     <PageLayout
@@ -651,12 +747,25 @@ export default function LocalLlmPlayground({ random = Math.random }) {
                 streamingChat={streamingChat}
                 chatResults={chatResults}
                 compareResult={compareResult}
+                compareRun={compareRun}
+                compareError={compareError}
+                onRetryCompare={canCompare ? runCompare : undefined}
                 backendLabel={backendLabel}
                 voting={voting}
+                undoingVote={undoingVote}
                 onVote={castVote}
                 onReveal={() => reveal(compareResult.blind.key, 'Revealed without a vote.')}
+                onUndoVote={undoCompareVote}
               />
-              {activeMode === 'compare' && !awaitingVote && <PreferenceVotes />}
+              {activeMode === 'compare' && !awaitingVote && (
+                <PreferenceVotes
+                  open={votesOpen}
+                  onOpenChange={setVotesOpen}
+                  totalVotes={knownTotalVotes}
+                  onTotalVotesChange={setKnownTotalVotes}
+                  onVoteDeleted={handleVoteDeleted}
+                />
+              )}
             </TabPanel>
           </section>
         </div>

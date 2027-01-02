@@ -39,7 +39,7 @@ export async function requestTabHelp({ targetId, reason, site }) {
       title: 'A PortOS Browser tab needs you',
       description: text,
       priority: 'high',
-      link: liveTabPath(targetId, { site: site ?? originOf(tab.url) }),
+      link: liveTabPath(targetId, { site: site ?? originOf(tab.url), control: true }),
       metadata: { targetId },
     });
   }

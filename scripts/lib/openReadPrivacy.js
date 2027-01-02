@@ -78,7 +78,7 @@ const appText = (field) => `${SEED}app.${field}`;
 const SHAPED_APP = {
   ...Object.fromEntries(['repoPath', 'pm2Home', 'appIconPath', 'envFile', 'buildCommand', 'updateCommand', 'editorCommand', 'forgeAccount', 'deploymentModel', 'privateLaunchHost']
     .map((field) => [field, appText(field)])),
-  ...Object.fromEntries(['companionRepoPaths', 'startCommands', 'prReviewerAuthors', 'trustedIssueAuthors'].map((field) => [field, [appText(field)]])),
+  ...Object.fromEntries(['companionRepoPaths', 'startCommands', 'prReviewerAuthors', 'trustedIssueAuthors', 'issueFilingLabels'].map((field) => [field, [appText(field)]])),
   privateLaunchPolicy: { token: appText('privateLaunchPolicy') },
   lifecycle: { start: appText('lifecycle.start'), stop: appText('lifecycle.stop'), restart: appText('lifecycle.restart') },
   nativeLaunch: { label: 'Example', command: appText('nativeLaunch'), processName: 'example' },

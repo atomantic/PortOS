@@ -39,7 +39,7 @@ function claimState(raw) {
 
 const parked = issue => !issue.open || issue.labels.has('blocked') || issue.labels.has('needs-input');
 
-async function markClaim(host, repo, issueNumber) {
+async function markClaim(host, repo, issueNumber, { allowSelfAssignee = false } = {}) {
   const issue = Number(issueNumber);
   if (!/^[\w.-]+$/.test(host || '') || !/^[\w.-]+\/[\w.-]+$/.test(repo || '') ||
     !/^[1-9]\d*$/.test(issueNumber || '') || !Number.isSafeInteger(issue)) return { reason: 'invalid-claim-target' };
@@ -70,13 +70,21 @@ async function markClaim(host, repo, issueNumber) {
 
   const before = await readIssue();
   let keyNote = null;
+  let preassignedToSelf = false;
   const ownMarkers = !parked(before) && before.labels.has(IN_PROGRESS_LABEL) && soleOwner(before) &&
     await git('config', '--get', markedKey).catch(() => '') === 'true';
   if (!ownMarkers) {
-    // An existing assignment by the same login may belong to another install.
-    if (parked(before) || before.assignees.length || before.labels.has(IN_PROGRESS_LABEL)) return { reason: 'preexisting-claim-or-ineligible' };
+    preassignedToSelf = allowSelfAssignee && soleOwner(before);
+    // An existing assignment by the same login may belong to another install
+    // unless the caller opted into claiming unstarted self-assigned issues.
+    if (parked(before) || (before.assignees.length && !preassignedToSelf) || before.labels.has(IN_PROGRESS_LABEL)) {
+      return { reason: 'preexisting-claim-or-ineligible' };
+    }
     try {
-      await edit('--add-assignee', '@me', '--add-label', IN_PROGRESS_LABEL);
+      const editArgs = preassignedToSelf
+        ? ['--add-label', IN_PROGRESS_LABEL]
+        : ['--add-assignee', '@me', '--add-label', IN_PROGRESS_LABEL];
+      await edit(...editArgs);
     } catch {
       return { reason: 'claim-marker-write-failed' };
     }
@@ -107,7 +115,10 @@ async function markClaim(host, repo, issueNumber) {
   // Undo our own write, but only while a fresh read still shows this account alone.
   const release = async () => {
     if (!soleOwner(await readIssue())) return null;
-    await edit('--remove-assignee', '@me', '--remove-label', IN_PROGRESS_LABEL);
+    const removeArgs = preassignedToSelf
+      ? ['--remove-label', IN_PROGRESS_LABEL]
+      : ['--remove-assignee', '@me', '--remove-label', IN_PROGRESS_LABEL];
+    await edit(...removeArgs);
     return { keyNote: await forget() };
   };
 
@@ -131,8 +142,10 @@ async function markClaim(host, repo, issueNumber) {
 }
 
 if (isDirectlyInvoked(import.meta.url)) {
-  const [host, repo, issueNumber] = process.argv.slice(2);
-  const { reason, note } = await markClaim(host, repo, issueNumber)
+  const rawArgs = process.argv.slice(2);
+  const allowSelfAssignee = rawArgs.includes('--allow-self-assignee');
+  const [host, repo, issueNumber] = rawArgs.filter(arg => arg !== '--allow-self-assignee');
+  const { reason, note } = await markClaim(host, repo, issueNumber, { allowSelfAssignee })
     .catch(() => ({ reason: 'claim-evidence-unavailable' }));
   const target = /^[1-9]\d*$/.test(issueNumber || '') ? ` #${issueNumber}` : '';
   if (reason) {

@@ -23,7 +23,7 @@ export default function ReviewStage({ board }) {
     project, locked, renderJob, renderBound, finalVideo, excerpts, revisions, autoReview, sceneMedia,
   } = board;
   const previousFinal = usePreviousFinal(project.id, project.renderHistoryId);
-  // A cached look goes back on the video; the final render then only stitches it.
+  // A saved look goes back on the video; missing current shot files are rendered again.
   const applyCachedLook = (filmLook) => {
     board.editProjectLocal({ filmLook });
     board.saveProjectFields({ filmLook });

@@ -431,6 +431,61 @@ describe('LocalLlmPlayground', () => {
     // state — flush it inside act() so that update is wrapped.
     await act(async () => { releaseRun(); });
   });
+
+  it('shows compare loading feedback while running and resets cleanly on cancel without setting an error', async () => {
+    const run = Promise.withResolvers();
+    compareLocalLlmModels.mockReturnValueOnce(run.promise);
+
+    renderPlayground('/local-llm/playground?mode=compare&backend=ollama&model=command-r-plus%3A104b');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run comparison' })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run comparison' }));
+
+    expect(screen.getByText('Comparing 1 model')).toBeInTheDocument();
+    expect(screen.getByText(/Round robin/)).toBeInTheDocument();
+    expect(screen.getByText('Running')).toBeInTheDocument();
+    expect(screen.queryByText('Select one or more models and run the same prompt through them.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => { run.reject(new DOMException('Cancelled', 'AbortError')); });
+
+    expect(screen.queryByText('Comparing 1 model')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Select one or more models and run the same prompt through them.')).toBeInTheDocument();
+  });
+
+  it('surfaces inline compare errors with retry and clears stale errors when switching to chat', async () => {
+    compareLocalLlmModels
+      .mockRejectedValueOnce(new Error('Compare backend timed out'))
+      .mockResolvedValueOnce({
+        mode: 'round-robin',
+        prompt: 'p',
+        results: [{ backend: 'ollama', modelId: 'command-r-plus:104b', text: 'Recovered answer.', runId: 'r-ok', timings: {} }],
+      });
+
+    renderPlayground('/local-llm/playground?mode=compare&backend=ollama&model=command-r-plus%3A104b');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run comparison' })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run comparison' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Comparison failed');
+    expect(alert).toHaveTextContent('Compare backend timed out');
+    expect(screen.queryByText('Select one or more models and run the same prompt through them.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry comparison' }));
+    expect(await screen.findByText('Recovered answer.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    compareLocalLlmModels.mockRejectedValueOnce(new Error('Temporary gateway error'));
+    fireEvent.click(screen.getByRole('button', { name: 'Run comparison' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Temporary gateway error');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Compare' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });
 
 
