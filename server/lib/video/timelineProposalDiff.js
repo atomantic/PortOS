@@ -57,17 +57,46 @@ function firstOtherPicture(before, after, { wasSec, nowSec, durationSec }) {
   return at < 0 ? null : edges[at];
 }
 
+/**
+ * A base clip's entries in head-to-tail order: its place in the proposed cut, and each removed part with the moment of
+ * the proposed cut where it would have played (`startSec` and `endSec` are that one moment).
+ */
+function partsOf(base, after, removed) {
+  const kept = after.filter(({ index }) => index === base.index);
+  const joinSec = (part) => {
+    const sibling = kept.find((item) => item.part);
+    if (sibling) return part === 'first' ? sibling.startSec : sibling.endSec;
+    // After the nearest earlier clip that stayed where it was.
+    return after.findLast((item) => item.index < base.index && !item.moved)?.endSec ?? 0;
+  };
+  const parts = [...kept, ...removed.filter(({ index }) => index === base.index).map((item) => {
+    const at = joinSec(item.part);
+    return { ...item, removed: true, startSec: at, endSec: at };
+  })];
+  // A moved second part can play first; the first part of a clip is still its head.
+  return parts.sort((a, b) => Number(a.part === 'second') - Number(b.part === 'second'));
+}
+
+const removal = (index, part, text, originalAtSec, proposedAtSec) => ({
+  kind: 'remove', index, part, text, originalAtSec: round3(originalAtSec), proposedAtSec: round3(proposedAtSec),
+});
+const removedText = (fromSec, toSec) => `Removed. It played from ${round3(fromSec)} s to ${round3(toSec)} s of the original cut`;
+
 function clipChanges(base, parts, after) {
   const [head] = parts;
   const tail = parts.at(-1);
+  if (parts.every((item) => item.removed)) {
+    return [removal(base.index, null, removedText(base.startSec, base.endSec), base.startSec, head.startSec)];
+  }
   const startAt = { originalAtSec: base.startSec, proposedAtSec: head.startSec };
   const endAt = { originalAtSec: base.endSec, proposedAtSec: tail.endSec };
   const changes = [];
   const add = (kind, text, at, part = null) => changes.push({
     kind, index: base.index, part, text, originalAtSec: round3(at.originalAtSec), proposedAtSec: round3(at.proposedAtSec),
   });
+  const kept = parts.filter((item) => !item.removed);
 
-  for (const item of parts.filter(({ moved }) => moved)) {
+  for (const item of kept.filter(({ moved }) => moved)) {
     const previous = after[after.indexOf(item) - 1];
     add('move', previous ? `Plays after ${clipNumber(previous.index)}` : 'Plays first', { ...startAt, proposedAtSec: item.startSec }, item.part);
   }
@@ -77,7 +106,7 @@ function clipChanges(base, parts, after) {
   } else {
     const [startKey, endKey] = base.segment.reverse ? ['outSec', 'inSec'] : ['inSec', 'outSec'];
     for (const [key, item, at] of [[startKey, head, startAt], [endKey, tail, endAt]]) {
-      if (!differs(item.segment[key], base.segment[key])) continue;
+      if (item.removed || !differs(item.segment[key], base.segment[key])) continue;
       add('trim', `${key === 'inSec' ? 'In' : 'Out'} moves from ${round3(base.segment[key])} s to ${round3(item.segment[key])} s of its source`, at);
     }
   }
@@ -93,12 +122,17 @@ function clipChanges(base, parts, after) {
       if (gap <= -SAME_SEC) left = ` and plays ${round3(-gap)} s in both parts`;
     }
     add('split', `Splits after ${round3(playedSec)} s${left}`, { originalAtSec: base.startSec + playedSec, proposedAtSec: head.endSec });
+    const cut = base.startSec + playedSec;
+    for (const item of parts.filter(({ removed }) => removed)) {
+      const [from, to] = item.part === 'first' ? [base.startSec, cut] : [cut, base.endSec];
+      changes.push(removal(base.index, item.part, removedText(from, to), from, item.startSec));
+    }
   }
-  for (const item of base.segment.type === 'still' ? [] : parts) {
+  for (const item of base.segment.type === 'still' ? [] : kept) {
     const [from, to] = [base.segment.volume ?? 1, item.segment.volume ?? 1];
     if (differs(from, to)) add('volume', `Volume goes from ${round3(from * 100)}% to ${round3(to * 100)}%`, { ...startAt, proposedAtSec: item.startSec }, item.part);
   }
-  for (const item of parts) {
+  for (const item of kept) {
     // The two sides of a split have no fade unless the proposal adds one.
     const own = { fadeInSec: item === head ? base.segment.fadeInSec : 0, fadeOutSec: item === tail ? base.segment.fadeOutSec : 0 };
     for (const [key, name, at] of [
@@ -116,9 +150,16 @@ function clipEffects(base, parts, before, after) {
   const { segment, index } = base;
   const affected = [];
   const add = (text, atSec) => affected.push({ lane: 'clip', index, kind: 'effect', text, atSec: round3(atSec) });
+  const [head, tail] = [parts[0], parts.at(-1)];
+  // A clip that is gone takes its effects with it, and its removal says so.
+  if (parts.every((item) => item.removed)) return affected;
   const side = (item, step, partOfNeighbor, fields) => {
     const effects = Object.entries(fields).filter(([key]) => segment[key]).map(([, name]) => name);
     if (!effects.length) return;
+    if (item.removed) {
+      add(`Its ${effects.join(' and ')} ${effects.length > 1 ? 'go' : 'goes'} with the removed part`, item.startSec);
+      return;
+    }
     const was = before[index + step];
     const now = after[after.indexOf(item) + step];
     if (was?.index === now?.index && [undefined, null, partOfNeighbor].includes(now?.part)) return;
@@ -129,15 +170,15 @@ function clipEffects(base, parts, before, after) {
       : `${names} now ${several ? 'have' : 'has'} no clip to join`;
     add(text, step > 0 ? item.endSec : item.startSec);
   };
-  side(parts[0], -1, 'second', { transitionIn: 'glitch at its start', wipeIn: 'wipe at its start' });
-  side(parts.at(-1), 1, 'first', {
+  side(head, -1, 'second', { transitionIn: 'glitch at its start', wipeIn: 'wipe at its start' });
+  side(tail, 1, 'first', {
     ...(segment.cutEffect?.enabled === false ? {} : { cutEffect: 'cut effect' }),
     transitionOut: 'glitch at its end', wipeOut: 'wipe at its end',
   });
   const startKey = segment.reverse ? 'outSec' : 'inSec';
   const timed = segment.textEffect || (segment.glitches || []).some((glitch) => !isWholeShotSignal(glitch));
-  if (timed && segment.type !== 'still' && differs(parts[0].segment[startKey], segment[startKey])) {
-    add('Its text and glitches keep their time from the start of the clip, so they play over other frames', parts[0].startSec);
+  if (timed && !head.removed && segment.type !== 'still' && differs(head.segment[startKey], segment[startKey])) {
+    add('Its text and glitches keep their time from the start of the clip, so they play over other frames', head.startSec);
   }
   return affected;
 }
@@ -183,18 +224,14 @@ function freeLaneEffects(project, proposed, before, after) {
 }
 
 /**
- * `items` are the applied operations (`applyTimelineOperations`). Indexes count the clips of the original cut from 0.
+ * `items` and `removed` are the applied operations (`applyTimelineOperations`). Indexes count the clips of the original cut from 0.
  * Times are program seconds: `originalAtSec` and `proposedAtSec` are the same edge in each cut. `proposed` is
  * `settleProposedLanes`' answer for these items.
  */
-export function describeTimelineProposal(project, items, metaFor, proposed) {
+export function describeTimelineProposal(project, items, metaFor, proposed, removed = []) {
   const before = laneSpans(project.segments.map((segment, index) => ({ index, part: null, segment })), metaFor);
   const after = laneSpans(items, metaFor);
-  const clips = before.map((base) => {
-    const parts = after.filter(({ index }) => index === base.index);
-    // A moved second part can play first; the first part of a clip is still its head.
-    return { base, parts: parts[0].part === 'second' ? parts.toReversed() : parts };
-  });
+  const clips = before.map((base) => ({ base, parts: partsOf(base, after, removed) }));
   return {
     originalSec: round3(totalOf(before)),
     proposedSec: round3(totalOf(after)),
