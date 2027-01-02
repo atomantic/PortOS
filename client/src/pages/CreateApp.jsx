@@ -12,7 +12,7 @@ import FolderPicker from '../components/FolderPicker';
 import Banner from '../components/ui/Banner';
 import FormAlert from '../components/ui/FormAlert';
 import PageHeader from '../components/PageHeader';
-import { NON_PM2_TYPES, isStandardizable, getAppTypeLabel } from '../components/apps/constants';
+import { isNonPm2Type, isStandardizable, getAppTypeLabel } from '../components/apps/constants';
 import { pluralize } from '../lib/textUtils';
 import { PROCESS_COPY } from '../../../server/lib/ui/copyGlossary.js';
 
@@ -240,7 +240,7 @@ export default function CreateApp() {
     };
   }, []);
 
-  const isNonPm2 = NON_PM2_TYPES.has(appType);
+  const isNonPm2 = isNonPm2Type(appType);
 
   const clearStandardize = () => {
     setStandardizing(false);

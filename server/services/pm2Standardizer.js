@@ -64,6 +64,9 @@ export function standardizeRefusalFor(app) {
   if (app && usesAppLifecycle(app)) {
     return 'This app uses its own lifecycle. No ecosystem config will be generated.';
   }
+  if (app?.contributionMode && app.contributionMode !== 'origin') {
+    return `This app is configured in ${app.contributionMode} mode — PortOS will not write ecosystem.config.cjs into a shared or upstream repository. Configure per-process launch settings in PortOS instead.`;
+  }
   if (!usesPm2(app?.type)) {
     return `${app?.type} apps are not run under PM2, so there is no ecosystem config to standardize`;
   }

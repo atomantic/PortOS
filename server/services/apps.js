@@ -344,7 +344,7 @@ async function createAppUnlocked(appData) {
   const type = appData.type || 'unknown';
   const pm2ProcessNames = appData.pm2ProcessNames?.length
     ? appData.pm2ProcessNames
-    : (!usesPm2(type) && Array.isArray(appData.pm2ProcessNames) ? [] : defaultProcessNames(appData.name));
+    : (!usesPm2(type) ? [] : defaultProcessNames(appData.name));
 
   if (appData.lifecycle && !canUseAppLifecycle({ id, pm2ProcessNames })) {
     throw new ServerError('This built-in runtime requires its original update and recovery controls', { status: 422, code: 'APP_LIFECYCLE_UNSUPPORTED' });
@@ -363,7 +363,7 @@ async function createAppUnlocked(appData) {
     buildCommand: appData.buildCommand || undefined,
     updateCommand: appData.updateCommand || undefined,
     ...(appData.lifecycle ? { lifecycle: appData.lifecycle } : {}),
-    startCommands: appData.startCommands || ['npm run dev'],
+    startCommands: appData.startCommands ?? (usesPm2(type) ? ['npm run dev'] : []),
     pm2ProcessNames,
     nativeLaunch: appData.nativeLaunch || null,
     ...(Array.isArray(appData.processes) && appData.processes.length ? { processes: appData.processes } : {}),
