@@ -598,8 +598,8 @@ export default function FilmWorkspace({
     toast.success('Trimmed clip is now in the cut.');
     return trimmed;
   };
-  // A storyboard picture becomes a take of the open shot.
-  const addStoryboardTake = (filename, label = 'Storyboard') => {
+  // A storyboard picture, or a gallery picture or clip, becomes a take of the open shot.
+  const addGalleryTake =(filename, label = 'Storyboard') => {
     if (!shot) return;
     const next = insertFilmTake(bodyRef.current, shot.sceneId, filename, label);
     if (next === bodyRef.current) {
@@ -612,7 +612,7 @@ export default function FilmWorkspace({
       );
       return;
     }
-    onChange(next, 'Add storyboard take');
+    onChange(next, 'Add take');
     toast.success('Take added to the script.');
   };
   // The last picture the cut shows of the previous shot (a still, or a clip frame the server extracts) becomes a still take of the open shot.
@@ -1162,7 +1162,7 @@ export default function FilmWorkspace({
           onKeep={disabled || keeping ? null : keepTake}
           onTrimTake={disabled || keeping || !stableIds.has(shot.sceneId) ? null : trimTake}
           shotLength={shotLength}
-          onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
+          onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addGalleryTake}
           moodBoardId={moodBoardId}
           startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}
           onGenerate={onGenerate}
@@ -1588,7 +1588,7 @@ export default function FilmWorkspace({
           onSettleFinishing={finishing.settleShot}
           onTrimTake={disabled || !stableIds.has(shot.sceneId) ? null : trimTake}
           shotLength={shotLength}
-          onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
+          onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addGalleryTake}
           moodBoardId={moodBoardId}
           startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}
           posterFile={posterFile}
