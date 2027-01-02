@@ -432,6 +432,7 @@ function TimelineProjectEditor({ projectId, workId }) {
             isOverlayMissing={isOverlayMissing}
             isBedMissing={isBedMissing}
             bedName={bedName}
+            bedDurationFor={(track) => bedDurations[bedAssetId(track)]}
             imageFor={imageFor}
             finishing={project?.finishing}
             onMatchFrame={matchFrameInSource}
