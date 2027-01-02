@@ -12,6 +12,11 @@ const isolated = { dataRoot: ROOT };
 vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
 vi.mock('../../lib/fileUtils.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
 vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: async () => [] }));
+// The film's linked Catalog cast; the database stays out of this suite.
+const linked = vi.hoisted(() => []);
+vi.mock('../../services/catalog/catalogDB.js', async importOriginal => ({
+  ...await importOriginal(), listIngredientsForRef: async () => linked, listRefsForIngredient: async () => [], listMediaForIngredients: async () => new Map(),
+}));
 vi.mock('../../services/videoGen/history.js', async importOriginal => ({ ...await importOriginal(), loadHistory: async () => [] }));
 // The stubbed voice renderer: every line speaks for exactly one second.
 const synthesize = vi.fn(async () => ({ wav: pcmToWavBuffer(new Float32Array(24000), { sampleRate: 24000 }) }));
@@ -193,6 +198,20 @@ it('speaks one line again as a new read that later renders keep, leaving other f
   expect(redone.status, JSON.stringify(redone.body)).toBe(201);
   expect(redone.body.filename).not.toBe(plain.filename);
   expect(synthesize).toHaveBeenCalledTimes(3);
+});
+
+it('renders with the linked cast voices and no choice in the film (#28662)', async () => {
+  const member = (id, name, payload) => ({ ingredient: { id, type: 'character', name, payload } });
+  linked.push(member('cat-a', 'Ada', { voiceId: 'piper:alpha' }), member('cat-b', 'Benjamin', { aliases: ['Ben'], voiceId: 'piper:beta' }));
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Cast voices', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const saved = (await request(app).put(`${base}/draft`).send({ body: script('From the cast.') })).body;
+  const draft = saved.drafts.find(entry => entry.id === saved.activeDraftVersionId);
+  const response = await request(app).post(`${base}/versions/${draft.id}/soundtrack/voice-lines`).send({ contentHash: draft.contentHash, baseRevision: null });
+  expect(response.status, JSON.stringify(response.body)).toBe(200);
+  expect(response.body.soundtrack.tracks[0].lines.map(line => line.speaker)).toEqual(['ADA', 'BEN', 'ADA']);
+  expect(response.body.soundtrack).not.toHaveProperty('voices');
+  linked.length = 0;
 });
 
 it('refuses voices that are not catalog voice ids', async () => {

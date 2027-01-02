@@ -3,6 +3,7 @@
  *
  * Shared with the client, so no Node-only imports.
  */
+import { buildCharByKey, normCharKey } from '../scenePrompt.js';
 import { filmScript, filmSpokenLines } from './filmScript.js';
 
 // Mirrors the 600 spoken lines a render accepts.
@@ -20,6 +21,30 @@ function hash(text) {
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0');
 }
+
+// A cast member's approved Voice Studio voice, else their catalog voice. The revision is in the id so an
+// edited Studio voice makes the stem stale.
+function castVoice(member) {
+  const id = member?.voiceId?.trim().replace(/^qwen3:/, 'qwen3-tts:') || null;
+  const studio = member?.studioVoice;
+  const voice = studio ? `studio:${studio.profileRevision}.${studio.profileId}` : id;
+  return voice ? { name: member.name, voice, catalogVoice: id, studio: studio ?? null, warning: member.studioVoiceWarning ?? null } : null;
+}
+
+/**
+ * The voice each speaker is spoken with: the film's own choice, else the voice of the cast member with that
+ * name or alias. `cast` is that member's voice even when the film's own choice wins over it.
+ */
+export function filmCastVoices(speakers, own = {}, characters = []) {
+  const byKey = buildCharByKey(characters);
+  return Object.fromEntries(speakers.map((speaker) => {
+    const cast = castVoice(byKey.get(normCharKey(speaker)));
+    return [speaker, { voice: own[speaker] || cast?.voice || null, fromCast: !own[speaker] && Boolean(cast), cast }];
+  }));
+}
+
+/** `filmCastVoices` as the speaker → voice map `filmVoiceSource` signs. */
+export const filmVoiceMap = (resolved) => Object.fromEntries(Object.entries(resolved).flatMap(([speaker, { voice }]) => (voice ? [[speaker, voice]] : [])));
 
 /**
  * Signature of what the Dialogue stem depends on: each spoken line's speaker, text, voice,

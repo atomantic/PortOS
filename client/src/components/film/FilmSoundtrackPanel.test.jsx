@@ -38,6 +38,19 @@ describe('FilmSoundtrackPanel (#24896)', () => {
     expect(soundtrack.renderVoices).toHaveBeenCalledWith(1);
   });
 
+  it('says which voice comes from Casting and returns a film choice to it (#28662)', () => {
+    const soundtrack = make({ tracks: [], voices: { BEN: 'piper:alpha' } });
+    const castVoices = { ADA: { voice: 'studio:2.voice-a', fromCast: true, cast: { name: 'Ada', voice: 'studio:2.voice-a', studio: { voiceId: 'piper:beta' }, warning: null } },
+      BEN: { voice: 'piper:alpha', fromCast: false, cast: { name: 'Ben', voice: 'piper:beta' } } };
+    const { rerender } = render(<FilmSoundtrackPanel soundtrack={soundtrack} missing={{}} speakers={['ADA', 'BEN']} castVoices={castVoices} castStatus="ready" />);
+    expect(screen.getAllByText('From Casting')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Render voice lines' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Use Casting voice for BEN' }));
+    expect(soundtrack.setVoice).toHaveBeenCalledWith('BEN', '');
+    rerender(<FilmSoundtrackPanel soundtrack={soundtrack} missing={{}} speakers={['ADA', 'BEN']} castStatus="error" />);
+    expect(screen.getByText(/Casting voices could not be read/)).toBeTruthy();
+  });
+
   it('speaks a catalog voice cue again and plays the new read (#28659)', async () => {
     const cue = { role: 'voiceover', id: 'v1', filename: 'read.wav', label: 'Hello.', offsetSec: 0, gain: 1, muted: false,
       generation: { provider: 'Local voice', model: 'piper:alpha', input: 'Hello.' } };

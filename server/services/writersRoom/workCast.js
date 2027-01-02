@@ -104,13 +104,48 @@ async function withGuideSheets(characters, ingredients) {
   });
 }
 
-/** `{ characters, places }` for a work: its Writers Room bible plus the Catalog cast linked to it. Reads only. */
-export async function loadWorkCast(workId) {
+/**
+ * Give each character their approved Voice Studio voice (`studioVoice`), found through the universe character their
+ * linked Catalog record is filed as. `studioVoiceWarning` says when that voice cannot speak and the catalog one will.
+ */
+async function withStudioVoices(characters, ingredients) {
+  const linked = ingredients.filter((item) => item.type === 'character');
+  if (!linked.length) return characters;
+  const [{ getUniverse }, { resolveCharacterVoice }] = await Promise.all([
+    import('../universeBuilder/crud.js'), import('../voice/profiles.js'),
+  ]);
+  const studioVoiceOf = async (character) => {
+    const ids = linked.filter((item) => item.id === character.id || (characterKey(character) && characterKey(item) === characterKey(character))).map((item) => item.id);
+    let warning = null;
+    for (const ingredientId of new Set(ids)) {
+      for (const ref of await catalogDB.listRefsForIngredient(ingredientId)) {
+        if (ref.refKind !== 'universe') continue;
+        // A link can outlive its universe; that character has no Studio voice there.
+        const universe = await getUniverse(ref.refId).catch((err) => { if (err.code === 'NOT_FOUND') return null; throw err; });
+        const entry = universe?.characters?.find((item) => item.ingredientId === ingredientId);
+        if (!entry) continue;
+        const voice = await resolveCharacterVoice({ universeId: ref.refId, characterId: entry.id, characterVoiceId: character.voiceId });
+        if (voice.source === 'profile') return { studioVoice: { profileId: voice.profileId, profileRevision: voice.profileRevision, voiceId: voice.voiceId } };
+        if (voice.source === 'character-preset' && voice.degraded) warning = voice.warning;
+      }
+    }
+    return warning ? { studioVoiceWarning: warning } : {};
+  };
+  return Promise.all(characters.map(async ({ studioVoice: _stored, studioVoiceWarning: _warning, ...character }) => ({ ...character, ...await studioVoiceOf(character) })));
+}
+
+/**
+ * `{ characters, places }` for a work: its Writers Room bible plus the Catalog cast linked to it. Reads only.
+ * `studioVoices` adds each character's approved Voice Studio voice, for the callers that speak.
+ */
+export async function loadWorkCast(workId, { studioVoices = false } = {}) {
   const [characters, places, linked] = await Promise.all([
     listCharacters(workId), listPlaces(workId), catalogDB.listIngredientsForRef('work', workId),
   ]);
   const cast = mergeWorkCast({ characters, places, linked });
-  return { ...cast, characters: await withGuideSheets(cast.characters, linked.map((row) => row?.ingredient).filter(Boolean)) };
+  const ingredients = linked.map((row) => row?.ingredient).filter(Boolean);
+  const guided = await withGuideSheets(cast.characters, ingredients);
+  return { ...cast, characters: studioVoices ? await withStudioVoices(guided, ingredients) : guided };
 }
 
 /** Every picture a cast, place or object record names itself: its sheets, then its guides, main image and other images. */
@@ -142,7 +177,7 @@ function offeredReferences({ characters, places, objects, linked, media }) {
 
 /** `loadWorkCast` plus `references`, what the shot editor offers to send with a frame or clip. */
 export async function loadWorkCastReferences(workId) {
-  const [cast, objects, rows] = await Promise.all([loadWorkCast(workId), listObjects(workId), catalogDB.listIngredientsForRef('work', workId)]);
+  const [cast, objects, rows] = await Promise.all([loadWorkCast(workId, { studioVoices: true }), listObjects(workId), catalogDB.listIngredientsForRef('work', workId)]);
   const linked = [...new Map(rows.map((row) => row?.ingredient).filter(Boolean).map((item) => [item.id, item])).values()];
   const media = linked.length ? await catalogDB.listMediaForIngredients(linked.map((item) => item.id)) : new Map();
   return { ...cast, references: offeredReferences({ ...cast, objects, linked, media }) };

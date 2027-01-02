@@ -58,7 +58,7 @@ import { isFilmInspectorSection } from './filmDockLayout.js';
 import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { filmDefaultTake, followShotsTrack, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, resolveSoundtrackCues, selectTrackTake, soundtrackTrackKey } from '../../lib/filmScript.js';
+import { filmCastVoices, filmDefaultTake, followShotsTrack, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceMap, filmVoiceSource, resolveSoundtrackCues, selectTrackTake, soundtrackTrackKey } from '../../lib/filmScript.js';
 import useFilmRecovery from './edits/useFilmRecovery.js';
 import useFilmShotEdits from './edits/useFilmShotEdits.js';
 import useFilmTakeActions from './edits/useFilmTakeActions.js';
@@ -449,7 +449,16 @@ export default function FilmWorkspace({
     syncSec: shot.startSec - (clipStarts[shot.sceneId] ?? 0), startSec: shot.startSec, endSec: shot.endSec,
   }))) : []), [ready, plan, clipStarts, finishing.shots]);
   const speakers = useMemo(() => (ready ? filmSpeakers(plan.scenes) : []), [ready, plan]);
-  const voiceSource = useMemo(() => (ready ? filmVoiceSource(plan.scenes, soundtrack.voices) : null), [ready, plan, soundtrack.voices]);
+  // The work's cast is read when a shot's prompt panel opens, or when a script has speakers who may take its voices.
+  const [promptOpened, setPromptOpened] = useState(false);
+  const [castRevision, setCastRevision] = useState(0);
+  const bumpCastRevision = useCallback(() => setCastRevision((n) => n + 1), []);
+  // The shot editor reads it too, so its repair pin can compare the request the shot's next render would send.
+  const promptCast = useFilmPromptCast(workId, ready && (promptOpened || reviewing || speakers.length > 0), castRevision);
+  const castVoices = useMemo(() => filmCastVoices(speakers, soundtrack.voices, promptCast.characters), [speakers, soundtrack.voices, promptCast.characters]);
+  // Until the cast is read, a speaker without the film's own voice has an unknown one, so nothing is called out of date.
+  const voicesKnown = promptCast.status === 'ready' || speakers.every((speaker) => soundtrack.voices[speaker]);
+  const voiceSource = useMemo(() => (ready && voicesKnown ? filmVoiceSource(plan.scenes, filmVoiceMap(castVoices)) : null), [ready, voicesKnown, plan, castVoices]);
   const dialogue = soundtrack.tracks.find((track) => track.role === 'dialogue');
   const voiceStatus = filmVoiceLinesStatus(dialogue, voiceSource);
   const subtitles = useMemo(() => ({
@@ -521,13 +530,6 @@ export default function FilmWorkspace({
     revision: `${shot?.sceneId || ''}:${src || ''}:${stage3d ? '3d' : '2d'}:${orbit ? 'orbit' : 'cam'}`,
   });
 
-  // 3D blocking: the linked Catalog cast is read only once the 3D view or the Blocking panel opens.
-  // The work's cast is read the first time a shot's prompt panel is opened, not on every visit.
-  const [promptOpened, setPromptOpened] = useState(false);
-  const [castRevision, setCastRevision] = useState(0);
-  const bumpCastRevision = useCallback(() => setCastRevision((n) => n + 1), []);
-  // The shot editor reads it too, so its repair pin can compare the request the shot's next render would send.
-  const promptCast = useFilmPromptCast(workId, ready && (promptOpened || reviewing), castRevision);
   const repairOwner = useMemo(() => {
     if (!shot || !reviewing) return null;
     // The same composer as the shot's prompt panel and both batches. Until the cast is read the
@@ -549,6 +551,7 @@ export default function FilmWorkspace({
       },
     };
   }, [shot, reviewing, promptCast, title, finishing.shots, worldStyle, screenTravel, mirrored, shotCamera, workId, activeDraftId]);
+  // 3D blocking: the linked Catalog cast is read only once the 3D view or the Blocking panel opens.
   const catalog = useFilmPrevizCatalog(workId, ready && (stage3d || blockingVisible), castRevision);
   const previzScenes = ready ? plan.scenes : NO_SCENES;
   const previzModel = useMemo(() => filmPrevizProject(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
@@ -1053,7 +1056,7 @@ export default function FilmWorkspace({
       title: 'Soundtrack',
       icon: Music,
       badge: soundtrack.tracks.length || null,
-      content: <FilmSoundtrackPanel soundtrack={soundtrack} follow={follow} missing={missingTracks} shots={plan.scenes} shotId={shotId} generationShotId={currentShotId ?? shotId} speakers={speakers} scriptDirty={dirty} cueScriptDirty={dirty || saving || disabled} workId={workId} title={title} draft={drafts.find(item => item.id === activeDraftId)} finishing={finishing} auditioning={!!activeAudition?.candidateId} auditioningFile={activeAudition?.file ?? null} brokenFiles={playback.trackErrors} onAuditionTake={auditionTake} auditionError={!!playback.trackErrors[candidate?.filename]} onAudition={startAudition} onStopAudition={stopAudition} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
+      content: <FilmSoundtrackPanel soundtrack={soundtrack} follow={follow} missing={missingTracks} shots={plan.scenes} shotId={shotId} generationShotId={currentShotId ?? shotId} speakers={speakers} castVoices={castVoices} castStatus={promptCast.status} scriptDirty={dirty} cueScriptDirty={dirty || saving || disabled} workId={workId} title={title} draft={drafts.find(item => item.id === activeDraftId)} finishing={finishing} auditioning={!!activeAudition?.candidateId} auditioningFile={activeAudition?.file ?? null} brokenFiles={playback.trackErrors} onAuditionTake={auditionTake} auditionError={!!playback.trackErrors[candidate?.filename]} onAudition={startAudition} onStopAudition={stopAudition} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
     },
     {
       id: 'guide',
