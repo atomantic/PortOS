@@ -362,7 +362,7 @@ export function cloneProjectRecord(source, {
     // Publishing outputs and posted URLs belong to the source final render.
     ...(source.publishKit ? { publishKit: null } : {}),
     // Festival lines carry over; their renders and published links belong to the source's final.
-    ...(source.festivalVariants ? { festivalVariants: normalizeFestivalVariants(source.festivalVariants).map((variant) => ({ ...variant, render: null, published: {} })) } : {}),
+    ...(source.festivalVariants ? { festivalVariants: normalizeFestivalVariants(source.festivalVariants).map((variant) => ({ ...variant, render: null, published: {}, pendingPublication: undefined })) } : {}),
     ...(source.dcpExports ? { dcpExports: [] } : {}),
     // The director's completion mark judged the source's video.
     ...(source.completion ? { completion: null } : {}),

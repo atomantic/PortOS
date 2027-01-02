@@ -60,8 +60,15 @@ function VariantRow({ projectId, variant, destinations, blocker, disclosureReady
     const { jobId: started } = await renderMusicVideoFestivalVariant(projectId, variant.id, { silent: true });
     setJobId(started);
   }, { keep: true });
-  const publish = (destination) => run(() => publishMusicVideoFestivalVariant(projectId, variant.id, destination,
-    again === destination ? { again: true } : {}, { silent: true }).finally(() => setAgain(null)));
+  const publish = (destination) => {
+    const publication = variant.publications[destination];
+    const options = {
+      ...(again === destination && publication.state === 'current' ? { again: true } : {}),
+      ...(again === destination && publication.pending ? { uploadAgain: true } : {}),
+    };
+    return run(() => publishMusicVideoFestivalVariant(projectId, variant.id, destination, options, { silent: true })
+      .finally(() => setAgain(null)), { refreshOnFailure: true });
+  };
 
   return <fieldset className="min-w-0 space-y-2 rounded border border-port-border p-3">
     <legend className="px-1 text-sm font-medium">{variant.festival}</legend>
@@ -85,10 +92,11 @@ function VariantRow({ projectId, variant, destinations, blocker, disclosureReady
             <a href={publication.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline break-all">{publication.url} <ExternalLink size={12} aria-hidden="true" /></a>
             <button type="button" className={buttonClass} onClick={() => copyToClipboard(publication.url)}>Copy link</button>
           </>}
+          {publication.pending && <p className="w-full text-port-warning">A Studio draft may already exist. Check it and finish or remove it there before starting another upload.</p>}
           <button type="button" className={buttonClass} disabled={busy || variant.renderState !== 'current' || dirty || (id === 'youtube-unlisted' && !disclosureReady)}
             data-voice-guard="exclude"
-            onClick={() => (publication.state === 'current' && again !== id ? setAgain(id) : publish(id))}>
-            {publication.state === 'current' ? (again === id ? `Confirm publish again to ${label}` : 'Publish again') : `Publish to ${label}`}
+            onClick={() => ((publication.pending || publication.state === 'current') && again !== id ? setAgain(id) : publish(id))}>
+            {publication.pending ? (again === id ? 'Confirm another upload' : 'Upload another draft') : publication.state === 'current' ? (again === id ? `Confirm publish again to ${label}` : 'Publish again') : `Publish to ${label}`}
           </button>
         </li>;
       })}
@@ -125,11 +133,19 @@ function FestivalVariantsBody({ project }) {
     return () => { active = false; };
   }, [project.id, revision]);
 
-  const run = (action, { keep = false } = {}) => {
+  const run = (action, { keep = false, refreshOnFailure = false } = {}) => {
     setBusy(true); setError('');
     return Promise.resolve().then(action)
       .then((result) => { if (!keep && result?.variants) setData(result); return result; })
-      .catch((err) => setError(err.message || 'Festival variant action failed.'))
+      .catch(async err => {
+        setError(err.message || 'Festival variant action failed.');
+        if (refreshOnFailure) {
+          // A failed upload may have committed a reservation; read it so the
+          // row exposes the deliberate recovery action, not another normal fill.
+          const result = await getMusicVideoFestivalVariants(project.id, { silent: true }).catch(() => null);
+          if (result) setData(result);
+        }
+      })
       .finally(() => setBusy(false));
   };
   const add = () => run(async () => {

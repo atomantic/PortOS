@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import express from '../lib/http/index.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
@@ -126,11 +126,51 @@ describe('festival variant routes', () => {
     await projects.mutateProjectRecord(id, current => ({ project: { ...current, ...h.variant.record(current, { jobId: 'job-variant-1', filename: 'disclosure-variant.mp4', renderedAt: '2026-11-29T00:00:00.000Z' }) } }));
     await mkdir(PATHS.videos, { recursive: true });
     await writeFile(join(PATHS.videos, 'disclosure-variant.mp4'), 'video');
+    const signIn = new ServerError('Sign in first', { status: 409, code: 'PUBLISH_LOGIN_REQUIRED' });
+    youtubeAdapter.prepare.mockRejectedValueOnce(signIn);
+    await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', params)).rejects.toThrow(/Sign in first/);
+    expect((await call('get', '/:id/festival-variants', { id })).variants[0].publications['youtube-unlisted']).not.toHaveProperty('pending');
+
     youtubeAdapter.prepare.mockResolvedValueOnce({ visibility: 'unlisted', aiDisclosureNeedsReview: true });
     const before = youtubeAdapter.submit.mock.calls.length;
     await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', params)).rejects.toThrow(/AI disclosure needs your review/);
     expect(youtubeAdapter.submit).toHaveBeenCalledTimes(before);
-    expect((await call('get', '/:id/festival-variants', { id })).variants[0].publications['youtube-unlisted']).toMatchObject({ state: 'none' });
+    let publication = (await call('get', '/:id/festival-variants', { id })).variants[0].publications['youtube-unlisted'];
+    expect(publication).toMatchObject({ state: 'none', pending: { historyId: 'job-variant-1', startedAt: expect.any(String) } });
+    expect((await projects.getProject(id)).festivalVariants[0].pendingPublication).toMatchObject({ 'youtube-unlisted': publication.pending });
+    const clone = await projects.cloneProjectWith(id, {});
+    expect(clone.festivalVariants[0].pendingPublication).toBeUndefined();
+    const prepared = youtubeAdapter.prepare.mock.calls.length;
+    await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', params)).rejects.toThrow(/previous upload may have left a Studio draft/);
+    expect(youtubeAdapter.prepare).toHaveBeenCalledTimes(prepared);
+    expect(youtubeAdapter.submit).toHaveBeenCalledTimes(before);
+    youtubeAdapter.prepare.mockRejectedValueOnce(signIn);
+    await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', params, { uploadAgain: true })).rejects.toThrow(/Sign in first/);
+    expect((await call('get', '/:id/festival-variants', { id })).variants[0].publications['youtube-unlisted'].pending).toEqual(publication.pending);
+
+    const gate = Promise.withResolvers();
+    const entered = Promise.withResolvers();
+    youtubeAdapter.prepare.mockImplementationOnce(async () => {
+      entered.resolve();
+      await gate.promise;
+      return { visibility: 'unlisted' };
+    });
+    const retry = call('post', '/:id/festival-variants/:variantId/publish/:destination', params, { uploadAgain: true });
+    try {
+      await entered.promise;
+      await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', params, { uploadAgain: true })).rejects.toThrow(/already running/);
+      expect(youtubeAdapter.prepare).toHaveBeenCalledTimes(prepared + 2);
+    } finally { gate.resolve(); }
+    publication = (await retry).variants[0].publications['youtube-unlisted'];
+    expect(publication).toMatchObject({ state: 'current', url: 'https://youtu.be/example01' });
+    expect(publication).not.toHaveProperty('pending');
+
+    // A later attempted re-publication must not erase the earlier receipt.
+    youtubeAdapter.prepare.mockResolvedValueOnce({ visibility: 'unlisted', aiDisclosureNeedsReview: true });
+    await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', params, { again: true })).rejects.toThrow(/AI disclosure needs your review/);
+    publication = (await call('get', '/:id/festival-variants', { id })).variants[0].publications['youtube-unlisted'];
+    expect(publication).toMatchObject({ state: 'current', url: 'https://youtu.be/example01', pending: { historyId: 'job-variant-1' } });
+    await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', params, { again: true })).rejects.toThrow(/previous upload may have left a Studio draft/);
   });
 
   it('refuses a variant with no festival name', async () => {

@@ -84,6 +84,21 @@ describe('Festival variants panel', () => {
     await waitFor(() => expect(api.publishMusicVideoFestivalVariant).toHaveBeenLastCalledWith('mv-example', 'fv-example-1', 'youtube-unlisted', { again: true }, { silent: true }));
   });
 
+  it('refreshes a failed upload reservation and requires deliberate confirmation before another upload', async () => {
+    const pending = variant({ publications: { 'youtube-unlisted': { state: 'none', pending: { historyId: 'variant-render', startedAt: '2026-11-29T00:00:00.000Z' } } } });
+    api.getMusicVideoFestivalVariants.mockResolvedValueOnce(listing([variant()])).mockResolvedValueOnce(listing([pending]));
+    api.publishMusicVideoFestivalVariant.mockRejectedValueOnce(new Error('YouTube disclosure needs your review'));
+    render(<FestivalVariantsPanel project={project} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish to YouTube (Unlisted)' }));
+    const another = await screen.findByRole('button', { name: 'Upload another draft' });
+    expect(screen.getByText(/A Studio draft may already exist/)).toBeInTheDocument();
+    fireEvent.click(another);
+    expect(api.publishMusicVideoFestivalVariant).toHaveBeenCalledTimes(1);
+    api.publishMusicVideoFestivalVariant.mockResolvedValueOnce(listing([variant()]));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm another upload' }));
+    await waitFor(() => expect(api.publishMusicVideoFestivalVariant).toHaveBeenLastCalledWith('mv-example', 'fv-example-1', 'youtube-unlisted', { uploadAgain: true }, { silent: true }));
+  });
+
   it('does not automatically publish Unlisted while Studio disclosure is undecided', async () => {
     api.getMusicVideoFestivalVariants.mockResolvedValue(listing([variant()]));
     render(<FestivalVariantsPanel project={{ ...project, publishKit: { postOptions: { youtube: { youtubeAiDisclosure: 'studio' } } } }} />);
