@@ -7,10 +7,10 @@ import {
   boardAnalyzePlan,
   boardPosterRenderCfg,
   isMoodBoardItemAnalyzed,
-  moodBoardAnalysisFromResult,
   moodBoardItemPrompt,
   posterStyleKey,
 } from './moodBoardAnalysis';
+import { moodBoardAnalysisFromResult } from '../../../server/lib/moodBoardAnalysisResult.js';
 
 describe('moodBoardAnalysisFromResult', () => {
   it('stores the image prompt for an image pin and falls back to the video prompt', () => {
