@@ -37,7 +37,8 @@ const withoutStartSet = (cue) => {
  *
  * Each take has its own cues but the track has one sheet, so a word corrected on one take
  * leaves another take's line behind. Such a line takes the sheet's words and keeps the stored
- * line times, as long as most lines still agree.
+ * line times, as long as most lines still agree and none moved: a line found at another
+ * position means lines were added, removed or swapped, and the times would land on wrong lines.
  */
 async function inheritableAlignedCues(track, sheetCues) {
   if (!track.audioFilename) return null;
@@ -53,8 +54,12 @@ async function inheritableAlignedCues(track, sheetCues) {
   if (!stored || stored.audioFilename !== track.audioFilename || !Array.isArray(cues)) return null;
   if (!cues.some((cue) => typeof cue.startSec === 'number')) return null;
   if (cues.length !== sheetCues.length) return null;
-  const same = cues.map((cue, index) => lyricKey(cue.text) === lyricKey(sheetCues[index].text));
+  const sheetKeys = sheetCues.map((cue) => lyricKey(cue.text));
+  const storedKeys = cues.map((cue) => lyricKey(cue.text));
+  const same = storedKeys.map((key, index) => key === sheetKeys[index]);
   if (same.filter(Boolean).length * 2 < same.length) return null;
+  const unplaced = new Set(storedKeys.filter((_key, index) => !same[index]));
+  if (sheetKeys.some((key, index) => !same[index] && unplaced.has(key))) return null;
   return {
     ...stored,
     cues: cues.map((cue, index) => (same[index]

@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import { encodeMidiFile } from '../../../../../server/lib/midiFile.js';
 import { readStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
 import {
-  analyzeTrack, checkTrackMix, getTrack, getTrackIntel, getTrackLyricCues, listTrackStems, saveTrackLyricCues, separateTrackStems, startTrackLyricAlign,
+  analyzeTrack, checkTrackMix, getTrack, getTrackIntel, getTrackLyricCues, listTrackStems, saveTrackLyricLine, separateTrackStems, startTrackLyricAlign,
 } from '../../../services/apiTracks.js';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { fetchTrackMidiBytes, getTrackMidi, transcribeTrackMidi } from '../../../services/apiTrackMidi.js';
 import { createMusicVideoFromTrack } from '../../../services/apiMusicVideoProjects.js';
 import { intelTargetOf } from './dawIntel.js';
@@ -16,9 +17,10 @@ import DawIntelTimeline from './DawIntelTimeline';
 
 vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  getTrack: vi.fn(), getTrackIntel: vi.fn(), listTrackStems: vi.fn(), getTrackLyricCues: vi.fn(), saveTrackLyricCues: vi.fn(),
+  getTrack: vi.fn(), getTrackIntel: vi.fn(), listTrackStems: vi.fn(), getTrackLyricCues: vi.fn(), saveTrackLyricLine: vi.fn(),
   analyzeTrack: vi.fn(), checkTrackMix: vi.fn(), separateTrackStems: vi.fn(), startTrackLyricAlign: vi.fn(),
 }));
+vi.mock('../../../hooks/useSocketEvent', async (importOriginal) => ({ ...(await importOriginal()), useSocketEvent: vi.fn() }));
 vi.mock('../../../services/apiTrackMidi.js', async (importOriginal) => ({
   ...(await importOriginal()), getTrackMidi: vi.fn(), fetchTrackMidiBytes: vi.fn(), transcribeTrackMidi: vi.fn(),
 }));
@@ -307,7 +309,7 @@ describe('DawLyricsLane', () => {
 
   it('seeks to a line, offers every export format and edits a line', async () => {
     const onSeek = vi.fn();
-    saveTrackLyricCues.mockResolvedValue({ lyricCues: { cues, alignmentSource: 'manual' } });
+    saveTrackLyricLine.mockResolvedValue({ lyricCues: { cues, alignmentSource: 'manual' } });
     render(<Harness onSeek={onSeek} />);
     fireEvent.click(await screen.findByRole('button', { name: 'under neon' }));
     expect(onSeek).toHaveBeenCalledWith(6);
@@ -318,21 +320,53 @@ describe('DawLyricsLane', () => {
     expect(screen.getByLabelText('Lyric line')).toHaveFocus();
     fireEvent.change(screen.getByLabelText('Lyric line'), { target: { value: 'Walking back home' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(saveTrackLyricCues).toHaveBeenCalledTimes(1));
-    expect(saveTrackLyricCues.mock.calls[0][2]).toEqual([{ ...cues[0], text: 'Walking back home' }, cues[1]]);
-    expect(saveTrackLyricCues.mock.calls[0][1]).toBe('take-1');
-    expect(saveTrackLyricCues.mock.calls[0][3]).toBe(cues[0].id);
+    await waitFor(() => expect(saveTrackLyricLine).toHaveBeenCalledWith('track-1', 'take-1', { id: 'l1', text: 'Walking back home' }, { silent: true }));
     await waitFor(() => expect(screen.getByRole('group', { name: 'Line 1' })).toHaveFocus());
   });
 
   it('moves a line start to the playhead in the take\'s own seconds', async () => {
-    saveTrackLyricCues.mockResolvedValue({ lyricCues: { cues, alignmentSource: 'manual' } });
+    saveTrackLyricLine.mockResolvedValue({ lyricCues: { cues, alignmentSource: 'manual' } });
     render(<Harness engine={{ position: () => 4.5 }} />);
     await screen.findByRole('button', { name: 'Walking home' });
     fireEvent.click(screen.getByRole('button', { name: 'Edit line 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Start at playhead' }));
-    await waitFor(() => expect(saveTrackLyricCues).toHaveBeenCalled());
-    expect(saveTrackLyricCues.mock.calls[0][2][1]).toMatchObject({ id: 'l2', startSec: 2.5, endSec: 6, startSet: true });
-    expect(saveTrackLyricCues.mock.calls[0][3]).toBe('l2');
+    await waitFor(() => expect(saveTrackLyricLine).toHaveBeenCalledWith('track-1', 'take-1', { id: 'l2', startSec: 2.5 }, { silent: true }));
+  });
+
+  const linesBecome = async (next) => {
+    getTrackLyricCues.mockResolvedValue({ lyricCues: { cues: next, alignmentSource: 'mms-fa' } });
+    const [, changed] = useSocketEvent.mock.calls.findLast(([event]) => event === 'track:changed');
+    await act(async () => { changed({ id: 'track-1' }); });
+  };
+
+  it('saves the line the editor opened on after a new alignment moved it', async () => {
+    saveTrackLyricLine.mockResolvedValue({ lyricCues: { cues, alignmentSource: 'mms-fa' } });
+    render(<Harness />);
+    await screen.findByRole('button', { name: 'under neon' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit line 2' }));
+    fireEvent.change(screen.getByLabelText('Lyric line'), { target: { value: 'under neon lights' } });
+    await linesBecome([{ id: 'l0', text: 'a new first line', startSec: 0, endSec: 0.5 }, ...cues]);
+    expect(screen.getByRole('button', { name: 'a new first line' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Lyric line')).toHaveValue('under neon lights');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saveTrackLyricLine).toHaveBeenCalledWith('track-1', 'take-1', { id: 'l2', text: 'under neon lights' }, { silent: true }));
+    await waitFor(() => expect(screen.queryByLabelText('Lyric line')).toBeNull());
+  });
+
+  it('keeps the typed text when the line was replaced, and sends nothing for text left alone', async () => {
+    saveTrackLyricLine.mockRejectedValue(new Error('replaced'));
+    render(<Harness />);
+    await screen.findByRole('button', { name: 'under neon' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit line 2' }));
+    await linesBecome([cues[0], { ...cues[1], id: 'l9' }]);
+    fireEvent.change(screen.getByLabelText('Lyric line'), { target: { value: 'under neon lights' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saveTrackLyricLine).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    expect(screen.getByLabelText('Lyric line')).toHaveValue('under neon lights');
+    fireEvent.change(screen.getByLabelText('Lyric line'), { target: { value: 'under neon' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByLabelText('Lyric line')).toBeNull());
+    expect(saveTrackLyricLine).toHaveBeenCalledTimes(1);
   });
 });

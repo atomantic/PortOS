@@ -54,9 +54,9 @@ export const setTrackSections = (id, renderId, sections, options = {}) => reques
 
 // Synced lyrics (#23603). Cues are the aligned `{ cues, alignmentSource, audioFilename, updatedAt }` of one take (default: the active one).
 export const getTrackLyricCues = (id, renderId, options = {}) => request(`/tracks/${encodeURIComponent(id)}/lyrics/cues${queryString({ renderId })}`, options);
-// `lineId` names the edited line: the server takes only that one from `cues`, so an old list cannot undo other edits.
-export const saveTrackLyricCues = (id, renderId, cues, lineId, options = {}) => request(`/tracks/${encodeURIComponent(id)}/lyrics/cues${queryString({ renderId })}`, {
-  method: 'PUT', body: JSON.stringify({ cues, lineId }), ...options,
+// `line` is `{ id }` plus only the field that was edited (`text` or `startSec`), so an old list on screen cannot undo another edit.
+export const saveTrackLyricLine = (id, renderId, line, options = {}) => request(`/tracks/${encodeURIComponent(id)}/lyrics/cues${queryString({ renderId })}`, {
+  method: 'PUT', body: JSON.stringify({ line }), ...options,
 });
 // Detached alignment job → { jobId }; progress streams over SSE and ends in a `complete` frame carrying `lyricCues`.
 export const startTrackLyricAlign = (id, body = {}, options = {}) => request(`/tracks/${encodeURIComponent(id)}/lyrics/align`, {

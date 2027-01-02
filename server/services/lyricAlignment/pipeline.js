@@ -26,6 +26,7 @@ import {
 import { spreadVocableCues } from '../musicVideo/lyrics/lyricVocables.js';
 import { lyricTokens } from '../musicVideo/timedText.js';
 import { mergeManualWords } from '../../lib/musicVideo/musicVideoManualWords.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 export async function decodeSourceToWav(sourcePath) {
@@ -203,17 +204,33 @@ function keepManualWords(old, fresh) {
 }
 
 /**
- * Keep a line start a person set (`startSet`) whatever the model heard. Words the model put
- * wholly before it are dropped: they were measured somewhere the line is not.
+ * Word times moved to begin at `startSec`. Words heard before it share the room up to the next
+ * later word. Null when every word ends before it: they were measured somewhere the line is not.
+ */
+function fitWordsToStart(words, startSec) {
+  if (words.at(-1).endSec <= startSec) return null;
+  const count = words.filter((word) => word.startSec <= startSec).length;
+  const lastEarly = words[count - 1];
+  if (count === 1 && lastEarly.endSec > startSec) return [{ ...lastEarly, startSec }, ...words.slice(1)];
+  const end = lastEarly.endSec > startSec ? lastEarly.endSec : words[count].startSec;
+  const at = (index) => round3(startSec + (end - startSec) * index / count);
+  return words.map((word, index) => (index < count
+    ? { ...word, startSec: at(index), endSec: at(index + 1), conf: 'interpolated' } : word));
+}
+
+/**
+ * Keep a line start a person set (`startSet`) whatever the model heard, and fit the line's words to it.
  */
 export function keepHandStart(old, fresh) {
   if (old?.startSet !== true || typeof old.startSec !== 'number') return fresh;
   const { startSec } = old;
   const next = { ...fresh, startSet: true, startSec };
-  const first = fresh.words?.[0];
-  if (first && first.startSec < startSec && !fresh.words.some((word) => word.conf === 'manual')) {
-    if (first.endSec > startSec) next.words = [{ ...first, startSec }, ...fresh.words.slice(1)];
-    else {
+  if (fresh.words?.[0]?.startSec < startSec && !fresh.words.some((word) => word.conf === 'manual')) {
+    const words = fitWordsToStart(fresh.words, startSec);
+    if (words) {
+      next.words = words;
+      if (words.some((word) => !trusted(word))) Object.assign(next, { matched: words.filter(trusted).length / words.length, suspect: true });
+    } else {
       delete next.words;
       delete next.matched;
       delete next.suspect;

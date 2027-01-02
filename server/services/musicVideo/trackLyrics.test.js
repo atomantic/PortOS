@@ -51,6 +51,24 @@ describe('importTrackLyrics with a pre-aligned track', () => {
   });
 
   it.each([
+    ['one removed and one added', 'alpha bravo charlie delta echo foxtrot golf hotel', 'alpha charlie delta echo new foxtrot golf hotel'],
+    ['two neighbours swapped', 'alpha bravo charlie delta', 'alpha charlie bravo delta'],
+    ['the first and last swapped', 'alpha bravo charlie delta', 'delta bravo charlie alpha'],
+  ])('imports the plain sheet when lines moved: %s', async (_label, stored, sheet) => {
+    getTrack.mockResolvedValue({ id: 't1', lyrics: sheet.split(' ').join('\n'), audioFilename: 'take.wav' });
+    getLyricCues.mockResolvedValue({ ...aligned, cues: stored.split(' ').map((text, i) => ({ id: `lc-${i}`, text, startSec: i * 10, endSec: i * 10 + 5 })) });
+    expect((await importTrackLyrics('mv-1')).aligned).toBeUndefined();
+    expect(updateProject.mock.calls[0][1].lyricCues.every((cue) => cue.startSec === null)).toBe(true);
+  });
+
+  it('keeps the times when one copy of a repeated line was corrected', async () => {
+    getTrack.mockResolvedValue({ id: 't1', lyrics: 'stay now\nstay\nbye', audioFilename: 'take.wav' });
+    getLyricCues.mockResolvedValue({ ...aligned, cues: ['stay', 'stay', 'bye'].map((text, i) => ({ id: `lc-${i}`, text, startSec: i * 10, endSec: null })) });
+    expect(await importTrackLyrics('mv-1')).toMatchObject({ aligned: true });
+    expect(updateProject.mock.calls[0][1].lyricCues.map((cue) => [cue.text, cue.startSec])).toEqual([['stay now', 0], ['stay', 10], ['bye', 20]]);
+  });
+
+  it.each([
     ['aligned against another take', { ...aligned, audioFilename: 'old.wav' }],
     ['aligned for lyrics that have since changed', { ...aligned, cues: [{ id: 'x', text: 'different', startSec: 1, endSec: 2 }] }],
     ['aligned for lyrics since rewritten line for line', { ...aligned, cues: aligned.cues.map((cue) => ({ ...cue, text: 'something else' })) }],

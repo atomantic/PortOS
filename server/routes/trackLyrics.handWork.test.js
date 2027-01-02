@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
@@ -61,14 +61,9 @@ async function align(offset) {
   await settled();
   return run.mock.calls[0][0].cues;
 }
-const changed = (cues, index, change) => cues.map((cue, i) => {
-  if (i !== index) return cue;
-  const { words: _words, matched: _matched, suspect: _suspect, silentWords: _silent, ...rest } = cue;
-  return { ...rest, ...change };
-});
 const editLine = async (index, change) => {
   const cues = await read();
-  const res = await put({ cues: changed(cues, index, change), lineId: cues[index].id });
+  const res = await put({ line: { id: cues[index].id, ...change } });
   expect(res.status).toBe(200);
   return res.body.lyricCues.cues;
 };
@@ -94,8 +89,8 @@ describe('hand corrections to synced lyrics', () => {
   it('keeps hand-set starts through two more alignments and times the other lines again', async () => {
     await align(1);
     expect((await read()).map((cue) => cue.startSec)).toEqual([1, 5, expect.any(Number), 13]);
-    await editLine(0, { startSec: 1.7, startSet: true });
-    await editLine(2, { startSec: 9.25, startSet: true });
+    await editLine(0, { startSec: 1.7 });
+    await editLine(2, { startSec: 9.25 });
     const ids = (await read()).map((cue) => cue.id);
 
     for (const offset of [1.5, 2]) {
@@ -112,7 +107,7 @@ describe('hand corrections to synced lyrics', () => {
 
   it('writes a corrected word into the lyrics, keeps it on Re-align, and a new Music Video keeps the timing', async () => {
     await align(1);
-    await editLine(0, { startSec: 1.7, startSet: true });
+    await editLine(0, { startSec: 1.7 });
     const before = await read();
     await editLine(1, { text: 'under neon lights' });
     expect((await getTrack(trackId)).lyrics).toBe(LYRICS.replace('nylon', 'neon'));
@@ -130,8 +125,8 @@ describe('hand corrections to synced lyrics', () => {
 
   it('aligns a line fresh when its words changed in the lyrics', async () => {
     await align(1);
-    await editLine(0, { startSec: 1.7, startSet: true });
-    await editLine(1, { startSec: 5.5, startSet: true });
+    await editLine(0, { startSec: 1.7 });
+    await editLine(1, { startSec: 5.5 });
     const ids = (await read()).map((cue) => cue.id);
     await updateTrack(trackId, { lyrics: LYRICS.replace('under nylon lights', 'a whole new line') });
     const given = await align(2);
@@ -149,7 +144,7 @@ describe('hand corrections to synced lyrics', () => {
       const run = aligner(3);
       return startTrackLyricAlign(trackId, { align: async (options) => { await work(); return run(options); } }).then(settled);
     };
-    await during(() => editLine(3, { startSec: 14.5, startSet: true }));
+    await during(() => editLine(3, { startSec: 14.5 }));
     expect((await read()).map((cue) => cue.startSec)).toEqual([3, 7, expect.any(Number), 14.5]);
 
     await during(() => editLine(1, { text: 'under neon lights' }));
@@ -157,22 +152,45 @@ describe('hand corrections to synced lyrics', () => {
     expect((await getTrack(trackId)).lyrics).toContain('under neon lights');
   });
 
-  it('takes only the edited line from an old list, and refuses a line the alignment replaced', async () => {
+  it('keeps a corrected word and a hand-set start that were made on the same line from two panels', async () => {
     await align(1);
-    const old = await read();
-    await editLine(1, { text: 'under neon lights' });
-    expect((await put({ cues: changed(old, 3, { startSec: 13.5, startSet: true }), lineId: old[3].id })).status).toBe(200);
-    expect((await read()).map((cue) => cue.text)[1]).toBe('under neon lights');
+    const { id } = (await read())[1];
+    await put({ line: { id, text: 'under neon lights' } });
+    await put({ line: { id, startSec: 5.5 } });
+    expect((await read())[1]).toMatchObject({ text: 'under neon lights', startSec: 5.5, startSet: true });
     expect((await getTrack(trackId)).lyrics).toContain('under neon lights');
+    await put({ line: { id, text: 'under neon light' } });
+    expect((await read())[1]).toMatchObject({ text: 'under neon light', startSec: 5.5, startSet: true });
+    expect((await getTrack(trackId)).lyrics).toBe(LYRICS.replace('nylon lights', 'neon light'));
+  });
 
-    const gone = await put({ cues: [{ id: 'gone', text: 'x', startSec: 1 }], lineId: 'gone' });
-    expect(gone.status).toBe(409);
+  it('refuses an edit to a line the alignment replaced', async () => {
+    await align(1);
+    expect((await put({ line: { id: 'gone', text: 'x' } })).status).toBe(409);
+    expect((await getTrack(trackId)).lyrics).toBe(LYRICS);
+  });
+
+  it('saves to the take it heard when another take becomes active during the run', async () => {
+    await writeFile(join(PATHS.music, 'second.wav'), 'second bytes');
+    const rows = JSON.parse(await readFile(join(PATHS.data, 'track-audio-intel.json'), 'utf8'));
+    const own = [{ id: 'own', text: 'walking home alone', startSec: 2.2, endSec: 3, startSet: true }];
+    await writeFile(join(PATHS.data, 'track-audio-intel.json'), JSON.stringify([...rows, {
+      ...rows[0], audioFilename: 'second.wav', audioSha256: createHash('sha256').update('second bytes').digest('hex'),
+      lyricCues: { cues: own, alignmentSource: 'mms-fa', audioFilename: 'second.wav' },
+    }]));
+    const takes = [['r1', 'take.wav'], ['r2', 'second.wav']].map(([id, audioFilename]) => ({ id, audioFilename }));
+    await updateTrack(trackId, { renders: takes });
+    const run = aligner(1);
+    await startTrackLyricAlign(trackId, { align: async (options) => { await updateTrack(trackId, { audioFilename: 'second.wav' }); return run(options); } });
+    await settled();
+    expect((await getLyricCues(trackId, 'r2')).cues).toEqual(own);
+    expect((await getLyricCues(trackId, 'r1')).cues.map((cue) => cue.text)).toHaveLength(4);
   });
 
   it('refuses a correction the sheet would read as structure and changes nothing', async () => {
     await align(1);
     const cues = await read();
-    const res = await put({ cues: changed(cues, 1, { text: '[Bridge]' }), lineId: cues[1].id });
+    const res = await put({ line: { id: cues[1].id, text: '[Bridge]' } });
     expect(res.status).toBe(422);
     expect((await getTrack(trackId)).lyrics).toBe(LYRICS);
     expect((await getLyricCues(trackId)).cues).toEqual(cues);
