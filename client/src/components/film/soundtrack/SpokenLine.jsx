@@ -1,19 +1,23 @@
 // The exact line a voice will speak: start from one of the shot's scripted lines, then edit it freely.
 import { useId, useState } from 'react';
 import { filmSpokenLines } from '../../../../../server/lib/film/filmScript.js';
+import { tieTakeToScriptLine } from '../../../../../server/lib/film/filmVoiceLines.js';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 
-/** `lines` come from the shot's script. `onSpeaker(name)` fires when another scripted line is chosen. */
-export function useSpokenLine(shot, onSpeaker) {
+/**
+ * `lines` come from the shot's script, starting at `start`. `onSpeaker(name)` fires when another scripted line is chosen.
+ * `tie(take)` records on the finished take the script line it speaks, if the text is still one.
+ */
+export function useSpokenLine(shot, onSpeaker, start = 0) {
   const lines = shot ? filmSpokenLines([shot]) : [];
-  const [line, setLine] = useState(0);
-  const [text, setText] = useState(lines[0]?.text ?? '');
+  const [line, setLine] = useState(start);
+  const [text, setText] = useState(lines[start]?.text ?? '');
   const choose = (index) => {
     setLine(index);
     setText(lines[index].text);
     onSpeaker?.(lines[index].speaker);
   };
-  return { lines, line, text, setText, choose };
+  return { lines, line, text, setText, choose, tie: (take) => tieTakeToScriptLine(take, shot, text, line) };
 }
 
 export default function SpokenLine({ spoken, limit, disabled }) {

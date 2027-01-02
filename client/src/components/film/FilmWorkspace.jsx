@@ -462,8 +462,9 @@ export default function FilmWorkspace({
   const dialogue = soundtrack.tracks.find((track) => track.role === 'dialogue');
   const voiceStatus = filmVoiceLinesStatus(dialogue, voiceSource);
   const subtitles = useMemo(() => ({
-    text: dialogue?.lines?.length ? filmSrt(dialogue.lines.map((line) => ({ ...line, startSec: line.startSec + dialogue.offsetSec }))) : '',
-    blocked: !dialogue?.lines?.length ? 'Render voice lines to make subtitles.'
+    // A single spoken take on the Dialogue track keeps its line; only a render (it has a `source`) has the subtitles.
+    text: dialogue?.source && dialogue.lines?.length ? filmSrt(dialogue.lines.map((line) => ({ ...line, startSec: line.startSec + dialogue.offsetSec }))) : '',
+    blocked: !(dialogue?.source && dialogue.lines?.length) ? 'Render voice lines to make subtitles.'
       : voiceStatus === 'stale' ? 'Voice lines are out of date. Render them again.' : '',
   }), [dialogue, voiceStatus]);
   // Plan coverage (#25122) is bound to this exact script text: any edit since makes a plan stale.
@@ -655,8 +656,8 @@ export default function FilmWorkspace({
     { label: 'Whole film', startSec: 0, endSec: plan.duration },
   ], [shot, plan.duration]);
   const shotsChecklist = useMemo(
-    () => ({ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: showPanel }),
-    [voiceStatus, cuts, clipShortfalls, stillsRevision, showPanel],
+    () => ({ voiceStatus, tracks: soundtrack.tracks, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: showPanel }),
+    [voiceStatus, soundtrack.tracks, cuts, clipShortfalls, stillsRevision, showPanel],
   );
   const startCheckFinishing = useMemo(
     () => ({ shots: finishing.shots, frame: finishing.frame }),

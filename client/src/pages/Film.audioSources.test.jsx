@@ -190,13 +190,15 @@ describe('Film audio sources (#25167)', () => {
     fireEvent.click(takeUseButton(view));
     await waitFor(() => expect(stored.tracks[1].filename).toBe('read.wav'));
     const { label, filename, origin, durationSec, ...place } = scratch;
-    expect(stored.tracks).toEqual([score, { ...place, ...read, endSec: 1.25, fullEndSec: 2.5, takes: [{ label, filename, origin, durationSec }] }]);
+    // The read says a script line of the shot, so the take keeps that line (#28664).
+    const lines = [{ shotId: 'pier', speaker: expect.any(String), text: 'My return.', startSec: 0, durationSec: 1.25 }];
+    expect(stored.tracks).toEqual([score, { ...place, ...read, lines, endSec: 1.25, fullEndSec: 2.5, takes: [{ label, filename, origin, durationSec }] }]);
 
     cleanup();
     await load();
     fireEvent.click(await screen.findByRole('button', { name: 'Use this take: Scratch' }));
     await waitFor(() => expect(stored.tracks[1].filename).toBe('scratch.wav'));
-    expect(stored.tracks).toEqual([score, { ...scratch, takes: [read] }]);
+    expect(stored.tracks).toEqual([score, { ...scratch, takes: [{ ...read, lines }] }]);
   });
 
   it('keeps the current audio when a voice fails or its result arrives after another source was opened', async () => {

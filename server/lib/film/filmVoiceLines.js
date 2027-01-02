@@ -1,5 +1,5 @@
 /**
- * Pure Film Dialogue track helpers: a staleness signature, SRT subtitles and shot lengthening.
+ * Pure Film Dialogue helpers: staleness of rendered and single spoken lines, SRT subtitles and shot lengthening.
  *
  * Shared with the client, so no Node-only imports.
  */
@@ -77,6 +77,46 @@ export function filmVoiceTakes(lines, stored = []) {
 export function filmVoiceLinesStatus(track, source) {
   if (!track?.source || !source) return 'unknown';
   return track.source === source ? 'current' : 'stale';
+}
+
+const spokenWords = (text) => text.replace(/\s+/g, ' ').trim();
+
+/**
+ * Keep the script line a take speaks (#28664): when `text` is one of `shot`'s lines, the take stores it in `lines`.
+ * Hand-edited text stores nothing. `chosen` is the picked line's index among the shot's lines.
+ */
+export function tieTakeToScriptLine(take, shot, text, chosen) {
+  const words = spokenWords(text);
+  const lines = shot ? filmSpokenLines([shot]) : [];
+  const match = [lines[chosen], ...lines].find((line) => line && spokenWords(line.text) === words);
+  // The limits of a stored line; a longer one would fail the whole soundtrack save.
+  if (!match?.speaker || match.speaker.length > 80 || words.length > 2000) return take;
+  return { ...take, lines: [{ shotId: shot.sceneId, speaker: match.speaker, text: words, startSec: 0, durationSec: take.durationSec ?? 0 }] };
+}
+
+/**
+ * Tracks whose spoken script line its speaker no longer says anywhere. A rendered Dialogue stem (it has a `source`) is
+ * judged by `filmVoiceLinesStatus` instead. `shot`, `line` (index among that shot's lines) and `text` name the closest
+ * line the speaker has where the old one was; all are null when there is none.
+ */
+export function filmChangedLines(scenes, tracks = []) {
+  const spoken = scenes?.length ? tracks.filter((track) => !track.source && track.lines?.length) : [];
+  if (!spoken.length) return [];
+  const now = filmSpokenLines(scenes);
+  const said = new Set(now.map((line) => JSON.stringify([line.speaker, spokenWords(line.text)])));
+  return spoken.flatMap((track) => {
+    const old = track.lines.find((line) => !said.has(JSON.stringify([line.speaker, spokenWords(line.text)])));
+    if (!old) return [];
+    const words = new Set(spokenWords(old.text).toLowerCase().split(' '));
+    const shared = (text) => spokenWords(text).toLowerCase().split(' ').filter((word) => words.has(word)).length;
+    for (const shotId of [old.shotId, track.anchorShotId]) {
+      const own = now.filter((line) => line.shot.sceneId === shotId);
+      const [best] = own.filter((line) => line.speaker === old.speaker).sort((a, b) => shared(b.text) - shared(a.text));
+      if (best) return [{ track, speaker: old.speaker, shot: best.shot, line: own.indexOf(best), text: best.text }];
+    }
+    const shot = scenes.find((item) => item.sceneId === track.anchorShotId || item.sceneId === old.shotId) ?? null;
+    return [{ track, speaker: old.speaker, shot, line: null, text: null }];
+  });
 }
 
 const srtTime = (seconds) => {

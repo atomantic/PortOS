@@ -855,6 +855,17 @@ A catalog voice gives the same read for the same words. For a new read:
 
 The new read is a new file, so other films that use the old one do not change.
 
+## When a spoken script line changes
+
+A take spoken from one of the shot's script lines remembers that line. If you
+later change it, the soundtrack track says **The script line changed since this
+was spoken**, shows the new line and offers **Speak the new line**. **Dialogue is
+current** in the Shots checklist stays open until the take matches again.
+
+Text you edited before speaking, recordings, uploads and takes made before
+PortOS kept the line never warn. Moving a line by splitting or merging shots does
+not warn either.
+
 ## Direct narration or dialogue
 
 In **Soundtrack → Cues**, choose **Direct voice** for narration or use a local voice for a dialogue cue. Select the performance engine, enter the spoken line and describe the delivery separately. Set up local models and save reference recordings in Voice Studio. Change the acting direction or seed to try another take. Audition it against the picture before using it. A directed take keeps its own audio file even if you repeat the line.

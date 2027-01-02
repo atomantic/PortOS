@@ -69,11 +69,12 @@ function Review({ shot, filing, target, track, take, disabled, auditioning, brok
 
 /**
  * `target` names the cue: `{ key, role, label, startSec, lengthSec }` for a track that exists (`track`), or `{ role, cue, … }`
- * for a new one. Nothing changes on the soundtrack until a take is applied.
+ * for a new one. Nothing changes on the soundtrack until a take is applied. `start` (`{ source, line }`) opens that source with
+ * that line of the shot filled in.
  */
-export default function FilmAudioSources({ direct = false, target, track = null, workId, title = 'Film', shot = null, filing, soundtrack, library, loadLibrary, auditioning, brokenFiles, onAudition, onStopAudition, onRunway, onClose, ref }) {
+export default function FilmAudioSources({ direct = false, start = null, target, track = null, workId, title = 'Film', shot = null, filing, soundtrack, library, loadLibrary, auditioning, brokenFiles, onAudition, onStopAudition, onRunway, onClose, ref }) {
   const sources = filmAudioSources(target.role);
-  const [picked, setPicked] = useState(direct ? 'voice' : sources[0].id);
+  const [picked, setPicked] = useState(start?.source ?? (direct ? 'voice' : sources[0].id));
   const source = sources.some((item) => item.id === picked) ? picked : sources[0].id;
   const [take, setTake] = useState(null);
   const [error, setError] = useState('');
@@ -188,8 +189,8 @@ export default function FilmAudioSources({ direct = false, target, track = null,
             </option>)}
         </select>
       )}
-      {source === 'voice' && <FilmVoiceRead direct={direct} key={shot?.sceneId} workId={workId} shot={shot} voices={soundtrack.voices} busy={busy} run={run} cancel={cancellable ? cancel : null} />}
-      {source === 'elevenlabs' && <FilmElevenLabsRead key={shot?.sceneId} workId={workId} shot={shot} busy={busy} run={run} />}
+      {source === 'voice' && <FilmVoiceRead direct={direct} key={shot?.sceneId} workId={workId} shot={shot} startLine={start?.line ?? undefined} voices={soundtrack.voices} busy={busy} run={run} cancel={cancellable ? cancel : null} />}
+      {source === 'elevenlabs' && <FilmElevenLabsRead key={shot?.sceneId} workId={workId} shot={shot} startLine={start?.line ?? undefined} busy={busy} run={run} />}
       {source === 'runway' && (
         <div className="space-y-1">
           <p className="text-port-text-muted">Spends Runway Creative workspace credits, not an ElevenLabs or Runway developer account. You see the exact prompt and Runway's estimate, if it gives one, before you generate.</p>
