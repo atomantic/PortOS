@@ -31,7 +31,7 @@ export const continuityFactsHash = (chips) => createHash('sha256')
   .digest('hex');
 
 // A Film render whose draft or shot left the script is not filed as a take either
-// (see filmTakeHook), so it renders as an ordinary request with no continuity additions.
+// (see writersRoom/film/takeHook.js), so it renders as an ordinary request with no continuity additions.
 const filmShotGone = (shot, error) => shot.kind === 'film' && error?.code === 'NOT_FOUND';
 
 /** Read the whole scope once when compiling render inputs for multiple shots. */

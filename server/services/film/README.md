@@ -2,8 +2,7 @@
 
 This directory owns the Blender and code-driven film render engine. The
 script-driven Film editor uses work and draft services in
-[Writers Room](../writersRoom/README.md). The take-filing hook bridges generator
-results back to those drafts.
+[Writers Room](../writersRoom/README.md).
 
 | Modules | Scope |
 | --- | --- |
@@ -13,6 +12,5 @@ results back to those drafts.
 | `pending.js`, `bootResume.js` | Saved preview and final batches, resumed after a restart for every owner. |
 | `assemble.js`, `cuts.js`, `encode.js`, `song.js` | Cut assembly and encoding. |
 | `bundleWorkspace.js`, `bundleWorkspaceSnapshot.js` | Workspace bundle handling. |
-| `filmTakeHook.js` | File Image Gen and Video Gen takes into a Writers Room draft. |
 
 Tests live alongside their modules.

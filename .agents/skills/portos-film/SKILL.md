@@ -224,6 +224,6 @@ A file from another work, an invalid ID or path, or missing bytes answers 404; a
 
 ## Where things live
 
-Routes: `server/routes/writersRoom.js`. Services: `server/services/writersRoom/` (`filmStills.js`, `filmClips.js`, `film/clipRefinement.js`, `film/referenceTake.js`, `filmVoiceLines.js`, `filmChapterCut.js`, `filmOtioExport.js`) and `server/services/film/filmTakeHook.js`. Script parser: `server/lib/film/filmScript.js`. Find helpers with `node scripts/lib-catalog.js --area film`.
+Routes: `server/routes/film/filmWork.js`, `film/filmDevelopment.js` and `filmBundle.js`. Services: `server/services/writersRoom/` (`filmStills.js`, `filmClips.js`, `film/clipRefinement.js`, `film/referenceTake.js`, `filmVoiceLines.js`, `filmChapterCut.js`, `filmOtioExport.js`) and `server/services/writersRoom/film/takeHook.js`. Script parser: `server/lib/film/filmScript.js`. Find helpers with `node scripts/lib-catalog.js --area film`.
 
 Details: [Film guide](../../../docs/features/film.md) and [implementation notes](../../../docs/internal/film-implementation.md).

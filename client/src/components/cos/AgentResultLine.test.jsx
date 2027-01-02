@@ -286,3 +286,13 @@ it('shows no review was posted rather than green delivery for a withheld forge a
   expect(screen.queryByText('Completed successfully')).not.toBeInTheDocument();
   expect(screen.queryByText('The task delivery criteria passed.')).not.toBeInTheDocument();
 });
+
+it('shows a run waiting for GitHub CI as waiting, without error styling', () => {
+  const { container } = render(<AgentResultLine agent={{ result: {
+    success: false, executionSuccess: false, validationPassed: false, awaitingGithubCi: true,
+    taskOutcome: { status: 'blocked', reason: 'Checks are still pending.' },
+  } }} />);
+  expect(screen.getByText('Waiting for GitHub')).toBeInTheDocument();
+  expect(container.firstChild).toHaveClass('text-port-text-muted');
+  expect(screen.queryByText('Delivery validation failed')).toBeNull();
+});

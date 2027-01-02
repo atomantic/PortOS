@@ -20,6 +20,7 @@ import { promisify } from 'node:util';
 import { pipeline } from 'node:stream/promises';
 import { Writable, Transform } from 'node:stream';
 import { z } from '../../lib/schema/index.js';
+import { isAgentHandoff, isAwaitingGithubCi } from '../../lib/agent/agentOutcome.js';
 import { atomicWrite, createWriteStreamGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
@@ -146,7 +147,9 @@ async function inspect(dir, date, id, filters, now, live) {
   ]);
   const metadata = record.metadata || {};
   const model = String(metadata.model || metadata.modelName || record.model || 'Unknown');
-  const success = record.result?.success === true;
+  // `none`: a handoff or a run waiting for GitHub CI, which only the "all outcomes" filter selects.
+  const outcome = record.result?.success === true ? 'success'
+    : isAgentHandoff(record) || isAwaitingGithubCi(record) ? 'none' : 'failure';
   const completed = Date.parse(record.completedAt);
   let commonReason = null;
   if (!live) commonReason = 'Live state unavailable';
@@ -160,14 +163,14 @@ async function inspect(dir, date, id, filters, now, live) {
   const worktree = metadata.worktreePath || metadata.worktreeInfo?.path || (metadata.isWorktree && metadata.workspacePath);
   let worktreeInfo;
   const baseRow = {
-    date, id, model, outcome: success ? 'success' : 'failure', completedAt: record.completedAt,
+    date, id, model, outcome, completedAt: record.completedAt,
     retainedBytes: { metadata: metadataFile.size, output: output?.size || 0, prompt: prompt?.size || 0 },
     bytes: (raw?.size || 0) + (gzip?.size || 0), pinned: storage.pinned,
     state: raw ? 'plain' : gzip ? 'compressed' : storage.disposition === 'purged' ? 'purged' : 'absent',
     fingerprint: `${fingerprint(raw)}|${fingerprint(gzip)}`,
   };
   const results = await Promise.all(filters.map(async filter => {
-    const matches = (!filter.model || model === filter.model) && (filter.outcome === 'all' || (filter.outcome === 'success') === success);
+    const matches = (!filter.model || model === filter.model) && (filter.outcome === 'all' || filter.outcome === outcome);
     let reason = commonReason;
     if (!reason) {
       if (completed > now - filter.olderThanDays * DAY) reason = 'Too recent';
