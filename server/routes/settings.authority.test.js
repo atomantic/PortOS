@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { registerLateBoundService } from '../lib/lateBoundServices.js';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
+import { normalizeFilmLook } from '../lib/film/filmLook.js';
 
 registerLateBoundService('eidoverse', () => import('../services/eidoverse/eidoverse.js'));
 registerLateBoundService('eidoverseRuntime', () => import('../services/eidoverse/eidoverseRuntime.js'));
@@ -262,7 +263,10 @@ describe('Settings routes — saved film looks', () => {
     const presets = [{ id: 'dusk-ab12', label: 'Dusk', look: { preset: 'custom', warmth: 0.3, grain: 0.2 } }];
     const saved = await request(buildApp()).put('/api/settings').send({ filmLookPresets: presets });
     expect(saved.status).toBe(200);
-    expect(store.filmLookPresets).toEqual(presets);
+    // A write stores the complete look (#28422): unsent controls get the defaults every read already applied.
+    const stored = presets.map((preset) => ({ ...preset, look: normalizeFilmLook(preset.look) }));
+    expect(stored[0].look).toMatchObject(presets[0].look);
+    expect(store.filmLookPresets).toEqual(stored);
     for (const bad of [
       [{ id: 'x', label: 'Out of range', look: { warmth: 5 } }],
       [{ id: 'x', label: 'Typo', look: { warmht: 0.2 } }],
@@ -271,7 +275,7 @@ describe('Settings routes — saved film looks', () => {
     ]) {
       const result = await request(buildApp()).put('/api/settings').send({ filmLookPresets: bad });
       expect(result.status).toBe(400);
-      expect(store.filmLookPresets).toEqual(presets);
+      expect(store.filmLookPresets).toEqual(stored);
     }
   });
 });

@@ -415,6 +415,24 @@ describe('Film clips batch', () => {
     expect(state.jobs.map((job) => job.status)).toEqual(['running', 'canceled', 'failed', 'queued', 'queued']);
   });
 
+  it('hands back the recipe of a failed or canceled clip with its own motion text, and of nothing else (#28320)', async () => {
+    const { workId, snapshot } = await screenplay();
+    const motionOverride = '  The lamp slowly tilts.\n';
+    await request(app).post(url(workId)).send({ ...snapshot, shotIds: ['A1'], startStill: 'lamp.png', motionOverride, houseRules: false });
+    const { filmShot } = state.submit.mock.calls[0][0];
+    const ended = (id, status, shotId, tag, kind = 'video') => videoJob(id, status, workId, snapshot, shotId, { kind, params: { filmShot: { ...filmShot, shotId, ...tag } } });
+    state.jobs = [
+      ended('own', 'failed', 'A1'), ended('stopped', 'canceled', 'A2'),
+      ended('saved-motion', 'failed', 'A5', { motionOverride: undefined }), ended('still', 'failed', 'A1', {}, 'image'),
+    ];
+
+    const clips = (await request(app).get(url(workId))).body.failed;
+    const recipe = { lane: 'local', model: LOCAL, startStill: 'lamp.png', motion: motionOverride, houseRules: false };
+    expect(clips.map(({ jobId, recipe: sent }) => [jobId, sent])).toEqual([['own', recipe], ['stopped', recipe], ['saved-motion', undefined]]);
+    const stills = (await request(app).get(`/api/writers-room/works/${workId}/film/stills`)).body.failed;
+    expect(stills.map(({ jobId, recipe: sent }) => [jobId, sent])).toEqual([['still', undefined]]);
+  });
+
   it('leaves the queued clips of another version of the film alone when it cancels, as the board does not show them', async () => {
     const { workId, snapshot } = await screenplay();
     const other = videoJob('other-version', 'queued', workId, { draftVersionId: 'draft-of-a-sibling-version' }, 'A1');

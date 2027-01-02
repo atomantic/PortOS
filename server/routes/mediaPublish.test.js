@@ -459,6 +459,7 @@ describe('publishing a Film or Timeline render', () => {
     const source = state.records.get('mp-original');
     Object.assign(source.publishKit, {
       posts: { youtube: { url: 'https://example.org/video', posted: true } }, chapters: [{ startSec: 0, title: 'Open' }],
+      buildOptions: { loudnessPreset: 'web', vertical: { mode: 'auto', span: 'full' } },
       coverArt: { filename: 'cover-old.jpg', title: 'One', source: { kind: 'thumbnail', filename: 'frame.jpg' } },
       youtubeThumbnail: { filename: 'thumb-old.jpg', title: 'One', source: { kind: 'image', filename: 'still.png' } },
     });
@@ -483,6 +484,7 @@ describe('publishing a Film or Timeline render', () => {
     expect(kit).toMatchObject({ copy: { youtube: { title: 'Episode one' } }, notes: 'Cast and credits',
       links: { song: 'https://example.com/song' }, skippedTargets: ['x'] });
     expect(kit.postOptions).toEqual({ x: { xFollowupText: 'Watch' } });
+    expect(kit.buildOptions).toEqual({ loudnessPreset: 'web', vertical: { mode: 'auto', span: 'full' } });
     expect(carried.body).toMatchObject({ trackId: 'score', songTitle: 'Soundtrack' });
     expect(kit).not.toHaveProperty('posts');
     expect(kit).not.toHaveProperty('chapters');
