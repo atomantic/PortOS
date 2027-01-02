@@ -83,6 +83,13 @@ describe('buildSrt (#9281)', () => {
   });
 });
 
+describe('song subtitle bytes (#28663)', () => {
+  it('writes the same file for hours, rounding, an untimed end and two rows of text', () => {
+    const lyricCues = [cue('first', 0, 0.2), cue('a second, longer line that is never split into parts however long a subtitle of it gets', 59.9996, null), cue('last', 3661.0005, 3663.25)];
+    expect(buildSrt({ lyricCues })).toBe('1\n00:00:00,000 --> 00:00:00,900\nfirst\n\n2\n00:01:00,000 --> 00:01:02,000\na second, longer line that is never split into parts however long a subtitle of it gets\n\n3\n01:01:01,001 --> 01:01:03,250\nlast\n');
+  });
+});
+
 describe('publish copy prompt + parser (#9281)', () => {
   it('times the chapters it includes to the final, cold open and all', () => {
     const prompt = buildPublishCopyPrompt(project, { include: { chapters: true }, leadSec: 12 });
