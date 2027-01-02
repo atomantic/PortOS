@@ -29,6 +29,7 @@ import { RESPONSE_TOO_LARGE } from '../../lib/httpClient.js';
 import { withAbortTimeout } from '../../lib/abortTimeout.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
 import { flushBaseHashes, withBaseHashFlushBatch } from '../../lib/conflictJournal.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { recordEvents, registerSubscriptionAdapter } from './recordEvents.js';
 import { getPeers, enqueueReciprocalSync } from '../instances.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
@@ -71,6 +72,8 @@ import {
   listPushRetryDue,
   registerPushRetryScheduler,
   resetPushRetryBookkeeping,
+  withPushDeliveryFlushBatch,
+  flushPushDeliveryEvidence,
 } from './peerSyncPush.js';
 import { applyIncomingPush } from './peerSyncReceive.js';
 import {
@@ -80,6 +83,7 @@ import {
   listPeerSubscriptions,
   findPeerSubscription,
   subscribePeer,
+  subscribePeersBatch,
   unsubscribePeer,
 } from './peerSubscriptions.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
@@ -120,37 +124,63 @@ export {
 } from './peerEidoverseFoundationSync.js';
 
 
+// Bounded push concurrency limits: cap in-flight HTTP pushes per peer during
+// backfills/retries and across peers during new-record fan-out.
+const PEER_PUSH_CONCURRENCY = 6;
+const PEER_FANOUT_CONCURRENCY = 8;
+
 /**
  * When a new local record is created (universe / series), subscribe it to
  * every peer that has the matching category enabled. Idempotent + best-effort
- * — `subscribePeer` short-circuits if a sub already exists, and we swallow
- * per-peer failures so a single offline peer can't block the creation path.
+ * — `subscribePeersBatch` short-circuits existing subs in one atomic write, and
+ * initial pushes fan out concurrently so a slow or offline peer never blocks
+ * healthy peers.
  */
 export async function autoSubscribeRecordToAllPeers(recordKind, recordId) {
   if (!PEER_SUBSCRIBABLE_KINDS.includes(recordKind) || !isNonBlankStr(recordId)) return [];
   const peers = await getPeers().catch(() => []);
   const targets = peers.filter(p => isNonBlankStr(p.instanceId) && peerAllowsOutbound(p) && peerHasCategory(p, recordKind));
   if (targets.length === 0) return [];
+
+  let subs;
+  try {
+    subs = await subscribePeersBatch(
+      targets.map((peer) => ({ peerId: peer.instanceId, recordKind, recordId })),
+    );
+  } catch (err) {
+    logFailureWithStack(`⚠️ peerSync: auto-subscribe ${recordKind}/${recordId} → ${peerLogLabel()} failed`, err);
+    return [];
+  }
+
   // Only track + log subscriptions that were *newly created* on this call.
-  // `subscribePeer` is idempotent, so a re-run against already-subscribed
-  // peers would otherwise return the existing subs and emit misleading
-  // "🔗 auto-subscribed" lines on every retry / restart.
+  // `subscribePeersBatch` is idempotent, so a re-run against already-subscribed
+  // peers returns `created: false` and suppresses misleading "🔗 auto-subscribed"
+  // lines on retry / restart.
   const created = [];
-  // Coalesce the base-hash flushes across this fan-out: one record subscribed
-  // to N peers fires N initial pushes, each of which would otherwise rewrite
-  // sync_base_hashes.json. `awaitInitialPush` keeps each push's stamps inside
-  // the batch so the single terminal write covers all N.
+  // Coalesce base-hash and delivery-evidence flushes across this fan-out so all
+  // N initial pushes settle in one terminal write per state file.
   await withBaseHashFlushBatch(async () => {
-    for (const peer of targets) {
-      const sub = await subscribePeer({ peerId: peer.instanceId, recordKind, recordId }, { awaitInitialPush: true }).catch((err) => {
-        logFailureWithStack(`⚠️ peerSync: auto-subscribe ${recordKind}/${recordId} → ${peerLogLabel()} failed`, err);
-        return null;
+    await withPushDeliveryFlushBatch(async () => {
+      const outcomes = await mapWithConcurrency(subs, PEER_FANOUT_CONCURRENCY, async (sub) => {
+        try {
+          await initCursor(sub.peerId);
+        } catch (err) {
+          logFailureWithStack(`⚠️ peerSync: auto-subscribe ${recordKind}/${recordId} → ${peerLogLabel()} failed`, err);
+          return null;
+        }
+        if (!sub.created) return null;
+        await trackBackgroundOperation(pushRecordToPeer(sub).catch((err) => {
+          console.log(`⚠️ peerSync: initial push failed for ${sub.id}: ${err.message}`);
+        }));
+        return { peerId: sub.peerId, subscriptionId: sub.id };
       });
-      if (sub && sub.created) {
-        created.push({ peerId: peer.instanceId, subscriptionId: sub.id });
-        console.log(`🔗 peerSync: auto-subscribed ${recordKind}/${recordId} → ${peerLogLabel()}`);
+      for (const item of outcomes) {
+        if (item) {
+          created.push(item);
+          console.log(`🔗 peerSync: auto-subscribed ${recordKind}/${recordId} → ${peerLogLabel()}`);
+        }
       }
-    }
+    });
   });
   return created;
 }
@@ -234,8 +264,10 @@ async function listRecordsForKind(recordKind) {
   return records.filter(r => r?.ephemeral !== true && isNonBlankStr(r?.id));
 }
 
-export async function autoSubscribePeerToAllRecords(peerId, recordKind) {
-  if (!isNonBlankStr(peerId) || !PEER_SUBSCRIBABLE_KINDS.includes(recordKind)) return [];
+async function backfillPeerKinds(peerId, recordKinds, { checkStopping = false } = {}) {
+  if (!isNonBlankStr(peerId)) return [];
+  const validKinds = recordKinds.filter((kind) => PEER_SUBSCRIBABLE_KINDS.includes(kind));
+  if (validKinds.length === 0) return [];
   // Re-check the peer is enabled + outbound-capable + still has the category
   // turned on. The caller (instances.updatePeer) already saw the false→true
   // flip inside withData, but this helper is also reachable from other
@@ -244,52 +276,94 @@ export async function autoSubscribePeerToAllRecords(peerId, recordKind) {
   // edits are infrequent compared to subscription pushes.
   const peers = await getPeers().catch(() => []);
   const peer = peers.find(p => p.instanceId === peerId);
-  if (!peer || !peerAllowsOutbound(peer) || !peerHasCategory(peer, recordKind)) return [];
-  const records = await listRecordsForKind(recordKind).catch((err) => {
-    logFailureWithStack(`⚠️ peerSync: backfill inventory unavailable for ${recordKind} → ${peerLogLabel()}`, err);
-    return [];
-  });
-  if (records.length === 0) return [];
-  // Compute the set difference up front: which local records aren't yet
-  // subscribed to this peer? The peer:online convergence path fires this
-  // helper on every online transition, so the steady-state case (all
-  // records already subscribed) must NOT walk N records and N subscribePeer
-  // readState calls. A single listPeerSubscriptions + Set diff collapses
-  // it to O(K) where K = existing-sub count, with the for-loop body
-  // running only for records that genuinely need a new sub.
-  const existingSubs = await listPeerSubscriptions({ peerId, recordKind });
-  const existingIds = new Set(existingSubs.map(s => s.recordId));
-  const missing = records.filter(r => isNonBlankStr(r.id) && !existingIds.has(r.id));
-  if (missing.length === 0) return [];
-  // Initialize the tombstone cursor for this peer ONCE up front. Each
-  // subsequent subscribePeer call passes `skipCursorInit: true` ONLY when
-  // this pre-init succeeded — otherwise we'd silently create subscriptions
-  // without a cursor, which breaks the tombstone horizon contract
-  // (`subscribedSince` would be unset, so historical deletes could replay).
-  // On failure we fall back to per-call initCursor inside subscribePeer,
-  // paying the cost of N file reads but preserving correctness.
-  const cursorInited = await initCursor(peerId).then(() => true).catch(() => false);
-  // Only track newly-created subscriptions so re-runs of this helper (e.g. a
-  // second toggle on the same category) don't double-report or noise the
-  // backfill log line with already-subscribed records.
-  const created = [];
-  // Coalesce the base-hash flushes across the backfill: N records subscribed to
-  // one peer fire N initial pushes, each of which would otherwise rewrite
-  // sync_base_hashes.json. `awaitInitialPush` keeps each push's stamps inside
-  // the batch so the single terminal write covers all N.
-  await withBaseHashFlushBatch(async () => {
-    for (const rec of missing) {
-      const sub = await subscribePeer({ peerId, recordKind, recordId: rec.id }, { skipCursorInit: cursorInited, awaitInitialPush: true }).catch((err) => {
-        logFailureWithStack(`⚠️ peerSync: backfill-subscribe ${recordKind}/${rec.id} → ${peerLogLabel()} failed`, err);
-        return null;
-      });
-      if (sub && sub.created) created.push({ recordId: rec.id, subscriptionId: sub.id });
+  if (!peer || !peerAllowsOutbound(peer)) return [];
+  const eligibleKinds = validKinds.filter(kind => peerHasCategory(peer, kind));
+  if (eligibleKinds.length === 0) return [];
+
+  // Read existing subscriptions and all enabled-kind inventories concurrently
+  // so steady-state peer:online transitions and multi-kind backfills don't
+  // stall behind 18 serial store scans.
+  const [existingSubs, ...inventories] = await Promise.all([
+    listPeerSubscriptions({ peerId }),
+    ...eligibleKinds.map((recordKind) =>
+      listRecordsForKind(recordKind).catch((err) => {
+        logFailureWithStack(`⚠️ peerSync: backfill inventory unavailable for ${recordKind} → ${peerLogLabel()}`, err);
+        return [];
+      }),
+    ),
+  ]);
+  if (checkStopping && stopping) return [];
+
+  const existingKeys = new Set(existingSubs.map((s) => `${s.recordKind}:${s.recordId}`));
+  const missing = [];
+  for (let i = 0; i < eligibleKinds.length; i += 1) {
+    const recordKind = eligibleKinds[i];
+    for (const rec of inventories[i]) {
+      if (isNonBlankStr(rec?.id) && !existingKeys.has(`${recordKind}:${rec.id}`)) {
+        existingKeys.add(`${recordKind}:${rec.id}`);
+        missing.push({ peerId, recordKind, recordId: rec.id });
+      }
     }
+  }
+  if (missing.length === 0) return [];
+
+  // Initialize the tombstone cursor for this peer ONCE up front. If this
+  // pre-init fails, workers fall back to calling initCursor(peerId) before
+  // pushing so we never silently create/push without a tombstone horizon.
+  let cursorInited = await initCursor(peerId).then(() => true).catch(() => false);
+
+  let subs;
+  try {
+    subs = await subscribePeersBatch(missing);
+  } catch (err) {
+    logFailureWithStack(`⚠️ peerSync: backfill-subscribe ${eligibleKinds.join(',')} → ${peerLogLabel()} failed`, err);
+    return [];
+  }
+
+  const newlyCreated = subs.filter((s) => s.created);
+  if (newlyCreated.length === 0) return [];
+
+  // Coalesce base-hash and delivery-evidence flushes across the backfill while
+  // dispatching initial pushes with bounded per-peer concurrency.
+  let outcomes = [];
+  await withBaseHashFlushBatch(async () => {
+    await withPushDeliveryFlushBatch(async () => {
+      outcomes = await mapWithConcurrency(newlyCreated, PEER_PUSH_CONCURRENCY, async (sub) => {
+        if (checkStopping && stopping) return null;
+        if (!cursorInited) {
+          try {
+            await initCursor(peerId);
+            cursorInited = true;
+          } catch (err) {
+            logFailureWithStack(`⚠️ peerSync: backfill-subscribe ${sub.recordKind}/${sub.recordId} → ${peerLogLabel()} failed`, err);
+            return null;
+          }
+        }
+        await trackBackgroundOperation(pushRecordToPeer(sub, {
+          shouldStop: checkStopping ? () => stopping : undefined,
+        }).catch((err) => {
+          console.log(`⚠️ peerSync: initial push failed for ${sub.id}: ${err.message}`);
+        }));
+        return { recordKind: sub.recordKind, recordId: sub.recordId, subscriptionId: sub.id };
+      });
+    });
   });
-  if (created.length > 0) {
-    console.log(`🔗 peerSync: backfill-subscribed ${created.length} ${recordKind} record(s) → ${peerLogLabel()}`);
+
+  const created = outcomes.filter(Boolean);
+  const countsByKind = new Map();
+  for (const item of created) {
+    countsByKind.set(item.recordKind, (countsByKind.get(item.recordKind) || 0) + 1);
+  }
+  for (const [recordKind, count] of countsByKind) {
+    console.log(`🔗 peerSync: backfill-subscribed ${count} ${recordKind} record(s) → ${peerLogLabel()}`);
   }
   return created;
+}
+
+export async function autoSubscribePeerToAllRecords(peerId, recordKind) {
+  if (!isNonBlankStr(peerId) || !PEER_SUBSCRIBABLE_KINDS.includes(recordKind)) return [];
+  const created = await backfillPeerKinds(peerId, [recordKind]);
+  return created.map(({ recordId, subscriptionId }) => ({ recordId, subscriptionId }));
 }
 
 /**
@@ -654,22 +728,25 @@ export async function retryPendingPushesForPeer(peerId) {
     // because the lastPushedHash short-circuit inside pushRecordToPeer skips
     // the network call for any sub whose content is unchanged — we still
     // "walked" the sub but never pushed it.
-    // Coalesce the per-push base-hash flushes: this loop pushes every subscribed
-    // record in sequence, and each push would otherwise rewrite
-    // sync_base_hashes.json once. The flush batch defers them into a single
-    // terminal write covering all N records' stamps.
+    // Coalesce per-push base-hash and delivery-evidence flushes while
+    // dispatching retries with bounded per-peer concurrency.
     await withBaseHashFlushBatch(async () => {
-      for (const sub of subs) {
-        if (stopping) break;
-        // peer:online fired — re-probe schema-blocked subs immediately (peer
-        // may have upgraded since the last 409). Edit-triggered pushes still
-        // respect the cooldown.
-        const result = await pushRecordToPeer(sub, { bypassSchemaCooldown: true }).catch((err) => {
-          logFailureWithStack(`⚠️ peerSync: retry push failed for ${sub.id}`, err);
-          return null;
+      await withPushDeliveryFlushBatch(async () => {
+        await mapWithConcurrency(subs, PEER_PUSH_CONCURRENCY, async (sub) => {
+          if (stopping) return;
+          // peer:online fired — re-probe schema-blocked subs immediately (peer
+          // may have upgraded since the last 409). Edit-triggered pushes still
+          // respect the cooldown.
+          const result = await pushRecordToPeer(sub, {
+            bypassSchemaCooldown: true,
+            shouldStop: () => stopping,
+          }).catch((err) => {
+            logFailureWithStack(`⚠️ peerSync: retry push failed for ${sub.id}`, err);
+            return null;
+          });
+          if (result?.pushed) pushed += 1;
         });
-        if (result?.pushed) pushed += 1;
-      }
+      });
     });
     walked = subs.length;
     return { walked, pushed };
@@ -862,19 +939,15 @@ export function installPeerSyncListener() {
   onPeerOnline = (peer) => {
     if (!peer?.instanceId) return;
     trackBackgroundOperation((async () => {
+      if (stopping) return;
       // peerHasCategory owns the (kind → category) mapping and the fullSync
-      // short-circuit, so iterate the kinds and let it decide.
-      for (const kind of PEER_SUBSCRIBABLE_KINDS) {
-        if (stopping) return;
-        // peerHasCategory short-circuits true for a full-sync peer, so a peer
-        // that came online with its category bits off (or a freshly-added
-        // full-sync peer whose instanceId we only just learned) still back-
-        // subscribes every kind here.
-        if (peerHasCategory(peer, kind)) {
-          await autoSubscribePeerToAllRecords(peer.instanceId, kind).catch((err) => {
-            logFailureWithStack(`⚠️ peerSync: peer:online backfill failed for ${kind} → ${peerLogLabel()}`, err);
-          });
-        }
+      // short-circuit, so filter enabled kinds and backfill them concurrently
+      // before running the retry walk.
+      const enabledKinds = PEER_SUBSCRIBABLE_KINDS.filter((kind) => peerHasCategory(peer, kind));
+      if (enabledKinds.length > 0) {
+        await backfillPeerKinds(peer.instanceId, enabledKinds, { checkStopping: true }).catch((err) => {
+          logFailureWithStack(`⚠️ peerSync: peer:online backfill failed → ${peerLogLabel()}`, err);
+        });
       }
       if (stopping) return;
       await retryPendingPushesForPeer(peer.instanceId).catch(() => {});
@@ -932,6 +1005,7 @@ export async function __resetForTests() {
   // timer too, then wait for any timer callback that already started.
   uninstallPeerSyncListener();
   await drainBackgroundOperations();
+  await flushPushDeliveryEvidence().catch(() => {});
   await drainWriteTail();
   await flushBaseHashes();
   // Direct callers of retryPendingPushesForPeer in later tests never re-install.
@@ -945,6 +1019,7 @@ export async function __resetForTests() {
  */
 export async function __drainForTests() {
   await drainBackgroundOperations();
+  await flushPushDeliveryEvidence();
   await drainWriteTail();
   // pushRecordToPeer deliberately keeps this disk write off the request path;
   // tests that redirect PATHS.data must still wait for it before rm.

@@ -365,12 +365,14 @@ export async function pushRecordToPeer(sub, options = {}) {
   // BEFORE the record is read, not at response time, so a slow push of a
   // pre-delete snapshot cannot raise lastConfirmedPushedAt past a tombstone
   // it never carried and let tombstoneGc prune it.
+  if (options.shouldStop?.()) return { pushed: false, reason: 'stopping' };
   const payloadSnapshotAtMs = Date.now();
   const payload = await buildPushPayload(sub, ourInstanceId);
   if (!payload) return { pushed: false, reason: SYNC_RESULT_REASON.RECORD_NOT_FOUND };
   if (peerAcceptsAssetStamps(peer) && Array.isArray(payload.assetManifest)) {
     payload.assetManifest = await stampImageManifestEntries(payload.assetManifest, { localInstanceId: ourInstanceId });
   }
+  if (options.shouldStop?.()) return { pushed: false, reason: 'stopping' };
 
   // No-op short-circuit: don't re-push bytes we already pushed.
   const hash = pushPayloadHash(payload);
@@ -626,41 +628,119 @@ function resolvePushWatermarks({ hash, missingCount, stripped, body }) {
   };
 }
 
-// Adapt delivery evidence to the existing subscription storage contract.
-async function persistPushDeliveryEvidence(subId, {
+// Depth-counted batch scope for coalescing `persistPushDeliveryEvidence` writes
+// (mirrors `withBaseHashFlushBatch` in `server/lib/conflictJournal.js`).
+let deliveryFlushBatchDepth = 0;
+const pendingDeliveryEvidence = new Map();
+
+function maxFiniteMs(a, b) {
+  const aOk = Number.isFinite(a);
+  const bOk = Number.isFinite(b);
+  if (aOk && bOk) return Math.max(a, b);
+  return bOk ? b : (aOk ? a : null);
+}
+
+function mergeDeliveryEvidence(prev, next) {
+  return {
+    recordPushAcceptedAtMs: maxFiniteMs(prev.recordPushAcceptedAtMs, next.recordPushAcceptedAtMs),
+    linkedTrackObligationSatisfiedAtMs: maxFiniteMs(prev.linkedTrackObligationSatisfiedAtMs, next.linkedTrackObligationSatisfiedAtMs),
+    retrySuppression: next.retrySuppression,
+    recordedAt: next.recordedAt,
+  };
+}
+
+function applyPushDeliveryEvidence(sub, {
   recordPushAcceptedAtMs,
   linkedTrackObligationSatisfiedAtMs,
   retrySuppression: { fullPayloadHash, legacyStrippedPayloadHash },
+  recordedAt,
 }) {
+  const now = recordedAt || new Date().toISOString();
+  sub.lastPushedAt = now;
+  sub.lastPushedHash = fullPayloadHash;
+  // #3928: the legacy-stripped water-mark. Set when this push only landed
+  // with a newer top-level key stripped for an older peer; cleared on every
+  // other successful push so a peer that has since upgraded (or a record
+  // whose content moved) can never be held back by a stale entry.
+  sub.lastPushedLegacyHash = isNonBlankStr(legacyStrippedPayloadHash) ? legacyStrippedPayloadHash : null;
+  sub.updatedAt = now;
+  // Keep confirmed delivery monotonic across out-of-order retries, as with
+  // ackDeletesUpTo. tombstoneGc uses the minimum across a kind's rows; moving
+  // this mark backward would unnecessarily retain already-delivered tombstones.
+  if (Number.isFinite(recordPushAcceptedAtMs) && recordPushAcceptedAtMs > (sub.lastConfirmedPushedAt ?? 0)) {
+    sub.lastConfirmedPushedAt = recordPushAcceptedAtMs;
+  }
+  // #1922: same monotonic-floor treatment for a satisfied linked-track
+  // obligation (including no track owed, musicVideoProject rows only).
+  // tombstoneGc's `track` cutoff reads this instead of
+  // `lastConfirmedPushedAt` for musicVideoProject rows.
+  if (Number.isFinite(linkedTrackObligationSatisfiedAtMs) && linkedTrackObligationSatisfiedAtMs > (sub.lastConfirmedTrackBundleAtMs ?? 0)) {
+    sub.lastConfirmedTrackBundleAtMs = linkedTrackObligationSatisfiedAtMs;
+  }
+  // A successful push (or even a no-asset-stranded push) clears any prior
+  // schema-version block — the peer can receive again.
+  if (sub.blockedBySchema) delete sub.blockedBySchema;
+}
+
+/**
+ * Flush any buffered push delivery evidence to `peer_subscriptions.json` in one
+ * serialized atomic write. No-ops when nothing is pending.
+ */
+export async function flushPushDeliveryEvidence() {
+  if (pendingDeliveryEvidence.size === 0) return;
+  const batch = [...pendingDeliveryEvidence.entries()];
+  pendingDeliveryEvidence.clear();
+  try {
+    await withStateLock(async () => {
+      const state = await readState();
+      const byId = new Map(state.subscriptions.map((s) => [s.id, s]));
+      let dirty = false;
+      for (const [subId, evidence] of batch) {
+        const sub = byId.get(subId);
+        if (!sub) continue;
+        applyPushDeliveryEvidence(sub, evidence);
+        dirty = true;
+      }
+      if (dirty) await writeState(state);
+    });
+  } catch (err) {
+    for (const [subId, evidence] of batch) {
+      const newer = pendingDeliveryEvidence.get(subId);
+      pendingDeliveryEvidence.set(subId, newer ? mergeDeliveryEvidence(evidence, newer) : evidence);
+    }
+    throw err;
+  }
+}
+
+/**
+ * Run `fn` with `persistPushDeliveryEvidence` writes coalesced into a single
+ * `peer_subscriptions.json` rewrite when the outermost batch scope exits.
+ */
+export async function withPushDeliveryFlushBatch(fn) {
+  deliveryFlushBatchDepth += 1;
+  try {
+    return await fn();
+  } finally {
+    deliveryFlushBatchDepth -= 1;
+    if (deliveryFlushBatchDepth === 0) {
+      await flushPushDeliveryEvidence();
+    }
+  }
+}
+
+// Adapt delivery evidence to the existing subscription storage contract.
+async function persistPushDeliveryEvidence(subId, evidence) {
+  const stamped = { ...evidence, recordedAt: new Date().toISOString() };
+  if (deliveryFlushBatchDepth > 0) {
+    const prior = pendingDeliveryEvidence.get(subId);
+    pendingDeliveryEvidence.set(subId, prior ? mergeDeliveryEvidence(prior, stamped) : stamped);
+    return;
+  }
   await withStateLock(async () => {
     const state = await readState();
     const sub = state.subscriptions.find((s) => s.id === subId);
     if (!sub) return;
-    const now = new Date().toISOString();
-    sub.lastPushedAt = now;
-    sub.lastPushedHash = fullPayloadHash;
-    // #3928: the legacy-stripped water-mark. Set when this push only landed
-    // with a newer top-level key stripped for an older peer; cleared on every
-    // other successful push so a peer that has since upgraded (or a record
-    // whose content moved) can never be held back by a stale entry.
-    sub.lastPushedLegacyHash = isNonBlankStr(legacyStrippedPayloadHash) ? legacyStrippedPayloadHash : null;
-    sub.updatedAt = now;
-    // Keep confirmed delivery monotonic across out-of-order retries, as with
-    // ackDeletesUpTo. tombstoneGc uses the minimum across a kind's rows; moving
-    // this mark backward would unnecessarily retain already-delivered tombstones.
-    if (Number.isFinite(recordPushAcceptedAtMs) && recordPushAcceptedAtMs > (sub.lastConfirmedPushedAt ?? 0)) {
-      sub.lastConfirmedPushedAt = recordPushAcceptedAtMs;
-    }
-    // #1922: same monotonic-floor treatment for a satisfied linked-track
-    // obligation (including no track owed, musicVideoProject rows only).
-    // tombstoneGc's `track` cutoff reads this instead of
-    // `lastConfirmedPushedAt` for musicVideoProject rows.
-    if (Number.isFinite(linkedTrackObligationSatisfiedAtMs) && linkedTrackObligationSatisfiedAtMs > (sub.lastConfirmedTrackBundleAtMs ?? 0)) {
-      sub.lastConfirmedTrackBundleAtMs = linkedTrackObligationSatisfiedAtMs;
-    }
-    // A successful push (or even a no-asset-stranded push) clears any prior
-    // schema-version block — the peer can receive again.
-    if (sub.blockedBySchema) delete sub.blockedBySchema;
+    applyPushDeliveryEvidence(sub, stamped);
     await writeState(state);
   });
 }

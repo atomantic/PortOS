@@ -2,7 +2,7 @@ import { tmp, acceptsPush, enableMusicVideoPeer, installPeerSyncHooks } from './
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PATHS } from '../../lib/fileUtils.js';
+import { PATHS, atomicWrite } from '../../lib/fileUtils.js';
 import {
   subscribePeer,
   pushRecordToPeer,
@@ -14,8 +14,8 @@ import {
   installPeerSyncListener,
   uninstallPeerSyncListener,
 } from './peerSync.js';
-import { findPeerSubscription } from './peerSubscriptions.js';
-import { __resetPushFailureLogForTests } from './peerSyncPush.js';
+import { findPeerSubscription, subscribePeersBatch } from './peerSubscriptions.js';
+import { __resetPushFailureLogForTests, isPushRetryDue } from './peerSyncPush.js';
 import { DEBOUNCE_MS } from './peerSyncShared.js';
 import { getPeers } from '../instances.js';
 import { getInstanceId } from '../instanceIdentity.js';
@@ -153,6 +153,66 @@ describe('peerSync', () => {
     it('returns {walked: 0, pushed: 0} for invalid peerId', async () => {
       expect(await retryPendingPushesForPeer('')).toEqual({ walked: 0, pushed: 0 });
       expect(await retryPendingPushesForPeer(null)).toEqual({ walked: 0, pushed: 0 });
+    });
+
+    it('bounds concurrent retry pushes and coalesces delivery evidence into one state write', async () => {
+      const ids = Array.from({ length: 12 }, (_, i) => `u-retry-${i + 1}`);
+      vi.mocked(getUniverse).mockImplementation(async (id) => ({ id, name: id }));
+      await subscribePeersBatch(ids.map((recordId) => ({ peerId: 'peer-a', recordKind: 'universe', recordId })));
+
+      const subFile = join(tmp, 'sharing', 'peer_subscriptions.json');
+      vi.mocked(atomicWrite).mockClear();
+
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const waveGates = [];
+
+      vi.mocked(peerFetch).mockImplementation(async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        if (waveGates.length < 6) {
+          await new Promise((resolve) => {
+            waveGates.push(resolve);
+            if (waveGates.length === 6) {
+              while (waveGates.length > 0) waveGates.shift()();
+            }
+          });
+        }
+        inFlight -= 1;
+        return { ok: true, json: async () => ({ missingAssets: [] }) };
+      });
+
+      const result = await retryPendingPushesForPeer('peer-a');
+      expect(result).toEqual({ walked: 12, pushed: 12 });
+      expect(maxInFlight).toBe(6);
+
+      // All 12 delivery-evidence updates flush in ONE single atomic write.
+      const subWrites = vi.mocked(atomicWrite).mock.calls.filter(([path]) => path === subFile);
+      expect(subWrites).toHaveLength(1);
+      for (const id of ids) {
+        const sub = await findPeerSubscription('peer-a', 'universe', id);
+        expect(sub.lastPushedAt).toBeTruthy();
+        expect(sub.lastPushedHash).toBeTruthy();
+        expect(sub.lastConfirmedPushedAt).toBeGreaterThan(0);
+      }
+    });
+
+    it('retains retry-due state when one concurrent push fails with a retryable error while siblings succeed', async () => {
+      const ids = ['u-ok-1', 'u-fail', 'u-ok-2', 'u-ok-3'];
+      vi.mocked(getUniverse).mockImplementation(async (id) => ({ id, name: id }));
+      await subscribePeersBatch(ids.map((recordId) => ({ peerId: 'peer-a', recordKind: 'universe', recordId })));
+
+      vi.mocked(peerFetch).mockImplementation(async (_url, opts) => {
+        const body = JSON.parse(opts.body);
+        if (body.record.id === 'u-fail') {
+          throw new Error('ECONNRESET');
+        }
+        return { ok: true, json: async () => ({ missingAssets: [] }) };
+      });
+
+      const result = await retryPendingPushesForPeer('peer-a');
+      expect(result).toEqual({ walked: 4, pushed: 3 });
+      expect(isPushRetryDue('peer-a')).toBe(true);
     });
   });
 
