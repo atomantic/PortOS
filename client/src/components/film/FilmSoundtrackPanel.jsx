@@ -124,7 +124,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
             {cue && !track.followShots && (
               <label className="flex items-center gap-1">
                 Length (s)
-                <DraftNumber value={track.endSec ?? 0} min={0} max={36000} onCommit={(endSec) => soundtrack.patch(key, { endSec: endSec > 0 ? endSec : undefined })}>
+                <DraftNumber value={track.endSec} min={0} max={36000} blankable onCommit={(endSec) => soundtrack.patch(key, { endSec: endSec > 0 ? endSec : undefined })}>
                   {(field) => (
                     <input
                       type="number"
@@ -132,14 +132,14 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
                       placeholder="whole file"
                       aria-label={`${label} length in seconds`}
                       disabled={locked}
-                      className="min-h-7 w-20 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
+                      className="min-h-7 w-24 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
                       {...field}
                     />
                   )}
                 </DraftNumber>
               </label>
             )}
-            <label className="flex min-w-0 flex-1 items-center gap-1">
+            <label className="flex min-w-0 grow basis-52 items-center gap-1">
               Level
               <input
                 type="range"
@@ -302,7 +302,7 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finish
         </FilePickerButton>
         <select
           aria-label={`Cue from audio library ${where}`}
-          className="min-h-7 min-w-0 flex-1 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
+          className="min-h-7 min-w-0 grow basis-40 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
           value=""
           disabled={!addable}
           onFocus={loadLibrary}
@@ -351,7 +351,7 @@ function VoiceLines({ soundtrack, shots, speakers, castVoices = filmCastVoices(s
         Speak each line with a local voice, as the Dialogue track. A line starts with its shot or after the line before it, or where you set it under Lines. Unchanged lines are reused. A speaker you record yourself is left out.
       </p>
       {speakers.length > 0 && (
-        <ul className="grid gap-1.5 sm:grid-cols-2">
+        <ul className="space-y-1.5">
           {speakers.map((speaker) => {
             const recorded = soundtrack.voices[speaker] === FILM_VOICE_RECORDED;
             const { cast, fromCast } = (!recorded && castVoices[speaker]) || {};

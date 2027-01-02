@@ -1,4 +1,4 @@
-// #28728: after a scrub, Soundtrack cues and the Script editor use the shot at the playhead, not the shot picked last.
+// #28728, #28734: after a scrub, Soundtrack cues and the Script editor use the shot at the playhead, not the shot picked last.
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -37,6 +37,25 @@ function Harness() {
 
 describe('Film cues and Script at the playhead (#28728)', () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it('counts the Inspector tabs for the shot at the playhead (#28734)', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    render(
+      <MemoryRouter>
+        <FilmWorkspace workId="w1" title="T" body={body} plan={filmScript(body)} shotId={null} reading={false}
+          onReplaceBody={vi.fn()} onChange={vi.fn()} onSave={vi.fn()} onView={vi.fn()} takes={{}} setTakes={vi.fn()}
+          dockLayout={createDockSplit('root', 'row', [
+            createDockPane('left', ['timeline'], 'timeline'), createDockPane('right', ['inspector'], 'inspector'),
+          ], [0.5, 0.5])} onDockLayoutChange={vi.fn()} soundtrack={soundtrack}
+          finishing={{ shots: { b: { textEffect: { text: 'Harbor' }, cutEffect: { style: 'dissolve', overlapSec: 1 } } } }} />
+      </MemoryRouter>,
+    );
+    const tabName = (title) => screen.getByRole('tab', { name: new RegExp(`^${title}`) }).textContent;
+    expect([tabName('Text'), tabName('Effects')]).toEqual(['Text', 'Effects']);
+    act(() => timeline.props.onPreview(5, false));
+    expect([tabName('Text'), tabName('Effects')]).toEqual(['TextOn', 'Effects1']);
+  });
 
   it('follows a scrub away from the picked shot, and the script opens there', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);

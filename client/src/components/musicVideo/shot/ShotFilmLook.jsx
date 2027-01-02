@@ -75,7 +75,7 @@ export default function ShotFilmLook({ project, scene, onChange, fieldId, scopeL
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={fieldId('film-look')} className="text-[11px] text-port-text-muted">Film look</label>
         <select id={fieldId('film-look')} value={lookValue} onChange={(e) => pickLook(e.target.value)}
-          className="min-h-[44px] rounded border border-port-border bg-port-bg px-2 py-1 text-xs pointer-fine:sm:min-h-0">
+          className="min-h-[44px] w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-1 text-xs pointer-fine:sm:min-h-0">
           <option value="video">{cameraLook != null ? 'This camera\'s look' : `${scopeLabel}'s look`} ({presetLabel(followLook)})</option>
           {!ownLook && <option value="keep">Keep the {scopeLower}&apos;s look on this shot</option>}
           {lookValue === 'own' && <option value="own">This shot&apos;s look ({presetLabel(ownLook)})</option>}

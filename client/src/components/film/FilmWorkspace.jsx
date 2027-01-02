@@ -241,10 +241,6 @@ export default function FilmWorkspace({
   const liveShotIds = useMemo(() => plan.scenes.map((scene) => scene.sceneId), [plan.scenes]);
   const staleFinishingIds = useMemo(() => staleShotFinishingIds(finishing.shots, liveShotIds), [finishing.shots, liveShotIds]);
 
-  const totalEffects = useMemo(
-    () => filmProject.scenes.reduce((sum, scene) => sum + shotEffectCount(scene, FILM_EFFECT_OPTIONS), 0),
-    [filmProject.scenes],
-  );
   const lookActive = !isFilmLookNeutral(finishing.filmLook)
     || filmProject.scenes.some((scene) => !isFilmLookNeutral(scene.filmLook));
 
@@ -703,7 +699,8 @@ export default function FilmWorkspace({
       id: 'takes',
       title: 'Takes & Prompt',
       icon: Sparkles,
-      badge: choices.length > 0 ? choices.length : null,
+      perShot: true,
+      badge: choices.length || null,
       content: ready && !staleShot && shot ? (
         <FilmTakesPromptPanel
           key={`${workId ?? ''}:${shot.sceneId}`}
@@ -757,7 +754,8 @@ export default function FilmWorkspace({
       id: 'camera',
       title: 'Camera',
       icon: Camera,
-      badge: finishing.cameras?.setups?.length || null,
+      perShot: true,
+      badge: shot && (shotCamera?.setup || Object.keys(shotCamera?.fields ?? {}).length) ? 'On' : null,
       content: ready && !staleShot ? (
         <FilmCameraPanel scenes={plan.scenes} shot={shot} finishing={finishing} />
       ) : (
@@ -768,7 +766,8 @@ export default function FilmWorkspace({
       id: 'blocking',
       title: 'Blocking',
       icon: Box,
-      badge: blockedShots.size || null,
+      perShot: true,
+      badge: blockedShots.has(currentShotId) ? 'On' : null,
       content: blockingVisible ? (
         ready && !staleShot ? (
           <FilmPrevizPanel
@@ -801,7 +800,8 @@ export default function FilmWorkspace({
       id: 'effects',
       title: 'Effects',
       icon: Zap,
-      badge: totalEffects || null,
+      perShot: true,
+      badge: (shot && shotEffectCount(shot, FILM_EFFECT_OPTIONS)) || null,
       padless: true,
       content: effectsVisible ? (
         <div className="flex h-full flex-col">
@@ -825,7 +825,8 @@ export default function FilmWorkspace({
       id: 'text',
       title: 'Text',
       icon: Type,
-      badge: Object.keys(finishing.shots ?? {}).filter((id) => liveShotIds.includes(id) && finishing.shots[id].textEffect).length || null,
+      perShot: true,
+      badge: finishing.shots?.[currentShotId]?.textEffect ? 'On' : null,
       content: textVisible ? (ready && !staleShot && shot ? (
         <FilmTextPanel key={`${activeDraftId}:${shot.sceneId}`} workId={workId} draftId={activeDraftId} shot={shot} finishing={finishing}
           picture={playheadFrameSrc ?? posters.get(shot.sceneId)} stable={stableIds.has(shot.sceneId)} dirty={dirty || saving || disabled} />
