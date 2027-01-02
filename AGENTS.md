@@ -77,7 +77,7 @@ Slashdo commands in `.claude/commands/do/` read `!read lib/<name>.md` from `lib/
 
 ## Module Organization
 
-Find code with `node scripts/lib-catalog.js --area "<page or file>"`, or `<term>` to search helpers before adding one. Follow [portos-add-module](.agents/skills/portos-add-module/SKILL.md) and [storage rules](docs/STORAGE.md). Work on managed apps in their own repositories.
+Find code with `node scripts/lib-catalog.js --area "<page or file>"`, or `<term>` to search helpers before adding one. Follow [portos-add-module](.agents/skills/portos-add-module/SKILL.md) and [storage rules](docs/STORAGE.md). Keep one concern per file and colocate tests. Work on managed apps in their own repositories.
 
 ## Sensitive Data & Privacy (developing on a live instance)
 
