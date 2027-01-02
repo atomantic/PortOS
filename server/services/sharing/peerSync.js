@@ -60,6 +60,8 @@ import {
   peerAllowsOutbound,
   peerHasCategory,
   findPeerById,
+  subscriptionGeneration,
+  matchesSubscriptionGeneration,
 } from './peerSyncShared.js';
 import {
   pushRecordToPeer,
@@ -74,6 +76,7 @@ import {
   resetPushRetryBookkeeping,
   withPushDeliveryFlushBatch,
   flushPushDeliveryEvidence,
+  __resetDeliveryBufferForTests,
 } from './peerSyncPush.js';
 import { applyIncomingPush } from './peerSyncReceive.js';
 import {
@@ -130,6 +133,19 @@ const PEER_PUSH_CONCURRENCY = 6;
 const PEER_FANOUT_CONCURRENCY = 8;
 
 /**
+ * Re-read `peer_subscriptions.json` and confirm the queued subscription still
+ * exists with the exact same generation before dispatching a waiting push.
+ * Returns the fresh live row (with current `lastPushedHash`/`blockedBySchema`)
+ * or `null` if it was unsubscribed or replaced while waiting in the queue.
+ */
+async function loadLiveSubscriptionForGeneration(sub) {
+  const { subscriptions } = await readState();
+  const live = subscriptions.find((s) => s.id === sub.id);
+  if (!matchesSubscriptionGeneration(live, subscriptionGeneration(sub))) return null;
+  return live;
+}
+
+/**
  * When a new local record is created (universe / series), subscribe it to
  * every peer that has the matching category enabled. Idempotent + best-effort
  * — `subscribePeersBatch` short-circuits existing subs in one atomic write, and
@@ -162,17 +178,25 @@ export async function autoSubscribeRecordToAllPeers(recordKind, recordId) {
   await withBaseHashFlushBatch(async () => {
     await withPushDeliveryFlushBatch(async () => {
       const outcomes = await mapWithConcurrency(subs, PEER_FANOUT_CONCURRENCY, async (sub) => {
+        const liveSub = await loadLiveSubscriptionForGeneration(sub);
+        if (!liveSub) return null;
         try {
-          await initCursor(sub.peerId);
+          await initCursor(liveSub.peerId);
         } catch (err) {
           logFailureWithStack(`⚠️ peerSync: auto-subscribe ${recordKind}/${recordId} → ${peerLogLabel()} failed`, err);
           return null;
         }
         if (!sub.created) return null;
-        await trackBackgroundOperation(pushRecordToPeer(sub).catch((err) => {
-          console.log(`⚠️ peerSync: initial push failed for ${sub.id}: ${err.message}`);
+        const freshSub = await loadLiveSubscriptionForGeneration(sub);
+        if (!freshSub) return null;
+        const currentPeer = await findPeerById(freshSub.peerId);
+        if (!currentPeer || !peerAllowsOutbound(currentPeer) || !peerHasCategory(currentPeer, freshSub.recordKind)) {
+          return null;
+        }
+        await trackBackgroundOperation(pushRecordToPeer(freshSub).catch((err) => {
+          console.log(`⚠️ peerSync: initial push failed for ${freshSub.id}: ${err.message}`);
         }));
-        return { peerId: sub.peerId, subscriptionId: sub.id };
+        return { peerId: freshSub.peerId, subscriptionId: freshSub.id };
       });
       for (const item of outcomes) {
         if (item) {
@@ -330,21 +354,27 @@ async function backfillPeerKinds(peerId, recordKinds, { checkStopping = false } 
     await withPushDeliveryFlushBatch(async () => {
       outcomes = await mapWithConcurrency(newlyCreated, PEER_PUSH_CONCURRENCY, async (sub) => {
         if (checkStopping && stopping) return null;
+        const liveSub = await loadLiveSubscriptionForGeneration(sub);
+        if (!liveSub) return null;
+        const currentPeer = await findPeerById(liveSub.peerId);
+        if (!currentPeer || !peerAllowsOutbound(currentPeer) || !peerHasCategory(currentPeer, liveSub.recordKind)) {
+          return null;
+        }
         if (!cursorInited) {
           try {
             await initCursor(peerId);
             cursorInited = true;
           } catch (err) {
-            logFailureWithStack(`⚠️ peerSync: backfill-subscribe ${sub.recordKind}/${sub.recordId} → ${peerLogLabel()} failed`, err);
+            logFailureWithStack(`⚠️ peerSync: backfill-subscribe ${liveSub.recordKind}/${liveSub.recordId} → ${peerLogLabel()} failed`, err);
             return null;
           }
         }
-        await trackBackgroundOperation(pushRecordToPeer(sub, {
+        await trackBackgroundOperation(pushRecordToPeer(liveSub, {
           shouldStop: checkStopping ? () => stopping : undefined,
         }).catch((err) => {
-          console.log(`⚠️ peerSync: initial push failed for ${sub.id}: ${err.message}`);
+          console.log(`⚠️ peerSync: initial push failed for ${liveSub.id}: ${err.message}`);
         }));
-        return { recordKind: sub.recordKind, recordId: sub.recordId, subscriptionId: sub.id };
+        return { recordKind: liveSub.recordKind, recordId: liveSub.recordId, subscriptionId: liveSub.id };
       });
     });
   });
@@ -734,14 +764,16 @@ export async function retryPendingPushesForPeer(peerId) {
       await withPushDeliveryFlushBatch(async () => {
         await mapWithConcurrency(subs, PEER_PUSH_CONCURRENCY, async (sub) => {
           if (stopping) return;
+          const liveSub = await loadLiveSubscriptionForGeneration(sub);
+          if (!liveSub) return;
           // peer:online fired — re-probe schema-blocked subs immediately (peer
           // may have upgraded since the last 409). Edit-triggered pushes still
           // respect the cooldown.
-          const result = await pushRecordToPeer(sub, {
+          const result = await pushRecordToPeer(liveSub, {
             bypassSchemaCooldown: true,
             shouldStop: () => stopping,
           }).catch((err) => {
-            logFailureWithStack(`⚠️ peerSync: retry push failed for ${sub.id}`, err);
+            logFailureWithStack(`⚠️ peerSync: retry push failed for ${liveSub.id}`, err);
             return null;
           });
           if (result?.pushed) pushed += 1;
@@ -1006,6 +1038,7 @@ export async function __resetForTests() {
   uninstallPeerSyncListener();
   await drainBackgroundOperations();
   await flushPushDeliveryEvidence().catch(() => {});
+  __resetDeliveryBufferForTests();
   await drainWriteTail();
   await flushBaseHashes();
   // Direct callers of retryPendingPushesForPeer in later tests never re-install.

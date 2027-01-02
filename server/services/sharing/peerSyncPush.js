@@ -46,6 +46,8 @@ import {
   readState,
   writeState,
   withStateLock,
+  subscriptionGeneration,
+  matchesSubscriptionGeneration,
   peerSyncEvents,
   PUSH_TIMEOUT_MS,
   ERR_SCHEMA_VERSION_AHEAD,
@@ -251,7 +253,7 @@ async function recordSchemaVersionRefusal(res, body, sub, peer) {
   // want to show in the SchemaGapBadge), so read `receiverPortosVersion` from
   // the receiver-supplied details — NOT `senderPortosVersion`, which is our
   // own version round-tripped from the payload we sent.
-  await persistSchemaVersionBlock(sub.id, {
+  await persistSchemaVersionBlock(sub, {
     ahead,
     behind,
     peerPortosVersion: typeof details.receiverPortosVersion === 'string' ? details.receiverPortosVersion : null,
@@ -446,7 +448,7 @@ export async function pushRecordToPeer(sub, options = {}) {
     // cooldown engages, instead of the sub churning as an `http-400` the UI
     // never explains. It clears on the next successful push once the peer
     // upgrades (same recovery as the 409 path).
-    await persistSchemaVersionBlock(sub.id, { reason: SYNC_RESULT_REASON.PEER_PRE_FEATURE });
+    await persistSchemaVersionBlock(sub, { reason: SYNC_RESULT_REASON.PEER_PRE_FEATURE });
     // Same class as a schema-version refusal: the peer is behind, the block is persisted, and re-tries pause.
     console.log(
       `⏸️ peerSync: ${peerLogLabel()} rejected push — its PortOS doesn't recognize the ` +
@@ -457,7 +459,7 @@ export async function pushRecordToPeer(sub, options = {}) {
   const schemaRefusal = await recordSchemaVersionRefusal(res, body, sub, peer);
   if (schemaRefusal) return schemaRefusal;
   if (isLegacyCollectionManifestRefusal(res, body, payload)) {
-    await persistSchemaVersionBlock(sub.id, { reason: SYNC_RESULT_REASON.PEER_COLLECTION_MANIFEST_LIMIT });
+    await persistSchemaVersionBlock(sub, { reason: SYNC_RESULT_REASON.PEER_COLLECTION_MANIFEST_LIMIT });
     console.log(`⏸️ peerSync: ${peerLogLabel()} needs a PortOS update to sync media collections with more than 2,000 assets.`);
     return { pushed: false, reason: SYNC_RESULT_REASON.PEER_SCHEMA_BEHIND, blockedBySchema: true };
   }
@@ -476,7 +478,7 @@ export async function pushRecordToPeer(sub, options = {}) {
   // Push succeeded — clear any prior schema-version block so the sub goes
   // back to normal. Either the peer upgraded or the gap was transient.
   if (sub.blockedBySchema) {
-    await clearSchemaVersionBlock(sub.id);
+    await clearSchemaVersionBlock(sub);
   }
 
   // Persist push metadata to peer_subscriptions.json, then advance the
@@ -523,7 +525,7 @@ export async function pushRecordToPeer(sub, options = {}) {
       legacyStrippedPayloadHash: legacyStrippedHash,
     },
   };
-  await persistPushDeliveryEvidence(sub.id, deliveryEvidence);
+  await persistPushDeliveryEvidence(sub, deliveryEvidence);
   if (Number.isFinite(body?.ackedDeletesUpTo) && body.ackedDeletesUpTo > 0) {
     await ackDeletesUpTo(sub.peerId, body.ackedDeletesUpTo).catch((err) => {
       console.warn(`⚠️ peerSync: tombstone cursor ack for ${peerLogLabel()} after push of ${sub.recordKind}/${sub.recordId} failed (retried on the next push): ${err?.message || err}`);
@@ -630,8 +632,49 @@ function resolvePushWatermarks({ hash, missingCount, stripped, body }) {
 
 // Depth-counted batch scope for coalescing `persistPushDeliveryEvidence` writes
 // (mirrors `withBaseHashFlushBatch` in `server/lib/conflictJournal.js`).
+// Entries are keyed by `(subId, generation)` so evidence never merges across
+// unsubscribe/re-subscribe generations, and ordered by monotonic `seq` so
+// buffered earlier successes cannot clear a later schema refusal or overwrite
+// fresher retry suppression on failed-flush replay.
 let deliveryFlushBatchDepth = 0;
+let deliveryEventSeq = 0;
 const pendingDeliveryEvidence = new Map();
+const appliedEventOrder = new Map();
+
+function nextDeliveryEventSeq() {
+  deliveryEventSeq += 1;
+  return deliveryEventSeq;
+}
+
+function deliveryEvidenceKey(subId, generation) {
+  return `${subId}\0${generation ?? ''}`;
+}
+
+function getAppliedOrder(key) {
+  return appliedEventOrder.get(key) || { deliverySeq: 0, schemaBlockSeq: 0 };
+}
+
+function recordAppliedDeliverySeq(key, seq) {
+  if (!seq) return;
+  const prev = getAppliedOrder(key);
+  if (seq > prev.deliverySeq) {
+    appliedEventOrder.set(key, { ...prev, deliverySeq: seq });
+  }
+}
+
+function recordAppliedSchemaBlockSeq(key, seq) {
+  if (!seq) return;
+  const prev = getAppliedOrder(key);
+  if (seq > prev.schemaBlockSeq) {
+    appliedEventOrder.set(key, { ...prev, schemaBlockSeq: seq });
+  }
+}
+
+export function __resetDeliveryBufferForTests() {
+  pendingDeliveryEvidence.clear();
+  appliedEventOrder.clear();
+  deliveryFlushBatchDepth = 0;
+}
 
 function maxFiniteMs(a, b) {
   const aOk = Number.isFinite(a);
@@ -640,35 +683,49 @@ function maxFiniteMs(a, b) {
   return bOk ? b : (aOk ? a : null);
 }
 
-function mergeDeliveryEvidence(prev, next) {
+function mergeDeliveryEvidence(a, b) {
+  const fresher = (b.seq ?? 0) >= (a.seq ?? 0) ? b : a;
   return {
-    recordPushAcceptedAtMs: maxFiniteMs(prev.recordPushAcceptedAtMs, next.recordPushAcceptedAtMs),
-    linkedTrackObligationSatisfiedAtMs: maxFiniteMs(prev.linkedTrackObligationSatisfiedAtMs, next.linkedTrackObligationSatisfiedAtMs),
-    retrySuppression: next.retrySuppression,
-    recordedAt: next.recordedAt,
+    subId: fresher.subId,
+    generation: fresher.generation,
+    seq: fresher.seq,
+    recordPushAcceptedAtMs: maxFiniteMs(a.recordPushAcceptedAtMs, b.recordPushAcceptedAtMs),
+    linkedTrackObligationSatisfiedAtMs: maxFiniteMs(a.linkedTrackObligationSatisfiedAtMs, b.linkedTrackObligationSatisfiedAtMs),
+    retrySuppression: fresher.retrySuppression,
+    recordedAt: fresher.recordedAt,
   };
 }
 
 function applyPushDeliveryEvidence(sub, {
+  seq = 0,
   recordPushAcceptedAtMs,
   linkedTrackObligationSatisfiedAtMs,
   retrySuppression: { fullPayloadHash, legacyStrippedPayloadHash },
   recordedAt,
-}) {
-  const now = recordedAt || new Date().toISOString();
-  sub.lastPushedAt = now;
-  sub.lastPushedHash = fullPayloadHash;
-  // #3928: the legacy-stripped water-mark. Set when this push only landed
-  // with a newer top-level key stripped for an older peer; cleared on every
-  // other successful push so a peer that has since upgraded (or a record
-  // whose content moved) can never be held back by a stale entry.
-  sub.lastPushedLegacyHash = isNonBlankStr(legacyStrippedPayloadHash) ? legacyStrippedPayloadHash : null;
-  sub.updatedAt = now;
+}, key) {
+  const order = getAppliedOrder(key);
+  const isFresherDelivery = seq === 0 || seq > order.deliverySeq;
+  const isAfterSchemaBlock = seq === 0 || seq > order.schemaBlockSeq;
+  let mutated = false;
+
+  if (isFresherDelivery) {
+    const now = recordedAt || new Date().toISOString();
+    sub.lastPushedAt = now;
+    sub.lastPushedHash = fullPayloadHash;
+    // #3928: the legacy-stripped water-mark. Set when this push only landed
+    // with a newer top-level key stripped for an older peer; cleared on every
+    // other successful push so a peer that has since upgraded (or a record
+    // whose content moved) can never be held back by a stale entry.
+    sub.lastPushedLegacyHash = isNonBlankStr(legacyStrippedPayloadHash) ? legacyStrippedPayloadHash : null;
+    if (!sub.updatedAt || now > sub.updatedAt) sub.updatedAt = now;
+    mutated = true;
+  }
   // Keep confirmed delivery monotonic across out-of-order retries, as with
   // ackDeletesUpTo. tombstoneGc uses the minimum across a kind's rows; moving
   // this mark backward would unnecessarily retain already-delivered tombstones.
   if (Number.isFinite(recordPushAcceptedAtMs) && recordPushAcceptedAtMs > (sub.lastConfirmedPushedAt ?? 0)) {
     sub.lastConfirmedPushedAt = recordPushAcceptedAtMs;
+    mutated = true;
   }
   // #1922: same monotonic-floor treatment for a satisfied linked-track
   // obligation (including no track owed, musicVideoProject rows only).
@@ -676,10 +733,17 @@ function applyPushDeliveryEvidence(sub, {
   // `lastConfirmedPushedAt` for musicVideoProject rows.
   if (Number.isFinite(linkedTrackObligationSatisfiedAtMs) && linkedTrackObligationSatisfiedAtMs > (sub.lastConfirmedTrackBundleAtMs ?? 0)) {
     sub.lastConfirmedTrackBundleAtMs = linkedTrackObligationSatisfiedAtMs;
+    mutated = true;
   }
   // A successful push (or even a no-asset-stranded push) clears any prior
-  // schema-version block — the peer can receive again.
-  if (sub.blockedBySchema) delete sub.blockedBySchema;
+  // schema-version block — the peer can receive again. Only clear when this
+  // success occurred after any persisted schema block so a buffered earlier
+  // success cannot erase a later refusal at flush.
+  if (isAfterSchemaBlock && sub.blockedBySchema) {
+    delete sub.blockedBySchema;
+    mutated = true;
+  }
+  return mutated;
 }
 
 /**
@@ -695,18 +759,24 @@ export async function flushPushDeliveryEvidence() {
       const state = await readState();
       const byId = new Map(state.subscriptions.map((s) => [s.id, s]));
       let dirty = false;
-      for (const [subId, evidence] of batch) {
-        const sub = byId.get(subId);
-        if (!sub) continue;
-        applyPushDeliveryEvidence(sub, evidence);
-        dirty = true;
+      const applied = [];
+      for (const [key, evidence] of batch) {
+        const sub = byId.get(evidence.subId);
+        if (!matchesSubscriptionGeneration(sub, evidence.generation)) continue;
+        if (applyPushDeliveryEvidence(sub, evidence, key)) {
+          dirty = true;
+        }
+        applied.push([key, evidence.seq]);
       }
       if (dirty) await writeState(state);
+      for (const [key, seq] of applied) {
+        recordAppliedDeliverySeq(key, seq);
+      }
     });
   } catch (err) {
-    for (const [subId, evidence] of batch) {
-      const newer = pendingDeliveryEvidence.get(subId);
-      pendingDeliveryEvidence.set(subId, newer ? mergeDeliveryEvidence(evidence, newer) : evidence);
+    for (const [key, evidence] of batch) {
+      const newer = pendingDeliveryEvidence.get(key);
+      pendingDeliveryEvidence.set(key, newer ? mergeDeliveryEvidence(evidence, newer) : evidence);
     }
     throw err;
   }
@@ -729,19 +799,37 @@ export async function withPushDeliveryFlushBatch(fn) {
 }
 
 // Adapt delivery evidence to the existing subscription storage contract.
-async function persistPushDeliveryEvidence(subId, evidence) {
-  const stamped = { ...evidence, recordedAt: new Date().toISOString() };
+async function persistPushDeliveryEvidence(sub, evidence) {
+  const subId = sub.id;
+  const generation = subscriptionGeneration(sub);
+  const key = deliveryEvidenceKey(subId, generation);
+  const stamped = {
+    ...evidence,
+    subId,
+    generation,
+    seq: nextDeliveryEventSeq(),
+    recordedAt: new Date().toISOString(),
+  };
   if (deliveryFlushBatchDepth > 0) {
-    const prior = pendingDeliveryEvidence.get(subId);
-    pendingDeliveryEvidence.set(subId, prior ? mergeDeliveryEvidence(prior, stamped) : stamped);
+    const prior = pendingDeliveryEvidence.get(key);
+    pendingDeliveryEvidence.set(key, prior ? mergeDeliveryEvidence(prior, stamped) : stamped);
     return;
   }
   await withStateLock(async () => {
     const state = await readState();
-    const sub = state.subscriptions.find((s) => s.id === subId);
-    if (!sub) return;
-    applyPushDeliveryEvidence(sub, stamped);
-    await writeState(state);
+    const liveSub = state.subscriptions.find((s) => s.id === subId);
+    if (!matchesSubscriptionGeneration(liveSub, generation)) return;
+    const pending = pendingDeliveryEvidence.get(key);
+    const merged = pending ? mergeDeliveryEvidence(pending, stamped) : stamped;
+    const mutated = applyPushDeliveryEvidence(liveSub, merged, key);
+    if (mutated) await writeState(state);
+    recordAppliedDeliverySeq(key, merged.seq);
+    if (pending) {
+      const currentPending = pendingDeliveryEvidence.get(key);
+      if (currentPending && currentPending.seq <= merged.seq) {
+        pendingDeliveryEvidence.delete(key);
+      }
+    }
   });
 }
 
@@ -750,17 +838,31 @@ async function persistPushDeliveryEvidence(subId, evidence) {
  * honor the cooldown. The gap arrays use the sender's perspective and
  * accompany the rejecting peer's PortOS version for the Instances UI.
  */
-async function persistSchemaVersionBlock(subId, { ahead, behind, peerPortosVersion, peerSchemaVersions, reason = SYNC_RESULT_REASON.SCHEMA_VERSION_AHEAD }) {
+async function persistSchemaVersionBlock(sub, { ahead, behind, peerPortosVersion, peerSchemaVersions, reason = SYNC_RESULT_REASON.SCHEMA_VERSION_AHEAD }) {
+  const subId = sub.id;
+  const generation = subscriptionGeneration(sub);
+  const key = deliveryEvidenceKey(subId, generation);
+  const seq = nextDeliveryEventSeq();
   // Capture peerId inside the lock so the emitted event carries it — lets each
   // Instances PeerCard filter on its own peer instead of every card refetching.
   let blockedPeerId = null;
+  let persisted = false;
   await withStateLock(async () => {
     const state = await readState();
-    const sub = state.subscriptions.find((s) => s.id === subId);
-    if (!sub) return;
-    blockedPeerId = sub.peerId || null;
+    const liveSub = state.subscriptions.find((s) => s.id === subId);
+    if (!matchesSubscriptionGeneration(liveSub, generation)) return;
+    // Apply any earlier buffered delivery evidence for this exact generation
+    // before writing the refusal so disk state preserves the observed order
+    // (success then refusal) and a subsequent batch flush cannot clear it.
+    const pending = pendingDeliveryEvidence.get(key);
+    let consumedPendingSeq = null;
+    if (pending && pending.seq < seq) {
+      applyPushDeliveryEvidence(liveSub, pending, key);
+      consumedPendingSeq = pending.seq;
+    }
+    blockedPeerId = liveSub.peerId || null;
     const now = new Date().toISOString();
-    sub.blockedBySchema = {
+    liveSub.blockedBySchema = {
       detectedAt: now,
       // `schema-version-ahead` = the 409 version-gate path (the peer parsed our
       // envelope but its per-category gate rejected a schema mismatch). `peer-pre-feature`
@@ -773,24 +875,41 @@ async function persistSchemaVersionBlock(subId, { ahead, behind, peerPortosVersi
       peerPortosVersion: peerPortosVersion || null,
       peerSchemaVersions: peerSchemaVersions || null,
     };
-    sub.updatedAt = now;
+    liveSub.updatedAt = now;
     await writeState(state);
+    persisted = true;
+    if (consumedPendingSeq !== null) {
+      recordAppliedDeliverySeq(key, consumedPendingSeq);
+      const currentPending = pendingDeliveryEvidence.get(key);
+      if (currentPending && currentPending.seq <= consumedPendingSeq) {
+        pendingDeliveryEvidence.delete(key);
+      }
+    }
+    recordAppliedSchemaBlockSeq(key, seq);
   });
-  peerSyncEvents.emit('subscription-blocked', { subId, peerId: blockedPeerId });
+  if (persisted) {
+    peerSyncEvents.emit('subscription-blocked', { subId, peerId: blockedPeerId });
+  }
 }
 
-async function clearSchemaVersionBlock(subId) {
+async function clearSchemaVersionBlock(sub) {
+  const subId = sub.id;
+  const generation = subscriptionGeneration(sub);
   let clearedPeerId = null;
+  let cleared = false;
   await withStateLock(async () => {
     const state = await readState();
-    const sub = state.subscriptions.find((s) => s.id === subId);
-    if (!sub || !sub.blockedBySchema) return;
-    clearedPeerId = sub.peerId || null;
-    delete sub.blockedBySchema;
-    sub.updatedAt = new Date().toISOString();
+    const liveSub = state.subscriptions.find((s) => s.id === subId);
+    if (!matchesSubscriptionGeneration(liveSub, generation) || !liveSub.blockedBySchema) return;
+    clearedPeerId = liveSub.peerId || null;
+    delete liveSub.blockedBySchema;
+    liveSub.updatedAt = new Date().toISOString();
     await writeState(state);
+    cleared = true;
   });
-  peerSyncEvents.emit('subscription-unblocked', { subId, peerId: clearedPeerId });
+  if (cleared) {
+    peerSyncEvents.emit('subscription-unblocked', { subId, peerId: clearedPeerId });
+  }
 }
 
 /**

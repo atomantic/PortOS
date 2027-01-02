@@ -1092,6 +1092,76 @@ describe('peerSync', () => {
       // Backfill flushed delivery evidence before retryPendingPushesForPeer, so each record was pushed once (no double-push).
       expect(vi.mocked(peerFetch)).toHaveBeenCalledTimes(2);
     });
+
+    it('revalidates subscription membership and generation before starting a waiting backfill push (gated 7-record regression)', async () => {
+      const records = Array.from({ length: 7 }, (_, i) => ({ id: `u-${i + 1}`, name: `Universe ${i + 1}` }));
+      vi.mocked(listUniverses).mockResolvedValue(records);
+      vi.mocked(getUniverse).mockImplementation(async (id) => ({ id, name: id }));
+
+      const pushedIds = [];
+      const heldReleases = [];
+      vi.mocked(peerFetch).mockImplementation(async (_url, opts) => {
+        const body = JSON.parse(opts.body);
+        pushedIds.push(body.record.id);
+        await new Promise((resolve) => { heldReleases.push(resolve); });
+        return { ok: true, json: async () => ({ missingAssets: [] }) };
+      });
+
+      const backfillPromise = autoSubscribePeerToAllRecords('peer-a', 'universe');
+
+      // Wait until the first 6 (PEER_PUSH_CONCURRENCY) pushes are held in-flight
+      // and the 7th subscription is waiting in the concurrency queue.
+      await vi.waitFor(() => {
+        expect(heldReleases).toHaveLength(6);
+      });
+      expect(pushedIds).not.toContain('u-7');
+
+      // Unsubscribe the 7th record while it waits in the queue.
+      const sub7 = await findPeerSubscription('peer-a', 'universe', 'u-7');
+      expect(sub7).not.toBeNull();
+      await unsubscribePeer(sub7.id);
+
+      // Release the first 6 pushes.
+      while (heldReleases.length > 0) heldReleases.shift()();
+
+      const created = await backfillPromise;
+      expect(pushedIds).toHaveLength(6);
+      expect(pushedIds).not.toContain('u-7');
+      expect(created.map((c) => c.recordId)).not.toContain('u-7');
+      expect(await findPeerSubscription('peer-a', 'universe', 'u-7')).toBeNull();
+    });
+
+    it('revalidates current peer flags before starting a waiting backfill push', async () => {
+      const records = Array.from({ length: 7 }, (_, i) => ({ id: `u-flag-${i + 1}`, name: `Universe ${i + 1}` }));
+      vi.mocked(listUniverses).mockResolvedValue(records);
+      vi.mocked(getUniverse).mockImplementation(async (id) => ({ id, name: id }));
+
+      const pushedIds = [];
+      const heldReleases = [];
+      vi.mocked(peerFetch).mockImplementation(async (_url, opts) => {
+        const body = JSON.parse(opts.body);
+        pushedIds.push(body.record.id);
+        await new Promise((resolve) => { heldReleases.push(resolve); });
+        return { ok: true, json: async () => ({ missingAssets: [] }) };
+      });
+
+      const backfillPromise = autoSubscribePeerToAllRecords('peer-a', 'universe');
+
+      await vi.waitFor(() => {
+        expect(heldReleases).toHaveLength(6);
+      });
+
+      // Disable the universe category on the peer while the 7th record waits.
+      vi.mocked(getPeers).mockResolvedValue([
+        { instanceId: 'peer-a', name: 'A', enabled: true, syncCategories: { universe: false, pipeline: true } },
+      ]);
+
+      while (heldReleases.length > 0) heldReleases.shift()();
+
+      await backfillPromise;
+      expect(pushedIds).toHaveLength(6);
+      expect(pushedIds).not.toContain('u-flag-7');
+    });
   });
 
   describe('collectSubscriptionsForUpdate', () => {

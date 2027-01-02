@@ -6,6 +6,7 @@
  * which needs `findPeerSubscription` / `subscribePeer`. Declaring them here removes that ESM
  * cycle (#5919) without a dynamic `await import()`; `peerSync.js` re-exports this surface.
  */
+import { randomUUID } from 'node:crypto';
 import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js';
 import { initCursor, removeCursor as removeTombstoneCursor } from './peerTombstoneCursors.js';
 import {
@@ -69,6 +70,10 @@ function validateSubscriptionInput({ peerId, recordKind, recordId }) {
 function buildSubscriptionRow({ id, peerId, recordKind, recordId, now, adoptedFromReverse }) {
   return {
     id,
+    // Immutable per-creation identity so buffered delivery evidence and queued
+    // push workers from an unsubscribed row cannot apply to a recreated row
+    // that shares the same deterministic `id`.
+    generation: randomUUID(),
     peerId,
     recordKind,
     recordId,
