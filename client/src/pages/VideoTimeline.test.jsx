@@ -15,6 +15,7 @@ vi.mock('../services/apiImageVideo.js', () => ({
   retireEarlierFilmRenders: vi.fn(async () => ({ ok: true })),
   timelineStorage: vi.fn(async () => ({ preview: 'verified', rows: [{ id: 'old', filename: 'movie.mp4', bytes: 1024 }, { id: 'saved', filename: 'release.mp4', reason: 'Saved release', bytes: 2048 }] })),
   deleteTimelineProject: vi.fn(),
+  duplicateTimelineProject: vi.fn(),
 }));
 vi.mock('../components/ui/Toast');
 vi.mock('../components/settings/MediaSettingsDrawer', () => ({
@@ -26,7 +27,8 @@ vi.mock('../components/settings/MediaSettingsDrawer', () => ({
 }));
 
 import VideoTimeline from './VideoTimeline.jsx';
-import { listTimelineProjects, listVideoHistory, getVideoHistoryByIds, deleteTimelineProject, retireEarlierFilmRenders } from '../services/apiImageVideo.js';
+import { listTimelineProjects, listVideoHistory, getVideoHistoryByIds, deleteTimelineProject, retireEarlierFilmRenders, duplicateTimelineProject } from '../services/apiImageVideo.js';
+import toast from '../components/ui/Toast';
 
 describe('VideoTimeline page', () => {
   beforeEach(() => {
@@ -167,6 +169,30 @@ describe('VideoTimeline page', () => {
     expect(screen.getByText(/Saved release/)).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })); });
     expect(deleteTimelineProject).toHaveBeenCalledExactlyOnceWith('proj-1', { silent: true, preview: 'verified' });
+  });
+
+  it('duplicates a project once without asking, opens the copy, and reports a failure once', async () => {
+    listTimelineProjects.mockResolvedValue([{ id: 'proj-1', name: 'Example project', clips: [] }]);
+    let resolve;
+    duplicateTimelineProject.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    const router = createMemoryRouter([
+      { path: '/media/timeline', element: <VideoTimeline /> },
+      { path: '/media/timeline/:projectId', element: <div>Copy editor</div> },
+    ], { initialEntries: ['/media/timeline'] });
+    render(<RouterProvider router={router} />);
+    const button = await screen.findByRole('button', { name: 'Duplicate project Example project' });
+
+    duplicateTimelineProject.mockRejectedValueOnce(new Error('unused'));
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(duplicateTimelineProject).toHaveBeenCalledExactlyOnceWith('proj-1', { silent: true });
+    await act(async () => resolve({ id: 'proj-2' }));
+    expect(router.state.location.pathname).toBe('/media/timeline/proj-2');
+
+    await act(() => router.navigate('/media/timeline'));
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Duplicate project Example project' })); });
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('Failed to duplicate: unused');
+    expect(router.state.location.pathname).toBe('/media/timeline');
   });
 
   it('says that deleting an adopted timeline also removes its Film', async () => {

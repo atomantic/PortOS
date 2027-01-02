@@ -185,6 +185,8 @@ export const timelineSourceSchema = z.object({
   nativeContentHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   adoptedTimeline: z.boolean().optional(),
   namedByFilm: z.boolean().optional(),
+  // A duplicate of a Film cut, made to be edited by hand: Update cut refuses it.
+  copy: z.boolean().optional(),
   // The music files Film placed, so an update can take them out again; absent on cuts made before they were recorded.
   audioFiles: z.array(z.string().max(255)).optional(),
   // The placement ids of those tracks; absent on cuts made before placements had ids.
