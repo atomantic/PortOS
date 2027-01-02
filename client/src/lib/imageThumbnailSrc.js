@@ -18,6 +18,18 @@ export function imageThumbnailSrc(src) {
   return poster ? `/data/video-poster-thumbnails/${poster[1]}.webp` : null;
 }
 
+// The address of a clip's frame at `sec`, or null when the file is not an MP4: the server cuts frames out of an MP4
+// only (`ensureVideoPosterThumbnail`). `lastSec` is where the last frame starts that is played from the file.
+// The address counts tenths of a second, and the server gives the first frame at or after them. What is before `sec`
+// can be another camera shot, so the tenths round up. Past `lastSec` is another one or no frame, so there they round down.
+export function videoFramePosterSrc(filename, sec, lastSec = Infinity) {
+  const [, stem] = /^(.+)\.mp4$/i.exec(filename ?? '') ?? [];
+  if (!stem) return null;
+  const after = Math.ceil(sec * 10 - 1e-6);
+  const tenths = after <= lastSec * 10 + 1e-6 ? after : Math.floor(Math.min(sec, lastSec) * 10 + 1e-6);
+  return `/data/video-poster-thumbnails/${encodeURIComponent(stem)}.at-${Math.max(0, tenths)}.webp`;
+}
+
 // A shot tile can fall back to the clip's ordinary poster when a timed frame is unavailable.
 export function videoFramePosterFallbackSrc(src) {
   const frame = /^\/data\/video-poster-thumbnails\/([^/?#]+)\.at-\d+\.webp$/.exec(src ?? '');

@@ -88,6 +88,15 @@ export function drawFigurePicture(ctx, figure, width, height) {
   if (!stillReady && !clipReady) return false;
   if (stillReady && still) drawFitted(ctx, still, width, height);
   if (clipReady) drawFitted(ctx, clip, width, height);
+  // A Video Timeline entry's own fade is black over the picture, under every effect.
+  const black = Number(figure.querySelector('[data-picture-fade]')?.style.opacity) || 0;
+  if (black > 0) {
+    ctx.save();
+    ctx.globalAlpha = black;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+  }
 
   return true;
 }

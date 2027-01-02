@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef } from 'react';
-import useHeldPicture, { overlaySize, sizeCanvas, useLateStillPaint } from '../../hooks/useHeldPicture.js';
+import useHeldPicture, { overlaySize, sizeCanvas, useCutsNear, useLateStillPaint } from '../../hooks/useHeldPicture.js';
 import { pictureCropStyle } from '../../lib/videoFrame.js';
 import { blenderCutEffects, sceneCutEffect } from '../../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { useImagePreload, useSettledPaint, useSongFrames } from '../musicVideo/animaticTiming.js';
@@ -25,8 +25,8 @@ export default function CutEffectOverlay({ scenes, posters = null, endPosters = 
   const outgoingRef = useRef(null);
   const effects = useMemo(() => filmCutEffects(scenes, { fps, endSec }), [scenes, fps, endSec]);
   const dissolves = useMemo(() => effects.filter(({ style }) => style === 'dissolve'), [effects]);
-  const { stills, hold, heldPicture } = useHeldPicture({ scenes, cuts: dissolves, posters: endPosters, figureRef });
-  useImagePreload(effects.filter(({ style }) => style === 'dissolve' || style === 'beat-toggle')
+  const { stills, hold, heldPicture } = useHeldPicture({ scenes, cuts: dissolves, posters: endPosters, figureRef, time, fps });
+  useImagePreload(useCutsNear(effects, time, fps).filter(({ style }) => style === 'dissolve' || style === 'beat-toggle')
     .map(({ toSceneId }) => posters?.get(toSceneId)).filter(Boolean));
 
   // The previous shot's picture over the next one, `leaving` its dissolve at `opacity`.
