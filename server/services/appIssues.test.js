@@ -833,7 +833,10 @@ describe('prepareAppIssueClaim', () => {
     ['missing repository', null, 'claim/issue-42', [[]], null, null],
     ['missing closing refs', 'acme/widget', 'fix/widget', [null], null, false],
     ['unreadable PR', 'acme/widget', null, null, null, null],
-  ])('scopes linked PR intent in preflight: %s', async (_case, repo, headRefName, closingPages, closingIssueMatch, claimHeadMatch) => {
+    // The remote still says acme/widget; GitHub answers with the repository's new name.
+    ['renamed repository', 'acme/gadget', 'claim/issue-42', [[['acme/gadget', 42]]], true, true, 'acme/gadget'],
+    ['unnamed issue repository', 'acme/widget', 'claim/issue-42', [[['acme/widget', 42]]], null, null, null],
+  ])('scopes linked PR intent in preflight: %s', async (_case, repo, headRefName, closingPages, closingIssueMatch, claimHeadMatch, issueNow = 'acme/widget') => {
     execGh
       .mockResolvedValueOnce(issue())
       .mockResolvedValueOnce(prs())
@@ -851,7 +854,8 @@ describe('prepareAppIssueClaim', () => {
           nodes: closing.map(([nameWithOwner, number]) => ({ number, repository: { nameWithOwner } })),
           pageInfo: { hasNextPage: index < closingPages.length - 1 },
         };
-        return { data: { repository: { nameWithOwner: repo, pullRequest: { headRefName, closingIssuesReferences } } } };
+        return { data: { issueRepository: { nameWithOwner: issueNow },
+          repository: { nameWithOwner: repo, pullRequest: { headRefName, closingIssuesReferences } } } };
       });
       execGh.mockResolvedValueOnce(JSON.stringify(pages));
     }

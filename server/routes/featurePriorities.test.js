@@ -19,7 +19,7 @@ const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-fea
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
 vi.mock('../services/instanceFeatures.js', async () => ({
   ...(await vi.importActual('../services/instanceFeatures.js')),
-  detectFeatureConfiguration: async () => ({}),
+  detectFeatureConfiguration: async () => ({ 'docker-containment': false }),
 }));
 const identity = vi.hoisted(() => ({ session: null }));
 vi.mock('../services/auth.js', () => ({ verifyRequestSessionIdentity: async () => identity.session }));
@@ -187,7 +187,7 @@ describe('GET /api/feature-priorities', () => {
     expect(body.minEvidenceDays).toBe(14);
     expect(body.evidenceDays).toBe(0);
     expect(area(body, 'brain')).toMatchObject({ tier: 'P1', source: 'default', activeDays30: 0, lastActiveDay: null, instanceFeatureId: null });
-    // Docker containment ships disabled, so with no visit in 30 days it is dormant.
+    // Docker containment is off until an app needs it, so with no visit in 30 days it is dormant.
     expect(area(body, 'docker-containment')).toMatchObject({ tier: 'P3', source: 'feature-off', instanceFeatureId: 'docker-containment' });
     expect(Object.keys(area(body, 'brain')).sort())
       .toEqual(['activeDays30', 'areaId', 'instanceFeatureId', 'label', 'lastActiveDay', 'source', 'tier']);

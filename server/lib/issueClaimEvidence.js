@@ -34,7 +34,8 @@ export function claimIssueNumber(ref) {
 }
 
 const GITHUB_REPO_RE = /^[\w.-]+\/[\w.-]+$/;
-const LINKED_PR_QUERY = `query($owner:String!, $repo:String!, $number:Int!, $endCursor:String) {
+const LINKED_PR_QUERY = `query($owner:String!, $repo:String!, $number:Int!, $issueOwner:String!, $issueRepo:String!, $endCursor:String) {
+  issueRepository: repository(owner:$issueOwner, name:$issueRepo) { nameWithOwner }
   repository(owner:$owner, name:$repo) {
     nameWithOwner
     pullRequest(number:$number) {
@@ -51,7 +52,9 @@ function githubRepoName(name) {
   return typeof name === 'string' && GITHUB_REPO_RE.test(name) ? name.toLowerCase() : null;
 }
 
-function linkedPrEvidence(pages, prRepo, issueRepo, issueNumber) {
+// Each repository is compared by the name GitHub answers with, not the one we
+// asked for: after a rename the remote still carries the old name.
+function linkedPrEvidence(pages, issueNumber) {
   const evidence = { closingIssueMatch: null, claimHeadMatch: null };
   if (!Array.isArray(pages) || !pages.length) return evidence;
   let closingPagesComplete = true;
@@ -61,7 +64,9 @@ function linkedPrEvidence(pages, prRepo, issueRepo, issueNumber) {
   for (const [index, page] of pages.entries()) {
     const repository = page?.data?.repository;
     const pr = repository?.pullRequest;
-    if (page?.errors?.length || githubRepoName(repository?.nameWithOwner) !== prRepo || !pr) return evidence;
+    const prRepo = githubRepoName(repository?.nameWithOwner);
+    const issueRepo = githubRepoName(page?.data?.issueRepository?.nameWithOwner);
+    if (page?.errors?.length || !prRepo || !issueRepo || !pr) return evidence;
     headConsistent &&= pr.headRefName === headRef;
     const closing = pr.closingIssuesReferences;
     if (!Array.isArray(closing?.nodes)
@@ -75,7 +80,9 @@ function linkedPrEvidence(pages, prRepo, issueRepo, issueNumber) {
   }
   if (headConsistent) {
     // A claim number belongs to the PR's target repository, as in the open-PR ownership scan.
-    evidence.claimHeadMatch = prRepo === issueRepo && claimIssueNumber(headRef) === issueNumber;
+    const first = pages[0].data;
+    evidence.claimHeadMatch = githubRepoName(first.repository.nameWithOwner) === githubRepoName(first.issueRepository.nameWithOwner)
+      && claimIssueNumber(headRef) === issueNumber;
   }
   if (closingPagesComplete || closingIssueMatch) evidence.closingIssueMatch = closingIssueMatch;
   return evidence;
@@ -86,6 +93,7 @@ export async function readGithubLinkedWork({ host, repo, issueNumber, readGh, ma
   const issueRepo = githubRepoName(repo);
   const number = Number(issueNumber);
   if (!issueRepo || !Number.isSafeInteger(number) || number < 1) return null;
+  const [issueOwner, issueName] = issueRepo.split('/');
   const readPages = async (...args) => {
     try {
       return JSON.parse(await readGh(['api', '--hostname', host, '--paginate', '--slurp', ...args]));
@@ -118,10 +126,11 @@ export async function readGithubLinkedWork({ host, repo, issueNumber, readGh, ma
     if (prRepo && !lookups.has(key)) {
       const [owner, name] = prRepo.split('/');
       lookups.set(key, readPages('graphql', '-f', `owner=${owner}`, '-f', `repo=${name}`,
-        '-F', `number=${item.number}`, '-f', `query=${LINKED_PR_QUERY}`));
+        '-F', `number=${item.number}`, '-f', `issueOwner=${issueOwner}`, '-f', `issueRepo=${issueName}`,
+        '-f', `query=${LINKED_PR_QUERY}`));
     }
     const pages = await lookups.get(key);
-    return { ...item, ...linkedPrEvidence(pages, prRepo, issueRepo, number) };
+    return { ...item, ...linkedPrEvidence(pages, number) };
   });
 }
 

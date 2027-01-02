@@ -57,7 +57,10 @@ async function completionClaimDisposition({ task, agent, agentId, reportedOutcom
     || reportedOutcome.recovery || !hasClaimFlowContract(task)) return null;
   return import('../claimDisposition.js').then(async ({ verifyClaimDisposition }) =>
     verifyClaimDisposition({ task, agent: agent || await getAgentRecord(agentId), reportedOutcome, success }))
-    .catch(() => ({ status: 'unverified', reason: 'tracker-unavailable' }));
+    .catch(err => {
+      emitLog('warn', `⚠️ Claim disposition check failed for ${agentId}: ${String(err?.message ?? err).replace(/\s+/g, ' ')}`, { agentId });
+      return { status: 'unverified', reason: 'tracker-unavailable' };
+    });
 }
 
 async function completionClaimOutcome(agentId, reportedOutcome, claimDisposition) {

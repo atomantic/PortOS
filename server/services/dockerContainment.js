@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
 import { sleep as defaultSleep } from '../lib/fileCore.js';
+import { createSingleFlight } from '../lib/singleFlight.js';
 import {
   DOCKER_CONTAINMENT_CACHE_VOLUME,
   DOCKER_CONTAINMENT_CREATED_LABEL,
@@ -108,7 +109,7 @@ export async function getDockerContainmentStatus({ enabled, settings = {}, engin
   return { ...base, state: engine.state, ready: engine.ready, message: engine.message, engine: engine.engine, images: listed };
 }
 
-/** Explicit operator action: pull one pinned image (never automatic). */
+/** Pull one pinned image. Digest-pinned, so a pull can only ever fetch the reviewed image. */
 export async function pullDockerContainmentImage({ major, settings = {}, engine: injected, onLine } = {}) {
   const image = dockerContainmentImages(settings)[Number(major)];
   if (!image) return { ok: false, error: `No image is pinned for Node ${major}.` };
@@ -187,6 +188,23 @@ async function startEgressProxy(cli, { image, runId, proxyName, network, allowli
     await sleep(250);
   }
   throw new Error('the egress proxy did not start listening in time');
+}
+
+const pullFlight = createSingleFlight();
+
+/**
+ * Pull the pinned image a repository's runs need when this machine lacks it. Concurrent callers share one pull.
+ * @returns {Promise<{ ok: boolean, error?: string }>} ok when the image is present, or when no pinned image fits
+ *   and the run itself will say so
+ */
+export async function ensureContainedImage({ worktree, settings = {}, engine }) {
+  const images = dockerContainmentImages(settings);
+  const node = selectDockerContainmentNodeMajor({ ...await readRepoHints(worktree), images });
+  if (!node.supported || await imagePresent(engine.cli, node.image)) return { ok: true };
+  return pullFlight.run(node.image, async () => {
+    console.log(`🐳 Pulling the Node ${node.major} image for contained runs`);
+    return pullDockerContainmentImage({ major: node.major, settings, engine });
+  });
 }
 
 /**

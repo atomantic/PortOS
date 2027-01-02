@@ -398,6 +398,51 @@ describe('selected claim tracker completion', () => {
     expect(await verify()).toMatchObject({ status: 'unverified', reason: 'tracker-unsupported' });
   });
 
+  it('accepts a claim checkout holding only this run\'s own completion file', async () => {
+    parkIssue();
+    execGit.mockImplementation(async args => ({ exitCode: 0, stdout: args[0] === 'status' ? '?? .agent-done-agent-example\n' : '' }));
+    expect(await verify()).toMatchObject({ status: 'verified', issues: [{ disposition: 'operator-blocked' }] });
+  });
+
+  it.each([
+    ['a changed file', ' M example.js'],
+    ['an untracked file', '?? notes.txt'],
+    ['another agent\'s completion file', '?? .agent-done-agent-other'],
+    ['an unscoped completion file', '?? .agent-done'],
+    ['a lockfile', ' M package-lock.json'],
+  ])('refuses a park whose checkout holds %s beside this run\'s completion file', async (_name, line) => {
+    parkIssue();
+    execGit.mockImplementation(async args => ({ exitCode: 0,
+      stdout: args[0] === 'status' ? `?? .agent-done-agent-example\n${line}\n` : '' }));
+    expect(await verify()).toMatchObject({ status: 'unverified', reason: 'checkout-has-undelivered-work' });
+  });
+
+  it.each([
+    ['a parked issue', 'operator-blocked', () => parkIssue()],
+    ['an operator-closed issue', 'operator-closed', () => { repository.issue.timelineItems.nodes = [closure()]; }],
+    ['a merged closing PR', 'delivered', () => {}],
+  ])('verifies %s when the remote still carries the name the repository had before a rename', async (_name, disposition, arrange) => {
+    resolveAppForgeTarget.mockResolvedValue({ tracker: 'github', target: { ...target, fullName: 'example/old-name' } });
+    const pr = repository.issue.timelineItems.nodes[0].source;
+    repository.nameWithOwner = repository.issue.repository.nameWithOwner = 'example/new-name';
+    pr.baseRepository.nameWithOwner = pr.closingIssuesReferences.nodes[0].repository.nameWithOwner = 'example/new-name';
+    arrange();
+    expect(await verify()).toMatchObject({ status: 'verified', issues: [{ issue: 42, disposition }] });
+  });
+
+  it.each([
+    ['the answering repository is unnamed', () => { delete repository.nameWithOwner; }],
+    ['the issue belongs to another repository', () => { repository.issue.repository.nameWithOwner = 'other/project'; }],
+    ['the closing PR targets another repository', () => {
+      const pr = repository.issue.timelineItems.nodes[0].source;
+      pr.baseRepository.nameWithOwner = 'other/project';
+      repository.issue.timelineItems.nodes[1].closer = pr;
+    }],
+  ])('refuses as a repository mismatch when %s', async (_name, mutate) => {
+    mutate();
+    expect(await verify()).toMatchObject({ status: 'unverified', reason: 'repository-mismatch' });
+  });
+
   it('does not grant ordinary shipping or failed runs a claim no-op criterion', async () => {
     expect(await verify({ reportedOutcome: { status: 'completed' } })).toBeNull();
     expect(await verify({ success: false })).toBeNull();
@@ -804,6 +849,13 @@ describe('GitHub picker queue completion', () => {
     const queue = await readGithubClaimQueue({ target: { ...target, apiHost, fullName },
       source: '/example/project', run: execGh, metadata: { issueAuthorFilter } });
     expect(queue.hasEligibleIssue()).toBe(eligible);
+  });
+
+  it('settles an exhausted queue for a repository renamed since the remote was set', async () => {
+    const answer = execGh.getMockImplementation();
+    execGh.mockImplementation(async args => args.at(-1) === 'repos/example/project'
+      ? JSON.stringify({ full_name: 'example/new-name', owner }) : answer(args));
+    expect(await verifyPicker()).toMatchObject({ status: 'verified', disposition: 'queue-exhausted' });
   });
 
   it('requires complete issue, PR, local ref and ownership reads', async () => {
