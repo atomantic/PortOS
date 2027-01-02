@@ -47,13 +47,15 @@ export function Light({ type: Type, ...props }) {
 /**
  * Outlines the edges of `geometry` (by default the enclosing mesh's) sharper
  * than `threshold` degrees in `color`. Pass the geometry when the mesh can be
- * handed a new one: the outline then follows it in the same commit.
+ * handed a new one: the outline then follows it in the same commit. Pointer events
+ * pass through: three counts a line as hit up to a meter away, so it would take
+ * the press meant for something behind it or beside it.
  */
 export function Edges({ geometry, threshold, color, userData }) {
   const mesh = useSceneParent();
   const source = geometry ?? mesh.geometry;
   const edges = useSceneResource(() => new EdgesGeometry(source, threshold), [source, threshold]);
-  const line = useSceneObject(() => new LineSegments(edges, new LineBasicMaterial()), []);
+  const line = useSceneObject(() => Object.assign(new LineSegments(edges, new LineBasicMaterial()), { raycast: () => {} }), []);
   useObjectProps(line, { geometry: edges, userData });
   useObjectProps(line.material, { color });
   return null;
