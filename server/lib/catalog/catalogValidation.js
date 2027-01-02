@@ -361,7 +361,7 @@ export const catalogIngredientBulkTagSchema = z.object({
   action: z.enum(['add', 'remove']),
 }).strict();
 
-// Tag-autocomplete query —`q` is an optional prefix/substring filter, absent
+// Tag-autocomplete query — `q` is an optional prefix/substring filter, absent
 // returns the most-recently-created tags. Drives the tag-picker autocomplete on
 // the catalog ingredient editor + the Quick Idea widget.
 export const catalogTagQuerySchema = z.object({

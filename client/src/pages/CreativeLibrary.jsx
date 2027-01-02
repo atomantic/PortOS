@@ -172,21 +172,27 @@ export default function CreativeLibrary({ libraryId }) {
     : null;
 
   const queryKey = JSON.stringify([library.type, urlQ, tag, sort, scope, storyParam?.kind, storyParam?.id]);
-  // How many rows an in-place refresh of `key` has to read back.
-  const refreshRows = useRef({ key: null, count: 0 });
+  // How far the list of one query has been read, so re-reading it in place keeps every loaded row.
+  const loadedRows = useRef({ key: null, count: 0 });
   const fetchPage = useCallback(async ({ cursor, signal }) => {
     const offset = cursor || 0;
-    const limit = !offset && refreshRows.current.key === queryKey
-      ? Math.min(MAX_REQUEST, Math.max(PAGE_SIZE, refreshRows.current.count)) : PAGE_SIZE;
+    const wanted = !offset && loadedRows.current.key === queryKey ? Math.max(PAGE_SIZE, loadedRows.current.count) : PAGE_SIZE;
     const filter = storyParam ? { refKind: storyParam.kind, refId: storyParam.id }
       : scope === UNLINKED ? { unlinked: true } : scope ? { refKind: 'universe', refId: scope } : {};
-    const data = await listCatalogIngredients({ type: library.type, q: urlQ, tag, sort: sort === CATALOG_SORTS[0][0] ? undefined : sort, ...filter, limit, offset, signal, silent: true });
-    const items = Array.isArray(data?.items) ? data.items : [];
-    return { items, nextCursor: items.length === limit ? offset + items.length : null };
+    const items = [];
+    let more = true;
+    while (more && items.length < wanted) {
+      const limit = Math.min(MAX_REQUEST, wanted - items.length);
+      const data = await listCatalogIngredients({ type: library.type, q: urlQ, tag, sort: sort === CATALOG_SORTS[0][0] ? undefined : sort, ...filter, limit, offset: offset + items.length, signal, silent: true });
+      const rows = Array.isArray(data?.items) ? data.items : [];
+      items.push(...rows);
+      more = rows.length === limit;
+    }
+    if (!signal?.aborted) loadedRows.current = { key: queryKey, count: offset + items.length };
+    return { items, nextCursor: more ? offset + items.length : null };
   }, [queryKey]);
   const page = usePagedCollection(fetchPage);
   useCatalogChanges(() => {
-    refreshRows.current = { key: queryKey, count: page.items.length };
     page.replaceFirst();
     setFacetsVersion((version) => version + 1);
   });

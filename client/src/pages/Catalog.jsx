@@ -350,7 +350,8 @@ export default function Catalog() {
     if (!result) return;
     const tagsById = new Map(result.updated.map((item) => [item.id, item.tags]));
     const retag = (item) => (tagsById.has(item.id) ? { ...item, tags: tagsById.get(item.id) } : item);
-    setItems((prev) => prev.map(retag));
+    // Apply the response here: a changed card that lost the filtered tag leaves the grid.
+    setItems((prev) => prev.map(retag).filter((item) => !selectedTag || !tagsById.has(item.id) || item.tags.includes(selectedTag)));
     setSelectedItems((prev) => new Map([...prev].map(([id, item]) => [id, retag(item)])));
     const { readOnly, full, missing } = result.skipped;
     const count = result.updated.length;
@@ -361,7 +362,8 @@ export default function Catalog() {
     if (full) parts.push(`skipped ${noun(full)} with no room for another tag`);
     if (missing) parts.push(`${noun(missing)} no longer exist${missing === 1 ? 's' : ''}`);
     toast.success(parts.join(' · '));
-    refreshInPlace();
+    loadFacets();
+    setAlbumRevision((v) => v + 1);
   };
 
   const loadMore = () => {
