@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import EventEmitter from 'node:events';
 import { GROK_NO_TOOL_ARGS } from '../lib/grok.js';
+import { ANTIGRAVITY_IMAGE_READ_SETTINGS } from '../lib/provider/providerOneShotRecipes.js';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
@@ -1148,14 +1149,14 @@ describe('runAsk', () => {
     if (process.platform !== 'win32') expect(child.stdin.end).toHaveBeenCalled();
   });
 
-  it('runs `agy --model <id> --print <prompt>` with headlessArgs still ahead of the print marker', async () => {
+  it('runs `agy --model <id> --print <prompt>` with safe headlessArgs and read-only settings ahead of the print marker', async () => {
     providers.getActiveProvider.mockResolvedValue({
       id: 'antigravity-cli',
       type: 'cli',
       enabled: true,
       command: 'agy',
       args: [],
-      headlessArgs: ['--add-dir', '/tmp/x'],
+      headlessArgs: ['--verbose', '--add-dir', '/tmp/x'],
       defaultModel: 'gemini-3.1-pro-high',
       timeout: 5000,
     });
@@ -1176,11 +1177,13 @@ describe('runAsk', () => {
     const [, args] = spawn.mock.calls.at(-1);
     // agy takes the prompt as the --print VALUE, so --print must be second-to-last
     // with the prompt after it — nothing else may follow the marker.
+    // #28704: read-only sandbox posture strips --add-dir and appends --disable-slash-commands + --settings.
     expect(args.slice(0, -1)).toEqual([
-      '--add-dir', '/tmp/x',
+      '--verbose',
       // The suffixed id splits into base + `--effort` (equivalent invocation).
       '--model', 'gemini-3.1-pro', '--effort', 'high',
-      // #9008: the bypass ensureAntigravityPrintArgs adds is stripped.
+      // #9008 / #28704: bypasses are stripped and the read-only session settings apply ahead of --print.
+      '--disable-slash-commands', '--settings', ANTIGRAVITY_IMAGE_READ_SETTINGS,
       '--print',
     ]);
     expect(args.at(-1)).toContain('test question');
@@ -1212,7 +1215,10 @@ describe('runAsk', () => {
 
     const [, args] = spawn.mock.calls.at(-1);
     expect(args).not.toContain('--model');
-    expect(args.slice(0, -1)).toEqual(['--print']);
+    expect(args.slice(0, -1)).toEqual([
+      '--disable-slash-commands', '--settings', ANTIGRAVITY_IMAGE_READ_SETTINGS,
+      '--print',
+    ]);
     expect(args.at(-1)).toContain('test question');
   });
 
