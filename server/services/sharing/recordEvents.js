@@ -26,12 +26,12 @@ function assertKnownKind(recordKind) {
   }
 }
 
-/** Fire-and-forget — listeners' failures shouldn't poison the caller. */
-export function emitRecordUpdated(recordKind, recordId) {
+/** Fire-and-forget — listeners' failures shouldn't poison the caller. `meta` is for the page event (socket/domainBridges.js). */
+export function emitRecordUpdated(recordKind, recordId, { meta } = {}) {
   if (!recordKind || !recordId) return;
   assertKnownKind(recordKind);
   const origin = currentWriteOrigin();
-  recordEvents.emit('updated', { recordKind, recordId, ...(origin ? { origin } : {}) });
+  recordEvents.emit('updated', { recordKind, recordId, ...(origin ? { origin } : {}), ...(meta ? { meta } : {}) });
 }
 
 /** UI-only invalidation after persistence; does not enqueue a federation push. */

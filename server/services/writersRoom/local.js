@@ -211,7 +211,7 @@ export async function createWork({ folderId = null, title, kind = 'short-story',
   await withBackupAssetPublication(async () => {
     await ensureDir(`${wrWorkDir(id)}/drafts`);
     await atomicWrite(wrDraftPath(id, draftId), body);
-    await saveManifest(id, manifest);
+    await saveManifest(id, manifest, { ownEvent: true });
   });
   announceWorkChanged(id, draftId, 'meta');
   // Auto-subscribe every writersRoomWorks-enabled peer so brand-new works (and
@@ -239,11 +239,11 @@ export function createImportedFilmWork({ id, title, kind, status, releaseUrl, po
       const { persistWorkTx } = await import('./db.js');
       await persistWorkTx(client, manifest, { insertOnly: true });
       afterTransactionCommit(client, () => {
-        if (!timelineImport) emitRecordUpdated(WRITERS_ROOM_WORK_KIND, id);
+        if (!timelineImport) emitRecordUpdated(WRITERS_ROOM_WORK_KIND, id, { meta: { ownEvent: true } });
         announceWorkChanged(id, activeDraftVersionId, 'meta');
       });
     } else if (musicVideoSource || timelineImport) {
-      await saveManifest(id, manifest, { announce: !timelineImport });
+      await saveManifest(id, manifest, { announce: !timelineImport, ownEvent: true });
       announceWorkChanged(id, activeDraftVersionId, 'meta');
     } else {
       await ensureDir(dirname(directory));
@@ -257,7 +257,7 @@ export function createImportedFilmWork({ id, title, kind, status, releaseUrl, po
       for (const [filename, key] of [['characters.json', 'characters'], ['places.json', 'places'], ['objects.json', 'objects']]) {
         if (bibles[key].length) await atomicWrite(`${directory}/${filename}`, { [key]: bibles[key], updatedAt: now });
       }
-      await saveManifest(id, manifest);
+      await saveManifest(id, manifest, { ownEvent: true });
       announceWorkChanged(id, activeDraftVersionId, 'meta');
     }
     return manifest;
@@ -370,7 +370,7 @@ export async function updateWork(id, patch) {
       const folders = await store().listFolders();
       if (!folders.find((f) => f.id === patch.folderId)) throw notFound('Folder');
     }
-    await saveManifest(id, next);
+    await saveManifest(id, next, { ownEvent: true });
     announceWorkChanged(id, null, 'meta');
     return next;
   });

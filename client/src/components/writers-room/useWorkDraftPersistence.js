@@ -5,7 +5,8 @@ import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { getWritersRoomWork, saveWritersRoomDraft, setWritersRoomActiveDraft, snapshotWritersRoomDraft, updateWritersRoomWork } from '../../services/apiWritersRoom';
 import toast from '../ui/Toast';
 
-export default function useWorkDraftPersistence({ work, onChange, exercisePending, beginDraftMutation, endDraftMutation, guardScopePath, onDraftConflict, beforeKeep }) {
+// `ownSave(part, draftId, send)` sends a save of the text for a page that skips the change event of its own saves (useFilmWorkSync.js).
+export default function useWorkDraftPersistence({ work, onChange, exercisePending, beginDraftMutation, endDraftMutation, guardScopePath, onDraftConflict, beforeKeep, ownSave }) {
   const [body, setBody] = useState(work.activeDraftBody || '');
   const [title, setTitle] = useState(work.title);
   // Optimistic mirror of work.status so the dropdown changes show immediately
@@ -91,7 +92,8 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     if (beginDraftMutation && !transaction) return false;
     savingRef.current = true;
     setSaving(true);
-    const updated = await saveWritersRoomDraft(work.id, body, { ...writeOptions(), ...(replacePendingText ? { replacePendingText } : {}) }).catch(async (err) => {
+    const send = (options) => saveWritersRoomDraft(work.id, body, { ...options, ...writeOptions(), ...(replacePendingText ? { replacePendingText } : {}) });
+    const updated = await (ownSave ? ownSave('body', work.activeDraftVersionId, send) : send()).catch(async (err) => {
       const stored = mountedRef.current ? await readStoredSave(err, work.activeDraftVersionId, body) : null;
       if (stored) return stored;
       if (mountedRef.current) {
@@ -231,7 +233,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     if (beginDraftMutation && !transaction) return;
     draftTransitionRef.current = true;
     setSwitchingDraft(true);
-    const updated = await setWritersRoomActiveDraft(work.id, draftId, { silent: true }).catch((err) => {
+    const updated = await setWritersRoomActiveDraft(work.id, draftId, { silent: true, slotsFor: draftId }).catch((err) => {
       if (mountedRef.current) toast.error(`Switch failed: ${err.message}`);
       return null;
     });
