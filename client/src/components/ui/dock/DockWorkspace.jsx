@@ -45,6 +45,7 @@ export default function DockWorkspace({
   panelRequest = null,
   initialMobilePanel = null,
   interactivePanelId = null,
+  mobileActions = null, // (panelId) => buttons beside the single-column tabs, for actions every tab needs
   gap = DOCK_GAP_PX,
   headerSize = DOCK_HEADER_PX,
   railSize = DOCK_RAIL_PX,
@@ -435,6 +436,7 @@ export default function DockWorkspace({
                 />
               )}
             </div>
+            {mobileActions?.(mobilePanelId)}
             {maximizeButton(panelMap.get(mobilePanelId))}
           </div>
           <div className="relative min-h-0 flex-1 overflow-auto rounded-lg border border-port-border bg-port-card">

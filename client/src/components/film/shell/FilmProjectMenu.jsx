@@ -1,6 +1,8 @@
 // The Film header's Project popover: rename, status, release link, Mood Board and universe links, then the Version
 // (switcher, New version, Chapters), Share (review, exports) and Open actions, and deleting an archived film.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { X } from '../../icons';
+import useClickOutside from '../../../hooks/useClickOutside.js';
 import BundleLocationChoice, { bundleDownloadHref } from '../../media/BundleLocationChoice.jsx';
 import RecordThreadsStrip from '../../threads/RecordThreadsStrip.jsx';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
@@ -53,10 +55,28 @@ export default function FilmProjectMenu({ work, draft, renaming, setRenaming, bu
     });
     if (result && mounted.current) navigate('/film');
   };
+  const menuRef = useRef(null);
+  const close = () => { menuRef.current.open = false; };
+  // The header opens the <details> itself, so this listens always and closing a closed menu does nothing. A dialog
+  // opened from here is portaled outside, and closing under a half-typed name would hide it without a word.
+  useClickOutside(menuRef, true, () => {
+    if (document.querySelector('[aria-modal="true"]') || (renaming && draft.title !== work.title)) return;
+    close();
+  }, { event: 'pointerdown' });
+  const switchVersion = (id) => {
+    close();
+    summaryRef.current.focus();
+    onSwitchVersion(id);
+  };
   return (
-    <details className="relative" onKeyDown={closeOnEscape}>
+    <details ref={menuRef} className="relative" onKeyDown={closeOnEscape}>
       <summary ref={summaryRef} className="port-studio-btn cursor-pointer">Project</summary>
       <div className="absolute right-0 z-30 mt-1 max-h-[calc(100dvh-7rem)] w-80 max-w-[calc(100vw-1rem)] space-y-2 overflow-y-auto overflow-x-hidden rounded border border-port-border bg-port-card p-3 shadow-lg max-sm:fixed max-sm:inset-x-2 max-sm:top-28 max-sm:max-h-[calc(100dvh-8rem)] max-sm:w-auto">
+        {/* On a phone the panel covers its own button. */}
+        <div className="sticky -top-3 z-10 -mx-3 -mt-3 flex justify-end bg-port-card p-1 sm:hidden">
+          <button type="button" className="port-studio-btn min-h-11 min-w-11 justify-center" aria-label="Close Project menu" title="Close"
+            onClick={() => { close(); summaryRef.current.focus(); }}><X size={16} aria-hidden="true" /></button>
+        </div>
         {/* A screenplay is a Writers Room work, so this is the same thread the Writers Room shows. */}
         <RecordThreadsStrip kind="work" id={work.id} label={work.title} className="flex-col items-start" developedFrom />
         {renaming ? <form className="flex flex-wrap items-center gap-1" onSubmit={async event => {
@@ -82,14 +102,14 @@ export default function FilmProjectMenu({ work, draft, renaming, setRenaming, bu
           {revision && <FilmVersionList workId={work.id} drafts={work.drafts} activeId={revision.id} disabled={slotsBusy} onPick={(target) => {
             const stranded = stillJobs.strandedBy(target) + clipJobs.strandedBy(target);
             if (stranded) setPendingSwitch({ id: target, stranded });
-            else onSwitchVersion(target);
+            else switchVersion(target);
           }} />}
           {changes}
           {pendingSwitch && (
             <div role="alertdialog" aria-label="Switch version with renders in flight" className="space-y-1 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-xs">
               <p>{plural(pendingSwitch.stranded, 'render')} in flight {pendingSwitch.stranded === 1 ? 'was' : 'were'} started for a version this one is not made from, so {pendingSwitch.stranded === 1 ? 'it' : 'they'} will stay in Media History instead of joining the film.</p>
               <div className="flex gap-1">
-                <button type="button" className="port-studio-btn" onClick={() => { const { id } = pendingSwitch; setPendingSwitch(null); onSwitchVersion(id); }}>Switch anyway</button>
+                <button type="button" className="port-studio-btn" onClick={() => { const { id } = pendingSwitch; setPendingSwitch(null); switchVersion(id); }}>Switch anyway</button>
                 <button type="button" className="port-studio-btn" onClick={() => setPendingSwitch(null)}>Cancel</button>
               </div>
             </div>

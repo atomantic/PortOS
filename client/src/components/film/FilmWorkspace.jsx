@@ -1024,6 +1024,7 @@ export default function FilmWorkspace({
           onReorder={disabled ? null : reorderShot}
           onOpenEffects={openEffects}
           libraryEl={effectsVisible ? effectsEl : null}
+          editHistory={{ lastEdit, nextEdit, disabled: saving || disabled }}
         />
       ) : (
         <div className="flex h-full items-center justify-center p-3 text-xs text-port-text-muted">
@@ -1114,6 +1115,9 @@ export default function FilmWorkspace({
         initialMobilePanel={reading || !ready ? 'script' : 'stage'}
         onLayoutChange={changeDockLayout}
         panels={panels}
+        // A phone has no Cmd+Z; the Timeline and Film Look panels have the pair in their own controls.
+        mobileActions={(panelId) => panelId !== 'timeline' && panelId !== 'look'
+          && <FilmUndoButtons lastEdit={lastEdit} nextEdit={nextEdit} disabled={saving || disabled} iconClassName="port-studio-btn min-h-11 min-w-11 shrink-0 justify-center" />}
         ariaLabel="Film editor workspace"
         className="flex-1 min-h-0"
       />

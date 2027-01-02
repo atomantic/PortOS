@@ -1054,7 +1054,8 @@ still or take. It only reads and calls no model.
   frame. **Reset shot**, **Clear camera keys**, leaving someone out of a shot and
   removing them from the cast also show a message with Undo. Redo
   makes undone ones again until you make another edit. The buttons are in the shot
-  editor and the Film look panel, and their tooltip names the edit. The keys are
+  editor, the Film look panel and the Timeline toolbar, and on a phone beside the
+  tabs. Their tooltip names the edit. The keys are
   Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (also Ctrl+Y outside macOS). They also work
   while a list or checkbox has the focus, and always undo the newest step.
 - An agent can shorten, split, join, move, add and remove shots as you do. An
