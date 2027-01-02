@@ -6,7 +6,7 @@
  * Mount with `key={trackId/audioFilename}`: the cues belong to one take, so a new take starts clean.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from '../ui/Toast';
 import JobProgress from '../ui/JobProgress.jsx';
 import useSseJobSlot from '../../hooks/useSseJobSlot.js';
@@ -14,13 +14,15 @@ import { formatTimecode } from '../../lib/formatters';
 import {
   cancelTrackLyricAlign,
   getTrackLyricCues,
-  saveTrackLyricCues,
+  saveTrackLyricLine,
   startTrackLyricAlign,
   trackAudioUrl,
   trackLyricAlignEventsUrl,
   trackLyricExportUrl,
 } from '../../services/apiTracks.js';
 import { GHOST_BTN } from './designerStyles';
+import useCoalescedRead from '../../hooks/useCoalescedRead.js';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const EXPORT_FORMATS = [['lrc', 'LRC'], ['srt', 'SRT'], ['vtt', 'VTT']];
@@ -56,6 +58,13 @@ export default function TrackSyncedLyricsPanel({ trackId, audioFilename, hasLyri
     return () => { live = false; };
   }, [trackId]);
 
+  // The DAW's lyrics lane edits the same lines. A failed re-read keeps the lines on screen.
+  const reread = useCallback(() => getTrackLyricCues(trackId, undefined, { silent: true })
+    .then((res) => { setLyricCues(res.lyricCues); setLoadError(null); })
+    .catch(() => {}), [trackId]);
+  const refresh = useCoalescedRead(reread);
+  useSocketEvent('track:changed', ({ id }) => { if (id === trackId) refresh(); }, { reconcile: refresh });
+
   const job = useSseJobSlot({
     startRequest: () => startTrackLyricAlign(trackId, {}, { silent: true }),
     eventsUrl: trackLyricAlignEventsUrl,
@@ -81,19 +90,15 @@ export default function TrackSyncedLyricsPanel({ trackId, audioFilename, hasLyri
     audio.play?.()?.catch?.(() => {});
   };
 
-  // Manual timing fix: the line starts where the playhead is now. Its word timings were
-  // measured against the old start, so they are dropped rather than left to disagree.
-  const retime = async (index) => {
+  // Manual timing fix: the line starts where the playhead is now, and a later Re-align keeps it.
+  const retime = async (cue) => {
     const startSec = Math.round((audioRef.current?.currentTime ?? 0) * 100) / 100;
-    const next = cues.map((cue, i) => {
-      if (i !== index) return cue;
-      const { words, matched, suspect, unconfirmed, silentWords, ...rest } = cue;
-      return { ...rest, startSec, endSec: typeof cue.endSec === 'number' && cue.endSec > startSec ? cue.endSec : null };
-    });
     try {
-      const res = await saveTrackLyricCues(trackId, undefined, next, { silent: true });
+      const res = await saveTrackLyricLine(trackId, undefined, { id: cue.id, startSec }, { silent: true });
       setLyricCues(res.lyricCues);
     } catch (err) {
+      // The line can be gone after a newer alignment: show the current ones.
+      refresh();
       toast.error(err?.message || 'Could not save the line timing');
     }
   };
@@ -148,8 +153,9 @@ export default function TrackSyncedLyricsPanel({ trackId, audioFilename, hasLyri
                   >
                     <span className="font-mono text-xs text-gray-500 shrink-0 w-14">{seekable ? formatTimecode(cue.startSec) : '--:--'}</span>
                     <span className="min-w-0">{cue.text}</span>
+                    {seekable ? null : <span className="ml-auto shrink-0 text-xs text-port-warning">Needs a start</span>}
                   </button>
-                  <button type="button" onClick={() => retime(index)} aria-label={`Set start of line ${index + 1} to playhead`}
+                  <button type="button" onClick={() => retime(cue)} aria-label={`Set start of line ${index + 1} to playhead`}
                     title="Set this line's start to the playhead" className="shrink-0 px-2 text-[11px] text-gray-400 hover:text-white hover:bg-port-card min-w-[44px]">
                     Set start
                   </button>

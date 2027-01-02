@@ -181,6 +181,21 @@ describe('scene takes routes', () => {
     expect((await mark({ mark: 'ingredient', reasons: ['extra-people'] })).status).toBe(400);
   });
 
+  it('cuts long pool prompts at a word only when asked', async () => {
+    const prompt = `${'wide shot '.repeat(40)}falcon`;
+    // A clip stamped with this video is in its pool, carrying its history prompt.
+    seedVideoHistory([{ id: 'long-clip', prompt, musicVideo: { projectId: project.id, sceneId: null } }]);
+    const read = async (query = '') => (await request(app).get(`${base()}/media-pool${query}`)).body.items
+      .find((item) => item.assetId === 'long-clip').prompt;
+
+    expect(await read()).toBe(prompt);
+    const short = await read('?prompts=short');
+    expect(short.length).toBeLessThanOrEqual(300);
+    expect(short).toMatch(/ (wide|shot)…$/);
+    expect(prompt.startsWith(short.slice(0, -1))).toBe(true);
+    expect((await request(app).get(`${base()}/media-pool?prompts=none`)).status).toBe(400);
+  });
+
   it('changes one color match number at a time and keeps the others', async () => {
     seedImage('take-1.png');
     const { body: { take } } = await addTake(sceneA.sceneId, { kind: 'image', assetId: 'take-1.png' });

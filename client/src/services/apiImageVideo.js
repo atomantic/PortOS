@@ -571,7 +571,20 @@ export const previewVideoPrompt = (fields, options = {}) => request('/video-gen/
 // Video timeline projects (non-linear editor)
 export const listMediaReleases = (offset = 0, { archived = false, view, search = '', ...options } = {}) => request(`/video-timeline/releases?limit=25&offset=${encodeURIComponent(offset)}${view ? `&view=${encodeURIComponent(view)}` : `&archived=${encodeURIComponent(archived)}`}${search ? `&search=${encodeURIComponent(search)}` : ''}`, options);
 export const setMediaReleaseArchived = (id, archived, { source, ...options } = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/archive`, { ...options, method: 'PATCH', body: JSON.stringify({ archived, source }) });
+export const setMediaReleaseName = (id, name, { source, ...options } = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/name`, { ...options, method: 'PATCH', body: JSON.stringify({ name, source }) });
+export const selectFilmRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/select-film-release`, { ...options, method: 'POST', body: JSON.stringify({}) });
+export const acknowledgeFilmPartialFill = (id, body, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/acknowledge-partial-fill`, { ...options, method: 'POST', body: JSON.stringify(body) });
+export const updateFilmReleaseRender = (id, body, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/update-film-render`, { ...options, method: 'POST', body: JSON.stringify(body) });
 export const getMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}`, options);
+export const carryEarlierMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/carry`, { ...options, method: 'POST' });
+export const listReleaseNativeRenders = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/native-renders`, options);
+export const getReleasePortraitDesign = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/portrait-design`, options);
+export const startReleasePortraitDesign = (id, input, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/portrait-design`, { ...options, method: 'POST', body: JSON.stringify(input) });
+export const createReleaseNativeEdit = (id, orientation, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/native-edit`, { ...options, method: 'POST', body: JSON.stringify({ orientation }) });
+export const attachReleaseNativeRender = (id, render, options = {}) => {
+  const { timelineId, filename, renderedAt, timelineCutHash } = render.source;
+  return request(`/video-timeline/releases/${encodeURIComponent(id)}/native-renders`, { ...options, method: 'POST', body: JSON.stringify({ renderHistoryId: render.renderHistoryId, expected: { timelineId, filename, renderedAt, timelineCutHash, width: render.width, height: render.height } }) });
+};
 export const setMediaReleaseTrack = (id, trackId, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/song`, {
   ...options, method: 'PATCH', body: JSON.stringify({ trackId }),
 });
@@ -597,6 +610,10 @@ export const updateTimelineProject = (id, patch, options = {}) => request(`/vide
 });
 export const earlierTimelineExports = (offset, options = {}) => request(`/video-timeline/earlier-exports?limit=25&offset=${encodeURIComponent(offset)}`, options);
 export const timelineStorage = (id, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/storage`, options);
+export const earlierFilmRenderStorage = (id, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/storage/earlier`, options);
+export const retireEarlierFilmRenders = (id, preview, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/storage/earlier`, {
+  method: 'POST', body: JSON.stringify({ preview }), ...options,
+});
 export const keepTimelineRender = (id, historyId, keep, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/renders/${encodeURIComponent(historyId)}/keep`, {
   method: 'PUT', body: JSON.stringify({ keep }), ...options,
 });
@@ -698,8 +715,14 @@ export const removeMediaCollectionItem = (id, key, { silent = false } = {}) => r
 // PATCH partial-merges; the entry is removed entirely when both fields end
 // up empty — `entry` in the response is `null` to signal that.
 // `kinds` narrows the read to those annotation kinds (all kinds when omitted).
-export const listMediaAnnotations = ({ kinds, ...options } = {}) => {
-  const query = new URLSearchParams((kinds || []).map((kind) => ['kind', kind])).toString();
+// `keys` narrows to specific `<kind>:<ref>` keys (max 100).
+// `summary: true` returns compact card fields `{ starred, rating, hasNote, updatedAt }`.
+export const listMediaAnnotations = ({ kinds, keys, summary, ...options } = {}) => {
+  const params = new URLSearchParams();
+  for (const kind of kinds || []) params.append('kind', kind);
+  for (const key of keys || []) params.append('keys', key);
+  if (summary) params.set('summary', 'true');
+  const query = params.toString();
   return request(`/media/annotations${query ? `?${query}` : ''}`, options);
 };
 export const setMediaAnnotation = (key, patch, options = {}) => request(`/media/annotations/${encodeURIComponent(key)}`, {

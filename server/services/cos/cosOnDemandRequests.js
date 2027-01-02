@@ -127,9 +127,10 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
     ? scrubSecretTokens(skip.detail).slice(0, 300) : null;
   const contributionWithheld = skip?.gate === 'contribution-mode';
   const contributionNote = 'Upstream contribution mode holds ordinary repository maintenance. Switch to Own repository in the app Workflow settings to run this task.';
-  const outcome = skip?.gate === 'reviewer-identity'
+  const upstreamClaimWithheld = skip?.gate === 'upstream-claim-preflight';
+  const outcome = ['reviewer-identity', 'upstream-claim-probe'].includes(skip?.gate)
     ? 'transient'
-    : explicitReviewOutcome || explicitStitchOutcome || contributionWithheld ? 'idle' : parkInfo ? 'parked' : (isDetectorDriven ? 'transient' : 'idle');
+    : explicitReviewOutcome || explicitStitchOutcome || contributionWithheld || upstreamClaimWithheld ? 'idle' : parkInfo ? 'parked' : (isDetectorDriven ? 'transient' : 'idle');
 
   let reason = null;
   if (skip?.gate === 'reviewer-identity') reason = skip.reason;
@@ -138,6 +139,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
     reason = ['security-preflight', 'review-withheld'].includes(skip?.gate) ? skip.reason : null;
   }
   if (contributionWithheld) reason = 'contribution-mode';
+  if (upstreamClaimWithheld || skip?.gate === 'upstream-claim-probe') reason = skip.reason;
   // error-log-triage never produces an agent task of its own — its pass IS the
   // run — so toast what that pass did instead of "nothing to do".
   if (outcome === 'idle' && request.taskType === 'error-log-triage') {
@@ -158,7 +160,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
   let forge = skip?.gate === 'reviewer-identity'
     ? { cli: 'reviewer identity', remedy: skip.reason }
     : null;
-  const verdict = outcome === 'transient' && skip?.gate === 'perpetual-work' ? skip : null;
+  const verdict = outcome === 'transient' && ['perpetual-work', 'upstream-claim-probe'].includes(skip?.gate) ? skip : null;
   if (verdict?.remedy) {
     // The detector already knew the fault AND the way out — a per-repo permission
     // the token lacks (e.g. the collaborators/members list behind the "Me +
@@ -206,6 +208,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
       outcome: 'nothing-to-do',
       reason: reason || parkInfo?.parkReason || outcome,
       ...(contributionWithheld ? { note: contributionNote } : {}),
+      ...(upstreamClaimWithheld ? { note: skip.remedy } : {}),
       ...(explicitStitchOutcome ? { note: stitchNote || 'No Stitch evaluation agent started. Inspect the app Stitch tab for readiness and activity.' } : {}),
     });
   }
@@ -233,6 +236,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
     ...(securityFailure && reason.startsWith('untrusted-content-') && skip.detail ? { note: skip.detail } : {}),
     ...(stitchNote ? { note: stitchNote } : {}),
     ...(contributionWithheld ? { note: contributionNote } : {}),
+    ...(upstreamClaimWithheld ? { note: skip.remedy } : {}),
     parkReason: parkInfo?.parkReason || null,
     parkedUntil: parkInfo?.parkedUntil || null,
     nextAutoRecheckAt,

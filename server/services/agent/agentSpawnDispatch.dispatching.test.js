@@ -95,6 +95,8 @@ vi.mock('../../lib/slashdoLoader.js', async (original) => ({
 }));
 const blenderPreflight = vi.hoisted(() => vi.fn(async () => null));
 vi.mock('../blenderWorkspace/agentReadiness.js', () => ({ prepareBlenderAgentPreflight: blenderPreflight }));
+const prepareAppSandbox = vi.hoisted(() => vi.fn(async () => ({ ready: true })));
+vi.mock('../appSandbox.js', () => ({ prepareAppSandbox }));
 vi.mock('./agentTuiSpawning.js', () => ({ buildTuiSpawnConfig: vi.fn(() => ({ command: 'codex', args: [] })), spawnTuiAgent: vi.fn(async () => 'agent-x') }));
 
 import { query } from '../../lib/db.js';
@@ -171,6 +173,29 @@ it('puts a failed Blender check in the prompt, the agent record and the log, and
   blenderPreflight.mockRejectedValueOnce(new Error('no scratch space'));
   expect(await dispatchAgentRun(newContext())).toBe(context.agentId);
   expect(spawnTuiAgent).toHaveBeenLastCalledWith(expect.objectContaining({ prompt: 'example prompt' }));
+});
+
+it.each(['cli', 'tui'])('keeps a sandboxed app\'s code off the host in a %s launch and leaves the stored provider alone', async type => {
+  f.provider = { id: 'example', type, command: 'codex', envVars: { EXAMPLE: '1' } };
+  f.tui = type === 'tui';
+  f.prep = { ...f.prep, workspacePath: '/worktrees/example', claimCheckout: { repoPath: '/repos/example', worktreePath: '/worktrees/example', branchName: 'claim/issue-7', dependencies: [{ path: 'node_modules', status: 'linked' }] },
+    resolvedApp: { id: 'fork', repoPath: '/repos/example', contributionMode: 'upstream' } };
+  expect(await dispatchAgentRun(newContext())).toBe('agent-x');
+  const spawn = type === 'tui' ? spawnTuiAgent : spawnDirectly;
+  const launched = spawn.mock.calls[0][0];
+  expect(launched.prompt).toMatch(/^example prompt\n\n## This app runs its code in Docker/);
+  expect(launched.provider.envVars).toMatchObject({ EXAMPLE: '1', GIT_CONFIG_VALUE_0: expect.any(String), YARN_ENABLE_SCRIPTS: 'false' });
+  expect(f.provider.envVars).toEqual({ EXAMPLE: '1' });
+  expect(buildAgentPrompt.mock.calls[0][4].claimDependencies).toEqual([{ path: 'node_modules', status: 'sandboxed' }]);
+  expect(prepareAppSandbox).toHaveBeenCalledWith({ worktree: '/worktrees/example' });
+});
+
+it('launches an app that runs on this machine unchanged', async () => {
+  f.prep = { ...f.prep, worktreeInfo: { worktreePath: '/repos/example', branchName: 'cos/example' }, resolvedApp: { id: 'own', repoPath: '/repos/example', contributionMode: 'upstream', sandbox: 'off' } };
+  expect(await dispatchAgentRun(newContext())).toBe('agent-x');
+  expect(spawnDirectly.mock.calls[0][0].prompt).toBe('example prompt');
+  expect(spawnDirectly.mock.calls[0][0].provider.envVars).toBeUndefined();
+  expect(prepareAppSandbox).not.toHaveBeenCalled();
 });
 
 it('hides redundant discovery for explicit slashdo workflows with pinned nested commands', async () => {

@@ -10,6 +10,7 @@ import { shotImageTreatmentAspect } from '../../../lib/musicVideo/musicVideoImag
 import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { PATHS } from '../../../lib/fileUtils.js';
+import { createRevisionCache, revisionFromStat } from '../../../lib/fileRevisionCache.js';
 import { pathExists as fileExists } from '../../../lib/fileCore.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { findFfmpeg, hasAudioStream, safeUnder, probeVideoDuration, probeVideoGeometryResult } from '../../../lib/ffmpeg.js';
@@ -52,10 +53,24 @@ async function loadRenderHistory() {
   return new Map((Array.isArray(history) ? history : []).map((entry) => [entry.id, entry]));
 }
 
-async function cacheClipProbes(paths, cache, probe) {
+// Probe answers kept for the life of the process, each valid for one file
+// revision. Only successful answers are kept: a busy machine or a half-written
+// file must be checked again, and `hasAudioStream` also says `false` when the
+// probe failed.
+const keptGeometry = createRevisionCache();
+const keptAudio = createRevisionCache();
+
+// `revisions` maps a path to its file revision; a path without one is always probed.
+async function cacheClipProbes(paths, cache, probe, { kept, revisions, succeeded }) {
   const pending = [...new Set(paths)].filter((path) => !cache.has(path));
   await mapWithConcurrency(pending, PROBE_CONCURRENCY, async (path) => {
-    cache.set(path, await probe(path));
+    const revision = revisions.get(path);
+    let answer = revision ? kept.get(path, revision) : undefined;
+    if (answer === undefined) {
+      answer = await probe(path);
+      if (revision && succeeded(answer)) kept.set(path, revision, answer);
+    }
+    cache.set(path, answer);
   });
 }
 
@@ -201,7 +216,10 @@ async function selectedFootageFile(filename) {
   if (!videoPath) return { problem: 'invalid-clip' };
   try {
     const file = await stat(videoPath);
-    return file.isFile() ? { videoPath } : { problem: 'invalid-clip' };
+    if (!file.isFile()) return { problem: 'invalid-clip' };
+    // Without a size and a modification time, a replaced file could not be told apart.
+    const revision = Number.isFinite(file.size) && Number.isFinite(file.mtimeMs) ? revisionFromStat(file) : null;
+    return { videoPath, revision };
   } catch (err) {
     return { problem: ['ENOENT', 'ENOTDIR'].includes(err.code) ? 'missing-clip' : 'probe-unavailable' };
   }
@@ -251,9 +269,12 @@ async function prepareFootageProbes(footage, getHistoryMap, probeCache, roughCut
       Object.assign(shot, await selectedFootageFile(shot.entry?.filename));
     }
   }
+  // A rough cut sets no revisions, so its own probe is never kept.
+  const revisions = new Map(footage.filter(({ revision }) => revision).map(({ videoPath, revision }) => [videoPath, revision]));
   await cacheClipProbes(
     footage.filter(({ entry, videoPath }) => videoPath && (roughCut || !hasRecordedGeometry(entry))).map(({ videoPath }) => videoPath),
     probeCache.geometry, path => roughCut ? roughCut.probeGeometry(path) : probeVideoGeometryResult(path),
+    { kept: keptGeometry, revisions, succeeded: (answer) => answer?.status === 'ok' },
   );
   for (const shot of footage) {
     if (shot.problem) continue;
@@ -271,6 +292,7 @@ async function prepareFootageProbes(footage, getHistoryMap, probeCache, roughCut
   await cacheClipProbes(
     footage.filter(({ geometry, clipSound }) => geometry && clipSound).map(({ videoPath }) => videoPath),
     probeCache.audio, (path) => hasAudioStream(path),
+    { kept: keptAudio, revisions, succeeded: (answer) => answer === true },
   );
 }
 

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildSpriteRecord,
+  summarizeSpriteRecord,
   applySpriteRecordPatch,
   mergeImportedRecord,
   isValidSpriteId,
@@ -146,5 +147,41 @@ describe('deriveSpriteId', () => {
     expect(deriveSpriteId('!!!')).toBeNull();
     expect(deriveSpriteId('')).toBeNull();
     expect(deriveSpriteId(null)).toBeNull();
+  });
+});
+
+describe('summarizeSpriteRecord', () => {
+  it('returns only the seven catalog summary fields and drops heavy metadata', () => {
+    const full = buildSpriteRecord({
+      name: 'Pioneer',
+      kind: 'character',
+      status: 'ready',
+      chromaKey: '#00FF00',
+      spec: { proportions: 'tall', palette: ['rust', 'cream'] },
+      notes: 'Long author notes',
+      publishBinding: { appId: 'my-game', atlasDestPath: 'assets/pioneer.png' },
+      importedFrom: { sourceRoot: '/host/sprites', importedAt: NOW },
+      imageMode: 'agy',
+      imageModelId: 'gemini-3.6-flash-low',
+    }, { id: 'pioneer', now: NOW });
+
+    const summary = summarizeSpriteRecord(full);
+    expect(summary).toEqual({
+      id: 'pioneer',
+      name: 'Pioneer',
+      kind: 'character',
+      status: 'ready',
+      chromaKey: '#00FF00',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    expect(Object.keys(summary).sort()).toEqual([
+      'chromaKey', 'createdAt', 'id', 'kind', 'name', 'status', 'updatedAt',
+    ]);
+  });
+
+  it('returns null for non-object inputs', () => {
+    expect(summarizeSpriteRecord(null)).toBeNull();
+    expect(summarizeSpriteRecord(undefined)).toBeNull();
   });
 });

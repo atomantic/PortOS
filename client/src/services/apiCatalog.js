@@ -115,9 +115,15 @@ export const ingestCatalogBrain = (body = {}, options) =>
 
 // --- Ingredients --------------------------------------------------------
 
-export const listCatalogIngredients = ({ type, tag, q, refKind, refId, unlinked, orphaned, scrapId, limit, offset, ...options } = {}) => {
+// One tag added to or removed from many ingredients (`action`: 'add' | 'remove').
+export const tagCatalogIngredients = (body, options) =>
+  request('/catalog/ingredients/tags', { method: 'POST', body: JSON.stringify(body), ...options });
+
+export const listCatalogIngredients = ({ sort, type, types, tag, q, refKind, refId, unlinked, orphaned, scrapId, limit, offset, ...options } = {}) => {
   const params = new URLSearchParams();
+  if (sort) params.set('sort', sort);
   if (type) params.set('type', type);
+  if (types?.length) params.set('types', types.join(','));
   if (tag) params.set('tag', tag);
   if (q) params.set('q', q);
   // Album/facet filters (#1762). refKind/refId are a pair; unlinked/orphaned are
@@ -210,6 +216,16 @@ export const updateCatalogIngredient = (id, patch, options) =>
 export const deleteCatalogIngredient = (id, options) =>
   request(`/catalog/ingredients/${enc(id)}`, { method: 'DELETE', ...options });
 
+export const restoreCatalogIngredient = (id, options) =>
+  request(`/catalog/ingredients/${enc(id)}/restore`, { method: 'POST', ...options });
+
+export const listDeletedCatalogIngredients = ({ limit, offset, ...options } = {}) => {
+  const params = new URLSearchParams();
+  if (limit) params.set('limit', String(limit));
+  if (offset) params.set('offset', String(offset));
+  return request(`/catalog/ingredients/deleted${params.toString() ? `?${params}` : ''}`, options);
+};
+
 // --- Revision history ---------------------------------------------------
 
 export const listCatalogIngredientRevisions = (id, { limit, offset, ...options } = {}) => {
@@ -232,8 +248,8 @@ export const linkCatalogIngredient = (id, body, options) =>
 export const unlinkCatalogIngredient = (id, body, options) =>
   request(`/catalog/ingredients/${enc(id)}/link`, { method: 'DELETE', body: JSON.stringify(body), ...options });
 
-export const listCatalogIngredientsForRef = (refKind, refId, options) =>
-  request(`/catalog/refs/${enc(refKind)}/${enc(refId)}/ingredients`, options);
+export const listCatalogIngredientsForRef = (refKind, refId, { view, ...options } = {}) =>
+  request(`/catalog/refs/${enc(refKind)}/${enc(refId)}/ingredients${view ? `?view=${enc(view)}` : ''}`, options);
 
 // What a character's family adds to an image render (labeled additions + relatives' images).
 export const getCatalogFamilyContext = (id, options) =>
@@ -347,6 +363,9 @@ export const refineCatalogMedia = (id, body, { preview = false, ...options } = {
 // 3D tab (#25639): one candidate depth map, normal map or cutout mask for a view image.
 export const generateCatalogSurfaceMap = (id, body, { preview = false, ...options } = {}) =>
   request(`/catalog/ingredients/${enc(id)}/media/maps${preview ? '/compose' : ''}`, { method: 'POST', body: JSON.stringify(body), ...options });
+// Active and recently settled local Depth Anything runs for an ingredient.
+export const getCatalogLocalDepthStatus = (id, options) =>
+  request(`/catalog/ingredients/${enc(id)}/media/maps/local-depth`, options);
 // An image already in the library filed as a candidate map of one of the record's images (#25731).
 export const attachCatalogExistingSurfaceMap = (id, body, options) =>
   request(`/catalog/ingredients/${enc(id)}/media/maps/existing`, { method: 'POST', body: JSON.stringify(body), ...options });
@@ -365,6 +384,9 @@ export const generateCatalogView = (id, body, { preview = false, ...options } = 
 // Use one contextual edit only if its original view still owns the slot.
 export const acceptCatalogViewEdit = (id, body, options) =>
   request(`/catalog/ingredients/${enc(id)}/media/views/accept-edit`, { method: 'POST', body: JSON.stringify(body), ...options });
+
+export const getActiveCatalogMetaHumanBuild = (id, options) =>
+  request(`/catalog/ingredients/${enc(id)}/media/metahuman-build/active`, options);
 
 export const startCatalogMetaHumanBuild = (id, body, options) =>
   request(`/catalog/ingredients/${enc(id)}/media/metahuman-build`, { method: 'POST', body: JSON.stringify(body), ...options });

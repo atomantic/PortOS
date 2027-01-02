@@ -12,8 +12,8 @@ node scripts/lib-catalog.js <term> --dir server/lib
 ```
 
 The catalog is derived on demand from module headers: each module opens with a comment whose
-first paragraph is a one-sentence summary of at most 200 characters, followed by any longer
-rationale. `server/test/guards/modules/moduleSummaries.test.js` fails on a missing or over-length summary.
+first paragraph is a one-sentence summary, followed by any longer
+rationale. `server/test/guards/modules/moduleSummaries.test.js` fails on a missing summary.
 There is no barrel: import the module that declares what you need.
 
 Modules are named camelCase with a domain prefix (`database*`, `fableLoom*`, `maintenance*`,
@@ -28,7 +28,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `data/` | Structured static data used by shared server modules, including the local model catalog. |
 | `acp/` | Agent Client Protocol message parsing and session-event helpers. |
 | `agent/` | Agent request schemas, execution profiles, run-event helpers, and completion contracts. Orchestration lives in `server/services/agent/`. |
-| `apps/` | Open vs. operator read-access projections for `GET /api/apps`. |
+| `apps/` | Open vs. operator read-access projections for `GET /api/apps`, and the browser-safe rule for where an app's installs and tests run (`sandboxRules.js`). |
 | `brain/` | Brain capture, daily-log, conversation-copy, idea-matching, and question helpers. |
 | `browser/` | Pure SSRF hop and peer-address verification for PortOS Browser pinned navigation. Orchestration lives in `server/services/browser/`. |
 | `catalog/` | Catalog ingredient types, validation, identity, and projections. Catalog services live in `server/services/catalog/`, `catalogDB/`, and `catalogIdentity/`. |
@@ -73,7 +73,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `editorial/` | Extensible editorial-check registry (#1284) — `EDITORIAL_CHECKS` + fail-fast guards + lookup/state helpers. See `editorial/README.md`. The runner that executes checks lives at `server/services/pipeline/editorial/checkRunner.js`. |
 | `aiToolkit/` | In-tree toolkit (providers + runner + prompts + status). See `aiToolkit/index.js`. `aiToolkit/endpointGuard.js` is the public SSRF / key-exfiltration guard for provider `endpoint` URLs (`evaluateSecretEndpoint` / `assertSecretEndpoint`) — import it from there, not from `internal/`. `aiToolkit/internal/ollamaBacked.js` also declares `clampToRuntimeContextWindow(provider, planned)` — what an Ollama `num_ctx` means to a context window: an upper bound over every planning rung (a typed override included), and the answer when nothing else declared one. The budgeter (`services/stageRunner.js`), the pre-dispatch gate (`aiToolkit/providerStatus.js#knownContextWindow`), the untrusted-content abuse guard (`services/untrustedContent.js`, via `knownContextWindow` — a deep import kept off `stageRunner.js`'s heavier closure since it sits on a request path) and the browser's provider-card meter all import it from there rather than restating it (#7466, #7473). |
 | `promptStageCallSites.generated.json` | Generated `stageKey -> [server source paths]` index of every prompt stage `server/` names by literal key (plus interpolated-prefix stages like `pipeline-panel-${id}`). Regenerate with `node scripts/generate-prompt-stage-call-sites.js`; `scripts/generate-prompt-stage-call-sites.test.js` fails on drift. Never hand-edit. |
-| `agentGuard/` | `agentGuardEnv(baseEnv?)` + `AGENT_GUARD_BIN` — env patch that prepends a guarded `pm2` shim (`bin/pm2`) to a spawned AI agent's PATH so a confused `--dangerously-skip-permissions` agent can't `pm2 kill` / `pm2 delete all` the shared daemon (which would down every app, incl. PortOS). Blocked-subcommand list mirrors `validatePm2Command` in `commandSecurity.js`. POSIX-only (no-op on Windows). |
+| `agentGuard/` | `agentGuardEnv(baseEnv?)` + `AGENT_GUARD_BIN` — env patch that prepends a guarded `pm2` shim (`bin/pm2`) to a spawned AI agent's PATH so a confused `--dangerously-skip-permissions` agent can't `pm2 kill` / `pm2 delete all` the shared daemon (which would down every app, incl. PortOS). Blocked-subcommand list mirrors `validatePm2Command` in `commandSecurity.js`. POSIX-only (no-op on Windows). `sandbox.js` builds the env that keeps a sandboxed app's package scripts and git hooks off the host (`contained-shell.sh`). |
 | `db/` | Boot DDL for the PostgreSQL schema, split per domain (#2832). `db/schema/index.js` re-exports each module's statement array and composes the two ordered lists `ensureSchemaImpl()` runs on every boot (`buildUpgradeDdl()` then `buildCatalogDdl()`). **Statement order is load-bearing** — append inside the domain module and leave the composer order alone. See `db/schema/README.md` for the module catalog. |
 | `productionRules/` | Reusable house rules, take reasons, and production-rule validation schemas. |
 | `projectReview/` | Director review records (findings, decisions, settling) and request schemas for Request review on Film and Music Video projects. Orchestration lives in `server/services/projectReview/`. |

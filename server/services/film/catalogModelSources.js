@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { isSafeFilename } from '../../lib/pathSafety.js';
 import { sha256File } from '../../lib/fileCore.js';
+import { createRevisionCache, fileRevision } from '../../lib/fileRevisionCache.js';
+import { ServerError } from '../../lib/errorHandler.js';
 import { validateBoundedAccessors } from '../../lib/humanoidAvatars/glbContainer.js';
 import { assertInsideWithoutSymlinks, blenderRefusal } from './workspace.js';
 
@@ -172,14 +174,41 @@ export async function resolveCatalogFilmSource(kind, id, mediaKey) {
   return humanoidSource(record);
 }
 
+const inspections = createRevisionCache(500);
+
+/**
+ * Validation and checksum of a library file for LISTING only, remembered until its
+ * inode, size or modified time changes. A copy into a film never reads this:
+ * `writeCopy` validates and hashes the staged bytes itself.
+ */
+export async function inspectFilmSource(file, validate) {
+  const revision = `${await fileRevision(file)}:${validate ? 'checked' : 'hashed'}`;
+  let result = inspections.get(file, revision);
+  if (!result) {
+    try {
+      const meta = validate ? await validate(file) : null;
+      result = { meta, sha256: await sha256File(file) };
+    } catch (error) {
+      // A refusal is a fact about these bytes; a read error may not recur.
+      if (!(error instanceof ServerError)) throw error;
+      result = { error };
+    }
+    inspections.set(file, revision, result);
+  }
+  if (result.error) throw result.error;
+  return result;
+}
+
+/** Why a library source can't be used, for the page. Raw filesystem errors carry local paths. */
+export const filmSourceReason = error => (error instanceof ServerError ? error.message : 'The model file could not be read');
+
 async function candidate(item, resolve) {
   try {
     const source = await resolve();
-    const { bytes, rigged, animated } = await validateFilmGlb(source.file);
-    const sha256 = await sha256File(source.file);
+    const { meta: { bytes, rigged, animated }, sha256 } = await inspectFilmSource(source.file, validateFilmGlb);
     return { item: { ...item, available: true, sha256, bytes, sourceAt: source.sourceAt, detail: item.detail + (animated ? ' · animated' : rigged ? ' · rigged' : '') }, source: { ...source, bytes, sha256 } };
-  } catch {
-    return { item: { ...item, available: false, detail: item.detail + ' · unavailable on this machine' } };
+  } catch (error) {
+    return { item: { ...item, available: false, unavailableReason: filmSourceReason(error) } };
   }
 }
 

@@ -105,4 +105,21 @@ describe('PublishVerticalPreview', () => {
     expect(video.currentTime).toBe(13);
     expect(screen.getByText('0:05 / 0:40')).toBeTruthy();
   });
+
+  it('stops the header line at what the picture shows and leaves the video window see-through', () => {
+    render(
+      <PublishVerticalPreview
+        project={baseProject}
+        span="full"
+        frame={{ ...baseFrame, subtitle: 'A'.repeat(100) }}
+        onSpanChange={vi.fn()}
+        onFrameChange={vi.fn()}
+      />,
+    );
+    const field = screen.getByLabelText('Header subtitle');
+    expect(field.maxLength).toBe(68);
+    expect(field.value).toHaveLength(68);
+    // A 4:3 master is narrower than the window: the blurred backdrop must show beside it.
+    expect(screen.getByTestId('vertical-preview-window').className).not.toMatch(/\bbg-/);
+  });
 });

@@ -94,7 +94,7 @@ export default function PlaygroundModelSidebar({
             <span className="text-xs text-gray-500 truncate">{selectionSummary}</span>
           </span>
           <span className="flex items-center gap-2 shrink-0">
-            {loadingStatus && <BrailleSpinner />}
+            {(loadingStatus || runningKeys?.size > 0) && <BrailleSpinner />}
             <span className="text-xs text-port-accent">{modelsOpen ? 'Hide models' : 'Change models'}</span>
             <ChevronDown size={16} className={`text-gray-500 transition-transform ${modelsOpen ? '' : '-rotate-90'}`} />
           </span>

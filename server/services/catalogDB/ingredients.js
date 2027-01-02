@@ -38,11 +38,13 @@ import {
   liveHomingTargetSql,
   STORYBOARD_PANEL_MEMBERS_SQL,
 } from './shared.js';
+import { listStoredIdUsages } from './storedIdUsages.js';
 import { normalizeTagLists, normalizeTags } from './tags.js';
 import { assertCatalogIdentityWritable, assertCatalogIdentitiesWritable, getCatalogIdentityAccessForIds } from './identityAccess.js';
 import { survivingIngredientPredicate } from './identitySql.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { escapeLikePattern } from '../../lib/textUtils.js';
 
 // Write ONE payload key under the row lock: a card or a side panel must never
 // write a stale whole payload, sanitize legacy fields away, or spend an
@@ -650,6 +652,43 @@ export async function deleteIngredient(id, { hard = false } = {}) {
 }
 
 /**
+ * Undo a soft delete. Only the tombstone fields change, so name, payload, tags,
+ * media, links and history stay as they were; the row's change clock moves
+ * forward by trigger, so peers that applied the delete accept the live row.
+ * Returns `null` when no deleted row has this id.
+ */
+export async function restoreIngredient(id) {
+  id = await assertCatalogIdentityWritable(id);
+  const result = await query(
+    `UPDATE catalog_ingredients SET deleted = false, deleted_at = NULL
+      WHERE id = $1 AND deleted = true
+      RETURNING *`,
+    [id],
+  );
+  if (!result.rows.length) return null;
+  invalidateProjectCards();
+  return rowToIngredient(result.rows[0]);
+}
+
+/** One page of soft-deleted ingredients, most recently deleted first. */
+export async function listDeletedIngredients({ limit = 50, offset = 0 } = {}) {
+  const where = `WHERE deleted = true AND ${survivingIngredientPredicate('catalog_ingredients')}`;
+  const [page, count] = await Promise.all([
+    query(
+      `SELECT id, type, name, deleted_at FROM catalog_ingredients ${where}
+        ORDER BY deleted_at DESC NULLS LAST, id LIMIT $1 OFFSET $2`,
+      [limit, offset],
+    ),
+    query(`SELECT COUNT(*)::int AS total FROM catalog_ingredients ${where}`),
+  ]);
+  return {
+    items: page.rows.map((row) => ({ id: row.id, type: row.type, name: row.name, deletedAt: row.deleted_at?.toISOString() ?? null })),
+    total: count.rows[0].total,
+    nextOffset: offset + page.rows.length,
+  };
+}
+
+/**
  * Un-delete a soft-deleted ingredient row at a deterministic id and replace
  * its `name`/`payload`/`tags`/`type` with the current values. Used only by
  * the bible→catalog backfill — `getIngredient(id)` filters `deleted = false`,
@@ -700,13 +739,31 @@ function activeSnippetKeys() {
 }
 // `keys` defaults to every active type's snippet chain (list pages); cards pass
 // the narrower CARD_SNIPPET_KEYS set.
-function summaryPayloadSql(alias, keys = activeSnippetKeys()) {
+function summaryPayloadSql(alias, keys = activeSnippetKeys(), wholeKeys = []) {
   const snippets = [...keys].filter((k) => SUMMARY_KEY_RE.test(k)).map((k) =>
     `'${k}', CASE WHEN jsonb_typeof(${alias}.payload->'${k}') = 'string' THEN NULLIF(left(${alias}.payload->>'${k}', ${SUMMARY_LONG_KEYS.has(k) ? 1000 : 300}), '') END`);
-  return `jsonb_strip_nulls(jsonb_build_object(${snippets.join(', ')}, 'locked', ${alias}.payload->'locked',
+  const whole = wholeKeys.map((k) => `'${k}', ${alias}.payload->'${k}'`);
+  return `jsonb_strip_nulls(jsonb_build_object(${[...snippets, ...whole].join(', ')}, 'locked', ${alias}.payload->'locked',
     'primaryImageRef', ${alias}.payload->'primaryImageRef', 'imageRefs', CASE WHEN ${alias}.payload->'imageRefs'->0 IS NOT NULL THEN jsonb_build_array(${alias}.payload->'imageRefs'->0) END)) AS payload`;
 }
 const lightColumns = (alias, payloadSql) => INGREDIENT_LIGHT_COLS.split(', ').map((c) => (c === 'payload' ? payloadSql : alias ? `${alias}.${c}` : c)).join(', ');
+
+// The list columns for a picker that reads one record's links. `aliases` stay
+// because the picker filters these rows by name, alias and tag itself.
+export const pickerSummaryColumns = (alias) => lightColumns(alias, summaryPayloadSql(alias, activeSnippetKeys(), ['aliases']));
+
+const cardFields = (decoration, sharedIdentity) => ({
+  thumbnailKey: decoration?.thumbnail_key ?? null, usage: decoration?.ref_usage ?? {},
+  owningUniverse: decoration?.owning_universe ?? null, ownershipStatus: decoration?.ownership_status ?? 'needs-review',
+  sharedIdentity: sharedIdentity || null,
+});
+
+// Adds the card fields (picture key, usage, owner) to already-read ingredients.
+export async function decorateIngredientCards(ingredients) {
+  const ids = [...new Set(ingredients.map((item) => item.id))];
+  const [decorations, access] = await Promise.all([decorateIngredientPage(ids), getCatalogIdentityAccessForIds(ids)]);
+  return ingredients.map((item) => ({ ...item, ...cardFields(decorations.get(item.id), access.get(item.id)) }));
+}
 
 // Card decorations for one already-limited page, in one grouped pass over each
 // identity read view (#12989 — a per-row correlated subquery re-evaluated the
@@ -718,11 +775,12 @@ const lightColumns = (alias, payloadSql) => INGREDIENT_LIGHT_COLS.split(', ').ma
 //    unrenderable key, looks, archives and plates are excluded. Reference sheets are a fallback
 //    when no portrait or ordinary reference exists.
 //  - ref_usage: per-kind count of the distinct records the row is linked to
-//    ({ universe: 1, series: 2 }) for the "used in" line; a homing kind counts
-//    only live targets.
+//    ({ universe: 1, series: 2 }) for the "used in" line; a homing kind and a
+//    storyboard count only live targets. Records that hold the bare id
+//    (listStoredIdUsages) are counted with them.
 async function decorateIngredientPage(ids) {
   if (ids.length === 0) return new Map();
-  const result = await query(
+  const [result, stored] = await Promise.all([query(
     `WITH page AS (SELECT DISTINCT unnest($1::text[]) AS id),
      page_members AS (
        SELECT p.id AS cid, member_id FROM page p
@@ -733,6 +791,11 @@ async function decorateIngredientPage(ids) {
          FROM page_members pm
          JOIN catalog_identity_read_refs r ON r.ingredient_id = pm.member_id
         WHERE r.deleted = false AND r.ingredient_id = ANY(ARRAY(SELECT DISTINCT member_id FROM page_members))
+          AND (r.ref_kind <> 'storyboard' OR EXISTS (SELECT 1 FROM storyboards s WHERE s.id = r.ref_id AND s.deleted = false))
+     ),
+     -- Ids, not only a count: a board that links a row and shows it in a panel counts once.
+     boards AS (
+       SELECT cid, array_agg(DISTINCT ref_id) AS board_ids FROM page_refs WHERE ref_kind = 'storyboard' GROUP BY cid
      ),
      usage AS (
        SELECT cid, jsonb_object_agg(ref_kind, n) AS ref_usage FROM (
@@ -759,17 +822,56 @@ async function decorateIngredientPage(ids) {
             OR (m.role LIKE 'design:%' AND COALESCE(m.library->>'guide', '') <> 'true')))
         ORDER BY pm.cid, (m.kind = 'portrait') DESC, COALESCE(m.role LIKE 'sheet:%', false), m.created_at DESC
      )
-     SELECT page.id, thumbs.media_key AS thumbnail_key, usage.ref_usage,
+     SELECT page.id, thumbs.media_key AS thumbnail_key, usage.ref_usage, boards.board_ids,
        CASE WHEN owners.n = 1 AND u.id IS NOT NULL THEN jsonb_build_object('id', u.id, 'name', u.name) ELSE NULL END AS owning_universe,
        CASE WHEN owners.n > 1 THEN 'conflict' WHEN owners.n = 1 AND u.id IS NOT NULL THEN 'owned' ELSE 'needs-review' END AS ownership_status
        FROM page LEFT JOIN thumbs ON thumbs.cid = page.id LEFT JOIN usage ON usage.cid = page.id
-       LEFT JOIN owners ON owners.id = page.id LEFT JOIN universes u ON u.id = owners.universe_id AND u.deleted = false`,
+       LEFT JOIN owners ON owners.id = page.id LEFT JOIN universes u ON u.id = owners.universe_id AND u.deleted = false
+       LEFT JOIN boards ON boards.cid = page.id`,
     [ids],
-  );
-  return new Map(result.rows.map((row) => [row.id, row]));
+  ), listStoredIdUsages(ids)]);
+  return new Map(result.rows.map((row) => [row.id, { ...row, ref_usage: withStoredUsage(row, stored.get(row.id)) }]));
 }
 
-export async function listIngredients({ ids, type, tag, query: q, refKind = null, refId = null, unlinked = false, orphaned = false, scrapId = null, limit = 50, offset = 0, includeEmbedding = false, embeddingMissing = false, staleEmbeddingModel = null, skipDecorations = false, summary = false } = {}) {
+// Adds the bare-id holders to the link counts, per kind.
+function withStoredUsage({ ref_usage: linked, board_ids: boardIds }, held = []) {
+  if (!held.length) return linked;
+  const idsByKind = new Map([['storyboard', new Set(boardIds || [])]]);
+  for (const { refKind, refId } of held) {
+    if (!idsByKind.has(refKind)) idsByKind.set(refKind, new Set());
+    idsByKind.get(refKind).add(refId);
+  }
+  const usage = { ...linked };
+  for (const [kind, refIds] of idsByKind) if (refIds.size) usage[kind] = refIds.size;
+  return usage;
+}
+
+// Text search: full-text over `search_tsv` for prose, plus a literal substring
+// of the name, an alias or a tag, which full-text misses (partial words, stop
+// words such as "Will"). `textParam` binds the typed text, `likeParam` the same
+// text through `escapeLikePattern`.
+function ingredientTextSearchSql(textParam, likeParam) {
+  const tsquery = `websearch_to_tsquery('english', ${textParam})`;
+  const pattern = `'%' || ${likeParam} || '%'`;
+  const labelMatch = `(name ILIKE ${pattern}
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(payload->'aliases') = 'array' THEN payload->'aliases' ELSE '[]'::jsonb END
+    ) alias WHERE alias ILIKE ${pattern})
+    OR EXISTS (SELECT 1 FROM unnest(tags) label WHERE label ILIKE ${pattern}))`;
+  return {
+    condition: `(search_tsv @@ ${tsquery} OR ${labelMatch})`,
+    orderBy: `CASE WHEN lower(btrim(name)) = lower(${textParam}) THEN 0
+        WHEN name ILIKE ${likeParam} || '%' THEN 1
+        WHEN ${labelMatch} THEN 2
+        ELSE 3 END,
+      ts_rank_cd(search_tsv, ${tsquery}) DESC, created_at DESC, id`,
+  };
+}
+
+// Each order ends in `id`, so offset pages neither repeat nor skip a row.
+const LIST_ORDER_SQL = { created: 'created_at DESC, id', updated: 'updated_at DESC, id', name: 'lower(name), id' };
+
+export async function listIngredients({ sort = 'created', ids, type, types, tag, query: q, refKind = null, refId = null, unlinked = false, orphaned = false, scrapId = null, limit = 50, offset = 0, includeEmbedding = false, embeddingMissing = false, staleEmbeddingModel = null, skipDecorations = false, summary = false } = {}) {
   const conditions = ['deleted = false', survivingIngredientPredicate('catalog_ingredients')];
   const params = [];
   let idx = 1;
@@ -777,7 +879,7 @@ export async function listIngredients({ ids, type, tag, query: q, refKind = null
   // present, `ids` takes precedence over type/tag/q — they're skipped so the
   // caller gets exactly the requested (still non-deleted) rows.
   const byIds = Array.isArray(ids) && ids.length > 0;
-  let qIdx = null;
+  let textSearch = null;
   // Set by any filter that reads canonical_refs (CANONICAL_REFS_CTE).
   let needsRefs = false;
   if (byIds) {
@@ -788,14 +890,18 @@ export async function listIngredients({ ids, type, tag, query: q, refKind = null
       conditions.push(`type = $${idx++}`);
       params.push(type);
     }
+    if (types?.length) {
+      conditions.push(`type = ANY($${idx++}::text[])`);
+      params.push(types);
+    }
     if (tag) {
       conditions.push(`$${idx++} = ANY(tags)`);
       params.push(tag);
     }
     if (q) {
-      qIdx = idx++;
-      conditions.push(`search_tsv @@ websearch_to_tsquery('english', $${qIdx})`);
-      params.push(q);
+      textSearch = ingredientTextSearchSql(`$${idx++}`, `$${idx++}`);
+      conditions.push(textSearch.condition);
+      params.push(q, escapeLikePattern(q));
     }
     // Album/facet filters (#1762). A set-membership test (not a JOIN) so a row
     // linked under multiple roles isn't duplicated — no DISTINCT needed — over
@@ -859,11 +965,7 @@ export async function listIngredients({ ids, type, tag, query: q, refKind = null
     params.push(staleEmbeddingModel);
   }
   const where = `WHERE ${conditions.join(' AND ')}`;
-  // ORDER BY must reference q's actual param index — when type/tag is also
-  // present, q is not $1 and a hardcoded $1 would rank against the type literal.
-  const orderBy = qIdx
-    ? `ORDER BY ts_rank_cd(search_tsv, websearch_to_tsquery('english', $${qIdx})) DESC, created_at DESC`
-    : `ORDER BY created_at DESC`;
+  const orderBy = `ORDER BY ${textSearch?.orderBy ?? LIST_ORDER_SQL[sort]}`;
   params.push(limit, offset);
   // Card decorations (thumbnailKey, usage) are computed for the returned page
   // only, and only on the light-column path — the includeEmbedding admin paths
@@ -880,12 +982,7 @@ export async function listIngredients({ ids, type, tag, query: q, refKind = null
   const [decorations, access] = includeEmbedding || skipDecorations ? [new Map(), new Map()]
     : await Promise.all([decorateIngredientPage(rowIds), getCatalogIdentityAccessForIds(rowIds)]);
   return {
-    items: result.rows.map((row) => {
-      const decoration = decorations.get(row.id);
-      return { ...rowToIngredient(row), thumbnailKey: decoration?.thumbnail_key ?? null, usage: decoration?.ref_usage ?? {},
-        owningUniverse: decoration?.owning_universe ?? null, ownershipStatus: decoration?.ownership_status ?? 'needs-review',
-        sharedIdentity: access.get(row.id) || null };
-    }),
+    items: result.rows.map((row) => ({ ...rowToIngredient(row), ...cardFields(decorations.get(row.id), access.get(row.id)) })),
     nextOffset: offset + result.rows.length,
   };
 }
@@ -901,13 +998,8 @@ export async function getIngredientCards(ids) {
     ORDER BY requested.position`, [ids]);
   const [decorations, access] = await Promise.all([
     decorateIngredientPage([...new Set(rows.map(row => row.id))]), getCatalogIdentityAccessForIds(ids)]);
-  return rows.map(row => {
-    const decoration = decorations.get(row.id);
-    return { ...rowToIngredient(row), id: row.requested_key, canonicalId: row.id,
-      thumbnailKey: decoration?.thumbnail_key ?? null, usage: decoration?.ref_usage ?? {},
-      owningUniverse: decoration?.owning_universe ?? null, ownershipStatus: decoration?.ownership_status ?? 'needs-review',
-      sharedIdentity: access.get(row.requested_key) || null };
-  });
+  return rows.map(row => ({ ...rowToIngredient(row), id: row.requested_key, canonicalId: row.id,
+    ...cardFields(decorations.get(row.id), access.get(row.requested_key)) }));
 }
 
 const ingredientNameKeySql = (column, firstWord) => (
@@ -982,7 +1074,62 @@ export async function findIngredientsByRequestedNames(requests, { firstWord = fa
   return matches;
 }
 
-// Hybrid search: Reciprocal Rank Fusion over FTS (`search_tsv`) + vector
+/**
+ * Batched exact-name lookup preserving `listIngredients({ type, query, limit })`
+ * ranking (`ts_rank_cd DESC, created_at DESC, id`) and per-request `limit` in
+ * one SQL query. Matches live surviving rows by exact trimmed case-insensitive
+ * `name` only (excluding alias-only hits) and returns `Map<id, Ingredient[]>`.
+ */
+export async function findExactIngredientsByRequestedNames(requests, { limit = 20, client } = {}) {
+  const byId = new Map();
+  for (const req of requests || []) {
+    const trimmed = String(req?.name || '').trim();
+    if (!req?.id || !req?.type || !trimmed) continue;
+    if (!byId.has(req.id)) byId.set(req.id, { id: req.id, type: req.type, name: trimmed });
+  }
+  const valid = [...byId.values()];
+  if (!valid.length) return new Map();
+  const cappedLimit = Math.max(1, Number(limit) || 20);
+  const ingredientCols = INGREDIENT_LIGHT_COLS.split(', ').map((column) => `i.${column}`).join(', ');
+  const exec = client ? client.query.bind(client) : query;
+  const result = await exec(
+    `WITH requested AS (
+       SELECT r.id, r.type, r.name,
+              lower(btrim(r.name)) AS lookup_key,
+              websearch_to_tsquery('english', r.name) AS tsquery
+         FROM unnest($1::text[], $2::text[], $3::text[]) AS r(id, type, name)
+     ),
+     ranked AS (
+       SELECT requested.id AS requested_key, ${ingredientCols},
+              ROW_NUMBER() OVER (
+                PARTITION BY requested.id
+                ORDER BY ts_rank_cd(i.search_tsv, requested.tsquery) DESC, i.created_at DESC, i.id
+              ) AS rn
+         FROM requested
+         JOIN catalog_ingredients i
+           ON i.deleted = false AND ${survivingIngredientPredicate('i')}
+          AND i.type = requested.type
+          AND lower(btrim(i.name)) = requested.lookup_key
+     )
+     SELECT requested_key, ${INGREDIENT_LIGHT_COLS}
+       FROM ranked
+      WHERE rn <= $4
+      ORDER BY requested_key, rn`,
+    [
+      valid.map((r) => r.id),
+      valid.map((r) => r.type),
+      valid.map((r) => r.name),
+      cappedLimit,
+    ],
+  );
+  const matches = new Map(valid.map((req) => [req.id, []]));
+  for (const row of result.rows) {
+    matches.get(row.requested_key)?.push(rowToIngredient(row));
+  }
+  return matches;
+}
+
+// Hybrid search: Reciprocal Rank Fusion over text (`ingredientTextSearchSql`) + vector
 // (`embedding`) results, mirroring memoryDB.hybridSearchMemories so the catalog
 // shares the SAME scoring model when it feeds Ask retrieval. Returns
 // `[{ ingredient, rrfScore, ftsRank, vectorRank, searchMethod }]` sorted by
@@ -994,15 +1141,17 @@ export async function hybridSearchIngredients(queryText, queryEmbedding, options
   const fetchLimit = limit * 2;
 
   const searchFts = async () => {
-    if (!queryText) return [];
-    const conds = ['deleted = false', survivingIngredientPredicate('catalog_ingredients'), `search_tsv @@ websearch_to_tsquery('english', $1)`];
-    const params = [queryText, fetchLimit];
-    let idx = 3;
+    const text = queryText?.trim();
+    if (!text) return [];
+    const textSearch = ingredientTextSearchSql('$1', '$2');
+    const conds = ['deleted = false', survivingIngredientPredicate('catalog_ingredients'), textSearch.condition];
+    const params = [text, escapeLikePattern(text), fetchLimit];
+    let idx = 4;
     if (type) { conds.push(`type = $${idx++}`); params.push(type); }
     const r = await query(
-      `SELECT ${INGREDIENT_LIGHT_COLS}, ts_rank_cd(search_tsv, websearch_to_tsquery('english', $1)) AS rank
+      `SELECT ${INGREDIENT_LIGHT_COLS}
          FROM catalog_ingredients WHERE ${conds.join(' AND ')}
-         ORDER BY rank DESC LIMIT $2`,
+         ORDER BY ${textSearch.orderBy} LIMIT $3`,
       params,
     );
     return r.rows;

@@ -57,6 +57,7 @@ const renderAt = async (path) => {
       <Routes>
         <Route path="/music/albums/:id" element={<AlbumsManager />} />
         <Route path="/music/albums" element={<AlbumsManager />} />
+        <Route path="/music/daw/track/:trackId" element={<p>DAW project</p>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -95,6 +96,70 @@ describe('<AlbumsManager> failed load', () => {
   });
 });
 
+describe('<AlbumsManager> songs', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('links a song to its DAW project, leaves a missing one as text, and plays one song at a time', async () => {
+    // jsdom has no media playback.
+    let paused = true;
+    vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockImplementation(() => paused);
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async () => { paused = false; });
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => { paused = true; });
+    listAlbums.mockResolvedValue([{ ...ALBUM, trackIds: ['t1', 't2', 'gone'] }]);
+    listTrackSummaries.mockResolvedValue([
+      { id: 't1', title: 'First song', audioFilename: 'one.wav' },
+      { id: 't2', title: 'Second song', audioFilename: 'two.wav' },
+    ]);
+    await renderAt('/music/albums/album-1');
+
+    expect(screen.getByRole('link', { name: 'First song' })).toHaveAttribute('href', '/music/daw/track/t1');
+    expect(screen.getByText('(missing track)').closest('a')).toBeNull();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play First song' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play Second song' })); });
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('audio')).toHaveAttribute('src', '/data/music/two.wav');
+    expect(screen.getByRole('button', { name: 'Play First song' })).toBeInTheDocument();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pause Second song' })); });
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Play Second song' })).toBeInTheDocument();
+  });
+});
+
+describe('<AlbumsManager> unsaved changes', () => {
+  beforeEach(() => {
+    listAlbums.mockResolvedValue([{ ...ALBUM, trackIds: ['t1', 't2'] }]);
+    listTrackSummaries.mockResolvedValue([{ id: 't1', title: 'First song' }, { id: 't2', title: 'Second song' }]);
+  });
+
+  const openSong = () => act(async () => { fireEvent.click(screen.getByRole('link', { name: 'First song' })); });
+
+  it('opens a song at once when nothing changed', async () => {
+    await renderAt('/music/albums/album-1');
+    await openSong();
+    expect(screen.getByText('DAW project')).toBeInTheDocument();
+  });
+
+  it('asks before a song link drops a new order', async () => {
+    await renderAt('/music/albums/album-1');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+    await openSong();
+    expect(screen.queryByText('DAW project')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+    expect(screen.getByText('DAW project')).toBeInTheDocument();
+  });
+
+  it('does not ask after a save', async () => {
+    updateAlbum.mockImplementation(async (id, patch) => ({ ...ALBUM, ...patch, id }));
+    await renderAt('/music/albums/album-1');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Second song' })); });
+    expect(screen.getByText('DAW project')).toBeInTheDocument();
+  });
+});
+
 describe('<AlbumsManager> save', () => {
   it('sends only the edited field, so a track added in another tab stays on the album', async () => {
     listAlbums.mockResolvedValue([{ ...ALBUM, trackIds: ['t1'] }]);
@@ -120,6 +185,9 @@ describe('<AlbumsManager> save', () => {
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Typed during create' } });
     await act(async () => { finish(); });
     expect(screen.getByLabelText('Description')).toHaveValue('Typed during create');
+    // The move to the new album's address is not a discard.
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
   });
 });
 

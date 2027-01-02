@@ -345,6 +345,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/activity/while-away',
   // Scheduled-task prompts, with the user's own edits (#26188).
   'GET /api/cos/schedule/task/:taskType/prompt',
+  // Live and held permission requests carry machine-local worktree paths, operations and checkpoints.
+  'GET /api/cos/permission-requests',
   // Runs host process, forge and runtime probes (#19495).
   'GET /api/commands/processes',
   'GET /api/apps/:id/issues',
@@ -354,6 +356,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/apps/:id/upstream-pull-requests',
   'GET /api/apps/:id/pull-requests/:number/repair-resolution',
   'GET /api/apps/:id/upstream-contributions',
+  'GET /api/apps/:id/upstream-screen',
   'GET /api/apps/:id/work-items',
   'GET /api/apps/:id/lane-health',
   'GET /api/apps/:id/repository-sources',
@@ -445,8 +448,11 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/code-animation/execution/blender-candidates',
   // Edit suggestions carry the director's request and the full prompt that was sent (#27861).
   'GET /api/video-timeline/projects/:id/proposals',
+  'GET /api/video-timeline/releases/:id/portrait-design',
   // Spawns ffprobe and ffmpeg per window on cache misses.
   'GET /api/video-timeline/waveform',
+  // Freshly probes the exact replacement MP4 before offering storage retirement.
+  'GET /api/video-timeline/projects/:id/storage/earlier',
   // Fleet reads probe host topology and fan out to paired peers (#23413).
   'GET /api/providers/fleet-host/usage',
   'GET /api/providers/fleet-peer-hosts',

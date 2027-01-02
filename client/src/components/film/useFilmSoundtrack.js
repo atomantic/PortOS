@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import useDraftSlotSave from './useDraftSlotSave.js';
+import { fieldChanges, restoreChanges } from './undo/settingChanges.js';
 import useMounted from '../../hooks/useMounted';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import useVideoAudioTrackLimit from '../../hooks/useVideoAudioTrackLimit.js';
@@ -14,6 +15,7 @@ import toast from '../ui/Toast';
 const EMPTY = [];
 const NO_VOICES = {};
 const newCueId = () => `cue-${Math.random().toString(36).slice(2, 10)}`;
+const byTrackKey = (tracks) => Object.fromEntries(tracks.map((track) => [soundtrackTrackKey(track), track]));
 
 // `plan` is the script's parsed shots: it stamps each anchored cue with its shot's film second, kept if the shot later leaves the script.
 export default function useFilmSoundtrack({ work, plan, onChange, onConflict, onCueConflict }) {
@@ -271,10 +273,24 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
     // `key` is a track's role, or a cue's id.
     patch: (key, fields) => update((tracks) => tracks.map((track) => (soundtrackTrackKey(track) === key ? { ...track, ...fields } : track))),
     // `shot` and `entry` are the split shot and its finishing as they were; a track that follows shots keeps sounding across the new cut.
+    // Returns the fields it changed by track key, for the undo entry of the split (undo/settingChanges.js).
     splitShot: (shot, entry, split) => {
+      let changes = {};
       if (tracks.some((track) => track.followShots)) {
-        update((list) => list.map((track) => (track.followShots ? { ...track, followShots: splitFollowPiece(track.followShots, shot, entry, split) } : track)));
+        update((list) => {
+          const next = list.map((track) => (track.followShots ? { ...track, followShots: splitFollowPiece(track.followShots, shot, entry, split) } : track));
+          changes = fieldChanges(byTrackKey(list), byTrackKey(next));
+          return next;
+        });
       }
+      return changes;
+    },
+    restoreFields: (changes, direction) => {
+      if (!Object.keys(changes).length) return;
+      update((list) => {
+        const restored = restoreChanges(byTrackKey(list), changes, direction);
+        return list.map((track) => restored[soundtrackTrackKey(track)]);
+      });
     },
     remove: (key) => update((tracks) => tracks.filter((track) => soundtrackTrackKey(track) !== key)),
     canAddCue: !limitReason && !tracks.some((track) => track.role === 'master'),

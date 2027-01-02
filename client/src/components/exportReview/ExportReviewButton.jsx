@@ -27,7 +27,7 @@ export default function ExportReviewButton({ historyId, title, badge: givenBadge
 
   const status = !badge ? null
     : badge.state !== 'current' ? `Review ${badge.state}`
-      : badge.unresolved ? `${badge.unresolved} open${badge.partial ? ' · partial' : ''}` : 'All observed';
+      : badge.unresolved ? `${badge.unresolved} to check${badge.partial ? ' · partial' : ''}` : 'All observed';
   return (
     <>
       <button type="button" className={className} aria-label={`Review export ${title}${status ? ` (${status})` : ''}`} onClick={() => setOpen(true)}>

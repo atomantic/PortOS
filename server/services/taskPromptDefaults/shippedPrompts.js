@@ -29,3 +29,12 @@ export function promptMatchesShippedDefault(prompt, taskType) {
   if (prompt === DEFAULT_TASK_PROMPTS[taskType]) return true;
   return Boolean(RETIRED_PROMPT_HASHES[taskType]?.includes(hashPromptBody(prompt)));
 }
+
+/**
+ * Whether a schedule entry carries the operator's own prompt. Every install
+ * stores a copy of the shipped body, so a non-empty `prompt` proves nothing.
+ */
+export function hasOperatorPrompt(interval, taskType) {
+  return Boolean(interval?.prompt
+    && (interval.promptSource === 'user' || !promptMatchesShippedDefault(interval.prompt, taskType)));
+}

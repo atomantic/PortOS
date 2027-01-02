@@ -62,8 +62,8 @@ export function buildRenderAppend(track, renderInput) {
 }
 
 /**
- * Read and change take history or the active take under the music mutation
- * lock. A null change skips the write and returns the current track.
+ * Read and change take history, the active take or the lyrics under the music
+ * mutation lock. A null change skips the write and returns the current track.
  */
 export function mutateTrackRenders(trackId, change) {
   return withMusicMutation(async () => {
@@ -91,7 +91,7 @@ export async function listTracks(options = {}) {
   return (await selectBackend()).listTracks({ ...options, client: musicMutationClient() });
 }
 
-/** Picker-sized rows (id, title, artist, durationSec, audioFilename, createdAt) for `?view=summary`. */
+/** Picker-sized rows (identity, duration, selected audio and compact timestamp/take details) for `?view=summary`. */
 export async function listTrackSummaries() {
   return (await selectBackend()).listTrackSummaries();
 }

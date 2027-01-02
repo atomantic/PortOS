@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider, useParams } from '../lib/router/index.js';
 import { getAskConversation, listAskConversations, streamAskTurn } from '../services/apiAsk.js';
 import { getGoals } from '../services/apiGoals.js';
 import { getResearchReport } from '../services/apiResearch.js';
+import socket from '../services/socket';
 import Ask from './Ask.jsx';
 
 const { getSettings, getActiveProvider, getProviders } = vi.hoisted(() => ({
@@ -23,6 +24,7 @@ vi.mock('../services/apiAsk.js', () => ({
 }));
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
 vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getProviders }));
+vi.mock('../services/apiProviderListCache.js', async (importOriginal) => ({ ...(await importOriginal()), getProviders }));
 vi.mock('../services/apiDefaultModel.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
 vi.mock('../services/apiGoals.js', () => ({ getGoals: vi.fn(async () => ({ goals: [] })) }));
 vi.mock('../services/apiResearch.js', () => ({ getResearchReport: vi.fn() }));
@@ -249,6 +251,485 @@ describe('Ask', () => {
       showAsk(`/ask/${id}`);
       expect(await screen.findByText(/This report was deleted/)).toBeInTheDocument();
       expect(screen.getByText(/The attached report was not sent/)).toBeInTheDocument();
+    });
+
+    it('warns before send when the active provider has tools enabled and updates live after changing models', async () => {
+      getActiveProvider.mockResolvedValue({
+        id: 'codex-cli',
+        name: 'Codex CLI',
+        defaultModel: 'gpt-5',
+        toolFreeOneShot: false,
+      });
+      getProviders.mockResolvedValue({
+        activeProvider: 'codex-cli',
+        providers: [
+          { id: 'codex-cli', name: 'Codex CLI', enabled: true, defaultModel: 'gpt-5', models: ['gpt-5'], toolFreeOneShot: false },
+          { id: 'text-api', name: 'Text API', enabled: true, defaultModel: 'text-model', models: ['text-model'], toolFreeOneShot: true },
+        ],
+      });
+      showAsk(`/ask?report=${reportId}`);
+      const user = userEvent.setup();
+
+      expect(await screen.findByRole('link', { name: 'Do otters hold hands?' })).toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.getByText(/this report will not be sent/i)).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Change model' }));
+      const providerSelect = await screen.findByRole('combobox', { name: /Provider/i });
+      await user.selectOptions(providerSelect, 'text-api');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(await screen.findByText(/Each question sends this whole report to the model/)).toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: /Default model: Text API/ }));
+      await user.click(await screen.findByRole('button', { name: 'Use system default' }));
+
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+    });
+
+    it('hydrates toolFreeOneShot for legacy browser picks without that field', async () => {
+      localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({
+        providerId: 'codex-cli',
+        providerName: 'Codex CLI',
+        model: 'gpt-5',
+        effort: '',
+      }));
+      getActiveProvider.mockResolvedValue({
+        id: 'text-api',
+        name: 'Text API',
+        defaultModel: 'text-model',
+        toolFreeOneShot: true,
+      });
+      getProviders.mockResolvedValue({
+        activeProvider: 'text-api',
+        providers: [
+          { id: 'text-api', name: 'Text API', enabled: true, toolFreeOneShot: true },
+          { id: 'codex-cli', name: 'Codex CLI', enabled: true, toolFreeOneShot: false },
+        ],
+      });
+      showAsk(`/ask?report=${reportId}`);
+
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+    });
+
+    it('disables Send while loading and on transient report errors, recovering via Retry', async () => {
+      getActiveProvider.mockResolvedValue({ id: 'text-api', name: 'Text API', toolFreeOneShot: true });
+      getResearchReport
+        .mockRejectedValueOnce(new Error('Temporary storage timeout'))
+        .mockResolvedValueOnce({ id: reportId, question: 'Do otters hold hands?' });
+      showAsk(`/ask?report=${reportId}`);
+      const user = userEvent.setup();
+
+      expect(await screen.findByText('Temporary storage timeout')).toBeInTheDocument();
+      await user.type(screen.getByRole('textbox', { name: 'Question' }), 'Why?');
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+      await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+      expect(await screen.findByRole('link', { name: 'Do otters hold hands?' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+      expect(getResearchReport).toHaveBeenCalledTimes(2);
+    });
+
+    it('disables Send on 404 for unsaved report views and recovers via Remove report', async () => {
+      getResearchReport.mockRejectedValue(Object.assign(new Error('Report not found.'), { status: 404 }));
+      showAsk(`/ask?report=${reportId}`);
+      const user = userEvent.setup();
+
+      expect(await screen.findByText(/This report was deleted/)).toBeInTheDocument();
+      await user.type(screen.getByRole('textbox', { name: 'Question' }), 'Why?');
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+      await user.click(screen.getByRole('button', { name: 'Remove report' }));
+      expect(attached()).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    });
+
+    it('disables Send on 404 for saved conversations and recovers via Start new conversation', async () => {
+      getResearchReport.mockRejectedValue(Object.assign(new Error('Report not found.'), { status: 404 }));
+      getAskConversation.mockResolvedValue({
+        conversation: {
+          id,
+          reportId,
+          turns: [
+            { id: 'q1', role: 'user', content: 'Earlier question' },
+            { id: 'a1', role: 'assistant', content: 'Earlier answer' },
+          ],
+        },
+      });
+      showAsk(`/ask/${id}`);
+      const user = userEvent.setup();
+
+      expect(await screen.findByText(/This report was deleted/)).toBeInTheDocument();
+      await user.type(screen.getByRole('textbox', { name: 'Question' }), 'Follow-up?');
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+      await user.click(screen.getByRole('button', { name: 'Start new conversation' }));
+      expect(await screen.findByText('Talk to your digital twin.')).toBeInTheDocument();
+      expect(attached()).not.toBeInTheDocument();
+    });
+
+    it('overrides stale persisted browser-pick capability from the live active provider across false->true and true->false edits', async () => {
+      localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({
+        providerId: 'editable-provider',
+        providerName: 'Editable Provider',
+        model: 'gpt-5',
+        effort: '',
+        toolFreeOneShot: false,
+      }));
+      getActiveProvider.mockResolvedValue({
+        id: 'editable-provider',
+        name: 'Editable Provider',
+        defaultModel: 'gpt-5',
+        toolFreeOneShot: true,
+      });
+      showAsk(`/ask?report=${reportId}`);
+
+      expect(await screen.findByRole('link', { name: 'Do otters hold hands?' })).toBeInTheDocument();
+      expect(await screen.findByText(/Each question sends this whole report to the model/)).toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+
+      getActiveProvider.mockResolvedValue({
+        id: 'editable-provider',
+        name: 'Editable Provider',
+        defaultModel: 'gpt-5',
+        toolFreeOneShot: false,
+      });
+      await act(async () => {
+        for (const fn of socket.listeners('providers:changed')) fn();
+      });
+
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+    });
+
+    it('shows unknown state until non-active browser pick is verified and re-verifies on providers:changed for both false->true and true->false', async () => {
+      localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({
+        providerId: 'secondary-provider',
+        providerName: 'Secondary Provider',
+        model: 'm1',
+        effort: '',
+        toolFreeOneShot: false,
+      }));
+      getActiveProvider.mockResolvedValue({
+        id: 'primary-provider',
+        name: 'Primary Provider',
+        defaultModel: 'p-model',
+        toolFreeOneShot: true,
+      });
+      let resolveFirst;
+      getProviders.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
+      showAsk(`/ask?report=${reportId}`);
+
+      expect(await screen.findByRole('link', { name: 'Do otters hold hands?' })).toBeInTheDocument();
+      await waitFor(() => expect(getProviders).toHaveBeenCalledTimes(1));
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+
+      await act(async () => {
+        resolveFirst({
+          activeProvider: 'primary-provider',
+          providers: [
+            { id: 'primary-provider', name: 'Primary Provider', enabled: true, toolFreeOneShot: true },
+            { id: 'secondary-provider', name: 'Secondary Provider', enabled: true, toolFreeOneShot: true },
+          ],
+        });
+      });
+
+      expect(await screen.findByText(/Each question sends this whole report to the model/)).toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+
+      let resolveSecond;
+      getProviders.mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+      await act(async () => {
+        for (const fn of socket.listeners('providers:changed')) fn();
+      });
+
+      await waitFor(() => expect(getProviders).toHaveBeenCalledTimes(2));
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+
+      await act(async () => {
+        resolveSecond({
+          activeProvider: 'primary-provider',
+          providers: [
+            { id: 'primary-provider', name: 'Primary Provider', enabled: true, toolFreeOneShot: true },
+            { id: 'secondary-provider', name: 'Secondary Provider', enabled: true, toolFreeOneShot: false },
+          ],
+        });
+      });
+
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+    });
+
+    it('clears stale disclosures, shows neutral checking copy, and disables Send while providers:changed refresh is pending in both directions', async () => {
+      localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({
+        providerId: 'editable-provider',
+        providerName: 'Editable Provider',
+        model: 'gpt-5',
+        effort: '',
+        toolFreeOneShot: false,
+      }));
+      getActiveProvider.mockResolvedValueOnce({
+        id: 'editable-provider',
+        name: 'Editable Provider',
+        defaultModel: 'gpt-5',
+        toolFreeOneShot: false,
+      });
+      showAsk(`/ask?report=${reportId}`);
+      const user = userEvent.setup();
+
+      expect(await screen.findByRole('link', { name: 'Do otters hold hands?' })).toBeInTheDocument();
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      await user.type(screen.getByRole('textbox', { name: 'Question' }), 'Check privacy window');
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+
+      // Direction 1: false -> true held pending
+      let resolveToTrue;
+      getActiveProvider.mockImplementationOnce(() => new Promise((resolve) => { resolveToTrue = resolve; }));
+      act(() => {
+        for (const fn of socket.listeners('providers:changed')) fn();
+      });
+
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.getByText(/Report inclusion is not yet confirmed/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Question' }), { key: 'Enter', ctrlKey: true });
+      expect(streamAskTurn).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveToTrue({
+          id: 'editable-provider',
+          name: 'Editable Provider',
+          defaultModel: 'gpt-5',
+          toolFreeOneShot: true,
+        });
+      });
+
+      expect(await screen.findByText(/Each question sends this whole report to the model/)).toBeInTheDocument();
+      expect(screen.queryByText(/Report inclusion is not yet confirmed/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+
+      // Direction 2: true -> false held pending
+      let resolveToFalse;
+      getActiveProvider.mockImplementationOnce(() => new Promise((resolve) => { resolveToFalse = resolve; }));
+      act(() => {
+        for (const fn of socket.listeners('providers:changed')) fn();
+      });
+
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+      expect(screen.getByText(/Report inclusion is not yet confirmed/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Question' }), { key: 'Enter', ctrlKey: true });
+      expect(streamAskTurn).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveToFalse({
+          id: 'editable-provider',
+          name: 'Editable Provider',
+          defaultModel: 'gpt-5',
+          toolFreeOneShot: false,
+        });
+      });
+
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Report inclusion is not yet confirmed/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    });
+
+    it('does not trust stale DefaultModelDialog metadata saved after providers:changed while refresh is pending in both directions', async () => {
+      getActiveProvider.mockResolvedValueOnce({
+        id: 'codex-cli',
+        name: 'Codex CLI',
+        defaultModel: 'gpt-5',
+        toolFreeOneShot: false,
+      });
+      getProviders.mockResolvedValueOnce({
+        activeProvider: 'codex-cli',
+        providers: [
+          { id: 'codex-cli', name: 'Codex CLI', enabled: true, defaultModel: 'gpt-5', models: ['gpt-5'], toolFreeOneShot: false },
+          { id: 'text-api', name: 'Text API', enabled: true, defaultModel: 'text-model', models: ['text-model'], toolFreeOneShot: true },
+        ],
+      });
+      showAsk(`/ask?report=${reportId}`);
+      const user = userEvent.setup();
+
+      expect(await screen.findByRole('link', { name: 'Do otters hold hands?' })).toBeInTheDocument();
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      await user.type(screen.getByRole('textbox', { name: 'Question' }), 'Stale picker check');
+
+      // Direction 1: dialog opens holding text-api as toolFreeOneShot: true, then providers:changed flips text-api to false
+      await user.click(screen.getByRole('button', { name: 'Change model' }));
+      const providerSelect1 = await screen.findByRole('combobox', { name: /Provider/i });
+      await user.selectOptions(providerSelect1, 'text-api');
+
+      let resolveActive1;
+      getActiveProvider.mockImplementationOnce(() => new Promise((resolve) => { resolveActive1 = resolve; }));
+      getProviders.mockResolvedValueOnce({
+        activeProvider: 'codex-cli',
+        providers: [
+          { id: 'codex-cli', name: 'Codex CLI', enabled: true, defaultModel: 'gpt-5', models: ['gpt-5'], toolFreeOneShot: false },
+          { id: 'text-api', name: 'Text API', enabled: true, defaultModel: 'text-model', models: ['text-model'], toolFreeOneShot: false },
+        ],
+      });
+      act(() => {
+        for (const fn of socket.listeners('providers:changed')) fn();
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+      expect(screen.getByText(/Report inclusion is not yet confirmed/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Question' }), { key: 'Enter', ctrlKey: true });
+      expect(streamAskTurn).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveActive1({
+          id: 'codex-cli',
+          name: 'Codex CLI',
+          defaultModel: 'gpt-5',
+          toolFreeOneShot: false,
+        });
+      });
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+
+      // Direction 2: dialog opens holding text-api as toolFreeOneShot: false, then providers:changed flips text-api to true
+      getProviders.mockResolvedValueOnce({
+        activeProvider: 'codex-cli',
+        providers: [
+          { id: 'codex-cli', name: 'Codex CLI', enabled: true, defaultModel: 'gpt-5', models: ['gpt-5'], toolFreeOneShot: false },
+          { id: 'text-api', name: 'Text API', enabled: true, defaultModel: 'text-model', models: ['text-model'], toolFreeOneShot: false },
+        ],
+      });
+      await user.click(screen.getByRole('button', { name: 'Change model' }));
+      await screen.findByRole('combobox', { name: /Provider/i });
+
+      let resolveActive2;
+      getActiveProvider.mockImplementationOnce(() => new Promise((resolve) => { resolveActive2 = resolve; }));
+      getProviders.mockResolvedValueOnce({
+        activeProvider: 'codex-cli',
+        providers: [
+          { id: 'codex-cli', name: 'Codex CLI', enabled: true, defaultModel: 'gpt-5', models: ['gpt-5'], toolFreeOneShot: false },
+          { id: 'text-api', name: 'Text API', enabled: true, defaultModel: 'text-model', models: ['text-model'], toolFreeOneShot: true },
+        ],
+      });
+      act(() => {
+        for (const fn of socket.listeners('providers:changed')) fn();
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.getByText(/Report inclusion is not yet confirmed/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+      await act(async () => {
+        resolveActive2({
+          id: 'codex-cli',
+          name: 'Codex CLI',
+          defaultModel: 'gpt-5',
+          toolFreeOneShot: false,
+        });
+      });
+      expect(await screen.findByText(/Each question sends this whole report to the model/)).toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    });
+
+    it('does not abandon pending capability verification on stale DefaultModelDialog system save in both directions', async () => {
+      getActiveProvider.mockResolvedValueOnce({
+        id: 'codex-cli',
+        name: 'Codex CLI',
+        defaultModel: 'gpt-5',
+        toolFreeOneShot: false,
+      });
+      getProviders.mockResolvedValueOnce({
+        activeProvider: 'codex-cli',
+        providers: [
+          { id: 'codex-cli', name: 'Codex CLI', enabled: true, defaultModel: 'gpt-5', models: ['gpt-5'], toolFreeOneShot: false },
+        ],
+      });
+      showAsk(`/ask?report=${reportId}`);
+      const user = userEvent.setup();
+
+      expect(await screen.findByRole('link', { name: 'Do otters hold hands?' })).toBeInTheDocument();
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      await user.type(screen.getByRole('textbox', { name: 'Question' }), 'System save check');
+
+      // Direction 1: dialog opens holding codex-cli as toolFreeOneShot: false; providers:changed flips it to true
+      await user.click(screen.getByRole('button', { name: 'Change model' }));
+      await screen.findByRole('combobox', { name: /Provider/i });
+      await user.click(screen.getByRole('checkbox', { name: /Set as system default/ }));
+
+      let resolveActive1;
+      getActiveProvider.mockImplementationOnce(() => new Promise((resolve) => { resolveActive1 = resolve; }));
+      act(() => {
+        for (const fn of socket.listeners('providers:changed')) fn();
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.getByText(/Report inclusion is not yet confirmed/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Question' }), { key: 'Enter', ctrlKey: true });
+      expect(streamAskTurn).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveActive1({
+          id: 'codex-cli',
+          name: 'Codex CLI',
+          defaultModel: 'gpt-5',
+          toolFreeOneShot: true,
+        });
+      });
+      expect(await screen.findByText(/Each question sends this whole report to the model/)).toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+
+      // Direction 2: dialog opens holding codex-cli as toolFreeOneShot: true; providers:changed flips it to false
+      getProviders.mockResolvedValueOnce({
+        activeProvider: 'codex-cli',
+        providers: [
+          { id: 'codex-cli', name: 'Codex CLI', enabled: true, defaultModel: 'gpt-5', models: ['gpt-5'], toolFreeOneShot: true },
+        ],
+      });
+      await user.click(screen.getByRole('button', { name: /Default model:/ }));
+      await screen.findByRole('combobox', { name: /Provider/i });
+      await user.click(screen.getByRole('checkbox', { name: /Set as system default/ }));
+
+      let resolveActive2;
+      getActiveProvider.mockImplementationOnce(() => new Promise((resolve) => { resolveActive2 = resolve; }));
+      act(() => {
+        for (const fn of socket.listeners('providers:changed')) fn();
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+      expect(screen.getByText(/Report inclusion is not yet confirmed/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+      await act(async () => {
+        resolveActive2({
+          id: 'codex-cli',
+          name: 'Codex CLI',
+          defaultModel: 'gpt-5',
+          toolFreeOneShot: false,
+        });
+      });
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
     });
   });
 

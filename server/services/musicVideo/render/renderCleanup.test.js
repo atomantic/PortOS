@@ -396,6 +396,44 @@ describe('derived render retention', () => {
     expect(unindexVideo.mock.calls.map(([id]) => id)).toEqual(['unused']);
   });
 
+  it('frees a final named only by its own history row, and keeps one another row or a versioned URL names', async () => {
+    await seed([
+      entry('current'),
+      entry('self', { previewUrl: '/data/videos/self.mp4?v=2' }),
+      entry('by-row'),
+      entry('by-url'),
+      entry('clip', { modelId: 'video-model', musicVideoProjectId: null, sourceId: 'by-row' }),
+    ]);
+    state.others = [{ composition: { media: '/data/videos/by-url.mp4?v=3' } }];
+    const reason = 'Referenced by saved media or production records';
+    expect((await getRenderCleanup('example-project')).finals.map(item => [item.id, item.reason]))
+      .toEqual([['self', null], ['by-row', reason], ['by-url', reason]]);
+  });
+
+  it('keeps a final that a pending journal row names', async () => {
+    await seed([entry('current'), entry('old')]);
+    seedPending([entry('other-pending', { musicVideoProjectId: 'other-project', proof: 'old.mp4' })]);
+    expect((await getRenderCleanup('example-project')).finals).toEqual([
+      expect.objectContaining({ id: 'old', reason: 'Referenced by saved media or production records' }),
+    ]);
+  });
+
+  it('reads and walks each owner record once, however many finals there are', async () => {
+    await seed([entry('current'), entry('old-a'), entry('old-b'), entry('old-c')]);
+    const visits = {};
+    const probe = name => ({ get nested() { visits[name] = (visits[name] ?? 0) + 1; return null; } });
+    state.others = [{ wrapper: probe('project') }];
+    state.collections = [probe('collection')];
+    state.timelines = [probe('timeline')];
+    state.director = [probe('director')];
+    state.boards = [probe('board')];
+
+    expect((await getRenderCleanup('example-project')).finals.map(item => item.reason)).toEqual([null, null, null]);
+    expect(visits).toEqual({ project: 1, collection: 1, timeline: 1, director: 1, board: 1 });
+    expect(listProjects).toHaveBeenCalledTimes(1);
+    expect(listBoards).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps a final that any other record uses, such as a post draft or a film', async () => {
     await seed([entry('current'), entry('attached'), entry('unused')]);
     state.usedElsewhere = ['video:attached'];

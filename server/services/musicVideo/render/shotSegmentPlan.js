@@ -56,15 +56,30 @@ const SHOT_SEGMENT_VERSION = 1;
 export const segmentOwnerWrites = createKeyCachedQueue();
 export const segmentOwnersFile = dir => join(dir, 'segments.json');
 
-export async function rememberSegmentOwner(plan, segment) {
-  if (!segment.baseKey) return;
+// A content-addressed base may be shared by more than one shot. Keep all
+// owners observed on new renders and cache hits; a legacy single-owner entry
+// is not complete enough to justify deleting bytes while another shot is stale.
+export async function rememberSegmentOwners(plan, segments) {
+  if (!segments.some(segment => segment.baseKey)) return;
   await segmentOwnerWrites(plan.dir, async () => {
     const owners = await readJSONFile(segmentOwnersFile(plan.dir), {}, { strict: true });
-    if (owners[segment.baseKey]?.sceneId === segment.sceneId) return;
-    owners[segment.baseKey] = { sceneId: segment.sceneId || null };
-    await atomicWrite(segmentOwnersFile(plan.dir), owners);
+    let changed = false;
+    for (const segment of segments) {
+      if (!segment.baseKey) continue;
+      const previous = owners[segment.baseKey];
+      const sceneId = segment.sceneId || null;
+      const known = Array.isArray(previous?.sceneIds);
+      const ids = known ? previous.sceneIds : previous ? [previous.sceneId ?? null] : [];
+      if (known && ids.includes(sceneId)) continue;
+      owners[segment.baseKey] = { sceneId, sceneIds: [...new Set([...ids, sceneId])],
+        ...(previous && (!known || previous.legacyIncomplete) && { legacyIncomplete: true }) };
+      changed = true;
+    }
+    if (changed) await atomicWrite(segmentOwnersFile(plan.dir), owners);
   });
 }
+
+export const rememberSegmentOwner = (plan, segment) => rememberSegmentOwners(plan, [segment]);
 // Timed text this far outside a segment is left out of its key: a lyric line
 // or cue edit elsewhere in the song does not re-render it.
 const KEY_MARGIN_SEC = 5;

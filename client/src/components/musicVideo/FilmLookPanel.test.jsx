@@ -32,12 +32,28 @@ it('previews the look on the selected shot still, and on any other shot picked f
   expect(screen.getByText('Turn on Film look in the composition or storyboard preview to see it while editing.')).toBeInTheDocument();
   expect(screen.getByText('Applied to the final render')).toBeInTheDocument();
   const sample = screen.getByLabelText('Sample');
-  expect(sample).toHaveValue('b');
+  expect(sample).toHaveValue('');
   // Shots without a still cannot be sampled.
-  expect(within(sample).getAllByRole('option').map((option) => option.textContent)).toEqual(['Shot 1 · Intro', 'Shot 2 · Verse']);
+  expect(within(sample).getAllByRole('option').map((option) => option.textContent)).toEqual(['Playhead · Shot 2', 'Shot 1 · Intro', 'Shot 2 · Verse']);
   expect(screen.getByTestId('film-look-image')).toHaveAttribute('src', '/data/images/b.png');
   fireEvent.change(sample, { target: { value: 'a' } });
   expect(screen.getByTestId('film-look-image')).toHaveAttribute('src', '/data/images/a.png');
+  await act(async () => {});
+});
+
+it('says a look is on for some shots when a shot or its camera has one and the video has none', async () => {
+  const noop = () => {};
+  const vhs = filmLookPreset('vhs');
+  const panel = (project) => <FilmLookPanel project={{ id: 'mv-example', ...project }} onEditLocal={noop} onSave={noop} />;
+  const view = render(panel({ scenes }));
+  expect(screen.getByText('Off')).toBeInTheDocument();
+  view.rerender(panel({ scenes: [{ sceneId: 'a', filmLook: vhs }, { sceneId: 'b' }] }));
+  expect(screen.getByText('On for some shots')).toBeInTheDocument();
+  view.rerender(panel({ scenes: [{ sceneId: 'a', shotSheet: { cameraId: 'cam' } }], cameras: [{ id: 'cam', filmLook: vhs }] }));
+  expect(screen.getByText('On for some shots')).toBeInTheDocument();
+  // A camera no shot is on changes nothing in the render.
+  view.rerender(panel({ scenes, cameras: [{ id: 'cam', filmLook: vhs }] }));
+  expect(screen.getByText('Off')).toBeInTheDocument();
   await act(async () => {});
 });
 

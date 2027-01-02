@@ -15,12 +15,14 @@ import { PATHS } from '../../lib/paths.js';
 import { composeClaimIssuePrompt } from './prompts.js';
 import { buildClaimFlowCompletionSection } from '../promptSections/completion.js';
 import { deferClaimSections } from '../promptSections/claimOnDemand.js';
+import { applyPortosOnlyRules } from '../cos/cosTaskPreStepBlocks.js';
+import { mandatoryDispatchHintGuidance } from '../../lib/dispatchLabels.js';
 
 // Prompts name repo files by absolute path (PATHS.root), so the checkout's location would change
 // the size: a CoS claim worktree's longer path failed every completion variant. Measure with the
 // root replaced by a fixed placeholder so a ceiling tracks only the prompt's own text.
 const normalizeCheckoutRoot = (text, root = PATHS.root) => text.replace(
-  new RegExp(`(^|[^A-Za-z0-9._-])${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[/\\\\]|$)`, 'g'),
+  new RegExp(`(^|[^A-Za-z0-9._-])${RegExp.escape(root)}(?=[/\\\\]|$)`, 'g'),
   '$1<repo-root>',
 );
 const bytes = (text) => Buffer.byteLength(normalizeCheckoutRoot(text), 'utf8');
@@ -51,6 +53,10 @@ const claimIssueVariants = async () => {
         variants[`${name} on-demand`] = await onDemand(variants[name]);
       }
     }
+  }
+  // The same render for an app whose forge target is not PortOS.
+  for (const name of Object.keys(variants).filter(key => / (unpinned|pinned-preflighted) review-then-merge/.test(key))) {
+    variants[`${name} managed-app`] = (await applyPortosOnlyRules(variants[name], {}, 'owner/repo')).template;
   }
   return variants;
 };
@@ -127,6 +133,15 @@ const SIZE_CEILINGS = {
   'claim-issue gitlab pinned-preflighted merge-on-green on-demand': 12376,
   'claim-issue gitlab pinned-preflighted leave-open': 22178,
   'claim-issue gitlab pinned-preflighted leave-open on-demand': 12646,
+  // A managed app's render omits the PortOS-only delegation rule, so these sit below the PortOS ones.
+  'claim-issue github unpinned review-then-merge managed-app': 48571,
+  'claim-issue github unpinned review-then-merge on-demand managed-app': 20558,
+  'claim-issue github pinned-preflighted review-then-merge managed-app': 26731,
+  'claim-issue github pinned-preflighted review-then-merge on-demand managed-app': 13100,
+  'claim-issue gitlab unpinned review-then-merge managed-app': 38464,
+  'claim-issue gitlab unpinned review-then-merge on-demand managed-app': 19136,
+  'claim-issue gitlab pinned-preflighted review-then-merge managed-app': 24204,
+  'claim-issue gitlab pinned-preflighted review-then-merge on-demand managed-app': 12600,
   'claim-flow completion default': 2740,
   'claim-flow completion agent review': 7803,
   'claim-flow completion agent merge-on-green': 6451,
@@ -162,6 +177,18 @@ describe('claim prompt size ratchet', () => {
 
   it('records a ceiling for exactly the variants it renders', () => {
     expect(Object.keys(SIZE_CEILINGS).sort()).toEqual(Object.keys(SIZES).sort());
+  });
+
+  it('moves the issue filing rules to a separate file in every shipped forge claim prompt', async () => {
+    const onDemandNames = Object.keys(SIZES).filter(name => name.includes('on-demand'));
+    const variants = await claimIssueVariants();
+    expect(onDemandNames.length).toBeGreaterThan(0);
+    for (const name of onDemandNames) {
+      const cli = name.includes('gitlab') ? 'glab' : 'gh';
+      expect(variants[name.replace(' on-demand', '')], name).toContain(mandatoryDispatchHintGuidance({ cli }));
+      expect(variants[name], name).not.toContain(mandatoryDispatchHintGuidance({ cli }));
+      expect(variants[name], name).toMatch(/claim-issue-filing-git(hub|lab)-a{64}\.md/);
+    }
   });
 
   it.each(Object.keys(SIZES))('keeps "%s" within its byte ceiling', (name) => {

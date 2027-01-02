@@ -8,6 +8,7 @@ import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../../lib/fileUtils.js';
+import { isNonBlankStr } from '../../lib/textUtils.js';
 import { getPeers, resolveEffectiveCategories } from '../instances.js';
 
 import { KIND_TO_CATEGORY } from '../../lib/instanceSyncCategories.js';
@@ -87,6 +88,23 @@ export const PUSH_TIMEOUT_MS = 30000;
 
 export function subscriptionId({ peerId, recordKind, recordId }) {
   return `peer-${recordKind}-${recordId}-${peerId}`;
+}
+
+/**
+ * Immutable per-instance generation identity for a subscription row. New rows
+ * carry a random UUID `generation`; legacy rows fall back to `createdAt` so
+ * buffered or queued work from an unsubscribed row can never match a recreated
+ * replacement row with the same deterministic `id`.
+ */
+export function subscriptionGeneration(sub) {
+  if (isNonBlankStr(sub?.generation)) return sub.generation;
+  if (isNonBlankStr(sub?.createdAt)) return `created:${sub.createdAt}`;
+  return null;
+}
+
+export function matchesSubscriptionGeneration(liveSub, expectedGeneration) {
+  if (!liveSub) return false;
+  return subscriptionGeneration(liveSub) === expectedGeneration;
 }
 
 export async function readState() {

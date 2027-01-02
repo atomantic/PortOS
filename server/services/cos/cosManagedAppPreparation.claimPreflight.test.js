@@ -115,6 +115,7 @@ import { getActiveApps } from '../apps.js';
 import { getTaskInputHook } from '../taskTypeHooks.js';
 import { getDueTasks, getPerpetualDrainState, recordPerpetualDispatch, recordPerpetualStall } from '../taskSchedule.js';
 import { emitLog } from './cosEvents.js';
+import { DEFAULT_TASK_PROMPTS } from '../taskPromptDefaults.js';
 import { storedForm } from '../../lib/cos/cosTaskRows.js';
 import { STITCH_EVALUATION_DELIVERY, applyStitchEvaluationDelivery } from '../../lib/stitchEvaluationTypes.js';
 import { prepareManagedAppImprovementTask, resolveTaskInputHook } from './cosManagedAppPreparation.js';
@@ -353,6 +354,94 @@ describe('scheduled claim-work pre-selection and server provisioning', () => {
     expect(held.skip).toMatchObject({ reason: 'upstream-claim-preflight' });
     expect(held.task).toBeNull();
   });
+
+  describe('claim-issue with a stored prompt', () => {
+    const upstreamApp = { ...APP, contributionMode: 'upstream' };
+    const pin = { originRepo: 'github.com/acme/widget', upstreamRepo: 'github.com/friend/widget', originId: 1, upstreamId: 2, baseBranch: 'main' };
+    const storedDefault = { type: 'cron', prompt: DEFAULT_TASK_PROMPTS['claim-issue'], promptSource: null, taskMetadata: { issueAuthorFilter: 'collaborators' } };
+
+    beforeEach(() => {
+      state.detection.candidates[0].contributionTargetAtQueue = pin;
+      state.preflight.forgeContext = { ...state.preflight.forgeContext, contributionTargetAtQueue: pin };
+    });
+
+    it.each([['upstream', upstreamApp], ['own-repository', APP]])('pins the verified issue for an %s app when the stored prompt is the shipped default', async (_mode, app) => {
+      state.interval = storedDefault;
+      const { task, skip } = await prepareManagedAppImprovementTask('claim-issue', app, COS_STATE);
+      expect(skip).toBeNull();
+      expect(task.metadata).toMatchObject({ claimTarget: '42', claimServerCheckout: true });
+    });
+
+    it('names a user-owned prompt as the reason an upstream claim was skipped', async () => {
+      state.interval = { ...storedDefault, prompt: 'Claim my way', promptCustomized: true, promptSource: 'user' };
+      const { task, skip } = await prepareManagedAppImprovementTask('claim-issue', upstreamApp, COS_STATE);
+      expect(task).toBeNull();
+      expect(skip).toMatchObject({ gate: 'upstream-claim-preflight', reason: 'custom-claim-prompt' });
+      expect(prepareAppIssueClaimMock).not.toHaveBeenCalled();
+      expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('built-in claim prompt'), expect.objectContaining({ reason: 'custom-claim-prompt' }));
+    });
+
+    it('reports an empty upstream queue as no eligible issue', async () => {
+      state.interval = storedDefault;
+      state.detection = { actionable: false, count: 0, reason: 'no-actionable-issues' };
+      const { task, skip } = await prepareManagedAppImprovementTask('claim-issue', upstreamApp, COS_STATE);
+      expect(task).toBeNull();
+      expect(skip).toMatchObject({ reason: 'no-upstream-candidate', remedy: expect.stringContaining('no-actionable-issues') });
+      expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('No eligible upstream issue'), expect.anything());
+    });
+
+    it.each([
+      ['transient', async () => ({ actionable: false, count: 0, reason: 'gh-unavailable', transient: true, cli: 'gh', remedy: 'Run gh auth login.' }), { cli: 'gh', remedy: 'Run gh auth login.' }],
+      ['rejected', async () => { throw new Error('network down'); }, { cli: null, remedy: null }],
+    ])('reports a %s issue check as unfinished, not as an empty queue', async (_kind, detect, expected) => {
+      state.interval = storedDefault;
+      detectActionableWorkMock.mockImplementationOnce(detect);
+      const { task, skip } = await prepareManagedAppImprovementTask('claim-issue', upstreamApp, COS_STATE);
+      expect(task).toBeNull();
+      expect(skip).toMatchObject({ gate: 'upstream-claim-probe', reason: 'upstream-probe-failed', ...expected });
+      expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('did not complete'), expect.anything());
+    });
+
+    describe.each([['upstream', upstreamApp], ['own-repository', APP]])('when the safety check stops a claim in an %s app', (_mode, app) => {
+      const held = (scope, code = 'UPSTREAM_SCREEN_HELD') => Object.assign(new Error('needs your review'), { status: 409, code, context: { scope } });
+      const run = async () => {
+        state.interval = storedDefault;
+        state.detection.candidates.push({ ...state.detection.candidates[0], number: 43 });
+        return prepareManagedAppImprovementTask('claim-issue', app, COS_STATE);
+      };
+
+      it('moves past a flagged issue to the next one', async () => {
+        prepareAppIssueClaimMock.mockRejectedValueOnce(held('issue'));
+        const { task, skip } = await run();
+        expect(skip).toBeNull();
+        expect(task.metadata.claimTarget).toBe('43');
+      });
+
+      it.each([
+        ['repo', 'UPSTREAM_SCREEN_HELD', 'upstream-screen-held'],
+        ['guard', 'UPSTREAM_SCREEN_HELD', 'upstream-screen-held'],
+        [undefined, 'UPSTREAM_SCREEN_UNAVAILABLE', 'upstream-screen-unavailable'],
+      ])('stops at the first issue and says why for scope %s (%s)', async (scope, code, reason) => {
+        prepareAppIssueClaimMock.mockRejectedValueOnce(held(scope, code));
+        const { task, skip } = await run();
+        expect(task).toBeNull();
+        expect(skip).toMatchObject({ reason, remedy: expect.stringContaining('needs your review') });
+        expect(prepareAppIssueClaimMock).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('logs a failed preflight without its credentials or usage text', async () => {
+      state.interval = storedDefault;
+      const token = `ghp_${'a'.repeat(36)}`;
+      prepareAppIssueClaimMock.mockRejectedValueOnce(new Error(`usage banner\nHTTP 502 with ${token}`));
+      await prepareManagedAppImprovementTask('claim-issue', upstreamApp, COS_STATE);
+      const line = emitLog.mock.calls.map(call => call[1]).find(message => message.includes('#42 did not complete'));
+      expect(line).toContain('HTTP 502');
+      expect(line).not.toContain(token);
+      expect(line).not.toContain('usage banner');
+    });
+  });
+
   it('does not pre-pin a single target when swarm mode is enabled', async () => {
     state.interval = { perpetual: true, taskMetadata: { issueAuthorFilter: 'self', swarmCount: 3 } };
 
@@ -496,4 +585,32 @@ it.each([
   expect(result.task.description).toContain('SWARM MODE');
   expect(result.task.description).toContain(present);
   expect(result.task.description).not.toContain(absent);
+});
+
+describe('collaborator contribution mode and app defaultPrCompletion ceiling', () => {
+  it.each(['do-release', 'pr-reviewer', 'do-replan', 'repo-sync', 'issue-reconcile'])(
+    'skips %s on collaborator apps',
+    async (taskType) => {
+      const collabApp = { ...APP, contributionMode: 'collaborator' };
+      const prepared = await prepareManagedAppImprovementTask(taskType, collabApp, COS_STATE);
+      expect(prepared).toMatchObject({ task: null, skip: { gate: 'contribution-mode', reason: 'contribution-mode' } });
+    }
+  );
+
+  it('keeps app leave-open default over a global claim-issue merge-on-green policy', async () => {
+    state.interval = { type: 'cron', perpetual: false, taskMetadata: { issueAuthorFilter: 'self-or-assigned', prCompletion: 'merge-on-green' } };
+    const collabApp = { ...APP, contributionMode: 'collaborator' };
+    const result = await prepareManagedAppImprovementTask('claim-issue', collabApp, COS_STATE);
+    expect(result.skip).toBeNull();
+    expect(result.task.metadata.prCompletion).toBe('leave-open');
+  });
+
+  it('honors an explicit per-app claim-issue prCompletion override over a leave-open app default', async () => {
+    state.interval = { type: 'cron', perpetual: false, taskMetadata: { issueAuthorFilter: 'self', prCompletion: 'merge-on-green' } };
+    state.appOverrides = { 'claim-issue': { taskMetadata: { prCompletion: 'review-then-merge' } } };
+    const leaveOpenApp = { ...APP, defaultPrCompletion: 'leave-open' };
+    const result = await prepareManagedAppImprovementTask('claim-issue', leaveOpenApp, COS_STATE);
+    expect(result.skip).toBeNull();
+    expect(result.task.metadata.prCompletion).toBe('review-then-merge');
+  });
 });

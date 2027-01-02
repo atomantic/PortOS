@@ -57,19 +57,58 @@ humanoid avatar at each instance's blocking marks. Use **Attach to Cast** in the
 Humanoid Avatar editor to make the model available to the Stage. Cast without a
 supported avatar still appear as capsule figures.
 
+To split a shot, move the playhead to the new cut and press the scissors on the
+Timeline toolbar. The second half takes the fade out, the effect on the cut, the
+end frame, and the text and glitches that come after the cut. Both halves keep
+the look, and 3D blocking keeps its timing. A split, a coverage plan and a
+lengthened shot save by themselves. **Undo** restores the shot with its effects,
+clip start, speed and blocking. Changes you made after the split are undone first,
+one by one.
+
 To join two shots, select one and use **Merge with previous** or **Merge with
 next** on the Timeline toolbar or in the Shots panel's **More shot actions**
 menu. On a narrow Timeline the toolbar shows these actions as icons; each keeps
 its name as a tooltip. The other shot goes away, its script text joins this one, and its stills
 and clips become alternate takes here. **Remove shot** deletes a shot, its takes
-and its text; the files stay in the gallery. Undo reverses both, and **Save
-script** keeps them.
+and its text; the files stay in the gallery. Undo reverses both. A merge saves by
+itself, as a split does; **Save script** keeps a removal.
+
+A merged shot takes its settings from both sides, whichever shot you keep:
+
+- The earlier shot gives the way in (its transition and wipe in).
+- The later shot gives the way out (its fade, transition or wipe out and the
+  effect on the cut) and the end frame.
+- Timed glitches of both stay at their place in the film. A shot holds eight:
+  switched-off ones go first, then the latest, and the message after the merge
+  says how many went. A whole-shot glitch stays only from the kept shot.
+- Text is the kept shot's, at its old place in the film. A kept shot with no
+  text takes the other shot's.
+- Text that the earlier shot held past its own end is left out, and its glitches
+  there stay at the cut.
+- Look, framing, mirror, sound, speed and reverse are the kept shot's. Its clip
+  start moves so that its picture plays at the same film time. Where the clip
+  has no more footage for that, the start stays at 0 and the message says how
+  far the picture moved.
+
+Splitting a shot and merging the halves gives back its effects and clip start.
+**Undo** restores the kept shot's settings.
 
 To change how long a shot plays, use **Shot length** under the clip in the shot
 editor: type it, step it by a frame, drag the end of the cut window, or pause on
 a frame and press **Set Out here**. **Change film length** moves the later shots
 with the cut. **Keep film length** makes the next shot longer or shorter by the
 same amount. It saves by itself, and Undo reverses it.
+
+You can also drag the cut between two shots on the Timeline. Moving a cut keeps
+both pictures where they are in time. The clip start of the later shot changes
+with it, and so do its glitches and any text with a start time; a reversed clip
+before the cut changes its clip start instead of sliding. A clip that starts at 0
+has nothing earlier to show, so a cut moved earlier shows it from its first
+frame. Text or a glitch that ends before the new cut is hidden or removed. PortOS
+says so when a move cannot keep something in place. The drag saves itself, and
+**Undo** reverses it. **Keep film length** does the same. A sound cue placed at
+the later shot still starts with its shot, so it moves by the distance the cut
+moved.
 
 To keep just the frames a shot plays, preview a saved clip, drag the highlighted
 source window and click **Trim to new take** beside the cut times. The new clip
@@ -84,7 +123,10 @@ the clip timing makes the shot as long as the clip, with the same choice.
 In the shot editor, **Frames** sorts a shot's stills into **Start**, **End** and
 **Unused**. Clips open on the start frame and move to the end frame. Tap a still,
 then choose **Use as start frame** or **Use as end frame**. When the cut plays a
-still, that still is the start frame.
+still, that still is the start frame. **Start from previous shot** and **End frame
+from next shot** take the picture the cut shows of the neighbor, a still or a clip
+frame, and flip it when exactly one of the two shots has **Mirror** on, so the
+frames meet as the cut shows them.
 
 **Make GIF loop** plays pictures over and over as a silent clip for the whole
 shot, made on this machine at no charge. Start with the shot's stills and add any
@@ -135,12 +177,18 @@ the last MP4’s size when known. After changing the frame, save and choose
 
 ### Keeping exports
 
-Film verifies the new file before moving superseded, unused exports to
+Film verifies the replacement before moving superseded, unused exports to
 Trash. If a render fails or you cancel it, the previous file stays available.
-**Keep master** protects a specific export. **Stop keeping** makes it
-eligible for cleanup on a later render. Files needed by a release, export
-review or another project stay available. A saved release keeps its exact
-file, even after its timeline is gone.
+The latest verified full-film export of each exact native aspect ratio stays
+available; an exact current release binding, a saved take, shared file, active
+publishing or unfinished review can keep an additional MP4. An explicit slot
+replacement may retire its old format if that exact file is no longer bound.
+Earlier posted receipts and completed review notes remain as history, not permanent file pins.
+An existing kept render remains protected until its pin is removed in Advanced.
+Use **Advanced · Review earlier Film renders** in **Render & export** to see the precise
+eligible files, byte counts and reasons before moving old MP4s to Trash without
+deleting the Film or its saved cuts. Source footage and all Film versions stay
+in the library.
 
 You can keep working while a film renders. If the film changes before the
 render ends, the finished MP4 is still saved, is marked as an earlier edit,
@@ -317,6 +365,12 @@ same frame size. To keep work from an earlier timeline, choose **Update cut**
 there before rendering. The earlier MP4 keeps its own review. **Publish**
 opens the matching MP4 in Media Publish.
 
+A new render starts its own release. While that release has no text or artwork,
+**Use text and artwork from the last release** copies the posts, links, notes,
+destinations, song, cover and thumbnail from the newest release of the same work
+and chapter (or the same timeline), in any shape. Posted links, done marks and
+built files stay with the older release. Review the copy before you post it.
+
 The videos rendered from a film's cuts go to one media collection. The
 collections that older cuts had stay. Deleting one deletes it on your other
 machines too.
@@ -488,8 +542,9 @@ next clip from a still, choose **Use as start frame** instead. **Use in cut**
 brings back a take you approved earlier.
 
 Choices about takes save by themselves, and **Undo** reverses the last one. If you
-have typed script changes that are not saved, your choices wait with them for
-**Save script**.
+have typed script changes that are not saved, your choices and splits wait with
+them for **Save script**. If you discard those changes instead, the effects a
+split moved go back to its shot.
 
 Stills, clips and some voices cost money or quota. You choose the provider, and
 the page shows what will be sent before you start. You can also render on your
@@ -514,7 +569,9 @@ Swapping in another clip can leave the shot's old still in place, and the next
 clip would render from it. In **Shots**, open **Render shots** and press **Check start stills**. Each
 clip's first picture, read with the cut's trim, speed, reverse and framing, is
 compared with the shot's still on this machine. Shots that differ, have no
-still or cannot be read are listed for you to look at.
+still or cannot be read are listed for you to look at. Until PortOS restarts, the
+next check reads only the shots whose take, still, trim, framing or files changed,
+and any it could not read.
 
 **Use clip picture as start** saves that picture to the gallery and lists it as
 the shot's still, keeping the clip in the cut and every other take. **Keep this
@@ -609,9 +666,20 @@ still or take. It only reads and calls no model.
 
 - Rehearsal auditions are temporary until you keep them. Keep your original
   files outside the browser.
-- Undo goes back 30 script edits, and Redo makes undone ones again until you make
-  another edit. Saving the script clears both, and typing blocks both. Redo is in
-  the shot editor and on Cmd/Ctrl+Shift+Z (also Ctrl+Y outside macOS).
+- Undo goes back 30 edits, newest first: edits of the script, and changes of a
+  look, crop, speed, transition, effect, text, camera or the project frame. Redo
+  makes undone ones again until you make another edit. The buttons are in the shot
+  editor and the Film look panel, and their tooltip names the edit. The keys are
+  Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (also Ctrl+Y outside macOS). They also work
+  while a list or checkbox has the focus, and always undo the newest step.
+- One drag of a slider is one step, and so are quick clicks on the same setting.
+  Saved prompts, motion text, references, 3D blocking and the soundtrack are not
+  steps.
+- Saving the script or deleting a take's file clears the script's edits from Undo,
+  and typing blocks them. Changes of settings stay until you open another version
+  or another page changes the settings while yours are saving. Undo leaves a
+  setting alone when something else changed it since, and steps over changes of
+  shots that are no longer in the script.
 - In the Video Timeline, Undo and Redo go back and forth over 30 edits of the
   cut, saved ones too. **Update cut** in Film, or a save from another tab, clears
   both.

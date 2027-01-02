@@ -5,9 +5,13 @@
  * Use when: Shared Casting and Universe character grids.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCatalogIngredientCards } from '../services/apiCatalog';
+import useCoalescedRead from './useCoalescedRead';
 import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
+
+// A bulk change announces each item on its own; catalog views re-read once after the burst.
+export const CATALOG_REFRESH_DELAY_MS = 300;
 
 // Hydrate only the visible IDs, in server-bounded batches. Refresh the same
 // collection after mutations/reconnect; never scan the complete catalog.
@@ -21,6 +25,8 @@ export default function useCatalogCards(ids, { initial = null } = {}) {
   cardsRef.current = state.cards;
   const initialRef = useRef(initial);
   initialRef.current = initial;
+  // Socket changes and reconnects: one read per burst, one in flight at a time.
+  const refreshSoon = useCoalescedRead(useCallback(() => refreshRef.current?.(), []), { delay: CATALOG_REFRESH_DELAY_MS });
   useEffect(() => {
     let active = true;
     const requested = JSON.parse(key);
@@ -39,12 +45,12 @@ export default function useCatalogCards(ids, { initial = null } = {}) {
     refreshRef.current = refresh;
     if (!initialRef.current || retryVersion !== 0) refresh();
     const changed = event => {
-      if ([event?.ingredientId, event?.sourceId, event?.survivorId].some(id => requested.includes(id) || Object.values(cardsRef.current).some(card => card.canonicalId === id))) refresh();
+      if ([event?.ingredientId, event?.sourceId, event?.survivorId].some(id => requested.includes(id) || Object.values(cardsRef.current).some(card => card.canonicalId === id))) refreshSoon();
     };
     const stopPrimitiveChanged = subscribeSocketEvent('catalog:primitive-changed', changed);
     const stopAssetsChanged = subscribeSocketEvent('catalog:assets-changed', changed);
     const stopIdentityChanged = subscribeSocketEvent('catalog:identity-changed', changed);
-    const stopReconcile = subscribeSocketReconcile(refresh);
+    const stopReconcile = subscribeSocketReconcile(refreshSoon);
     return () => {
       active = false;
       if (refreshRef.current === refresh) refreshRef.current = null;
@@ -53,7 +59,7 @@ export default function useCatalogCards(ids, { initial = null } = {}) {
       stopIdentityChanged();
       stopReconcile();
     };
-  }, [key, retryVersion]);
+  }, [key, retryVersion, refreshSoon]);
   // Pagination/refresh can replace a row without changing the visible IDs.
   // Reconcile those responses independently of subscription lifetime, while
   // retaining newer socket reads and confirmed local mutations.

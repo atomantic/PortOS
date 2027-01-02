@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { LayoutGrid, Check } from '../icons';
 import { resolveMoodBoardPin } from './mediaDetail.js';
 import toast from '../ui/Toast';
 import CollectionPickerShell from './CollectionPickerShell';
+import { PickerMenuTrigger, usePickerMenu } from './PickerMenuTrigger';
 import { listMoodBoardPins, createMoodBoard, addMoodBoardItem, removeMoodBoardItem } from '../../services/apiMoodBoard.js';
 
 // Self-contained "Pin to mood board" popover button, the mood-board sibling of
@@ -23,30 +24,14 @@ import { listMoodBoardPins, createMoodBoard, addMoodBoardItem, removeMoodBoardIt
 // Pinning the same asset again removes it (toggle), matching the collection
 // menu's behavior.
 
-const SIZES = {
-  sm: { button: 'shrink-0 min-h-[44px] min-w-[44px] px-1.5 py-1 text-[10px]', icon: 'w-3 h-3' },
-  md: { button: 'shrink-0 min-h-[44px] min-w-[44px] px-2 py-1.5 text-xs', icon: 'w-3.5 h-3.5' },
-  // See AddToCollectionMenu — the card file-row stretches this trigger to the
-  // cell instead of reserving a 44px minimum that wraps the row.
-  fill: { button: 'h-full w-full min-w-0 min-h-[44px] px-0 py-1 text-[10px]', icon: 'w-3.5 h-3.5' },
-};
-
 const boardName = (board) => board.name;
 
 // Rows are `{ id, name, pinnedItemId }`: the server finds the board item this asset is pinned as —
 // by mediaKey when we have a real one, else by the imageUrl we pinned it under — so the menu never
 // downloads the boards' items.
-export default function PinToMoodBoardMenu({ item, size = 'sm', open: openProp, onOpenChange, anchorRef: externalAnchorRef, hideTrigger = false }) {
-  const [innerOpen, setInnerOpen] = useState(false);
-  const open = openProp ?? innerOpen;
-  const setOpen = useCallback((next) => {
-    const value = typeof next === 'function' ? next(open) : next;
-    if (onOpenChange) onOpenChange(value);
-    else setInnerOpen(value);
-  }, [onOpenChange, open]);
+export default function PinToMoodBoardMenu({ item, size = 'sm', open, onOpenChange, anchorRef, hideTrigger = false }) {
+  const menu = usePickerMenu({ open, onOpenChange, anchorRef });
   const [busyId, setBusyId] = useState(null);
-  const triggerRef = useRef(null);
-  const pickerAnchorRef = externalAnchorRef || triggerRef;
 
   const { mediaKey = null, thumbUrl = null } = resolveMoodBoardPin(item) ?? {};
   // The board item payload: a real media-key for source linkage + dedup when we
@@ -70,11 +55,6 @@ export default function PinToMoodBoardMenu({ item, size = 'sm', open: openProp, 
   // The identifiers membership/dedup keys on (mirror the payload). A clip goes by its poster, which also
   // finds the still that older versions pinned under `video:<id>`.
   const pinKey = useMemo(() => ({ mediaKey: clipFile ? (thumbUrl ? null : `video:${clipFile}`) : mediaKey, imageUrl: thumbUrl }), [clipFile, mediaKey, thumbUrl]);
-
-  const handleToggleOpen = (e) => {
-    e.stopPropagation();
-    setOpen((prev) => !prev);
-  };
 
   // Re-read the rows whenever the asset's identity changes, since `pinnedItemId` is per asset.
   const loadBoardPins = useCallback((options) => listMoodBoardPins(pinKey, options), [pinKey]);
@@ -140,26 +120,13 @@ export default function PinToMoodBoardMenu({ item, size = 'sm', open: openProp, 
   // button rather than render a control that would 400 on click.
   if (!pinPayload) return null;
 
-  const sizeCls = SIZES[size] || SIZES.sm;
-
   return (
     <>
-      {!hideTrigger && (
-        <button
-          ref={triggerRef}
-          type="button"
-          onClick={handleToggleOpen}
-          className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${sizeCls.button} bg-port-border hover:bg-port-border/70 text-white rounded flex items-center justify-center`}
-          title="Pin to mood board" aria-label="Pin to mood board"
-          aria-expanded={open}
-        >
-          <LayoutGrid className={sizeCls.icon} />
-        </button>
-      )}
+      {!hideTrigger && <PickerMenuTrigger menu={menu} size={size} label="Pin to mood board" icon={LayoutGrid} />}
       <CollectionPickerShell
-        anchorRef={pickerAnchorRef}
-        open={open}
-        onClose={() => setOpen(false)}
+        anchorRef={menu.anchorRef}
+        open={menu.open}
+        onClose={() => menu.setOpen(false)}
         title="Mood boards"
         width={240}
         minWidth={180}

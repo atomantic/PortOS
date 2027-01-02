@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import BlenderModelsPanel from './BlenderModelsPanel.jsx';
 import { FilmApiContext } from './FilmApiContext.jsx';
+import { MemoryRouter } from '../../../lib/router/index.js';
+import { listBlenderModelSummaries } from '../../../services/apiBlenderModels.js';
 
 vi.mock('../../ui/Toast');
 vi.mock('../../../services/apiImageTo3d.js', () => ({
@@ -12,12 +14,52 @@ vi.mock('../../../services/apiThreejsModels.js', () => ({
   listThreejsModelSummaries: vi.fn(async () => [{ id: 't', name: 'Lamp', hasSpec: true }]),
 }));
 
+vi.mock('../../../services/apiBlenderModels.js', () => ({
+  listBlenderModelSummaries: vi.fn(async () => ({ models: [] })),
+}));
+
 const renderPanel = (api, onChanged = vi.fn()) => {
-  render(<FilmApiContext value={api}><BlenderModelsPanel projectId="p1" onChanged={onChanged} /></FilmApiContext>);
+  render(<MemoryRouter><FilmApiContext value={api}><BlenderModelsPanel projectId="p1" onChanged={onChanged} /></FilmApiContext></MemoryRouter>);
   return onChanged;
 };
 
+const emptyFilmApi = () => ({
+  listMusicVideoBlenderModels: vi.fn(async () => ({ models: [] })),
+  listMusicVideoBlenderCatalogModels: vi.fn(async () => ({ items: [] })),
+  addMusicVideoBlenderModel: vi.fn(async () => ({ snippet: 'models.load(ctx, "prop")' })),
+});
+
 describe('BlenderModelsPanel', () => {
+  it('adds a published Blender model, links an unpublished one to its page and filters by name', async () => {
+    listBlenderModelSummaries.mockResolvedValueOnce({ models: [
+      { id: 'bm-1', name: 'Brass Key', status: 'building', publishedBuildId: 'build-1' },
+      { id: 'bm-2', name: 'Rough Chair', status: 'draft' },
+    ] });
+    const api = emptyFilmApi();
+    renderPanel(api);
+    await userEvent.click(screen.getByRole('button', { name: /Add 3D model/ }));
+    const chair = (await screen.findByText(/Rough Chair/)).closest('li');
+    expect(within(chair).getByRole('link', { name: 'Publish it first' })).toHaveAttribute('href', '/3d/blender/bm-2');
+    expect(within(chair).getByRole('button', { name: 'Unavailable' })).toBeDisabled();
+
+    await userEvent.type(screen.getByLabelText('Filter by name'), 'brass');
+    const rows = within(screen.getByRole('list', { name: 'Library models' })).getAllByRole('listitem');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('Brass Key · Blender model');
+
+    await userEvent.click(within(rows[0]).getByRole('button', { name: 'Add' }));
+    expect(api.addMusicVideoBlenderModel).toHaveBeenCalledWith('p1', { kind: 'blender-model', id: 'bm-1' }, { silent: true });
+  });
+
+  it('keeps the other libraries and names Blender models when that list fails', async () => {
+    listBlenderModelSummaries.mockRejectedValueOnce(new Error('unreadable'));
+    renderPanel(emptyFilmApi());
+    await userEvent.click(screen.getByRole('button', { name: /Add 3D model/ }));
+    expect(await screen.findByText(/Robot Dog/)).toBeTruthy();
+    expect(screen.getByText(/Lamp/)).toBeTruthy();
+    expect(screen.getByText('Blender models could not be loaded.')).toBeTruthy();
+  });
+
   it('lists only finished library models, adds one and shows the load snippet', async () => {
     const api = {
       listMusicVideoBlenderModels: vi.fn(async () => ({ models: [] })),
@@ -67,6 +109,24 @@ describe('BlenderModelsPanel', () => {
     expect(screen.getAllByRole('button', { name: /Update copy/ })).toHaveLength(1);
     await userEvent.click(update);
     await waitFor(() => expect(api.updateMusicVideoBlenderModel).toHaveBeenCalledWith('p1', 'old', { silent: true }));
+  });
+
+  it('prints why a library model or a copy\'s source cannot be used', async () => {
+    const api = {
+      ...emptyFilmApi(),
+      listMusicVideoBlenderModels: vi.fn(async () => ({ models: [
+        { slug: 'gone', sourceProblem: 'missing', sourceProblemMessage: 'The model file is not available on this machine' },
+        { slug: 'bad', sourceProblem: 'invalid', sourceProblemMessage: 'Export an uncompressed GLB.' },
+      ] })),
+      listMusicVideoBlenderCatalogModels: vi.fn(async () => ({ items: [
+        { kind: 'humanoid-avatar', id: 'x', name: 'Saved rig', detail: 'Saved humanoid GLB', available: false, unavailableReason: 'That model is too large to copy into a film' },
+      ] })),
+    };
+    renderPanel(api);
+    expect(await screen.findByText(/source missing: The model file is not available/)).toBeTruthy();
+    expect(screen.getByText(/source cannot be used: Export an uncompressed GLB/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /Add 3D model/ }));
+    expect(await screen.findByText('That model is too large to copy into a film')).toBeTruthy();
   });
 
   it('reports a failed model list with Retry instead of showing an empty film', async () => {

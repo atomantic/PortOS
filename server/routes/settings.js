@@ -22,7 +22,7 @@ import {
   CODEX_PARALLEL_DEFAULT,
 } from '../services/mediaJobQueue/index.js';
 import { assertMediaRoutingConfig } from '../services/federatedMedia/routingPolicy.js';
-import { assertConfiguredEidoverseInstalled, getInstanceFeatures, updateEidoverseWorldsRepo, updateEidoverseWorldsSource, updateInstanceFeature, updateInstanceFeatureGroup, updateNavDomains } from '../services/instanceFeatures.js';
+import { assertConfiguredEidoverseInstalled, getInstanceFeatures, isInstanceFeatureEnabled, updateEidoverseWorldsRepo, updateEidoverseWorldsSource, updateInstanceFeature, updateInstanceFeatureGroup, updateNavDomains } from '../services/instanceFeatures.js';
 import { getCredentialInventory } from '../services/credentialInventory.js';
 import { installEidoverse } from '../services/eidoverse/eidoverse.js';
 import { ensureEidoverseHost } from '../services/eidoverse/eidoverseHost.js';
@@ -285,6 +285,7 @@ async function reconcileResearchOnToggle(enabled) {
 const SOFTWARE_FEATURE_RECONCILERS = {
   rigging: async () => (await import('../services/rigging/runtimeInstall.js')).reconcileRiggingRuntime,
   facetime: async () => (await import('../services/voice/facetimeInstall.js')).reconcileFaceTimeSoftware,
+  'docker-containment': async () => (await import('../services/dockerInstall.js')).reconcileDockerInstall,
 };
 
 async function reconcileSoftwareOnToggle(featureId, enabled) {
@@ -517,15 +518,16 @@ const saveSettingsPatch = async (body, slicePatch) => {
   // Neither iTerm2 nor Docker containment subscribes to `settingsEvents`, so
   // bulk settings saves must reconcile their live runtimes just like
   // `PUT /api/settings/features/:featureId` does (#21391). `iterm` compares raw
-  // tri-state (`undefined` can auto-enable on macOS); `docker-containment` has
-  // no detector and defaults off, so comparing effective booleans keeps
-  // untouched or already-off saves at zero Docker calls.
+  // tri-state (`undefined` can auto-enable on macOS); `docker-containment`
+  // compares only an explicit on, which keeps untouched or already-off saves at
+  // zero Docker calls, then reconciles to the effective state: clearing the flag
+  // leaves containment on while an app's sandbox setting needs it.
   if (merged?.instanceFeatures?.iterm?.enabled !== previousItermFeature) {
     await reconcileItermOnToggle();
   }
   const nextDockerContainmentEnabled = merged?.instanceFeatures?.['docker-containment']?.enabled === true;
   if (nextDockerContainmentEnabled !== previousDockerContainmentEnabled) {
-    await reconcileDockerContainmentOnToggle(nextDockerContainmentEnabled);
+    await reconcileDockerContainmentOnToggle(await isInstanceFeatureEnabled('docker-containment'));
   }
   if (previousResearchEnabled && merged?.instanceFeatures?.['brain-research']?.enabled !== true) await reconcileResearchOnToggle(false);
   // Software features install or remove only on an explicit on/off; a return to

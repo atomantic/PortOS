@@ -134,7 +134,8 @@ async function holdNotPlannedClaims(branches, origin, forgeExec) {
       '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`],
     undefined, { cwd, env }).catch(() => null);
     const repo = safeJSONParse(raw, null)?.data?.repository;
-    if (typeof repo?.nameWithOwner !== 'string' || repo.nameWithOwner.toLowerCase() !== origin.fullName.toLowerCase()) continue;
+    // A renamed repository answers with its new name, which the remote may not have yet.
+    if (typeof repo?.nameWithOwner !== 'string' || !repo.nameWithOwner) continue;
     for (const { branch, issue } of batch) {
       const row = repo[`i${issue}`];
       if (row?.number === issue && row.state === 'CLOSED' && row.stateReason === 'NOT_PLANNED') {

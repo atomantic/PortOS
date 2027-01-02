@@ -94,7 +94,8 @@ export default function WorldSceneTab({ project, sceneState, layout, action, tim
                 {picture ? <img src={picture} alt="" className="h-12 w-12 shrink-0 object-contain" loading="lazy" /> : <Box size={24} aria-hidden="true" className="mx-3 shrink-0 text-port-text-muted" />}
                 <div className="min-w-0 space-y-1">
                   <p className="break-words text-port-text">{asset.name}</p>
-                  {asset.sourceMissing && <p className="text-xs text-port-warning">Its model is gone from the library.</p>}
+                  {asset.sourceProblem === 'missing' && <p className="text-xs text-port-warning">Its model is gone from the library.</p>}
+                  {asset.sourceProblem === 'invalid' && <p className="break-words text-xs text-port-warning">Its library model cannot be used: {asset.sourceProblemMessage}</p>}
                   {asset.updateAvailable && (
                     <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy || isSceneBusy(project)}
                       onClick={() => act(() => updateWorldSceneModel(project.id, asset.slug, { silent: true }))}>

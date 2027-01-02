@@ -35,7 +35,7 @@ import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import CommissionConfigForm from '../components/creative-commission/CommissionConfigForm.jsx';
 import { toastRunOutcome } from '../components/creative-commission/runOutcomeToast.jsx';
 import { PROJECT_STATE } from '../components/creative-commission/RenderHistory.jsx';
-import RunReason from '../components/creative-commission/RunReason.jsx';
+import RunReason, { NextRunProblem } from '../components/creative-commission/RunReason.jsx';
 import {
   blankForm, dailySketchSetForm, toPayload, patchFormState, validateForm, describeOutput, describeSchedule, describeWriter,
   commissionStopCopy,
@@ -162,6 +162,10 @@ export default function CreativeCommissions() {
   useSocketEvent('creative-director:project:changed', (event) => {
     if (commissions.some((c) => c.runs?.at(-1)?.projectId === event?.id)) retry();
   });
+  // A set has no project: its ideas settle one by one.
+  useSocketEvent('creative-sketch:changed', () => {
+    if (commissions.some((c) => c.lastOutcome?.state === 'rendering')) retry();
+  });
   const loading = state === 'loading' && commissions.length === 0;
   const [runningIds, setRunningIds] = useState(() => new Set()); // per-card "Run Now" in flight
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
@@ -199,7 +203,8 @@ export default function CreativeCommissions() {
         const fresh = result.commission;
         const latestRun = fresh.runs?.at(-1);
         const lastOutcome = {
-          state: result.status === 'started' ? 'planning' : result.status,
+          // A set answers `rendering` while its renders or tunes are still being made.
+          state: result.status === 'started' ? 'planning' : result.rendering ? 'rendering' : result.status,
           reason: result.reason || result.error || null,
           at: latestRun?.ranAt,
         };
@@ -339,6 +344,7 @@ export default function CreativeCommissions() {
                 )}
                 {/* Its own row, outside the button: the reason is a sentence that can hold a link. */}
                 {c.runs?.length > 0 && <p className="basis-full break-words text-xs text-port-text-muted"><LastOutcome commission={c} /></p>}
+                <NextRunProblem commission={c} className="basis-full text-xs" />
               </div>
             ))}
           </div>

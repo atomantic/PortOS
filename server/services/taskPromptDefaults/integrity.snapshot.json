@@ -7,9 +7,9 @@
     "better-dependency-freedom": "4d0ae1deab1572a2c501c193ad602042",
     "branch-cleanup": "d9dec4c58c9d5eacd514963525f32b2c",
     "branch-reconcile": "7bfc9dd072ac13d46313e3c778d1d2b3",
-    "claim-issue": "6d1af87f994915e6c015af4b9587e0d7",
-    "claim-issue-gitlab": "67c44101ae1ee4bb2eaa6db7af22a516",
-    "claim-issue-jira": "9d2162710630601356bf3a2051ef4052",
+    "claim-issue": "b2d4bd244c6d7b07d6f913646ab610c9",
+    "claim-issue-gitlab": "eff816cd76dddc15ce04d21c775619db",
+    "claim-issue-jira": "16da93be854c97b1cc11d694624dadef",
     "code-reviewer-implement": "cc66efe14cab64eec7d34ca22a719c68",
     "code-reviewer-review": "5fcc9aaadd5471f1f2b54923e865158b",
     "code-simplification": "25808aba8a4de844dbdffd6ed7d92f78",
@@ -53,9 +53,9 @@
     "better-dependency-freedom": 3,
     "branch-cleanup": 6,
     "branch-reconcile": 16,
-    "claim-issue": 93,
-    "claim-issue-gitlab": 78,
-    "claim-issue-jira": 37,
+    "claim-issue": 94,
+    "claim-issue-gitlab": 79,
+    "claim-issue-jira": 38,
     "code-reviewer-a": 1,
     "code-reviewer-b": 1,
     "code-simplification": 2,
@@ -258,7 +258,8 @@
       "419f17fa52d0b73baec64f89c834d1d6",
       "4f853a53912f715992fd247fab334539",
       "4ea70895dde28dd55e7ab7ce85d2a51e",
-      "0a70a546aeb292fdcefbe1bf740becc6"
+      "0a70a546aeb292fdcefbe1bf740becc6",
+      "6d1af87f994915e6c015af4b9587e0d7"
     ],
     "claim-issue-gitlab": [
       "fae92c45c89c65455930b4b06a1b88c4",
@@ -337,7 +338,8 @@
       "241f5dc6df3511ce95d16cc668822534",
       "3ef2629d75deda5a95a7d5bb566c7381",
       "268e85d6b8d84b86d8459a252e8fc938",
-      "afaeb85de9cd51fba4ce96b89baac57c"
+      "afaeb85de9cd51fba4ce96b89baac57c",
+      "67c44101ae1ee4bb2eaa6db7af22a516"
     ],
     "claim-issue-jira": [
       "496638ec099de9d57686a61a015a3c03",
@@ -375,7 +377,8 @@
       "afd98431ecc27331afae890364424de2",
       "b2ffb50dcc121c03873cf170ba976c50",
       "92161feb1f711a8546a9f23a85747b50",
-      "d026f0e02f450e9dc73b0898cbcb94ff"
+      "d026f0e02f450e9dc73b0898cbcb94ff",
+      "9d2162710630601356bf3a2051ef4052"
     ],
     "code-simplification": [
       "2a048214d1dd3b75bee9ae1a38fa1589",

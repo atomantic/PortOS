@@ -27,7 +27,7 @@ it('keeps one notification per tab, which links to the tab and holds the latest 
   const [first] = await getNotifications();
   expect(first).toMatchObject({
     type: 'browser_help_request', description: 'Sign in please', read: false,
-    link: `/browser/live/TAB1?${new URLSearchParams({ site: 'https://login.example.com' })}`,
+    link: `/browser/live/TAB1?${new URLSearchParams({ site: 'https://login.example.com', control: '1' })}`,
   });
   expect(JSON.stringify(first)).not.toMatch(/secret|Private inbox/);
 

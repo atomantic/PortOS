@@ -133,7 +133,7 @@ async function provision(type, parent, dest, digest, files) {
  * follow symlinks), and the copy in use is kept. Failures are logged and ignored.
  */
 async function pruneStaleRuntimes(type, parent, keep) {
-  const copy = new RegExp(`^${type.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-[0-9a-f]{64}$`);
+  const copy = new RegExp(`^${RegExp.escape(type)}-[0-9a-f]{64}$`);
   try {
     const entries = await readdir(parent, { withFileTypes: true });
     for (const entry of entries) {

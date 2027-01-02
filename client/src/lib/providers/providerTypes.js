@@ -32,6 +32,8 @@ export {
   isTuiProvider,
   isApiProvider,
   isProcessProvider,
+  isMoaProvider,
+  isMoaProviderId,
   isClaudeHarnessProvider,
   isClaudeHarnessProvider as isClaudeCommandProvider,
   // The Grok Build CLI/TUI predicate lives in the server leaf (#7339): the reviewer -> provider matcher table keys on it and a browser copy is the drift that table removes.

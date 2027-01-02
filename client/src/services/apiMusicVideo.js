@@ -260,6 +260,7 @@ export {
   stopAutonomousMusicVideo,
   cancelAutonomousMusicVideo,
   getMusicVideoProject,
+  getMusicVideoProjectCard,
   updateMusicVideoTreatment,
   compileMusicVideoTreatment,
   previewMusicVideoTreatmentApply,

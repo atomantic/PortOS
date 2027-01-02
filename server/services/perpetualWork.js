@@ -299,8 +299,20 @@ const isActionableEpic = issue => isEpicIssue(issue.title, (Array.isArray(issue.
  * `NON_ACTIONABLE_ISSUE_LABELS`, never replacing it: the base set is
  * structural (in-progress/blocked/etc.), not user-configurable.
  */
-export function isActionableIssue(issue, inFlight = new Set(), excludeLabels = null, createdBeforeMs = null) {
-  return issueSkipCause(issue, inFlight, excludeLabels, createdBeforeMs) === null;
+const assigneeLogin = (assignee) => {
+  const raw = typeof assignee === 'string' ? assignee : (assignee?.login ?? assignee?.username ?? '');
+  return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+};
+
+const isSoleSelfAssignee = (assignees, selfLogin) => Boolean(
+  selfLogin
+  && Array.isArray(assignees)
+  && assignees.length > 0
+  && assignees.every((assignee) => assigneeLogin(assignee) === selfLogin)
+);
+
+export function isActionableIssue(issue, inFlight = new Set(), excludeLabels = null, createdBeforeMs = null, options = null) {
+  return issueSkipCause(issue, inFlight, excludeLabels, createdBeforeMs, options) === null;
 }
 
 /**
@@ -317,11 +329,14 @@ export function isActionableIssue(issue, inFlight = new Set(), excludeLabels = n
  * detector tests exercise it behaviorally through `skipCauses`, and the
  * dead-exports guard keeps it honest about that.
  */
-function issueSkipCause(issue, inFlight = new Set(), excludeLabels = null, createdBeforeMs = null) {
+function issueSkipCause(issue, inFlight = new Set(), excludeLabels = null, createdBeforeMs = null, options = null) {
   if (!issue || typeof issue.number !== 'number') return 'malformed';
   if (inFlight.has(issue.number)) return 'in-flight';
   const assignees = Array.isArray(issue.assignees) ? issue.assignees : [];
-  if (assignees.length > 0) return 'assigned';
+  const allowSelfAssignee = typeof options?.allowSelfAssignee === 'string' && options.allowSelfAssignee
+    ? options.allowSelfAssignee.toLowerCase()
+    : null;
+  if (assignees.length > 0 && !isSoleSelfAssignee(assignees, allowSelfAssignee)) return 'assigned';
   // An unparseable timestamp is not a reason to hold an issue forever; the
   // claim agent re-applies the same grace from the live listing. No agent filed
   // the "main is red" issue to claim it itself, so that one never waits.
@@ -688,9 +703,20 @@ async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'sel
   // `authorApplied` is still set, so an empty merged list gets the same
   // `no-authored-issues` treatment that tells the user to widen the filter.
   let trustedLogins = null;
+  let selfOrAssignedLogin = null;
   let includePortosActions = false;
   if (issueAuthorFilter === 'any') {
     // no --author filter
+  } else if (issueAuthorFilter === 'self-or-assigned') {
+    const { login, error, detail } = await resolveAuthenticatedLogin(
+      cfg.cli,
+      issueTarget ? [...cfg.selfLoginArgs, '--hostname', issueTarget.apiHost] : cfg.selfLoginArgs,
+      repoPath,
+      resolvedEnv
+    );
+    if (error) return transient(error, null, detail);
+    selfOrAssignedLogin = login.toLowerCase();
+    authorApplied = true;
   } else if (issueAuthorFilter === 'collaborators') {
     const { logins, error, remedy, detail } = await resolveTrustedLogins(cfg, repoPath, resolvedEnv, issueTarget);
     if (error) return transient(error, remedy, detail);
@@ -744,7 +770,25 @@ async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'sel
   };
 
   let issues;
-  if (trustedLogins) {
+  if (selfOrAssignedLogin) {
+    const selfQueryToken = cfg.cli === 'gh' ? '@me' : selfOrAssignedLogin;
+    const [authored, assigned] = await Promise.all([
+      listIssues(['--author', selfQueryToken]),
+      listIssues(['--assignee', selfQueryToken]),
+    ]);
+    if (authored.error) return transient(authored.error, null, authored.detail);
+    if (assigned.error) return transient(assigned.error, null, assigned.detail);
+    const merged = new Map();
+    for (const issue of [...authored.issues, ...assigned.issues]) merged.set(issue.number, issue);
+    issues = [...merged.values()]
+      .filter((issue) => issue.authorLogin === selfOrAssignedLogin || isSoleSelfAssignee(issue.assignees, selfOrAssignedLogin))
+      .sort((a, b) => {
+        const aMs = Date.parse(a.createdAt || '');
+        const bMs = Date.parse(b.createdAt || '');
+        if (Number.isFinite(aMs) && Number.isFinite(bMs) && aMs !== bMs) return aMs - bMs;
+        return a.number - b.number;
+      });
+  } else if (trustedLogins) {
     // Fan out one server-side `--author` query per trusted login and merge by
     // issue number. Post-filtering a single unfiltered page would silently hide
     // a claimable collaborator-filed issue on any repo with more than
@@ -791,6 +835,7 @@ async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'sel
     issues,
     truncated: listingTruncated || (trustedLogins?.size || 0) > MAX_COLLABORATOR_AUTHOR_QUERIES,
     authorApplied,
+    selfAssigneeLogin: selfOrAssignedLogin,
     resolvedEnv
   };
 }
@@ -830,6 +875,7 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
         issues: prefetchedIssues.issues,
         truncated: Boolean(prefetchedIssues.truncated),
         authorApplied: false,
+        selfAssigneeLogin: prefetchedIssues.selfAssigneeLogin || null,
         resolvedEnv: cfg.cli === 'gh' ? await resolveGithubDetectorEnv(repoPath, env) : env,
       }
     : await fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter, app, issueTarget, includeUpstreamClaimComments: true }, env);
@@ -887,7 +933,8 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
   const inFlightCount = issues.filter((i) => typeof i.number === 'number' && inFlight.has(i.number)).length;
   const excludeSet = issueExcludeLabels;
   const createdBeforeMs = issueCreatedBeforeMs(issueMinAgeMinutes);
-  const actionable = issues.filter((issue) => isActionableIssue(issue, inFlight, excludeSet, createdBeforeMs)
+  const actionOpts = listing.selfAssigneeLogin ? { allowSelfAssignee: listing.selfAssigneeLogin } : null;
+  const actionable = issues.filter((issue) => isActionableIssue(issue, inFlight, excludeSet, createdBeforeMs, actionOpts)
     && (!issueTarget || !isActionableEpic(issue)));
   const filteredCount = Math.max(0, total - actionable.length - inFlightCount);
   // Per-cause attribution of every skip, so a park on a non-empty queue can say
@@ -901,7 +948,7 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
   const skipCauses = Object.create(null);
   if (actionable.length === 0 && total > 0) {
     for (const issue of issues) {
-      const cause = issueSkipCause(issue, inFlight, excludeSet, createdBeforeMs) || (issueTarget && isActionableEpic(issue) ? 'upstream-epic' : null);
+      const cause = issueSkipCause(issue, inFlight, excludeSet, createdBeforeMs, actionOpts) || (issueTarget && isActionableEpic(issue) ? 'upstream-epic' : null);
       if (cause != null) skipCauses[cause] = (skipCauses[cause] || 0) + 1;
     }
   }
@@ -974,6 +1021,7 @@ export async function listConfiguredForgeIssues(cli, app, { issueAuthorFilter = 
   return {
     ok: true,
     truncated: listing.truncated,
+    ...(listing.selfAssigneeLogin ? { selfAssigneeLogin: listing.selfAssigneeLogin } : {}),
     issues: listing.issues.filter((issue) => !issue.upstreamClaimComment && !(issue.labels || []).some((label) =>
       excluded.has(String(typeof label === 'string' ? label : label?.name).trim().toLowerCase())
     ))

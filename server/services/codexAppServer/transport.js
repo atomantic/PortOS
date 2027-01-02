@@ -26,7 +26,7 @@ import {
   redactCodexPayload,
 } from '../../lib/codexAccount.js';
 
-/** The app-server answers a local read in milliseconds; a stall is a fault. */
+/** The app-server answers a local read in milliseconds; a text turn retries its start once when this runs out. */
 export const REQUEST_TIMEOUT_MS = 15_000;
 /** Cold start pays for process launch and config load, so it gets more room. */
 const HANDSHAKE_TIMEOUT_MS = 20_000;
@@ -37,8 +37,10 @@ const CLIENT_INFO = Object.freeze({ name: 'PortOS', title: 'PortOS', version: '1
 let connection = null;
 /** Coalesces concurrent connects so one page load cannot spawn two children. */
 let connecting = null;
-/** The child being handshaken, before `connect()` can publish it as live. */
-let connectingTarget = null;
+/** The handshake limit of the connect in flight. */
+let connectingTimeoutMs = 0;
+/** Every child not yet torn down (live, handshaking or private), so shutdown reaps them all. */
+const targets = new Set();
 /** Set by `stopTransport`, so a handshake that lands mid-shutdown is dropped. */
 let stopped = false;
 
@@ -47,7 +49,7 @@ let onConnectionLost = () => {};
 
 /** Register the sink for server notifications (frames with a method and no id). */
 export const setNotificationHandler = (fn) => { onNotification = fn; };
-/** Register what runs when the LIVE connection is lost (exit, error, stop). */
+/** Register what runs when any connection is lost: `(error, target, wasLive)`. */
 export const setConnectionLostHandler = (fn) => { onConnectionLost = fn; };
 
 export const codexError = (code, message, options = {}) => new ServerError(message, {
@@ -83,23 +85,21 @@ const teardown = (target, error) => {
     clearTimeout(entry.timer);
     entry.reject(error);
   }
+  targets.delete(target);
   // A turn whose `turn/start` already answered has no pending request to reject,
   // so losing the child would otherwise leave it waiting on a notification that
-  // can never arrive. Scoped to the LIVE connection: a stale target's late
-  // `exit` event must not kill turns running on the replacement that took over.
+  // can never arrive. The handler gets the lost target and whether it was the
+  // LIVE one: a stale or private child's exit must not end work that belongs to
+  // another connection.
   const wasLive = connection === target;
-  if (wasLive) {
-    connection = null;
-    // Turns and a pending login live inside this child; a replaced child's late
-    // exit must not end work that belongs to the connection that took over.
-    onConnectionLost(error);
-  }
+  if (wasLive) connection = null;
+  onConnectionLost(error, target, wasLive);
 };
 
 /** Reject the target and terminate its child unless it already stopped. */
 const MAX_FRAME_CHARS = 64 << 20; // 64 MiB
 
-const stopTarget = (target, error) => {
+export const stopTarget = (target, error) => {
   if (!target || target.closed) return;
   teardown(target, error);
   if (target.child.killed) return;
@@ -196,7 +196,7 @@ export const sendNotification = (target, method, params = {}) =>
  * answers; both are caught here because this runs outside the Express request
  * lifecycle, where an unhandled rejection from a process event kills the node.
  */
-const openConnection = async () => {
+const openConnection = async (handshakeTimeoutMs, onSpawn = null) => {
   const env = cliProbeEnv({ command: CODEX_APP_SERVER_COMMAND });
   const binary = resolveCodexBinary(env);
   if (!binary) {
@@ -248,9 +248,10 @@ const openConnection = async () => {
     ));
   });
 
-  connectingTarget = target;
+  targets.add(target);
+  onSpawn?.(target);
   try {
-    const initialized = await sendRequest(target, CODEX_RPC.initialize, { clientInfo: CLIENT_INFO, capabilities: { experimentalApi: true, requestAttestation: false } }, HANDSHAKE_TIMEOUT_MS);
+    const initialized = await sendRequest(target, CODEX_RPC.initialize, { clientInfo: CLIENT_INFO, capabilities: { experimentalApi: true, requestAttestation: false } }, handshakeTimeoutMs);
     target.runtimeVersion = parseCodexRuntimeVersion(initialized?.userAgent);
     await sendNotification(target, CODEX_RPC.initialized, {});
     console.log('🔌 Codex app-server connected');
@@ -264,14 +265,36 @@ const openConnection = async () => {
   }
 };
 
-/** The live connection, opening one if needed. One connect in flight at a time. */
-export const connect = async () => {
-  // Checked before `openConnection()` so a call after shutdown never spawns a
-  // child that the then-finished shutdown hook cannot reap.
+// Checked before `openConnection()` so a call after shutdown never spawns a
+// child that the then-finished shutdown hook cannot reap.
+const assertNotStopped = () => {
   if (stopped) throw codexError(CODEX_ERROR_CODES.exited, 'PortOS is shutting down the Codex app-server.');
+};
+
+/**
+ * A handshaken child that is never published as the shared connection. The
+ * caller owns it and must `stopTarget` it. `onSpawn` hands it over before the
+ * handshake, so the caller can stop a child that has not answered yet.
+ */
+export const connectPrivate = async (handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS, onSpawn = null) => {
+  assertNotStopped();
+  return openConnection(handshakeTimeoutMs, onSpawn);
+};
+
+/** The live connection, opening one if needed. One connect in flight at a time. */
+export const connect = async (handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS) => {
+  assertNotStopped();
   if (connection && !connection.closed) return connection;
+  // A caller that allows more time must not inherit a shorter handshake's limit.
+  if (connecting && connectingTimeoutMs < handshakeTimeoutMs) {
+    const since = Date.now();
+    await connecting.catch(() => {});
+    // The wait comes out of this caller's limit, which may be a deadline.
+    return connect(Math.max(1, handshakeTimeoutMs - (Date.now() - since)));
+  }
   if (!connecting) {
-    connecting = openConnection()
+    connectingTimeoutMs = handshakeTimeoutMs;
+    connecting = openConnection(handshakeTimeoutMs)
       .then((target) => {
         // Shutdown may have run while this handshake was in flight. Publishing
         // now would leave a dead handle behind that the next call would replace
@@ -283,7 +306,7 @@ export const connect = async () => {
         connection = target;
         return target;
       })
-      .finally(() => { connecting = null; connectingTarget = null; });
+      .finally(() => { connecting = null; });
   }
   return connecting;
 };
@@ -297,14 +320,13 @@ export const call = async (method, params = {}, timeoutMs = REQUEST_TIMEOUT_MS) 
  * before publishing a handshake that finished mid-shutdown, so a late resolve
  * cannot leave a live `connection` behind for the next call to reuse.
  *
- * The child goes down synchronously. `teardown` decides whether to fail live
- * turns by comparing `connection` to the dying target, so `connection` must
+ * Every child goes down synchronously. `teardown` reports whether the dying
+ * target was the live one by comparing it to `connection`, so `connection` must
  * still point at it here.
  */
 export function stopTransport() {
   stopped = true;
-  const target = connection || connectingTarget;
-  if (target && !target.closed) {
+  for (const target of [...targets]) {
     stopTarget(target, codexError(CODEX_ERROR_CODES.exited, 'PortOS is shutting down the Codex app-server.'));
     console.log('🔌 Codex app-server stopped');
   }
@@ -314,6 +336,6 @@ export function stopTransport() {
 export function resetTransport() {
   connection = null;
   connecting = null;
-  connectingTarget = null;
+  targets.clear();
   stopped = false;
 }

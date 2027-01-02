@@ -44,7 +44,7 @@ function AgentRelayBank({ running, slotCapacity, slots, liveOutputs }) {
  * live output and Pause / Kill / Relaunch controls. Paused and finished runs
  * stay on the Agents tab.
  */
-export default function AgentsPanel({ agents, agentsLoaded, agentsError, onRetryAgents, liveOutputs, providers, providersLoaded, apps, durations, maxAgents, onRefresh }) {
+export default function AgentsPanel({ agents, agentsLoaded, agentsError, onRetryAgents, liveOutputs, pendingPermissionByAgent, providers, providersLoaded, apps, durations, maxAgents, onRefresh }) {
   const [relaunchingAgent, setRelaunchingAgent] = useState(null);
   const running = useMemo(() => agents.filter(agent => agent.status === 'running'), [agents]);
   const slots = Number.isFinite(maxAgents) ? ` / ${maxAgents}` : '';
@@ -82,6 +82,7 @@ export default function AgentsPanel({ agents, agentsLoaded, agentsError, onRetry
             <AgentCard
               key={agent.id}
               agent={agent}
+              pendingPermission={pendingPermissionByAgent?.[agent.id] || null}
               providers={providers}
               onPause={handlePause}
               onKill={handleKill}

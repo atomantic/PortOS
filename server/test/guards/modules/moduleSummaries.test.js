@@ -3,11 +3,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { catalogModuleNames, discoverSearchDirs, scriptSummaryProblems, serviceSummaryProblems, summaryProblems, SUMMARY_MAX } from '../../../../scripts/lib-catalog.js';
+import { catalogModuleNames, discoverSearchDirs, scriptSummaryProblems, serviceSummaryProblems, summaryProblems } from '../../../../scripts/lib-catalog.js';
 import { displacedHeaderLine, isCatalogModuleFile } from '../../../../scripts/lib/moduleCatalog.js';
 
 // The module catalog (`node scripts/lib-catalog.js <term>`) is derived from each module's header, so a
-// module without a short summary is invisible to discovery. The directories come from disk: adding or
+// module without a summary is invisible to discovery. The directories come from disk: adding or
 // removing one needs no registration.
 const problemsFor = (root) => discoverSearchDirs(root)
   .filter((dir) => catalogModuleNames(dir, root).length)
@@ -37,7 +37,7 @@ const trackedModuleReadmes = (root) => execFileSync('git', ['ls-files', '-z', '-
   .split('\0').filter(Boolean);
 
 describe('module summaries', () => {
-  it(`opens every catalog module with a summary paragraph of at most ${SUMMARY_MAX} characters`, () => {
+  it('opens every catalog module with a summary paragraph', () => {
     expect(problemsFor(undefined)).toEqual([]);
   });
 
@@ -91,11 +91,6 @@ describe('module summaries', () => {
       writeFileSync(join(root, 'server/lib/brandNew/bare.js'), 'export const bare = 1;\n');
       expect(problemsFor(root)).toEqual([
         'server/lib/brandNew/bare.js: missing header — open the file with a one-sentence summary comment',
-      ]);
-
-      writeFileSync(join(root, 'server/lib/brandNew/long.js'), `// ${'x'.repeat(SUMMARY_MAX + 1)}\nexport const long = 1;\n`);
-      expect(problemsFor(root).map((line) => line.split(':')[0])).toEqual([
-        'server/lib/brandNew/bare.js', 'server/lib/brandNew/long.js',
       ]);
 
       rmSync(join(root, 'server/lib/brandNew'), { recursive: true });

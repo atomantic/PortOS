@@ -116,10 +116,10 @@ const DIRECTION_PROMPT_LABEL = {
 //                            description can't blow the budget on its own.
 //   - EYELINE_MAX_SHOTS_PER_SCENE — most shot lines rendered per scene (the common
 //                            "deep scene" guard, applied before the char ceiling).
-export const EYELINE_MAX_SCENES = 60;
-export const EYELINE_MAX_CHARS = 24_000;
-export const EYELINE_MAX_DESC_CHARS = 600;
-export const EYELINE_MAX_SHOTS_PER_SCENE = 40;
+const EYELINE_MAX_SCENES = 60;
+const EYELINE_MAX_CHARS = 24_000;
+const EYELINE_MAX_DESC_CHARS = 600;
+const EYELINE_MAX_SHOTS_PER_SCENE = 40;
 
 /**
  * Render the collected storyboard scenes into a compact, ordered text block for

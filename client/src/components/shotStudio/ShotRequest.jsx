@@ -13,10 +13,11 @@ import { ShotActions, ShotNotices, ShotToggle } from './ShotFormParts.jsx';
  * - `limit` is `{ used, max }` in characters, and `inputs` are the `ShotToggle`s for what goes with the prompt.
  */
 export default function ShotRequest({ request }) {
-  const { prompt = '', preview, text, busy, facts = [], notices, houseRules, referencesIntro, limit, inputs = [], onRetry, testId } = request;
+  const { prompt = '', preview, text, busy, stale = false, facts = [], notices, houseRules, referencesIntro, limit, inputs = [], onRetry, testId } = request;
   const over = limit && limit.used > limit.max;
+  const dimStale = stale && !preview?.error;
   return (
-    <div className="min-w-0 space-y-1.5 rounded border border-port-border p-2 text-xs" data-testid={testId} aria-busy={Boolean(busy) || undefined}>
+    <div className="min-w-0 space-y-1.5 rounded border border-port-border p-2 text-xs" data-testid={testId} aria-busy={Boolean(busy) || undefined} data-stale={dimStale || undefined}>
       <p aria-live="polite" className="text-port-text-muted">Sent to the model{busy && <span> · {busy}</span>}</p>
       {facts.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-port-text-muted tabular-nums">
@@ -25,7 +26,11 @@ export default function ShotRequest({ request }) {
       )}
       <ShotNotices notices={notices} />
       {text ? <p className="whitespace-pre-wrap break-words">{text}</p>
-        : preview && <ModelInputPreview prompt={prompt} preview={preview} referencesIntro={referencesIntro} houseRules={houseRules} />}
+        : preview && (
+          <div className={dimStale ? 'opacity-70 transition-opacity' : undefined}>
+            <ModelInputPreview prompt={prompt} preview={preview} referencesIntro={referencesIntro} houseRules={houseRules} />
+          </div>
+        )}
       {preview?.error && onRetry && <ShotActions actions={[{ id: 'retry', label: 'Retry preview', onClick: onRetry }]} />}
       {limit && (
         <p className={over ? 'text-port-warning' : 'text-port-text-muted'}>

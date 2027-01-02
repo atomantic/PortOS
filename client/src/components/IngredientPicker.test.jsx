@@ -7,6 +7,11 @@ vi.mock('../services/apiCatalog', () => ({
   listCatalogIngredients: vi.fn(),
   listCatalogIngredientsForRef: vi.fn(),
 }));
+vi.mock('../services/apiCatalogTypes', () => ({
+  listCatalogTypes: vi.fn(async () => ({
+    types: [{ id: 'vehicle', label: 'Vehicle', system: false, fields: [{ key: 'description', kind: 'longtext' }] }],
+  })),
+}));
 
 import IngredientPicker from './IngredientPicker';
 import { listCatalogIngredients, listCatalogIngredientsForRef } from '../services/apiCatalog';
@@ -64,10 +69,23 @@ describe('IngredientPicker', () => {
     listCatalogIngredients.mockResolvedValue({ items: [...sample, { id: 'i-3', name: 'Cora', type: 'character', payload: {}, owningUniverse: { id: 'uni-1', name: 'Glass City' } }] });
     renderPicker({ preferUniverseId: 'uni-1' });
     await waitFor(() => expect(screen.getByText('Zed in the Glass City')).toBeTruthy());
-    expect(listCatalogIngredientsForRef).toHaveBeenCalledWith('universe', 'uni-1', { silent: true });
+    expect(listCatalogIngredientsForRef).toHaveBeenCalledWith('universe', 'uni-1', { view: 'summary', silent: true });
     const names = screen.getAllByRole('listitem').map((row) => row.querySelector('.truncate')?.textContent);
     expect(names).toEqual(['Cora', 'Zed in the Glass City', 'Ada Lovelace', 'Babbage Hall']);
     expect(screen.getAllByText('In the linked universe')).toHaveLength(2);
+  });
+
+  it('keeps a linked universe entry that matches the search by alias or tag only', async () => {
+    const byAlias = { id: 'i-8', name: 'Gray Warden', type: 'character', payload: { aliases: ['Noir Keeper'] } };
+    const byTag = { id: 'i-9', name: 'Zed', type: 'character', payload: {}, tags: ['noir'] };
+    listCatalogIngredientsForRef.mockResolvedValue([{ ingredient: byAlias }, { ingredient: byTag }]);
+    listCatalogIngredients.mockImplementation(async ({ q }) => ({ items: q ? [] : sample }));
+    renderPicker({ preferUniverseId: 'uni-1' });
+    await screen.findByText('Zed');
+    fireEvent.change(screen.getByLabelText('Search ingredients'), { target: { value: 'noir' } });
+    await waitFor(() => expect(screen.queryByText('Ada Lovelace')).toBeNull());
+    expect(screen.getByText('Gray Warden')).toBeTruthy();
+    expect(screen.getByText('Zed')).toBeTruthy();
   });
 
   it('keeps plain alphabetical order and reads no universe without a preference', async () => {
@@ -75,6 +93,33 @@ describe('IngredientPicker', () => {
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeTruthy());
     expect(listCatalogIngredientsForRef).not.toHaveBeenCalled();
     expect(screen.queryByText('In the linked universe')).toBeNull();
+  });
+
+  it('shows only the thumbnail of a row picture, and none without a picture', async () => {
+    listCatalogIngredients.mockResolvedValue({ items: [{ ...sample[0], thumbnailKey: 'ada.png' }, sample[1]] });
+    renderPicker();
+    await screen.findByText('Ada Lovelace');
+    const pictures = [...document.querySelectorAll('img')].map((img) => img.getAttribute('src'));
+    expect(pictures).toEqual(['/data/image-thumbnails/ada.webp']);
+  });
+
+  it('filters by a type of this install', async () => {
+    renderPicker();
+    await screen.findByRole('option', { name: 'Vehicle' });
+    fireEvent.change(screen.getByLabelText('Filter ingredients by type'), { target: { value: 'vehicle' } });
+    await waitFor(() => expect(listCatalogIngredients).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'vehicle' })));
+  });
+
+  it('offers only the allowed types, in the search, the filter and the universe rows', async () => {
+    listCatalogIngredientsForRef.mockResolvedValue([
+      { ingredient: { id: 'i-8', name: 'Spare idea', type: 'idea', payload: {} } },
+      { ingredient: { id: 'i-9', name: 'Zed', type: 'object', payload: {} } },
+    ]);
+    renderPicker({ types: ['character', 'place', 'object'], preferUniverseId: 'uni-1' });
+    await screen.findByText('Zed');
+    expect(screen.queryByText('Spare idea')).toBeNull();
+    expect(listCatalogIngredients).toHaveBeenCalledWith(expect.objectContaining({ types: ['character', 'place', 'object'] }));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['All types', 'Character', 'Place', 'Object']);
   });
 
   it('hides ingredients listed in excludeIds', async () => {
@@ -123,6 +168,8 @@ describe('IngredientPicker', () => {
     const inspectAda = screen.getByRole('link', { name: 'Inspect Ada Lovelace ownership, usages and forks' });
 
     screen.getByRole('searchbox', { name: 'Search ingredients' }).focus();
+    await user.tab();
+    expect(screen.getByRole('combobox', { name: 'Filter ingredients by type' })).toHaveFocus();
     await user.tab();
     expect(ada).toHaveFocus();
     await user.keyboard('[Space]');

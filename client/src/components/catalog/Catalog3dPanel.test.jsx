@@ -1,7 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
-vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), recheckCatalogSurfaceMap: vi.fn(), setCatalogSurfaceMapOverride: vi.fn(), generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), startCatalogMetaHumanBuild: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn(), acceptCatalogViewEdit: vi.fn() }));
+const socket = vi.hoisted(() => {
+  const handlers = new Map();
+  return {
+    connected: true,
+    handlers,
+    emit: vi.fn(),
+    on: vi.fn((event, handler) => {
+      if (!handlers.has(event)) handlers.set(event, new Set());
+      handlers.get(event).add(handler);
+    }),
+    off: vi.fn((event, handler) => {
+      handlers.get(event)?.delete(handler);
+    }),
+    fire: (event, data) => { for (const handler of handlers.get(event) || []) handler(data); },
+  };
+});
+const socketListeners = socket.handlers;
+vi.mock('../../services/socket', () => ({ default: socket }));
+vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), recheckCatalogSurfaceMap: vi.fn(), setCatalogSurfaceMapOverride: vi.fn(), generateCatalogSurfaceMap: vi.fn(), getCatalogLocalDepthStatus: vi.fn(), generateCatalogView: vi.fn(), getActiveCatalogMetaHumanBuild: vi.fn(), startCatalogMetaHumanBuild: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn(), acceptCatalogViewEdit: vi.fn() }));
 vi.mock('../imageGen/GalleryImagePicker', () => ({ default: ({ onSelect, multiple, excluded }) => (
   <div data-testid="picker" data-multiple={String(multiple)} data-excluded={excluded.join(',')}>
     <button type="button" onClick={() => onSelect({ filename: 'a.png' })}>pick a</button>
@@ -42,8 +60,9 @@ vi.mock('../../hooks/useRunWithPicker', () => ({ default: () => ({
 vi.mock('../blenderModels/AgentBlenderReadiness.jsx', () => ({ default: () => null }));
 vi.mock('../ProviderModelSelector', () => ({ default: () => <div>Agent model and effort picker</div> }));
 import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars.js';
+import { resetMetaHumanBuildQueueStore } from './CastMetaHumanBuild';
 import Catalog3dPanel from './Catalog3dPanel';
-import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, setCatalogSurfaceMapOverride, generateCatalogSurfaceMap, generateCatalogView, startCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary, acceptCatalogViewEdit } from '../../services/apiCatalog';
+import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, setCatalogSurfaceMapOverride, generateCatalogSurfaceMap, getCatalogLocalDepthStatus, generateCatalogView, getActiveCatalogMetaHumanBuild, startCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary, acceptCatalogViewEdit } from '../../services/apiCatalog';
 import { generateImage } from '../../services/apiImageVideo.js';
 import { cancelMediaJob } from '../../services/apiMediaJobs';
 
@@ -68,16 +87,20 @@ const mountReady = async (props) => { const view = mount(props); await screen.fi
 
 beforeEach(() => {
   vi.clearAllMocks();
+  socketListeners.clear();
   sessionStorage.clear();
+  resetMetaHumanBuildQueueStore();
   generateImage.mockResolvedValue({ jobId: "view-edit-job" });
   acceptCatalogViewEdit.mockResolvedValue({});
   cancelMediaJob.mockResolvedValue({});
   generateCatalogSurfaceMap.mockResolvedValue({ jobId: 'job' });
+  getCatalogLocalDepthStatus.mockResolvedValue({ runs: [] });
   recheckCatalogSurfaceMap.mockResolvedValue({ ok: true, registration: { status: 'mismatch' } });
   setCatalogSurfaceMapOverride.mockResolvedValue({ override: null });
   generateCatalogView.mockResolvedValue({ jobId: 'job' });
   updateCatalogIngredientMediaLibrary.mockResolvedValue({});
   attachCatalogExistingSurfaceMap.mockResolvedValue({ attached: true, check: { ok: true, reasons: [] } });
+  getActiveCatalogMetaHumanBuild.mockResolvedValue(null);
 });
 
 describe('Catalog3dPanel', () => {
@@ -192,7 +215,7 @@ describe('Catalog3dPanel', () => {
     await sendViewEdit();
     fireEvent.click(screen.getByRole('button', { name: 'Change', exact: true }));
     const picker = screen.getByRole('list', { name: 'Images for the front view' });
-    const spare = [...picker.querySelectorAll('button')].find(b => b.querySelector('img').src.endsWith('/spare.png'));
+    const spare = [...picker.querySelectorAll('button')].find(b => b.querySelector('img').src.endsWith('/data/image-thumbnails/spare.webp'));
     fireEvent.click(spare);
     await waitFor(() => expect(updateCatalogIngredientMediaLibrary).toHaveBeenCalledWith('prop', { mediaKey: 'spare.png', kind: 'reference', view: { slot: 'front' } }));
     const changed = media.map(m => m.mediaKey === 'front.png' ? ref('front.png') : m.mediaKey === 'spare.png' ? ref('spare.png', { view: { slot: 'front' } }) : m);
@@ -434,6 +457,175 @@ describe('Catalog3dPanel', () => {
     fireEvent.blur(screen.getByLabelText('Camera height (m)'));
     await waitFor(() => expect(updateCatalogIngredientMediaLibrary).toHaveBeenCalledWith('place', { mediaKey: 'front.png', kind: 'reference', view: { slot: 'front', cameraHeightM: 1.7 } }));
   });
+
+  const emitLocalDepth = (payload) => {
+    for (const handler of socketListeners.get('catalog:local-depth') || []) handler(payload);
+  };
+
+  it('keeps Local disabled with live progress until catalog:local-depth settles and refreshes on completion', async () => {
+    const onChanged = vi.fn();
+    generateCatalogSurfaceMap.mockResolvedValue({ started: true, local: true });
+    await mountReady({ onChanged });
+
+    const localBtn = screen.getByRole('button', { name: 'Local' });
+    fireEvent.click(localBtn);
+
+    await waitFor(() => expect(localBtn).toBeDisabled());
+    expect(screen.getByText('Estimating depth on this machine…')).toBeInTheDocument();
+    expect(screen.getByText('Estimating depth on this machine…').closest('[role="status"]')).toBeTruthy();
+
+    act(() => {
+      emitLocalDepth({
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'completed',
+        filename: 'new-depth.png',
+        check: { ok: true, reasons: [] },
+      });
+    });
+
+    await waitFor(() => expect(localBtn).toBeEnabled());
+    expect(screen.queryByText('Estimating depth on this machine…')).toBeNull();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows inline failure alert with Retry and surfaces format-check failures on local depth completion', async () => {
+    const onChanged = vi.fn();
+    generateCatalogSurfaceMap.mockResolvedValue({ started: true, local: true });
+    await mountReady({ onChanged });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Local' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Local' })).toBeDisabled());
+
+    act(() => {
+      emitLocalDepth({
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'failed',
+        error: 'Depth model crashed',
+      });
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Local depth failed: Depth model crashed');
+    expect(screen.getByRole('button', { name: 'Local' })).toBeEnabled();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Local' })).toBeDisabled());
+
+    act(() => {
+      emitLocalDepth({
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'completed',
+        filename: 'flat-depth.png',
+        check: { ok: false, reasons: ['Output range is flat.'] },
+      });
+    });
+
+    const checkAlert = await screen.findByRole('alert');
+    expect(checkAlert).toHaveTextContent('Local depth map failed the format check: Output range is flat.');
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores active local depth progress and recent failures on mount', async () => {
+    getCatalogLocalDepthStatus.mockResolvedValueOnce({
+      runs: [{ ingredientId: 'prop', mediaKey: 'front.png', status: 'running', startedAt: 100 }],
+    });
+    const view = await mountReady();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Local' })).toBeDisabled());
+    expect(screen.getByText('Estimating depth on this machine…')).toBeInTheDocument();
+    view.unmount();
+
+    getCatalogLocalDepthStatus.mockResolvedValueOnce({
+      runs: [{ ingredientId: 'prop', mediaKey: 'front.png', status: 'failed', error: 'Out of memory', endedAt: 200 }],
+    });
+    await mountReady();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Local depth failed: Out of memory');
+  });
+
+  it('keeps Local enabled when a deferred status GET resolves after socket completion', async () => {
+    let resolveSnapshot;
+    getCatalogLocalDepthStatus.mockImplementationOnce(() => new Promise((resolve) => { resolveSnapshot = resolve; }));
+    const onChanged = vi.fn();
+    await mountReady({ onChanged });
+
+    act(() => {
+      emitLocalDepth({
+        runId: 'run-1',
+        revision: 1,
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'running',
+        startedAt: 100,
+      });
+      emitLocalDepth({
+        runId: 'run-1',
+        revision: 2,
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'completed',
+        startedAt: 100,
+        filename: 'done-depth.png',
+        check: { ok: true, reasons: [] },
+      });
+    });
+
+    await act(async () => {
+      resolveSnapshot({
+        revision: 1,
+        runs: [{ runId: 'run-1', revision: 1, ingredientId: 'prop', mediaKey: 'front.png', status: 'running', startedAt: 100 }],
+      });
+    });
+
+    expect(screen.getByRole('button', { name: 'Local' })).toBeEnabled();
+    expect(screen.queryByText('Estimating depth on this machine…')).toBeNull();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps failure alert and Retry visible when fast socket failure arrives before POST resolves, and allows retry', async () => {
+    let resolveFirstPost;
+    generateCatalogSurfaceMap
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirstPost = resolve; }))
+      .mockResolvedValueOnce({ started: true, local: true, runId: 'run-2', revision: 3, startedAt: 200 });
+
+    await mountReady();
+    fireEvent.click(screen.getByRole('button', { name: 'Local' }));
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      emitLocalDepth({
+        runId: 'run-1',
+        revision: 1,
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'running',
+        startedAt: 100,
+      });
+      emitLocalDepth({
+        runId: 'run-1',
+        revision: 2,
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'failed',
+        startedAt: 100,
+        error: 'Sidecar failed immediately',
+      });
+    });
+
+    await act(async () => {
+      resolveFirstPost({ started: true, local: true, runId: 'run-1', revision: 1, startedAt: 100 });
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Local depth failed: Sidecar failed immediately');
+    expect(screen.getByRole('button', { name: 'Local' })).toBeEnabled();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Local' })).toBeDisabled());
+  });
 });
 
 describe('Cast MetaHuman build', () => {
@@ -492,8 +684,254 @@ describe('Cast MetaHuman build', () => {
   it('does not offer a build on objects or read-only Cast entries', async () => {
     const view = await mountReady();
     expect(screen.queryByRole('button', { name: 'Create MetaHuman with agent' })).toBeNull();
+    expect(getActiveCatalogMetaHumanBuild).not.toHaveBeenCalled();
     view.unmount();
     await mountReady({ record: { id: 'cast-example', type: 'character' }, readOnly: true });
     expect(screen.queryByRole('button', { name: 'Create MetaHuman with agent' })).toBeNull();
+    expect(getActiveCatalogMetaHumanBuild).not.toHaveBeenCalled();
+  });
+
+  it('shares the active MetaHuman build across the initial builder and refinement cards and blocks duplicate submission', async () => {
+    const model = { mediaKey: 'prior.glb', kind: 'model', caption: 'Prior model', library: {
+      builtFrom: { front: 'front.png' }, humanoidAvatar: { backend: 'metahuman', avatarId: 'avatar-prior', voiceLipSyncReady: true },
+    } };
+    listHumanoidAvatars.mockResolvedValue({ avatars: [{ id: 'avatar-prior', castMediaKey: 'prior.glb',
+      spec: { name: 'Prior model', castIngredientId: 'cast-example' },
+      build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17, builtAt: 'revision-one' } }] });
+    getActiveCatalogMetaHumanBuild.mockResolvedValue({ taskId: 'task-cast-active', runId: 'run-1', status: 'in_progress' });
+
+    await mountReady({ media: [...media, model], record: { id: 'cast-example', type: 'character' } });
+
+    const links = await screen.findAllByRole('link', { name: 'Follow the task' });
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toHaveAttribute('href', '/cos/tasks?task=task-cast-active&source=user');
+    }
+    expect(screen.getAllByText(/Modeling agent running \(in_progress\)/)).toHaveLength(2);
+
+    // Expanding refinement shows queueing disabled because an active build exists.
+    fireEvent.click(screen.getByRole('button', { name: 'Refine with agent' }));
+    const refinementRegion = screen.getByRole('region', { name: 'MetaHuman refinement' });
+    await waitFor(() => expect(within(refinementRegion).getByText(/already active for this Cast/)).toBeInTheDocument());
+    expect(within(refinementRegion).getByRole('button', { name: 'Queue refinement' })).toBeDisabled();
+
+    // Completing the task in CoS clears the banner and re-enables queueing via cos:tasks:changed.
+    getActiveCatalogMetaHumanBuild.mockResolvedValue(null);
+    await act(async () => { socket.fire('cos:tasks:changed'); });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Follow the task' })).toBeNull());
+    expect(within(refinementRegion).getByRole('button', { name: 'Queue refinement' })).toBeEnabled();
+  });
+
+  it('shares pending admission state across initial and refinement cards while a queue POST is in flight', async () => {
+    const model = { mediaKey: 'prior.glb', kind: 'model', caption: 'Prior model', library: {
+      builtFrom: { front: 'front.png' }, humanoidAvatar: { backend: 'metahuman', avatarId: 'avatar-prior', voiceLipSyncReady: true },
+    } };
+    listHumanoidAvatars.mockResolvedValue({ avatars: [
+      { id: 'avatar-base', spec: { name: 'Base' }, build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17 } },
+      { id: 'avatar-prior', castMediaKey: 'prior.glb',
+        spec: { name: 'Prior model', castIngredientId: 'cast-example' },
+        build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17, builtAt: 'revision-one' } },
+    ] });
+    const pending = Promise.withResolvers();
+    startCatalogMetaHumanBuild.mockReturnValueOnce(pending.promise);
+
+    await mountReady({ media: [...media, model], record: { id: 'cast-example', type: 'character' } });
+
+    // Start queuing from the initial builder card.
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
+    await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce());
+
+    // Open the sibling refinement card while the initial POST is still pending.
+    fireEvent.click(screen.getByRole('button', { name: 'Refine with agent' }));
+    const refinementRegion = screen.getByRole('region', { name: 'MetaHuman refinement' });
+    await waitFor(() => expect(within(refinementRegion).getByText(/Queueing a modeling task for this Cast/)).toBeInTheDocument());
+    expect(within(refinementRegion).getByRole('button', { name: 'Queue refinement' })).toBeDisabled();
+
+    // Resolving the initial POST updates both cards to the active task banner.
+    await act(async () => {
+      pending.resolve({ taskId: 'task-shared-pending' });
+      await pending.promise;
+    });
+    const links = await screen.findAllByRole('link', { name: 'Follow the task' });
+    expect(links).toHaveLength(2);
+    expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce();
+  });
+
+  it('retains pending admission across full Catalog3dPanel unmount and remount (tab switch) while a POST is still in flight', async () => {
+    listHumanoidAvatars.mockResolvedValue({ avatars: [
+      { id: 'avatar-base', spec: { name: 'Base' }, build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17 } },
+    ] });
+    const pending = Promise.withResolvers();
+    startCatalogMetaHumanBuild.mockReturnValueOnce(pending.promise);
+    // Simulate server GET /active still returning null during staging.
+    getActiveCatalogMetaHumanBuild.mockResolvedValue(null);
+
+    const firstPanel = await mountReady({ record: { id: 'cast-example', type: 'character' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+    fireEvent.change(screen.getByLabelText('Modeling direction (optional)'), { target: { value: 'First tab request' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
+    await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce());
+
+    // Simulate switching away from the 3D tab (Catalog3dPanel unmounts completely).
+    firstPanel.unmount();
+
+    // Switching back to the 3D tab remounts Catalog3dPanel for the same Cast while POST is still pending.
+    const remountedPanel = await mountReady({ record: { id: 'cast-example', type: 'character' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    const direction = await screen.findByLabelText('Modeling direction (optional)');
+    expect(direction).toHaveValue('First tab request');
+    expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeDisabled();
+    expect(screen.getByText(/Queueing a modeling task for this Cast/)).toBeInTheDocument();
+
+    // Duplicate submission is blocked on the remounted panel.
+    fireEvent.submit(direction.closest('form'));
+    expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce();
+
+    // Another Cast is not blocked by cast-example's in-flight request.
+    const otherCastPanel = await mountReady({ record: { id: 'cast-other', type: 'character' } });
+    const otherCreateButtons = screen.getAllByRole('button', { name: 'Create MetaHuman with agent' });
+    fireEvent.click(otherCreateButtons.at(-1));
+    await waitFor(() => expect(screen.getAllByLabelText('Base MetaHuman')).toHaveLength(2));
+    const otherBaseSelect = screen.getAllByLabelText('Base MetaHuman').at(-1);
+    fireEvent.change(otherBaseSelect, { target: { value: 'avatar-base' } });
+    expect(screen.getAllByRole('button', { name: 'Queue MetaHuman modeling' }).at(-1)).toBeEnabled();
+    otherCastPanel.unmount();
+
+    // Resolving the original POST updates the remounted panel's banner and clears the matching draft.
+    await act(async () => {
+      pending.resolve({ taskId: 'task-after-tab-remount' });
+      await pending.promise;
+    });
+    expect(await screen.findByRole('link', { name: 'Follow the task' })).toHaveAttribute('href', '/cos/tasks?task=task-after-tab-remount&source=user');
+    await waitFor(() => expect(screen.getByLabelText('Modeling direction (optional)')).toHaveValue(''));
+    expect(sessionStorage.getItem('portos:cast-metahuman-draft:cast-example:new')).toBeNull();
+    expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce();
+    remountedPanel.unmount();
+  });
+
+  it('reconciles staging state after remount when the deferred POST fails, re-enabling retry and preserving the unsent draft', async () => {
+    listHumanoidAvatars.mockResolvedValue({ avatars: [
+      { id: 'avatar-base', spec: { name: 'Base' }, build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17 } },
+    ] });
+    const pending = Promise.withResolvers();
+    startCatalogMetaHumanBuild.mockReturnValueOnce(pending.promise);
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce(null);
+
+    const firstPanel = await mountReady({ record: { id: 'cast-example', type: 'character' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+    fireEvent.change(screen.getByLabelText('Modeling direction (optional)'), { target: { value: 'Draft to retry' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
+    await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce());
+
+    // Unmount 3D panel and remount while server reports provisional staging reservation.
+    firstPanel.unmount();
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce({ taskId: null, runId: 'run-staging', status: 'staging' });
+    const remountedPanel = await mountReady({ record: { id: 'cast-example', type: 'character' } });
+
+    // Staging banner is shown without any Follow the task link (no CoS task exists yet).
+    expect(await screen.findByText(/Preparing modeling workspace \(staging\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Follow the task' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    expect(await screen.findByLabelText('Modeling direction (optional)')).toHaveValue('Draft to retry');
+    expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeDisabled();
+
+    // Staging fails before addTask: server GET /active is now null. Even without a socket event,
+    // own request settlement refreshes activeBuild, clears staging, preserves draft, and allows retry.
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce(null);
+    await act(async () => {
+      pending.reject(new Error('Staging failed before queueing'));
+      await pending.promise.catch(() => {});
+    });
+
+    await waitFor(() => expect(screen.queryByText(/Preparing modeling workspace \(staging\)/)).toBeNull());
+    expect(screen.queryByRole('link', { name: 'Follow the task' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeEnabled();
+    expect(screen.getByLabelText('Modeling direction (optional)')).toHaveValue('Draft to retry');
+    expect(JSON.parse(sessionStorage.getItem('portos:cast-metahuman-draft:cast-example:new')).direction).toBe('Draft to retry');
+    remountedPanel.unmount();
+  });
+
+  it('preserves a newer real active task and unsent draft when a failed POST refreshes after remount', async () => {
+    listHumanoidAvatars.mockResolvedValue({ avatars: [
+      { id: 'avatar-base', spec: { name: 'Base' }, build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17 } },
+    ] });
+    const pending = Promise.withResolvers();
+    startCatalogMetaHumanBuild.mockReturnValueOnce(pending.promise);
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce(null);
+
+    const firstPanel = await mountReady({ record: { id: 'cast-example', type: 'character' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+    fireEvent.change(screen.getByLabelText('Modeling direction (optional)'), { target: { value: 'Keep my draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
+    await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce());
+
+    firstPanel.unmount();
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce({ taskId: null, runId: 'run-staging', status: 'staging' });
+    const remountedPanel = await mountReady({ record: { id: 'cast-example', type: 'character' } });
+    expect(await screen.findByText(/Preparing modeling workspace \(staging\)/)).toBeInTheDocument();
+
+    // When the failed POST settles, another real task is already active on the server.
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce({ taskId: 'task-newer-real', runId: 'run-2', status: 'in_progress' });
+    await act(async () => {
+      pending.reject(new Error('Staging failed'));
+      await pending.promise.catch(() => {});
+    });
+
+    const link = await screen.findByRole('link', { name: 'Follow the task' });
+    expect(link).toHaveAttribute('href', '/cos/tasks?task=task-newer-real&source=user');
+    expect(screen.getByText(/Modeling agent running \(in_progress\)/)).toBeInTheDocument();
+    expect(JSON.parse(sessionStorage.getItem('portos:cast-metahuman-draft:cast-example:new')).direction).toBe('Keep my draft');
+    remountedPanel.unmount();
+  });
+
+  it('reconciles another viewer from staging to idle or queued via scoped catalog:metahuman-build-changed events', async () => {
+    listHumanoidAvatars.mockResolvedValue({ avatars: [
+      { id: 'avatar-base', spec: { name: 'Base' }, build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17 } },
+    ] });
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce({ taskId: null, runId: 'run-other-browser', status: 'staging' });
+
+    const view = await mountReady({ record: { id: 'cast-example', type: 'character' } });
+    expect(await screen.findByText(/Preparing modeling workspace \(staging\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Follow the task' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+    expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeDisabled();
+    expect(screen.getByText(/currently being prepared for this Cast/)).toBeInTheDocument();
+
+    const callsBeforeOtherEvent = getActiveCatalogMetaHumanBuild.mock.calls.length;
+    // Unrelated Cast reservation event must be ignored (scoped by ingredientId).
+    await act(async () => {
+      socket.fire('catalog:metahuman-build-changed', { ingredientId: 'cast-other', runId: 'run-x', phase: 'released' });
+    });
+    expect(getActiveCatalogMetaHumanBuild).toHaveBeenCalledTimes(callsBeforeOtherEvent);
+
+    // Scoped release event for this Cast reconciles to idle and re-enables queueing.
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce(null);
+    await act(async () => {
+      socket.fire('catalog:metahuman-build-changed', { ingredientId: 'cast-example', runId: 'run-other-browser', phase: 'released' });
+    });
+    await waitFor(() => expect(screen.queryByText(/Preparing modeling workspace \(staging\)/)).toBeNull());
+    expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeEnabled();
+
+    // Another browser acquires staging and then queues a real task; scoped events transition staging -> queued with task link.
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce({ taskId: null, runId: 'run-second', status: 'staging' });
+    await act(async () => {
+      socket.fire('catalog:metahuman-build-changed', { ingredientId: 'cast-example', runId: 'run-second', phase: 'staging' });
+    });
+    expect(await screen.findByText(/Preparing modeling workspace \(staging\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Follow the task' })).toBeNull();
+
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce({ taskId: 'task-real-second', runId: 'run-second', status: 'pending' });
+    await act(async () => {
+      socket.fire('catalog:metahuman-build-changed', { ingredientId: 'cast-example', runId: 'run-second', phase: 'queued' });
+    });
+    expect(await screen.findByRole('link', { name: 'Follow the task' })).toHaveAttribute('href', '/cos/tasks?task=task-real-second&source=user');
+    expect(screen.getByText(/Modeling agent queued \(pending\)/)).toBeInTheDocument();
+    view.unmount();
   });
 });

@@ -82,6 +82,14 @@ describe('buildPublishPayload (#9282)', () => {
     expect(() => buildPublishPayload('linkedin', { ...project(), audioAnalysis: { durationSec: 16 * 60 } }, { socialFormat: 'native' })).toThrow(/up to 15 minutes/);
   });
 
+  it('judges the LinkedIn limit by the video, not the song: a cold open and credits can put a final over', () => {
+    const release = {
+      ...project({ master: { filename: 'master.mp4', renderHistoryId: 'r1', durationSec: 15 * 60 + 20 } }),
+      renderHistoryId: 'r1', audioAnalysis: { durationSec: 14 * 60 + 50 },
+    };
+    expect(() => buildPublishPayload('linkedin', release, { socialFormat: 'native' })).toThrow(/up to 15 minutes; this one is 16/);
+  });
+
   it('uploads the 1080p encode to Facebook with the full video, song and other posts in the first comment', () => {
     const posted = project({ copy: { facebook: { post: 'I made a music video.' } }, posts: { x: { url: 'https://x.com/example/status/42' }, facebook: { url: 'https://www.facebook.com/reel/1' } } });
     const p = buildPublishPayload('facebook', posted, { socialFormat: 'native' });
@@ -107,6 +115,24 @@ describe('buildPublishPayload (#9282)', () => {
     expect(() => buildPublishPayload('youtube', { publishKit: {} })).toThrow(expect.objectContaining({ status: 422, code: 'PUBLISH_ASSET_MISSING' }));
     expect(() => buildPublishPayload('youtube', project({ copy: {} }))).toThrow(/title/);
     expect(() => buildPublishPayload('youtube', project({ copy: { youtube: { title: 'x'.repeat(101) } } }))).toThrow(/limit is 100/);
+  });
+
+  it('uses a Media Publish release name for blank titles across title-capable destinations, without altering saved copy', () => {
+    const video = { ...project({ copy: {} }), name: 'Example Film', source: { kind: 'timeline', timelineId: 'cut' } };
+    for (const [target, options] of [
+      ['youtube', {}], ['shorts', {}], ['reddit', { subreddit: 'aivideo' }], ['stackerNews', {}], ['substack', { publication: 'example.substack.com', substackFormat: 'article' }],
+    ]) {
+      expect(buildPublishPayload(target, video, options).title).toBe(video.name);
+      expect(publishPreviewParts(target, video, buildPublishPayload(target, video, options))).toContainEqual({ label: 'Title', text: video.name });
+    }
+    expect(video.publishKit.copy).toEqual({});
+    video.name = 'Renamed Film';
+    video.publishKit.copy = { youtube: { title: 'Custom title' }, reddit: { title: ' ' } };
+    expect(buildPublishPayload('youtube', video).title).toBe('Custom title');
+    expect(buildPublishPayload('reddit', video).title).toBe('Renamed Film');
+    video.publishKit.posts = { shorts: { postedAt: '2026-01-01' } };
+    expect(() => buildPublishPayload('shorts', video)).toThrow(/title/);
+    expect(() => buildPublishPayload('stackerNews', { ...video, name: 'x'.repeat(81) })).toThrow(/limit is 80/);
   });
 
   it('sends the newest 9:16 cut to Shorts, TikTok and Reels, linking the full video from Shorts', () => {
@@ -215,6 +241,21 @@ describe('buildPublishPayload (#9282)', () => {
     expect(buildPublishPayload('x', project(), { singlePost: true, xScheduleAt }).xScheduleAt).toBe(xScheduleAt);
     expect(() => buildPublishPayload('x', project(), { xScheduleAt })).toThrow(/single X post/);
     expect(() => buildPublishPayload('x', project(), { singlePost: true, xScheduleAt: '2000-01-01T17:30:00Z' })).toThrow(/future time/);
+  });
+
+  it('preserves every character in long X main posts, replies and follow-ups without splitting or appending links', () => {
+    const hook = 'Main text. '.repeat(400).trim();
+    const story = 'Reply text. '.repeat(100).trim();
+    const prompt = 'Prompt reply. '.repeat(100).trim();
+    const video = project({ copy: { x: { hook, story } } });
+    expect(buildPublishPayload('x', video, { prompt }).posts.map(post => post.text)).toEqual([hook, story, prompt]);
+    expect(buildPublishPayload('x', video, { singlePost: true }).posts.map(post => post.text)).toEqual([hook]);
+    expect(buildPublishPayload('x', video, { xFollowup: true, xFollowupText: prompt }).posts.map(post => post.text)).toEqual([prompt]);
+    const xScheduleAt = '2099-01-01T17:30:00Z';
+    expect(() => buildPublishPayload('x', video, { singlePost: true, xScheduleAt })).toThrow(/Clear Schedule/);
+    expect(() => buildPublishPayload('x', video, { xFollowup: true, xFollowupText: prompt, xScheduleAt })).toThrow(/Clear Schedule/);
+    expect(() => buildPublishPayload('x', project({ copy: { x: { hook: 'x'.repeat(25001) } } }))).toThrow(/25,000-character limit/);
+    expect(video.publishKit.copy.x).toEqual({ hook, story });
   });
 
   it('threads X using only the configured hook, story and prompt with the selected media', () => {

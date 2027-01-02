@@ -59,6 +59,9 @@ export const SIGNAL_PRESETS = [
 
 export const isWholeShotSignal = glitch => glitch?.style === 'signal-tune' && glitch.wholeShot === true;
 
+// Most in-shot effects one shot holds. Here so a caller of the limit does not load every transition painter.
+export const MUSIC_VIDEO_SHOT_GLITCH_LIMIT = 8;
+
 // Legacy takes, partial edits and imported camera defaults can reach the painter without a form.
 export function normalizeSignalTuning(input) {
   const result = { ...vertical };

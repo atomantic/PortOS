@@ -25,15 +25,24 @@ export default function CleanupStage({ board }) {
   // Holds the project identity that owns the in-flight cleanup, so another project is never blocked by it.
   const cleaning = useRef(null);
   const refreshQueued = useRef(false);
+  // Holds the project identity that owns the in-flight read: one runs at a time and at most one more waits.
+  const reading = useRef(null);
   const mounted = useMounted();
   const refresh = useRef(null);
   refresh.current = () => {
-    // A newer read would supersede the cleanup reply, so defer it until cleanup settles.
-    if (cleaning.current === identityGeneration.current) { refreshQueued.current = true; return; }
+    const identity = identityGeneration.current;
+    // A newer read would supersede the cleanup reply, so defer it until cleanup or the current read settles.
+    if (cleaning.current === identity || reading.current === identity) { refreshQueued.current = true; return; }
+    reading.current = identity;
     const ticket = ++generation.current;
     getMusicVideoRenderCleanup(project.id, { silent: true }).then(next => {
       if (ticket === generation.current) { setInventory(next); setLoadError(null); }
-    }).catch(err => { if (ticket === generation.current) setLoadError(err.message); });
+    }).catch(err => { if (ticket === generation.current) setLoadError(err.message); })
+      .finally(() => {
+        if (identity !== identityGeneration.current) return;
+        reading.current = null;
+        if (refreshQueued.current) { refreshQueued.current = false; refresh.current(); }
+      });
   };
   useEffect(() => {
     identityGeneration.current += 1;
@@ -96,7 +105,7 @@ export default function CleanupStage({ board }) {
         <div className="min-w-0 max-w-2xl">
           <h3 className="font-semibold">Production cleanup</h3>
           <p className="text-sm text-port-text-muted">A successful final rerender replaces older final copies and superseded shot segments. Source takes, stills, and cutting-room content stay in Assets.</p>
-          <p className="mt-2 text-sm text-port-text-muted">Cleanup permanently removes derived render files. The current final, current shot renders, and referenced composites stay. Film-look comparisons stay until you remove unused looks below.</p>
+          <p className="mt-2 text-sm text-port-text-muted">Cleanup permanently removes derived render files. The current final, current shot renders, and referenced composites stay. Older comparison renders are retired after their replacements finish. Film-look settings remain available.</p>
           {recoverable.length > 0 && <p className="mt-2 text-sm text-port-text-muted">Cleanup can restore retained upscales ({formatCount(recoverable.length)}) to video history without removing their files.</p>}
         </div>
         <div className="flex flex-wrap gap-2">

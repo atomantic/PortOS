@@ -14,6 +14,8 @@ vi.mock('../../services/apiApps.js', () => ({
   getDatadogInstances: vi.fn(),
 }));
 
+vi.mock('../../services/apiDockerContainment.js', () => ({ getAppSandboxStatus: vi.fn(), prepareAppSandbox: vi.fn() }));
+
 vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getInstanceFeatures,
@@ -26,6 +28,7 @@ import {
   updateApp,
   upgradeAppTls,
 } from '../../services/apiApps.js';
+import { getAppSandboxStatus, prepareAppSandbox } from '../../services/apiDockerContainment.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
 import { PORTOS_APP_ID } from '../../services/apiCore';
 import EditAppDrawer from './EditAppDrawer';
@@ -72,6 +75,7 @@ beforeEach(() => {
     source: 'origin',
   });
   getAppRepositorySources.mockResolvedValue({ sources: [] });
+  getAppSandboxStatus.mockResolvedValue({ sandboxed: false, docker: { state: 'disabled', ready: false, message: 'Off.' }, otherOwner: null });
   updateApp.mockResolvedValue({});
   upgradeAppTls.mockResolvedValue({ helperPath: 'lib/tailscale-https.js', snippet: 'startTls()', certDirHint: '/certs' });
 });
@@ -419,6 +423,40 @@ describe('EditAppDrawer work tracker selector', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(updateApp).toHaveBeenCalled());
     expect(updateApp.mock.calls[0][1]).toEqual({ contributionMode: 'upstream' });
+  });
+
+  it('follows the contribution mode until Docker or this machine is chosen, and warns about a repository someone else owns', async () => {
+    getAppSandboxStatus.mockResolvedValue({ sandboxed: false, docker: { ready: false, message: 'Off.' }, otherOwner: 'example-owner' });
+    renderDrawer();
+    await openTab('Workflow');
+    const select = screen.getByLabelText('Run installs and tests in');
+    expect(within(select).getByRole('option', { name: 'Default (this machine)' }).selected).toBe(true);
+    expect(await screen.findByText(/belongs to example-owner/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Contribution workflow'), { target: { value: 'upstream' } });
+    expect(within(select).getByRole('option', { name: 'Default (Docker)' }).selected).toBe(true);
+    expect(screen.getByText(/Save to turn this on/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Contribution workflow'), { target: { value: 'origin' } });
+
+    fireEvent.change(select, { target: { value: 'docker' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(updateApp).toHaveBeenCalled());
+    expect(updateApp.mock.calls[0][1]).toEqual({ sandbox: 'docker' });
+  });
+
+  it('gets Docker ready from the drawer and can go back to the default', async () => {
+    getAppSandboxStatus.mockResolvedValue({ sandboxed: true, docker: { ready: false, message: 'Docker is not running.' }, otherOwner: null });
+    prepareAppSandbox.mockResolvedValue({ sandboxed: true, docker: { ready: true, message: 'Ready.' }, otherOwner: null });
+    renderDrawer({ app: { ...APP, sandbox: 'docker' } });
+    await openTab('Workflow');
+    expect(await screen.findByText('Docker is not running.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Get Docker ready' }));
+    expect(await screen.findByText('Docker is ready.')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Run installs and tests in'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(updateApp).toHaveBeenCalled());
+    expect(updateApp.mock.calls[0][1]).toEqual({ sandbox: null });
   });
 
   it('saves the selected default PR completion policy', async () => {

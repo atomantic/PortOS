@@ -7,9 +7,10 @@
  * projects link to it. Filters live in the URL so a filtered view is shareable:
  * `scope` is a universe (or the unlinked bucket) and `story` (`<kind>:<id>`)
  * narrows to one storyboard, music video, series or Film screenplay within it.
+ * `tag` filters and `sort` orders, both in the server query.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
 import { Drama, Mountain, Package, Plus, Loader2, Library, Import, Clapperboard, Film, BookOpen, Wand2, UserPlus, ExternalLink, ScrollText } from '../components/icons';
 import PageHeader from '../components/PageHeader';
@@ -20,6 +21,7 @@ import OwnershipNote from '../components/catalog/OwnershipNote';
 import CharacterCard from '../components/catalog/CharacterCard';
 import CatalogImageAction from '../components/catalog/CatalogImageAction';
 import StoryDraftDrawer from '../components/catalog/StoryDraftDrawer';
+import { CATALOG_RESTORED_EVENT } from '../components/catalog/catalogRestore';
 import CatalogFamilyPicker from '../components/catalog/CatalogFamilyPicker';
 import { addFamilyItem, familyRelations, removeFamilyItem } from '../lib/catalogFamily';
 import IngredientPicker from '../components/IngredientPicker';
@@ -31,7 +33,10 @@ import { listUniverseNames } from '../services/apiUniverseBuilder';
 import useListResource from '../hooks/useListResource';
 import ListLoadError from '../components/ui/ListLoadError';
 import { FormField } from '../components/ui/FormField';
-import SearchField from '../components/ui/SearchField';
+import LibraryToolbar, { LIBRARY_SELECT_CLASS } from '../components/ui/LibraryToolbar';
+import { CATALOG_SORTS, CatalogTagSelect } from '../components/catalog/CatalogListControls';
+import useCatalogChanges from '../components/catalog/useCatalogChanges';
+import useSortParam from '../hooks/useSortParam';
 import { useCatalogTypes } from '../hooks/useCatalogTypes.jsx';
 import { usePagedCollection } from '../hooks/usePagedCollection';
 import useUrlParams from '../hooks/useUrlParams';
@@ -42,6 +47,8 @@ import { threadRefUrl } from '../lib/threadRefKinds';
 import { VideoCastLinksDisclosure } from '../components/musicVideo/cast/VideoCastLinks.jsx';
 
 const PAGE_SIZE = 48;
+// The most entries the API returns in one request.
+const MAX_REQUEST = 200;
 const LIBRARY_ICONS = { casting: Drama, environments: Mountain, objects: Package };
 const UNLINKED = '__unlinked';
 const STORY_KINDS = {
@@ -134,6 +141,8 @@ export default function CreativeLibrary({ libraryId }) {
   const storyParam = parseStoryParam(searchParams.get('story') || '');
   const drafting = searchParams.get('create') === 'prompt';
   const urlQ = searchParams.get('q') || '';
+  const tag = searchParams.get('tag') || '';
+  const [sort, setSort] = useSortParam(CATALOG_SORTS);
   const [searchInput, setSearchInput] = useState(urlQ);
   const [scheduleQMirror] = useCancelableDebounce();
   useEffect(() => {
@@ -141,11 +150,12 @@ export default function CreativeLibrary({ libraryId }) {
   }, [searchInput, updateParams, scheduleQMirror]);
 
   const [facets, setFacets] = useState(null);
+  const [facetsVersion, setFacetsVersion] = useState(0);
   useEffect(() => {
     let active = true;
-    getCatalogFacets({ silent: true }).then((f) => { if (active) setFacets(f || null); }).catch(() => {});
+    getCatalogFacets({ silent: true }).then((f) => { if (active && f) setFacets(f); }).catch(() => {});
     return () => { active = false; };
-  }, []);
+  }, [facetsVersion]);
   const totalForType = facets?.types?.find((t) => t.type === library.type)?.count;
 
   const fetchUniverseNames = useCallback(() => listUniverseNames({ silent: true }), []);
@@ -161,15 +171,37 @@ export default function CreativeLibrary({ libraryId }) {
     ? stories.find((st) => st.kind === storyParam.kind && st.id === storyParam.id) || { ...storyParam, name: 'Story', count: 0, universeIds: [], joinable: false }
     : null;
 
+  const queryKey = JSON.stringify([library.type, urlQ, tag, sort, scope, storyParam?.kind, storyParam?.id]);
+  // How far the list of one query has been read, so re-reading it in place keeps every loaded row.
+  const loadedRows = useRef({ key: null, count: 0 });
   const fetchPage = useCallback(async ({ cursor, signal }) => {
     const offset = cursor || 0;
+    const wanted = !offset && loadedRows.current.key === queryKey ? Math.max(PAGE_SIZE, loadedRows.current.count) : PAGE_SIZE;
     const filter = storyParam ? { refKind: storyParam.kind, refId: storyParam.id }
       : scope === UNLINKED ? { unlinked: true } : scope ? { refKind: 'universe', refId: scope } : {};
-    const data = await listCatalogIngredients({ type: library.type, q: urlQ, ...filter, limit: PAGE_SIZE, offset, signal, silent: true });
-    const items = Array.isArray(data?.items) ? data.items : [];
-    return { items, nextCursor: items.length === PAGE_SIZE ? offset + items.length : null };
-  }, [library.type, urlQ, scope, storyParam?.kind, storyParam?.id]);
+    const items = [];
+    let more = true;
+    while (more && items.length < wanted) {
+      const limit = Math.min(MAX_REQUEST, wanted - items.length);
+      const data = await listCatalogIngredients({ type: library.type, q: urlQ, tag, sort: sort === CATALOG_SORTS[0][0] ? undefined : sort, ...filter, limit, offset: offset + items.length, signal, silent: true });
+      const rows = Array.isArray(data?.items) ? data.items : [];
+      items.push(...rows);
+      more = rows.length === limit;
+    }
+    if (!signal?.aborted) loadedRows.current = { key: queryKey, count: offset + items.length };
+    return { items, nextCursor: more ? offset + items.length : null };
+  }, [queryKey]);
   const page = usePagedCollection(fetchPage);
+  useCatalogChanges(() => {
+    page.replaceFirst();
+    setFacetsVersion((version) => version + 1);
+  });
+  // The Undo on a delete toast can restore an item after its record page returned here.
+  const { reconcileFirst } = page;
+  useEffect(() => {
+    window.addEventListener(CATALOG_RESTORED_EVENT, reconcileFirst);
+    return () => window.removeEventListener(CATALOG_RESTORED_EVENT, reconcileFirst);
+  }, [reconcileFirst]);
   const cards = useCatalogCards(library.type === 'character' ? page.items.map(item => item.id) : [], { initial: page.items });
 
   const [showForm, setShowForm] = useState(false);
@@ -365,7 +397,10 @@ export default function CreativeLibrary({ libraryId }) {
           </form>
         )}
 
-        <SearchField label={`Search ${library.label}`} value={searchInput} onChange={setSearchInput} placeholder="Search by name or description" />
+        <LibraryToolbar searchLabel={`Search ${library.label}`} query={searchInput} onQueryChange={setSearchInput} placeholder="Search by name, tag, or text…"
+          sorts={CATALOG_SORTS} sort={sort} onSortChange={setSort}>
+          <CatalogTagSelect aria-label="Tag" value={tag} tags={facets?.tags} onChange={(value) => updateParams({ tag: value })} className={LIBRARY_SELECT_CLASS} />
+        </LibraryToolbar>
 
         <div className="lg:hidden flex flex-col gap-2">
           {universes.state === 'error' && <ListLoadError what="universes" error={universes.error} onRetry={universes.retry} />}
@@ -398,7 +433,7 @@ export default function CreativeLibrary({ libraryId }) {
         {cards.error && <p role="alert" className="text-sm text-port-error">Could not refresh card context. <button type="button" onClick={cards.retry} className="underline">Retry cards</button></p>}
         {page.loaded && page.items.length === 0 ? (
           <div className="bg-port-card border border-port-border rounded-lg p-8 text-center text-sm text-gray-400">
-            {story && !urlQ ? `No ${library.label.toLowerCase()} in ${story.name} yet.` : urlQ || scope ? `No ${library.label.toLowerCase()} match this filter.` : library.empty}
+            {story && !urlQ && !tag ? `No ${library.label.toLowerCase()} in ${story.name} yet.` : urlQ || tag || scope ?`No ${library.label.toLowerCase()} match this filter.` : library.empty}
           </div>
         ) : (
           <ul className={PICTURE_GRID_CLASS}>

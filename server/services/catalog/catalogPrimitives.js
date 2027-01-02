@@ -33,8 +33,10 @@ export async function getPrimitiveContext(id, { includeDerived = true } = {}) {
   const directRefs = await describeCatalogRefs(await refsFor(id));
   if (!includeDerived) return { ...catalogUniverseContext(directRefs), refs: directRefs, usageComplete: false };
   const { listPrimitiveUsages } = await import('./catalogPrimitiveUsage.js');
-  const derived = await listPrimitiveUsages(id, directRefs);
-  const refs = [...directRefs, ...await describeCatalogRefs(derived)];
+  const { listStoredIdUsages } = await import('../catalogDB/storedIdUsages.js');
+  const [derived, held] = await Promise.all([listPrimitiveUsages(id, directRefs), listStoredIdUsages([id])]);
+  const refs = [...directRefs, ...await describeCatalogRefs(derived),
+    ...held.get(id).map((use) => ({ ...use, resolved: true, derived: true, stored: true }))];
   return { ...catalogUniverseContext(refs), refs, usageComplete: true };
 }
 

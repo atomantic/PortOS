@@ -109,6 +109,16 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
     await close();
   });
 
+  it('reads the same live projects in batches as in one read', async () => {
+    for (const name of ['First', 'Second', 'Third']) await db.createProject({ name });
+    const removed = await db.createProject({ name: 'Removed' });
+    await db.deleteProject(removed.id);
+
+    const whole = await db.listProjects();
+    expect(whole.map((item) => item.name).sort()).toEqual(['First', 'Second', 'Third']);
+    expect(await db.listProjects({ batchSize: 2 })).toEqual(whole);
+  });
+
   it('commits a linked description with the project and rolls both back on a later failure', async () => {
     const catalog = await import('../../catalog/catalogDB.js');
     const { syncEditedSubjectDescriptions } = await import('../subjectDescriptionSync.js');
@@ -603,16 +613,25 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
         ] }, { sceneId: 's-2' }] },
       { id: `${PRUNE_PREFIX}f-bare`, name: 'Bare' },
       { id: `${PRUNE_PREFIX}f-gone`, name: 'Gone', deleted: true },
+      // JSON nulls where the projections look, and values of the wrong kind where they expect a list or an object.
+      { id: `${PRUNE_PREFIX}f-nulls`, name: 'Nulls', rootProjectId: null, trackId: null, createdAt: null, completion: null, renderHistoryId: null,
+        autonomousRun: null, concept: null, description: null, lyricCues: null, castAndSets: null, visualSpec: null, audioLayers: null,
+        updatedAt: null, libraryArchived: null },
+      { id: `${PRUNE_PREFIX}f-odd`, name: 'Odd', concept: 'text', lyricCues: { text: 'not a list' }, castAndSets: { direction: null },
+        visualSpec: [], audioLayers: 'stem.wav', autonomousRun: [] },
     ];
     await writeFile(join(testState.dataRoot, 'music-video-projects.json'), toPgJson(records));
     for (const [i, { id, ...record }] of records.entries()) {
       await query(`INSERT INTO music_video_projects (id, status, data, created_at, deleted)
         VALUES ($1, 'draft', $2::jsonb, $3, $4)`, [id, toPgJson(record), `2026-01-0${i + 1}`, record.deleted ?? false]);
     }
-    for (const name of ['publishPosts', 'castCandidates', 'tasteChoices', 'ideaText', 'compositionMode', 'audioLayerNames']) {
+    const live = records.filter((r) => !r.deleted).map((r) => r.id);
+    for (const name of ['publishPosts', 'castCandidates', 'tasteChoices', 'ideaText', 'compositionMode', 'audioLayerNames', 'unfinished']) {
       const projected = await db.listProjectFields(name);
-      expect(projected.map((p) => p.id)).toEqual([records[0].id, records[1].id]);
-      expect(await file.listProjectFields(name)).toStrictEqual(projected);
+      expect(projected.map((p) => p.id)).toEqual(live);
+      // `unfinished` answers `status` from the table column, which this fixture does not mirror from the record.
+      const comparable = (rows) => (name === 'unfinished' ? rows.map(({ status: _column, ...row }) => row) : rows);
+      expect(comparable(await file.listProjectFields(name))).toStrictEqual(comparable(projected));
     }
     expect(JSON.stringify(await db.listProjectFields('publishPosts'))).not.toContain('xxxx');
     expect((await db.listProjectFields('tasteChoices'))[0].takes.map(({ sceneId, assetId, selected }) => [sceneId, assetId, selected]))
@@ -625,7 +644,7 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
     expect(after).toEqual(await db.listProjectFields('tasteChoices'));
     expect([after[0].takes[1].reasons, after[1] === before[1]]).toEqual([['talking-mouth'], true]);
     await query('UPDATE music_video_projects SET deleted = TRUE WHERE id = $1', [records[0].id]);
-    expect((await db.refreshProjectFields('tasteChoices', held)).map(({ id }) => id)).toEqual([records[1].id]);
+    expect((await db.refreshProjectFields('tasteChoices', held)).map(({ id }) => id)).toEqual(live.slice(1));
   });
 
   it('rejects persistence when the project id is missing', async () => {

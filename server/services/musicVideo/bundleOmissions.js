@@ -5,11 +5,7 @@
  * because a manifest is untrusted.
  */
 import { isDeepStrictEqual } from 'node:util';
-
-// The publish kit's written work. Posts, encodes, frames and thumbnails are rebuilt from the final render.
-const KEPT_KIT_FIELDS = new Set(['copy', 'draftedTags', 'draftOptions', 'links', 'notes', 'flyer', 'postOptions', 'skippedTargets', 'crossLinks', 'copyDraftedAt', 'copyEditedAt']);
-// The composed cover and how it was lettered. Its source image and generated candidates stay behind.
-const KEPT_COVER_FIELDS = ['filename', 'title', 'tag', 'focusX', 'lettering', 'design', 'imagePrompt', 'rationale', 'direction', 'designedAt', 'composedAt'];
+import { KEPT_COVER_FIELDS, KEPT_KIT_FIELDS } from '../../lib/musicVideo/publishKitFields.js';
 
 const THUMBNAIL_FIELDS = ['youtubeThumbnail', 'youtubeThumbnailTests'];
 

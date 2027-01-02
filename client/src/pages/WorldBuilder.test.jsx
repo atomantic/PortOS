@@ -121,8 +121,11 @@ describe('World Builder list', () => {
     renderAt('/world-builder');
     expect(await screen.findByText(/offline/)).toBeInTheDocument();
     expect(screen.queryByText('No worlds yet')).not.toBeInTheDocument();
+    api.listWorldProjects.mockResolvedValue([project({ pictures: ['lamp.png'] })]);
     await changed();
-    expect(await screen.findByRole('link', { name: /Reading room/ })).toHaveAttribute('href', `/world-builder/${ID}/assets`);
+    const link = await screen.findByRole('link', { name: /Reading room/ });
+    expect(link).toHaveAttribute('href', `/world-builder/${ID}/assets`);
+    expect(link.querySelector('img')).toHaveAttribute('src', '/data/image-thumbnails/lamp.webp');
   });
 
   it.each(WORLD_BUILDER_TABS.map((tab) => tab.id))('offers %s in navigation and opens it for the chosen project', async (tab) => {
@@ -287,7 +290,7 @@ describe('World Project workspace', () => {
     api.getWorldScene.mockResolvedValue({ filmId: null, assets: [], anchors: [], room: null, findings: [], dataValid: null });
     const room = { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null };
     const desk = { slug: 'writing-desk', catalogId: 'desk', name: 'Writing desk', type: 'object', sizeMeters: { x: 1.2, y: 0.6, z: 0.75 },
-      placement: { slug: 'writing-desk', position: [0, 1, 0], rotationDeg: 30, tip: { toward: 'back', deg: 90 } }, copied: true, updateAvailable: true, sourceMissing: false };
+      placement: { slug: 'writing-desk', position: [0, 1, 0], rotationDeg: 30, tip: { toward: 'back', deg: 90 } }, copied: true, updateAvailable: true };
     const scene = { filmId: 'film-9', dataValid: true, room, assets: [desk],
       anchors: [{ id: 'desk_chair', label: 'Desk chair', position: [0, 0.4, 0], facingDeg: 180, slug: 'writing-desk' }],
       findings: [{ severity: 'error', code: 'FLOATING', target: 'writing-desk', message: 'Writing desk floats 0.10 m above the floor with nothing under it.' }],
@@ -1139,6 +1142,7 @@ describe('Assets', () => {
     api.getWorldProject.mockResolvedValue(fish({ model, imageKey: 'sister.png' }));
     await changed();
     expect(await cast.findByRole('img', { name: '3D model' })).toHaveAttribute('src', model.renders['three-quarter']);
+    expect(cast.getByRole('img', { name: 'Picture' })).toHaveAttribute('src', '/data/image-thumbnails/sister.webp');
     await userEvent.click(cast.getByRole('link', { name: 'Sister' }));
     expect(location()).toBe(`/world-builder/${ID}/assets/fish`);
     const drawer = within(await screen.findByRole('dialog'));

@@ -30,6 +30,7 @@ vi.mock('../services/apiCreativeSketches.js', () => ({ listSketches: async () =>
 vi.mock('../components/ui/Toast');
 
 import CreativeCommissions from './CreativeCommissions';
+import { useSocketEvent } from '../hooks/useSocketEvent';
 import { createCommission, listCommissions, runCommissionNow } from '../services/apiCreativeCommission.js';
 
 let where;
@@ -124,6 +125,17 @@ describe('CreativeCommissions run outcome', () => {
     expect(screen.getByText(/Set it to Execute in/)).toHaveTextContent('Set it to Execute in Chief of Staff → Config.');
     expect(screen.getByRole('link', { name: 'Chief of Staff → Config' })).toHaveAttribute('href', '/cos/config');
   });
+
+  it('warns before the slot that an enabled commission will be skipped, and not for a paused one', async () => {
+    const row = (id, enabled) => ({
+      id, name: id, enabled, schedule: {}, runs: [], lastOutcome: null,
+      nextRunProblem: `${id} cannot write without tools. Turn it on in AI Assignments.`,
+    });
+    listCommissions.mockResolvedValue([row('Active example', true), row('Paused example', false)]);
+    await renderPage();
+    expect(await screen.findAllByText(/The next run will be skipped:/)).toHaveLength(1);
+    expect(screen.getByText(/The next run will be skipped:/)).toHaveTextContent('Active example cannot write without tools.');
+  });
 });
 
 describe('CreativeCommissions live updates', () => {
@@ -159,6 +171,25 @@ describe('CreativeCommissions project updates', () => {
     await act(async () => { finish(row('complete', 'Its music could not be added.')); });
     expect(screen.getByText('Complete')).toBeInTheDocument();
     expect(screen.getByText(/Its music could not be added/)).toBeInTheDocument();
+  });
+});
+
+describe('CreativeCommissions sketch set updates', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('shows a set that is still being made as Rendering and reads it again when an idea settles', async () => {
+    const at = '2026-12-12T00:00:00.000Z';
+    const row = (lastOutcome) => [{ id: 'commission-1', name: 'Example Commission', enabled: true, schedule: {}, runs: lastOutcome ? [{ ranAt: at, status: 'completed' }] : [], lastOutcome }];
+    listCommissions.mockResolvedValueOnce(row(null)).mockResolvedValue(row({ state: 'failed', reason: 'The tune did not parse.', at }));
+    runCommissionNow.mockResolvedValueOnce({ status: 'completed', rendering: true, commission: { id: 'commission-1', runs: [{ ranAt: at, status: 'completed' }] } });
+    await renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Run commission Example Commission now' }));
+    expect(await screen.findByText('Rendering')).toBeInTheDocument();
+    // The Ideas feed above the list listens to the same event, so every listener gets it.
+    const listeners = vi.mocked(useSocketEvent).mock.calls.filter(([event]) => event === 'creative-sketch:changed');
+    await act(async () => { listeners.forEach(([, handler]) => handler({ ids: ['sketch-1'] })); });
+    expect(await screen.findByText('Failed')).toBeInTheDocument();
+    expect(screen.getByText(/The tune did not parse/)).toBeInTheDocument();
   });
 });
 

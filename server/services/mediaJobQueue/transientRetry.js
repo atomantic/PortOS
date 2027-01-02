@@ -18,7 +18,7 @@ import { normalizeTempPaths } from './persistence.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { isLocalFinishReplay } from './jobLane.js';
 
-export const TRANSIENT_HTTP_STATUSES = Object.freeze([429, 500, 502, 503, 504]);
+const TRANSIENT_HTTP_STATUSES = Object.freeze([429, 500, 502, 503, 504]);
 
 // Subscription CLI lanes: a failed run there exits without an artifact and
 // without a per-render charge, so "no output" is enough to prove it did not render.
@@ -57,7 +57,7 @@ const singleRender = (params) => !(Array.isArray(params?.chainDurations) && para
  * exhausted quota that states its reset is not a blip: it fails as before and
  * the quota cooldown (limits.js) holds the jobs behind it until that instant.
  */
-export function isRequeueableFailure(job, payload) {
+function isRequeueableFailure(job, payload) {
   return !job.cancelRequested && !isRemoteMediaJob(job) && !isLocalFinishReplay(job)
     && singleRender(job.params) && isTransientFailure(payload) && didNotRender(job, payload)
     && !parseQuotaDeferral(String(payload?.error || '')) && stagedInputsPresent(job.params);

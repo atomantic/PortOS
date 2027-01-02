@@ -1,9 +1,12 @@
 import { isYoutubeVideoUrl } from '../../../lib/youtubeUrl.js';
 import { activeTrackSunoUrl } from '../../../../../server/lib/sunoSong.js';
 import { hasPublishReceipt, shortsMasterChoice, shortsMasterLabel } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
+import { nativeRenderLabel, nativeTargetUsesVideo, releaseNativeRenders, NATIVE_VERTICAL_TARGETS, nativeRenderCurrent, nativeTargetAcceptsRender, nativeRenderForTarget } from '../../../../../server/lib/musicVideo/releaseVariants.js';
 import { releaseLinkUrl } from '../../../../../server/lib/musicVideo/musicVideoCrossLinks.js';
 import useTrackRecord from '../../../hooks/useTrackRecord.js';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
+import XLongPostNotice from './XLongPostNotice.jsx';
+import { PUBLISH_X_POST_MAX, isLongXPost } from '../../../../../server/lib/musicVideo/publishCopyLimits.js';
 import { ACCOUNT_OPTION } from '../../../../../server/lib/musicVideo/musicVideoPublishAccount.js';
 import { copyToClipboard } from '../../../lib/clipboard.js';
 import { toDateTimeInput } from '../../../lib/dateTimeInput.js';
@@ -81,7 +84,7 @@ function verticalCutChoices(project) {
   const kit = project?.publishKit || {};
   const cuts = (project?.excerpts || [])
     .filter((e) => e?.status === 'complete' && e.aspect === '9:16' && e.filename)
-    .map((e) => ({ id: e.id, filename: e.filename, startSec: e.startSec, endSec: e.endSec, layout: 'native', stale: e.dependencyState?.status !== 'current', label: `Social cut ${fmtSec(e.startSec ?? 0)}-${fmtSec(e.endSec ?? 0)}` }));
+    .map((e) => ({ id: e.id, filename: e.filename, startSec: e.startSec, endSec: e.endSec, leadSec: e.leadSec, layout: 'native', stale: e.dependencyState?.status !== 'current', label: `Social cut ${fmtSec(e.startSec ?? 0)}-${fmtSec(e.endSec ?? 0)}` }));
   const crop = (kit.exports || []).find((e) => e.kind === 'vertical-9x16' && e.filename);
   if (crop && (kit.master?.renderHistoryId ?? null) === (project?.renderHistoryId ?? null)) {
     const layout = ['native', 'crop', 'framed'].includes(crop.layout) ? crop.layout : 'fit';
@@ -90,6 +93,23 @@ function verticalCutChoices(project) {
       label: `Kit vertical (${layoutLabel}) ${fmtSec(crop.startSec ?? 0)}-${fmtSec(crop.endSec ?? 0)}` });
   }
   return cuts;
+}
+
+/** The song's length, and the current final's when its opening or ending makes it differ (else null). */
+function fullEditLengths(project) {
+  const master = project?.publishKit?.master;
+  const songSec = project?.audioAnalysis?.durationSec;
+  const finalSec = master && (master.renderHistoryId ?? null) === (project.renderHistoryId ?? null) ? master.durationSec : null;
+  return { songSec, videoSec: finalSec > 0 && Math.abs(finalSec - songSec) > 0.1 ? finalSec : null };
+}
+
+/** What a cut from the start covers: the whole finished video (an imported one says so by `leadSec`) or the song alone. */
+function cutCoverage(cut, { songSec, videoSec }) {
+  if (cut.startSec !== 0) return '';
+  const lasts = sec => Math.abs(cut.endSec - sec) < 0.1;
+  if (cut.leadSec != null || lasts(videoSec ?? NaN)) return 'Full video · ';
+  if (lasts(songSec)) return videoSec ? 'Song only · ' : 'Full video · ';
+  return '';
 }
 
 /** The cut a fill posts: the director's pick, else the newest fresh one. */
@@ -191,6 +211,27 @@ function StoryImagePicker({ idFor, thumbnails, frame, galleryFile, onFrame, onGa
   );
 }
 
+function NativeDestinationPicker({ project, target, options, setOption, idFor }) {
+  const renders = releaseNativeRenders(project);
+  const selected = project.filmVersion ? nativeRenderForTarget(project, target, options) : renders.find(render => render.renderHistoryId === options.releaseRenderId);
+  return (
+    <div className="space-y-1 rounded border border-port-border p-2">
+      <label htmlFor={idFor('releaseRenderId')} className="block text-xs text-port-text-muted">Video format and render</label>
+      <select id={idFor('releaseRenderId')} className={inputCls} value={options.releaseRenderId || ''} onChange={event => setOption('releaseRenderId', event.target.value)}>
+        <option value="">{project.filmVersion ? "Current anchor (if compatible)" : "Existing release kit (original behavior)"}</option>
+        {options.releaseRenderId && !renders.some(render => render.renderHistoryId === options.releaseRenderId) && <option disabled value={options.releaseRenderId}>Earlier selection · choose current render</option>}
+        {renders.map(render => <option key={render.renderHistoryId} value={render.renderHistoryId} disabled={!!project.filmVersion && (!nativeRenderCurrent(project, render) || !nativeTargetAcceptsRender(target, render))}>{nativeRenderLabel(render)}</option>)}
+      </select>
+      <p className="text-xs text-port-text-muted">{NATIVE_VERTICAL_TARGETS.includes(target) ? 'A native vertical edit is recommended.' : 'A native horizontal master is recommended for a full video.'} Choosing a native video uses that file without reframing.</p>
+      {selected && <>
+        <video controls playsInline preload="metadata" aria-label="Selected native video" className="max-h-56 w-full object-contain rounded bg-port-bg" src={`/data/videos/${encodeURIComponent(selected.source.filename)}`} />
+        <p className="text-xs break-all">{fmtSec(selected.durationSec)} · {selected.source.filename}</p>
+        {target === 'youtube' && selected.renderHistoryId !== project.renderHistoryId && <p className="text-xs text-port-warning">The original master’s generated captions and chapters are not uploaded with an alternate edit.</p>}
+      </>}
+    </div>
+  );
+}
+
 function TargetOptions({ target, kit, project, options, setOption, commitOption, flairs, idFor, account, excerpts, defaultSongUrl }) {
   const field = (key, label, input) => (
     <div key={key} className="space-y-0.5 min-w-0">
@@ -207,8 +248,9 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
   const cuts = verticalCutChoices(project);
   const master = target === 'shorts' ? shortsMasterChoice(project) : null;
   const cut = master && !options.cutId ? null : postedCut(cuts, options.cutId);
-  const fitted = cut?.layout === 'fit' ? <FittedCutNotice key="fitted" project={project} cut={cut} excerpts={excerpts} /> : null;
+  const fitted = !options.releaseRenderId && cut?.layout === 'fit' ? <FittedCutNotice key="fitted" project={project} cut={cut} excerpts={excerpts} /> : null;
   const cutPicker = () => {
+    if (project?.filmVersion || (options.releaseRenderId && project?.source?.timelineId)) return null;
     if (!master && target !== 'x' && target !== 'substackNotes' && cuts.length < 2 && !options.cutId) return null;
     const label = master ? 'Video to post' : 'Vertical cut to post';
     return field('cutId', label, (
@@ -387,18 +429,19 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
     );
   }
   if (target === 'x') {
-    const portrait = options.xAspect === '9:16';
+    const portrait = !project.filmVersion && options.xAspect === '9:16';
     const scheduled = new Date(options.xScheduleAt);
     const localTime = toDateTimeInput(options.xScheduleAt);
+    const longPost = isLongXPost(options.xFollowup ? options.xFollowupText : kit.copy?.x?.hook);
     return (
       <div className="space-y-2">
-        <div className="min-w-0 space-y-1">
+        {!project.filmVersion && <div className="min-w-0 space-y-1">
           <label className="block" htmlFor={idFor('xAspect')}>X video format</label>
           <select className={inputCls} id={idFor('xAspect')} value={options.xAspect || '16:9'} onChange={e => setOption('xAspect', e.target.value)}>
             <option value="16:9">16:9 · Landscape</option>
             <option value="9:16">9:16 · Vertical</option>
           </select>
-        </div>
+        </div>}
         {portrait && (
           <>
             {cutPicker()}
@@ -415,13 +458,14 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
         {options.xFollowup ? (
           <div>
             <label htmlFor={idFor('xFollowupText')}>Follow-up caption</label>
-            <LimitedTextarea id={idFor('xFollowupText')} rows={4} limit={280} className={inputCls}
+            <LimitedTextarea id={idFor('xFollowupText')} rows={4} limit={PUBLISH_X_POST_MAX} className={inputCls}
               value={options.xFollowupText || ''} onChange={e => setOption('xFollowupText', e.target.value)} />
+            <XLongPostNotice text={options.xFollowupText} />
           </div>
         ) : (
           <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={options.singlePost === true} onChange={e => setOption('singlePost', e.target.checked)} />
-            Single video post for X scheduling
+            Single video post (no replies)
           </label>
         )}
         {options.singlePost || options.xFollowup ? (
@@ -435,14 +479,17 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
                 }} />
             </div>
             <p className="text-port-text-muted">Only the {options.xFollowup ? 'follow-up caption' : 'hook'} and video go to X. No replies or added links.
-              {localTime && ` Fill draft sets ${formatDateTime(scheduled)}. Review the time and press Schedule in X.`}
+              {localTime && !longPost && ` Fill draft sets ${formatDateTime(scheduled)}. Review the time and press Schedule in X.`}
             </p>
+            {longPost && <p className="text-xs text-port-text-muted">X does not currently schedule longer posts. Leave Schedule empty to fill the complete post for manual publication.</p>}
+            {localTime && longPost && <button type="button" className="port-btn port-btn-secondary" onClick={() => setOption('xScheduleAt', '')}>Clear schedule for manual posting</button>}
             {localTime && scheduled.getTime() <= Date.now() && <p className="text-port-warning">Choose a future time or clear it to post manually.</p>}
           </>
         ) : (
           <>
             <p className="text-port-text-muted">Only your hook, story reply, and optional prompt reply are filled. No links or extra replies are added.</p>
-            {area('prompt', 'Prompt reply (optional, e.g. the prompt that started it)')}
+            {field('prompt', 'Prompt reply (optional, e.g. the prompt that started it)', <LimitedTextarea id={idFor('prompt')} aria-label="Optional prompt reply" value={options.prompt || ''} rows={3} limit={PUBLISH_X_POST_MAX} onChange={e => setOption('prompt', e.target.value)} className={inputCls} />)}
+            <XLongPostNotice text={options.prompt} />
             {/* A frame and a gallery image are one choice: picking either clears the other. */}
             <StoryImagePicker idFor={idFor} thumbnails={kit.thumbnails || []} frame={options.storyImage || ''} galleryFile={options.storyImageFile || ''}
               onFrame={(name) => { setOption('storyImageFile', ''); setOption('storyImage', name); }}
@@ -547,7 +594,7 @@ function legacyDistrokid() {
 const kitStamp = (project) => {
   const { postOptions, ...kit } = project?.publishKit || {};
   const cuts = (project?.excerpts || []).map((e) => [e?.id, e?.status, e?.filename, e?.dependencyState?.status]);
-  return JSON.stringify([project?.name, project?.renderHistoryId, project?.songTitle, project?.trackId, kit, cuts]);
+  return JSON.stringify([project?.name, project?.renderHistoryId, project?.songTitle, project?.trackId, kit, cuts, project?.nativeRenders]);
 };
 
 /** What Fill draft would post for this row, re-read (briefly debounced) when its options or the kit change. */
@@ -708,6 +755,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
   }, [target, !!publishing.platforms?.distrokid]);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmAgain, setConfirmAgain] = useState(false);
+  const [confirmNewReceipt, setConfirmNewReceipt] = useState(false);
   const draft = publishing.drafts[target];
   // A Suno share link the draft followed: show the song page it opened instead.
   const draftSongUrl = draft?.songUrl;
@@ -735,9 +783,10 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
   const posted = isPosted ? kit.posts?.[target] : null;
   const flairs = draft?.summary?.flairs;
   const account = publishing.platforms?.[target]?.account;
-  const status = posted ? 'posted' : draft ? 'draft' : 'none';
+  let status = posted ? 'posted' : draft ? 'draft' : 'none';
   const Chevron = open ? ChevronDown : ChevronRight;
   const clean = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== '' && v != null));
+  if (project.filmVersion && nativeTargetUsesVideo(target, clean)) clean.releaseRenderId = options.releaseRenderId || '';
   if (target === 'x') {
     if (clean.xFollowup) clean.singlePost = true;
     else delete clean.xFollowupText;
@@ -745,10 +794,18 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
     if (clean.xAspect !== '9:16') delete clean.cutId;
   }
   const xCut = target === 'x' && clean.xAspect === '9:16' ? postedCut(verticalCutChoices(project), clean.cutId) : null;
-  const xIncomplete = target === 'x' && ((clean.xAspect === '9:16' && (!xCut || xCut.stale)) || (clean.xFollowup && !clean.xFollowupText?.trim()));
+  const xIncomplete = target === 'x' && ((!project.filmVersion && !clean.releaseRenderId && clean.xAspect === '9:16' && (!xCut || xCut.stale)) || (clean.xFollowup && !clean.xFollowupText?.trim()));
   const fill = (extra) => publishing.prepare(target, { ...clean, ...extra });
   // A release-copy save still in flight would leave the browser draft filled from the stale server copy.
-  const fillBlocked = !!busy || xIncomplete || !!copySaving || (!!clean.xScheduleAt && !(Date.parse(clean.xScheduleAt) > Date.now()));
+  const missingNative = !!project.filmVersion && nativeTargetUsesVideo(target, clean) && !nativeRenderForTarget(project, target, clean);
+  const selectedNative = project.filmVersion ? nativeRenderForTarget(project, target, clean) : null;
+  const previousReceipt = !!(posted && project.filmVersion && nativeTargetUsesVideo(target, clean)
+    && (!selectedNative || (posted.preparedRender?.renderHistoryId ?? project.renderHistoryId) !== selectedNative.renderHistoryId));
+  if (previousReceipt) status = draft ? 'draft' : 'none';
+  const record = body => publishing.recordPost(target, { ...body, ...(selectedNative && (body.url || body.posted) && { releaseRenderId: selectedNative.renderHistoryId }) });
+
+  const xLongScheduled = target === 'x' && !!clean.xScheduleAt && isLongXPost(clean.xFollowup ? clean.xFollowupText : kit.copy?.x?.hook);
+  const fillBlocked = missingNative || !!busy || xIncomplete || !!copySaving || xLongScheduled || (!!clean.xScheduleAt && !(Date.parse(clean.xScheduleAt) > Date.now()));
   // A linked take is a live fallback, not a saved answer. Only send explicit edits;
   // preview and fill both resolve the current master again on the server.
   const defaultSongUrl = target === 'suno' || target === 'sunoHook'
@@ -768,10 +825,10 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
               <span className={`ml-1 shrink-0 inline-flex items-center gap-0.5 rounded border px-1 text-[10px] ${status === 'posted' ? '' : 'font-normal'} ${STATUS[status][1]}`}>{status === 'posted' && <Check size={10} aria-hidden="true" />}{STATUS[status][0]}</span>
             </button>
           </h4>
-          {open && <div className="text-[11px] text-port-text-muted">{target === 'x' ? `${clean.xAspect || '16:9'} video · ${clean.singlePost ? 'Single post' : 'Thread'}` : note}</div>}
+          {open && <div className="text-[11px] text-port-text-muted">{target === 'x' ? `${project.filmVersion && selectedNative ? `${selectedNative.width}×${selectedNative.height}` : clean.xAspect || '16:9'} video · ${clean.singlePost ? 'Single post' : 'Thread'}` : note}</div>}
           {posted?.url && (
             <a href={posted.url} target="_blank" rel="noreferrer" className="text-[11px] text-port-accent flex items-center gap-1 break-all">
-              <ExternalLink size={11} /> Posted {posted.postedAt ? formatDateTime(posted.postedAt) : ''}: {posted.url}
+              <ExternalLink size={11} /> {previousReceipt ? 'Earlier format posted' : 'Posted'} {posted.postedAt ? formatDateTime(posted.postedAt) : ''}: {posted.url}
             </a>
           )}
           {posted && !posted.url && (
@@ -815,10 +872,24 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
       {!(target === 'x' && options.xFollowup) && children?.(options)}
       {posted && (
         <>
-          <PostFeedback key={`feedback-${posted.url || 'post'}`} idFor={idFor} label={label} post={posted} onSave={(body) => publishing.recordPost(target, body)} />
-          <ManualLink key={`link-${posted.url || 'empty'}`} posted={posted} target={target} idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={(body) => publishing.recordPost(target, body)} />
-          <UndoDone label={label} onUndo={() => publishing.removePost?.(target)} />
+          {previousReceipt && <p className="text-port-warning text-xs">This receipt is for another render. Its link stays saved; posting this selection requires confirmation.</p>}
+
+          {posted.preparedRender && <p className="text-xs text-port-text-muted">Prepared video: {nativeRenderLabel(posted.preparedRender)} · {posted.preparedRender.source.filename}</p>}
+          <PostFeedback key={`feedback-${posted.url || 'post'}`} idFor={idFor} label={label} post={posted} onSave={record} />
+          {previousReceipt ? (!missingNative && (confirmNewReceipt
+            ? <><p className="text-xs">Record a new receipt for the selected format. The earlier record stays in history.</p>
+              <ManualLink key={`new-${selectedNative?.renderHistoryId}`} target={target} idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={body => record(body).then(result => { if (result) setConfirmNewReceipt(false); return result; })} />
+              <button type="button" className="port-btn port-btn-secondary" onClick={() => setConfirmNewReceipt(false)}>Cancel</button></>
+            : <button type="button" className="port-btn port-btn-secondary" onClick={() => setConfirmNewReceipt(true)}>Record new format…</button>))
+            : <><ManualLink key={`link-${posted.url || 'empty'}`} posted={posted} target={target} idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={record} />
+              <UndoDone label={label} onUndo={() => publishing.removePost?.(target)} /></>}
         </>
+      )}
+      {project.filmVersion && (kit.postHistory || []).filter(item => item.target === target).map(({ receipt }, index) => (
+        <p key={index} className="text-xs text-port-text-muted">Earlier post: {receipt.url ? <a href={receipt.url} target="_blank" rel="noreferrer" className="text-port-accent">{receipt.url}</a> : 'Marked done'}{receipt.preparedRender && <span> · {nativeRenderLabel(receipt.preparedRender)}</span>}</p>
+      ))}
+      {project?.filmVersion && nativeTargetUsesVideo(target, options) && (
+        <NativeDestinationPicker project={project} target={target} options={options} setOption={setOption} idFor={idFor} />
       )}
       <TargetOptions target={target} kit={kit} project={project} options={options} setOption={setOption} commitOption={commitOption} flairs={flairs} idFor={idFor} account={account} excerpts={excerpts} defaultSongUrl={defaultSongUrl} />
       {target === 'distrokid' && (
@@ -839,7 +910,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
         </div>
       )}
       <PostPreview label={label} preview={preview} target={target} project={project} />
-      {!posted && <ManualLink target={target} idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={(body) => publishing.recordPost(target, body)} />}
+      {!posted && !missingNative && <ManualLink target={target} idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={record} />}
       {busy === 'prepare' && (
         <p role="status" className="text-[11px] text-port-text-muted">{publishing.progress?.[target] || 'Filling in the PortOS Browser…'}</p>
       )}
@@ -899,6 +970,7 @@ function SharedVertical({ project, publishing, entries, rows, busy, setBusy }) {
   const [notice, setNotice] = useState('');
   const cuts = verticalCutChoices(project).filter(c => !c.stale).reverse();
   const selected = cuts.find(c => c.id === choice);
+  const lengths = fullEditLengths(project);
   const canUpload = project.id.startsWith('mv-') && project.audioAnalysis?.durationSec > 0 && publishing.uploadVertical;
   const xOnly = !entries.length && publishing.enabledTargets?.includes('x') && canUpload;
   if ((!entries.length && !xOnly) || (!cuts.length && !canUpload)) return null;
@@ -939,7 +1011,9 @@ function SharedVertical({ project, publishing, entries, rows, busy, setBusy }) {
       {xOnly ? <p>Select the imported cut under X video format.</p> :
         <p>Use one cut for {entries.map(e => e.label).join(', ')}. You can still change each destination separately.</p>}
       {canUpload && (
-        <label className="block text-port-text-muted">Import full edit · 9:16 MP4 with audio, same length as the song ({fmtSec(project.audioAnalysis.durationSec)})
+        <label className="block text-port-text-muted">Import full edit · 9:16 MP4 with audio, {lengths.videoSec
+          ? `the whole video ${fmtSec(lengths.videoSec)}, or the song alone ${fmtSec(lengths.songSec)}`
+          : `same length as the song (${fmtSec(lengths.songSec)})`}
           <input type="file" disabled={busy} accept="video/mp4" className="block max-w-full py-2" onChange={upload} />
         </label>
       )}
@@ -947,7 +1021,7 @@ function SharedVertical({ project, publishing, entries, rows, busy, setBusy }) {
         <div className="flex flex-wrap items-center gap-2">
           <select aria-label="Shared vertical cut" className={`${inputCls} max-w-full sm:flex-1`} value={selected?.id || ''} onChange={e => { setChoice(e.target.value); setNotice(''); }}>
             <option value="">Choose a cut…</option>
-            {cuts.map(c => <option key={c.id} value={c.id}>{c.startSec === 0 && Math.abs(c.endSec - project.audioAnalysis?.durationSec) < 0.1 ? 'Full video · ' : ''}{c.label}</option>)}
+            {cuts.map(c => <option key={c.id} value={c.id}>{cutCoverage(c, lengths)}{c.label}</option>)}
           </select>
           {selected && <a href={`/data/videos/${encodeURIComponent(selected.filename)}`} target="_blank" rel="noreferrer" className="text-port-accent">Preview cut</a>}
           <button type="button" className="port-btn port-btn-secondary" disabled={!selected || busy} onClick={apply}>Apply to destinations</button>
@@ -981,16 +1055,18 @@ function PostingPanel({ project, publishing, excerpts = null, copySaving = false
     <TargetRow verticalRows={verticalRows} key={`${project.id}-${entry.target}`} project={project} kit={kit} entry={entry} publishing={publishing}
       excerpts={excerpts} sourceSongUrl={sourceSongUrl} copySaving={copySaving}>{copy}</TargetRow>
   );
-  if (!kit.builtAt) return children ? children(null) : null;
-  const shared = publishing.saveDestinations && (
+  const shared = kit.builtAt && publishing.saveDestinations && (
     <SharedVertical project={project} publishing={publishing} entries={entries} rows={verticalRows} busy={busy || copySaving} setBusy={setBusy} />
   );
   if (children) return (
     <fieldset disabled={busy} className="min-w-0 space-y-3">
       {shared}
-      {children(renderPost)}
+      {/* Keep the destination board mounted across the first kit build so
+          local artwork edits and its existing controls are not remounted. */}
+      {children(kit.builtAt ? renderPost : null)}
     </fieldset>
   );
+  if (!kit.builtAt) return null;
   const done = targets.filter(({ target }) => hasPublishReceipt(kit.posts?.[target])).length;
   return (
     <PublishCard projectId={project.id} cardId="posting" label="Publish manually" icon={ExternalLink}

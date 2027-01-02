@@ -14,7 +14,7 @@ import { updateAppActivity } from '../appActivity.js';
 import { resolveAuditPriorityScope } from '../featurePriorities.js';
 import { getAppTaskTypeOverrides } from '../apps.js';
 import { resolveAgentProviderPin } from '../appTaskProviderPin.js';
-import { resolveAppPrCompletion } from '../../lib/prDisposition.js';
+import { resolveAppPrCompletion, resolveEffectiveTaskPrCompletion } from '../../lib/prDisposition.js';
 import { trackerToClaimTaskType } from '../../lib/workTracker.js';
 import { resolveTrackerFilingBlock, resolveAppWorkTracker, resolveAppForgeTarget } from '../managedAppWorkTracker.js';
 import {
@@ -30,6 +30,7 @@ import {
 // while the claim agent still owns its review and publication lifecycle.
 import { CLAIM_FLOW_TASK_TYPES } from '../../lib/claimFlowTaskTypes.js';
 import { requiresInstallWideTarget } from '../taskScheduleRegistry.js';
+import { hasOperatorPrompt } from '../taskPromptDefaults/shippedPrompts.js';
 import { appendTaskDataInputs, resolveTaskDataInputs } from '../taskDataInputs.js';
 import { ensurePrReviewerPipeline, runPrReviewerSecurityPreflight, scopeDescriptionToPullRequest } from '../prReviewerPipeline.js';
 import {
@@ -278,6 +279,10 @@ function applyProviderModelPins(metadata, interval, appPin, hookOverride, reques
 const skipped = (gate, { reason = null, cli = null, remedy = null, detail = null } = {}) =>
   ({ task: null, pendingPerpetualDispatch: null, skip: { gate, reason, cli, remedy, detail } });
 
+const UPSTREAM_SCREEN_CODES = new Set(['UPSTREAM_SCREEN_HELD', 'UPSTREAM_SCREEN_UNAVAILABLE']);
+
+const CUSTOM_CLAIM_PROMPT_REMEDY = 'Use the built-in claim prompt for upstream contributions.';
+
 /**
  * Decide whether a managed-app improvement task should be generated for
  * `taskType`, and build it if so. Never records a perpetual-drain dispatch —
@@ -326,7 +331,8 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // target contract. Preserve the operator's configuration without running
   // them until ordinary mode is restored.
   if (app?.contributionMode != null && app.contributionMode !== 'origin'
-    && ['do-release', 'pr-reviewer', 'do-replan', 'repo-sync'].includes(taskType)) {
+    && ['do-release', 'pr-reviewer', 'do-replan', 'repo-sync',
+      ...(app.contributionMode === 'collaborator' ? ['issue-reconcile'] : [])].includes(taskType)) {
     return skipped('contribution-mode', { reason: 'contribution-mode' });
   }
 
@@ -370,6 +376,14 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // pass, so an invocation can carry nothing a stored override could not.
   const sanitizedRunMeta = sanitizeTaskMetadata(runOverrides);
   if (sanitizedRunMeta) Object.assign(metadata, sanitizedRunMeta);
+  if (metadata.prCompletion !== undefined) {
+    const explicitOverride = Boolean(appOverride?.taskMetadata?.prCompletion || sanitizedRunMeta?.prCompletion);
+    metadata.prCompletion = resolveEffectiveTaskPrCompletion(app, {
+      taskPrCompletion: metadata.prCompletion,
+      explicitOverride,
+      metadata,
+    });
+  }
   if (taskType === STITCH_EVALUATION_TASK_TYPE) applyStitchEvaluationDelivery(metadata);
   Object.assign(metadata, newAuditMetadata(metadata));
 
@@ -507,24 +521,46 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     delete metadata.swarmCount;
   }
   const isSwarm = Number.isInteger(metadata.swarmCount) && metadata.swarmCount >= SWARM_COUNT_MIN;
-  const canPreflightIssue = forgeClaim && !isSwarm && !hookPrompt && !metadata.pipeline?.stages && !interval.prompt;
+  const customClaimPrompt = hasOperatorPrompt(interval, taskType);
+  const canPreflightIssue = forgeClaim && !isSwarm && !hookPrompt && !metadata.pipeline?.stages && !customClaimPrompt;
+  const skipUpstreamClaim = (reason, remedy) => {
+    emitLog('info', `⏭️ Skipping ${taskType} for ${app.name}: ${remedy}`, { appId: app.id, analysisType: taskType, reason });
+    return skipped('upstream-claim-preflight', { reason, remedy });
+  };
+  if (upstreamClaim && customClaimPrompt) return skipUpstreamClaim('custom-claim-prompt', CUSTOM_CLAIM_PROMPT_REMEDY);
   let candidates = perpetualGate.candidates;
   if (canPreflightIssue && interval.perpetual !== true && (upstreamClaim || metadata.issueAuthorFilter !== 'any')) {
     // Ordinary cron and Run Now single-issue claims also need an issue before
     // model selection. Reuse the detector without changing drain/park policy.
-    const { detectActionableWork } = await import('../perpetualWork.js');
+    const { detectActionableWork, redactCliDetail } = await import('../perpetualWork.js');
     const detection = await detectActionableWork(promptTaskType, app, {
       issueAuthorFilter: metadata.issueAuthorFilter || 'self', issueExcludeLabels: metadata.issueExcludeLabels,
       issueMinAgeMinutes: metadata.issueMinAgeMinutes, ignoreTaskId, requireComplete: true,
     }).catch(() => null);
     candidates = detection?.actionable ? detection.candidates : null;
+    if (upstreamClaim && !candidates?.length) {
+      const why = redactCliDetail([detection?.reason, detection?.detail].filter(Boolean).join(': ')) || 'the check failed';
+      // An unfinished check says nothing about eligibility, so it never reads as an empty queue.
+      if (!detection || detection.transient) {
+        emitLog('info', `⏭️ Skipping ${taskType} for ${app.name}: the upstream issue check did not complete (${why})`, { appId: app.id, analysisType: taskType, reason: 'upstream-probe-failed' });
+        return skipped('upstream-claim-probe', { reason: 'upstream-probe-failed', cli: detection?.cli ?? null, remedy: detection?.remedy ?? null });
+      }
+      return skipUpstreamClaim('no-upstream-candidate', `No eligible upstream issue to claim (${why}).`);
+    }
   }
-  const scheduledPreflight = canPreflightIssue && candidates?.length
-    ? await preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates })
-    : null;
+  const { withheld = null, ...claimPreflight } = canPreflightIssue && candidates?.length
+    ? await preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates }) ?? {}
+    : {};
+  const scheduledPreflight = claimPreflight.target ? claimPreflight : null;
+  if (withheld) {
+    if (upstreamClaim) return skipUpstreamClaim(withheld.reason, withheld.message);
+    // Without a pinned issue the agent would pick one itself, which could be the one just held.
+    emitLog('info', `⏭️ Skipping ${taskType} for ${app.name}: ${withheld.message}`, { appId: app.id, analysisType: taskType, reason: withheld.reason });
+    return skipped('issue-screen', { reason: withheld.reason, remedy: withheld.message });
+  }
 
   if (upstreamClaim && (!scheduledPreflight?.serverCheckout || !scheduledPreflight?.forgeContext?.contributionTargetAtQueue)) {
-    return skipped('upstream-claim-preflight', { reason: 'upstream-claim-preflight', remedy: 'Upstream contribution needs an individually verified non-epic issue and the built-in claim prompt.' });
+    return skipUpstreamClaim('upstream-claim-preflight', 'Upstream contribution needs an individually verified non-epic issue and the built-in claim prompt.');
   }
   if (upstreamClaim) metadata.contributionTargetAtQueue = scheduledPreflight.forgeContext.contributionTargetAtQueue;
   const { promptTemplate, promptComposed } = await resolveImprovementPromptTemplate({
@@ -532,7 +568,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     scheduledPreflight, scheduledClaimPolicy, forgeClaim, getTaskPrompt, getStagePrompt,
   });
 
-  if (upstreamClaim && !promptComposed) return skipped('upstream-claim-preflight', { reason: 'custom-claim-prompt', remedy: 'Use the built-in claim prompt for upstream contributions.' });
+  if (upstreamClaim && !promptComposed) return skipUpstreamClaim('custom-claim-prompt', CUSTOM_CLAIM_PROMPT_REMEDY);
   // reference-watch: dynamically inject {referenceData} — a Markdown chunk
   // describing each ref configured on the app + commits since lastReviewedSha.
   const referenceWatch = await resolveReferenceWatchBlock(app, taskType);
@@ -607,11 +643,13 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
  * detector already fetched: pre-pin and preflight the oldest eligible issue so
  * PortOS provisions its worktree/markers and injects its content instead of
  * making the agent repeat Phase 1's 500-issue scan. Returns `null` when no
- * candidate could be preflighted.
+ * candidate could be preflighted, or `{ withheld }` when the safety check of
+ * other people's issues and repositories is what stopped them.
  */
 async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates }) {
   const tracker = promptTaskType === 'claim-issue-gitlab' ? 'gitlab' : 'github';
   const { prepareAppIssueClaim } = await import('../appIssues.js');
+  let withheld = null;
   for (const candidate of candidates) {
     if (app.contributionMode === 'upstream' && !candidate.contributionTargetAtQueue) continue;
     const targetRef = String(candidate.number);
@@ -637,13 +675,21 @@ async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata,
         linkedItems: preflight.linkedItems || null,
       };
     } catch (err) {
+      if (UPSTREAM_SCREEN_CODES.has(err?.code)) {
+        withheld ??= { reason: err.code === 'UPSTREAM_SCREEN_HELD' ? 'upstream-screen-held' : 'upstream-screen-unavailable', message: err.message };
+        // One flagged issue says nothing about the next. The repository or a guard that cannot run stops them all.
+        if (err.context?.scope === 'issue') continue;
+        return { withheld };
+      }
       // An in-flight issue is someone else's; try the next candidate. Any other
       // failure ends probing and leaves the agent to claim on its own.
       if (err?.code === 'ISSUE_IN_FLIGHT' || err?.status === 409) continue;
+      const { redactCliDetail } = await import('../perpetualWork.js');
+      emitLog('info', `Claim preflight for ${app.name} #${targetRef} did not complete: ${redactCliDetail(err?.message) || 'unknown error'}`, { appId: app.id });
       return null;
     }
   }
-  return null;
+  return withheld && { withheld };
 }
 
 /**
@@ -734,6 +780,7 @@ async function buildScopedTaskDescription({
       app, promptTaskType, metadata,
       reviewerTaskType: taskType, reviewerOverrideMetadata: appOverride?.taskMetadata,
       commentsClear: scheduledPreflight?.commentsClear === true,
+      forgeRepo: scheduledPreflight?.forgeContext?.repo,
       blocks: { ...blocks, trackerInstructions: trackerFiling.trackerInstructions, modeInstructions },
     });
   } catch (err) {

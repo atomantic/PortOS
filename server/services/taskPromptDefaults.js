@@ -29,5 +29,5 @@
 
 export { DEFAULT_TASK_PROMPTS, getDefaultTaskPrompt } from './taskPromptDefaults/prompts.js';
 export { PROMPT_VERSIONS, REFERENCE_WATCH_AUDITED_VERSION } from './taskPromptDefaults/versions.js';
-export { promptMatchesShippedDefault } from './taskPromptDefaults/shippedPrompts.js';
+export { hasOperatorPrompt, promptMatchesShippedDefault } from './taskPromptDefaults/shippedPrompts.js';
 export { reconcileStoredPrompt, stampPromptWrite } from './taskPromptDefaults/storedPrompt.js';

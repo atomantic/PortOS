@@ -1,5 +1,6 @@
 // Claim a GitHub issue: writes the assignee and in-progress label, and releases or yields on competing work.
 import { execFile } from 'node:child_process';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { CONTRIBUTOR_LABELS, IN_PROGRESS_LABEL } from '../server/lib/dispatchLabels.js';
 import { claimIssueNumber } from '../server/lib/issueClaimEvidence.js';
@@ -11,6 +12,19 @@ const execFileAsync = promisify(execFile);
 const run = async (command, args) => (await execFileAsync(command, args, {
   timeout: 30_000, maxBuffer: 10 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
 })).stdout.trim();
+
+const SCREEN_BRIDGE = join(import.meta.dirname, '../server/scripts/run-local-code-review.mjs');
+// The abuse guard and the assessment model may both have to start first.
+const SCREEN_TIMEOUT_MS = 10 * 60_000;
+
+/** Ask PortOS whether an issue someone else filed passed its content check. An unfinished check is not a pass. */
+const issueClear = request => new Promise(resolve => {
+  const child = execFile(process.execPath, [SCREEN_BRIDGE], { timeout: SCREEN_TIMEOUT_MS, maxBuffer: 1024 * 1024 }, (_error, stdout) => {
+    try { resolve(JSON.parse(stdout).ok === true); } catch { resolve(false); }
+  });
+  child.stdin.on('error', () => {});
+  child.stdin.end(JSON.stringify({ action: 'screen-issue', ...request }));
+});
 
 // Linked worktrees share one .git/config, so a write can meet another process's config.lock.
 // Only that error is retried; six concurrent claims settle well within the total pause (~2.3 s plus jitter).
@@ -24,7 +38,7 @@ const retryConfigLock = task => retryWithBackoff(task, {
 });
 
 function claimState(raw) {
-  const { state, assignees, labels } = JSON.parse(raw);
+  const { state, assignees, labels, author } = JSON.parse(raw);
   if (!['OPEN', 'CLOSED'].includes(state) ||
     !Array.isArray(assignees) || assignees.some(item => !item?.login || typeof item.login !== 'string') ||
     !Array.isArray(labels) || labels.some(item => !item?.name || typeof item.name !== 'string')) {
@@ -32,6 +46,7 @@ function claimState(raw) {
   }
   return {
     open: state === 'OPEN',
+    author: typeof author?.login === 'string' ? author.login.toLowerCase() : null,
     assignees: assignees.map(item => item.login.toLowerCase()),
     labels: new Set(labels.map(item => item.name.toLowerCase())),
   };
@@ -39,7 +54,7 @@ function claimState(raw) {
 
 const parked = issue => !issue.open || issue.labels.has('blocked') || issue.labels.has('needs-input');
 
-async function markClaim(host, repo, issueNumber) {
+async function markClaim(host, repo, issueNumber, { allowSelfAssignee = false } = {}) {
   const issue = Number(issueNumber);
   if (!/^[\w.-]+$/.test(host || '') || !/^[\w.-]+\/[\w.-]+$/.test(repo || '') ||
     !/^[1-9]\d*$/.test(issueNumber || '') || !Number.isSafeInteger(issue)) return { reason: 'invalid-claim-target' };
@@ -57,7 +72,7 @@ async function markClaim(host, repo, issueNumber) {
   // Returns null once the key is gone, else the command that removes it.
   const forget = () => retryConfigLock(() => git('config', '--unset', markedKey)).then(() => null, error => (
     error?.code === CONFIG_KEY_ABSENT_EXIT ? null : `ownership key not removed; run: git config --unset ${markedKey}`));
-  const readIssue = () => gh('issue', 'view', issueNumber, '--repo', repoSpec, '--json', 'state,assignees,labels').then(claimState);
+  const readIssue = () => gh('issue', 'view', issueNumber, '--repo', repoSpec, '--json', 'state,assignees,labels,author').then(claimState);
   const edit = (...args) => gh('issue', 'edit', issueNumber, '--repo', repoSpec, ...args);
 
   if (await git('symbolic-ref', '--quiet', '--short', 'HEAD') !== branch) return { reason: 'wrong-claim-checkout' };
@@ -70,13 +85,24 @@ async function markClaim(host, repo, issueNumber) {
 
   const before = await readIssue();
   let keyNote = null;
+  let preassignedToSelf = false;
   const ownMarkers = !parked(before) && before.labels.has(IN_PROGRESS_LABEL) && soleOwner(before) &&
     await git('config', '--get', markedKey).catch(() => '') === 'true';
   if (!ownMarkers) {
-    // An existing assignment by the same login may belong to another install.
-    if (parked(before) || before.assignees.length || before.labels.has(IN_PROGRESS_LABEL)) return { reason: 'preexisting-claim-or-ineligible' };
+    preassignedToSelf = allowSelfAssignee && soleOwner(before);
+    // An existing assignment by the same login may belong to another install
+    // unless the caller opted into claiming unstarted self-assigned issues.
+    if (parked(before) || (before.assignees.length && !preassignedToSelf) || before.labels.has(IN_PROGRESS_LABEL)) {
+      return { reason: 'preexisting-claim-or-ineligible' };
+    }
+    if (before.author !== me && !await issueClear({ host, repo, number: issueNumber, account: me, author: before.author })) {
+      return { reason: "issue-needs-review; claim it from the app's Issues tab in PortOS to review it" };
+    }
     try {
-      await edit('--add-assignee', '@me', '--add-label', IN_PROGRESS_LABEL);
+      const editArgs = preassignedToSelf
+        ? ['--add-label', IN_PROGRESS_LABEL]
+        : ['--add-assignee', '@me', '--add-label', IN_PROGRESS_LABEL];
+      await edit(...editArgs);
     } catch {
       return { reason: 'claim-marker-write-failed' };
     }
@@ -107,7 +133,10 @@ async function markClaim(host, repo, issueNumber) {
   // Undo our own write, but only while a fresh read still shows this account alone.
   const release = async () => {
     if (!soleOwner(await readIssue())) return null;
-    await edit('--remove-assignee', '@me', '--remove-label', IN_PROGRESS_LABEL);
+    const removeArgs = preassignedToSelf
+      ? ['--remove-label', IN_PROGRESS_LABEL]
+      : ['--remove-assignee', '@me', '--remove-label', IN_PROGRESS_LABEL];
+    await edit(...removeArgs);
     return { keyNote: await forget() };
   };
 
@@ -131,8 +160,10 @@ async function markClaim(host, repo, issueNumber) {
 }
 
 if (isDirectlyInvoked(import.meta.url)) {
-  const [host, repo, issueNumber] = process.argv.slice(2);
-  const { reason, note } = await markClaim(host, repo, issueNumber)
+  const rawArgs = process.argv.slice(2);
+  const allowSelfAssignee = rawArgs.includes('--allow-self-assignee');
+  const [host, repo, issueNumber] = rawArgs.filter(arg => arg !== '--allow-self-assignee');
+  const { reason, note } = await markClaim(host, repo, issueNumber, { allowSelfAssignee })
     .catch(() => ({ reason: 'claim-evidence-unavailable' }));
   const target = /^[1-9]\d*$/.test(issueNumber || '') ? ` #${issueNumber}` : '';
   if (reason) {

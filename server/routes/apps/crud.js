@@ -22,6 +22,7 @@ import { readJSONFile } from '../../lib/fileUtils.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { PRIVATE_LAUNCH_IDENTITY_FIELDS, privateLaunchIdentityDiffers } from '../../lib/privateLaunchState.js';
 import { openApp } from '../../lib/apps/readAccess.js';
+import { isAppSandboxed } from '../../lib/apps/sandboxRules.js';
 import * as appsService from '../../services/apps.js';
 import { notifyAppsChanged, PORTOS_APP_ID } from '../../services/apps.js';
 import { validateRequest } from '../../lib/validateRequest.js';
@@ -257,6 +258,20 @@ router.get('/:id', loadApp, asyncHandler(async (req, res) => {
   res.json({ ...enrichedApp, ...privateLaunch, dependencyState, uiPort, devUiPort, apiPort, overallStatus, degraded, pm2Status: statuses, appVersion, hasSubmodules, hasDeployScript: deployScript, xcodeScripts });
 }));
 
+const changesSandbox = (data) => data.sandbox !== undefined || data.contributionMode !== undefined;
+
+// Docker starts and pulls in the background. The app is already saved, so a failure here is logged and the
+// Workflow tab shows what Docker still needs. An app that neither was nor is sandboxed leaves Docker alone: moving the
+// last one off removes a Docker that PortOS installed, which may be there for something else.
+async function applySandboxChange(app, data, previous = null) {
+  if (!changesSandbox(data)) return;
+  if (!isAppSandboxed(app) && !(previous && isAppSandboxed(previous))) return;
+  const { allowContainment, reconcileAppSandbox } = await import('../../services/appSandbox.js');
+  const allowed = data.sandbox === 'docker' ? allowContainment() : Promise.resolve();
+  await allowed.then(() => reconcileAppSandbox(app))
+    .catch((err) => console.error(`❌ Applying the sandbox setting for ${app.name} failed: ${err.message}`));
+}
+
 // POST /api/apps - Create new app
 router.post('/', asyncHandler(async (req, res, next) => {
   const data = validateRequest(appSchema, req.body);
@@ -268,6 +283,7 @@ router.post('/', asyncHandler(async (req, res, next) => {
   }
 
   const app = await appsService.createApp(data);
+  await applySandboxChange(app, data);
   notifyAppsChanged('create', app.id);
   res.status(201).json(app);
 }));
@@ -335,6 +351,7 @@ router.put('/:id', asyncHandler(async (req, res, next) => {
   // merge helper instead: a partial patch must not turn off the app's other task
   // schedules. The helper also re-times parked work and clears disabled watchers.
   const { taskTypeOverrides, ...rest } = data;
+  const previous = existing ?? (changesSandbox(data) ? await appsService.getAppById(req.params.id) : null);
   let app = await appsService.updateApp(req.params.id, rest);
 
   if (!app) {
@@ -345,6 +362,7 @@ router.put('/:id', asyncHandler(async (req, res, next) => {
     app = await appsService.updateAppTaskTypeOverrides(req.params.id, taskTypeOverrides) || app;
   }
 
+  await applySandboxChange(app, data, previous);
   notifyAppsChanged('update', req.params.id);
   res.json(app);
 }));

@@ -640,6 +640,10 @@ describe('component rows', () => {
       installed: true, state: 'update', version: '3.14.1-portos.3', latest: '3.14.1-portos.4', action: { kind: 'supercollider-rebuild' },
     });
     expect(superColliderRows(status, { job: { id: 'job-1', lines: [] } })[0]).toMatchObject({ busy: 'Rebuilding SuperCollider', action: null });
+    const missing = { ...status, docker: { installed: false } };
+    expect(superColliderRows(missing, { dockerInstall: { canInstall: true } })[1]).toMatchObject({ id: 'docker', state: 'missing', action: { kind: 'docker-install' } });
+    expect(superColliderRows(missing, { dockerInstall: { blockedReason: 'Needs Homebrew.' } })[1]).toMatchObject({ summary: 'Needs Homebrew.', action: null });
+    expect(superColliderRows(missing, { dockerInstall: { canInstall: true }, dockerJobs: { job: { id: 'job-2', kind: 'docker-install', lines: [] } } })[1]).toMatchObject({ busy: 'Installing Docker', action: null });
     expect(superColliderRows({ ...status, state: 'ready' })[0]).toMatchObject({ state: 'current', version: '3.14.1', latest: '3.14.1', action: null });
   });
 

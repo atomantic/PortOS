@@ -10,12 +10,12 @@ import CatalogAlbum from './CatalogAlbum';
 // under a `key={dataVersion}` so a mutation remounts it and the lazy loads
 // re-run against fresh data. A universe album rolls up its series' members
 // server-side (decision #1), so a series-only ingredient still has a home here.
-export default function CatalogAlbumsView({ facets, filters, selectedUniverse, selectedSeries, cardProps, onConfirmDelete, pageSize }) {
+export default function CatalogAlbumsView({ facets, filters, selectedUniverse, selectedSeries, cardProps, onConfirmDelete, pageSize, refreshToken }) {
   if (!facets) {
     return <PageSkeleton header="none" label="Loading albums" cards={3} sidebar={false} />;
   }
   const { universes = [], series = [], unlinkedCount = 0, orphanedCount = 0 } = facets;
-  const albumProps = { ...cardProps, onConfirmDelete, pageSize };
+  const albumProps = { ...cardProps, onConfirmDelete, pageSize, refreshToken };
   // One page fetcher per album view — paginated so albums never reintroduce the
   // old silent cap. `extra` carries the album selector (unlinked / orphaned / a
   // universe ref); the active type/tag/q filters compose with it so album cards

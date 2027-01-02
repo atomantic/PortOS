@@ -260,7 +260,22 @@ async function submitSunoSong(page, fields, deps = {}) {
   await fillSunoCustomForm(page, fields);
   await setSunoOptions(page, fields);
   await verifySunoOptions(page, fields);
-  return pressSunoCreate(page, fields.title, deps);
+  return pressSunoCreate(page, fields.title, { ...deps, onHumanCheck: askForHumanCheck });
+}
+
+// A run is unattended, so nobody is watching the tab: ask the user to take it
+// over. Resolves the function that closes the request.
+async function askForHumanCheck(page) {
+  const session = await page.context().newCDPSession(page);
+  const { targetInfo: { targetId } } = await session.send('Target.getTargetInfo')
+    .finally(() => session.detach().catch(() => {}));
+  const { completeTabHelp, requestTabHelp } = await import('../../browser/helpRequests.js');
+  await requestTabHelp({
+    targetId,
+    site: SUNO_CREATE_URL,
+    reason: 'Suno asks "verify you are human". Pass the check in this tab within about a minute so PortOS can finish the song. If the tab has closed, check your Suno library before running the song again.',
+  });
+  return () => completeTabHelp(targetId);
 }
 
 // Container metadata cannot prove audio frames are complete and decodable.

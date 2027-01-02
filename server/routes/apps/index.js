@@ -14,6 +14,7 @@
  *   forgeBatch — cross-app GET /pull-requests and /issues for App Maintenance (mounted first)
  *   issues     — open GitHub/GitLab issues for the Issues tab
  *   pullRequests — open GitHub/GitLab PRs/MRs and review-loop actions
+ *   upstreamScreen — safety check of an upstream repository, and the operator's decisions on it
  *   forgeAuth  — repair a forge token's missing OAuth scope via `gh auth refresh`
  *   launch     — open-editor, open-folder, open-xcode
  *   documents  — planning-doc read/list/commit
@@ -41,6 +42,7 @@ import forgeBatchRoutes from './forgeBatch.js';
 import issueRoutes from './issues.js';
 import pullRequestRoutes from './pullRequests.js';
 import upstreamContributionRoutes from './upstreamContributions.js';
+import upstreamScreenRoutes from './upstreamScreen.js';
 import upstreamContributionFollowUpRoutes from './upstreamContributionFollowUp.js';
 import forgeAuthRoutes from './forgeAuth.js';
 import launchRoutes from './launch.js';
@@ -65,6 +67,7 @@ router.use(taskTypeRoutes);
 router.use(issueRoutes);
 router.use(pullRequestRoutes);
 router.use(upstreamContributionRoutes);
+router.use(upstreamScreenRoutes);
 router.use(upstreamContributionFollowUpRoutes);
 router.use(forgeAuthRoutes);
 router.use(launchRoutes);

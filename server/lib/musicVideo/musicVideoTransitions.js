@@ -18,7 +18,7 @@
 
 import { effectPlacement, placedFilter } from './effectPlacement.js';
 import { ANALOG_TRANSITION_STYLES, analogSignalFilter } from './musicVideoAnalog.js';
-import { isWholeShotSignal, normalizeSignalTuning, signalTreatment } from './signalTuning.js';
+import { isWholeShotSignal, MUSIC_VIDEO_SHOT_GLITCH_LIMIT, normalizeSignalTuning, signalTreatment } from './signalTuning.js';
 import { signalTuningFilter } from './signalTuningFilter.js';
 import { sumExpr } from '../ffmpegExpr.js';
 import { IMAGE_EFFECT_GLITCH_STYLE, imageEffectChangeFrame, sceneImageEffect } from './musicVideoImageEffects.js';
@@ -81,7 +81,7 @@ export const MUSIC_VIDEO_TRANSITION_LABELS = Object.freeze({
 // apart on the song's clock, never past the shot. A light leak also takes a
 // `color` (#rrggbb) and the `edge` it washes in from. Every one of these is
 // optional, so an effect saved before them plays exactly as it did.
-export const MUSIC_VIDEO_SHOT_GLITCH_LIMIT = 8;
+export { MUSIC_VIDEO_SHOT_GLITCH_LIMIT };
 export const MUSIC_VIDEO_GLITCH_LENGTHS = Object.freeze([0.125, 0.25, 0.5, 1, 2]);
 export const MUSIC_VIDEO_GLITCH_REPEAT_LIMIT = 64;
 export const MUSIC_VIDEO_GLITCH_REPEAT_SEC = Object.freeze({ min: 0.125, max: 30 });

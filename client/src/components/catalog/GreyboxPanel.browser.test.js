@@ -35,7 +35,7 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
           load(id) {
             if (id === '\0picker-stub') return 'export default () => null;';
             if (id === '\0api-stub') return `
-              export const saveCatalogGreybox = async (id, greybox) => ({id, payload: {greybox}});
+              export const saveCatalogGreybox = async (id, greybox) => { await window.saveHold; return {id, payload: {greybox}}; };
               export const detachCatalogIngredientMedia = async () => ({});
               export const uploadCatalogIngredientMediaFile = async () => ({});
               export const captureCatalogGreyboxShot = async (...args) => { window.capturedShot = args.slice(0, 3); return {}; };
@@ -149,7 +149,16 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
   it.each([320, 768, 1100, 1440])('keeps many photo plates and cameras inside a %spx viewport', async width => {
     const page = await fixture.browser.newPage({ viewport: { width, height: 900 } });
     try {
+      // Every thumbnail fails over to its original. Record the plate list's height while each is broken.
+      await page.addInitScript(() => {
+        window.brokenPlateHeights = [];
+        addEventListener('error', event => {
+          const list = event.target.closest?.('ul');
+          if (list) window.brokenPlateHeights.push(list.scrollHeight);
+        }, true);
+      });
       await page.route('**/*', route => {
+        if (/\/data\/image-thumbnails\//.test(route.request().url())) return route.fulfill({ status: 404 });
         if (/\/data\/images\//.test(route.request().url())) return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#123456"/></svg>' });
         return isolate(fixture.origin)(route);
       });
@@ -163,11 +172,17 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
       expect(geometry.rows).toBeGreaterThan(1);
       const plateSelected = plates.getByRole('button', { pressed: true });
       expect(await plateSelected.count()).toBe(1);
-      expect(await plateSelected.evaluate(button => {
+      // The reveal is a passive effect, so it can trail the first paint on a loaded runner.
+      await expect.poll(() => plateSelected.evaluate(button => {
         const list = button.closest('ul');
         const a = button.getBoundingClientRect(), b = list.getBoundingClientRect();
         return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
       })).toBe(true);
+      // A broken image that changed the list's height could push the revealed plate out for good.
+      await plates.scrollIntoViewIfNeeded(); // thumbnails are lazy
+      await expect.poll(() => page.evaluate(() => window.brokenPlateHeights.length)).toBeGreaterThan(0);
+      const brokenHeights = await page.evaluate(() => window.brokenPlateHeights);
+      expect(new Set(brokenHeights)).toEqual(new Set([await plates.evaluate(list => list.scrollHeight)]));
       const surface = await page.getByTestId('greybox-viewer').boundingBox();
       const sidebar = await plates.boundingBox();
       expect(surface.x).toBeGreaterThanOrEqual(width >= 1024 ? 248 : 0);
@@ -178,16 +193,22 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
       const saved = page.getByRole('list', { name: 'Saved shots' });
       const selected = saved.getByRole('button', { pressed: true });
       expect(await selected.count()).toBe(1);
-      const selectedInList = await selected.evaluate(button => {
+      await expect.poll(() => selected.evaluate(button => {
         const list = button.closest('[role=list]');
         const a = button.getBoundingClientRect(), b = list.getBoundingClientRect();
         return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
-      });
-      expect(selectedInList).toBe(true);
+      })).toBe(true);
       const first = plates.getByRole('button', { name: 'Reference 0', exact: true });
       await first.focus();
+      // Hold the save open across rendered frames: keyboard focus must outlast the busy state.
+      await page.evaluate(() => { window.saveHold = new Promise(resolve => { window.releaseSave = resolve; }); });
       await first.press('Enter');
+      await expect.poll(() => first.getAttribute('aria-disabled')).toBe('true');
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      expect(await first.evaluate(button => button === document.activeElement)).toBe(true);
+      await page.evaluate(() => window.releaseSave());
       await page.waitForFunction(() => window.savedScene?.shots.find(shot => shot.id === 'shot-23')?.plate === 'reference-0.png');
+      await expect.poll(() => first.getAttribute('aria-disabled')).toBe(null);
       expect(await first.getAttribute('aria-pressed')).toBe('true');
       expect(await first.evaluate(button => button === document.activeElement)).toBe(true);
       expect(await first.evaluate(button => getComputedStyle(button).outlineOffset)).toBe('-2px');

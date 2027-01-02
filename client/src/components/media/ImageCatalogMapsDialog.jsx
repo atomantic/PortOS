@@ -18,6 +18,7 @@ import ModelInputPreview from './ModelInputPreview';
 import CatalogPickerPane from './CatalogPickerPane';
 import InlineStatus from '../ui/InlineStatus';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
+import { useLocalDepthStatus } from '../../hooks/useLocalDepthStatus';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { RENDER_TARGET } from '../../lib/imageGenModes';
@@ -95,6 +96,16 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
   const [useLocal, setUseLocal] = useState(true);
   const local = type === 'depth' && useLocal;
   const record = records.find((r) => r.ingredientId === recordId) || records[0] || null;
+  const localDepth = useLocalDepthStatus(record?.ingredientId, {
+    enabled: Boolean(record?.ingredientId),
+    onCompleted: (run) => {
+      if (run?.mediaKey === mediaKey) refetch();
+    },
+  });
+  const depthRun = record && mediaKey ? localDepth.getRun(mediaKey) : null;
+  const depthRunning = depthRun?.status === 'running';
+  const depthFailed = depthRun?.status === 'failed';
+  const depthCheckFailed = depthRun?.status === 'completed' && depthRun.check?.ok === false;
 
   const body = record && (local || imageMode) ? { mediaKey, kind: record.kind, type, mode: local ? LOCAL_SURFACE_MAP_MODE : imageMode } : null;
   const fetchPreview = useCallback((input, options) => generateCatalogSurfaceMap(record.ingredientId, input, { preview: true, ...options }), [record?.ingredientId]);
@@ -117,13 +128,20 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
     setBusy(null);
     if (created?.id) await addTo(created);
   };
-  const send = async () => {
+  const send = async (overrideBody = null) => {
+    const requestBody = overrideBody || body;
+    if (!record || !requestBody) return;
+    const isLocalRequest = requestBody.mode === LOCAL_SURFACE_MAP_MODE;
+    const attempt = isLocalRequest ? localDepth.beginRequest(requestBody.mediaKey) : null;
     setBusy('map');
-    const result = await generateCatalogSurfaceMap(record.ingredientId, body).catch(() => null);
+    const result = await generateCatalogSurfaceMap(record.ingredientId, requestBody).catch(() => null);
     setBusy(null);
     if (!result) return;
-    toast.success(local ? `Making the depth map on this machine. It appears on ${record.name} when done.`
-      : `${SURFACE_MAP_LABELS[type]} queued. It appears on ${record.name} when rendered.`);
+    if (isLocalRequest && result.started && result.local) {
+      localDepth.markRunning(requestBody.mediaKey, { ...result, attempt });
+    }
+    toast.success(isLocalRequest ? `Making the depth map on this machine. It appears on ${record.name} when done.`
+      : `${SURFACE_MAP_LABELS[requestBody.type]} queued. It appears on ${record.name} when rendered.`);
   };
   const fileAsMap = async ({ filename, ingredient }) => {
     setBusy('use');
@@ -230,9 +248,34 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
                 : settingsLoaded && <p className="text-xs text-port-warning">Enable an image backend in <Link to="/media/image?settings=1" className="underline">image settings</Link> to make maps with an image model.</p>
             )}
             {!local && body && <ModelInputPreview preview={preview} prompt="" />}
+            {type === 'depth' && depthRunning && (
+              <InlineStatus as="p" iconSize={12} className="text-xs text-port-text-muted gap-1.5">
+                Estimating depth on this machine…
+              </InlineStatus>
+            )}
+            {type === 'depth' && depthFailed && (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded border border-port-error/40 bg-port-error/10 px-2.5 py-1.5 text-xs text-port-error">
+                <span className="break-words">Local depth failed: {depthRun.error || 'Unknown error.'}</span>
+                <button type="button" className="port-btn port-btn-secondary text-xs px-2" disabled={busy !== null || !record}
+                  onClick={() => send({ mediaKey, kind: record.kind, type: 'depth', mode: LOCAL_SURFACE_MAP_MODE })}>
+                  Retry
+                </button>
+              </div>
+            )}
+            {type === 'depth' && depthCheckFailed && (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded border border-port-warning/40 bg-port-warning/10 px-2.5 py-1.5 text-xs text-port-warning">
+                <span className="break-words">
+                  Local depth map failed the format check{depthRun.check?.reasons?.length ? `: ${depthRun.check.reasons.join(' ')}` : '.'}
+                </span>
+                <button type="button" className="port-btn port-btn-secondary text-xs px-2" disabled={busy !== null || !record}
+                  onClick={() => send({ mediaKey, kind: record.kind, type: 'depth', mode: LOCAL_SURFACE_MAP_MODE })}>
+                  Retry
+                </button>
+              </div>
+            )}
             <button type="button" className="port-btn port-btn-primary text-xs"
-              disabled={!body || busy !== null || (!local && !preview.preview)} onClick={send}>
-              {busy === 'map' && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}Make {SURFACE_MAP_LABELS[type].toLowerCase()}
+              disabled={!body || busy !== null || (local && depthRunning) || (!local && !preview.preview)} onClick={() => send()}>
+              {(busy === 'map' || (local && depthRunning)) && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}Make {SURFACE_MAP_LABELS[type].toLowerCase()}
             </button>
           </section>
         )}

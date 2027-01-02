@@ -12,8 +12,10 @@ const DEBOUNCE_MS = 400;
  */
 export default function PromptPreview({ summary, load, inputKey, disabled = false }) {
   const [open, setOpen] = useState(false);
-  const [preview, setPreview] = useState(null);
-  const [failed, setFailed] = useState(false);
+  const [result, setResult] = useState(null);
+  // A preview from before a title or request change is not the current prompt.
+  const preview = result?.key === inputKey ? result.preview : null;
+  const failed = result?.key === inputKey && result.failed;
   // `load` is a fresh closure each render; `inputKey` names the request it sends.
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -22,8 +24,8 @@ export default function PromptPreview({ summary, load, inputKey, disabled = fals
     let active = true;
     const timer = setTimeout(() => {
       loadRef.current({ silent: true })
-        .then((res) => { if (active) { setPreview(res || null); setFailed(!res); } })
-        .catch(() => { if (active) { setPreview(null); setFailed(true); } });
+        .then((res) => { if (active) setResult({ key: inputKey, preview: res || null, failed: !res }); })
+        .catch(() => { if (active) setResult({ key: inputKey, preview: null, failed: true }); });
     }, DEBOUNCE_MS);
     return () => { active = false; clearTimeout(timer); };
   }, [open, disabled, inputKey]);

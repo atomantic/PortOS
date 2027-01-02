@@ -227,6 +227,20 @@ describe.skipIf(!runDb)('Writers Room DB adapter round-trip', () => {
     ]);
   });
 
+  it('readActiveDraftsByWorkIds resolves active drafts for live works in one query', async () => {
+    await db.writeWork(manifest('wr-work-1', {
+      activeDraftVersionId: 'wr-draft-b',
+      drafts: [draft('wr-draft-a', { contentHash: 'a'.repeat(64) }), draft('wr-draft-b', { contentHash: 'b'.repeat(64) })],
+    }));
+    await db.writeWork(manifest('wr-work-2', { activeDraftVersionId: 'missing', drafts: [] }));
+    await db.writeWork(manifest('wr-work-3', { drafts: [draft('wr-draft-c')], activeDraftVersionId: 'wr-draft-c', deleted: true }));
+
+    const result = await db.readActiveDraftsByWorkIds(['wr-work-1', 'wr-work-1', 'wr-work-2', 'wr-work-3', 'wr-work-4']);
+    expect([...result.keys()]).toEqual(['wr-work-1']);
+    expect(result.get('wr-work-1')).toMatchObject({ id: 'wr-draft-b', contentHash: 'b'.repeat(64) });
+    expect((await db.readActiveDraftsByWorkIds([])).size).toBe(0);
+  });
+
   it('countWorks counts the live set without rebuilding any manifest', async () => {
     // The cheap tally the character skill registry reads (#2729) instead of
     // listWorks().length — which runs the drafts query and reassembles every

@@ -238,7 +238,7 @@ export async function getYoutubeConfig() {
 // ---------------------------------------------------------------------------
 
 // Where the user can sign in to YouTube on this tab.
-const signInPath = (page) => liveTabPath(page.id, { site: HISTORY_URL });
+const signInPath = (page) => liveTabPath(page.id, { site: HISTORY_URL, control: true });
 
 // Ensure the managed browser has the history page loaded and return the CDP page
 // object, or a { status } report when it can't. If a YouTube tab is open on a

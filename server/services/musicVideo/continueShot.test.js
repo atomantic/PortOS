@@ -15,11 +15,18 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, PATHS: { ...actual.PATHS, videos: join(ROOT, 'videos'), images: join(ROOT, 'images') } };
 });
-vi.mock('../instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getInstanceId: async () => 'local-inst' }));
+// The gallery resolver reads PATHS from paths.js.
+vi.mock('../../lib/paths.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, PATHS: { ...actual.PATHS, videos: join(ROOT, 'videos'), images: join(ROOT, 'images') } };
+});
+vi.mock('../instanceIdentity.js',() => ({ UNKNOWN_INSTANCE_ID: 'unknown', getInstanceId: async () => 'local-inst' }));
 vi.mock('../videoGen/history.js', () => ({ getHistoryItem: vi.fn(async (id) => (['clip-a', 'clip-30'].includes(id) ? { id, filename: `${id}.mp4` } : null)) }));
 vi.mock('./projects/projects.js', () => ({
   getProject: vi.fn(async () => mocks.project),
 }));
+// Spied, not replaced: the mirror cases read the arguments ffmpeg was really run with.
+vi.mock('../../lib/ffmpeg.js', { spy: true });
 vi.mock('./projects/projectBoardEdits.js', () => ({
   // The take and selection writes (one edit-result write) are covered in routes/musicVideoEditResult.test.js.
   useSceneHandoffFrame: vi.fn(async (_id, sceneId, input) => { mocks.started.push(input); return { scene: { sceneId }, edit: { sceneIds: [sceneId] } }; }),
@@ -114,6 +121,45 @@ describe.skipIf(!ffmpeg)('shot frame handoffs', () => {
     expect(frame).toMatchObject({ atSec: expected, fromSceneId: 'b' });
     expect(existsSync(join(ROOT, 'images', frame.imageId))).toBe(true);
     expect(mocks.started).toEqual([expect.objectContaining({ imageId: frame.imageId, kind: 'endImage', keepStillAsEnd: false })]);
+  });
+
+  describe.each([
+    ['continue', continueFromPreviousShot, 'b', 'a', 'handoff-clip-a-958'],
+    ['end frame', endFromNextShot, 'a', 'b', 'handoff-clip-a-0'],
+  ])('%s with a mirrored shot', (_label, join_, target, neighbour, name) => {
+    it.each([
+      ['only the neighbor', [neighbour], true],
+      ['only this shot', [target], true],
+      ['both', [neighbour, target], false],
+      ['neither', [], false],
+    ])('flips the frame only when one of the two is mirrored (%s)', async (_which, mirrored, flipped) => {
+      mocks.project = { id: 'mv-1', scenes: [
+        { sceneId: 'a', startSec: 0, endSec: 1, loop: false, videoHistoryId: 'clip-a' },
+        { sceneId: 'b', startSec: 1, endSec: 2, videoHistoryId: 'clip-a' },
+      ].map((scene) => ({ ...scene, mirror: mirrored.includes(scene.sceneId) })) };
+      const expected = `${name}${flipped ? '-flip' : ''}.png`;
+      rmSync(join(ROOT, 'images', expected), { force: true });
+      vi.mocked(runFfmpegProcess).mockClear();
+      const { frame } = await join_('mv-1', target);
+      expect(frame.imageId).toBe(expected);
+      expect(vi.mocked(runFfmpegProcess).mock.calls.at(-1)[0].args.includes('hflip')).toBe(flipped);
+    });
+  });
+
+  it('hands over a flipped copy of a mirrored still, leaving the still as it was', async () => {
+    const still = join(ROOT, 'images', 'facing.png');
+    await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=1:duration=1', '-frames:v', '1', still] });
+    const original = readFileSync(still);
+    mocks.started.length = 0;
+    mocks.project = { id: 'mv-1', composition: { mode: 'composed' }, scenes: [
+      { sceneId: 'a', startSec: 0, endSec: 1, visualLayer: 'still', referenceImageId: 'facing.png', mirror: true },
+      { sceneId: 'b', startSec: 1, endSec: 3 },
+    ] };
+    const { frame } = await continueFromPreviousShot('mv-1', 'b');
+    expect(frame.imageId).toBe('handoff-facing-png-0-flip.png');
+    expect(mocks.started.map((input) => input.imageId)).toEqual([frame.imageId]);
+    expect(existsSync(join(ROOT, 'images', frame.imageId))).toBe(true);
+    expect(readFileSync(still)).toEqual(original);
   });
 
   it('refuses the first shot and a previous shot without a clip', async () => {

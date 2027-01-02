@@ -93,6 +93,12 @@ export async function setSketchJob(id, jobId) {
   await announce([id]);
 }
 
+/** The exact input of each call that wrote a tune's code in its latest try, so the owner can open and copy it. */
+export async function setSketchCodePrompts(id, codePrompts) {
+  await query("UPDATE creative_sketches SET request = jsonb_set(request, '{codePrompts}', $2::jsonb) WHERE id = $1 AND instance_id = $3 AND status <> 'deleted'",
+    [id, toPgJson(codePrompts), await owner()]);
+}
+
 /**
  * Finish a queued or running sketch. Null when it was parked, or already settled. A failed one still takes a
  * picture or clip that arrives after all, such as from a retry in the Render Queue.
@@ -139,6 +145,24 @@ export async function readNewSketches() {
   return row;
 }
 
+// What each idea came to. A deleted one keeps the state it had, and a failed one that was parked is still failed.
+const SKETCH_STATE = `SELECT id, CASE WHEN status = 'deleted' THEN request->>'deletedFromStatus'
+      WHEN status = 'parked' AND failure_reason IS NOT NULL AND media_key IS NULL AND output IS NULL THEN 'failed'
+      ELSE status END AS status, failure_reason AS "failureReason"`;
+
+export async function getSketchStates(ids) {
+  const { rows } = await query(`${SKETCH_STATE} FROM creative_sketches WHERE instance_id = $1 AND id = ANY($2)`, [await owner(), ids]);
+  return rows;
+}
+
+/** The same for every idea of one commission run, with its commission's name, null once that is deleted. */
+export async function listRunSketchStates(runId) {
+  const { rows } = await query(`${SKETCH_STATE},
+      (SELECT name FROM creative_commissions WHERE id = creative_sketches.source_id AND deleted = FALSE) AS "commissionName"
+    FROM creative_sketches WHERE instance_id = $1 AND source = 'commission' AND run_id = $2`, [await owner(), runId]);
+  return rows;
+}
+
 /** When one source made each sketch since `since`, and what the user said about it and when. */
 export async function listSketchVerdicts({ source, since }) {
   const { rows } = await query(`SELECT created_at, rating, rated_at FROM creative_sketches
@@ -151,6 +175,17 @@ export async function countSketches({ source, sourceId, day: { startDate, endDat
   const { rows: [{ count }] } = await query(`SELECT COUNT(*)::int AS count FROM creative_sketches
     WHERE instance_id = $1 AND source = $2 AND source_id = $3 AND created_at BETWEEN $4 AND $5`, [await owner(), source, sourceId, startDate, endDate]);
   return count;
+}
+
+/**
+ * The media every commission idea came to, and what the user said about it. Text ideas have none. A deleted idea
+ * is left out unless `includeDeleted`: its media is still a commission's and must not count as the user's own.
+ */
+export async function listCommissionSketchOutputs({ since = null, includeDeleted = false } = {}) {
+  const { rows } = await query(`SELECT run_id, created_at, media_key, rating, note FROM creative_sketches
+    WHERE instance_id = $1 AND source = 'commission' AND media_key IS NOT NULL AND status <> 'failed'
+      AND ($2::boolean OR status <> 'deleted') AND ($3::timestamptz IS NULL OR created_at >= $3)`, [await owner(), includeDeleted, since]);
+  return rows;
 }
 
 /** Bounded internal evidence for the Digital Twin. Deleted commission output is not
@@ -257,14 +292,15 @@ export async function decideSketch(id, { action, feedback }) {
 }
 
 /**
- * Send a commission's failed image or clip back for one more render: one conditional update, so a second press
- * finds nothing to do. What the last try ended with moves to `request.attempts`.
+ * Send a commission's failed image, clip or tune back for one more try: one conditional update, so a second press
+ * finds nothing to do. A tune goes to `running`, which `failInterruptedSketches` looks for. What the last try ended
+ * with moves to `request.attempts`.
  */
 export async function requeueSketch(id) {
-  const { rows: [row] } = await query(`UPDATE creative_sketches SET status = 'queued', job_id = NULL, failure_reason = NULL,
+  const { rows: [row] } = await query(`UPDATE creative_sketches SET status = CASE WHEN kind = 'synth' THEN 'running' ELSE 'queued' END, job_id = NULL, failure_reason = NULL,
       request = jsonb_set(request, '{attempts}', COALESCE(request->'attempts', '[]'::jsonb)
         || jsonb_build_array(jsonb_build_object('failedAt', updated_at, 'failureReason', failure_reason, 'jobId', job_id)))
-    WHERE id = $1 AND status = 'failed' AND source = 'commission' AND kind IN ('image', 'clip') AND instance_id = $2 RETURNING *`, [id, await owner()]);
+    WHERE id = $1 AND status = 'failed' AND source = 'commission' AND kind IN ('image', 'clip', 'synth') AND instance_id = $2 RETURNING *`, [id, await owner()]);
   if (!row) throw wrongState();
   await announce([id]);
   return row;

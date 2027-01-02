@@ -94,6 +94,17 @@ describe('board analyze job', () => {
     expect(composeBoardPrompt).not.toHaveBeenCalled();
   });
 
+  it('saves nothing when the model answers with only blank prompts', async () => {
+    const items = [{ id: 'a', type: 'image', mediaKey: 'image:a.png' }];
+    backfill.mockResolvedValue({ id: 'mb-blank', items });
+    getBoard.mockResolvedValue({ id: 'mb-blank', items });
+    promptFromMedia.mockResolvedValue({ imagePrompt: '   ', videoPrompt: ' ' });
+
+    startAnalyzeJob('mb-blank', { providerId: 'p1' });
+    expect(await waitTerminal('mb-blank')).toMatchObject({ status: 'failed', failures: 1 });
+    expect(updateBoardItem).not.toHaveBeenCalled();
+  });
+
   it('aborts immediately and surfaces provider-level vision errors without looping over remaining pins', async () => {
     const items = [
       { id: 'a', type: 'image', mediaKey: 'image:a.png' },

@@ -31,6 +31,7 @@ if (args[0] === 'api' && args.includes('user') && !args.includes('graphql')) {
   if (after && scenario === 'failed-read') process.exit(2);
   console.log(JSON.stringify({
     state: 'OPEN',
+    author: { login: scenario.endsWith('-issue') ? 'outsider' : 'worker' },
     assignees: after && scenario === 'competing-assignee' ? [{ login: 'worker' }, { login: 'winner' }]
       : after || scenario === 'shared-login' ? [{ login: 'worker' }] : [],
     labels: [
@@ -39,6 +40,11 @@ if (args[0] === 'api' && args.includes('user') && !args.includes('graphql')) {
       ...(scenario === 'invitation-removal-failed' ? [{ name: 'good first issue' }] : []),
     ],
   }));
+} else if (args.at(-1).includes('/issues/42/comments')) {
+  console.log('[[]]');
+} else if (args.at(-1).endsWith('/issues/42')) {
+  const hidden = scenario === 'flagged-issue' ? '\u202E\u2066\u200B\u200B' : '';
+  console.log(JSON.stringify({ number: 42, title: 'Crash on save', body: 'Steps to reproduce.' + hidden, user: { login: 'outsider' }, state: 'open', labels: [], url: 'api/issues/42' }));
 } else if (args[0] === 'issue' && args[1] === 'edit') {
   appendFileSync(mutations, args.slice(5).join(' ') + '\\n');
   // Releases a test-owned config.lock shortly after the tracker write, so the first key write is guaranteed to meet it.
@@ -90,6 +96,8 @@ describe('generated GitHub swarm claim', () => {
     ['failed-refs', 'claim-evidence-unavailable'],
     ['failed-pr', 'open-pr-evidence-unavailable'],
     ['shared-login', 'preexisting-claim-or-ineligible'],
+    // Runs the real check: hidden text fails the rules that need no installed guard.
+    ['flagged-issue', "issue-needs-review; claim it from the app's Issues tab in PortOS to review it"],
     ['clear', null],
     ['rerun', null],
     ['invitation-removal-failed', null],
@@ -125,7 +133,7 @@ git push`], {
       const output = reason ? `yielded candidate #42 (${reason})`
         : Array(scenario === 'rerun' ? 2 : 1).fill('claimed #42').join('\n');
       expect(result.stdout.trim()).toBe(output);
-      const expectedMutations = scenario === 'shared-login' ? [] : ['--add-assignee @me --add-label in-progress'];
+      const expectedMutations = ['shared-login', 'flagged-issue'].includes(scenario) ? [] : ['--add-assignee @me --add-label in-progress'];
       if (scenario === 'invitation-removal-failed') expectedMutations.push('--remove-label good first issue');
       if (!reason) expectedMutations.push('--remove-label help wanted');
       // The stub keeps reporting the invitation label, so a rerun retires it again.
@@ -136,6 +144,33 @@ git push`], {
       expect(existsSync(flag)).toBe(['clear', 'rerun', 'invitation-removal-failed', 'failed-read', 'release-failed'].includes(scenario));
       const edits = existsSync(mutations) ? readFileSync(mutations, 'utf8').trim().split('\n') : [];
       expect(edits).toEqual(expectedMutations);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('claims an unstarted self-assigned issue only when --allow-self-assignee is passed', () => {
+    const temp = mkdtempSync(join(tmpdir(), 'github-claim-markers-self-'));
+    try {
+      const mutations = join(temp, 'tracker-mutations');
+      const flag = join(temp, 'claim-flag');
+      writeFileSync(join(temp, 'gh'), ghFixture, { mode: 0o755 });
+      writeFileSync(join(temp, 'git'), gitFixture, { mode: 0o755 });
+      const result = spawnSync(process.execPath, [
+        join(root, 'scripts/github-claim-markers.js'), 'github.com', 'example/widget', '42', '--allow-self-assignee',
+      ], {
+        encoding: 'utf8',
+        cwd: temp,
+        env: { ...process.env, PATH: `${temp}${delimiter}${process.env.PATH}`,
+          CLAIM_SCENARIO: 'shared-login', CLAIM_MUTATIONS: mutations, CLAIM_FLAG: flag },
+      });
+      expect(result.status).toBe(0);
+      expect(result.stdout.trim()).toBe('claimed #42');
+      expect(readFileSync(mutations, 'utf8').trim().split('\n')).toEqual([
+        '--add-label in-progress',
+        '--remove-label help wanted',
+      ]);
+      expect(existsSync(flag)).toBe(true);
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }

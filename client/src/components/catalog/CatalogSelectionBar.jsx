@@ -6,6 +6,10 @@ import useClickOutside from '../../hooks/useClickOutside';
 import useEscapeKey from '../../hooks/useEscapeKey';
 import useListResource from '../../hooks/useListResource';
 import { listPipelineSeriesNames } from '../../services/apiPipeline';
+import CatalogBulkTagMenu from './CatalogBulkTagMenu';
+
+// The bulk tag route's limit.
+const MAX_TAGGED = 500;
 
 // Remix targets — destinations the user can hand a multi-selected set of
 // ingredients off to. Each target accepts the same
@@ -17,7 +21,12 @@ const REMIX_TARGETS = [
 
 const fetchPlaceSeries = () => listPipelineSeriesNames({ silent: true });
 
-export default function CatalogSelectionBar({ count, activePopover, onPopoverChange, universesResource, onRemix, onPlace, onClear, ideaReviews }) {
+const TAG_ACTIONS = [['add-tag', 'add', 'Add tag'], ['remove-tag', 'remove', 'Remove tag']];
+
+export default function CatalogSelectionBar({ count, activePopover, onPopoverChange, universesResource, onRemix, onPlace, onClear, ideaReviews, tagging }) {
+  const addTagTriggerRef = useRef(null);
+  const removeTagTriggerRef = useRef(null);
+  const tagTriggerRefs = { 'add-tag': addTagTriggerRef, 'remove-tag': removeTagTriggerRef };
   const remixTriggerRef = useRef(null);
   const ownerTriggerRef = useRef(null);
   const membershipTriggerRef = useRef(null);
@@ -29,13 +38,13 @@ export default function CatalogSelectionBar({ count, activePopover, onPopoverCha
   const popoverOpen = activePopover !== null;
   const togglePopover = (id) => onPopoverChange((open) => open === id ? null : id);
   const dismissPopover = () => {
-    const trigger = remixMenuOpen ? remixTriggerRef : ownerMenuOpen ? ownerTriggerRef : membershipTriggerRef;
+    const trigger = tagTriggerRefs[activePopover] ?? (remixMenuOpen ? remixTriggerRef : ownerMenuOpen ? ownerTriggerRef : membershipTriggerRef);
     onPopoverChange(null);
     trigger.current?.focus();
   };
 
   // A click fires after the pointer's default focus change.
-  useClickOutside([remixTriggerRef, ownerTriggerRef, membershipTriggerRef, popoverRef], popoverOpen, dismissPopover, { event: 'click' });
+  useClickOutside([remixTriggerRef, ownerTriggerRef, membershipTriggerRef, addTagTriggerRef, removeTagTriggerRef, popoverRef], popoverOpen, dismissPopover, { event: 'click' });
   useEscapeKey(popoverOpen, dismissPopover);
   const placeSeriesResource = useListResource(fetchPlaceSeries, { enabled: membershipMenuOpen });
   const placeTargets = {
@@ -206,6 +215,25 @@ export default function CatalogSelectionBar({ count, activePopover, onPopoverCha
           </button>
           {membershipMenuOpen && placementPopover}
         </div>
+        {TAG_ACTIONS.map(([id, action, label]) => (
+          <div key={id} className="sm:relative">
+            <button
+              type="button"
+              ref={tagTriggerRefs[id]}
+              onClick={() => togglePopover(id)}
+              aria-expanded={activePopover === id}
+              disabled={tagging.pending || count > MAX_TAGGED}
+              title={count > MAX_TAGGED ? `Select up to ${MAX_TAGGED} items at a time` : undefined}
+              className="port-btn port-btn-secondary min-h-[40px]"
+            >
+              {label}
+            </button>
+            {activePopover === id && (
+              <CatalogBulkTagMenu action={action} popoverRef={popoverRef} suggestions={tagging.suggestions}
+                removable={tagging.removable} onApply={tagging.onApply} />
+            )}
+          </div>
+        ))}
         <button
           type="button"
           onClick={onClear}

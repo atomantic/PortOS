@@ -50,5 +50,13 @@ describe('apiGames', () => {
     await api.getGameIntegrity('game/1', { silent: true });
     expect(request).toHaveBeenCalledWith('/games/game%2F1/integrity', { silent: true });
   });
+
+  it('requests /games by default and appends ?view=summary when requested', async () => {
+    await api.listGames();
+    expect(request).toHaveBeenCalledWith('/games', {});
+
+    await api.listGames({ view: 'summary', silent: true });
+    expect(request).toHaveBeenCalledWith('/games?view=summary', { silent: true });
+  });
 });
 // @vitest-environment node

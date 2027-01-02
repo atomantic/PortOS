@@ -55,7 +55,10 @@
 
 import { productionIssue } from '../../lib/creative/commissionProduction.js';
 import { commissionProductionSchema } from '../../lib/creative/creativeCommissionValidation.js';
-import { canRemoveCommissionRun, normalizeSketchSet, sketchSetWireShape } from '../../lib/creative/creativeCommissionSpec.js';
+import {
+  canRemoveCommissionRun, isStructuredVisualCommission, isVisualCommissionAbility, normalizeSketchSet, sketchSetWireShape,
+} from '../../lib/creative/creativeCommissionSpec.js';
+import { ServerError } from '../../lib/errorHandler.js';
 import { EFFORT_LEVELS } from '../../lib/provider/providerModels.js';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -92,7 +95,7 @@ import {
   tombstoneFeedbackForCommissions,
   deleteCommissionFeedback,
 } from './feedbackStore.js';
-import { deterministicFeedbackId } from './feedbackLogic.js';
+import { deterministicFeedbackId, toInlineFeedback } from './feedbackLogic.js';
 import { isStr } from '../../lib/textUtils.js';
 import { codedError } from '../../lib/codedError.js';
 import { canonicalStringify } from '../../lib/objects.js';
@@ -309,6 +312,10 @@ export function sanitizeCommission(raw) {
       : [],
     feedbackWindow: Number.isInteger(raw.feedbackWindow) ? raw.feedbackWindow : 5,
     runs: Array.isArray(raw.runs) ? raw.runs.slice(-MAX_PERSISTED_RUNS).map(sanitizeRunHistoryEntry) : [],
+    // Machine-local scheduler bookkeeping: the last scheduled slot that was started
+    // or forgiven, and the slot that is running now (see scheduler.js).
+    ...(isStr(raw.lastSlotAt) ? { lastSlotAt: raw.lastSlotAt } : {}),
+    ...(isStr(raw.openSlotAt) ? { openSlotAt: raw.openSlotAt } : {}),
     createdAt: isStr(raw.createdAt) ? raw.createdAt : now,
     updatedAt: isStr(raw.updatedAt) ? raw.updatedAt : (isStr(raw.createdAt) ? raw.createdAt : now),
     // Brief-scoped LWW clock (#2686). The federation compares THIS, not `updatedAt`
@@ -355,7 +362,7 @@ export function sanitizeCommissionForSync(raw) {
 // inserted commission must NOT arm a cron on the receiver, so each machine decides
 // whether/when it runs. `feedback` is preserved so a remote brief-win can't wipe a
 // commission's un-migrated legacy inline reactions before the boot backfill runs.
-const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback'];
+const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback', 'lastSlotAt', 'openSlotAt'];
 // The federated brief fields — a patch changing any of these advances the brief
 // LWW clock (`briefUpdatedAt`); a machine-local-only patch does not.
 const FEDERATED_COMMISSION_FIELDS = ['name', 'targetAbility', 'brief', 'generation', 'feedbackWindow'];
@@ -418,8 +425,10 @@ function preserveLegacyCommissionFields(remote, local, senderVersion) {
  * tie, which repairs the empty copies that peers received before v12.
  */
 export function mergeCommissionRecord(local, remoteRaw, { senderSchemaVersions = null } = {}) {
-  const remote = sanitizeCommissionForSync(remoteRaw);
-  if (!remote) return { next: null, inserted: false, remoteWins: false, changed: false };
+  const sanitized = sanitizeCommissionForSync(remoteRaw);
+  if (!sanitized) return { next: null, inserted: false, remoteWins: false, changed: false };
+  // A sender's slots are about its own timers, never this machine's.
+  const { lastSlotAt: _lastSlot, openSlotAt: _openSlot, ...remote } = sanitized;
   if (!local) {
     // Dormant insert: enabled:false + the sanitizer's null-time schedule (no cron)
     // so editing only the synced brief on the receiver can't silently arm a daily
@@ -495,13 +504,6 @@ export function assertValidSchedule(schedule) {
 }
 
 /**
- * Persist `feedback: []` on the machine-local commission after its legacy inline
- * reactions have been split into the federated store — WITHOUT bumping
- * `updatedAt` (the storage migration doesn't change scheduling, so it must not
- * re-arm crons or win an LWW it has no business in). Serialized on the per-id
- * queue like every other RMW here.
- */
-/**
  * Union the federated feedback view with any still-stored legacy INLINE reactions,
  * deduped by runId (the deterministic `cfeedback-<runId>` key) or, for run-less
  * reactions, by id. Federated wins on a collision. This keeps reads complete
@@ -525,6 +527,13 @@ function unionInlineFeedback(federated, inline) {
   return [...federated, ...extra].sort((a, b) => String(a.at).localeCompare(String(b.at)));
 }
 
+/**
+ * Persist `feedback: []` on the machine-local commission after its legacy inline
+ * reactions have been split into the federated store — WITHOUT bumping
+ * `updatedAt` (the storage migration doesn't change scheduling, so it must not
+ * re-arm crons or win an LWW it has no business in). Serialized on the per-id
+ * queue like every other RMW here.
+ */
 async function clearInlineFeedback(id) {
   const store = commissionStore();
   await store.queueRecordWrite(id, async () => {
@@ -551,6 +560,7 @@ function summarizeCommission(rec) {
       model: rec.assignment?.model ?? null,
     },
     lastOutcome: rec.lastOutcome ?? null,
+    nextRunProblem: rec.nextRunProblem ?? null,
     runs: latestRun
       ? [{
         ranAt: latestRun.ranAt ?? null,
@@ -584,10 +594,20 @@ export async function listCommissionSummariesPage({ limit, offset }) {
   return { items: (await attachLastOutcome(recs)).map(summarizeCommission), total };
 }
 
+// A `completed` set only queued its renders and tunes: its ideas say what came of them.
+function setOutcome(run, sketchById) {
+  const ideas = (run.sketchIds ?? []).map((id) => sketchById.get(id)).filter(Boolean);
+  const failed = ideas.filter((idea) => idea.status === 'failed');
+  if (ideas.length && failed.length === ideas.length) return { state: 'failed', reason: failed.find((idea) => idea.failureReason)?.failureReason ?? null };
+  if (ideas.some((idea) => ['queued', 'running'].includes(idea.status))) return { state: 'rendering', reason: null };
+  return { state: 'completed', reason: failed.length ? `${failed.length} of ${ideas.length} ideas did not finish.` : run.reason ?? null };
+}
+
 /**
  * Add `lastOutcome: { state, reason, at }` for the newest run, derived on read:
- * a `started` row never changes, so its Creative Director project holds the
- * answer. `null` means unknown (no run, or the project is gone or unreadable).
+ * a run row never changes, so its Creative Director project, or the ideas of its
+ * sketch set, hold the answer. `null` means unknown (no run, or the project is
+ * gone or unreadable). Unreadable ideas leave a set `completed`.
  */
 async function attachLastOutcome(recs) {
   const projectIds = recs.map((r) => r.runs.at(-1))
@@ -602,13 +622,27 @@ async function attachLastOutcome(recs) {
     });
   }
   const byId = new Map(projects.map((p) => [p.id, p]));
-  return recs.map((rec) => {
+  const sketchIds = recs.map((r) => r.runs.at(-1))
+    .filter((run) => run?.status === 'completed')
+    .flatMap((run) => run.sketchIds ?? []);
+  let sketches = [];
+  if (sketchIds.length) {
+    sketches = await import('../creativeSketches/store.js')
+      .then(({ getSketchStates }) => getSketchStates(sketchIds))
+      .catch((err) => {
+        console.log(`⚠️ Commission set outcomes unavailable: ${err.message}`);
+        return [];
+      });
+  }
+  const sketchById = new Map(sketches.map((s) => [s.id, s]));
+  const checked = await Promise.all(recs.map(withNextRunProblem));
+  return checked.map((rec) => {
     const run = rec.runs.at(-1);
     const project = byId.get(run?.projectId);
     let outcome = null;
     if (run?.status === 'skipped') outcome = { state: 'skipped', reason: run.reason };
     else if (run?.status === 'failed') outcome = { state: 'failed', reason: run.error };
-    else if (run?.status === 'completed') outcome = { state: 'completed', reason: run.reason ?? null };
+    else if (run?.status === 'completed') outcome = setOutcome(run, sketchById);
     else if (project) outcome = { state: project.status, reason: project.failureReason || null };
     return { ...rec, lastOutcome: outcome && { ...outcome, at: run.ranAt } };
   });
@@ -670,10 +704,50 @@ export async function getCommission(id) {
   return rec;
 }
 
-// A set runs unattended, so a provider that cannot answer without tools is refused at the save, not at 7 a.m.
-async function assertSketchWriter(assignment) {
-  const { resolveSketchWriter } = await import('../creativeSketches/sketchWriter.js');
-  await resolveSketchWriter(assignment);
+/**
+ * Why this commission's AI model cannot run it, or null when it can. It reads
+ * provider settings only and calls no model.
+ */
+export async function commissionWriterProblem({ id, sketchSet, targetAbility, assignment }) {
+  if (sketchSet) {
+    const { resolveSketchWriter } = await import('../creativeSketches/sketchWriter.js');
+    try {
+      await resolveSketchWriter(assignment);
+      return null;
+    } catch (error) {
+      // Only a refusal is the commission's problem; anything else is a failed check.
+      if (error instanceof ServerError) return error.message;
+      throw error;
+    }
+  }
+  const project = { commissionId: id, directive: { constraints: { targetAbility } } };
+  const { getStageAssignment, stageProviderProblem } = await import('../creativeDirector/agentBridge.js');
+  // The record's own pick, not the stored one: a save is judged before it is written.
+  let pin = assignment.providerId ? assignment : {};
+  if (!assignment.providerId && !isStructuredVisualCommission(project)) {
+    pin = await getStageAssignment('plan', { ...project, commissionId: null });
+  }
+  return stageProviderProblem('plan', project, pin);
+}
+
+/** The record with `nextRunProblem`, why its next scheduled run will be skipped. A paused one has none. */
+export async function withNextRunProblem(rec) {
+  const nextRunProblem = rec.enabled
+    ? await commissionWriterProblem(rec).catch((err) => {
+      console.log(`⚠️ Commission next run check unavailable: ${err.message}`);
+      return null;
+    })
+    : null;
+  return { ...rec, nextRunProblem };
+}
+
+// A run has nobody at the keyboard, so a model that cannot do it is refused at the save, not at 7 a.m.
+const needsWriterCheck = (rec) => Boolean(rec.sketchSet) || isVisualCommissionAbility(rec.targetAbility);
+const writerInputs = ({ assignment, sketchSet, targetAbility }) => canonicalStringify([assignment, sketchSet ?? null, targetAbility]);
+
+async function assertCommissionWriter(record) {
+  const problem = await commissionWriterProblem(record);
+  if (problem) throw codedError(problem, ERR_VALIDATION);
 }
 
 function assertProduction(record) {
@@ -683,13 +757,14 @@ function assertProduction(record) {
 
 export async function createCommission(input) {
   assertValidSchedule(input.schedule);
-  if (input.sketchSet) await assertSketchWriter(input.assignment);
   const now = new Date().toISOString();
   const id = `commission-${randomUUID()}`;
   // sanitizeCommission defaults runs/feedback to [] and the create schema carries
   // neither key, so no explicit empties are needed here.
-  const record = sanitizeCommission({ ...input, id, createdAt: now, updatedAt: now });
+  // A new commission owes no run for any time before it existed.
+  const record = sanitizeCommission({ ...input, id, createdAt: now, updatedAt: now, lastSlotAt: now, openSlotAt: null });
   assertProduction(record);
+  if (needsWriterCheck(record)) await assertCommissionWriter(record);
   await commissionStore().writeRaw(id, record);
   commissionEvents.emit('commission:changed', { id, action: 'create' });
   // Federate the commission BRIEF (#2686) so it exists on every peer and a synced
@@ -704,10 +779,6 @@ export async function createCommission(input) {
 export async function updateCommission(id, patch) {
   if (patch.schedule) assertValidSchedule(patch.schedule);
   const store = commissionStore();
-  if (patch.sketchSet || patch.assignment) {
-    const current = sanitizeCommission(await store.readRaw(id));
-    if (patch.sketchSet || current?.sketchSet) await assertSketchWriter(patch.assignment ?? current?.assignment);
-  }
   // Serialize the load→merge→save on the per-id write queue so a concurrent
   // scheduler fire (recordCommissionRun, also queued) can't have its run-history
   // append clobbered by a stale pre-read here — the scheduler-vs-request race
@@ -754,6 +825,14 @@ export async function updateCommission(id, patch) {
       updatedAt: nowIso,
     });
     assertProduction(next);
+    // Values, not patch keys: the editor posts the whole form, and a typo fix on an older commission must still save.
+    if (needsWriterCheck(next) && (writerInputs(next) !== writerInputs(current) || (next.enabled && !current.enabled))) {
+      await assertCommissionWriter(next);
+    }
+    // A new schedule or a resume owes no run for an earlier time.
+    if (canonicalStringify(next.schedule) !== canonicalStringify(current.schedule) || (next.enabled && !current.enabled)) {
+      next.lastSlotAt = nowIso;
+    }
     // Judge the merged result too: a commission synced from another machine has no
     // time, and a patch of only `enabled` would arm nothing.
     if (next.enabled && !commissionRunnable(next.schedule)) {
@@ -868,6 +947,22 @@ export async function recordCommissionRun(id, runEntry) {
   });
 }
 
+/**
+ * Write the scheduler's machine-local slot fields. `change` reads the stored record and
+ * returns the fields to write (a null value removes one), or null to leave it as it is.
+ * Leaves `updatedAt` alone: nothing the user sees changed.
+ */
+export async function updateCommissionSlot(id, change) {
+  const store = commissionStore();
+  await store.queueRecordWrite(id, async () => {
+    const currentRaw = await store.readRaw(id);
+    if (!currentRaw) return;
+    const current = sanitizeCommission(currentRaw);
+    const patch = change(current);
+    if (patch) await store.writeRaw(id, sanitizeCommission({ ...current, ...patch }));
+  });
+}
+
 /** Drop the note a sketch set has used. A list the user changed meanwhile keeps everything else. */
 export async function removeSketchNote(id, note) {
   const store = commissionStore();
@@ -976,13 +1071,19 @@ export async function submitCommissionFeedback(id, input) {
   if (input?.runId && !input.sketchId && !commission.runs.some((r) => r.id === input.runId)) {
     throw codedError(`Run not found on commission: ${input.runId}`, ERR_VALIDATION);
   }
+  // The write below has landed when this reads, so a failed read must not answer with an empty list: the
+  // client replaces its copy with it. Fall back to the list loaded above, with this one reaction changed.
+  const feedbackAfterWrite = (ratedId, added) => listFeedbackForCommission(id).catch((err) => {
+    console.error(`❌ Feedback saved but could not be read back (${id}): ${err.message}`);
+    return [...commission.feedback.filter((f) => f.id !== ratedId), ...added];
+  });
   // Write to the FEDERATED feedback store (#2686): one record per reaction,
   // deterministic id per run (or per sketch, since one set's run holds several) so a
   // re-rating LWW-updates in place and the change propagates to every sync peer — the
   // machine-local commission no longer carries feedback inline.
   if (input?.runId && !input.sketchId && input.rating === null) {
     await clearCommissionFeedback(id, input.runId);
-    commission.feedback = await listFeedbackForCommission(id).catch(() => []);
+    commission.feedback = await feedbackAfterWrite(deterministicFeedbackId(input.runId), []);
     return commission;
   }
   const rec = await recordFeedback({
@@ -995,7 +1096,7 @@ export async function submitCommissionFeedback(id, input) {
   });
   if (!rec) throw codedError('Invalid feedback: a non-zero rating (up/down) is required', ERR_VALIDATION);
   emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
-  commission.feedback = await listFeedbackForCommission(id).catch(() => []);
+  commission.feedback = await feedbackAfterWrite(rec.id, [toInlineFeedback(rec)]);
   return commission;
 }
 
@@ -1207,6 +1308,9 @@ export async function restoreCommission(id, patch) {
       // Never let a snapshot restore resurrect the machine-local fields — keep ours.
       schedule: current.schedule, runs: current.runs, assignment: current.assignment,
       enabled: current.enabled,
+      // Undeleting is a resume: it owes no run for the time the commission was gone.
+      lastSlotAt: current.deleted ? new Date().toISOString() : current.lastSlotAt,
+      openSlotAt: current.openSlotAt,
       sketchSet: mergeSketchSet(current.sketchSet, patch?.sketchSet),
       // Advance the brief clock so the restore wins the next LWW and re-pushes.
       deleted: false, deletedAt: null, updatedAt: new Date().toISOString(), briefUpdatedAt: new Date().toISOString(),

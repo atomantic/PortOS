@@ -59,7 +59,7 @@ describe('syncYoutubePlaylists', () => {
   });
 
   it('links the tab to sign in on, whether the address or the page says signed out', async () => {
-    const livePath = `/browser/live/page-1?${new URLSearchParams({ site: 'https://www.youtube.com/feed/playlists' })}`;
+    const livePath = `/browser/live/page-1?${new URLSearchParams({ site: 'https://www.youtube.com/feed/playlists', control: '1' })}`;
     mocks.evaluateOnPage.mockReset().mockResolvedValue({ signedOut: true, playlists: [] });
     expect(await syncYoutubePlaylists()).toMatchObject({ ok: false, needsAuth: true, livePath });
     mocks.isAuthPage.mockReturnValue(true);

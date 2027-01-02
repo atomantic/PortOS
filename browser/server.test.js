@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir as makeDir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,7 +10,7 @@ import { createBrowserSupervisor, ensureDirectory, shouldStartSupervisor } from 
 import { createBrowserHealthServer } from './healthServer.js';
 
 const SERVER_MODULE_URL = new URL('./server.js', import.meta.url).href;
-const SERVER_PATH = fileURLToPath(SERVER_MODULE_URL);
+const SERVER_PATH = join(import.meta.dirname, 'server.js');
 
 const LAUNCH_POLL_MS = 500;
 const PROFILE_ERROR = 'Chrome profile setup failed (headless=true, profile=configured, download=configured, code=EACCES)';

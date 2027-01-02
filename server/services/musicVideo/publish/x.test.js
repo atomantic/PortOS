@@ -1,12 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 
-vi.mock('./xTyping.js', () => ({ typeXText: vi.fn(async (page, selector) => { page.calls.typed.push(selector); }) }));
+vi.mock('./xTyping.js', () => ({ typeXText: vi.fn(async (page, selector, text) => { page.calls.typed.push(selector); page.calls.text.push(text); }) }));
 import { xAdapter } from './x.js';
 
 // A page whose modal composer (when `dialog`) sits over the home timeline's inline one; both carry
 // tweetTextarea_0. `dialogDelay` makes the modal's editor appear only after a while (X still hydrating).
 const fakePage = ({ dialog, dialogDelay = 0 }) => {
-  const calls = { typed: [], clicked: [], waited: [], files: [] };
+  const calls = { typed: [], text: [], clicked: [], waited: [], files: [] };
   const born = Date.now();
   const page = {
     calls,
@@ -74,6 +74,35 @@ describe('X composer scope', () => {
     const page = fakePage({ dialog: true });
     await xAdapter.prepare(page, { posts: [{ text: 'one' }, { text: 'two' }] });
     expect(page.calls.clicked.filter((c) => c.includes('tweetButton'))).toEqual([]);
+  });
+
+  it('types long main and reply text in full, without splitting or pressing Post', async () => {
+    const page = fakePage({ dialog: true });
+    const hook = 'Main text. '.repeat(200).trim();
+    const story = 'Reply text. '.repeat(75).trim();
+    const prompt = 'Prompt reply. '.repeat(50).trim();
+    const payload = { posts: [{ text: hook, media: { path: '/tmp/video.mp4' } }, { text: story }, { text: prompt }] };
+    await xAdapter.prepare(page, payload);
+    expect(page.calls.text).toEqual([hook, story, prompt]);
+    expect(page.calls.typed).toHaveLength(3);
+    expect(page.calls.files).toHaveLength(1);
+    expect(page.calls.clicked.filter(c => c.includes('tweetButton'))).toEqual([]);
+  });
+
+  it('does not open a scheduled composer for a long post', async () => {
+    const page = fakePage({ dialog: true });
+    page.goto = vi.fn();
+    await expect(xAdapter.prepare(page, { posts: [{ text: 'x'.repeat(300) }], xScheduleAt: '2099-01-01T17:30:00Z' })).rejects.toMatchObject({ status: 422, message: expect.stringContaining('Clear Schedule') });
+    expect(page.goto).not.toHaveBeenCalled();
+  });
+
+  it('preserves a verified long draft for review if the account or media never enables Post', async () => {
+    const page = fakePage({ dialog: true });
+    page.waitForFunction = vi.fn(async () => { throw new Error('button not ready'); });
+    const text = 'Full long text. '.repeat(50).trim();
+    await expect(xAdapter.prepare(page, { posts: [{ text }] })).rejects.toMatchObject({ code: 'PUBLISH_EDIT_INTERRUPTED', message: expect.stringContaining('account eligibility') });
+    expect(page.calls.text).toEqual([text]);
+    expect(page.calls.clicked.filter(c => c.includes('tweetButton'))).toEqual([]);
   });
 
   it('attaches multiple mixed image and video files to a single post via mediaFiles', async () => {

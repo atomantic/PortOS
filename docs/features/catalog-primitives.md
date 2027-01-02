@@ -28,13 +28,18 @@ Sources above 4 megapixels are sampled down in the same frame for the last two.
 
 **Use for modeling anyway** (or **Prefer for modeling** on an uncertain map) is your decision to model from a map in spite of its verdict. The verdict stays on display, and the modeling agent is told both the verdict and that you chose the map. Your choice comes first among the usable candidates of its type. It is recorded with the verdict, the source image and the time, and lapses when a recheck gives another verdict or the source changes. It never applies by itself and never brings back a map that failed its format check or is rated bad.
 
+## Sort and tag
+
+The Catalog, Casting, Environments and Objects pages have a **Sort** menu (newest, last changed or name) and a **Tag** filter. Both stay in the page address (`?sort=`, `?tag=`). A text search keeps its own ranking. To tag several records at once, select them on the Catalog page and use **Add tag** or **Remove tag** (`POST /api/catalog/ingredients/tags`). Each changed record gets its own revision. Read-only shared records are skipped, as are records that already hold the maximum number of tags, and the message says how many.
+
 ## Ownership, locks and forks
 
 - **Owning universe.** A primitive has one owning universe, separate from the places that use it. A record with no clear owner stays unresolved until you set one, and an established owner cannot be moved. Inferred prose mentions are labeled as such.
 - **Lock.** Locking a character, place or object protects it from AI and render workflows. You can still edit it by hand.
 - **Fork.** To use a primitive in another universe, fork it. The fork gets its own identity and history and records where it came from. Images are not reused unless you pick them, and voice, approvals, export consent, production uses and links between characters are never copied.
 - **Casting design.** On an unlocked character you can write new face ideas from a short brief, then render rounds that refine a face, vary one feature, blend in reference faces or change age. A take only counts toward likeness once you make it an anchor.
-- **Removal.** Removing a primitive from a universe keeps the record, its history and files. PortOS refuses to delete a primitive that containers still link to. It also refuses to remove universe canon that FableLoom or a local voice profile still uses, so reassign those first.
+- **Removal.** Removing a primitive from a universe keeps the record, its history and files. PortOS refuses to delete a primitive that containers still link to, or that a storyboard panel, a Creative Commission or a World Builder world still holds, and names up to three of them with links. It also refuses to remove universe canon that FableLoom or a local voice profile still uses, so reassign those first.
+- **Delete and restore.** Deleting keeps the record with its text, tags, pictures, history and links. Click **Undo** on the delete message, or open **Catalog → Recently deleted** and click **Restore** (`POST /api/catalog/ingredients/:id/restore`). The restore also reaches your other machines. PortOS never purges deleted records on its own.
 
 Request and response details are in the [catalog primitives contract](../internal/CATALOG_PRIMITIVES_CONTRACT.md) and the [API Explorer](../API.md).
 

@@ -61,8 +61,8 @@ describe('useYoutubeTrackImport progress and failure', () => {
 
 describe('useYoutubeTrackImport Suno reuse', () => {
   it('says the song is already in the library and still hands the track over', async () => {
-    const onComplete = await finish({ type: 'complete', track, source: 'suno', reused: true });
-    expect(onComplete).toHaveBeenCalledWith(track, `https://suno.com/song/${ID}`);
+    const onComplete = await finish({ type: 'complete', track, renderId: 'render-1', source: 'suno', reused: true });
+    expect(onComplete).toHaveBeenCalledWith(track, `https://suno.com/song/${ID}`, 'render-1');
     expect(toast.success).toHaveBeenCalledWith('Already in your library');
   });
 

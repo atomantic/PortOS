@@ -9,7 +9,8 @@ const f = vi.hoisted(() => ({
 }));
 const records = vi.hoisted(() => new Map());
 vi.mock('../../lib/collectionStore.js', () => ({ createCollectionStore: ({ type }) => ({
-  saveTypeIndex: async () => {}, loadAll: async () => [], loadOne: async (id) => records.get(`${type}:${id}`) ?? null,
+  saveTypeIndex: async () => {}, loadOne: async (id) => records.get(`${type}:${id}`) ?? null,
+  loadAll: async () => [...records].filter(([key]) => key.startsWith(`${type}:`)).map(([, record]) => record),
   saveOne: async (id, record) => { records.set(`${type}:${id}`, record); }, saveOneNow: async (id, record) => { records.set(`${type}:${id}`, record); },
 }) }));
 vi.mock('../sharing/recordEvents.js', () => ({
@@ -32,7 +33,8 @@ vi.mock('../provider/providers.js', () => ({
 }));
 vi.mock('../cos/cosState.js', () => ({ loadState: async () => ({ config: {} }), getConfig: async () => f.config }));
 vi.mock('../../lib/domainAutonomy.js', () => ({ getCreativeAutonomyMode: () => 'execute' }));
-vi.mock('../domainUsage.js', () => ({ getDomainBudgetStatus: async () => ({ withinBudget: true }), recordDomainUsage: f.usage }));
+// `f.budget` is how many actions the day allows.
+vi.mock('../domainUsage.js', () => ({ getDomainBudgetStatus: async () => ({ withinBudget: f.usage.mock.calls.length < f.budget }), recordDomainUsage: f.usage }));
 vi.mock('../creativeDirector/local.js', () => ({ createProject: f.createProject, listProjectsByCommissionId: async () => [], getProjectsByIds: async () => [] }));
 vi.mock('../digitalTwin/digital-twin-context.js', () => ({ getActiveTwinBriefing: async () => '## Digital Twin voice and taste\nLikes plain light.' }));
 vi.mock('../creativeStyleSources.js', () => ({
@@ -56,10 +58,13 @@ vi.mock('../mediaJobQueue/index.js', () => ({
 }));
 vi.mock('../videoGen/submitJob.js', () => ({ submitVideoGenJob: f.video }));
 vi.mock('../videoGen/modelSelection.js', () => ({ resolveVideoModelSelection: async () => ({ model: { frameOptions: [107, 124], fpsOptions: [24] } }) }));
-vi.mock('../musicCode.js', () => ({ writeMusicCode: f.code, saveCodeTakeToTrack: f.saveTake }));
+vi.mock('../musicCode.js', () => ({
+  writeMusicCode: f.code, saveCodeTakeToTrack: f.saveTake,
+  previewMusicCodePrompt: (brief) => ({ sentPrompt: [brief.description, brief.current, brief.compileError].filter(Boolean).join('\n'), promptAdditions: [] }),
+}));
 vi.mock('../../lib/songSynth/songSynthLocalRenderer.js', () => ({ renderLocalSongSynth: f.wav }));
 vi.mock('../tracks/index.js', () => ({ createTrack: async ({ title }) => ({ id: `track-${title}` }), deleteTrack: f.deleteTrack }));
-vi.mock('../creativeCommissions/surface.js', () => ({ surfaceCommissionBlocked: vi.fn(async () => {}), surfaceCommissionHistoryLoss: vi.fn(async () => {}) }));
+vi.mock('../creativeCommissions/surface.js', () => ({ surfaceCommissionBlocked: vi.fn(async () => {}), surfaceCommissionHistoryLoss: vi.fn(async () => {}), surfaceCommissionSetFailed: vi.fn(async () => {}) }));
 vi.mock('../promptRunner/windowCheck.js', () => ({ assertTextFitsKnownWindow: f.fits }));
 vi.mock('./seedSources.js', () => ({ readSeedCandidates: async () => f.candidates }));
 vi.mock('./store.js', () => ({
@@ -72,18 +77,19 @@ vi.mock('./store.js', () => ({
   listSketches: async ({ sourceId }) => (f.stopped(sourceId), f.sketches).filter(row => row.sourceId === sourceId),
   listSeedHistory: async () => [],
   setSketchJob: async (id, jobId) => { f.sketches.find(row => row.id === id).jobId = jobId; },
+  setSketchCodePrompts: async (id, codePrompts) => { f.sketches.find(row => row.id === id).request.codePrompts = [...codePrompts]; },
   settleSketch: async (id, patch) => Object.assign(f.sketches.find(row => row.id === id), patch),
   readSketch: async (id) => { const row = f.sketches.find(sketch => sketch.id === id); return { ...row, source_id: row.sourceId }; },
   requeueSketch: async (id) => {
     const row = f.sketches.find(sketch => sketch.id === id);
     if (row.status !== 'failed') throw new ServerError('This sketch changed', { status: 409, code: 'SKETCH_STATE' });
-    return Object.assign(row, { status: 'queued', jobId: null });
+    return Object.assign(row, { status: row.kind === 'synth' ? 'running' : 'queued', jobId: null });
   },
 }));
 
-const { createCommission, deleteCommission, getCommission, updateCommission } = await import('../creativeCommissions/store.js');
+const { createCommission, deleteCommission, getCommission, listCommissionSummaries, updateCommission } = await import('../creativeCommissions/store.js');
 const { runCommissionNow, runScheduledCommission } = await import('../creativeCommissions/scheduler.js');
-const { surfaceCommissionBlocked } = await import('../creativeCommissions/surface.js');
+const { surfaceCommissionBlocked, surfaceCommissionSetFailed } = await import('../creativeCommissions/surface.js');
 const { buildSketchSetPrompt } = await import('./sketchPrompt.js');
 const { retrySketch } = await import('./sketchSet.js');
 
@@ -103,7 +109,7 @@ const runSet = async (counts, patch) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(f, { settings: { imageGen: { mode: 'grok', codex: { enabled: true } } }, provider: API, providers: [], active: null, earlier: [], sketches: [], candidates: {}, combos: {}, config: {}, jobs: [] });
+  Object.assign(f, { settings: { imageGen: { mode: 'grok', codex: { enabled: true } } }, provider: API, providers: [], active: null, earlier: [], sketches: [], candidates: {}, combos: {}, config: {}, jobs: [], budget: Infinity });
   f.run.mockImplementation(async () => ({ text: f.reply }));
   let jobs = 0;
   f.enqueue.mockReset().mockImplementation(async () => ({ jobId: `job-${++jobs}` }));
@@ -195,7 +201,9 @@ describe('a sketch set', () => {
   it('keeps the note of a set of tunes until one of them plays, and makes no second set meanwhile', async () => {
     f.reply = items('synth');
     let finish;
-    f.wav.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    // Too short, and too short again after the correction.
+    f.wav.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce({ wav: Buffer.from('RIFF'), durationSeconds: 8 });
     const { id } = await runSet({ synth: 1 }, { notes: ['A slow bell.'] });
     await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
     expect(await runCommissionNow(id)).toMatchObject({ status: 'skipped' });
@@ -334,6 +342,86 @@ describe('a sketch set', () => {
     await vi.waitFor(() => expect(f.sketches[0]).toMatchObject({ status: 'failed', failureReason: expect.stringContaining('8 seconds') }));
     expect(f.code).toHaveBeenCalledWith(expect.objectContaining({ localOnly: true }));
     expect(f.saveTake).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(surfaceCommissionSetFailed).toHaveBeenCalledExactlyOnceWith(f.sketches[0]));
+  });
+});
+
+describe('a tune whose code fails', () => {
+  beforeEach(() => { f.reply = items('synth'); });
+
+  it('is corrected once by the writer, which gets its code and the error, as a second action', async () => {
+    f.code.mockResolvedValueOnce({ code: 'first' }).mockResolvedValueOnce({ code: 'second' });
+    f.wav.mockRejectedValueOnce(new Error('A note has a wrong length.'));
+    await runSet({ synth: 1 });
+    await vi.waitFor(() => expect(f.sketches[0].status).toBe('ready'));
+    expect(f.code).toHaveBeenLastCalledWith(expect.objectContaining({ description: 'Prompt 1.', current: 'first', compileError: 'A note has a wrong length.' }));
+    expect(f.saveTake).toHaveBeenCalledWith(expect.objectContaining({ codeSource: 'second' }));
+    // One for the ideas, one for each call that wrote code.
+    expect(f.usage).toHaveBeenCalledTimes(3);
+    expect(f.sketches[0].request.codePrompts.map(({ sentPrompt }) => sentPrompt)).toEqual(['Prompt 1.', 'Prompt 1.\nfirst\nA note has a wrong length.']);
+  });
+
+  it('fails with the second reason and asks no third time', async () => {
+    f.wav.mockRejectedValueOnce(new Error('First fault.')).mockRejectedValueOnce(new Error('Second fault.'));
+    await runSet({ synth: 1 });
+    await vi.waitFor(() => expect(f.sketches[0]).toMatchObject({ status: 'failed', failureReason: 'Second fault.' }));
+    expect(f.code).toHaveBeenCalledTimes(2);
+  });
+
+  it('makes one call when the model call itself fails', async () => {
+    f.code.mockRejectedValueOnce(new Error('The model is not loaded.'));
+    await runSet({ synth: 1 });
+    await vi.waitFor(() => expect(f.sketches[0]).toMatchObject({ status: 'failed', failureReason: 'The model is not loaded.' }));
+    expect(f.code).toHaveBeenCalledOnce();
+  });
+
+  it('calls no model once the day\'s actions are used up, and says why on each tune left', async () => {
+    f.reply = items('synth', 'synth', 'synth');
+    f.budget = 2;
+    await runSet({ synth: 3 });
+    await vi.waitFor(() => expect(f.sketches.map(({ status }) => status)).toEqual(['ready', 'failed', 'failed']));
+    expect(f.code).toHaveBeenCalledOnce();
+    for (const { failureReason } of f.sketches.slice(1)) expect(failureReason).toBe('The daily AI action budget was used before this tune was written.');
+  });
+
+  it('keeps the first reason when no action is left for the correction', async () => {
+    f.budget = 2;
+    f.wav.mockRejectedValueOnce(new Error('First fault.'));
+    await runSet({ synth: 1 });
+    await vi.waitFor(() => expect(f.sketches[0]).toMatchObject({ status: 'failed', failureReason: 'First fault.' }));
+    expect(f.code).toHaveBeenCalledOnce();
+  });
+
+  it('is written again from the saved prompt on request, once for two presses, without waiting for it', async () => {
+    f.code.mockRejectedValueOnce(new Error('The model is not loaded.'));
+    await runSet({ synth: 1 });
+    await vi.waitFor(() => expect(f.sketches[0].status).toBe('failed'));
+    vi.clearAllMocks();
+    let finish;
+    f.wav.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const presses = await Promise.allSettled([retrySketch('sketch-1'), retrySketch('sketch-1')]);
+    expect(presses.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(presses.find(({ status }) => status === 'fulfilled').value.status).toBe('running');
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    finish({ wav: Buffer.from('RIFF'), durationSeconds: 66 });
+    await vi.waitFor(() => expect(f.sketches[0].status).toBe('ready'));
+    expect(f.code).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ description: 'Prompt 1.' }));
+    expect(f.usage).toHaveBeenCalledOnce();
+    expect(f.run).not.toHaveBeenCalled();
+  });
+
+  it('is never refused to the owner\'s own press by a used up budget, and each call is still recorded', async () => {
+    f.budget = 1;
+    await runSet({ synth: 1 });
+    await vi.waitFor(() => expect(f.sketches[0].status).toBe('failed'));
+    expect(f.code).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+    f.budget = 0;
+    f.wav.mockRejectedValueOnce(new Error('A note has a wrong length.'));
+    await retrySketch('sketch-1');
+    await vi.waitFor(() => expect(f.sketches[0].status).toBe('ready'));
+    expect(f.code).toHaveBeenCalledTimes(2);
+    expect(f.usage.mock.calls).toEqual(Array(2).fill(['cos', { actions: 1 }]));
   });
 });
 
@@ -394,6 +482,7 @@ describe('pausing or deleting a commission with a sketch set', () => {
     await vi.waitFor(() => expect(f.sketches.map(({ status, failureReason }) => ({ status, failureReason }))).toEqual(Array(4).fill(canceled)));
     expect(f.enqueue).not.toHaveBeenCalled();
     expect(f.code).not.toHaveBeenCalled();
+    expect(surfaceCommissionSetFailed).not.toHaveBeenCalled();
 
     f.sketches.length = 0;
     await runCommissionNow(id);
@@ -526,10 +615,10 @@ describe('a commission without an AI model of its own', () => {
     expect(f.run).not.toHaveBeenCalled();
     expect(f.usage).not.toHaveBeenCalled();
     const { runs, sketchSet } = await getCommission(id);
-    expect(runs).toEqual([expect.objectContaining({ status: 'skipped', skippedCount: 2, reason: expect.stringMatching(/stay on a local model, and none is set up\. Choose an AI model on the commission/) })]);
+    expect(runs).toEqual([expect.objectContaining({ status: 'skipped', skippedCount: 2, reason: expect.stringMatching(/written by a local model, and none is set up\. Choose an AI model on the commission/) })]);
     expect(sketchSet.notes).toEqual(['A slow bell.', 'Two organs.']);
     expect(surfaceCommissionBlocked).toHaveBeenCalledOnce();
-    await expect(createCommission({ ...input({ text: 1 }), assignment: undefined })).rejects.toMatchObject({ status: 409, code: 'SKETCH_NO_LOCAL_MODEL' });
+    await expect(createCommission({ ...input({ text: 1 }), assignment: undefined })).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('written by a local model') });
   });
 
   it.each([
@@ -577,12 +666,42 @@ describe('the provider of a sketch set', () => {
 
   it('is refused at the save when it needs tools or an operator', async () => {
     f.provider = TUI;
-    await expect(createCommission(input({ image: 1 }))).rejects.toMatchObject({ code: 'SKETCH_WRITER', message: expect.stringContaining('Example TUI cannot write without tools') });
+    await expect(createCommission(input({ image: 1 }))).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('Example TUI cannot write without tools') });
     f.provider = API;
     const { id } = await createCommission(input({ image: 1 }));
     f.provider = TUI;
-    await expect(updateCommission(id, { assignment: { providerId: 'tui' } })).rejects.toBeInstanceOf(ServerError);
-    await expect(updateCommission(id, { enabled: true })).resolves.toMatchObject({ enabled: true });
+    await expect(updateCommission(id, { assignment: { providerId: 'tui' } })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(updateCommission(id, { enabled: true })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+});
+
+describe('the provider of a video commission', () => {
+  const TUI = { id: 'tui', name: 'Example TUI', type: 'tui', command: 'claude' };
+  const video = (patch) => {
+    const { sketchSet: _sketchSet, ...rest } = input({});
+    return { ...rest, targetAbility: 'video', ...patch };
+  };
+
+  it('is refused at the save and at the switch on, and a typo fix still saves', async () => {
+    f.provider = TUI;
+    await expect(createCommission(video({ enabled: true }))).rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('cannot run this commission') });
+    f.provider = API;
+    const { id, assignment } = await createCommission(video());
+    f.provider = TUI;
+    await expect(updateCommission(id, { name: 'Fixed', assignment })).resolves.toMatchObject({ name: 'Fixed' });
+    await expect(updateCommission(id, { enabled: true })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  it('warns in the list with the reason the run gives, only while enabled', async () => {
+    const { id } = await createCommission(video({ enabled: true }));
+    const row = async () => (await listCommissionSummaries()).find((commission) => commission.id === id);
+    expect((await row()).nextRunProblem).toBeNull();
+    f.provider = TUI;
+    const { nextRunProblem } = await row();
+    expect(await runCommissionNow(id)).toMatchObject({ status: 'skipped', reason: nextRunProblem });
+    expect(nextRunProblem).toContain('Example TUI');
+    await updateCommission(id, { enabled: false });
+    expect((await row()).nextRunProblem).toBeNull();
   });
 });
 

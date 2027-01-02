@@ -9,6 +9,7 @@ import {
   VERTICAL_FRAME_THEMES,
   VERTICAL_FRAME_THEME_IDS,
   VERTICAL_FRAME_WIDTH,
+  VERTICAL_SUBTITLE_MAX,
   masterBurnsOverlayLyrics,
   projectTimedLyricLines,
   resolveVerticalFrameTheme,
@@ -150,7 +151,7 @@ export default function PublishVerticalPreview({
             <canvas ref={backdropRef} tabIndex={-1} aria-hidden="true" width={135} height={240}
               className="pointer-events-none absolute inset-0 h-full w-full"
               style={{ filter: `blur(${Math.round(theme.backdropBlurPx * 0.45)}px) brightness(${(1 - theme.backdropDim * 0.55).toFixed(2)}) saturate(1.12)`, transform: 'scale(1.12)' }} />
-            <div className="absolute overflow-hidden bg-black"
+            <div className="absolute overflow-hidden" data-testid="vertical-preview-window"
               style={{
                 left: pct(x, VERTICAL_FRAME_WIDTH),
                 top: pct(y, VERTICAL_FRAME_HEIGHT),
@@ -249,7 +250,7 @@ export default function PublishVerticalPreview({
             </div>
             <div className="space-y-1">
               <label htmlFor={`${id}-subtitle`} className="block text-port-text-muted">Header subtitle</label>
-              <input id={`${id}-subtitle`} type="text" maxLength={160} value={frame.subtitle || ''} disabled={disabled}
+              <input id={`${id}-subtitle`} type="text" maxLength={VERTICAL_SUBTITLE_MAX} value={(frame.subtitle || '').slice(0, VERTICAL_SUBTITLE_MAX)} disabled={disabled}
                 onChange={(event) => onFrameChange({ subtitle: event.target.value })}
                 placeholder={project?.source?.timelineId ? 'Optional' : 'Artist · Official Music Video'}
                 className="w-full rounded border border-port-border bg-port-bg px-2 py-1 min-h-11 pointer-fine:sm:min-h-0 disabled:opacity-50" />

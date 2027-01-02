@@ -4,7 +4,8 @@ import { getCatalogIdentityAccess } from '../services/catalogDB/identityAccess.j
 import { Router } from '../lib/http/index.js';
 import * as catalogDB from '../services/catalog/catalogDB.js';
 import { catalogEvents } from '../services/catalog/catalogEvents.js';
-import { resolveRefs } from '../services/catalog/catalogRefResolver.js';
+import { describeCatalogRefs } from '../services/catalog/catalogRefResolver.js';
+import { listStoredIdUsages } from '../services/catalogDB/storedIdUsages.js';
 import { projectToCanon } from '../services/catalog/catalogCanonProjection.js';
 import { withTransaction } from '../lib/db.js';
 import { changedMusicVideoDescriptionOverLimit, MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX } from '../lib/musicVideo/musicVideoSubjectLimits.js';
@@ -18,7 +19,8 @@ import {
   catalogEmbeddingsBackfillSchema, catalogRevisionQuerySchema, catalogRelatedImagesQuerySchema,
   catalogRevisionRestoreSchema, catalogBatchMediaQuerySchema, catalogMergeSchema,
   catalogMergeHistoryQuerySchema, catalogMergeRecoverSchema, catalogIncludeEmbeddingQuerySchema,
-  catalogIdeaRatingSchema, catalogIdeaReviewBatchSchema, catalogIdeaReviewQueueSchema,
+  catalogIdeaRatingSchema, catalogIdeaReviewBatchSchema, catalogIdeaReviewQueueSchema, catalogDeletedQuerySchema,
+  catalogIngredientBulkTagSchema, catalogRefIngredientsQuerySchema,
 } from '../lib/catalog/catalogValidation.js';
 import { resolveImageInputPath } from '../lib/fileUtils.js';
 import { embedIngredient, embedBatch, ingredientEmbedSeed, getEmbeddingsConfig } from '../services/embeddings.js';
@@ -64,8 +66,10 @@ router.get('/ingredients', asyncHandler(async (req, res) => {
   const result = await catalogDB.listIngredients({
     ids: params.ids,
     type: params.type,
+    types: params.types,
     tag: params.tag,
     query: params.q,
+    sort: params.sort,
     refKind: params.refKind,
     refId: params.refId,
     unlinked: params.unlinked === true,
@@ -115,6 +119,11 @@ router.get('/ingredients/media', asyncHandler(async (req, res) => {
   const { ids } = validateRequest(catalogBatchMediaQuerySchema, req.query);
   const byId = await catalogDB.listMediaForIngredients(ids);
   res.json(Object.fromEntries(ids.map((id) => [id, byId.get(id) ?? []])));
+}));
+
+// Registered before /:id so "deleted" is not read as an id.
+router.get('/ingredients/deleted', asyncHandler(async (req, res) => {
+  res.json(await catalogDB.listDeletedIngredients(validateRequest(catalogDeletedQuerySchema, req.query)));
 }));
 
 router.get('/ingredients/:id', asyncHandler(async (req, res) => {
@@ -177,6 +186,13 @@ router.get('/ingredients/:id/related-images', asyncHandler(async (req, res) => {
   const media = await catalogDB.listMediaForIngredient(ingredient.id);
   const { listRelatedImages } = await import('../services/catalog/catalogRelatedImages.js');
   res.json(await listRelatedImages(ingredient, media, pagination));
+}));
+
+router.post('/ingredients/tags', asyncHandler(async (req, res) => {
+  const body = validateRequest(catalogIngredientBulkTagSchema, req.body);
+  const result = await catalogDB.tagIngredients(body);
+  res.json(result);
+  for (const { id } of result.updated) catalogEvents.emit('primitive-changed', { ingredientId: id });
 }));
 
 // Merge is preview-first and never unlocks either record.
@@ -327,16 +343,45 @@ router.post('/ingredients/:id/revisions/:revisionId/restore', asyncHandler(async
   });
 }));
 
+const HOLDER_WORDS = Object.freeze({
+  'creative-director': 'production', 'music-video': 'video', 'production-film': 'film',
+  'creative-commission': 'commission', 'world-project': 'world',
+});
+const NAMED_HOLDERS = 3;
+
+// Every live record a delete would leave pointing at nothing: link rows (ownership
+// alone does not count) and the bare ids storyboards, commissions and worlds keep.
+async function listDeleteHolders(id) {
+  const [refs, held] = await Promise.all([catalogDB.listRefsForIngredient(id), listStoredIdUsages([id])]);
+  const linked = await describeCatalogRefs(refs.filter((ref) => !(ref.refKind === 'universe' && ref.role === 'owner')));
+  return [...new Map([...linked.filter((ref) => ref.resolved), ...held.get(id)]
+    .map(({ refKind, refId, refName }) => [`${refKind}:${refId}`, { refKind, refId, refName }])).values()];
+}
+
 router.delete('/ingredients/:id', asyncHandler(async (req, res) => {
-  const refs = await catalogDB.listRefsForIngredient(req.params.id);
-  const targets = await resolveRefs(refs);
-  // Resolution describes targets only. Keep the association's role for the
-  // ownership exemption rather than discarding it with the bounded projection.
-  if (refs.some((ref, index) => targets[index]?.resolved && !(ref.refKind === 'universe' && ref.role === 'owner'))) {
-    throw new ServerError('Remove this primitive from its containers before deleting it. Ownership and media can be kept.', { status: 409, code: 'CATALOG_PRIMITIVE_IN_USE' });
+  const holders = await listDeleteHolders(req.params.id);
+  if (holders.length) {
+    const named = holders.slice(0, NAMED_HOLDERS);
+    const names = named.map(({ refKind, refName }) => `${HOLDER_WORDS[refKind] || refKind} "${refName}"`).join(', ');
+    const more = holders.length > named.length ? ` and ${holders.length - named.length} more` : '';
+    throw new ServerError(`Used by ${names}${more}. Remove it there before deleting. Ownership and media can be kept.`,
+      { status: 409, code: 'CATALOG_PRIMITIVE_IN_USE', context: { holders: named } });
   }
   await catalogDB.deleteIngredient(req.params.id);
   res.status(204).end();
+}));
+
+router.post('/ingredients/:id/restore', asyncHandler(async (req, res) => {
+  const restored = await catalogDB.restoreIngredient(req.params.id);
+  if (!restored) {
+    if (await catalogDB.getIngredient(req.params.id)) {
+      throw new ServerError('Ingredient is not deleted', { status: 409, code: 'CATALOG_INGREDIENT_NOT_DELETED' });
+    }
+    throw new ServerError('Ingredient not found', { status: 404 });
+  }
+  const { embedding: _embedding, ...item } = restored;
+  res.json(item);
+  catalogEvents.emit('primitive-changed', { ingredientId: item.id });
 }));
 
 router.post('/ingredients/:id/link', asyncHandler(async (req, res) => {
@@ -366,7 +411,8 @@ router.delete('/ingredients/:id/link', asyncHandler(async (req, res) => {
 }));
 
 router.get('/refs/:refKind/:refId/ingredients', asyncHandler(async (req, res) => {
-  res.json(await catalogDB.listIngredientsForRef(req.params.refKind, req.params.refId));
+  const { view } = validateRequest(catalogRefIngredientsQuerySchema, req.query);
+  res.json(await catalogDB.listIngredientsForRef(req.params.refKind, req.params.refId, { summary: view === 'summary' }));
 }));
 
 // --- Ingredient↔ingredient relations -----------------------------------

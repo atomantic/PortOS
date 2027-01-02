@@ -66,7 +66,46 @@ it('starts centered, requires a current preview and refreshes after a stale kick
   getMusicVideoPublishCropPreview.mockResolvedValue(refreshed);
   await act(async () => result.current.refreshCropPreview());
   act(() => result.current.setCropMediaState(refreshed));
-  await act(async () => result.current.build({ loudnessPreset: 'web' }));
+  act(() => result.current.setLoudnessPreset('web'));
+  await act(async () => result.current.build());
   expect(buildMusicVideoPublishKit).toHaveBeenLastCalledWith('mv-example', { silent: true, crop: { ...refreshed, position: 0.85 }, loudnessPreset: 'web' });
   expect(lastEventSource().url).toBe('/events/mvpk-crop');
+});
+
+const builtProject = buildOptions => ({ id: 'mv-example', title: 'Example Song', renderHistoryId: 'render-2', publishKit: { buildOptions } });
+
+it('starts the controls from the choices the last build used, and keeps an unedited header tied to the title', async () => {
+  buildMusicVideoPublishKit.mockResolvedValue({ jobId: 'mvpk-framed' });
+  const saved = { loudnessPreset: 'web', vertical: { mode: 'framed', span: 'full', footerNote: 'New song' } };
+  const { result, rerender } = renderHook(({ project }) => useMusicVideoPublishKit({ project, replaceProject: vi.fn() }),
+    { initialProps: { project: builtProject(saved) } });
+  expect(result.current).toMatchObject({ verticalMode: 'framed', verticalSpan: 'full', loudnessPreset: 'web', verticalFrame: { title: 'Example Song', footerNote: 'New song' } });
+
+  act(() => result.current.updateVerticalFrame({ theme: 'ambient-glow' }));
+  rerender({ project: { ...builtProject(saved), title: 'Renamed Song' } });
+  await act(async () => result.current.build());
+  expect(buildMusicVideoPublishKit).toHaveBeenLastCalledWith('mv-example', { silent: true, loudnessPreset: 'web',
+    vertical: expect.objectContaining({ mode: 'framed', span: 'full', title: 'Renamed Song', footerNote: 'New song', theme: 'ambient-glow' }) });
+});
+
+it('loads a preview of the current final for a remembered crop before it can build', async () => {
+  const preview = { renderHistoryId: 'render-2', startSec: 5, endSec: 30, width: 1280, height: 720, filename: 'master.mp4' };
+  let finish;
+  getMusicVideoPublishCropPreview.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  buildMusicVideoPublishKit.mockResolvedValue({ jobId: 'mvpk-crop' });
+  const project = builtProject({ loudnessPreset: 'as-mixed', vertical: { mode: 'crop', span: 'hook' }, cropPosition: 0.8 });
+  const { result } = renderHook(() => useMusicVideoPublishKit({ project, replaceProject: vi.fn() }));
+  expect(result.current.cropBlockedReason).toBe('Loading crop preview…');
+  await act(async () => finish(preview));
+  act(() => result.current.setCropMediaState(preview));
+  await act(async () => result.current.build());
+  expect(buildMusicVideoPublishKit).toHaveBeenLastCalledWith('mv-example', { silent: true, crop: { ...preview, position: 0.8 } });
+});
+
+it('does not bring the saved layout back once the director picks Automatic', () => {
+  const { result } = renderHook(() => useMusicVideoPublishKit({
+    project: builtProject({ loudnessPreset: 'web', vertical: { mode: 'framed', span: 'full' } }), replaceProject: vi.fn(),
+  }));
+  act(() => result.current.setVerticalMode('auto'));
+  expect(result.current).toMatchObject({ verticalMode: 'auto', verticalSpan: 'hook', loudnessPreset: 'web' });
 });

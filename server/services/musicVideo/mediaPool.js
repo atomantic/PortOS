@@ -22,10 +22,13 @@ import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { localMediaFilenames } from '../../lib/mediaFileInfo.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { PATHS } from '../../lib/paths.js';
+import { truncateOnWordBoundary } from '../../lib/voice/uiTextLimits.js';
 import { KIND_OF_SLOT, usedKeys } from './mediaPoolWriteGuard.js';
 import { touchProjectRecord } from './projects/projectRecordUpdate.js';
 
 export { KIND_OF_SLOT, usedKeys };
+
+const SHORT_PROMPT_CHARS = 300;
 
 /** The still a video take was rendered from, when it recorded one. */
 function takeSourceImageId(take) {
@@ -412,10 +415,14 @@ async function stampClipProvenance(clips) {
  * Every still and clip for a project's picker, backfilling its
  * collection first. An asset no longer in the media library (deleted from the
  * gallery or history) is left out rather than shown as a broken tile.
+ * `shortPrompts` cuts each prompt for the page, which searches whole ones on the server.
  */
-export async function getMusicVideoMediaPool(project) {
+export async function getMusicVideoMediaPool(project, { shortPrompts = false } = {}) {
   const { collectionId, items } = await readMediaPool(project);
-  return { collectionId, items };
+  if (!shortPrompts) return { collectionId, items };
+  // One under the limit, which leaves room for the ellipsis.
+  return { collectionId, items: items.map((item) => (typeof item.prompt === 'string'
+    ? { ...item, prompt: truncateOnWordBoundary(item.prompt, SHORT_PROMPT_CHARS - 1) } : item)) };
 }
 
 async function readMediaPool(project) {

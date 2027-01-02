@@ -56,6 +56,7 @@ export const APP_READ_ACCESS = Object.freeze({
   // Workflow and feature switches.
   featureOverrides: 'open',
   contributionMode: 'open',
+  sandbox: 'open',
   defaultUseWorktree: 'open',
   defaultOpenPR: 'open',
   defaultPrCompletion: 'open',
@@ -71,6 +72,7 @@ export const APP_READ_ACCESS = Object.freeze({
 
   // Account names, the operator's notes, task settings and task text.
   forgeAccount: 'operator',
+  issueFilingLabels: 'operator',
   prReviewerAuthors: 'operator',
   prReviewerAuthorPolicy: 'operator',
   trustedIssueAuthors: 'operator',

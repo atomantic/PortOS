@@ -67,8 +67,9 @@ export async function renderVerticalFramedVideo({
   const filterComplex = [
     `[0:v]split=2[bg][fg]`,
     `[bg]scale=${VERTICAL_FRAME_WIDTH}:${VERTICAL_FRAME_HEIGHT}:force_original_aspect_ratio=increase,crop=${VERTICAL_FRAME_WIDTH}:${VERTICAL_FRAME_HEIGHT},boxblur=${blurRadius}:4,eq=brightness=${dimBrightness.toFixed(2)}:saturation=1.12[b]`,
-    `[fg]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black[f]`,
-    `[b][f]overlay=${x}:${y}[v1]`,
+    // Centered, not padded: a master narrower than the window (4:3) leaves the blurred backdrop at its sides.
+    `[fg]scale=${width}:${height}:force_original_aspect_ratio=decrease[f]`,
+    `[b][f]overlay=${x}+(${width}-w)/2:${y}+(${height}-h)/2[v1]`,
     `[v1][1:v]overlay=0:0[v2]`,
     `[v2][2:v]overlay=0:${VERTICAL_FOOTER_Y}:shortest=1,setsar=1[vout]`,
   ].join(';');

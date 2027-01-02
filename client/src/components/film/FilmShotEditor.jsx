@@ -10,7 +10,8 @@ import FilePickerButton from '../ui/FilePickerButton.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper.jsx';
 import { ShotEffectFields } from '../musicVideo/shot/ShotTimelineEffects.jsx';
 import { shotEffectLabel, shotEffects } from '../../lib/musicVideoShotEffects.js';
-import { ChevronDown, Redo2, Undo2, Zap } from '../icons';
+import { ChevronDown, Zap } from '../icons';
+import FilmUndoButtons from './undo/FilmUndoButtons.jsx';
 import MediaImage from '../MediaImage.jsx';
 import { pictureCropStyle } from '../../lib/videoFrame.js';
 import FilmShotFraming from './stage/FilmShotFraming.jsx';
@@ -431,14 +432,7 @@ export default function FilmShotEditor({
         {finishingSaving && <p role="status">Saving shot settings…</p>}
         <FilmSaveError label="Shot settings" error={finishingError} onRetry={onRetryFinishing} />
       </div>
-      {lastEdit && (
-        <button type="button" className="port-btn port-btn-secondary" disabled={busy} title={lastEdit.label}
-          onClick={() => lastEdit.undo()}><Undo2 size={14} aria-hidden="true" /> Undo</button>
-      )}
-      {nextEdit && (
-        <button type="button" className="port-btn port-btn-secondary" disabled={busy} title={nextEdit.label}
-          onClick={() => nextEdit.redo()}><Redo2 size={14} aria-hidden="true" /> Redo</button>
-      )}
+      <FilmUndoButtons lastEdit={lastEdit} nextEdit={nextEdit} disabled={busy} />
       {!comparing && <TakeChoice take={preview} current={current} busy={busy} onChoose={onChoose} />}
       {unsaved && (
         <button type="button" className="port-btn port-btn-primary" disabled={busy}

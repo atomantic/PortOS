@@ -2,6 +2,7 @@ import { query } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getIngredientIdentityIds } from '../catalogDB/ingredients.js';
 import { matchCharactersInText, matchPlacesInText, matchObjectsInText } from '../../lib/scenePrompt.js';
+import { escapeLikePattern } from '../../lib/textUtils.js';
 
 // Exact identity pointers only. Prose matches are reported separately as
 // inferred mentions and never establish ownership or consolidate identity.
@@ -65,10 +66,9 @@ export async function listPrimitiveUsages(ingredientId, refs) {
   // SQL pre-filter: only issues whose prose contains a candidate name/alias as a
   // case-insensitive substring leave Postgres; the exact Unicode word-boundary
   // matcher below still decides. Substring is a superset of that match.
-  const escapeLike = (value) => value.replace(/[\\%_]/g, '\\$&');
   const patterns = [...new Set(universes.flatMap((universe) => universe.entries.flatMap((entry) => [
     entry.name, ...(entry.kind === 'place' ? [] : (Array.isArray(entry.aliases) ? entry.aliases : [])),
-  ])).filter((name) => typeof name === 'string').map((name) => name.trim()).filter(Boolean))].map((name) => `%${escapeLike(name)}%`);
+  ])).filter((name) => typeof name === 'string').map((name) => name.trim()).filter(Boolean))].map((name) => `%${escapeLikePattern(name)}%`);
   const emptyIssues = { rows: [] };
   const [stories, voices, issues] = await Promise.all([
     query(`SELECT id, name, universe_id,

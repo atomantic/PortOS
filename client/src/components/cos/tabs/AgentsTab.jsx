@@ -46,7 +46,7 @@ const RESUME_MESSAGES = {
   superseded: { queued: 'A later agent now holds this task paused — that pause was left intact' },
 };
 
-export default function AgentsTab({ agentsLoaded = true, agentsError = null, onRetryAgents, completedRevision = 0, agents, onRefresh, providers, providersLoaded, apps, durations }) {
+export default function AgentsTab({ agentsLoaded = true, agentsError = null, onRetryAgents, completedRevision = 0, agents, pendingPermissionByAgent, onRefresh, providers, providersLoaded, apps, durations }) {
   const { agentId } = useParams();
   const mounted = useMounted();
   const [deletedIds, setDeletedIds] = useState(() => new Set());
@@ -255,6 +255,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
       {agentId && <section aria-label="Selected agent" className="space-y-2">
         <h3 className="text-lg font-semibold">Selected agent</h3>
         {selectedAgent ? <AgentCard key={agentId} agent={selectedAgent} providers={providers}
+          pendingPermission={selectedAgent.status === 'running' ? (pendingPermissionByAgent?.[selectedAgent.id] || null) : null}
           initiallyExpanded completed={selectedAgent.status === 'completed'}
           paused={selectedAgent.status === 'paused'} durations={durations} onFeedbackChange={handleFeedbackChange}
           onPause={handlePause} onKill={handleKill} onResume={selectedAgent.deliveryPending ? undefined : handleResumeClick}
@@ -291,6 +292,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
               <AgentCard
                 key={agent.id}
                 agent={agent}
+                pendingPermission={pendingPermissionByAgent?.[agent.id] || null}
                 providers={providers}
                 onPause={handlePause}
                 onKill={handleKill}

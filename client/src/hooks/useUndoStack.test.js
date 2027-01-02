@@ -66,6 +66,56 @@ describe('useUndoStack', () => {
   });
 });
 
+describe('useUndoStack with entries of their own', () => {
+  // An entry is `{ id, own }`: an `own` one does not depend on the baseline, and `dead` lists the ones that can change nothing.
+  function setupOwn() {
+    const dead = new Set();
+    const restore = vi.fn();
+    const hook = renderHook(({ baseline }) => useUndoStack({
+      baseline, restore, capture: (value) => value, passes: ({ id }) => dead.has(id), survives: ({ own }) => own,
+    }), { initialProps: { baseline: 1 } });
+    const api = () => hook.result.current;
+    const run = (name, ...args) => { let done; act(() => { done = api()[name](...args); }); return done; };
+    return { dead, restore, hook, api, run };
+  }
+
+  it('keeps them in both lists when the baseline moves', () => {
+    const { api, run, hook } = setupOwn();
+    run('record', 'Look', { id: 'a', own: true });
+    run('record', 'Split', { id: 'b' });
+    run('record', 'Speed', { id: 'c', own: true });
+    run('undo');
+    hook.rerender({ baseline: 2 });
+    expect(api()).toMatchObject({ count: 1, label: 'Look', redoCount: 1, redoLabel: 'Speed' });
+  });
+
+  it('steps over entries that can change nothing, and leaves the list alone when none can', () => {
+    const { dead, restore, api, run, hook } = setupOwn();
+    run('record', 'Look', { id: 'a' });
+    run('record', 'Speed', { id: 'b' });
+    dead.add('a').add('b');
+    expect(run('undo')).toBe(false);
+    dead.delete('a');
+    hook.rerender({ baseline: 1 });
+    expect(api().top.label).toBe('Look');
+    expect(run('undo')).toBe(true);
+    expect(restore).toHaveBeenCalledExactlyOnceWith({ id: 'a' }, 'Look');
+    expect(api()).toMatchObject({ count: 0, redoCount: 1 });
+  });
+
+  it('amends only the newest entry, and then has nothing to redo', () => {
+    const { restore, api, run } = setupOwn();
+    const first = run('record', 'Speed', { id: 'a', to: 1 });
+    run('record', 'Look', { id: 'b' });
+    expect(run('amend', first, () => ({}))).toBe(false);
+    run('undo');
+    expect(run('amend', first, (value) => ({ ...value, to: 2 }))).toBe(true);
+    expect(api().redoCount).toBe(0);
+    run('undo');
+    expect(restore.mock.lastCall[0]).toEqual({ id: 'a', to: 2 });
+  });
+});
+
 describe('useUndoStack redo', () => {
   // The value of an entry is the state to restore; `capture` returns the state the undo leaves behind.
   function setupRedo(baseline = 1) {

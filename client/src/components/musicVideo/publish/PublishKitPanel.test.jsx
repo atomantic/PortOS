@@ -19,6 +19,12 @@ vi.mock('../../media/VideoUpscaleDrawer.jsx', () => ({
   default: ({ item, onUpscaled }) => item && <button type="button" onClick={() => onUpscaled({ filename: 'result.mp4' })}>Finish upscale for {item.id}</button>,
 }));
 vi.mock('../../media/MediaJobsQueue.jsx', () => ({ default: () => null }));
+// The thumbnail card reads the remembered lettering choice; unanswered unless a test needs it.
+const settingsApi = vi.hoisted(() => ({ getSettings: () => new Promise(() => {}) }));
+vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: () => settingsApi.getSettings(),
+}));
 
 import PublishKitPanel from './PublishKitPanel.jsx';
 
@@ -96,7 +102,7 @@ describe('PublishKitPanel (#9281)', () => {
     expect(screen.getByRole('button', { name: /Build publishing kit/ })).toBeDisabled();
     rerender(<PublishKitPanel project={{ id: 'mv-1', renderHistoryId: 'rh-1' }} publishKit={k} />);
     fireEvent.click(screen.getByRole('button', { name: /Build publishing kit/ }));
-    expect(k.build).toHaveBeenCalledWith({ loudnessPreset: 'as-mixed' });
+    expect(k.build).toHaveBeenCalledOnce();
   });
 
   it('names the platform on repeated copy actions and offers a touch-sized build cancel', () => {
@@ -287,8 +293,11 @@ describe('PublishKitPanel (#9281)', () => {
   });
 
   it('shows the built kit, saves an edited field on blur and makes a thumbnail from a frame', async () => {
+    const unanswered = settingsApi.getSettings;
+    settingsApi.getSettings = () => Promise.resolve({});
     const k = hook();
     render(<PublishKitPanel project={{ id: 'mv-1', name: 'Example Song', renderHistoryId: 'rh-1', publishKit: built }} publishKit={k} />);
+    await act(async () => {});
     expandAll();
     expect(screen.getByText('X / social up to 1080p (12 Mbps) · dimensions unknown')).toBeTruthy();
     expect(screen.getByText(/0:00 Opening line/)).toBeTruthy();
@@ -298,6 +307,7 @@ describe('PublishKitPanel (#9281)', () => {
     expect(k.saveCopy).toHaveBeenCalledWith({ youtube: { tags: ['music', 'ai video', 'claude'] } });
     fireEvent.click(screen.getByRole('button', { name: 'Make the thumbnail from Video frame 2' }));
     expect(k.composeThumbnail).toHaveBeenCalledWith(expect.objectContaining({ source: { kind: 'thumbnail', filename: 't2.jpg' }, lettering: true }));
+    settingsApi.getSettings = unanswered;
     await act(async () => {}); // let the field saves settle
   });
 

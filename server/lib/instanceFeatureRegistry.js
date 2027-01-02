@@ -119,8 +119,9 @@ export const INSTANCE_FEATURES = Object.freeze([
   Object.freeze({
     id: 'docker-containment',
     label: 'Docker containment',
-    description: 'Run untrusted dependency installs, tests and autofix verification in a throwaway Linux container with no credentials and registry-only network. Needs Docker Desktop or Docker Engine on this machine.',
-    // No detector: a fresh install makes no Docker call until the user turns it on.
+    description: 'Run untrusted dependency installs, tests and autofix verification in a throwaway Linux container with no credentials and registry-only network. Turns on by itself while an app runs its installs and tests in Docker. Needs Docker Desktop or Docker Engine on this machine.',
+    // The detector in services/instanceFeatures.js turns it on while a managed app's sandbox setting
+    // needs it. A fresh install has no such app and makes no Docker call.
     defaultEnabled: false,
   }),
   Object.freeze({
@@ -264,7 +265,7 @@ export const APP_FEATURE_IDS = Object.freeze(['datadog', 'jira']);
 // `server/services/instanceFeatures.js`. Kept in this pure leaf so post-listen
 // warmup can fail open for untouched detector-backed features without importing
 // `instanceFeatures.js` or spawning probes (such as rigging's Blender import).
-export const DETECTOR_FEATURE_IDS = Object.freeze(['datadog', 'jira', 'rigging', 'facetime', 'iterm']);
+export const DETECTOR_FEATURE_IDS = Object.freeze(['datadog', 'jira', 'rigging', 'facetime', 'iterm', 'docker-containment']);
 
 const DETECTOR_FEATURE_ID_SET = new Set(DETECTOR_FEATURE_IDS);
 const FEATURE_BY_ID = new Map(INSTANCE_FEATURES.map((feature) => [feature.id, feature]));

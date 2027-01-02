@@ -30,6 +30,7 @@ import { timeAgo } from '../lib/formatters';
 import CommissionConfigForm from '../components/creative-commission/CommissionConfigForm.jsx';
 import RenderHistory from '../components/creative-commission/RenderHistory.jsx';
 import { toastRunOutcome } from '../components/creative-commission/runOutcomeToast.jsx';
+import { NextRunProblem } from '../components/creative-commission/RunReason.jsx';
 import {
   toForm, toPayload, patchFormState, validateForm, describeOutput, describeSchedule, describeWriter,
   commissionStopCopy,
@@ -265,7 +266,7 @@ function CommissionDetail({ id }) {
   const handleRate = useCallback(async (runId, rating, note, tags = []) => {
     try {
       const updated = await submitCommissionFeedback(id, { runId, rating, note: note || '', tags }, { silent: true });
-      setCommission(updated);
+      setCommission((prev) => ({ ...updated, nextRunProblem: prev?.nextRunProblem }));
       toast.success(rating ? 'Feedback saved — it steers the next run' : 'Reaction taken back');
     } catch (e) {
       toast.error(e?.message || 'Failed to save feedback');
@@ -428,6 +429,7 @@ function CommissionDetail({ id }) {
             </div>
           }
         />
+        <NextRunProblem commission={commission} className="mb-2 text-sm" />
         {runBlockedReason && (
           <p role="status" className="mt-2 text-xs text-port-warning text-right">{runBlockedReason}</p>
         )}

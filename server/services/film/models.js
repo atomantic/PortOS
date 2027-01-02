@@ -16,7 +16,7 @@ import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { pathWithin } from '../../../lib/pathWithin.js';
 import { assertInsideWithoutSymlinks, blenderRefusal, blenderWorkspaceDir, resolveBlenderSourceFile } from './workspace.js';
 import { walkBlenderSources } from './sources.js';
-import { MAX_FILM_MODEL_BYTES, resolveCatalogFilmSource } from './catalogModelSources.js';
+import { MAX_FILM_MODEL_BYTES, filmSourceReason, inspectFilmSource, resolveCatalogFilmSource } from './catalogModelSources.js';
 
 export const FILM_MODEL_KINDS = Object.freeze(['image-to-3d', 'threejs', 'blender-model', 'catalog-model', 'humanoid-avatar']);
 export const FILM_MODEL_SLUG = /^[a-z0-9][a-z0-9_-]{0,39}$/;
@@ -213,15 +213,16 @@ export async function listFilmModels(owner) {
     const record = await readSidecar(entry.absolute);
     if (!record || sidecarPath(record.slug) !== entry.path) continue;
     let currentSha = null;
+    let problem = {};
     try {
       const current = await resolveSource(record.kind, record.sourceId, record.variant === 'source' ? undefined : record.variant, record.sourceMediaKey);
-      await current.validate?.(current.file);
-      currentSha = current.file ? await sha256File(current.file) : sha256Text(current.text);
-    } catch {
+      currentSha = current.file ? (await inspectFilmSource(current.file, current.validate)).sha256 : sha256Text(current.text);
+    } catch (error) {
       // A disappeared or invalid source never invalidates the film's saved copy.
+      const gone = error.status === 404 || error.code === 'MODEL_ASSET_MISSING' || error.code === 'ENOENT';
+      problem = { sourceProblem: gone ? 'missing' : 'invalid', sourceProblemMessage: filmSourceReason(error) };
     }
-    const sourceMissing = currentSha === null;
-    models.push({ ...record, sourceMissing, updateAvailable: !sourceMissing && currentSha !== record.sha256, snippet: modelSnippet(record) });
+    models.push({ ...record, ...problem, updateAvailable: currentSha !== null && currentSha !== record.sha256, snippet: modelSnippet(record) });
   }
   return { models };
 }

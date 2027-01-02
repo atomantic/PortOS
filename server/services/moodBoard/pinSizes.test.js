@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import sharp from 'sharp';
 
-const state = vi.hoisted(() => ({ root: null }));
+const state = vi.hoisted(() => ({ root: null, onReadImageSize: null }));
 vi.mock('../../lib/paths.js', async (importOriginal) => {
   const original = await importOriginal();
   const { mkdtemp } = await import('node:fs/promises');
@@ -13,8 +14,17 @@ vi.mock('../../lib/paths.js', async (importOriginal) => {
   const under = (name) => join(state.root, name);
   return { ...original, PATHS: { ...original.PATHS, images: under('images'), imageRefs: under('image-refs'), videoThumbnails: under('video-thumbnails') } };
 });
+vi.mock('../../lib/reactorStartingFrame.js', async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    readImageSize: (...args) => (state.onReadImageSize
+      ? state.onReadImageSize(() => original.readImageSize(...args), ...args)
+      : original.readImageSize(...args)),
+  };
+});
 
-const { withPinSizes } = await import('./pinSizes.js');
+const { PICTURE_SIZE_CONCURRENCY, withPinSizes } = await import('./pinSizes.js');
 
 const picture = (path, width, height, orientation) => sharp({ create: { width, height, channels: 3, background: '#446' } })
   .withMetadata(orientation ? { orientation } : {}).jpeg().toFile(join(state.root, path));
@@ -57,4 +67,40 @@ it('skips a broken picture and measures a replaced file again', async () => {
   await picture('images/late.jpg', 50, 70);
   await picture('images/swap.jpg', 30, 80);
   expect(await shapes()).toEqual(['50x70', '30x80', '160x90']);
+});
+
+it('bounds in-flight picture metadata reads to PICTURE_SIZE_CONCURRENCY while preserving order', async () => {
+  expect(await withPinSizes({ id: 'empty', items: [] })).toEqual({ id: 'empty', items: [] });
+  expect(await withPinSizes({ id: 'missing-items' })).toEqual({ id: 'missing-items', items: [] });
+
+  const count = PICTURE_SIZE_CONCURRENCY * 3;
+  const items = await Promise.all(Array.from({ length: count }, async (_, i) => {
+    const filename = `batch-${i}.jpg`;
+    await picture(`images/${filename}`, 20 + i, 40 + i);
+    return { id: `pin-${i}`, type: 'image', mediaKey: `image:${filename}` };
+  }));
+
+  let inFlight = 0;
+  let peakInFlight = 0;
+  state.onReadImageSize = async (next) => {
+    inFlight += 1;
+    peakInFlight = Math.max(peakInFlight, inFlight);
+    try {
+      await delay(5);
+      return await next();
+    } finally {
+      inFlight -= 1;
+    }
+  };
+
+  try {
+    const sized = await withPinSizes({ id: 'mb-batch', items });
+    expect(peakInFlight).toBeLessThanOrEqual(PICTURE_SIZE_CONCURRENCY);
+    expect(peakInFlight).toBe(PICTURE_SIZE_CONCURRENCY);
+    expect(sized.items.map(({ id, width, height }) => [id, width, height])).toEqual(
+      Array.from({ length: count }, (_, i) => [`pin-${i}`, 20 + i, 40 + i]),
+    );
+  } finally {
+    state.onReadImageSize = null;
+  }
 });

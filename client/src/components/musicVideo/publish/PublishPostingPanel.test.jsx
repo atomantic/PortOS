@@ -24,6 +24,46 @@ const project = (kit = {}) => ({ id: 'mv-1', publishKit: { builtAt: '2026-01-01T
 const row = (label) => screen.getAllByRole('listitem').find((li) => li.querySelector('h4 button > span')?.firstChild?.textContent === label);
 
 describe('PublishPostingPanel (#9282)', () => {
+  it('chooses and previews exact native render per release destination independently', () => {
+    const publishing = hook({ enabledTargets: ['youtube', 'shorts'], savePostOptions: vi.fn(async () => true) });
+    const current = { ...project(), filmVersion: { canPublish: true, currentRenders: [{ renderHistoryId: 'master', filename: 'master.mp4', timelineId: 'h', width: 1920, height: 1080 }, { renderHistoryId: 'portrait', filename: 'portrait.mp4', timelineId: 'v', width: 1080, height: 1920 }] }, id: 'mp-master', renderHistoryId: 'master',
+      source: { timelineId: 'h', filename: 'master.mp4' },
+      renderMedia: { width: 1920, height: 1080, durationSec: 100 },
+      nativeRenders: [{ renderHistoryId: 'portrait', kind: 'native', source: { timelineId: 'v', filename: 'portrait.mp4' }, width: 1080, height: 1920, durationSec: 80 }] };
+    const { unmount } = render(<PublishPostingPanel project={current} publishing={publishing} />);
+    expandAll();
+    const short = within(row('YouTube Shorts'));
+    const youtube = within(row('YouTube'));
+    fireEvent.change(short.getByLabelText('Video format and render'), { target: { value: 'portrait' } });
+    expect(short.getByLabelText('Selected native video')).toHaveAttribute('src', '/data/videos/portrait.mp4');
+    expect(youtube.getByLabelText('Video format and render')).toHaveValue('');
+    fireEvent.change(youtube.getByLabelText('Video format and render'), { target: { value: 'master' } });
+    expect(youtube.getByLabelText('Selected native video')).toHaveAttribute('src', '/data/videos/master.mp4');
+    fireEvent.click(short.getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenLastCalledWith('shorts', { releaseRenderId: 'portrait' });
+    unmount();
+    expect(publishing.savePostOptions).toHaveBeenCalledWith('mp-master', 'shorts', { releaseRenderId: 'portrait' });
+  });
+
+  it('requires a new-format receipt action and does not remove the old linkless mark', async () => {
+    const master = { renderHistoryId: 'master', kind: 'master', source: { timelineId: 'h', filename: 'master.mp4' }, width: 1920, height: 1080, durationSec: 100 };
+    const portrait = { renderHistoryId: 'portrait', kind: 'native', source: { timelineId: 'v', filename: 'portrait.mp4' }, width: 1080, height: 1920, durationSec: 100 };
+    const publishing = hook({ enabledTargets: ['x'], recordPost: vi.fn(async () => ({ postedAt: '2026-02-01' })), removePost: vi.fn() });
+    const current = { ...project({ posts: { x: { postedAt: '2026-01-01', preparedRender: master } } }), id: 'mp-master', renderHistoryId: 'master',
+      source: master.source, renderMedia: master, nativeRenders: [portrait], filmVersion: { canPublish: true,
+        currentRenders: [master, portrait].map(render => ({ ...render, filename: render.source.filename, timelineId: render.source.timelineId })) } };
+    render(<PublishPostingPanel project={current} publishing={publishing} />);
+    expandAll();
+    const x = within(row('X thread'));
+    fireEvent.change(x.getByLabelText('Video format and render'), { target: { value: 'portrait' } });
+    expect(x.getByText(/receipt is for another render/)).toBeInTheDocument();
+    expect(x.queryByRole('button', { name: 'Mark X thread done' })).toBeNull();
+    fireEvent.click(x.getByRole('button', { name: 'Record new format…' }));
+    await act(async () => fireEvent.click(x.getByRole('button', { name: 'Mark X thread done' })));
+    expect(publishing.recordPost).toHaveBeenCalledWith('x', { posted: true, releaseRenderId: 'portrait' });
+    expect(publishing.removePost).not.toHaveBeenCalled();
+  });
+
   it('stays hidden until the publishing kit is built', () => {
     const { container } = render(<PublishPostingPanel project={{ id: 'mv-1', publishKit: {} }} publishing={hook()} />);
     expandAll();
@@ -275,7 +315,7 @@ describe('PublishPostingPanel (#9282)', () => {
   it('switches to a single schedulable X video and keeps thread options for later', () => {
     const publishing = hook({ enabledTargets: ['x'] });
     render(<PublishPostingPanel project={project({ postOptions: { x: { prompt: 'A reply' } } })} publishing={publishing} />);
-    const single = screen.getByLabelText('Single video post for X scheduling');
+    const single = screen.getByLabelText('Single video post (no replies)');
     fireEvent.click(single);
     expect(screen.queryByDisplayValue('A reply')).toBeNull();
     const when = screen.getByLabelText(/Schedule in X/);
@@ -286,6 +326,29 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(publishing.prepare).toHaveBeenCalledWith('x', { singlePost: true, prompt: 'A reply', xScheduleAt: new Date(2099, 0, 1, 9, 30).toISOString() });
     fireEvent.click(single);
     expect(screen.getByDisplayValue('A reply')).toBeVisible();
+  });
+
+  it('allows a long single post manually and requires explicitly clearing an unsupported schedule', () => {
+    const publishing = hook({ enabledTargets: ['x'] });
+    const longHook = 'Long main post. '.repeat(50).trim();
+    render(<PublishPostingPanel project={project({ copy: { x: { hook: longHook, story: 'Keep this reply' } },
+      postOptions: { x: { singlePost: true, xScheduleAt: '2099-01-01T09:30:00Z' } } })} publishing={publishing} />);
+    const fill = screen.getByRole('button', { name: 'Fill draft' });
+    expect(fill).toBeDisabled();
+    expect(screen.getByText(/X does not currently schedule longer posts/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear schedule for manual posting' }));
+    expect(fill).toBeEnabled();
+    fireEvent.click(fill);
+    expect(publishing.prepare).toHaveBeenCalledWith('x', { singlePost: true });
+    expect(publishing.recordPost).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Single video post (no replies)'));
+    fireEvent.click(screen.getByLabelText('Prepare a separate X follow-up'));
+    const followup = 'An independent long follow-up. '.repeat(30).trim();
+    fireEvent.change(screen.getByLabelText('Follow-up caption'), { target: { value: followup } });
+    expect(screen.getByLabelText('Follow-up caption')).toHaveValue(followup);
+    expect(screen.getByText(/Longer-post support may be required/)).toBeVisible();
+    fireEvent.click(fill);
+    expect(publishing.prepare).toHaveBeenLastCalledWith('x', { singlePost: true, xFollowup: true, xFollowupText: followup });
   });
 
   it('picks the X story image from thumbnails, with No image as the default', () => {
@@ -339,6 +402,19 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(within(row('Suno Hook')).getByLabelText('Vertical cut to post')).toHaveValue('hook');
     fireEvent.click(within(row('TikTok')).getByRole('button', { name: 'Fill draft' }));
     expect(publishing.prepare).toHaveBeenCalledWith('tiktok', { cutId: 'full' });
+  });
+
+  it('asks for either length when the final differs from the song, and names each cut by what it covers', () => {
+    const publishing = hook({ enabledTargets: ['shorts'], saveDestinations: vi.fn(), uploadVertical: vi.fn() });
+    const cut = { status: 'complete', aspect: '9:16', startSec: 0, dependencyState: { status: 'current' } };
+    const p = { ...project(), renderHistoryId: 'final', audioAnalysis: { durationSec: 180 },
+      excerpts: [{ ...cut, id: 'whole', filename: 'whole.mp4', endSec: 222, leadSec: 12 }, { ...cut, id: 'song', filename: 'song.mp4', endSec: 180 }] };
+    p.publishKit.master = { renderHistoryId: 'final', durationSec: 222 };
+    render(<PublishPostingPanel project={p} publishing={publishing} />);
+    expandAll();
+    expect(screen.getByLabelText(/Import full edit/).closest('label')).toHaveTextContent('the whole video 3:42, or the song alone 3:00');
+    const options = within(screen.getByLabelText('Shared vertical cut')).getAllByRole('option').map(o => o.textContent);
+    expect(options).toEqual(expect.arrayContaining([expect.stringMatching(/^Full video · Social cut 0:00-3:42/), expect.stringMatching(/^Song only · Social cut 0:00-3:00/)]));
   });
 
   it('defaults Shorts to the eligible original master and allows an explicit vertical cut', () => {

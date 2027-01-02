@@ -6,6 +6,7 @@
  * which needs `findPeerSubscription` / `subscribePeer`. Declaring them here removes that ESM
  * cycle (#5919) without a dynamic `await import()`; `peerSync.js` re-exports this surface.
  */
+import { randomUUID } from 'node:crypto';
 import { isTimelineImportWorkId } from '../../lib/film/timelineImportIdentity.js';
 import { initCursor, removeCursor as removeTombstoneCursor } from './peerTombstoneCursors.js';
 import {
@@ -54,6 +55,100 @@ export async function findPeerSubscription(peerId, recordKind, recordId) {
   ) || null;
 }
 
+function validateSubscriptionInput({ peerId, recordKind, recordId }) {
+  if (!PEER_SUBSCRIBABLE_KINDS.includes(recordKind)) {
+    throw makeErr(`subscribable kinds are ${PEER_SUBSCRIBABLE_KINDS.join(', ')} (got "${recordKind}")`, ERR_VALIDATION);
+  }
+  if (!isNonBlankStr(peerId) || !isNonBlankStr(recordId)) {
+    throw makeErr('peerId and recordId are required', ERR_VALIDATION);
+  }
+  if (recordKind === 'writersRoomWork' && isTimelineImportWorkId(recordId)) {
+    throw makeErr('Edit-first Film projects stay local to their timeline owner.', ERR_VALIDATION);
+  }
+}
+
+function buildSubscriptionRow({ id, peerId, recordKind, recordId, now, adoptedFromReverse }) {
+  return {
+    id,
+    // Immutable per-creation identity so buffered delivery evidence and queued
+    // push workers from an unsubscribed row cannot apply to a recreated row
+    // that shares the same deterministic `id`.
+    generation: randomUUID(),
+    peerId,
+    recordKind,
+    recordId,
+    createdAt: now,
+    updatedAt: now,
+    lastPushedAt: null,
+    lastPushedHash: null,
+    // #3928: full-payload hash of a push that landed ONLY after stripping a top-level key an
+    // older peer's strict schema rejects (`manuscriptReview` / `reverseOutline` / `linkedTrack`).
+    // `lastPushedHash` stays withheld so the key is re-sent after upgrade; this second water-mark
+    // stops an unchanged record re-running the 400 + stripped-retry pair (peerSyncPush.js `pushRecordToPeer`).
+    lastPushedLegacyHash: null,
+    // Per-(peer,record) confirmed-delivery water-mark (ms epoch), set ONLY when a push for THIS
+    // record gets a 2xx. Distinct from the per-peer tombstone ack cursor, which advances to the
+    // MAX acked deletedAt: record-B success would otherwise let GC prune A's tombstone before
+    // A's delete-push was confirmed. tombstoneGc clamps to the MIN of this field per kind.
+    // Lives on the row, so `unsubscribePeer` cleans it up.
+    lastConfirmedPushedAt: null,
+    // #1922: same contract as `lastConfirmedPushedAt` for confirmed delivery of a BUNDLED
+    // `linkedTrack` on a musicVideoProject subscription (peerSyncPush.js
+    // `persistPushDeliveryEvidence`, tombstoneGc.js's `track` cutoff); `null` otherwise.
+    lastConfirmedTrackBundleAtMs: null,
+    adoptedFromReverse: adoptedFromReverse === true,
+  };
+}
+
+/**
+ * Batch-create peer subscriptions in a single `withStateLock` atomic write.
+ * Validates every item up front, inserts all missing rows (idempotently returning
+ * existing rows with `created: false`), and writes `peer_subscriptions.json` at most
+ * once. Callers own tombstone cursor initialization and initial pushes so fan-out and
+ * backfill paths can dispatch them with bounded concurrency.
+ */
+export async function subscribePeersBatch(items, opts = {}) {
+  if (!Array.isArray(items)) {
+    throw makeErr('items array is required', ERR_VALIDATION);
+  }
+  if (items.length === 0) return [];
+  for (const item of items) {
+    validateSubscriptionInput(item || {});
+  }
+
+  return withStateLock(async () => {
+    const state = await readState();
+    const byId = new Map(state.subscriptions.map((s) => [s.id, s]));
+    const now = new Date().toISOString();
+    let dirty = false;
+    const results = [];
+
+    for (const { peerId, recordKind, recordId } of items) {
+      const id = subscriptionId({ peerId, recordKind, recordId });
+      const existing = byId.get(id);
+      if (existing) {
+        results.push({ ...existing, created: false });
+      } else {
+        const createdRow = buildSubscriptionRow({
+          id,
+          peerId,
+          recordKind,
+          recordId,
+          now,
+          adoptedFromReverse: opts.adoptedFromReverse,
+        });
+        state.subscriptions.push(createdRow);
+        byId.set(id, createdRow);
+        dirty = true;
+        results.push({ ...createdRow, created: true });
+      }
+    }
+
+    if (dirty) await writeState(state);
+    return results;
+  });
+}
+
 /**
  * Create a peer subscription. Idempotent: re-subscribing returns the existing record. The
  * first subscribe initializes the tombstone cursor with `subscribedSince=now`.
@@ -67,16 +162,7 @@ export async function findPeerSubscription(peerId, recordKind, recordId) {
  * is non-fatal either way.
  */
 export async function subscribePeer({ peerId, recordKind, recordId }, opts = {}) {
-  if (!PEER_SUBSCRIBABLE_KINDS.includes(recordKind)) {
-    throw makeErr(`subscribable kinds are ${PEER_SUBSCRIBABLE_KINDS.join(', ')} (got "${recordKind}")`, ERR_VALIDATION);
-  }
-  if (!isNonBlankStr(peerId) || !isNonBlankStr(recordId)) {
-    throw makeErr('peerId and recordId are required', ERR_VALIDATION);
-  }
-
-  if (recordKind === 'writersRoomWork' && isTimelineImportWorkId(recordId)) {
-    throw makeErr('Edit-first Film projects stay local to their timeline owner.', ERR_VALIDATION);
-  }
+  validateSubscriptionInput({ peerId, recordKind, recordId });
 
   const { sub, created } = await withStateLock(async () => {
     const state = await readState();
@@ -85,32 +171,14 @@ export async function subscribePeer({ peerId, recordKind, recordId }, opts = {})
     let existing = state.subscriptions.find((s) => s.id === id);
     let wasCreated = false;
     if (!existing) {
-      existing = {
+      existing = buildSubscriptionRow({
         id,
         peerId,
         recordKind,
         recordId,
-        createdAt: now,
-        updatedAt: now,
-        lastPushedAt: null,
-        lastPushedHash: null,
-        // #3928: full-payload hash of a push that landed ONLY after stripping a top-level key an
-        // older peer's strict schema rejects (`manuscriptReview` / `reverseOutline` / `linkedTrack`).
-        // `lastPushedHash` stays withheld so the key is re-sent after upgrade; this second water-mark
-        // stops an unchanged record re-running the 400 + stripped-retry pair (peerSyncPush.js `pushRecordToPeer`).
-        lastPushedLegacyHash: null,
-        // Per-(peer,record) confirmed-delivery water-mark (ms epoch), set ONLY when a push for THIS
-        // record gets a 2xx. Distinct from the per-peer tombstone ack cursor, which advances to the
-        // MAX acked deletedAt: record-B success would otherwise let GC prune A's tombstone before
-        // A's delete-push was confirmed. tombstoneGc clamps to the MIN of this field per kind.
-        // Lives on the row, so `unsubscribePeer` cleans it up.
-        lastConfirmedPushedAt: null,
-        // #1922: same contract as `lastConfirmedPushedAt` for confirmed delivery of a BUNDLED
-        // `linkedTrack` on a musicVideoProject subscription (peerSyncPush.js
-        // `persistPushDeliveryEvidence`, tombstoneGc.js's `track` cutoff); `null` otherwise.
-        lastConfirmedTrackBundleAtMs: null,
-        adoptedFromReverse: opts.adoptedFromReverse === true,
-      };
+        now,
+        adoptedFromReverse: opts.adoptedFromReverse,
+      });
       state.subscriptions.push(existing);
       await writeState(state);
       wasCreated = true;

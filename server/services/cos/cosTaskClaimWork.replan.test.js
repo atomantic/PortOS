@@ -19,6 +19,12 @@ vi.mock('../../lib/workTracker.js', async (importActual) => ({
   resolveAppForgeTarget: (...args) => resolveAppForgeTarget(...args),
 }));
 
+const checkUpstreamIssueForRead = vi.fn();
+vi.mock('../upstreamScreening.js', () => ({ checkUpstreamIssueForRead: (...args) => checkUpstreamIssueForRead(...args) }));
+
+const checkIssueForRead = vi.fn(async () => null);
+vi.mock('../appIssues.js', async actual => ({ ...await actual(), checkIssueForRead: (...args) => checkIssueForRead(...args) }));
+
 import { buildIssueReplanTask } from './cosTaskClaimWork.js';
 
 const APP = { id: 'my-app', name: 'MyApp', repoPath: '/repo' };
@@ -115,6 +121,46 @@ describe('buildIssueReplanTask', () => {
     expect(task.prompt).toContain('Fetch the full live title and body of issue #42');
     expect(task.prompt).not.toContain('## Prefetched Issue Context');
     expect(task.prompt).not.toContain('ACCEPTANCE_CRITERION_AT_TAIL');
+  });
+
+  describe('an upstream issue', () => {
+    const checked = { title: 'Checked title', body: 'Checked body', state: 'open', labels: ['bug'], comments: [{ author: 'other', body: 'Checked comment' }] };
+    beforeEach(() => onGithub({ contributionMode: 'upstream' }));
+
+    it.each([[undefined], [{ number: 42, title: 'Browser title', body: 'Browser body' }]])('works only from the whole checked discussion (browser copy: %o)', async issueContext => {
+      checkUpstreamIssueForRead.mockResolvedValueOnce(checked);
+      const { prompt } = await buildIssueReplanTask(APP, { target: '42', issueContext });
+      expect(prompt).toContain('Checked body');
+      expect(prompt).toContain('Checked comment');
+      expect(prompt).not.toContain('Browser body');
+      // The text can change while the task waits, so nothing may send the agent back to the live issue.
+      expect(prompt).not.toMatch(/gh issue (?:view|list)|child issues|Fetch the full live/);
+    });
+
+    it('queues nothing when the check holds the issue', async () => {
+      checkUpstreamIssueForRead.mockRejectedValueOnce(Object.assign(new Error('needs your review'), { code: 'UPSTREAM_SCREEN_HELD' }));
+      await expect(buildIssueReplanTask(APP, { target: '42' })).rejects.toMatchObject({ code: 'UPSTREAM_SCREEN_HELD' });
+    });
+
+    it.each([{ labels: ['Epic'] }, { title: '[epic] Everything' }])('refuses an epic, whose child issues nothing checked (%o)', async over => {
+      checkUpstreamIssueForRead.mockResolvedValueOnce({ ...checked, ...over });
+      await expect(buildIssueReplanTask(APP, { target: '42' })).rejects.toMatchObject({ code: 'UPSTREAM_EPIC_UNSUPPORTED' });
+    });
+  });
+
+  it.each([[['bug'], false], [['epic'], true]])("works only from the checked copy of someone else's issue in the app's own tracker (%o)", async (labels, epic) => {
+    onGithub();
+    checkIssueForRead.mockResolvedValueOnce({ title: 'Checked title', body: 'Checked body', state: 'open', labels, comments: [] });
+    const { prompt } = await buildIssueReplanTask(APP, { target: '42' });
+    expect(prompt).toContain('Checked body');
+    expect(prompt).not.toMatch(/gh issue (?:view|list)/);
+    expect(prompt.includes('review the decomposition that the copy describes')).toBe(epic);
+  });
+
+  it("keeps the text of other people's child issues out of a replan of the user's own epic", async () => {
+    onGithub();
+    const { prompt } = await buildIssueReplanTask(APP, { target: '42' });
+    expect(prompt).toContain('read the full text and comments of the ones your signed-in account filed, and judge the others by title');
   });
 
   it('refuses a tracker with no issue to comment on', async () => {

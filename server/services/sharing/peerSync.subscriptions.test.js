@@ -2,7 +2,7 @@ import { tmp, installPeerSyncHooks } from './peerSync.test.fixture.js';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PATHS } from '../../lib/fileUtils.js';
+import { PATHS, atomicWrite } from '../../lib/fileUtils.js';
 import {
   PEER_SUBSCRIBABLE_KINDS,
   listPeerSubscriptions,
@@ -18,7 +18,7 @@ import {
   collectSubscriptionsForUpdate,
   __drainForTests,
 } from './peerSync.js';
-import { findPeerSubscription } from './peerSubscriptions.js';
+import { findPeerSubscription, subscribePeersBatch } from './peerSubscriptions.js';
 import { getPeers } from '../instances.js';
 import { getUniverse, listUniverses } from '../universeBuilder.js';
 import { getSeries, listSeries } from '../pipeline/series.js';
@@ -584,6 +584,101 @@ describe('peerSync', () => {
       const onDisk = JSON.parse(await readFile(join(tmp, 'sharing', 'sync_base_hashes.json'), 'utf8'));
       expect(onDisk['universe:u1'].h).toBe(contentHashForRecord('universe', { id: 'u1', name: 'U1' }));
     });
+
+    it('batch-inserts subscriptions in one write and fans out pushes concurrently without head-of-line blocking', async () => {
+      vi.mocked(getUniverse).mockResolvedValue({ id: 'u1', name: 'U1' });
+      vi.mocked(getPeers).mockResolvedValue([
+        { instanceId: 'peer-slow', name: 'Slow', host: null, address: '10.0.0.10', port: 5555, enabled: true, syncEnabled: true, directions: ['outbound'], syncCategories: { universe: true } },
+        { instanceId: 'peer-fast-1', name: 'Fast 1', host: null, address: '10.0.0.11', port: 5555, enabled: true, syncEnabled: true, directions: ['outbound'], syncCategories: { universe: true } },
+        { instanceId: 'peer-fast-2', name: 'Fast 2', host: null, address: '10.0.0.12', port: 5555, enabled: true, syncEnabled: true, directions: ['outbound'], syncCategories: { universe: true } },
+        { instanceId: 'peer-fast-3', name: 'Fast 3', host: null, address: '10.0.0.13', port: 5555, enabled: true, syncEnabled: true, directions: ['outbound'], syncCategories: { universe: true } },
+        { instanceId: 'peer-fast-4', name: 'Fast 4', host: null, address: '10.0.0.14', port: 5555, enabled: true, syncEnabled: true, directions: ['outbound'], syncCategories: { universe: true } },
+      ]);
+
+      const subFile = join(tmp, 'sharing', 'peer_subscriptions.json');
+      vi.mocked(atomicWrite).mockClear();
+
+      let releaseSlowPeer;
+      const slowPeerGate = new Promise((resolve) => { releaseSlowPeer = resolve; });
+      const deliveredPeers = [];
+      let slowPeerEntered = false;
+
+      vi.mocked(peerFetch).mockImplementation(async (_url, _opts, peer) => {
+        if (peer.instanceId === 'peer-slow') {
+          slowPeerEntered = true;
+          await slowPeerGate;
+        }
+        deliveredPeers.push(peer.instanceId);
+        return { ok: true, json: async () => ({ missingAssets: [] }) };
+      });
+
+      const fanOutPromise = autoSubscribeRecordToAllPeers('universe', 'u1');
+
+      // All 4 healthy peers must receive their push BEFORE the slow peer resolves.
+      await vi.waitFor(() => {
+        expect(slowPeerEntered).toBe(true);
+        expect(deliveredPeers).toHaveLength(4);
+      });
+      expect(deliveredPeers.sort()).toEqual(['peer-fast-1', 'peer-fast-2', 'peer-fast-3', 'peer-fast-4']);
+
+      // Before the slow peer finishes, subscription creation wrote peer_subscriptions.json exactly once.
+      const creationWrites = vi.mocked(atomicWrite).mock.calls.filter(([path]) => path === subFile);
+      expect(creationWrites).toHaveLength(1);
+
+      releaseSlowPeer();
+      const created = await fanOutPromise;
+      expect(created).toHaveLength(5);
+
+      // Delivery evidence flushes in one coalesced write on batch exit (1 create + 1 delivery = 2 total).
+      const totalSubWrites = vi.mocked(atomicWrite).mock.calls.filter(([path]) => path === subFile);
+      expect(totalSubWrites).toHaveLength(2);
+    });
+  });
+
+  describe('subscribePeersBatch', () => {
+    it('inserts missing rows in a single atomic write and preserves created flags for existing and duplicate rows', async () => {
+      const subFile = join(tmp, 'sharing', 'peer_subscriptions.json');
+      vi.mocked(atomicWrite).mockClear();
+
+      const first = await subscribePeersBatch([
+        { peerId: 'peer-a', recordKind: 'universe', recordId: 'u1' },
+        { peerId: 'peer-a', recordKind: 'universe', recordId: 'u2' },
+        { peerId: 'peer-a', recordKind: 'universe', recordId: 'u1' }, // duplicate within batch
+      ]);
+      expect(first.map((s) => ({ id: s.id, created: s.created }))).toEqual([
+        { id: 'peer-universe-u1-peer-a', created: true },
+        { id: 'peer-universe-u2-peer-a', created: true },
+        { id: 'peer-universe-u1-peer-a', created: false },
+      ]);
+      expect(vi.mocked(atomicWrite).mock.calls.filter(([path]) => path === subFile)).toHaveLength(1);
+
+      vi.mocked(atomicWrite).mockClear();
+      const second = await subscribePeersBatch([
+        { peerId: 'peer-a', recordKind: 'universe', recordId: 'u1' },
+        { peerId: 'peer-a', recordKind: 'universe', recordId: 'u2' },
+      ]);
+      expect(second.every((s) => s.created === false)).toBe(true);
+      expect(vi.mocked(atomicWrite).mock.calls.filter(([path]) => path === subFile)).toHaveLength(0);
+    });
+
+    it('validates all items up front and performs no writes when any item is invalid', async () => {
+      const subFile = join(tmp, 'sharing', 'peer_subscriptions.json');
+      vi.mocked(atomicWrite).mockClear();
+      await expect(subscribePeersBatch([
+        { peerId: 'peer-a', recordKind: 'universe', recordId: 'u1' },
+        { peerId: 'peer-a', recordKind: 'bogus', recordId: 'u2' },
+      ])).rejects.toThrow(/subscribable kinds/);
+      expect(vi.mocked(atomicWrite).mock.calls.filter(([path]) => path === subFile)).toHaveLength(0);
+      expect(await listPeerSubscriptions()).toEqual([]);
+    });
+
+    it('refuses to write over an unreadable store', async () => {
+      const subFile = join(tmp, 'sharing', 'peer_subscriptions.json');
+      await writeFile(subFile, '{"subscriptions":');
+      await expect(subscribePeersBatch([
+        { peerId: 'peer-a', recordKind: 'universe', recordId: 'u1' },
+      ])).rejects.toMatchObject({ code: 'UNREADABLE_STORE', status: 500 });
+    });
   });
 
   describe('autoSubscribePeerToAllRecords', () => {
@@ -911,6 +1006,161 @@ describe('peerSync', () => {
         expect(vi.mocked(enqueueReciprocalSync)).toHaveBeenCalledWith('local-barrier')
       );
       expect(vi.mocked(enqueueReciprocalSync)).not.toHaveBeenCalledWith('local-2');
+    });
+
+    it('writes peer_subscriptions.json once for 120 missing records and bounds push concurrency', async () => {
+      const records = Array.from({ length: 120 }, (_, i) => ({ id: `u-${i + 1}`, name: `Universe ${i + 1}` }));
+      vi.mocked(listUniverses).mockResolvedValue(records);
+      vi.mocked(getUniverse).mockImplementation(async (id) => ({ id, name: id }));
+
+      const subFile = join(tmp, 'sharing', 'peer_subscriptions.json');
+      vi.mocked(atomicWrite).mockClear();
+
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const pendingGates = [];
+
+      vi.mocked(peerFetch).mockImplementation(async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        // Gate the first wave so concurrency deterministically reaches its cap.
+        if (pendingGates.length < 6) {
+          await new Promise((resolve) => {
+            pendingGates.push(resolve);
+            if (pendingGates.length === 6) {
+              while (pendingGates.length > 0) pendingGates.shift()();
+            }
+          });
+        }
+        inFlight -= 1;
+        return { ok: true, json: async () => ({ missingAssets: [] }) };
+      });
+
+      const created = await autoSubscribePeerToAllRecords('peer-a', 'universe');
+      expect(created).toHaveLength(120);
+      expect(maxInFlight).toBe(6);
+
+      // 1 write for batch subscription creation + 1 coalesced write for all 120 delivery updates.
+      const subWrites = vi.mocked(atomicWrite).mock.calls.filter(([path]) => path === subFile);
+      expect(subWrites).toHaveLength(2);
+      const persisted = await listPeerSubscriptions({ peerId: 'peer-a', recordKind: 'universe' });
+      expect(persisted).toHaveLength(120);
+      expect(persisted.every((s) => s.lastPushedAt && s.lastPushedHash && s.lastConfirmedPushedAt)).toBe(true);
+    });
+
+    it('reads enabled kinds concurrently on peer:online before running retryPendingPushesForPeer', async () => {
+      const { instanceEvents } = await import('../instanceEvents.js');
+      const { installPeerSyncListener } = await import('./peerSync.js');
+      installPeerSyncListener();
+
+      let universesEntered = false;
+      let seriesEntered = false;
+      let releaseUniverses;
+      let releaseSeries;
+      vi.mocked(listUniverses).mockImplementation(() => {
+        universesEntered = true;
+        return new Promise((resolve) => { releaseUniverses = () => resolve([{ id: 'u1' }]); });
+      });
+      vi.mocked(listSeries).mockImplementation(() => {
+        seriesEntered = true;
+        return new Promise((resolve) => { releaseSeries = () => resolve([{ id: 'ser-1' }]); });
+      });
+      vi.mocked(getUniverse).mockResolvedValue({ id: 'u1', name: 'U1' });
+      vi.mocked(getSeries).mockResolvedValue({ id: 'ser-1', name: 'Ser 1' });
+      vi.mocked(peerFetch).mockResolvedValue({ ok: true, json: async () => ({ missingAssets: [] }) });
+
+      instanceEvents.emit('peer:online', {
+        instanceId: 'peer-a',
+        enabled: true,
+        syncEnabled: true,
+        directions: ['outbound'],
+        syncCategories: { universe: true, pipeline: true },
+      });
+
+      // Both kind listers must enter concurrently before either resolves.
+      await vi.waitFor(() => {
+        expect(universesEntered).toBe(true);
+        expect(seriesEntered).toBe(true);
+      });
+
+      releaseUniverses();
+      releaseSeries();
+      await __drainForTests();
+
+      expect(await findPeerSubscription('peer-a', 'universe', 'u1')).not.toBeNull();
+      expect(await findPeerSubscription('peer-a', 'series', 'ser-1')).not.toBeNull();
+      // Backfill flushed delivery evidence before retryPendingPushesForPeer, so each record was pushed once (no double-push).
+      expect(vi.mocked(peerFetch)).toHaveBeenCalledTimes(2);
+    });
+
+    it('revalidates subscription membership and generation before starting a waiting backfill push (gated 7-record regression)', async () => {
+      const records = Array.from({ length: 7 }, (_, i) => ({ id: `u-${i + 1}`, name: `Universe ${i + 1}` }));
+      vi.mocked(listUniverses).mockResolvedValue(records);
+      vi.mocked(getUniverse).mockImplementation(async (id) => ({ id, name: id }));
+
+      const pushedIds = [];
+      const heldReleases = [];
+      vi.mocked(peerFetch).mockImplementation(async (_url, opts) => {
+        const body = JSON.parse(opts.body);
+        pushedIds.push(body.record.id);
+        await new Promise((resolve) => { heldReleases.push(resolve); });
+        return { ok: true, json: async () => ({ missingAssets: [] }) };
+      });
+
+      const backfillPromise = autoSubscribePeerToAllRecords('peer-a', 'universe');
+
+      // Wait until the first 6 (PEER_PUSH_CONCURRENCY) pushes are held in-flight
+      // and the 7th subscription is waiting in the concurrency queue.
+      await vi.waitFor(() => {
+        expect(heldReleases).toHaveLength(6);
+      });
+      expect(pushedIds).not.toContain('u-7');
+
+      // Unsubscribe the 7th record while it waits in the queue.
+      const sub7 = await findPeerSubscription('peer-a', 'universe', 'u-7');
+      expect(sub7).not.toBeNull();
+      await unsubscribePeer(sub7.id);
+
+      // Release the first 6 pushes.
+      while (heldReleases.length > 0) heldReleases.shift()();
+
+      const created = await backfillPromise;
+      expect(pushedIds).toHaveLength(6);
+      expect(pushedIds).not.toContain('u-7');
+      expect(created.map((c) => c.recordId)).not.toContain('u-7');
+      expect(await findPeerSubscription('peer-a', 'universe', 'u-7')).toBeNull();
+    });
+
+    it('revalidates current peer flags before starting a waiting backfill push', async () => {
+      const records = Array.from({ length: 7 }, (_, i) => ({ id: `u-flag-${i + 1}`, name: `Universe ${i + 1}` }));
+      vi.mocked(listUniverses).mockResolvedValue(records);
+      vi.mocked(getUniverse).mockImplementation(async (id) => ({ id, name: id }));
+
+      const pushedIds = [];
+      const heldReleases = [];
+      vi.mocked(peerFetch).mockImplementation(async (_url, opts) => {
+        const body = JSON.parse(opts.body);
+        pushedIds.push(body.record.id);
+        await new Promise((resolve) => { heldReleases.push(resolve); });
+        return { ok: true, json: async () => ({ missingAssets: [] }) };
+      });
+
+      const backfillPromise = autoSubscribePeerToAllRecords('peer-a', 'universe');
+
+      await vi.waitFor(() => {
+        expect(heldReleases).toHaveLength(6);
+      });
+
+      // Disable the universe category on the peer while the 7th record waits.
+      vi.mocked(getPeers).mockResolvedValue([
+        { instanceId: 'peer-a', name: 'A', enabled: true, syncCategories: { universe: false, pipeline: true } },
+      ]);
+
+      while (heldReleases.length > 0) heldReleases.shift()();
+
+      await backfillPromise;
+      expect(pushedIds).toHaveLength(6);
+      expect(pushedIds).not.toContain('u-flag-7');
     });
   });
 

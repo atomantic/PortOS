@@ -11,6 +11,7 @@ const marker = (nonce, status) => `<!-- portos-claim:v1:${nonce}:${status} -->`;
 const activeBody = nonce => `${ACTIVE}\n\n${marker(nonce, 'active')}`;
 const ACTIVE_PATTERN = /^I am working on a pull request for this issue now\.\n\n<!-- portos-claim:v1:[a-f0-9-]{36}:active -->$/;
 const SETTLED_PATTERN = /^(?:I am no longer actively working on a pull request for this issue\.|I submitted a pull request for this issue: https:\/\/[^\s]+\/pull\/\d+)\n\n<!-- portos-claim:v1:[a-f0-9-]{36}:(?:released|submitted) -->$/;
+const RELEASED_PATTERN = /^I am no longer actively working on a pull request for this issue\.\n\n<!-- portos-claim:v1:[a-f0-9-]{36}:released -->$/;
 const humanClaim = /\b(?:i(?:['’]m| am| will|['’]ll) (?:already )?(?:working on|work on|take|claim|tackle|fix|implement)|i (?:have started|started) working|(?:working on|claiming) this issue|(?:please )?assign (?:this (?:issue )?to )?me)\b/i;
 const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
 const numeric = n => Number.isSafeInteger(n) && n > 0;
@@ -50,6 +51,9 @@ async function readState(target, issueNumber, run) {
   return { api, root, path, actor, issue, comments };
 }
 
+/** A PortOS claim marker whose whole text is fixed, so it carries nothing a reader could be told. */
+export const isPortosClaimMarker = body => typeof body === 'string' && (ACTIVE_PATTERN.test(body) || RELEASED_PATTERN.test(body));
+
 // Advisory listing evidence only: a bounded gh list may omit older comments,
 // whereas launch admission always reads the complete paginated issue discussion.
 export function isUpstreamClaimComment(row) {
@@ -75,6 +79,13 @@ function assertAvailable(state, ownId = null) {
 export async function verifyUpstreamIssueAvailable(target, issueNumber, run) {
   const state = await readState(target, issueNumber, run);
   assertAvailable(state);
+  return { issue: state.issue, comments: state.comments };
+}
+
+/** The live issue and its complete discussion, for a run that reads the issue without claiming it. */
+export async function readUpstreamIssueDiscussion(target, issueNumber, run) {
+  const { issue, comments } = await readState(target, issueNumber, run);
+  return { issue, comments };
 }
 
 const matching = (state, receipt) => state.comments.filter(row => row.user.id === receipt.actorId

@@ -38,6 +38,7 @@ vi.mock('../../../services/apiApps.js', () => ({
   getAppForkIssues: vi.fn(),
   getAppUpstreamIssues: vi.fn(),
   getAppClaimReviewers: vi.fn(),
+  allowUpstreamFindings: vi.fn(),
 }));
 vi.mock('../../../services/apiBrainThreads.js', () => ({
   syncGithubThreads: vi.fn(),
@@ -56,7 +57,7 @@ vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
   getInstanceFeatures: vi.fn(() => Promise.reject(new Error('features unavailable'))),
 }));
 
-import { getAppIssues, getAppForkIssues, getAppUpstreamIssues, getAppClaimReviewers } from '../../../services/apiApps.js';
+import { allowUpstreamFindings, getAppIssues, getAppForkIssues, getAppUpstreamIssues, getAppClaimReviewers } from '../../../services/apiApps.js';
 import { createSlashdoTask } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { syncGithubThreads } from '../../../services/apiBrainThreads.js';
@@ -1274,4 +1275,36 @@ it('shows an inline error and Retry button inside IssueRunSettingsBar when provi
   } finally {
     warn.mockRestore();
   }
+});
+
+describe('an upstream issue the safety check held', () => {
+  const finding = { key: 'k1', severity: 'hold', path: 'Issue #42', detail: 'The abuse guard flagged this text.' };
+  const held = Object.assign(new Error('needs your review'), { code: 'UPSTREAM_SCREEN_HELD', context: { scope: 'issue', findings: [finding] } });
+  const claim = async () => {
+    await renderTab();
+    fireEvent.click(await findEnabledByRole('button', { name: /Claim/ }));
+    return within(await screen.findByRole('dialog', { name: 'Review before an agent works on #42' }));
+  };
+
+  beforeEach(() => createSlashdoTask.mockReset().mockRejectedValueOnce(held).mockResolvedValue({ id: 'task-1' }));
+
+  it('shows what was found and continues the same claim after one tap', async () => {
+    allowUpstreamFindings.mockResolvedValue({ result: null });
+    const dialog = await claim();
+    expect(dialog.getByText(/The abuse guard flagged this text/)).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Allow and claim' }));
+    await waitFor(() => expect(createSlashdoTask).toHaveBeenCalledTimes(2));
+    expect(allowUpstreamFindings).toHaveBeenCalledWith('app-1', ['k1']);
+    expect(createSlashdoTask.mock.calls[1]).toEqual(createSlashdoTask.mock.calls[0]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('keeps the dialog and starts nothing when the decision cannot be saved', async () => {
+    allowUpstreamFindings.mockRejectedValue(new Error('Disk full'));
+    const dialog = await claim();
+    fireEvent.click(dialog.getByRole('button', { name: 'Allow and claim' }));
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Allow and claim' })).toBeEnabled());
+    expect(allowUpstreamFindings).toHaveBeenCalled();
+    expect(createSlashdoTask).toHaveBeenCalledTimes(1);
+  });
 });

@@ -25,7 +25,7 @@ function CampaignDraftEditor({ project }) {
     ({ signal }) => getXAccounts({ signal, silent: true }), { events: ACCOUNT_EVENTS, resourceKey: project.id, coalesceMs: 150 },
   );
   const accounts = (data?.accounts || []).filter(account => account.enabled);
-  const account = accounts.find(row => row.id === accountId);
+  const account = accounts.find(row => row.id === accountId) || (!accountId && accounts.length === 1 ? accounts[0] : undefined);
   const role = CAMPAIGN_ROLES.find(item => item.id === roleId);
   const draft = drafts[roleId];
   const update = patch => setDrafts(previous => ({ ...previous, [roleId]: { ...previous[roleId], ...patch } }));
@@ -53,7 +53,9 @@ function CampaignDraftEditor({ project }) {
     setSaving(true);
     update({ error: '' });
     try {
-      const saved = await createXDraft(campaignPayload(roleId, draft, account.id, master), { silent: true });
+      const saved = await createXDraft(campaignPayload(roleId, draft, account.id, master), {
+        silent: true, ...(project.filmVersion ? { headers: { 'x-portos-release-id': project.id, 'x-portos-release-render': project.renderHistoryId } } : {}),
+      });
       update({ saved: { id: saved.id, accountId: account.id } });
     } catch (err) {
       update({ error: err?.message || 'Could not save the X draft. Check X drafts before retrying.' });
@@ -65,6 +67,7 @@ function CampaignDraftEditor({ project }) {
   return (
     <div className="space-y-3">
       <p className="text-port-text-muted">Prepare independent posts rather than putting the film, craft, evidence and conversation in one upload. Save each as a local X draft; nothing is posted or scheduled here. Continue editing and reviewing saved drafts in X.</p>
+      {project.filmVersion && <p className="text-xs text-port-text-muted">The campaign’s Release draft uses the current release anchor. For the destination-specific native format, use the X posting row instead.</p>}
       <div role="group" aria-label="Campaign draft type" className="flex flex-wrap gap-2">
         {CAMPAIGN_ROLES.map(item => (
           <button type="button" key={item.id} aria-pressed={item.id === roleId} className={`port-btn ${item.id === roleId ? 'port-btn-tint' : 'port-btn-secondary'}`}

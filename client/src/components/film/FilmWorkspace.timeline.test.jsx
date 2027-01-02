@@ -29,7 +29,7 @@ vi.mock('./useFilmPlayback', () => ({
 }));
 vi.mock('./FilmLookStudioPanel.jsx', () => ({ default: () => null }));
 vi.mock('./FilmPrevizPanel.jsx', () => ({ default: () => null }));
-vi.mock('./useFilmTakeShortfalls.js', () => ({ default: () => new Map(), useFilmTakeFacts: () => ({ shortfalls: new Map(), models: new Map() }) }));
+vi.mock('./useFilmTakeShortfalls.js', () => ({ useFilmTakeFacts: () => ({ shortfalls: new Map(), models: new Map() }) }));
 vi.mock('./useFilmPromptCast.js', () => ({ default: () => ({}) }));
 vi.mock('./useFilmPrevizCatalog.js', () => ({ default: previzCatalogSpy }));
 vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: playheadFrameSpy }));
@@ -89,10 +89,10 @@ describe('Film timeline editing (#24805)', () => {
     expect(soundtrack.patch).toHaveBeenCalledExactlyOnceWith('music', { offsetSec: 0.5 });
   });
 
-  it('rolls a dragged cut into the script as an unsaved edit', () => {
+  it('rolls a dragged cut into the script as an edit that saves itself', () => {
     const { onReplaceBody } = mount(body);
     timeline.props.onMoveCut('a', 'end', 5);
-    expect(onReplaceBody).toHaveBeenCalledWith(body.replace('a 4s', 'a 5s').replace('b 6s', 'b 5s'), 'Move cut');
+    expect(onReplaceBody).toHaveBeenCalledWith(body.replace('a 4s', 'a 5s').replace('b 6s', 'b 5s'), 'Move cut', { save: true });
   });
 
   it('splits the shot under the playhead', () => {
@@ -111,14 +111,15 @@ describe('Film timeline editing (#24805)', () => {
     expect(actions['Merge with next'].tone).toBe('danger');
     expect(actions['Merge with next'].title).toMatch(/^Shot a: Remove the next shot/);
     actions['Merge with next'].onSelect();
-    expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT a 10s]]\nOne.\n\nTwo.', 'Merge with next shot');
+    expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT a 10s]]\nOne.\n\nTwo.', 'Merge with next shot', { save: true, settings: undefined });
     actions['Remove shot'].onSelect();
     expect(onReplaceBody).toHaveBeenLastCalledWith('[[SHOT b 6s]]\nTwo.', 'Remove shot');
   });
 
-  it('carries the picture, the fade and the blocking onto the second half', () => {
+  it('carries the picture and the fade onto the second half, and holds the blocking for the saved script', () => {
     const withTake = '[[SHOT a 4s]]\nOne.\n[[TAKE a.mp4 | Wide]]\n\n[[SHOT b 6s]]\nTwo.';
-    const splitShot = vi.fn();
+    const changes = { a: { before: { transitionOut: 'fade' }, after: { transitionOut: undefined } } };
+    const splitShot = vi.fn(() => changes);
     const commit = vi.fn();
     const shot = { set: { kind: 'builtin', id: 'floor' }, blocking: [] };
     const { onReplaceBody } = mount(withTake, {
@@ -128,7 +129,10 @@ describe('Film timeline editing (#24805)', () => {
     timeline.props.onSplitShot('a', 1);
     expect(filmScript(onReplaceBody.mock.calls[0][0]).scenes[1].takes[0].filename).toBe('a.mp4');
     expect(splitShot).toHaveBeenCalledWith('a', 'a-2', 1, { video: true, lengthSec: 4 });
-    expect(commit.mock.calls[0][0]({ cast: [], shots: { a: shot } }).shots['a-2']).toEqual(shot);
+    expect(onReplaceBody.mock.calls[0].slice(1)).toEqual(['Split shot', {
+      save: true, settings: { finishing: changes, soundtrack: {}, blocking: { splits: [{ fromId: 'a', toId: 'a-2', ratio: 0.25 }] } },
+    }]);
+    expect(commit).not.toHaveBeenCalled();
   });
 
   it('explains why a provisional shot cannot be moved or split and promotes it in one click', () => {

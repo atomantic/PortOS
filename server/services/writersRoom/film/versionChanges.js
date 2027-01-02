@@ -1,12 +1,15 @@
-/** Read side of Film version changes: one version against another, and the one-line summary of every version. */
+/** Read side of Film versions: the numbered shots of one, one against another, and the one-line summary of every one. */
 
 import { readFile } from 'node:fs/promises';
+import { ServerError } from '../../../lib/errorHandler.js';
 import { createRevisionCache, fileRevision } from '../../../lib/fileRevisionCache.js';
 import { filmScript } from '../../../lib/film/filmScript.js';
+import { filmShotList } from '../../../lib/film/versions/shotList.js';
 import { filmVersionChanges, filmVersionShots, filmWideChanges, shotListChanges } from '../../../lib/film/versions/versionChanges.js';
 import { mapWithConcurrency } from '../../../lib/mapWithConcurrency.js';
 import { notFound, wrDraftPath } from '../_shared.js';
-import { getWork } from '../workManifest.js';
+import { contentHash } from '../textIndex.js';
+import { draftTextPending, getWork } from '../workManifest.js';
 
 const parsedDrafts = createRevisionCache();
 
@@ -41,10 +44,49 @@ async function readParsedDraft(path) {
   if (cached) return cached;
   const script = await readBody(path);
   if (script === null) return null;
-  const { duration, scenes } = filmScript(script);
-  const parsed = { scenes, runtimeSec: scenes.length ? duration : null };
+  const { duration, scenes, chapters } = filmScript(script);
+  const parsed = { scenes, chapters, runtimeSec: scenes.length ? duration : null, contentHash: contentHash(script) };
   if (revision !== null) parsedDrafts.set(path, revision, parsed);
   return parsed;
+}
+
+// A token of digits is the page's shot number; anything else is a shot ID.
+function selectShots(shots, wanted) {
+  const picked = new Set();
+  for (const token of wanted.split(',').map((item) => item.trim()).filter(Boolean)) {
+    const byNumber = /^\d+$/.test(token);
+    const matches = shots.filter((shot) => (byNumber ? shot.number === Number(token) : shot.id === token));
+    if (!matches.length) {
+      throw new ServerError(`There is no shot \`${token}\`. This version has ${shots.length} shots.`, { status: 404, code: 'NOT_FOUND' });
+    }
+    matches.forEach((shot) => picked.add(shot));
+  }
+  return shots.filter((shot) => picked.has(shot));
+}
+
+/**
+ * One version's numbered shots, with the revisions the save and render routes ask for. `shot` is a comma list of
+ * numbers or IDs and `chapter` a chapter ID; both narrow the list.
+ */
+export async function getFilmShotList(workId, draftId, { shot, chapter } = {}) {
+  const manifest = await getWork(workId);
+  const draft = findDraft(manifest, draftId);
+  if (!draft) throw notFound('Draft version');
+  const parsed = await readParsedDraft(wrDraftPath(workId, draft.id));
+  // Also a body that is not here at all: an empty list would read as a film without shots.
+  if (parsed === null || (draft.contentHash && parsed.contentHash !== draft.contentHash)) throw draftTextPending();
+  if (chapter !== undefined && !parsed.chapters.some((item) => item.id === chapter)) throw notFound('Chapter');
+  let shots = filmShotList({ scenes: parsed.scenes, finishing: draft.finishing });
+  if (shot !== undefined) shots = selectShots(shots, shot);
+  if (chapter !== undefined) shots = shots.filter((item) => item.chapterId === chapter);
+  return {
+    draftId,
+    contentHash: parsed.contentHash,
+    finishingRevision: draft.finishing?.revision ?? null,
+    soundtrackRevision: draft.soundtrack?.revision ?? null,
+    runtimeSec: parsed.runtimeSec,
+    shots,
+  };
 }
 
 /** `{ versions: [{ id, runtimeSec, since, changed, soundtrack, look }] }` with parsed bodies reused across reads. */

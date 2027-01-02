@@ -255,10 +255,16 @@ const musicVideoPoolAssetSchema = z.object({
 
 /**
  * `?view=full` on a project read: every take's prompt too, which the open project leaves out for takes no shot uses.
+ * `?view=card`: only the project's card, as the list returns it.
  * Other keys are ignored, as this read always did for existing agents and scripts.
  */
 export const musicVideoProjectReadQuerySchema = z.object({
-  view: z.literal('full').optional(),
+  view: z.enum(['full', 'card']).optional(),
+});
+
+/** `?prompts=short` on a media pool read cuts each prompt for the page's labels; without it they are whole. */
+export const musicVideoPoolReadQuerySchema = z.object({
+  prompts: z.literal('short').optional(),
 });
 
 /** `?edit=1` on a project PATCH: the tab asks for the board edit result instead of the project. */

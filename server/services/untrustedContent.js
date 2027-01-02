@@ -148,7 +148,15 @@ export async function screenForScopeAdvisory({ content, source } = {}) {
  * exists to make it optional. `blocked` separates a completed guard verdict from a guard that could not run.
  * A pass never authorizes anything.
  */
-export async function screenForAdHocDecision({ content } = {}) {
+export const screenForAdHocDecision = ({ content } = {}) => screenWithDefaults(content);
+
+/**
+ * For the agent instruction files of an upstream repository (`services/upstreamScreening.js`). Those files
+ * are instructions by nature, so only the abuse verdict applies, not the contribution assessment.
+ */
+export const screenRepositoryInstructions = ({ content } = {}) => screenWithDefaults(content);
+
+async function screenWithDefaults(content) {
   const state = await readSettingsStrict();
   const policy = state.corrupt ? null : resolveUntrustedContentDefaults(state.settings.untrustedContent);
   if (!policy) return { ok: false, blocked: false };

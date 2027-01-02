@@ -3,17 +3,21 @@
  * the title, a shot's still is offered after the video's best frames, and the
  * made thumbnail can join the Test & Compare set until it holds three.
  */
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import YoutubeThumbnailPanel, { thumbnailSources } from './YoutubeThumbnailPanel.jsx';
+import { coverArtSources } from './CoverArtPanel.jsx';
 
 vi.mock('../../../hooks/useMusicVideoCoverLettering.js', () => ({ default: () => ({ fonts: [], styles: [], fontState: 'ready', styleState: 'ready', uploading: false }) }));
 vi.mock('../../imageGen/GalleryImagePicker', () => ({ default: () => null }));
 vi.mock('../../../services/apiMusicVideo.js', () => ({
   previewMusicVideoThumbnailPaint: vi.fn(async (_id, { title }) => ({ prompt: `Example brief "${title}"`, promptAdditions: [{ id: 'youtube-thumbnail-brief', label: 'YouTube thumbnail brief', text: `Example brief "${title}"` }] })),
 }));
+// Unanswered unless a test needs the remembered lettering choice.
+const settingsApi = vi.hoisted(() => ({ getSettings: () => new Promise(() => {}) }));
+vi.mock('../../../services/apiAppShell.js', () => ({ getSettings: () => settingsApi.getSettings() }));
 
-const hook = (over = {}) => ({ composingThumbnail: false, paintingThumbnail: false, paintThumbnail: vi.fn(), composeThumbnail: vi.fn(), clearThumbnail: vi.fn(), addThumbnailTest: vi.fn(), removeThumbnailTest: vi.fn(), ...over });
+const hook =(over = {}) => ({ composingThumbnail: false, paintingThumbnail: false, paintThumbnail: vi.fn(), composeThumbnail: vi.fn(), clearThumbnail: vi.fn(), addThumbnailTest: vi.fn(), removeThumbnailTest: vi.fn(), ...over });
 const project = (kit = {}) => ({
   id: 'mv-1', name: 'Example Song',
   scenes: [{ sceneId: 's1', referenceImageId: 'still-1.png', sectionLabel: 'Verse 1' }],
@@ -21,8 +25,20 @@ const project = (kit = {}) => ({
 });
 
 describe('YoutubeThumbnailPanel', () => {
+  beforeEach(() => { settingsApi.getSettings = () => new Promise(() => {}); });
+
   it('offers the best frames first, then shot stills', () => {
     expect(thumbnailSources(project()).map((s) => s.label)).toEqual(['Video frame 1 (best)', 'Video frame 2', 'Shot 1 (Verse 1)']);
+    // Look reference pictures are offered for the cover only.
+    const withLook = { ...project(), visualSpec: { references: [{ imageId: 'look.png', label: 'Example look' }] } };
+    expect(thumbnailSources(withLook).map((s) => s.filename)).not.toContain('look.png');
+    expect(coverArtSources(withLook).map((s) => s.filename)).toContain('look.png');
+  });
+
+  it('borders the chosen picture tile and dims a disabled one', () => {
+    render(<YoutubeThumbnailPanel project={project({ youtubeThumbnail: { source: { kind: 'thumbnail', filename: 'best.jpg' } } })} publishKit={hook()} />);
+    expect(screen.getByRole('button', { name: 'Make the thumbnail from Video frame 1 (best)' })).toHaveClass('border-port-accent', 'disabled:opacity-60');
+    expect(screen.getByRole('button', { name: 'Make the thumbnail from Video frame 2' })).toHaveClass('border-transparent', 'disabled:opacity-60');
   });
 
   it('offers every shot still of a 60-shot board, under a Shot stills heading', () => {
@@ -32,9 +48,36 @@ describe('YoutubeThumbnailPanel', () => {
     expect(screen.getAllByRole('button', { name: /^Make the thumbnail from Shot / })).toHaveLength(60);
   });
 
-  it('makes the thumbnail from a tapped shot still, with the title', () => {
+  it('starts a new release with the lettering choice of the last thumbnail made', async () => {
+    settingsApi.getSettings = () => Promise.resolve({ musicVideoPublishing: { thumbnailLettering: false } });
     const k = hook();
     render(<YoutubeThumbnailPanel project={project()} publishKit={k} />);
+    await waitFor(() => expect(screen.getByLabelText('Set the title on the image')).not.toBeChecked());
+    fireEvent.click(screen.getByRole('button', { name: 'Make the thumbnail from Shot 1 (Verse 1)' }));
+    expect(k.composeThumbnail).toHaveBeenCalledWith(expect.objectContaining({ lettering: false }));
+  });
+
+  it('sends the choice the box shows when the saved one cannot be read', async () => {
+    let fail;
+    settingsApi.getSettings = () => new Promise((_resolve, reject) => { fail = reject; });
+    const k = hook();
+    render(<YoutubeThumbnailPanel project={project()} publishKit={k} />);
+    const box = screen.getByLabelText('Set the title on the image');
+    const tile = screen.getByRole('button', { name: 'Make the thumbnail from Shot 1 (Verse 1)' });
+    expect(box).toBeDisabled();
+    expect(tile).toBeDisabled();
+    await act(async () => { fail(new Error('offline')); });
+    expect(box).toBeEnabled();
+    expect(box).toBeChecked();
+    fireEvent.click(tile);
+    expect(k.composeThumbnail).toHaveBeenCalledWith(expect.objectContaining({ lettering: true }));
+  });
+
+  it('makes the thumbnail from a tapped shot still, with the title', async () => {
+    settingsApi.getSettings = () => Promise.resolve({});
+    const k = hook();
+    render(<YoutubeThumbnailPanel project={project()} publishKit={k} />);
+    await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: 'Make the thumbnail from Shot 1 (Verse 1)' }));
     expect(k.composeThumbnail).toHaveBeenCalledWith(expect.objectContaining({ source: { kind: 'image', filename: 'still-1.png' }, title: 'Example Song', lettering: true }));
   });

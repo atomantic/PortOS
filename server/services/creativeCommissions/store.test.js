@@ -31,6 +31,8 @@ const projectsMock = vi.hoisted(() => ({
   getProjectStatusesByIds: vi.fn(async () => []),
 }));
 vi.mock('../creativeDirector/local.js', () => projectsMock);
+const sketchStatesMock = vi.hoisted(() => vi.fn(async () => []));
+vi.mock('../creativeSketches/store.js', () => ({ getSketchStates: sketchStatesMock }));
 vi.mock('../../lib/collectionStore.js', () => ({ createCollectionStore: ({ type }) => makeMemStore(type) }));
 vi.mock('../../lib/fileUtils.js', () => ({ PATHS: { data: '/tmp/portos-test-data' } }));
 // Keep peer push inert, but model the conflict-journal batch boundary so the
@@ -64,6 +66,8 @@ const conflictJournalMock = vi.hoisted(() => {
 });
 vi.mock('../../lib/conflictJournal.js', () => conflictJournalMock);
 vi.mock('../creativeSketches/sketchWriter.js', () => ({ resolveSketchWriter: async () => ({}) }));
+// The provider check of a picture or video commission is covered in creativeSketches/sketchSet.test.js.
+vi.mock('../creativeDirector/agentBridge.js', () => ({ getStageAssignment: async () => ({}), stageProviderProblem: async () => null }));
 
 const {
   sanitizeCommission,
@@ -506,6 +510,31 @@ describe('recordCommissionRun', () => {
     const [listed] = await listCommissions();
     expect(listed.runs[0]).toMatchObject({ reason: 'The model wrote 1 of 2 sketches.', note: 'No look.' });
     expect(listed.lastOutcome).toMatchObject({ state: 'completed', reason: 'The model wrote 1 of 2 sketches.' });
+  });
+
+  it('says what came of the ideas of each set from one read, and leaves the run rows alone', async () => {
+    const sets = { tune: ['s-1'], mixed: ['s-2', 's-3'], busy: ['s-4', 's-5'] };
+    const ids = {};
+    for (const [name, sketchIds] of Object.entries(sets)) {
+      ids[name] = (await createCommission({ ...validInput(), name })).id;
+      await recordCommissionRun(ids[name], { status: 'completed', sketchIds });
+    }
+    sketchStatesMock.mockClear().mockResolvedValueOnce([
+      { id: 's-1', status: 'failed', failureReason: 'The tune did not parse.' },
+      { id: 's-2', status: 'ready' }, { id: 's-3', status: 'failed', failureReason: 'No model' },
+      { id: 's-4', status: 'failed', failureReason: 'No model' }, { id: 's-5', status: 'queued' },
+    ]);
+    const outcomes = Object.fromEntries((await listCommissionSummaries()).map((c) => [c.name, c.lastOutcome]));
+    expect(sketchStatesMock).toHaveBeenCalledExactlyOnceWith(expect.arrayContaining(Object.values(sets).flat()));
+    expect(outcomes).toMatchObject({
+      tune: { state: 'failed', reason: 'The tune did not parse.' },
+      mixed: { state: 'completed', reason: '1 of 2 ideas did not finish.' },
+      busy: { state: 'rendering', reason: null },
+    });
+    expect((await getCommission(ids.tune)).runs.at(-1).status).toBe('completed');
+
+    sketchStatesMock.mockRejectedValueOnce(new Error('db unavailable'));
+    expect((await listCommissions()).map((c) => c.lastOutcome.state)).toEqual(['completed', 'completed', 'completed']);
   });
 
   it('announces a streak that began before skips were counted', async () => {
@@ -1230,6 +1259,30 @@ it('takes the reaction to a run back, and a new one can follow', async () => {
   expect((await submitCommissionFeedback(id, { runId: 'run-A', rating: 'down' })).feedback).toMatchObject([{ runId: 'run-A', rating: 'down' }]);
 });
 
+it('answers with the earlier ratings and the change when the read after the write fails', async () => {
+  const { id } = await createCommission(validInput());
+  for (const run of ['run-A', 'run-B']) await recordCommissionRun(id, { id: run });
+  await submitCommissionFeedback(id, { runId: 'run-A', rating: 'up', note: 'earlier' });
+  // The first read loads the commission; every later one fails.
+  const failLaterReads = () => {
+    const values = feedbackRecords.values.bind(feedbackRecords);
+    return vi.spyOn(feedbackRecords, 'values').mockImplementation(() => { throw new Error('read failed'); }).mockImplementationOnce(values);
+  };
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  let reads = failLaterReads();
+  const rated = await submitCommissionFeedback(id, { runId: 'run-B', rating: 'down' });
+  reads.mockRestore();
+  expect(rated.feedback.map((f) => [f.runId, f.rating])).toEqual([['run-A', 'up'], ['run-B', 'down']]);
+
+  reads = failLaterReads();
+  const cleared = await submitCommissionFeedback(id, { runId: 'run-B', rating: null });
+  reads.mockRestore();
+  expect(cleared.feedback.map((f) => f.runId)).toEqual(['run-A']);
+  expect(errors).toHaveBeenCalledWith(expect.stringContaining('could not be read back'));
+  errors.mockRestore();
+});
+
 describe('listCommissionSummaries and narrow project status lookup', () => {
   it('projects only card-required fields, skips feedback scans, and uses getProjectStatusesByIds', async () => {
     const standard = await createCommission({
@@ -1265,6 +1318,7 @@ describe('listCommissionSummaries and narrow project status lookup', () => {
       schedule: standard.schedule,
       assignment: { providerId: 'openai', model: 'gpt-5' },
       lastOutcome: { state: 'rendering', reason: null, at: '2026-01-02T00:00:00.000Z' },
+      nextRunProblem: null,
       runs: [{ ranAt: '2026-01-02T00:00:00.000Z', status: 'started', projectId: 'cd-live' }],
     });
     expect(byId.get(sketches.id)).toEqual({
@@ -1276,6 +1330,7 @@ describe('listCommissionSummaries and narrow project status lookup', () => {
       schedule: sketches.schedule,
       assignment: { providerId: null, model: null },
       lastOutcome: null,
+      nextRunProblem: null,
       runs: [],
     });
 

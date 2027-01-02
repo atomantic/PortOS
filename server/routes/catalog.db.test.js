@@ -57,6 +57,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
 });
 
 const catalogDB = await import('../services/catalog/catalogDB.js');
+const { rowToIngredient } = await import('../services/catalogDB/shared.js');
 const router = (await import('./catalog.js')).default;
 
 // Probe the DB ONCE at module load (top-level await) so describe.skipIf reports
@@ -135,6 +136,30 @@ describe.skipIf(!runDb)('GET /api/catalog/ingredients summary payloads (#24921)'
 
     expect((await request(app).get('/api/catalog/ingredients?view=bogus')).status).toBe(400);
   });
+
+  it('returns short picker rows with the picture key for a record\'s links, and limits a list to several types', async () => {
+    const refId = `test-ref-summary-${NONCE}`;
+    const name = `Ref summary probe ${NONCE}`;
+    const ing = await catalogDB.createIngredient({
+      type: 'object', name, payload: { description: 'd'.repeat(2000), aliases: ['Spare lamp'] },
+    });
+    createdIngredientIds.add(ing.id);
+    await catalogDB.linkIngredientToRef(ing.id, 'series', refId, 'prop');
+    await catalogDB.attachMedia(ing.id, 'example-ref-summary.png', 'portrait');
+    const app = makeApp();
+
+    const res = await request(app).get(`/api/catalog/refs/series/${refId}/ingredients?view=summary`);
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0]).toMatchObject({ role: 'prop', ingredient: { id: ing.id, thumbnailKey: 'example-ref-summary.png', payload: { aliases: ['Spare lamp'] } } });
+    expect(res.body[0].ingredient.payload.description).toHaveLength(1000);
+    const full = await request(app).get(`/api/catalog/refs/series/${refId}/ingredients`);
+    expect(full.body[0].ingredient.payload.description).toHaveLength(2000);
+
+    const search = (types) => request(app).get(`/api/catalog/ingredients?types=${types}&q=${encodeURIComponent(name)}`);
+    expect((await search('character,object')).body.items.map((i) => i.id)).toEqual([ing.id]);
+    expect((await search('character,place')).body.items).toEqual([]);
+    expect((await search('character,bogus')).status).toBe(400);
+  });
 });
 
 describe.skipIf(!runDb)('music-video description limit on catalog edits', () => {
@@ -151,6 +176,56 @@ describe.skipIf(!runDb)('music-video description limit on catalog edits', () => 
     const repaired = await request(makeApp()).patch(`/api/catalog/ingredients/${ing.id}`).send({ payload: { ...ing.payload, description: 'Short description' } });
     expect(repaired.status).toBe(200);
     expect(repaired.body.payload.description).toBe('Short description');
+  });
+});
+
+describe.skipIf(!runDb)('restoring a deleted ingredient (#28381)', () => {
+  it('brings back the item with its picture, tag, universe link and history unchanged', async () => {
+    const ing = await catalogDB.createIngredient({ type: 'character', name: 'Restorable example', payload: { description: 'Example text' }, tags: [`keep-${NONCE}`] });
+    createdIngredientIds.add(ing.id);
+    await catalogDB.attachMedia(ing.id, 'example-restore.png', 'portrait');
+    await catalogDB.linkIngredientToRef(ing.id, 'universe', `universe-restore-${NONCE}`, 'owner');
+    const app = makeApp();
+    const snapshot = async () => {
+      const { updatedAt, syncSequence, deleted, deletedAt, ...item } = await catalogDB.getIngredient(ing.id);
+      return { item, media: await catalogDB.listMediaForIngredient(ing.id), refs: await catalogDB.listRefsForIngredient(ing.id),
+        revisions: await catalogDB.listIngredientRevisions(ing.id) };
+    };
+    const before = await snapshot();
+    expect([before.media.length, before.refs.length, before.item.tags.length]).toEqual([1, 1, 1]);
+    const listed = async () => (await request(app).get('/api/catalog/ingredients/deleted?limit=200')).body.items.find((item) => item.id === ing.id);
+    const restore = (id) => request(app).post(`/api/catalog/ingredients/${id}/restore`);
+
+    expect((await restore(ing.id)).status).toBe(409);
+    expect((await restore(`missing-${NONCE}`)).status).toBe(404);
+    expect((await request(app).delete(`/api/catalog/ingredients/${ing.id}`)).status).toBe(204);
+    expect(await listed()).toMatchObject({ name: 'Restorable example', type: 'character', deletedAt: expect.any(String) });
+    expect((await request(app).get('/api/catalog/ingredients/deleted?limit=0')).status).toBe(400);
+
+    const restored = await restore(ing.id);
+    expect(restored.status).toBe(200);
+    expect(restored.body).toMatchObject({ id: ing.id, deleted: false, deletedAt: null });
+    expect(await snapshot()).toEqual(before);
+    expect(await listed()).toBeUndefined();
+  });
+
+  it('reaches a machine that already applied the delete', async () => {
+    const ing = await catalogDB.createIngredient({ type: 'object', name: 'Synced example prop' });
+    createdIngredientIds.add(ing.id);
+    const wire = async () => rowToIngredient((await query('SELECT * FROM catalog_ingredients WHERE id = $1', [ing.id])).rows[0]);
+    await catalogDB.deleteIngredient(ing.id);
+    const tombstone = await wire();
+    await catalogDB.restoreIngredient(ing.id);
+    const restored = await wire();
+    expect(BigInt(restored.syncSequence)).toBeGreaterThan(BigInt(tombstone.syncSequence));
+
+    // Stand in for the peer: its copy of the row is the applied tombstone.
+    await catalogDB.deleteIngredient(ing.id, { hard: true });
+    await catalogDB.upsertIngredientFromPeer(tombstone);
+    expect(await catalogDB.getIngredient(ing.id)).toBeNull();
+    expect((await catalogDB.upsertIngredientFromPeer(restored)).applied).toBe(true);
+    expect(await catalogDB.getIngredient(ing.id)).toMatchObject({ name: 'Synced example prop', deleted: false });
+    expect((await catalogDB.upsertIngredientFromPeer(tombstone)).applied).toBe(false);
   });
 });
 

@@ -43,8 +43,8 @@ export const newDawId = (prefix) => `${prefix}-${uuidv4()}`;
 /** A track's active take: the one a generator or an upload just made. */
 export const activeRenderId = (track) => track?.renders?.findLast((render) => render.audioFilename === track.audioFilename)?.id ?? null;
 
-/** The DAW's handoff address for one track take. */
-export const dawTrackProjectPath = (trackId) => `/music/daw/track/${encodeURIComponent(trackId)}`;
+/** The DAW's handoff address for a track; `renderId` names the take just made, which an existing project is offered. */
+export const dawTrackProjectPath = (trackId, renderId) => `/music/daw/track/${encodeURIComponent(trackId)}${renderId ? `?renderId=${encodeURIComponent(renderId)}` : ''}`;
 export const dbToGain = (db) => 10 ** (db / 20);
 const round = (seconds) => Math.round(seconds * DAW_SAMPLE_RATE) / DAW_SAMPLE_RATE;
 

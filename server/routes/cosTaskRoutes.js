@@ -165,8 +165,17 @@ async function preparePlanOnlyTask(taskData, knownApp = null) {
   } else {
     target = await resolveManagedAppIssueTarget(app, taskData.issueTarget || 'upstream').catch(() => null);
   }
+  const filingLabels = Array.isArray(app.issueFilingLabels) ? app.issueFilingLabels.filter(Boolean) : [];
+  const collaboratorRules = app.contributionMode === 'collaborator'
+    ? `\n\nDo not create, edit, or delete repository labels (collaborator mode). Use the suggested-label body format instead. ${BODY_DISPATCH_FILING_GUIDANCE}`
+    : '';
+  const extraLabelRules = app.contributionMode !== 'upstream' && filingLabels.length
+    ? `\n\nAlways attach these existing repository labels when creating an issue: ${filingLabels.map(label => `\`--label '${label}'\``).join(' ')}.`
+    : '';
   const targetPrompt = issueTargetInstructions(target, target?.forge || trackerInfo.resolved)
-    + (app.contributionMode === 'upstream' && target.role === 'upstream' ? '\n\nDo not create or change labels, assign or edit existing issues, or close upstream issues. File only the authorized new issue without privileged label operations; always use the suggested-label body format instead. This replaces any generic label-mutation requirement. ' + BODY_DISPATCH_FILING_GUIDANCE + ' If filing is not permitted, report the failure without falling back to origin.' : '');
+    + (app.contributionMode === 'upstream' && target.role === 'upstream' ? '\n\nDo not create or change labels, assign or edit existing issues, or close upstream issues. File only the authorized new issue without privileged label operations; always use the suggested-label body format instead. This replaces any generic label-mutation requirement. ' + BODY_DISPATCH_FILING_GUIDANCE + ' If filing is not permitted, report the failure without falling back to origin.' : '')
+    + collaboratorRules
+    + extraLabelRules;
   return { ...taskData, prompt: [taskData.prompt, targetPrompt].filter(Boolean).join('\n\n'),
     metadata: { ...taskData.metadata, ...await queueContributionMetadata(app, queuePin) } };
 }

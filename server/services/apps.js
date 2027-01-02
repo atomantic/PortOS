@@ -381,6 +381,8 @@ async function createAppUnlocked(appData) {
     // host at dispatch time — see server/lib/workTracker.js.
     workTracker: appData.workTracker || 'auto',
     ...(appData.contributionMode !== undefined ? { contributionMode: appData.contributionMode } : {}),
+    ...(appData.sandbox ? { sandbox: appData.sandbox } : {}),
+    ...(Array.isArray(appData.issueFilingLabels) && appData.issueFilingLabels.length ? { issueFilingLabels: appData.issueFilingLabels } : {}),
     // Preserve explicit workflow choices at creation as well as update. Missing
     // fields inherit the current defaults when a new task is queued.
     ...(typeof appData.defaultUseWorktree === 'boolean' ? { defaultUseWorktree: appData.defaultUseWorktree } : {}),
@@ -431,6 +433,25 @@ export function updateApp(id, updates, options) {
   return withAppsWrite(() => updateAppUnlocked(id, updates, options));
 }
 
+const MAX_UPSTREAM_ALLOWED_FINDINGS = 5000;
+
+/** Record the operator's decision to run agents despite these upstream findings (`upstreamScreening.js`). */
+export function allowUpstreamFindings(id, keys) {
+  return withAppsWrite(async () => {
+    const allowed = (await getAppById(id))?.upstreamAllowedFindings || [];
+    return updateAppUnlocked(id, { upstreamAllowedFindings: [...new Set([...allowed, ...keys])].slice(-MAX_UPSTREAM_ALLOWED_FINDINGS) });
+  });
+}
+
+/**
+ * Every saved decision on this machine, read without the cache or reconciliation, for a process other
+ * than the server. A key binds the exact content, so which app it was allowed for does not matter.
+ */
+export async function readAllowedUpstreamFindings() {
+  const { apps } = await readJSONFile(APPS_FILE, { apps: {} }, { strict: true });
+  return Object.values(apps || {}).flatMap(app => app?.upstreamAllowedFindings || []);
+}
+
 const defaultProcessNames = (name) => [name.toLowerCase().replace(/\s+/g, '-')];
 
 async function updateAppUnlocked(id, updates, { expectedPrivateLaunchIdentity } = {}) {
@@ -465,6 +486,9 @@ async function updateAppUnlocked(id, updates, { expectedPrivateLaunchIdentity } 
     }
     : null;
 
+  if (Array.isArray(cleanUpdates.issueFilingLabels) && cleanUpdates.issueFilingLabels.length === 0) {
+    cleanUpdates.issueFilingLabels = undefined;
+  }
   const app = {
     ...existing,
     ...cleanUpdates,
@@ -472,6 +496,9 @@ async function updateAppUnlocked(id, updates, { expectedPrivateLaunchIdentity } 
     createdAt: existing.createdAt, // Preserve creation date
     updatedAt: new Date().toISOString()
   };
+  if (cleanUpdates.issueFilingLabels === undefined && 'issueFilingLabels' in cleanUpdates) {
+    delete app.issueFilingLabels;
+  }
   if (app.lifecycle && (!canUseAppLifecycle({ ...existing, id }) || !canUseAppLifecycle({ ...app, id }))) {
     throw new ServerError('This built-in runtime requires its original update and recovery controls', { status: 422, code: 'APP_LIFECYCLE_UNSUPPORTED' });
   }

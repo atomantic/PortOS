@@ -23,7 +23,7 @@
  * without guessing, since the classifier is the only thing that knows.
  */
 
-import { collectGithubPrIssueNumbers, collectGitlabMrIssueNumbers, githubClaimPrArgs, githubPrRowsFromPages, readGithubLinkedWork } from '../lib/issueClaimEvidence.js';
+import { collectGithubPrIssueNumbers, collectGitlabMrIssueNumbers, flattenSlurpedPages, githubClaimPrArgs, githubPrRowsFromPages, readGithubLinkedWork } from '../lib/issueClaimEvidence.js';
 import { ghListQuotaFailure } from './github/ghListQuotaFailure.js';
 import { execGh, ensureForgeReachable } from './github/github.js';
 import { isExpectedGhSkipError, logExpectedGhSkip } from '../lib/ghHandledWait.js';
@@ -323,11 +323,6 @@ export const listAppIssuesCached = (app, { refresh = false } = {}) =>
 
 const MAX_PREFLIGHT_LINKED_ITEMS = 25;
 
-function flattenSlurpedPages(parsed) {
-  if (!Array.isArray(parsed)) return null;
-  return parsed.length > 0 && parsed.every(Array.isArray) ? parsed.flat() : parsed;
-}
-
 /**
  * Check whether an issue has zero third-party human comments (non-bot, non-self).
  * Fails closed (`false`) on any lookup/parse error so the agent still runs its
@@ -426,11 +421,9 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
 
   let epic = false;
   let lastIssue = null;
-  const ghIssueFields = includePreflight ? 'labels,assignees,state,title,body,url,author'
-    : expectedGithubIssue ? 'labels,assignees,state,title,author' : 'labels,assignees,state,title';
   const readLabels = async () => {
     const raw = tracker === 'github'
-      ? await execGh(['issue', 'view', issueNumber, '--repo', target.repoSpec, '--json', ghIssueFields], undefined, { cwd, env })
+      ? await execGh(['issue', 'view', issueNumber, '--repo', target.repoSpec, '--json', 'labels,assignees,state,title,body,url,author'], undefined, { cwd, env })
       : await execGlab(withGlabJson(['issue', 'view', issueNumber]), app.repoPath, undefined, { rejectOnError: true });
     const issue = safeJSONParse(raw, null);
     if (!Array.isArray(issue?.labels) || issue.labels.some(label => typeof label !== 'string' && typeof label?.name !== 'string')) {
@@ -482,9 +475,27 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
   if (changeNumbers.has(Number(issueNumber))) {
     throw new ServerError('An open PR/MR already covers this issue', { status: 409, code: 'ISSUE_IN_FLIGHT' });
   }
+  let evidence = null;
   if (target.contributionMode === 'upstream') {
     const { verifyUpstreamIssueAvailable } = await import('./upstreamIssueClaim.js');
-    await verifyUpstreamIssueAvailable(target, issueNumber, args => execGh(args, undefined, { cwd, env }));
+    evidence = await verifyUpstreamIssueAvailable(target, issueNumber, args => execGh(args, undefined, { cwd, env }));
+    // Callers refuse an upstream epic, so its text never reaches an agent. At launch the repository was
+    // just checked at the exact commit the agent starts from; only the issue can have changed.
+    if (!epic) {
+      if (readOnly) await (await import('./issueScreening.js')).assertIssueClear({ app, ...evidence });
+      else await (await import('./upstreamScreening.js')).assertUpstreamClaimClear({ app, target, ...evidence });
+    }
+  }
+  const author = tracker === 'github' ? lastIssue?.author?.login : lastIssue?.author?.username;
+  let checkedText = evidence && { title: evidence.issue.title, body: evidence.issue.body };
+  if (target.contributionMode !== 'upstream') {
+    const { assertOthersIssueClear } = await import('./issueScreening.js');
+    checkedText = await assertOthersIssueClear({
+      app, tracker, host: target.apiHost, fullName: target.fullName, issueNumber, author,
+      // Nobody to compare an unknown author with: it counts as someone else.
+      account: author ? await (accountLookup ??= readAccount().catch(() => null)) : null,
+      run: args => (tracker === 'github' ? execGh(args, undefined, { cwd, env }) : execGlab(args, app.repoPath, undefined, { rejectOnError: true })),
+    });
   }
   // Launch admission reuses exactly the same evidence, but never edits labels
   // or imports the issue description into the already-pinned task.
@@ -510,15 +521,16 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
 
   const rawBody = tracker === 'github' ? lastIssue?.body : lastIssue?.description;
   const rawUrl = tracker === 'github' ? lastIssue?.url : lastIssue?.web_url;
+  // The agent is handed exactly the text that was checked, not an earlier read of it.
+  const issueText = checkedText || { title: lastIssue?.title, body: rawBody };
   const candidateContext = {
     number: Number(issueNumber),
-    title: typeof lastIssue?.title === 'string' ? lastIssue.title : '',
-    body: typeof rawBody === 'string' ? rawBody : '',
+    title: typeof issueText.title === 'string' ? issueText.title : '',
+    body: typeof issueText.body === 'string' ? issueText.body : '',
     ...(typeof rawUrl === 'string' && rawUrl ? { url: rawUrl } : {}),
   };
   const issueContext = isCompleteIssueContext(candidateContext) ? candidateContext : null;
-  const authorRaw = tracker === 'github' ? lastIssue?.author?.login : lastIssue?.author?.username;
-  const issueAuthor = typeof authorRaw === 'string' && authorRaw.trim() ? authorRaw.trim().toLowerCase() : null;
+  const issueAuthor = typeof author === 'string' && author.trim() ? author.trim().toLowerCase() : null;
   const forgeContext = {
     repo: target.fullName,
     host: target.apiHost || null,
@@ -536,6 +548,26 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
     linkedWorkClear: linkedWork.clear,
     linkedItems: linkedWork.items,
   };
+}
+
+/**
+ * Check an issue an agent will read without claiming it, when the connected account did not file it.
+ * @returns {Promise<object|null>} the checked discussion, or null for its own issue
+ */
+export async function checkIssueForRead({ app, tracker, target, issueNumber }) {
+  const github = tracker === 'github';
+  const { cwd, env } = await resolveForgeExecOptions(github ? app.repoPath : null, { forgeAccount: app.forgeAccount });
+  const run = args => (github ? execGh(args, undefined, { cwd, env }) : execGlab(args, app.repoPath, undefined, { rejectOnError: true }));
+  const path = github ? `repos/${target.fullName}/issues/${issueNumber}` : `projects/:id/issues/${issueNumber}`;
+  const hostArgs = github ? ['--hostname', target.apiHost] : [];
+  // An unread account or author counts as someone else, so a failed read leads to the check, not past it.
+  const read = args => run(['api', ...hostArgs, ...args]).then(raw => safeJSONParse(raw, null, { logError: false }), () => null);
+  const [me, issue] = await Promise.all([read(['user']), read([path])]);
+  const { assertOthersIssueClear } = await import('./issueScreening.js');
+  return assertOthersIssueClear({
+    app, tracker, host: target.apiHost, fullName: target.fullName, issueNumber, run,
+    account: github ? me?.login : me?.username, author: github ? issue?.user?.login : issue?.author?.username,
+  });
 }
 
 /**
@@ -769,7 +801,7 @@ async function ensureForgeIssueLabels({ cli, exec, cwd, env, repo = null, labels
  */
 export async function fileForgeIssue({
   cli, cwd = undefined, env = undefined, repo = null, repoPath = null,
-  hostname = null, title, body, trailer = '', labels = [], exec = execForgeIssueCli,
+  hostname = null, title, body, trailer = '', labels = [], existingLabels = [], exec = execForgeIssueCli,
 } = {}) {
   const probe = await probeForgeReachability({ cli, hostname, env, label: 'file-forge-issue' });
   if (!probe.ok) return { ok: false, error: probe.error };
@@ -778,10 +810,14 @@ export async function fileForgeIssue({
   const labelError = await ensureForgeIssueLabels({ cli, exec, cwd: execCwd, env, repo, labels });
   if (labelError) return { ok: false, error: labelError };
 
+  const issueLabelNames = [...new Set([
+    ...labels.map((spec) => spec.name),
+    ...existingLabels.filter((name) => typeof name === 'string' && name.trim()).map((name) => name.trim()),
+  ])];
   const args = forgeIssueCreateArgs(cli, {
     title: scrubForgeIssueText(title),
     body: `${scrubForgeIssueText(body)}${trailer}`,
-    labels: labels.map((spec) => spec.name),
+    labels: issueLabelNames,
     repo: cli === 'glab' ? null : repo,
   });
   const { code, stdout, stderr } = await exec(cli, args, { cwd: execCwd, env });

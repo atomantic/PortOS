@@ -5,7 +5,8 @@ import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import {
   claimNightlyDraft, decideSketch, deleteCommissionSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listEarlierSketches, listLatestRatings, listSeedHistory, listSketches, listSketchTasteEvidence, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
-  readNewSketches, readSketch, requeueSketch, setSketchJob, settleSketch, takeMediaRating, updateRunningPrompt,
+  readNewSketches, readSketch, requeueSketch, setSketchCodePrompts, setSketchJob, settleSketch, takeMediaRating, updateRunningPrompt,
+  getSketchStates, listRunSketchStates, listCommissionSketchOutputs,
 } from './store.js';
 
 const identity = vi.hoisted(() => ({ id: 'fixture-instance' }));
@@ -30,6 +31,40 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
     await query('DELETE FROM creative_sketches');
   });
   afterAll(() => close());
+
+  it('reads what each idea of a run came to, also once it was deleted or parked', async () => {
+    const base = { kind: 'image', source: 'commission', sourceId: 'commission-1', runId: 'run-1', status: 'queued' };
+    const ideas = await insertSketches([{ ...base, title: 'A' }, { ...base, title: 'B' }, { ...base, title: 'C' }]);
+    const [deleted, parked] = ideas;
+    for (const { id } of [deleted, parked]) await settleSketch(id, { status: 'failed', failureReason: 'No model' });
+    await deleteCommissionSketch(deleted.id);
+    await decideSketch(parked.id, { action: 'park' });
+    const expected = expect.arrayContaining([
+      expect.objectContaining({ id: deleted.id, status: 'failed', failureReason: null }),
+      expect.objectContaining({ id: parked.id, status: 'failed', failureReason: 'No model' }),
+      expect.objectContaining({ id: ideas[2].id, status: 'queued' }),
+    ]);
+    expect(await getSketchStates(ideas.map(({ id }) => id))).toEqual(expected);
+    expect(await listRunSketchStates('run-1')).toEqual(expected);
+  });
+
+  it('lists the media of commission ideas, without failed, deleted or text ideas', async () => {
+    const base = { kind: 'image', source: 'commission', sourceId: 'commission-1', runId: 'run-1', status: 'ready' };
+    const [liked, removed] = await insertSketches([
+      { ...base, title: 'A', mediaKey: 'image:a.png' }, { ...base, title: 'B', mediaKey: 'image:b.png' },
+      { ...base, title: 'C', status: 'failed' }, { ...base, title: 'D', kind: 'story' },
+      { ...base, title: 'E', source: 'mind', mediaKey: 'image:e.png' },
+    ]);
+    await rateSketch(liked.id, { rating: 'good' });
+    await deleteCommissionSketch(removed.id);
+
+    expect(await listCommissionSketchOutputs()).toEqual([
+      expect.objectContaining({ run_id: 'run-1', media_key: 'image:a.png', rating: 'good', note: null }),
+    ]);
+    const all = await listCommissionSketchOutputs({ includeDeleted: true });
+    expect(all.map(row => row.media_key).sort()).toEqual(['image:a.png', 'image:b.png']);
+    expect(await listCommissionSketchOutputs({ since: new Date(Date.now() + 60_000) })).toEqual([]);
+  });
 
   it('tells the seed picker where earlier sketches started and what the user said, without the failed ones', async () => {
     const idea = source();
@@ -206,16 +241,27 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect(await readSketch(sketch.id)).toMatchObject({ status: 'parked', media_key: null });
     });
 
+    it('sends a failed tune back as running, which a restart settles, and keeps each try\'s prompts', async () => {
+      const [tune, text] = await insertSketches([image({ kind: 'synth', status: 'running' }), image({ kind: 'text', status: 'running' })]);
+      for (const { id } of [tune, text]) await settleSketch(id, { status: 'failed', failureReason: 'A note has a wrong length.' });
+      await expect(requeueSketch(text.id)).rejects.toMatchObject({ code: 'SKETCH_STATE' });
+      expect(await requeueSketch(tune.id)).toMatchObject({ status: 'running', failure_reason: null });
+      await setSketchCodePrompts(tune.id, [{ sentPrompt: 'Write it.', promptAdditions: [] }]);
+      expect((await readSketch(tune.id)).request).toMatchObject({ prompt: 'A piano on wet sand.', codePrompts: [{ sentPrompt: 'Write it.' }] });
+      await failInterruptedSketches();
+      expect((await readSketch(tune.id)).status).toBe('failed');
+    });
+
     it('sends a failed picture back once for another render and keeps what the first try ended with', async () => {
-      const [sketch, tune, minds] = await insertSketches([image(), image({ kind: 'synth', status: 'running' }), image({ source: 'mind', sourceId: null })]);
+      const [sketch, minds] = await insertSketches([image(), image({ source: 'mind', sourceId: null })]);
       await expect(requeueSketch(sketch.id)).rejects.toMatchObject({ status: 409, code: 'SKETCH_STATE' });
       await setSketchJob(sketch.id, 'job-1');
-      for (const { id } of [sketch, tune, minds]) await settleSketch(id, { status: 'failed', failureReason: 'The image model is not installed.' });
+      for (const { id } of [sketch, minds]) await settleSketch(id, { status: 'failed', failureReason: 'The image model is not installed.' });
       const presses = await Promise.allSettled([requeueSketch(sketch.id), requeueSketch(sketch.id)]);
       expect(presses.map(({ status, reason }) => reason?.code ?? status).sort()).toEqual(['SKETCH_STATE', 'fulfilled']);
       const firstTry = { failedAt: expect.any(String), failureReason: 'The image model is not installed.', jobId: 'job-1' };
       expect(await readSketch(sketch.id)).toMatchObject({ status: 'queued', job_id: null, failure_reason: null, request: { prompt: 'A piano on wet sand.', attempts: [firstTry] } });
-      for (const { id } of [tune, minds]) await expect(requeueSketch(id)).rejects.toMatchObject({ code: 'SKETCH_STATE' });
+      await expect(requeueSketch(minds.id)).rejects.toMatchObject({ code: 'SKETCH_STATE' });
 
       await failInterruptedSketches(); // A restart before the new render is in the queue.
       await requeueSketch(sketch.id);

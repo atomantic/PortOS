@@ -22,7 +22,7 @@ const sketch = (id, kind, title, extra = {}) => ({
   id, kind, title, source: 'commission', source_id: 'c-1', source_name: 'Morning set', status: 'ready', version: 1, premise: `${title} premise`,
   excerpt: null, seed: null, media_key: null, rating: null, note: null, rated_at: null, updated_at: at(5), audio_filename: null, ...extra,
 });
-const image = sketch('i-1', 'image', 'Paper boat', { media_key: 'image:a.png' });
+const image = sketch('i-1', 'image', 'Paper boat', { media_key: 'image:a.png', run_id: 'run-1' });
 const clip = sketch('c-1', 'clip', 'Slow ferry', { updated_at: at(4), media_key: 'video:v-1', source: 'mind', source_id: null, source_name: null });
 const tune = sketch('t-1', 'synth', 'Ramp tune', { updated_at: at(3), media_key: 'track:tr-1', audio_filename: 'ramp.wav' });
 const text = sketch('x-1', 'text', 'Small weather', { updated_at: at(2), excerpt: 'Steam, clearing by eight.' });
@@ -163,6 +163,21 @@ describe('Ideas feed', () => {
       expect(cards({ hidden: true })).toEqual(['Glass orchard', 'Small weather']);
     });
 
+    it('is offered for a tune, with what its code was sent', async () => {
+      const codePrompts = [{ sentPrompt: 'Write the tune.', promptAdditions: [] }, { sentPrompt: 'Fix the tune.', promptAdditions: [] }];
+      const row = { ...failed, kind: 'synth' };
+      api.listSketches.mockResolvedValue([row, text]);
+      api.getSketch.mockResolvedValue({ ...row, request: { codePrompts }, output: null });
+      await show(`/creative-commission?sketch=${row.id}`);
+      const dialog = within(await screen.findByRole('dialog'));
+      expect(await dialog.findByText('Exact prompt that asked for a correction')).toBeInTheDocument();
+      expect(dialog.getByText('Fix the tune.')).toBeInTheDocument();
+      api.decideSketch.mockImplementation(() => new Promise(() => {}));
+      fireEvent.click(dialog.getByRole('button', { name: 'Try again' }));
+      expect(api.decideSketch).toHaveBeenCalledExactlyOnceWith('f-1', { action: 'retry' }, { silent: true });
+      expect(dialog.getByRole('status')).toHaveTextContent('Being made.');
+    });
+
     it('comes back with the new reason when it cannot start, beside what the try before ended with', async () => {
       const dialog = await open(failed);
       api.decideSketch.mockResolvedValue({ ...failed, failure_reason: 'The Codex backend is off.', updated_at: at(20), output: null, request: { attempts: [{ failedAt: at(9), failureReason: reason, jobId: null }] } });
@@ -192,7 +207,7 @@ describe('Ideas feed', () => {
     });
 
     it.each([
-      ['a tune', { kind: 'synth' }], ['a text', { kind: 'text' }], ['the image of a deleted commission', { source_name: null }],
+      ['a text', { kind: 'text' }], ['the image of a deleted commission', { source_name: null }],
       ['an image of the Mind', { source: 'mind', source_id: null, source_name: null }],
     ])('cannot be tried again when it is %s', async (_name, patch) => {
       const dialog = await open({ ...failed, ...patch });
@@ -224,7 +239,7 @@ describe('Ideas feed', () => {
     expect(screen.getByText('Idea')).toBeInTheDocument();
     expect(screen.queryByText('Image settings')).toBeNull();
     expect(where.search).toBe('?sketch=i-1');
-    expect(screen.getByRole('link', { name: 'Morning set' })).toHaveAttribute('href', '/creative-commission/c-1');
+    expect(screen.getByRole('link', { name: 'Morning set' })).toHaveAttribute('href', '/creative-commission/c-1?run=run-1');
     fireEvent.click(screen.getAllByRole('button', { name: 'Next media' })[0]);
     await act(async () => {});
     expect(where.search).toBe('?sketch=c-1');
