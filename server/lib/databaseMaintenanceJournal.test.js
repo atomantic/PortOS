@@ -237,10 +237,11 @@ describe('persistent database maintenance boundary', () => {
     const stub = `export default {Client:class {connectionParameters={ssl:false,sslnegotiation:"postgres"}},types:{setTypeParser(){}},Pool:class {
       on(){} query(){throw Error('POOL_REACHED')} connect(){throw Error('POOL_REACHED')}
     }};`;
-    writeFileSync(loader, `export async function resolve(specifier, context, next) {
+    writeFileSync(loader, `import { registerHooks } from 'node:module';
+    registerHooks({ resolve(specifier, context, next) {
       if (specifier === 'pg') return {url: ${JSON.stringify('data:text/javascript,' + encodeURIComponent(stub))}, shortCircuit:true};
       return next(specifier, context);
-    }`);
+    } });`);
     const dbUrl = new URL('./db.js', import.meta.url).href;
     const guardsUrl = new URL('../services/agent/agentGuards.js', import.meta.url).href;
     const code = `import {query, withTransaction, withDatabaseMaintenance, ensureSchema, checkHealth} from ${JSON.stringify(dbUrl)};
@@ -259,7 +260,7 @@ describe('persistent database maintenance boundary', () => {
       console.log(JSON.stringify(outcomes));`;
     // A second invocation is a restarted process, not a module-cache reset.
     for (let attempt = 0; attempt < 2; attempt++) {
-      const result = node(code, ['--loader', pathToFileURL(loader).href]);
+      const result = node(code, ['--import', pathToFileURL(loader).href]);
       expect(result.status, result.stderr).toBe(0);
       expect(JSON.parse(result.stdout.trim())).toEqual(Array(6).fill('DATABASE_MAINTENANCE'));
     }
@@ -279,9 +280,10 @@ describe('persistent database maintenance boundary', () => {
         on(){} async connect(){globalThis.beforeCheckout(); return {on(){},removeListener(){},query:async sql=>{log.push(sql); return {rows:[]}},release(){}}}
         query(){throw Error('NEW_QUERY_REACHED')}
       }};`;
-    writeFileSync(loader, `export async function resolve(s,c,n) {
+    writeFileSync(loader, `import { registerHooks } from 'node:module';
+    registerHooks({ resolve(s,c,n) {
       return s==='pg'?{url:${JSON.stringify('data:text/javascript,'+encodeURIComponent(stub))},shortCircuit:true}:n(s,c);
-    }`);
+    } });`);
     const code = `import {spawnSync} from 'node:child_process';
       import {withTransaction,query} from ${JSON.stringify(new URL('./db.js', import.meta.url).href)};
       globalThis.beforeCheckout=()=>{
@@ -295,7 +297,7 @@ describe('persistent database maintenance boundary', () => {
         catch(e){if(e.code!=='DATABASE_MAINTENANCE') throw e}
       });
       console.log(JSON.stringify(globalThis.sqlLog));`;
-    const result = node(code, ['--loader', pathToFileURL(loader).href]);
+    const result = node(code, ['--import', pathToFileURL(loader).href]);
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout.trim())).toEqual(['BEGIN', 'INSERT INTO example_record VALUES (1)', 'COMMIT']);
     expect(journal.isFenced()).toBe(true);

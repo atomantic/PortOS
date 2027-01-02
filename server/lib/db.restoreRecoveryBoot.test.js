@@ -24,11 +24,12 @@ describe('restart with pending restore recovery', () => {
         on(){} query(){throw Error('POOL_REACHED')} connect(){throw Error('POOL_REACHED')}
       }};`;
       const loader = join(root, 'pg-loader.mjs');
-      writeFileSync(loader, `export async function resolve(specifier, context, next) {
+      writeFileSync(loader, `import { registerHooks } from 'node:module';
+      registerHooks({ resolve(specifier, context, next) {
         if (specifier === 'pg') return {url: ${JSON.stringify('data:text/javascript,' + encodeURIComponent(stub))}, shortCircuit:true};
         return next(specifier, context);
-      }`);
-      const result = spawnSync(process.execPath, ['--loader', pathToFileURL(loader).href, startScript], {
+      } });`);
+      const result = spawnSync(process.execPath, ['--import', pathToFileURL(loader).href, startScript], {
         encoding: 'utf8',
         env: { ...childEnv, PORTOS_DATA_ROOT: root, PGDATABASE: 'example_test', PGPASSWORD: 'example-only' },
         timeout: 20_000,
