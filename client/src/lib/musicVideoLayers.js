@@ -3,7 +3,7 @@
  * text zones, lyric roles and `sceneVisualLayer`.
  */
 
-import { STILL_PAN_TRAVEL, STILL_PUSH_ZOOM } from '../../../server/lib/musicVideo/musicVideoLayers.js';
+import { CLIP_OFFSET_FRAMES_RANGE, CLIP_TIMING_FPS, STILL_PAN_TRAVEL, STILL_PUSH_ZOOM } from '../../../server/lib/musicVideo/musicVideoLayers.js';
 import { stillMoveForCamera } from '../../../server/lib/cameraMovements.js';
 
 /**
@@ -12,6 +12,10 @@ import { stillMoveForCamera } from '../../../server/lib/cameraMovements.js';
  * readiness follow the same rules as the server's render preflight.
  */
 export { cutsFromPreviousSong, MUSIC_VIDEO_VISUAL_LAYERS, MUSIC_VIDEO_FRAME_FITS, MUSIC_VIDEO_LYRIC_ROLES, MUSIC_VIDEO_LYRIC_SIZES, composedDrawsLyrics, isSelfDrawnLayer, sceneVisualLayer, sceneEndFrameInUse, sceneTakeProblems, sceneHasAuthoredSpan, sceneUsesAuthoredTiming, sceneRenderReady, isLayeredComposition, CLIP_TIMING_FPS, CLIP_SPEED_FPS_RANGE, CLIP_OFFSET_FRAMES_RANGE, clipSpeedRate, clipOffsetSec, clipReversed, clipMirrored, clipCanLoop, clipLoops, clipPlaybackWindow, clipNeedsMoreFootage, sharedTakeExtraSec } from '../../../server/lib/musicVideo/musicVideoLayers.js';
+
+/** The clip offset, in whole frames within its saved range, for an offset given in seconds. */
+export const clipOffsetFramesAt = (sec) => Math.min(CLIP_OFFSET_FRAMES_RANGE.max,
+  Math.max(CLIP_OFFSET_FRAMES_RANGE.min, Math.round(sec * CLIP_TIMING_FPS)));
 
 /** The composed render's cover-fitted still move at a song time, clamped to its last frame. */
 export function stillFrameTransform(scene, time, { fps = 24, startSec = scene.startSec, endSec = scene.endSec } = {}) {
