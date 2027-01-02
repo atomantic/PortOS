@@ -74,6 +74,14 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
   // re-renders, so rapid Cmd+S key-repeats can slip past it otherwise.
   const savingRef = useRef(false);
   const handleSaveRef = useRef(null);
+  // A failure without an HTTP status (a client timeout sets its own) can follow a stored write, and the old baseline would
+  // then refuse the next save. Returns the work if its active draft holds `sent`.
+  const readStoredSave = async (err, sent) => {
+    if (err.status && err.code !== 'REQUEST_TIMEOUT') return null;
+    const fresh = await getWritersRoomWork(work.id, { silent: true }).catch(() => null);
+    const stored = fresh?.activeDraftVersionId === work.activeDraftVersionId && fresh?.activeDraftBody === sent && !fresh.activeDraftTextPending;
+    return stored ? fresh : null;
+  };
   // Return true only if the editor still shows the text that just landed.
   // `quiet` is for a save the writer did not ask for: only a failure is announced.
   handleSaveRef.current = async ({ replacePendingText, quiet = false } = {}) => {
@@ -83,7 +91,9 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     if (beginDraftMutation && !transaction) return false;
     savingRef.current = true;
     setSaving(true);
-    const updated = await saveWritersRoomDraft(work.id, body, { ...writeOptions(), ...(replacePendingText ? { replacePendingText } : {}) }).catch((err) => {
+    const updated = await saveWritersRoomDraft(work.id, body, { ...writeOptions(), ...(replacePendingText ? { replacePendingText } : {}) }).catch(async (err) => {
+      const stored = mountedRef.current ? await readStoredSave(err, body) : null;
+      if (stored) return stored;
       if (mountedRef.current) {
         toast.error(`Save failed: ${err.message}`);
         if (err.code === 'DRAFT_CONFLICT') onDraftConflict?.();

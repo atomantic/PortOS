@@ -394,6 +394,7 @@ describe('Film split and its settings (#28318)', () => {
       stored.hash = 'lost';
       throw new Error('Connection lost');
     });
+    getWritersRoomWork.mockRejectedValueOnce(new Error('Connection lost')); // The page cannot check what was stored.
     await split();
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Save failed: Connection lost'));
     toast.error.mockClear();
