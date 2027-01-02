@@ -26,7 +26,9 @@ const resolveContribution = vi.hoisted(() => vi.fn());
 vi.mock('./managedAppRepositories.js', () => ({ resolveAppContributionTarget: resolveContribution }));
 const claimScreen = vi.hoisted(() => vi.fn());
 const issueScreen = vi.hoisted(() => vi.fn());
-vi.mock('./upstreamScreening.js', () => ({ assertUpstreamClaimClear: claimScreen, assertUpstreamIssueClear: issueScreen }));
+const othersScreen = vi.hoisted(() => vi.fn(async () => null));
+vi.mock('./upstreamScreening.js', () => ({ assertUpstreamClaimClear: claimScreen }));
+vi.mock('./issueScreening.js', () => ({ assertIssueClear: issueScreen, assertOthersIssueClear: othersScreen }));
 
 import { homedir } from 'node:os';
 import { fileForgeIssue, listAppIssues, markAppIssueClaimed, prepareAppIssueClaim, probeForgeReachability, releaseAppIssueClaim, scrubForgeIssueText } from './appIssues.js';
@@ -529,10 +531,10 @@ describe('prepareAppIssueClaim', () => {
       .mockResolvedValueOnce(prs()).mockResolvedValueOnce('').mockResolvedValueOnce(issue([{ name: 'bug' }]));
     await prepareAppIssueClaim(APP, '42', 'github');
     expect(execGh.mock.calls.map(([args]) => args)).toEqual([
-      ['issue', 'view', '42', '--repo', 'github.com/acme/widget', '--json', 'labels,assignees,state,title'],
+      ['issue', 'view', '42', '--repo', 'github.com/acme/widget', '--json', 'labels,assignees,state,title,body,url,author'],
       expect.arrayContaining(['api', 'graphql', '--paginate', '--slurp', '-F', 'owner=acme', 'repo=widget', '--hostname', 'github.com']),
       ['issue', 'edit', '42', '--repo', 'github.com/acme/widget', '--remove-label', 'Help Wanted', '--remove-label', 'good first issue'],
-      ['issue', 'view', '42', '--repo', 'github.com/acme/widget', '--json', 'labels,assignees,state,title'],
+      ['issue', 'view', '42', '--repo', 'github.com/acme/widget', '--json', 'labels,assignees,state,title,body,url,author'],
     ]);
   });
 
@@ -734,7 +736,7 @@ describe('prepareAppIssueClaim', () => {
     await prepareAppIssueClaim({ ...APP, forgeAccount: 'other-user' }, '42', 'github');
     expect(resolveForgeForRepoMock).toHaveBeenCalledWith('/repo', { forgeAccount: 'other-user' });
     expect(execGh).toHaveBeenCalledWith(
-      ['issue', 'view', '42', '--repo', 'github.com/acme/widget', '--json', 'labels,assignees,state,title'], undefined,
+      ['issue', 'view', '42', '--repo', 'github.com/acme/widget', '--json', 'labels,assignees,state,title,body,url,author'], undefined,
       expect.objectContaining({ cwd: '/repo', env: expect.objectContaining({ GH_TOKEN: 'other-user-token' }) }),
     );
   });

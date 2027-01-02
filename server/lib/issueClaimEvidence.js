@@ -155,6 +155,12 @@ export function githubClaimPrArgs(fullName = null) {
   return ['api', 'graphql', '--paginate', '--slurp', '-F', `owner=${owner}`, '-F', `repo=${repo}`, '-f', `query=${CLAIM_PR_QUERY}`];
 }
 
+/** Rows of a paginated read, whether or not the CLI wrapped each page in its own array. Null when unreadable. */
+export function flattenSlurpedPages(parsed) {
+  if (!Array.isArray(parsed)) return null;
+  return parsed.length > 0 && parsed.every(Array.isArray) ? parsed.flat() : parsed;
+}
+
 export function githubPrRowsFromPages(pages) {
   if (!Array.isArray(pages) || !pages.length) return null;
   const rows = [];

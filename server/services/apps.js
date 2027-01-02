@@ -442,6 +442,15 @@ export function allowUpstreamFindings(id, keys) {
   });
 }
 
+/**
+ * Every saved decision on this machine, read without the cache or reconciliation, for a process other
+ * than the server. A key binds the exact content, so which app it was allowed for does not matter.
+ */
+export async function readAllowedUpstreamFindings() {
+  const { apps } = await readJSONFile(APPS_FILE, { apps: {} }, { strict: true });
+  return Object.values(apps || {}).flatMap(app => app?.upstreamAllowedFindings || []);
+}
+
 const defaultProcessNames = (name) => [name.toLowerCase().replace(/\s+/g, '-')];
 
 async function updateAppUnlocked(id, updates, { expectedPrivateLaunchIdentity } = {}) {
