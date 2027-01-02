@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import useFilmWorkSync from './useFilmWorkSync.js';
+import socket from '../../services/socket';
 
 const socketListeners = vi.hoisted(() => new Map());
 vi.mock('../../services/socket', () => ({
@@ -127,5 +128,141 @@ describe('useFilmWorkSync metadata merge', () => {
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     const next = onChange.mock.calls.reduce((state, [updater]) => (typeof updater === 'function' ? updater(state) : updater), { id: 'example', title: 'Old', drafts: [] });
     expect(next.title).toBe('Synced');
+  });
+});
+
+describe('useFilmWorkSync saves of this page (#28455)', () => {
+  let getWritersRoomWork;
+  beforeEach(async () => {
+    ({ getWritersRoomWork } = await import('../../services/apiWritersRoom'));
+    getWritersRoomWork.mockClear();
+    socket.id = 'tab-a';
+  });
+  afterEach(() => { delete socket.id; socketListeners.clear(); });
+
+  const version = (id, revision) => ({ id, finishing: { revision }, soundtrack: { revision }, previz: { revision }, audioCue: { revision } });
+  const two = (one, other) => ({ id: 'example', activeDraftVersionId: 'one', activeDraftBody: '', drafts: [one, other] });
+  const omitted = { id: 'two', slotsOmitted: true };
+  const settle = () => act(async () => {});
+  /** The hook on a page whose state is `page.work`. */
+  const mount = (start = two(version('one', 'r0'), omitted)) => {
+    const page = { work: start };
+    const onChange = (next) => { page.work = typeof next === 'function' ? next(page.work) : next; };
+    page.hook = renderHook(() => useFilmWorkSync({ work: page.work, onChange, draft, renaming: false, onTextApplied: vi.fn() })).result;
+    return page;
+  };
+  const saveFinishing = (page, send = async () => ({})) => act(async () => { await page.hook.current.ownSave('finishing', 'one', send).catch(() => {}); });
+
+  it('reads nothing for an event that names this tab, and once for the same event of another tab', async () => {
+    const page = mount();
+    const send = vi.fn(async () => ({}));
+    await saveFinishing(page, send);
+    expect(send).toHaveBeenCalledWith({ silent: true, headers: { 'X-PortOS-Origin': 'tab-a' } });
+    push({ part: 'finishing', draftId: 'one', origin: 'tab-a' });
+    await settle();
+    expect(getWritersRoomWork).not.toHaveBeenCalled();
+    push({ part: 'finishing', draftId: 'one', origin: 'tab-b' });
+    await settle();
+    expect(getWritersRoomWork).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads for an event without a tab name, as an agent, a filed render and an older server send it', async () => {
+    const page = mount();
+    await saveFinishing(page);
+    push({ part: 'finishing', draftId: 'one' });
+    await settle();
+    expect(getWritersRoomWork).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads for a save that the last page of this tab sent', async () => {
+    mount();
+    push({ part: 'finishing', draftId: 'one', origin: 'tab-a' });
+    await settle();
+    expect(getWritersRoomWork).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['before', 'after'])('reads a save whose answer was lost when its event came %s that', async (when) => {
+    const event = () => push({ part: 'finishing', draftId: 'one', origin: 'tab-a' });
+    const page = mount();
+    await saveFinishing(page, async () => {
+      if (when === 'before') event();
+      throw new Error('Offline');
+    });
+    if (when === 'after') event();
+    await settle();
+    expect(getWritersRoomWork).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for the settings of the version on screen, and never takes settings that were not sent for none', async () => {
+    const page = mount(two(version('one', 'r0'), version('two', 'r0')));
+    getWritersRoomWork.mockResolvedValueOnce(two(version('one', 'r1'), omitted));
+    push({ part: 'all' });
+    await settle();
+    expect(getWritersRoomWork).toHaveBeenCalledWith('example', { silent: true, slotsFor: 'one' });
+    expect(page.work.drafts).toEqual([version('one', 'r1'), version('two', 'r0')]);
+  });
+
+  it('takes every setting of a version that had none sent once they are', async () => {
+    const page = mount();
+    getWritersRoomWork.mockResolvedValueOnce(two(version('one', 'r1'), version('two', 'r1')));
+    push({ part: 'finishing', draftId: 'two' });
+    await settle();
+    expect(page.work.drafts).toEqual([version('one', 'r0'), version('two', 'r1')]);
+  });
+
+  it('keeps the settings on screen when the reply of a script save has older ones, and takes those of another version', () => {
+    const page = mount();
+    const reply = { ...two(version('one', 'old'), version('two', 'r1')), title: 'Saved', activeDraftBody: 'Saved text' };
+    act(() => { page.hook.current.adopt(reply); });
+    expect(page.work).toEqual({ ...reply, drafts: [version('one', 'r0'), version('two', 'r1')] });
+    const switched = { ...two({ id: 'one', slotsOmitted: true }, version('two', 'r2')), activeDraftVersionId: 'two' };
+    act(() => { page.hook.current.adopt(switched); });
+    expect(page.work).toEqual(switched);
+  });
+
+  it('names no tab for a save sent after the page was left, so the page open by then reads it', async () => {
+    const view = renderHook(() => useFilmWorkSync({ work: two(version('one', 'r0'), omitted), onChange: vi.fn(), draft, renaming: false, onTextApplied: vi.fn() }));
+    const { ownSave } = view.result.current;
+    view.unmount();
+    const send = vi.fn(async () => ({}));
+    await ownSave('finishing', 'one', send);
+    expect(send).toHaveBeenCalledWith({ silent: true });
+  });
+
+  it('keeps what a failed read was for until the next flush, and does not try again by itself', async () => {
+    const page = mount();
+    push({ part: 'finishing', draftId: 'one', origin: 'tab-b' });
+    await settle();
+    expect(getWritersRoomWork).toHaveBeenCalledTimes(1);
+    getWritersRoomWork.mockResolvedValueOnce(two(version('one', 'r1'), omitted));
+    await act(async () => { page.hook.current.flush(); });
+    expect(page.work.drafts[0].finishing).toEqual({ revision: 'r1' });
+    await act(async () => { page.hook.current.flush(); });
+    expect(getWritersRoomWork).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([['fails too', null, 1], ['works', two(version('one', 'r1'), omitted), 0]])('reads what a refused save asked for during a read that failed, and says so only when that one %s', async (_how, second, said) => {
+    const page = mount();
+    let answer;
+    getWritersRoomWork.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; })).mockResolvedValueOnce(second);
+    push({ part: 'soundtrack', draftId: 'one' });
+    const onUnread = vi.fn();
+    act(() => { page.hook.current.syncSlot('finishing', onUnread); });
+    await act(async () => { answer(null); });
+    expect(getWritersRoomWork).toHaveBeenCalledTimes(2);
+    expect(onUnread).toHaveBeenCalledTimes(said);
+    expect(page.work.drafts[0].soundtrack).toEqual({ revision: second ? 'r1' : 'r0' });
+  });
+
+  it('reads again when a save of the script landed during a read', async () => {
+    const page = mount();
+    let answer;
+    getWritersRoomWork.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }))
+      .mockResolvedValueOnce(two(version('one', 'r2'), omitted));
+    push({ part: 'finishing', draftId: 'one' });
+    act(() => { page.hook.current.adopt(page.work); });
+    await act(async () => { answer(two(version('one', 'r1'), omitted)); });
+    expect(getWritersRoomWork).toHaveBeenCalledTimes(2);
+    expect(page.work.drafts[0].finishing).toEqual({ revision: 'r2' });
   });
 });

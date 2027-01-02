@@ -118,7 +118,7 @@ const film = {
     return queueWorkWrite(workId, async () => {
       const manifest = await getWork(workId);
       const pins = change(manifest.takeRepairPins || {});
-      await saveManifest(workId, { ...manifest, takeRepairPins: pins, updatedAt: nowIso() });
+      await saveManifest(workId, { ...manifest, takeRepairPins: pins, updatedAt: nowIso() }, { ownEvent: true });
       announceWorkChanged(workId, null, 'repair-pins');
       return pins;
     });
