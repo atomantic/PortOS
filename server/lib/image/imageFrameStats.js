@@ -27,17 +27,17 @@ export const SOLID_FILL_STDEV_EPSILON = 0.5;
 
 // Greyscale entropy (bits/pixel, 0-8) under which a frame counts as empty (~0.5% of pixels differing):
 // the palette analogue of a flat fill, which the stdev test can miss. Real renders score whole bits above.
-export const NEAR_EMPTY_ENTROPY_FLOOR = 0.05;
+const NEAR_EMPTY_ENTROPY_FLOOR = 0.05;
 
 // Under 16x16 a legitimate icon or test tile can really be one flat color: unjudgeable (`ok: null`).
 export const MIN_JUDGEABLE_PIXELS = 256;
 
 // ~0.5% signal floor for alpha-only silhouettes; both visible and transparent coverage must clear
 // it. Unitless because Sharp reports 16-bit PNG channel stats on a 0-65535 scale.
-export const ALPHA_COVERAGE_FRACTION_FLOOR = 0.005;
+const ALPHA_COVERAGE_FRACTION_FLOOR = 0.005;
 
 // Binary-mask stdev for a 5% minority: keeps alpha speckle from rescuing a flat colour fill.
-export const ALPHA_SILHOUETTE_STDEV_FRACTION_FLOOR = Math.sqrt(0.05 * 0.95);
+const ALPHA_SILHOUETTE_STDEV_FRACTION_FLOOR = Math.sqrt(0.05 * 0.95);
 
 export const FRAME_REASON = {
   SOLID_FILL: 'solid-fill',

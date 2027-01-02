@@ -54,7 +54,7 @@ export const IMAGE_VERIFICATION_DIMENSIONS = Object.freeze({
   }),
 });
 
-export const verificationDimensionConfigSchema = z.object({
+const verificationDimensionConfigSchema = z.object({
   enabled: z.boolean().default(true),
   severity: z.enum(['critical', 'advisory']).default('critical'),
   rules: z.array(z.string()).optional(),
