@@ -2,6 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import MediaPublish from './MediaPublish.jsx';
+import { getSettings } from '../services/apiSystem.js';
+import { formatDateTime } from '../lib/formatters.js';
+
+vi.mock('../services/apiSystem.js', async original => ({ ...await original(), getSettings: vi.fn(async () => ({})) }));
 
 const socketHandlers = vi.hoisted(() => new Map());
 vi.mock('../services/socket', () => ({ default: {
@@ -82,6 +86,52 @@ describe('Media Publish', () => {
     expect(await screen.findByLabelText('Include YouTube')).toBeVisible();
     fireEvent.click(screen.getByText('Earlier releases and receipts'));
     expect(screen.getByRole('link', { name: 'Posted link' })).toHaveAttribute('href', 'https://example.org/old');
+  });
+
+  it('uses the configured local timezone for release list and detail without changing the source instant', async () => {
+    const renderedAt = '2026-07-01T06:30:00Z';
+    const timed = { ...project, source: { ...project.source, renderedAt } };
+    const utc = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
+    const local = utc.format(new Date('2026-06-30T23:30:00Z'));
+    getSettings.mockResolvedValue({ timezone: 'America/Los_Angeles' });
+    api.getMediaRelease.mockResolvedValue(timed);
+    api.listMediaReleases.mockResolvedValue({ items: [{ ...timed, started: true }], limit: 25, total: 1 });
+    try {
+      open('/media/publish');
+      await screen.findByText(`Film · ${local}`);
+      fireEvent.click(screen.getByRole('link', { name: /Episode one/ }));
+      await screen.findByText((text) => text.endsWith(`Rendered ${local}`));
+      expect(timed.source.renderedAt).toBe(renderedAt);
+    } finally {
+      getSettings.mockResolvedValue({});
+    }
+  });
+
+  it('uses browser-local presentation when the settings read fails', async () => {
+    const renderedAt = '2026-07-01T06:30:00Z';
+    getSettings.mockRejectedValueOnce(new Error('Offline'));
+    api.listMediaReleases.mockResolvedValue({ items: [{ ...project, started: true, source: { ...project.source, renderedAt } }], limit: 25, total: 1 });
+    open('/media/publish');
+    expect(await screen.findByText(`Film · ${formatDateTime(renderedAt)}`)).toBeVisible();
+  });
+
+  it('uses the same local timezone for the latest candidate and historical release receipts', async () => {
+    const old = { ...project, source: { ...project.source, renderedAt: '2026-07-01T06:30:00Z' } };
+    const historical = { ...old, name: 'Prior release', renderHistoryId: 'prior', source: { ...old.source, renderedAt: '2026-01-01T07:30:00Z' } };
+    const timed = { ...old, filmVersion: { state: 'earlier', canPublish: false, canonicalId: old.id, latestReleaseId: 'mp-current', latestFilename: 'current.mp4', latestRenderedAt: '2026-03-08T10:00:00Z', historical: [] },
+      versionHistory: [historical] };
+    const utc = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
+    const local = value => utc.format(new Date(value));
+    getSettings.mockResolvedValue({ timezone: 'America/Los_Angeles' });
+    api.getMediaRelease.mockResolvedValue(timed);
+    try {
+      open('/media/publish/mp-final');
+      await screen.findByText(`Latest export: current.mp4 · ${local('2026-03-08T03:00:00Z')}`);
+      fireEvent.click(screen.getByText('Earlier releases and receipts'));
+      expect(await screen.findByText(`Prior release · ${local('2025-12-31T23:30:00Z')}`)).toBeVisible();
+    } finally {
+      getSettings.mockResolvedValue({});
+    }
   });
 
   it('opens the exact master from the index, shows the originating editors and scopes choices to this release', async () => {
