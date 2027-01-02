@@ -6,14 +6,16 @@ import { fieldChanges, restoreChanges } from './settingChanges.js';
 
 // `changes` of a merge is `{ shots, removed }`: what joining changed, and the blocking the removed shot had then.
 function moveMerge(previz, merge, redo, changes) {
-  if (redo && !changes) {
+  // Redo joins again from what is there, so a mark added after the Undo is joined too.
+  if (redo) {
     const next = joinFilmPrevizShot(previz, merge);
     return { previz: next, changes: { shots: fieldChanges(previz.shots, next.shots), removed: previz.shots[merge.removedId] } };
   }
   if (!changes) return { previz, changes };
-  let shots = restoreChanges(previz.shots, changes.shots, redo ? 'redo' : 'undo');
-  // The shot comes back: it never reached the disk when the merge was made while its split still saved.
-  if (!redo && changes.removed && !Object.hasOwn(shots, merge.removedId)) shots = { ...shots, [merge.removedId]: changes.removed };
+  let shots = restoreChanges(previz.shots, changes.shots, 'undo');
+  // The removed shot gets the blocking it had at the merge back. What is stored for it can be older, or nothing, when the
+  // merge reached the disk in one save with the edit that made that blocking.
+  if (changes.removed && shots[merge.removedId] !== changes.removed) shots = { ...shots, [merge.removedId]: changes.removed };
   return { previz: shots === previz.shots ? previz : { ...previz, shots }, changes };
 }
 

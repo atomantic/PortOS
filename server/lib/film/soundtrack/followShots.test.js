@@ -108,26 +108,72 @@ it('plays the built file from the film start and only for a film-wide stem', () 
 });
 
 describe('mergeFollowPiece (#28487)', () => {
-  const side = (from, id) => ({ shot: from.scenes.find((shot) => shot.sceneId === id), entry: undefined });
-  const merge = (followShots, merged, [first, second], keptId, before = original) => mergeFollowPiece(followShots, {
-    first: side(before, first), second: side(before, second), merged: side(plan(merged, () => `${keptId}.mp4`), keptId),
-    keptId, removedId: keptId === first ? second : first, ownerId: keptId,
-  }).pieces;
-  const piece = (shotId, inSec, durationSec) => ({ shotId, inSec, durationSec, clipStartSec: 0, take: `${shotId}.mp4` });
+  // Every shot here plays the take its piece was measured from.
+  const shotOf = (text, id) => plan(text).scenes.find((shot) => shot.sceneId === id);
+  // Joins `first` and `second` of the plan `before`, keeping `keptId`, and returns the result with the layout `after` it.
+  const merge = (before, after, [first, second], keptId, { pieces = follow, entries = {}, mergedEntry = entries[keptId] } = {}) => {
+    const { followShots, silenced } = mergeFollowPiece(pieces, {
+      first: { shot: shotOf(before, first), entry: entries[first] }, second: { shot: shotOf(before, second), entry: entries[second] },
+      merged: { shot: shotOf(after, keptId), entry: mergedEntry }, keptId, removedId: keptId === first ? second : first, ownerId: keptId,
+    });
+    return { followShots, silenced, parts: followShotsLayout(plan(after), { shots: { [keptId]: mergedEntry } }, followShots).parts };
+  };
+  const whole = 'a 4 | b 3 | c 5';
 
-  it('joins two parts that run on in the source, under either shot', () => {
-    expect(merge(follow, 'a 7 | c 5', ['a', 'b'], 'a')).toEqual([piece('c', 7, 5), piece('a', 0, 7)]);
-    expect(merge(follow, 'b 7 | c 5', ['a', 'b'], 'b')).toEqual([piece('c', 7, 5), piece('b', 0, 7)]);
+  it.each([['a', 'a-2'], ['a-2', 'a']])('gives a split piece back, keeping %s', (kept) => {
+    const text = 'a 2 | a-2 2';
+    const shot = shotOf('a 4', 'a');
+    const one = { pieces: [{ shotId: 'a', inSec: 0, durationSec: 4, clipStartSec: 0, take: 'a.mp4' }] };
+    const halves = splitFollowPiece(one, shot, undefined, { toId: 'a-2', firstSec: 2 });
+    const takes = (id) => plan(text, () => 'a.mp4').scenes.find((item) => item.sceneId === id);
+    expect(mergeFollowPiece(halves, {
+      first: { shot: takes('a') }, second: { shot: takes('a-2'), entry: { clipStartSec: 2 } }, merged: { shot: plan(`${kept} 4`, () => 'a.mp4').scenes[0] },
+      keptId: kept, removedId: kept === 'a' ? 'a-2' : 'a', ownerId: kept,
+    })).toEqual({ followShots: { pieces: [{ ...one.pieces[0], shotId: kept }] }, silenced: false });
   });
 
-  it('keeps the kept shot\'s sound in place and runs it through a part from elsewhere', () => {
-    const swapped = plan('b 3 | a 4 | c 5');
-    expect(merge(follow, 'b 7 | c 5', ['b', 'a'], 'b', swapped)).toEqual([piece('c', 7, 5), piece('b', 4, 7)]);
-    expect(merge(follow, 'a 7 | c 5', ['b', 'a'], 'a', swapped)).toEqual([piece('c', 7, 5), piece('a', -3, 7)]);
+  it('gives a split piece back after its clip start moved, with the gap still silent', () => {
+    const from = { shots: { a: { clipStartSec: 1 } } };
+    const one = { pieces: followShotsPieces(plan('a 4'), from) };
+    // The clip now starts a second earlier than the piece, so the sound comes in a second late.
+    const halves = splitFollowPiece(one, shotOf('a 4', 'a'), undefined, { toId: 'a-2', firstSec: 2 });
+    const same = (text, id) => plan(text, () => 'a.mp4').scenes.find((item) => item.sceneId === id);
+    const { followShots } = mergeFollowPiece(halves, {
+      first: { shot: same('a 2 | a-2 2', 'a') }, second: { shot: same('a 2 | a-2 2', 'a-2'), entry: { clipStartSec: 2 } },
+      merged: { shot: same('a 4', 'a') }, keptId: 'a', removedId: 'a-2', ownerId: 'a',
+    });
+    expect(followShots).toEqual(one);
+    expect(followShotsLayout(plan('a 4'), null, followShots).parts).toEqual([part(1, 0, 3)]);
+  });
+
+  it('does not bring back the sound of a shot removed between the two', () => {
+    const result = merge('a 4 | c 5', 'a 9', ['a', 'c'], 'a');
+    expect(result.parts).toEqual([part(0, 0, 4)]);
+    expect(result.silenced).toBe(true);
+  });
+
+  it('leaves a new silent shot silent once merged into the next', () => {
+    const result = merge('a 4 | new 2 | b 3 | c 5', 'a 4 | b 5 | c 5', ['new', 'b'], 'b');
+    expect(result.parts).toEqual([part(0, 0, 4), part(6, 4, 8)]);
+    expect(result.silenced).toBe(false);
+  });
+
+  it('does not play a moved shot\'s sound twice', () => {
+    const result = merge('b 3 | a 4 | c 5', 'b 7 | c 5', ['b', 'a'], 'b');
+    expect(result.parts).toEqual([part(0, 4, 3), part(7, 7, 5)]);
+    expect(result.silenced).toBe(true);
+  });
+
+  it.each([2.5, 3.5])('keeps a reversed clip\'s sound in place when its shot was resized to %ss', (sec) => {
+    const entries = { b: { reverse: true }, c: undefined };
+    const before = `a 4 | b ${sec} | c 5`;
+    const heard = followShotsLayout(plan(before), { shots: entries }, { pieces: [follow.pieces[1]] }).parts;
+    const { parts } = merge(before, `a 4 | b ${sec + 5}`, ['b', 'c'], 'b', { entries });
+    expect(parts.filter((item) => item.atSec < 4 + sec && item.atSec >= 4)).toEqual(heard);
   });
 
   it('changes nothing when neither shot has sound', () => {
     const bare = { pieces: [] };
-    expect(mergeFollowPiece(bare, { first: side(original, 'a'), second: side(original, 'b'), merged: side(original, 'a'), keptId: 'a', removedId: 'b', ownerId: 'a' })).toBe(bare);
+    expect(merge(whole, 'a 7 | c 5', ['a', 'b'], 'a', { pieces: bare }).followShots).toBe(bare);
   });
 });
