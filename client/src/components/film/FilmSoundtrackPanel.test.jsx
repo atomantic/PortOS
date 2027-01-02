@@ -54,6 +54,8 @@ describe('FilmSoundtrackPanel (#24896)', () => {
     const ben = await screen.findByLabelText('Starts: BEN, Well?');
     expect([screen.getByLabelText('Starts: ADA, Hello.'), ben, screen.getByLabelText('Starts: ADA, Bye.')].map((field) => field.value)).toEqual(['0', '2', '0']);
     expect(screen.queryByRole('button', { name: /^Speak again/ })).toBeNull();
+    // Its arrows would count in tenths from a `min`, such as 0.07 for a shot that starts at 8.33 s.
+    expect(ben).not.toHaveAttribute('min');
     ben.focus();
     fireEvent.change(ben, { target: { value: '1' } });
     fireEvent.change(ben, { target: { value: '1.25' } });
