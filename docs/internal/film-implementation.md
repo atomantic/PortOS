@@ -42,6 +42,12 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 - **Voice lines.** `server/services/writersRoom/filmVoiceLines.js` speaks the saved lines with each speaker's local voice and binds one WAV stem as the Dialogue track. Route: `POST /api/writers-room/works/:id/versions/:draftId/soundtrack/voice-lines`. Client: `VoiceLines` in `FilmSoundtrackPanel.jsx`, reading the soundtrack slot's `voices`.
 - **Finishing fields.** The finishing slot also holds `frame` (the film's aspect and height; `server/lib/film/filmFrame.js`) and, per shot, `prompt` (the shot panel's visual prompt) plus the clip sound and clip start. They save through `PUT .../versions/:draftId/finishing` and `useFilmFinishing.js`, with the shot fields edited in `FilmShotPrompt.jsx`. `PATCH` on the same path changes only the sent fields (for agents and scripts), merged by the page's `applyShotPatch` (`server/lib/film/shotFinishing.js`).
 
+## Suggestions to accept
+
+- Director reviews hold them (`server/services/projectReview/`), on the work as `directorReviews`. An agent run reports to `.../:reviewId/report`; `POST /api/project-reviews/:kind/:targetId/suggestions` keeps the findings of a session outside any run as a finished review with `origin: 'session'`.
+- A `shot-settings` edit is checked when it is filed, with the schemas of the finishing PATCH, and stored as `{ shotId, set, before }` (`server/lib/projectReview/shotSettingsEdit.js`). Accepting goes through `updateDraftShotFinishing` on the version that is active then, and is refused with `DIRECTOR_REVIEW_EDIT_STALE` when a named field no longer equals `before` or the shot left the script. `SHOT_SETTING_FIELDS` (`shotSettingFields.js`) lists what may be suggested; a new finishing field that changes the cut goes there too, and its words in `client/src/components/projectReview/shotSettingLines.js`.
+- An open Film page gets the accepted settings from `work-changed`, so they are not on its Undo list.
+
 ## Cut handoff to the Video Timeline
 
 - Route: `POST /api/writers-room/works/:id/film-chapter-cut`, handled by `createFilmChapterCut` in `server/services/writersRoom/filmChapterCut.js`.

@@ -8,6 +8,7 @@ import { copyToClipboard } from '../../lib/clipboard.js';
 import { formatDateTime } from '../../lib/formatters.js';
 import { isShotCodePath } from '../../../../server/lib/musicVideo/musicVideoShotCode.js';
 import { Bot, Copy, ExternalLink } from '../icons';
+import { shotSettingLines } from './shotSettingLines.js';
 
 const CODE_WHERE_RE = /^([^\s:]+?)(?::(\d+)(?:[-:]\d+)?)?$/;
 
@@ -43,7 +44,7 @@ const SEVERITY_TONE = { high: 'error', medium: 'warning', low: 'muted' };
 const FINDING_STATUS = { applied: 'Applied', dismissed: 'Dismissed', queued: 'With agent', skipped: 'Skipped by agent' };
 const FIELD_LABEL = { prompt: 'Clip prompt', framePrompt: 'Frame prompt', endFramePrompt: 'End frame prompt', visualIntent: 'Visual intent', label: 'Shot name' };
 
-/** A one-line description of an edit PortOS can apply, and its new text when there is one. */
+/** A one-line description of an edit PortOS can apply, and its new text or settings when it has them. Null for an edit type of a newer PortOS. */
 function describeEdit(edit) {
   if (!edit) return null;
   if (edit.type === 'shot-text') return { label: `${FIELD_LABEL[edit.field] || edit.field} of shot ${edit.sceneId}`, text: edit.value };
@@ -51,6 +52,7 @@ function describeEdit(edit) {
   if (edit.type === 'remove-shot') return { label: `Remove shot ${edit.sceneId}` };
   if (edit.type === 'reorder-shots') return { label: `Reorder ${edit.sceneIds.length} shots`, text: edit.sceneIds.join(' → ') };
   if (edit.type === 'script-replace') return { label: 'Script edit', before: edit.find, text: edit.replace || '(cut)' };
+  if (edit.type === 'shot-settings') return { label: `Settings of shot ${edit.shotId}`, lines: shotSettingLines(edit) };
   if (edit.type === 'code-replace') return { label: `Change in ${edit.path}. The clip stays as it is until the shot is drawn again.`, before: edit.find, text: edit.replace || '(cut)', code: true };
   return null;
 }
@@ -102,6 +104,13 @@ function Finding({ finding, canAct, selected, onSelect, onDecide, onOpenCodeLoca
               <p className="break-words text-port-text-muted">{edit.label}</p>
               {edit.before && <p className={`whitespace-pre-wrap break-words text-port-error/80 line-through ${edit.code ? 'mt-1 font-mono text-[11px]' : ''}`}>{edit.before}</p>}
               {edit.text && <p className={`whitespace-pre-wrap break-words text-port-text ${edit.code ? 'mt-1 font-mono text-[11px]' : ''}`}>{edit.text}</p>}
+              {edit.lines && (
+                <ul className="mt-0.5 space-y-0.5">
+                  {edit.lines.map(({ field, label, from, to }) => (
+                    <li key={field} className="break-words text-port-text-muted">{label} {from} to <span className="text-port-text">{to}</span></li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
           {finding.resolution && <p className="mt-1 text-xs italic text-port-text-muted">{finding.resolution}</p>}
@@ -135,6 +144,8 @@ export default function ProjectReviewCard({ review, about = null, onDecide, onAp
   const status = STATUS[review.status] || STATUS.queued;
   const openFindings = review.findings.filter((finding) => finding.status === 'open');
   const live = review.status === 'queued' || review.status === 'running' || review.status === 'stopping';
+  const filed = review.origin === 'session';
+  const title = filed ? 'Suggestions' : review.mode === 'review' ? 'Review' : review.sourceReviewId ? 'Agent edits' : 'Agent pass';
   const run = (work) => {
     setBusy(true);
     return Promise.resolve(work()).finally(() => setBusy(false));
@@ -146,12 +157,12 @@ export default function ProjectReviewCard({ review, about = null, onDecide, onAp
     return next;
   });
   return (
-    <article className="rounded-lg border border-port-border bg-port-card p-3" aria-label={`${review.mode === 'review' ? 'Review' : 'Agent pass'} ${formatDateTime(review.createdAt)}`}>
+    <article className="rounded-lg border border-port-border bg-port-card p-3" aria-label={`${title} ${formatDateTime(review.createdAt)}`}>
       <header className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium text-port-text">{review.mode === 'review' ? 'Review' : review.sourceReviewId ? 'Agent edits' : 'Agent pass'}</span>
+        <span className="text-sm font-medium text-port-text">{title}</span>
         <Pill size="xs" tone={status.tone}>{status.label}</Pill>
         <span className="text-[11px] text-port-text-muted">{formatDateTime(review.createdAt)}</span>
-        <span className="min-w-0 truncate text-[11px] text-port-text-muted">{[review.providerId, review.model, review.effort].filter(Boolean).join(' · ')}</span>
+        <span className="min-w-0 truncate text-[11px] text-port-text-muted">{filed ? 'From an outside session' : [review.providerId, review.model, review.effort].filter(Boolean).join(' · ')}</span>
         <span className="ml-auto flex items-center gap-2">
           {review.taskId && live && <Link className="text-xs text-port-accent hover:underline" to="/cos/agents">Watch agent</Link>}
           {live && <button type="button" className="text-xs text-port-error hover:underline" disabled={busy} onClick={() => run(() => onCancel(review))}>{review.status === 'stopping' ? 'Check again' : 'Cancel'}</button>}
