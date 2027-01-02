@@ -383,6 +383,7 @@ async function createAppUnlocked(appData) {
     ...(appData.contributionMode !== undefined ? { contributionMode: appData.contributionMode } : {}),
     ...(appData.sandbox ? { sandbox: appData.sandbox } : {}),
     ...(Array.isArray(appData.issueFilingLabels) && appData.issueFilingLabels.length ? { issueFilingLabels: appData.issueFilingLabels } : {}),
+    ...(typeof appData.useStandardIssueLabels === 'boolean' ? { useStandardIssueLabels: appData.useStandardIssueLabels } : {}),
     // Preserve explicit workflow choices at creation as well as update. Missing
     // fields inherit the current defaults when a new task is queued.
     ...(typeof appData.defaultUseWorktree === 'boolean' ? { defaultUseWorktree: appData.defaultUseWorktree } : {}),

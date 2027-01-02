@@ -66,6 +66,7 @@ export const APP_READ_ACCESS = Object.freeze({
   featureOverrides: 'open',
   contributionMode: 'open',
   sandbox: 'open',
+  useStandardIssueLabels: 'open',
   defaultUseWorktree: 'open',
   defaultOpenPR: 'open',
   defaultPrCompletion: 'open',

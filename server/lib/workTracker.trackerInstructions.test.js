@@ -459,4 +459,42 @@ describe('resolveTrackerFilingBlock — collaborator mode and per-app issueFilin
     expect(block.trackerInstructions).not.toContain('glab label create');
     expect(block.trackerInstructions).toContain("--label 'conductor:skip'");
   });
+
+  it('uses PortOS standard labels in collaborator mode when useStandardIssueLabels is enabled', async () => {
+    const app = {
+      repoPath: '/example',
+      workTracker: 'github',
+      contributionMode: 'collaborator',
+      useStandardIssueLabels: true,
+      issueFilingLabels: ['conductor:skip'],
+    };
+    const block = await resolveTrackerFilingBlock(app, 'security', { fileIssues: true });
+    expect(block.trackerInstructions).not.toContain('Do not create, edit, or delete repository labels');
+    expect(block.trackerInstructions).toContain('gh label create security');
+    expect(block.trackerInstructions).toContain("--label 'conductor:skip'");
+  });
+
+  it('uses PortOS standard labels in upstream mode when useStandardIssueLabels is enabled', async () => {
+    const app = {
+      repoPath: '/example',
+      workTracker: 'github',
+      contributionMode: 'upstream',
+      useStandardIssueLabels: true,
+      issueFilingLabels: ['conductor:skip'],
+    };
+    const block = await resolveTrackerFilingBlock(app, 'security', {
+      fileIssues: true,
+      resolveContributionIssueTarget: async () => ({
+        target: {
+          role: 'upstream',
+          repoSpec: 'example-org/example-repo',
+          contributionTargetAtQueue: { upstreamRepo: 'example-org/example-repo' },
+        },
+      }),
+    });
+    expect(block.trackerInstructions).toContain('--repo example-org/example-repo');
+    expect(block.trackerInstructions).toContain('gh label create security');
+    expect(block.trackerInstructions).toContain("--label 'conductor:skip'");
+    expect(block.trackerInstructions).not.toContain('Do not create or change labels');
+  });
 });
