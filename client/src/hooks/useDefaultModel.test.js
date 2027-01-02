@@ -378,4 +378,134 @@ describe('useDefaultModel toolFreeOneShot', () => {
     expect(result.current.toolFreeOneShot).toBe(false);
     unmount();
   });
+
+  it('publishes unknown capability synchronously while providers:changed refresh is pending in both false->true and true->false directions', async () => {
+    localStorage.setItem(BROWSER_PICK_KEY, JSON.stringify({
+      providerId: 'editable-provider',
+      providerName: 'Editable Provider',
+      model: 'm1',
+      effort: '',
+      toolFreeOneShot: false,
+    }));
+    vi.mocked(getActiveProvider).mockResolvedValueOnce({
+      id: 'editable-provider',
+      name: 'Editable Provider',
+      defaultModel: 'm1',
+      toolFreeOneShot: false,
+    });
+
+    const { result, unmount } = renderHook(() => useDefaultModel());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.toolFreeOneShot).toBe(false);
+    expect(result.current.system.toolFreeOneShot).toBe(false);
+    expect(result.current.refreshing).toBe(false);
+
+    // Direction 1: false -> true with deferred getActiveProvider
+    let resolveToTrue;
+    vi.mocked(getActiveProvider).mockImplementationOnce(() => new Promise((resolve) => { resolveToTrue = resolve; }));
+    vi.mocked(getProviders).mockClear();
+
+    act(() => {
+      socket.emitLocal('providers:changed');
+    });
+    expect(result.current.toolFreeOneShot).toBeNull();
+    expect(result.current.system.toolFreeOneShot).toBeNull();
+    expect(result.current.refreshing).toBe(true);
+
+    // Hydration must not race an in-flight active-provider refresh
+    await act(async () => {
+      await hydrateBrowserPickToolFree();
+    });
+    expect(getProviders).not.toHaveBeenCalled();
+    expect(result.current.toolFreeOneShot).toBeNull();
+    expect(result.current.refreshing).toBe(true);
+
+    await act(async () => {
+      resolveToTrue({
+        id: 'editable-provider',
+        name: 'Editable Provider',
+        defaultModel: 'm1',
+        toolFreeOneShot: true,
+      });
+    });
+    await waitFor(() => expect(result.current.refreshing).toBe(false));
+    expect(result.current.toolFreeOneShot).toBe(true);
+    expect(result.current.system.toolFreeOneShot).toBe(true);
+
+    // Direction 2: true -> false with deferred getActiveProvider
+    let resolveToFalse;
+    vi.mocked(getActiveProvider).mockImplementationOnce(() => new Promise((resolve) => { resolveToFalse = resolve; }));
+
+    act(() => {
+      socket.emitLocal('providers:changed');
+    });
+    expect(result.current.toolFreeOneShot).toBeNull();
+    expect(result.current.system.toolFreeOneShot).toBeNull();
+    expect(result.current.refreshing).toBe(true);
+
+    await act(async () => {
+      resolveToFalse({
+        id: 'editable-provider',
+        name: 'Editable Provider',
+        defaultModel: 'm1',
+        toolFreeOneShot: false,
+      });
+    });
+    await waitFor(() => expect(result.current.refreshing).toBe(false));
+    expect(result.current.toolFreeOneShot).toBe(false);
+    expect(result.current.system.toolFreeOneShot).toBe(false);
+    unmount();
+  });
+
+  it('immediately updates selection and clears stale capability on cross-tab storage events while refresh is pending', async () => {
+    localStorage.setItem(BROWSER_PICK_KEY, JSON.stringify({
+      providerId: 'provider-a',
+      providerName: 'Provider A',
+      model: 'm-a',
+      effort: '',
+      toolFreeOneShot: true,
+    }));
+    vi.mocked(getActiveProvider).mockResolvedValueOnce({
+      id: 'provider-a',
+      name: 'Provider A',
+      defaultModel: 'm-a',
+      toolFreeOneShot: true,
+    });
+
+    const { result, unmount } = renderHook(() => useDefaultModel());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.providerId).toBe('provider-a');
+    expect(result.current.toolFreeOneShot).toBe(true);
+
+    localStorage.setItem(BROWSER_PICK_KEY, JSON.stringify({
+      providerId: 'provider-b',
+      providerName: 'Provider B',
+      model: 'm-b',
+      effort: '',
+      toolFreeOneShot: true,
+    }));
+    let resolveStorageRefresh;
+    vi.mocked(getActiveProvider).mockImplementationOnce(() => new Promise((resolve) => { resolveStorageRefresh = resolve; }));
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: BROWSER_PICK_KEY }));
+    });
+    expect(result.current.providerId).toBe('provider-b');
+    expect(result.current.toolFreeOneShot).toBeNull();
+    expect(result.current.system.toolFreeOneShot).toBeNull();
+    expect(result.current.refreshing).toBe(true);
+
+    await act(async () => {
+      resolveStorageRefresh({
+        id: 'provider-b',
+        name: 'Provider B',
+        defaultModel: 'm-b',
+        toolFreeOneShot: false,
+      });
+    });
+    await waitFor(() => expect(result.current.refreshing).toBe(false));
+    expect(result.current.providerId).toBe('provider-b');
+    expect(result.current.toolFreeOneShot).toBe(false);
+    unmount();
+  });
 });

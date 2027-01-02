@@ -465,6 +465,83 @@ describe('Ask', () => {
       expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
       expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
     });
+
+    it('clears stale disclosures, shows neutral checking copy, and disables Send while providers:changed refresh is pending in both directions', async () => {
+      localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({
+        providerId: 'editable-provider',
+        providerName: 'Editable Provider',
+        model: 'gpt-5',
+        effort: '',
+        toolFreeOneShot: false,
+      }));
+      getActiveProvider.mockResolvedValueOnce({
+        id: 'editable-provider',
+        name: 'Editable Provider',
+        defaultModel: 'gpt-5',
+        toolFreeOneShot: false,
+      });
+      showAsk(`/ask?report=${reportId}`);
+      const user = userEvent.setup();
+
+      expect(await screen.findByRole('link', { name: 'Do otters hold hands?' })).toBeInTheDocument();
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      await user.type(screen.getByRole('textbox', { name: 'Question' }), 'Check privacy window');
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+
+      // Direction 1: false -> true held pending
+      let resolveToTrue;
+      getActiveProvider.mockImplementationOnce(() => new Promise((resolve) => { resolveToTrue = resolve; }));
+      act(() => {
+        for (const fn of socket.listeners('providers:changed')) fn();
+      });
+
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.getByText(/Report inclusion is not yet confirmed/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Question' }), { key: 'Enter', ctrlKey: true });
+      expect(streamAskTurn).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveToTrue({
+          id: 'editable-provider',
+          name: 'Editable Provider',
+          defaultModel: 'gpt-5',
+          toolFreeOneShot: true,
+        });
+      });
+
+      expect(await screen.findByText(/Each question sends this whole report to the model/)).toBeInTheDocument();
+      expect(screen.queryByText(/Report inclusion is not yet confirmed/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+
+      // Direction 2: true -> false held pending
+      let resolveToFalse;
+      getActiveProvider.mockImplementationOnce(() => new Promise((resolve) => { resolveToFalse = resolve; }));
+      act(() => {
+        for (const fn of socket.listeners('providers:changed')) fn();
+      });
+
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+      expect(screen.getByText(/Report inclusion is not yet confirmed/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Question' }), { key: 'Enter', ctrlKey: true });
+      expect(streamAskTurn).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveToFalse({
+          id: 'editable-provider',
+          name: 'Editable Provider',
+          defaultModel: 'gpt-5',
+          toolFreeOneShot: false,
+        });
+      });
+
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Report inclusion is not yet confirmed/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    });
   });
 
   it('shows an erased source as deleted, without a link', async () => {

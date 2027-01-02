@@ -494,10 +494,19 @@ export default function Ask() {
   const reportStatus = !attachedReportId
     ? 'none'
     : (reportLoad.reportId === attachedReportId ? reportLoad.status : 'loading');
-  const reportBlocked = Boolean(attachedReportId) && reportStatus !== 'ready';
+  const capabilityChecking = Boolean(attachedReportId)
+    && defaultModel.toolFreeOneShot === null
+    && (defaultModel.status === 'loading' || Boolean(defaultModel.refreshing));
+  const reportBlocked = Boolean(attachedReportId) && (reportStatus !== 'ready' || capabilityChecking);
 
   useEffect(() => {
-    if (attachedReportId && defaultModel.status === 'ready' && defaultModel.source === 'browser' && defaultModel.toolFreeOneShot === null) {
+    if (
+      attachedReportId
+      && defaultModel.status === 'ready'
+      && !defaultModel.refreshing
+      && defaultModel.source === 'browser'
+      && defaultModel.toolFreeOneShot === null
+    ) {
       hydrateBrowserPickToolFree();
     }
   }, [attachedReportId, defaultModel]);
@@ -1048,6 +1057,7 @@ export default function Ask() {
             <AskReport
               reportId={attachedReportId}
               toolFreeOneShot={defaultModel.toolFreeOneShot}
+              checkingCapability={capabilityChecking}
               onStatusChange={handleReportStatusChange}
               onChangeModel={() => setModelDialogOpen(true)}
               onRemove={visibleConv ? undefined : () => navigate('/ask', { replace: true })}

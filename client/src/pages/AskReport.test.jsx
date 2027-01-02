@@ -67,11 +67,22 @@ describe('AskReport', () => {
     expect(onRemove).toHaveBeenCalledTimes(1);
   });
 
-  it('omits both the send notice and tool warning when toolFreeOneShot is unknown', async () => {
+  it('shows an explicit neutral disclosure when toolFreeOneShot is unknown or being checked', async () => {
     vi.mocked(getResearchReport).mockResolvedValue({ id: reportId, question: 'How do otters sleep?' });
-    renderReport({ toolFreeOneShot: null });
+    const { rerender } = renderReport({ toolFreeOneShot: null, checkingCapability: true });
 
     expect(await screen.findByRole('link', { name: 'How do otters sleep?' })).toBeInTheDocument();
+    expect(screen.getByText(/Checking whether this provider can receive the attached report/i)).toBeInTheDocument();
+    expect(screen.getByText(/Report inclusion is not yet confirmed/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <AskReport reportId={reportId} toolFreeOneShot={null} checkingCapability={false} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/Could not confirm whether this provider will receive the attached report/i)).toBeInTheDocument();
     expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
     expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
   });

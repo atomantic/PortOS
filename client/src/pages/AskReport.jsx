@@ -9,6 +9,7 @@ import { getResearchReport } from '../services/apiResearch.js';
 export default function AskReport({
   reportId,
   toolFreeOneShot = null,
+  checkingCapability = false,
   onStatusChange,
   onChangeModel,
   onRemove,
@@ -86,6 +87,13 @@ export default function AskReport({
       {status === 'ready' && toolFreeOneShot === true && (
         <p className="w-full text-xs text-port-text-muted">
           Each question sends this whole report to the model, marked as text from the web.
+        </p>
+      )}
+      {status === 'ready' && toolFreeOneShot === null && (
+        <p className="w-full text-xs text-port-text-muted">
+          {checkingCapability
+            ? 'Checking whether this provider can receive the attached report… Report inclusion is not yet confirmed.'
+            : 'Could not confirm whether this provider will receive the attached report. Tool-enabled providers exclude attached reports.'}
         </p>
       )}
       {toolEnabledWarning && (

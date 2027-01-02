@@ -24,11 +24,13 @@ import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent
 export const BROWSER_PICK_KEY = 'portos.defaultModel.browserPick';
 
 const EMPTY_SYSTEM = { providerId: '', providerName: '', model: '', effort: '', toolFreeOneShot: null };
-const EMPTY = { status: 'loading', source: 'system', ...EMPTY_SYSTEM, system: EMPTY_SYSTEM };
+const EMPTY = { status: 'loading', source: 'system', ...EMPTY_SYSTEM, system: EMPTY_SYSTEM, refreshing: false };
 
 let state = EMPTY;
 let generation = 0;
 let hydratingGeneration = -1;
+let pendingRead = false;
+let pendingHydrate = false;
 let verifiedBrowserCapability = null;
 let unsubscribeEvents = null;
 const listeners = new Set();
@@ -102,13 +104,16 @@ const resolveDefaultModel = (system, pick) => {
 
 function read(useBootstrap = false, { clearStaleSystemCapability = false } = {}) {
   const started = ++generation;
+  pendingRead = true;
   const fetchActive = () => getActiveProvider({ silent: true });
   const loader = useBootstrap ? readShellBootstrap('activeProvider', fetchActive) : fetchActive();
   return loader.then((active) => {
     if (started !== generation) return;
-    publish({ status: 'ready', ...resolveDefaultModel(systemDefaultFrom(active), readBrowserPick()) });
+    pendingRead = false;
+    publish({ status: 'ready', refreshing: pendingHydrate, ...resolveDefaultModel(systemDefaultFrom(active), readBrowserPick()) });
   }, (error) => {
     if (started !== generation) return;
+    pendingRead = false;
     // Keep the last known choice; a failed read is not "no default".
     console.warn(`⚠️ Default model read failed: ${error?.message || error}`);
     const pick = readBrowserPick();
@@ -116,31 +121,37 @@ function read(useBootstrap = false, { clearStaleSystemCapability = false } = {})
       ? { ...state.system, toolFreeOneShot: null }
       : state.system;
     publish(pick
-      ? { status: 'ready', ...resolveDefaultModel(fallbackSystem, pick) }
-      : { ...state, system: fallbackSystem, toolFreeOneShot: fallbackSystem.toolFreeOneShot, status: state.status === 'ready' ? 'stale' : 'error' });
+      ? { status: 'ready', refreshing: pendingHydrate, ...resolveDefaultModel(fallbackSystem, pick) }
+      : { ...state, system: fallbackSystem, toolFreeOneShot: fallbackSystem.toolFreeOneShot, refreshing: pendingHydrate, status: state.status === 'ready' ? 'stale' : 'error' });
   });
 }
 
-const refreshAfterProviderChange = () => {
+const invalidateAndRefresh = () => {
   invalidateProviders();
   verifiedBrowserCapability = null;
   hydratingGeneration = -1;
+  pendingHydrate = false;
+  pendingRead = true;
+  const clearedSystem = { ...state.system, toolFreeOneShot: null };
+  publish({
+    ...state,
+    ...resolveDefaultModel(clearedSystem, readBrowserPick()),
+    refreshing: true,
+  });
   read(false, { clearStaleSystemCapability: true });
 };
 
 const onStorage = (event) => {
   if (event.key === BROWSER_PICK_KEY || event.key === null) {
-    verifiedBrowserCapability = null;
-    hydratingGeneration = -1;
-    read();
+    invalidateAndRefresh();
   }
 };
 
 function subscribe(listener) {
   listeners.add(listener);
   if (listeners.size === 1) {
-    const stopEvent = subscribeSocketEvent('providers:changed', refreshAfterProviderChange);
-    const stopReconcile = subscribeSocketReconcile(refreshAfterProviderChange);
+    const stopEvent = subscribeSocketEvent('providers:changed', invalidateAndRefresh);
+    const stopReconcile = subscribeSocketReconcile(invalidateAndRefresh);
     globalThis.addEventListener?.('storage', onStorage);
     unsubscribeEvents = () => { stopEvent(); stopReconcile(); globalThis.removeEventListener?.('storage', onStorage); };
     read(true);
@@ -152,6 +163,8 @@ function subscribe(listener) {
       unsubscribeEvents = null;
       generation += 1;
       hydratingGeneration = -1;
+      pendingRead = false;
+      pendingHydrate = false;
       verifiedBrowserCapability = null;
       state = EMPTY;
     }
@@ -165,24 +178,34 @@ function subscribe(listener) {
  * provider is absent.
  */
 export function hydrateBrowserPickToolFree() {
-  if (state.source !== 'browser' || state.toolFreeOneShot !== null || !state.providerId) return Promise.resolve();
+  if (pendingRead || state.source !== 'browser' || state.toolFreeOneShot !== null || !state.providerId) return Promise.resolve();
   const started = generation;
   if (hydratingGeneration === started) return Promise.resolve();
   hydratingGeneration = started;
+  pendingHydrate = true;
   const targetProviderId = state.providerId;
+  publish({ ...state, refreshing: true });
   return Promise.resolve(getProviders({ silent: true })).then((data) => {
     if (started !== generation) return;
+    pendingHydrate = false;
     const match = (data?.providers || []).find((provider) => provider.id === targetProviderId);
-    if (!match) return;
-    const resolved = isMoaProvider(match) ? true : booleanOrNull(match.toolFreeOneShot);
-    if (resolved === null) return;
+    const resolved = match
+      ? (isMoaProvider(match) ? true : booleanOrNull(match.toolFreeOneShot))
+      : null;
     const currentPick = readBrowserPick();
-    if (!currentPick || currentPick.providerId !== targetProviderId) return;
+    if (resolved === null || !currentPick || currentPick.providerId !== targetProviderId) {
+      publish({ ...state, refreshing: pendingRead });
+      return;
+    }
     verifiedBrowserCapability = { providerId: targetProviderId, toolFreeOneShot: resolved };
     const updatedPick = { ...currentPick, toolFreeOneShot: resolved };
     safeWriteJsonStorage(BROWSER_PICK_KEY, updatedPick);
-    publish({ ...state, ...resolveDefaultModel(state.system, updatedPick) });
-  }, () => {});
+    publish({ ...state, ...resolveDefaultModel(state.system, updatedPick), refreshing: pendingRead });
+  }, () => {
+    if (started !== generation) return;
+    pendingHydrate = false;
+    publish({ ...state, refreshing: pendingRead });
+  });
 }
 
 /**
@@ -210,7 +233,9 @@ export async function saveDefaultModel(pick, { system = false, stored = null } =
     safeWriteJsonStorage(BROWSER_PICK_KEY, next);
     generation += 1;
     hydratingGeneration = -1;
-    publish({ status: 'ready', ...resolveDefaultModel(state.system, next) });
+    pendingRead = false;
+    pendingHydrate = false;
+    publish({ status: 'ready', refreshing: false, ...resolveDefaultModel(state.system, next) });
     return;
   }
   const updates = {};
@@ -224,8 +249,10 @@ export async function saveDefaultModel(pick, { system = false, stored = null } =
   verifiedBrowserCapability = null;
   generation += 1;
   hydratingGeneration = -1;
+  pendingRead = false;
+  pendingHydrate = false;
   const systemDefault = { ...next, model: next.model || text(stored?.defaultModel), effort: next.effort || text(stored?.effort) };
-  publish({ status: 'ready', ...resolveDefaultModel(systemDefault, null) });
+  publish({ status: 'ready', refreshing: false, ...resolveDefaultModel(systemDefault, null) });
 }
 
 /** Drop this browser's pick so it follows the system default again. */
@@ -234,7 +261,9 @@ export function clearBrowserPick() {
   verifiedBrowserCapability = null;
   generation += 1;
   hydratingGeneration = -1;
-  publish({ ...state, ...resolveDefaultModel(state.system, null) });
+  pendingRead = false;
+  pendingHydrate = false;
+  publish({ ...state, refreshing: false, ...resolveDefaultModel(state.system, null) });
 }
 
 /**
