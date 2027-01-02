@@ -4,17 +4,31 @@ import { request } from '../lib/testHelper.js';
 
 // Drive the docs route off a controllable settings mock so we can flip exposure.
 let store = {};
-vi.mock('../services/settings.js', () => ({
+vi.mock('../services/settings.js', async () => ({
   getSettings: vi.fn(async () => ({ ...store })),
+  settingsEvents: new (await import('node:events')).EventEmitter(),
+}));
+// A password is set and one synthetic session is valid; the real gate decides.
+vi.mock('../services/auth.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isAuthEnabled: vi.fn(async () => true),
+  verifyRequestSessionIdentity: vi.fn(async (req) => (req.headers.authorization === 'Bearer synthetic-session'
+    ? { kind: 'session', sessionId: null, label: null }
+    : null)),
 }));
 
 import apiDocsRoutes from './apiDocs.js';
+import { authGate } from '../services/authGate.js';
 import { OPENAPI_VERSION } from '../lib/openapiDowngrade.js';
 import { getRunningVersion } from '../lib/runningVersion.js';
+import { buildInternalOpenApiSpec } from '../lib/openapiSpec.js';
+import { openapiSubsetQuerySchema } from '../lib/openapiSubsetValidation.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
 
 const buildApp = () => {
   const app = express();
   app.use('/api/api-docs', apiDocsRoutes);
+  app.use(errorMiddleware);
   return app;
 };
 
@@ -108,6 +122,91 @@ describe('GET /api/api-docs/openapi.json', () => {
       'media.search-footage', 'devtools.video-download.analyze', 'voice.synthesize', 'voice.list-voices', 'voice.list-engines',
     ]);
     expect(res.body.errors.some((error) => error.code === 'VALIDATION_ERROR')).toBe(true);
+  });
+});
+
+const FINISHING = '/api/writers-room/works/{id}/versions/{draftId}/finishing';
+
+describe('GET /api/api-docs/internal/openapi.json — one call at a time (#28338)', () => {
+  beforeEach(() => { store = {}; });
+
+  const get = (query = {}) => request(buildApp()).get(`/api/api-docs/internal/openapi.json?${new URLSearchParams(query)}`);
+
+  it('answers one operation by path and method, in either parameter spelling', async () => {
+    const res = await get({ path: '/api/writers-room/works/:id/versions/:draftId/finishing', method: 'PUT' });
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body.paths)).toEqual([FINISHING]);
+    expect(Object.keys(res.body.paths[FINISHING])).toEqual(['put']);
+    expect(res.body.tags.map((tag) => tag.name)).toEqual(['writers-room']);
+    const published = JSON.stringify(res.body);
+    expect(published.length).toBeLessThan(40_000);
+    expect(published).toContain('"film-burn"');
+    expect(published).not.toContain('"$ref"');
+    expect((await get({ path: `${FINISHING}/`, method: 'put' })).body.paths).toEqual(res.body.paths);
+  });
+
+  it('describes every field of a shot and of its text, in the full save and the partial one', async () => {
+    const res = await get({ path: FINISHING });
+    for (const method of ['put', 'patch']) {
+      const body = res.body.paths[FINISHING][method].requestBody.content['application/json'].schema;
+      let shot = body.properties.shots.additionalProperties;
+      shot = shot.anyOf?.[0] ?? shot;
+      const fields = { ...shot.properties, ...shot.properties.textEffect.properties };
+      expect(Object.keys(fields).length, method).toBeGreaterThan(30);
+      expect(Object.keys(fields).filter((field) => !fields[field].description), method).toEqual([]);
+    }
+  });
+
+  it('answers a path prefix or a tag, and the filters combine', async () => {
+    const full = (await get()).body;
+    const prefix = (await get({ prefix: '/api/writers-room/works/:id/versions' })).body;
+    expect(Object.keys(prefix.paths)).toContain(FINISHING);
+    expect(Object.keys(prefix.paths).every((path) => path === '/api/writers-room/works/{id}/versions'
+      || path.startsWith('/api/writers-room/works/{id}/versions/'))).toBe(true);
+
+    const tagged = (await get({ tag: 'writers-room', method: 'put' })).body;
+    expect(tagged.paths[FINISHING].put).toEqual(full.paths[FINISHING].put);
+    const operations = Object.values(tagged.paths).flatMap((item) => Object.entries(item));
+    expect(operations.every(([method, operation]) => method === 'put' && operation.tags[0] === 'writers-room')).toBe(true);
+  });
+
+  it('accepts every path the document publishes', async () => {
+    const paths = Object.keys((await get()).body.paths);
+    expect(paths.filter((path) => !openapiSubsetQuerySchema.safeParse({ path }).success)).toEqual([]);
+  });
+
+  it('answers 404 with close paths, never an empty document', async () => {
+    const res = await get({ path: '/api/writers-room/works/:id/versions/:draftId/finish' });
+    expect(res.status).toBe(404);
+    expect(res.body.error).toContain(FINISHING);
+    expect(res.body.error.split('Closest paths: ')[1].split(', ')).toHaveLength(5);
+    const method = await get({ path: FINISHING, method: 'delete' });
+    expect(method.status).toBe(404);
+    expect(method.body.error).toContain('put');
+    expect((await get({ prefix: '/api/nothing-here' })).status).toBe(404);
+  });
+
+  it('refuses input that is not a path, a method or a known tag', async () => {
+    for (const query of [{ path: 'writers-room' }, { path: '/api/x?limit=1' }, { prefix: '/api/(a+)+' },
+      { method: 'trace' }, { tag: 'no-such-tag' }]) {
+      expect((await get(query)).status, JSON.stringify(query)).toBe(400);
+    }
+    expect((await request(buildApp()).get('/api/api-docs/internal/openapi.json?path=/api/a&path=/api/b')).status).toBe(400);
+  });
+
+  it('stays behind the password gate', async () => {
+    const app = express();
+    app.use(authGate);
+    app.use('/api/api-docs', apiDocsRoutes);
+    const url = `/api/api-docs/internal/openapi.json?${new URLSearchParams({ path: FINISHING })}`;
+    expect((await request(app).get(url)).status).toBe(401);
+    expect((await request(app).get(url).set('Authorization', 'Bearer synthetic-session')).status).toBe(200);
+  });
+
+  it('keeps the unfiltered document as the builder makes it', async () => {
+    const res = await request(buildApp()).get('/api/api-docs/internal/openapi.json');
+    const built = await buildInternalOpenApiSpec(store, { baseUrl: res.body.servers[0].url, version: getRunningVersion() });
+    expect(res.text).toBe(JSON.stringify(built));
   });
 });
 

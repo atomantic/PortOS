@@ -58,21 +58,24 @@ export const shotCutEffectSchema = z.object({
 });
 
 // Per-shot finishing fields shared by Music Video scenes and Film draft shots.
+// Each `.describe()` is published to agents by the API description; keep it last in its chain so it stays on the field.
 export const shotFinishingFields = {
-  // The shot's own film look (lib/film/filmLook.js); null follows the camera/project look.
-  filmLook: filmLookSchema.nullable().optional(),
-  // A glitch over the cut into / out of this shot (musicVideoTransitions.js); null clears it.
-  transitionIn: z.enum(MUSIC_VIDEO_TRANSITIONS).nullable().optional(),
-  transitionOut: z.enum(MUSIC_VIDEO_TRANSITIONS).nullable().optional(),
-  // An image-to-image wipe on the cut into / out of this shot (musicVideoWipes.js); null clears it.
-  wipeIn: shotWipeSchema.nullable().optional(),
-  wipeOut: shotWipeSchema.nullable().optional(),
-  // Glitches at moments inside the shot; null clears them.
-  glitches: z.array(shotGlitchSchema).max(MUSIC_VIDEO_SHOT_GLITCH_LIMIT).nullable().optional(),
-  // An effect across the cut out of this shot (musicVideoCutEffects.js); null clears it.
-  cutEffect: shotCutEffectSchema.nullable().optional(),
-  // Which way the shot travels across the frame (lib/video/screenTravel.js); null clears it.
-  screenTravel: z.enum(SCREEN_TRAVEL_DIRECTIONS).nullable().optional(),
+  filmLook: filmLookSchema.nullable().optional()
+    .describe('This shot\'s own film look (filmLook.js), e.g. {"grain":0.3}; null follows the camera or project look.'),
+  transitionIn: z.enum(MUSIC_VIDEO_TRANSITIONS).nullable().optional()
+    .describe('Short glitch over the cut into this shot, e.g. "film-burn"; null clears it.'),
+  transitionOut: z.enum(MUSIC_VIDEO_TRANSITIONS).nullable().optional()
+    .describe('Short glitch over the cut out of this shot, e.g. "vhs-glitch"; null clears it.'),
+  wipeIn: shotWipeSchema.nullable().optional()
+    .describe('Picture-to-picture wipe on the cut into this shot; lengthSec in seconds, e.g. {"style":"iris","lengthSec":0.25}; null clears it.'),
+  wipeOut: shotWipeSchema.nullable().optional()
+    .describe('Picture-to-picture wipe on the cut out of this shot; lengthSec in seconds, e.g. {"style":"push-left"}; null clears it.'),
+  glitches: z.array(shotGlitchSchema).max(MUSIC_VIDEO_SHOT_GLITCH_LIMIT).nullable().optional()
+    .describe('Glitches inside the shot; atSec is seconds from the shot\'s start, e.g. [{"atSec":1.5,"style":"camera-flash"}]; null clears them.'),
+  cutEffect: shotCutEffectSchema.nullable().optional()
+    .describe('Effect across the cut out of this shot; overlapSec in seconds, e.g. {"style":"dissolve","overlapSec":0.5}; null clears it.'),
+  screenTravel: z.enum(SCREEN_TRAVEL_DIRECTIONS).nullable().optional()
+    .describe('Direction the shot should travel on screen after Mirror: "right" is left to right; null clears it.'),
 };
 
 // The director's visual prompt for a Film shot. Counted and refused over the limit, never cut.
@@ -101,28 +104,46 @@ const titleDesignSchema = z.object({
   }).strict()).min(1).max(TITLE_DESIGN_LIMITS.versionsMax),
 }).strict();
 
-// Text over a shot (shotText.js). `startSec` and `endSec` count from the shot's in point; without `endSec` it stays until the cut.
+export const SHOT_TEXT_EFFECT_DESCRIPTION = 'Text over the shot, e.g. {"text":"One year later","position":"lower-left"}; null removes it.';
+
+// Text over a shot (shotText.js).
 const designOffset = z.number().min(-DESIGN_PLACEMENT_LIMITS.offset).max(DESIGN_PLACEMENT_LIMITS.offset);
 export const shotTextSchema = z.object({
-  hidden: z.boolean().optional(),
+  hidden: z.boolean().optional()
+    .describe('true keeps the text saved without showing it.'),
   designPlacement: z.object({
     x: designOffset, y: designOffset,
     scale: z.number().min(DESIGN_PLACEMENT_LIMITS.minScale).max(DESIGN_PLACEMENT_LIMITS.maxScale),
-  }).strict().optional(),
-  text: z.string().trim().min(1).max(SHOT_TEXT_LIMITS.textMax),
-  subtitle: z.string().trim().max(SHOT_TEXT_LIMITS.textMax).optional(),
-  font: z.enum(TITLE_CARD_FONTS).optional(),
-  position: z.enum(SHOT_TEXT_POSITIONS).optional(),
-  style: z.enum(SHOT_TEXT_STYLES).optional(),
-  color: hexColorSchema.optional(),
-  size: z.number().int().min(SHOT_TEXT_LIMITS.sizeMin).max(SHOT_TEXT_LIMITS.sizeMax).optional(),
-  startSec: z.number().min(0).max(SHOT_TEXT_LIMITS.startMax).optional(),
-  endSec: z.number().positive().max(SHOT_TEXT_LIMITS.startMax + SHOT_TEXT_LIMITS.windowMin).nullable().optional(),
-  entrance: z.enum(SHOT_TEXT_ENTRANCES).optional(),
-  entranceSec: z.number().min(SHOT_TEXT_LIMITS.secMin).max(SHOT_TEXT_LIMITS.secMax).optional(),
-  exit: z.enum(SHOT_TEXT_EXITS).optional(),
-  exitSec: z.number().min(SHOT_TEXT_LIMITS.secMin).max(SHOT_TEXT_LIMITS.secMax).optional(),
-  design: titleDesignSchema.nullable().optional(),
+  }).strict().optional()
+    .describe('Moves and sizes a designed title: x and y in percent of the frame, scale in percent, e.g. {"x":0,"y":-10,"scale":100}.'),
+  text: z.string().trim().min(1).max(SHOT_TEXT_LIMITS.textMax)
+    .describe('First line, e.g. "One year later".'),
+  subtitle: z.string().trim().max(SHOT_TEXT_LIMITS.textMax).optional()
+    .describe('Smaller second line, e.g. "Lisbon".'),
+  font: z.enum(TITLE_CARD_FONTS).optional()
+    .describe('Typeface of the simple text, e.g. "sans".'),
+  position: z.enum(SHOT_TEXT_POSITIONS).optional()
+    .describe('Place on the frame, e.g. "lower-left".'),
+  style: z.enum(SHOT_TEXT_STYLES).optional()
+    .describe('How the letters stand off the picture, e.g. "outline".'),
+  color: hexColorSchema.optional()
+    .describe('Letter color as #rrggbb, e.g. "#ffffff".'),
+  size: z.number().int().min(SHOT_TEXT_LIMITS.sizeMin).max(SHOT_TEXT_LIMITS.sizeMax).optional()
+    .describe('Text size in percent of the standard title size, e.g. 100.'),
+  startSec: z.number().min(0).max(SHOT_TEXT_LIMITS.startMax).optional()
+    .describe('Seconds from the shot\'s start when the text appears, e.g. 0.5.'),
+  endSec: z.number().positive().max(SHOT_TEXT_LIMITS.startMax + SHOT_TEXT_LIMITS.windowMin).nullable().optional()
+    .describe('Seconds from the shot\'s start when the text leaves, e.g. 2.5; null or absent keeps it until the cut.'),
+  entrance: z.enum(SHOT_TEXT_ENTRANCES).optional()
+    .describe('How the text arrives, e.g. "fade"; "cut" shows it at once.'),
+  entranceSec: z.number().min(SHOT_TEXT_LIMITS.secMin).max(SHOT_TEXT_LIMITS.secMax).optional()
+    .describe('Length of the arrival in seconds, e.g. 0.8.'),
+  exit: z.enum(SHOT_TEXT_EXITS).optional()
+    .describe('How the text leaves, e.g. "fade".'),
+  exitSec: z.number().min(SHOT_TEXT_LIMITS.secMin).max(SHOT_TEXT_LIMITS.secMax).optional()
+    .describe('Length of the exit in seconds, e.g. 0.8.'),
+  design: titleDesignSchema.nullable().optional()
+    .describe('Agent-designed title code that draws the same words; null returns to the simple text.'),
 }).strict();
 
 export const FILM_START_SIGNATURE_MAX = 1000;
@@ -136,38 +157,45 @@ const shotReferencesSchema = z.array(z.object({
 
 export const shotFinishingSchema = z.object({
   ...shotFinishingFields,
-  textEffect: shotTextSchema.nullable().optional(),
-  // null clears it (Reset to script).
-  prompt: filmShotPromptSchema.nullable().optional(),
-  // A clip made from the shot's still sends the motion text in place of the full visual prompt (#25114); false/null turns it off.
-  motionMode: z.boolean().nullable().optional(),
-  // The director's motion text for that clip, saved and reset apart from `prompt`; null clears it (Reset motion).
-  motionPrompt: filmShotPromptSchema.nullable().optional(),
-  // The shot's own render inputs (shotFrames.js): null frame references are Automatic (the cast its text names), null clip references are none.
-  frameReferences: shotReferencesSchema.nullable().optional(),
-  clipReferences: shotReferencesSchema.nullable().optional(),
-  // The still take a clip ends on, and the prompt an end frame renders from; null clears each.
-  endFrame: z.string().max(500).regex(FILM_PICTURE_FILE).nullable().optional(),
-  endFramePrompt: filmShotPromptSchema.nullable().optional(),
-  // A Grok clip uses the start frame for place and blocking only, so the picked references lead; false/null clears it.
-  startFrameLayout: z.boolean().nullable().optional(),
-  // The default video take's own sound (0 to MAX_VOLUME, where 1 is its recorded level) and where the clip starts, in seconds. Film-only; null clears.
-  clipVolume: z.number().min(0).max(MAX_VOLUME).nullable().optional(),
-  clipStartSec: z.number().min(0).max(3600).nullable().optional(),
-  // Hand-set playback speed delta in frames/sec around 24 fps (shared with Music Video); 0/null clears.
-  speedFps: z.number().int().min(CLIP_SPEED_FPS_RANGE.min).max(CLIP_SPEED_FPS_RANGE.max).nullable().optional(),
-  // Play the clip backwards over its window (shared with Music Video); false/null clears.
-  reverse: z.boolean().nullable().optional(),
-  // A take shorter than its shot holds its last frame for the rest of it (Prepare cut and the OTIO export); false/null clears it.
-  holdLastFrame: z.boolean().nullable().optional(),
-  // Flip the shot's picture left to right in the cut and rehearsal (Music Video's Mirror); false/null clears it.
-  mirror: z.boolean().nullable().optional(),
+  textEffect: shotTextSchema.nullable().optional()
+    .describe(SHOT_TEXT_EFFECT_DESCRIPTION),
+  prompt: filmShotPromptSchema.nullable().optional()
+    .describe('The director\'s visual prompt for the shot, e.g. "A red kite over a grey beach"; null resets it to the script.'),
+  // Motion mode (#25114): `motionPrompt` is saved and reset apart from `prompt`.
+  motionMode: z.boolean().nullable().optional()
+    .describe('true sends motionPrompt instead of the full visual prompt for a clip made from the still; false or null turns it off.'),
+  motionPrompt: filmShotPromptSchema.nullable().optional()
+    .describe('Motion text for that clip, e.g. "Slow push in"; null resets it.'),
+  // The shot's own render inputs (shotFrames.js).
+  frameReferences: shotReferencesSchema.nullable().optional()
+    .describe('Reference pictures for the still, e.g. [{"filename":"ana.png","name":"Ana"}]; null picks the cast the shot text names.'),
+  clipReferences: shotReferencesSchema.nullable().optional()
+    .describe('Reference pictures for the clip, in the frameReferences shape; null means none.'),
+  endFrame: z.string().max(500).regex(FILM_PICTURE_FILE).nullable().optional()
+    .describe('Still take the clip ends on, e.g. "shot-12-end.png"; null clears it.'),
+  endFramePrompt: filmShotPromptSchema.nullable().optional()
+    .describe('Prompt an end frame renders from, e.g. "The kite has landed"; null clears it.'),
+  startFrameLayout: z.boolean().nullable().optional()
+    .describe('Grok clips: true uses the start frame for place and blocking only, so the references lead; false or null clears it.'),
+  clipVolume: z.number().min(0).max(MAX_VOLUME).nullable().optional()
+    .describe('Level of the video take\'s own sound as a multiple of its recorded level: 1 is as recorded; null is silent.'),
+  clipStartSec: z.number().min(0).max(3600).nullable().optional()
+    .describe('Seconds into the take where the shot starts playing it, e.g. 0.5; null is the beginning.'),
+  speedFps: z.number().int().min(CLIP_SPEED_FPS_RANGE.min).max(CLIP_SPEED_FPS_RANGE.max).nullable().optional()
+    .describe('Speed change in frames a second around 24. -12 is half speed, 24 is double; 0 or null clears it.'),
+  reverse: z.boolean().nullable().optional()
+    .describe('true plays the clip backwards over its window; false or null clears it.'),
+  holdLastFrame: z.boolean().nullable().optional()
+    .describe('true holds the last frame when the take is shorter than the shot (cut and OTIO export); false or null clears it.'),
+  mirror: z.boolean().nullable().optional()
+    .describe('true flips the picture left to right in the cut and rehearsal; false or null clears it.'),
   framing: z.union([
     z.object({ fit: z.literal('fit') }).strict(),
     z.object({ fit: z.literal('crop'), ...cropFields }).strict(),
-  ]).nullable().optional(),
-  // The shot's camera setup, reason and field overrides (filmCameraSetups.js). Film-only; null resets it to inherited.
-  camera: shotCameraSchema.nullable().optional(),
-  // The director keeps a start still that differs from the clip head (#27727): the `signature` the start check returned. null clears it.
-  keptStart: z.string().max(FILM_START_SIGNATURE_MAX).nullable().optional(),
+  ]).nullable().optional()
+    .describe('How the picture fills the frame: {"fit":"fit"}, or a crop centred by x and y in percent, e.g. {"fit":"crop","x":20,"y":50}; null clears it.'),
+  camera: shotCameraSchema.nullable().optional()
+    .describe('Camera setup, reason and overrides for the shot (filmCameraSetups.js); null resets it to inherited.'),
+  keptStart: z.string().max(FILM_START_SIGNATURE_MAX).nullable().optional()
+    .describe('The `signature` the start check returned, to keep a start still that differs from the clip head; null clears it.'),
 }).strict();
