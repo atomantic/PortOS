@@ -78,8 +78,9 @@ function checkActiveDraft(manifest, current, { baseDraft, replacePendingText = f
 /**
  * An editor save sends `baseDraft`; `replacePendingText` lets it replace a text that has not arrived yet.
  * A write to the active draft without `baseDraft` passes `replacePendingText: false` to be refused then too.
+ * `finishing`, `soundtrack` and `previz` replace those settings in the same manifest write; absent ones stay.
  */
-export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expectedContentHash, baseDraft, replacePendingText, finishing } = {}) {
+export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expectedContentHash, baseDraft, replacePendingText, finishing, soundtrack, previz } = {}) {
   return withBackupAssetPublication(async () => {
     const manifest = await getWork(workId);
     if (baseDraft || replacePendingText === false) checkActiveDraft(manifest, await readActiveDraftText(manifest), { baseDraft, replacePendingText });
@@ -103,8 +104,8 @@ export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftI
       }
     }
     const text = String(body ?? '');
-    // Text saved together with finishing goes back if the row cannot be written, so neither changes alone.
-    const previousText = finishing ? await readDraftFile(workId, targetId) : null;
+    // The text goes back if its row cannot be written, so neither changes alone.
+    const previousText = await readDraftFile(workId, targetId);
     await atomicWrite(wrDraftPath(workId, targetId), text);
     const meta = buildDraftMeta(text, manifest.drafts[draftIdx], manifest.kind);
     // Distinguish "caller omitted the field" (preserve the existing snapshot of
@@ -114,7 +115,8 @@ export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftI
     if (Array.isArray(referencedIngredientIds)) {
       meta.referencedIngredientIds = referencedIngredientIds;
     }
-    if (finishing) meta.finishing = finishing;
+    const settings = { ...(finishing && { finishing }), ...(soundtrack && { soundtrack }), ...(previz && { previz }) };
+    Object.assign(meta, settings);
     manifest.drafts[draftIdx] = meta;
     // A restore must win against the current federated timestamp, even if the
     // peer's clock is ahead of this install's.
@@ -122,11 +124,11 @@ export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftI
       ? new Date(Math.max(Date.now(), (parseTsMs(manifest.updatedAt) ?? -Infinity) + 1)).toISOString()
       : nowIso();
     await saveManifest(workId, manifest).catch(async (error) => {
-      if (finishing) await atomicWrite(wrDraftPath(workId, targetId), previousText);
+      await atomicWrite(wrDraftPath(workId, targetId), previousText);
       throw error;
     });
-    announceWorkChanged(workId, targetId, 'body');
-    if (finishing) announceWorkChanged(workId, targetId, 'finishing');
+    // One event for the whole save, so a page never applies the text without the settings that belong to it.
+    announceWorkChanged(workId, targetId, Object.keys(settings).length ? 'all' : 'body');
     shotsSaved(workId, meta);
     console.log(`📝 wr: saved draft ${targetId.slice(0, 14)}… (${meta.wordCount} words)`);
     return { manifest, body: text };
@@ -142,21 +144,34 @@ function withShotFinishing(finishing, shotId, entry) {
 }
 
 /**
- * Change the active draft's text and one shot's finishing entry together, checked against the text and finishing the
- * director saw. `change(body, entry)` returns `{ body, entry }`; it throws to refuse. Both land in one manifest write.
+ * Change the active draft's text together with its Film settings, checked against the text the caller saw.
+ * `change({ manifest, draft, body })` resolves to the new `{ body, finishing, soundtrack, previz }` with the settings that changed, or
+ * to null to save nothing; it throws to refuse. All land in one manifest write.
  * A process that dies between the text file and that write leaves the draft reading as text pending, like any save.
  */
-export function saveDraftShotTakes(workId, shotId, { draftVersionId, expectedContentHash, expectedFinishingRevision }, change) {
+export function editActiveDraft(workId, { draftVersionId, expectedContentHash }, change) {
   return queueWorkWrite(workId, async () => {
     const { manifest, ...current } = await getWorkWithBody(workId);
     const baseDraft = { id: draftVersionId, contentHash: expectedContentHash };
     checkActiveDraft(manifest, current, { baseDraft });
-    const { finishing } = manifest.drafts.find((d) => d.id === draftVersionId);
+    const next = await change({ manifest, draft: manifest.drafts.find((d) => d.id === draftVersionId), body: current.body });
+    if (next === null) return { manifest, body: current.body };
+    const { body, ...settings } = next;
+    return saveDraftBodyNow(workId, body, { baseDraft, ...settings });
+  });
+}
+
+/**
+ * Change the active draft's text and one shot's finishing entry together, checked against the text and finishing the
+ * director saw. `change(body, entry)` returns `{ body, entry }`; it throws to refuse.
+ */
+export function saveDraftShotTakes(workId, shotId, { expectedFinishingRevision, ...base }, change) {
+  return editActiveDraft(workId, base, ({ draft: { finishing }, body }) => {
     if ((finishing?.revision ?? null) !== expectedFinishingRevision) {
       throw new ServerError('The shot settings changed elsewhere. Reload the draft and try again.', { status: 409, code: 'FINISHING_CONFLICT' });
     }
-    const next = change(current.body, finishing?.shots?.[shotId] ?? null);
-    return saveDraftBodyNow(workId, next.body, { baseDraft, finishing: withShotFinishing(finishing, shotId, next.entry) });
+    const next = change(body, finishing?.shots?.[shotId] ?? null);
+    return { body: next.body, finishing: withShotFinishing(finishing, shotId, next.entry) };
   });
 }
 

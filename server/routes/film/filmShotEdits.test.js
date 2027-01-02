@@ -1,0 +1,280 @@
+// One call makes a list of cut edits in a Film's active version: script, finishing, soundtrack and 3D blocking together, or nothing (#28334).
+// client/src/pages/Film.shotEdits.test.jsx checks that the page and this call store the same.
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import express from '../../lib/http/index.js';
+import { errorMiddleware } from '../../lib/errorHandler.js';
+import { request } from '../../lib/testHelper.js';
+import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
+import {
+  approveFilmTake, filmScript, insertFilmShotAfter, mergeFilmShot, moveFilmShotCut, planFilmShotMove, removeFilmShot, setFilmShotLength, splitFilmShot,
+} from '../../lib/film/filmScript.js';
+import { filmShotSplit, splitShotFinishing } from '../../lib/film/shotSplitCarry.js';
+import { filmShotEditsSchema } from '../../lib/film/shotEditsValidation.js';
+import { z } from '../../lib/schema/index.js';
+
+const isolated = { dataRoot: () => lazyTempDataRoot('portos-shot-edits-') };
+vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), isolated));
+vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: async () => [] }));
+vi.mock('../../services/videoGen/history.js', async (importOriginal) => ({
+  ...await importOriginal(), readHistoryById: async () => new Map([['boat', { id: 'boat', filename: 'boat.mp4', durationSec: 20 }]]),
+}));
+const jobs = vi.hoisted(() => ({ list: [] }));
+vi.mock('../../services/mediaJobQueue/index.js', () => ({ listJobs: () => jobs.list }));
+// A track that follows the shots would build its sound file with ffmpeg after each save.
+vi.mock('../../services/writersRoom/film/followShotsBuild.js', () => ({ rebuildFollowShots: async () => {}, readFollowPieces: async (_id, _draft, tracks) => tracks }));
+vi.mock('../../services/pipeline/musicLibrary.js', async (importOriginal) => ({ ...await importOriginal(), statMusicTrack: async () => ({ size: 1 }) }));
+
+const { default: router } = await import('../writersRoom.js');
+const { writersRoomEvents } = await import('../../services/writersRoomEvents.js');
+const { writersRoomStore } = await import('../../services/writersRoom/store.js');
+const app = express();
+app.use(express.json());
+app.use('/api/writers-room', router);
+app.use(errorMiddleware);
+afterAll(cleanupTempDataRoots);
+
+const SCRIPT = `Title: Example
+
+INT. HARBOR - DAY
+
+[[SHOT pier 4s | Wide]]
+[[TAKE boat.mp4 | Motion]]
+[[TAKE still.png | Frame]]
+A boat drifts.
+
+[[SHOT cabin 6s]]
+[[TAKE cabin.png]]
+A door opens.
+
+EXT. SEA - NIGHT
+
+[[SHOT sea 3s]]
+Waves.
+`;
+const camera = [0, 1].map((at) => ({ at, position: [at * 4, 2, 9], target: [0, 1, 0], focalLengthMm: 50 }));
+const blocked = { set: { kind: 'builtin', id: 'floor' }, blocking: [], camera };
+const followed = (pieces) => ({ role: 'effects', filename: 'sea.wav', label: 'Sea', offsetSec: 0, gain: 1, muted: false, followShots: { pieces } });
+const piece = { shotId: 'pier', inSec: 0, durationSec: 4, clipStartSec: 0, take: 'boat.mp4' };
+
+/** A film with saved `shots` settings, `tracks` and `previz`, and the calls on it. */
+async function film({ body = SCRIPT, shots, tracks, previz } = {}) {
+  const base = `/api/writers-room/works/${(await request(app).post('/api/writers-room/works').send({ title: 'Example Film', kind: 'screenplay' })).body.id}`;
+  const read = async () => {
+    const work = (await request(app).get(base)).body;
+    return { body: work.activeDraftBody, ...work.drafts.find((draft) => draft.id === work.activeDraftVersionId) };
+  };
+  const slot = async (name, input) => {
+    const res = await request(app).put(`${base}/versions/${(await read()).id}/${name}`).send({ baseRevision: null, ...input });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+  };
+  await request(app).put(`${base}/draft`).send({ body });
+  if (shots) await slot('finishing', { shots });
+  if (tracks) await slot('soundtrack', { tracks });
+  if (previz) await slot('previz', { baseContentHash: (await read()).contentHash, previz });
+  const edit = async (edits, { contentHash, draftId } = {}) => {
+    const draft = await read();
+    return request(app).post(`${base}/versions/${draftId ?? draft.id}/shot-edits`).send({ contentHash: contentHash ?? draft.contentHash, edits });
+  };
+  return { base, read, edit, save: (text) => request(app).put(`${base}/draft`).send({ body: text }) };
+}
+const shotOf = (body, id) => filmScript(body).scenes.find(({ sceneId }) => sceneId === id);
+
+describe('Film shot edits', () => {
+  beforeEach(() => { jobs.list = []; });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it.each([
+    [{ op: 'length', shotId: 'cabin', seconds: 2.5 }, () => setFilmShotLength(SCRIPT, 'cabin', 2.5)],
+    [{ op: 'move-cut', shotId: 'cabin', edge: 'start', atSec: 3 }, () => moveFilmShotCut(SCRIPT, 'cabin', 'start', 3)],
+    [{ op: 'split', shotId: 'cabin', atSec: 2 }, () => splitFilmShot(SCRIPT, 'cabin', 6).body, 'cabin-2'],
+    [{ op: 'merge', shotId: 'cabin', side: 'previous' }, () => mergeFilmShot(SCRIPT, 'cabin', 'previous').body],
+    [{ op: 'remove', shotId: 'pier' }, () => removeFilmShot(SCRIPT, 'pier')],
+    [{ op: 'insert', afterShotId: 'pier', seconds: 2, direction: 'A gull.' }, () => insertFilmShotAfter(SCRIPT, 'pier', { id: 'shot-4', seconds: 2, direction: 'A gull.' }).body, 'shot-4'],
+    [{ op: 'move', shotId: 'pier', afterShotId: 'cabin' }, () => planFilmShotMove(SCRIPT, 0, 1).body],
+    [{ op: 'move', shotId: 'cabin', afterShotId: null }, () => planFilmShotMove(SCRIPT, 1, 0).body],
+    [{ op: 'use-take', shotId: 'pier', filename: 'still.png' }, () => {
+      const pier = shotOf(SCRIPT, 'pier');
+      return approveFilmTake(SCRIPT, pier, pier.takes[1]);
+    }],
+  ])('makes the script text of the page\'s own function: %j', async (edit, expected, newShotId) => {
+    const { read, edit: send } = await film();
+    const res = await send([edit]);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const saved = await read();
+    expect(saved.body).toBe(expected());
+    expect(saved.body).not.toBe(SCRIPT);
+    expect(res.body).toEqual({
+      contentHash: saved.contentHash, finishingRevision: null, soundtrackRevision: null, runtimeSec: filmScript(saved.body).duration,
+      edits: [{ op: edit.op, shotId: edit.shotId ?? edit.afterShotId, ...(newShotId ? { newShotId } : {}) }],
+    });
+  });
+
+  it.each([
+    ['a forward clip', { clipStartSec: 2 }, { clipStartSec: 2 }, { clipStartSec: 3 }],
+    ['a reversed clip', { clipStartSec: 2, reverse: true }, { clipStartSec: 5, reverse: true }, { clipStartSec: 2, reverse: true }],
+    ['a clip at twice its speed', { speedFps: 24 }, { speedFps: 24 }, { speedFps: 24, clipStartSec: 2 }],
+    ['a shot with text', { textEffect: { text: 'Fog', startSec: 1.5, endSec: 3 } }, undefined,
+      { clipStartSec: 1, textEffect: expect.objectContaining({ text: 'Fog', startSec: 0.5, endSec: 2 }) }],
+  ])('gives the halves of %s what the shared split rule gives the page', async (_name, entry, first, second) => {
+    const { read, edit } = await film({ shots: { pier: entry } });
+    const before = await read();
+    const res = await edit([{ op: 'split', shotId: 'pier', atSec: 1 }]);
+    const after = await read();
+    const made = splitFilmShot(SCRIPT, 'pier', 1);
+    expect(after.finishing.shots).toEqual(splitShotFinishing(before.finishing.shots, filmShotSplit(shotOf(SCRIPT, 'pier'), made)));
+    expect(after.finishing.revision).toBe(res.body.finishingRevision);
+    expect(after.finishing.revision).not.toBe(before.finishing.revision);
+    expect(after.finishing.shots).toEqual({ ...(first && { pier: first }), 'pier-2': second });
+  });
+
+  it('carries the sound that follows the shots, the cues and the 3D blocking with the cut, in one save and one event', async () => {
+    const cue = { id: 'gull', role: 'effects', filename: 'gull.wav', label: 'Gull', offsetSec: 1, gain: 1, muted: false, anchorShotId: 'cabin', anchorAtSec: 4 };
+    const { read, edit } = await film({ shots: { pier: { glitches: [{ atSec: 3, style: 'film-burn' }] } }, tracks: [followed([piece]), cue], previz: { cast: [], shots: { pier: blocked } } });
+    const write = vi.spyOn(writersRoomStore(), 'writeWork');
+    const events = [];
+    const listen = (event) => events.push(event);
+    writersRoomEvents.on('work-changed', listen);
+    const res = await edit([
+      { op: 'split', shotId: 'pier', atSec: 1 },
+      { op: 'move-cut', shotId: 'cabin', edge: 'start', atSec: 3 },
+    ]);
+    writersRoomEvents.off('work-changed', listen);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const saved = await read();
+    expect(filmScript(saved.body).scenes.map(({ sceneId, startSec }) => [sceneId, startSec])).toEqual([['pier', 0], ['pier-2', 1], ['cabin', 3], ['sea', 10]]);
+    expect(saved.soundtrack.tracks[0].followShots.pieces).toEqual([
+      piece, { ...piece, shotId: 'pier-2', inSec: 1, durationSec: 3, clipStartSec: 1 },
+    ]);
+    // The cabin starts a second earlier, so its cue waits a second longer.
+    expect(saved.soundtrack.tracks[1]).toEqual({ ...cue, offsetSec: 2, anchorAtSec: 3 });
+    expect(saved.soundtrack.revision).toBe(res.body.soundtrackRevision);
+    expect(saved.finishing.shots['pier-2'].glitches).toEqual([{ atSec: 2, style: 'film-burn' }]);
+    expect(saved.previz.shots.pier.camera.at(-1).position).toEqual([1, 2, 9]);
+    expect(saved.previz.shots['pier-2'].camera.at(0).position).toEqual([1, 2, 9]);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([{ workId: expect.any(String), draftId: saved.id, part: 'all' }]);
+  });
+
+  it('changes nothing when the third edit is refused, and names it', async () => {
+    const { read, edit } = await film({ shots: { pier: { clipStartSec: 2 } }, tracks: [followed([piece])] });
+    const before = await read();
+    const res = await edit([{ op: 'split', shotId: 'pier', atSec: 1 }, { op: 'length', shotId: 'pier-2', seconds: 2 }, { op: 'split', shotId: 'pier-2', atSec: 1.95 }]);
+    expect(res.status).toBe(422);
+    expect(res.body).toMatchObject({
+      code: 'SHOT_EDIT_REFUSED',
+      error: 'Edit 3 (split, shot pier-2): Could not split shot pier-2. Each half must be at least 0.1 seconds. Nothing was changed.',
+      context: { edit: 3, op: 'split', shotId: 'pier-2', rule: 'Could not split shot pier-2. Each half must be at least 0.1 seconds.' },
+    });
+    expect(await read()).toEqual(before);
+  });
+
+  it.each([
+    [{ op: 'length', shotId: '2', seconds: 2 }, 'There is no shot `2`. Shot number 2 is `cabin`.'],
+    [{ op: 'insert', afterShotId: 'gone', seconds: 2 }, 'There is no shot `gone`.'],
+    [{ op: 'merge', shotId: 'sea', side: 'previous' }, 'Shot cabin is in another scene. Move it in Script first.'],
+    [{ op: 'merge', shotId: 'sea', side: 'next' }, 'This is the last shot: there is no next shot.'],
+    [{ op: 'move-cut', shotId: 'cabin', edge: 'start', atSec: 9.95 }, 'That cut could not be moved. Both shots must stay between 0.1 and 3600 seconds.'],
+    [{ op: 'move-cut', shotId: 'pier', edge: 'start', atSec: 1 }, 'Shot pier is the first shot, so there is no cut at its start.'],
+    [{ op: 'move', shotId: 'pier', afterShotId: 'pier' }, 'Shot pier cannot follow itself.'],
+    [{ op: 'use-take', shotId: 'pier', filename: 'cabin.png' }, 'Shot pier has no take cabin.png.'],
+  ])('says why it refuses %j', async (edit, rule) => {
+    const { edit: send } = await film();
+    const res = await send([edit]);
+    expect(res.status).toBe(422);
+    expect(res.body.context.rule).toBe(rule);
+  });
+
+  it('refuses to edit a shot that has no note of its own', async () => {
+    const { edit } = await film({ body: 'INT. ROOM\n\nOne.\n\nINT. HALL\n\nTwo.\n' });
+    const rule = async (input) => (await edit([{ shotId: 'auto-1', ...input }])).body.context.rule;
+    expect(await rule({ op: 'length', seconds: 2 })).toBe('Name shot auto-1 before changing its length.');
+    expect(await rule({ op: 'split', atSec: 1 })).toBe('Name shot auto-1 before splitting it.');
+    expect(await rule({ op: 'move-cut', edge: 'end', atSec: 2 })).toBe('Name both shots on this cut before moving it.');
+    expect(await rule({ op: 'merge', side: 'next' })).toBe('Both shots need names before you can merge them.');
+    expect(await rule({ op: 'move', afterShotId: 'auto-2' })).toBe('Name shots before reordering them on the timeline.');
+  });
+
+  it('never gives a new shot the id of one that left settings, blocking, a sound, a render or another version behind', async () => {
+    const named = (id) => `[[SHOT ${id} 2s]]\nText.\n`;
+    const body = `INT. ROOM\n\n${['shot-1', 'shot-2', 'shot-3', 'shot-3-2', 'shot-3-3', 'shot-3-4', 'shot-3-5'].map(named).join('\n')}`;
+    const { base, read, edit, save } = await film({
+      body, shots: { 'shot-3': { mirror: true } }, previz: { cast: [], shots: { 'shot-3-2': blocked } },
+      tracks: [{ id: 'gull', role: 'effects', filename: 'gull.wav', label: 'Gull', offsetSec: 0, gain: 1, muted: false, anchorShotId: 'shot-3-3', anchorAtSec: 6 }],
+    });
+    // The first version keeps all shots; the new one has two.
+    await request(app).post(`${base}/versions`).send({});
+    await save(`INT. ROOM\n\n${named('shot-1')}\n${named('shot-2')}`);
+    const workId = base.split('/').pop();
+    jobs.list = [{ status: 'failed', params: { filmShot: { workId, shotId: 'shot-3-6' } } }, { status: 'completed', params: { filmShot: { workId, shotId: 'shot-3-7' } } }];
+    const res = await edit([{ op: 'insert', afterShotId: 'shot-2', seconds: 2 }, { op: 'split', shotId: 'shot-2', atSec: 1 }]);
+    expect(res.body.edits.map(({ newShotId }) => newShotId)).toEqual(['shot-3-7', 'shot-2-2']);
+    const { finishing, previz } = await read();
+    expect([finishing.shots, previz.shots].map((map) => Object.hasOwn(map, 'shot-3-7'))).toEqual([false, false]);
+  });
+
+  it('also keeps an id free that only the settings of this version still name', async () => {
+    const { read, edit } = await film({ shots: { sea: { mirror: true } }, previz: { cast: [], shots: { cabin: blocked } } });
+    const removed = await edit([{ op: 'remove', shotId: 'sea' }, { op: 'remove', shotId: 'cabin' }]);
+    expect(removed.status).toBe(200);
+    expect(Object.keys((await read()).finishing.shots)).toEqual(['sea']);
+    await edit([{ op: 'length', shotId: 'pier', seconds: 9 }]);
+    const res = await edit([{ op: 'insert', afterShotId: 'pier', seconds: 1 }, { op: 'split', shotId: 'pier', atSec: 1 }]);
+    expect(res.body.edits.map(({ newShotId }) => newShotId)).toEqual(['shot-2', 'pier-2']);
+  });
+
+  it('says what an edit could not keep', async () => {
+    const { edit } = await film({ shots: { pier: { clipStartSec: 1 }, cabin: {} } });
+    const body = (await edit([{ op: 'merge', shotId: 'pier', side: 'next' }])).body;
+    expect(body.edits).toEqual([{ op: 'merge', shotId: 'pier' }]);
+    const late = await film({ body: SCRIPT.replace('[[TAKE cabin.png]]', '[[TAKE boat.mp4]]'), shots: { cabin: { clipStartSec: 1 } } });
+    expect((await late.edit([{ op: 'merge', shotId: 'cabin', side: 'previous' }])).body.edits)
+      .toEqual([{ op: 'merge', shotId: 'cabin', notes: ['Its clip has no more footage, so it now plays 3 s earlier.'] }]);
+  });
+
+  it('refuses a stale script and a version that is not the active one, and applies to settings saved since', async () => {
+    const { base, read, edit, save } = await film({ shots: { pier: { clipStartSec: 2 } } });
+    const old = await read();
+    const length = [{ op: 'length', shotId: 'pier', seconds: 2 }];
+    await request(app).patch(`${base}/versions/${old.id}/finishing`).send({ shots: { pier: { mirror: true } } });
+    expect((await edit([{ op: 'split', shotId: 'pier', atSec: 1 }])).status).toBe(200);
+    expect((await read()).finishing.shots['pier-2']).toEqual({ clipStartSec: 3, mirror: true });
+    expect(await edit(length, { contentHash: old.contentHash })).toMatchObject({ status: 409, body: { code: 'DRAFT_CONFLICT' } });
+    await request(app).post(`${base}/versions`).send({});
+    await save(SCRIPT);
+    expect(await edit(length, { draftId: old.id })).toMatchObject({ status: 409, body: { code: 'DRAFT_CONFLICT' } });
+  });
+
+  it('saves nothing when no edit changes anything, and undoes the text when the record cannot be written', async () => {
+    const { read, edit } = await film({ shots: { pier: { clipStartSec: 2 } } });
+    const before = await read();
+    const same = await edit([{ op: 'length', shotId: 'pier', seconds: 4 }]);
+    expect(same.body).toMatchObject({ contentHash: before.contentHash, finishingRevision: before.finishing.revision, edits: [{ op: 'length', shotId: 'pier' }] });
+    expect(await read()).toEqual(before);
+    vi.spyOn(writersRoomStore(), 'writeWork').mockRejectedValue(new Error('disk full'));
+    expect((await edit([{ op: 'length', shotId: 'pier', seconds: 2 }])).status).toBe(500);
+    expect((await edit([{ op: 'split', shotId: 'pier', atSec: 2 }])).status).toBe(500);
+    vi.restoreAllMocks();
+    expect(await read()).toEqual(before);
+  });
+
+  it('refuses an edit after which the page could not save the settings again', async () => {
+    const shots = Object.fromEntries(Array.from({ length: 499 }, (_, index) => [`old-${index}`, { mirror: true }]));
+    const { edit } = await film({ shots: { ...shots, pier: { clipStartSec: 2 } } });
+    const res = await edit([{ op: 'split', shotId: 'pier', atSec: 2 }]);
+    expect(res.status).toBe(422);
+    expect(res.body.context).toMatchObject({ edit: 1, shotId: 'pier', rule: 'The shot settings cannot be saved after this edit: At most 500 shots.' });
+  });
+
+  it('takes 1 to 50 known edits and describes every field', () => {
+    const contentHash = 'a'.repeat(64);
+    const edits = (count) => Array.from({ length: count }, () => ({ op: 'remove', shotId: 'pier' }));
+    const valid = (value) => filmShotEditsSchema.safeParse({ contentHash, edits: value }).success;
+    expect([edits(0), edits(1), edits(50), edits(51)].map(valid)).toEqual([false, true, true, false]);
+    expect(valid([{ op: 'remove', shotId: 'pier', seconds: 2 }])).toBe(false);
+    const { properties } = z.toJSONSchema(filmShotEditsSchema);
+    const variants = properties.edits.items.oneOf ?? properties.edits.items.anyOf;
+    expect(variants).toHaveLength(8);
+    const fields = [...Object.entries(properties), ...variants.flatMap((variant) => Object.entries(variant.properties))];
+    expect(fields.filter(([, field]) => !field.description).map(([name]) => name)).toEqual([]);
+  });
+});

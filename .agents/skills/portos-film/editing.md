@@ -1,6 +1,6 @@
 # Editing a cut that exists
 
-Use this for "make shot 12 slower" or "add a dissolve". Conventions are in [SKILL.md](SKILL.md): paths starting `/works` or `...` are under `/api/writers-room`, `:id` is the work and `:draftId` a version.
+Use this for "make shot 12 slower", "cut shot 4 in two" or "add a dissolve". Conventions are in [SKILL.md](SKILL.md): paths starting `/works` or `...` are under `/api/writers-room`, `:id` is the work and `:draftId` a version.
 
 ## 1. Start with a way back
 
@@ -28,6 +28,37 @@ Numbers shift when shots are added or removed, so read again after such a change
 
 ## 3. What to send
 
+### The cut
+
+To shorten, lengthen, split, join, move, remove or add shots, or to play another take, do not rewrite the script. Send the edits with `POST .../works/:id/versions/:draftId/shot-edits` on the new version, which must be the active one. The page's Undo does not take them back, so the version from step 1 is the only way back.
+
+```json
+{
+  "contentHash": "<from step 2>",
+  "edits": [
+    { "op": "length", "shotId": "s12", "seconds": 3 },
+    { "op": "split", "shotId": "s14", "atSec": 1.5 }
+  ]
+}
+```
+
+| The owner says | Edit |
+| --- | --- |
+| "cut the end", "longer" | `{"op":"length","shotId","seconds"}`. Later shots move, so the film changes length |
+| "cut away later", "give the next shot more time" | `{"op":"move-cut","shotId","edge","atSec"}`. `edge` is `"start"` or `"end"`, and `atSec` counts from the start of the film. The film keeps its length |
+| "cut it in two" | `{"op":"split","shotId","atSec"}`. `atSec` counts from the start of the shot |
+| "make these one shot" | `{"op":"merge","shotId","side"}`. `side` is `"previous"` or `"next"`, the shot that joins `shotId`. Both must be in one scene |
+| "take it out" | `{"op":"remove","shotId"}` |
+| "add a shot" | `{"op":"insert","afterShotId","seconds","direction"?}` |
+| "put it after shot 9" | `{"op":"move","shotId","afterShotId"}`. `null` makes it the first shot |
+| "use the other take" | `{"op":"use-take","shotId","filename"}`. Also approves it |
+
+Up to 50 edits are made in order and saved together. Each sees the script as the ones before it left it. Settings, blocking and sound move with the shots as they do on the page. The answer is `{contentHash, finishingRevision, soundtrackRevision, runtimeSec, edits}`, enough for the next call without a new read. A split or an insert has the new shot's id in `newShotId`. Tell the owner what is in an edit's `notes`: it is what could not be kept.
+
+`422 SHOT_EDIT_REFUSED` means that nothing was saved. It names the edit (`context.edit`, counted from 1), the shot and the rule. `409 DRAFT_CONFLICT` means that the script changed, or that this version is not the active one: read again.
+
+### Shot settings
+
 Send only what was asked with `PATCH .../works/:id/versions/:draftId/finishing`. A field you leave out keeps its value and `null` clears it; a shot set to `null` loses all its settings. Each field of a shot is replaced as a whole, except `textEffect`, where you send only the parts that change. `filmLook`, `frame` and `cameras` beside `shots` set the whole film. Add `baseRevision` (`finishing.revision`) to have a stale change refused with 409. An id that is not in the script is refused with 422, listing the ids. A misspelled or unknown key inside an effect (`lenghtSec`, `overlap`) is refused with 400 naming it. The response holds the settings as stored.
 
 ```json
@@ -46,7 +77,6 @@ Send only what was asked with `PATCH .../works/:id/versions/:draftId/finishing`.
 | --- | --- | --- | --- |
 | "slower", "faster" | `speedFps` | `-12` | Whole number, -18 to 48. Frames per second added to 24: -12 is 0.5x, -6 is 0.75x, 24 is 2x. `0.5` is refused |
 | "cut the start" | `clipStartSec` | `0.5` | 0 to 3600 seconds into the take |
-| "cut the end", "longer" | shot length in the script | `[[SHOT s12 3s]]` | 0.1 to 3600 seconds. Not a finishing field: save the script (`PUT .../works/:id/draft`) |
 | "freeze at the end" | `holdLastFrame` | `true` | true or false. Holds at most 30 seconds |
 | "play it backwards" | `reverse` | `true` | true or false |
 | "flip it" | `mirror` | `true` | true or false |
@@ -115,7 +145,7 @@ When the owner asks for ideas ("what would you change?"), file suggestions. When
 }
 ```
 
-- `set` takes the fields of the step 3 table the way the `PATCH` does, except a title's `design`. Send only those that change: one the shot already has is refused.
+- `set` takes the fields of the shot settings table in step 3 the way the `PATCH` does, except a title's `design`. Send only those that change: one the shot already has is refused.
 - `{"type":"script-replace","find","replace"}` is the other edit. `find` must be in the saved script exactly once.
 - Leave `edit` out for an idea that needs a render or several steps.
 - A bad shot, field or range is refused with its path, such as `findings.0.edit.set.speedFps`, and nothing is filed.

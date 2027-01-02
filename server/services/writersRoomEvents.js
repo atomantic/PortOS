@@ -7,7 +7,8 @@ import { EventEmitter } from 'node:events';
 //   'film-development' → { workId, artifactId }  (a Film Development library changed)
 //   'film-title'       → { workId, runs }  (the designed titles in progress, services/writersRoom/filmTitle/designs.js)
 //   'work-changed'     → { workId, draftId, part }  (a work's saved state changed; part is
-//                        body | soundtrack | finishing | previz | meta | spend | analysis | ingredients)
+//                        body | soundtrack | finishing | previz | meta | spend | analysis | ingredients,
+//                        or all for the text and its settings together)
 //
 // emitted by `writersRoomSceneImageHook` once an async (local/Codex) storyboard
 // render has been durably filed onto the analysis snapshot. socket.js bridges

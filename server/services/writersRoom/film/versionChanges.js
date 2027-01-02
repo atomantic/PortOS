@@ -38,7 +38,8 @@ export async function getFilmVersionChanges(workId, draftId, { since } = {}) {
   return { draftId, since: base.id, ...filmVersionChanges(version(base, baseBody), version(draft, body)) };
 }
 
-async function readParsedDraft(path) {
+/** One version's shots, chapters, runtime and hash, kept until its file changes. Null for a body that is not on this install. */
+export async function readParsedDraft(path) {
   const revision = await fileRevision(path);
   const cached = parsedDrafts.get(path, revision);
   if (cached) return cached;
