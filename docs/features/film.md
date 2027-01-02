@@ -537,7 +537,8 @@ have typed script changes that are not saved, your choices and splits wait with
 them for **Save script**. If you discard those changes instead, the effects a
 split moved go back to its shot. If the script changed elsewhere meanwhile and you
 choose **Keep both**, the older version keeps its shot settings as they were and
-your new version has yours.
+your new version has yours. If a shot setting is still waiting for **Retry**,
+choose that first.
 
 Stills, clips and some voices cost money or quota. You choose the provider, and
 the page shows what will be sent before you start. You can also render on your
