@@ -122,6 +122,8 @@ vi.mock('./cosState.js', () => ({
   saveState: async state => { admissionFixture.state = structuredClone(state); },
 }));
 vi.mock('./cosTaskStore.js', async original => ({ ...await original(), getTaskById: async () => admissionFixture.task }));
+const readTasks = vi.hoisted(() => vi.fn(async () => []));
+vi.mock('./cosTaskViews.js', async original => ({ ...await original(), getAllTasks: async () => ({ user: { tasks: await readTasks() }, cos: { tasks: [] } }) }));
 vi.mock('../../lib/gitRemote.js', async original => ({ ...await original(), getOriginInfo: async () => admissionFixture.origin }));
 vi.mock('../worktreeManager.js', async original => ({ ...await original(), listWorktrees: async () => admissionFixture.trees }));
 vi.mock('../../lib/execGit.js', async original => ({ ...await original(), execGit: async () => ({ stdout: admissionFixture.branch }) }));
@@ -386,6 +388,21 @@ describe('prepareManagedAppImprovementTask composes the extracted pre-step layer
     admissionFixture.app = null;
     await generate();
     expect(reconcileMock.mock.calls.at(-1)[1]).not.toHaveProperty('pendingMergeBranches');
+  });
+
+  it('hands reconcile the branches of claims that wait for GitHub CI, until the task is done or held for the user', async () => {
+    const claim = (number, status, { app = APP.id, ...metadata } = {}) => ({ id: `task-${number}`, status, metadata: {
+      app, githubCiWait: { sourceAgentId: 'agent-1' }, blockedCategory: 'task-blocked-wait', taskOutcome: { status: 'blocked', reason: 'CI is pending.',
+        recovery: { mode: 'github-ci', targets: [{ prUrl: `https://github.com/example/repo/pull/${number}`, branch: `claim/issue-${number}`, head: 'a'.repeat(40) }] } },
+      ...metadata } });
+    readTasks.mockResolvedValueOnce([claim(1, 'blocked'), claim(2, 'pending'), claim(3, 'completed'), claim(4, 'blocked', { app: 'app-2' }),
+      claim(5, 'blocked', { blockedCategory: 'task-recovery-exhausted' }), claim(6, 'blocked', { githubCiWait: undefined })]);
+    await generate();
+    expect(reconcileMock.mock.calls.at(-1)[1].pendingMergeBranches).toEqual(new Set(['claim/issue-1', 'claim/issue-2']));
+
+    readTasks.mockRejectedValueOnce(new Error('unreadable'));
+    await generate();
+    expect(reconcileMock.mock.calls.at(-1)[1].pendingMergeBranches).toBeNull();
   });
 
   it('routes a genuine missing-review obligation through the pinned review loop without a generic reconcile agent', async () => {
