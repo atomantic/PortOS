@@ -20,8 +20,9 @@ const fetchStylePresets = () => listImageStylePresets({ silent: true });
  * visual thumbnail previews over the live playhead frame or take still, before/after
  * split compare, and per-shot look overrides with the Music Video editor. The picture
  * style prompt (the shot prompts' world style) sits above the grade and is saved apart from it.
+ * `undoButtons` are the page's Undo and Redo (undo/FilmUndoButtons.jsx).
  */
-export default function FilmLookStudioPanel({ project, shot, posters, playheadFrameSrc = null, finishing, imageStyle, onStyleChange }) {
+export default function FilmLookStudioPanel({ project, shot, posters, playheadFrameSrc = null, finishing, imageStyle, onStyleChange, undoButtons = null }) {
   const saved = useFilmLookPresets();
   const stylePresets = useListResource(fetchStylePresets);
 
@@ -54,9 +55,12 @@ export default function FilmLookStudioPanel({ project, shot, posters, playheadFr
         <h3 className="inline-flex items-center gap-1.5 text-sm font-medium text-port-text">
           <Aperture size={14} className="text-port-accent" aria-hidden="true" /> Film look
         </h3>
-        <span className="text-[11px] text-port-text-muted">
-          {on ? 'Active on film' : 'Clean'}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] text-port-text-muted">
+            {on ? 'Active on film' : 'Clean'}
+          </span>
+          {undoButtons}
+        </div>
       </div>
 
       <FilmSaveError label="Finishing" error={finishing.error} onRetry={finishing.retry} />

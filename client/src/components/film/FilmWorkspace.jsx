@@ -31,6 +31,7 @@ import { useEditorMonitor } from '../../hooks/useEditorMonitor.js';
 import useFilmTimelineAudio from './soundtrack/useFilmTimelineAudio.js';
 import useFollowShots from './soundtrack/useFollowShots.js';
 import FilmLookStudioPanel from './FilmLookStudioPanel.jsx';
+import FilmUndoButtons from './undo/FilmUndoButtons.jsx';
 import FilmCameraPanel from './camera/FilmCameraPanel.jsx';
 import FilmTextPanel from './text/FilmTextPanel.jsx';
 import { shotCrop } from '../../../../server/lib/film/filmFrame.js';
@@ -573,7 +574,7 @@ export default function FilmWorkspace({
       return;
     }
     // The source in-point is already frame zero of the copy. A suggested end-only travel trim keeps its in-point.
-    const started = range.startSec > 0 && settings?.clipStartSec > 0 ? { finishing: live.finishing.patchShot(sceneId, { clipStartSec: 0 }) } : undefined;
+    const started = range.startSec > 0 && settings?.clipStartSec > 0 ? { finishing: live.finishing.patchShotWithScript(sceneId, { clipStartSec: 0 }) } : undefined;
     onChange(next, 'Trim take', { settings: started });
     toast.success('Trimmed clip is now in the cut.');
     return trimmed;
@@ -796,7 +797,7 @@ export default function FilmWorkspace({
         // The plan maps its takes at 1x forward, so a shot it gives a start or a new take drops its old retime.
         if (live.finishing.available) {
           for (const [sceneId, clipStartSec] of Object.entries(applied.clipStarts)) {
-            settings.finishing = joinChanges(settings.finishing, live.finishing.patchShot(sceneId, { clipStartSec, speedFps: null, reverse: false }));
+            settings.finishing = joinChanges(settings.finishing, live.finishing.patchShotWithScript(sceneId, { clipStartSec, speedFps: null, reverse: false }));
           }
         }
         live.onReplaceBody(applied.body, 'Apply coverage plan', { save: true, settings });
@@ -1221,6 +1222,7 @@ export default function FilmWorkspace({
           finishing={finishing}
           imageStyle={imageStyle}
           onStyleChange={onStyleChange}
+          undoButtons={<FilmUndoButtons lastEdit={lastEdit} nextEdit={nextEdit} disabled={saving || disabled} />}
         />
       ) : null,
     },

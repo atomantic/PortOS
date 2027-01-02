@@ -48,7 +48,8 @@ function mount({ dirty = false } = {}) {
     const [settings, setSettings] = useState({});
     const finishing = {
       available: true, shots: { a: settings },
-      patchShot: (_, patch) => { setSettings(prev => ({ ...prev, ...patch })); return fieldChanges({ a: settings }, { a: { ...settings, ...patch } }); },
+      patchShot: (_, patch) => setSettings(prev => ({ ...prev, ...patch })),
+      patchShotWithScript: (_, patch) => { setSettings(prev => ({ ...prev, ...patch })); return fieldChanges({ a: settings }, { a: { ...settings, ...patch } }); },
       restoreFields: (changes, direction) => setSettings(prev => restoreChanges({ a: prev }, changes, direction).a),
     };
     Object.assign(page, { settings, finishing });

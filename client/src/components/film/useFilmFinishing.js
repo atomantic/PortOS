@@ -15,7 +15,36 @@ const EMPTY_SHOTS = {};
 const applyShotPatches = (shots, patches) => Object.entries(patches ?? {})
   .reduce((next, [sceneId, patch]) => applyShotPatch(next, sceneId, patch), shots);
 
-export default function useFilmFinishing({ work, onChange, onConflict }) {
+// Text fields, and the references picked with them: a prompt has its own undo while it is typed, so saving one is no undo step.
+const TYPED_FIELDS = new Set(['prompt', 'motionPrompt', 'endFramePrompt', 'frameReferences', 'clipReferences']);
+const withoutTyped = (values) => Object.fromEntries(Object.entries(values).filter(([field]) => !TYPED_FIELDS.has(field)));
+
+/** What one commit changed, for an undo entry: `{ finishing, film }`, each only when it has a field (undo/settingChanges.js). */
+function undoableChanges(before, after) {
+  const shots = Object.entries(fieldChanges(before.shots, after.shots))
+    .map(([id, change]) => [id, { before: withoutTyped(change.before), after: withoutTyped(change.after) }])
+    .filter(([, change]) => Object.keys(change.after).length);
+  const filmFields = ({ filmLook, frame, cameras }) => ({ film: { filmLook, frame, cameras } });
+  return {
+    ...(shots.length ? { finishing: Object.fromEntries(shots) } : {}),
+    ...fieldChanges(filmFields(before), filmFields(after)),
+  };
+}
+
+/** `state` with the recorded fields put back or made again; the same object when none of them has the recorded value. */
+function restoreSlot(state, { finishing = {}, film }, direction) {
+  const shots = restoreChanges(state.shots, finishing, direction);
+  const current = { film: { filmLook: state.filmLook, frame: state.frame, cameras: state.cameras } };
+  const restored = film ? restoreChanges(current, { film }, direction) : current;
+  if (shots === state.shots && restored === current) return state;
+  return { ...state, ...restored.film, shots, ...(restored.film.frame === state.frame ? {} : { frameEdited: true }) };
+}
+
+/**
+ * `onRecord({ finishing, film })` runs once for each edit by hand that changed a setting, for the page's undo list. `onPrune(ids)`
+ * runs when the settings of shots that left the script are dropped for good.
+ */
+export default function useFilmFinishing({ work, onChange, onConflict, onRecord, onPrune }) {
   const draftId = work.activeDraftVersionId;
   const stored = work.drafts?.find((draft) => draft.id === draftId)?.finishing;
   const serverLook = stored?.filmLook ?? null;
@@ -42,6 +71,17 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     commitSlot(transform, { base: { filmLook: serverLook, frame: serverFrame, shots: serverShots, cameras: serverCameras } });
   };
 
+  // An edit by hand: one commit, and one undo step when it changed something.
+  const commitStep = (transform) => {
+    let changes = {};
+    commit((state) => {
+      const next = transform(state);
+      if (next !== state) changes = undoableChanges(state, next);
+      return next;
+    });
+    if (changes.finishing || changes.film) onRecord?.(changes);
+  };
+
   const setFilmLookLocal = useCallback((nextLook) => {
     const normalized = nextLook ? normalizeFilmLook(nextLook) : null;
     setLiveLook(normalized && !isFilmLookNeutral(normalized) ? normalized : null);
@@ -50,13 +90,13 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
   const saveFilmLook = useCallback((nextLook) => {
     const normalized = nextLook ? normalizeFilmLook(nextLook) : null;
     const cleaned = normalized && !isFilmLookNeutral(normalized) ? normalized : null;
-    commit((state) => ({ ...state, filmLook: cleaned }));
+    commitStep((state) => ({ ...state, filmLook: cleaned }));
   }, [commit]);
 
   const saveFrame = useCallback((nextFrame) => {
     const frame = normalizeFrame(nextFrame);
     // The first request can still land after the user switches back to the stored frame.
-    commit((state) => (isDefaultFrame(state.frame) && isDefaultFrame(frame) ? state : { ...state, frame, frameEdited: true }));
+    commitStep((state) => (isDefaultFrame(state.frame) && isDefaultFrame(frame) ? state : { ...state, frame, frameEdited: true }));
   }, [commit]);
 
   // Edits the shots in one save and returns the fields that changed, for the undo entry of a script edit (undo/settingChanges.js).
@@ -71,16 +111,22 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     return changes;
   };
 
-  const patchShot = useCallback((sceneId, patch) => editShots((shots) => applyShotPatch(shots, sceneId, patch)), [commit]);
+  const patchShot = useCallback((sceneId, patch) => {
+    commitStep((state) => ({ ...state, shots: applyShotPatch(state.shots, sceneId, patch) }));
+  }, [commit]);
 
-  // Puts the fields a script edit changed back ('undo') or makes them again ('redo') in one save, and keeps a later change by hand.
-  const restoreFields = useCallback((changes, direction) => {
-    editShots((shots) => restoreChanges(shots, changes, direction));
+  // The same change as part of a script edit: it makes no undo step of its own, and its fields go on the script edit's entry.
+  const patchShotWithScript = useCallback((sceneId, patch) => editShots((shots) => applyShotPatch(shots, sceneId, patch)), [commit]);
+
+  // Puts the fields an edit changed back ('undo') or makes them again ('redo') in one save, and keeps a later change by hand.
+  // `film` is the same for the film's own settings: `{ before, after }`.
+  const restoreFields = useCallback((finishing, direction, film) => {
+    commit((state) => restoreSlot(state, { finishing, film }, direction));
   }, [commit]);
 
   // One camera edit (filmCameraEdits.js) on `{ cameras, shots }`, saved with the rest of the slot so grade, frame and other shot settings stay as they are.
   const editCameras = useCallback((edit) => {
-    commit((state) => {
+    commitStep((state) => {
       const next = edit(state);
       return next.cameras === state.cameras && next.shots === state.shots ? state : { ...state, cameras: next.cameras, shots: next.shots };
     });
@@ -90,7 +136,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
   const holdShots = useCallback((ids) => {
     const current = pending ? pending.shots : serverShots;
     if (!ids.some((id) => !current[id]?.holdLastFrame)) return false;
-    commit((state) => ({ ...state, shots: ids.reduce((shots, id) => applyShotPatch(shots, id, { holdLastFrame: true }), state.shots) }));
+    commitStep((state) => ({ ...state, shots: ids.reduce((shots, id) => applyShotPatch(shots, id, { holdLastFrame: true }), state.shots) }));
     return true;
   }, [commit, pending, serverShots]);
 
@@ -122,10 +168,8 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
 
   // Drops the settings of shots no longer in the script; only ever called from an explicit click, so undoing a deletion keeps them.
   const pruneShots = useCallback((liveIds) => {
-    commit((state) => {
-      const shots = pruneShotFinishing(state.shots, liveIds);
-      return shots === state.shots ? state : { ...state, shots };
-    });
+    const pruned = Object.keys(editShots((shots) => pruneShotFinishing(shots, liveIds)));
+    if (pruned.length) onPrune?.(pruned);
   }, [commit]);
 
   const activeLook = liveLook !== undefined ? liveLook : (pending ? pending.filmLook : serverLook);
@@ -145,12 +189,17 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     if (!next) return;
     liveShotsRef.current = null;
     setLiveShots(null);
-    commit((state) => ({ ...state, shots: applyShotPatches(state.shots, next) }));
+    commitStep((state) => ({ ...state, shots: applyShotPatches(state.shots, next) }));
   }, [commit]);
 
   const shots = useMemo(() => applyShotPatches(shownShots, liveShots), [shownShots, liveShots]);
 
   const frame = normalizeFrame(pending ? pending.frame : serverFrame);
+  // Whether an undo entry can still change something. A slider drag in progress does not count, as it is not committed yet.
+  const canRestore = (changes, direction) => {
+    const state = pending ?? { filmLook: serverLook, frame: serverFrame, shots: serverShots, cameras: serverCameras };
+    return restoreSlot(state, changes, direction) !== state;
+  };
   return {
     filmLook: activeLook,
     shots,
@@ -168,7 +217,9 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     saveFilmLook,
     saveFrame,
     patchShot,
+    patchShotWithScript,
     restoreFields,
+    canRestore,
     editCameras,
     holdShots,
     splitShot,
