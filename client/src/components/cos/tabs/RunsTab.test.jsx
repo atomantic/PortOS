@@ -183,6 +183,16 @@ describe('RunsTab accessibility', () => {
     expect(screen.getByTestId('run-row-running-example')).toBeVisible();
   });
 
+  it('shows a run waiting on GitHub as waiting, with no failure and nothing to clear', async () => {
+    getRuns.mockResolvedValueOnce({ total: 1, runs: [{ ...failedRun, id: 'waiting-example', outcome: 'waiting' }] });
+    renderTab();
+
+    expect(await screen.findByText('Waiting for GitHub')).toBeVisible();
+    expect(screen.queryByText('Failed', { selector: 'span' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Run failed')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear Failed', exact: true })).not.toBeInTheDocument();
+  });
+
   it('copies the selected execution ID and announces success', async () => {
     const user = userEvent.setup();
     renderTab();

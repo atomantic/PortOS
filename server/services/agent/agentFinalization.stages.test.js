@@ -513,6 +513,7 @@ describe('recordCompletionArtifacts', () => {
     it('marks the run as waiting only for the wait this run filed', async () => {
       await recordCiWait();
       expect(completeAgentMock.mock.calls.at(-1)[1].awaitingGithubCi).toBe(true);
+      expect(completeAgentRunMock.mock.calls.at(-1)[6]).toMatchObject({ outcome: 'waiting' });
       // A task still carrying an earlier run's wait does not excuse this run.
       await recordCiWait('agent-earlier');
       expect(completeAgentMock.mock.calls.at(-1)[1]).not.toHaveProperty('awaitingGithubCi');
