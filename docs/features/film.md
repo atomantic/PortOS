@@ -400,7 +400,7 @@ shortened to fit. These are not offered or are refused, with the reason shown:
 
 - slipping a still, or a clip whose source length is unknown
 - rolling past a clip that holds its last frame (the clip after it can hold one)
-- an offset that would drop or shorten a dissolve, wipe or fade through black
+- a roll that leaves a clip too short for a dissolve, wipe or fade through black
 
 ### Keep an overlay or sound with a clip
 
@@ -659,8 +659,11 @@ still or take. It only reads and calls no model.
   skipped, so split it.
 - A clip shorter than its shot blocks the cut unless you hold its last frame.
   A hold covers 30 seconds at most.
-- In the MP4, a dissolve needs spare footage on both sides or it becomes a hard
-  cut. Wipes fit inside the incoming shot and need no spare footage.
+- A dissolve plays half its length on each side of the cut. In the MP4 a clip
+  keeps moving through it when its file has enough footage past the cut. A still,
+  a clip without that footage, and one that is retimed, reversed or holding its
+  last frame show their picture at the cut instead. The Stage always shows held
+  pictures. Wipes fit inside the incoming shot and need no spare footage.
 - The editable timeline export leaves out looks, fades and other effects.
 - A soundtrack upload is at most 256 MB, and a track keeps up to 24 alternative
   takes. A development file is at most 512 MiB.

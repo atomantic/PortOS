@@ -33,7 +33,7 @@ describe('Film Stage transport in one column (#27405)', () => {
       </MemoryRouter>,
     );
     fireEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
-    act(() => timeline.props.onPreview(3.1, false));
+    act(() => timeline.props.onPreview(3.6, false));
     fireEvent.click(screen.getByRole('tab', { name: 'Stage' }));
     const incoming = screen.getByTestId('film-cut-incoming');
     expect(incoming).toHaveAttribute('src', '/data/video-poster-thumbnails/long.at-70.webp');

@@ -1,5 +1,5 @@
 /**
- * Browser-safe frame arithmetic of a Video Timeline render: how far rounding can leave a clip short, which source frame its edges show, and whether a dissolve has its spare footage.
+ * Browser-safe frame arithmetic of a Video Timeline render: how far rounding can leave a clip short, and which source frame its edges show.
  *
  * The export (services/videoTimeline) and the editor's slip and roll previews share it, so an edge picture shown while editing is the one the MP4 plays there.
  * A segment's own length in frames comes from `timelineFrameBoundaries` (videoTimelineSourceSpans.js), never from its trim alone.
@@ -38,17 +38,4 @@ export function edgeSourceSec(segment, edge, fps, frames) {
   // Retimed, several source frames can land on one output frame: the fps filter keeps the last of them.
   const played = Math.min(count - 1, Math.max(0, Math.ceil((frame + 1) * filterRate(segment) - 1e-6) - 1));
   return (start + (segment.reverse ? count - 1 - played : played) + 0.5) / fps;
-}
-
-/**
- * Whether the two clips of a cut have the spare footage a dissolve `blend` (`{ beforeFrames, afterFrames }`)
- * reads past their trims. `outgoing.sourceSec` is its source's length.
- */
-export function dissolveHasFootage(outgoing, incoming, blend, fps) {
-  return outgoing.type === 'clip' && incoming.type === 'clip'
-    && !outgoing.speedFps && !outgoing.reverse && !incoming.speedFps && !incoming.reverse
-    && Math.round(incoming.inSec * fps) - blend.beforeFrames >= 0
-    && !(outgoing.holdSec > 0)
-    && Number.isFinite(outgoing.sourceSec)
-    && Math.round(outgoing.outSec * fps) + blend.afterFrames <= Math.floor(outgoing.sourceSec * fps + 1e-6);
 }

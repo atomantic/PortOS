@@ -783,9 +783,10 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
   filters.push(`${concatStreams.join('')}concat=n=${segments.length}:v=1:a=${pictureOnly ? 0 : 1}${vConcatOut}${pictureOnly ? '' : aConcatOut}`);
 
   // Cut effects over the joined picture, before the overlay lane so a logo is never faded or glitched.
-  // A dissolve blends spare footage over the picture: the incoming clip's footage before its in
-  // point fades in over the cut's last frames, then the outgoing clip's footage past its out
-  // point fades out over the next frames, each ramp half-way to full at the cut itself.
+  // A dissolve blends a second picture over the lane: the incoming segment's fades in over the
+  // cut's last frames, then the outgoing segment's fades out over the next frames, each ramp
+  // half-way to full at the cut itself. Each side is the clip's footage past its trim, or its
+  // picture at the cut, held.
   if (finished) {
     let picture = '[cat]';
     finish.dissolves.forEach((dissolve, k) => {
@@ -796,8 +797,16 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
         const inIdx = inputIdx++;
         inputs.push('-i', half.path);
         const ramp = side === 'before' ? 'in' : 'out';
-        filters.push(`[${inIdx}:v]${timelineFitFilter(half, canonW, canonH)},format=rgba,fps=${fps},trim=start=${fmt(half.startFrame / fps)}:end=${fmt((half.startFrame + half.frames) / fps)},`
-          + `setpts=PTS-STARTPTS,colorchannelmixer=aa=0.5,fade=t=${ramp}:st=0:d=${fmt(half.frames / fps)}:alpha=1,setpts=PTS+${fmt(startFrame / fps)}/TB${label}`);
+        const fit = `${timelineFitFilter(half, canonW, canonH)},format=rgba`;
+        const from = half.hold ? Math.floor(half.atSec * fps) : half.startFrame;
+        const read = `trim=start=${fmt(from / fps)}:end=${fmt((from + (half.hold ? 1 : half.frames)) / fps)},setpts=PTS-STARTPTS`;
+        // A file can have no frame at the held time (a still has one in all, and a clip's picture can start late or
+        // end early): `start_time` and the first pad put its nearest picture there. Older tpad builds start the
+        // clones a tick late after a trim, so the repeated picture gets its clock rebuilt.
+        const shown = half.hold
+          ? `fps=${fps}:start_time=0,tpad=stop_mode=clone:stop=${from},${read},${fit},tpad=stop_mode=clone:stop=${half.frames - 1},setpts=round(N/(${fps}*TB))`
+          : `${fit},fps=${fps},${read}`;
+        filters.push(`[${inIdx}:v]${shown},colorchannelmixer=aa=0.5,fade=t=${ramp}:st=0:d=${fmt(half.frames / fps)}:alpha=1,setpts=PTS+${fmt(startFrame / fps)}/TB${label}`);
         const out = `[dm${k}${side}]`;
         filters.push(`${picture}${label}overlay=eof_action=pass:enable='between(t,${fmt(startFrame / fps)},${fmt((startFrame + half.frames) / fps)})'${out}`);
         picture = out;

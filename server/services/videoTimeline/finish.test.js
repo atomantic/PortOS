@@ -56,20 +56,26 @@ describe('planTimelineFinish', () => {
     expect(plan([first, { ...second, glitches: [{ ...glitch, atSec: 5 }] }]).filters).toEqual([]);
   });
 
-  it('renders a dissolve only with spare footage on both clips, and notes the segment otherwise', () => {
-    const roomy = plan([clip('a', 0, 2, { cutEffect: DISSOLVE }), clip('b', 1, 3)]);
-    expect(roomy.notes).toEqual([]);
-    expect(roomy.dissolves).toEqual([{
-      cutFrame: 48,
-      before: { path: '/media/b.mp4', startFrame: 24 - 12, frames: 12 },
-      after: { path: '/media/a.mp4', startFrame: 48, frames: 12 },
-    }]);
-    // The incoming clip starts at its first frame and the outgoing one runs to the end of its file.
-    expect(plan([clip('a', 0, 2, { cutEffect: DISSOLVE }), clip('b', 0, 2)]).dissolves).toEqual([]);
-    expect(plan([clip('a', 0, 3, { cutEffect: DISSOLVE }), clip('b', 1, 3)]).notes[0]).toMatch(/Clip 1: the dissolve into clip 2/);
-    // A still has no footage to spare, and a clip whose length is unknown is not trusted.
-    expect(plan([{ type: 'still', index: 0, duration: 2, cutEffect: DISSOLVE }, clip('b', 1, 3)]).notes).toHaveLength(1);
-    expect(plan([clip('a', 0, 2, { cutEffect: DISSOLVE, sourceSec: null }), clip('b', 1, 3)]).notes).toHaveLength(1);
+  const still = (name, extra = {}) => ({ type: 'still', index: 0, assetPath: `/media/${name}.png`, duration: 2, ...extra });
+  const D = { cutEffect: DISSOLVE };
+  const before = { path: '/media/b.mp4', startFrame: 24 - 12, frames: 12 };
+  const after = { path: '/media/a.mp4', startFrame: 48, frames: 12 };
+  const held = (path, frame, extra = {}) => ({ path, atSec: (frame + 0.5) / FPS, hold: true, frames: 12, ...extra });
+  const framed = { mirror: true, crop: { x: 20, y: 50 } };
+  it.each([
+    ['footage on both sides', [clip('a', 0, 2, D), clip('b', 1, 3)], { before, after }],
+    ['two stills', [still('a', { ...D, ...framed }), still('b')], { before: held('/media/b.png', 0), after: held('/media/a.png', 47, framed) }],
+    ['a clip into a still', [clip('a', 0, 2, D), still('b', framed)], { before: held('/media/b.png', 0, framed), after }],
+    ['a next clip from its start', [clip('a', 0, 2, D), clip('b', 0, 2)], { before: held('/media/b.mp4', 0), after }],
+    ['a first clip used to its end', [clip('a', 1, 3, D), clip('b', 1, 3)], { before, after: held('/media/a.mp4', 71) }],
+    ['a first clip of unknown length', [clip('a', 0, 2, { ...D, sourceSec: null }), clip('b', 1, 3)], { before, after: held('/media/a.mp4', 47) }],
+    ['a first clip that holds its last frame', [clip('a', 0, 1, { ...D, holdSec: 1, duration: 2 }), clip('b', 1, 3)], { before, after: held('/media/a.mp4', 23) }],
+    ['retimed clips', [clip('a', 0, 2, { ...D, speedFps: -12, duration: 4 }), clip('b', 1, 3, { speedFps: 24, duration: 1 })], { before: held('/media/b.mp4', 25), after: held('/media/a.mp4', 47) }],
+    ['reversed clips', [clip('a', 0.5, 2.5, { ...D, reverse: true }), clip('b', 1, 2, { reverse: true })], { before: held('/media/b.mp4', 47), after: held('/media/a.mp4', 12) }],
+  ])('dissolves %s with no note, holding the edge picture where the file has no spare footage', (_name, segments, sides) => {
+    const { dissolves, notes } = plan(segments);
+    expect(notes).toEqual([]);
+    expect(dissolves).toEqual([{ cutFrame: segments[0].duration * FPS, ...sides }]);
   });
 
   it('notes a beat toggle, which stays preview-only in a cut', () => {
@@ -98,11 +104,16 @@ describe.skipIf(!ffmpeg)('Video Timeline render with cut effects through real ff
     source('b', 'gray');
     source('pulse', 'black', ",drawbox=c=white:t=fill:enable='eq(n,23)'");
     source('ramp', 'black', ",geq=lum='16+3*N':cb=128:cr=128");
+    for (const color of ['white', 'gray']) {
+      execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:s=${W}x${H}`, '-frames:v', '1', '-y', join(dir, `${color}.png`)]);
+    }
   });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   const timeline = (segments) => ({
-    segments: segments.map((segment, index) => ({ ...segment, index, videoPath: join(dir, `${segment.name}.mp4`), width: W, height: H, fps: FPS })),
+    segments: segments.map((segment, index) => ({
+      ...segment, index, ...(segment.type === 'still' ? { assetPath: join(dir, `${segment.name}.png`) } : { videoPath: join(dir, `${segment.name}.mp4`), width: W, height: H, fps: FPS }),
+    })),
     overlays: [], audioTracks: [], clipVolume: 1, canonW: W, canonH: H, fps: FPS,
   });
   /** The mean luma of every output frame, from a render of `segments`. */
@@ -185,20 +196,29 @@ describe.skipIf(!ffmpeg)('Video Timeline render with cut effects through real ff
     expect(later - earlier).toBe(2 * FPS);
   });
 
-  it('blends a dissolve from spare footage, and leaves a cut with none as a hard cut with a note', () => {
-    const { luma, notes } = lumaPerFrame([seg('a', 0, 2, { cutEffect: DISSOLVE }), seg('b', 1, 3)]);
+  // The ramp source is black at frame 0 and 3 limited-range levels brighter on each frame.
+  const ramp = (frame) => frame * 3 * 255 / 219;
+  const [white, gray, black] = [255, 126, 0].map((level) => () => level);
+  const D = { cutEffect: DISSOLVE };
+  const still = (name, extra = {}) => ({ type: 'still', name, duration: 2, fadeInSec: 0, fadeOutSec: 0, ...extra });
+  // Each side's level on its own picture, by frame from the cut: `outgoing` past its end and `incoming` before its start are what the dissolve adds.
+  it.each([
+    ['footage on both sides', [seg('ramp', 0, 2, D), seg('ramp', 1, 2)], (n) => ramp(48 + n), (n) => ramp(24 + n)],
+    ['two stills', [still('white', D), still('gray')], white, gray],
+    ['a next clip from its start', [seg('a', 0, 2, D), seg('ramp', 0, 2)], white, (n) => ramp(Math.max(0, n))],
+    ['a first clip used to its end', [seg('ramp', 1, 3, D), seg('pulse', 0, 0.75)], (n) => ramp(Math.min(71, 72 + n)), black],
+    ['a first clip whose file is a frame shorter than its record', [seg('ramp', 1, 73 / FPS, { ...D, sourceSec: 73 / FPS }), seg('pulse', 0, 0.75)], (n) => ramp(Math.min(71, 73 + n)), black],
+    ['a first clip that holds its last frame', [seg('ramp', 0, 2, { ...D, holdSec: 0.25, duration: 2.25 }), seg('pulse', 0, 0.75)], (n) => ramp(Math.min(47, 54 + n)), black],
+    ['retimed clips', [seg('ramp', 0, 3, { ...D, speedFps: 24, duration: 1.5 }), seg('pulse', 0, 0.75, { speedFps: -12, duration: 1.5 })], (n) => ramp(Math.min(71, 2 * (36 + n) + 1)), black],
+    ['reversed clips', [seg('ramp', 1, 3, { ...D, reverse: true }), seg('ramp', 0, 1, { reverse: true })], (n) => ramp(Math.max(24, 23 - n)), (n) => ramp(Math.min(23, 23 - n))],
+  ])('dissolves %s as an even blend, half its length on each side of the cut', (_name, segments, outgoing, incoming) => {
+    const { luma, notes } = lumaPerFrame(segments);
     expect(notes).toEqual([]);
-    expect(luma).toHaveLength(4 * FPS);
-    // White (255) into gray (~128): the middle of the dissolve is between them, away from the cut it is pure.
-    expect(luma[30]).toBeGreaterThan(luma[48]);
-    expect(luma[48]).toBeLessThan(luma[30]);
-    expect(luma[48]).toBeGreaterThan(150);
-    expect(luma[48]).toBeLessThan(230);
-    expect(luma[20]).toBeGreaterThan(240);
-    expect(luma[80]).toBeLessThan(140);
-    const hard = lumaPerFrame([seg('a', 0, 2, { cutEffect: DISSOLVE }), seg('b', 0, 2)]);
-    expect(hard.notes).toHaveLength(1);
-    expect(hard.luma[47]).toBeGreaterThan(240);
-    expect(hard.luma[48]).toBeLessThan(140);
+    const cut = Math.round(segments[0].duration * FPS);
+    for (let n = -14; n < 14; n++) {
+      // The next shot's share grows from nothing to half at the cut, and to all of it.
+      const share = Math.min(1, Math.max(0, (n + 12) / 24));
+      expect(Math.abs(luma[cut + n] - (outgoing(n) * (1 - share) + incoming(n) * share)), `frame ${n} from the cut`).toBeLessThan(4);
+    }
   });
 });
