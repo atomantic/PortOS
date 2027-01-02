@@ -40,6 +40,7 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `FilmTakeShortfall.jsx`, `filmTakes.js`, `useFilmTakeShortfalls.js` | Take counts short of a shot and take list helpers. |
 | `links/FilmShotSource.jsx` | The Code Animation shot a take was saved from, and its newer render. |
 | `FilmPrevizView.jsx`, `useFilmPreviz.js`, `useFilmPrevizCatalog.js` | 3D blocking view and its state and catalog. |
+| `stage/useStageBlocking.js`, `stage/stageBlocking.js`, `stage/FilmOrbitBar.jsx` | Directing in the orbit view: what a drag of a person and **Use this view as the camera** save, why not now, and the bar under the view. The drag itself is `musicVideo/PrevizActorHandle.jsx`. |
 | `useFilmFinishing.js`, `useFilmSoundtrack.js`, `useFilmPromptCast.js` | Finishing, soundtrack and prompt cast state. |
 | `useDraftSlotSave.js`, `draftSlotMerge.js`, `useFilmWorkSync.js` | Draft slot saves, an unsaved edit on top of what another page saved, and work change events. |
 | `useFilmShotLength.js` | The open shot's length edit: change the film's length, or let the next shot make up the difference. |

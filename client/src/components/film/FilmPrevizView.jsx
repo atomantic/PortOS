@@ -36,7 +36,7 @@ function usePlayheadTime(position, read) {
   return t;
 }
 
-export default function FilmPrevizView({ model, setNotes, duration, position, read, orbit, onBuildShot, frameAspect = '16:9' }) {
+export default function FilmPrevizView({ model, setNotes, duration, position, read, orbit, orbitRef, actorHandle, onBuildShot, frameAspect = '16:9' }) {
   const castModels = usePrevizCastModels(model.project.concept);
   const labelPortal = useRef(null);
   const t = usePlayheadTime(position, read);
@@ -47,6 +47,11 @@ export default function FilmPrevizView({ model, setNotes, duration, position, re
   const filmShape = frame?.camera.aspect ?? frameAspect;
   // Orbit looks around the set in a wide view of its own; only the drawn camera takes the film's shape there.
   const ratio = aspectRatio(orbit && !empty ? '16:9' : filmShape);
+  // Orbit looks through the shot's lens, so a view kept as its camera is the picture that was on screen. While the film plays
+  // the lens stays, or the view would jump at every cut.
+  const lens = useRef(null);
+  if (frame && !(orbit && position.playing && lens.current)) lens.current = frame.camera.focalLengthMm;
+  const lensMm = lens.current;
 
   return (
     <div className="grid min-h-0 flex-1 place-items-center overflow-hidden bg-black [container-type:size]">
@@ -66,13 +71,17 @@ export default function FilmPrevizView({ model, setNotes, duration, position, re
         ) : (
           <SectionErrorBoundary label="3D view" variant="card" resetKey={frame.cut.sceneId} className="relative z-10">
             <Suspense fallback={<p role="status" className="flex h-full items-center justify-center text-xs text-port-text-muted">Loading 3D view…</p>}>
-              <PrevizCanvas frame={frame} castModels={castModels} labelPortal={labelPortal} orbit={orbit} drawnAspect={filmShape} />
+              <PrevizCanvas frame={frame} castModels={castModels} labelPortal={labelPortal} orbit={orbit} drawnAspect={filmShape} orbitLensMm={lensMm} orbitRef={orbitRef} actorHandle={actorHandle} />
             </Suspense>
           </SectionErrorBoundary>
         )}
+        {/* What a narrower film keeps of this view at the sides. */}
+        {orbit && !empty && aspectRatio(filmShape) < ratio && (
+          <div data-testid="film-orbit-frame" aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-1/2 z-10 -translate-x-1/2 border-x border-dashed border-port-accent/70" style={{ aspectRatio: aspectRatio(filmShape) }} />
+        )}
         {frame && (
           <p className="port-media-overlay-strong pointer-events-none absolute left-1 top-1 max-w-[90%] truncate rounded px-1 text-[10px]">
-            {[set?.label, orbit ? 'Orbit view' : `${Math.round(frame.camera.focalLengthMm)} mm`, pov ? `POV: ${pov.name} (${pov.pose === 'sit' ? 'seated' : 'standing'})` : null].filter(Boolean).join(' · ')}
+            {[set?.label, orbit ? 'Orbit view' : null, `${Math.round(lensMm)} mm`, pov ? `POV: ${pov.name} (${pov.pose === 'sit' ? 'seated' : 'standing'})` : null].filter(Boolean).join(' · ')}
           </p>
         )}
         {set?.status && SET_NOTES[set.status] && (

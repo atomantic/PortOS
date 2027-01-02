@@ -57,6 +57,7 @@ import FilmShotInspector from './FilmShotInspector.jsx';
 import { isFilmInspectorSection } from './filmDockLayout.js';
 import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
+import useStageBlocking from './stage/useStageBlocking.js';
 import { shotChoices, shotPosters } from './filmTakes.js';
 import { filmCastVoices, filmDefaultTake, followShotsTrack, stableFilmShotIds, filmScript, filmSpeakers, filmSubtitles, filmVoiceLinesStatus, filmVoiceMap, resolveSoundtrackCues, selectTrackTake, soundtrackTrackKey } from '../../lib/filmScript.js';
 import useFilmRecovery from './edits/useFilmRecovery.js';
@@ -586,7 +587,12 @@ export default function FilmWorkspace({
   const buildShot = shot && stableIds.has(shot.sceneId) && previz.available && !dirty && !blockedShots.has(shot.sceneId)
     ? () => previz.commit((current) => ({ ...current, shots: { ...current.shots, [shot.sceneId]: defaultFilmPrevizShot(shot, current.cast) } }), { label: `Block ${shotName(shot)}` })
     : null;
-  const previz3d = { on: stage3d, setOn: setStage3d, orbit, setOrbit, model: previzModel, setNotes, onBuildShot: buildShot, frameAspect: finishing.frame?.aspect };
+  const directing = useStageBlocking({
+    shot, previz, available: previz.available && !dirty, at: shotFraction, playing: playback.position.playing,
+    lensAt: () => filmPrevizFrameAt(previzModel, playback.position.t, plan.duration)?.camera.focalLengthMm,
+    onSelect: () => openPanel('blocking'), onKept: () => setOrbit(false),
+  });
+  const previz3d = { on: stage3d, setOn: setStage3d, orbit, setOrbit, directing, model: previzModel, setNotes, onBuildShot: buildShot, frameAspect: finishing.frame?.aspect };
 
   // Choosing the Stage leaves the script route: recording, the arrow keys and the header all follow the route.
   // Script and Stage can sit side by side, so splitting them apart is not a choice of the Stage.
@@ -771,6 +777,7 @@ export default function FilmWorkspace({
             catalog={catalog}
             problems={previzProblems}
             at={shotFraction}
+            selected={stage3d && orbit ? directing.selected : null}
             frameCamera={frameCamera}
             commit={previz.commit}
             available={previz.available && !dirty}
