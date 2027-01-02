@@ -53,6 +53,25 @@ async function mixStem(lines, out, samples, dir) {
   if (!result.ok) throw refuse(`Could not mix voice lines: ${result.reason}`, 'FILM_VOICE_LINES_MIX', 500);
 }
 
+// Up, so that making room by the seconds shown is enough.
+const upToTenth = sec => Math.ceil(Math.round(sec * 1000) / 100) / 10;
+
+// A warning for each of the `stored` lines that starts while an earlier one still speaks. Speech that reaches a line only
+// past the end of its own shot is left out: that shot's overrun names it. `shotEnds` are the ends of the lines' shots.
+function overlapWarnings(stored, shotEnds) {
+  const warnings = [];
+  const lines = stored.map((line, index) => ({ ...line, endSec: line.startSec + line.durationSec, shotEndSec: shotEnds[index] }));
+  lines.sort((a, b) => a.startSec - b.startSec).reduce((longest, line) => {
+    const overSec = longest.endSec - line.startSec;
+    if (overSec > FILM_LINE_OVER_SEC && line.startSec < longest.shotEndSec) {
+      const whose = line.speaker === longest.speaker ? 'their own next' : `${line.speaker}'s`;
+      warnings.push(`${longest.speaker} is still speaking for ${upToTenth(overSec).toFixed(1)} s after ${whose} line starts at ${line.startSec.toFixed(1)} s, in shot ${line.shotId}.`);
+    }
+    return line.endSec > longest.endSec ? line : longest;
+  });
+  return warnings;
+}
+
 /**
  * Render the active draft's spoken lines and bind the stem as its Dialogue track.
  * `contentHash` and `baseRevision` name the saved script and soundtrack the user saw.
@@ -100,6 +119,10 @@ async function renderLines(workId, draftId, { contentHash, baseRevision, respeak
   }
   if (spoken.length > FILM_DIALOGUE_LINES_MAX) {
     throw refuse(`Voice lines render up to ${FILM_DIALOGUE_LINES_MAX} spoken lines; this draft has ${spoken.length}.`, 'FILM_VOICE_LINES_LIMIT');
+  }
+  // A line without a start of its own follows one with a start, so it cannot be earlier.
+  if (spoken.every(({ atSec }) => atSec === null || atSec >= plan.duration)) {
+    throw refuse('Every line starts after the film ends. Make the film longer, or start the lines earlier under Lines.', 'FILM_VOICE_LINES_LATE');
   }
   const long = spoken.find(line => line.text.length > 2000);
   if (long) throw refuse(`Shot ${long.shot.sceneId}: a line by ${long.speaker} is longer than 2000 characters. Split it to render it.`, 'FILM_VOICE_LINES_TEXT');
@@ -181,7 +204,8 @@ async function renderLines(workId, draftId, { contentHash, baseRevision, respeak
     cursor += rendered[index].durationSec;
     overBy.set(shot.sceneId, Math.max(overBy.get(shot.sceneId) ?? 0, cursor - shot.endSec));
   }
-  const overruns = [...overBy].filter(([, over]) => over > FILM_LINE_OVER_SEC).map(([sceneId, over]) => ({ sceneId, overSec: Math.ceil(over * 10) / 10 }));
+  const overruns = [...overBy].filter(([, over]) => over > FILM_LINE_OVER_SEC).map(([sceneId, over]) => ({ sceneId, overSec: upToTenth(over) }));
+  warnings.push(...overlapWarnings(stored, spoken.map(({ shot }) => shot.endSec)));
 
   const samples = Math.round(plan.duration * SAMPLE_RATE);
   const audible = placed.filter(line => line.offsetSec < plan.duration);
