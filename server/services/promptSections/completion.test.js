@@ -156,6 +156,32 @@ describe('multi-slice claim completion', () => {
   });
 });
 
+describe('a claim that holds a native build slot', () => {
+  const NATIVE_RULE = 'for at most 10 minutes';
+  const RENAMED_CHECK_LINE = 'For missing/renamed CI checks, read';
+
+  it('ends its run when only GitHub still works, and keeps auto-merge as it is', () => {
+    const native = buildClaimFlowCompletionSection({ agentId: 'parent-example', autoMerge: true, nativeLane: true });
+    expect(native).toContain(`watch the CI the merge needs ${NATIVE_RULE}`);
+    expect(native).toContain('leave auto-merge, the branch, the worktree and the claim markers as they are');
+    expect(native).toContain('COS_GITHUB_CI_WAIT.md`, report `blocked` with its `github-ci` recovery, and stop');
+    expect(native.indexOf('This overrides every longer CI wait')).toBeGreaterThan(native.indexOf('Keep watching CI on that head'));
+    expect(native).not.toContain(RENAMED_CHECK_LINE);
+  });
+
+  it('reports one wait for every open PR of a swarm, after all children return', () => {
+    const swarm = buildClaimFlowCompletionSection({ agentId: 'parent-example', swarmClaim: true, nativeLane: true });
+    expect(swarm).toContain(`a child watches the CI its merge needs ${NATIVE_RULE}`);
+    expect(swarm).toContain('when every child has returned, the parent reports ONE wait that names every open PR');
+  });
+
+  it.each([false, true])('leaves every other claim on its normal watch (swarm: %s)', swarmClaim => {
+    const other = buildClaimFlowCompletionSection({ agentId: 'parent-example', autoMerge: true, swarmClaim });
+    expect(other).not.toContain('Free the build slot');
+    expect(other).toContain(RENAMED_CHECK_LINE);
+  });
+});
+
 describe('hosting-provider merge instructions', () => {
   it('keeps assigned scope and provider authority without a second admission ceremony', () => {
     const prompt = buildClaimFlowCompletionSection({ agentId: 'parent-example' });

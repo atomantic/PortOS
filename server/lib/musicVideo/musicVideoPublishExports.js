@@ -58,6 +58,13 @@ export function shortsMasterChoice(project) {
 export const shortsMasterLabel = (master) => `Original master · ${master.width} × ${master.height} · no crop`;
 
 
+// Fresh Media Publish releases with a newsletter destination do not need a
+// second standalone Note. An unknown settings read is not permission to add it.
+// This is a fresh-release default, not a change to any saved destination choice.
+export function defaultMediaReleaseSkippedTargets(platforms) {
+  return ['suno', 'sunoHook', 'distrokid', ...(!platforms || platforms.substack?.enabled === true ? ['substackNotes'] : [])];
+}
+
 // Shared selection rule for the release board and its index. Unknown settings are not off.
 export function includedPublishTargets(platforms, kit = {}) {
   if (!platforms) return null;

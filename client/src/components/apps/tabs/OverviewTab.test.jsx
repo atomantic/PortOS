@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiApps', () => ({
   getAppQualityHistory: vi.fn().mockResolvedValue({ points: [] }),
@@ -14,6 +14,7 @@ vi.mock('../../../services/apiApps', () => ({
   openAppFolder: vi.fn(() => Promise.resolve({})),
   openAppInXcode: vi.fn(() => Promise.resolve({ success: true })),
   refreshAppConfig: vi.fn(() => Promise.resolve({})),
+  setupAppProject: vi.fn(() => Promise.resolve({ success: true, task: { id: 'setup-task-1' } })),
   detectAppIcon: vi.fn(() => Promise.resolve({ detected: false })),
   installXcodeScripts: vi.fn(() => Promise.resolve({})),
 }));
@@ -32,12 +33,29 @@ vi.mock('../../../hooks/useAppOperation', () => ({
 
 vi.mock('../ActivityLog', () => ({ default: () => null }));
 vi.mock('../SlashDoPanel', () => ({ default: () => null }));
+vi.mock('../../../hooks/useRunWithPicker.js', () => ({
+  default: vi.fn(() => ({
+    selectorProps: {
+      providers: [],
+      selectedProviderId: '',
+      selectedModel: '',
+      availableModels: [],
+      loading: false,
+      onProviderChange: vi.fn(),
+      onModelChange: vi.fn(),
+    },
+    pin: { provider: undefined, model: undefined, effort: undefined },
+  })),
+}));
+vi.mock('../../ProviderModelSelector', () => ({
+  default: () => <div data-testid="provider-model-selector" />,
+}));
 vi.mock('../AppAutomationOptimizerCard', () => ({ default: () => null }));
 vi.mock('../../ui/Banner', () => ({ default: ({ title, children }) => <div>{title}{children}</div> }));
 vi.mock('../../ui/Toast');
 
 import { useAppOperation } from '../../../hooks/useAppOperation';
-import { deleteApp, getAppRemovalPreview, getAppSpriteBindings, openAppInXcode as apiOpenAppInXcode } from '../../../services/apiApps.js';
+import { deleteApp, getAppRemovalPreview, getAppSpriteBindings, openAppInXcode as apiOpenAppInXcode, setupAppProject } from '../../../services/apiApps.js';
 import toast from '../../ui/Toast';
 import OverviewTab from './OverviewTab';
 
@@ -347,5 +365,56 @@ describe('OverviewTab description', () => {
     renderOverview({ ...APP, description: '   ' });
     await act(async () => {});
     expect(screen.queryByRole('heading', { name: 'Description' })).toBeNull();
+  });
+});
+
+describe('OverviewTab project setup', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getAppSpriteBindings.mockResolvedValue({ bindings: [] });
+    setupAppProject.mockResolvedValue({ success: true, task: { id: 'setup-task-99' } });
+  });
+
+  it('hides Setup Project for PortOS itself and archived apps', async () => {
+    const { rerender } = renderOverview({ ...APP, id: 'portos-default', name: 'PortOS' });
+    expect(screen.queryByRole('button', { name: 'Setup Project' })).toBeNull();
+
+    rerender(
+      <MemoryRouter>
+        <OverviewTab app={{ ...APP, archived: true }} onRefresh={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('button', { name: 'Setup Project' })).toBeNull();
+    await act(async () => {});
+  });
+
+  it('opens the Setup Project drawer, queues setup, and navigates to the queued CoS task', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/apps/app-1']}>
+        <Routes>
+          <Route path="/apps/:id" element={<OverviewTab app={{ ...APP, type: 'express' }} onRefresh={vi.fn()} />} />
+          <Route path="/cos/tasks" element={<div data-testid="cos-tasks-route">Queued Task View</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Setup Project' }));
+    expect(screen.getByRole('dialog', { name: 'Setup Project' })).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Setup notes (optional)'), 'Use Docker MariaDB');
+    expect(screen.getByLabelText('Start and verify app after setup')).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Queue Setup' }));
+
+    await waitFor(() => {
+      expect(setupAppProject).toHaveBeenCalledWith(
+        'app-1',
+        { notes: 'Use Docker MariaDB', startAfterSetup: true },
+        { silent: true },
+      );
+    });
+    expect(toast.success).toHaveBeenCalledWith('Queued project setup for Example App');
+    expect(await screen.findByTestId('cos-tasks-route')).toBeInTheDocument();
   });
 });

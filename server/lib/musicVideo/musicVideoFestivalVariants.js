@@ -14,7 +14,8 @@
  * Stored on the project as `festivalVariants` (null/absent = none), each
  * `{ id, festival, titleCardLine, creditsRole, creditsLine, createdAt,
  * render: null | { historyId, filename, renderedAt, masterHistoryId, fingerprint },
- * published: { [destinationId]: { url, title, uploadedAt, historyId } } }`.
+ * published: { [destinationId]: { url, title, uploadedAt, historyId } },
+ * pendingPublication?: { [destinationId]: { historyId, startedAt, attemptId } } }`.
  * A render is current while the master it was made beside is still the
  * project's final and its lines are unchanged; an upload is current while it
  * carried the variant's current render. Browser-safe.
@@ -45,7 +46,7 @@ export const FESTIVAL_DESTINATIONS = Object.freeze({
 });
 export const FESTIVAL_DESTINATION_IDS = Object.freeze(Object.keys(FESTIVAL_DESTINATIONS));
 export const festivalVariantDestinationSchema = z.enum(FESTIVAL_DESTINATION_IDS);
-export const festivalVariantPublishSchema = z.object({ again: z.boolean().optional() }).strict();
+export const festivalVariantPublishSchema = z.object({ again: z.boolean().optional(), uploadAgain: z.boolean().optional() }).strict();
 
 const cleanString = (value, max = 512) => (typeof value === 'string' && value.length <= max ? value : null);
 
@@ -79,11 +80,23 @@ function normalizePublication(destination, input) {
 const normalizePublished = (input) => Object.fromEntries(FESTIVAL_DESTINATION_IDS
   .map((destination) => [destination, normalizePublication(destination, input?.[destination])]).filter(([, entry]) => entry));
 
+// A local reservation remains until a confirmed publication, or a deliberate
+// retry after the operator reviews the possibly uploaded draft.
+function normalizePendingPublication(input) {
+  return Object.fromEntries(FESTIVAL_DESTINATION_IDS.flatMap(destination => {
+    const historyId = cleanString(input?.[destination]?.historyId, 128);
+    const startedAt = cleanString(input?.[destination]?.startedAt, 64);
+    const attemptId = cleanString(input?.[destination]?.attemptId, 128);
+    return historyId && startedAt ? [[destination, { historyId, startedAt, ...(attemptId && { attemptId }) }]] : [];
+  }));
+}
+
 /** One stored variant from any input (null when it has no id or festival). */
 export function normalizeFestivalVariant(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const festival = cleanText(input.festival, FESTIVAL_VARIANT_LIMITS.festivalMax);
   if (typeof input.id !== 'string' || !ID_PATTERN.test(input.id) || !festival) return null;
+  const pendingPublication = normalizePendingPublication(input.pendingPublication);
   return {
     id: input.id,
     festival,
@@ -93,6 +106,7 @@ export function normalizeFestivalVariant(input) {
     createdAt: cleanString(input.createdAt, 64),
     render: normalizeRender(input.render),
     published: normalizePublished(input.published),
+    ...(Object.keys(pendingPublication).length ? { pendingPublication } : {}),
   };
 }
 

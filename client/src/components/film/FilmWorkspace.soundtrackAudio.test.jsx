@@ -167,7 +167,7 @@ it('loops only the overlapping film layers with the shot and leaves the Stage pa
 });
 
   it('auditions a generated cue through the real picture-clock player alongside the saved mix', () => {
-    const body = '[[SHOT pre 2s]]\nBefore.\n[[SHOT a 4s]]\n[[TAKE a.mp4]]\nOne.';
+    const body = '[[SHOT pre 2s]]\nBefore.\n[[SHOT a 5s]]\n[[TAKE a.mp4]]\nOne.';
     const plan = filmScript(body);
     const candidate = { id: 'generated', status: 'imported', role: 'effects', model: 'seed-audio-1.5', filename: 'cue.wav',
       picture: filmCuePicture(plan.scenes, {}, 'a', 'a'), prompt: 'sound', additions: [], durationSec: 4, size: 1024, credits: null };
@@ -185,8 +185,42 @@ it('loops only the overlapping film layers with the shot and leaves the Stage pa
       expect(audio.volume).toBe(0.6);
       expect(container.querySelector('audio[data-soundtrack="score"]')).toBeTruthy();
       expect(soundtrack.tracks).toEqual([track]);
+      // The four-second cue stops at 6s, a second before the film ends, and fades like a saved one.
+      // Parked rather than playing: this test runs on the real clock.
+      act(() => playback.current.preview(5.75));
+      expect(audio.volume).toBeCloseTo(0.3);
       fireEvent.click(section.getByRole('button', { name: 'Stop audition' }));
       expect(container.querySelector('audio[data-soundtrack="audition-generated"]')).toBeNull();
       expect(playback.current.position.playing).toBe(false);
     } finally { playback.panel = null; }
   });
+
+// The export fades a stopped cue over its last half second (#28621).
+it('fades a stopped cue on the Stage as the picture clock reaches its stop', () => {
+  vi.useFakeTimers({ toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+  try {
+    mount([{ ...track, gain: 0.8, endSec: 2 }, { ...track, id: 'open', role: 'effects', gain: 0.8 }]);
+    const [stopped, open] = ['score', 'open'].map((key) => {
+      const media = playback.current.trackMedia.current.get(key);
+      let paused = true;
+      Object.defineProperties(media, {
+        duration: { value: 10 }, readyState: { value: 4 }, paused: { get: () => paused },
+        play: { value: vi.fn(async () => { paused = false; }) },
+        pause: { value: vi.fn(() => { paused = true; }) },
+      });
+      return media;
+    });
+    const advance = (ms) => act(() => { vi.advanceTimersByTime(ms); });
+    act(() => playback.current.preview(1, true));
+    expect(stopped.volume).toBe(0.8);
+    advance(752);
+    expect(stopped.paused).toBe(false);
+    expect(stopped.volume).toBeCloseTo(0.4, 1);
+    expect(open.volume).toBe(0.8);
+    advance(320);
+    expect(stopped.paused).toBe(true);
+    // Seeking back before the fade restores the set level.
+    act(() => playback.current.preview(0.5));
+    expect(stopped.volume).toBe(0.8);
+  } finally { vi.useRealTimers(); }
+});

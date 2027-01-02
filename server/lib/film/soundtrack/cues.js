@@ -7,7 +7,17 @@ import { MAX_VOLUME } from '../../video/videoTimelineConstraints.js';
 export const soundtrackGainLimit = role => role === 'voiceover' || role === 'dialogue' ? MAX_VOLUME : 1;
 
 /** A cue that stops before its file ends fades out over this long. */
-const CUE_FADE_OUT_SEC = 0.5;
+export const CUE_FADE_OUT_SEC = 0.5;
+
+// 0 unless the cue is stopped inside the film seconds [from, to). The export window and the Stage level share this.
+const cueFadeOutSec = ({ startSec, stopSec }, from, to) => (stopSec === null || stopSec >= to ? 0
+  : Math.max(0, Math.min(CUE_FADE_OUT_SEC, stopSec - Math.max(from, startSec))));
+
+/** The share of its set level a resolved cue plays at on film second `t`, in a film that ends at `filmEndSec`. */
+export function cueFadeLevel(cue, t, filmEndSec) {
+  const fade = cueFadeOutSec(cue, 0, filmEndSec);
+  return fade ? Math.min(1, Math.max(0, (cue.stopSec - t) / fade)) : 1;
+}
 
 const rounded = (value) => Math.round(value * 1e3) / 1e3;
 
@@ -36,10 +46,10 @@ export function cueWindow(cue, from, to) {
   const start = Math.max(from, cue.startSec);
   const stop = cue.stopSec === null ? to : Math.min(to, cue.stopSec);
   if (start >= stop) return null;
-  const stopped = cue.stopSec !== null && cue.stopSec < to;
+  const fadeOutSec = cueFadeOutSec(cue, from, to);
   return {
     startSec: start, durationSec: stop - start, mediaOffsetSec: start - cue.startSec,
-    ...(stopped ? { fadeOutSec: Math.min(CUE_FADE_OUT_SEC, stop - start) } : {}),
+    ...(fadeOutSec ? { fadeOutSec } : {}),
   };
 }
 

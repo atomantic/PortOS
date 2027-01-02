@@ -1,6 +1,6 @@
 /** Retire eligible task holders and dispatch a manually requested CoS task. */
 
-import { isScheduledClaimTask } from '../../lib/cos/scheduledClaimCpuAdmission.js';
+import { waitsForNativeLane } from './cosNativeClaimAdmission.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { runningAgentsByTaskId, spawningAgentForTask, spawnClaimAgeMs } from '../../lib/cos/cosSpawnWindow.js';
@@ -190,10 +190,10 @@ export async function forceSpawnTask(taskId, { resetSpawnBudget = false } = {}) 
     task = { ...revived, taskType };
   }
 
-  // Explicit Run of an already-queued clocked claim is still a manual Run.
-  // The transient event context is not user data or a persisted bypass flag.
+  // Explicit Run of an already-queued clocked or resumed claim is still a manual
+  // Run. The transient event context is not user data or a persisted bypass flag.
   const readyTask = { ...task, taskType: task.taskType || 'internal' };
-  if (isScheduledClaimTask(readyTask)) cosEvents.emit('task:ready', readyTask, { manualRun: true });
+  if (waitsForNativeLane(readyTask)) cosEvents.emit('task:ready', readyTask, { manualRun: true });
   else cosEvents.emit('task:ready', readyTask);
   return { success: true, taskId };
 }

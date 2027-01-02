@@ -262,4 +262,42 @@ describe('PM2 command launch interpreters', () => {
       )).rejects.toThrow(/pm2 blew up|exited with code 1/);
     });
   });
+
+  describe('per-process env overrides', () => {
+    it('merges port and custom env on the Node API path while dropping PM2 config keys', async () => {
+      await startWithCommand('example-api', '/repo/example/apps/api', 'npm start', {
+        port: 8787,
+        env: {
+          APP_ROOT: '/repo/example',
+          WORKERS: 2,
+          PM2_HOME: '/evil/pm2',
+          max_memory_restart: '1G',
+        },
+      });
+
+      const [options] = mockPm2.start.mock.calls[0];
+      expect(options.cwd).toBe('/repo/example/apps/api');
+      expect(options.env).toEqual({
+        PORT: '8787',
+        APP_ROOT: '/repo/example',
+        WORKERS: '2',
+      });
+    });
+
+    it('merges port and custom env on the CLI path while preserving pm2Home', async () => {
+      await startWithCommand('example-api', '/repo/example/apps/api', 'npm start', {
+        port: 8787,
+        pm2Home: '/tmp/example-pm2',
+        env: {
+          APP_ROOT: '/repo/example',
+          PM2_HOME: '/evil/pm2',
+        },
+      });
+
+      const [, , spawnOpts] = mockSpawn.mock.calls[0];
+      expect(spawnOpts.env.PORT).toBe('8787');
+      expect(spawnOpts.env.APP_ROOT).toBe('/repo/example');
+      expect(spawnOpts.env.PM2_HOME).toBe('/tmp/example-pm2');
+    });
+  });
 });

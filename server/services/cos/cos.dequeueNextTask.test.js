@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   recordDecision: vi.fn(async () => {}),
   queueImprovements: vi.fn(async () => {}),
   runnerReachable: true,
+  nativeLane: { limit: Infinity, nativeAppIds: new Set() },
 }));
 
 vi.mock('./cosState.js', async (importActual) => ({
@@ -110,6 +111,9 @@ vi.mock('./cosLocalEndpointSlots.js', async (importActual) => ({
   localEndpointCapacityError: vi.fn(async () => mocks.localCapacityError),
 }));
 
+vi.mock('./cosNativeClaimAdmission.js', async original => ({
+  ...await original(), loadNativeClaimLane: async () => mocks.nativeLane,
+}));
 vi.mock('../mergeQueue.js', async original => ({ ...await original(), sweepPendingMergePrs: mocks.sweep }));
 vi.mock('../investigationRetry.js', async original => ({ ...await original(), retryTasksResolvedByInvestigation: mocks.retryInvestigation }));
 vi.mock('../agent/agentReleasedCompletion.js', () => ({ finishFollowUpSource: mocks.finishFollowUpSource }));
@@ -144,6 +148,7 @@ beforeEach(() => {
   mocks.userBlocked = [];
   mocks.autoApproved = [];
   mocks.runnerReachable = true;
+  mocks.nativeLane = { limit: Infinity, nativeAppIds: new Set() };
   mocks.task = pendingTask('task-run-now');
   mocks.resolution = { ok: true, provider: { id: 'cloud-cli', type: 'cli' } };
   mocks.localCapacityError = null;
@@ -260,6 +265,49 @@ describe('dequeueNextTask — behavior', () => {
 
     expect(readyIds(emit)).toEqual(['od-1']);
     held.release();
+  });
+
+  const claim = (id, app, metadata) => pendingTask(id, { app, claimFlow: true, ...metadata });
+  const githubCiWait = { sourceAgentId: 'agent-1' };
+  const openNativeLane = () => {
+    mocks.nativeLane = { limit: 1, nativeAppIds: new Set(['ios', 'mac']), knownAppIds: new Set(['ios', 'mac', 'web']) };
+    mocks.state.config.maxConcurrentAgents = 3;
+  };
+
+  it.each([
+    ['is pinned to another Mac', { metadata: { targetInstanceId: 'instance-b' } }],
+    ['waits for GitHub on another Mac', { metadata: { githubCiWait: { instanceId: 'instance-b' }, taskOutcome: { recovery: { mode: 'github-ci' } } } }],
+    ['runs on another Mac', { metadata: { claimedBy: 'instance-b', claimedAt: new Date().toISOString(), leaseExpiresAt: new Date(Date.now() + 600_000).toISOString() } }],
+    ['waits for approval after a recovery', { autoApproved: false }],
+  ])('starts a resumed native claim when the native claim before it cannot start here because it %s', async (_case, { metadata, ...row }) => {
+    openNativeLane();
+    mocks.userPending = [{ ...claim('not-here', 'mac', metadata), ...row }, claim('resumed-1', 'ios', { githubCiWait })];
+
+    await run();
+    expect(readyIds(emit)).toEqual(['resumed-1']);
+  });
+
+  it('starts only one of two native claims that resume at once', async () => {
+    openNativeLane();
+    mocks.userPending = [claim('resumed-1', 'ios', { githubCiWait }), claim('resumed-2', 'mac', { githubCiWait })];
+
+    await run();
+    expect(readyIds(emit)).toEqual(['resumed-1']);
+  });
+
+  it('keeps a native claim that resumes after a GitHub wait queued while another one builds, without taking a slot', async () => {
+    openNativeLane();
+    mocks.state.agents = { builder: { status: 'running', taskId: 'other', metadata: { taskApp: 'mac', configClaimFlow: true } } };
+    mocks.userPending = [claim('resumed-1', 'ios', { githubCiWait }), claim('resumed-2', 'mac', { githubCiWait }), claim('web-1', 'web', { githubCiWait })];
+    mocks.autoApproved = [pendingTask('sys-1', { analysisType: 'enabled' })];
+
+    await run();
+    expect(readyIds(emit)).toEqual(['web-1', 'sys-1']);
+
+    emit.mockClear();
+    mocks.state.agents.builder.status = 'completed';
+    await run();
+    expect(readyIds(emit)).toEqual(['resumed-1', 'web-1', 'sys-1']);
   });
 
   it('lets an eligible user task use global capacity when the project cap is unset', async () => {

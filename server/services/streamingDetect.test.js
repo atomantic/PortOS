@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import { detectGodotNativeLaunch, parseEcosystemConfig, resolveViteConfigPortForProcess, writeEcosystemPortEdits, parseEcosystemFromPath, streamDetection, classifyNonNodeType, isStandardizable, NON_NODE_TYPES, NON_STANDARDIZABLE_TYPES } from './streamingDetect.js';
-import { usesPm2, DESKTOP_TYPES, NON_PM2_TYPES, } from './appProcessTypes.js';
+import { usesPm2, DESKTOP_TYPES, NON_PM2_TYPES, NON_RUNNABLE_TYPES } from './appProcessTypes.js';
 import { planEcosystemPortEdits } from '../lib/ecosystemPortEdits.js';
 
 // streamDetection shells out to PM2 and scans for an app icon; neither is under
@@ -1131,6 +1131,7 @@ describe('client mirror of the app-type sets', () => {
     const legacy = await import('./streamingDetect.js');
     const leaf = await import('./appProcessTypes.js');
     expect(legacy.NON_PM2_TYPES).toBe(leaf.NON_PM2_TYPES);
+    expect(legacy.NON_RUNNABLE_TYPES).toBe(leaf.NON_RUNNABLE_TYPES);
     expect(legacy.usesPm2).toBe(leaf.usesPm2);
     expect(legacy.DESKTOP_TYPES).toBe(leaf.DESKTOP_TYPES);
     expect(legacy.isDesktopType).toBe(leaf.isDesktopType);
@@ -1146,6 +1147,11 @@ describe('client mirror of the app-type sets', () => {
     expect([...client.NON_PM2_TYPES].sort()).toEqual([...NON_PM2_TYPES].sort());
   });
 
+  it('matches NON_RUNNABLE_TYPES', async () => {
+    const client = await import('../../client/src/components/apps/constants.js');
+    expect([...client.NON_RUNNABLE_TYPES].sort()).toEqual([...NON_RUNNABLE_TYPES].sort());
+  });
+
   it('matches NON_NODE_TYPES', async () => {
     const client = await import('../../client/src/components/apps/constants.js');
     expect([...client.NON_NODE_TYPES].sort()).toEqual([...NON_NODE_TYPES].sort());
@@ -1158,20 +1164,26 @@ describe('client mirror of the app-type sets', () => {
 });
 
 describe('streamDetection app-type classification', () => {
+  const dirs = [];
   let dir;
-  afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); dir = null; });
+  afterEach(() => {
+    if (dir && !dirs.includes(dir)) dirs.push(dir);
+    while (dirs.length) rmSync(dirs.pop(), { recursive: true, force: true });
+    dir = null;
+  });
 
   /** Run detection over a temp repo built from `{ filename: contents }`. */
   const detect = async (files) => {
-    dir = mkdtempSync(join(tmpdir(), 'detect-type-'));
+    const tempDir = mkdtempSync(join(tmpdir(), 'detect-type-'));
+    dirs.push(tempDir);
     for (const [name, contents] of Object.entries(files)) {
-      writeFileSync(join(dir, name), contents);
+      writeFileSync(join(tempDir, name), contents);
     }
     let completed = null;
     const socket = {
       emit: (event, payload) => { if (event === 'detect:complete') completed = payload; }
     };
-    await streamDetection(socket, dir);
+    await streamDetection(socket, tempDir);
     return completed;
   };
 
@@ -1229,6 +1241,114 @@ describe('streamDetection app-type classification', () => {
       'package.json': JSON.stringify({ name: 'example', dependencies: { vite: '^5', express: '^4' } })
     });
     expect(result.type).toBe('vite+express');
+  });
+
+  it('detects Nuxt before Vue/Vite and resolves explicit or default Nuxt ports', async () => {
+    const defaultNuxt = await detect({
+      'package.json': JSON.stringify({
+        name: 'example-nuxt',
+        dependencies: { nuxt: '^4.0.0', vue: '^3.5.0' },
+        devDependencies: { '@tailwindcss/vite': '^4.0.0' },
+        scripts: { dev: 'nuxt dev --host', build: 'nuxt build' }
+      }),
+      'nuxt.config.ts': 'export default defineNuxtConfig({ devtools: { enabled: true } });\n'
+    });
+    expect(defaultNuxt.result).toMatchObject({
+      type: 'nuxt',
+      uiPort: 3000,
+      startCommands: ['npm run dev'],
+      buildCommand: 'npm run build'
+    });
+
+    const configuredNuxt = await detect({
+      'package.json': JSON.stringify({ name: 'example-nuxt', dependencies: { nuxt: '^4.0.0' }, scripts: { dev: 'nuxt dev' } }),
+      'nuxt.config.ts': 'export default defineNuxtConfig({ devServer: { port: 3099 } });\n'
+    });
+    expect(configuredNuxt.result).toMatchObject({ type: 'nuxt', devUiPort: 3099, uiPort: 3099 });
+
+    const envNuxt = await detect({
+      'package.json': JSON.stringify({ name: 'example-nuxt', dependencies: { nuxt: '^4.0.0' }, scripts: { dev: 'nuxt dev' } }),
+      '.env': 'NITRO_PORT=3088\n'
+    });
+    expect(envNuxt.result).toMatchObject({ type: 'nuxt', devUiPort: 3088, uiPort: 3088 });
+  });
+
+  it('classifies a root Flutter repo as flutter and keeps it non-standardizable', async () => {
+    const { result } = await detect({ 'pubspec.yaml': 'name: example_flutter\n' });
+    expect(result.type).toBe('flutter');
+    expect(isStandardizable(result.type)).toBe(false);
+  });
+
+  it('scans apps/* sub-apps when root package.json has no dev/start scripts', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'detect-subapps-'));
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({
+      name: 'example-workspace',
+      scripts: { test: 'node --test' }
+    }));
+    mkdirSync(join(dir, 'apps', 'client'), { recursive: true });
+    mkdirSync(join(dir, 'apps', 'api-service'), { recursive: true });
+    writeFileSync(join(dir, 'apps', 'client', 'package.json'), JSON.stringify({
+      name: 'client',
+      dependencies: { react: '^19.0.0' },
+      devDependencies: { vite: '^6.0.0' },
+      scripts: { dev: 'vite', build: 'vite build' }
+    }));
+    writeFileSync(join(dir, 'apps', 'client', 'vite.config.ts'), 'export default { server: { port: 5173 } };\n');
+    writeFileSync(join(dir, 'apps', 'api-service', 'package.json'), JSON.stringify({
+      name: 'api-service',
+      scripts: { start: 'node main.ts --port 8787' }
+    }));
+
+    let completed = null;
+    await streamDetection({ emit: (e, p) => { if (e === 'detect:complete') completed = p; } }, dir);
+    expect(completed.success).toBe(true);
+    expect(completed.result).toMatchObject({
+      name: 'example-workspace',
+      type: 'vite+node',
+      apiPort: 8787,
+      devUiPort: 5173,
+      uiPort: 8787,
+      buildCommand: 'npm --prefix apps/client run build',
+      startCommands: [
+        'npm --prefix apps/api-service start',
+        'npm --prefix apps/client run dev'
+      ],
+      pm2ProcessNames: ['example-workspace-api-service', 'example-workspace-client'],
+      processes: [
+        { name: 'example-workspace-api-service', cwd: 'apps/api-service', command: 'npm start', port: 8787, ports: { api: 8787 } },
+        { name: 'example-workspace-client', cwd: 'apps/client', command: 'npm run dev', port: 5173, ports: { devUi: 5173 } }
+      ]
+    });
+  });
+
+  it('classifies a coordination/tooling repo with no root package.json as non-runnable tooling', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'detect-tooling-'));
+    writeFileSync(join(dir, 'pytest.ini'), '[pytest]\ntestpaths = tests\n');
+    mkdirSync(join(dir, 'apps', 'demo-app'), { recursive: true });
+    writeFileSync(join(dir, 'apps', 'demo-app', 'pubspec.yaml'), 'name: demo_app\n');
+
+    const frames = [];
+    let completed = null;
+    await streamDetection({
+      emit: (e, p) => {
+        if (e === 'detect:step') frames.push(`${p.step}:${p.status}`);
+        if (e === 'detect:complete') completed = p;
+      }
+    }, dir);
+
+    expect(completed.success).toBe(true);
+    expect(completed.result).toMatchObject({
+      type: 'tooling',
+      startCommands: [],
+      pm2ProcessNames: [],
+      processes: [],
+      uiPort: null,
+      devUiPort: null,
+      apiPort: null
+    });
+    expect(usesPm2(completed.result.type)).toBe(false);
+    expect(isStandardizable(completed.result.type)).toBe(false);
+    expect(frames).toContain('pm2:skipped');
   });
 
   // Issue #8164: a FAILED PM2 read (listProcessesStrict → null, distinct from

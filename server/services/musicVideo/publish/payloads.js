@@ -202,7 +202,7 @@ function socialPost(target, label, limit) {
     }
     return {
       video: chosen ? nativeMedia(chosen) : nativeVideo(project, kit, label), text: post, ...linksComment(kit, options, target),
-      ...(target === 'facebook' ? { aiLabel: options.aiLabel !== false } : {}),
+      ...(target === 'facebook' && options.aiLabel === true ? { aiLabel: true } : {}),
     };
   };
 }
@@ -276,13 +276,14 @@ const BUILDERS = {
       video: { dir: 'videos', name: cut.filename },
       caption: text(kit.copy?.tiktok?.caption),
       coverAtSec: Math.max(0, (cut.endSec - cut.startSec) / 2),
+      ...(options.aiLabel === true ? { aiLabel: true } : {}),
       ...(existingUrls.length ? { existingUrls } : {}),
     };
   },
   instagram: (project, kit, options = {}) => {
     const chosen = selectedNativeRender(project, options, 'instagram');
     const cut = chosen ? nativeCut(chosen) : pickVerticalCut(project, options);
-    return { video: { dir: 'videos', name: cut.filename }, caption: instagramSafe(text(kit.copy?.instagram?.caption)), instagramShareToFacebook: (options.instagramShareToFacebook ?? kit.postOptions?.instagram?.instagramShareToFacebook) !== false };
+    return { video: { dir: 'videos', name: cut.filename }, caption: instagramSafe(text(kit.copy?.instagram?.caption)), instagramShareToFacebook: (options.instagramShareToFacebook ?? kit.postOptions?.instagram?.instagramShareToFacebook) !== false, ...(options.aiLabel === true ? { aiLabel: true } : {}) };
   },
   x: (project, kit, options = {}) => {
     const hook = text(options.xFollowup ? options.xFollowupText : kit.copy?.x?.hook);
@@ -535,6 +536,7 @@ export function publishPreviewParts(platform, project, payload) {
     case 'tiktok':
     case 'instagram':
       add('Video', cutLabel(project, p.video)); add('Caption', p.caption || '(empty)');
+      add('AI disclosure', p.aiLabel === true ? 'Apply creator label' : 'Leave unchanged; review on platform before posting');
       if (platform === 'instagram') add('Share to Facebook', p.instagramShareToFacebook !== false ? 'On, if connected (verify in the Instagram composer)' : 'Off for this reel (verify in the Instagram composer)');
       break;
     case 'x':
@@ -549,7 +551,7 @@ export function publishPreviewParts(platform, project, payload) {
     case 'facebook':
       if (p.video) add('Video', publishExportLabel((project.publishKit?.exports || []).find((e) => e.filename === p.video?.name)));
       add('Post', p.text);
-      if (platform === 'facebook' && p.video) add('AI label', yesNo(p.aiLabel));
+      if (platform === 'facebook' && p.video) add('AI disclosure', p.aiLabel === true ? 'Apply creator label' : 'Leave unchanged; review on platform before posting');
       add(platform === 'facebook' ? 'First comment (you press Enter)' : 'First comment (you press Comment)', p.firstComment);
       break;
     case 'reddit':

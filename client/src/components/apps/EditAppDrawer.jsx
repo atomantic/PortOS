@@ -11,7 +11,7 @@ import useListResource from '../../hooks/useListResource';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
 import { buildAppSavePayload, changedFormKeys } from './editAppPayload';
-import { NON_PM2_TYPES } from './constants';
+import { isNonPm2Type } from './constants';
 import { buildInitialAppForm, PORT_FIELDS, validateEditAppForm } from './editAppValidation';
 import GeneralTab from './editAppTabs/GeneralTab';
 import PortsTlsTab from './editAppTabs/PortsTlsTab';
@@ -56,7 +56,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     return () => { cancelled = true; };
   }, [app.id]);
 
-  const showPorts = formData.lifecycleEnabled || !NON_PM2_TYPES.has(app.type);
+  const showPorts = formData.lifecycleEnabled || !isNonPm2Type(app.type);
   // Keep port edits available when the user switches back to lifecycle commands.
   const activeForm = showPorts ? formData : {
     ...formData,

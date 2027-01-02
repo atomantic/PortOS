@@ -265,8 +265,9 @@ export async function clickVisibleText(page, text, { selector = 'button,[role=bu
 }
 
 /** Turn on the switch/checkbox that sits beside a label, when it is off. Returns its final state. */
-export async function ensureToggleBeside(page, labelText) {
-  return page.evaluate((want) => {
+export async function ensureToggleBeside(page, labelText, { requireKnownState = false } = {}) {
+  return page.evaluate((input) => {
+    const [want, knownOnly] = typeof input === 'string' ? [input, false] : input;
     const label = [...document.querySelectorAll('span,div,label')].find((e) => e.children.length === 0 && e.textContent.trim() === want);
     if (!label) return null;
     let node = label;
@@ -274,13 +275,17 @@ export async function ensureToggleBeside(page, labelText) {
       node = node.parentElement;
       const sw = node?.querySelector('[role=switch],input[type=checkbox]');
       if (sw) {
-        const on = sw.getAttribute('aria-checked') === 'true' || sw.checked === true;
-        if (!on) sw.click();
-        return true;
+        const aria = sw.getAttribute('aria-checked');
+        const checked = typeof sw.checked === 'boolean' ? sw.checked : null;
+        const on = aria === 'true' || checked === true;
+        if (on) return true;
+        if (knownOnly && aria !== 'false' && checked !== false) return null;
+        sw.click();
+        return knownOnly ? (sw.getAttribute('aria-checked') === 'true' || sw.checked === true) : true;
       }
     }
     return null;
-  }, labelText);
+  }, requireKnownState ? [labelText, true] : labelText);
 }
 
 /**

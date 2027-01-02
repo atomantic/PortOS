@@ -1,12 +1,15 @@
 import { homeStub, makeTask, installPromptBuilderHooks } from './agentPromptBuilder.test.fixture.js';
 import { mandatoryDispatchHintGuidance } from '../../lib/dispatchLabels.js';
-import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import { join } from 'node:path';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { PATHS } from '../../lib/fileUtils.js';
 import { resolveBashBinary } from '../../lib/bashResolver.js';
+import { pinPlatform } from '../../lib/testHelper.js';
+import * as gitRemote from '../../lib/gitRemote.js';
+import * as apps from '../apps.js';
 import { resolveCompletionMode } from '../../lib/agent/agentCompletionMode.js';
 import { buildLightContextPrompt, buildAgentPrompt, UNATTENDED_RUN_RULE } from './agentPromptBuilder.js';
 import { appendPrefetchedIssueContext, appendClaimOverrideContext, buildClaimOverrideContextBlock, buildLocalReviewerInstructions } from '../cos/cosTaskPrompts.js';
@@ -1868,6 +1871,39 @@ describe('buildAgentPrompt — claim procedures on demand', () => {
     expect(apiPrompt).toContain('one normal head-pinned merge attempt using the assigned credential');
     expect(apiPrompt).toContain('If GitHub explicitly refuses the operation for missing workflow permission');
     expect(apiPrompt).not.toContain('skip every merge');
+  });
+});
+
+describe('a claim in the native build lane', () => {
+  let restorePlatform;
+  beforeEach(() => {
+    restorePlatform = pinPlatform('darwin');
+    vi.spyOn(apps, 'getAllApps').mockResolvedValue([{ id: 'ios-app', type: 'ios-native' }, { id: 'web-app', type: 'node' }]);
+    vi.spyOn(gitRemote, 'getOriginInfo').mockResolvedValue({ host: 'github.com', fullName: 'example/repo' });
+  });
+  afterEach(() => {
+    restorePlatform();
+    vi.restoreAllMocks();
+  });
+
+  const SINGLE = 'watch the CI the merge needs for at most 10 minutes';
+  const SWARM = 'a child watches the CI its merge needs for at most 10 minutes';
+  const build = (metadata, providerType = 'cli') => buildAgentPrompt(
+    makeTask({ description: 'Claim #42', metadata: { claimFlow: true, app: 'ios-app', prompt: 'Claim #42', forgeWorkflowScope: { status: 'ok' }, ...metadata } }),
+    {}, '/r', null, { providerType, providerId: 'codex', providerCommand: 'codex', agentId: 'agent-1' });
+
+  it.each(['cli', 'api'])('tells a %s run to end when only GitHub still works', async providerType => {
+    expect(await build({}, providerType)).toContain(SINGLE);
+    expect(await build({ swarmCount: 3 }, providerType)).toContain(SWARM);
+  });
+
+  it('keeps the normal watch for a web app, and where PortOS cannot wait or start another run', async () => {
+    const rule = 'for at most 10 minutes';
+    expect(await build({ app: 'web-app' })).not.toContain(rule);
+    expect(await build({ app: 'web-app', swarmCount: 3 })).not.toContain(rule);
+    expect(await build({ totalSpawnCount: 4 })).not.toContain(rule);
+    vi.mocked(gitRemote.getOriginInfo).mockResolvedValue({ host: 'github.example.com', fullName: 'example/repo' });
+    expect(await build({})).not.toContain(rule);
   });
 });
 

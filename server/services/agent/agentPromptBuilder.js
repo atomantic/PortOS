@@ -171,6 +171,18 @@ async function attachWorkflowScope(task, workspaceDir) {
   return { ...task, metadata: { ...task.metadata, forgeWorkflowScope } };
 }
 
+// A native claim ends its run while only GitHub works, so that the next native
+// claim can build. PortOS can wait for github.com pull requests only.
+async function attachNativeLane(task, config, workspaceDir) {
+  if (!isClaimFlowTask(task)) return task;
+  const { canYieldNativeLane } = await import('../cos/cosNativeClaimAdmission.js');
+  if (!await canYieldNativeLane(task, config)) return task;
+  const [{ getOriginInfo }, { githubRepoSpec }] = await Promise.all([import('../../lib/gitRemote.js'), import('../../lib/workTracker.js')]);
+  const origin = await getOriginInfo(workspaceDir).catch(() => null);
+  return githubRepoSpec(origin)?.startsWith('github.com/')
+    ? { ...task, metadata: { ...task.metadata, yieldsNativeLane: true } } : task;
+}
+
 const buildPermissionCheckpoint = (task, workspaceDir) => import('../cos/cosPermissionRequests.js')
   .then(({ buildPermissionCheckpointSection }) => buildPermissionCheckpointSection(task, workspaceDir))
   .catch(err => { console.warn(`⚠️ Permission checkpoint lookup failed: ${err.message}`); return ''; });
@@ -294,6 +306,7 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
 
   task = await pinAutoMergeChoice(task);
   task = await attachWorkflowScope(task, workspaceDir);
+  task = await attachNativeLane(task, config, workspaceDir);
   task = await attachCheckoutOwnership(task, workspaceDir);
 
   // Feature-agent tasks carry only a compact queue description. Expand the

@@ -206,4 +206,25 @@ describe('applyEcosystemPortEdits', () => {
     expect(result.uiPortOverride).toBeUndefined();
     expect(await readConfig()).toContain('WEBAPP: 7010,');
   });
+
+  it('allows registry-owned port edits when the repo has no ecosystem config file', async () => {
+    const existing = {
+      id: 'example-local',
+      name: 'Example Local',
+      repoPath,
+      type: 'nuxt',
+      uiPort: null,
+      apiPort: null,
+      devUiPort: null,
+    };
+
+    const result = await applyEcosystemPortEdits(existing, { uiPort: 3000, apiPort: 8787 });
+
+    expect(result).toEqual({
+      persistFailed: false,
+      uiPortOverride: undefined,
+      changedKeys: [],
+      portCollision: null,
+    });
+  });
 });

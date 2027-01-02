@@ -24,15 +24,23 @@ describe('standardizeRefusalFor', () => {
   it('refuses app types PortOS never runs under PM2', () => {
     // Standardizing writes an ecosystem.config.cjs into the repo, so the check
     // belongs here rather than only in whichever button happened to render.
-    for (const type of ['ios-native', 'macos-native', 'xcode', 'swift']) {
+    for (const type of ['ios-native', 'macos-native', 'xcode', 'swift', 'tooling']) {
       expect(standardizeRefusalFor({ id: 'app-1', type })).toMatch(/not run under PM2/);
     }
+  });
+
+  it('refuses collaborator and upstream repos so PortOS never writes ecosystem.config.cjs into them', () => {
+    expect(standardizeRefusalFor({ id: 'app-1', type: 'nuxt', contributionMode: 'collaborator' }))
+      .toMatch(/collaborator mode/);
+    expect(standardizeRefusalFor({ id: 'app-1', type: 'vite', contributionMode: 'upstream' }))
+      .toMatch(/upstream mode/);
+    expect(standardizeRefusalFor({ id: 'app-1', type: 'nuxt', contributionMode: 'origin' })).toBeNull();
   });
 
   it('refuses non-Node runtimes — the analysis prompt is Node-shaped', () => {
     // These types DO run under PM2, so the usesPm2 gate lets them through; the
     // refusal is that there is no Node ecosystem config to generate for them.
-    for (const type of ['python', 'go', 'docker', 'static']) {
+    for (const type of ['python', 'go', 'flutter', 'docker', 'static']) {
       expect(standardizeRefusalFor({ id: 'app-1', type })).toMatch(/not Node\.js projects/);
     }
   });

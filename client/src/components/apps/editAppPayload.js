@@ -45,6 +45,7 @@ const PAYLOAD_FIELDS = [
   // Blank goes back to the default, which follows the contribution mode.
   ['sandbox', ['sandbox'], f => f.sandbox || null],
   ['issueFilingLabels', ['issueFilingLabels'], f => splitList(f.issueFilingLabels, ',')],
+  ['useStandardIssueLabels', ['useStandardIssueLabels'], f => f.useStandardIssueLabels],
   ['forgeAccount', ['forgeAccount'], f => trim(f.forgeAccount)],
   ['defaultPrCompletion', ['defaultPrCompletion'], f => f.defaultPrCompletion],
   ['useAutoMerge', ['useAutoMerge'], f => f.useAutoMerge],

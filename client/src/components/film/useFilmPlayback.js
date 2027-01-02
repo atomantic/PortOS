@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { timelineShotAt } from '../../lib/musicVideoTimeline.js';
 import { soundtrackTrackKey } from '../../lib/filmScript.js';
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
-import { prepareMediaMix } from '../../lib/mediaLevel.js';
+import { prepareMediaMix, setMediaFade } from '../../lib/mediaLevel.js';
+import { cueFadeLevel } from '../../../../server/lib/film/soundtrack/cues.js';
 
 // Elapsed editorial time keeps advancing over missing footage and short takes.
 // Narration, the saved soundtrack and the current picture follow one clock,
@@ -104,11 +105,18 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     }
     return waiting;
   }, [shot, clipStarts, clipFinishes, soundtrack, trackErrors]);
+  // A stopped cue fades out as it does in the export. Position state changes too rarely to draw the ramp.
+  const fadeCue = useCallback((media, cue, t) => {
+    if (media) setMediaFade(media, cueFadeLevel(cue, t, duration));
+  }, [duration]);
   useEffect(() => {
     if (!position.playing) return undefined;
     let frame;
     const tick = () => {
       const next = read();
+      for (const track of soundtrack) {
+        if (track.stopSec != null) fadeCue(trackMedia.current.get(soundtrackTrackKey(track)), track, next.t);
+      }
       const range = queue.current[0];
       if (range && next.t >= range.endSec - 1e-3) {
         queue.current.shift();
@@ -142,7 +150,7 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [position, read, preview, move, duration, shot, upcoming, soundtrack, loopShot, stopAt, waitingAt, realtimeCapture]);
+  }, [position, read, preview, move, duration, shot, upcoming, soundtrack, loopShot, stopAt, waitingAt, realtimeCapture, fadeCue]);
 
   const sync = useCallback((media, offset, onFail, stopAt = null, timing = null) => {
     if (!media) return;
@@ -217,9 +225,12 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     shotStartSec,
     shotEndSec,
   } : null), [shotIdKey, shotClipStartSec, shotSpeedFps, shotReverse, shotStartSec, shotEndSec]);
-  const syncTrack = useCallback((media, { filename, offsetSec, stopSec = null }) => {
+  const syncTrack = useCallback((media, track) => {
+    const { filename, offsetSec, stopSec = null } = track;
+    // The shot editor's borrowed mix runs on its own clock.
+    fadeCue(media, { ...track, stopSec }, (cutClock.current ?? read()).t);
     sync(media, offsetSec, () => failTrack(filename), stopSec);
-  }, [sync, failTrack]);
+  }, [sync, failTrack, fadeCue, read]);
   const syncAudio = useCallback((skip) => {
     sync(voice.current, 0);
     for (const track of soundtrack) {

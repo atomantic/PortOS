@@ -1,9 +1,9 @@
 import { PORTOS_APP_ID } from '../../../services/apiCore';
-import { NON_PM2_TYPES } from '../constants';
+import { isNonPm2Type } from '../constants';
 import { PROCESS_COPY } from '../../../../../server/lib/ui/copyGlossary.js';
 
 export default function CommandsTab({ app, formData, setFormData }) {
-  const showPm2Commands = !formData.lifecycleEnabled && !NON_PM2_TYPES.has(app.type);
+  const showPm2Commands = !formData.lifecycleEnabled && !isNonPm2Type(app.type);
 
   return (
     <div className="space-y-4">

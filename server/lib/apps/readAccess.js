@@ -12,6 +12,15 @@ import { openFields } from '../objects.js';
 // Whether the integration is on decides which tabs the app shows. The rest names the user's tracker or monitor.
 const onlyEnabled = (config) => (config == null ? config : { enabled: config.enabled });
 
+// Process names and ports are public status metadata; PortOS-local launch overrides (cwd, command, env) stay operator-only.
+const openProcesses = (processes) => (Array.isArray(processes)
+  ? processes.map((proc) => {
+    if (!proc || typeof proc !== 'object') return proc;
+    const { cwd: _cwd, command: _command, env: _env, ...open } = proc;
+    return open;
+  })
+  : processes);
+
 /** `'open'`, `'operator'`, or the function that makes the open projection of the value. */
 export const APP_READ_ACCESS = Object.freeze({
   id: 'open',
@@ -45,7 +54,7 @@ export const APP_READ_ACCESS = Object.freeze({
   privateLaunchEnabled: 'open',
   privateLaunchHost: 'operator',
   privateLaunchPolicy: 'operator',
-  processes: 'open',
+  processes: openProcesses,
   pm2ProcessNames: 'open',
   pm2Status: 'open',
   overallStatus: 'open',
@@ -57,6 +66,7 @@ export const APP_READ_ACCESS = Object.freeze({
   featureOverrides: 'open',
   contributionMode: 'open',
   sandbox: 'open',
+  useStandardIssueLabels: 'open',
   defaultUseWorktree: 'open',
   defaultOpenPR: 'open',
   defaultPrCompletion: 'open',
