@@ -142,6 +142,13 @@ describe('ProjectReviewDrawer', () => {
       ]);
     });
 
+    it('says a zoom and a move of the crop in the words of its controls', () => {
+      const framing = { fit: 'crop', x: 50, y: 50, zoom: 1.2, to: { x: 30, y: 40, zoom: 1.5 } };
+      const [line] = shotSettingLines({ set: { framing: null }, before: { framing: { ...framing, part: { from: 0, to: 0.5 } } } });
+      expect(line.from).toBe('Crop, horizontal 50%, vertical 50%, zoom 120%, moving to horizontal 30%, vertical 40%, zoom 150%, as part of a longer move');
+      expect(line.to).toBe('Project');
+    });
+
     it('has words for every setting a review can suggest, and shows one of a newer PortOS by its name', () => {
       const set = Object.fromEntries(SHOT_SETTING_FIELDS.map((field) => [field, null]));
       const lines = shotSettingLines({ set, before: set });
