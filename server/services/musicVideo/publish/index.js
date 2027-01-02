@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS, ensureDir } from '../../../lib/fileUtils.js';
 import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../../lib/ffmpeg.js';
-import { mutateProjectRecord, requireProject } from '../../mediaPublish/owners.js';
+import { getProject, mutateProjectRecord, requireProject } from '../../mediaPublish/owners.js';
 import { buildPublishPayload, publishPreviewParts, publishSongUrl } from './payloads.js';
 import { missingReleaseFile, resolvePublishFiles, withoutFilmingLocations } from './files.js';
 import { getHistoryItem } from '../../videoGen/history.js';
@@ -64,6 +64,8 @@ const { drafts } = tabs;
 // it guards the retry button in this session, and the Private draft itself is in the platform.
 const uploadedFills = new Map();
 const fillKey = (projectId, target) => `${projectId}:${target}`;
+export const partialReleaseFills = id => [...uploadedFills.keys()].filter(key => key.startsWith(`${id}:`)).map(key => key.slice(id.length + 1));
+export const clearPartialReleaseFill = (id, target) => uploadedFills.delete(fillKey(id, target));
 const uploadedRefusal = (target) => new ServerError(`${target === 'substack' ? SUBSTACK_DRAFT_WARNING : PRIVATE_DRAFT_WARNING} Upload again anyway only if you want a second copy.`, {
   status: 409, code: 'PUBLISH_PARTIAL_FILL', context: { target, uploaded: true, retry: true },
 });
@@ -75,7 +77,7 @@ const uploadedRefusal = (target) => new ServerError(`${target === 'substack' ? S
 async function recordDetectedPost(draft, url) {
   if (drafts.get(draft.id) !== draft) return;
   // Keep the draft available for replacement or manual recovery while the write is pending.
-  const { project } = await recordPublishPost(draft.projectId, draft.target, { url, links: draft.payload?.crossLinks });
+  const { project } = await recordPublishPost(draft.projectId, draft.target, { url, links: draft.payload?.crossLinks, expectedRenderHistoryId: draft.renderHistoryId });
   if (drafts.get(draft.id) === draft) {
     drafts.delete(draft.id);
     await tabs.detach(draft);
@@ -231,7 +233,20 @@ async function withAudio(target, payload, project, deps) {
  * Fill `target`'s post for this project and park it for the director's review.
  * Resolves `{ draftId, target, summary, screenshot }` (a data: URL).
  */
+const preparingReleases = new Map();
+export const hasOpenReleaseDrafts = id => preparingReleases.has(id) || [...drafts.values()].some(draft => draft.projectId === id) || [...uploadedFills.keys()].some(key => key.startsWith(`${id}:`));
+
 export async function preparePublishDraft(projectId, target, options = {}, deps = {}) {
+  preparingReleases.set(projectId, (preparingReleases.get(projectId) ?? 0) + 1);
+  try { return await preparePublishDraftNow(projectId, target, options, deps); }
+  finally {
+    const count = preparingReleases.get(projectId) - 1;
+    if (count) preparingReleases.set(projectId, count);
+    else preparingReleases.delete(projectId);
+  }
+}
+
+async function preparePublishDraftNow(projectId, target, options = {}, deps = {}) {
   const adapter = (deps.adapters || PUBLISH_ADAPTERS)[target];
   if (!adapter) throw new ServerError(`Unknown publish target: ${target}`, { status: 400, code: 'VALIDATION_ERROR' });
   const platforms = deps.platforms || await getPublishPlatforms();
@@ -265,9 +280,19 @@ export async function preparePublishDraft(projectId, target, options = {}, deps 
     deps, label: adapter.label, stepLabel: adapter.label, opening: `Opening ${adapter.label} in the PortOS Browser`, progress, mediaDir: shared.mediaDir,
     // Requests can pass the first check together while a previous browser fill
     // is still running. Recheck inside the serialized lane before opening a tab.
-    beforeOpen: assertUploadAllowed,
+    beforeOpen: async () => {
+      assertUploadAllowed();
+      if (projectId.startsWith('mp-')) {
+        const current = await requireProject(projectId);
+        if (current.renderHistoryId !== project.renderHistoryId) throw new ServerError('The release render changed. Review the current render before filling.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
+      }
+    },
     replaces: (previous) => previous.projectId === projectId && previous.target === target,
   }, async (page) => {
+    if (projectId.startsWith('mp-')) {
+      const current = await requireProject(projectId);
+      if (current.renderHistoryId !== project.renderHistoryId) throw new ServerError('The release render changed. Review it before filling.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
+    }
     const summary = await adapter.prepare(page, payload).catch((err) => {
       if (err?.code === 'PUBLISH_PARTIAL_FILL') uploadedFills.set(fillKey(projectId, target), true);
       throw err;
@@ -275,7 +300,7 @@ export async function preparePublishDraft(projectId, target, options = {}, deps 
     uploadedFills.delete(fillKey(projectId, target));
     // A dedicated account for this content must be the one signed in (where the adapter can tell).
     assertAccount(platforms, target, summary?.account);
-    return { projectId, target, payload, summary };
+    return { projectId, target, payload, summary, renderHistoryId: project.renderHistoryId };
   }, (draft) => {
     watchForPost(draft, adapter);
     tabs.emit(draft);
@@ -328,10 +353,23 @@ export async function recordPublishPost(projectId, target, input = {}, deps = {}
   if (input.url && !input.links) {
     const filled = [...drafts.values()].filter((d) => d.projectId === projectId && d.target === target).at(-1);
     if (filled?.payload?.crossLinks) input = { ...input, links: filled.payload.crossLinks };
+    if (filled?.renderHistoryId) input = { ...input, expectedRenderHistoryId: filled.renderHistoryId };
+  }
+  // An old Film draft already filled in the browser may still be recorded
+  // against its exact earlier source, but a new manual done mark must not
+  // turn a stale Film release into a newly published one.
+  const historicalReceipt = Boolean(input.expectedRenderHistoryId);
+  if (projectId.startsWith('mp-') && (input.url || input.posted === true) && !historicalReceipt) {
+    const current = await getProject(projectId);
+    if (current?.filmVersion && !current.filmVersion.canPublish
+        && (!hasPublishReceipt(current.publishKit?.posts?.[target]) || current.publishKit?.posts?.[target]?.url !== input.url)) {
+      throw new ServerError('Open the current Film release before recording a new post.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
+    }
   }
   // Recording the post means the director finished that upload by hand.
   if (input.url) uploadedFills.delete(fillKey(projectId, target));
   const { project } = await mutateProjectRecord(projectId, (current) => {
+    if (input.expectedRenderHistoryId && current.renderHistoryId !== input.expectedRenderHistoryId) throw new ServerError('This draft belongs to an earlier render. Its link cannot be recorded against this release version.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
     const kit = current.publishKit && typeof current.publishKit === 'object' ? current.publishKit : {};
     let posts = { ...(kit.posts || {}) };
     const before = posts[target];
@@ -344,7 +382,7 @@ export async function recordPublishPost(projectId, target, input = {}, deps = {}
     if (replaced) posts = dropCarriedLink(kit, posts, target);
     posts[target] = next;
     return { project: { ...current, publishKit: { ...kit, posts } } };
-  });
+  }, { historicalReceipt: true });
   return { project, post: project.publishKit.posts[target] };
 }
 
@@ -372,6 +410,10 @@ export async function prepareCrossLinkEdit(projectId, target, deps = {}) {
   if (!row.missing.length) throw new ServerError(`The ${adapter.label} post already links every other post`, { status: 409, code: 'PUBLISH_CROSS_LINKS_CURRENT' });
   let tab = null;
   return serialize(async () => {
+    if (projectId.startsWith('mp-')) {
+      const current = await requireProject(projectId);
+      if (current.renderHistoryId !== project.renderHistoryId) throw new ServerError('The release render changed. Review the current render before editing a post.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
+    }
     const { browser, context } = await (deps.connect || connectPortosBrowser)();
     try {
       const page = await context.newPage();

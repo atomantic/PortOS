@@ -22,6 +22,7 @@ function PacketEditor({ project }) {
   const [removing, setRemoving] = useState(null);
   const previewGeneration = useRef(0);
   const renderId = project.renderHistoryId ?? null;
+  const binding = project.filmVersion ? { headers: { 'x-portos-release-render': renderId } } : {};
   useEffect(() => {
     let active = true;
     previewGeneration.current += 1;
@@ -42,13 +43,13 @@ function PacketEditor({ project }) {
     return action().catch(err => setError(err.message || 'Festival packet action failed.')).finally(() => setBusy(false));
   };
   const save = () => run(async () => {
-    const result = await saveMusicVideoFestivalPacket(project.id, packet, { silent: true });
+    const result = await saveMusicVideoFestivalPacket(project.id, packet, { silent: true, ...binding });
     setPacket(result.packet);
     setSaved(JSON.stringify(result.packet));
   });
   const makePreview = () => run(async () => {
     const generation = previewGeneration.current;
-    const result = await previewMusicVideoFestivalPacket(project.id, packet, { silent: true });
+    const result = await previewMusicVideoFestivalPacket(project.id, packet, { silent: true, ...binding });
     if (generation === previewGeneration.current) setPreview({ ...result, renderId });
   });
   const selected = id => packet.include.includes(id);

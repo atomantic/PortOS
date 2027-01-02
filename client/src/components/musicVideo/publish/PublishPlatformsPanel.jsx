@@ -54,7 +54,7 @@ function Soundtrack({ project, replaceProject }) {
   const selected = library.items.find(track => track.id === project.trackId);
   const select = (trackId) => {
     setSaving(true);
-    setMediaReleaseTrack(project.id, trackId || null).then(replaceProject).catch(() => {}).finally(() => setSaving(false));
+    setMediaReleaseTrack(project.id, trackId || null, ...project?.filmVersion ? [{ headers: { 'x-portos-release-render': project.renderHistoryId } }] : []).then(replaceProject).catch(() => {}).finally(() => setSaving(false));
   };
   if (library.state === 'error') return <ListLoadError what="the music library" onRetry={library.retry} error={library.error} />;
   return (

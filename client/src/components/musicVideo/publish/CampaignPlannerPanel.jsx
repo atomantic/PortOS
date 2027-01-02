@@ -53,7 +53,9 @@ function CampaignDraftEditor({ project }) {
     setSaving(true);
     update({ error: '' });
     try {
-      const saved = await createXDraft(campaignPayload(roleId, draft, account.id, master), { silent: true });
+      const saved = await createXDraft(campaignPayload(roleId, draft, account.id, master), {
+        silent: true, ...(project.filmVersion ? { headers: { 'x-portos-release-id': project.id, 'x-portos-release-render': project.renderHistoryId } } : {}),
+      });
       update({ saved: { id: saved.id, accountId: account.id } });
     } catch (err) {
       update({ error: err?.message || 'Could not save the X draft. Check X drafts before retrying.' });
