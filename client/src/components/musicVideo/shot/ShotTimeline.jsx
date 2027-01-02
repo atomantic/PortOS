@@ -200,7 +200,7 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * whose styles add at the playhead, and a selected effect's controls take its
  * place there until closed; without it the controls show under the timeline.
  */
-export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, onNavigateShot = null, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, shotActions = null, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, range, onRangeChange, rangeRemoval = null, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false, soundtrack = false, monitorRows = [] }) {
+export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, onNavigateShot = null, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, shotActions = null, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, range, onRangeChange, rangeRemoval = null, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false, soundtrack = false, monitorRows = [], editHistory = null }) {
   // Stepping prev/next on the timeline moves the playhead instead of auto-opening a shot editor drawer.
   const navigateShot = onNavigateShot ? (shot) => onNavigateShot(shot.scene)
     : onSeek ? (shot) => onSeek(shot.startSec) : onOpenShot && ((shot) => onOpenShot(shot.scene));
@@ -529,7 +529,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
     <div role="group" aria-label="Timeline tracks" inert={recording || undefined} className="min-h-[min(4rem,50%)] flex-1 overflow-y-auto border-t border-port-border">
       <div className="flex min-w-0 bg-port-bg">
       {/* Each row's name, beside the row; it stays put while the rows scroll. */}
-      <div className={'shrink-0 border-r border-port-border bg-port-card ' + (editor && rowLabels.some(row => row.monitorKey) ? 'w-36 sm:w-48 pointer-coarse:w-52' : 'w-[4.5rem] sm:w-24')}>
+      <div className={'shrink-0 border-r border-port-border bg-port-card ' + (editor && rowLabels.some(row => row.monitorKey) ? 'w-24 sm:w-48 pointer-coarse:sm:w-52' : 'w-[4.5rem] sm:w-24')}>
         {rowLabels.map(({ id, label, height, heightStyle, monitorKey, layer }) => (
           <div aria-hidden={!(monitorKey && editor)} data-timeline-track-label={id} key={id} className={`${ROW_CLS} ${height} flex items-center px-1.5 text-[10px] font-medium leading-3 text-port-text-muted`} style={heightStyle}>
             {monitorKey && editor ? <TrackHeader name={label} trackKey={monitorKey} layer={layer}
@@ -641,7 +641,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
           onNavigateShot={navigateShot} previousShot={previousShot} nextShot={nextShot}
           currentShotNumber={savedShots[viewedIndex]?.number} onArrangeTracks={stack.rows.length > 1 ? stack.open : null}
           onSplitShot={onSplitShot} shotActions={shotActions} effectOptions={effectOptions} onEditShot={onEditShot} onAddAudioLayer={onAddAudioLayer}
-          boardUndo={boardUndo} onUndoBoardEdit={onUndoBoardEdit} undoingBoard={undoingBoard}
+          boardUndo={boardUndo} onUndoBoardEdit={onUndoBoardEdit} undoingBoard={undoingBoard} editHistory={editHistory}
           addingLayer={addingLayer || !!editor?.voice.take} addLayer={addLayer} zoomBy={zoomBy} zoomTo={zoomTo} atFit={atFit} atMax={atMax} />
         {onRangeChange && <div inert={recording || undefined}><TimelineRangeControls range={range} songRange={songRange} valid={validRange} limit={rangeLimit} rangeMessage={rangeMessage}
           previewMessage={previewMessage} pointMessage={pointMessage}

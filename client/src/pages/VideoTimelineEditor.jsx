@@ -218,7 +218,8 @@ function TimelineProjectEditor({ projectId, workId }) {
           <BackLink to={workId ? "/film" : "/media/timeline"} className="port-btn port-btn-primary">Back to projects</BackLink>
         </div>
       )}
-      <div className={ready ? '@container/timeline space-y-3' : 'hidden'} {...passPointerFocusProps}>
+      {/* The preview picture is judged here, so the theme's layers over the page go (styles/effects.css). */}
+      <div className={ready ? '@container/timeline space-y-3' : 'hidden'} data-port-media-review={ready ? '' : undefined} {...passPointerFocusProps}>
         <div
           role="status"
           aria-live="polite"

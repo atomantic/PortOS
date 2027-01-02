@@ -50,7 +50,8 @@
   --port-fx-grain-opacity: 0.06;
   /* Screen overlays (scanlines, vignette, sweep, grain) sit above page content
      and below the z-40 / z-50 lightboxes, modals and drawers and the z-[100]
-     popovers, so media under review is never striped, darkened or noised. */
+     popovers. A picture under review in the page itself turns them off with
+     `data-port-media-review` (end of this file). */
   --port-fx-overlay-z: 35;
 }
 
@@ -192,4 +193,13 @@ body:has([data-port-graphics-surface="webgl"]) .port-fx-layer::before {
   html[data-port-theme-effects] h1 {
     animation: none;
   }
+}
+
+/* A page with a picture to judge (a Film, a Music Video project, the Video
+   Timeline) marks itself `data-port-media-review`: its picture sits in the page,
+   below the overlays, so the layers over the page go while it is there. */
+html:has([data-port-media-review]) .port-fx-layer::after,
+html:has([data-port-media-review]) .port-fx-grain,
+html:has([data-port-media-review]) .port-fx-sweep {
+  display: none;
 }

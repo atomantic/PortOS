@@ -12,7 +12,7 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `undo/settingChanges.js`, `undo/blockingSplits.js` | The setting fields an edit changed, which its undo entry puts back; the 3D blocking of a moved cut, a new length, a split or a merge, made or taken back. |
 | `undo/blockingChanges.js` | The shots and cast that a change of 3D blocking by hand changed, put back by its Undo. |
 | `undo/cutChanges.js` | The same for an edit that moved a cut: a caption or glitch that changed since gets its times back, or keeps its film time. |
-| `undo/settingLabels.js`, `undo/FilmUndoButtons.jsx` | What a settings change is called on Undo; the Undo and Redo buttons of the shot editor and the Film look panel. |
+| `undo/settingLabels.js`, `undo/FilmUndoButtons.jsx` | What a settings change is called on Undo; the Undo and Redo buttons of the shot editor, the Film look panel, the Timeline toolbar and the tabs of one column. |
 | `undo/useUnsavedSettings.js` | Settings of script edits that are not saved yet: taken back with a discarded script, moved to the new version by Keep both, and blocking held until the script is saved. |
 | `FilmScriptEditor.jsx`, `FilmChapters.jsx` | Screenplay and chapter editing and cut export. |
 | `FilmShotsPanel.jsx`, `FilmShotEditor.jsx`, `FilmShotPrompt.jsx`, `FilmStagePanel.jsx` | Shot list, takes, prompts and stage preview. |
