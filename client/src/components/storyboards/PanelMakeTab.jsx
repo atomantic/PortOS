@@ -112,7 +112,7 @@ export default function PanelMakeTab({ board, found, sketchNonce, handlers }) {
         setLinkedError(true);
       });
     return () => { active = false; };
-  }, [board.id, panel.id, linkKey, pickKey]);
+  }, [board.id, panel.id, linkKey, pickKey, panel.setShot?.environmentId, panel.setShot?.shotId]);
 
   const context = { beat, panel, linkedRefs };
   const saveRecipe = (next) => handlers.onRecipe(next);

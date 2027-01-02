@@ -21,6 +21,7 @@ import { copyFileGuarded, ensureDir, PATHS, resolveImageInputPath } from '../../
 import { referenceCapacity } from '../../lib/image/referenceCapacity.js';
 import { fitLocalImageSize } from '../../lib/localImageInputRules.js';
 import { promptAddition } from '../../lib/modelInput.js';
+import { greyboxCameraImage } from '../../lib/musicVideo/musicVideoGreybox.js';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import {
   effectiveRecipe, imageNodePrompt, nodeInputValue, panelNodeState, RECIPE_LIMITS, recipeRunOrder, sanitizeRecipe, STORYBOARD_RENDER_SIZES,
@@ -95,34 +96,46 @@ const isLinkedImage = (row) => !!row
  * else (no pick, a missing file, a non-image) keeps the newest portrait, else
  * the newest reference. A catalog that can't be read yields none (the run
  * still has its own refs).
+ *
+ * The place `panel.setShot` names sends that saved camera's picture instead,
+ * over any pick. When the camera has none, `setCameraFallback` says what goes
+ * in its place: the `'general'` set picture, or `'none'`. It stays null when
+ * the catalog could not be read, which says nothing about the camera.
  */
 async function resolveLinkedRefs(panel) {
   // Places and objects lead: a backend cap keeps the first refs, and the set is
   // the one reference no other link can stand in for (#14381).
   const ids = [...panel.environmentIds, ...panel.objectIds, ...panel.castIds];
-  if (!ids.length) return [];
+  let setCameraFallback = null;
+  if (!ids.length) return { linkedRefs: [], setCameraFallback };
   const media = await deps.linkedMedia(ids).catch((err) => {
     console.warn(`⚠️ Storyboard references unavailable: ${err.message}`);
     return new Map();
   });
   const picks = panel.linkMedia && typeof panel.linkMedia === 'object' && !Array.isArray(panel.linkMedia) ? panel.linkMedia : {};
-  const firsts = ids.map((id) => {
+  const refs = await Promise.all(ids.map(async (id) => {
     const rows = media.get(id) || [];
     const wanted = typeof picks[id] === 'string' ? picks[id] : '';
     const row = (wanted && rows.find((item) => item.mediaKey === wanted && isLinkedImage(item))) || rows.find(isLinkedImage);
-    return row ? { id, row } : null;
-  }).filter(Boolean);
-  return Promise.all(firsts.map(async ({ id, row }) => {
+    const shotId = panel.setShot?.environmentId === id && media.has(id) ? panel.setShot.shotId : null;
+    if (!row && !shotId) return null;
     const record = await deps.ingredient(id).catch(() => null);
-    return { refId: id, image: row.mediaKey, label: record?.name || '' };
+    const label = record?.name || '';
+    if (shotId && record) {
+      const { shot, capture } = greyboxCameraImage(record, rows, shotId);
+      if (capture) return { refId: id, image: capture.mediaKey, label: `${label} · ${shot.label}` };
+      setCameraFallback = row ? 'general' : 'none';
+    }
+    return row ? { refId: id, image: row.mediaKey, label } : null;
   }));
+  return { linkedRefs: refs.filter(Boolean), setCameraFallback };
 }
 
-/** What the Make tab shows beside the board record: the panel's linked reference images. */
+/** What the drawer shows beside the board record: the panel's linked reference images and set camera fallback. */
 export async function getPanelMake(storyboardId, panelId) {
   const board = await getStoryboard(storyboardId);
   const { panel } = locate(board, panelId);
-  return { linkedRefs: await resolveLinkedRefs(panel) };
+  return resolveLinkedRefs(panel);
 }
 
 /** Replace a board's recipe; null restores the default for its art style. */
@@ -265,7 +278,7 @@ function splitReferences(refs, pathOf, capacity) {
 async function prepareImageRun(board, panelId, node, { frameRef = null, note = '', target: chosen = null } = {}) {
   const recipe = effectiveRecipe(board);
   const { panel } = locate(board, panelId);
-  const context = inputContext(board, panelId, await resolveLinkedRefs(panel));
+  const context = inputContext(board, panelId, (await resolveLinkedRefs(panel)).linkedRefs);
   const { shot, prompt, additions: promptAdditions } = imageNodePrompt(recipe, node.id, context, { note });
   if (!shot) throw refuse(`${node.title} has no prompt: write the shot in the panel, or wire a text node into its Prompt.`);
   if (prompt.length > RECIPE_LIMITS.imagePrompt) {
