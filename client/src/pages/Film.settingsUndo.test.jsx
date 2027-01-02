@@ -520,6 +520,88 @@ describe('Film undo of shot settings (#28323)', () => {
       expect(toast.error).not.toHaveBeenCalled();
     });
 
+    const moveCut = async (t) => {
+      later();
+      await act(async () => { timeline.props.onMoveCut('pier', 'end', t); });
+      await waitFor(() => expect(stored.body).toContain(`[[SHOT pier ${t}s`));
+      await settled();
+    };
+    const splitPier = async () => {
+      later();
+      await act(async () => { timeline.props.onSplitShot('pier', 2); });
+      await waitFor(() => expect(stored.previz.shots).toHaveProperty('pier-2'));
+      await settled();
+    };
+    /** Types in the script and saves, which leaves only the changes of settings on the undo list. */
+    const typeAndSave = async () => {
+      await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Script' })); });
+      fireEvent.change(editShot(), { target: { value: 'A boat sails.' } });
+      saveScript();
+      await waitFor(() => expect(stored.body).toContain('A boat sails.'));
+      await settled();
+      await act(async () => { screen.getByRole('tab', { name: 'Script' }).focus(); });
+    };
+    /** What another tab or an agent saved. */
+    const saveElsewhere = async (change, part = 'previz') => {
+      change(stored);
+      stored.previz = { ...stored.previz, revision: `elsewhere-${++revision}` };
+      await pushWorkChanged({ draftId: 'one', part });
+      await settled();
+    };
+    const turnBo = (work) => {
+      work.previz = structuredClone(work.previz);
+      work.previz.shots.pier.blocking.find(({ instanceId }) => instanceId === 'bo').keys[0].facingDegrees = 90;
+    };
+    const timesOf = (keys) => keys.map(({ at, position }) => [at, position[0]]);
+    const ana = (shot) => timesOf(shot.blocking.find(({ instanceId }) => instanceId === 'ana').keys);
+
+    describe('with quick steps while a save of blocking runs', () => {
+      // The server takes the requests in order, and each answer waits for its release.
+      const during = async (steps) => {
+        const [blockingSave, scriptSave] = [saveWritersRoomPreviz, saveWritersRoomDraft].map((mock) => {
+          const save = mock.getMockImplementation();
+          let release;
+          const held = new Promise((resolve) => { release = resolve; });
+          mock.mockImplementationOnce(async (...args) => { const answer = await save(...args); await held; return answer; });
+          return release;
+        });
+        for (const init of steps) await key(init);
+        await act(async () => { blockingSave(); });
+        await act(async () => { scriptSave(); });
+        await settled();
+      };
+      const twoMarks = async () => {
+        later();
+        await enter('#film-person-ana-pos-x', 1.5);
+        later();
+        await enter('#film-person-ana-facing', 30);
+      };
+
+      it.each([['cut', () => moveCut(3)], ['split', splitPier]])('undoes two marks and the %s before them', async (_name, change) => {
+        await openBlocking();
+        await change();
+        await twoMarks();
+        await during([{}, {}, {}]);
+        await waitFor(() => expect(stored.body).toBe(SCRIPT));
+        await waitFor(() => expect(blocking()).toEqual(before));
+        expect(toast.error).not.toHaveBeenCalled();
+      });
+
+      it('makes two marks and the cut after them again', async () => {
+        await openBlocking();
+        await twoMarks();
+        await moveCut(3);
+        const all = structuredClone(blocking());
+        for (let step = 0; step < 3; step += 1) await undo();
+        await waitFor(() => expect(blocking()).toEqual(before));
+        const again = { shiftKey: true };
+        await during([again, again, again]);
+        await waitFor(() => expect(stored.body).toContain('[[SHOT pier 3s'));
+        await waitFor(() => expect(blocking()).toEqual(all));
+        expect(toast.error).not.toHaveBeenCalled();
+      });
+    });
+
     it('forgets the blocking changes, and only those, when a save is refused because another page changed the blocking', async () => {
       await openBlocking();
       await edit({ mirror: true });

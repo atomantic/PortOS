@@ -46,13 +46,14 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
   }, [bodyRef, savedBodyRef]);
   const autosaving = body === own.current && (saving || (body !== savedBody && body !== sent.current));
   useEffect(() => {
-    if (saving || switchingDraft) return;
+    // The server refuses blocking that was sent against an older script, so the blocking that is still being saved goes first.
+    if (saving || switchingDraft || previz?.inFlight) return;
     if (body === savedBody) sent.current = null;
     else if (body === own.current && body !== sent.current) {
       sent.current = body;
       saveQuietly();
     }
-  }, [body, savedBody, saving, switchingDraft, saveQuietly]);
+  }, [body, savedBody, saving, switchingDraft, previz?.inFlight, saveQuietly]);
 
   // The settings that save at once, for the step that leads to the script `text`. Blocking follows the saved script instead
   // (useUnsavedSettings.js). A setting changed since a cut moved can lose its exact place when the cut moves back, so the
