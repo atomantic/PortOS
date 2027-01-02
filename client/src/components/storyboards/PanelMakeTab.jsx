@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, RotateCcw, X } from '../icons';
+import { Plus, RotateCcw } from '../icons';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import RecordRenderPinRow from '../imageGen/RecordRenderPinRow';
 import MusicVideoLlmPicker from '../musicVideo/MusicVideoLlmPicker';
@@ -17,6 +17,8 @@ import TabPills, { TabPanel } from '../ui/TabPills';
 import JobProgress from '../ui/JobProgress.jsx';
 import useUrlParams from '../../hooks/useUrlParams';
 import CommitField from './CommitField';
+import ImageNodePrompts from './ImageNodePrompts';
+import ImageStrip from './ImageStrip';
 import RecipeCanvas from './RecipeCanvas';
 import RecipeLibrary from './RecipeLibrary';
 import RecipeNodeCard, { NODE_ICONS } from './RecipeNodeCard';
@@ -67,26 +69,6 @@ function InputRow({ recipe, node, port, onWire }) {
         {options.map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
       </select>
     </div>
-  );
-}
-
-function ImageStrip({ images, onRemove, label }) {
-  if (!images.length) return <p className="text-xs text-gray-500">No images.</p>;
-  return (
-    <ul className="grid grid-cols-3 sm:grid-cols-4 gap-1.5" aria-label={label}>
-      {images.map((ref) => (
-        <li key={ref.image} className="relative">
-          <MediaImage thumbnail src={takeSrc(ref)} alt={ref.label || ''} loading="lazy" className="w-full aspect-square object-cover rounded border border-port-border" />
-          {ref.label && <span className="block truncate text-[10px] text-gray-400">{ref.label}</span>}
-          {onRemove && (
-            <button type="button" onClick={() => onRemove(ref)} aria-label={`Remove ${ref.label || 'reference'}`}
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute top-0 right-0 min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded port-media-overlay-strong port-media-overlay-item">
-              <X size={14} aria-hidden="true" />
-            </button>
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -247,9 +229,10 @@ export default function PanelMakeTab({ board, found, sketchNonce, handlers }) {
       );
     }
     if (node.type === 'image') {
-      const { prompt, additions } = imageNodePrompt(recipe, node.id, context);
+      const { shot, prompt } = imageNodePrompt(recipe, node.id, context);
       const over = prompt.length > RECIPE_LIMITS.imagePrompt;
       const settled = settledImageFrameCount(state);
+      const source = upstreamNode(recipe, node.id, 'prompt');
       return (
         <>
           {inputs}
@@ -258,9 +241,7 @@ export default function PanelMakeTab({ board, found, sketchNonce, handlers }) {
           </p>
           {state.status === 'queued' && <p className="text-xs text-gray-300"><JobProgress icon={null} label="Rendering…" detail={`${settled} of ${state.jobIds.length} frames back`} /></p>}
           {state.error && <p className="text-xs text-port-error" role="alert">{state.error}</p>}
-          <SentPromptPanel prompt={nodeInputValue(recipe, node.id, 'prompt', context)} sentPrompt={state.sentPrompt || prompt || null}
-            additions={state.sentPrompt ? state.promptAdditions : additions} />
-          {state.sentRefs.length > 0 && <ImageStrip label="References sent" images={state.sentRefs} />}
+          <ImageNodePrompts board={board} panel={panel} node={node} shot={shot} writer={source?.type === 'llm' ? source : null} state={state} />
         </>
       );
     }
@@ -360,7 +341,7 @@ export default function PanelMakeTab({ board, found, sketchNonce, handlers }) {
     <div className="space-y-3">
       <p className="text-sm text-gray-300">
         How this board draws a panel: the image model reads the shot as you wrote it, then the storyboard style, with the references beside it.
-        No LLM rewrites it unless you add a Prompt enhancer between the shot and the image. Here you can read the exact prompt sent and edit the style.
+        No LLM rewrites it unless you add a Prompt enhancer between the shot and the image. Here you can edit the style, and read the exact prompt the next frame sends and the last one sent.
       </p>
       <DrawPanelButton panel={panel} onDraw={handlers.onDraw} />
       {board.recipe && !confirmReset && (
