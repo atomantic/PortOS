@@ -161,15 +161,27 @@ describe('laneHealth', () => {
 
   describe('createScanFollower', () => {
     const scannedAt = NOW - 5 * 86_400_000;
-    const security = (number, overrides = {}) => issue(number, { labels: ['plan', 'security'], createdAt: daysAgo(4), closedAt: daysAgo(2), ...overrides });
+    // Filed during the scan, closed three days later.
+    const security = (number, overrides = {}) => issue(number, { labels: ['plan', 'security'], createdAt: daysAgo(4.9), closedAt: daysAgo(2), ...overrides });
     const open = { state: 'open', closedAt: null, stateReason: null };
     const follow = (issues, { scannedMs = scannedAt, lane = 'security', ...snapshot } = {}) =>
       createScanFollower({ issues, fetchedAt: new Date(NOW).toISOString(), truncated: false, ...snapshot })(lane, scannedMs);
 
-    it('follows only what this scan filed in its own lane', () => {
-      const earlier = security(1, { ...open, createdAt: daysAgo(9) });
-      expect(follow([earlier, security(2), security(3, { ...open, labels: ['plan', 'privacy'] })])).toEqual({ status: 'fixed', fixedAt: daysAgo(2) });
-      expect(follow([earlier, security(2), security(3, open)])).toEqual({ status: 'open', open: 1 });
+    it('follows what the scan filed in its own lane, and nothing that came more than a day after it began', () => {
+      expect(follow([security(2), security(3, open)])).toEqual({ status: 'open', open: 1 });
+      expect(follow([security(2), security(3, { ...open, labels: ['plan', 'privacy'] })])).toEqual({ status: 'fixed', fixedAt: daysAgo(2) });
+      // Someone else's issue with the same label, filed 44 hours later, says nothing about this scan.
+      const later = security(4, { ...open, createdAt: new Date(scannedAt + 44 * 3_600_000).toISOString() });
+      expect(follow([security(2), later])).toEqual({ status: 'fixed', fixedAt: daysAgo(2) });
+    });
+
+    it('follows a re-check through the older finding it counted, not only through what it filed new', () => {
+      const older = { createdAt: daysAgo(9) };
+      // The counted finding is still open, and the lighter one that the re-check filed is closed.
+      expect(follow([security(1, { ...older, ...open }), security(2)])).toEqual({ status: 'open', open: 1 });
+      // The counted finding is fixed, and the lighter one is open: no record says which issue was not counted.
+      expect(follow([security(1, older), security(2, open)])).toEqual({ status: 'open', open: 1 });
+      expect(follow([security(1, older), security(2)])).toEqual({ status: 'fixed', fixedAt: daysAgo(2) });
     });
 
     it('follows the findings that were already open when the scan filed nothing new', () => {
@@ -181,13 +193,13 @@ describe('laneHealth', () => {
       expect(follow([])).toEqual({ status: 'untracked' });
     });
 
-    it('cannot tell from a read older than the scan, or from one that does not reach back to it', () => {
+    it('cannot tell from a read older than the scan, or that an older finding is closed from a cut-off one', () => {
       expect(follow([security(1)], { fetchedAt: daysAgo(6) })).toEqual({ status: 'unknown' });
       expect(follow([security(1)], { truncated: true })).toEqual({ status: 'unknown' });
-      expect(follow([security(1), security(2, { labels: ['plan', 'ux'], createdAt: daysAgo(8) })], { truncated: true })).toEqual({ status: 'fixed', fixedAt: daysAgo(2) });
+      expect(follow([security(1, open)], { truncated: true })).toEqual({ status: 'open', open: 1 });
     });
 
-    it('leaves the polish checklist out, and never reads two of them as a re-filed finding', () => {
+    it('leaves issues that hold only polish out, and never reads two of them as a re-filed finding', () => {
       const polish = { body: 'Small things. <!-- portos-audit:security:polish -->' };
       expect(follow([security(1), security(2, { ...open, ...polish })])).toEqual({ status: 'fixed', fixedAt: daysAgo(2) });
       const report = computeLaneHealth({ now: NOW, issues: [
