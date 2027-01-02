@@ -9,6 +9,9 @@ const joinName = (title, suffix) => `${title.slice(0, Math.max(0, TIMELINE_NAME_
 /** `<film> · <version>`, then ` · <chapter>` for a chapter. The film title is shortened first. */
 export const filmCutName = (title, ...parts) => joinName(title, parts.filter(Boolean).map((part) => ` · ${part}`).join(''));
 
+/** `<film> teaser`, for a cut of chosen shots. The film title is shortened first. */
+export const filmTeaserName = (title) => joinName(title, ' teaser');
+
 /** `name`, or `name (2)`, `name (3)` … when `taken` already holds it. */
 export function uniqueFilmCutName(name, taken) {
   const used = new Set(taken);
