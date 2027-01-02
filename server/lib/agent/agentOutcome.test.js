@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { isAgentHandoff, isQueuedContinuation, agentHandoffReason, isTaskDeliveryComplete, resolveTaskOutcome, normalizeTaskOutcome } from './agentOutcome.js';
+import { isAgentHandoff, isAwaitingGithubCi, isQueuedContinuation, agentHandoffReason, isTaskDeliveryComplete, resolveTaskOutcome, normalizeTaskOutcome } from './agentOutcome.js';
 
 // The record `resumeAgent` retires when Relaunch swaps providers mid-run: it
 // carries `success: false` and a summary in `error`, because the pause/requeue
@@ -181,4 +181,13 @@ it('accepts only a blocked host-capability recovery it knows how to verify', () 
   expect(normalizeTaskOutcome({ status: 'incomplete', reason: 'No file events.', recovery })).toEqual({ status: 'incomplete', reason: 'No file events.' });
   expect(normalizeTaskOutcome({ status: 'blocked', reason: 'No GPU.', recovery: { mode: 'host', capability: 'gpu' } }))
     .toEqual({ status: 'blocked', reason: 'No GPU.' });
+});
+
+it('reads a run as waiting for GitHub only from the marker of an accepted wait', () => {
+  const recovery = { mode: 'github-ci' };
+  expect(isAwaitingGithubCi({ result: { success: false, awaitingGithubCi: true } })).toBe(true);
+  // A refused or interrupted wait, and a record from before the marker, stay what they were.
+  expect(isAwaitingGithubCi({ result: { success: false, taskOutcome: { status: 'blocked', recovery } } })).toBe(false);
+  expect(isAwaitingGithubCi({ result: { success: false } })).toBe(false);
+  expect(isAwaitingGithubCi(null)).toBe(false);
 });

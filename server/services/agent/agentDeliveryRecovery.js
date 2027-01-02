@@ -32,6 +32,12 @@ export function runtimeRecoveryFence(update) {
   } }];
 }
 
+/** True when this task write parks the task on GitHub CI for this very run, not for an earlier one. */
+export function isAcceptedGithubCiWait(update, agentId) {
+  return update?.status === 'blocked' && update.metadata?.githubCiWait?.sourceAgentId === agentId
+    && update.metadata?.taskOutcome?.recovery?.mode === 'github-ci';
+}
+
 // The run's own task write. A recovery fence already names its expected task
 // and owner, so it wins over the dispatch fence field by field.
 export function completionTaskFence(update, agent) {

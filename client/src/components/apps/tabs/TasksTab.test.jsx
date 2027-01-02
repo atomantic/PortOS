@@ -127,15 +127,17 @@ describe('TasksTab outcomes', () => {
   it('labels failed and handed-off runs, shows the server counts, and links each row to its agent', async () => {
     const bad = { ...AGENT, id: 'agent bad', result: { success: false }, metadata: { taskDescription: 'Bad run' } };
     const swap = { ...AGENT, id: 'agent-swap', result: { success: false, resumed: true }, metadata: { taskDescription: 'Swapped run' } };
+    const parked = { ...AGENT, id: 'agent-parked', result: { success: false, awaitingGithubCi: true }, metadata: { taskDescription: 'Parked run' } };
     getAppAgents.mockResolvedValue({
-      agents: [bad, swap, AGENT],
-      summary: { total: 3, running: 0, succeeded: 1, failed: 1 },
+      agents: [bad, swap, parked, AGENT],
+      summary: { total: 4, running: 0, succeeded: 1, failed: 1 },
     });
     renderTab();
 
     await screen.findByRole('table');
     expect(screen.getByText('Failed', { selector: 'span' })).toBeInTheDocument();
     expect(screen.getByText('Handed off')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for GitHub')).toBeInTheDocument();
     expect(screen.getByText('50%')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Bad run' })).toHaveAttribute('href', '/cos/agents/agent%20bad');
   });

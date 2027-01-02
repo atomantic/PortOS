@@ -41,7 +41,7 @@ import { processAgentCompletion } from './agentCompletion.js';
 import { usesCreativeDirectorScratchCwd, removeCreativeDirectorScratchCwd, usesDoReviewScratchCwd, removeDoReviewScratchCwd } from '../../lib/spawnCwd.js';
 import { applyDeliverySettlement } from './agentSuccessCriteria.js';
 import { resolveForgeOutcome } from './agentForgeSettlement.js';
-import { completionTaskFence } from './agentDeliveryRecovery.js';
+import { completionTaskFence, isAcceptedGithubCiWait } from './agentDeliveryRecovery.js';
 
 export { applyDeliverySettlement, resolveForgeOutcome };
 export { evaluateSuccessCriteria } from './agentSuccessCriteria.js';
@@ -284,8 +284,7 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
   }
   // Persist the prerequisite BEFORE retiring execution. A crash between the
   // agent and task writes must never expose this dispatch to generic retry.
-  const githubCiWait = taskUpdate.status === 'blocked' && taskUpdate.metadata?.githubCiWait?.sourceAgentId === agentId
-    && taskUpdate.metadata?.taskOutcome?.recovery?.mode === 'github-ci';
+  const githubCiWait = isAcceptedGithubCiWait(taskUpdate, agentId);
   const prerequisiteTaskResult = (PREREQUISITE_BLOCKED_CATEGORIES.has(taskUpdate.metadata?.blockedCategory) || githubCiWait)
     ? await updateTask(task.id, taskUpdate, taskType, ...completionTaskFence(taskUpdate, cleanupOwner)) : null;
   if (prerequisiteTaskResult?.error || prerequisiteTaskResult?.statusChanged) {
@@ -307,6 +306,7 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
     }),
     executionSuccess,
     taskOutcome,
+    ...(githubCiWait ? { awaitingGithubCi: true } : {}),
     ...(hookResult?.outcome?.reviewWithheld ? { reviewWithheld: hookResult.outcome.reviewWithheld } : {}),
     ...(claimDisposition ? { claimDisposition } : {}),
     ...(retirementCompletion ? { retirementCompletion } : {}),

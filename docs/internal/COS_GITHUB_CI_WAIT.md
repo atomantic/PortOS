@@ -48,6 +48,11 @@ task's spawn budget, so a task cannot wait without end.
 The resumed task checks live ownership, CI and reviews for every recorded PR.
 Until then, branch-reconcile treats the recorded branches as owned.
 
+A run whose wait PortOS accepts carries `result.awaitingGithubCi`. It counts as
+neither a success nor a failure, and the app's run list and completion messages
+say **Waiting for GitHub**. A refused wait counts as a failure. An expired wait
+holds the task; the run record does not change.
+
 Optional checks do not delay the resume. GitHub reports the merge state
 `UNSTABLE` when nothing required blocks the merge but an optional check failed
 or still runs. PortOS resumes the task when the required checks are green in
