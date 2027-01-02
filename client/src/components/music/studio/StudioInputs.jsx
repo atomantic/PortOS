@@ -107,7 +107,7 @@ function LibrarySamplePicker({ onPick }) {
     <button type="button" className={GHOST_BTN} onClick={() => { setError(''); setRetry((value) => value + 1); }}>Retry library</button>
   </div>;
   if (library === null) return <p role="status">Loading music library…</p>;
-  if (!library.length) return <p>No audio files in the music library. Upload a track or stem in Tracks.</p>;
+  if (!library.length) return <p>No audio files in the music library. Upload one with Add lane in the DAW.</p>;
   const query = search.trim().toLowerCase();
   const matches = library.filter((file) => [libraryAudioName(file), file.filename, file.label, file.title, file.artist].some((item) => item?.toLowerCase().includes(query)));
   const visible = matches.slice(0, 100);

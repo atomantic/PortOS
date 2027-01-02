@@ -13,8 +13,8 @@ import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import MediaImage from '../MediaImage.jsx';
 import { generateImage } from '../../services/apiImageVideo.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from '../../lib/router/index.js';
-import { Plus, Loader2, Trash2, Save, ImageIcon, Sparkles, X, ArrowUp, ArrowDown } from '../icons';
+import { Link, useNavigate, useParams } from '../../lib/router/index.js';
+import { Plus, Loader2, Trash2, Save, ImageIcon, Sparkles, X, ArrowUp, ArrowDown, Play, Pause } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
@@ -44,7 +44,8 @@ import {
   RELEASE_YEAR_MIN as ALBUM_RELEASE_YEAR_MIN,
   RELEASE_YEAR_MAX as ALBUM_RELEASE_YEAR_MAX,
 } from '../../../../server/lib/albumLimits.js';
-import { listTrackSummaries } from '../../services/apiTracks.js';
+import { listTrackSummaries, trackAudioUrl } from '../../services/apiTracks.js';
+import { dawTrackProjectPath } from './daw/dawArrangement.js';
 
 // Cap cover uploads so the base64 round-trip stays small. Enforced by
 // GalleryImagePicker's `maxBytes`.
@@ -95,6 +96,27 @@ export default function AlbumsManager() {
   const [genJobId, setGenJobId] = useState(null);
   const [trackPickerOpen, setTrackPickerOpen] = useState(false);
   const genRequestRef = useRef(0);
+  // One shared element for every song row, so starting a song stops the one before it.
+  const audioRef = useRef(null);
+  const [playingId, setPlayingId] = useState(null);
+  const stopSong = () => {
+    if (audioRef.current && !audioRef.current.paused) audioRef.current.pause();
+    setPlayingId(null);
+  };
+  const toggleSong = (track) => {
+    if (playingId === track.id) { stopSong(); return; }
+    const audio = audioRef.current;
+    const url = trackAudioUrl(track.audioFilename);
+    // The same source keeps its position, so a paused song resumes.
+    if (audio.getAttribute('src') !== url) audio.setAttribute('src', url);
+    setPlayingId(track.id);
+    // AbortError means another song or a pause replaced this request.
+    audio.play()?.catch((err) => {
+      if (err?.name === 'AbortError') return;
+      setPlayingId(null);
+      toast.error(`Could not play "${track.title}"`);
+    });
+  };
 
   const gen = useMediaJobProgress(genJobId);
   const isGenerating = startingGen || !!genJobId;
@@ -182,6 +204,8 @@ export default function AlbumsManager() {
     setTrackPickerOpen(false);
     const preserveCreatedForm = preservedCreateRef.current === selectionKey;
     preservedCreateRef.current = null;
+    // Saving a new album only changes its address; its song keeps playing.
+    if (!preserveCreatedForm) stopSong();
     if (isCreate) setForm(emptyForm());
     else if (selected && !preserveCreatedForm) {
       baselineRef.current = formFromAlbum(selected);
@@ -221,7 +245,10 @@ export default function AlbumsManager() {
 
   // Ordered track-list editing (display-only order is the trackIds array).
   const addTrack = (trackId) => setForm((f) => (f.trackIds.includes(trackId) ? f : { ...f, trackIds: [...f.trackIds, trackId] }));
-  const removeTrack = (trackId) => setForm((f) => ({ ...f, trackIds: f.trackIds.filter((id) => id !== trackId) }));
+  const removeTrack = (trackId) => {
+    if (playingId === trackId) stopSong();
+    setForm((f) => ({ ...f, trackIds: f.trackIds.filter((id) => id !== trackId) }));
+  };
   const moveTrack = (idx, dir) => setForm((f) => {
     const next = [...f.trackIds];
     const j = idx + dir;
@@ -278,7 +305,7 @@ export default function AlbumsManager() {
       <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
         <p className="text-sm text-gray-400 max-w-2xl">
           Albums group ordered tracks under an artist, with cover art. Generate a cover from the title +
-          genre, or choose/upload one from your gallery. Add tracks from the Tracks tab and order them here.
+          genre, or choose/upload one from your gallery. Add your songs below and order them here.
         </p>
         <button
           type="button"
@@ -407,8 +434,13 @@ export default function AlbumsManager() {
                       return (
                         <li key={tid} className="flex items-center gap-2 px-2 py-1.5 rounded bg-port-bg border border-port-border">
                           <span className="text-[11px] text-gray-500 w-5 text-right">{idx + 1}.</span>
-                          <span className="flex-1 min-w-0 truncate text-sm text-gray-200">{t ? t.title : <span className="text-gray-500 italic">(missing track)</span>}</span>
+                          <span className="flex-1 min-w-0 truncate text-sm text-gray-200">{t ? <Link to={dawTrackProjectPath(tid)} className="hover:text-port-accent hover:underline">{t.title}</Link> : <span className="text-gray-500 italic">(missing track)</span>}</span>
                           {t?.durationSec ? <span className="text-[11px] text-gray-500">{formatTimecode(t.durationSec)}</span> : null}
+                          {t?.audioFilename ? (
+                            <button type="button" onClick={() => toggleSong(t)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-accent" aria-label={`${playingId === tid ? 'Pause' : 'Play'} ${t.title}`}>
+                              {playingId === tid ? <Pause size={13} /> : <Play size={13} />}
+                            </button>
+                          ) : null}
                           <button type="button" onClick={() => moveTrack(idx, -1)} disabled={idx === 0} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-white disabled:opacity-30" aria-label="Move up"><ArrowUp size={13} /></button>
                           <button type="button" onClick={() => moveTrack(idx, 1)} disabled={idx === form.trackIds.length - 1} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-white disabled:opacity-30" aria-label="Move down"><ArrowDown size={13} /></button>
                           <button type="button" onClick={() => removeTrack(tid)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-error" aria-label="Remove track"><X size={13} /></button>
@@ -422,7 +454,7 @@ export default function AlbumsManager() {
                     <Plus size={14} aria-hidden="true" /> Add tracks
                   </button>
                 ) : (
-                  <p className="text-[11px] text-gray-500 mt-2">All your tracks are on this album. Create more in the Tracks tab.</p>
+                  <p className="text-[11px] text-gray-500 mt-2">All your tracks are on this album. <Link to="/music/generate" className="text-port-accent hover:underline">Create more in Music &gt; Generate</Link>.</p>
                 )}
               </Field>
 
@@ -453,6 +485,8 @@ export default function AlbumsManager() {
         </div>
       </div>
 
+      {/* A queued pause from a replaced source arrives while the next song is already starting. */}
+      <audio ref={audioRef} preload="none" className="hidden" onPause={(e) => { if (e.currentTarget.paused) setPlayingId(null); }} onEnded={() => setPlayingId(null)} />
       <GalleryImagePicker open={galleryOpen} onClose={() => setGalleryOpen(false)} onSelect={handleCoverPick} allowUpload />
       <AlbumTrackPicker open={trackPickerOpen} tracks={availableTracks} onClose={() => setTrackPickerOpen(false)} onAdd={addTracks} />
     </div>

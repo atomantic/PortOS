@@ -129,7 +129,7 @@ function TrackTakes({ selected, onImport, busy, onClose }) {
           {playable.toReversed().map((render) => (
             <li key={render.id} className="flex items-center justify-between gap-2 text-xs text-gray-300">
               <span className="min-w-0 truncate">
-                {LANGUAGE_LABELS[render.codeProvenance?.language] || render.engine || render.source || 'upload'}{render.durationSec ? ` · ${formatTimecode(render.durationSec)}` : ''}
+                {render.title ? `${render.title} · ` : ''}{LANGUAGE_LABELS[render.codeProvenance?.language] || render.engine || render.source || 'upload'}{render.durationSec ? ` · ${formatTimecode(render.durationSec)}` : ''}
                 {render.audioFilename && render.audioFilename === track.audioFilename ? ' · active' : ''}
               </span>
               <TakeAction track={track} renderId={render.id} onImport={onImport} busy={busy} />

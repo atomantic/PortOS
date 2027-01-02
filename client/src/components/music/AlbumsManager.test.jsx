@@ -95,6 +95,37 @@ describe('<AlbumsManager> failed load', () => {
   });
 });
 
+describe('<AlbumsManager> songs', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('links a song to its DAW project, leaves a missing one as text, and plays one song at a time', async () => {
+    // jsdom has no media playback.
+    let paused = true;
+    vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockImplementation(() => paused);
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async () => { paused = false; });
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => { paused = true; });
+    listAlbums.mockResolvedValue([{ ...ALBUM, trackIds: ['t1', 't2', 'gone'] }]);
+    listTrackSummaries.mockResolvedValue([
+      { id: 't1', title: 'First song', audioFilename: 'one.wav' },
+      { id: 't2', title: 'Second song', audioFilename: 'two.wav' },
+    ]);
+    await renderAt('/music/albums/album-1');
+
+    expect(screen.getByRole('link', { name: 'First song' })).toHaveAttribute('href', '/music/daw/track/t1');
+    expect(screen.getByText('(missing track)').closest('a')).toBeNull();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play First song' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play Second song' })); });
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('audio')).toHaveAttribute('src', '/data/music/two.wav');
+    expect(screen.getByRole('button', { name: 'Play First song' })).toBeInTheDocument();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pause Second song' })); });
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Play Second song' })).toBeInTheDocument();
+  });
+});
+
 describe('<AlbumsManager> save', () => {
   it('sends only the edited field, so a track added in another tab stays on the album', async () => {
     listAlbums.mockResolvedValue([{ ...ALBUM, trackIds: ['t1'] }]);
