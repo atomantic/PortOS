@@ -376,6 +376,33 @@ same movement over its own length. A shot without a fixed name is not offered.
 - A version holds at most 20,000 marks and camera keys. A copy over that is
   refused and changes nothing.
 
+### Use 3D blocking with a generator
+
+A generator follows a picture or a movement better than words. In the **Blocking**
+panel, save the shot at the playhead as either one:
+
+- **Save this frame as a layout** makes a still of the frame at the playhead. **Use
+  as layout start frame** then opens the clip form with that still and turns on
+  **Start frame for layout only**. Choose Grok and add clip references for faces,
+  clothes and surfaces. Without a reference, or on another renderer, the clip
+  opens on the plain figures themselves. The form says so.
+- **Save as a rehearsal clip** makes a silent clip of the whole shot at 24 frames a
+  second, up to 12 seconds, and keeps its first frame as a still. **Borrow its
+  motion** then opens the form that takes the movement from the clip and the
+  people from your stills.
+
+Both are drawn on this machine from the saved version, in the film's shape and
+size, with plain figures and no names. No model is called. One runs at a time,
+and **Cancel** leaves nothing behind. The set is the built-in floor, room or plaza, or a
+Place's greybox. A set made in Blender does not show, as in the 3D view.
+
+The results are takes of the shot, named **3D rehearsal** and marked
+**Rehearsal**. They stay out of the cut, are not counted as rejected, and a
+cleanup of unused takes leaves them alone. They come first under **Start frame**
+and **Motion from**. To show one in the cut anyway, choose **Use in the cut** on the
+take. A copy of PortOS from before this feature keeps them out of the cut too, but
+shows them as rejected.
+
 ### Analog picture and signal loss
 
 Film and Music Video share the same controls. In **Film Look**, choose a CRT

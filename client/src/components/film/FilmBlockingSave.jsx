@@ -16,10 +16,11 @@ const SAVED = {
 
 /**
  * `revision` is the saved draft, which is what the server draws, and `at` the playhead as a fraction of the shot. `blocked` says why the
- * saved draft is not what is on screen, and `waiting` is true while the blocking itself saves. `onUseLayout(shotId, filename)` and
- * `onBorrowMotion(shotId, filename)` are the next steps. Mount it with a key per shot: its job and its result belong to one.
+ * saved draft is not what is on screen, and `waiting` is true while the blocking itself saves. `onStart()` runs when a render is asked for.
+ * `onUseLayout(shotId, filename)` and `onBorrowMotion(shotId, filename)` are the next steps. Mount it with a key per shot: its job and its
+ * result belong to one.
  */
-export default function FilmBlockingSave({ workId, shot, revision, at, blocked = null, waiting = false, onUseLayout, onBorrowMotion }) {
+export default function FilmBlockingSave({ workId, shot, revision, at, blocked = null, waiting = false, onStart, onUseLayout, onBorrowMotion }) {
   const shotId = shot.sceneId;
   const [saved, setSaved] = useState(null);
   const [refusal, setRefusal] = useState(null);
@@ -38,7 +39,7 @@ export default function FilmBlockingSave({ workId, shot, revision, at, blocked =
     canceledMessage: '3D render canceled',
     lostConnectionMessage: 'Lost the connection to the 3D render. Its result appears in the takes of the shot when it is ready.',
   });
-  const save = (what) => { setSaved(null); setRefusal(null); job.start(what); };
+  const save = (what) => { setSaved(null); setRefusal(null); onStart?.(); job.start(what); };
   const held = Boolean(blocked) || waiting;
   const tooLong = shot.endSec - shot.startSec > MOTION_GUIDE_MAX_DURATION;
   // The page reads the filed take a moment after the job ends. Without it there is nothing to start from.

@@ -10,7 +10,7 @@ const revision = { id: 'wr-draft-1', contentHash: 'a'.repeat(64), previz: { revi
 const base = { draftVersionId: 'wr-draft-1', expectedContentHash: revision.contentHash, expectedPrevizRevision: 'p-1' };
 const blocked = { holderId: null, aimId: null, visibleIds: null, blocking: [], camera: [], set: null, viewShotId: null };
 const shot = { sceneId: 'door', heading: 'door', startSec: 2, endSec: 6, takes: [] };
-const next = { onUseLayout: vi.fn(), onBorrowMotion: vi.fn() };
+const next = { onStart: vi.fn(), onUseLayout: vi.fn(), onBorrowMotion: vi.fn() };
 
 function panel({ scene = shot, shots = { door: blocked }, save = {}, ...props } = {}) {
   return (
@@ -39,6 +39,7 @@ it('saves the frame at the playhead and offers it as the layout start frame once
   const { rerender } = render(panel());
   await act(async () => fireEvent.click(stillButton()));
   expect(api.startFilmBlockingRender).toHaveBeenCalledExactlyOnceWith('w', 'door', { what: 'still', at: 0.25, ...base }, { silent: true });
+  expect(next.onStart).toHaveBeenCalledOnce();
   expect(stream().url).toBe('/api/writers-room/works/w/film/shots/door/blocking-render/job-1/events');
   await act(async () => stream().emit({ type: 'complete', what: 'still', filename: 'layout.png' }));
 
@@ -87,9 +88,9 @@ it('waits for what is not saved yet, limits a clip to 12 s, and offers nothing f
   await act(async () => {});
   expect(stillButton()).toBeDisabled();
   expect(clipButton()).toHaveAttribute('title', 'Saving the blocking…');
-  rerender(panel({ save: { blocked: 'Save the script before saving its 3D blocking.' } }));
+  rerender(panel({ save: { blocked: 'Save the screenplay to draw this blocking.' } }));
   expect(stillButton()).toBeDisabled();
-  expect(screen.getByText('Save the script before saving its 3D blocking.')).toBeInTheDocument();
+  expect(screen.getByText('Save the screenplay to draw this blocking.')).toBeInTheDocument();
   rerender(panel({ scene: { ...shot, endSec: 15 } }));
   expect(stillButton()).toBeEnabled();
   expect(clipButton()).toBeDisabled();

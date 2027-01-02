@@ -194,7 +194,8 @@ export default function FilmWorkspace({
   const frameBlock = finishing.framePending
     ? (finishing.error ? 'Retry the frame save in Project.' : 'Saving the project frame…')
     : null;
-  const renderBlock = action => dirty || saving || disabled || !stillsRevision?.contentHash ? `Save the script before ${action}.` : frameBlock;
+  const unsaved = dirty || saving || disabled || !stillsRevision?.contentHash;
+  const renderBlock = action => unsaved ? `Save the script before ${action}.` : frameBlock;
   const ready = !plan.issues.length && !!plan.scenes.length;
   const selected = plan.scenes.find((item) => item.sceneId === shotId);
   const staleShot = !reading && ready && Boolean(shotId) && !selected;
@@ -664,13 +665,15 @@ export default function FilmWorkspace({
     startWith: clipStart?.shotId === shot.sceneId ? clipStart : null,
     onStartedWith: () => setClipStart(null),
   };
+  // Stop on this shot: during playback the panel and the form would follow the next one.
+  const pauseHere = () => playback.preview(playback.read().t);
   const blockingSave = workId && stillsRevision && {
     workId,
     revision: stillsRevision,
-    blocked: renderBlock('saving its 3D blocking'),
+    blocked: unsaved ? 'Save the screenplay to draw this blocking.' : frameBlock,
+    onStart: pauseHere,
     onUseLayout: (id, filename) => {
-      // Stop on this shot first: during playback the form would follow the next one.
-      playback.preview(playback.read().t);
+      pauseHere();
       finishing.patchShot(id, { startFrameLayout: true });
       setClipStart({ shotId: id, filename });
       showPanel('takes');
