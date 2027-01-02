@@ -4,7 +4,7 @@ import { filmShotLabel } from './filmShotLabel.js';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { releaseMediaLevel, setMediaLevel } from '../../lib/mediaLevel.js';
 import { safeWriteJsonStorage } from '../../lib/safeStorage.js';
-import { formatDurationSec, } from '../../lib/formatters.js';
+import { formatDurationSec, formatTimecode } from '../../lib/formatters.js';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
 import { findPaneForPanel, focusDockPanel } from '../../lib/dockLayout.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
@@ -112,9 +112,12 @@ function SoundtrackAudio({ trackKey, registry, gain, ...props }) {
   return <CaptionedAudio ref={media} data-soundtrack={trackKey} {...props} />;
 }
 
+// A line with a start of its own is listed at that second, any other one with its shot's span.
 function cueSheet(plan) {
-  return plan.scenes.flatMap((shot) => shot.blocks.filter((line) => line.name).map((line) =>
-    `${time(shot.startSec)} – ${time(shot.endSec)}   ${line.name}\n${line.text}`)).join('\n\n');
+  return plan.scenes.flatMap((shot) => shot.blocks.filter((line) => line.name).map((line) => {
+    const at = line.startNote ? formatTimecode(shot.startSec + line.startNote.sec, 1) : `${time(shot.startSec)} – ${time(shot.endSec)}`;
+    return `${at}   ${line.name}\n${line.text}`;
+  })).join('\n\n');
 }
 
 

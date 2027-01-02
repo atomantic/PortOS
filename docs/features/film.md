@@ -894,8 +894,14 @@ ANNA
 It is time.
 ```
 
+You can also type it there. It needs a line of its own with the word `at`, the
+seconds with at most three decimals and an `s`: `(at +1.5s)` or `(at -1.5s)`. Any
+other line in brackets stays a direction for the actor.
+
 It is never spoken, put in subtitles or sent in a shot's prompt. A line that
-would start before the film starts at 0.
+would start before the film starts at 0. When a line starts while an earlier one
+still speaks, the report after **Render voice lines** says who overlaps and for how
+long.
 
 Lines keep their time in the film when you merge shots, move a cut or apply a
 coverage plan: PortOS writes or changes the start of the lines in the shot whose

@@ -9,13 +9,13 @@ import { filmShotLabel } from '../filmShotLabel.js';
 const nameOf = (what, { speaker, text }) => `${what}: ${speaker}, ${text}`.slice(0, 80);
 
 function LineStart({ line, onStart }) {
-  // A line cannot start before the film does.
+  // A line cannot start before the film does. Not the field's `min`: its arrows would count in steps from there.
   const earliest = -Math.min(line.shot.startSec, FILM_MAX_SHOT_SEC);
   const draft = useFieldDraft(line.offsetSec, (text) => onStart(text === '' ? null : Math.min(FILM_MAX_SHOT_SEC, Math.max(earliest, Number(text)))));
   return (
     <label className="flex items-center gap-1 text-port-text-muted">
       Starts
-      <input type="number" step="0.1" min={earliest} max={FILM_MAX_SHOT_SEC} aria-label={nameOf('Starts', line)} placeholder="follows" disabled={!onStart}
+      <input type="number" step="0.1" max={FILM_MAX_SHOT_SEC} aria-label={nameOf('Starts', line)} placeholder="follows" disabled={!onStart}
         className="min-h-7 w-20 rounded border border-port-border bg-port-bg px-1.5 tabular-nums text-port-text pointer-coarse:min-h-11"
         value={draft.value} onChange={draft.onChange} onKeyDown={commitOnEnter}
         // A half-typed number such as "-" reads as an empty box, which would take the start away.

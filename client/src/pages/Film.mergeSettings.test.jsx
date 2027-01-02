@@ -6,6 +6,7 @@ import { draft, findVoices, openFilm, openPanel, panel, pushWorkChanged, slotsSa
 import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { buildFilmFollowShots, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
 import { filmScript, filmVoiceSource, followShotsLayout, splitFilmShot, stableFilmShotIds } from '../lib/filmScript.js';
+import { downloadBlob } from '../lib/downloadBlob.js';
 import toast from '../components/ui/Toast';
 
 const timeline = vi.hoisted(() => ({ props: null }));
@@ -371,6 +372,11 @@ describe('Film merge, Undo and what changed since (#28487)', () => {
     await settled();
     expect(starts).toHaveValue(-0.5);
     expect(staleVoiceLines()).toBeVisible();
+    // The read-through lists it at its own second, and a line without a start under its shot's span.
+    openPanel('shots');
+    fireEvent.click(panel('shots').getByRole('button', { name: 'Voice cues' }));
+    expect(downloadBlob).toHaveBeenLastCalledWith(expect.stringMatching(/0:00 – 0:04 {3}ME[^\n]*\n[^]*0:03\.5 {3}CAPTAIN\nCome in\./), 'Read-through.txt', 'text/plain');
+    openPanel('soundtrack');
     await undo();
     await waitFor(() => expect(stored.body).toBe(SCRIPT));
     await settled();
