@@ -1,10 +1,14 @@
+import { useState } from 'react';
 import { placedBox, tippedSize } from '../../../../server/lib/worldBuilder/sceneBoxes.js';
 import usePointerDrag from '../../hooks/usePointerDrag.js';
 
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 const [STEP_M, FAR_STEP_M] = [0.05, 0.5];
-// The least the map shows of the open air, and the space it leaves around what it shows.
-const [SMALLEST_M, MARGIN] = [4, 0.06];
+// How much the map shows of the open air. A place up to twice as big is shown whole; on a beach of 60 m, things a meter
+// apart would lie on each other.
+const OPEN_AIR_M = 10;
+// The space around what the map shows.
+const MARGIN = 0.06;
 // The map's longer side in its own units: about a pixel each, so the page's focus ring fits what it is around.
 const LONG_SIDE = 512;
 const COLORS = { error: 'fill-port-error/10 stroke-port-error', warning: 'fill-port-warning/10 stroke-port-warning', none: 'fill-port-card stroke-port-text-muted' };
@@ -14,16 +18,23 @@ const shifted = ([x, y, z], dx, dy) => [dx ? cm(x + dx) : x, dy ? cm(y + dy) : y
 /** Where something stands, in words: "0.35 m right, 1.2 m back". */
 const placeText = ([x, y]) => `${Math.abs(cm(x))} m ${x < 0 ? 'left' : 'right'}, ${Math.abs(cm(y))} m ${y < 0 ? 'front' : 'back'}`;
 
-/** What the map shows, in meters: the room and what stands outside it, or in the open air what stands there. */
-function viewOf(room, items) {
-  const boxes = items.map(({ asset, place }) => placedBox(asset, place));
-  const [halfW, halfD] = room.outdoors ? [SMALLEST_M / 2, SMALLEST_M / 2] : [room.widthM / 2, room.depthM / 2];
-  const around = room.outdoors && boxes.length ? boxes : [...boxes, { min: [-halfW, -halfD], max: [halfW, halfD] }];
-  const [left, front] = [0, 1].map((axis) => Math.min(...around.map((box) => box.min[axis])));
-  const [right, back] = [0, 1].map((axis) => Math.max(...around.map((box) => box.max[axis])));
-  const [wide, deep] = [right - left, back - front].map((span) => (room.outdoors ? Math.max(span, SMALLEST_M) : span));
+const around = ([x, y], wide, deep) => ({ min: [x - wide / 2, y - deep / 2], max: [x + wide / 2, y + deep / 2] });
+const boxOf = (boxes) => ({ min: [0, 1].map((i) => Math.min(...boxes.map(({ min }) => min[i]))), max: [0, 1].map((i) => Math.max(...boxes.map(({ max }) => max[i]))) });
+
+/**
+ * What the map shows, in meters: the `whole` room or place, or without it the open air around the things, and every
+ * thing. While the map is open it only gets wider, so what moves is the thing and not the ground.
+ */
+function useView(whole, boxes) {
+  const [seen, setSeen] = useState(() => {
+    const things = boxOf(boxes.length ? boxes : [around([0, 0], 0, 0)]);
+    return whole || around([0, 1].map((i) => (things.min[i] + things.max[i]) / 2), OPEN_AIR_M, OPEN_AIR_M);
+  });
+  const now = boxOf([seen, ...boxes, ...(whole ? [whole] : [])]);
+  if ([0, 1].some((i) => now.min[i] < seen.min[i] || now.max[i] > seen.max[i])) setSeen(now);
+  const [wide, deep] = [0, 1].map((i) => now.max[i] - now.min[i]);
   const margin = MARGIN * Math.max(wide, deep);
-  return { left: (left + right - wide) / 2 - margin, back: (front + back + deep) / 2 + margin, width: wide + 2 * margin, depth: deep + 2 * margin };
+  return { left: now.min[0] - margin, back: now.max[1] + margin, width: wide + 2 * margin, depth: deep + 2 * margin };
 }
 
 /** A door or window as the part of the wall it takes: `[x1, y1, x2, y2]`. */
@@ -54,9 +65,10 @@ function MapItem({ item: { asset, place, number, severity }, view, zoom, selecte
     const step = event.shiftKey ? FAR_STEP_M : STEP_M;
     onMove(shifted(place.position, way[0] * step, way[1] * step));
   };
+  // `block`: an inline element takes no `touch-action`, and a finger would scroll the page.
   return (
     <g role="button" tabIndex={disabled ? -1 : 0} aria-pressed={selected} aria-disabled={disabled} aria-label={`${asset.name}: ${placeText(at)}`}
-      transform={`translate(${at[0] * zoom} ${-at[1] * zoom})`} className={`touch-none ${disabled ? '' : 'cursor-move'} ${COLORS[severity ?? 'none']}`}
+      transform={`translate(${at[0] * zoom} ${-at[1] * zoom})`} className={`block touch-none ${disabled ? '' : 'cursor-move'} ${COLORS[severity ?? 'none']}`}
       {...handlers} onPointerDown={(event) => { onSelect(); handlers.onPointerDown(event); }} onFocus={onSelect} onKeyDown={onKeyDown}>
       <title>{asset.name}</title>
       <g transform={`rotate(${-place.rotationDeg}) scale(${zoom})`}>
@@ -75,7 +87,9 @@ function MapItem({ item: { asset, place, number, severity }, view, zoom, selecte
  * step it with the arrow keys. `items` are the placed models `{ asset, place, number, severity }`; `onMove(slug, position)`.
  */
 export default function WorldPlacementsMap({ room, items, selected, disabled, onSelect, onMove, describedBy }) {
-  const view = viewOf(room, items);
+  const floor = room.outdoors && !room.shell ? null : around([0, 0], room.widthM, room.depthM);
+  const whole = room.outdoors && Math.max(room.widthM, room.depthM) > 2 * OPEN_AIR_M ? null : floor;
+  const view = useView(whole, items.map(({ asset, place }) => placedBox(asset, place)));
   const zoom = LONG_SIDE / Math.max(view.width, view.depth);
   const chosen = items.find(({ asset }) => asset.slug === selected);
   const area = ({ asset: { sizeMeters } }) => sizeMeters.x * sizeMeters.y;
@@ -85,7 +99,7 @@ export default function WorldPlacementsMap({ room, items, selected, disabled, on
       <svg role="group" aria-label="The scene from above" aria-describedby={describedBy} viewBox={[view.left, -view.back, view.width, view.depth].map((n) => n * zoom).join(' ')}
         className="my-1 block max-h-[50vh] w-full rounded border border-port-border bg-port-bg" style={{ aspectRatio: `${view.width} / ${view.depth}` }}>
         <g transform={`scale(${zoom})`}>
-          {(!room.outdoors || room.shell) && (
+          {floor && (
             <rect x={-room.widthM / 2} y={-room.depthM / 2} width={room.widthM} height={room.depthM} strokeWidth={2} vectorEffect="non-scaling-stroke" className="fill-port-card/40 stroke-port-border" />
           )}
           {!room.outdoors && !room.shell && (room.openings || []).map((opening, i) => {
