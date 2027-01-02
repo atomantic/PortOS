@@ -151,7 +151,7 @@ The project's steps are listed in this order. Each one says when it is done.
    attached Mixamo or CC3 humanoid avatars when available, with capsule figures
    for characters without a supported avatar.
 6. **Shots.** Make a still for each shot, then the clips.
-7. **Final render.** Join the shots with the song. A successful rerender replaces older final copies. Shot rerenders keep earlier clips and stills. Rebuilding the publish kit replaces the previous kit files. It starts from the vertical layout, length, frame text, crop position and loudness of the last build, and a header you did not edit follows the project title.
+7. **Final render.** Join the shots with the song. A successful rerender replaces older final copies. Shot rerenders keep source footage, generated takes and stills. After a successful replacement, composed shot-cache files and unused locally generated code-render movies are retired; prior code and film-look settings stay editable and can be rendered again. Current, shared, saved-cut and in-flight references are protected. Rebuilding the publish kit replaces the previous kit files. It starts from the vertical layout, length, frame text, crop position and loudness of the last build, and a header you did not edit follows the project title.
 8. **Publish.** Build the files and text for each platform.
 
 A step is done when its work is done, not when you approve it. A finished final

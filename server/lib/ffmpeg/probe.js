@@ -340,6 +340,32 @@ export const probeVideoGeometryResult = async (videoPath, { inputOptions } = {})
   return { status, geometry: { width: stream.width, height: stream.height, fps: stream.fps, numFrames, durationSec } };
 };
 
+/** Destructive retention requires a full decoded frame count, not a header
+ * count or duration estimate. A decoder error on stderr is a refusal even if
+ * ffprobe exits successfully. Unavailable probes never authorize retirement. */
+export async function probeDecodedVideoGeometry(videoPath) {
+  const bin = await findFfprobe();
+  if (!bin || typeof videoPath !== 'string' || !videoPath) return null;
+  try {
+    const { stdout, stderr } = await execFileAsync(bin, [
+      '-v', 'error', '-count_frames', '-select_streams', 'v:0',
+      '-show_entries', 'stream=width,height,avg_frame_rate,nb_read_frames,duration:format=duration',
+      '-of', 'json', videoPath,
+    ], safeChildProcessOptions({ timeout: FFMPEG_SCAN_TIMEOUT_MS }));
+    if (stderr?.trim()) return null;
+    const result = JSON.parse(stdout);
+    const stream = result.streams?.[0];
+    const [numerator, denominator] = String(stream?.avg_frame_rate || '').split('/').map(Number);
+    const fps = numerator / denominator;
+    const width = Number(stream?.width), height = Number(stream?.height);
+    const numFrames = Number(stream?.nb_read_frames);
+    const durationSec = Number(stream?.duration || result.format?.duration);
+    if (![width, height, numFrames].every(n => Number.isSafeInteger(n) && n > 0)
+      || !Number.isFinite(fps) || fps <= 0 || !Number.isFinite(durationSec) || durationSec <= 0) return null;
+    return { width, height, fps, numFrames, durationSec };
+  } catch { return null; }
+}
+
 // Existing callers consume playable geometry, or null if it could not be established.
 export const probeVideoGeometry = async (videoPath, options) =>
   (await probeVideoGeometryResult(videoPath, options)).geometry ?? null;

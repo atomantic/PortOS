@@ -15,7 +15,7 @@ import {
 import { assertSegmentCleanupIdle, inFlight } from './shotSegmentActivity.js';
 
 /**
- * The video-wide film looks cached over the current takes: each one's
+ * The saved video-wide film looks over the current takes: each one's
  * settings, how many of the shots that use the video's look have it rendered,
  * and the disk it holds. The look in use comes first.
  */
@@ -41,7 +41,6 @@ export async function listFilmLooks(projectId, options) {
       const info = await stat(segmentLookPath(plan, segment, look)).catch(() => null);
       if (info) { rendered += 1; bytes += info.size; }
     }
-    if (!rendered && id !== currentId) continue;
     looks.push({ id, look, current: id === currentId, rendered, bytes, savedAt: entry.savedAt || null });
   }
   looks.sort((a, b) => Number(b.current) - Number(a.current) || String(b.savedAt).localeCompare(String(a.savedAt)));
