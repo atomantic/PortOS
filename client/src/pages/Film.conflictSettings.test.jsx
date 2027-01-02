@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { allDraftsLink, draft, editFullText, editShot, fullScreenplay, keepEditing, openFilm, pushWorkChanged, saveScript, saveScriptButton, settleFilm, slotsSaved } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft, snapshotWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { buildFilmFollowShots, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
-import { filmScript, stableFilmShotIds } from '../lib/filmScript.js';
+import { filmScript, splitFilmShot, stableFilmShotIds } from '../lib/filmScript.js';
 import { joinFilmPrevizShot, splitFilmPrevizShot } from '../../../server/lib/film/filmPreviz.js';
 import toast from '../components/ui/Toast';
 
@@ -231,6 +231,16 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
     expect(requests).toEqual(['script']);
   });
 
+  it('takes back a moved cut of a new shot that the saved script has as well, and keeps the split', async () => {
+    const halves = await openWaiting([split]);
+    await edit((props) => props.onMoveCut('pier', 'end', 1));
+    await settleFilm();
+    expect(shotsOf('one')['pier-2']).not.toEqual(halves['pier-2']);
+    await changeElsewhere(() => {}, splitFilmShot(ELSEWHERE, 'pier', 2).body);
+    await reload();
+    await expectShots('one', halves);
+  });
+
   it('drops the settings of a typed shot with its text, and keeps those a removed shot left', async () => {
     const gone = { mirror: true };
     serve({ shots: { ...SHOTS, gone } });
@@ -352,6 +362,36 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
       await waitFor(() => expect(place('one')).toEqual([['cabin', 0.5, 4]]));
       await settled();
       expect(place('two')).toEqual([['cabin', 0.5, 4], ['cabin', 2, 4]]);
+    });
+  });
+
+  describe('with a caption and a glitch changed after a waiting cut move (#28565)', () => {
+    const words = { text: 'Harbour', font: 'serif', position: 'center', entrance: 'fade', entranceSec: 0.8, size: 70 };
+    const later = (clipStartSec, textAt, glitchAt, change = {}) => ({
+      clipStartSec, textEffect: { ...words, startSec: textAt, ...change.textEffect }, glitches: [{ atSec: glitchAt, style: 'glitch', ...change.glitch }],
+    });
+    const change = { textEffect: { text: 'Inside' }, glitch: { strength: 2 } };
+    const openChanged = async () => {
+      await openWaiting([(props) => props.onMoveCut('pier', 'end', 3)], { shots: { cabin: later(2, 1.5, 2) } });
+      expect(shotsOf('one')).toEqual({ cabin: later(1, 2.5, 3) });
+      storeShots('one', (shots) => { shots.cabin = later(1, 2.5, 3, change); });
+      await pushWorkChanged({ draftId: 'one', part: 'finishing' });
+      await settleFilm();
+      await changeElsewhere();
+    };
+
+    it.each([['Discard', discard], ['Reload', reload]])('%s gives back the times and keeps the change', async (_name, choice) => {
+      await openChanged();
+      await choice();
+      await expectShots('one', { cabin: later(2, 1.5, 2, change) });
+    });
+
+    it('Keep both gives each version the times of its own script', async () => {
+      await openChanged();
+      await keepBoth();
+      await expectShots('one', { cabin: later(2, 1.5, 2, change) });
+      await settled();
+      expect(shotsOf('two')).toEqual({ cabin: later(1, 2.5, 3, change) });
     });
   });
 

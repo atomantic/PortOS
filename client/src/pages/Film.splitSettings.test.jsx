@@ -674,6 +674,52 @@ describe('Film cut move and its settings (#28326)', () => {
     });
   });
 
+  describe('with a caption or glitch changed after the move (#28565)', () => {
+    const changeShots = async (edit) => {
+      stored.finishing = { ...stored.finishing, shots: edit(structuredClone(stored.finishing.shots)), revision: 'by-hand' };
+      await pushWorkChanged({ draftId: 'one', part: 'finishing' });
+      await settled();
+    };
+    const changeCabin = (edit) => changeShots((shots) => ({ ...shots, cabin: edit(shots.cabin) }));
+    const moveTo = async (t) => {
+      await moveCut(t);
+      await waitFor(() => expect(stored.body).toContain(`[[SHOT pier ${t}s`));
+      await settled();
+    };
+    const undone = async () => { await undo(); await waitFor(() => expect(stored.body).toBe(SCRIPT)); await settled(); };
+    const redone = async (t) => { await redo(); await waitFor(() => expect(stored.body).toContain(`[[SHOT pier ${t}s`)); await settled(); };
+    const flash = { atSec: 4, style: 'flash' };
+
+    // LATER is caption and glitch at the cut of 4 s; `moved` is the same with the cut at 3 s.
+    it.each([
+      ['new words', (shot) => ({ ...shot, textEffect: { ...shot.textEffect, text: 'Inside' } }), { ...LATER, textEffect: { ...LATER.textEffect, text: 'Inside' } }],
+      ['another start', (shot) => ({ ...shot, textEffect: { ...shot.textEffect, startSec: 4 } }), { ...LATER, textEffect: { ...LATER.textEffect, startSec: 3 } }],
+      ['a stronger glitch', (shot) => ({ ...shot, glitches: shot.glitches.map((glitch) => ({ ...glitch, strength: 2 })) }), { ...LATER, glitches: LATER.glitches.map((glitch) => ({ ...glitch, strength: 2 })) }],
+      ['an added glitch', (shot) => ({ ...shot, glitches: [...shot.glitches, flash] }), { ...LATER, glitches: [...LATER.glitches, { ...flash, atSec: 3 }] }],
+      ['a removed glitch', ({ glitches: _glitches, ...shot }) => shot, { ...LATER, glitches: undefined }],
+    ])('gives back the times but keeps %s, and Redo gives the same settings', async (_name, change, after) => {
+      await openShot({ shots: { cabin: LATER } });
+      await moveTo(3);
+      await changeCabin(change);
+      const before = structuredClone(stored.finishing.shots);
+      await undone();
+      expect(stored.finishing.shots).toEqual({ cabin: JSON.parse(JSON.stringify(after)) });
+      await redone(3);
+      expect(stored.finishing.shots).toEqual(before);
+      await undone();
+      expect(stored.finishing.shots).toEqual({ cabin: JSON.parse(JSON.stringify(after)) });
+    });
+
+    it('keeps a change made between Undo and Redo at its film time', async () => {
+      await openShot({ shots: { cabin: LATER } });
+      await moveTo(3);
+      await undone();
+      await changeCabin((shot) => ({ ...shot, textEffect: { ...shot.textEffect, text: 'Inside' } }));
+      await redone(3);
+      expect(stored.finishing.shots).toEqual({ cabin: { ...moved(1, 2.5, 3), textEffect: { ...moved(1, 2.5, 3).textEffect, text: 'Inside' } } });
+    });
+  });
+
   describe('by Apply coverage plan (#28564)', () => {
     const bell = { id: 'bell', role: 'effects', filename: 'bell.wav', label: 'Bell', offsetSec: 0.5, gain: 1, muted: false, anchorShotId: 'cabin', anchorAtSec: 4 };
     /** Plans and applies what `change(plan, input)` makes of the suggested plan. */

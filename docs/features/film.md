@@ -126,6 +126,11 @@ says so when a move cannot keep something in place. The drag saves itself, and
 timeline…** in Plan coverage, except that a shot the plan gives a clip starts
 that clip where the plan says.
 
+If you change the text, a glitch or a cue after the move, **Undo** moves the cut
+back and keeps your change at its time in the film. A glitch you changed gets its
+old times back when PortOS can tell which one it was: no other glitch in the shot
+has the same times. **Redo** gives back what you had before **Undo**.
+
 A sound cue placed at the later shot also keeps its time in the film. When the
 cut moves past the cue, the cue is then listed under the shot that now plays at
 that time. Moving, adding or removing a whole shot still moves the cue with its

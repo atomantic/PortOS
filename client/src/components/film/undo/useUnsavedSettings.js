@@ -11,12 +11,13 @@ import { filmScript, stableFilmShotIds } from '../../../lib/filmScript.js';
 import { pruneShotFinishing } from '../../../../../server/lib/film/shotFinishing.js';
 import { restoreSound, soundChanges } from '../useFilmSoundtrack.js';
 import { moveBlocking } from './blockingSplits.js';
-import { fieldChanges, hasEdit, restoreChanges } from './settingChanges.js';
+import { restoreShots } from './cutChanges.js';
+import { fieldChanges, hasEdit } from './settingChanges.js';
 
 const SLOTS = ['finishing', 'soundtrack'];
 // A cue's anchor and offset move together, so sound has its own pair.
 const CHANGES = { finishing: fieldChanges, soundtrack: soundChanges };
-const RESTORE = { finishing: restoreChanges, soundtrack: restoreSound };
+const RESTORE = { finishing: restoreShots, soundtrack: restoreSound };
 const bySlot = (read) => Object.fromEntries(SLOTS.map((slot) => [slot, read(slot)]));
 const shotIds = (text) => filmScript(text).scenes.map(({ sceneId }) => sceneId);
 /** The shots whose settings an edit changed or made. */
@@ -83,11 +84,13 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
     unsaved.current.findLastIndex((edit) => edit.text === text) + 1,
   );
   // What a version with the script `text` has to give back, for takeBack(). An edit that made a shot which `text` has too,
-  // and the script the editor started from has not, was made there as well.
+  // and the script the editor started from has not, was made there as well. A moved cut makes no shot.
   const notIn = (text) => {
     const has = new Set(shotIds(text));
     const before = new Set(shotIds(savedBodyRef.current));
-    const edits = unsaved.current.slice(savedCount(text)).filter((edit) => !shotsOf(edit).some((id) => has.has(id) && !before.has(id)));
+    const madeThere = (edit) => shotsOf(edit).some((id) => has.has(id) && !before.has(id)
+      && !edit.settings.cuts?.some((cut) => cut.shotId === id || cut.previous.shotId === id));
+    const edits = unsaved.current.slice(savedCount(text)).filter((edit) => !madeThere(edit));
     const mine = [...shotIds(bodyRef.current), ...unsaved.current.flatMap(shotsOf)];
     return { edits: edits.reverse(), added: new Set(mine.filter((id) => !has.has(id) && !Object.hasOwn(savedShots.current, id))) };
   };

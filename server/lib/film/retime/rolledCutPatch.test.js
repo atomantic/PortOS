@@ -3,6 +3,7 @@ import { movedCuts, reversedCuts, rolledCue, rolledEndPatch, rolledStartPatch } 
 import { filmScript, moveFilmShotCut, setFilmShotLength } from '../filmScript.js';
 import { applyShotPatch } from '../shotFinishing.js';
 import { resolveSoundtrackCues } from '../soundtrack/cues.js';
+import { clipSpeedRate } from '../../musicVideo/musicVideoLayers.js';
 
 const video = { video: true };
 const text = (startSec, endSec) => ({ textEffect: { text: 'Hi', ...(startSec ? { startSec } : {}), ...(endSec == null ? {} : { endSec }) } });
@@ -129,5 +130,56 @@ describe('a sound cue when the cut before its shot moves (#28563)', () => {
       { shotId: 'b', delta: 1, previousId: 'a' }, { shotId: 'c', delta: -1, previousId: 'b' },
     ]);
     expect(moved(setFilmShotLength(SCRIPT, 'c', 7))).toEqual([]);
+  });
+});
+
+describe('what is seen and heard at each film second, over random cut moves', () => {
+  // A fixed seed, so a failure repeats.
+  let seed = 28563;
+  const random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+  const between = (low, high) => Math.round((low + random() * (high - low)) * 10) / 10;
+  const pick = (list) => list[Math.floor(random() * list.length)];
+
+  const seen = (shot, { clipStartSec = 0, speedFps, reverse, textEffect, glitches = [] }, t) => {
+    const at = t - shot.startSec;
+    const played = (reverse ? shot.endSec - t : at) * clipSpeedRate({ speedFps });
+    const shows = textEffect && !textEffect.hidden && at >= (textEffect.startSec ?? 0) && at < (textEffect.endSec ?? Infinity);
+    return [Math.round((clipStartSec + played) * 1000), shows ? textEffect.text : '', glitches.some(({ atSec, lengthSec }) => at >= atSec && at < atSec + lengthSec)].join();
+  };
+  const randomEntry = () => ({
+    clipStartSec: between(40, 50), ...pick([{}, { speedFps: 12 }, { speedFps: 48 }]), ...pick([{}, { reverse: true }]),
+    textEffect: { text: 'Hi', startSec: between(0.1, 3), endSec: between(3.5, 9) }, glitches: [{ atSec: between(0, 6), lengthSec: between(0.1, 0.9), style: 'glitch' }],
+  });
+
+  it('is the same in both shots and for every cue', () => {
+    for (let run = 0; run < 300; run += 1) {
+      const lengths = { a: between(4, 9), b: between(4, 9), c: between(4, 9) };
+      const script = Object.entries(lengths).map(([id, sec]) => `[[SHOT ${id} ${sec}s]]\nLine.`).join('\n\n');
+      const before = filmScript(script).scenes;
+      const next = moveFilmShotCut(script, 'b', 'start', between(1, lengths.a + lengths.b - 1));
+      const after = filmScript(next).scenes;
+      const cuts = movedCuts(before, after);
+      if (!cuts.length) continue;
+      const shots = { a: randomEntry(), b: randomEntry() };
+      const delta = cuts[0].delta;
+      const moved = {
+        a: { ...shots.a, ...rolledEndPatch(shots.a, delta, video).patch },
+        b: { ...shots.b, ...rolledStartPatch(shots.b, delta, video).patch },
+      };
+      const context = JSON.stringify({ run, lengths, delta, shots, moved });
+      // Right after the cut, text with less than its shortest window left is hidden.
+      const cutSec = Math.max(before[1].startSec, after[1].startSec) + 0.15;
+      for (let t = 0.05; t < after[1].endSec; t += 0.1) {
+        const index = t < Math.min(before[1].startSec, after[1].startSec) ? 0 : t > cutSec ? 1 : null;
+        if (index === null) continue; // The shot itself changed here.
+        const id = ['a', 'b'][index];
+        expect(seen(after[index], moved[id], t), `${t} ${context}`).toBe(seen(before[index], shots[id], t));
+      }
+      const cues = ['a', 'b', 'c'].map((id) => ({ id, role: 'effects', filename: 'bell.wav', anchorShotId: id, offsetSec: between(0, 5) }));
+      const heard = (text, tracks) => resolveSoundtrackCues(filmScript(text), tracks).map((track) => track.startSec);
+      const rolled = cues.map((cue) => rolledCue(cue, cuts, after));
+      expect(rolled.every(({ cue, lost }) => !lost && cue.offsetSec >= 0), context).toBe(true);
+      expect(heard(next, rolled.map(({ cue }) => cue)), context).toEqual(heard(script, cues));
+    }
   });
 });
