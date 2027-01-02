@@ -4,7 +4,7 @@
  * `resolveDockerCli` / `probeDocker` unchanged; the containment profile uses
  * `resolveDockerEngine`, which also chooses and pins an endpoint.
  *
- * This module never installs, starts or reconfigures Docker (`dockerEngineStart.js` starts it). Only local endpoints
+ * This module only looks: `dockerEngineStart.js` starts Docker and `dockerInstall.js` installs it. Only local endpoints
  * (`unix://`, `npipe://`) are accepted: a `tcp://` or `ssh://` context would
  * ship a worktree to another machine.
  *
@@ -226,7 +226,7 @@ const ENGINE_LABELS = { desktop: 'Docker Desktop', native: 'Docker Engine', othe
 function evaluateDockerEngine({ installed, candidates = [], probes = [], platform = process.platform, allowWindowsLinuxContainers = false }) {
   const verdict = (state, message, extra = {}) => ({ state, ready: state === 'ready', message, engine: null, cli: null, ...extra });
   if (!installed) {
-    return verdict('docker-missing', 'Docker is not installed. Install Docker Desktop (macOS/Windows) or Docker Engine (Linux) and start it — PortOS never installs or reconfigures Docker for you.');
+    return verdict('docker-missing', 'Docker is not installed.');
   }
   const remote = candidates.filter((c) => classifyDockerEndpoint(c.endpoint) === 'remote');
   const answered = probes.find((p) => p.docker.running);

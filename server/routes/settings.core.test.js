@@ -60,6 +60,8 @@ vi.mock('../services/voice/facetimeInstall.js', () => ({
   reconcileFaceTimeSoftware: vi.fn(async () => null),
 }));
 
+vi.mock('../services/dockerInstall.js', () => ({ reconcileDockerInstall: vi.fn(async () => null) }));
+
 import settingsRoutes from './settings.js';
 import { reconcileRiggingRuntime } from '../services/rigging/runtimeInstall.js';
 import { reconcileFaceTimeSoftware } from '../services/voice/facetimeInstall.js';
@@ -516,6 +518,15 @@ describe('Settings routes — instance feature participation', () => {
     expect(reconcileRiggingRuntime).toHaveBeenCalledTimes(1);
     await request(app).put('/api/settings').send({ instanceFeatures: { rigging: { enabled: true } } });
     expect(reconcileRiggingRuntime).toHaveBeenCalledTimes(1);
+  });
+
+  it('installs or removes Docker on an explicit containment choice only', async () => {
+    const app = buildApp();
+    const { reconcileDockerInstall } = await import('../services/dockerInstall.js');
+    await request(app).put('/api/settings/features/docker-containment').send({ enabled: true });
+    expect(reconcileDockerInstall).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
+    await request(app).put('/api/settings/features/docker-containment').send({ enabled: null });
+    expect(reconcileDockerInstall).toHaveBeenCalledTimes(1);
   });
 
   it('installs or removes FaceTime Audio software on its toggle, per-feature and on a bulk save', async () => {

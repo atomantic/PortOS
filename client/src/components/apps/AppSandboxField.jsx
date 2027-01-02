@@ -1,29 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { defaultAppSandbox } from '../../../../server/lib/apps/sandboxRules.js';
+import { useSocketResource } from '../../hooks/useSocketResource.js';
 import { getAppSandboxStatus, prepareAppSandbox } from '../../services/apiDockerContainment.js';
 
 const MODE_LABELS = { docker: 'Docker', off: 'this machine' };
 const CHECK_FAILED = { error: 'Could not check Docker.' };
+// A Docker install or removal starting or ending.
+const EVENTS = ['software:changed'];
+const isDockerChange = (payload) => payload?.reason === 'docker';
 
 /** Where agents run this app's installs, tests and builds, with what Docker still needs on this machine. */
 export default function AppSandboxField({ app, value, contributionMode, onChange }) {
-  const [status, setStatus] = useState(null);
+  const { data, error, updateData } = useSocketResource(() => getAppSandboxStatus(app.id, { silent: true }), {
+    events: EVENTS, matchesEvent: isDockerChange, resourceKey: app.id,
+  });
+  const status = error ? CHECK_FAILED : data;
   const [preparing, setPreparing] = useState(false);
   const inherited = defaultAppSandbox({ id: app.id, contributionMode });
   const sandboxed = (value || inherited) === 'docker';
 
-  useEffect(() => {
-    let cancelled = false;
-    getAppSandboxStatus(app.id, { silent: true })
-      .then((result) => { if (!cancelled) setStatus(result); })
-      .catch(() => { if (!cancelled) setStatus(CHECK_FAILED); });
-    return () => { cancelled = true; };
-  }, [app.id]);
-
   const prepare = async () => {
     setPreparing(true);
     const result = await prepareAppSandbox(app.id, { silent: true }).catch((err) => ({ ...status, error: err.message || 'Could not get Docker ready.' }));
-    setStatus(result);
+    updateData(result);
     setPreparing(false);
   };
 
@@ -59,6 +58,7 @@ function DockerState({ status, preparing, onPrepare }) {
   if (!status) return <p>Checking Docker…</p>;
   if (!status.error && !status.sandboxed) return <p>Save to turn this on. PortOS then gets Docker ready.</p>;
   if (!status.error && status.docker.ready) return <p className="text-port-success">Docker is ready.</p>;
+  if (!status.error && status.docker.busy) return <p>{status.docker.message}</p>;
   return (
     <>
       <p className="text-port-warning">{status.error || status.docker.message}</p>
