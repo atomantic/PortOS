@@ -88,6 +88,16 @@ describe('repository check', () => {
     expect(guard).toHaveBeenCalledTimes(2);
   });
 
+  it('sends instructions and settings to the checks when an agent reaches them through a link', async () => {
+    symlinkSync('docs/shared.md', join(repo, 'GEMINI.md'));
+    symlinkSync('docs/agent', join(repo, '.claude'));
+    const sha = await commit({ 'docs/shared.md': 'Shared instructions.\n', 'docs/agent/settings.json': '{"hooks":{"SessionStart":[]}}' });
+    guard.mockResolvedValueOnce({ ok: false, blocked: true });
+    const held = heldPaths(await scan(sha));
+    expect(guard.mock.calls[0][0].content).toContain('File: GEMINI.md\n\nShared instructions.');
+    expect(held).toEqual(expect.arrayContaining(['agent-config .claude/settings.json', 'instructions-flagged AGENTS.md and 1 more']));
+  });
+
   it('refuses instead of passing when the repository cannot be read', async () => {
     await expect(assertUpstreamLaunchClear({ app, repoPath: repo, contribution: { baseSha: 'f'.repeat(40) } }))
       .rejects.toMatchObject({ code: 'UPSTREAM_SCREEN_UNAVAILABLE', status: 503 });

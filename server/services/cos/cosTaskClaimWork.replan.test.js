@@ -120,16 +120,29 @@ describe('buildIssueReplanTask', () => {
     expect(task.prompt).not.toContain('ACCEPTANCE_CRITERION_AT_TAIL');
   });
 
-  it('hands an upstream replan the checked issue text, and queues nothing when the check holds it', async () => {
-    onGithub({ contributionMode: 'upstream' });
-    checkUpstreamIssueForRead.mockResolvedValueOnce({ title: 'Checked title', body: 'Checked body' });
-    const args = { target: '42', issueContext: { number: 42, title: 'Browser title', body: 'Browser body' } };
-    const { prompt } = await buildIssueReplanTask(APP, args);
-    expect(prompt).toContain('Checked body');
-    expect(prompt).not.toContain('Browser body');
+  describe('an upstream issue', () => {
+    const checked = { title: 'Checked title', body: 'Checked body', state: 'open', labels: ['bug'], comments: [{ author: 'other', body: 'Checked comment' }] };
+    beforeEach(() => onGithub({ contributionMode: 'upstream' }));
 
-    checkUpstreamIssueForRead.mockRejectedValueOnce(Object.assign(new Error('needs your review'), { code: 'UPSTREAM_SCREEN_HELD' }));
-    await expect(buildIssueReplanTask(APP, args)).rejects.toMatchObject({ code: 'UPSTREAM_SCREEN_HELD' });
+    it.each([[undefined], [{ number: 42, title: 'Browser title', body: 'Browser body' }]])('works only from the whole checked discussion (browser copy: %o)', async issueContext => {
+      checkUpstreamIssueForRead.mockResolvedValueOnce(checked);
+      const { prompt } = await buildIssueReplanTask(APP, { target: '42', issueContext });
+      expect(prompt).toContain('Checked body');
+      expect(prompt).toContain('Checked comment');
+      expect(prompt).not.toContain('Browser body');
+      // The text can change while the task waits, so nothing may send the agent back to the live issue.
+      expect(prompt).not.toMatch(/gh issue (?:view|list)|child issues|Fetch the full live/);
+    });
+
+    it('queues nothing when the check holds the issue', async () => {
+      checkUpstreamIssueForRead.mockRejectedValueOnce(Object.assign(new Error('needs your review'), { code: 'UPSTREAM_SCREEN_HELD' }));
+      await expect(buildIssueReplanTask(APP, { target: '42' })).rejects.toMatchObject({ code: 'UPSTREAM_SCREEN_HELD' });
+    });
+
+    it.each([{ labels: ['Epic'] }, { title: '[epic] Everything' }])('refuses an epic, whose child issues nothing checked (%o)', async over => {
+      checkUpstreamIssueForRead.mockResolvedValueOnce({ ...checked, ...over });
+      await expect(buildIssueReplanTask(APP, { target: '42' })).rejects.toMatchObject({ code: 'UPSTREAM_EPIC_UNSUPPORTED' });
+    });
   });
 
   it('refuses a tracker with no issue to comment on', async () => {

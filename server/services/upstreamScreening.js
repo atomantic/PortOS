@@ -19,11 +19,12 @@ import { ServerError } from '../lib/errorHandler.js';
 import { execGit } from '../lib/execGit.js';
 import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { sha256Text } from '../lib/fileUtils.js';
+import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { createBoundedStateMap } from '../lib/boundedStateMap.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import {
   TREE_TEXT_RULES, checkAgentConfig, checkInstallScriptFile, checkInstructionText, checkManifest, checkRegistryConfig,
-  checkSymlink, checkTreeShape, heldFindings, parseTree, screeningFinding, selectScreenedFiles,
+  checkSymlink, checkTreeShape, heldFindings, parseTree, resolveLinkedFiles, screeningFinding, selectScreenedFiles,
 } from '../lib/upstreamRepoChecks.js';
 import { getAppById } from './apps.js';
 import { isPortosClaimMarker } from './upstreamIssueClaim.js';
@@ -76,7 +77,7 @@ async function screenInstructions(files) {
   const where = files.length === 1 ? files[0].path : `${files[0].path} and ${files.length - 1} more`;
   return result.blocked
     ? { findings: [screeningFinding('hold', 'instructions-flagged', where, 'The abuse guard flagged these agent instructions.', content)], settled: true }
-    : { findings: [screeningFinding('hold', 'instructions-unchecked', where, 'The abuse guard could not read these agent instructions. Check Models → Abuse Guard.', content)], settled: false };
+    : { findings: [screeningFinding('hold', 'instructions-unchecked', where, `The abuse guard could not read these agent instructions. Check ${ABUSE_GUARD_PAGE_BREADCRUMB}.`, content)], settled: false };
 }
 
 async function scanRepository({ repoPath, sha, git }) {
@@ -100,6 +101,17 @@ async function scanRepository({ repoPath, sha, git }) {
     return results.filter(result => result !== null);
   };
 
+  const links = await readAll(selected.symlinks, (entry, text) => ({ ...entry, text }));
+  const linked = resolveLinkedFiles(tree, new Map(links.map(({ path, text }) => [path, text])));
+  if (!linked.complete) findings.push(screeningFinding('hold', 'not-checked', 'symbolic links', 'Links to too many files to check.', sha));
+  // A file is checked at each path an agent opens it by, but the same text under the same rule only once.
+  const viaLinks = selectScreenedFiles(linked.files);
+  findings.push(...checkTreeShape(linked.files).filter(({ severity }) => severity === 'hold'));
+  for (const kind of ['manifests', 'registryConfigs', 'agentConfigs', 'instructions']) {
+    const seen = new Set(selected[kind].map(({ oid }) => oid));
+    selected[kind] = [...selected[kind], ...viaLinks[kind].filter(({ oid }) => !seen.has(oid) && seen.add(oid))];
+  }
+
   const manifests = await readAll(selected.manifests, (entry, text) => checkManifest(entry, text, paths));
   const scripts = [...new Set(manifests.flatMap(result => result.scripts))].map(path => ({ path, oid: oids.get(path) }));
   const instructions = await readAll(selected.instructions, (entry, text) => ({ ...entry, text }));
@@ -108,7 +120,7 @@ async function scanRepository({ repoPath, sha, git }) {
     await readAll(scripts, checkInstallScriptFile),
     await readAll(selected.registryConfigs, checkRegistryConfig),
     await readAll(selected.agentConfigs, checkAgentConfig),
-    await readAll(selected.symlinks, checkSymlink),
+    links.flatMap(entry => checkSymlink(entry, entry.text)),
     instructions.flatMap(entry => checkInstructionText(entry, entry.text)),
   ];
   groups.push(...await mapWithConcurrency(TREE_TEXT_RULES, GREP_CONCURRENCY, rule => runTreeRule(rule, { repoPath, sha, git, oids })));
@@ -159,10 +171,13 @@ export async function assertUpstreamRepoClear(options) {
     { scope: 'repo', findings: held });
 }
 
-/** Everything in the issue a claim agent can read, without PortOS's own claim markers. */
+/** Comments by author and text, without PortOS's own claim markers. */
+const readableComments = comments => comments.filter(({ body }) => !isPortosClaimMarker(body)).map(({ user, body }) => ({ author: user?.login ?? null, body }));
+
+/** Everything in the issue a claim agent can read. */
 const issueEvidence = ({ issue, comments }) => JSON.stringify({
   title: issue.title ?? '', author: issue.user?.login ?? null, body: issue.body ?? '',
-  comments: comments.filter(({ body }) => !isPortosClaimMarker(body)).map(({ user, body }) => ({ author: user?.login ?? null, body })),
+  comments: readableComments(comments),
 });
 
 /** Refuse when the issue text did not pass the external-content checks and the operator has not allowed it. */
@@ -192,7 +207,7 @@ export async function assertUpstreamClaimClear({ app, target, issue, comments, g
   await assertUpstreamIssueClear({ app, issue, comments });
 }
 
-/** Check an issue an agent will read without claiming it. Resolves the exact text that was checked. */
+/** Check an issue an agent will read without claiming it. Resolves the exact discussion that was checked. */
 export async function checkUpstreamIssueForRead({ app, target, issueNumber }) {
   const [{ resolveForgeExecOptions }, { execGh }, { readUpstreamIssueDiscussion }] = await Promise.all([
     import('./forgeExecOptions.js'), import('./github/ghCli.js'), import('./upstreamIssueClaim.js'),
@@ -200,7 +215,11 @@ export async function checkUpstreamIssueForRead({ app, target, issueNumber }) {
   const { cwd, env } = await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount });
   const evidence = await readUpstreamIssueDiscussion(target, issueNumber, args => execGh(args, undefined, { cwd, env }));
   await assertUpstreamClaimClear({ app, target, ...evidence });
-  return { title: evidence.issue.title ?? '', body: evidence.issue.body ?? '' };
+  const { title, body, state, labels } = evidence.issue;
+  return {
+    title: title ?? '', body: body ?? '', state: state ?? null, labels: (labels || []).map(label => label?.name ?? label),
+    comments: readableComments(evidence.comments),
+  };
 }
 
 /** Run the repository check now, against the current upstream default branch. */

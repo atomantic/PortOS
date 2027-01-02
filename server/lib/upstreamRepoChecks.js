@@ -64,6 +64,63 @@ export function selectScreenedFiles(tree) {
   };
 }
 
+const MAX_LINK_HOPS = 40;
+const MAX_LINKED_PATHS = 20_000;
+
+/**
+ * The files an agent reaches through the repository's own links, as regular entries at the path it
+ * opens: a linked instruction file, or a file under a linked folder. `targets` maps each link to its
+ * target text. Links that leave the repository or lead nowhere add nothing here (`checkSymlink` holds
+ * the first). `complete` is false when the links expand past what can be checked.
+ */
+export function resolveLinkedFiles(tree, targets) {
+  const files = new Map(tree.filter(isRegularFile).map(entry => [entry.path, entry]));
+  const resolve = (path) => {
+    const pending = path.split('/');
+    const done = [];
+    for (let hops = 0; pending.length;) {
+      const part = pending.shift();
+      if (part === '' || part === '.') continue;
+      if (part === '..') {
+        if (!done.length) return null;
+        done.pop();
+        continue;
+      }
+      done.push(part);
+      const target = targets.get(done.join('/'));
+      if (target === undefined) continue;
+      hops += 1;
+      if (hops > MAX_LINK_HOPS || target.startsWith('/')) return null;
+      done.pop();
+      pending.unshift(...target.split('/'));
+    }
+    return done.join('/');
+  };
+
+  const linked = [];
+  // `via` holds the real folders this path already went through, so a link to its own parent ends.
+  const queue = [...targets.keys()].map(path => ({ path, real: resolve(path), via: [] }));
+  for (let visited = 0; queue.length; visited += 1) {
+    if (visited >= MAX_LINKED_PATHS) return { files: linked, complete: false };
+    const { path, real, via } = queue.pop();
+    if (real === null || via.includes(real)) continue;
+    const file = files.get(real);
+    if (file) {
+      linked.push({ ...file, path });
+      continue;
+    }
+    const prefix = real ? `${real}/` : '';
+    for (const entry of tree) {
+      if (!entry.path.startsWith(prefix) || entry.mode === GITLINK_MODE) continue;
+      const inner = `${path}/${entry.path.slice(prefix.length)}`;
+      if (isRegularFile(entry)) linked.push({ ...entry, path: inner });
+      else queue.push({ path: inner, real: resolve(entry.path), via: [...via, real] });
+    }
+    if (linked.length > MAX_LINKED_PATHS) return { files: linked, complete: false };
+  }
+  return { files: linked, complete: true };
+}
+
 /** Findings the tree listing alone proves. */
 export function checkTreeShape(tree) {
   const findings = [];

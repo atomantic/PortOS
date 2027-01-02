@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkAgentConfig, checkInstallScriptFile, checkInstructionText, checkManifest, checkRegistryConfig, checkSymlink,
-  checkTreeShape, heldFindings, parseTree, selectScreenedFiles,
+  checkTreeShape, heldFindings, parseTree, resolveLinkedFiles, selectScreenedFiles,
 } from './upstreamRepoChecks.js';
 
 const file = (path, oid = 'a1') => ({ mode: '100644', oid, path });
@@ -63,13 +63,34 @@ it('holds instruction text that hides characters, names a credential or pipes a 
 
 it('reads tree rows and reports submodules, compiled programs, plugins and escaping links', () => {
   const tree = parseTree(['160000 commit c1\tvendor/lib', '100755 blob b1\tbin/tool.exe', '100644 blob b2\t.opencode/plugin/x.js',
-    '120000 blob b3\tlink', '100644 blob b4\tdocs/a b.md', '100644 blob b5\tCLAUDE.md', ''].join('\0'));
+    '120000 blob b3\tlink', '100644 blob b4\tdocs/a b.md', '100644 blob b5\tGEMINI.md', ''].join('\0'));
   expect(tree[4]).toEqual({ mode: '100644', oid: 'b4', path: 'docs/a b.md' });
   expect(severities(checkTreeShape(tree))).toEqual(['note:submodule', 'note:native-binary', 'hold:agent-plugin']);
   const { symlinks, instructions } = selectScreenedFiles(tree);
-  expect(instructions.map(({ path }) => path)).toEqual(['CLAUDE.md']);
+  expect(instructions.map(({ path }) => path)).toEqual(['GEMINI.md']);
   expect(checkSymlink(symlinks[0], '../../.ssh/config')).toHaveLength(1);
   expect(checkSymlink(symlinks[0], 'docs/a b.md')).toEqual([]);
+});
+
+describe('resolveLinkedFiles', () => {
+  const tree = [file('docs/agents.md', 'd1'), file('shared/commands/go.md', 'd2'), { mode: '120000', oid: 'l', path: 'shared/commands/alias.md' }];
+  const linked = targets => {
+    const links = Object.keys(targets).map(path => ({ mode: '120000', oid: 'l', path }));
+    const result = resolveLinkedFiles([...tree.filter(({ path }) => !(path in targets)), ...links], new Map(Object.entries(targets)));
+    return [result.complete, Object.fromEntries(result.files.map(({ path, oid }) => [path, oid]))];
+  };
+
+  it('follows a file link, a folder link and a link inside a linked folder to the path an agent opens', () => {
+    expect(linked({ 'AGENTS.md': 'docs/agents.md' })).toEqual([true, { 'AGENTS.md': 'd1' }]);
+    expect(linked({ '.claude': 'conf', 'conf/commands': '../shared/commands', 'shared/commands/alias.md': '../../docs/agents.md' })[1]).toMatchObject({
+      '.claude/commands/go.md': 'd2', '.claude/commands/alias.md': 'd1',
+    });
+  });
+
+  it('ends on loops, and adds nothing for a link that leaves the repository or leads nowhere', () => {
+    expect(linked({ a: 'b', b: 'a', gone: 'missing.md', out: '../x', abs: '/etc/passwd' })).toEqual([true, {}]);
+    expect(linked({ 'shared/up': '..' })[0]).toBe(true);
+  });
 });
 
 it('treats only unallowed hold findings as held', () => {
