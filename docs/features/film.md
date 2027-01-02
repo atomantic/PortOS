@@ -92,8 +92,9 @@ In the shot editor, **Frames** sorts a shot's stills into **Start**, **End** and
 **Unused**. Clips open on the start frame and move to the end frame. Tap a still,
 then choose **Use as start frame** or **Use as end frame**. When the cut plays a
 still, that still is the start frame. **Start from previous shot** and **End frame
-from next shot** flip the neighbor's picture when exactly one of the two shots has
-**Mirror** on, so the frames meet as the cut shows them.
+from next shot** take the picture the cut shows of the neighbor, a still or a clip
+frame, and flip it when exactly one of the two shots has **Mirror** on, so the
+frames meet as the cut shows them.
 
 **Make GIF loop** plays pictures over and over as a silent clip for the whole
 shot, made on this machine at no charge. Start with the shot's stills and add any
