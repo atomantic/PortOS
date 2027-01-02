@@ -28,7 +28,7 @@ const MAX_RECENT_REVISIONS = 5;
  *   (`productionReviewBasis`), so a snapshot still shows every shot input a review covered
  */
 const REVIEWED_SCENE_FIELDS = ['sceneId', 'order', 'label', 'sectionIndex', 'startSec', 'endSec', 'lyricText', 'lyricAnchor',
-  'visualIntent', 'prompt', 'framePrompt', 'camera', 'shotSheet', 'shotMode', 'performanceSpeaker', 'coverage', 'transitionIn', 'transitionOut',
+  'visualIntent', 'prompt', 'framePrompt', 'camera', 'shotSheet', 'shotMode', 'performanceSpeaker', 'coverage', 'transitionIn', 'transitionOut', 'transitionInPlacement', 'transitionOutPlacement',
   'frameReferenceIds', 'clipReferenceIds', 'setReference', 'characterVariant', 'referenceImageId', 'videoHistoryId',
   'performanceEdit', 'direction', 'visualLayer', 'preMusic', 'photoSequence', 'imageTreatments', 'templateEffects'];
 const REVIEWED_SCENE_FIELD_SET = new Set(REVIEWED_SCENE_FIELDS);

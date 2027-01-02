@@ -355,6 +355,8 @@ export default function FilmWorkspace({
   const placedTracks = useMemo(() => place(listeningTracks), [place, listeningTracks]);
   // The timeline keeps showing the saved soundtrack while something else is auditioned.
   const savedTracks = useMemo(() => place(soundtrack.tracks.map(track => follow.play(track) ?? followShotsTrack(track, track.filename))), [place, soundtrack.tracks, follow]);
+  const beatTrack = savedTracks.find(track => ['score', 'master'].includes(track.role) && !track.muted && !track.anchorMissing);
+  const effectOptions = useMemo(() => ({ ...FILM_EFFECT_OPTIONS, beatTrack }), [beatTrack]);
   const audio = useFilmTimelineAudio(soundtrack, savedTracks, audioUrl, recording, filmProject.scenes);
   const monitor = useEditorMonitor(activeDraftId, audio.keys);
   // A take for an existing cue adds no track, so the track limit gates only new ones.
@@ -1460,7 +1462,7 @@ export default function FilmWorkspace({
           onOpenShot={next => next.sceneId === currentShotId ? reviewShot(next) : select(next)}
           onNavigateShot={select}
           shotName={shotName}
-          effectOptions={FILM_EFFECT_OPTIONS}
+          effectOptions={effectOptions}
           onEditShot={finishing.available ? finishing.patchShot : null}
           onMoveCut={disabled ? null : moveCut}
           onSplitShot={disabled || shot.creditsCard ? null : splitShot}
@@ -1581,7 +1583,7 @@ export default function FilmWorkspace({
           onClose={() => setStudying(false)} blocked={dirty || saving || disabled} />
       </Suspense>}
       {reviewing && shot && !reading && (
-        <FilmShotEditor key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} editStill={editingStill} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} takeModels={takeModels} travel={travel}
+        <FilmShotEditor beatTrack={beatTrack} key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} editStill={editingStill} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} takeModels={takeModels} travel={travel}
           projectFit={finishing.frame?.fit}
           cutAudio={audioUrl || placedTracks.length ? playback.cutAudio : null} clipMuted={monitor.quiet('clips')}
           effectsOpen={editorSection === 'effects'} onToggleEffects={() => setEditorSection(editorSection === 'effects' ? 'takes' : 'effects')}

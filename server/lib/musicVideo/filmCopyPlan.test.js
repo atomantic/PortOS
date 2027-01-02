@@ -252,10 +252,19 @@ describe('shot and video settings in a Film copy', () => {
     expect(plan(unused).report.warnings.join(' ')).not.toContain(text);
   });
 
+  it('copies both cut placements and each in-shot placement to Film', () => {
+    const effects = {
+      transitionIn: 'shutter', transitionInPlacement: { x: -25, width: 50 },
+      transitionOut: 'vhs-glitch', transitionOutPlacement: { y: 30 },
+      glitches: [{ style: 'camera-flash', atSec: 0.5, placement: { y: -25, height: 50 } }],
+    };
+    expect(plan({ scenes: [{ ...scene, ...effects }] }).finishing.shots.exterior).toMatchObject(effects);
+  });
+
   it('accounts for every shot field, so a new one cannot be dropped in silence', () => {
     const carried = ['sceneId', 'takes', 'label', 'sectionLabel', 'sectionIndex', 'prompt', 'framePrompt', 'startSec', 'endSec',
       'sourceTake', 'frameReferenceIds', 'clipReferenceIds', 'omittedCatalogSubjectIds', 'visualLayer', 'offsetFrames', 'speedFps',
-      'reverse', 'mirror', 'holdLastFrame', 'filmLook', 'transitionIn', 'transitionOut', 'wipeIn', 'wipeOut', 'glitches', 'cutEffect',
+      'reverse', 'mirror', 'holdLastFrame', 'filmLook', 'transitionIn', 'transitionOut', 'transitionInPlacement', 'transitionOutPlacement', 'wipeIn', 'wipeOut', 'glitches', 'cutEffect',
       'screenTravel', 'imageTreatments', 'preMusic', 'clipSound', 'finalApproval', 'referenceImageId', 'videoHistoryId', 'endImageId',
       'endFramePrompt', 'endFrameOff', 'frameFit'];
     const warned = ['camera', 'stillMove', 'imageEffect', 'imageEffectSec', 'photoSequence',

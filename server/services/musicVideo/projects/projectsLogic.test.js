@@ -1306,6 +1306,8 @@ describe('create-schema parity', () => {
     templateEffects: { grain: 0 },
     transitionIn: 'vhs-glitch',
     transitionOut: 'vhs-glitch',
+    transitionInPlacement: { y: -30 },
+    transitionOutPlacement: { x: 25, width: 50 },
     wipeIn: { style: 'iris', lengthSec: 0.5, color: '#ff00aa' },
     wipeOut: { style: 'push-left' },
     glitches: [{ atSec: 0.5, style: 'vhs-glitch' }],

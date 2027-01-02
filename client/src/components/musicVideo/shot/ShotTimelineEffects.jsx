@@ -297,7 +297,7 @@ export function ShotEffectFields({ scene, isLast, onChange, options = {}, select
         <SceneTransitions fieldId={fieldId} scene={scene} defaults={camera?.cuts || null} onChange={onChange} isLast={isLast} disabled={!onChange} />
         <SceneCutEffect fieldId={fieldId} scene={scene} isLast={isLast} onChange={onChange} planned={options.planned?.get(scene.sceneId)} dissolveTitle={options.dissolveTitle} disabled={!onChange} />
       </div>
-      <SceneGlitches key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} onPreview={onPreviewGlitches} disabled={!onChange} renderMode={options.renderMode} selectedIndex={selectedIndex} />
+      <SceneGlitches beatTrack={options.beatTrack} key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} onPreview={onPreviewGlitches} disabled={!onChange} renderMode={options.renderMode} selectedIndex={selectedIndex} />
     </>
   );
 }

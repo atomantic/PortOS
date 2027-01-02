@@ -87,6 +87,8 @@ function buildScene(input, { order }) {
     ...(input.holdLastFrame ? { holdLastFrame: true } : {}),
     ...(input.filmLook ? { filmLook: filmLookFromInput(input.filmLook) } : {}),
     ...(input.templateEffects ? { templateEffects: normalizeTemplateEffects(input.templateEffects) } : {}),
+    ...(input.transitionInPlacement ? { transitionInPlacement: input.transitionInPlacement } : {}),
+    ...(input.transitionOutPlacement ? { transitionOutPlacement: input.transitionOutPlacement } : {}),
     ...(input.transitionIn ? { transitionIn: input.transitionIn } : {}),
     ...(input.transitionOut ? { transitionOut: input.transitionOut } : {}),
     ...(input.wipeIn ? { wipeIn: input.wipeIn } : {}),
@@ -597,13 +599,14 @@ const plannedCutEffects = (project) => {
 };
 
 /** What `scene` plays on the cut out of it, its row's planned effect made its own. */
-const cutOutOf = (scene, planned) => ({ transitionOut: scene.transitionOut, wipeOut: scene.wipeOut,
+const cutOutOf = (scene, planned) => ({ transitionOut: scene.transitionOut, transitionOutPlacement: scene.transitionOutPlacement, wipeOut: scene.wipeOut,
   cutEffect: scene.cutEffect === undefined ? planned : scene.cutEffect });
 
 /** `shot` with `out` on the cut out of it (`{}` is a plain cut). A null cut effect stops the one its row plans. */
 function withCutOut(shot, out, planned) {
-  const { transitionOut: _transition, wipeOut: _wipe, cutEffect: _effect, ...rest } = shot;
+  const { transitionOut: _transition, transitionOutPlacement: _placement, wipeOut: _wipe, cutEffect: _effect, ...rest } = shot;
   return { ...rest, ...(out.transitionOut ? { transitionOut: out.transitionOut } : {}), ...(out.wipeOut ? { wipeOut: out.wipeOut } : {}),
+    ...(out.transitionOutPlacement ? { transitionOutPlacement: out.transitionOutPlacement } : {}),
     ...(out.cutEffect || planned ? { cutEffect: out.cutEffect || null } : {}) };
 }
 
@@ -648,7 +651,7 @@ export function applySceneSplit(project, sceneId, plannedPieces, { preserveClip 
       // An opening split is a cut through a playing take. Neither piece acquires song timing or lyrics.
       const view = openingPiece(scene, round3(piece.startSec - from), round3(piece.endSec - from));
       const seed = i === 0 ? scene : {
-        ...withoutSlot(scene, ['finalApproval', 'transitionIn', 'wipeIn', 'panelId', 'panelRev', 'panelArt', 'lyricAnchor', 'lastFailure']),
+        ...withoutSlot(scene, ['finalApproval', 'transitionIn', 'transitionInPlacement', 'wipeIn', 'panelId', 'panelRev', 'panelArt', 'lyricAnchor', 'lastFailure']),
         sceneId: `mvs-${randomUUID()}`, startSec: null, endSec: null, lyricText: null,
         // Keep the selected media's provenance and tier without counting another paid generation.
         takes: (scene.takes || []).filter(take => take.assetId === scene[TAKE_SLOT[take.kind]])
@@ -982,7 +985,7 @@ function joinScenes(project, first, second, { keep, backend }) {
   const lyricText = [first.lyricText, second.lyricText].filter((t) => typeof t === 'string' && t.trim()).join(' / ').slice(0, 2000) || null;
   const planned = plannedCutEffects(project);
   // The joined shot is cut in as the first was and out as the second was; the cut between them is gone.
-  const cut = { ...withoutSlot(withCutOut(kept, cutOutOf(second, planned(second)), planned(kept)), ['transitionIn', 'wipeIn']), ...pickSlot(first, ['transitionIn', 'wipeIn']) };
+  const cut = { ...withoutSlot(withCutOut(kept, cutOutOf(second, planned(second)), planned(kept)), ['transitionIn', 'transitionInPlacement', 'wipeIn']), ...pickSlot(first, ['transitionIn', 'transitionInPlacement', 'wipeIn']) };
   const playback = opening ? joinedOpening(first, second, kept) : isPerformanceScene(kept) ? { videoHistoryId: null } : {};
   const timed = opening ? [{ ...first, startSec: 0 }, { ...second, startSec: normalizePreMusic(first.preMusic).durationSec }] : [first, second];
   const glitchStart = opening ? 0 : startSec;

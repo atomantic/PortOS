@@ -147,8 +147,8 @@ export function splitShotEffects(effects, firstSec) {
     .map((glitch) => isWholeShotSignal(glitch) ? glitch : { ...glitch, atSec: shiftSec(glitch.atSec, -firstSec) });
   const [firstText, secondText] = splitShotText(textEffect, firstSec);
   return [
-    { transitionIn, transitionOut: undefined, wipeIn, wipeOut: undefined, cutEffect: undefined, glitches: earlier.length ? earlier : undefined, textEffect: firstText },
-    { transitionIn: undefined, transitionOut, wipeIn: undefined, wipeOut, cutEffect, glitches: later.length ? later : undefined, textEffect: secondText },
+    { transitionIn, transitionOut: undefined, transitionInPlacement: effects.transitionInPlacement, transitionOutPlacement: undefined, wipeIn, wipeOut: undefined, cutEffect: undefined, glitches: earlier.length ? earlier : undefined, textEffect: firstText },
+    { transitionIn: undefined, transitionOut, transitionInPlacement: undefined, transitionOutPlacement: effects.transitionOutPlacement, wipeIn: undefined, wipeOut, cutEffect, glitches: later.length ? later : undefined, textEffect: secondText },
   ];
 }
 
@@ -178,7 +178,10 @@ export function mergeShotEffects(first, second, firstSec, { keepSecond = false }
   const { transitionIn, wipeIn } = first;
   const { transitionOut, wipeOut, cutEffect } = second;
   return {
-    transitionIn, transitionOut, wipeIn, wipeOut, cutEffect, glitches: glitches.length ? glitches : undefined, textEffect,
+    transitionIn, transitionOut,
+    transitionInPlacement: transitionIn ? first.transitionInPlacement : undefined,
+    transitionOutPlacement: transitionOut ? second.transitionOutPlacement : undefined,
+    wipeIn, wipeOut, cutEffect, glitches: glitches.length ? glitches : undefined, textEffect,
     droppedGlitches: over > 0 ? over : undefined,
   };
 }

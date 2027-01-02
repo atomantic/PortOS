@@ -18,8 +18,8 @@ import {
 } from './videoTimelineConstraints.js';
 import { PLACEMENT_ID_PATTERN } from './videoTimelineAttachments.js';
 import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
+import { cropFields, effectPlacementSchema, shotCutEffectSchema, shotGlitchSchema, shotTextSchema, shotWipeSchema } from '../film/shotEffectsValidation.js';
 import { filmLookWriteSchema } from '../film/filmLookValidation.js';
-import { cropFields, shotCutEffectSchema, shotGlitchSchema, shotTextSchema, shotWipeSchema } from '../film/shotEffectsValidation.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../musicVideo/musicVideoTransitions.js';
 import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
 import { WAVEFORM_ASSET_KINDS, WAVEFORM_MAX_WINDOW } from './waveformWindows.js';
@@ -100,6 +100,8 @@ const segmentEffectFields = {
   cutEffect: shotCutEffectSchema.optional(),
   transitionIn: z.enum(MUSIC_VIDEO_TRANSITIONS).optional(),
   transitionOut: z.enum(MUSIC_VIDEO_TRANSITIONS).optional(),
+  transitionInPlacement: effectPlacementSchema.optional(),
+  transitionOutPlacement: effectPlacementSchema.optional(),
   wipeIn: shotWipeSchema.optional(),
   wipeOut: shotWipeSchema.optional(),
   glitches: z.array(shotGlitchSchema).max(MUSIC_VIDEO_SHOT_GLITCH_LIMIT).optional(),

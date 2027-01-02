@@ -43,7 +43,7 @@ export default function WipeOverlay({
     drawFigurePicture(inCtx, figureRef.current, width, height);
     const out = sizeCanvas(canvas, size);
     const shown = !!out && paintWipe(out, {
-      outgoing, incoming, style: cut.style, index: frame - cut.cutFrame, frames: cut.frames, color: cut.color || null, width, height,
+      outgoing, incoming, style: cut.style, slit: cut.slit, index: frame - cut.cutFrame, frames: cut.frames, color: cut.color || null, width, height,
     });
     canvas.style.visibility = shown ? 'visible' : 'hidden';
     return shown ? canvas : null;

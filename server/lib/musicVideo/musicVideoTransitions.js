@@ -16,6 +16,7 @@
  * of the frame's width or height, so a glitch reads the same at any size.
  */
 
+import { effectPlacement, placedFilter } from './effectPlacement.js';
 import { ANALOG_TRANSITION_STYLES, analogSignalFilter } from './musicVideoAnalog.js';
 import { isWholeShotSignal, MUSIC_VIDEO_SHOT_GLITCH_LIMIT, normalizeSignalTuning, signalTreatment } from './signalTuning.js';
 import { signalTuningFilter } from './signalTuningFilter.js';
@@ -399,6 +400,7 @@ function shotGlitchesOnSong(scene) {
       return {
         atSec: scene.startSec + Math.min(Math.max(0, g.atSec), Math.max(0, span - 0.001)),
         style: g.style,
+        ...placementFields(g.placement),
         ...(g.style === 'signal-tune' ? { tuning: normalizeSignalTuning(g.tuning), wholeShot: isWholeShotSignal(g) } : {}),
         ...(g.style === 'vhs-rewind' && g.rewindFootage === true && scene.shotMode !== 'performance' ? { rewindFootage: true } : {}),
         ...(Number.isFinite(g.lengthSec) && g.lengthSec > 0 ? { lengthSec: g.lengthSec } : {}),
@@ -467,6 +469,16 @@ function placeGlowOnEdge(glow, edge) {
  * and entry edge applied and scaled by its strength. Both players paint this.
  */
 export function glitchFrameParams(g) {
+  const params = frameLook(g);
+  return params && g.placement ? { ...params, ...placementFields(g.placement) } : params;
+}
+
+function placementFields(input) {
+  const placement = effectPlacement(input);
+  return placement ? { placement } : {};
+}
+
+function frameLook(g) {
   const base = MUSIC_VIDEO_TRANSITION_STYLES[g?.style]?.frames[g.index];
   if (!base) return null;
   if (g.style === 'signal-tune') return { treatment: signalTreatment(g, MUSIC_VIDEO_TRANSITION_STYLES[g.style].frames.length) };
@@ -486,6 +498,7 @@ export function glitchFrameParams(g) {
 
 // The look keys a glitch frame carries past its style and index, kept on every repeated frame.
 const glitchLook = (g) => ({
+  ...placementFields(g.placement),
   ...(g.strength != null ? { strength: g.strength } : {}),
   ...(g.color ? { color: g.color } : {}),
   ...(g.edge ? { edge: g.edge } : {}),
@@ -526,9 +539,14 @@ export function sceneTransitions(scene) {
   const shotGlitches = shotGlitchesOnSong(scene);
   const wipeIn = sceneWipe(scene, 'in');
   const wipeOut = sceneWipe(scene, 'out');
+  const glitch = key => {
+    if (!isTransition(scene?.[key])) return {};
+    const position = key + 'Placement';
+    return { [key]: scene[key], ...(scene[position] ? { [position]: scene[position] } : {}) };
+  };
   return {
-    ...(!wipeIn && isTransition(scene?.transitionIn) ? { transitionIn: scene.transitionIn } : {}),
-    ...(!wipeOut && isTransition(scene?.transitionOut) ? { transitionOut: scene.transitionOut } : {}),
+    ...(!wipeIn ? glitch('transitionIn') : {}),
+    ...(!wipeOut ? glitch('transitionOut') : {}),
     ...(wipeIn ? { wipeIn } : {}),
     ...(wipeOut ? { wipeOut } : {}),
     ...(shotGlitches.length ? { shotGlitches } : {}),
@@ -560,21 +578,22 @@ export function transitionGlitchFrames(sections, { totalFrames = null } = {}) {
   // The outgoing shot's wipe owns its cut, so the incoming shot's glitch in stays off it.
   const wipesOut = (i) => !list[i].partner && lastOf.get(list[i].sceneId) === i && !!list[i].wipeOut;
   const taken = new Map();
-  const place = (style, firstFrame) => {
+  const place = (style, firstFrame, placement) => {
     MUSIC_VIDEO_TRANSITION_STYLES[style].frames.forEach((_, index) => {
       const frame = firstFrame + index;
-      if (frame >= 0 && frame < end && !taken.has(frame)) taken.set(frame, { frame, style, index });
+      if (frame >= 0 && frame < end && !taken.has(frame)) taken.set(frame, { frame, style, index, ...placementFields(placement) });
     });
   };
   // The opening shot's glitch in starts on the video's first frame.
-  if (inAt(0)) place(inAt(0), list[0].startFrame);
+  if (inAt(0)) place(inAt(0), list[0].startFrame, list[0].transitionInPlacement);
   for (let i = 0; i < list.length - 1; i++) {
     const style = outAt(i) || (wipesOut(i) ? null : inAt(i + 1));
-    if (style) place(style, list[i + 1].startFrame - MUSIC_VIDEO_TRANSITION_STYLES[style].lead);
+    if (style) place(style, list[i + 1].startFrame - MUSIC_VIDEO_TRANSITION_STYLES[style].lead,
+      outAt(i) ? list[i].transitionOutPlacement : list[i + 1].transitionInPlacement);
   }
   // The closing shot's glitch out ends on the video's last frame.
   const last = list.length - 1;
-  if (outAt(last)) place(outAt(last), list[last].endFrame - MUSIC_VIDEO_TRANSITION_STYLES[outAt(last)].frames.length);
+  if (outAt(last)) place(outAt(last), list[last].endFrame - MUSIC_VIDEO_TRANSITION_STYLES[outAt(last)].frames.length, list[last].transitionOutPlacement);
   return [...taken.values()].sort((a, b) => a.frame - b.frame);
 }
 
@@ -659,6 +678,7 @@ export function sceneWipeCuts(scenes, fps, { endSec = null, planned = null, came
     .map((section) => ({ ...section, cutEffect: sceneCutEffect(byId.get(section.sceneId), planned?.get?.(section.sceneId)) }));
   return wipeCuts(sections, { fps }).map((cut) => ({
     style: cut.style,
+    ...(cut.slit ? { slit: cut.slit } : {}),
     ...(cut.color ? { color: cut.color } : {}),
     frames: cut.frames,
     cutFrame: cut.cutFrame,
@@ -803,12 +823,13 @@ export function musicVideoTransitionFilter(glitches, { width, height }) {
     // frame but keeps tick, so N - origin is the original untrimmed age.
     const tune = g.style === 'signal-tune';
     const origin = tune ? g.frame - (g.elapsed ?? g.tick ?? g.index) : null;
-    const key = tune ? JSON.stringify([layer, g.style, origin, g.period, g.span, g.fps, g.strength, g.tuning])
-      : `${layer}:${g.style}:${g.index}:${g.strength ?? 1}:${g.color || ''}:${g.edge || ''}`;
+    const key = JSON.stringify([layer, g.style, g.strength, g.placement,
+      ...(tune ? [origin, g.period, g.span, g.fps, g.tuning] : [g.index, g.color, g.edge])]);
     if (!groups.has(key)) groups.set(key, { layer, origin, period: g.period, params: glitchFrameParams(g), frames: [] });
     groups.get(key).frames.push(g.frame);
   }
   const ordered = [...groups.values()].sort((a, b) => a.layer - b.layer);
+  if (ordered.some(group => group.params?.placement)) return placedFilter(ordered, { width, height }, transitionGroupFilter, framesExpr);
   const byFrame = new Map();
   ordered.forEach((group, i) => {
     for (const frame of new Set(group.frames)) {
