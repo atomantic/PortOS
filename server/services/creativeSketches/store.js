@@ -93,6 +93,12 @@ export async function setSketchJob(id, jobId) {
   await announce([id]);
 }
 
+/** The exact input of each call that wrote a tune's code in its latest try, so the owner can open and copy it. */
+export async function setSketchCodePrompts(id, codePrompts) {
+  await query("UPDATE creative_sketches SET request = jsonb_set(request, '{codePrompts}', $2::jsonb) WHERE id = $1 AND instance_id = $3 AND status <> 'deleted'",
+    [id, toPgJson(codePrompts), await owner()]);
+}
+
 /**
  * Finish a queued or running sketch. Null when it was parked, or already settled. A failed one still takes a
  * picture or clip that arrives after all, such as from a retry in the Render Queue.
@@ -286,14 +292,15 @@ export async function decideSketch(id, { action, feedback }) {
 }
 
 /**
- * Send a commission's failed image or clip back for one more render: one conditional update, so a second press
- * finds nothing to do. What the last try ended with moves to `request.attempts`.
+ * Send a commission's failed image, clip or tune back for one more try: one conditional update, so a second press
+ * finds nothing to do. A tune goes to `running`, which `failInterruptedSketches` looks for. What the last try ended
+ * with moves to `request.attempts`.
  */
 export async function requeueSketch(id) {
-  const { rows: [row] } = await query(`UPDATE creative_sketches SET status = 'queued', job_id = NULL, failure_reason = NULL,
+  const { rows: [row] } = await query(`UPDATE creative_sketches SET status = CASE WHEN kind = 'synth' THEN 'running' ELSE 'queued' END, job_id = NULL, failure_reason = NULL,
       request = jsonb_set(request, '{attempts}', COALESCE(request->'attempts', '[]'::jsonb)
         || jsonb_build_array(jsonb_build_object('failedAt', updated_at, 'failureReason', failure_reason, 'jobId', job_id)))
-    WHERE id = $1 AND status = 'failed' AND source = 'commission' AND kind IN ('image', 'clip') AND instance_id = $2 RETURNING *`, [id, await owner()]);
+    WHERE id = $1 AND status = 'failed' AND source = 'commission' AND kind IN ('image', 'clip', 'synth') AND instance_id = $2 RETURNING *`, [id, await owner()]);
   if (!row) throw wrongState();
   await announce([id]);
   return row;

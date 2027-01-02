@@ -163,6 +163,21 @@ describe('Ideas feed', () => {
       expect(cards({ hidden: true })).toEqual(['Glass orchard', 'Small weather']);
     });
 
+    it('is offered for a tune, with what its code was sent', async () => {
+      const codePrompts = [{ sentPrompt: 'Write the tune.', promptAdditions: [] }, { sentPrompt: 'Fix the tune.', promptAdditions: [] }];
+      const row = { ...failed, kind: 'synth' };
+      api.listSketches.mockResolvedValue([row, text]);
+      api.getSketch.mockResolvedValue({ ...row, request: { codePrompts }, output: null });
+      await show(`/creative-commission?sketch=${row.id}`);
+      const dialog = within(await screen.findByRole('dialog'));
+      expect(await dialog.findByText('Exact prompt that asked for a correction')).toBeInTheDocument();
+      expect(dialog.getByText('Fix the tune.')).toBeInTheDocument();
+      api.decideSketch.mockImplementation(() => new Promise(() => {}));
+      fireEvent.click(dialog.getByRole('button', { name: 'Try again' }));
+      expect(api.decideSketch).toHaveBeenCalledExactlyOnceWith('f-1', { action: 'retry' }, { silent: true });
+      expect(dialog.getByRole('status')).toHaveTextContent('Being made.');
+    });
+
     it('comes back with the new reason when it cannot start, beside what the try before ended with', async () => {
       const dialog = await open(failed);
       api.decideSketch.mockResolvedValue({ ...failed, failure_reason: 'The Codex backend is off.', updated_at: at(20), output: null, request: { attempts: [{ failedAt: at(9), failureReason: reason, jobId: null }] } });
@@ -192,7 +207,7 @@ describe('Ideas feed', () => {
     });
 
     it.each([
-      ['a tune', { kind: 'synth' }], ['a text', { kind: 'text' }], ['the image of a deleted commission', { source_name: null }],
+      ['a text', { kind: 'text' }], ['the image of a deleted commission', { source_name: null }],
       ['an image of the Mind', { source: 'mind', source_id: null, source_name: null }],
     ])('cannot be tried again when it is %s', async (_name, patch) => {
       const dialog = await open({ ...failed, ...patch });

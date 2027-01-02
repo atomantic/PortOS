@@ -10,6 +10,7 @@ import MediaPreview from '../media/MediaPreview';
 import { normalizeImage } from '../media/normalize';
 import SentPromptPanel from '../media/SentPromptPanel';
 import CollapsibleText from '../ui/CollapsibleText';
+import CodePrompts from '../ideas/CodePrompts.jsx';
 import { canTryAgain, mediaRef, sketchReaction } from '../ideas/ideaRows';
 import { RunFeedback } from './RunFeedback.jsx';
 import SketchSeed from './SketchSeed.jsx';
@@ -52,7 +53,12 @@ function SketchMedia({ sketch, onOpen }) {
 function SentPrompt({ id }) {
   const [sketch, setSketch] = useState(null);
   const [load, loading] = useAsyncAction(async () => setSketch(await getSketch(id, { silent: true })), { errorMessage: 'The prompt could not be loaded' });
-  if (sketch) return <SentPromptPanel sentPrompt={sketch.sent_prompt} additions={sketch.request?.promptAdditions} alwaysShowFull />;
+  if (sketch) return (
+    <>
+      <SentPromptPanel sentPrompt={sketch.sent_prompt} additions={sketch.request?.promptAdditions} alwaysShowFull />
+      <CodePrompts prompts={sketch.request?.codePrompts} />
+    </>
+  );
   return <button type="button" disabled={loading} onClick={load} className="self-start text-port-accent hover:underline pointer-coarse:min-h-11">Show what was sent</button>;
 }
 
