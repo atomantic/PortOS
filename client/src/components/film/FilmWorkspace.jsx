@@ -53,7 +53,7 @@ import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js
 import FilmShotEditor from './FilmShotEditor.jsx';
 import useFilmTakeDelete from './useFilmTakeDelete.js';
 import { joinChanges } from './undo/settingChanges.js';
-import useFilmTakeShortfalls, { useFilmTakeFacts } from './useFilmTakeShortfalls.js';
+import { useFilmTakeFacts } from './useFilmTakeShortfalls.js';
 import useClipTravelAdvice from '../../hooks/useClipTravelAdvice.js';
 import { FilmTakesPromptPanel, filmTakeTravelEntries } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
@@ -91,6 +91,12 @@ const EMPTY_FINISHING = Object.freeze({
   settleShot: () => {},
 });
 const NO_SCENES = Object.freeze([]);
+// What a moved cut could not keep in film time (server/lib/film/retime/rolledCutPatch.js), by shot.
+const ROLL_LOSSES = Object.freeze({
+  clip: (id) => `Shot ${id}'s clip could not keep its place, so its picture moved with the cut.`,
+  text: (id) => `Shot ${id}'s text ended before the cut and is now hidden.`,
+  glitch: (id) => `Shot ${id} lost a glitch that fell before the cut.`,
+});
 const FilmCreditsEditor = lazyWithReload(() => import('./FilmCreditsEditor.jsx'));
 
 const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
@@ -445,7 +451,7 @@ export default function FilmWorkspace({
   const travel = useClipTravelAdvice(filmTakeTravelEntries(choices), { screenTravel, mirrored });
   // The checklist's short-clip item needs every clip's delivery record, not only the open shot's.
   const clipTakes = useMemo(() => filmProject.scenes.flatMap((item) => item.takes.filter((t) => t.video)), [filmProject.scenes]);
-  const clipShortfalls = useFilmTakeShortfalls(clipTakes);
+  const { shortfalls: clipShortfalls, durations: takeSeconds } = useFilmTakeFacts(clipTakes);
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.file ? localUrl : take?.src;
 
@@ -734,7 +740,25 @@ export default function FilmWorkspace({
     soundtrack.clearOverrun(sceneId);
   };
 
-  // A moved cut is an ordinary unsaved script edit; a provisional shot or an out-of-range length cannot be edited this way.
+  // Moving the start of shot `laterId` from `from` to `to` keeps both pictures in place in film time. Returns the
+  // `settings` of the script edit (undo/useFilmBodyEdits.js). The last shot's end has no shot after it.
+  function rollCut(from, to, laterId) {
+    if (!laterId || !finishing.available) return undefined;
+    const shots = filmScript(from).scenes;
+    const index = shots.findIndex((item) => item.sceneId === laterId);
+    const startOf = filmScript(to).scenes[index].startSec;
+    const side = (item) => {
+      const take = filmDefaultTake(item);
+      return { shotId: item.sceneId, video: Boolean(take?.video), takeSec: takeSeconds?.get(take?.filename) };
+    };
+    const { changes, lost } = finishing.rollShotStart(laterId, Math.round((startOf - shots[index].startSec) * 1000) / 1000, {
+      ...side(shots[index]), previous: side(shots[index - 1]),
+    });
+    // Moving the cut back does not restore these, so say what happened.
+    if (lost.length) toast.warning(`${lost.map(({ shotId, kind }) => ROLL_LOSSES[kind](shotId)).join(' ')} Undo brings it back.`);
+    return { finishing: changes };
+  }
+  // A moved cut is a script edit that saves itself; a provisional shot or an out-of-range length cannot be edited this way.
   const moveCut = (sceneId, edge, t) => {
     const next = moveFilmShotCut(bodyRef.current, sceneId, edge, t);
     if (next === null) {
@@ -751,7 +775,9 @@ export default function FilmWorkspace({
       );
       return;
     }
-    onReplaceBody(next, 'Move cut');
+    const scenes = filmScript(next).scenes;
+    const laterId = edge === 'start' ? sceneId : scenes[scenes.findIndex((item) => item.sceneId === sceneId) + 1]?.sceneId;
+    onReplaceBody(next, 'Move cut', { save: true, settings: rollCut(bodyRef.current, next, laterId) });
   };
   const splitShot = (sceneId, atSec) => {
     const before = filmScript(bodyRef.current).scenes.find((item) => item.sceneId === sceneId);
@@ -977,6 +1003,7 @@ export default function FilmWorkspace({
     saving: Boolean(saving || autosaving || activeDraftTextPending), draftKey: `${workId ?? ''}:${activeDraftId ?? ''}`,
     preview: playback.preview,
     onReplaceBody: (next, label, options) => onReplaceBody(next, label, { ...options, announce: !reviewing }),
+    onRollCut: rollCut,
     onPromoteShot: canPromote ? promoteShot : null, onOpenScript: openShotInScript });
   const startFromPreviousBlock = useMemo(() => {
     const at = filmProject.scenes.findIndex((scene) => scene.sceneId === shot?.sceneId);

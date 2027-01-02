@@ -5,11 +5,12 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getGalleryImages, getVideoHistoryByIds } from '../../services/apiImageVideo.js';
+import { historySourceDuration } from '../../../../server/lib/video/videoTimelineSourceSpans.js';
 
 const NONE = Object.freeze(new Map());
 const stemOf = (filename) => filename.replace(/\.[^.]+$/, '');
 
-/** `Map<filename, deliveryShortfall>` for the saved takes among `choices`. */
+/** `{ shortfalls, models, durations }`, each a Map by file name, for the saved takes among `choices`. */
 export function useFilmTakeFacts(choices) {
   const files = useMemo(() => {
     const saved = (choices || []).filter((item) => item?.filename && !item.file);
@@ -21,6 +22,7 @@ export function useFilmTakeFacts(choices) {
   const key = `${files.images.join('\n')}\n--\n${files.videos.join('\n')}`;
   const [found, setFound] = useState(NONE);
   const [models, setModels] = useState(NONE);
+  const [durations, setDurations] = useState(NONE);
   const looked = useRef(new Set());
   useEffect(() => {
     const images = files.images.filter((name) => !looked.current.has(name));
@@ -35,6 +37,7 @@ export function useFilmTakeFacts(choices) {
       if (cancelled) return;
       const entries = [];
       const rendererEntries = [];
+      const durationEntries = [];
       if (imageItems) {
         images.forEach((name) => looked.current.add(name));
         for (const item of imageItems) if (item?.filename && item.deliveryShortfall) entries.push([item.filename, item.deliveryShortfall]);
@@ -45,18 +48,17 @@ export function useFilmTakeFacts(choices) {
         for (const item of videoItems) {
           const name = videos.includes(item?.filename) ? item.filename : byStem.get(item?.id);
           if (name && item.deliveryShortfall) entries.push([name, item.deliveryShortfall]);
+          const seconds = name ? historySourceDuration(item) : null;
+          if (seconds) durationEntries.push([name, seconds]);
           if (videos.includes(item?.filename) && item.modelId && item.source !== 'upload') rendererEntries.push([item.filename, item.modelId]);
         }
       }
+      if (durationEntries.length) setDurations((previous) => new Map([...previous, ...durationEntries]));
       if (rendererEntries.length) setModels(previous => new Map([...previous, ...rendererEntries]));
       if (entries.length) setFound((previous) => new Map([...previous, ...entries]));
     });
     return () => { cancelled = true; };
     // `key` stands in for `files`, which is rebuilt whenever the board rebuilds its choices.
   }, [key]);
-  return { shortfalls: found, models };
-}
-
-export default function useFilmTakeShortfalls(choices) {
-  return useFilmTakeFacts(choices).shortfalls;
+  return { shortfalls: found, models, durations };
 }

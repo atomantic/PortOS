@@ -98,6 +98,17 @@ a frame and press **Set Out here**. **Change film length** moves the later shots
 with the cut. **Keep film length** makes the next shot longer or shorter by the
 same amount. It saves by itself, and Undo reverses it.
 
+You can also drag the cut between two shots on the Timeline. Moving a cut keeps
+both pictures where they are in time. The clip start of the later shot changes
+with it, and so do its glitches and any text with a start time; a reversed clip
+before the cut changes its clip start instead of sliding. A clip that starts at 0
+has nothing earlier to show, so a cut moved earlier shows it from its first
+frame. Text or a glitch that ends before the new cut is hidden or removed. PortOS
+says so when a move cannot keep something in place. The drag saves itself, and
+**Undo** reverses it. **Keep film length** does the same. A sound cue placed at
+the later shot still starts with its shot, so it moves by the distance the cut
+moved.
+
 To keep just the frames a shot plays, preview a saved clip, drag the highlighted
 source window and click **Trim to new take** beside the cut times. The new clip
 goes into the cut at the same shot length and speed. The original stays in
