@@ -28,6 +28,10 @@ Sources above 4 megapixels are sampled down in the same frame for the last two.
 
 **Use for modeling anyway** (or **Prefer for modeling** on an uncertain map) is your decision to model from a map in spite of its verdict. The verdict stays on display, and the modeling agent is told both the verdict and that you chose the map. Your choice comes first among the usable candidates of its type. It is recorded with the verdict, the source image and the time, and lapses when a recheck gives another verdict or the source changes. It never applies by itself and never brings back a map that failed its format check or is rated bad.
 
+## Sort and tag
+
+The Catalog, Casting, Environments and Objects pages have a **Sort** menu (newest, last changed or name) and a **Tag** filter. Both stay in the page address (`?sort=`, `?tag=`). A text search keeps its own ranking. To tag several records at once, select them on the Catalog page and use **Add tag** or **Remove tag** (`POST /api/catalog/ingredients/tags`). Each changed record gets its own revision. Read-only shared records are skipped, as are records that already hold the maximum number of tags, and the message says how many.
+
 ## Ownership, locks and forks
 
 - **Owning universe.** A primitive has one owning universe, separate from the places that use it. A record with no clear owner stays unresolved until you set one, and an established owner cannot be moved. Inferred prose mentions are labeled as such.

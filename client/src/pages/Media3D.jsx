@@ -11,6 +11,7 @@ import { blenderModelStatusMeta } from '../lib/blenderModels.js';
 import NewBlenderModelForm from '../components/blenderModels/NewBlenderModelForm.jsx';
 import ListLoadError from '../components/ui/ListLoadError';
 import Pill from '../components/ui/Pill';
+import SearchField from '../components/ui/SearchField';
 import StopRunButton from '../components/media/StopRunButton';
 import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import { useSocketResource } from '../hooks/useSocketResource';
@@ -214,6 +215,11 @@ export default function Media3D() {
       worlds: [...new Map((worldUses.data?.[model.id] || []).map((world) => [world.id, world])).values()],
     })),
   ].sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))), [records, blender.data, worldUses.data]);
+  // The grid holds every record, so a name search filters the loaded rows.
+  const nameQuery = searchParams.get('q') || '';
+  const shown = nameQuery.trim()
+    ? library.filter((item) => String(item.name || '').toLowerCase().includes(nameQuery.trim().toLowerCase()))
+    : library;
 
   const gatedHfModels = selectedTarget?.available ? selectedTarget.gatedRepos : null;
 
@@ -401,8 +407,11 @@ export default function Media3D() {
             ) : (
               <>
               {recordsError && <ListLoadError className="mb-2" what="your image-to-3D models" onRetry={loadRecords} />}
+              <SearchField label="Search 3D models" placeholder="Search by name…" value={nameQuery}
+                onChange={(q) => updateParams({ q }, { replace: true })} results={shown.length} className="mb-3 sm:max-w-xs" />
+              {shown.length === 0 && <p className="py-4 text-sm text-gray-400">No 3D models match “{nameQuery}”.</p>}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-                {library.map((item) => (
+                {shown.map((item) => (
                   <div key={item.key} className="relative">
                     <Link
                       to={item.to}

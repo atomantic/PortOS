@@ -3,8 +3,18 @@ import { render, screen, fireEvent, waitFor, act, within } from '@testing-librar
 import { MemoryRouter } from '../lib/router/index.js';
 
 const navigateMock = vi.hoisted(() => vi.fn());
-const { socketEvents } = vi.hoisted(() => ({ socketEvents: new Map() }));
-vi.mock('../services/socket', () => ({ default: { on: (name, handler) => socketEvents.set(name, handler), off: name => socketEvents.delete(name) } }));
+// Every subscriber of an event hears it, as on the real socket.
+const { socketEvents, socket } = vi.hoisted(() => {
+  const listeners = new Map();
+  return {
+    socketEvents: { get: (name) => (payload) => [...(listeners.get(name) || [])].forEach((handler) => handler(payload)) },
+    socket: {
+      on: (name, handler) => listeners.set(name, (listeners.get(name) || new Set()).add(handler)),
+      off: (name, handler) => listeners.get(name)?.delete(handler),
+    },
+  };
+});
+vi.mock('../services/socket', () => ({ default: socket }));
 vi.mock('../lib/router/index.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, useNavigate: () => navigateMock };
@@ -299,5 +309,35 @@ describe('CreativeLibrary', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Objects' }));
     expect(navigateMock).toHaveBeenCalledWith('/catalog/objects');
+  });
+});
+
+describe('CreativeLibrary sorting and tags', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listCatalogTypes.mockResolvedValue([]);
+    listCatalogStories.mockResolvedValue({ stories: [] });
+    getCatalogFacets.mockResolvedValue({ types: [], tags: [{ tag: 'noir', count: 1 }] });
+    listCatalogIngredients.mockResolvedValue({ items: [{ id: 'cat-chr-1', type: 'character', name: 'Ada', payload: {} }] });
+  });
+
+  it('combines the tag and sort menus with the universe and story filters', async () => {
+    renderLibrary('casting', '/casting?scope=u-1');
+    await screen.findByRole('link', { name: 'Open Ada' });
+    await screen.findByRole('option', { name: 'noir' });
+    fireEvent.change(screen.getByLabelText('Tag'), { target: { value: 'noir' } });
+    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'updated' } });
+    await waitFor(() => expect(listCatalogIngredients).toHaveBeenLastCalledWith(expect.objectContaining({
+      tag: 'noir', sort: 'updated', refKind: 'universe', refId: 'u-1', offset: 0,
+    })));
+  });
+
+  it('keeps the tag with a story filter from the address, and re-reads after a change elsewhere', async () => {
+    renderLibrary('objects', '/objects?story=storyboard:sb-1&tag=noir&sort=name');
+    await screen.findByRole('link', { name: /Ada/ });
+    expect(listCatalogIngredients).toHaveBeenLastCalledWith(expect.objectContaining({ tag: 'noir', sort: 'name', refKind: 'storyboard', refId: 'sb-1' }));
+    listCatalogIngredients.mockResolvedValue({ items: [] });
+    await act(async () => socketEvents.get('catalog:primitive-changed')({ ingredientId: 'cat-chr-1' }));
+    expect(await screen.findByText('No objects match this filter.')).toBeInTheDocument();
   });
 });
