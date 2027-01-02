@@ -9,6 +9,11 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../li
 const resolveInput = vi.hoisted(() => (image) => (image.startsWith('/') || /^[A-Za-z]:[\\/]/.test(image) ? image : `/gallery/${image}`));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-storyboard-make-'), overrides: { resolveImageInputPath: resolveInput } }));
+// The shipped local models, each runnable whatever machine runs the tests.
+vi.mock('../../lib/mediaModels.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, getImageModels: (options) => actual.getImageModels(options).map((model) => ({ ...model, hardwareCompatibility: { state: 'available' } })) };
+});
 afterAll(cleanupTempDataRoots);
 
 const { default: routes } = await import('../../routes/storyboards.js');
