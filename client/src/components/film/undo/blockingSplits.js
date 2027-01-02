@@ -4,6 +4,7 @@
 
 import { joinFilmPrevizShot, retimeFilmPreviz, splitFilmPrevizShot } from '../../../../../server/lib/film/filmPreviz.js';
 import { canonicalStringify } from '../../../../../server/lib/objects.js';
+import { isByHand, restoreBlocking } from './blockingChanges.js';
 import { fieldChanges, restoreChanges } from './settingChanges.js';
 
 // `changes` of a merge is `{ shots, removed, edited }`: what joining changed, the blocking the removed shot had then, and
@@ -55,9 +56,11 @@ const MOVES = { retimes: moveRetimes, splits: moveSplits, merge: moveMerge };
 
 /**
  * Make the parts of `move` in `previz` (`redo`) or take them back, last one first, as `{ previz, changes }`. `changes` is
- * what making them changed, by part: null the first time, then what the last call returned.
+ * what making them changed, by part: null the first time, then what the last call returned. A `move` with `before` is a
+ * change made by hand (blockingChanges.js), which knows that itself.
  */
 export function moveBlocking(previz, move, redo, changes) {
+  if (isByHand(move)) return { previz: restoreBlocking(previz, move, redo ? 'redo' : 'undo'), changes: null };
   const parts = Object.keys(MOVES).filter((part) => move[part]);
   let state = previz;
   const made = { ...changes };

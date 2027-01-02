@@ -134,6 +134,42 @@ describe('useFilmBodyEdits with changes of settings alone (#28323)', () => {
     expect(page().lastEdit).toBeNull();
   });
 
+  it('undoes and redoes changes of finishing, 3D blocking and the script in the order they were made (#28671)', () => {
+    const shot = (x) => ({ blocking: [{ instanceId: 'ana', keys: [{ at: 0, position: [x, 0, 0] }] }] });
+    const slots = fakeSlots();
+    slots.finishing.canRestore = (settings, direction) => restoreChanges(slots.finishing.shots, settings.finishing, direction) !== slots.finishing.shots;
+    const previz = { available: true, previz: { cast: [{ id: 'ana', name: 'Ana' }], shots: { a: shot(0) } } };
+    previz.commit = (transform) => { previz.previz = transform(previz.previz); };
+    const { page, run } = mount({ ...slots, previz, scenes: [{ sceneId: 'a' }] });
+    const state = () => [slots.finishing.shots.a?.speedFps, previz.previz.shots.a.blocking[0].keys[0].position[0], page().body === merged];
+    const setSpeed = (speedFps) => run((p) => {
+      slots.finishing.shots = { a: { speedFps } };
+      p.recordSettings({ finishing: { a: { before: { speedFps: undefined }, after: { speedFps } } } });
+    });
+    const move = (from, to) => run((p) => {
+      const next = { ...previz.previz, shots: { a: shot(to) } };
+      previz.previz = next;
+      p.recordSettings({ previz: { before: { shots: { a: shot(from) } }, after: { shots: { a: shot(to) } } }, label: 'Move Ana' });
+    });
+    setSpeed(12);
+    move(0, 1);
+    run((p) => p.replaceBody(merged, 'Merge with next shot', { save: true }));
+    move(1, 2);
+    move(2, 3);
+    const states = [[12, 3, true], [12, 1, true], [12, 1, false], [12, 0, false], [undefined, 0, false]];
+    expect(state()).toEqual(states[0]);
+    for (const [index, label] of ['Move Ana', 'Merge with next shot', 'Move Ana', 'Change speed of shot a'].entries()) {
+      expect(page().lastEdit.label).toBe(label);
+      run((p) => p.lastEdit.undo());
+      expect(state()).toEqual(states[index + 1]);
+    }
+    expect(page().lastEdit).toBeNull();
+    for (const expected of states.slice(0, -1).reverse()) {
+      run((p) => p.nextEdit.redo());
+      expect(state()).toEqual(expected);
+    }
+  });
+
   it('says in the message to wait while a version is being made, and undoes the edit after that (#28448)', async () => {
     const { page, run } = mountSettings();
     run((p) => p.replaceBody(merged, 'Merge with next shot'));

@@ -7,6 +7,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { PREVIZ_PAWN_COLORS } from '../../../../server/lib/musicVideo/musicVideoPrevizLimits.js';
 import { FILM_PREVIZ_HAND_SIDES, FILM_PREVIZ_LIMITS, FILM_PREVIZ_POSES, FILM_PREVIZ_SETS } from '../../../../server/lib/film/filmPrevizVocabulary.js';
 import FilmSaveError from './FilmSaveError.jsx';
+import { filmShotLabel } from './filmShotLabel.js';
 import {
   FILM_PREVIZ_BUILTIN_SETS, buildFilmPreviz, defaultFilmPrevizShot, filmPrevizInstanceNames, filmPrevizSet, keyFilmBlocking, keyFilmCamera,
   KEY_EPSILON, newFilmPrevizInstanceId, pruneFilmPrevizShots, relinkFilmPrevizShot, removeFilmBlockingKey, removeFilmCameraKey, sampleFilmBlocking, sampleFilmCamera,
@@ -89,6 +90,8 @@ function DiscardUnassignedBlocking({ ids, onDiscard }) {
   );
 }
 
+// Removing, discarding and relinking blocking here gives `commit` no label, so these are no Undo steps: the server takes no
+// blocking back for a shot that the saved script does not have.
 function Problems({ problems, catalog, scenes, commit }) {
   const lines = [];
   if (problems.removedShotIds.length) {
@@ -143,14 +146,15 @@ function CastList({ cast, names, catalog, commit, retainedCastIds }) {
     commit((previz) => ({
       ...previz,
       cast: [...previz.cast, { id: newFilmPrevizInstanceId(previz.cast, instanceName), name: instanceName, ...(character ? { ingredientId: character.id } : {}) }],
-    }));
+    }), { label: `Add ${instanceName} to the cast` });
     setName('');
   };
-  const patch = (id, change) => commit((previz) => ({ ...previz, cast: previz.cast.map((item) => (item.id === id ? { ...item, ...change } : item)) }));
+  const patch = (id, change) => commit((previz) => ({ ...previz, cast: previz.cast.map((item) => (item.id === id ? { ...item, ...change } : item)) }),
+    { label: `Change ${Object.hasOwn(change, 'scale') ? 'scale' : 'color'} of ${names[id]}` });
   const remove = (id) => commit((previz) => ({
     cast: previz.cast.filter((item) => item.id !== id),
     shots: Object.fromEntries(Object.entries(previz.shots).map(([shotId, shot]) => [shotId, withoutInstance(shot, id)])),
-  }));
+  }), { label: `Remove ${names[id]}`, announce: true });
   return (
     <section aria-label="Cast instances" className="space-y-1.5">
       <h4 className="text-xs font-semibold text-port-text">Cast</h4>
@@ -241,10 +245,14 @@ function HandsEditor({ id, hands, name, onKey }) {
   );
 }
 
+// What keying a person or the camera is called on Undo, by the field it changes.
+const PERSON_STEPS = { position: 'Move', facingDegrees: 'Turn', pose: 'Change pose of', head: 'Turn head of', hands: 'Move hands of' };
+const CAMERA_STEPS = { position: 'Move camera', target: 'Aim camera', focalLengthMm: 'Change focal length' };
+
 function PersonEditor({ instance, name, track, at, shot, patchShot, onSeek }) {
   const sample = sampleFilmBlocking(track, at);
   const id = `film-person-${instance.id}`;
-  const key = (change) => patchShot((current) => keyFilmBlocking(current, instance.id, at, change));
+  const key = (change) => patchShot((current) => keyFilmBlocking(current, instance.id, at, change), { label: `${PERSON_STEPS[Object.keys(change)[0]]} ${name}` });
   const head = sample.head || { yaw: 0, pitch: 0, roll: 0 };
   const shown = !Array.isArray(shot.visibleIds) || shot.visibleIds.includes(instance.id);
   return (
@@ -255,21 +263,21 @@ function PersonEditor({ instance, name, track, at, shot, patchShot, onSeek }) {
           <input type="checkbox" checked={shown} onChange={(event) => patchShot((current) => {
             const ids = Array.isArray(current.visibleIds) ? current.visibleIds : (current.blocking || []).map((entry) => entry.instanceId).filter((item) => item !== current.holderId);
             return { ...current, visibleIds: event.target.checked ? [...new Set([...ids, instance.id])] : ids.filter((item) => item !== instance.id) };
-          })} />
+          }, { label: `${event.target.checked ? 'Show' : 'Hide'} ${name}` })} />
           In frame
         </label>
         <label className="inline-flex items-center gap-1 text-[11px]">
           <input type="checkbox" checked={!!track.gaze} onChange={(event) => patchShot((current) => ({
             ...current, blocking: current.blocking.map((entry) => (entry.instanceId === instance.id ? { ...entry, gaze: event.target.checked } : entry)),
-          }))} />
+          }), { label: `Change eyeline of ${name}` })} />
           Eyeline
         </label>
-        <button type="button" className="port-studio-btn" onClick={() => patchShot((current) => withoutInstance(current, instance.id))}>
+        <button type="button" className="port-studio-btn" onClick={() => patchShot((current) => withoutInstance(current, instance.id), { label: `Leave ${name} out`, announce: true })}>
           {`Leave ${name} out`}
         </button>
       </div>
       <KeyStrip keys={track.keys} at={at} label={name} onSeek={onSeek}
-        onRemove={track.keys.length > 1 ? (when) => patchShot((current) => removeFilmBlockingKey(current, instance.id, when)) : null} />
+        onRemove={track.keys.length > 1 ? (when) => patchShot((current) => removeFilmBlockingKey(current, instance.id, when), { label: `Remove a key of ${name}` }) : null} />
       <div className="flex flex-wrap items-center gap-1.5">{vectorFields(`${id}-pos`, sample.position, (position) => key({ position }))}</div>
       <div className="flex flex-wrap items-center gap-1.5">
         <NumberField id={`${id}-facing`} text="Body facing°" value={fixed(sample.facingDegrees, 1)} min={-720} max={720} step={5} onCommit={(facingDegrees) => key({ facingDegrees })} />
@@ -304,16 +312,16 @@ function CameraEditor({ shot, at, frameCamera, patchShot, onSeek }) {
       return;
     }
     setWarning('');
-    patchShot((current) => keyFilmCamera(current, at, next));
+    patchShot((current) => keyFilmCamera(current, at, next), { label: CAMERA_STEPS[Object.keys(change)[0]] ?? 'Key camera' });
   };
   return (
     <section aria-label="Shot camera" className="space-y-1">
       <div className="flex flex-wrap items-center gap-1.5">
         <h5 className="text-[11px] font-semibold text-port-text">Camera {keyed ? `(${plural(shot.camera.length, 'key')})` : '(from the set)'}</h5>
         <button type="button" className="port-studio-btn" disabled={Boolean(shot.holderId)} onClick={() => key({})}>Key camera here</button>
-        {keyed && <button type="button" className="port-studio-btn" onClick={() => patchShot((current) => ({ ...current, camera: [] }))}>Clear camera keys</button>}
+        {keyed && <button type="button" className="port-studio-btn" onClick={() => patchShot((current) => ({ ...current, camera: [] }), { label: 'Clear camera keys', announce: true })}>Clear camera keys</button>}
       </div>
-      {keyed && <KeyStrip keys={shot.camera} at={at} label="Camera" onSeek={onSeek} onRemove={(when) => patchShot((current) => removeFilmCameraKey(current, when))} />}
+      {keyed && <KeyStrip keys={shot.camera} at={at} label="Camera" onSeek={onSeek} onRemove={(when) => patchShot((current) => removeFilmCameraKey(current, when), { label: 'Remove a camera key' })} />}
       {shot.holderId ? <p className={label}>A point-of-view rides its holder’s eyes.</p> : (
         <>
           <div className="flex flex-wrap items-center gap-1.5"><span className={label}>Position</span>{vectorFields('film-camera-pos', camera.position, (position) => key({ position }))}</div>
@@ -329,10 +337,11 @@ function CameraEditor({ shot, at, frameCamera, patchShot, onSeek }) {
 }
 
 function ShotEditor({ scene, shot, previz, names, catalog, at, frameCamera, commit, onSeek }) {
-  const patchShot = (transform) => commit((current) => {
+  const patchShot = (transform, step) => commit((current) => {
     const existing = current.shots[scene.sceneId];
     return existing ? { ...current, shots: { ...current.shots, [scene.sceneId]: transform(existing) } } : current;
-  });
+  }, step);
+  const shotName = `shot ${filmShotLabel(scene)}`;
   const set = filmPrevizSet(shot, catalog);
   const setValue = shot.set?.kind === 'catalog' ? `catalog:${shot.set.ingredientId}` : `builtin:${shot.set?.id || 'floor'}`;
   const views = set.fallback ? [] : set.greybox?.shots || [];
@@ -342,7 +351,7 @@ function ShotEditor({ scene, shot, previz, names, catalog, at, frameCamera, comm
   const pick = (id, key, text) => (
     <div className="flex flex-col">
       <label className={label} htmlFor={id}>{text}</label>
-      <select id={id} className={field} value={shot[key] || ''} onChange={(event) => patchShot((current) => ({ ...current, [key]: event.target.value || null }))}>
+      <select id={id} className={field} value={shot[key] || ''} onChange={(event) => patchShot((current) => ({ ...current, [key]: event.target.value || null }), { label: `Change ${text.toLowerCase()} of ${shotName}` })}>
         <option value="">None</option>
         {blocked.map((track) => <option key={track.instanceId} value={track.instanceId}>{names[track.instanceId]}</option>)}
       </select>
@@ -355,7 +364,7 @@ function ShotEditor({ scene, shot, previz, names, catalog, at, frameCamera, comm
           <label className={label} htmlFor="film-previz-set">Set</label>
           <select id="film-previz-set" className={field} value={setValue} onChange={(event) => {
             const [kind, value] = event.target.value.split(/:(.*)/s);
-            patchShot((current) => ({ ...current, viewShotId: null, set: kind === 'catalog' ? { kind, ingredientId: value } : { kind, id: value } }));
+            patchShot((current) => ({ ...current, viewShotId: null, set: kind === 'catalog' ? { kind, ingredientId: value } : { kind, id: value } }), { label: `Change set of ${shotName}` });
           }}>
             {FILM_PREVIZ_SETS.map((id) => <option key={id} value={`builtin:${id}`}>{FILM_PREVIZ_BUILTIN_SETS[id].label}</option>)}
             {catalog.placeIds.map((id) => <option key={id} value={`catalog:${id}`}>{catalog.placeNames[id] || id}</option>)}
@@ -364,7 +373,7 @@ function ShotEditor({ scene, shot, previz, names, catalog, at, frameCamera, comm
         </div>
         <div className="flex flex-col">
           <label className={label} htmlFor="film-previz-view">Saved camera</label>
-          <select id="film-previz-view" className={field} value={shot.viewShotId || ''} onChange={(event) => patchShot((current) => ({ ...current, viewShotId: event.target.value || null }))}>
+          <select id="film-previz-view" className={field} value={shot.viewShotId || ''} onChange={(event) => patchShot((current) => ({ ...current, viewShotId: event.target.value || null }), { label: `Change saved camera of ${shotName}` })}>
             <option value="">Default</option>
             {views.map((view) => <option key={view.id} value={view.id}>{view.label || view.id}</option>)}
           </select>
@@ -382,7 +391,7 @@ function ShotEditor({ scene, shot, previz, names, catalog, at, frameCamera, comm
         {absent.length > 0 && (
           <div className="flex flex-wrap gap-1">
             {absent.map((instance) => (
-              <button key={instance.id} type="button" className="port-studio-btn" onClick={() => patchShot((current) => keyFilmBlocking(current, instance.id, 0, { position: [0, 0, 0], facingDegrees: 0, pose: 'stand' }))}>
+              <button key={instance.id} type="button" className="port-studio-btn" onClick={() => patchShot((current) => keyFilmBlocking(current, instance.id, 0, { position: [0, 0, 0], facingDegrees: 0, pose: 'stand' }), { label: `Bring in ${names[instance.id]}` })}>
                 {`Bring in ${names[instance.id]}`}
               </button>
             ))}
@@ -423,7 +432,9 @@ export default function FilmPrevizPanel({ scenes, stableIds, scene, previz, cata
     const entry = previz.shots[id];
     return [entry.holderId, entry.aimId, ...(entry.visibleIds || []), ...(entry.blocking || []).map(({ instanceId }) => instanceId)];
   }));
-  const build = () => commit((current) => buildFilmPreviz(current, scenes, catalog).previz);
+  const build = () => commit((current) => buildFilmPreviz(current, scenes, catalog).previz, { label: 'Build all cuts' });
+  const resetShot = () => commit((current) => ({ ...current, shots: { ...current.shots, [scene.sceneId]: defaultFilmPrevizShot(scene, current.cast) } }),
+    { label: `${shot ? 'Reset blocking of' : 'Block'} shot ${filmShotLabel(scene)}`, announce: !!shot });
   return (
     <div className="space-y-3" aria-busy={busy || undefined}>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -440,7 +451,7 @@ export default function FilmPrevizPanel({ scenes, stableIds, scene, previz, cata
           <div className="flex flex-wrap items-center gap-1.5">
             <h4 className="text-xs font-semibold text-port-text">Shot {scene.sceneId} · {Math.round(at * 100)}% through</h4>
             {stable && (
-              <button type="button" className="port-studio-btn" onClick={() => commit((current) => ({ ...current, shots: { ...current.shots, [scene.sceneId]: defaultFilmPrevizShot(scene, current.cast) } }))}>
+              <button type="button" className="port-studio-btn" onClick={resetShot}>
                 {shot ? 'Reset shot' : 'Block this shot'}
               </button>
             )}

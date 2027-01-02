@@ -901,7 +901,9 @@ still or take. It only reads and calls no model.
 - Rehearsal auditions are temporary until you keep them. Keep your original
   files outside the browser.
 - Undo goes back 30 edits, newest first: edits of the script, and changes of a
-  look, crop, speed, transition, effect, text, camera or the project frame. Redo
+  look, crop, speed, transition, effect, text, camera, 3D blocking or the project
+  frame. **Reset shot**, **Clear camera keys**, leaving someone out of a shot and
+  removing them from the cast also show a message with Undo. Redo
   makes undone ones again until you make another edit. The buttons are in the shot
   editor and the Film look panel, and their tooltip names the edit. The keys are
   Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (also Ctrl+Y outside macOS). They also work
@@ -911,8 +913,9 @@ still or take. It only reads and calls no model.
   text. Undo does not reverse an agent's edits: open the version from before them
   instead.
 - One drag of a slider is one step, and so are quick clicks on the same setting.
-  Saved prompts, motion text, references, 3D blocking and the soundtrack are not
-  steps.
+  Saved prompts, motion text, references and the soundtrack are not steps, nor is
+  removing, discarding or relinking the blocking of a shot that is not in the
+  script.
 - Saving the script or deleting a take's file clears the script's edits from Undo,
   and typing blocks them. Changes of settings stay until you open another version
   or another page changes the settings while yours are saving. Undo leaves a

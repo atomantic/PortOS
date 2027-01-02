@@ -4,6 +4,7 @@
 // Only what the edit changed goes onto the newer slot. Two changes clash when they give one field different values, or
 // fields that count on each other. Then no merge keeps both, and the answer is null.
 
+import { isCastComplete } from './undo/blockingChanges.js';
 import { fieldChanges, same } from './undo/settingChanges.js';
 import { effectiveShotCamera } from '../../../../server/lib/film/camera/filmCameraSetups.js';
 import { normalizeFrame } from '../../../../server/lib/film/filmFrame.js';
@@ -91,9 +92,8 @@ function mergePreviz(before, mine, stored) {
   const shots = mergeEntries(before?.shots ?? {}, mine.shots, stored?.shots ?? {}, { together: BLOCKING_FIELDS, whole: true });
   if (!cast || !shots) return null;
   // One side can remove a person that the other one put in a shot.
-  const named = Object.values(shots).flatMap(({ holderId, aimId, visibleIds, blocking }) => [
-    holderId, aimId, ...(visibleIds ?? []), ...(blocking ?? []).map((track) => track.instanceId)]);
-  return named.every((id) => !id || Object.hasOwn(cast, id)) ? { cast: Object.values(cast), shots } : null;
+  const merged = { cast: Object.values(cast), shots };
+  return isCastComplete(merged) ? merged : null;
 }
 
 const MERGE = { finishing: mergeFinishing, soundtrack: mergeSoundtrack, previz: mergePreviz };

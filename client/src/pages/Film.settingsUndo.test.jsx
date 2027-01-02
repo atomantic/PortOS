@@ -1,12 +1,12 @@
-// Undo and Redo of shot settings (#28323): looks, crops, speed, transitions, effects and text are in the one list with the
-// script edits. A stand-in for the server keeps what each save sends.
+// Undo and Redo of shot settings (#28323): looks, crops, speed, transitions, effects, text and 3D blocking are in the one list
+// with the script edits. A stand-in for the server keeps what each save sends.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { activeVersion, closeShotEditor, draft, editShot, errorAlert, kodakTile, openFilm, openPanel, openShotEditor, panel, pushWorkChanged, saveScript, settleFilm, shotEditor, slotsSaved, stepShot, switchVersion } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
-import { saveWritersRoomFinishing } from '../services/apiFilm.js';
+import { saveWritersRoomFinishing, saveWritersRoomPreviz } from '../services/apiFilm.js';
 import { filmLookPreset } from '../lib/filmLook.js';
-import toast from '../components/ui/Toast';
+import toast, { Toaster } from '../components/ui/Toast';
 
 const timeline = vi.hoisted(() => ({ props: null }));
 vi.mock('../components/musicVideo/shot/ShotTimeline', () => ({ default: (props) => { timeline.props = props; return null; } }));
@@ -18,18 +18,23 @@ const TEXT = { text: 'THE PIER', startSec: 0.5 };
 let stored;
 let revision;
 
-const conflict = () => Object.assign(new Error('Finishing changed elsewhere.'), { status: 409 });
-function serve(shots = {}) {
+const conflict = (slot) => Object.assign(new Error(`${slot} changed elsewhere.`), { status: 409 });
+function serve(shots = {}, previz = undefined) {
   revision = 0;
-  stored = { body: SCRIPT, hash: 'h0', finishing: { revision: 'f0', filmLook: null, shots } };
+  stored = { body: SCRIPT, hash: 'h0', finishing: { revision: 'f0', filmLook: null, shots }, previz };
   getWritersRoomWork.mockImplementation(async () => structuredClone({ ...draft, activeDraftBody: stored.body, activeDraftVersionId: 'one',
-    drafts: [{ id: 'one', label: 'First', contentHash: stored.hash, finishing: stored.finishing }, { id: 'two', label: 'Second', contentHash: 'h-two', finishing: stored.second }] }));
+    drafts: [{ id: 'one', label: 'First', contentHash: stored.hash, finishing: stored.finishing, previz: stored.previz }, { id: 'two', label: 'Second', contentHash: 'h-two', finishing: stored.second }] }));
+  saveWritersRoomPreviz.mockImplementation(async (_id, _draftId, { baseRevision, baseContentHash, previz: next }) => {
+    if (baseRevision !== stored.previz.revision || baseContentHash !== stored.hash) throw conflict('Blocking');
+    stored.previz = { ...structuredClone(next), revision: `p${++revision}` };
+    return structuredClone(stored.previz);
+  });
   saveWritersRoomDraft.mockImplementation(async (id, body) => {
     Object.assign(stored, { body, hash: `h${++revision}` });
     return getWritersRoomWork(id);
   });
   saveWritersRoomFinishing.mockImplementation(async (_id, _draftId, { baseRevision, ...finishing }) => {
-    if (baseRevision !== stored.finishing.revision) throw conflict();
+    if (baseRevision !== stored.finishing.revision) throw conflict('Finishing');
     stored.finishing = { ...structuredClone(finishing), revision: `f${++revision}` };
     return structuredClone(stored.finishing);
   });
@@ -66,8 +71,9 @@ describe('Film undo of shot settings (#28323)', () => {
   });
   afterEach(() => {
     cleanup();
+    toast.dismiss();
     vi.restoreAllMocks();
-    for (const mock of [getWritersRoomWork, saveWritersRoomDraft, saveWritersRoomFinishing]) mock.mockReset();
+    for (const mock of [getWritersRoomWork, saveWritersRoomDraft, saveWritersRoomFinishing, saveWritersRoomPreviz]) mock.mockReset();
   });
 
   it('takes back a look, crop, speed, transition and glitch in reverse order, makes them again, and saves each step', async () => {
@@ -382,6 +388,151 @@ describe('Film undo of shot settings (#28323)', () => {
     expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(saves);
     expect(undoButton(openShotEditor())).toBeNull();
     await settleFilm();
+  });
+
+  describe('of 3D blocking (#28671)', () => {
+    const mark = (at, x) => ({ at, position: [x, 0, 0], facingDegrees: 0, pose: 'walk' });
+    const lens = (at, x) => ({ at, position: [x, 2, 9], target: [0, 1, 0], focalLengthMm: 50 });
+    const room = { set: { kind: 'builtin', id: 'room' }, viewShotId: null, holderId: null, visibleIds: null, aimId: null };
+    const track = (instanceId, ...keys) => ({ instanceId, keys });
+    const CAST = [{ id: 'ana', name: 'Ana' }, { id: 'bo', name: 'Bo' }];
+    const SHOTS = {
+      pier: { ...room, aimId: 'ana', camera: [lens(0, 0), lens(1, 4)], blocking: [track('ana', mark(0, 0), mark(0.25, 1), mark(0.5, 3), mark(1, 4)), track('bo', mark(0, 7))] },
+      cabin: { ...room, blocking: [track('bo', mark(0, 2)), track('ana', mark(0, 5), mark(1, 6))] },
+    };
+    const openBlocking = async (shots = {}) => {
+      serve(shots, { revision: 'p0', cast: CAST, shots: SHOTS });
+      await openFilm(undefined, '/film/example/shot/pier');
+      render(<Toaster />);
+      openPanel('blocking');
+      await screen.findByText('2 of 2 shots blocked');
+    };
+    const click = async (name) => {
+      later();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+      await settled();
+    };
+    const enter = async (selector, value) => {
+      const input = document.querySelector(selector);
+      await act(async () => { fireEvent.change(input, { target: { value: String(value) } }); fireEvent.keyDown(input, { key: 'Enter' }); });
+      await settled();
+    };
+    const undoInMessage = async (message) => {
+      const text = await screen.findByText(message, { selector: 'span' });
+      await act(async () => { fireEvent.click(within(text.parentElement).getByRole('button', { name: 'Undo' })); });
+      await settled();
+    };
+    const before = { cast: CAST, shots: SHOTS };
+    const blocking = () => ({ cast: stored.previz.cast, shots: stored.previz.shots });
+
+    it('brings back the marks and camera keys of a reset shot with Cmd+Z, saves them, and resets it again', async () => {
+      await openBlocking();
+      await click('Reset shot');
+      const reset = structuredClone(blocking());
+      expect(reset.shots.pier.camera).toBeUndefined();
+      expect(reset.shots.pier.set.id).toBe('floor');
+      expect(reset.shots.pier.blocking.flatMap(({ keys }) => keys.map(({ at }) => at))).not.toContain(0.25);
+      await undo();
+      expect(blocking()).toEqual(before);
+      expect(announced()).toHaveTextContent('Undid Reset blocking of shot pier');
+      await redo();
+      expect(blocking()).toEqual(reset);
+      await undo();
+      expect(blocking()).toEqual(before);
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('takes back a mark before the look that was changed before it', async () => {
+      await openBlocking({ pier: { clipVolume: 0.5 } });
+      await edit({ filmLook: look({ grain: 0.4 }) });
+      later();
+      await enter('#film-person-ana-pos-x', 2.5);
+      expect(stored.previz.shots.pier.blocking[0].keys[0].position).toEqual([2.5, 0, 0]);
+      await undo();
+      expect(blocking()).toEqual(before);
+      expect(pier()).toMatchObject({ filmLook: { grain: 0.4 } });
+      await undo();
+      expect(pier()).toEqual({ clipVolume: 0.5 });
+      await redo();
+      await redo();
+      expect(stored.previz.shots.pier.blocking[0].keys[0].position).toEqual([2.5, 0, 0]);
+    });
+
+    it('makes one step of quick steps on one number, and not of another number', async () => {
+      await openBlocking();
+      later();
+      await enter('#film-person-ana-pos-x', 0.1);
+      later(200);
+      await enter('#film-person-ana-pos-x', 0.2);
+      later(200);
+      await enter('#film-person-ana-facing', 5);
+      expect(stored.previz.shots.pier.blocking[0].keys[0]).toMatchObject({ position: [0.2, 0, 0], facingDegrees: 5 });
+      await undo();
+      expect(stored.previz.shots.pier.blocking[0].keys[0]).toMatchObject({ position: [0.2, 0, 0], facingDegrees: 0 });
+      await undo();
+      expect(blocking()).toEqual(before);
+    });
+
+    it('brings a removed person back with their marks in every shot', async () => {
+      await openBlocking();
+      await click('Remove Ana');
+      const removed = structuredClone(blocking());
+      expect(JSON.stringify(removed)).not.toContain('ana');
+      await undo();
+      expect(blocking()).toEqual(before);
+      await redo();
+      expect(blocking()).toEqual(removed);
+    });
+
+    it.each([
+      ['Reset shot', 'Reset blocking of shot pier'], ['Clear camera keys', 'Clear camera keys'], ['Leave Ana out', 'Leave Ana out'], ['Remove Ana', 'Remove Ana'],
+    ])('shows a message with Undo after %s', async (button, message) => {
+      await openBlocking();
+      await click(button);
+      expect(blocking()).not.toEqual(before);
+      await undoInMessage(message);
+      expect(blocking()).toEqual(before);
+    });
+
+    it('takes back a moved cut and the mark before it, also when the second Undo does not wait for the save', async () => {
+      await openBlocking();
+      later();
+      await enter('#film-person-ana-pos-x', 2.5);
+      const moved = structuredClone(blocking());
+      later();
+      await act(async () => { timeline.props.onMoveCut('pier', 'end', 3); });
+      await waitFor(() => expect(stored.body).toContain('[[SHOT pier 3s'));
+      await settled();
+      expect(stored.previz.shots.pier.blocking[0].keys.map(({ at }) => at)).toEqual([0, 0.333, 0.667, 1]);
+      const save = saveWritersRoomDraft.getMockImplementation();
+      let release;
+      const held = new Promise((resolve) => { release = resolve; });
+      saveWritersRoomDraft.mockImplementationOnce(async (...args) => { await held; return save(...args); });
+      await key();
+      await key();
+      expect(stored.body).toContain('[[SHOT pier 3s');
+      await act(async () => { release(); });
+      await waitFor(() => expect(stored.body).toBe(SCRIPT));
+      await settled();
+      await waitFor(() => expect(blocking()).toEqual(before));
+      await redo();
+      expect(blocking()).toEqual(moved);
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('forgets the blocking changes, and only those, when a save is refused because another page changed the blocking', async () => {
+      await openBlocking();
+      await edit({ mirror: true });
+      await click('Clear camera keys');
+      stored.previz = { ...stored.previz, shots: { ...stored.previz.shots, pier: { ...SHOTS.pier, set: { kind: 'builtin', id: 'plaza' } } }, revision: 'elsewhere' };
+      const other = structuredClone(blocking());
+      await click('Reset shot');
+      await waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
+      await settled();
+      await undo();
+      expect(blocking()).toEqual(other);
+      expect(pier()).toBeUndefined();
+    });
   });
 
   it('undoes the film look and the frame with the button in the Film look panel', async () => {

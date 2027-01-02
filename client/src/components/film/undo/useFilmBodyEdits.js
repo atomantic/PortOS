@@ -6,17 +6,18 @@
 // `cuts` are the cuts it moved (server/lib/film/retime/rolledCutPatch.js): a setting of their shots that changed since has to
 // keep its place in film time as well when they move back.
 //
-// A change of a look, crop, speed, transition, effect or text has no script text. Its entry is `{ visit, settings }`, in
-// the same list and in the order the director made the changes, so Undo always reverses the last one. Such an entry does
-// not look at the script: typing does not block it, and Save keeps it. It is gone when its version is left, which changes
-// `visit`; "Keep both" takes the list along to the new version. `dropSettingEdits` removes it when its settings were
-// replaced from elsewhere.
+// A change of a look, crop, speed, transition, effect or text has no script text, and neither has one of 3D blocking. Its
+// entry is `{ visit, settings }`, in the same list and in the order the director made the changes, so Undo always reverses
+// the last one. Such an entry does not look at the script: typing does not block it, and Save keeps it. It is gone when its
+// version is left, which changes `visit`; "Keep both" takes the list along to the new version. `finishingRefused` and
+// `blockingRefused` remove it when its settings were replaced from elsewhere.
 import { useCallback, useEffect, useRef } from 'react';
 import toast from '../../ui/Toast';
 import { showBoardUndoToast } from '../../ui/BoardUndoToast.jsx';
 import useBoardUndoShortcut from '../../../hooks/useBoardUndoShortcut.js';
 import useUndoStack from '../../../hooks/useUndoStack.js';
 import useUnsavedSettings from './useUnsavedSettings.js';
+import { joinBlockingChanges, restoreBlocking } from './blockingChanges.js';
 import { cutStep } from './cutChanges.js';
 import { joinChanges, swapChanges } from './settingChanges.js';
 import { settingLabel } from './settingLabels.js';
@@ -25,10 +26,13 @@ import { settingLabel } from './settingLabels.js';
 const JOIN_MS = 1000;
 const isSettingEdit = ({ visit }) => visit !== undefined;
 const fieldsKey = (changes = {}) => Object.entries(changes).map(([id, { after }]) => [id, Object.keys(after).sort()]);
-const settingsKey = ({ finishing, film }) => JSON.stringify([fieldsKey(finishing), fieldsKey(film && { film })]);
+// The label tells changes of 3D blocking apart: a mark, a facing and a pose are all keys of one person in one field.
+const blockingKey = (previz, label) => previz && [label, Object.keys(previz.after.shots).sort(), !!previz.after.cast];
+const settingsKey = ({ finishing, film, previz }, label) => JSON.stringify([fieldsKey(finishing), fieldsKey(film && { film }), blockingKey(previz, label)]);
 const joinSettings = (first, second) => ({
   ...(first.finishing && { finishing: joinChanges(first.finishing, second.finishing) }),
   ...(first.film && joinChanges({ film: first.film }, { film: second.film })),
+  ...(first.previz && { previz: joinBlockingChanges(first.previz, second.previz) }),
 });
 
 export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, setScriptEditReset, finishing, soundtrack, previz, scenes }) {
@@ -61,7 +65,7 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
     };
     if (settings.cuts) settings.last = redo ? made : { finishing: swapChanges(made.finishing), soundtrack: swapChanges(made.soundtrack) };
   };
-  const { track, revert: revertUnsavedSettings, separate, whenStored: settingsStored } = useUnsavedSettings({
+  const { track, blockingWaits, restoreBlocking: undoBlocking, revert: revertUnsavedSettings, separate, whenStored: settingsStored } = useUnsavedSettings({
     draft, workId, activeDraftVersionId, autosaving, finishing, soundtrack, previz,
   });
 
@@ -83,7 +87,11 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
   // The newest settings entry while the next step can still join it: `{ id, key, at }`.
   const joinable = useRef(null);
   // A change of shots that all left the script shows nowhere, so its Undo would say it did something nobody can see.
-  const isOutOfFilm = ({ finishing: shots = {}, film }) => !film && !Object.keys(shots).some((id) => scenes.some(({ sceneId }) => sceneId === id));
+  const isOutOfFilm = ({ finishing: shots = {}, film, previz: blocking }) => !film && !blocking?.after.cast
+    && !Object.keys(blocking?.after.shots ?? shots).some((id) => scenes.some(({ sceneId }) => sceneId === id));
+  const canRestore = ({ previz: blocking, ...settings }, direction) => (blocking
+    ? blockingWaits() || restoreBlocking(previz.previz, blocking, direction) !== previz.previz
+    : finishing.canRestore(settings, direction));
   // Typing after an edit would be lost by restoring the text from before it, so an edit is undone only from the text it
   // left, and redone only from the text the undo left. A redo of an edit that waited for Save waits for it again. While
   // another version is made or opens, its settings are between two states, so nothing applies.
@@ -91,7 +99,7 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
   switching.current = switchingDraft;
   const bodyUndo = useUndoStack({ baseline: base.moves,
     applies: (value) => !switchingDraft && (isSettingEdit(value) || bodyRef.current === value.after),
-    passes: (value) => isSettingEdit(value) && (isOutOfFilm(value.settings) || !finishing.canRestore(value.settings, value.redo ? 'redo' : 'undo')),
+    passes: (value) => isSettingEdit(value) && (isOutOfFilm(value.settings) || !canRestore(value.settings, value.redo ? 'redo' : 'undo')),
     survives: (value) => isSettingEdit(value) && value.visit === base.visit,
     capture: (value) => {
       if (isSettingEdit(value)) return { ...value, redo: true };
@@ -102,7 +110,8 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
       joinable.current = null;
       const { before, waits, settings } = value;
       if (isSettingEdit(value)) {
-        finishing.restoreFields(settings.finishing, redo ? 'redo' : 'undo', settings.film);
+        if (settings.previz) undoBlocking(settings.previz, redo);
+        else finishing.restoreFields(settings.finishing, redo ? 'redo' : 'undo', settings.film);
         return;
       }
       if (settings) {
@@ -128,27 +137,30 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
     return false;
   }), [undo, newerThan, bodyRef]);
   /**
-   * Lists a change of saved settings made without the script: `{ finishing, film }` from useFilmFinishing. With `announce` it
-   * also shows a toast with Undo, and no other step joins it, so that Undo takes back what the toast names.
+   * Lists a change of saved settings made without the script: `{ finishing, film }` from useFilmFinishing, or `{ previz, label }`
+   * from useFilmPreviz. With `announce` it also shows a toast with Undo, and no other step joins it, so that Undo takes back
+   * what the toast names.
    */
-  const recordSettings = ({ announce = false, ...settings }) => {
+  const recordSettings = ({ announce = false, label: given, ...settings }) => {
+    const label = given ?? settingLabel(settings, scenes);
     if (announce) {
-      const label = settingLabel(settings, scenes);
       joinable.current = null;
       offerUndo(record(label, { visit: base.visit, settings }), label);
       return;
     }
-    const key = settingsKey(settings);
+    const key = settingsKey(settings, label);
     const at = Date.now();
     const last = joinable.current;
     const joins = last?.key === key && at - last.at < JOIN_MS
       && amend(last.id, (value) => ({ ...value, settings: joinSettings(value.settings, settings) }));
-    joinable.current = { id: joins ? last.id : record(settingLabel(settings, scenes), { visit: base.visit, settings }), key, at };
+    joinable.current = { id: joins ? last.id : record(label, { visit: base.visit, settings }), key, at };
   };
-  /** Forgets the settings changes, or only those of the shots `ids`. */
+  /** Forgets the changes of finishing, or only those of the shots `ids`. */
   const dropSettingEdits = (ids = null) => {
-    drop((value) => isSettingEdit(value) && (!ids || ids.some((id) => Object.hasOwn(value.settings.finishing ?? {}, id))));
+    drop((value) => isSettingEdit(value) && !value.settings.previz && (!ids || ids.some((id) => Object.hasOwn(value.settings.finishing ?? {}, id))));
   };
+  /** For a save of 3D blocking that was refused: the stored blocking replaces the one on screen. */
+  const blockingRefused = () => drop((value) => isSettingEdit(value) && !!value.settings.previz);
   // Every script edit up to the next refused finishing save has this one record (cutStep() in cutChanges.js).
   const shotSaves = useRef({ refused: false });
   /** For a finishing save that was refused: the stored settings replace those on screen. */
@@ -197,5 +209,5 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
   useBoardUndoShortcut({ locked: switchingDraft || (saving && !autosaving), boardUndo: bodyUndo, undoing: false, onUndo: undoEdit, onRedo: redoEdit, fromChoices: true });
   const lastEdit = bodyUndo.top ? { label: bodyUndo.top.label, undo: undoEdit } : null;
   const nextEdit = bodyUndo.redoTop ? { label: bodyUndo.redoTop.label, redo: redoEdit } : null;
-  return { editBody, replaceBody, dropDeletedTake, recordSettings, dropSettingEdits, finishingRefused, revertUnsavedSettings, separateSettings, settingsStored, autosaving, lastEdit, nextEdit, announcement: bodyUndo.announcement };
+  return { editBody, replaceBody, dropDeletedTake, recordSettings, dropSettingEdits, finishingRefused, blockingRefused, revertUnsavedSettings, separateSettings, settingsStored, autosaving, lastEdit, nextEdit, announcement: bodyUndo.announcement };
 }
