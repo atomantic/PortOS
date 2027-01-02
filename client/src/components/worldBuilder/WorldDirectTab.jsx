@@ -84,7 +84,7 @@ export default function WorldDirectTab({ project, sceneState, draft, setDraft, b
   const editing = useSceneEdit({
     project, scene, updateData, draft, setDraft, stored: storedDirection, errorMessage: 'Could not save camera and light',
     resave: { lighting: scene?.direction?.lighting ?? null, shots: scene?.direction?.shots ?? [] },
-    send:(edited, revision) => saveWorldDirection(project.id, directionOut(edited.lighting, edited.shots), revision, { silent: true }),
+    send: (edited, revision) => saveWorldDirection(project.id, directionOut(edited.lighting, edited.shots), revision, { silent: true }),
   });
   const stored = storedDirection(scene);
   const { lighting, shots } = draft ?? { lighting: stored?.lighting ?? null, shots: stored?.shots ?? [] };
@@ -198,7 +198,7 @@ export default function WorldDirectTab({ project, sceneState, draft, setDraft, b
         </p>
         {length > 0 && <p className="text-sm text-port-text-muted">The film is {seconds(length)} s long{scene.soundtrack ? ', as long as its soundtrack' : ''}.</p>}
         {late && <p role="status" className="text-sm text-port-warning">{late}</p>}
-        {!shots.length &&<ul className="space-y-1 text-sm" aria-label="The film's own shots">{ownShots.map((shot) => (
+        {!shots.length && <ul className="space-y-1 text-sm" aria-label="The film's own shots">{ownShots.map((shot) => (
           <li key={shot.start} className="grid grid-cols-[6rem_1fr] gap-2">
             <span className="tabular-nums text-port-text-muted">{shot.start.toFixed(1)}–{shot.end.toFixed(1)} s</span>{' '}
             <span className="min-w-0 break-words">{shot.label}</span>
