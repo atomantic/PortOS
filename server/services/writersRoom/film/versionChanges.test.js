@@ -115,6 +115,7 @@ describe('film version changes', () => {
     const body = [
       'INT. ROOM - DAY', '',
       '[[SHOT door 2s]]', '[[TAKE no.png | Still | rejected]]', '[[TAKE yes.mp4 | Clip]]', 'The door.', '',
+      '[[SHOT credits 4s]]', `[[CREDITS ${encodeURIComponent(JSON.stringify({ credits: { title: 'Example credits' } }))}]]`, '[[TAKE card.png | Credits card]]', '',
       '[[CHAPTER night | Night]]', '',
       'EXT. YARD - NIGHT', '',
       '[[SHOT yard 3.5s]]', 'The yard.', '',
@@ -132,26 +133,30 @@ describe('film version changes', () => {
     expect(list.status).toBe(200);
     expect(list.body).toMatchObject({
       draftId, contentHash: (await local.getWork(workId)).drafts[0].contentHash,
-      finishingRevision: saved.body.revision, soundtrackRevision: null, runtimeSec: 13.5,
+      finishingRevision: saved.body.revision, soundtrackRevision: null, runtimeSec: 17.5,
     });
+    // The card row below is a real credits card, not an unread note.
+    expect(filmScript(body).scenes[1].creditsCard).toBeTruthy();
     expect(list.body.shots).toEqual([
       { number: 1, id: 'door', scene: 'INT. ROOM - DAY', chapterId: null, startSec: 0, seconds: 2,
         take: { filename: 'yes.mp4', video: true }, takes: 2, settings: { mirror: true }, has: ['prompt', 'motionPrompt'] },
-      { number: 2, id: 'yard', scene: 'EXT. YARD - NIGHT', chapterId: 'night', startSec: 2, seconds: 3.5,
+      { number: 2, id: 'credits', scene: 'INT. ROOM - DAY', chapterId: null, startSec: 2, seconds: 4,
+        take: { filename: 'card.png', video: false }, takes: 1, settings: {}, has: [] },
+      { number: 3, id: 'yard', scene: 'EXT. YARD - NIGHT', chapterId: 'night', startSec: 6, seconds: 3.5,
         take: null, takes: 0, settings: {}, has: [] },
-      { number: 3, id: 'auto-3', scene: 'INT. HALL - NIGHT', chapterId: 'night', startSec: 5.5, seconds: 8,
+      { number: 4, id: 'auto-4', scene: 'INT. HALL - NIGHT', chapterId: 'night', startSec: 9.5, seconds: 8,
         take: null, takes: 0, settings: {}, has: [] },
     ]);
 
     const numbers = async (query) => (await request(app).get(`${path}/shots?${query}`)).body.shots.map((item) => item.number);
-    expect(await numbers('shot=2')).toEqual([2]);
-    expect(await numbers('shot=auto-3,door')).toEqual([1, 3]);
-    expect(await numbers('chapter=night')).toEqual([2, 3]);
-    expect(await numbers('chapter=night&shot=1,2')).toEqual([2]);
+    expect(await numbers('shot=3')).toEqual([3]);
+    expect(await numbers('shot=auto-4,door')).toEqual([1, 4]);
+    expect(await numbers('chapter=night')).toEqual([3, 4]);
+    expect(await numbers('chapter=night&shot=1,3')).toEqual([3]);
 
     const past = await request(app).get(`${path}/shots?shot=12`);
     expect(past.status).toBe(404);
-    expect(past.body.error).toContain('This version has 3 shots');
+    expect(past.body.error).toContain('This version has 4 shots');
     expect((await request(app).get(`${path}/shots?chapter=nope`)).status).toBe(404);
   });
 

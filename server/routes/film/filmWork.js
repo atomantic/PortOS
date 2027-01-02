@@ -61,7 +61,7 @@ router.get('/works/:id/versions/:draftId/shots', asyncHandler(async (req, res) =
   res.json(await getFilmShotList(req.params.id, req.params.draftId, query));
 }));
 
-router.put('/works/:id/film/credits-shot',asyncHandler(async (req, res) => {
+router.put('/works/:id/film/credits-shot', asyncHandler(async (req, res) => {
   const input = validateRequest(filmCreditsShotSchema, req.body);
   const signal = abortSignalFromResponse(res);
   const { saveFilmCreditsShot } = await import('../../services/writersRoom/filmCredits.js');
