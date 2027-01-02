@@ -140,8 +140,7 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
           // later merge took is still split, so the merge joins both halves and its undo has the second one to bring back.
           const splits = blocking.splits.filter(({ toId }) => ids.has(toId)
             || moves.slice(index + 1).some((later) => later.redo && later.blocking.merge?.removedId === toId));
-          if (!splits.length) return state;
-          move = { splits };
+          move = { ...blocking, splits: splits.length ? splits : undefined };
         }
         const next = moveBlocking(state, move, redo, carried.current.get(blocking) ?? null);
         if (next.changes) carried.current.set(blocking, next.changes);

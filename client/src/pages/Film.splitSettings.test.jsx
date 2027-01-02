@@ -12,7 +12,7 @@ import { filmScript, followShotsLayout, resolveSoundtrackCues, stableFilmShotIds
 import { planCoverage } from '../../../server/lib/video/coveragePlan.js';
 import { moveCoverageCut, setCoverageTake } from '../../../server/lib/video/coveragePlanCheck.js';
 import { framingAt, splitFraming } from '../../../server/lib/film/filmFrame.js';
-import { splitFilmPrevizShot } from '../../../server/lib/film/filmPreviz.js';
+import { sampleFilmBlocking, sampleFilmCamera, splitFilmPrevizShot } from '../../../server/lib/film/filmPreviz.js';
 import toast from '../components/ui/Toast';
 
 const timeline = vi.hoisted(() => ({ props: null }));
@@ -526,7 +526,7 @@ describe('Film cut move and its settings (#28326)', () => {
     cleanup();
     vi.restoreAllMocks();
     getVideoHistoryByIds.mockImplementation(async () => []);
-    for (const mock of [getWritersRoomWork, saveWritersRoomDraft, saveWritersRoomFinishing, saveWritersRoomSoundtrack]) mock.mockReset();
+    for (const mock of [getWritersRoomWork, saveWritersRoomDraft, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack]) mock.mockReset();
     expect(errors).toEqual([]);
   });
 
@@ -756,6 +756,82 @@ describe('Film cut move and its settings (#28326)', () => {
     });
   });
 
+  describe('with 3D blocking (#28669)', () => {
+    const key = (at, x) => ({ at, position: [x, 0, 0], facingDegrees: 0, pose: 'walk' });
+    const lens = (at, x) => ({ at, position: [x, 2, 9], target: [0, 1, 0], focalLengthMm: 50 });
+    const blocked = (keys, camera) => ({ set: { kind: 'builtin', id: 'floor' }, blocking: [{ instanceId: 'ana', keys }], camera });
+    // Shot `cabin` runs from 4 s to 10 s. Ana and the camera reach x = 2 at 6 s and x = 6 at 10 s.
+    const shots = {
+      pier: blocked([key(0, 0), key(1, 4)], [lens(0, 0)]),
+      cabin: blocked([key(0, 0), key(0.333, 2), key(1, 6)], [lens(0, 0), lens(0.333, 2), lens(1, 6)]),
+    };
+    const previz = { revision: 'p0', cast: [{ id: 'ana', name: 'Ana' }], shots };
+    const scene = (id) => filmScript(stored.body).scenes.find(({ sceneId }) => sceneId === id);
+    /** Where Ana and the camera of the saved blocking are at film second `sec`. */
+    const at = (id, sec) => {
+      const { startSec, endSec } = scene(id);
+      const fraction = (sec - startSec) / (endSec - startSec);
+      return [sampleFilmBlocking(stored.previz.shots[id].blocking[0], fraction), sampleFilmCamera(stored.previz.shots[id], fraction)].map(({ position }) => position[0]);
+    };
+    const close = (...values) => values.map((value) => expect.closeTo(value, 1));
+    const undone = async () => { await undo(); await waitFor(() => expect(stored.body).toBe(SCRIPT)); await settled(); };
+    const changeLength = async (scope, seconds) => {
+      fireEvent.click(screen.getByRole('button', { name: scope }));
+      const length = screen.getByLabelText('Shot length', { selector: 'input' });
+      fireEvent.change(length, { target: { value: String(seconds) } });
+      await act(async () => { fireEvent.keyDown(length, { key: 'Enter' }); fireEvent.blur(length); });
+      await waitFor(() => expect(stored.body).toContain(`[[SHOT pier ${seconds}s`));
+      await settled();
+    };
+
+    it.each([['earlier', 3], ['later', 5]])('keeps every mark at its film time when the cut moves %s, through Undo and Redo', async (_name, t) => {
+      await openShot({ previz });
+      await moveCut(t);
+      await waitFor(() => expect(stored.previz.shots).not.toEqual(shots));
+      await settled();
+      expect(at('cabin', 6)).toEqual(close(2, 2));
+      expect(at('cabin', 8)).toEqual(close(4, 4));
+      expect(at('pier', Math.min(t, 4))[0]).toBeCloseTo(Math.min(t, 4), 1);
+      const moved = structuredClone(stored.previz.shots);
+
+      await undone();
+      expect(stored.previz.shots).toEqual(shots);
+      await redo();
+      await waitFor(() => expect(stored.previz.shots).toEqual(moved));
+      await settled();
+      await undone();
+      expect(stored.previz.shots).toEqual(shots);
+    });
+
+    it('keeps the marks when the cut moves twice during one save, and undoes one move at a time', async () => {
+      await openShot({ previz });
+      const finish = holdSave();
+      await moveCut(3);
+      await moveCut(5);
+      await finish();
+      await waitFor(() => expect(stored.body).toContain('[[SHOT pier 5s'));
+      await settled();
+      expect(at('cabin', 6)).toEqual(close(2, 2));
+      await undo();
+      await waitFor(() => expect(stored.body).toContain('[[SHOT pier 3s'));
+      await settled();
+      expect(at('cabin', 6)).toEqual(close(2, 2));
+      await undone();
+      expect(stored.previz.shots).toEqual(shots);
+    });
+
+    it.each(['Keep film length', 'Change film length'])('follows Shot length with %s', async (scope) => {
+      await openShot({ previz });
+      await changeLength(scope, 3);
+      // Ana was at x = 3 at 3 s, where the shot now ends.
+      expect(at('pier', 3)[0]).toBe(3);
+      if (scope === 'Keep film length') expect(at('cabin', 6)).toEqual(close(2, 2));
+      else expect(stored.previz.shots.cabin).toEqual(shots.cabin);
+      await undone();
+      expect(stored.previz.shots).toEqual(shots);
+    });
+  });
+
   describe('by Apply coverage plan (#28564)', () => {
     const bell = { id: 'bell', role: 'effects', filename: 'bell.wav', label: 'Bell', offsetSec: 0.5, gain: 1, muted: false, anchorShotId: 'cabin', anchorAtSec: 4 };
     /** Plans and applies what `change(plan, input)` makes of the suggested plan. */
@@ -814,6 +890,20 @@ describe('Film cut move and its settings (#28326)', () => {
       await undone();
       expect(stored.soundtrack.tracks).toEqual([sea, bell]);
       expect(stored.finishing.shots).toEqual({ cabin: LATER });
+    });
+
+    it('moves the 3D camera keys with the cut before it splits them, in one undo step (#28669)', async () => {
+      // The camera of `cabin` is at x = 0 at 4 s and at x = 6 at 10 s.
+      const camera = [0, 1].map((at) => ({ at, position: [at * 6, 2, 9], target: [0, 1, 0], focalLengthMm: 50 }));
+      const shots = { cabin: { set: { kind: 'builtin', id: 'floor' }, blocking: [], camera } };
+      await openShot({ shots: { cabin: LATER }, previz: { revision: 'p0', cast: [], shots } });
+      await apply((plan, input) => moveCoverageCut(plan, input, 1, 24), { glanceAt: 7, saved: '[[SHOT cabin-2 3s' });
+      await waitFor(() => expect(stored.previz.shots).toHaveProperty('cabin-2'));
+      const keys = Object.fromEntries(Object.entries(stored.previz.shots).map(([id, shot]) => [id, shot.camera.map(({ at, position }) => [at, position[0]])]));
+      // `cabin` now runs from 5 s to 7 s, and `cabin-2` from 7 s.
+      expect(keys).toEqual({ cabin: [[0, 1], [1, expect.closeTo(3, 2)]], 'cabin-2': [[0, expect.closeTo(3, 2)], [1, 6]] });
+      await undone();
+      await waitFor(() => expect(stored.previz.shots).toEqual(shots));
     });
   });
 

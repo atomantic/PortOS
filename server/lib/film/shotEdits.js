@@ -6,8 +6,8 @@
 import {
   approveFilmTake, filmScript, insertFilmShotAfter, mergeFilmShot, moveFilmShotCut, planFilmShotMove, removeFilmShot, setFilmShotLength, splitFilmShot,
 } from './filmScript.js';
-import { joinFilmPrevizShot, splitFilmPrevizShot } from './filmPreviz.js';
-import { filmRollLosses, rolledCuts, rollShotFinishing, rollShotTracks } from './retime/rolledCutPatch.js';
+import { joinFilmPrevizShot, retimeFilmPreviz, splitFilmPrevizShot } from './filmPreviz.js';
+import { blockingRetimes, filmRollLosses, rolledCuts, rollShotFinishing, rollShotTracks } from './retime/rolledCutPatch.js';
 import { filmShotRefusal, unknownShotMessage } from './shotEditRefusal.js';
 import { filmMergeLosses, filmShotMerge, mergedSound, mergeShotFinishing, mergeShotTrack } from './shotMergeCarry.js';
 import { filmShotSplit, splitShotFinishing, splitShotTrack } from './shotSplitCarry.js';
@@ -30,7 +30,10 @@ const scriptOnly = (body) => (body === null ? null : { body });
 
 // `at` is `{ scenes, index, shot }` of the edit's shot. Each answers the parts it changed, with `newShotId` and `notes`, or null when refused.
 const EDITS = {
-  length: ({ body }, { shotId, seconds }) => scriptOnly(setFilmShotLength(body, shotId, seconds)),
+  length: (version, { shotId, seconds }, { scenes }) => {
+    const body = setFilmShotLength(version.body, shotId, seconds);
+    return body === null ? null : { body, previz: retimeFilmPreviz(version.previz, blockingRetimes(scenes, filmScript(body).scenes, { whole: true })) };
+  },
 
   'move-cut': (version, { shotId, edge, atSec }, { scenes }, { takeSeconds }) => {
     const body = moveFilmShotCut(version.body, shotId, edge, atSec);
@@ -39,7 +42,10 @@ const EDITS = {
     const cuts = rolledCuts(scenes, after, takeSeconds);
     const finishing = rollShotFinishing(version.shots, cuts);
     const sound = rollShotTracks(version.tracks, cuts, after);
-    return { body, shots: finishing.shots, tracks: sound.tracks, notes: filmRollLosses([...finishing.lost, ...sound.lost]) };
+    return {
+      body, shots: finishing.shots, tracks: sound.tracks, previz: retimeFilmPreviz(version.previz, blockingRetimes(scenes, after)),
+      notes: filmRollLosses([...finishing.lost, ...sound.lost]),
+    };
   },
 
   split: (version, { shotId, atSec }, { shot }, { reserved }) => {

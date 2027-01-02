@@ -1,7 +1,8 @@
-// The 3D blocking half of a script edit that splits shots, `{ splits: [{ fromId, toId, ratio }] }`, or merges two,
-// `{ merge: { keptId, removedId, side, fraction } }`.
+// The 3D blocking half of a script edit that moves cuts or changes a shot's length, `{ retimes }` (`blockingRetimes` in
+// server/lib/film/retime/rolledCutPatch.js), splits shots, `{ splits: [{ fromId, toId, ratio }] }`, or merges two,
+// `{ merge: { keptId, removedId, side, fraction } }`. A coverage plan moves cuts first and then splits, `{ retimes, splits }`.
 
-import { joinFilmPrevizShot, splitFilmPrevizShot } from '../../../../../server/lib/film/filmPreviz.js';
+import { joinFilmPrevizShot, retimeFilmPreviz, splitFilmPrevizShot } from '../../../../../server/lib/film/filmPreviz.js';
 import { canonicalStringify } from '../../../../../server/lib/objects.js';
 import { fieldChanges, restoreChanges } from './settingChanges.js';
 
@@ -25,15 +26,9 @@ function moveMerge(previz, merge, redo, changes) {
   return { previz: shots === previz.shots ? previz : { ...previz, shots }, changes: { ...changes, edited } };
 }
 
-/**
- * Make the splits or the merge of `move` in `previz` (`redo`) or take them back, as `{ previz, changes }`. `changes` is
- * what making them changed: null the first time, then what the last call returned.
- *
- * A new shot's blocking goes whole or stays whole, because part of one is not valid. One that was changed by hand stays
- * when the split is undone. Making the split again then only shortens the first half, as there is nothing to split into.
- */
-export function moveBlocking(previz, { splits, merge }, redo, changes) {
-  if (merge) return moveMerge(previz, merge, redo, changes);
+// A new shot's blocking goes whole or stays whole, because part of one is not valid. One that was changed by hand stays
+// when the split is undone. Making the split again then only shortens the first half, as there is nothing to split into.
+function moveSplits(previz, splits, redo, changes) {
   const { shots } = previz;
   if (redo && (!changes || !splits.some(({ toId }) => Object.hasOwn(shots, toId)))) {
     const next = splits.reduce((state, { fromId, toId, ratio }) => splitFilmPrevizShot(state, fromId, toId, ratio), previz);
@@ -44,4 +39,32 @@ export function moveBlocking(previz, { splits, merge }, redo, changes) {
   if (next === shots) return { previz, changes };
   for (const { toId } of splits) if (Object.hasOwn(shots, toId) && Object.hasOwn(next, toId)) next[toId] = shots[toId];
   return { previz: { ...previz, shots: next }, changes };
+}
+
+// Moving the cut back would not bring back the keys it dropped at an edge, so an Undo puts back the recorded ones.
+function moveRetimes(previz, retimes, redo, changes) {
+  if (redo && !changes) {
+    const next = retimeFilmPreviz(previz, retimes);
+    return { previz: next, changes: fieldChanges(previz.shots, next.shots) };
+  }
+  const shots = changes ? restoreChanges(previz.shots, changes, redo ? 'redo' : 'undo') : previz.shots;
+  return { previz: shots === previz.shots ? previz : { ...previz, shots }, changes };
+}
+
+const MOVES = { retimes: moveRetimes, splits: moveSplits, merge: moveMerge };
+
+/**
+ * Make the parts of `move` in `previz` (`redo`) or take them back, last one first, as `{ previz, changes }`. `changes` is
+ * what making them changed, by part: null the first time, then what the last call returned.
+ */
+export function moveBlocking(previz, move, redo, changes) {
+  const parts = Object.keys(MOVES).filter((part) => move[part]);
+  let state = previz;
+  const made = { ...changes };
+  for (const part of redo ? parts : parts.reverse()) {
+    const step = MOVES[part](state, move[part], redo, changes?.[part] ?? null);
+    state = step.previz;
+    if (step.changes) made[part] = step.changes;
+  }
+  return { previz: state, changes: Object.keys(made).length ? made : null };
 }

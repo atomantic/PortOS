@@ -5,7 +5,7 @@ import { useCallback, useRef } from 'react';
 import { filmScript, insertFilmShotAfter, lengthenFilmShot, mergeFilmShot, moveFilmShotCut, planFilmShotMove, removeFilmShot, splitFilmShot } from '../../../lib/filmScript.js';
 import toast from '../../ui/Toast';
 import { joinChanges } from '../undo/settingChanges.js';
-import { filmRollLosses, rolledCuts } from '../../../../../server/lib/film/retime/rolledCutPatch.js';
+import { blockingRetimes, filmRollLosses, rolledCuts } from '../../../../../server/lib/film/retime/rolledCutPatch.js';
 import { filmShotRefusal } from '../../../../../server/lib/film/shotEditRefusal.js';
 import { filmMergeLosses, filmShotMerge, mergedSound } from '../../../../../server/lib/film/shotMergeCarry.js';
 import { filmShotSplit } from '../../../../../server/lib/film/shotSplitCarry.js';
@@ -40,24 +40,33 @@ export default function useFilmShotEdits({
       );
       return;
     }
-    onReplaceBody(next, 'Lengthen shot', { save: true });
+    onReplaceBody(next, 'Lengthen shot', { save: true, settings: lengthSettings(bodyRef.current, next) });
     soundtrack.clearOverrun(sceneId);
   };
 
-  // `from` and `to` are the script around an edit that only moves cuts. The pictures, text, glitches and cues of the shots
-  // beside them stay where they are in film time. Returns the `settings` of the script edit (undo/useFilmBodyEdits.js).
+  // The 3D blocking keeps its film time too. It follows once the script is saved (undo/useUnsavedSettings.js).
+  const retimedBlocking = (from, to, options) => {
+    if (!previz.available || !Object.keys(previz.previz.shots).length) return undefined;
+    const retimes = blockingRetimes(filmScript(from).scenes, filmScript(to).scenes, options);
+    return retimes.length ? { blocking: { retimes } } : undefined;
+  };
+  // The `settings` of the script edit that gave one shot another length, so that the film changed length from `from` to `to`.
+  const lengthSettings = (from, to) => retimedBlocking(from, to, { whole: true });
+  // `from` and `to` are the script around an edit that only moves cuts. The pictures, text, glitches, cues and 3D blocking of the
+  // shots beside them stay where they are in film time. Returns the `settings` of the script edit (undo/useFilmBodyEdits.js).
   // `clipStarts` are the clip starts the edit sets next, by shot, so nothing is lost where those clips cannot keep their place.
   function rollCuts(from, to, clipStarts = {}) {
-    if (!finishing.available) return undefined;
+    const blocking = retimedBlocking(from, to);
+    if (!finishing.available) return blocking;
     const { scenes } = filmScript(to);
     const cuts = rolledCuts(filmScript(from).scenes, scenes, takeSeconds);
     // The end of the film has no shot after it.
-    if (!cuts.length) return undefined;
+    if (!cuts.length) return blocking;
     const shots = finishing.rollCuts(cuts);
     const sound = soundtrack.rollCuts?.(cuts, scenes);
     const lost = filmRollLosses([...shots.lost, ...(sound?.lost ?? [])].filter(({ shotId, kind }) => kind !== 'clip' || !Object.hasOwn(clipStarts, shotId)));
     if (lost.length) toast.warning(`${lost.join(' ')} Undo brings it back.`);
-    return { finishing: shots.changes, soundtrack: sound?.changes, cuts };
+    return { finishing: shots.changes, soundtrack: sound?.changes, cuts, ...blocking };
   }
   // A moved cut is a script edit that saves itself; a provisional shot or an out-of-range length cannot be edited this way.
   const moveCut = (sceneId, edge, t) => {
@@ -90,7 +99,9 @@ export default function useFilmShotEdits({
       if (source) settings.soundtrack = joinChanges(settings.soundtrack, soundtrack.splitShot?.({ ...source, startSec: 0, endSec: lengthSec }, entry, { toId, firstSec }));
     }
     // A shot that an earlier split just made has no blocking yet, so its own split is held as well.
-    if (previz.available && Object.keys(previz.previz.shots).length) settings.blocking = { splits: splits.map(({ fromId, toId, firstSec, lengthSec }) => ({ fromId, toId, ratio: firstSec / lengthSec })) };
+    if (previz.available && Object.keys(previz.previz.shots).length) {
+      settings.blocking = { ...settings.blocking, splits: splits.map(({ fromId, toId, firstSec, lengthSec }) => ({ fromId, toId, ratio: firstSec / lengthSec })) };
+    }
     return settings;
   }
   // A checked plan becomes one undoable script edit (Split, the cut handles, Use in cut) plus the clip starts and
@@ -172,5 +183,5 @@ export default function useFilmShotEdits({
     const neighbour = remaining[Math.min(at, remaining.length - 1)];
     if (neighbour) select(neighbour);
   }, [plan.scenes, onReplaceBody, select]);
-  return { lengthenShot, rollCuts, moveCut, splitShot, prepareCoverageApply, reorderShot, addShot, mergeShot, removeShot };
+  return { lengthenShot, lengthSettings, rollCuts, moveCut, splitShot, prepareCoverageApply, reorderShot, addShot, mergeShot, removeShot };
 }

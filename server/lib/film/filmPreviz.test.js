@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildFilmPreviz, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, joinFilmPrevizShot, keyFilmBlocking, keyFilmCamera, removeFilmBlockingKey, removeFilmCameraKey,
-  pruneFilmPrevizShots, relinkFilmPrevizShot, sampleFilmBlocking, sampleFilmCamera, splitFilmPrevizShot,
+  pruneFilmPrevizShots, relinkFilmPrevizShot, retimeFilmPreviz, retimeFilmPrevizShot, sampleFilmBlocking, sampleFilmCamera, splitFilmPrevizShot,
 } from './filmPreviz.js';
-import { filmScript } from './filmScript.js';
+import { filmScript, moveFilmShotCut, setFilmShotLength } from './filmScript.js';
 import { filmPrevizStoredSchema, writersRoomPrevizSchema } from './filmPrevizValidation.js';
+import { blockingRetimes } from './retime/rolledCutPatch.js';
 
 // A song-free draft: five timed shots as client/src/lib/filmScript.js projects them.
 const timed = (ids, lengths) => {
@@ -454,5 +455,81 @@ describe('joinFilmPrevizShot saves what the server accepts (#28487)', () => {
     expect(joined.viewShotId).toBe('floor-wide');
     expect(joined.camera).toBeUndefined();
     expect(joined.blocking[0].keys.at(-1).position[0]).toBe(6);
+  });
+});
+
+describe('retimeFilmPreviz keeps marks and camera keys at their film time (#28669)', () => {
+  const key = (at, x) => ({ at, position: [x, 0, 0], facingDegrees: 0, pose: 'stand' });
+  const lens = (at, x) => ({ at, position: [x, 2, 9], target: [0, 1, 0], focalLengthMm: 50 });
+  const shot = (keys, camera) => ({ set: { kind: 'builtin', id: 'floor' }, blocking: [{ instanceId: 'i-ana', keys }], ...(camera && { camera }) });
+  // Shot `b` runs from 4 s to 8 s. Ana and the camera reach x = 4 at 6 s, and x = 6 at 8 s.
+  const SCRIPT = '[[SHOT a 4s]]\nOne.\n\n[[SHOT b 4s]]\nTwo.\n\n[[SHOT c 4s]]\nThree.';
+  const previz = { cast: [{ id: 'i-ana', name: 'Ana' }], shots: {
+    a: shot([key(0, 0), key(1, 8)]), b: shot([key(0, 0), key(0.5, 4), key(1, 6)], [lens(0, 0), lens(0.5, 4), lens(1, 6)]), c: shot([key(0.5, 1)]),
+  } };
+  const scenesOf = (script) => filmScript(script).scenes;
+  const moved = (script, options) => retimeFilmPreviz(previz, blockingRetimes(scenesOf(SCRIPT), scenesOf(script), options));
+  const place = (script) => (id) => scenesOf(script).find(({ sceneId }) => sceneId === id);
+  // Where Ana and the camera are at film second `sec`, in the shot `id` of `script`.
+  const at = (state, script, id, sec) => {
+    const { startSec, endSec } = place(script)(id);
+    const fraction = (sec - startSec) / (endSec - startSec);
+    return [sampleFilmBlocking(state.shots[id].blocking[0], fraction), sampleFilmCamera(state.shots[id], fraction)].map((sample) => sample?.position[0]);
+  };
+  const timesOf = (state, id) => [state.shots[id].blocking[0].keys, state.shots[id].camera ?? []].map((keys) => keys.map((item) => item.at));
+
+  it.each([
+    ['earlier', 3, [[0.2, 0.6, 1], [0.2, 0.6, 1]]],
+    ['later', 5, [[0, 0.333, 1], [0, 0.333, 1]]],
+  ])('with the start moved %s', (_name, cut, times) => {
+    const script = moveFilmShotCut(SCRIPT, 'b', 'start', cut);
+    const next = moved(script);
+    expect(timesOf(next, 'b')).toEqual(times);
+    for (const sec of [5, 5.5, 6, 7, 8]) near(at(next, script, 'b', sec), at(previz, SCRIPT, 'b', sec));
+    expect(at(next, script, 'b', 6)).toEqual([expect.closeTo(4, 2), expect.closeTo(4, 2)]);
+    // The shot before the cut keeps its walk too, and the one after the pair did not move.
+    expect(at(next, script, 'a', Math.min(cut, 4))[0]).toBeCloseTo(Math.min(cut, 4) * 2, 2);
+    expect(next.shots.c).toBe(previz.shots.c);
+  });
+
+  it('with the end moved, and a shortened shot holds where they were at that moment', () => {
+    const shorter = setFilmShotLength(SCRIPT, 'b', 3);
+    const cut = moved(shorter, { whole: true });
+    expect(timesOf(cut, 'b')).toEqual([[0, 0.667, 1], [0, 0.667, 1]]);
+    expect(at(cut, shorter, 'b', 7)).toEqual([5, 5]);
+    near(at(cut, shorter, 'b', 6), [4, 4]);
+    const longer = setFilmShotLength(SCRIPT, 'b', 8);
+    const grown = moved(longer, { whole: true });
+    expect(timesOf(grown, 'b')).toEqual([[0, 0.25, 0.5], [0, 0.25, 0.5]]);
+    expect(at(grown, longer, 'b', 12)).toEqual([6, 6]);
+    // The shots after it moved whole.
+    expect([cut.shots.c, grown.shots.c, cut.shots.a]).toEqual([previz.shots.c, previz.shots.c, previz.shots.a]);
+  });
+
+  it('with both ends moved by the same second', () => {
+    const script = moveFilmShotCut(moveFilmShotCut(SCRIPT, 'b', 'start', 5), 'c', 'start', 9);
+    near(at(moved(script), script, 'b', 6), [4, 4]);
+  });
+
+  it('leaves one key that holds when all marks fall outside, and a track with a single key alone', () => {
+    const early = { ...previz, shots: { b: shot([key(0, 0), key(0.2, 3)], [lens(0.5, 4)]) } };
+    const next = retimeFilmPrevizShot(early, 'b', { startDelta: 2, oldLengthSec: 4, newLengthSec: 2 });
+    expect(next.shots.b.blocking[0].keys).toEqual([expect.objectContaining(key(0, 3))]);
+    expect(next.shots.b.camera).toBe(early.shots.b.camera);
+    const late = retimeFilmPrevizShot({ ...previz, shots: { b: shot([key(0.7, 5), key(1, 9)]) } }, 'b', { startDelta: 0, oldLengthSec: 4, newLengthSec: 2 });
+    expect(late.shots.b.blocking[0].keys).toEqual([expect.objectContaining(key(0, 5))]);
+    expect(retimeFilmPrevizShot(previz, 'c', { startDelta: 1, oldLengthSec: 4, newLengthSec: 3 })).toBe(previz);
+    expect(retimeFilmPrevizShot(previz, 'none', { startDelta: 1, oldLengthSec: 4, newLengthSec: 3 })).toBe(previz);
+  });
+
+  it('stays what the server accepts when many marks fall close together', () => {
+    const many = (count, make) => Array.from({ length: count }, (_item, i) => make(Math.round((i / (count - 1)) * 1000) / 1000, i % 7));
+    const full = { cast: previz.cast, shots: { b: shot(many(120, key), many(60, lens)) } };
+    for (const startDelta of [-3000, -1, 0, 0.5, 0.9999]) {
+      for (const newLengthSec of [0.1, 0.7, 1.3, 40, 3600]) {
+        const next = retimeFilmPrevizShot(full, 'b', { startDelta, oldLengthSec: 1, newLengthSec });
+        expect(writersRoomPrevizSchema.shape.previz.safeParse(next).error?.issues, `${startDelta}/${newLengthSec}`).toBeUndefined();
+      }
+    }
   });
 });

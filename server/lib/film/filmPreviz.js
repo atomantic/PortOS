@@ -5,8 +5,9 @@
  * Browser-safe and pure; nothing here needs a song, an analysis, a provider or a generated asset.
  *
  * The stored document is keyed by stable shot ID (`[[SHOT id …]]`) and times every key as a
- * fraction of its shot (0 = first frame, 1 = the cut), so retiming or reordering shots carries the
- * blocking along. `cast` lists instances: several may stand in for one Catalog character, and
+ * fraction of its shot (0 = first frame, 1 = the cut), so reordering shots carries the blocking
+ * along. An edit that moves a shot's start or end rewrites the fractions, so the keys keep their film
+ * time (`retimeFilmPrevizShot`). `cast` lists instances: several may stand in for one Catalog character, and
  * each carries its own figure scale and pawn color. A shot picks a set (a built-in floor, room or
  * plaza, or a linked Catalog place's greybox and one of its saved cameras), keys its people
  * (position, facing, pose and a head turn relative to the body), optionally keys its own camera,
@@ -381,6 +382,42 @@ function apart(keys) {
   for (let i = 0; i < times.length; i += 1) times[i] = Math.max(times[i], i ? round(times[i - 1] + KEY_STEP) : 0);
   return keys.map((key, i) => (key.at === times[i] ? key : { ...key, at: times[i] }));
 }
+
+// A keyed track of a shot whose start, end or both moved, each key at its film time. The keys outside the new shot become one key at
+// that edge, which holds the value at that moment. One key holds for the whole shot, whatever its length.
+function retimeKeys(keys, { startDelta, oldLengthSec, newLengthSec }, sampleAt) {
+  if (keys.length < 2) return keys;
+  const moved = keys.map((key) => ({ ...key, at: round((key.at * oldLengthSec - startDelta) / newLengthSec) || 0 })); // never -0
+  const edge = (at) => ({ ...sampleAt((at * newLengthSec + startDelta) / oldLengthSec), at });
+  const inside = moved.filter((key) => key.at >= 0 && key.at <= 1);
+  const next = [
+    ...(moved[0].at < 0 && inside[0]?.at !== 0 ? [edge(0)] : []),
+    ...inside,
+    ...(moved.at(-1).at > 1 && inside.at(-1)?.at !== 1 ? [edge(1)] : []),
+  ];
+  return next.length === 1 ? [{ ...next[0], at: 0 }] : apart(next);
+}
+
+/**
+ * Keep shot `shotId`'s marks and camera keys at their film time when the shot itself changes: it starts `startDelta` seconds later
+ * (negative is earlier) and lasts `newLengthSec` instead of `oldLengthSec`. Returns `previz` unchanged when nothing in it moves.
+ */
+export function retimeFilmPrevizShot(previz, shotId, retime) {
+  const shot = previz?.shots?.[shotId];
+  if (!shot || !(retime.oldLengthSec > 0 && retime.newLengthSec > 0)) return previz;
+  const blocking = shot.blocking?.map((track) => {
+    const keys = retimeKeys(track.keys, retime, (f) => sampleFilmBlocking(track, f));
+    return keys === track.keys ? track : { ...track, keys };
+  });
+  const camera = shot.camera && retimeKeys(shot.camera, retime, (f) => sampleFilmCamera(shot, f));
+  if (camera === shot.camera && (blocking ?? []).every((track, i) => track === shot.blocking[i])) return previz;
+  return { ...previz, shots: { ...previz.shots, [shotId]: { ...shot, ...(blocking && { blocking }), ...(camera && { camera }) } } };
+}
+
+/** `retimeFilmPrevizShot` for every shot of `retimes`, the answer of `blockingRetimes` (retime/rolledCutPatch.js). */
+export const retimeFilmPreviz = (previz, retimes) => (
+  retimes.reduce((state, { shotId, ...retime }) => retimeFilmPrevizShot(state, shotId, retime), previz)
+);
 
 // The two halves of a keyed track joined at fraction `cut` of the new shot, each key at its film time. The value changes
 // at the cut as it did between the two shots, and a key there that changes nothing (a split's held key) is left out.

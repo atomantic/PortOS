@@ -1,4 +1,4 @@
-// The one rule for what keeps its place in film time when the cut between two Film shots moves: their pictures, text and glitches (#28326), one frame move over both (#28325), and the sound cues placed at them (#28563).
+// The one rule for what keeps its place in film time when the cut between two Film shots moves: their pictures, text and glitches (#28326), one frame move over both (#28325), the sound cues placed at them (#28563), and their 3D blocking (#28669).
 
 import { MUSIC_VIDEO_TRANSITION_STYLES } from '../../musicVideo/musicVideoTransitions.js';
 import { clipSpeedRate } from '../../musicVideo/musicVideoLayers.js';
@@ -90,6 +90,18 @@ export const rolledEndPatch = (entry = {}, delta, { video = false, takeSec } = {
 export const movedCuts = (before, after) => after.flatMap(({ sceneId, startSec }, index) => {
   const delta = round3(startSec - before[index].startSec);
   return delta ? [{ shotId: sceneId, delta, previousId: after[index - 1].sceneId }] : [];
+});
+
+/**
+ * How each shot has to keep its 3D blocking at its film time between `before` and `after`, as `retimeFilmPreviz` (filmPreviz.js) takes
+ * it: `{ shotId, startDelta, oldLengthSec, newLengthSec }` for each shot whose start or end moved. `whole`: the edit gave one shot
+ * another length instead of moving a cut, so the shots after it moved whole, with their blocking.
+ */
+export const blockingRetimes = (before, after, { whole = false } = {}) => after.flatMap(({ sceneId, startSec, endSec }, index) => {
+  const startDelta = whole ? 0 : round3(startSec - before[index].startSec);
+  const oldLengthSec = round3(before[index].endSec - before[index].startSec);
+  const newLengthSec = round3(endSec - startSec);
+  return startDelta || newLengthSec !== oldLengthSec ? [{ shotId: sceneId, startDelta, oldLengthSec, newLengthSec }] : [];
 });
 
 /**

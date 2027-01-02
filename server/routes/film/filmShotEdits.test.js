@@ -211,6 +211,8 @@ describe('Film shot edits', () => {
     expect(saved.finishing.shots['pier-2'].glitches).toEqual([{ atSec: 2, style: 'film-burn' }]);
     expect(saved.previz.shots.pier.camera.at(-1).position).toEqual([1, 2, 9]);
     expect(saved.previz.shots['pier-2'].camera.at(0).position).toEqual([1, 2, 9]);
+    // The camera reaches x = 4 at 4 s, and the cut is now at 3 s.
+    expect(saved.previz.shots['pier-2'].camera.at(-1)).toMatchObject({ at: 1, position: [3, 2, 9] });
     expect(write).toHaveBeenCalledTimes(1);
     const events = emitToOperators.mock.calls.filter(([channel]) => channel === 'writers-room:work-changed').map(([, event]) => event);
     expect(events).toEqual([{ workId: expect.any(String), draftId: saved.id, part: 'all' }]);
