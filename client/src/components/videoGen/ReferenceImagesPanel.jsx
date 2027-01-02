@@ -6,6 +6,7 @@
  * voices are uploaded audio files.
  */
 import { useEffect, useRef, useState } from 'react';
+import { MAX_REFERENCE_IMAGE_UPLOADS } from '../../../../server/lib/video/videoGenRequestFields.js';
 import { ListPlus, Upload, X } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
 import GalleryPickButton from './GalleryPickButton';
@@ -60,6 +61,19 @@ export default function ReferenceImagesPanel({
   const maxExtra = Math.max(0, maxImages - offset);
   const blobUrls = useBlobPreviewUrls(files);
   const openSlots = Math.max(0, maxExtra - files.filter(Boolean).length);
+  // Why each row stays behind, in step with `splitReferenceImages` in buildVideoGenPayload:
+  // empty rows take no slot, then the model limit applies, then the one-off upload limit.
+  let filled = 0;
+  let uploads = 0;
+  const notSent = files.map((entry) => {
+    if (!entry) return null;
+    filled += 1;
+    if (filled > maxExtra) return `Not sent: this model takes ${maxExtra}`;
+    if (isBlobEntry(entry)) uploads += 1;
+    return isBlobEntry(entry) && uploads > MAX_REFERENCE_IMAGE_UPLOADS
+      ? `Not sent: one clip takes ${MAX_REFERENCE_IMAGE_UPLOADS} one-off uploads`
+      : null;
+  });
   return (
     <section aria-label="Reference images" className="space-y-2 border border-port-border rounded p-3">
       <div className="flex items-center justify-between">
@@ -74,7 +88,8 @@ export default function ReferenceImagesPanel({
         return (
           <div key={i} className="flex items-start gap-2">
             <div className="flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
+              {notSent[i] && <p className="text-[10px] text-port-warning">{notSent[i]}</p>}
+              <div className={`flex flex-wrap items-center gap-2 ${notSent[i] ? 'opacity-50' : ''}`}>
                 <div className="flex-1 min-w-[160px]">
                   <GalleryPickButton
                     label={`Reference image ${slotNumber}`}
@@ -98,7 +113,7 @@ export default function ReferenceImagesPanel({
                 )}
               </div>
               {previewSrc && (
-                <div className="space-y-0.5">
+                <div className={`space-y-0.5 ${notSent[i] ? 'opacity-50' : ''}`}>
                   <ImagePreview src={previewSrc} alt={`Reference image ${slotNumber}`} label={previewLabel} />
                   {isUpload && (
                     <span className="block text-[10px] text-port-text-muted">Uploaded for this video only (not saved to gallery)</span>
